@@ -22,11 +22,14 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 ### Fixed
 
 - Worktrees with no session no longer disappear from the sidebar after the window reloads.
+- **Your move** no longer piles up hundreds of old cards. A newer turn of a session replaces the cards of its earlier turns once you have typed in it since they were filed (unanswered questions stay until you reply, however long the agent keeps working); a card nothing new happened to for 7 days closes as expired; a mission has one card (its next item), and none once its record has been untouched for 7 days; and a card whose folder or session transcript is gone closes (a stopped session's card only when its folder is gone; a worktree Cleanup shelved does not count as gone). Harnu applies this to the existing queue when it starts. Closed cards stay in **Settings → Your move** for 7 days with the reason.
+- Sessions an agent launched (dispatched executors, verifiers, shippers) no longer reach the **Your move** queue until you type in them: the prompt they were launched with was being counted as something you had written. Cards already filed for them close when Harnu starts, for sessions Harnu can still tell were launched by an agent.
 - **The bake-off author sandbox keeps skill references out of its working copy.** The mission v4 mockup files and tests that name the skill are excluded from the sandbox archive.
 - Opening the Usage Dashboard no longer freezes Harnu when the turn ledger is large. The ledger, which corrects the estimated cost with the totals Claude Code measured, is now read off the main process, so typing and terminal output keep flowing while the dashboard loads. In tests with a large ledger and measured costs in use, the app could previously stop responding for more than a minute. The numbers are the same as before.
 
 ### Changed
 
+- **Tooltips now open almost at once.** Hovering a button, option or label with a tooltip shows it after a quarter of a second instead of the system's one-second wait, and moving along a toolbar shows the next one immediately. Every icon-only button now has a tooltip, including the close and navigation buttons that used to have none. Tooltips also appear when you reach a control with the keyboard.
 - **Light themes are easier to read in the sidebar.** The working bar of a checkout no longer fades into the guide line beside it; the selected-session bar is blue where the orange one looked like a failure (Light, Catppuccin Latte, Gruvbox Light); and branch names, folder names, counts and the amber needs-you text are darker. Across the whole app in these themes, small grey text is darker, and so is amber (GitHub Light keeps its amber). Dark themes look as before.
 - A folder with nothing to commit now reads **clean** in the Folder View and in the folder hover card (it read “no changes”).
 - **The Folder View is slimmer.** Clicking a folder header now shows its name, branch, git summary, path, its actions and, when the repo has a board, one roadmap line. The KPI tiles, the worktrees table, the sessions list, "Where we left off", the activity chart, the card the branch owns and the roadmap's card list are gone from it. PR Stack, Open in your editor and Open folder moved under the **…** button.
@@ -52,6 +55,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Changed
 
+- **The Mission dropdown is easier to read.** It now sizes itself from your window (45% of its width, from 420 up to 760 pixels, and as tall as the window allows), keeps the title, progress bar and next step in place while only the list scrolls, and draws the progress bar as one segment per milestone. A timeline joins milestones, steps and criteria (green where done), titles say when work started, finished or was blocked, and a step's links are folded behind **Links · N**.
 - Closing a Markdown pane with unsaved edits now asks **Save**, **Don't save** or **Cancel** instead of just showing a toast, for every Markdown pane and not only notes. If a save fails, the pane stays open. Reload and link navigation keep their toast.
 - Quitting Harnu while any Markdown pane has unsaved edits now asks first and names the files, even when confirm-on-quit is off. If agents are working, the same prompt lists them too. Choose **Cancel** to go back or **Quit without saving**; there is no "Don't ask again" for this one.
 - Opening a fifth Markdown pane now recycles the oldest pane without unsaved edits instead of dropping a draft.

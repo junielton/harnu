@@ -506,7 +506,7 @@
         "withAge": "{head} · {age}"
       },
       "clear": "Pronto, continuar",
-      "links": "Links",
+      "linksCount": "Links · {n}",
       "evidence": "Evidência",
       "evidenceTitle": "Abrir a evidência no visualizador",
       "worktreeTitle": "Mostrar este worktree na barra lateral",
@@ -599,6 +599,22 @@
       "mission": {
         "label": "Testar a missão inteira",
         "tip": "Percorrer a missão inteira na mão"
+      }
+    },
+    "time": {
+      "done": "Concluído · {date}",
+      "started": "Iniciado em {date} · {age}",
+      "notStarted": "Não iniciado",
+      "running": "Em execução há {age}",
+      "blocked": "Bloqueado há {age} · desde {date}",
+      "openSince": "Aberto desde {date}",
+      "lastVerified": "Último verificado em {date}",
+      "age": {
+        "underMinute": "<1 min",
+        "minutes": "{n} min",
+        "hours": "{h} h",
+        "hoursMinutes": "{h} h {m} min",
+        "days": "{n} dia | {n} dias"
       }
     }
   },
@@ -2940,6 +2956,8 @@
       "not-for-me": "não é para mim",
       "already-handled": "já resolvido",
       "source-resolved": "resolvido na origem",
+      "superseded": "substituído após sua resposta",
+      "expired": "expirado",
       "archived": "sessão arquivada",
       "folder-removed": "pasta removida"
     }
