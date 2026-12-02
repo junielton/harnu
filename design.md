@@ -5599,10 +5599,12 @@ surface changed. It fills the pane under the header and owns its scroll; no inne
   everything but `.md .markdown .mdx .txt`, extensionless files included). Code files get a
   gutter with **line numbers** (`--color-text-4` on `--color-bg`, no divider), a **fold gutter**
   (▾ open, ▸ folded, `--color-text-4`, `--color-text` on hover; a folded range shows a
-  `--color-surface-2` placeholder), **auto-close** of brackets, quotes and, in HTML and Vue,
-  tags, bracket matching (`--color-accent-soft` with an `--color-accent-line` outline; a
+  `--color-surface-2` placeholder), bracket matching (`--color-accent-soft` with an `--color-accent-line` outline; a
   mismatch uses `--color-red-soft` / `--color-red-line`) and indent on input. Prose files get
-  none of these. Fold keys follow VS Code: `Ctrl+Shift+[` fold, `Ctrl+Shift+]` unfold
+  none of these. A code file in one of the languages above also gets **auto-close** of brackets
+  and quotes and, in HTML and Vue, tags; it loads with the language (its own lazy chunk, so the
+  initial chunk does not carry it), which means an unknown extension has line numbers and
+  folding but no auto-close. Fold keys follow VS Code: `Ctrl+Shift+[` fold, `Ctrl+Shift+]` unfold
   (`⌘⌥[` / `⌘⌥]` on macOS), `Ctrl+Alt+[` / `Ctrl+Alt+]` fold / unfold all (not bound on
   macOS), and `Backspace` deletes an auto-closed pair. None of these chords is a Harnu
   shortcut (`⌘[` / `⌘]` are `nav.back` / `nav.forward`, a different chord), so the editor wins

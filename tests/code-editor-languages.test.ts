@@ -261,3 +261,54 @@ describe('code editor syntax tokens (code-editor S-2)', () => {
     }
   })
 })
+
+/**
+ * Delta 1: bracket auto-close (`@codemirror/autocomplete`) rides with the lazily loaded code
+ * language, so the initial chunk does not carry it. Prose and plain text never load it.
+ */
+describe('auto-close is loaded with the code language (code-editor S-2 delta 1)', () => {
+  const typeParen = (extensions: unknown[]): string => {
+    const parent = document.createElement('div')
+    document.body.appendChild(parent)
+    view?.destroy()
+    view = new EditorView({
+      parent,
+      state: EditorState.create({ doc: '', extensions: extensions as never })
+    })
+    const v = view
+    const handled = v.state
+      .facet(EditorView.inputHandler)
+      .some((h) =>
+        h(v, 0, 0, '(', () =>
+          v.state.update({ changes: { from: 0, insert: '(' }, selection: { anchor: 1 } })
+        )
+      )
+    if (!handled) v.dispatch({ changes: { from: 0, insert: '(' }, selection: { anchor: 1 } })
+    return v.state.doc.toString()
+  }
+
+  it('the core editor alone does not auto-close, even for a code file', () => {
+    expect(typeParen([codeEditorExtensions({ wrap: false, filePath: '/wt/a.ts' })])).toBe('(')
+  })
+
+  it('a code language brings auto-close with it', async () => {
+    for (const p of ['/wt/a.ts', '/wt/a.css', '/wt/a.rs', '/wt/a.py']) {
+      const language = await loadLanguage(p)
+      expect(typeParen([codeEditorExtensions({ wrap: false, filePath: p }), language]), p).toBe(
+        '()'
+      )
+    }
+  })
+
+  it('prose languages and unknown extensions never auto-close', async () => {
+    const md = await loadLanguage('/wt/a.md')
+    expect(md).not.toBeNull()
+    expect(typeParen([codeEditorExtensions({ wrap: false, filePath: '/wt/a.md' }), md])).toBe('(')
+    expect(await loadLanguage('/wt/Makefile')).toBeNull()
+  })
+
+  it('the editor entry point has no static import of the autocomplete package', () => {
+    const src = readFileSync(join(root, 'src/renderer/src/lib/code-editor/index.ts'), 'utf8')
+    expect(src).not.toMatch(/from '@codemirror\/autocomplete'/)
+  })
+})

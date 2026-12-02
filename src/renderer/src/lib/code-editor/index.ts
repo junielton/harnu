@@ -17,7 +17,6 @@ import {
   indentOnInput,
   indentUnit
 } from '@codemirror/language'
-import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
 import { vscodeKeymap } from './keymap'
 import { codeEditorTheme } from './theme'
 import { codeHighlighting } from './highlight'
@@ -51,16 +50,18 @@ export interface CodeEditorOptions {
   filePath?: string
 }
 
-/** What only code files get: line numbers, fold gutter, bracket/quote auto-close and matching. */
+/**
+ * What only code files get: line numbers, fold gutter and bracket matching. Bracket/quote
+ * auto-close arrives with the language (`languages.ts`), so its package stays out of this chunk.
+ */
 function codeFileExtensions(filePath: string | undefined): Extension {
   if (!filePath || !isCodeFile(filePath)) return []
   return [
     lineNumbers(),
     foldGutter({ openText: '▾', closedText: '▸' }),
-    closeBrackets(),
     bracketMatching(),
     indentOnInput(),
-    keymap.of([...closeBracketsKeymap, ...foldKeymap])
+    keymap.of(foldKeymap)
   ]
 }
 
@@ -89,8 +90,6 @@ export function codeEditorExtensions(options: CodeEditorOptions): Extension[] {
     ),
     search({ top: true }),
     highlightSelectionMatches(),
-    // Ahead of the VS Code keymap: Backspace must delete an auto-closed pair before the default
-    // single-character delete sees it.
     codeFileCompartment.of(codeFileExtensions(options.filePath)),
     vscodeKeymap(),
     codeEditorTheme,

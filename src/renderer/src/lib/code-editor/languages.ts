@@ -92,10 +92,16 @@ const LOADERS: Readonly<Record<LanguageId, () => Promise<Extension>>> = {
 }
 
 /**
- * Load the language extension for a file, the first time one of that language opens (the module
- * cache makes every later open instant). Plain text resolves to `null`: nothing to load.
+ * Load what a file needs beyond the core editor, the first time one of that language opens (the
+ * module cache makes every later open instant): its language and, for a code language, bracket
+ * and quote auto-close. Auto-close sits behind the same dynamic step so `@codemirror/autocomplete`
+ * stays out of the initial chunk; prose (Markdown) and plain text never load it. Plain text
+ * resolves to `null`: nothing to load.
  */
 export async function loadLanguage(filePath: string): Promise<Extension | null> {
   const id = languageForPath(filePath)
-  return id ? LOADERS[id]() : null
+  if (!id) return null
+  const language = await LOADERS[id]()
+  if (!isCodeFile(filePath)) return language
+  return [language, (await import('./auto-close')).autoClose]
 }
