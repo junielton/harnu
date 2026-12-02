@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * CodeEditor — the file pane's edit surface (design.md §6 "Markdown pane" → "Editor"): a
+ * CodeEditor — the file pane's edit surface (and, read-only, its code view) (design.md §6 "Markdown pane" → "Editor"): a
  * CodeMirror 6 view with the VS Code keymap, multiple cursors and search/replace, wrapped as a
  * plain v-model component so the pane's draft/dirty/save state stays in `MarkdownPane.vue`.
  * The language comes from the file's extension and loads lazily, one chunk per language; code
@@ -11,7 +11,13 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { EditorState, Transaction } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
-import { codeEditorExtensions, destroyEditor, setFilePath, setWrap } from '../lib/code-editor'
+import {
+  codeEditorExtensions,
+  destroyEditor,
+  setFilePath,
+  setReadOnly,
+  setWrap
+} from '../lib/code-editor'
 
 const props = defineProps<{
   /** The buffer (v-model). */
@@ -20,6 +26,8 @@ const props = defineProps<{
   wrap: boolean
   /** Accessible name of the editing surface. */
   editorLabel: string
+  /** View mode of a code file: highlighted, selectable and copyable, but not editable. */
+  readOnly?: boolean
   /** The file being edited: picks the language, and decides line numbers, folding, auto-close. */
   filePath?: string
 }>()
@@ -63,6 +71,7 @@ onMounted(() => {
           wrap: props.wrap,
           phrases: searchPhrases(),
           ariaLabel: props.editorLabel,
+          readOnly: props.readOnly,
           filePath: props.filePath
         }),
         EditorView.updateListener.of((update) => {
@@ -98,6 +107,13 @@ watch(
   () => props.filePath,
   (filePath) => {
     if (view && filePath) void setFilePath(view, filePath)
+  }
+)
+
+watch(
+  () => props.readOnly,
+  (readOnly) => {
+    if (view) setReadOnly(view, readOnly === true)
   }
 )
 

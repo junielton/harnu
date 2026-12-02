@@ -34,6 +34,8 @@ const wrapCompartment = new Compartment()
 const codeFileCompartment = new Compartment()
 /** The file's language, loaded lazily after the view exists (AC-14). */
 const languageCompartment = new Compartment()
+/** Read-only (the pane's view mode of a code file, AC-19); toggled live when the pane enters edit. */
+const readOnlyCompartment = new Compartment()
 
 export interface CodeEditorOptions {
   /** Soft-wrap long lines (prose files). */
@@ -42,6 +44,8 @@ export interface CodeEditorOptions {
   phrases?: Record<string, string>
   /** Accessible name of the editing surface. */
   ariaLabel?: string
+  /** Show the file without letting the keyboard change it (selection, copy and search still work). */
+  readOnly?: boolean
   /**
    * The file being edited. A code file (anything but Markdown or plain text) gets line numbers,
    * folding and auto-close; without a path the editor is plain text, as in the core slice.
@@ -95,6 +99,7 @@ export function codeEditorExtensions(options: CodeEditorOptions): Extension[] {
     codeEditorTheme,
     codeHighlighting,
     languageCompartment.of([]),
+    readOnlyCompartment.of(EditorState.readOnly.of(options.readOnly === true)),
     EditorView.contentAttributes.of(attributes),
     wrapCompartment.of(options.wrap ? EditorView.lineWrapping : [])
   ]
@@ -103,6 +108,11 @@ export function codeEditorExtensions(options: CodeEditorOptions): Extension[] {
 /** Switch soft-wrap on a live view (the pane re-targets a file without remounting). */
 export function setWrap(view: EditorView, wrap: boolean): void {
   view.dispatch({ effects: wrapCompartment.reconfigure(wrap ? EditorView.lineWrapping : []) })
+}
+
+/** Lock or unlock a live view (the pane flips between its view and edit modes without remounting). */
+export function setReadOnly(view: EditorView, readOnly: boolean): void {
+  view.dispatch({ effects: readOnlyCompartment.reconfigure(EditorState.readOnly.of(readOnly)) })
 }
 
 /** The file each view is currently showing, so a slow language load never lands on a newer file. */
