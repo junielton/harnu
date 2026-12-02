@@ -82,6 +82,7 @@ async function addSlug(cwd: string, ageSec: number): Promise<string> {
   await fs.mkdir(dir, { recursive: true })
   await fs.writeFile(join(dir, `s-${slug}.jsonl`), line(`s-${slug}`, cwd))
   const t = new Date(Date.now() - ageSec * 1000)
+  await fs.utimes(join(dir, `s-${slug}.jsonl`), t, t) // slugs rank by transcript activity
   await fs.utimes(dir, t, t)
   return slug
 }

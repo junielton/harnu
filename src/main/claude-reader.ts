@@ -1917,9 +1917,43 @@ export interface ScanStreamHooks {
   onDone?: (ok: boolean) => void
 }
 
+/** Slugs ranked at once; each lists its directory and stats its transcripts, so this bounds open handles. */
+const RANK_SLUG_CONCURRENCY = 16
+/** Transcripts statted at once inside one slug (a home-directory slug holds thousands). */
+const RANK_STAT_BATCH = 64
+
+/**
+ * When a slug last saw transcript activity: the newest mtime of its top-level `*.jsonl` files. A
+ * directory's own mtime only moves when a file is added or removed, so a session that was started weeks
+ * ago and is appended to today would look old by it. One `stat` per transcript, no reads. A slug with no
+ * transcript (an index-only project) falls back to its directory's mtime; an unreadable one ranks last.
+ */
+async function slugActivityMs(rootDir: string, slug: string): Promise<number> {
+  const dirPath = join(rootDir, slug)
+  const names: string[] = []
+  try {
+    const dir = await fs.opendir(dirPath)
+    for await (const d of dir) if (d.isFile() && d.name.endsWith('.jsonl')) names.push(d.name)
+  } catch {
+    return 0
+  }
+  let newest = 0
+  for (let i = 0; i < names.length; i += RANK_STAT_BATCH) {
+    const stats = await Promise.all(
+      names.slice(i, i + RANK_STAT_BATCH).map((n) => fs.stat(join(dirPath, n)).catch(() => null))
+    )
+    for (const st of stats) if (st && st.mtimeMs > newest) newest = st.mtimeMs
+  }
+  if (names.length > 0) return newest
+  const st = await fs.stat(dirPath).catch(() => null)
+  return st ? st.mtimeMs : 0
+}
+
 /**
  * Slugs in the order the stream scans them: the slugs of the pinned paths first (input order, only
- * those that exist), then the rest newest first by directory mtime. A slug whose `stat` fails sorts last.
+ * those that exist), then the rest most recently active first (see {@link slugActivityMs}). The order
+ * has to be known before the first batch is scanned, so this is its own stat pass: S-1's tiering stats
+ * a slug's transcripts only when that slug is scanned.
  */
 async function orderSlugs(
   rootDir: string,
@@ -1934,14 +1968,17 @@ async function orderSlugs(
   }
   const pinnedSet = new Set(pinned)
   const rest = slugs.filter((s) => !pinnedSet.has(s))
-  const mtimes = new Map<string, number>()
+  const activity = new Map<string, number>()
+  let next = 0
   await Promise.all(
-    rest.map(async (slug) => {
-      const st = await fs.stat(join(rootDir, slug)).catch(() => null)
-      mtimes.set(slug, st ? st.mtimeMs : 0)
+    Array.from({ length: Math.min(RANK_SLUG_CONCURRENCY, rest.length) }, async () => {
+      while (next < rest.length) {
+        const slug = rest[next++]
+        activity.set(slug, await slugActivityMs(rootDir, slug))
+      }
     })
   )
-  rest.sort((a, b) => (mtimes.get(b) ?? 0) - (mtimes.get(a) ?? 0))
+  rest.sort((a, b) => (activity.get(b) ?? 0) - (activity.get(a) ?? 0))
   return { ordered: [...pinned, ...rest], pinnedCount: pinned.length }
 }
 

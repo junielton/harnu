@@ -13,7 +13,7 @@ The sidebar is one flat list — every folder you've explicitly pinned, plus eve
 ## Opening Harnu with many folders
 
 Harnu does not wait to read every Claude project folder before it shows the sidebar. On launch it
-sends your **pinned folders** and the **most recent ones** first (about twenty), then the rest in
+sends your **pinned folders** and the **most recently active ones** first (about twenty, ranked by the latest activity in their sessions, not by when the folder last changed), then the rest in
 batches of fifty, and the sidebar fills in as they arrive.
 
 - While folders are still arriving, one line, **Loading folders…**, sits above the list. It has

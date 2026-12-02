@@ -723,6 +723,7 @@ describe('fleet-model — the boot stream never unseals the model (S-2 AC-12)', 
           '\n'
       )
       const t = new Date(Date.now() - i * 10_000)
+      await fs.utimes(join(root, slug, 's.jsonl'), t, t) // slugs rank by transcript activity
       await fs.utimes(join(root, slug), t, t)
     }
     let open!: () => void
