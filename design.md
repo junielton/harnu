@@ -5582,7 +5582,8 @@ surface changed. It fills the pane under the header and owns its scroll; no inne
   `--color-accent-line`, other occurrences of the selection `--color-accent-soft`, search
   matches `--color-warning-soft` (current one `--color-warning-line`). Every colour is a
   `var(--color-*)` read at paint time (`lib/code-editor/theme.ts`), so a theme switch recolours
-  a live editor with no rebuild. No raw colour, no new token.
+  a live editor with no rebuild. Scrollbars follow the app's `.scrollable` rule (thin, invisible until
+  hovered, `--color-border-2` thumb). No raw colour, no new token.
 - **Languages (S-2).** The language is picked from the file's extension by a pure table
   (`languageForPath`): Markdown (`.md .markdown .mdx`), JavaScript (`.js .mjs .cjs`, `.jsx`),
   TypeScript (`.ts .mts .cts`, `.tsx`), Vue, PHP, JSON (`.json .jsonc`), CSS, SCSS, HTML

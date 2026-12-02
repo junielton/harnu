@@ -148,4 +148,30 @@ defineExpose({ focus, focusEnd })
 .code-editor :deep(.cm-editor) {
   height: 100%;
 }
+
+/* Scrollbars follow the app's `.scrollable` convention (main.css): thin, invisible until the
+   area is hovered, then `--color-border-2`. The editor scrolls inside `.cm-scroller`, so it
+   cannot take the class itself. */
+.code-editor :deep(.cm-scroller) {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+.code-editor :deep(.cm-scroller:hover) {
+  scrollbar-color: var(--color-border-2) transparent;
+}
+.code-editor :deep(.cm-scroller::-webkit-scrollbar) {
+  width: 8px;
+  height: 8px;
+}
+.code-editor :deep(.cm-scroller::-webkit-scrollbar-track),
+.code-editor :deep(.cm-scroller::-webkit-scrollbar-corner) {
+  background: transparent;
+}
+.code-editor :deep(.cm-scroller::-webkit-scrollbar-thumb) {
+  background: transparent;
+  border-radius: 4px;
+}
+.code-editor :deep(.cm-scroller:hover::-webkit-scrollbar-thumb) {
+  background: var(--color-border-2);
+}
 </style>
