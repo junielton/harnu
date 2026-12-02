@@ -30,7 +30,7 @@ Text you type goes to every cursor at once. `Tab` indents inside the editor, so 
 
 The editor colors a file by its extension: Markdown, JavaScript and TypeScript (including JSX and TSX), Vue, PHP, JSON, CSS and SCSS, HTML, Python, SQL, YAML and Rust. A Vue file colors its template, script and style each in their own language, and a PHP file colors both the HTML and the PHP. Any other extension opens as plain text, and every editing key still works. The colors come from your theme and change with it.
 
-Code files (everything except Markdown and `.txt`) also show line numbers and a fold marker beside each block, and close brackets, quotes and tags for you:
+Code files (everything except Markdown and `.txt`) also show line numbers and a fold marker beside each block. In the languages above they also close brackets, quotes and tags for you; a file with another extension has the numbers and fold marker but no auto-close:
 
 | Keys                         | What they do                                                         |
 | ---------------------------- | -------------------------------------------------------------------- |
