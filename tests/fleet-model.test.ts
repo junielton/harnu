@@ -18,7 +18,9 @@ import {
   __setAppendIntervalMsForTests,
   __resetFleetModelForTests,
   __flushPendingRefreshForTests,
-  __awaitRefreshIdleForTests
+  __awaitRefreshIdleForTests,
+  __setCompletionDepsForTests,
+  __flushCompletionForTests
 } from '../src/main/fleet-model'
 import type { FolderEntry } from '../src/main/folder-model'
 
@@ -613,5 +615,80 @@ describe('fleet-model — central in-memory fleet (T123 §5.1 W1)', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('fleet-model — head-only completion (S-1, AC-9)', () => {
+  let root: string
+  beforeEach(async () => {
+    root = await fs.mkdtemp(join(tmpdir(), 'harnu-fleet-model-completion-'))
+    await __resetFleetModelForTests()
+    __setRootDirForTests(root)
+  })
+  afterEach(async () => {
+    await __resetFleetModelForTests()
+    await fs.rm(root, { recursive: true, force: true })
+  })
+
+  async function oldSession(i: number): Promise<void> {
+    const sid = `cccc0000-0000-4000-8000-00000000000${i}`
+    const dir = join(root, `slug-${i}`)
+    await fs.mkdir(dir, { recursive: true })
+    const env = { sessionId: sid, cwd: `/definitely/gone/completion-${i}`, entrypoint: 'cli' }
+    const lines = [
+      JSON.stringify({ ...env, type: 'user', message: { role: 'user', content: `p${i}` } }),
+      ...Array.from({ length: 60 }, () =>
+        JSON.stringify({ type: 'attachment', pad: 'z'.repeat(1900) })
+      ),
+      JSON.stringify({ type: 'custom-title', customTitle: `late title ${i}`, sessionId: sid })
+    ]
+    const file = join(dir, `${sid}.jsonl`)
+    await fs.writeFile(file, lines.join('\n') + '\n')
+    const old = new Date(Date.now() - 30 * 86_400_000)
+    await fs.utimes(file, old, old)
+  }
+
+  it('completion raises one coalesced change', async () => {
+    for (const i of [1, 2, 3, 4, 5, 6]) await oldSession(i)
+    let t = 5_000_000
+    const startedAt = t
+    __setCompletionDepsForTests({
+      autoStart: false,
+      now: () => t,
+      isQuiet: () => true,
+      waitMs: async () => {},
+      // each file "takes" 900 ms of fake time: 6 files = 5.4 s; the default 2 s window applies
+      onStart: () => {
+        t += 900
+      }
+    })
+    const changes: Array<{ change: FleetChange; at: number }> = []
+    const off = onFleetChanged((change) => changes.push({ change, at: t }))
+    const boot = (await getFleetFolders()).flatMap((f) => f.sessions)
+    expect(boot.every((s) => s.derivation === 'head')).toBe(true)
+    expect(boot.every((s) => s.summary === '')).toBe(true) // the title sits past the head window
+    changes.length = 0 // the boot scan only sets the baseline; count completion's own
+
+    await __flushCompletionForTests()
+    off()
+
+    const after = (await getFleetFolders()).flatMap((f) => f.sessions)
+    expect(after.every((s) => s.derivation === undefined)).toBe(true)
+    expect(after.map((s) => s.summary).sort()).toEqual(
+      [1, 2, 3, 4, 5, 6].map((i) => `late title ${i}`)
+    )
+    // far fewer pushes than files: at most one per 2 s of the 5.4 s run, the last one final
+    expect(changes.length).toBeGreaterThanOrEqual(1)
+    expect(changes.length).toBeLessThanOrEqual(3)
+    for (let i = 1; i < changes.length - 1; i++)
+      expect(changes[i].at - changes[i - 1].at).toBeGreaterThanOrEqual(2000)
+    expect(changes[changes.length - 1].at - startedAt).toBeGreaterThanOrEqual(5400)
+    for (const { change } of changes) {
+      expect(change.full).toBe(false)
+      expect(change.slugs).toEqual([])
+    }
+    // the last push describes the final model
+    const versions = changes.map((c) => c.change.version)
+    expect(versions).toEqual([...versions].sort((a, b) => a - b))
   })
 })
