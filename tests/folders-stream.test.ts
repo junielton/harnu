@@ -174,6 +174,42 @@ describe('S-2 folders:chunk (spec 2026-12-01-fast-cold-boot)', () => {
     expect(await getFleetFolders()).toEqual([])
   })
 
+  it('first chunk ranks slugs by transcript activity, not directory mtime', async () => {
+    // 22 idle fillers, so only 20 of the 24 slugs fit in the first chunk.
+    const cwds = await addMany(22)
+    const setAges = async (cwd: string, dirAgeSec: number, fileAgeSec: number): Promise<void> => {
+      const dir = join(root, slugOf(cwd))
+      const file = join(dir, `s-${slugOf(cwd)}.jsonl`)
+      const ft = new Date(Date.now() - fileAgeSec * 1000)
+      await fs.utimes(file, ft, ft)
+      const dt = new Date(Date.now() - dirAgeSec * 1000)
+      await fs.utimes(dir, dt, dt)
+    }
+    // Fillers: files as old as their directories (10 s .. 220 s), i.e. every filler is younger than B's file.
+    for (const [i, c] of cwds.entries()) await setAges(c, (i + 1) * 10, (i + 1) * 10)
+
+    // A: a long-running session. Its directory has not changed for a month, but a transcript was appended a minute ago.
+    const a = '/w/long-running'
+    await addSlug(a, 1)
+    await setAges(a, 30 * 86400, 60)
+    // B: a newer directory (it changed 5 s ago) whose transcripts are idle for a day.
+    const b = '/w/idle-but-new-dir'
+    await addSlug(b, 1)
+    await setAges(b, 5, 86400)
+
+    const chunks: FoldersChunk[] = []
+    // Hold the two oldest fillers (in the tail under either ranking) so the scan cannot end before chunk 1 is read.
+    for (const c of cwds.slice(20)) gatedSlugs.add(slugOf(c))
+    const run = openFoldersStream((c) => chunks.push(c))
+    await vi.waitFor(() => expect(chunks.length).toBeGreaterThanOrEqual(1), { timeout: 4000 })
+    const first = pathsOf(chunks[0])
+    expect(first).toContain(a) // most recent transcript activity wins over the directory's age
+    expect(first).not.toContain(b) // ...and a newer directory with idle transcripts does not
+    expect(first).toHaveLength(20)
+    release()
+    await run
+  })
+
   it('pinned slug encoding matches Claude directory names', async () => {
     // Shapes taken from real directory names under ~/.claude/projects (dot dirs, underscores, dots,
     // `.claude/worktrees`, spaces).
