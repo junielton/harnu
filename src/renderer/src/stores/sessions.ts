@@ -5263,6 +5263,9 @@ export const useSessionsStore = defineStore('sessions', () => {
     [Awaited<ReturnType<typeof window.api.userProjectsList>>, string[]]
   > | null = null
 
+  /** Work done applying streamed chunks: how many applies ran and the folders on screen after each (the sum is the re-render cost). */
+  const streamStats = { applies: 0, rowsApplied: 0 }
+
   async function applyFoldersChunk(chunk: { seq: number; folders: FolderEntry[] }): Promise<void> {
     streamUserState ??= Promise.all([
       window.api.userProjectsList(),
@@ -5281,6 +5284,8 @@ export const useSessionsStore = defineStore('sessions', () => {
       mergeFolders(chunk.folders, userProjects, hiddenPaths, adoptedGitByPath, gitListings())
     )
     foldersStreamed = true
+    streamStats.applies += 1
+    streamStats.rowsApplied += folders.value.length
     if (firstLoadInFlight)
       foldersStreaming.value = chunk.folders.length > 0 || folders.value.length > 0
   }
@@ -6453,6 +6458,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     foldersLoading,
     foldersScanFailed,
     foldersStreaming,
+    streamStats,
     retryFoldersScan,
     visibleFolders,
     boardBuckets,

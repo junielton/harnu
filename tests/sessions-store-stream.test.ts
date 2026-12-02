@@ -145,6 +145,56 @@ describe('sessions store — streamed folders (S-2)', () => {
     expect(store.foldersLoading).toBe(false)
   })
 
+  it('applying chunks costs the chunks, not the whole list each time', async () => {
+    // 24 chunks of 50 folders (1,200): re-rendering the whole accumulated list on every chunk is quadratic
+    // (15,000 folder-renders); applying only when the pending rows are a fair share of what is shown is linear.
+    const boot = installBoot()
+    const store = useSessionsStore()
+    const init = store.init()
+    await flushPromises()
+
+    const all: FolderEntry[] = []
+    for (let seq = 1; seq <= 24; seq++) {
+      const batch = Array.from({ length: 50 }, (_, k) => folder(`/w/f${seq}-${k}`, `s${seq}-${k}`))
+      all.push(...batch)
+      await boot.chunk(seq, batch)
+    }
+    expect(store.streamStats.applies).toBeLessThanOrEqual(10)
+    expect(store.streamStats.rowsApplied).toBeLessThanOrEqual(4 * 1200)
+    // The first screenful is never held back, and nothing applied is ever lost or moved.
+    expect(store.folders.length).toBeGreaterThanOrEqual(50)
+    const shown = paths(store)
+    expect(shown).toEqual(all.slice(0, shown.length).map((f) => f.path))
+
+    // Chunks not applied yet are not lost: the complete list at `done` has every folder, in the order shown.
+    boot.done(true)
+    boot.finish(all)
+    await init
+    expect(paths(store)).toEqual(all.map((f) => f.path))
+  })
+
+  it('a pending chunk is applied after the staleness window even when it is small', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const boot = installBoot()
+    const store = useSessionsStore()
+    const init = store.init()
+    await flushPromises()
+
+    const big = Array.from({ length: 400 }, (_, k) => folder(`/w/big${k}`, `b${k}`))
+    await boot.chunk(1, big)
+    expect(store.folders).toHaveLength(400) // a first chunk is always applied at once
+    await boot.chunk(2, [folder('/w/late', 'l1')]) // 1 of 400: held back...
+    expect(store.folders).toHaveLength(400)
+    await vi.advanceTimersByTimeAsync(2000) // ...but never longer than the staleness window
+    await flushPromises()
+    expect(store.folders).toHaveLength(401)
+
+    boot.done(true)
+    boot.finish([...big, folder('/w/late', 'l1')])
+    await init
+    expect(store.folders).toHaveLength(401)
+  })
+
   it('new session during streaming survives', async () => {
     const boot = installBoot()
     const store = useSessionsStore()
