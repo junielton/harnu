@@ -10,6 +10,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-01
+
+### Changed
+
+- Faster startup with many project folders: on launch, Harnu now reads only the first 64 KB of old transcripts whose project folder no longer exists, instead of every transcript in full. Titles, folders and your recent sessions look the same; the details of those old sessions are filled in quietly in the background, and only while you are not typing.
+
 ## 2026-11-25
 
 ### Changed
