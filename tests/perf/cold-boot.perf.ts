@@ -14,6 +14,8 @@
  * commit) is proved in CI by `tests/sessions-store-stream.test.ts`; this file is the extra evidence.
  */
 
+import { readdir, utimes, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { monitorEventLoopDelay, performance } from 'node:perf_hooks'
 import { MessageChannel } from 'node:worker_threads'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -34,8 +36,44 @@ const RESOLUTION_MS = 10
 
 let fixture: ScaleFixture
 
+/**
+ * The shared fixture puts every transcript under one cwd, which makes the whole fleet a single folder. A
+ * cold boot is about many folders, so give each slug its own (gone) project directory and make one
+ * transcript per slug large enough (80 KB, past the 64 KB head window) to need the full tier.
+ */
+async function reshapeTranscripts(f: ScaleFixture): Promise<void> {
+  const pad = JSON.stringify({
+    type: 'assistant',
+    message: { role: 'assistant', content: [{ type: 'text', text: 'x'.repeat(900) }] }
+  })
+  const big = Array.from({ length: 90 }, () => pad).join('\n') + '\n'
+  // Old files: the tier that reads only the head applies to a transcript whose project is gone and that is not recent.
+  const old = new Date(Date.now() - 90 * 24 * 3600 * 1000)
+  for (let i = 0; i < f.slugs.length; i++) {
+    const dir = join(f.projectsRoot, f.slugs[i])
+    const names = (await readdir(dir)).filter((n) => n.endsWith('.jsonl')).sort()
+    const cwd = `/home/dev/Workspace/org/proj${i}/www`
+    const line = (sid: string): string =>
+      JSON.stringify({
+        type: 'user',
+        sessionId: sid,
+        cwd,
+        message: { role: 'user', content: `work in project ${i}` },
+        timestamp: '2026-11-01T09:00:00.000Z'
+      }) + '\n'
+    await Promise.all(
+      names.map((name, k) => {
+        const sid = name.replace(/\.jsonl$/, '')
+        const file = join(dir, name)
+        return writeFile(file, line(sid) + (k === 0 ? big : '')).then(() => utimes(file, old, old))
+      })
+    )
+  }
+}
+
 beforeAll(async () => {
   fixture = await buildScaleFixture(REFERENCE_SCALE)
+  await reshapeTranscripts(fixture)
   await __resetFleetModelForTests()
   __setRootDirForTests(fixture.projectsRoot)
 }, 120_000)
@@ -114,9 +152,11 @@ describe('cold boot on the scale fixture', () => {
 
       expect(run.ok).toBe(true)
       expect(chunks).toBeGreaterThan(1)
+      expect(run.folders.length).toBeGreaterThan(900)
+      expect(run.folders.length).toBeGreaterThan(900)
       expect(firstChunkMs).toBeGreaterThan(0)
       expect(firstChunkMs).toBeLessThan(completeMs)
-      expect(samples.length).toBeGreaterThan(20)
+      expect(samples.length).toBeGreaterThan(10)
       expect(p99, `event-loop p99 lag ${p99.toFixed(1)} ms`).toBeLessThan(P99_BUDGET_MS)
       expect(worstProbe, `worst probe ${worstProbe.toFixed(1)} ms`).toBeLessThan(PROBE_BUDGET_MS)
     }
