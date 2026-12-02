@@ -1876,8 +1876,13 @@ export async function scanFolders(opts: ReadOptions = {}): Promise<FolderEntry[]
  * directly, without a full-scan opts round-trip through `scanFolders` itself
  * (which would recurse back into the model it's building).
  */
-export async function scanFoldersUncached(opts: ReadOptions): Promise<FolderEntry[]> {
-  return (await scanFoldersStreamed(opts)).folders
+export async function scanFoldersUncached(
+  opts: ReadOptions,
+  hooks: ScanStreamHooks = {}
+): Promise<FolderEntry[]> {
+  const scan = await scanFoldersStreamed(opts, hooks)
+  hooks.onDone?.(scan.ok)
+  return scan.folders
 }
 
 /** One batch of the boot stream (`folders:chunk`). */
@@ -1908,6 +1913,8 @@ export interface ScanStreamHooks {
   pinnedPaths?: string[]
   /** Called with each batch of folders once its git meta is probed, in order. Absent: one batch, no chunks. */
   onChunk?: (chunk: FoldersChunk) => void
+  /** Called with the scan's outcome (`false`: the root could not be read) by `scanFoldersUncached`. */
+  onDone?: (ok: boolean) => void
 }
 
 /**

@@ -95,7 +95,7 @@ const treeStatus = computed(
  * row"). While partial the drill view stays unmounted: a restored stack may name a node that has not
  * arrived, and a partial list must not be drilled into.
  */
-const partial = computed(() => sessions.foldersLoading && sessions.folders.length > 0)
+const partial = computed(() => sessions.foldersStreaming && sessions.folders.length > 0)
 const showFlatList = computed(
   () => !sessions.drillModeEnabled || (partial.value && sessions.drillStack.length > 0)
 )

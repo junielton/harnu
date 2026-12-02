@@ -4,7 +4,6 @@ import { join } from 'node:path'
 import {
   completeHeadSession,
   isSessionLive,
-  scanFoldersStreamed,
   scanFoldersUncached,
   setLiveSessionListener,
   __resetLiveSessionsForTests,
@@ -199,12 +198,14 @@ async function runBootScan(): Promise<FolderEntry[]> {
   scanStats.fullScans += 1
   bootChunks = []
   const pinnedPaths = await readPinnedPaths()
-  const scan = await scanFoldersStreamed(
+  // Through the `scanFoldersUncached` seam like every other scan; `ok` stays true if a stub never reports.
+  let ok = true
+  const folders = await scanFoldersUncached(
     { rootDir: rootDirOverride ?? undefined },
-    { pinnedPaths, onChunk: emitBootChunk }
+    { pinnedPaths, onChunk: emitBootChunk, onDone: (v) => (ok = v) }
   )
-  scanOk = scan.ok
-  const { sessions, gitByPath } = flattenFolders(scan.folders)
+  scanOk = ok
+  const { sessions, gitByPath } = flattenFolders(folders)
   state = replaceAllSessions(state, sessions, gitByPath)
   noteRefresh([], true)
   booted = true
@@ -375,12 +376,16 @@ async function drainRefresh(): Promise<void> {
       fullRescanWaiters = []
       try {
         scanStats.fullScans += 1
-        const scan = await scanFoldersStreamed({ rootDir: rootDirOverride ?? undefined })
-        scanOk = scan.ok
+        let ok = true
+        const folders = await scanFoldersUncached(
+          { rootDir: rootDirOverride ?? undefined },
+          { onDone: (v) => (ok = v) }
+        )
+        scanOk = ok
         // A scan that could not read the root says nothing about what is on disk: keep the model (an empty
         // list here would read as "every session is gone" to cleanup, the drain and the sidebar).
-        if (scan.ok) {
-          const { sessions, gitByPath } = flattenFolders(scan.folders)
+        if (ok) {
+          const { sessions, gitByPath } = flattenFolders(folders)
           state = replaceAllSessions(state, sessions, gitByPath)
           noteRefresh([], true)
         }

@@ -762,6 +762,8 @@ export const useSessionsStore = defineStore('sessions', () => {
   // S-2: the last full scan could not read the projects root (main sent `folders:done { ok: false }`).
   // The folders streamed so far stay, the strict reconcile is skipped, and the sidebar offers a retry.
   const foldersScanFailed = ref(false)
+  // S-2: at least one streamed chunk is on screen and the load has not ended (the "Loading folders…" row).
+  const foldersStreaming = ref(false)
   const selectedId = ref<string | null>(null)
 
   /**
@@ -5279,6 +5281,8 @@ export const useSessionsStore = defineStore('sessions', () => {
       mergeFolders(chunk.folders, userProjects, hiddenPaths, adoptedGitByPath, gitListings())
     )
     foldersStreamed = true
+    if (firstLoadInFlight)
+      foldersStreaming.value = chunk.folders.length > 0 || folders.value.length > 0
   }
 
   function onFoldersChunk(chunk: { seq: number; folders: FolderEntry[] }): void {
@@ -6120,6 +6124,7 @@ export const useSessionsStore = defineStore('sessions', () => {
       await chunkChain
     } finally {
       foldersLoading.value = false
+      foldersStreaming.value = false
       firstLoadInFlight = false
       streamUserState = null
     }
@@ -6447,6 +6452,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     folders,
     foldersLoading,
     foldersScanFailed,
+    foldersStreaming,
     retryFoldersScan,
     visibleFolders,
     boardBuckets,
