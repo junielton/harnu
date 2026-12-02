@@ -5575,8 +5575,7 @@ never a `window.confirm`, which freezes the extension). On save: a short `succes
 **Editor (`CodeEditor.vue`, `lib/code-editor/**`).** Edit mode of EVERY text file (not only
 `.md`) mounts one CodeMirror 6 view (MIT) wrapped as a plain `v-model` component, so the draft,
 dirty, save, stale-banner and draft-cache state stay in `MarkdownPane.vue` and only the
-surface changed. Plain text for now (languages are the next slice). It fills the pane under
-the header and owns its scroll; no inner chrome.
+surface changed. It fills the pane under the header and owns its scroll; no inner chrome.
 
 - **Surface and tokens.** `--font-mono` 12px / 1.6, `tab-size 2`, content padding
   `14px 16px`, `bg --color-bg`, text `--color-text-2`, caret `--color-accent`, selection
@@ -5584,6 +5583,30 @@ the header and owns its scroll; no inner chrome.
   matches `--color-warning-soft` (current one `--color-warning-line`). Every colour is a
   `var(--color-*)` read at paint time (`lib/code-editor/theme.ts`), so a theme switch recolours
   a live editor with no rebuild. No raw colour, no new token.
+- **Languages (S-2).** The language is picked from the file's extension by a pure table
+  (`languageForPath`): Markdown (`.md .markdown .mdx`), JavaScript (`.js .mjs .cjs`, `.jsx`),
+  TypeScript (`.ts .mts .cts`, `.tsx`), Vue, PHP, JSON (`.json .jsonc`), CSS, SCSS, HTML
+  (`.html .htm`), Python, SQL, YAML (`.yml .yaml`) and Rust. An unknown or missing extension
+  (`Makefile`, `.env`, `.txt`) is plain text with every editing key still working. Each language
+  is its own dynamic `import()`, so it is its own chunk and is fetched the first time a file of
+  that language opens; the initial renderer chunk carries only the table. Re-targeting the pane
+  at another file swaps the language without remounting, and a load that finishes after the pane
+  moved on is discarded. A `.vue` file colours `<template>`, `<script lang="ts">` and `<style>`
+  each in its own language, and a `.php` file colours its HTML and its PHP, because those
+  grammars nest the others. Colours come only from the `--color-syntax-*` tokens (§9 "Syntax
+  colours (code editor)"); there is no raw colour in the highlighter.
+- **Code files (D-2).** A code file is anything that is not prose (the same split as wrap:
+  everything but `.md .markdown .mdx .txt`, extensionless files included). Code files get a
+  gutter with **line numbers** (`--color-text-4` on `--color-bg`, no divider), a **fold gutter**
+  (▾ open, ▸ folded, `--color-text-4`, `--color-text` on hover; a folded range shows a
+  `--color-surface-2` placeholder), **auto-close** of brackets, quotes and, in HTML and Vue,
+  tags, bracket matching (`--color-accent-soft` with an `--color-accent-line` outline; a
+  mismatch uses `--color-red-soft` / `--color-red-line`) and indent on input. Prose files get
+  none of these. Fold keys follow VS Code: `Ctrl+Shift+[` fold, `Ctrl+Shift+]` unfold
+  (`⌘⌥[` / `⌘⌥]` on macOS), `Ctrl+Alt+[` / `Ctrl+Alt+]` fold / unfold all (not bound on
+  macOS), and `Backspace` deletes an auto-closed pair. None of these chords is a Harnu
+  shortcut (`⌘[` / `⌘]` are `nav.back` / `nav.forward`, a different chord), so the editor wins
+  them without touching the audit above.
 - **Wrap (D-1).** Prose files (`.md`, `.markdown`, `.mdx`, `.txt`) soft-wrap; code and every
   other extension scroll horizontally (`shouldWrap`).
 - **Search panel.** `Ctrl/⌘+F` opens CodeMirror's search and replace panel docked at the top of
@@ -15538,6 +15561,18 @@ codebase is a bug to fix.
   --red-soft: rgba(209, 113, 124, 0.1);
   --warning: #c08a3e;
 
+  /* syntax — code editor (§6 "Markdown pane" → Languages). Defined per theme, see
+     "Syntax colours (code editor)" below. Values shown are the default theme's. */
+  --color-syntax-comment: #8e867e;
+  --color-syntax-keyword: #a384a5;
+  --color-syntax-string: #7a9455;
+  --color-syntax-constant: #cf8e6a;
+  --color-syntax-function: #8090b4;
+  --color-syntax-type: #639c9f;
+  --color-syntax-property: #b7bfd6;
+  --color-syntax-tag: #d1717c;
+  --color-syntax-attribute: #ebb368;
+
   /* diff surfaces — Review pane (§6). The LINE backgrounds are the semantic
      soft tokens above; only the WORD-level marks are their own tokens. */
   --diff-add-word: rgba(122, 148, 85, 0.34);
@@ -15777,6 +15812,60 @@ and the `+`/`−` gutter glyph carry the signal, so the line tint never has to.
 They are **not** Tailwind-namespaced (no `bg-diff-add-word` utility exists) and
 are consumed only through the `.diff-*` helper classes in `main.css`, the same
 way `--term-ansi-*` is consumed only by `themeFromCss`.
+
+### Syntax colours (code editor)
+
+The file pane's editor colours code through **nine dedicated tokens**, `--color-syntax-*`,
+declared once in the base `:root` block (not `@theme`: Tailwind drops an `@theme` variable no
+utility class uses, and these are read only through `var()` in the editor) and **redefined in every
+`:root[data-theme='…']` block** of `themes.css` (a theme without them is a gap, enforced by `tests/code-editor-languages.test.ts`).
+They are read by `lib/code-editor/highlight.ts`, the only place that maps a language's token
+classes onto them; a component never writes a syntax colour.
+
+| Token                      | Colours                                                          |
+| -------------------------- | ---------------------------------------------------------------- |
+| `--color-syntax-comment`   | comments, doc comments, Markdown quotes, processing instructions |
+| `--color-syntax-keyword`   | keywords, modifiers, Markdown headings (**+ semibold**)          |
+| `--color-syntax-string`    | strings, regexps, attribute values, URLs, inline code            |
+| `--color-syntax-constant`  | numbers, booleans, `null`, escapes, units                        |
+| `--color-syntax-function`  | function and method names, Markdown links (**+ underline**)      |
+| `--color-syntax-type`      | type, class and namespace names                                  |
+| `--color-syntax-property`  | object keys and property names (JSON keys, CSS properties)       |
+| `--color-syntax-tag`       | HTML / Vue tag names and angle brackets                          |
+| `--color-syntax-attribute` | attribute names                                                  |
+
+Operators, punctuation and plain identifiers keep the editor's body colour
+(`--color-text-2`), for the reason `.t-pun` below gives: scaffolding with a hue of its own makes
+every line noisier. An `invalid` token uses the existing `--color-red`.
+
+**Why not the ANSI palette (ADR-0011).** The Review pane's diff still maps onto `--term-ansi-*`,
+unchanged. The editor does not, because the ANSI palette is tuned for a terminal and fails as
+text colour on the light themes: mapping keyword / string / constant / function / type / tag
+onto magenta / green / yellow / blue / cyan / red gives 2.2:1 to 3.7:1 against the background on
+`light`, `catppuccin-latte` and `gruvbox-light` (measured, WCAG relative luminance), and
+comments on `text-4` fall to 1.8:1 on `dracula`. Each syntax value below is picked from its
+theme's own hues and checked to at least **4.5:1** against that theme's `--color-bg`.
+
+| `data-theme`       | comment   | keyword   | string    | constant  | function  | type      | property  | tag       | attribute | min contrast |
+| ------------------ | --------- | --------- | --------- | --------- | --------- | --------- | --------- | --------- | --------- | ------------ |
+| `default-dark`     | `#8e867e` | `#a384a5` | `#7a9455` | `#cf8e6a` | `#8090b4` | `#639c9f` | `#b7bfd6` | `#d1717c` | `#ebb368` | 5.2          |
+| `light`            | `#71717a` | `#9333ea` | `#15803d` | `#c2410c` | `#2563eb` | `#0e7490` | `#0369a1` | `#dc2626` | `#a16207` | 4.6          |
+| `tokyo-night`      | `#7a83ac` | `#bb9af7` | `#9ece6a` | `#ff9e64` | `#7aa2f7` | `#2ac3de` | `#73daca` | `#f7768e` | `#e0af68` | 4.6          |
+| `dracula`          | `#8791c0` | `#ff79c6` | `#f1fa8c` | `#bd93f9` | `#50fa7b` | `#8be9fd` | `#d6acff` | `#ff6e6e` | `#ffb86c` | 4.6          |
+| `catppuccin-mocha` | `#8a8fa8` | `#cba6f7` | `#a6e3a1` | `#fab387` | `#89b4fa` | `#f9e2af` | `#94e2d5` | `#f38ba8` | `#f5c2e7` | 5.1          |
+| `catppuccin-latte` | `#646779` | `#8839ef` | `#2f7a1f` | `#b5470a` | `#1858d6` | `#8f5806` | `#0b7279` | `#d20f39` | `#b0407f` | 4.7          |
+| `one-dark`         | `#9097a4` | `#c678dd` | `#98c379` | `#d19a66` | `#61afef` | `#e5c07b` | `#56b6c2` | `#e8737d` | `#d19a66` | 4.8          |
+| `github-dark`      | `#8b949e` | `#ff7b72` | `#a5d6ff` | `#79c0ff` | `#d2a8ff` | `#ffa657` | `#79c0ff` | `#7ee787` | `#ffa657` | 6.2          |
+| `github-light`     | `#6e7781` | `#cf222e` | `#0a3069` | `#0550ae` | `#8250df` | `#953800` | `#0550ae` | `#116329` | `#953800` | 4.5          |
+| `gruvbox-dark`     | `#a89984` | `#ff6a56` | `#b8bb26` | `#d3869b` | `#8ec07c` | `#fabd2f` | `#83a598` | `#ff6a56` | `#fe8019` | 5.2          |
+| `gruvbox-light`    | `#6b5f55` | `#9d0006` | `#6a650a` | `#8f3f71` | `#386a4c` | `#8f5a0c` | `#076678` | `#9d0006` | `#af3a03` | 5.1          |
+| `nord`             | `#929cb2` | `#81a1c1` | `#a3be8c` | `#bf98b8` | `#88c0d0` | `#8fbcbb` | `#d8dee9` | `#81a1c1` | `#dc9680` | 4.5          |
+| `monospace`        | `#7a7a7a` | `#b4b4b4` | `#8faf8f` | `#bcb18f` | `#a0b2c8` | `#8fb0b0` | `#d0d0d0` | `#b08a8a` | `#a89aae` | 4.6          |
+
+**Extension themes** do not define these tokens (their 36-token contract predates them), so a
+theme installed from an extension inherits the default theme's syntax colours until the contract
+grows. That reads well on a dark extension theme and poorly on a light one; widening the
+contract is tracked separately.
 
 ### Syntax highlighting is the ANSI palette (ADR-0011)
 

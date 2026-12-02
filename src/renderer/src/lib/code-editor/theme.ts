@@ -25,6 +25,32 @@ export const codeEditorTheme = EditorView.theme({
     tabSize: '2'
   },
   '.cm-line': { padding: '0' },
+  // Gutter (code files only): line numbers and the fold marker share the editor surface, with no
+  // divider; the active line's number lifts to body text.
+  '.cm-gutters': {
+    backgroundColor: 'var(--color-bg)',
+    color: 'var(--color-text-4)',
+    border: 'none',
+    fontFamily: 'var(--font-mono)'
+  },
+  '.cm-lineNumbers .cm-gutterElement': { padding: '0 8px 0 14px', minWidth: '32px' },
+  '.cm-foldGutter .cm-gutterElement': { padding: '0 4px', cursor: 'pointer' },
+  '.cm-foldGutter .cm-gutterElement:hover': { color: 'var(--color-text)' },
+  '.cm-foldPlaceholder': {
+    backgroundColor: 'var(--color-surface-2)',
+    color: 'var(--color-text-3)',
+    border: '1px solid var(--color-border-2)',
+    borderRadius: 'var(--radius-sm)',
+    padding: '0 4px'
+  },
+  '&.cm-focused .cm-matchingBracket': {
+    backgroundColor: 'var(--color-accent-soft)',
+    outline: '1px solid var(--color-accent-line)'
+  },
+  '&.cm-focused .cm-nonmatchingBracket': {
+    backgroundColor: 'var(--color-red-soft)',
+    outline: '1px solid var(--color-red-line)'
+  },
   '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--color-accent)' },
   '.cm-cursor-secondary': { borderLeftColor: 'var(--color-accent)' },
   '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection':

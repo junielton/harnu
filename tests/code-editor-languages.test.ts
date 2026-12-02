@@ -2,6 +2,8 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import { EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { foldable } from '@codemirror/language'
 import {
   codeEditorExtensions,
@@ -124,7 +126,10 @@ describe('code editor languages (code-editor S-2)', () => {
       const { from, to } = view!.state.selection.main
       const handled = view!.state.facet(EditorView.inputHandler).some((h) => {
         return h(view!, from, to, text, () =>
-          view!.state.update({ changes: { from, to, insert: text } })
+          view!.state.update({
+            changes: { from, to, insert: text },
+            selection: { anchor: from + text.length }
+          })
         )
       })
       if (!handled)
@@ -158,7 +163,7 @@ describe('code editor languages (code-editor S-2)', () => {
     const { from, to } = view.state.selection.main
     const handled = view.state.facet(EditorView.inputHandler).some((h) => {
       return h(view!, from, to, '>', () =>
-        view!.state.update({ changes: { from, to, insert: '>' } })
+        view!.state.update({ changes: { from, to, insert: '>' }, selection: { anchor: from + 1 } })
       )
     })
     expect(handled).toBe(true)
@@ -201,5 +206,58 @@ describe('code editor languages (code-editor S-2)', () => {
     )
     // Ctrl+Shift+K deletes the line (S-1 keymap) with no language loaded.
     expect(view.state.doc.toString()).toBe('b\n')
+  })
+})
+
+/**
+ * AC-17: syntax colours are tokens, declared in design.md §9 and defined for every theme, and the
+ * highlight style reads only those tokens (no raw colour in the editor code).
+ */
+const SYNTAX_TOKENS = [
+  'comment',
+  'keyword',
+  'string',
+  'constant',
+  'function',
+  'type',
+  'property',
+  'tag',
+  'attribute'
+].map((n) => `--color-syntax-${n}`)
+
+const root = join(__dirname, '..')
+const THEMES_CSS = readFileSync(join(root, 'src/renderer/src/styles/themes.css'), 'utf8')
+const DESIGN_MD = readFileSync(join(root, 'design.md'), 'utf8')
+
+function themeBlocks(css: string): string[] {
+  const starts = [...css.matchAll(/(?:^:root|^:root\[data-theme='[^']+'\])\s*\{/gm)]
+  return starts.map((m, i) =>
+    css.slice(
+      m.index as number,
+      i + 1 < starts.length ? (starts[i + 1].index as number) : css.length
+    )
+  )
+}
+
+describe('code editor syntax tokens (code-editor S-2)', () => {
+  it('every theme defines every syntax token', () => {
+    const blocks = themeBlocks(THEMES_CSS)
+    expect(blocks).toHaveLength(13)
+    for (const token of SYNTAX_TOKENS) {
+      for (const block of blocks) expect(block, token).toContain(`${token}:`)
+    }
+  })
+
+  it('design.md §9 declares every syntax token', () => {
+    const section = DESIGN_MD.slice(DESIGN_MD.indexOf('## 9. Tokens (CSS)'))
+    for (const token of SYNTAX_TOKENS) expect(section, token).toContain(token)
+  })
+
+  it('the highlight style only reads syntax tokens and the red token', () => {
+    const source = readFileSync(join(root, 'src/renderer/src/lib/code-editor/highlight.ts'), 'utf8')
+    expect(source).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/)
+    for (const used of source.matchAll(/color\('([a-z]+)'\)/g)) {
+      expect(SYNTAX_TOKENS, used[1]).toContain(`--color-syntax-${used[1]}`)
+    }
   })
 })

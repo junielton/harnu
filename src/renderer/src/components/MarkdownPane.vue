@@ -839,6 +839,7 @@ watch(
       ref="editorEl"
       v-model="draft"
       :wrap="shouldWrap(activeFilePath)"
+      :file-path="activeFilePath"
       :editor-label="$t('markdownPane.editMode')"
       @keydown="onEditorKeydown"
     />
