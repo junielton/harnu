@@ -10,6 +10,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-01
+
+### Changed
+
+- Faster startup with many project folders: Harnu no longer runs a `git` check on folders that were deleted from disk, and the remaining checks no longer wait for the slowest one in their group.
+
 ## 2026-11-25
 
 ### Changed
