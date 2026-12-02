@@ -2558,22 +2558,25 @@ same state under it, in the same spinner / text anatomy and tokens
 operator keeps their place. Once folders load, the restored position resolves as
 before (T289). No new tokens.
 
-**Streaming row (cold boot) — fast-cold-boot S-2:** between "loading" (no folders
+**Streaming state (cold boot) — fast-cold-boot S-2:** between "loading" (no folders
 yet: the T180 spinner above) and "loaded" there is a third state. While main is
-still scanning (`sessions.foldersLoading`) and the first chunk of folders has
-landed (`folders.length > 0`), a single **streaming row** sits above the tree
-(outside the scroller, so it stays put while the list scrolls): `$t('sidebar.loading')`
-("Loading folders…", `--text-3` 11.5px) after a 12px `RefreshCw` (`stroke-width
-1.5`, `--color-accent`, `.anim-spin`). Anatomy: `flex items-center`, `gap 8px`,
-`padding 0 12px`, height = the folder-row height of the active density (26px
-comfortable, 23px compact, §4 "Row density"), so the icon and the label share one
-optical centre with the folder rows below. No count (D-5), no progress bar, no
-tokens beyond the ones named here, `role="status"`.
+still scanning (`sessions.foldersStreaming`) and the first chunk of folders has
+landed (`folders.length > 0`), the **header Rescan icon is the loading signal** (D-5,
+changed 2026-12-02 by the operator: there is no separate row). The existing
+`data-sidebar-rescan` button's `RefreshCw` gets `.anim-spin` (the same class `rescanning`
+uses), and the button's `title` and `aria-label` read `$t('sidebar.loading')`
+("Loading folders…") instead of the Rescan label; when the scan ends the icon stops and
+the label goes back to Rescan. A click or the Rescan shortcut while streaming does
+nothing (a second scan would restart the one running). One visually hidden
+`role="status"` element (`data-sidebar-status`, `sr-only`) says `$t('sidebar.loading')`
+while streaming and is empty after, so the state is still announced; no visible text, no
+count, no progress bar, no new tokens. While the filter is open the header buttons are
+hidden (T288), so the icon is not shown then; the status element still announces it.
 
 - The full-screen spinner shows only until the first non-empty chunk; an empty chunk changes nothing.
 - The onboarding never shows while the scan runs; it shows only when the scan ended
   with zero folders and did not fail.
-- The drill view is not mounted while the row shows: a restored drill stack may name a
+- The drill view is not mounted while streaming: a restored drill stack may name a
   folder that has not arrived, so the root list renders instead and the stack
   is resolved once the scan ends (T289 behaviour unchanged afterwards).
 - Chunks are applied in growing steps: at once while fewer than 100 folders are shown, then when the held-back folders are at least as many as the ones shown (at most 1.5 s late), so applying stays O(list) over a boot instead of O(list) per chunk. No new visual.
@@ -2586,7 +2589,7 @@ a 12px `TriangleAlert` (`--color-warning`, `stroke-width 1.5`), the label
 `$t('sidebar.scanFailed')` ("Couldn't read every folder", `--text-3` 11.5px, truncates)
 and a text button `$t('sidebar.scanRetry')` ("Retry", `--text-2` → `--text` on hover,
 `hover:bg-surface`, `rounded`, `padding 2px 6px`, 11.5px) that runs one full rescan.
-Same height and padding as the streaming row. The folders streamed so far stay, the
+One row at the height of a folder row of the active density (26px comfortable, 23px compact). The folders streamed so far stay, the
 onboarding does not show, and the static empty text is replaced by this row when no
 folder streamed. Voice: no trailing period, §8.
 

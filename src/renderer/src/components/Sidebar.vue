@@ -92,7 +92,7 @@ const treeStatus = computed(
 /**
  * S-2: folders are arriving in chunks — the first ones are on screen, the scan has not ended. A third
  * state between "loading" (no folders yet: the full-screen spinner) and "loaded" (design.md §6 "Streaming
- * row"). While partial the drill view stays unmounted: a restored stack may name a node that has not
+ * state"). While partial the drill view stays unmounted: a restored stack may name a node that has not
  * arrived, and a partial list must not be drilled into.
  */
 const partial = computed(() => sessions.foldersStreaming && sessions.folders.length > 0)
@@ -264,11 +264,19 @@ const { dragOver, onDragOver, onDragLeave, onDrop } = useFolderDrop()
               data-sidebar-rescan
               class="flex items-center justify-center rounded text-text-4 transition hover:bg-surface hover:text-text"
               style="width: 26px; height: 26px"
-              :title="keybindings.withChord($t('sidebar.menu.rescan'), 'sidebar.rescan')"
-              :aria-label="$t('sidebar.menu.rescan')"
+              :title="
+                partial
+                  ? $t('sidebar.loading')
+                  : keybindings.withChord($t('sidebar.menu.rescan'), 'sidebar.rescan')
+              "
+              :aria-label="partial ? $t('sidebar.loading') : $t('sidebar.menu.rescan')"
               @click="rescan()"
             >
-              <RefreshCw :size="14" :stroke-width="1.7" :class="rescanning ? 'anim-spin' : ''" />
+              <RefreshCw
+                :size="14"
+                :stroke-width="1.7"
+                :class="rescanning || partial ? 'anim-spin' : ''"
+              />
             </button>
             <button
               data-drill-toggle
@@ -377,21 +385,15 @@ const { dragOver, onDragOver, onDragLeave, onDrop } = useFolderDrop()
         </template>
       </header>
 
-      <!-- Streaming row (S-2): folders are arriving, the scan has not ended. One row above the zones,
-         no count (design.md §6 "Streaming row"). After a failed scan it becomes the retry row. -->
-      <div
-        v-if="partial"
-        data-sidebar-streaming
-        role="status"
-        class="flex shrink-0 items-center text-text-3"
-        style="gap: 8px; padding: 0 12px"
-        :style="statusRowStyle"
-      >
-        <RefreshCw :size="12" :stroke-width="1.5" class="shrink-0 text-accent anim-spin" />
-        <span class="truncate" style="font-size: 11.5px">{{ $t('sidebar.loading') }}</span>
+      <!-- Loading signal (S-2, D-5 changed): while folders stream, the header Rescan icon spins and is
+         labelled "Loading folders…"; there is no row. This visually hidden status element keeps the state
+         announced to screen readers (design.md §6 "Streaming state"). After a failed scan the retry row
+         below shows. -->
+      <div data-sidebar-status role="status" class="sr-only">
+        {{ partial ? $t('sidebar.loading') : '' }}
       </div>
       <div
-        v-else-if="sessions.foldersScanFailed"
+        v-if="sessions.foldersScanFailed"
         data-sidebar-scan-failed
         role="status"
         class="flex shrink-0 items-center text-text-3"

@@ -220,25 +220,73 @@ describe('Sidebar while folders stream in (S-2, AC-19)', () => {
     expect(sidebar.find('[data-sidebar-loading]').exists()).toBe(true)
     expect(app.find('onboarding-stub').exists()).toBe(false)
 
-    // The first non-empty chunk: the spinner is gone, folders show under one loading row.
+    // The first non-empty chunk: the spinner is gone, folders show, and the header Rescan icon
+    // is the loading signal (D-5, changed by the operator): spinning, labelled "Loading folders…".
     await stream.chunk([fold('/w/alpha', 's1'), fold('/w/beta', 's2')])
     expect(sidebar.find('[data-sidebar-loading]').exists()).toBe(false)
-    const row = sidebar.find('[data-sidebar-streaming]')
-    expect(row.exists()).toBe(true)
-    expect(row.text()).toBe(i18n.global.t('sidebar.loading'))
-    expect(row.text()).not.toMatch(/\d/) // D-5: no count
-    const html = sidebar.html()
-    expect(html.indexOf('data-sidebar-streaming')).toBeLessThan(html.indexOf('data-folder-path'))
+    expect(sidebar.find('[data-sidebar-streaming]').exists()).toBe(false) // no separate row any more
+    const rescan = sidebar.get('[data-sidebar-rescan]')
+    expect(rescan.get('svg').classes()).toContain('anim-spin')
+    expect(rescan.attributes('title')).toContain(i18n.global.t('sidebar.loading'))
+    expect(rescan.attributes('aria-label')).toBe(i18n.global.t('sidebar.loading'))
+    // One visually hidden status element announces it; no visible "Loading folders…" text.
+    const status = sidebar.get('[data-sidebar-status][role="status"]')
+    expect(status.text()).toBe(i18n.global.t('sidebar.loading'))
+    expect(status.classes()).toContain('sr-only')
     expect(sidebar.text()).not.toContain(i18n.global.t('sidebar.emptyShort'))
     expect(app.find('onboarding-stub').exists()).toBe(false)
 
-    // Done: the row goes away.
+    // Done: the icon stops and its label goes back to Rescan; the status element is empty.
     stream.done(true)
     stream.finish([fold('/w/alpha', 's1'), fold('/w/beta', 's2')])
     await boot
     await flushPromises()
-    expect(sidebar.find('[data-sidebar-streaming]').exists()).toBe(false)
+    const after = sidebar.get('[data-sidebar-rescan]')
+    expect(after.get('svg').classes()).not.toContain('anim-spin')
+    expect(after.attributes('title')).toContain(i18n.global.t('sidebar.menu.rescan'))
+    expect(after.attributes('aria-label')).toBe(i18n.global.t('sidebar.menu.rescan'))
+    expect(sidebar.get('[data-sidebar-status]').text()).toBe('')
     expect(app.find('onboarding-stub').exists()).toBe(false)
+  })
+
+  it('a click on the header icon while streaming does not start a second scan', async () => {
+    const stream = installStream()
+    const store = useSessionsStore()
+    sidebar = mount(Sidebar, { global: { plugins: [i18n] }, attachTo: document.body })
+    const boot = store.init()
+    await flushPromises()
+    await stream.chunk([fold('/w/alpha', 's1')])
+    const rescan = sidebar.get('[data-sidebar-rescan]')
+    await rescan.trigger('click')
+    await flushPromises()
+    expect(stream.rescan).not.toHaveBeenCalled()
+    expect(rescan.get('svg').classes()).toContain('anim-spin') // still the loading signal
+    stream.done(true)
+    stream.finish([fold('/w/alpha', 's1')])
+    await boot
+    await flushPromises()
+    // After the scan ends a click is a real Rescan again.
+    await sidebar.get('[data-sidebar-rescan]').trigger('click')
+    await flushPromises()
+    expect(stream.rescan).toHaveBeenCalledTimes(1)
+  })
+
+  it('with the filter open the header buttons are hidden, and the status element still announces loading', async () => {
+    const stream = installStream()
+    const store = useSessionsStore()
+    sidebar = mount(Sidebar, { global: { plugins: [i18n] }, attachTo: document.body })
+    const boot = store.init()
+    await flushPromises()
+    await stream.chunk([fold('/w/alpha', 's1')])
+    store.filterActive = true
+    await flushPromises()
+    expect(sidebar.find('[data-sidebar-rescan]').exists()).toBe(false)
+    expect(sidebar.find('[data-sidebar-streaming]').exists()).toBe(false)
+    expect(sidebar.get('[data-sidebar-status]').text()).toBe(i18n.global.t('sidebar.loading'))
+    store.filterActive = false
+    stream.done(true)
+    stream.finish([fold('/w/alpha', 's1')])
+    await boot
   })
 
   it('shows the onboarding only when done leaves zero folders', async () => {
@@ -269,7 +317,7 @@ describe('Sidebar while folders stream in (S-2, AC-19)', () => {
     await flushPromises()
     await stream.chunk([fold('/w/alpha', 's1')])
     expect(sidebar.find('[data-drill-view]').exists()).toBe(false)
-    expect(sidebar.find('[data-sidebar-streaming]').exists()).toBe(true)
+    expect(sidebar.get('[data-sidebar-rescan] svg').classes()).toContain('anim-spin')
     // The node arrives in a later chunk; the stack is still there.
     await stream.chunk([fold('/w/beta', 's2')])
     expect(store.drillStack).toEqual([{ kind: 'folder', path: '/w/beta' }])
@@ -278,7 +326,7 @@ describe('Sidebar while folders stream in (S-2, AC-19)', () => {
     await boot
     await flushPromises()
     expect(sidebar.find('[data-drill-view]').exists()).toBe(true)
-    expect(sidebar.find('[data-sidebar-streaming]').exists()).toBe(false)
+    expect(sidebar.get('[data-sidebar-rescan] svg').classes()).not.toContain('anim-spin')
   })
 
   it('offers a retry after a failed scan, and never the onboarding', async () => {
