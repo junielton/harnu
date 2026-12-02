@@ -24,7 +24,19 @@ Edit mode is a code editor with the keys you know from VS Code, for every text f
 | `Ctrl+Z` / `Ctrl+Y`                         | Undo and redo.                                                                        |
 | `Cmd/Ctrl+S`                                | Save.                                                                                 |
 
-Text you type goes to every cursor at once. `Tab` indents inside the editor, so use `F6` to move focus to the next pane. Markdown and `.txt` files wrap long lines; other files scroll sideways. On Linux your desktop may use `Ctrl+Alt+↓` / `↑` to switch workspaces; `Ctrl+Shift+↓` / `↑` does the same job in the editor. Syntax colors for code files are not in yet.
+Text you type goes to every cursor at once. `Tab` indents inside the editor, so use `F6` to move focus to the next pane. Markdown and `.txt` files wrap long lines; other files scroll sideways. On Linux your desktop may use `Ctrl+Alt+↓` / `↑` to switch workspaces; `Ctrl+Shift+↓` / `↑` does the same job in the editor.
+
+### Colors and code files
+
+The editor colors a file by its extension: Markdown, JavaScript and TypeScript (including JSX and TSX), Vue, PHP, JSON, CSS and SCSS, HTML, Python, SQL, YAML and Rust. A Vue file colors its template, script and style each in their own language, and a PHP file colors both the HTML and the PHP. Any other extension opens as plain text, and every editing key still works. The colors come from your theme and change with it.
+
+Code files (everything except Markdown and `.txt`) also show line numbers and a fold marker beside each block, and close brackets, quotes and tags for you:
+
+| Keys                         | What they do                                                         |
+| ---------------------------- | -------------------------------------------------------------------- |
+| `Ctrl+Shift+[` / `]`         | Fold or unfold the block at the cursor (`Cmd+Alt+[` / `]` on macOS). |
+| `Ctrl+Alt+[` / `]`           | Fold or unfold every block (not on macOS).                           |
+| `Backspace` on an empty pair | Deletes both characters of `()`, `[]`, `{}` or a pair of quotes.     |
 
 ## Today's note
 
