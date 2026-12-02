@@ -32,12 +32,14 @@ import {
   RefreshCw,
   Search,
   Settings,
+  TriangleAlert,
   X
 } from 'lucide-vue-next'
 import FolderDropOverlay from './ui/FolderDropOverlay.vue'
 import { useFolderDrop } from '../composables/useFolderDrop'
 import { useSidebarActions } from '../composables/useSidebarActions'
 import { macWindowControlsInset } from '../lib/platform'
+import { densityMetrics } from './sidebar-density'
 
 const sessions = useSessionsStore()
 const ui = useUiStore()
@@ -86,6 +88,21 @@ const treeStatus = computed(
     sessions.folders.length === 0 ||
     (sessions.visibleFolders.length === 0 && !!sessions.filterQuery.trim())
 )
+
+/**
+ * S-2: folders are arriving in chunks — the first ones are on screen, the scan has not ended. A third
+ * state between "loading" (no folders yet: the full-screen spinner) and "loaded" (design.md §6 "Streaming
+ * row"). While partial the drill view stays unmounted: a restored stack may name a node that has not
+ * arrived, and a partial list must not be drilled into.
+ */
+const partial = computed(() => sessions.foldersLoading && sessions.folders.length > 0)
+const showFlatList = computed(
+  () => !sessions.drillModeEnabled || (partial.value && sessions.drillStack.length > 0)
+)
+/** One row, at the height of a folder row, so the rows below do not shift when it goes away. */
+const statusRowStyle = computed(() => ({
+  height: `${densityMetrics(sessions.sidebarDensity).folderRowHeight}px`
+}))
 
 const filterInputRef = ref<HTMLInputElement | null>(null)
 const asideRef = ref<HTMLElement | null>(null)
@@ -360,11 +377,45 @@ const { dragOver, onDragOver, onDragLeave, onDrop } = useFolderDrop()
         </template>
       </header>
 
+      <!-- Streaming row (S-2): folders are arriving, the scan has not ended. One row above the zones,
+         no count (design.md §6 "Streaming row"). After a failed scan it becomes the retry row. -->
+      <div
+        v-if="partial"
+        data-sidebar-streaming
+        role="status"
+        class="flex shrink-0 items-center text-text-3"
+        style="gap: 8px; padding: 0 12px"
+        :style="statusRowStyle"
+      >
+        <RefreshCw :size="12" :stroke-width="1.5" class="shrink-0 text-accent anim-spin" />
+        <span class="truncate" style="font-size: 11.5px">{{ $t('sidebar.loading') }}</span>
+      </div>
+      <div
+        v-else-if="sessions.foldersScanFailed"
+        data-sidebar-scan-failed
+        role="status"
+        class="flex shrink-0 items-center text-text-3"
+        style="gap: 8px; padding: 0 12px"
+        :style="statusRowStyle"
+      >
+        <TriangleAlert :size="12" :stroke-width="1.5" class="shrink-0 text-warning" />
+        <span class="min-w-0 flex-1 truncate" style="font-size: 11.5px">{{
+          $t('sidebar.scanFailed')
+        }}</span>
+        <button
+          class="shrink-0 rounded text-text-2 transition hover:bg-surface hover:text-text"
+          style="padding: 2px 6px; font-size: 11.5px"
+          @click="sessions.retryFoldersScan()"
+        >
+          {{ $t('sidebar.scanRetry') }}
+        </button>
+      </div>
+
       <!-- Tree (folder view). In drill mode the drill view owns its own scroller so
          its Back row can sit ABOVE it (BUG-248); this wrapper then only mounts to
          host the loading / empty states while the root screen has nothing to show. -->
       <div
-        v-if="!sessions.drillModeEnabled || (treeStatus && sessions.drillStack.length === 0)"
+        v-if="showFlatList || (treeStatus && sessions.drillStack.length === 0)"
         class="scrollable flex-1 overflow-y-auto"
         style="padding: 6px 0"
       >
@@ -374,7 +425,7 @@ const { dragOver, onDragOver, onDragLeave, onDrop } = useFolderDrop()
             <div class="text-text-3" style="font-size: 11.5px">{{ $t('sidebar.loading') }}</div>
           </div>
         </template>
-        <template v-else-if="sessions.folders.length === 0">
+        <template v-else-if="sessions.folders.length === 0 && !sessions.foldersScanFailed">
           <div class="text-text-3" style="padding: 14px 12px; font-size: 11.5px; line-height: 1.5">
             {{ $t('sidebar.emptyShort') }}
           </div>
@@ -390,7 +441,7 @@ const { dragOver, onDragOver, onDragLeave, onDrop } = useFolderDrop()
            T182). No section header, no zone divider, no visual distinction
            between a pinned and a merely-active folder. Replaced by
            SidebarDrillView when drill-in mode is on (design.md §6). -->
-        <template v-if="!sessions.drillModeEnabled">
+        <template v-if="showFlatList">
           <template
             v-for="node in sessions.visibleFolders"
             :key="isGroup(node) ? node.key : node.path"
@@ -442,7 +493,11 @@ const { dragOver, onDragOver, onDragLeave, onDrop } = useFolderDrop()
         </template>
       </div>
       <SidebarDrillView
-        v-if="sessions.drillModeEnabled && !(treeStatus && sessions.drillStack.length === 0)"
+        v-if="
+          sessions.drillModeEnabled &&
+          !showFlatList &&
+          !(treeStatus && sessions.drillStack.length === 0)
+        "
       />
     </div>
 

@@ -182,8 +182,8 @@ describe('S-2 folders:chunk (spec 2026-12-01-fast-cold-boot)', () => {
       ['/home/u/.cache/harnu-bakeoff/judge-cwd', '-home-u--cache-harnu-bakeoff-judge-cwd'],
       ['/home/u/.claude/skills', '-home-u--claude-skills'],
       [
-        '/home/u/Workspace/btp/Scraper/.claude/worktrees/card-BUG-2',
-        '-home-u-Workspace-btp-Scraper--claude-worktrees-card-BUG-2'
+        '/home/u/Workspace/org/proj/.claude/worktrees/card-PROJ-231',
+        '-home-u-Workspace-org-proj--claude-worktrees-card-PROJ-231'
       ],
       ['/home/u/my_repo.v2', '-home-u-my-repo-v2'],
       ['/home/u/dir with space/x', '-home-u-dir-with-space-x']

@@ -2558,6 +2558,37 @@ same state under it, in the same spinner / text anatomy and tokens
 operator keeps their place. Once folders load, the restored position resolves as
 before (T289). No new tokens.
 
+**Streaming row (cold boot) — fast-cold-boot S-2:** between "loading" (no folders
+yet: the T180 spinner above) and "loaded" there is a third state. While main is
+still scanning (`sessions.foldersLoading`) and the first chunk of folders has
+landed (`folders.length > 0`), a single **streaming row** sits above the tree
+(outside the scroller, so it stays put while the list scrolls): `$t('sidebar.loading')`
+("Loading folders…", `--text-3` 11.5px) after a 12px `RefreshCw` (`stroke-width
+1.5`, `--color-accent`, `.anim-spin`). Anatomy: `flex items-center`, `gap 8px`,
+`padding 0 12px`, height = the folder-row height of the active density (26px
+comfortable, 23px compact, §4 "Row density"), so the icon and the label share one
+optical centre with the folder rows below. No count (D-5), no progress bar, no
+tokens beyond the ones named here, `role="status"`.
+
+- The full-screen spinner shows only until the first non-empty chunk; an empty chunk changes nothing.
+- The onboarding never shows while the scan runs; it shows only when the scan ended
+  with zero folders and did not fail.
+- The drill view is not mounted while the row shows: a restored drill stack may name a
+  folder that has not arrived, so the root list renders instead and the stack
+  is resolved once the scan ends (T289 behaviour unchanged afterwards).
+- Folders already shown never move or disappear while chunks arrive (additive commit);
+  only the closing reconcile drops folders that are gone.
+
+**Failed scan — retry row:** when main could not read `~/.claude/projects` (any
+read error but "does not exist"), the row becomes `data-sidebar-scan-failed`:
+a 12px `TriangleAlert` (`--color-warning`, `stroke-width 1.5`), the label
+`$t('sidebar.scanFailed')` ("Couldn't read every folder", `--text-3` 11.5px, truncates)
+and a text button `$t('sidebar.scanRetry')` ("Retry", `--text-2` → `--text` on hover,
+`hover:bg-surface`, `rounded`, `padding 2px 6px`, 11.5px) that runs one full rescan.
+Same height and padding as the streaming row. The folders streamed so far stay, the
+onboarding does not show, and the static empty text is replaced by this row when no
+folder streamed. Voice: no trailing period, §8.
+
 ### Repo-group header (sidebar)
 
 `RepoGroupHeader.vue` — the synthetic header for a **repo-group** (2+ visible

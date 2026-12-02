@@ -56,7 +56,7 @@ describe('Sidebar loading spinner (T180 — cold-boot initial folder scan)', () 
     expect(w.find('[data-sidebar-loading]').exists()).toBe(false)
   })
 
-  it('never shows the spinner once real folders are present, regardless of foldersLoading', async () => {
+  it('never shows the full-screen spinner once real folders are present, regardless of foldersLoading', async () => {
     ;(window as unknown as { api: unknown }).api = {
       foldersLoad: vi.fn(async () => [
         { path: '/repos/alpha', alias: 'alpha', gitBranch: '', sessions: [] }
@@ -72,8 +72,10 @@ describe('Sidebar loading spinner (T180 — cold-boot initial folder scan)', () 
 
     const w = mount(Sidebar, { global: { plugins: [i18n] } })
 
-    expect(w.text()).not.toContain(w.vm.$t('sidebar.loading'))
+    // S-2 (D-5): a scan still in flight with folders on screen is the one-line streaming row, not the
+    // full-screen spinner (AC-19).
     expect(w.find('[data-sidebar-loading]').exists()).toBe(false)
+    expect(w.find('[data-sidebar-streaming]').exists()).toBe(true)
   })
 })
 

@@ -38,6 +38,8 @@
     "emptyTitle": "No folders yet",
     "emptyHint": "Add your first folder to begin organizing sessions.",
     "emptyShort": "No folders added yet.",
+    "scanFailed": "Couldn't read every folder",
+    "scanRetry": "Retry",
     "loading": "Loading folders…",
     "dropHint": "Drop to add folder",
     "menu": {
