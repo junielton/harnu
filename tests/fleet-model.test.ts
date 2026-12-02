@@ -10,6 +10,7 @@ import {
   notifyWatcherReady,
   onFleetChanged,
   requestFullRescan,
+  openFoldersStream,
   type FleetChange,
   __fleetScanStatsForTests,
   __setRootDirForTests,
@@ -690,5 +691,69 @@ describe('fleet-model — head-only completion (S-1, AC-9)', () => {
     // the last push describes the final model
     const versions = changes.map((c) => c.change.version)
     expect(versions).toEqual([...versions].sort((a, b) => a - b))
+  })
+})
+
+describe('fleet-model — the boot stream never unseals the model (S-2 AC-12)', () => {
+  let root: string
+
+  beforeEach(async () => {
+    root = await fs.mkdtemp(join(tmpdir(), 'harnu-fleet-sealed-'))
+    await __resetFleetModelForTests()
+    __setRootDirForTests(root)
+    __setCompletionDepsForTests({ autoStart: false })
+  })
+
+  afterEach(async () => {
+    vi.restoreAllMocks()
+    await __resetFleetModelForTests()
+    await fs.rm(root, { recursive: true, force: true })
+  })
+
+  it('consumers wait for the sealed boot', async () => {
+    // 22 slugs: the first chunk (20 newest) leaves two slow ones behind it.
+    const slugs: string[] = []
+    for (let i = 1; i <= 22; i++) {
+      const slug = `-w-q${String(i).padStart(2, '0')}`
+      slugs.push(slug)
+      await fs.mkdir(join(root, slug), { recursive: true })
+      await fs.writeFile(
+        join(root, slug, 's.jsonl'),
+        userLine({ sessionId: `s${i}`, cwd: `/w/q${String(i).padStart(2, '0')}`, content: 'hi' }) +
+          '\n'
+      )
+      const t = new Date(Date.now() - i * 10_000)
+      await fs.utimes(join(root, slug), t, t)
+    }
+    let open!: () => void
+    const gate = new Promise<void>((r) => (open = r))
+    const real = fs.readdir.bind(fs)
+    vi.spyOn(fs, 'readdir').mockImplementation(((p: string, o?: unknown) => {
+      const name = String(p).split('/').pop() ?? ''
+      if (name === slugs[20] || name === slugs[21]) return gate.then(() => real(p, o as never))
+      return real(p, o as never)
+    }) as never)
+
+    const changes: FleetChange[] = []
+    const off = onFleetChanged((c) => changes.push(c))
+    const chunks: number[] = []
+    const stream = openFoldersStream((c) => chunks.push(c.seq))
+    await vi.waitFor(() => expect(chunks.length).toBeGreaterThanOrEqual(1), { timeout: 4000 })
+
+    // A main consumer (cleanup, the manifest drain, MCP) asks while a chunk is already out.
+    let consumer: FolderEntry[] | null = null
+    const asked = getFleetFolders().then((f) => (consumer = f))
+    await new Promise((r) => setTimeout(r, 80))
+    expect(consumer).toBeNull() // never a chunk, never a partial list
+    expect(changes).toEqual([]) // a chunk raises no fleet:changed
+
+    open()
+    const [sealed, seen] = await Promise.all([stream, asked])
+    off()
+    expect(seen).toBe(sealed.folders) // the one complete list
+    expect(seen).toHaveLength(22)
+    expect(__fleetScanStatsForTests().fullScans).toBe(1) // booted flipped once
+    expect(await getFleetFolders()).toBe(seen) // and stays the same reference
+    expect(changes).toEqual([]) // the first emitted change still follows the sealed boot
   })
 })

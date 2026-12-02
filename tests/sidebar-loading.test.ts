@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import { i18n } from '@renderer/i18n'
 import Sidebar from '../src/renderer/src/components/Sidebar.vue'
+import App from '../src/renderer/src/App.vue'
+import type { FolderEntry } from '../src/preload'
 import { useSessionsStore } from '../src/renderer/src/stores/sessions'
 
 function installWindow(): void {
@@ -72,5 +74,235 @@ describe('Sidebar loading spinner (T180 — cold-boot initial folder scan)', () 
 
     expect(w.text()).not.toContain(w.vm.$t('sidebar.loading'))
     expect(w.find('[data-sidebar-loading]').exists()).toBe(false)
+  })
+})
+
+// ---------------------------------------------------------------------------------------------
+// S-2 (fast cold boot): a third state between "loading" (no folders yet) and "loaded".
+// ---------------------------------------------------------------------------------------------
+
+function fold(path: string, id: string): FolderEntry {
+  const now = '2026-12-01T10:00:00.000Z'
+  return {
+    path,
+    alias: path.split('/').pop() ?? path,
+    gitBranch: '',
+    sessions: [
+      {
+        sessionId: id,
+        fullPath: `${path}/${id}.jsonl`,
+        fileMtime: 1,
+        firstPrompt: '',
+        summary: id,
+        messageCount: 1,
+        created: now,
+        modified: now,
+        gitBranch: '',
+        projectPath: path,
+        isSidechain: false,
+        status: 'idle',
+        agents: [],
+        resumable: true,
+        bridged: false
+      }
+    ]
+  } as unknown as FolderEntry
+}
+
+const APP_STUBS = Object.fromEntries(
+  [
+    'Sidebar',
+    'Topbar',
+    'StatusFooter',
+    'EmptyState',
+    'FolderView',
+    'CloudSessionPanel',
+    'Onboarding',
+    'TakeoverHost',
+    'InboxRail',
+    'HelperStack',
+    'TerminalPane',
+    'SessionPreview',
+    'FolderPreview',
+    'SessionMenu',
+    'FolderMenu',
+    'SidebarHiddenPopover',
+    'AddFolderDialog',
+    'SettingsDialog',
+    'ClaudeBootDialog',
+    'NewSessionDialog',
+    'RemoveWorktreeDialog',
+    'NewWorktreeDialog',
+    'NewFolderDialog',
+    'OpenSubfolderDialog',
+    'RenameFolderDialog',
+    'RenameRepoDialog',
+    'MemoryLocationDialog',
+    'CommandPalette',
+    'McpConfirmOverlay',
+    'ToastStack'
+  ].map((n) => [n, true])
+)
+
+function installStream(): {
+  chunk: (folders: FolderEntry[]) => Promise<void>
+  done: (ok: boolean) => void
+  finish: (disk: FolderEntry[]) => void
+  rescan: ReturnType<typeof vi.fn>
+} {
+  let chunkCb: ((p: { seq: number; folders: FolderEntry[] }) => void) | null = null
+  let doneCb: ((p: { ok: boolean }) => void) | null = null
+  const first = Promise.withResolvers<FolderEntry[]>()
+  let seq = 0
+  const rescan = vi.fn(async () => [fold('/w/alpha', 's1')])
+  const base: Record<string, unknown> = {
+    foldersLoad: vi.fn(async () => first.promise),
+    userProjectsList: vi.fn(async () => ({ projects: [], hiddenPaths: [] })),
+    orchestratorListArmed: vi.fn(async () => []),
+    getPathForFile: vi.fn(() => null),
+    claudeChangelogGet: vi.fn(async () => ({
+      releases: [],
+      lastReadVersion: '',
+      lastFetchedAt: 0
+    })),
+    helpersGet: vi.fn(async () => null),
+    rescan,
+    onFoldersChunk: (cb: typeof chunkCb) => ((chunkCb = cb), () => {}),
+    onFoldersDone: (cb: typeof doneCb) => ((doneCb = cb), () => {})
+  }
+  ;(window as unknown as { api: unknown }).api = new Proxy(base, {
+    get: (t, key: string) =>
+      key in t ? t[key] : key.startsWith('on') ? () => () => {} : vi.fn(async () => null)
+  })
+  return {
+    chunk: async (folders) => {
+      chunkCb?.({ seq: ++seq, folders })
+      await flushPromises()
+    },
+    done: (ok) => doneCb?.({ ok }),
+    finish: (d) => first.resolve(d),
+    rescan
+  }
+}
+
+describe('Sidebar while folders stream in (S-2, AC-19)', () => {
+  let sidebar: VueWrapper | null = null
+  let app: VueWrapper | null = null
+  beforeEach(() => {
+    i18n.global.locale.value = 'en'
+    localStorage.clear()
+    setActivePinia(createPinia())
+  })
+  afterEach(() => {
+    sidebar?.unmount()
+    app?.unmount()
+    sidebar = app = null
+    document.body.innerHTML = ''
+    delete (window as unknown as { api?: unknown }).api
+    localStorage.clear()
+  })
+
+  it('no onboarding while streaming', async () => {
+    const stream = installStream()
+    const store = useSessionsStore()
+    sidebar = mount(Sidebar, { global: { plugins: [i18n] }, attachTo: document.body })
+    app = mount(App, { attachTo: document.body, global: { plugins: [i18n], stubs: APP_STUBS } })
+    const boot = store.init()
+    await flushPromises()
+
+    // Nothing yet: the full-screen spinner, no row, no onboarding.
+    expect(sidebar.find('[data-sidebar-loading]').exists()).toBe(true)
+    expect(sidebar.find('[data-sidebar-streaming]').exists()).toBe(false)
+    expect(app.find('onboarding-stub').exists()).toBe(false)
+
+    // An empty chunk changes nothing: still the spinner, still no onboarding.
+    await stream.chunk([])
+    expect(sidebar.find('[data-sidebar-loading]').exists()).toBe(true)
+    expect(app.find('onboarding-stub').exists()).toBe(false)
+
+    // The first non-empty chunk: the spinner is gone, folders show under one loading row.
+    await stream.chunk([fold('/w/alpha', 's1'), fold('/w/beta', 's2')])
+    expect(sidebar.find('[data-sidebar-loading]').exists()).toBe(false)
+    const row = sidebar.find('[data-sidebar-streaming]')
+    expect(row.exists()).toBe(true)
+    expect(row.text()).toBe(i18n.global.t('sidebar.loading'))
+    expect(row.text()).not.toMatch(/\d/) // D-5: no count
+    const html = sidebar.html()
+    expect(html.indexOf('data-sidebar-streaming')).toBeLessThan(html.indexOf('data-folder-path'))
+    expect(sidebar.text()).not.toContain(i18n.global.t('sidebar.emptyShort'))
+    expect(app.find('onboarding-stub').exists()).toBe(false)
+
+    // Done: the row goes away.
+    stream.done(true)
+    stream.finish([fold('/w/alpha', 's1'), fold('/w/beta', 's2')])
+    await boot
+    await flushPromises()
+    expect(sidebar.find('[data-sidebar-streaming]').exists()).toBe(false)
+    expect(app.find('onboarding-stub').exists()).toBe(false)
+  })
+
+  it('shows the onboarding only when done leaves zero folders', async () => {
+    const stream = installStream()
+    const store = useSessionsStore()
+    app = mount(App, { attachTo: document.body, global: { plugins: [i18n], stubs: APP_STUBS } })
+    const boot = store.init()
+    await flushPromises()
+    await stream.chunk([])
+    expect(app.find('onboarding-stub').exists()).toBe(false)
+    stream.done(true)
+    stream.finish([])
+    await boot
+    await flushPromises()
+    expect(app.find('onboarding-stub').exists()).toBe(true)
+  })
+
+  it('does not mount the drill view while partial, and mounts it once loaded', async () => {
+    localStorage.setItem('om2tab.sidebarDrillDepth', '2')
+    localStorage.setItem(
+      'om2tab.sidebarDrillStack',
+      JSON.stringify([{ kind: 'folder', path: '/w/beta' }])
+    )
+    const stream = installStream()
+    const store = useSessionsStore()
+    sidebar = mount(Sidebar, { global: { plugins: [i18n] }, attachTo: document.body })
+    const boot = store.init()
+    await flushPromises()
+    await stream.chunk([fold('/w/alpha', 's1')])
+    expect(sidebar.find('[data-drill-view]').exists()).toBe(false)
+    expect(sidebar.find('[data-sidebar-streaming]').exists()).toBe(true)
+    // The node arrives in a later chunk; the stack is still there.
+    await stream.chunk([fold('/w/beta', 's2')])
+    expect(store.drillStack).toEqual([{ kind: 'folder', path: '/w/beta' }])
+    stream.done(true)
+    stream.finish([fold('/w/alpha', 's1'), fold('/w/beta', 's2')])
+    await boot
+    await flushPromises()
+    expect(sidebar.find('[data-drill-view]').exists()).toBe(true)
+    expect(sidebar.find('[data-sidebar-streaming]').exists()).toBe(false)
+  })
+
+  it('offers a retry after a failed scan, and never the onboarding', async () => {
+    const stream = installStream()
+    const store = useSessionsStore()
+    sidebar = mount(Sidebar, { global: { plugins: [i18n] }, attachTo: document.body })
+    app = mount(App, { attachTo: document.body, global: { plugins: [i18n], stubs: APP_STUBS } })
+    const boot = store.init()
+    await flushPromises()
+    stream.done(false)
+    stream.finish([])
+    await boot
+    await flushPromises()
+    // Zero streamed folders and a failed scan: not "Welcome", a retry.
+    expect(app.find('onboarding-stub').exists()).toBe(false)
+    const failed = sidebar.find('[data-sidebar-scan-failed]')
+    expect(failed.exists()).toBe(true)
+    expect(failed.text()).toContain(i18n.global.t('sidebar.scanFailed'))
+    const retry = failed.get('button')
+    expect(retry.text()).toBe(i18n.global.t('sidebar.scanRetry'))
+    await retry.trigger('click')
+    await flushPromises()
+    expect(stream.rescan).toHaveBeenCalledTimes(1)
+    expect(sidebar.find('[data-sidebar-scan-failed]').exists()).toBe(false)
+    expect(store.folders.map((f) => f.path)).toEqual(['/w/alpha'])
   })
 })

@@ -1935,6 +1935,42 @@ export async function scanFoldersUncached(opts: ReadOptions): Promise<FolderEntr
   return folders
 }
 
+/** One batch of the boot stream (`folders:chunk`). */
+export interface FoldersChunk {
+  seq: number
+  folders: FolderEntry[]
+}
+
+/** What a streamed scan resolves with: the complete list, and whether the scan read the root at all. */
+export interface StreamedScan {
+  folders: FolderEntry[]
+  ok: boolean
+}
+
+/** First chunk: the pinned folders plus this many newest slugs (D-4). */
+export const FIRST_CHUNK_SLUGS = 20
+/** Every later chunk holds this many slugs (D-4). */
+export const CHUNK_SLUGS = 50
+
+/** The directory name Claude Code gives a cwd: every non-alphanumeric character becomes `-`. */
+export function pathToSlug(_path: string): string {
+  return ''
+}
+
+export interface ScanStreamHooks {
+  /** Absolute folder paths the operator pinned: their slugs go first. */
+  pinnedPaths?: string[]
+  onChunk?: (chunk: FoldersChunk) => void
+}
+
+/** The scan behind `folders:load`: the same result as {@link scanFoldersUncached}, plus chunks as they finish. */
+export async function scanFoldersStreamed(
+  opts: ReadOptions,
+  _hooks: ScanStreamHooks = {}
+): Promise<StreamedScan> {
+  return { folders: await scanFoldersUncached(opts), ok: true }
+}
+
 /** Most-recent activity (ms) of a folder, for sidebar sort. */
 function folderActivity(f: FolderEntry): number {
   let max = 0

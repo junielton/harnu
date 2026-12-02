@@ -7,6 +7,7 @@ import {
   scanFoldersUncached,
   setLiveSessionListener,
   __resetLiveSessionsForTests,
+  type FoldersChunk,
   type ReadOptions,
   type SessionEntry
 } from './claude-reader'
@@ -121,6 +122,31 @@ export async function getFleetFolders(): Promise<FolderEntry[]> {
   } finally {
     bootScan = null
   }
+}
+
+/** The boot stream a `folders:load` sees: chunks (replayed, then live) and, at the end, the sealed list. */
+export interface FoldersStreamResult {
+  folders: FolderEntry[]
+  /** False when the scan could not read the projects root (anything but ENOENT). */
+  ok: boolean
+}
+
+/** Folder paths the operator pinned; their slugs scan first. Set once by `index.ts`. */
+export function setPinnedPathsProvider(_provider: (() => Promise<string[]>) | null): void {}
+
+/**
+ * Open the boot stream for one `folders:load`: calls `onChunk` for every chunk (the ones emitted so
+ * far first, then the live ones) and resolves with the sealed list once the boot scan ends.
+ */
+export async function openFoldersStream(
+  _onChunk: (chunk: FoldersChunk) => void
+): Promise<FoldersStreamResult> {
+  return { folders: await getFleetFolders(), ok: true }
+}
+
+/** Whether the last full scan could read the projects root. */
+export function lastScanOk(): boolean {
+  return true
 }
 
 async function runBootScan(): Promise<FolderEntry[]> {
