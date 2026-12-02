@@ -4,6 +4,15 @@ import { EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { codeEditorExtensions } from '../src/renderer/src/lib/code-editor'
 
+// jsdom has no layout engine: CodeMirror's measure pass reads Range rects, so give it empty ones.
+Range.prototype.getClientRects = (): DOMRectList =>
+  ({
+    length: 0,
+    item: () => null,
+    [Symbol.iterator]: [][Symbol.iterator]
+  }) as unknown as DOMRectList
+Range.prototype.getBoundingClientRect = (): DOMRect => new DOMRect()
+
 /**
  * Keymap contract for the VS Code-style editor core (code-editor S-1). Keys are driven
  * through real `keydown` events on the content DOM, so the test exercises the keymap the

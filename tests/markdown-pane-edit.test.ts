@@ -16,6 +16,15 @@ import {
   resetFocusRegionsForTests
 } from '../src/renderer/src/composables/useTerminalFocus'
 
+// jsdom has no layout engine: CodeMirror's measure pass reads Range rects, so give it empty ones.
+Range.prototype.getClientRects = (): DOMRectList =>
+  ({
+    length: 0,
+    item: () => null,
+    [Symbol.iterator]: [][Symbol.iterator]
+  }) as unknown as DOMRectList
+Range.prototype.getBoundingClientRect = (): DOMRect => new DOMRect()
+
 /**
  * Edit-mode contract for the T74 markdown pane (phase 2): the pane toggles
  * view⇄edit, tracks a dirty draft, saves EXPLICITLY through the confined
@@ -174,6 +183,24 @@ describe('MarkdownPane — view/edit toggle', () => {
     const w = mountPane()
     await settle()
     expect(w.find('.cm-editor').exists()).toBe(true)
+  })
+
+  it('Ctrl+S inside the editor saves through the pane (the editor does not swallow it)', async () => {
+    const w = mountPane()
+    await settle()
+    await w.get('button[aria-label="Edit"]').trigger('click')
+    setDoc(w, 'edited via ctrl+s')
+    await nextTick()
+    const ev = new KeyboardEvent('keydown', {
+      key: 's',
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true
+    })
+    cmView(w).contentDOM.dispatchEvent(ev)
+    await flushPromises()
+    expect(ev.defaultPrevented).toBe(true)
+    expect(markdownWrite).toHaveBeenCalledWith('/wt/doc.md', 'edited via ctrl+s')
   })
 
   it('does not write when there are no edits (Save is a no-op while clean)', async () => {
@@ -601,6 +628,7 @@ describe('MarkdownPane — edit request from a repeated note open (dedup hit)', 
     await settle()
     await w.get('button[aria-label="Edit"]').trigger('click')
     setDoc(w, 'hello, unsaved')
+    await nextTick()
     ;(document.activeElement as HTMLElement | null)?.blur()
     expect(isDraftDirty(PANE.id)).toBe(true)
 

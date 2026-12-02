@@ -218,6 +218,27 @@
       "body": "{folder} — aberto pelo agente"
     }
   },
+  "codeEditor": {
+    "search": {
+      "find": "Buscar",
+      "replace": "Substituir",
+      "next": "Próximo",
+      "previous": "Anterior",
+      "all": "Todos",
+      "matchCase": "Diferenciar maiúsculas",
+      "byWord": "Palavra inteira",
+      "regexp": "Regex",
+      "replaceOne": "Substituir",
+      "replaceAll": "Substituir tudo",
+      "close": "Fechar",
+      "currentMatch": "Ocorrência atual",
+      "onLine": "Na linha",
+      "replacedMatchOnLine": "Ocorrência substituída na linha $",
+      "replacedMatches": "$ ocorrências substituídas",
+      "goToLine": "Ir para a linha",
+      "go": "Ir"
+    }
+  },
   "markdownPane": {
     "label": "Painel markdown",
     "reload": "Recarregar arquivo",
