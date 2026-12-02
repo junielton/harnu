@@ -767,6 +767,15 @@ export function __setCompletionDepsForTests(deps: Partial<CompletionDeps> | null
   completionOverrides = deps ?? {}
 }
 
+/**
+ * Test-only: settle the live promotions alone, WITHOUT starting the completion job. A test that proves a live
+ * signal finishes a row must use this: `__flushCompletionForTests` finishes every head-only row, so it passes
+ * even when no live signal reaches the model.
+ */
+export async function __flushPromotionsForTests(): Promise<void> {
+  await Promise.all([...promotions])
+}
+
 /** Test-only: run the completion job to the end (starting it if it is not running) and settle live promotions. */
 export async function __flushCompletionForTests(): Promise<void> {
   await Promise.all([...promotions])

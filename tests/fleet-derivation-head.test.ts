@@ -52,7 +52,8 @@ import {
   __setRootDirForTests,
   __resetFleetModelForTests,
   __setCompletionDepsForTests,
-  __flushCompletionForTests
+  __flushCompletionForTests,
+  __flushPromotionsForTests
 } from '../src/main/fleet-model'
 import { handleToolCall } from '../src/main/mcp/server'
 import { WIRED_TOOLS } from '../src/main/mcp/tool-handlers'
@@ -89,7 +90,7 @@ const env = (sid: string): object => ({
 })
 
 /** An old, large transcript with a gone cwd whose tail says `working`. */
-async function oldWorkingSession(sid: string, slug = '-derivation'): Promise<string> {
+async function oldWorkingSession(sid: string, slug = '-derivation', ageDays = 30): Promise<string> {
   const dir = path.join(root, slug)
   await fs.mkdir(dir, { recursive: true })
   const lines = [
@@ -117,7 +118,7 @@ async function oldWorkingSession(sid: string, slug = '-derivation'): Promise<str
   ]
   const file = path.join(dir, `${sid}.jsonl`)
   await fs.writeFile(file, lines.join('\n') + '\n')
-  const old = new Date(Date.now() - 30 * DAY)
+  const old = new Date(Date.now() - ageDays * DAY)
   await fs.utimes(file, old, old)
   return file
 }
@@ -157,6 +158,83 @@ describe('a live session is promoted (AC-7)', () => {
     expect(row?.derivation).toBeUndefined()
     expect(row?.transcriptState).toBe('working')
     expect(__jsonlBytesReadForTests() - before).toBeGreaterThanOrEqual(size)
+  })
+})
+
+// stp-3 delta 2: the tests above also pass when no live signal reaches the model, because the completion job
+// they flush finishes every head-only row anyway. These two finish a row ONLY through the live signal: the job
+// is never started (first) or is parked at a gate while the signal arrives (second).
+describe('a live signal finishes the row by itself (AC-7, delta 2)', () => {
+  const SID_B = 'bbbb0000-0000-4000-8000-0000000000b1'
+  const SID_C = 'bbbb0000-0000-4000-8000-0000000000c1'
+
+  it('markSessionLive finishes a head-only row without the completion job', async () => {
+    await oldWorkingSession(SID, '-derivation-a', 30)
+    await oldWorkingSession(SID_B, '-derivation-b', 31)
+    const rows = (await getFleetFolders()).flatMap((f) => f.sessions)
+    expect(rows.every((s) => s.derivation === 'head')).toBe(true)
+
+    markSessionLive(SID)
+    await __flushPromotionsForTests() // promotions only: the completion job never runs
+
+    const after = (await getFleetFolders()).flatMap((f) => f.sessions)
+    const live = after.find((s) => s.sessionId === SID)
+    const other = after.find((s) => s.sessionId === SID_B)
+    expect(live?.derivation).toBeUndefined()
+    expect(live?.transcriptState).toBe('working')
+    // the signal is per session: a row nobody marked live is still head-only
+    expect(other?.derivation).toBe('head')
+    expect(other?.transcriptState).toBe('unknown')
+  })
+
+  it('a session that turns live while the completion job is running is finished by the signal', async () => {
+    // newest first: A, then B, then C (all gone cwd, 30+ days old)
+    const A = 'bbbb0000-0000-4000-8000-0000000000a1'
+    await oldWorkingSession(A, '-derivation-a', 30)
+    await oldWorkingSession(SID_B, '-derivation-b', 31)
+    await oldWorkingSession(SID_C, '-derivation-c', 32)
+    await getFleetFolders()
+
+    // Park the job after its first file, so B and C are still head-only while the signal arrives.
+    const started: string[] = []
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    let atGate!: () => void
+    const reachedGate = new Promise<void>((r) => (atGate = r))
+    let yields = 0
+    __setCompletionDepsForTests({
+      autoStart: false,
+      isQuiet: () => true,
+      waitMs: async () => {},
+      onStart: (s) => started.push(s.sessionId),
+      yieldTurn: async () => {
+        if (++yields === 1) {
+          atGate()
+          await gate
+        }
+      }
+    })
+    const job = __flushCompletionForTests()
+    await reachedGate
+    expect(started).toEqual([A]) // mid-run: one file done, the job is parked
+
+    try {
+      markSessionLive(SID_B) // a hook event / process sighting arrives mid-run
+      await __flushPromotionsForTests()
+
+      const mid = (await getFleetFolders()).flatMap((f) => f.sessions)
+      const b = mid.find((s) => s.sessionId === SID_B)
+      expect(b?.derivation).toBeUndefined() // finished by the signal, before the job reached it
+      expect(b?.transcriptState).toBe('working')
+      expect(started).toEqual([A])
+      expect(mid.find((s) => s.sessionId === SID_C)?.derivation).toBe('head') // not live: still waiting
+    } finally {
+      release() // never leave the job parked, even when an assertion above fails
+    }
+    await job
+    const end = (await getFleetFolders()).flatMap((f) => f.sessions)
+    expect(end.every((s) => s.derivation === undefined)).toBe(true) // the job finished the rest
+    expect(end.find((s) => s.sessionId === SID_C)?.transcriptState).toBe('working')
   })
 })
 
