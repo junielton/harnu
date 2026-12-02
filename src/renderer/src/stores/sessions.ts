@@ -5290,13 +5290,57 @@ export const useSessionsStore = defineStore('sessions', () => {
       foldersStreaming.value = chunk.folders.length > 0 || folders.value.length > 0
   }
 
-  function onFoldersChunk(chunk: { seq: number; folders: FolderEntry[] }): void {
+  // Applying a chunk re-renders the sidebar (every row reads the shared folder indexes), so its cost grows
+  // with the list on screen: one apply per chunk is quadratic over a boot (1,200 folders: 22 applies, a
+  // long task each, up to 0.5 s, 5 s in all). Small lists apply at once; past that, chunks wait until they
+  // are a fair share of what is shown (so applies are geometric: O(log n), total cost linear), and never
+  // longer than the staleness window.
+  const STREAM_IMMEDIATE_BELOW = 100
+  const STREAM_GROWTH_SHARE = 1
+  const STREAM_MAX_STALE_MS = 1500
+  let pendingFolders: FolderEntry[] = []
+  let queuedRows = 0
+  let pendingSeq = 0
+  let staleTimer: ReturnType<typeof setTimeout> | null = null
+
+  function flushPendingChunks(): void {
+    if (staleTimer !== null) clearTimeout(staleTimer)
+    staleTimer = null
+    if (pendingFolders.length === 0) return
+    const chunk = { seq: pendingSeq, folders: pendingFolders }
+    queuedRows += pendingFolders.length
+    pendingFolders = []
     chunkChain = chunkChain
       .then(() => applyFoldersChunk(chunk))
       .catch((err) => console.error('[sessions] folders:chunk commit failed', err))
+      .finally(() => {
+        queuedRows -= chunk.folders.length
+      })
+  }
+
+  /** The stream is over (`done`) or the load failed: the complete list supersedes anything still held back. */
+  function dropPendingChunks(): void {
+    if (staleTimer !== null) clearTimeout(staleTimer)
+    staleTimer = null
+    pendingFolders = []
+  }
+
+  function onFoldersChunk(chunk: { seq: number; folders: FolderEntry[] }): void {
+    pendingFolders.push(...chunk.folders)
+    pendingSeq = chunk.seq
+    const shown = folders.value.length + queuedRows
+    if (
+      shown < STREAM_IMMEDIATE_BELOW ||
+      pendingFolders.length >= Math.max(1, shown * STREAM_GROWTH_SHARE)
+    ) {
+      flushPendingChunks()
+    } else if (staleTimer === null) {
+      staleTimer = setTimeout(flushPendingChunks, STREAM_MAX_STALE_MS)
+    }
   }
 
   function onFoldersDone(done: { ok: boolean }): void {
+    dropPendingChunks()
     foldersScanFailed.value = done.ok === false
   }
 
@@ -6130,6 +6174,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     } finally {
       foldersLoading.value = false
       foldersStreaming.value = false
+      dropPendingChunks()
       firstLoadInFlight = false
       streamUserState = null
     }

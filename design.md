@@ -2576,6 +2576,7 @@ tokens beyond the ones named here, `role="status"`.
 - The drill view is not mounted while the row shows: a restored drill stack may name a
   folder that has not arrived, so the root list renders instead and the stack
   is resolved once the scan ends (T289 behaviour unchanged afterwards).
+- Chunks are applied in growing steps: at once while fewer than 100 folders are shown, then when the held-back folders are at least as many as the ones shown (at most 1.5 s late), so applying stays O(list) over a boot instead of O(list) per chunk. No new visual.
 - Folders already shown never move or disappear while chunks arrive (additive commit);
   only the closing reconcile drops folders that are gone.
 

@@ -17,7 +17,7 @@ sends your **pinned folders** and the **most recently active ones** first (about
 batches of fifty, and the sidebar fills in as they arrive.
 
 - While folders are still arriving, one line, **Loading folders…**, sits above the list. It has
-  no count. Folders already on the screen do not move or disappear while it fills in, and the
+  no count. Folders appear in growing steps (the first ones at once, then in larger batches) so Harnu stays responsive while a long list loads. Folders already on the screen do not move or disappear while it fills in, and the
   full-screen spinner only shows until the first folders arrive.
 - You can use the folders you already see straight away. A **New session** or a folder terminal
   you start while the line is still there stays in its folder when the list finishes.

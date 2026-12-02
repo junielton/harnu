@@ -517,7 +517,9 @@ const TAIL_RING_MAX = 800
  */
 const SCRAPE_CONCURRENCY = 8
 const realSetImmediate = setImmediate
+let scrapeYields = 0
 function nextLoopTurn(): Promise<void> {
+  scrapeYields += 1
   return new Promise<void>((resolve) => realSetImmediate(resolve))
 }
 let scrapeActive = 0
@@ -1209,6 +1211,11 @@ export function __resetHeaderCacheForTests(): void {
   scrapeMisses = 0
   jsonlBytesRead = 0
   fileOpens = 0
+  scrapeYields = 0
+}
+/** Event-loop turns the scrape took between files (S-2: the main process stays responsive during a scan). */
+export function __scrapeYieldsForTests(): number {
+  return scrapeYields
 }
 export function __scrapeMissesForTests(): number {
   return scrapeMisses
