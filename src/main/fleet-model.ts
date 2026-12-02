@@ -513,3 +513,15 @@ export async function __flushPendingRefreshForTests(): Promise<void> {
     await refreshInFlight
   }
 }
+
+// ---- S-1 stubs: replaced by the real completion job in the next commit --------------------------
+export interface CompletionDeps {
+  autoStart: boolean
+  now: () => number
+  isQuiet: () => boolean
+  waitMs: (ms: number) => Promise<void>
+  onStart: (session: import('./claude-reader').SessionEntry) => void
+  batchWindowMs: number
+}
+export function __setCompletionDepsForTests(_deps: Partial<CompletionDeps> | null): void {}
+export async function __flushCompletionForTests(): Promise<void> {}

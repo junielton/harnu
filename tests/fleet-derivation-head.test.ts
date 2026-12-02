@@ -93,13 +93,19 @@ async function oldWorkingSession(sid: string, slug = '-derivation'): Promise<str
   const dir = path.join(root, slug)
   await fs.mkdir(dir, { recursive: true })
   const lines = [
-    JSON.stringify({ ...env(sid), type: 'user', message: { role: 'user', content: 'first' } }),
+    JSON.stringify({
+      ...env(sid),
+      type: 'user',
+      uuid: `u-${sid}`,
+      message: { role: 'user', content: 'first' }
+    }),
     ...Array.from({ length: 80 }, () =>
       JSON.stringify({ type: 'attachment', sessionId: sid, pad: 'x'.repeat(1900) })
     ),
     JSON.stringify({
       ...env(sid),
       type: 'assistant',
+      uuid: `a-${sid}`,
       message: {
         role: 'assistant',
         model: 'm',

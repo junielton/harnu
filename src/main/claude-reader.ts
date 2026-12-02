@@ -179,6 +179,13 @@ export interface SessionEntry {
    * rename line is ignored (BUG-78).
    */
   agentName: string
+  /**
+   * `'head'` while only the first 64 KB of this transcript has been read (spec 2026-12-01-fast-cold-boot
+   * C-2): identity (`sessionId`, `projectPath`, `fullPath`, times, the SDK filter) is complete, but the
+   * derived fields (`transcriptState`, `awaySummary`, `stagnation`, `ctxPct`) carry their neutral defaults and
+   * are NOT evidence of anything. Absent on a fully scraped session.
+   */
+  derivation?: 'head'
 }
 
 /**
@@ -215,6 +222,8 @@ export interface ProjectEntry {
 export interface ReadOptions {
   /** Override `~/.claude/projects/` for testing. */
   rootDir?: string
+  /** Skip the tiering and fully scrape every transcript, as every scan did before S-1. Test seam. */
+  fullScrape?: boolean
   /** If set, only read these slugs (used by watcher incremental updates). */
   slugsFilter?: string[]
 }
@@ -1728,4 +1737,20 @@ function folderActivity(f: FolderEntry): number {
     if (candidate > max) max = candidate
   }
   return max
+}
+
+// ---- S-1 stubs: replaced by the real tiered scrape in the next commit --------------------------
+export function markSessionLive(_sessionId: string): void {}
+export function __headerCacheGenForTests(_absPath: string): number {
+  return -1
+}
+export function __scanGenerationForTests(): number {
+  return scanGeneration
+}
+export async function __readHeadForTests(_absPath: string): Promise<ScrapedHeader | null> {
+  return null
+}
+export async function __scrapeFullForTests(absPath: string): Promise<ScrapedHeader | null> {
+  const stat = await fs.stat(absPath)
+  return (await scrapeJsonlHeaderFresh(absPath, stat.size))?.header ?? null
 }
