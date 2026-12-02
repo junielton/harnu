@@ -5535,7 +5535,7 @@ the body swaps prose/text for an **`<img>`** inside the same scrolling container
   transparent PNG/SVG without inventing a checkerboard), `alt` = **file basename** (no
   i18n key — it's the file name, a technical noun);
 - header: the view⇄edit toggle and `save` **don't appear** (an image isn't editable —
-  the edit model is textarea/UTF-8); `reload` and `x` remain normal;
+  the edit model is UTF-8 text); `reload` and `x` remain normal;
 - no new token — reuses `--color-surface` and `--radius-sm` from §9.
 
 **Links (§3.5, reuses existing contracts).**
@@ -5558,9 +5558,8 @@ binaries — font, archive, executable), file too large, not found, read failure
 failure**). No new token.
 
 **Edit mode (phase 2).** The header toggle switches between **view** (read-only prose
-via `MarkdownRenderer`) and **edit** (a raw `<textarea>` — no heavy editor dependency;
-the scope decision was a textarea, `--font-mono` 12px/1.6, `padding 14px 16px`,
-`white-space: pre-wrap`, `bg --bg`, no border). **Explicit** save model (not autosave):
+via `MarkdownRenderer`) and **edit** (the CodeMirror 6 editor of `CodeEditor.vue`, see
+"Editor" below; it replaced the raw `<textarea>`). **Explicit** save model (not autosave):
 editing fills a `draft` buffer, the dirty dot lights up when `draft ≠ saved content`, and
 the operator saves via the `save` button **or ⌘/Ctrl-S** inside the editor. A deliberate
 choice — writing is the most sensitive surface; an explicit save with a visible dirty
@@ -5572,6 +5571,57 @@ silently discard them — they trigger a non-blocking toast (`markdownPane.unsav
 whose "Discard and continue" action proceeds (same pattern as the stale-session toast;
 never a `window.confirm`, which freezes the extension). On save: a short `success` toast
 (`markdownPane.saved`); on refusal: a `danger` toast localized by the code.
+
+**Editor (`CodeEditor.vue`, `lib/code-editor/**`).** Edit mode of EVERY text file (not only
+`.md`) mounts one CodeMirror 6 view (MIT) wrapped as a plain `v-model` component, so the draft,
+dirty, save, stale-banner and draft-cache state stay in `MarkdownPane.vue` and only the
+surface changed. Plain text for now (languages are the next slice). It fills the pane under
+the header and owns its scroll; no inner chrome.
+
+- **Surface and tokens.** `--font-mono` 12px / 1.6, `tab-size 2`, content padding
+  `14px 16px`, `bg --color-bg`, text `--color-text-2`, caret `--color-accent`, selection
+  `--color-accent-line`, other occurrences of the selection `--color-accent-soft`, search
+  matches `--color-warning-soft` (current one `--color-warning-line`). Every colour is a
+  `var(--color-*)` read at paint time (`lib/code-editor/theme.ts`), so a theme switch recolours
+  a live editor with no rebuild. No raw colour, no new token.
+- **Wrap (D-1).** Prose files (`.md`, `.markdown`, `.mdx`, `.txt`) soft-wrap; code and every
+  other extension scroll horizontally (`shouldWrap`).
+- **Search panel.** `Ctrl/⌘+F` opens CodeMirror's search and replace panel docked at the top of
+  the editor: find field, next / previous / all, `Match case`, `Regex`, `Whole word`, replace
+  field, `Replace`, `Replace all`, and a close `×` (`aria-label` `Close`). Surface
+  `--color-surface`, bottom border `--color-border`, fields `--color-bg` with a
+  `--color-border-2` border that turns `--color-accent-line` on focus, buttons
+  `--color-surface-2`. Labels come from `codeEditor.search.*` in `en.json` and `pt-BR.json`.
+- **Keymap (VS Code).** Multiple cursors: `Ctrl+Shift+↓/↑` and `Ctrl+Alt+↓/↑` (`⌘⌥↓/↑` on
+  macOS) add a cursor on the line below / above at the same column; `Alt+click` (or
+  `Ctrl+click`) adds one; `Alt+drag` draws a rectangular selection; `Esc` collapses to one
+  cursor. `Ctrl+D` selects the next occurrence, `Ctrl+Shift+L` all occurrences. `Alt+↑/↓`
+  moves the line, `Shift+Alt+↑/↓` copies it, `Ctrl+Shift+K` deletes it, `Tab` / `Shift+Tab`
+  indent / outdent. Undo and redo are `Ctrl+Z` / `Ctrl+Y` (`Ctrl+Shift+Z`).
+- **Who wins a shared key (D-3).** With the editor focused it wins the editing keys; Harnu
+  keeps the pane and app keys. `Ctrl/⌘+S` is NOT bound in the editor: it bubbles to the pane,
+  which saves. Mechanics: a shielded Harnu chord is taken in the window capture phase before
+  the editor sees it; a `keysGuard: notInTextEntry` binding yields to a focused editor
+  (`contenteditable`); every other Harnu chord is a modifier chord CodeMirror does not bind.
+
+Shortcut audit (every default chord of `keybindings-core.ts` against the editor keymap on
+Windows/Linux and macOS; only the rows where the two meet are listed, every other Harnu
+chord has no CodeMirror binding and keeps working in the editor):
+
+| Key                                                                                                           | Harnu action                                       | CodeMirror action                        | Wins with the editor focused                                                  |
+| ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- | ---------------------------------------- | ----------------------------------------------------------------------------- |
+| `Ctrl/⌘+Enter`                                                                                                | `session.openToSide` (guarded `notInTextEntry`)    | insert blank line below                  | Editor (the guard yields to a text entry)                                     |
+| `Enter`, `↑ ↓ ← →`                                                                                            | `sidebar.cursor.*` (sidebar scope, guarded)        | newline, caret moves                     | Editor (guarded, and a different scope)                                       |
+| `Esc`                                                                                                         | `view.closeTakeover` (leaves Esc in a text field)  | collapse cursors, close the search panel | Editor; with nothing to collapse or close the key falls through               |
+| `Alt+←` / `Alt+→` (`⌘[ / ⌘]`)                                                                                 | `nav.back` / `nav.forward` (shielded, menu-backed) | move by syntax node (`Alt+←/→`, non-Mac) | Harnu (the shield takes the chord in capture); `Ctrl+←/→` still jumps by word |
+| `F6` / `Shift+F6`                                                                                             | `pane.focusNext` / `pane.focusPrev` (shielded)     | none                                     | Harnu — also the way out of the editor, because `Tab` indents                 |
+| `Ctrl/⌘+S`                                                                                                    | pane Save                                          | none (deliberately unbound)              | Pane                                                                          |
+| `Ctrl+Shift+K`, `Ctrl+D`, `Ctrl+Shift+L`, `Ctrl+Alt+↑/↓`, `Ctrl+Shift+↑/↓`, `Alt+↑/↓`, `Shift+Alt+↑/↓`, `Tab` | none                                               | the VS Code editing keys above           | Editor (no Harnu chord uses them)                                             |
+
+Native menu accelerators (`Ctrl+N`, `Ctrl+K`, `Ctrl+B`, `Ctrl+O`, `Ctrl+R`, `Ctrl+W`,
+`Ctrl+,`, `Ctrl+Alt+B/N/S/K`) are modifier chords the editor leaves unhandled, so Electron
+still runs them. `Ctrl+Alt+↑/↓` may be taken by the desktop (workspace switch on some Linux
+desktops); `Ctrl+Shift+↑/↓` is the alias that always reaches the editor.
 
 **Confined write (write IPC).** `markdown:write` mirrors the read (§3.4): the same known
 folders (`markdownKnownRoots`), the same size cap, reusing `checkMarkdownReadAllowed`.
