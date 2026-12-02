@@ -1,5 +1,5 @@
 import { homedir } from 'node:os'
-import { basename, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { promises as fs, createReadStream, existsSync, type Dirent, type Stats } from 'node:fs'
 import type { FileHandle } from 'node:fs/promises'
 import { createInterface } from 'node:readline'
@@ -835,6 +835,53 @@ async function scrapeJsonlHeaderFresh(
 }
 
 /**
+ * A head read is enough when it carries the identity the tier decision and the SDK filter need: a cwd, a
+ * sessionId, and either the `entrypoint` or a first user/assistant line (older transcripts have no
+ * `entrypoint`). Bridge-session headers can run past the window; those escalate to a full scrape.
+ */
+function headAccepted(h: ScrapedHeader): boolean {
+  return h.cwd !== '' && h.sessionId !== '' && (h.entrypoint !== '' || h.turnCount > 0)
+}
+
+/** What a tiered scrape produced: the header, its fold when complete, and whether it is the full derivation. */
+interface TieredScrape {
+  header: ScrapedHeader
+  fold: HeaderFold | null
+  complete: boolean
+}
+
+/**
+ * The head tier (S-1, spec 2026-12-01-fast-cold-boot C-4): ONE chunk-sized `read()` through the same fold a full
+ * scrape runs (`newFold` + `readInto`, its head fields from `foldHead`), no parser of its own. When the window
+ * covers the whole file, or is not enough to identify the session, or the session's cwd exists (`promote`), the
+ * SAME fold is carried on to the end exactly as an append would — so the result is bit-identical to a fresh
+ * full scrape and no byte is read twice. Otherwise the result stays head-only: neutral derived fields.
+ * Never throws — null on any I/O error.
+ */
+async function scrapeJsonlHead(
+  absPath: string,
+  size: number,
+  promote: (header: ScrapedHeader) => boolean
+): Promise<TieredScrape | null> {
+  let fh: FileHandle | null = null
+  try {
+    fh = await fs.open(absPath, 'r')
+    fileOpens += 1
+    const fold = newFold()
+    await readInto(fh, fold, Math.min(size, SCRAPE_CHUNK_BYTES))
+    if (fold.pos < size && headAccepted(fold.header) && !promote(fold.header)) {
+      return { header: { ...fold.header }, fold: null, complete: false }
+    }
+    await advanceFold(fh, fold, size)
+    return { header: await finalizeFold(fh, fold), fold, complete: true }
+  } catch {
+    return null
+  } finally {
+    if (fh) await fh.close().catch(() => undefined)
+  }
+}
+
+/**
  * Continue a fold over the bytes appended since it last ran (`[fold.pos,
  * size)`). Mutates the fold. Never throws — returns null on I/O error, after
  * which the fold must be discarded.
@@ -976,6 +1023,12 @@ interface CachedHeader {
   ino: number
   /** Retained fold for incremental appends; null once evicted (see below). */
   fold: HeaderFold | null
+  /**
+   * `false` for a head-only entry (S-1): only the first {@link SCRAPE_CHUNK_BYTES} were read, so the derived
+   * fields hold their neutral defaults. An entry only ever upgrades (head → full), never the reverse, and a
+   * head-only entry never carries a fold.
+   */
+  complete: boolean
 }
 const headerCache = new Map<string, CachedHeader>()
 let scanGeneration = 0
@@ -1023,18 +1076,27 @@ function dropFold(absPath: string, entry: CachedHeader): void {
  * appended bytes into one retained fold twice, so scrapes of a path run one at
  * a time.
  */
-const scrapesInFlight = new Map<string, Promise<ScrapedHeader | null>>()
+const scrapesInFlight = new Map<string, Promise<TieredScrape | null>>()
+
+/**
+ * The head tier of one scan: `promote` says whether a head-only header's session belongs in the full tier
+ * after all (its cwd exists, or it is known live). Absent = the full tier (today's path, unchanged).
+ */
+interface HeadTier {
+  promote: (header: ScrapedHeader) => boolean
+}
 
 /** Scrape a header, reusing the cached parse while `(mtimeMs, size)` are unchanged. */
 async function scrapeJsonlHeaderCached(
   absPath: string,
   stat: Stats,
-  gen: number
-): Promise<ScrapedHeader | null> {
+  gen: number,
+  tier?: HeadTier
+): Promise<TieredScrape | null> {
   for (let p = scrapesInFlight.get(absPath); p; p = scrapesInFlight.get(absPath)) {
     await p.catch(() => null)
   }
-  const run = scrapeJsonlHeaderCachedSerial(absPath, stat, gen)
+  const run = scrapeJsonlHeaderCachedSerial(absPath, stat, gen, tier)
   scrapesInFlight.set(absPath, run)
   try {
     return await run
@@ -1043,15 +1105,34 @@ async function scrapeJsonlHeaderCached(
   }
 }
 
+/**
+ * Whether a cached entry answers this request: a complete entry always does; a head-only one only for a head
+ * request whose session has not been promoted since (cwd now exists, or it became known live).
+ */
+function cacheEntryServes(entry: CachedHeader, tier: HeadTier | undefined): boolean {
+  return entry.complete || (tier !== undefined && !tier.promote(entry.header))
+}
+
 async function scrapeJsonlHeaderCachedSerial(
   absPath: string,
   stat: Stats,
-  gen: number
-): Promise<ScrapedHeader | null> {
+  gen: number,
+  tier?: HeadTier
+): Promise<TieredScrape | null> {
   const cached = headerCache.get(absPath)
-  if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
-    cached.gen = gen
-    return cached.header
+  const served = (c: CachedHeader): TieredScrape => ({
+    header: c.header,
+    fold: c.fold,
+    complete: c.complete
+  })
+  if (
+    cached &&
+    cached.mtimeMs === stat.mtimeMs &&
+    cached.size === stat.size &&
+    cacheEntryServes(cached, tier)
+  ) {
+    cached.gen = Math.max(cached.gen, gen)
+    return served(cached)
   }
   // A stat taken before an earlier scrape of this path (one this call waited
   // behind) advanced the cache: same file, strictly older observation. Reuse
@@ -1060,10 +1141,11 @@ async function scrapeJsonlHeaderCachedSerial(
     cached &&
     cached.ino === stat.ino &&
     stat.mtimeMs < cached.mtimeMs &&
-    stat.size <= cached.size
+    stat.size <= cached.size &&
+    cacheEntryServes(cached, tier)
   ) {
-    cached.gen = gen
-    return cached.header
+    cached.gen = Math.max(cached.gen, gen)
+    return served(cached)
   }
   scrapeMisses += 1
   if (cached?.fold) {
@@ -1073,16 +1155,20 @@ async function scrapeJsonlHeaderCachedSerial(
       if (header) {
         cached.mtimeMs = stat.mtimeMs
         cached.size = stat.size
-        cached.gen = gen
+        cached.gen = Math.max(cached.gen, gen)
         cached.header = header
         retainFold(absPath, cached)
-        return header
+        return { header, fold, complete: true }
       }
     }
     // Rewritten, shrunk, touched, or the append read failed: start over.
     dropFold(absPath, cached)
   }
-  const fresh = await scrapeJsonlHeaderFresh(absPath, stat.size)
+  const fresh: TieredScrape | null = tier
+    ? await scrapeJsonlHead(absPath, stat.size, tier.promote)
+    : await scrapeJsonlHeaderFresh(absPath, stat.size).then((r) =>
+        r ? { header: r.header, fold: r.fold, complete: true } : null
+      )
   if (!fresh) return null
   const entry: CachedHeader = {
     mtimeMs: stat.mtimeMs,
@@ -1090,11 +1176,12 @@ async function scrapeJsonlHeaderCachedSerial(
     gen,
     header: fresh.header,
     ino: stat.ino,
-    fold: fresh.fold
+    fold: fresh.fold,
+    complete: fresh.complete
   }
   headerCache.set(absPath, entry)
-  retainFold(absPath, entry)
-  return fresh.header
+  if (fresh.fold) retainFold(absPath, entry)
+  return fresh
 }
 
 /** Drop cache entries not touched by the `gen` scan (deleted/indexed-away files). */
@@ -1126,13 +1213,138 @@ export function __scrapeHeaderWithStatForTests(
   absPath: string,
   stat: Stats
 ): Promise<ScrapedHeader | null> {
-  return scrapeJsonlHeaderCached(absPath, stat, scanGeneration)
+  return scrapeJsonlHeaderCached(absPath, stat, scanGeneration).then((r) => r?.header ?? null)
+}
+/** Test hook: the generation stamp of a cached header, `-1` when the path is not cached. */
+export function __headerCacheGenForTests(absPath: string): number {
+  return headerCache.get(absPath)?.gen ?? -1
+}
+/** Test hook: the generation of the newest scan (what a completion result is stamped with). */
+export function __scanGenerationForTests(): number {
+  return scanGeneration
+}
+/** Test hook: the header a head read alone yields (the shared fold over `[0, 64 KB)`, never promoted). */
+export async function __readHeadForTests(absPath: string): Promise<ScrapedHeader | null> {
+  const stat = await fs.stat(absPath)
+  return (await scrapeJsonlHead(absPath, stat.size, () => false))?.header ?? null
+}
+/** Test hook: the header a full scrape yields. */
+export async function __scrapeFullForTests(absPath: string): Promise<ScrapedHeader | null> {
+  const stat = await fs.stat(absPath)
+  return (await scrapeJsonlHeaderFresh(absPath, stat.size))?.header ?? null
 }
 export function __jsonlBytesReadForTests(): number {
   return jsonlBytesRead
 }
 export function __fileOpensForTests(): number {
   return fileOpens
+}
+
+/**
+ * A transcript last written within this window is always fully scraped (spec 2026-12-01-fast-cold-boot D-3):
+ * it is the part of `~/.claude/projects` the operator is plausibly looking at.
+ */
+export const FULL_TIER_RECENT_MS = 7 * 24 * 60 * 60 * 1000
+
+/**
+ * Session ids Harnu knows to be live (an open PTY, a hook event, a `claude` process the monitor sees). A live
+ * session is always in the full tier whatever its cwd or age (C-5), and is promoted the moment it is marked.
+ * Grows by one id per session that was ever live this run; never shrinks — a cache entry only upgrades.
+ */
+const liveSessionIds = new Set<string>()
+let liveListener: ((sessionId: string) => void) | null = null
+
+/** Mark a session live: promote it to the full tier now and on every later scan. Idempotent and cheap. */
+export function markSessionLive(sessionId: string): void {
+  if (!sessionId || sessionId.startsWith('synthetic-') || liveSessionIds.has(sessionId)) return
+  liveSessionIds.add(sessionId)
+  liveListener?.(sessionId)
+}
+
+/** The fleet model subscribes here to finish a head-only row the instant its session turns live. */
+export function setLiveSessionListener(fn: ((sessionId: string) => void) | null): void {
+  liveListener = fn
+}
+
+export function isSessionLive(sessionId: string): boolean {
+  return liveSessionIds.has(sessionId)
+}
+
+/** Test hook: forget every live mark. */
+export function __resetLiveSessionsForTests(): void {
+  liveSessionIds.clear()
+}
+
+/** Per-scan state of the tier decision: one existence probe per distinct cwd. */
+interface TierCtx {
+  cwdExists: (cwd: string) => boolean
+  now: number
+}
+
+function newTierCtx(): TierCtx {
+  const memo = new Map<string, boolean>()
+  return {
+    now: Date.now(),
+    cwdExists: (cwd) => {
+      let v = memo.get(cwd)
+      if (v === undefined) {
+        v = existsSync(cwd)
+        memo.set(cwd, v)
+      }
+      return v
+    }
+  }
+}
+
+/** Build the renderer-facing row of a scraped transcript (shared by the scan and the completion job). */
+function buildSessionEntry(
+  header: ScrapedHeader,
+  stat: Stats,
+  absPath: string,
+  sessionId: string,
+  headOnly: boolean
+): SessionEntry {
+  return {
+    sessionId,
+    fullPath: absPath,
+    fileMtime: stat.mtimeMs,
+    // First real user prompt (cleaned of meta wrappers) so the sidebar can
+    // name sessions that never got a `/rename` (N1/N2). The renderer's
+    // `labelFor` cascade is `summary || firstPrompt || "Untitled"`.
+    firstPrompt: header.firstPrompt,
+    // Name cascade (N1): explicit `/rename` wins, else Claude's generated
+    // `ai-title`, else the renderer falls through to `firstPrompt`.
+    summary: header.customTitle || header.aiTitle,
+    messageCount: header.userMessageCount,
+    created: stat.birthtime.toISOString(),
+    modified: stat.mtime.toISOString(),
+    gitBranch: header.gitBranch,
+    projectPath: header.cwd,
+    isSidechain: false,
+    status: 'idle',
+    agents: [],
+    // A head-only row cannot tell a cloud stub from a session whose first turns lie past the window: a stub is
+    // metadata-only, so it is small and takes the complete path; a large file is resumable.
+    resumable: headOnly
+      ? true
+      : isResumableTranscript(header.turnCount, header.bridged, stat.mtimeMs),
+    bridged: header.bridged,
+    // Transcript ground truth (T91): the turn-state feeds the fleet
+    // classifier; away_summary/whatsHappening/ctxPct feed previews + HUD.
+    // A head-only row carries the neutral defaults (`emptyHeader`): no evidence.
+    transcriptState: header.transcriptState,
+    awaySummary: header.awaySummary,
+    stagnation: header.stagnation,
+    whatsHappening: pickWhatsHappening(
+      { taskSummary: header.taskSummary, lastPrompt: header.lastPrompt },
+      header.firstPrompt
+    ),
+    ctxPct: header.ctxPct,
+    // Agent-teams teammate grouping (T99): empty for a lead/normal session.
+    teamName: header.teamName,
+    agentName: header.agentName,
+    ...(headOnly ? { derivation: 'head' as const } : {})
+  }
 }
 
 /**
@@ -1153,7 +1365,8 @@ export function __fileOpensForTests(): number {
 async function readProjectFromJsonls(
   rootDir: string,
   slug: string,
-  gen: number
+  gen: number,
+  tierCtx: TierCtx | null
 ): Promise<ProjectEntry | null> {
   const projectDir = join(rootDir, slug)
   let dirents: Dirent[]
@@ -1170,6 +1383,7 @@ async function readProjectFromJsonls(
 
   let projectBranch = ''
   const sessions: SessionEntry[] = []
+  const tc = tierCtx
 
   await Promise.all(
     jsonlNames.map((name) =>
@@ -1179,49 +1393,23 @@ async function readProjectFromJsonls(
         // when the file is byte-identical to the last scan (perf spec §5.2a).
         const stat = await fs.stat(absPath).catch(() => null)
         if (!stat) return
-        const header = await scrapeJsonlHeaderCached(absPath, stat, gen)
-        if (!header) return
+        // S-1 tiers: recent or known-live files take today's full scrape; the rest are read through a 64 KB
+        // head first and promoted only when their cwd exists (D-3). `fullScrape` skips the tiering.
+        const base = name.slice(0, -'.jsonl'.length)
+        const headTier: HeadTier | undefined =
+          tc === null || tc.now - stat.mtimeMs < FULL_TIER_RECENT_MS || isSessionLive(base)
+            ? undefined
+            : { promote: (h) => tc.cwdExists(h.cwd) || isSessionLive(h.sessionId) }
+        const scraped = await scrapeJsonlHeaderCached(absPath, stat, gen, headTier)
+        if (!scraped) return
+        const header = scraped.header
         // #6: skip programmatic (SDK) sessions — e.g. the `/security-review` or
         // `/code-review` reviewers write their own `*.jsonl` with
         // `entrypoint: "sdk-py"`. Only `entrypoint: "cli"` is a real interactive
         // user session. A missing entrypoint (older transcripts) is left in.
         if (header.entrypoint && header.entrypoint !== 'cli') return
-        const sessionId = header.sessionId || name.slice(0, -'.jsonl'.length)
-        const session: SessionEntry = {
-          sessionId,
-          fullPath: absPath,
-          fileMtime: stat.mtimeMs,
-          // First real user prompt (cleaned of meta wrappers) so the sidebar can
-          // name sessions that never got a `/rename` (N1/N2). The renderer's
-          // `labelFor` cascade is `summary || firstPrompt || "Untitled"`.
-          firstPrompt: header.firstPrompt,
-          // Name cascade (N1): explicit `/rename` wins, else Claude's generated
-          // `ai-title`, else the renderer falls through to `firstPrompt`.
-          summary: header.customTitle || header.aiTitle,
-          messageCount: header.userMessageCount,
-          created: stat.birthtime.toISOString(),
-          modified: stat.mtime.toISOString(),
-          gitBranch: header.gitBranch,
-          projectPath: header.cwd,
-          isSidechain: false,
-          status: 'idle',
-          agents: [],
-          resumable: isResumableTranscript(header.turnCount, header.bridged, stat.mtimeMs),
-          bridged: header.bridged,
-          // Transcript ground truth (T91): the turn-state feeds the fleet
-          // classifier; away_summary/whatsHappening/ctxPct feed previews + HUD.
-          transcriptState: header.transcriptState,
-          awaySummary: header.awaySummary,
-          stagnation: header.stagnation,
-          whatsHappening: pickWhatsHappening(
-            { taskSummary: header.taskSummary, lastPrompt: header.lastPrompt },
-            header.firstPrompt
-          ),
-          ctxPct: header.ctxPct,
-          // Agent-teams teammate grouping (T99): empty for a lead/normal session.
-          teamName: header.teamName,
-          agentName: header.agentName
-        }
+        const sessionId = header.sessionId || base
+        const session = buildSessionEntry(header, stat, absPath, sessionId, !scraped.complete)
         sessions.push(session)
         if (!projectBranch && header.gitBranch) projectBranch = header.gitBranch
       })
@@ -1526,7 +1714,8 @@ async function attachSubagents(
   rootDir: string,
   slug: string,
   project: ProjectEntry,
-  gen: number
+  gen: number,
+  scope: { skipParents?: ReadonlySet<string>; onlyParents?: ReadonlySet<string> } = {}
 ): Promise<void> {
   const projectDir = join(rootDir, slug)
   let dirents: Dirent[]
@@ -1535,7 +1724,14 @@ async function attachSubagents(
   } catch {
     return
   }
-  const parentDirs = dirents.filter((d) => d.isDirectory() && !d.name.startsWith('.'))
+  // A head-only session (S-1) gets its subagents when the completion job finishes it (`onlyParents`).
+  const parentDirs = dirents.filter(
+    (d) =>
+      d.isDirectory() &&
+      !d.name.startsWith('.') &&
+      !scope.skipParents?.has(d.name) &&
+      (!scope.onlyParents || scope.onlyParents.has(d.name))
+  )
   if (parentDirs.length === 0) return
 
   const now = Date.now()
@@ -1692,12 +1888,23 @@ export async function scanFoldersUncached(opts: ReadOptions): Promise<FolderEntr
   // One generation per scan: the JSONL-scrape cache stamps every entry it
   // touches, so a full scan can prune untouched (deleted/indexed-away) entries.
   const gen = ++scanGeneration
+  // S-1: tier the scrape (full for what matters, a 64 KB head for the rest) unless a caller asked for the
+  // legacy everything-in-full scan.
+  const tierCtx = opts.fullScrape ? null : newTierCtx()
 
   const results = await Promise.all(
     slugs.map(async (slug) => {
       const project =
-        (await readProjectIndex(rootDir, slug)) ?? (await readProjectFromJsonls(rootDir, slug, gen))
-      if (project) await attachSubagents(rootDir, slug, project, gen)
+        (await readProjectIndex(rootDir, slug)) ??
+        (await readProjectFromJsonls(rootDir, slug, gen, tierCtx))
+      if (project) {
+        const headOnly = new Set(
+          project.worktrees.flatMap((w) =>
+            w.sessions.filter((s) => s.derivation === 'head').map((s) => s.sessionId)
+          )
+        )
+        await attachSubagents(rootDir, slug, project, gen, { skipParents: headOnly })
+      }
       return project
     })
   )
@@ -1739,18 +1946,58 @@ function folderActivity(f: FolderEntry): number {
   return max
 }
 
-// ---- S-1 stubs: replaced by the real tiered scrape in the next commit --------------------------
-export function markSessionLive(_sessionId: string): void {}
-export function __headerCacheGenForTests(_absPath: string): number {
-  return -1
-}
-export function __scanGenerationForTests(): number {
-  return scanGeneration
-}
-export async function __readHeadForTests(_absPath: string): Promise<ScrapedHeader | null> {
-  return null
-}
-export async function __scrapeFullForTests(absPath: string): Promise<ScrapedHeader | null> {
-  const stat = await fs.stat(absPath)
-  return (await scrapeJsonlHeaderFresh(absPath, stat.size))?.header ?? null
+/** What finishing one head-only row produced. */
+export type HeadCompletion =
+  | { kind: 'upgraded'; session: SessionEntry }
+  /** The file vanished, or turned out to be an SDK session the full scan filters: drop the row. */
+  | { kind: 'gone' }
+  /** A read error: keep the head-only row; a later pass may retry. */
+  | { kind: 'failed' }
+
+/**
+ * Finish one head-only session (S-1 completion job): a fresh run of the same full scrape the full tier uses
+ * (C-4), through the header cache — which it upgrades, stamped with the newest scan generation so the prune of a
+ * scan in progress never drops it — plus that session's subagents. Never throws.
+ */
+export async function completeHeadSession(session: SessionEntry): Promise<HeadCompletion> {
+  const absPath = session.fullPath
+  try {
+    const stat = await fs.stat(absPath).catch(() => null)
+    if (!stat) return { kind: 'gone' }
+    const scraped = await withScrapeSlot(() =>
+      scrapeJsonlHeaderCached(absPath, stat, scanGeneration)
+    )
+    if (!scraped) return { kind: 'failed' }
+    const header = scraped.header
+    if (header.entrypoint && header.entrypoint !== 'cli') return { kind: 'gone' }
+    const sessionId = header.sessionId || basename(absPath).slice(0, -'.jsonl'.length)
+    const entry = buildSessionEntry(header, stat, absPath, sessionId, false)
+    const projectDir = dirname(absPath)
+    const slug = basename(projectDir)
+    const wrapper: ProjectEntry = {
+      slug,
+      alias: '',
+      path: '',
+      expanded: false,
+      worktrees: [
+        {
+          slug: 'main',
+          path: '',
+          branch: '',
+          isMain: true,
+          isBare: false,
+          isPrunable: false,
+          isLocked: false,
+          expanded: true,
+          sessions: [entry]
+        }
+      ]
+    }
+    await attachSubagents(dirname(projectDir), slug, wrapper, scanGeneration, {
+      onlyParents: new Set([sessionId])
+    })
+    return { kind: 'upgraded', session: entry }
+  } catch {
+    return { kind: 'failed' }
+  }
 }

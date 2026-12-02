@@ -199,7 +199,8 @@ const SCALAR_SESSION_KEYS = [
   'whatsHappening',
   'ctxPct',
   'teamName',
-  'agentName'
+  'agentName',
+  'derivation'
 ] as const satisfies readonly (keyof SessionEntry)[]
 
 // Compile-time exhaustiveness: a new `SessionEntry` field must be added to the
@@ -245,6 +246,66 @@ function gitMetaEqual(a: GitMeta | undefined, b: GitMeta | undefined): boolean {
     (a?.repoId ?? '') === (b?.repoId ?? '') &&
     (a?.isMainWorktree ?? null) === (b?.isMainWorktree ?? null)
   )
+}
+
+/** What the completion job learned about one head-only row: its finished replacement, or `null` to drop it. */
+export interface CompletionOutcome {
+  fullPath: string
+  session: SessionEntry | null
+}
+
+/** The rows whose derivation is still unfinished (S-1, C-2). */
+export function headOnlySessions(state: FleetState): SessionEntry[] {
+  return state.sessions.filter((s) => s.derivation === 'head')
+}
+
+/**
+ * The order the completion job finishes rows in (S-1): rows whose cwd exists now first, then newest first
+ * (`fileMtime`, a `stat` value). Pure over an injected existence probe; ties keep the input order.
+ */
+export function orderHeadOnly(
+  rows: readonly SessionEntry[],
+  cwdExists: (cwd: string) => boolean
+): SessionEntry[] {
+  const exists = new Map<string, boolean>()
+  const has = (cwd: string): boolean => {
+    let v = exists.get(cwd)
+    if (v === undefined) {
+      v = cwd !== '' && cwdExists(cwd)
+      exists.set(cwd, v)
+    }
+    return v
+  }
+  return [...rows].sort((a, b) => {
+    const ea = has(a.projectPath) ? 1 : 0
+    const eb = has(b.projectPath) ? 1 : 0
+    return eb - ea || b.fileMtime - a.fileMtime
+  })
+}
+
+/**
+ * Apply finished head-only rows to the model. A row is replaced (or dropped for `null`) only while the model
+ * STILL holds it head-only: a slug refresh that already replaced it with a newer, full row wins. Same state
+ * back when nothing changed, so `version` (and every memo keyed on it) holds.
+ */
+export function applyCompletions(
+  state: FleetState,
+  outcomes: readonly CompletionOutcome[]
+): FleetState {
+  if (outcomes.length === 0) return state
+  const byPath = new Map(outcomes.map((o) => [o.fullPath, o.session]))
+  let changed = false
+  const sessions: SessionEntry[] = []
+  for (const s of state.sessions) {
+    if (s.derivation !== 'head' || !byPath.has(s.fullPath)) {
+      sessions.push(s)
+      continue
+    }
+    changed = true
+    const next = byPath.get(s.fullPath)
+    if (next) sessions.push(next)
+  }
+  return changed ? { sessions, gitByPath: state.gitByPath, version: state.version + 1 } : state
 }
 
 /**

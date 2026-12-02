@@ -382,6 +382,66 @@ describe('tiered scrape — same membership, same order (AC-4)', () => {
   })
 })
 
+describe('tiered scrape — git meta (AC-4 clarification, stp-3 delta 1)', () => {
+  it('git meta per folder matches a full scan', async () => {
+    const { execFileSync } = await import('node:child_process')
+    const git = (cwd: string, ...args: string[]): void => {
+      execFileSync(
+        'git',
+        [
+          '-c',
+          'user.name=t',
+          '-c',
+          'user.email=t@example.com',
+          '-c',
+          'commit.gpgsign=false',
+          ...args
+        ],
+        { cwd, stdio: 'ignore' }
+      )
+    }
+    // a real repo, a linked worktree of it, and a plain (non-git) folder: all with a cwd that exists
+    const main = await existingCwd()
+    git(main, 'init', '-q', '-b', 'trunk')
+    git(main, 'commit', '-q', '--allow-empty', '-m', 'init')
+    const linked = join(await existingCwd(), 'wt')
+    git(main, 'worktree', 'add', '-q', '-b', 'feature', linked)
+    live.push(linked)
+    const plain = await existingCwd()
+    await writeFx({ slug: '-g-main', sid: SID_A, cwd: main, pad: 90_000, ageDays: 40 })
+    await writeFx({ slug: '-g-linked', sid: SID_B, cwd: linked, pad: 90_000, ageDays: 40 })
+    await writeFx({ slug: '-g-plain', sid: SID_C, cwd: plain, pad: 90_000, ageDays: 40 })
+    // and an old gone-cwd session, which stays head-only in the tiered scan
+    await writeFx({
+      slug: '-g-gone',
+      sid: 'aaaa0000-0000-4000-8000-000000000009',
+      cwd: '/definitely/gone/g',
+      pad: 90_000,
+      ageDays: 40
+    })
+
+    const meta = (folders: Awaited<ReturnType<typeof scanFolders>>): unknown[] =>
+      folders.map((f) => ({
+        path: f.path,
+        gitBranch: f.gitBranch,
+        repoId: f.repoId,
+        isMainWorktree: f.isMainWorktree
+      }))
+    const tiered = await scanFolders({ rootDir: root })
+    __resetHeaderCacheForTests()
+    const full = await scanFolders({ rootDir: root, fullScrape: true })
+    expect(meta(tiered)).toEqual(meta(full))
+    // a skipped or reordered probe would leave these empty or different: the meta is real
+    const byPath = new Map(tiered.map((f) => [f.path, f]))
+    expect(byPath.get(main)?.gitBranch).toBe('trunk')
+    expect(byPath.get(linked)?.gitBranch).toBe('feature')
+    expect(byPath.get(linked)?.repoId).toBe(byPath.get(main)?.repoId)
+    expect(byPath.get(main)?.isMainWorktree).toBe(true)
+    expect(byPath.get(linked)?.isMainWorktree).toBe(false)
+    expect(byPath.get(plain)?.gitBranch).toBeUndefined()
+  })
+})
+
 describe('tiered scrape — the completion job (AC-5)', () => {
   const SIDS = [SID_A, SID_B, SID_C]
   async function bootWithHeadOnly(): Promise<{ cwds: string[] }> {
@@ -413,7 +473,7 @@ describe('tiered scrape — the completion job (AC-5)', () => {
       typing.note('a')
       keystrokes.push(t)
     }
-    const started: Array<{ sessionId: string; at: number }> = []
+    const started: Array<{ sessionId: string; at: number; sinceKeystroke: number }> = []
     __setCompletionDepsForTests({
       autoStart: false,
       now: () => t,
@@ -422,7 +482,8 @@ describe('tiered scrape — the completion job (AC-5)', () => {
         t += ms
       },
       onStart: (s) => {
-        started.push({ sessionId: s.sessionId, at: t })
+        // quiet time since the last keystroke BEFORE this file started
+        started.push({ sessionId: s.sessionId, at: t, sinceKeystroke: t - Math.max(...keystrokes) })
         // the operator keeps typing while the job runs: it must pause again
         if (started.length === 1) type()
       },
@@ -439,10 +500,7 @@ describe('tiered scrape — the completion job (AC-5)', () => {
 
     expect(started.length).toBe(3)
     // no file started within 1.5 s of an operator keystroke
-    for (const s of started) {
-      const last = Math.max(...keystrokes.filter((k) => k <= s.at))
-      expect(s.at - last).toBeGreaterThanOrEqual(1500)
-    }
+    for (const s of started) expect(s.sinceKeystroke).toBeGreaterThanOrEqual(1500)
     // cwd-exists first, then newest first (ages 30, 31, 32 days → A, B, C)
     expect(started.map((s) => s.sessionId)).toEqual([SID_C, SID_A, SID_B])
 

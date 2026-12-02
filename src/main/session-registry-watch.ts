@@ -29,6 +29,7 @@ import { homedir } from 'node:os'
 import * as path from 'node:path'
 import chokidar, { type FSWatcher } from 'chokidar'
 import type { TaskState } from './hook-state'
+import { markSessionLive } from './claude-reader'
 
 /** `~/.claude/sessions` — hardcoded like every other `~/.claude` path in the app
  *  (no `CLAUDE_CONFIG_DIR` support today; see `image-cache.ts`). */
@@ -144,6 +145,8 @@ export function startSessionRegistryWatcher(
         const entry = parseRegistryEntry(raw)
         if (!entry) return
         pathToSession.set(absPath, entry.sessionId)
+        // A `~/.claude/sessions/<pid>.json` entry is a `claude` process alive right now (AC-7).
+        markSessionLive(entry.sessionId)
         const taskState = registryStatusToTaskState(entry.status)
         if (taskState === undefined) return // no usable status → no override
         if (!sawStatus) {

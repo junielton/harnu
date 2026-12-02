@@ -89,6 +89,8 @@ import {
   type FleetTaskState
 } from './fleet-policy'
 import { getTaskStates } from './hook-bridge'
+import { markSessionLive } from './claude-reader'
+import { operatorTyping } from '../shared/operator-input'
 import { getPolicy } from './monitor/policy-store'
 import {
   AGENT_TERMINAL_SIZE,
@@ -920,6 +922,9 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // T474: a registered terminal remembers when the operator last typed. Every other PTY
     // pays one Map lookup and nothing else.
     if (terminalRegistry.hasPty(id)) terminalRegistry.noteOperatorWrite(id, data)
+    // Spec 2026-12-01-fast-cold-boot D-2: the background completion of head-only sessions runs only while the
+    // operator is not typing in ANY PTY, so every PTY stamps the one main-side signal.
+    operatorTyping.note(data)
     if (data.includes('\x03')) rec.lastCtrlCAt = Date.now()
     rec.pty.write(data)
   })
@@ -983,6 +988,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // binding — after that call `fromKey` no longer resolves to anything.
     const ptyId = sessionIndex.getPtyId(fromKey)
     sessionIndex.rekey(fromKey, toKey)
+    markSessionLive(toKey) // a synthetic session just got its real transcript id
     // Carry the focus stamp across the synth→real migration, or the freshly-migrated
     // session would look like it had never been focused and become an instant victim.
     const focused = lastFocusedAt.get(fromKey)
@@ -1947,6 +1953,8 @@ export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<
     // Seed focus so a just-spawned session is never instantly the coldest victim.
     lastFocusedAt.set(opts.sessionKey, spawnedAt)
     sessionIndex.register(opts.sessionKey, id)
+    // Known live from this moment: the model finishes its row if only the head was read (C-5, AC-7).
+    markSessionLive(opts.sessionKey)
     sessionSpawnOrigins.set(opts.sessionKey, rec.spawnedBy ?? 'operator')
     // Announce session readiness on a single channel (payload carries the
     // sessionKey) so the renderer can blanket-subscribe (`onSessionReady`)

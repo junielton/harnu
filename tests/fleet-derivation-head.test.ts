@@ -225,7 +225,7 @@ describe('consumers ignore head-only derived fields (AC-8)', () => {
         WIRED_TOOLS.find((t) => t.op === op)!,
         args
       )
-    const text = (r: CallToolResult): Record<string, any> => {
+    const text = (r: CallToolResult): Record<string, unknown> => {
       const first = r.content[0]
       if (!first || first.type !== 'text') throw new Error('expected text content')
       return JSON.parse(first.text)
@@ -235,6 +235,6 @@ describe('consumers ignore head-only derived fields (AC-8)', () => {
     expect(fleetRows.find((s) => s.sessionId === SID)?.derivation).toBe('head')
     expect(fleetRows.find((s) => s.sessionId === SID_FULL)).not.toHaveProperty('derivation')
     const one = text(await call('get_session', { sessionId: SID }))
-    expect(one.session.derivation).toBe('head')
+    expect((one.session as Record<string, unknown>).derivation).toBe('head')
   })
 })
