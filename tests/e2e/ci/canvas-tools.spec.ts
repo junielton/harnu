@@ -1103,11 +1103,12 @@ async function openSeededBoard(): Promise<void> {
     })
     .toEqual([WIDTH, HEIGHT])
   // The gestures below are fractions of the pane, written for the pane this window left beside
-  // the 300px Fleet rail and its 6px divider. The rail is gone, so the window gives those
-  // pixels back and the canvas pane keeps the size the spec was written for.
+  // the 300px Fleet rail and its 6px divider, under the 42px Topbar. The rail and the Topbar are
+  // gone (tabs shell S-10), so the window gives those pixels back and the canvas pane keeps the
+  // size the spec was written for.
   await app.evaluate(
     ({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setContentSize(w, h),
-    [WIDTH - 306, HEIGHT]
+    [WIDTH - 306, HEIGHT - 42]
   )
   await expect
     .poll(() => page.evaluate(() => window.innerWidth), { timeout: STARTUP_TIMEOUT })

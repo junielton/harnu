@@ -274,7 +274,9 @@ test.describe('the Fleet opens by itself (tabs shell S-4)', () => {
     test.setTimeout(120_000)
     await call('ui', 'closeFleetPanel')
     await selectFolder('portal')
-    await page.locator('[data-strip-menu-trigger="new"]').first().click()
+    // The Folder View has no strip (tabs shell S-10): a terminal gives the folder one, then its `+` opens the browser.
+    await page.locator('[data-test="folder-view-terminal"]').click()
+    await page.locator('[data-strip-menu-trigger="new"]:visible').first().click()
     await page.getByRole('menuitem', { name: 'Browser' }).click()
     const pane = page.getByTestId('browser-pane').last()
     const address = pane.getByTestId('browser-address')
