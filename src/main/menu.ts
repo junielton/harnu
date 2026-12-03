@@ -362,9 +362,11 @@ export function buildAppMenu(
 
     // Tabs shell S-11 (note 1): the Window menu is built here rather than with the `windowMenu` role, whose Linux and
     // Windows form adds Close on Ctrl+W: real Ctrl+W ran both File › Close Session and that item, and quit the app.
-    // The window closes by its own button and by Quit.
+    // The window closes by its own button and by Quit. On macOS the `window` role keeps it the system's window menu
+    // (the list of open windows, the tiling items); it adds no keys.
     {
       label: '&Window',
+      ...(isMac ? { role: 'window' as const } : {}),
       submenu: isMac
         ? [{ role: 'minimize' }, { role: 'zoom' }, { type: 'separator' }, { role: 'front' }]
         : [{ role: 'minimize' }]

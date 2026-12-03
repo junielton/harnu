@@ -4321,7 +4321,8 @@ and unsaved edits come along.
   takes the keyboard), **Close tab** `Cmd/Ctrl+Shift+W`, **Reopen closed tab** `Cmd/Ctrl+Shift+T`; **Split right**,
   **Split down** and **New tab menu** exist unbound. `Ctrl+W` keeps closing the session's tab (and in a page, the
   page's own tab); it never closes the window: no two items of the app menu share keys (`menu.ts`
-  `withUniqueAccelerators`), and the Window menu holds only Minimize on Linux and Windows.
+  `withUniqueAccelerators`), and the Window menu holds only Minimize on Linux and Windows. On macOS it is the
+  system's window menu (Minimize, Zoom, Bring All to Front, the list of windows and the tiling items).
 - **Reopen** (`lib/tab-reopen.ts`): the last **30** closed tabs per folder, newest first, come back in their group
   (when it still exists) at their place. A tab whose target is open already is focused instead; a session is never
   started twice. A closed shell comes back as a **new shell** in the same folder, with an info toast saying so.

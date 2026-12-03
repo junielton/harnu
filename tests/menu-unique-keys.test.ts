@@ -141,4 +141,16 @@ describe('the app menu', () => {
       expect(w.map((c) => c.who)).toEqual([' › &File › Close Session'])
     })
   }
+
+  it('on macOS the Window menu is the system window menu: its list of windows and its tiling items stay', async () => {
+    const menu = await menuOn('darwin', null)
+    const win = menu.find((i) => i.label === '&Window')
+    expect(win?.role).toBe('window')
+    expect((win?.submenu as Item[]).map((i) => i.role ?? i.type)).toEqual([
+      'minimize',
+      'zoom',
+      'separator',
+      'front'
+    ])
+  })
 })
