@@ -27,7 +27,9 @@ const fakes = vi.hoisted(() => {
       this.options = { ...opts }
       FakeTerminal.all.push(this)
     }
-    loadAddon(): void {}
+    loadAddon(): void {
+      // addons are not under test
+    }
     open(el: HTMLElement): void {
       this.element = document.createElement('div')
       this.element.className = 'xterm'

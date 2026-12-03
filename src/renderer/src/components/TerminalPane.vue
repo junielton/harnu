@@ -8,21 +8,32 @@ export { livePtyIdFor, shouldMarkExited } from '../lib/session-host'
 </script>
 
 <script setup lang="ts">
-import { ref, watch, onBeforeUnmount, onMounted, nextTick } from 'vue'
+import { computed, ref, watch, onBeforeUnmount, onMounted, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useSessionsStore } from '../stores/sessions'
 import { useUiStore } from '../stores/ui'
 import { useFocusRegion, MAIN_PANE_ID } from '../composables/useTerminalFocus'
 import { isSpawnRefused } from '../lib/cloud-session'
 import {
-  activate,
-  detachCurrent,
   ensureReadopted,
-  focusAttached,
+  focusHost,
   installSessionHost,
   registerHost,
+  showInHost,
   unregisterHost
 } from '../lib/session-host'
+
+const props = withDefaults(
+  defineProps<{
+    /** This host's id in the shared set; the main pane is `MAIN_PANE_ID`. */
+    hostId?: string
+    /** The session to show; left out, the host follows the sidebar selection. */
+    sessionId?: string | null
+    /** Whether this host is its own F6 focus region (a side pane already is one). */
+    registerFocus?: boolean
+  }>(),
+  { hostId: MAIN_PANE_ID, sessionId: undefined, registerFocus: true }
+)
 
 const sessions = useSessionsStore()
 const ui = useUiStore()
@@ -30,15 +41,22 @@ const { t: i18n } = useI18n()
 const termEl = ref<HTMLDivElement | null>(null)
 const rootEl = ref<HTMLDivElement | null>(null)
 
+/** The session this host shows: its own, or the selected one. */
+const shownId = computed<string | null>(() =>
+  props.sessionId !== undefined ? props.sessionId : sessions.selectedId
+)
+
 installSessionHost()
 
 // T486 U5b — the main terminal is the first region of the pane focus ring (F6).
 // It has no close of its own: `pane.close` leaves it alone (⌘W closes a session).
-useFocusRegion(MAIN_PANE_ID, rootEl, { focus: focusAttached })
+if (props.registerFocus) {
+  useFocusRegion(props.hostId, rootEl, { focus: () => focusHost(props.hostId) })
+}
 
 // ---- File drop → path injection (file-explorer Cluster B) ----
 // Dragging a file/folder from the OS file manager onto the terminal injects its absolute path
-// into the SELECTED session's live PTY (`injectPathIntoSession`). `dragOver` drives the overlay.
+// into the live PTY of the session this host shows (`injectPathIntoSession`). `dragOver` drives the overlay.
 const dragOver = ref(false)
 
 function onDragOver(e: DragEvent): void {
@@ -61,7 +79,7 @@ async function onDrop(e: DragEvent): Promise<void> {
   dragOver.value = false
   const files = e.dataTransfer?.files
   if (!files || files.length === 0) return
-  const id = sessions.selectedId
+  const id = shownId.value
   if (!id) return
   let anyInjected = false
   for (const file of Array.from(files)) {
@@ -81,21 +99,26 @@ async function onDrop(e: DragEvent): Promise<void> {
 }
 
 onMounted(() => {
-  if (termEl.value) registerHost(termEl.value)
+  if (termEl.value) {
+    registerHost(props.hostId, termEl.value, {
+      focusRegionId: props.registerFocus ? props.hostId : MAIN_PANE_ID,
+      primary: props.hostId === MAIN_PANE_ID
+    })
+  }
 })
 
 watch(
-  () => sessions.selectedId,
+  shownId,
   async (id) => {
+    // The host div is registered on mount, which comes after this first run.
+    if (!termEl.value) await nextTick()
     if (!id) {
-      detachCurrent()
+      await showInHost(props.hostId, null)
       return
     }
-    // The host div may not exist until the next tick on the first selection.
-    if (!termEl.value) await nextTick()
     // Re-adopt any live PTYs first so a reload reconnects (with scrollback) instead of cloning.
     await ensureReadopted()
-    await activate(id)
+    await showInHost(props.hostId, id)
   },
   { immediate: true }
 )
@@ -103,17 +126,23 @@ watch(
 // BUG-198 G4/G5: when the SAME selected row stops being refused ("Resume anyway", or its
 // transcript gained a first turn), show it again: a cached terminal re-attaches, else it spawns.
 watch(
-  () => [sessions.selectedId, !isSpawnRefused(sessions.selectedSession ?? undefined)] as const,
+  () =>
+    [
+      shownId.value,
+      !isSpawnRefused(
+        shownId.value ? (sessions.findSessionById(shownId.value) ?? undefined) : undefined
+      )
+    ] as const,
   async ([id, allowed], [prevId, prevAllowed]) => {
     if (!id || id !== prevId || !allowed || prevAllowed) return
     if (!termEl.value) await nextTick()
-    await activate(id)
+    await showInHost(props.hostId, id)
   }
 )
 
 onBeforeUnmount(() => {
   // Detach only: the live terminals outlive a transient unmount (HMR, a parent v-if).
-  if (termEl.value) unregisterHost(termEl.value)
+  unregisterHost(props.hostId)
 })
 </script>
 
@@ -121,7 +150,7 @@ onBeforeUnmount(() => {
   <div
     ref="rootEl"
     class="relative h-full w-full"
-    :data-focus-region="MAIN_PANE_ID"
+    :data-focus-region="registerFocus ? hostId : undefined"
     @dragover="onDragOver"
     @dragleave="onDragLeave"
     @drop="onDrop"

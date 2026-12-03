@@ -34,11 +34,7 @@ import { usePrStackStore } from '../stores/pr-stack'
 import { parseGithubPrUrl } from '../../../main/github-remote'
 import { displayAlias } from '../components/folder-alias'
 import { DEFAULT_TERMINAL_FONT_SIZE, useSettingsStore } from '../stores/settings'
-import {
-  registerFocusedPane,
-  unregisterFocusedPane,
-  MAIN_PANE_ID
-} from '../composables/useTerminalFocus'
+import { registerFocusedPane, unregisterFocusedPane } from '../composables/useTerminalFocus'
 import {
   ensureTerminalFontLoaded,
   measureCells,
@@ -99,6 +95,33 @@ interface LiveTerminal {
   dead: boolean
   /** WebGL renderer slot (BUG-267): held only while attached. */
   gpu: GpuRendererState['gpu']
+  /** The host this terminal's element is in, or null while detached. */
+  hostId: string | null
+  /** The pane-focus id its focus listeners report (the host's region). */
+  focusRegionId: string
+}
+
+/** How a host takes part in the shared set. */
+export interface HostOptions {
+  /** The pane-focus region id its terminals report when they own DOM focus. */
+  focusRegionId: string
+  /** The host background boots and re-adoption open into (the main terminal pane). */
+  primary?: boolean
+}
+
+/**
+ * A place a session terminal can be shown. A host wants at most one session; a session is
+ * attached in at most one host, the one that asked for it last.
+ */
+interface Host {
+  id: string
+  el: HTMLElement
+  focusRegionId: string
+  primary: boolean
+  /** The session this host asks to show, or null. */
+  want: string | null
+  /** When it asked (a counter, not a clock): the latest asker of a session wins it. */
+  askedAt: number
 }
 
 /** Every live terminal, keyed by session id. */
@@ -107,11 +130,9 @@ const liveTerminals = new Map<string, LiveTerminal>()
 /** In-flight creates, keyed by session id, so two shows of one id never spawn two PTYs (I1). */
 const creatingTerminals = new Map<string, Promise<LiveTerminal | undefined>>()
 
-/** The host element terminals open into and attach to, or null while no host is mounted. */
-let hostEl: HTMLElement | null = null
-
-/** ID of the terminal currently attached to the host, or null if none. */
-let attachedId: string | null = null
+/** Every registered host, by id. */
+const hosts = new Map<string, Host>()
+let askCounter = 0
 
 /** One-shot re-adoption guard (I4/I5): only a real renderer reload runs `doReadopt` for real. */
 let readoptPromise: Promise<void> | null = null
@@ -300,8 +321,9 @@ function scheduleScreenSnapshot(live: LiveTerminal): void {
 function installFocusListeners(live: LiveTerminal): (() => void) | null {
   const el = live.term.element
   if (!el) return null
-  const onFocusIn = (): void => registerFocusedPane(MAIN_PANE_ID)
-  const onFocusOut = (): void => unregisterFocusedPane(MAIN_PANE_ID)
+  const region = live.focusRegionId
+  const onFocusIn = (): void => registerFocusedPane(region)
+  const onFocusOut = (): void => unregisterFocusedPane(region)
   el.addEventListener('focusin', onFocusIn)
   el.addEventListener('focusout', onFocusOut)
   return () => {
@@ -337,11 +359,12 @@ function attachResizeObserver(live: LiveTerminal, host: HTMLElement): void {
  */
 async function createLiveTerminal(
   sessionId: string,
-  host: HTMLElement,
+  into: Host,
   wakeGesture?: 'select' | 'peer-message'
 ): Promise<LiveTerminal | undefined> {
   const sessions = useSessionsStore()
   const settings = useSettingsStore()
+  const host = into.el
   const t = newTerminal()
   t.open(host)
   await nextTick()
@@ -407,7 +430,7 @@ async function createLiveTerminal(
     return undefined
   }
 
-  const live = wireLiveTerminal(sessionId, t, ptyId, host)
+  const live = wireLiveTerminal(sessionId, t, ptyId, into)
   live.cleanups.push(registerFileLinkProvider(t, fileLinkContext()))
   return live
 }
@@ -416,12 +439,8 @@ async function createLiveTerminal(
  * Build the `LiveTerminal` record for an open xterm `t` and a spawned (or adopted) `ptyId`: wire
  * data / exit / input / resize with backpressure, register it, observe `host` and its focus.
  */
-function wireLiveTerminal(
-  sessionId: string,
-  t: Terminal,
-  ptyId: string,
-  host: HTMLElement
-): LiveTerminal {
+function wireLiveTerminal(sessionId: string, t: Terminal, ptyId: string, into: Host): LiveTerminal {
+  const host = into.el
   const sessions = useSessionsStore()
   const settings = useSettingsStore()
   const cleanups: Array<() => void> = []
@@ -442,7 +461,9 @@ function wireLiveTerminal(
     lastTitle: null,
     snapshotTimer: null,
     dead: false,
-    gpu: null
+    gpu: null,
+    hostId: into.id,
+    focusRegionId: into.focusRegionId
   }
 
   if (screenMode) {
@@ -521,8 +542,9 @@ function wireLiveTerminal(
  */
 async function adoptLiveTerminal(
   livePty: { sessionKey: string; ptyId: string; cols: number; rows: number },
-  host: HTMLElement
+  into: Host
 ): Promise<LiveTerminal | undefined> {
+  const host = into.el
   const t = newTerminal()
   t.open(host)
   await nextTick()
@@ -537,7 +559,7 @@ async function adoptLiveTerminal(
     window.api.ptyResize(livePty.ptyId, real.cols, real.rows)
   }
 
-  const live = wireLiveTerminal(livePty.sessionKey, t, livePty.ptyId, host)
+  const live = wireLiveTerminal(livePty.sessionKey, t, livePty.ptyId, into)
   live.cleanups.push(registerFileLinkProvider(t, fileLinkContext()))
   live.adoptQueue = []
 
@@ -563,13 +585,11 @@ async function adoptLiveTerminal(
  */
 export function ensureReadopted(): Promise<void> {
   // Without a host there is nothing to open into yet; do not spend the one-shot.
-  if (!hostEl) return Promise.resolve()
+  if (!openingHost()) return Promise.resolve()
   if (!readoptPromise) readoptPromise = doReadopt()
   return readoptPromise
 }
 async function doReadopt(): Promise<void> {
-  const host = hostEl
-  if (!host) return
   const sessions = useSessionsStore()
   let live: Awaited<ReturnType<typeof window.api.ptyListLive>>
   try {
@@ -581,6 +601,8 @@ async function doReadopt(): Promise<void> {
     if (liveTerminals.has(p.sessionKey)) continue
     // Only adopt PTYs the store surfaces as a session; a vanished synthetic would leak forever.
     if (!sessions.allSessions.some((s) => s.sessionId === p.sessionKey)) continue
+    const host = openingHost()
+    if (!host) return
     try {
       const adopted = await adoptLiveTerminal(p, host)
       if (adopted) detachLiveTerminal(adopted)
@@ -588,6 +610,7 @@ async function doReadopt(): Promise<void> {
       // One PTY failing must not poison the rest; the create path resumes it instead.
     }
   }
+  reconcile()
 }
 
 /** Grid size for `live` in `host`, from the WebGL cell size when active (BUG-267). */
@@ -610,9 +633,12 @@ function refitToRenderer(live: LiveTerminal, host: HTMLElement): void {
  * Re-attach a live terminal to `host`: move its element in, take a WebGL context, refit,
  * observe, focus, and force a full repaint (a moved element does not repaint by itself).
  */
-function attachLiveTerminal(live: LiveTerminal, host: HTMLElement): void {
+function attachLiveTerminal(live: LiveTerminal, into: Host): void {
   if (!live.term.element) return
+  const host = into.el
   host.appendChild(live.term.element)
+  live.hostId = into.id
+  live.focusRegionId = into.focusRegionId
   acquireGpuRenderer(live.term, live, undefined, () => refitToRenderer(live, host))
   refitToRenderer(live, host)
   attachResizeObserver(live, host)
@@ -621,7 +647,6 @@ function attachLiveTerminal(live: LiveTerminal, host: HTMLElement): void {
     live.focusCleanup = null
   }
   live.focusCleanup = installFocusListeners(live)
-  live.term.focus()
   requestAnimationFrame(() => {
     try {
       // Reapply the theme too (BUG-7 / T60): a switch made while detached is healed here.
@@ -647,11 +672,12 @@ function detachLiveTerminal(live: LiveTerminal): void {
     live.focusCleanup()
     live.focusCleanup = null
   }
-  unregisterFocusedPane(MAIN_PANE_ID)
+  unregisterFocusedPane(live.focusRegionId)
   releaseGpuRenderer(live)
   if (live.term.element && live.term.element.parentNode) {
     live.term.element.parentNode.removeChild(live.term.element)
   }
+  live.hostId = null
 }
 
 /** Dispose `live` entirely: kill the PTY, drop the subscriptions, dispose the Terminal. */
@@ -880,87 +906,131 @@ function rekeyInjectionWatchdog(fromId: string, toId: string): void {
   injectionWatchdogs.set(toId, w)
 }
 
-// ---- Showing a session in the host ----
+// ---- Showing sessions in hosts ----
+
+/** The host a terminal nobody asked for opens into: the primary one, else any. */
+function openingHost(): Host | null {
+  for (const host of hosts.values()) if (host.primary) return host
+  return hosts.values().next().value ?? null
+}
+
+/** Of the hosts that ask for `sessionId`, the one that asked last, or null. */
+function winnerFor(sessionId: string): Host | null {
+  let best: Host | null = null
+  for (const host of hosts.values()) {
+    if (host.want === sessionId && (!best || host.askedAt > best.askedAt)) best = host
+  }
+  return best
+}
 
 /**
- * Show the live terminal for `id` in the host: reuse it, or create it on first request. The
- * previously attached terminal is detached, never disposed.
+ * Put every live terminal where it belongs. Terminals whose host no longer wins them are
+ * detached first, so a host never holds two; then each goes to the host that wins it, if any.
+ * Moving a terminal never restarts it: its element changes parent and it repaints.
  */
-export async function activate(id: string): Promise<void> {
-  const host = hostEl
+function reconcile(): void {
+  const moves: Array<[LiveTerminal, Host]> = []
+  for (const live of liveTerminals.values()) {
+    const winner = winnerFor(live.sessionId)
+    if (live.hostId === (winner?.id ?? null)) continue
+    if (live.hostId) detachLiveTerminal(live)
+    if (winner) moves.push([live, winner])
+  }
+  for (const [live, host] of moves) attachLiveTerminal(live, host)
+}
+
+/**
+ * Ask host `hostId` to show `sessionId` (null: show nothing). The terminal is reused when it
+ * is live, created on first request otherwise; if another host showed it, it moves here. What
+ * this host showed before is detached, never disposed, or goes back to a host still asking.
+ */
+export async function showInHost(hostId: string, sessionId: string | null): Promise<void> {
+  const host = hosts.get(hostId)
   if (!host) return
+  host.want = sessionId
+  host.askedAt = ++askCounter
+  if (!sessionId) {
+    reconcile()
+    return
+  }
   const sessions = useSessionsStore()
 
   // T119: tell main what the operator is looking at BEFORE the create below, so a session can
   // never be parked by the cap check its own spawn triggers.
-  window.api.ptyTouchFocus(id)
+  window.api.ptyTouchFocus(sessionId)
 
-  if (attachedId && attachedId !== id) {
-    const prev = liveTerminals.get(attachedId)
-    if (prev) detachLiveTerminal(prev)
-  }
-
-  let live = liveTerminals.get(id)
+  let live = liveTerminals.get(sessionId)
   // Zombie-synthetic fix: a dead synthetic has nothing to resume; respawn it fresh.
-  if (live?.dead && sessions.findSessionById(id)?.synthetic === true) {
+  if (live?.dead && sessions.findSessionById(sessionId)?.synthetic === true) {
     disposeLiveTerminal(live)
-    liveTerminals.delete(id)
+    liveTerminals.delete(sessionId)
     live = undefined
   }
-  if (live) {
-    attachLiveTerminal(live, host)
-  } else {
-    let pending = creatingTerminals.get(id)
+  // Clear the host (or move the terminal in) before a create opens into it.
+  reconcile()
+  if (!live) {
+    let pending = creatingTerminals.get(sessionId)
     if (!pending) {
       // BUG-70 §4: a selection IS the operator's wake gesture.
-      pending = createLiveTerminal(id, host, 'select')
-      creatingTerminals.set(id, pending)
-      void pending.finally(() => creatingTerminals.delete(id))
+      pending = createLiveTerminal(sessionId, host, 'select')
+      creatingTerminals.set(sessionId, pending)
+      void pending.finally(() => creatingTerminals.delete(sessionId))
     }
     live = await pending
     if (!live) return
-    // Staleness guard (T17): a newer selection superseded this create during the await.
-    if (sessions.selectedId !== id) {
-      detachLiveTerminal(live)
-      return
-    }
-    live.term.focus()
+    // Staleness guard (T17): whoever asks for it now gets it; a host that moved on does not.
+    reconcile()
   }
-  attachedId = id
+  if (live.hostId === hostId && host.primary) live.term.focus()
   // T119: it has a live PTY again, so it is no longer parked.
-  sessions.clearHibernated(id)
+  sessions.clearHibernated(sessionId)
 }
 
-/** Detach whatever is attached without showing anything else (an unselect, not a close). */
-export function detachCurrent(): void {
-  if (!attachedId) return
-  const live = liveTerminals.get(attachedId)
-  if (live) detachLiveTerminal(live)
-  attachedId = null
+/** The session whose terminal is in host `hostId` right now, or null. */
+export function sessionInHost(hostId: string): string | null {
+  for (const live of liveTerminals.values()) if (live.hostId === hostId) return live.sessionId
+  return null
 }
 
-/** Focus the attached terminal (the F6 ring's focus action for the main pane). */
-export function focusAttached(): void {
-  if (attachedId) liveTerminals.get(attachedId)?.term.focus()
-}
-
-/** Register the element terminals open into; drains a boot that waited for it. */
-export function registerHost(el: HTMLElement): void {
-  hostEl = el
-  void drainBgBoot()
-}
-
-/** Forget the host element; what it showed is detached, never disposed. */
-export function unregisterHost(el: HTMLElement): void {
-  if (hostEl !== el) return
-  detachCurrent()
-  hostEl = null
+/** Focus the terminal shown in host `hostId` (the F6 ring's focus action). */
+export function focusHost(hostId: string): void {
+  const id = sessionInHost(hostId)
+  if (id) liveTerminals.get(id)?.term.focus()
 }
 
 /**
- * Boot the queued background sessions (BUG-23) one at a time, so two boots never race on the
- * host. Each lands detached unless it is the selected session, which the host's own selection
- * watch attaches.
+ * Register a host element. Re-registering an id (a remount) keeps what it asked for. Drains a
+ * boot that waited for a host.
+ */
+export function registerHost(hostId: string, el: HTMLElement, opts: HostOptions): void {
+  const prev = hosts.get(hostId)
+  if (prev && prev.el !== el) {
+    for (const live of liveTerminals.values()) if (live.hostId === hostId) detachLiveTerminal(live)
+  }
+  hosts.set(hostId, {
+    id: hostId,
+    el,
+    focusRegionId: opts.focusRegionId,
+    primary: opts.primary === true,
+    want: prev?.want ?? null,
+    askedAt: prev?.askedAt ?? 0
+  })
+  reconcile()
+  void drainBgBoot()
+}
+
+/**
+ * Forget a host. What it showed is detached, never disposed, or goes to another host that
+ * still asks for it.
+ */
+export function unregisterHost(hostId: string): void {
+  if (!hosts.delete(hostId)) return
+  reconcile()
+}
+
+/**
+ * Boot the queued background sessions (BUG-23) one at a time, so two boots never race on a
+ * host. Each opens into the primary host and lands detached unless a host asks for it.
  */
 async function drainBgBoot(): Promise<void> {
   if (bgBootRunning) return
@@ -979,14 +1049,14 @@ async function drainBgBoot(): Promise<void> {
           disposeLiveTerminal(stale)
           liveTerminals.delete(id)
         } else {
-          continue // already booted (selection / prior drain)
+          continue // already booted (a host asked / prior drain)
         }
       }
       const entry = sessions.allSessions.find((s) => s.sessionId === id)
       if (!entry) continue
       // T215: a wake resumes a REAL session, so it is exempt from the synthetic guard.
       if (entry.synthetic !== true && !viaWake) continue
-      const host = hostEl
+      const host = openingHost()
       if (!host) {
         // No host to open into yet; requeue and stop — registering a host drains again.
         bgBootQueue.unshift(id)
@@ -1001,7 +1071,7 @@ async function drainBgBoot(): Promise<void> {
       }
       const live = await pending
       if (!live) continue // spawn failed (toasted) — the reaper surfaces it as FAILED
-      if (sessions.selectedId !== id) detachLiveTerminal(live)
+      reconcile()
     }
   } finally {
     bgBootRunning = false
@@ -1024,7 +1094,6 @@ export function installSessionHost(): void {
   sessions.registerCloseHandler((sessionId: string) => {
     const live = liveTerminals.get(sessionId)
     if (!live) return
-    if (attachedId === sessionId) attachedId = null
     disposeLiveTerminal(live)
     liveTerminals.delete(sessionId)
   })
@@ -1035,14 +1104,13 @@ export function installSessionHost(): void {
    */
   sessions.registerReloadHandler(async (sessionId: string) => {
     const live = liveTerminals.get(sessionId)
-    const wasAttached = attachedId === sessionId
+    const shownIn = live?.hostId ?? null
     if (live) {
-      if (wasAttached) attachedId = null
       disposeLiveTerminal(live)
       liveTerminals.delete(sessionId)
     }
-    if (wasAttached && sessions.selectedId === sessionId) {
-      await activate(sessionId)
+    if (shownIn && hosts.get(shownIn)?.want === sessionId) {
+      await showInHost(shownIn, sessionId)
     }
   })
 
@@ -1050,7 +1118,6 @@ export function installSessionHost(): void {
   window.api.onPtyHibernated(({ sessionKey }) => {
     const live = liveTerminals.get(sessionKey)
     if (!live) return
-    if (attachedId === sessionKey) attachedId = null
     disposeLiveTerminal(live)
     liveTerminals.delete(sessionKey)
     sessions.markHibernated(sessionKey)
@@ -1068,7 +1135,7 @@ export function installSessionHost(): void {
     rekeyInjectionWatchdog(fromId, toId)
     unregisterWriter(fromId)
     registerWriter(toId, (data) => window.api.ptyWrite(live.ptyId, data))
-    if (attachedId === fromId) attachedId = toId
+    for (const host of hosts.values()) if (host.want === fromId) host.want = toId
     window.api.ptyRekey(fromId, toId)
   })
 
@@ -1124,7 +1191,7 @@ export function installSessionHost(): void {
         }
       }
     )
-    // Font size broadcast: every live terminal takes the size; the attached one refits now.
+    // Font size broadcast: every live terminal takes the size; the attached ones refit now.
     watch(
       () => settings.terminalFontSize,
       async (size) => {
@@ -1132,15 +1199,16 @@ export function installSessionHost(): void {
         for (const live of liveTerminals.values()) {
           live.term.options.fontSize = size
         }
-        const host = hostEl
-        const live = attachedId ? liveTerminals.get(attachedId) : undefined
-        if (!host || !live) return
         // One frame for xterm to repaint at the new size before measuring.
         await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
-        const next = measureLive(live, host, size)
-        if (next.cols !== live.term.cols || next.rows !== live.term.rows) {
-          live.term.resize(next.cols, next.rows)
-          window.api.ptyResize(live.ptyId, next.cols, next.rows)
+        for (const live of liveTerminals.values()) {
+          const host = live.hostId ? hosts.get(live.hostId) : undefined
+          if (!host) continue
+          const next = measureLive(live, host.el, size)
+          if (next.cols !== live.term.cols || next.rows !== live.term.rows) {
+            live.term.resize(next.cols, next.rows)
+            window.api.ptyResize(live.ptyId, next.cols, next.rows)
+          }
         }
       }
     )
