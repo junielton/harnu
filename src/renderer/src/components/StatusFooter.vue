@@ -277,6 +277,14 @@ const isOrchestrator = computed<boolean>(() => {
   return id ? sessions.isSessionOrchestratorOn(id) : false
 })
 const providerName = useSessionProviderName(() => sess.value)
+/** The left items in order: the model chip, the badges' slot, the other chips (the badges show with no telemetry too). */
+type LeftItem = { key: 'badges' } | { key: FooterChipKey; chip: FooterChip }
+const leftItems = computed<LeftItem[]>(() => {
+  const items: LeftItem[] = chips.value.map((chip) => ({ key: chip.key, chip }))
+  const at = items.findIndex((item) => item.key === 'model') + 1
+  items.splice(at, 0, { key: 'badges' })
+  return items
+})
 
 const ICONS: Partial<Record<FooterChipKey, Component>> = {
   model: Cpu,
@@ -582,69 +590,72 @@ function openFullDashboard(): void {
     <!-- Left: the focused session. It shrinks (the chips clip) and never pushes the icons on the right. -->
     <div data-footer-left class="flex min-w-0 flex-1 items-center gap-3">
       <div class="flex min-w-0 items-center gap-3 overflow-hidden">
-        <template v-if="chips.length">
-          <template v-for="chip in chips" :key="chip.key">
-            <span
-              class="flex shrink-0 items-center gap-1 whitespace-nowrap"
-              :class="[chipClass(chip.key), MONO[chip.key] ? 'font-mono' : '']"
-              :aria-label="chipAria(chip)"
-              :title="chipAria(chip)"
-            >
-              <component
-                :is="ICONS[chip.key]"
-                v-if="ICONS[chip.key]"
-                :size="12"
-                :stroke-width="1.6"
-                class="shrink-0"
-              />
-              <span
-                :class="
-                  chip.key === 'cost' || chip.key === 'context' || chip.key === 'lines'
-                    ? 'tabular-nums'
-                    : ''
-                "
-                >{{ chip.value }}</span
-              >
-            </span>
-            <!-- Tabs shell S-9: the orchestrator and provider badges, beside the model, only when they apply -->
-            <template v-if="chip.key === 'model'">
-              <span
-                v-if="isOrchestrator"
-                data-footer-badge="orchestrator"
-                class="flex h-4 shrink-0 items-center gap-1 whitespace-nowrap rounded-sm border border-accent px-1.5 text-accent"
-                :title="t('footer.orchestratorBadgeTitle')"
-                :aria-label="t('footer.orchestratorBadgeTitle')"
-              >
-                <Crown :size="10" :stroke-width="1.8" class="shrink-0" />
-                {{ t('footer.orchestratorBadge') }}
-              </span>
-              <span
-                v-if="providerName"
-                data-footer-badge="provider"
-                class="flex h-4 min-w-0 shrink items-center gap-1 whitespace-nowrap rounded-sm border border-warning px-1.5 text-warning"
-                :title="t('footer.providerBadgeTitle', { name: providerName })"
-                :aria-label="t('footer.providerBadgeTitle', { name: providerName })"
-              >
-                <Server :size="10" :stroke-width="1.8" class="shrink-0" />
-                <span class="truncate">{{ providerName }}</span>
-              </span>
-            </template>
-          </template>
-          <span
-            v-if="warnReason"
-            class="flex shrink-0 items-center gap-1 whitespace-nowrap"
-            :class="warnReason === 'pct' ? 'text-red' : 'text-accent'"
-            :aria-label="warnAria"
-            :title="warnAria"
-          >
-            <TriangleAlert :size="12" :stroke-width="1.6" class="shrink-0" />
-            <span>{{ warnLabel }}</span>
-          </span>
-        </template>
-        <span v-else-if="sessions.selectedId" class="truncate text-text-4">{{
+        <!-- No telemetry: the session's name (or that none is focused) stands where the model would be. -->
+        <span v-if="!chips.length && sessions.selectedId" class="truncate text-text-4">{{
           fallbackLabel
         }}</span>
-        <span v-else class="truncate text-text-4">{{ t('footer.noSession') }}</span>
+        <span v-else-if="!chips.length" class="truncate text-text-4">{{
+          t('footer.noSession')
+        }}</span>
+        <!-- The model first, then the orchestrator and provider badges (tabs shell S-9: beside the model, only when
+             they apply, also before the session sent any telemetry), then the other chips. -->
+        <template v-for="item in leftItems" :key="item.key">
+          <template v-if="item.key === 'badges'">
+            <span
+              v-if="isOrchestrator"
+              data-footer-badge="orchestrator"
+              class="flex h-4 shrink-0 items-center gap-1 whitespace-nowrap rounded-sm border border-accent px-1.5 text-accent"
+              :title="t('footer.orchestratorBadgeTitle')"
+              :aria-label="t('footer.orchestratorBadgeTitle')"
+            >
+              <Crown :size="10" :stroke-width="1.8" class="shrink-0" />
+              {{ t('footer.orchestratorBadge') }}
+            </span>
+            <span
+              v-if="providerName"
+              data-footer-badge="provider"
+              class="flex h-4 min-w-0 shrink items-center gap-1 whitespace-nowrap rounded-sm border border-warning px-1.5 text-warning"
+              :title="t('footer.providerBadgeTitle', { name: providerName })"
+              :aria-label="t('footer.providerBadgeTitle', { name: providerName })"
+            >
+              <Server :size="10" :stroke-width="1.8" class="shrink-0" />
+              <span class="truncate">{{ providerName }}</span>
+            </span>
+          </template>
+          <span
+            v-else
+            class="flex shrink-0 items-center gap-1 whitespace-nowrap"
+            :class="[chipClass(item.chip.key), MONO[item.chip.key] ? 'font-mono' : '']"
+            :aria-label="chipAria(item.chip)"
+            :title="chipAria(item.chip)"
+          >
+            <component
+              :is="ICONS[item.chip.key]"
+              v-if="ICONS[item.chip.key]"
+              :size="12"
+              :stroke-width="1.6"
+              class="shrink-0"
+            />
+            <span
+              :class="
+                item.chip.key === 'cost' || item.chip.key === 'context' || item.chip.key === 'lines'
+                  ? 'tabular-nums'
+                  : ''
+              "
+              >{{ item.chip.value }}</span
+            >
+          </span>
+        </template>
+        <span
+          v-if="warnReason"
+          class="flex shrink-0 items-center gap-1 whitespace-nowrap"
+          :class="warnReason === 'pct' ? 'text-red' : 'text-accent'"
+          :aria-label="warnAria"
+          :title="warnAria"
+        >
+          <TriangleAlert :size="12" :stroke-width="1.6" class="shrink-0" />
+          <span>{{ warnLabel }}</span>
+        </span>
         <!-- BUG-196: why the chips are dimmed or absent (design.md §6 — Last-known state) -->
         <span
           v-if="reason"

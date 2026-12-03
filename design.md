@@ -9895,7 +9895,8 @@ tooltip saying so), so none appears later and moves its neighbours. The session 
 **Badges (tabs shell S-9, from the Topbar).** Right after the `model` chip, only when they apply: the
 **orchestrator** badge (`Crown` 10px + "Orchestrator", `border-accent text-accent`) and the **provider** badge
 (`Server` 10px + the endpoint's name, `border-warning text-warning`, truncating). Both 16px tall (`h-4`),
-`rounded-sm`, `px-1.5`, with a tooltip. The Topbar no longer shows them.
+`rounded-sm`, `px-1.5`, with a tooltip. The Topbar no longer shows them. A badge belongs to the session, not to
+its telemetry: with no `model` chip (no telemetry yet) the badges follow the session's name.
 
 **Left — active session** (reactive:
 `usage.telemetryForSession(sessions.selectedSession)`). Passes the **Session object**
