@@ -67,7 +67,7 @@ can be on screen together.
 | PR stack filter and node positions                                 | Already keyed by repo path: unchanged                                                                      |
 | PR stack pan, zoom, open card, tray                                | Reset on a repo change as today, so one folder never shows another's                                       |
 | Review store: one snapshot, expanded files, viewed marks           | Loaded by the mounted Review from its props; reset when it unmounts (as today)                             |
-| Review selection: one live selection, sent to "the" companion      | Sent to the companion of the Review's own layout (`reviewCompanionSessionIdOf(folder)`)                    |
+| Review selection: one live selection, sent to "the" companion      | Unchanged (`reviewCompanionSessionId()` reads the folder on screen, which is the Review's host)            |
 | `disposeReviewCompanions()` (every folder) on the Review closing   | `disposeReviewCompanions(folder)`: closing a folder's Review tab ends that folder's companion only         |
 | Review clock (30 s) and the board/PR stack clocks                  | Stopped while concealed                                                                                    |
 | Review Esc (document capture): clears the selection anywhere       | Acts only while the Review has the focus; a standalone Review (tests) keeps the old reach                  |
@@ -88,7 +88,9 @@ can be on screen together.
 A toggle that found its view on screen used to close it; now every door opens or focuses (AC-31). A view that closed
 itself on an action: the board after a dispatch or "open session", the PR stack after "open worktree", now stay as tabs
 and the thing opened gets the focus. The Review still closes its own tab when its review ends (Close card, Bounce back,
-Promote, Terminal here), and with it its companion.
+Promote), and with it its companion. "Terminal here" opens the terminal tab and leaves the Review open. A Review
+re-pointed at another card, PR or folder ends its companion (it read the previous diff), as re-opening the takeover
+did; focusing it again with the same target does not.
 
 ## Files
 

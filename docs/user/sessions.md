@@ -205,7 +205,11 @@ A shell, a browser, a file, a canvas, a folder's memory, the file browser and a 
 - **Closing.** A pane tab's `x` closes the pane, as its old close button did: a file or a canvas with unsaved changes asks first, and a shell ends.
 - **From an agent.** A pane an agent opens lands in the group you are in **without taking the screen**: the tab you are looking at stays shown, and the new tab carries a small accent dot until you open it.
 - **After the update.** The first time Harnu starts with tabs, the side panes each folder had open come back as tabs of its active group, in the same order. Harnu only reads its old record of them and never deletes it. Terminals an agent opened are not brought back after a restart.
-- **The Review.** While the Review is open, its companion terminal sits on the Review's right; it goes back to its tab when the Review closes.
+- **The Review's companion.** **Ask a fresh session** in a Review opens its companion as a tab beside the Review's group; closing the Review closes it.
+
+### The board, the PR stack and Review as tabs
+
+The [Roadmap board](roadmap-board.md), the [PR stack](pr-stack.md) and the [Review](review-pane.md) also open as tabs of the folder you open them from, focused in the group you are in. Each folder has one of each: opening one again (from the Topbar, a menu, a link or a notification) brings its tab forward instead of opening a second, and switching folders never changes what an open one shows. Close one with its tab's `x`; `Esc` no longer closes them. A view whose tab is hidden stops refreshing and makes no GitHub calls until you show it again. System Monitor, Cleanup, Usage, the Scheduler and Containers still take the whole working area, and `Esc` still closes them.
 
 ### Expanding a group to the window
 

@@ -1,6 +1,6 @@
 # Review pane
 
-**What it is:** a full-screen view that shows you what a branch actually changed
+**What it is:** a tab that shows you what a branch actually changed
 — the diff, plus the receipts that back it — so closing a card is a decision you
 can defend instead of something you discover afterwards.
 
@@ -8,6 +8,12 @@ Harnu dispatches work into worktrees all day and then goes quiet. A card lands i
 Review, and to find out whether anything real happened you alt-tab to a
 terminal, run `git diff`, and open GitHub. The review pane is that trip, done in
 one place, without leaving the app.
+
+The pane opens as a **tab** of the folder you opened it from, next to your
+sessions: split it, move it or maximize it like any tab, and close it with its
+tab's `x`. Each folder has its own Review, so opening another folder's never
+changes an open one. Opening it again for another card or PR points the same tab
+at it. Esc does not close it; Esc still clears a line selection inside it.
 
 ## Three ways in
 
@@ -18,12 +24,13 @@ a card — the pane works whether or not a board card is bound to the work.
   session in that folder is selected. Reviews that folder's current branch
   against the repo's default branch.
 - **The ✓ button in the topbar**, beside Roadmap board and PR Stack. Same
-  folder, same branch, and it is a toggle: the button that opened the pane
-  closes it again, and it lights up while its own folder is under review.
+  folder, same branch. A second click brings the Review tab forward, and the
+  button lights up while that tab is the one you are looking at.
 - **`Review branch` on a PR Stack card.** This one reviews **that PR's**
   branch, not whatever folder is active — which is the point, since a PR node is
   where "it says it's done, is it?" actually gets asked. Expand a card to find
-  it, next to `Open worktree`.
+  it, next to `Open worktree`. The Review opens as a tab of the PR stack's folder,
+  showing that PR's branch, and the PR stack stays open.
 
 ---
 
@@ -332,7 +339,7 @@ The pane never goes blank.
 
 The pane tells you **what changed**. It does not tell you what that means. For
 that there is **Ask a fresh session** in the pane's header: it opens a Claude
-session beside the diff, so you can ask "what breaks if this
+session as a tab beside the Review's tab, so you can ask "what breaks if this
 ships?" without leaving the review, rebuilding the context in another window, or
 asking the thing that wrote the code to grade its own work.
 
@@ -361,7 +368,7 @@ most of why having it there is worth anything.
 
 To lift that, use **Promote** in the pane's header. It hands the same
 conversation to an ordinary working session with full access — **and closes the
-review**, because a reviewer that edits is the author, and that is the whole
+Review tab**, because a reviewer that edits is the author, and that is the whole
 separation you opened the fresh session to get. Promoting is fine. Drifting into
 it is not.
 
