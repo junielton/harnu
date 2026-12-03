@@ -71,7 +71,9 @@ async function refreshPreview(): Promise<void> {
 
 function askFresh(e: MouseEvent): void {
   if (mode.value === 'off') return
-  firstWidth.value = (e.currentTarget as HTMLElement | null)?.offsetWidth ?? 0
+  const el = e.currentTarget as HTMLElement | null
+  // The exact box, sub-pixels included: offsetWidth rounds and would shift the next button.
+  firstWidth.value = el ? el.getBoundingClientRect().width || el.offsetWidth : 0
   freshError.value = ''
   fresh.value = 'confirm'
   focusFirst()
