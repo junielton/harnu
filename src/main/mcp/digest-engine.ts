@@ -34,6 +34,7 @@ import {
   type GitEvidence
 } from './digest-core'
 import type { TranscriptFacts } from './digest-transcript'
+import { sanitizeQuoted } from './secret-patterns'
 import { attributeEvidence, sessionWindows } from './digest-attribution'
 import {
   emptyDigestState,
@@ -322,13 +323,15 @@ export function createDigestEngine(
     }
 
     const truth = await deps.readTruth(session.transcriptPath)
-    const title =
+    // Sanitized here too (S-1b): the title also names the hot.md write in the shadow log.
+    const title = sanitizeQuoted(
       pickTitle(truth.titles) ||
-      session.summary ||
-      session.whatsHappening ||
-      truth.titles.taskSummary ||
-      session.firstPrompt ||
-      `Session ${shortSessionId(id)}`
+        session.summary ||
+        session.whatsHappening ||
+        truth.titles.taskSummary ||
+        session.firstPrompt ||
+        `Session ${shortSessionId(id)}`
+    )
     const nowMs = deps.now()
     const date = formatMemoryDate(nowMs)
     const branch = session.branch || undefined
@@ -444,8 +447,9 @@ export function createDigestEngine(
     }
 
     const truth = await deps.readTruth(a.transcriptPath)
-    const title =
+    const title = sanitizeQuoted(
       pickTitle(truth.titles) || truth.titles.taskSummary || `Session ${shortSessionId(id)}`
+    )
     const date = formatMemoryDate(deps.now())
     const branch = a.branch || undefined
     const awaySummary = truth.awaySummary || undefined
