@@ -27,6 +27,8 @@ const WEB = [1].map((n) => id(2, n))
 const PORTAL = Array.from({ length: 12 }, (_, n) => id(3, n))
 const EXAMPLE = [1, 2].map((n) => id(4, n))
 const DOCS = [1, 2, 3].map((n) => id(5, n))
+/** The F6 test's own folder: one session, and a page beside it. */
+const CONSOLE = [1].map((n) => id(6, n))
 
 const PROBE = 'PASTE-PROBE-7f3a'
 
@@ -62,7 +64,8 @@ function seed(): void {
     'web-api': WEB,
     portal: PORTAL,
     'example-web': EXAMPLE,
-    'docs-site': DOCS
+    'docs-site': DOCS,
+    'web-console': CONSOLE
   }
   const projects = Object.entries(sessions).map(([name, ids]) => {
     const path = folder(name)
@@ -163,6 +166,12 @@ async function openSession(sessionId: string): Promise<void> {
   await call('sessions', 'select', sessionId)
   await expect(tabOf(sessionId)).toHaveAttribute('aria-selected', 'true')
 }
+
+/**
+ * F6 by its keycode. This xdotool (3.20160805) wraps a function key named by keysym in Alt_L, so the app would see
+ * Alt+F6 (measured with `xev` on xvfb); keycode 72 is the plain key on the xvfb keymap.
+ */
+const F6 = '72'
 
 /** Real OS input on the xvfb display. */
 const xdo = (...args: string[]): void => {
@@ -457,11 +466,14 @@ test.describe('tabs move by mouse (tabs shell S-11)', () => {
   // AC-42, with real keys: F6 into a page's group hands the page the keyboard, F6 out of it gives it back.
   test('F6 moves the keyboard into a page and back', async () => {
     test.setTimeout(120_000)
-    await openSession(WEB[0]!)
-    const paneId = await openBrowser('web-api', '/keys')
-    await groups().first().locator('[data-tab-split]').click()
-    await expect(groups()).toHaveCount(2)
-    const [g1, g2] = [groups().nth(0), groups().nth(1)]
+    await openSession(CONSOLE[0]!)
+    const paneId = await openBrowser('web-console', '/keys')
+    // Only this folder's groups: another folder's layout may stay mounted behind it.
+    const mine = (): Locator =>
+      page.locator(`[data-tab-layout][data-folder="${folder('web-console')}"] [data-group-id]`)
+    await mine().first().locator('[data-tab-split]').click()
+    await expect(mine()).toHaveCount(2)
+    const [g1, g2] = [mine().nth(0), mine().nth(1)]
     expect(await stripOf(g2)).toEqual([paneId])
     // The keyboard in the session's terminal, by a real click.
     const inTerm = await bodyPoint(g1, 0.5, 0.5)
@@ -470,42 +482,44 @@ test.describe('tabs move by mouse (tabs shell S-11)', () => {
     xdo('click', '1')
     xdo('type', '--delay', '30', 'first')
     xdo('key', 'Return')
-    await expect.poll(() => typedLog(WEB[0]!)).toContain('first')
+    await expect.poll(() => typedLog(CONSOLE[0]!)).toContain('first')
 
     // F6: the page takes the keyboard.
-    xdo('key', 'F6')
+    xdo('key', F6)
     await page.waitForTimeout(300)
     xdo('type', '--delay', '30', 'abc')
     await expect.poll(() => pageKeys.join('')).toContain('abc')
-    expect(typedLog(WEB[0]!)).not.toContain('abc')
+    expect(typedLog(CONSOLE[0]!)).not.toContain('abc')
 
     // F6 from the page: back to the session's terminal.
-    xdo('key', 'F6')
+    xdo('key', F6)
     await page.waitForTimeout(300)
     xdo('type', '--delay', '30', 'back')
     xdo('key', 'Return')
-    await expect.poll(() => typedLog(WEB[0]!)).toContain('back')
+    await expect.poll(() => typedLog(CONSOLE[0]!)).toContain('back')
     expect(pageKeys.join('')).not.toContain('back')
 
     // Shift+F6 both ways.
-    xdo('key', 'shift+F6')
+    xdo('key', `shift+${F6}`)
     await page.waitForTimeout(300)
     xdo('type', '--delay', '30', 'xyz')
     await expect.poll(() => pageKeys.join('')).toContain('xyz')
-    xdo('key', 'shift+F6')
+    xdo('key', `shift+${F6}`)
     await page.waitForTimeout(300)
     xdo('type', '--delay', '30', 'home')
     xdo('key', 'Return')
-    await expect.poll(() => typedLog(WEB[0]!)).toContain('home')
+    await expect.poll(() => typedLog(CONSOLE[0]!)).toContain('home')
 
     // A real click in the page makes its group the active one.
-    expect((await layoutOf('web-api')).activeGroupId).toBe(await g1.getAttribute('data-group-id'))
+    expect((await layoutOf('web-console')).activeGroupId).toBe(
+      await g1.getAttribute('data-group-id')
+    )
     const inPage = await bodyPoint(g2, 0.5, 0.6)
     const [px, py] = await screenPoint(inPage.x, inPage.y)
     xdo('mousemove', String(px), String(py))
     xdo('click', '1')
     await expect
-      .poll(async () => (await layoutOf('web-api')).activeGroupId)
+      .poll(async () => (await layoutOf('web-console')).activeGroupId)
       .toBe(await g2.getAttribute('data-group-id'))
   })
 
