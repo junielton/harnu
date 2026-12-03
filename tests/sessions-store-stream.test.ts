@@ -658,3 +658,158 @@ describe('sessions store — events sent during the first load (stp-6)', () => {
     })
   })
 })
+
+/**
+ * S-3 (spec 2026-12-01-fast-cold-boot, AC-26 and the renderer half of AC-25): the first chunk carries head
+ * rows (`derivation: 'head'`, provisional title, neutral derived fields) and a later chunk re-sends the same
+ * folders fully scraped. The later chunk must upgrade those rows where they stand.
+ */
+describe('sessions store — a short first chunk upgraded by a later one (S-3)', () => {
+  /** A head row: what a 64 KB read of a large transcript yields. */
+  function headRow(id: string, projectPath: string): Row {
+    return {
+      ...session(id, projectPath),
+      summary: '',
+      firstPrompt: `first prompt of ${id}`,
+      messageCount: 0,
+      transcriptState: 'unknown',
+      awaySummary: '',
+      whatsHappening: '',
+      ctxPct: null,
+      derivation: 'head'
+    } as Row
+  }
+  /** The same row once fully scraped. */
+  function fullRow(id: string, projectPath: string): Row {
+    return {
+      ...session(id, projectPath),
+      summary: `title of ${id}`,
+      firstPrompt: `first prompt of ${id}`,
+      messageCount: 7,
+      transcriptState: 'working',
+      awaySummary: 'away',
+      whatsHappening: 'doing things',
+      ctxPct: 42,
+      agents: [
+        {
+          agentId: `${id}-agent`,
+          parentSessionId: id,
+          fullPath: `${projectPath}/${id}/subagents/agent-x.jsonl`,
+          fileMtime: 1,
+          agentType: 'Explore',
+          description: '',
+          skill: '',
+          plugin: '',
+          model: '',
+          task: '',
+          status: 'done',
+          created: '2026-12-01T10:00:00.000Z',
+          modified: '2026-12-01T10:00:00.000Z'
+        }
+      ]
+    } as Row
+  }
+  const withRows = (path: string, rows: Row[]): FolderEntry =>
+    ({ ...folder(path), sessions: rows }) as FolderEntry
+  const row = (s: ReturnType<typeof useSessionsStore>, p: string, id: string): Row =>
+    s.folders.find((f) => f.path === p)!.sessions.find((x) => x.sessionId === id) as Row
+
+  it('a later chunk upgrades a head row in place', async () => {
+    const boot = installBoot()
+    const store = useSessionsStore()
+    const init = store.init()
+    await flushPromises()
+
+    // Chunk 1: s1 and s3 head rows, s2 already full (a small file read whole, or a live session).
+    await boot.chunk(1, [
+      withRows(A, [headRow('s1', A), fullRow('s2', A)]),
+      withRows(B, [headRow('s3', B)])
+    ])
+    const alpha = store.folders.find((f) => f.path === A)!
+    const s1 = row(store, A, 's1')
+    const s2 = row(store, A, 's2')
+    expect(s1.derivation).toBe('head')
+
+    // Runtime overlays land on the head rows before the full scrape arrives.
+    store.applyTaskState('s1', 'working')
+    store.applyTaskState('s3', 'failed', { failureReason: 'rate_limit', resetsAt: 99 })
+    s1.aiSummary = { title: 'auth refactor', summary: 'Refactors auth.' }
+
+    // Chunk 2: the same folders fully scraped; s2 comes back as a head row and must not win.
+    await boot.chunk(2, [
+      withRows(A, [fullRow('s1', A), headRow('s2', A)]),
+      withRows(B, [fullRow('s3', B)])
+    ])
+    expect(paths(store)).toEqual([A, B])
+    expect(ids(store, A)).toEqual(['s1', 's2'])
+    expect(store.folders.find((f) => f.path === A)).toBe(alpha)
+    expect(row(store, A, 's1')).toBe(s1) // the same row, upgraded where it stands
+    expect(row(store, A, 's2')).toBe(s2)
+
+    // s1 now carries the full scrape and no head marker...
+    expect(s1).not.toHaveProperty('derivation')
+    expect(s1.summary).toBe('title of s1')
+    expect(s1.messageCount).toBe(7)
+    expect(s1.transcriptState).toBe('working')
+    expect(s1.ctxPct).toBe(42)
+    expect(s1.agents.map((a) => a.agentId)).toEqual(['s1-agent'])
+    // ...and keeps its runtime overlays.
+    expect(s1.taskState).toBe('working')
+    expect(s1.aiSummary).toEqual({ title: 'auth refactor', summary: 'Refactors auth.' })
+    const s3 = row(store, B, 's3')
+    expect(s3).not.toHaveProperty('derivation')
+    expect(s3.summary).toBe('title of s3')
+    expect(s3.failureReason).toBe('rate_limit')
+    expect(s3.resetsAt).toBe(99)
+    // A fully scraped row is never replaced by a head one.
+    expect(s2).not.toHaveProperty('derivation')
+    expect(s2.summary).toBe('title of s2')
+    expect(s2.transcriptState).toBe('working')
+    expect(s2.agents).toHaveLength(1)
+
+    // AC-25, renderer half: at `done` every row equals the complete list, with no head marker left.
+    const complete = [
+      withRows(A, [fullRow('s1', A), fullRow('s2', A)]),
+      withRows(B, [fullRow('s3', B)])
+    ]
+    boot.done(true)
+    boot.finish(complete)
+    await init
+    expect(paths(store)).toEqual([A, B])
+    expect(ids(store, A)).toEqual(['s1', 's2'])
+    for (const f of complete)
+      for (const want of f.sessions) {
+        const got = row(store, f.path, want.sessionId) as unknown as Record<string, unknown>
+        for (const [k, v] of Object.entries(want))
+          expect(got[k], `${want.sessionId}.${k}`).toEqual(v)
+        expect(got).not.toHaveProperty('derivation')
+      }
+    expect(s1.taskState).toBe('working')
+  })
+
+  it('a head chunk and its upgrade held back into one apply end as the upgrade', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const boot = installBoot()
+    const store = useSessionsStore()
+    const init = store.init()
+    await flushPromises()
+
+    const big = Array.from({ length: 200 }, (_, k) => folder(`/w/big${k}`, `b${k}`))
+    await boot.chunk(1, big)
+    // Both small next to what is shown, so they are held back and applied together.
+    await boot.chunk(2, [withRows(C, [headRow('c1', C)])])
+    await boot.chunk(3, [withRows(C, [fullRow('c1', C)])])
+    await vi.advanceTimersByTimeAsync(2000)
+    await flushPromises()
+    expect(store.folders.filter((f) => f.path === C)).toHaveLength(1)
+    const c1 = row(store, C, 'c1')
+    expect(c1).not.toHaveProperty('derivation')
+    expect(c1.summary).toBe('title of c1')
+    expect(ids(store, C)).toEqual(['c1'])
+
+    boot.done(true)
+    boot.finish([...big, withRows(C, [fullRow('c1', C)])])
+    await init
+    expect(row(store, C, 'c1')).toBe(c1)
+  })
+})
