@@ -149,7 +149,7 @@ function onDividerReset(ev: MouseEvent): void {
   <div
     v-if="isRoot"
     ref="rootEl"
-    class="relative flex min-h-0 min-w-0 flex-1 overflow-auto"
+    class="scrollable relative flex min-h-0 min-w-0 flex-1 overflow-auto"
     :class="{ 'invisible pointer-events-none': covered }"
     :inert="covered || undefined"
     data-tab-layout

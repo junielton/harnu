@@ -4210,7 +4210,9 @@ pane is a tab of a group too (next section); the helper stack is gone.
   Each side of a split has a `min-width`/`min-height` equal to the smallest box its own groups fit in, at any
   depth, so an outer divider or a smaller window shrinks a nested split only down to its groups' minimums,
   whatever its saved ratio. When the main area is smaller than every minimum together (the 800×500 window with
-  three groups stacked), every group keeps its 280×160 and the layout area scrolls (`overflow: auto`).
+  three groups stacked), every group keeps its 280×160 and the layout area scrolls (`overflow: auto`) with the
+  app's `.scrollable` bar (thin, nothing drawn at rest, a `--border-2` thumb on hover) in every theme, with
+  Floating panels on or off; never the system bar, whose light track showed in the dark themes (S-12 delta 1).
 - **Floating panels** (tabs shell S-12): each group is an island of its own (`data-island="tab-group"`, see
   "Floating panels layout" below). The group divider becomes the `--float-gap` between two islands, with no line at
   rest and the floating grip on hover; it drags, resets and clamps exactly as above, the gap counted as real space:
