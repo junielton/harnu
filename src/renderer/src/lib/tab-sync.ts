@@ -187,18 +187,18 @@ function afterTabsGone(
   if (folderOnScreen(sessions) !== folder) return
   const selected = sessions.selectedId
   const front = before.groups[before.activeGroupId]?.activeTabId
-  let moved = false
+  // The tab the operator was on went: what comes up takes the keyboard, whether a session was focused or not.
+  let moved = !!front && removed.includes(front)
   if (!selected) {
     // No session was focused (every group showed something else): one that comes up anywhere is the one shown.
     followLayout(folder)
   } else if (sessionTabOf(before, selected) && !sessionTabOf(after, selected)) {
     followLayout(folder)
     moved = true
-  } else if (front && removed.includes(front)) {
+  } else if (moved) {
     const shown = sessionShownBy(after, after.activeGroupId)
     if (shown && exists(sessions)(shown) && sessions.selectedId !== shown)
       sessions.selectShown(shown)
-    moved = true
   }
   void nextTick(() => keepKeyboard(folder, moved))
 }
@@ -210,18 +210,19 @@ const groupElement = (groupId: string): HTMLElement | undefined =>
 
 /**
  * Put the keyboard on what the active group shows when it went with a tab (S-9: never on nothing), or, with `moved`,
- * when the close moved the operator to another tab while the keyboard is still outside the active group. It never
- * goes to the terminal of a session that is not the focused one: the group itself takes it then.
+ * when the close moved the operator to another tab. One path whoever closed the tab (S-11 delta 2, AC-41):
+ * `focusFrontOf`, the same as the tab keys, so a page in front is asked for the keyboard too. "The keyboard is still in
+ * the group" is no reason to stop: a page that held the keyboard leaves `activeElement` on its pane's container. It
+ * never goes to the terminal of a session that is not the focused one: the group itself takes it then. A close that
+ * moved nothing (a tab behind, another group's tab: an agent closing its own page, AC-27) leaves the keyboard alone.
  */
 function keepKeyboard(folder: string, moved: boolean): void {
   const sessions = useSessionsStore()
   if (folderOnScreen(sessions) !== folder) return
-  const layout = useTabsStore().layoutOf(folder)
-  const groupId = layout.activeGroupId
   const el = document.activeElement
   const lost = !el || el === document.body || !el.isConnected
-  if (!lost && !(moved && !groupElement(groupId)?.contains(el))) return
-  focusFront(folder, layout)
+  if (!lost && !moved) return
+  void focusFrontOf(folder)
 }
 
 /** The keyboard to what the active group shows: a pane or view's region, the focused session's terminal, or the group. */
