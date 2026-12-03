@@ -100,6 +100,7 @@ import {
   toggleTerminal,
   type PaneCommandDeps
 } from './lib/pane-ring'
+import { startFleetArrival } from './lib/fleet-arrival'
 import type { Session } from './stores/sessions'
 import type { UserProject } from '../../preload'
 
@@ -108,6 +109,8 @@ const { t } = useI18n()
 useThemeStore()
 const sessions = useSessionsStore()
 const ui = useUiStore()
+// Tabs shell S-4: the Fleet panel opens by itself when a session the operator cannot see stops.
+onUnmounted(startFleetArrival(sessions, ui))
 const helpers = useHelpersStore()
 // Guided walks S-7: the Mission dropdown's "Test it" asks this store whether a walk can start and starts it.
 useWalkStore().installEntry()

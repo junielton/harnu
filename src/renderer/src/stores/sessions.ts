@@ -115,6 +115,7 @@ import { useMissionsStore } from './missions'
 import { useRoadmapStore } from './roadmap'
 import { speech } from '../lib/speech'
 import { hostViews, quietSessions, visibleSessions } from '../lib/visible-sessions'
+import { urgentFleetIds } from '../lib/fleet-arrival'
 import { playNotificationSound } from '../lib/notification-sound'
 import {
   renderVoicePhrase,
@@ -2969,6 +2970,9 @@ export const useSessionsStore = defineStore('sessions', () => {
     }
     return out
   })
+
+  /** The urgent sessions of the Fleet (needs input, errored, stuck), unfiltered: the arrival reads it. */
+  const fleetUrgentIds = computed<Set<string>>(() => urgentFleetIds(fleetEntries.value))
 
   /**
    * When each listed session entered its current Fleet state, for the age a card and a row show.
@@ -6760,6 +6764,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     revealCheckout,
     attentionSessions,
     fleetEntries,
+    fleetUrgentIds,
     fleetStateSince,
     triageQueue,
     dismissedFolders,
@@ -6794,6 +6799,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     sessionWindowMs,
     notifyPrefs,
     windowFocused,
+    quietIds,
     init,
     reloadModel,
     rescan,
