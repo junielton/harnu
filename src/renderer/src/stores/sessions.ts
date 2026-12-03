@@ -114,6 +114,7 @@ import { noticeUnitFor } from '../lib/notice-unit'
 import { useMissionsStore } from './missions'
 import { useRoadmapStore } from './roadmap'
 import { speech } from '../lib/speech'
+import { hostViews, quietSessions, visibleSessions } from '../lib/visible-sessions'
 import { playNotificationSound } from '../lib/notification-sound'
 import {
   renderVoicePhrase,
@@ -1051,6 +1052,23 @@ export const useSessionsStore = defineStore('sessions', () => {
    * wired in `init()`.
    */
   const windowFocused = ref<boolean>(initialWindowFocus())
+
+  /**
+   * Tabs shell S-2: the sessions a host shows with nothing over them, and those of them the
+   * operator can see right now (window focused). The quiet ones are seen, send no notification,
+   * are not spoken and are not in Return here.
+   */
+  const visibleIds = computed<Set<string>>(() => visibleSessions(hostViews.values()))
+  const quietIds = computed<Set<string>>(() =>
+    quietSessions(hostViews.values(), windowFocused.value)
+  )
+
+  // T37 closure axis, "seen": a session is stamped as viewed when it becomes quiet and again
+  // when it stops being quiet, so the stamp is the last moment the operator could see it.
+  watch(quietIds, (now, before) => {
+    for (const id of now) if (!before.has(id)) stampViewed(id)
+    for (const id of before) if (!now.has(id)) stampViewed(id)
+  })
 
   /**
    * `resetsAtMs` of the 5h usage window we last notified for (usage-reset-
@@ -2187,7 +2205,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     selectForgotten(allSessions.value, {
       nowMs: closureNow.value,
       thresholdMs: FORGOTTEN_THRESHOLD_MS,
-      selectedId: selectedId.value,
+      viewing: quietIds.value,
       lastViewedAt,
       isArchived: (id) => archivedIds.value.has(id)
     })
@@ -4763,7 +4781,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     const outcome = await speech.speak(phrase, {
       source: 'agent',
       sessionId,
-      focus: { windowFocused: windowFocused.value, isSelected: selectedId.value === sessionId }
+      focus: { windowFocused: windowFocused.value, isSelected: visibleIds.value.has(sessionId) }
     })
     if (needsChimeFallback(outcome, chimeAlreadyPlayed)) {
       try {
@@ -4804,7 +4822,7 @@ export const useSessionsStore = defineStore('sessions', () => {
   function maybeNotify(s: Session, prev: TaskState, next: TaskState): void {
     const decision = decideNotification(prev, next, {
       prefs: notifyPrefs.value,
-      isSelected: selectedId.value === s.sessionId,
+      isVisible: visibleIds.value.has(s.sessionId),
       windowFocused: windowFocused.value
     })
     if (!decision) return
@@ -6600,8 +6618,9 @@ export const useSessionsStore = defineStore('sessions', () => {
     }
 
     // T37 closure axis: stamp last-viewed on EVERY selection (one hook covers
-    // select/create/fork/migrate), prune stale ids once, and tick the closure
-    // clock so a needs-input session ages into "forgotten" after the threshold.
+    // select/create/fork/migrate) — a selection is a deliberate look; the quiet-set watch
+    // (tabs shell S-2) stamps every session the operator can see. Prune stale ids once, and
+    // tick the closure clock so a needs-input session ages into "forgotten" after the threshold.
     cleanupFns.push(
       watch(selectedId, (id) => {
         if (id) stampViewed(id)
@@ -6887,6 +6906,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     nowTick: closureNow,
     activityOf,
     forgottenSessions,
+    lastViewedAt,
     markSessionSeen,
     sessionsForDisplay,
     teammateLeadCandidates,

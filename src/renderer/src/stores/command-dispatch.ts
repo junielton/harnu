@@ -34,6 +34,7 @@ import { speech } from '../lib/speech'
 import { livePtyIdOf } from '../lib/live-pty-resolver'
 import { pasteAndSubmit } from '../components/prompt-inject'
 import { operatorInput, pasteWhenOperatorQuiet } from '../lib/operator-input'
+import { hostViews, visibleSessions } from '../lib/visible-sessions'
 
 /**
  * A correlated command pushed from main over `onRendererCommand`. Mirrors
@@ -280,7 +281,7 @@ export function buildDispatchActions(): CommandRouterActions {
       enabled: speech.state.enabled,
       muted: speech.state.muted,
       windowFocused: sessions.windowFocused,
-      selectedId: sessions.selectedId
+      visibleIds: [...visibleSessions(hostViews.values())]
     }),
     speakUtterance: ({ text, sessionId, focus }) => {
       // Fire-and-forget: `speak` resolves when the AUDIO finishes, which can be
