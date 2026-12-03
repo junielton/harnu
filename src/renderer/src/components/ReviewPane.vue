@@ -873,7 +873,7 @@ watch(
  */
 const viewMemory = useViewMemoryStore()
 const subjectOf = (snap: NonNullable<typeof store.snapshot>): string =>
-  `${snap.folder}\n${snap.head.sha ?? ''}\n${snap.baseSha ?? ''}`
+  `${snap.folder}\n${snap.head?.sha ?? ''}\n${snap.baseSha ?? ''}`
 /** What this pane comes back to, until its diff has loaded; `null` once put back or dropped. */
 let viewToRestore = viewMemory.recall(hostFolder.value, 'review')
 
@@ -912,7 +912,7 @@ async function restoreView(): Promise<void> {
     sel &&
     judgeSnapshot(
       sel,
-      { baseSha: snap.baseSha, headSha: snap.head.sha, paths },
+      { baseSha: snap.baseSha, headSha: snap.head?.sha, paths },
       store.isExpanded(sel.path)
     ).keep
   ) {
