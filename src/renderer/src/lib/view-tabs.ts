@@ -6,6 +6,7 @@
 import { useSessionsStore } from '../stores/sessions'
 import { useTabsStore } from '../stores/tabs'
 import { useUiStore, type FolderViewTabKind } from '../stores/ui'
+import { useViewMemoryStore } from '../stores/view-memory'
 import { closeTab } from './tab-layout'
 import { ensurePanes } from './pane-tab-sync'
 import { folderOnScreen } from './tab-sync'
@@ -43,6 +44,8 @@ export function closeViewTabOf(kind: FolderViewTabKind, hostFolder: string): voi
   const tab = layout ? viewTabOf(layout, kind) : undefined
   if (!tab) return
   tabs.update(hostFolder, (l) => closeTab(l, tab.id))
+  // What the view showed goes with its tab (AC-30).
+  useViewMemoryStore().forget(hostFolder, kind)
   if (kind === 'review') useUiStore().reviewClosed(hostFolder)
 }
 

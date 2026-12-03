@@ -445,6 +445,45 @@ describe('view tabs (AC-30)', () => {
     }
   })
 
+  it("what a view showed lives as long as its tab, and only its folder's", async () => {
+    const env = await boot()
+    const { sessions, ui, sync } = env
+    const { useViewMemoryStore } = await import('../src/renderer/src/stores/view-memory')
+    const memory = useViewMemoryStore()
+    try {
+      sessions.select('a1')
+      await settle()
+      ui.openRoadmap(A, 'acme')
+      ui.openPrStack(A, 'acme')
+      ui.openReview(A, 'card-1')
+      await settle()
+      const kinds = ['roadmap', 'pr-stack', 'review'] as const
+      for (const kind of kinds) {
+        memory.remember(A, kind, { mark: `A ${kind}` } as never)
+        memory.remember(B, kind, { mark: `B ${kind}` } as never)
+      }
+      // A trip to another folder and back keeps it.
+      sessions.select('b1')
+      await settle()
+      sessions.select('a1')
+      await settle()
+      for (const kind of kinds) expect(memory.recall(A, kind)).toEqual({ mark: `A ${kind}` })
+
+      // Each way a view tab closes forgets what it showed, in its folder only.
+      sync.closeTabOf(A, tabsOfKind(env, A, 'roadmap')[0]!.id)
+      ui.closePrStack(A)
+      ui.closeReview(A)
+      await settle()
+      for (const kind of kinds) {
+        expect(memory.recall(A, kind), `${kind} closed`).toBeNull()
+        expect(memory.recall(B, kind)).toEqual({ mark: `B ${kind}` })
+      }
+    } finally {
+      env.wrapper.unmount()
+      await settle()
+    }
+  })
+
   it('a hidden PR stack reads nothing and polls nothing', async () => {
     const { createPinia, setActivePinia } = await import('pinia')
     setActivePinia(createPinia())
