@@ -587,4 +587,74 @@ describe('sessions store — events sent during the first load (stp-6)', () => {
     expect(s1.agents?.map((a) => a.agentId)).toEqual(['ag1'])
     expect(store.watcherStatus).toMatchObject({ degraded: true, code: 'ENOSPC' })
   })
+
+  describe('AC-5: the registry seed main sent before the page existed (delta 1)', () => {
+    const T = Date.now()
+    /** Main's snapshot, as `claude:sessionRegistry:list` answers; its seed events were never received. */
+    function withSnapshot(
+      boot: Boot,
+      snapshot: Promise<Array<{ sessionId: string; taskState: string; updatedAt?: number }>>
+    ): ReturnType<typeof vi.fn> {
+      const list = vi.fn(() => snapshot)
+      ;(window.api as unknown as { sessionRegistryList: unknown }).sessionRegistryList = list
+      return list
+    }
+
+    async function bootOnce(
+      snapshot: Promise<Array<{ sessionId: string; taskState: string; updatedAt?: number }>>,
+      during?: (boot: Boot) => Promise<void>
+    ): Promise<{ store: ReturnType<typeof useSessionsStore>; list: ReturnType<typeof vi.fn> }> {
+      const boot = installBoot()
+      const list = withSnapshot(boot, snapshot)
+      const store = useSessionsStore()
+      const init = store.init()
+      await flushPromises()
+      await boot.chunk(1, [folder(A, 's1')])
+      await during?.(boot)
+      await boot.chunk(2, [folder(B, 'busy1')]) // the row lands late, the registry file never changes
+      boot.done(true)
+      boot.finish([folder(A, 's1'), folder(B, 'busy1')])
+      await init
+      await flushPromises()
+      return { store, list }
+    }
+
+    it('a session working before Harnu started shows working once its row lands, and after a window reload', async () => {
+      const snap = [{ sessionId: 'busy1', taskState: 'working', updatedAt: T }]
+      const first = await bootOnce(Promise.resolve(snap))
+      expect(first.list).toHaveBeenCalledTimes(1)
+      expect(first.store.registryStates.get('busy1')).toBe('working')
+      expect(first.store.fleetStateFor('busy1')).toBe('working')
+
+      // Window reload: a fresh renderer, main still holds the same snapshot and sends nothing new.
+      setActivePinia(createPinia())
+      const reloaded = await bootOnce(Promise.resolve(snap))
+      expect(reloaded.store.registryStates.get('busy1')).toBe('working')
+      expect(reloaded.store.fleetStateFor('busy1')).toBe('working')
+    })
+
+    it('a pushed status newer than the pulled one wins; an older push does not', async () => {
+      const pull =
+        Promise.withResolvers<Array<{ sessionId: string; taskState: string; updatedAt?: number }>>()
+      const { store } = await bootOnce(pull.promise, async (boot) => {
+        // Pushes reach the store before the pull answers.
+        boot.emit('onSessionRegistry', {
+          sessionId: 'busy1',
+          taskState: 'needs-input',
+          updatedAt: T + 5
+        })
+        boot.emit('onSessionRegistry', { sessionId: 'old1', taskState: 'idle', updatedAt: T - 5 })
+        boot.emit('onSessionRegistry', { sessionId: 'gone1', taskState: null })
+        pull.resolve([
+          { sessionId: 'busy1', taskState: 'working', updatedAt: T },
+          { sessionId: 'old1', taskState: 'working', updatedAt: T },
+          { sessionId: 'gone1', taskState: 'working', updatedAt: T }
+        ])
+        await flushPromises()
+      })
+      expect(store.registryStates.get('busy1')).toBe('needs-input')
+      expect(store.registryStates.get('old1')).toBe('working')
+      expect(store.registryStates.has('gone1')).toBe(false)
+    })
+  })
 })
