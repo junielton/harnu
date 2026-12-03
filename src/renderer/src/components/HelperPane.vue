@@ -100,6 +100,7 @@ import { composeReviewCorrective, type ReviewCorrective } from '../../../main/re
 import { registerFileLinkProvider } from '../lib/terminal-file-links'
 import TerminalPane from './TerminalPane.vue'
 import { focusHost } from '../lib/session-host'
+import { resizeWhenShown, trackShown } from '../lib/terminal-shown'
 
 /**
  * Per-helper xterm host. One instance per pane in the right-side split
@@ -266,22 +267,34 @@ function isHiddenTab(host: HTMLElement): boolean {
   return wrap?.style.display === 'none' || !!host.closest('[data-tab-pane-park]')
 }
 
+/**
+ * Fit `live` to `host`, once xterm draws it (`terminal-shown.ts`: a terminal shown again after its group changed
+ * size would otherwise come back scrolled above its live screen).
+ */
+function fitHelper(live: LiveHelper, host: HTMLElement): void {
+  resizeWhenShown(
+    live.term,
+    () => {
+      // A tab not shown (another tab of its group is) keeps its grid: the host has no room, so measuring it
+      // would shrink the PTY to nothing; it refits when it is shown again.
+      if (isHiddenTab(host)) return null
+      const fs = settings.terminalFontSize
+      return measureXtermCells(host, fs) ?? measureCells(host, undefined, fs)
+    },
+    (next) => {
+      live.term.resize(next.cols, next.rows)
+      window.api.ptyResize(live.ptyId, next.cols, next.rows)
+    }
+  )
+}
+
 function attachResizeObserver(live: LiveHelper, host: HTMLElement): void {
   if (live.resizeObserver) {
     live.resizeObserver.disconnect()
     live.resizeObserver = null
   }
   live.reflowCancel?.()
-  const fit = (): void => {
-    // A tab not shown (another tab of its group is) keeps its grid: the host has no room, so measuring it
-    // would shrink the PTY to nothing; it refits when it is shown again.
-    if (isHiddenTab(host)) return
-    const fs = settings.terminalFontSize
-    const next = measureXtermCells(host, fs) ?? measureCells(host, undefined, fs)
-    if (next.cols === live.term.cols && next.rows === live.term.rows) return
-    live.term.resize(next.cols, next.rows)
-    window.api.ptyResize(live.ptyId, next.cols, next.rows)
-  }
+  const fit = (): void => fitHelper(live, host)
   // T628: during an animated layout change the grid refits once, after the last frame, instead of
   // on every frame; outside one (a divider drag, a window resize) it follows the host live.
   const gate = createReflowGate({
@@ -310,14 +323,8 @@ function attachLiveHelper(live: LiveHelper, host: HTMLElement, paneId: string): 
   // pane, so the option may be stale. Measure against the same size.
   const fs = settings.terminalFontSize
   if (live.term.options.fontSize !== fs) live.term.options.fontSize = fs
-  // A tab its group does not show has no size: keep the grid it has; it refits once shown.
-  if (!isHiddenTab(host)) {
-    const next = measureXtermCells(host, fs) ?? measureCells(host, undefined, fs)
-    if (next.cols !== live.term.cols || next.rows !== live.term.rows) {
-      live.term.resize(next.cols, next.rows)
-      window.api.ptyResize(live.ptyId, next.cols, next.rows)
-    }
-  }
+  // A tab its group does not show has no size: it keeps the grid it has and refits once shown.
+  fitHelper(live, host)
   attachResizeObserver(live, host)
   if (live.focusCleanup) {
     live.focusCleanup()
@@ -514,6 +521,8 @@ async function createLiveHelper(
     resizeObserver: null,
     focusCleanup: null
   }
+  // Every later fit waits until xterm draws the terminal (S-12 delta 3).
+  live.ioDisposers.push(trackShown(term))
 
   // Option+click a path in this helper's output → reveal it in the Explorer
   // pane for the stack's worktree. The pane's OWN cwd is what relative paths
@@ -680,11 +689,7 @@ watch(
     // tick isn't enough since xterm updates cell metrics on its next render
     // frame, so one rAF gives the renderer a frame to flush.
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
-    const next = measureXtermCells(host, size) ?? measureCells(host, undefined, size)
-    if (next.cols !== live.term.cols || next.rows !== live.term.rows) {
-      live.term.resize(next.cols, next.rows)
-      window.api.ptyResize(live.ptyId, next.cols, next.rows)
-    }
+    fitHelper(live, host)
   }
 )
 

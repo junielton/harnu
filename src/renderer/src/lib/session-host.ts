@@ -20,6 +20,7 @@ import { WebLinksAddon } from '@xterm/addon-web-links'
 import { ImageAddon } from '@xterm/addon-image'
 import { liveTerminalPtyId, registerLivePtyResolver } from './live-pty-resolver'
 import { operatorInput } from './operator-input'
+import { resizeWhenShown, trackShown } from './terminal-shown'
 import {
   acquireGpuRenderer,
   releaseGpuRenderer,
@@ -348,10 +349,7 @@ function attachResizeObserver(live: LiveTerminal, host: HTMLElement): void {
     clearResizeTimer(live)
     live.resizeTimer = setTimeout(() => {
       live.resizeTimer = null
-      const next = measureLive(live, host, useSettingsStore().terminalFontSize)
-      if (next.cols === live.term.cols && next.rows === live.term.rows) return
-      live.term.resize(next.cols, next.rows)
-      window.api.ptyResize(live.ptyId, next.cols, next.rows)
+      refitToRenderer(live, host)
     }, 150)
   })
   live.resizeObserver.observe(host)
@@ -451,6 +449,8 @@ function wireLiveTerminal(sessionId: string, t: Terminal, ptyId: string, into: H
   const cleanups: Array<() => void> = []
   const screenMode =
     sessions.allSessions.find((s) => s.sessionId === sessionId)?.isShellTerminal === true
+  // Every later fit waits until xterm draws the terminal (S-12 delta 3, `terminal-shown.ts`).
+  cleanups.push(trackShown(t))
   const live: LiveTerminal = {
     sessionId,
     term: t,
@@ -626,12 +626,19 @@ function measureLive(live: LiveTerminal, host: HTMLElement, fs: number): CellDim
   )
 }
 
-/** Resize xterm + PTY when the grid no longer matches `host` at the current renderer. */
+/**
+ * Resize xterm + PTY when the grid no longer matches `host` at the current renderer: at once while xterm draws the
+ * terminal, otherwise once it does (a terminal put back on the page; see `terminal-shown.ts`).
+ */
 function refitToRenderer(live: LiveTerminal, host: HTMLElement): void {
-  const next = measureLive(live, host, useSettingsStore().terminalFontSize)
-  if (next.cols === live.term.cols && next.rows === live.term.rows) return
-  live.term.resize(next.cols, next.rows)
-  window.api.ptyResize(live.ptyId, next.cols, next.rows)
+  resizeWhenShown(
+    live.term,
+    () => measureLive(live, host, useSettingsStore().terminalFontSize),
+    (next) => {
+      live.term.resize(next.cols, next.rows)
+      window.api.ptyResize(live.ptyId, next.cols, next.rows)
+    }
+  )
 }
 
 /**
@@ -1263,11 +1270,7 @@ export function installSessionHost(): void {
         for (const live of liveTerminals.values()) {
           const host = live.hostId ? hosts.get(live.hostId) : undefined
           if (!host) continue
-          const next = measureLive(live, host.el, size)
-          if (next.cols !== live.term.cols || next.rows !== live.term.rows) {
-            live.term.resize(next.cols, next.rows)
-            window.api.ptyResize(live.ptyId, next.cols, next.rows)
-          }
+          refitToRenderer(live, host.el)
         }
       }
     )
