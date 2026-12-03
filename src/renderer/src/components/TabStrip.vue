@@ -30,9 +30,6 @@ import {
   X,
   Plus,
   Ellipsis,
-  MessageSquare,
-  File,
-  NotebookPen,
   PanelLeftOpen,
   type LucideIcon
 } from 'lucide-vue-next'
@@ -44,6 +41,7 @@ import { useMissionsStore } from '../stores/missions'
 import { useUiStore } from '../stores/ui'
 import { useLayoutStore } from '../stores/layout'
 import type { StripMenuItemId } from '../lib/strip-menus'
+import { STRIP_MENU_ICONS } from '../lib/strip-menu-icons'
 import { useBrowserStore } from '../stores/browser'
 import { useHelpersStore, isAgentTerminalPane } from '../stores/helpers'
 import { headerTitle } from '../lib/browser-pane'
@@ -385,18 +383,7 @@ const splitTitle = computed(() => t('tabs.split'))
 
 /* ---- The menus (S-10) ------------------------------------------------------------------------------------------ */
 
-const MENU_ICONS: Record<StripMenuItemId, LucideIcon> = {
-  'new-session': MessageSquare,
-  terminal: Terminal,
-  browser: Globe,
-  file: File,
-  roadmap: KanbanSquare,
-  'pr-stack': GitPullRequest,
-  review: CheckSquare,
-  walks: Library,
-  explorer: FolderTree,
-  'today-note': NotebookPen
-}
+const MENU_ICONS = STRIP_MENU_ICONS
 
 /** A row of `+` or the dots: it acts on this strip's group, also when another group is the active one. */
 function onMenuSelect(id: StripMenuItemId, shift: boolean): void {

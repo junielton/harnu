@@ -254,6 +254,11 @@ const showFolder = computed(
     tabsLayoutLoaded.value &&
     (!tabsHaveTabs.value || tabs.isFolderViewHeld(tabsFolder.value!))
 )
+/**
+ * Tabs shell S-10, G-3: the Folder View is on screen with no tab strip, so the window strip above it carries the
+ * folder's `+` and dots (a full-area view over it hides them).
+ */
+const folderStrip = computed(() => showFolder.value && !showActiveView.value && !!tabsFolder.value)
 const showEmpty = computed(
   () => !showOnboarding.value && !sessions.selectedId && !sessions.selectedFolderPath
 )
@@ -1716,8 +1721,12 @@ onUnmounted(() => {
         <div class="h-full w-px bg-border-2 transition-colors group-hover:bg-accent-line" />
       </div>
       <main class="flex min-w-0 flex-1 flex-col" data-main>
-        <!-- No tab strip on screen: this strip keeps the window's duties (tabs shell S-10, AC-38). -->
-        <TabWindowStrip v-if="!tabsForeground && (isMac || layout.sidebarCollapsed)" />
+        <!-- No tab strip on screen: this strip keeps the window's duties (tabs shell S-10, AC-38), and above the
+             Folder View it carries the folder's + and dots menus (G-3). -->
+        <TabWindowStrip
+          v-if="folderStrip || (!tabsForeground && (isMac || layout.sidebarCollapsed))"
+          :folder="folderStrip ? (tabsFolder ?? undefined) : undefined"
+        />
         <div class="relative flex min-h-0 flex-1">
           <!--
             Main-content view. Wrapped in a sizing div (rather than each view

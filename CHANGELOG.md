@@ -15,6 +15,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 ### Added
 
 - **Every tab strip has a `+` and a dots menu.** `+`, right after the last tab, makes something new: New session, Terminal, Browser and File… (the file browser opens with its search ready; the file you pick opens as a tab, or the tab that shows it comes forward). The dots at the right end open the folder's views: Roadmap board, PR stack, Review this branch, Walks, Explorer and Today's note. Both act on the group whose strip you used, stay in place when the tabs scroll, and work from the keyboard (arrows, Enter, Esc gives your keys back).
+- **A folder's view has the `+` and dots menus too.** With only a folder on screen there are no tabs, so the thin strip above its view now carries the same `+` and dots menus as a tab strip: Browser, File…, Walks, the file browser and Today's note are one click away, and what you open there appears as a tab of that folder.
 - **Rename a session from its tab.** Double-click the title of a session's tab to rename it in place: Enter keeps the name, Esc puts the old one back. The Rename menu entry and its shortcut do the same on the tab.
 - **Open in your editor, Open folder and Pull requests on GitHub are in the folder's right-click menu.** The GitHub row is always there, so the menu never jumps: it is greyed out until Harnu has read the folder's `origin`, and stays greyed out when that `origin` is not on github.com.
 

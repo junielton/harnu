@@ -4263,6 +4263,12 @@ The Topbar is gone (spec "Where the Topbar goes", approved screen `shell` states
   view, the first start), a 30px strip (`--sidebar`, 1px `--border` bottom) at the top of the main area keeps the
   window usable: the show-sidebar button while the sidebar is hidden, and on macOS the room and a drag area. On
   macOS it always shows; elsewhere only while the sidebar is hidden.
+- **Above the Folder View** (G-3: no action of the Topbar is lost) the window strip always shows, with no tabs: the
+  show-sidebar button while the sidebar is hidden, then **`+`**, the drag area, and the **dots** at the end — the
+  same `TabStripMenu` triggers, rows and keys as a tab strip, acting on the folder on screen. A row runs on that
+  folder's active group (`useStripMenus`); any row but New session also ends a hold on the Folder View, so the tab it
+  opens comes on screen. The Folder View keeps its own buttons. With no folder, or under a full-area view, the
+  window strip has only the show-sidebar button and the drag area.
 
 #### Side panes as tabs (tabs shell S-6)
 
@@ -14462,9 +14468,9 @@ The roadmap counts come from the read-only `roadmap:peek` IPC (never `roadmapLoa
 The git summary reuses `FolderPreview`'s copy keys: the two surfaces never disagree about a folder.
 
 **Chrome with a folder selected.** No tab strip is on screen; the window strip (`TabWindowStrip.vue`,
-§6 "Tab strip menus, rename, mission pill and window duties") takes the window duties, and the Folder View's own
-buttons and the folder's right-click menu carry the folder's actions, so they are reachable in a folder with no
-sessions at all.
+§6 "Tab strip menus, rename, mission pill and window duties") takes the window duties and carries the folder's `+`
+and dots menus, and the Folder View's own buttons and the folder's right-click menu carry the rest of the folder's
+actions, so every one is reachable in a folder with no sessions at all.
 
 ---
 
