@@ -139,6 +139,12 @@
     "splitTooSmallBody": "Cada grupo precisa de pelo menos 280 por 160 pixels. Aumente a janela ou este grupo antes.",
     "unsavedClose": "Este arquivo tem alterações não salvas",
     "unsavedDiscard": "Descartar e fechar",
+    "menu": {
+      "close": "Fechar",
+      "closeOthers": "Fechar as outras",
+      "splitRight": "Dividir à direita",
+      "splitDown": "Dividir para baixo"
+    },
     "pane": {
       "terminal": "Terminal",
       "terminalN": "Terminal {n}",

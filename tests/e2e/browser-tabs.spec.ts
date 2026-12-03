@@ -28,6 +28,15 @@ let base = ''
 const seen: Array<{ path: string; cookie: string }> = []
 
 const tabs = () => page.getByTestId('browser-tab')
+
+/**
+ * Expand the browser pane's group to the window, or leave the expanded view: the entry of the tab's right-click menu
+ * (tabs shell S-11) that took over the pane header's expand button.
+ */
+async function toggleExpand(): Promise<void> {
+  await page.locator('[data-tab][data-tab-kind="browser"]').first().click({ button: 'right' })
+  await page.locator('[role="menu"] [data-menu-id="tab-expand"]').click()
+}
 const address = () => page.getByTestId('browser-address')
 
 async function openBrowserPane(): Promise<void> {
@@ -38,7 +47,7 @@ async function openBrowserPane(): Promise<void> {
   await page.getByRole('menuitem', { name: 'Browser' }).click()
   await expect(address()).toBeVisible()
   // The helper stack is narrow: expand the pane to the window so every tab fits in the strip.
-  await page.locator('[data-test="pane-expand"]').first().click()
+  await toggleExpand()
 }
 
 async function go(url: string): Promise<void> {
@@ -258,7 +267,7 @@ test.describe('browser tabs (browser-tabs S-4)', () => {
       for (let i = 0; i < 4; i++) await address().press('Control+t')
       await expect(tabs().first()).toBeVisible()
       // Out of the expanded view, back in the narrow stack: six tabs no longer fit the strip.
-      await page.locator('[data-test="pane-expand"]').first().click()
+      await toggleExpand()
       await expect(page.getByTestId('browser-tab-more')).toBeVisible()
       await expectOneLine('overflow')
     })
@@ -365,7 +374,7 @@ test.describe('browser tabs (browser-tabs S-4)', () => {
         )
         .toBe('opened')
       await expect(page.getByTestId('agent-icon')).toBeVisible()
-      await page.locator('[data-test="pane-expand"]').first().click()
+      await toggleExpand()
       await address().press('Control+t')
       await expect(tabs()).toHaveCount(2)
       const box = async (id: string) => {

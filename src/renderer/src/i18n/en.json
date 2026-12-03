@@ -139,6 +139,12 @@
     "splitTooSmallBody": "Each group needs at least 280 by 160 pixels. Make the window or this group larger first.",
     "unsavedClose": "This file has unsaved changes",
     "unsavedDiscard": "Discard and close",
+    "menu": {
+      "close": "Close",
+      "closeOthers": "Close others",
+      "splitRight": "Split right",
+      "splitDown": "Split down"
+    },
     "pane": {
       "terminal": "Terminal",
       "terminalN": "Terminal {n}",

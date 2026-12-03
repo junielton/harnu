@@ -12,7 +12,12 @@ import {
   FileText,
   Hash,
   KanbanSquare,
+  Maximize2,
+  Minimize2,
   RotateCcw,
+  SquareSplitHorizontal,
+  SquareSplitVertical,
+  XSquare,
   Smartphone,
   SquareTerminal,
   Trash2,
@@ -23,6 +28,8 @@ import { useUiStore } from '../stores/ui'
 import { useSessionsStore } from '../stores/sessions'
 import { useKeybindingsStore } from '../stores/keybindings'
 import { useSessionActions, type SessionAction } from '../composables/useSessionActions'
+import { useTabsStore } from '../stores/tabs'
+import { closeOtherTabsOf, closeTabOf, focusTabOf, splitTabOf } from '../lib/tab-sync'
 
 /**
  * Session right-click context menu — see `design.md` §3.8 (anatomy) and §6
@@ -47,6 +54,7 @@ import { useSessionActions, type SessionAction } from '../composables/useSession
  */
 
 const ui = useUiStore()
+const tabsStore = useTabsStore()
 const sessions = useSessionsStore()
 const keybindings = useKeybindingsStore()
 // The menu items and their keyboard bindings (App.vue) run the same functions.
@@ -229,7 +237,88 @@ const ACTION_OF: Record<string, SessionAction> = {
  */
 const NEEDS_TRANSCRIPT = new Set(['remote-control', 'orchestrator', 'sep-copy', 'sep-1'])
 
+/**
+ * The entries of a tab's own menu (tabs shell S-11, design.md §6 "Tab menu"): Close, Close others when the group has
+ * other tabs, Split right, Split down, and Expand to window, the old helper-pane entry, with its words and its
+ * setting (`settings.expandHides`).
+ */
+const tabEntries = computed<MenuEntry[]>(() => {
+  const target = menuState.value.tab
+  if (!target) return []
+  const layout = tabsStore.layouts[target.folder]
+  const group =
+    layout && Object.values(layout.groups).find((g) => g.tabOrder.includes(target.tabId))
+  if (!layout || !group) return []
+  const expanded = tabsStore.expandedGroupOf(target.folder) === group.id
+  const split = (direction: 'row' | 'column') => (): void => {
+    if (splitTabOf(target.folder, target.tabId, direction) === 'too-small') {
+      ui.pushToast({
+        kind: 'info',
+        title: t('tabs.splitTooSmall'),
+        description: t('tabs.splitTooSmallBody')
+      })
+    }
+  }
+  const list: MenuEntry[] = [
+    {
+      id: 'tab-close',
+      kind: 'item',
+      label: t('tabs.menu.close'),
+      icon: X,
+      onSelect: () => closeTabOf(target.folder, target.tabId)
+    }
+  ]
+  if (group.tabOrder.length > 1) {
+    list.push({
+      id: 'tab-close-others',
+      kind: 'item',
+      label: t('tabs.menu.closeOthers'),
+      icon: XSquare,
+      onSelect: () => closeOtherTabsOf(target.folder, target.tabId)
+    })
+  }
+  list.push(
+    { id: 'sep-tab-split', kind: 'separator' },
+    {
+      id: 'tab-split-right',
+      kind: 'item',
+      label: t('tabs.menu.splitRight'),
+      icon: SquareSplitHorizontal,
+      onSelect: split('row')
+    },
+    {
+      id: 'tab-split-down',
+      kind: 'item',
+      label: t('tabs.menu.splitDown'),
+      icon: SquareSplitVertical,
+      onSelect: split('column')
+    },
+    {
+      id: 'tab-expand',
+      kind: 'item',
+      label: expanded ? t('helperPane.exitExpand') : t('helperPane.expand'),
+      icon: expanded ? Minimize2 : Maximize2,
+      shortcut: keybindings.chordLabel('pane.expandToWindow') || undefined,
+      onSelect: () => {
+        if (!expanded) focusTabOf(target.folder, target.tabId)
+        tabsStore.toggleExpand(target.folder, group.id)
+      }
+    }
+  )
+  return list
+})
+
 const entries = computed<MenuEntry[]>(() => {
+  const own = tabEntries.value
+  const id = menuState.value.sessionId
+  if (!id) return own
+  const session = sessionEntries.value
+  return own.length && session.length
+    ? [...own, { id: 'sep-tab', kind: 'separator' }, ...session]
+    : [...own, ...session]
+})
+
+const sessionEntries = computed<MenuEntry[]>(() => {
   const id = menuState.value.sessionId
   if (!id) return []
   const isSynthetic = sessions.allSessions.find((s) => s.sessionId === id)?.synthetic === true
@@ -404,8 +493,7 @@ function onWindowKeydown(e: KeyboardEvent): void {
   } else if (e.key === 'Enter') {
     e.preventDefault()
     const item = interactiveItems.value[focusedIndex.value]
-    const sessionId = menuState.value.sessionId
-    if (item && sessionId) activate(item, sessionId)
+    if (item) activate(item, menuState.value.sessionId ?? '')
   }
 }
 
@@ -471,7 +559,7 @@ onBeforeUnmount(() => {
 <template>
   <Teleport to="body">
     <div
-      v-if="menuState.open && menuState.sessionId"
+      v-if="menuState.open && (menuState.sessionId || menuState.tab) && entries.length > 0"
       ref="rootRef"
       class="anim-fade-in-scale fixed border border-border-2 bg-surface"
       style="
@@ -497,6 +585,7 @@ onBeforeUnmount(() => {
           role="menuitem"
           tabindex="-1"
           :data-menu-index="interactiveItems.indexOf(entry)"
+          :data-menu-id="entry.id"
           class="flex w-full items-center text-left transition focus:outline-none"
           :class="
             entry.destructive
@@ -504,7 +593,7 @@ onBeforeUnmount(() => {
               : 'text-text-2 hover:bg-surface-2 hover:text-text focus:bg-surface-2 focus:text-text'
           "
           style="gap: 9px; padding: 6px 8px; font-size: 12px; border-radius: 4px; outline: none"
-          @click="menuState.sessionId && activate(entry, menuState.sessionId)"
+          @click="activate(entry, menuState.sessionId ?? '')"
         >
           <component :is="entry.icon" :size="13" :stroke-width="1.6" class="shrink-0" />
           <span class="flex-1 truncate">{{ entry.label }}</span>
@@ -529,6 +618,7 @@ onBeforeUnmount(() => {
           tabindex="-1"
           :aria-checked="menuState.sessionId ? entry.isOn(menuState.sessionId) : false"
           :data-menu-index="interactiveItems.indexOf(entry)"
+          :data-menu-id="entry.id"
           class="flex w-full text-left text-text-2 transition hover:bg-surface-2 hover:text-text focus:bg-surface-2 focus:text-text focus:outline-none"
           :class="entry.hintWrap ? 'items-start' : 'items-center'"
           style="gap: 9px; padding: 6px 8px; font-size: 12px; border-radius: 4px; outline: none"

@@ -41,7 +41,11 @@ beforeEach(() => {
   group.dataset.groupId = 'g-1'
   group.getBoundingClientRect = () =>
     ({ left: 0, top: 0, right: 1200, bottom: 600, width: 1200, height: 600, x: 0, y: 0 }) as DOMRect
-  document.body.appendChild(group)
+  const root = document.createElement('div')
+  root.setAttribute('data-tab-layout', '')
+  root.dataset.folder = FOLDER
+  root.appendChild(group)
+  document.body.appendChild(root)
   useTabsStore().layouts[FOLDER] = layout()
   const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
   wrapper = mount(SessionMenu, { global: { plugins: [i18n] }, attachTo: document.body })

@@ -324,6 +324,19 @@ function onTabAux(ev: MouseEvent, tabId: string): void {
   emit('close', tabId)
 }
 
+/** A right click on a tab: that tab's menu (tabs shell S-11), with its session's actions when it shows one. */
+function onTabMenu(ev: MouseEvent, tabId: string, sessionId: string | null): void {
+  if (!props.folder) return
+  ui.openTabMenu({
+    folder: props.folder,
+    groupId: props.groupId ?? props.group.id,
+    tabId,
+    sessionId,
+    x: ev.clientX,
+    y: ev.clientY
+  })
+}
+
 /** The tab being dragged out of this strip: drawn at half strength while it travels. */
 const dragged = computed(() =>
   tabDrag.value && tabDrag.value.fromGroupId === (props.groupId ?? props.group.id)
@@ -561,6 +574,7 @@ const showSidebarTitle = computed(() =>
         @mousedown.middle.prevent
         @mouseup.middle.prevent
         @auxclick="onTabAux($event, tab.id)"
+        @contextmenu.prevent="onTabMenu($event, tab.id, tab.sessionId ?? null)"
         @keydown.enter="onTabEnter($event, tab.id)"
         @keydown="onTabKey($event, tab.id)"
       >

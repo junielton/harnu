@@ -289,6 +289,62 @@ export function splitGroupOf(
 }
 
 /**
+ * Split the group of `groupId` on screen (its split button, a tab's menu): measures the group and, when the split
+ * left the new group empty, gives that group the keyboard, since the control that asked may be gone with the old one.
+ */
+export function splitGroupOnScreen(
+  folder: string,
+  groupId: string,
+  direction: SplitDirection
+): 'split' | 'too-small' | 'nothing' {
+  // Group ids repeat from folder to folder: look in this folder's layout.
+  const inFolder = (id: string): HTMLElement | undefined =>
+    [...document.querySelectorAll<HTMLElement>('[data-tab-layout] [data-group-id]')].find(
+      (g) =>
+        g.dataset.groupId === id &&
+        g.closest<HTMLElement>('[data-tab-layout]')?.dataset.folder === folder
+    )
+  const box = inFolder(groupId)?.getBoundingClientRect()
+  const size = { width: box?.width ?? 0, height: box?.height ?? 0 }
+  const result = splitGroupOf(folder, groupId, direction, size)
+  if (result === 'split') {
+    const layout = useTabsStore().layoutOf(folder)
+    const fresh = layout.activeGroupId
+    if (!sessionShownBy(layout, fresh)) {
+      void nextTick(() => inFolder(fresh)?.focus({ preventScroll: true }))
+    }
+  }
+  return result
+}
+
+/** A tab's menu, Split right or Split down: the tab is shown, then its group splits and the tab takes the new group. */
+export function splitTabOf(
+  folder: string,
+  tabId: string,
+  direction: SplitDirection
+): 'split' | 'too-small' | 'nothing' {
+  const tabs = useTabsStore()
+  if (!tabs.layouts[folder]?.tabs[tabId]) return 'nothing'
+  const group = Object.values(tabs.layoutOf(folder).groups).find((g) => g.tabOrder.includes(tabId))
+  if (!group) return 'nothing'
+  focusTabOf(folder, tabId)
+  return splitGroupOnScreen(folder, group.id, direction)
+}
+
+/**
+ * A tab's menu, Close others: every other tab of its group closes the way its own X closes it (a pane's own close,
+ * a view's memory, the one rule after a close), and the tab is shown.
+ */
+export function closeOtherTabsOf(folder: string, tabId: string): void {
+  const tabs = useTabsStore()
+  if (!tabs.layouts[folder]?.tabs[tabId]) return
+  const group = Object.values(tabs.layoutOf(folder).groups).find((g) => g.tabOrder.includes(tabId))
+  if (!group) return
+  focusTabOf(folder, tabId)
+  for (const other of [...group.tabOrder]) if (other !== tabId) closeTabOf(folder, other)
+}
+
+/**
  * Put back the layout `layout` of `folder` (a tab drag that ended without a drop, AC-40), and the focused session with
  * it. Only a layout of the same tabs comes back: one that lost or gained a tab meanwhile is left as it is.
  */
