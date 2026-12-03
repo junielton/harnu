@@ -15,7 +15,7 @@ export interface PaneRingState {
   mainForeground: boolean
   /** The regions of the main area in walk order (tabs shell S-5: the tab groups); left out, the one main region. */
   mainRegions?: readonly string[]
-  /** The helper stack renders beside the current view (App.vue `showHelperStack`). */
+  /** The helper stack renders beside the current view (App.vue `showTabPaneLayer`). */
   stackShown: boolean
   helperCollapsed: boolean
   /** The current folder's helper pane ids, in stack order. */
@@ -77,7 +77,13 @@ export interface PaneCommandDeps {
   toggleMaximize: (worktree: string, paneId: string) => void
   /** Append a shell pane to `worktree`'s stack, with `worktree` as its cwd. */
   addShell: (worktree: string) => void
+  /**
+   * Hide (`true`) or reveal the terminal. Tabs shell S-6: hiding shows the tab used before it in its group;
+   * revealing is the focus that follows.
+   */
   setHelperCollapsed: (collapsed: boolean) => void
+  /** Tabs shell S-6: make the pane's tab the one its group shows (a terminal behind another tab). */
+  show?: (worktree: string, paneId: string) => void
   /** Close an open takeover that does not host the helper stack (§8.2). */
   closeCoveringTakeover: () => void
   /** Leave focus on `<body>`. */
@@ -163,6 +169,7 @@ export function toggleTerminal(d: PaneCommandDeps): void {
   }
   d.closeCoveringTakeover()
   d.setHelperCollapsed(false)
+  d.show?.(wt, shell.id)
   const max = d.maximizedId()
   if (max && max !== shell.id) d.toggleMaximize(wt, max)
   d.afterRender(() => d.focus(shell.id))

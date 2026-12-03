@@ -7,7 +7,8 @@
  *   AC-B2-4  an exit between spawn and landing is caught by `terminal:status`
  *   AC-B2-5  `removeHelper` kills the PTY through main even if the pane never mounted
  *   AC-B2-6  a re-dispatched pane the store already has is not duplicated
- *   AC-B2-7  agent panes (and every transient field) never reach `helpers.json`
+ *   AC-B2-7  agent panes (and every transient field) never come back after a restart. Tabs shell S-6: a side pane
+ *            is a tab of its folder's layout (`tab-layouts.json`); an agent terminal's tab is marked and dropped on load
  *
  * No component is mounted anywhere in this file: that is the point of AC-B2-3 and AC-B2-5.
  */
@@ -17,6 +18,9 @@ import { useHelpersStore, type HelperPaneAgentTerminal } from '../src/renderer/s
 import { useUiStore } from '../src/renderer/src/stores/ui'
 import { buildDispatchActions } from '../src/renderer/src/stores/command-dispatch'
 import { makeCommandRouter } from '../src/renderer/src/stores/command-router'
+import { useTabsStore } from '../src/renderer/src/stores/tabs'
+import { ensurePanes, installPaneTabSync } from '../src/renderer/src/lib/pane-tab-sync'
+import { createLayout, openTab, type TabLayout } from '../src/renderer/src/lib/tab-layout'
 
 const WT = '/repo/a'
 const NOW = 1_700_000_000_000
@@ -37,11 +41,14 @@ let api: {
   terminalClose: ReturnType<typeof vi.fn>
   helpersSet: ReturnType<typeof vi.fn>
   helpersGet: ReturnType<typeof vi.fn>
+  tabLayoutsGet: ReturnType<typeof vi.fn>
+  tabLayoutsSet: ReturnType<typeof vi.fn>
 }
 
 /** Let the store's promise chains (status → handler) settle. */
 const settle = async (): Promise<void> => {
-  for (let i = 0; i < 5; i++) await Promise.resolve()
+  // Tabs shell S-6: a pane's tab waits for its folder's layout to load (load, then the one-time import).
+  for (let i = 0; i < 30; i++) await Promise.resolve()
 }
 
 function split(
@@ -80,10 +87,16 @@ beforeEach(() => {
     terminalClose: vi.fn(async () => true),
     helpersSet: vi.fn(async () => {}),
     // nothing saved on disk, unless a test says otherwise
-    helpersGet: vi.fn(async () => null)
+    helpersGet: vi.fn(async () => null),
+    tabLayoutsGet: vi.fn(async () => null),
+    tabLayoutsSet: vi.fn()
   }
   ;(window as unknown as { api: unknown }).api = api
+  installPaneTabSync()
 })
+
+/** The last layout written for the folder. */
+const lastLayout = (): TabLayout => api.tabLayoutsSet.mock.calls.at(-1)![1] as TabLayout
 
 afterEach(() => {
   vi.useRealTimers()
@@ -281,22 +294,30 @@ describe('main-owned teardown (AC-B2-5)', () => {
 })
 
 describe('persistence (AC-B2-7)', () => {
-  it('an agent pane is absent from helpers.json; an operator shell next to it is unchanged', async () => {
+  it('an agent pane is a marked tab that a reload drops; an operator shell next to it is unchanged', async () => {
     const helpers = useHelpersStore()
     const operatorId = helpers.addShellHelper(WT, WT)
     split()
-    await helpers.flushNow()
+    await settle()
 
-    expect(api.helpersSet).toHaveBeenCalled()
-    const persisted = api.helpersSet.mock.calls.at(-1)![0].state.panes as Array<
-      Record<string, unknown>
-    >
-    expect(persisted.map((p) => p.id)).toEqual([operatorId])
-    expect(Object.keys(persisted[0]).sort()).toEqual(['cwd', 'id', 'ratio', 'type'])
+    const written = lastLayout()
+    expect(written.tabs['h-a']?.openedBy).toBe('agent')
+    expect(written.tabs[operatorId]).toEqual({
+      id: operatorId,
+      kind: 'terminal',
+      payload: { cwd: WT }
+    })
+
+    // The next run reads that file: the agent's terminal died with the app, so its tab goes; the operator's stays.
+    setActivePinia(createPinia())
+    api.tabLayoutsGet.mockResolvedValue(written)
+    installPaneTabSync()
+    await ensurePanes(WT)
+    expect(panes().map((p) => (p as { id: string }).id)).toEqual([operatorId])
+    expect(Object.keys(useTabsStore().layoutOf(WT).tabs)).toEqual([operatorId])
   })
 
   it('no transient field leaks even from a flagged-exited agent pane', async () => {
-    const helpers = useHelpersStore()
     status = {
       known: true,
       state: 'exited',
@@ -306,56 +327,61 @@ describe('persistence (AC-B2-7)', () => {
     }
     split({ spawnedAt: NOW - 500 })
     await settle()
-    await helpers.flushNow()
-    const json = JSON.stringify(api.helpersSet.mock.calls.at(-1)![0].state)
+    expect(api.tabLayoutsSet).toHaveBeenCalled()
+    const json = JSON.stringify(api.tabLayoutsSet.mock.calls.map((c) => c[1]))
     for (const key of ['origin', 'terminalId', 'ptyId', 'ownerSessionId', 'spawnedAt', 'exited']) {
       expect(json).not.toContain(`"${key}"`)
     }
+    expect(api.helpersSet).not.toHaveBeenCalled()
   })
 })
 
 describe("a reload re-dispatch must not wipe the operator's saved panes (D1)", () => {
-  const saved = {
-    splitVisible: true,
-    splitRatio: 0.55,
-    panes: [{ id: 'h-op', type: 'shell', cwd: WT, ratio: 1 }]
-  }
+  const saved = (): TabLayout =>
+    openTab(createLayout(), { id: 'h-op', kind: 'terminal', payload: { cwd: WT } })
 
-  it('ensureLoaded after a re-dispatched agent pane merges the saved panes under the live one', async () => {
-    api.helpersGet.mockResolvedValue(saved)
+  it('ensureLoaded after a re-dispatched agent pane merges the saved panes with the live one', async () => {
+    api.tabLayoutsGet.mockResolvedValue(saved())
     const helpers = useHelpersStore()
-    split() // main re-announces the terminal BEFORE the worktree was ever loaded
+    split() // main re-announces the terminal BEFORE the folder was ever loaded
     await helpers.ensureLoaded(WT)
-    expect(panes().map((p) => (p as { id: string }).id)).toEqual(['h-op', 'h-a'])
-    expect(helpers.byWorktree.get(WT)?.splitRatio).toBe(0.55)
+    await settle()
+    expect(
+      panes()
+        .map((p) => (p as { id: string }).id)
+        .sort()
+    ).toEqual(['h-a', 'h-op'])
+    expect(Object.keys(useTabsStore().layoutOf(WT).tabs).sort()).toEqual(['h-a', 'h-op'])
   })
 
-  it('the flush that follows writes the saved pane back, never panes: []', async () => {
-    api.helpersGet.mockResolvedValue(saved)
-    const helpers = useHelpersStore()
+  it('the write that follows keeps the saved pane, never an empty layout', async () => {
+    api.tabLayoutsGet.mockResolvedValue(saved())
     split()
-    await helpers.flushNow()
-    const written = api.helpersSet.mock.calls.at(-1)![0].state.panes as Array<{ id: string }>
-    expect(written.map((p) => p.id)).toEqual(['h-op'])
+    await settle()
+    expect(lastLayout().tabs['h-op']).toBeTruthy()
+    for (const [, layout] of api.tabLayoutsSet.mock.calls) {
+      expect((layout as TabLayout).tabs['h-op']).toBeTruthy()
+    }
   })
 
-  it('a worktree whose saved state cannot be read is not overwritten', async () => {
-    api.helpersGet.mockRejectedValue(new Error('disk'))
-    const helpers = useHelpersStore()
+  it('a folder whose saved layout cannot be read is not overwritten', async () => {
+    api.tabLayoutsGet.mockRejectedValue(new Error('disk'))
     split()
-    await helpers.flushNow()
+    await settle()
+    expect(api.tabLayoutsSet).not.toHaveBeenCalled()
     expect(api.helpersSet).not.toHaveBeenCalled()
   })
 
   it('a pane the live state already holds is not doubled by the merge', async () => {
     const helpers = useHelpersStore()
     const opId = helpers.addShellHelper(WT, WT)
-    api.helpersGet.mockResolvedValue({
-      ...saved,
-      panes: [{ id: opId, type: 'shell', cwd: WT, ratio: 1 }]
-    })
+    api.tabLayoutsGet.mockResolvedValue(
+      openTab(createLayout(), { id: opId, kind: 'terminal', payload: { cwd: WT } })
+    )
     await helpers.ensureLoaded(WT)
+    await settle()
     expect(panes()).toHaveLength(1)
+    expect(Object.keys(useTabsStore().layoutOf(WT).tabs)).toEqual([opId])
   })
 })
 

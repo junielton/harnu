@@ -98,7 +98,7 @@ The main area shows your sessions as **tabs**. Each folder has its own layout of
 - **Maximize.** Double-click the empty part of a strip, or press `Cmd/Ctrl+Shift+M`, to let that group fill the main area. Do it again to bring the others back; opening a session whose tab is in another group brings them back too.
 - **Many tabs.** Tabs shrink to a minimum width, then the strip scrolls sideways (the mouse wheel scrolls it too) and keeps the active tab in view. The split button never scrolls away.
 
-The panes of the split (shell, browser, files, memory) still sit on the right of the groups for now. The **Split layout** setting (side by side or stacked) and **tucking the session away** are gone: free splits replace them.
+Side panes are tabs too (next section). The **Split layout** setting (side by side or stacked) and **tucking the session away** are gone: free splits replace them.
 
 ### Sessions you can see
 
@@ -195,44 +195,43 @@ From the keyboard, `Shift+F10` opens the same menu for the row under the sidebar
 
 Any session can be promoted to **Orchestrator** from this menu. Promoting arms a guard that blocks the session from editing files directly outside its own memory/scratch area, and gives it a coordinator-focused system prompt — the idea being it plans and delegates work to other sessions or subagents instead of touching your code itself. A promoted session is marked with a badge on its row and a pill in the topbar. You always have to promote it manually from this menu to get the coordinator system prompt — but the guard half can also be armed live, mid-conversation, by a session Harnu spawned for agent work (on itself or on another such session); a session you opened by hand can't arm it on itself.
 
-## Splits
+## Side panes as tabs
 
-The area to the right of your main terminal can hold a vertical stack of extra panes — a "split" — so you can keep a file, a shell, or another session visible alongside the one you're focused on. Panes you can open:
+A shell, a browser, a file, a canvas, a folder's memory, the file browser and a guided walk each open as a **tab** in the group you are working in, next to your sessions. There is no separate panel on the right any more: split, move, resize and maximize them like any other tab.
 
-- A plain **shell** (Topbar's Terminal button)
-- A **browser** (Topbar's Browser button, next to the Terminal button) — see [Browser pane](browser-pane.md)
-- A **file browser** (Topbar's browse-files button), and clicking a file in it opens that file in a **Markdown viewer** pane. Every code block in that viewer has a hover-revealed copy button, and the pane's toolbar has a "Copy file" button that copies the whole raw file — no more hand-selecting text out of the pane
-- A folder's **Project memory** pane (from the folder's right-click menu)
-- Another session, resumed as its own pane (a session's **Open in new tab** action). It is the session itself, not a copy: it is parked, woken and messaged like any other, it is re-attached with its scrollback after a window reload, and selecting it in the sidebar moves the same running terminal into the main pane (the side pane stays empty until you select another session). Closing the pane only stops showing it; the session keeps running in the sidebar.
+- **Opening.** The Topbar's Terminal, Browser and Browse files buttons, and a note, open their tab in the active group and show it. A file or a browser page that is already open is shown again, not opened twice. **Open in new tab** on a session, a fork and the review companion open beside the group you are in, as a new group on the right. A session opened this way is the session itself, not a copy, and closing its tab leaves it running in the sidebar.
+- **What the tab shows.** An icon for the kind of pane and a title: "Terminal" (numbered once a folder has more than one), the page title of a browser, the name of a file. Point at a tab to see the full path or address. A terminal an agent can reach shows the agent connection chip on its tab, with its Disconnect button.
+- **Moving is safe.** A tab can be moved to another group, split or maximized without restarting what is in it: a shell keeps its scrollback and its process, a browser keeps its page and its own page tabs, a file keeps your unsaved edit.
+- **Closing.** A pane tab's `x` closes the pane, as its old close button did: a file or a canvas with unsaved changes asks first, and a shell ends.
+- **From an agent.** A pane an agent opens lands in the group you are in **without taking the screen**: the tab you are looking at stays shown, and the new tab carries a small accent dot until you open it.
+- **After the update.** The first time Harnu starts with tabs, the side panes each folder had open come back as tabs of its active group, in the same order. Harnu only reads its old record of them and never deletes it. Terminals an agent opened are not brought back after a restart.
+- **The Review.** While the Review is open, its companion terminal sits on the Review's right; it goes back to its tab when the Review closes.
 
-Drag a pane's header to resize it. Split panes follow the same rule as the main terminal — a shell running in a split (say, `npm run dev`) keeps running in the background even if you switch to a different worktree or session. Every pane's header also has a maximize button: click it to grow that pane to fill the split while the others collapse to a thin header strip (still running in the background); click it again, or a different pane's maximize button, to restore or switch.
+### Expanding a group to the window
 
-### Expanding a pane to the window
+**Expand to window** gives the group you are in the whole working area, with only the Topbar and the footer left around it. Bind **Expand the focused pane to the window** in Settings → Keyboard Shortcuts (it has no default key). To leave, press it again, press `Esc`, or press `Cmd/Ctrl+Shift+M`. Inside a terminal `Esc` still belongs to the program running there (Claude Code cancels with it), so from a terminal use the shortcut.
 
-Maximize works inside the split. **Expand to window** goes one step further: the pane takes the whole working area, with only the Topbar and the footer left around it. Click the expand button in any pane's header (right before maximize). To leave, click the same button again, press `Esc`, or press `Cmd/Ctrl+Shift+M`. Inside a terminal `Esc` still belongs to the program running there (Claude Code cancels with it), so from a terminal use the button or `Cmd/Ctrl+Shift+M`.
-
-- **What gets out of the way** is **Settings → Appearance → Layout → Expand hides**. **Everything** (the default) collapses the sidebar and the session. **Session only** collapses just the session and leaves the sidebar where it is. The other panes in the split collapse to nothing while one is expanded. The choice is remembered across restarts (it is saved in `settings.json` as `expandHides`).
-- **Nothing restarts.** The pane is not moved or reloaded: a shell keeps its scrollback and its process, and a browser page stays loaded. The session terminal keeps its size while it is hidden, so it does not redraw when you come back.
-- **It is not remembered.** Expanded is per folder, and switching to another folder or restarting puts the layout back to normal. Closing the expanded pane also leaves the expanded view. `F6` visits only the expanded pane.
-- **The shortcut.** Bind **Expand the focused pane to the window** in Settings → Keyboard Shortcuts to toggle it from the keyboard for any focused pane; it has no default key, because `Cmd/Ctrl+Shift+M` stays maximize (and exits the expanded view).
-- **Motion.** Maximize, expand and collapsing the sidebar now animate for about a fifth of a second instead of snapping; dragging a divider never does. A browser pane shows a still picture of its page while the layout moves and goes live again right after. With **Reduce motion** on in your operating system, everything snaps as before.
+- **What gets out of the way** is **Settings → Appearance → Layout → Expand hides**. **Everything** (the default) also hides the sidebar; **Session only** leaves the sidebar where it is. The choice is remembered across restarts (it is saved in `settings.json` as `expandHides`).
+- **Nothing restarts.** The other groups stay where they are, covered; a shell keeps its process and a browser page stays loaded.
+- **It is not remembered.** Expanded is per folder: leaving the folder or restarting puts the layout back to normal, and so does closing the last tab of the expanded group. `F6` visits only the expanded group.
+- **Motion.** Maximize, expand and collapsing the sidebar animate for about a fifth of a second; dragging a divider never does. A browser page shows a still picture of itself while the layout moves. With **Reduce motion** on in your operating system, everything snaps.
 
 ### Moving between panes from the keyboard
 
-- `F6` moves focus to the next pane: the main terminal, then each split pane from top to bottom, then back to the main terminal. `Shift+F6` goes the other way. Both work while a terminal has focus, so the program running there no longer receives `F6`. A collapsed split, and the panes hidden behind a maximized one, are skipped; when a view such as the Roadmap covers the main terminal, only the split panes are visited. With a dialog, the command palette or a menu open, they do nothing. On most Mac keyboards press `Fn+F6` and `Fn+Shift+F6`.
+- `F6` moves focus to the next group, in the order they sit on screen, and into what its active tab shows (a session or a pane). `Shift+F6` goes the other way. Both work while a terminal has focus, so the program running there no longer receives `F6`. While a group is maximized or expanded, only that group is visited. With a dialog, the command palette or a menu open, they do nothing. On most Mac keyboards press `Fn+F6` and `Fn+Shift+F6`.
 - A Markdown, Memory, file-browser or canvas pane brightens its header text while it has focus. Terminal panes don't: their cursor already tells you.
-- `Cmd/Ctrl+Shift+M` maximizes the focused split pane, or restores it if it's already maximized. With no split pane focused, it restores whichever pane is maximized.
-- **Close the focused pane** has no shortcut out of the box (command id `pane.close`). Once you bind one, it closes the pane that has focus exactly like its header's close button: a Markdown or canvas pane with unsaved changes still asks before discarding them. Focus then moves to the next pane.
+- `Cmd/Ctrl+Shift+M` maximizes the group holding the focused pane, or restores it if it's already maximized.
+- **Close the focused pane** has no shortcut out of the box (command id `pane.close`). Once you bind one, it closes the pane that has focus exactly like its tab's `x`: a Markdown or canvas pane with unsaved changes still asks before discarding them. Focus then moves to the next pane.
 
 ### The terminal toggle
 
 **Toggle the terminal pane** (command id `terminal.toggle`) has no shortcut out of the box. Once you bind one, each press does one of three things in the current folder:
 
-1. No shell pane in the split → it opens one.
-2. A shell pane exists but doesn't have focus → it shows the split (if you had collapsed it), restores a maximized pane so the shell is visible, and focuses the shell. If a view such as Cleanup or the usage overview covers the screen, it closes that view first; the Roadmap and Review stay open, since the split sits beside them.
-3. The shell pane already has focus → it collapses the whole split panel and puts focus back on the main terminal.
+1. No terminal tab in the folder → it opens one.
+2. A terminal tab exists but doesn't have focus → it shows that tab, restores a maximized group so the terminal is visible, and focuses it. If a view such as Cleanup or the usage overview covers the screen, it closes that view first.
+3. The terminal already has focus → it goes back to the tab you were on before in that group.
 
-It always reuses the first shell pane in the split. Split → **New shell** still adds another shell every time. A terminal an agent opened is never taken by the toggle (you can still reach it with F6): if the only shells in the split belong to agents, the toggle opens a new one for you.
+It always reuses your first terminal tab; the Topbar's Terminal button still adds another one every time. A terminal an agent opened is never taken by the toggle: if the only terminals belong to agents, the toggle opens a new one for you.
 
 The toggle's chord is taken from every terminal before the program sees it, so it works from inside the shell pane (that's how the third press collapses it). That also means the chord never reaches any program running in a terminal. **Pick a chord no terminal program needs:**
 
@@ -277,7 +276,6 @@ a binding written as `Cmd+K` is `⌘K` on a Mac and `Ctrl+K` elsewhere.
 | `Cmd/Ctrl+Shift+R` | Resume your most-recently-modified session                                      |
 | `Cmd/Ctrl+W`       | Close the selected session's tab (the session keeps running)                    |
 | `Cmd/Ctrl+B`       | Toggle the left sidebar                                                         |
-| `Cmd/Ctrl+Alt+B`   | Toggle the right split panel                                                    |
 | `Cmd/Ctrl+Shift+A` | Open the sidebar's Needs you section; again to fold it                          |
 | `Cmd/Ctrl+Shift+D` | Review the active folder's branch                                               |
 | `Cmd/Ctrl+Shift+P` | Switch project (currently opens the command palette)                            |
@@ -286,8 +284,8 @@ a binding written as `Cmd+K` is `⌘K` on a Mac and `Ctrl+K` elsewhere.
 | `Shift+F10`        | Open the right-click menu for the cursor row (`Fn+Shift+F10` on a Mac)          |
 | `F2`               | Rename the cursor folder row, or the active folder (`Fn+F2` on a Mac)           |
 | `F6` / `Shift+F6`  | Focus the next / previous pane, even from a terminal (`Fn+F6` on a Mac)         |
-| `Cmd/Ctrl+Shift+M` | Maximize or restore the focused tab group or split pane                         |
-| _(unbound)_        | Expand the focused split pane to the window (bind it in Keyboard Shortcuts)     |
+| `Cmd/Ctrl+Shift+M` | Maximize or restore the focused tab group                                       |
+| _(unbound)_        | Expand the focused tab group to the window (bind it in Keyboard Shortcuts)      |
 | `Alt+←` / `Cmd+[`  | Back to the previous session you viewed                                         |
 | `Alt+→` / `Cmd+]`  | Forward again after going back                                                  |
 | Arrow keys / Enter | Move and activate the keyboard cursor in the sidebar                            |

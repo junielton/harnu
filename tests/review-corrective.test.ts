@@ -19,6 +19,8 @@ import {
 import { buildClaudeArgs, forceReadOnlyPermission } from '../src/main/claude-args'
 import { assembleEvidence, parseUnifiedDiff } from '../src/main/review-core'
 import { resolvePrHead, type GitRun } from '../src/main/review-head'
+import { useTabsStore } from '../src/renderer/src/stores/tabs'
+import { installPaneTabSync } from '../src/renderer/src/lib/pane-tab-sync'
 import { useHelpersStore } from '../src/renderer/src/stores/helpers'
 import { useSessionsStore } from '../src/renderer/src/stores/sessions'
 import en from '../src/renderer/src/i18n/en.json'
@@ -426,7 +428,16 @@ describe("AC-25 — the operator's own text is delimited, not merged", () => {
 describe('AC-29 — the corrective does not survive promotion', () => {
   beforeEach(() => setActivePinia(createPinia()))
 
-  it('the promoted pane is an ordinary claude pane with no orientation on it', () => {
+  it('the promoted session is an ordinary session tab with no orientation on it', async () => {
+    // Tabs shell S-6: a promotion opens the folder's session tab of the same transcript (no Claude pane).
+    const api: Record<string, unknown> = {
+      tabLayoutsGet: async () => null,
+      tabLayoutsSet: () => {}
+    }
+    ;(window as unknown as { api: unknown }).api = new Proxy(api, {
+      get: (t, p: string) => (p in t ? t[p] : () => () => {})
+    })
+    installPaneTabSync()
     const helpers = useHelpersStore()
     const sessions = useSessionsStore()
     const paneId = helpers.addReviewCompanionHelper(
@@ -445,14 +456,17 @@ describe('AC-29 — the corrective does not survive promotion', () => {
     ] as never
 
     const newId = helpers.promoteReviewCompanion('/repos/harnu', paneId)
-    const after = helpers.byWorktree.get('/repos/harnu')!.panes.find((p) => p.id === newId)!
+    for (let i = 0; i < 20; i++) await Promise.resolve()
+    const tabs = Object.values(useTabsStore().layoutOf('/repos/harnu').tabs)
+    const after = tabs.find((t) => t.target === newId)!
 
     // Promotion is a REPLACEMENT, so the orientation goes with the pane it was
     // captured on. A promoted session describing a read-only posture it no
     // longer has, about a review that was just closed, would be worse than
     // silence — it would be confidently wrong in both halves.
-    expect(after.type).toBe('claude')
-    expect(after).not.toHaveProperty('corrective')
+    expect(after.kind).toBe('session')
+    expect(JSON.stringify(tabs)).not.toContain('corrective')
+    expect(helpers.byWorktree.get('/repos/harnu')!.panes).toEqual([])
   })
 
   it('only the read-only spawn path composes one at all', () => {

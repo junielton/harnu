@@ -4,6 +4,9 @@ import { setActivePinia, createPinia } from 'pinia'
 import { useSessionsStore, type Folder, type Session } from '../src/renderer/src/stores/sessions'
 import { useHelpersStore } from '../src/renderer/src/stores/helpers'
 import { buildDispatchActions } from '../src/renderer/src/stores/command-dispatch'
+import { useTabsStore } from '../src/renderer/src/stores/tabs'
+import { installPaneTabSync, unseenAgentTabs } from '../src/renderer/src/lib/pane-tab-sync'
+import { paneTabRecordApi, settlePaneTabs } from './helpers/pane-tab-record'
 
 /**
  * 2026-07-13 agent-pane-routing design — the two root causes pinned together:
@@ -59,6 +62,25 @@ beforeEach(() => {
   setActivePinia(createPinia())
 })
 
+/**
+ * Tabs shell S-6: every side pane is a tab of its folder's layout, and a resume opens a session tab. The tests that
+ * read where a pane is SHOWN wire the panes to the layouts with a fake layout file.
+ */
+function withPaneTabs(): ReturnType<typeof useTabsStore> {
+  ;(window as unknown as { api: unknown }).api = new Proxy(paneTabRecordApi().api, {
+    get(t: Record<string, unknown>, p: string) {
+      return p in t ? t[p] : () => () => {}
+    }
+  })
+  installPaneTabSync()
+  return useTabsStore()
+}
+
+/** Whether `id` is the tab a group of `folder` shows. */
+function shown(tabs: ReturnType<typeof useTabsStore>, folder: string, id: string): boolean {
+  return Object.values(tabs.layoutOf(folder).groups).some((g) => g.activeTabId === id)
+}
+
 describe('agent-pane-routing — the hijack regression', () => {
   it('open_file (folder A) while the operator is looking at folder B lands the pane in A, not B', () => {
     const sessions = useSessionsStore()
@@ -87,7 +109,8 @@ describe('agent-pane-routing — the hijack regression', () => {
     expect(helpers.byWorktree.get('/repo/b')).toBeUndefined()
   })
 
-  it('addShellHelper/addResumeHelper also ignore the live selection', () => {
+  it('addShellHelper/addResumeHelper also ignore the live selection', async () => {
+    const tabs = withPaneTabs()
     const sessions = useSessionsStore()
     const helpers = useHelpersStore()
     sessions.folders = [
@@ -103,9 +126,14 @@ describe('agent-pane-routing — the hijack regression', () => {
     actions.addShellHelper('/repo/a', '/repo/a')
     actions.addResumeHelper('/repo/a', 'resume-uuid', '/repo/a')
 
+    await settlePaneTabs()
     const panes = helpers.byWorktree.get('/repo/a')?.panes ?? []
-    expect(panes.map((p) => p.type)).toEqual(['shell', 'claude'])
+    expect(panes.map((p) => p.type)).toEqual(['shell'])
+    // Tabs shell S-6: a resume is a session tab of the folder that asked, not a Claude pane.
+    const kinds = Object.values(tabs.layoutOf('/repo/a').tabs).map((t) => [t.kind, t.target])
+    expect(kinds).toContainEqual(['session', 'resume-uuid'])
     expect(helpers.byWorktree.get('/repo/b')?.panes ?? []).toHaveLength(0)
+    expect(Object.keys(tabs.layoutOf('/repo/b').tabs)).toHaveLength(0)
   })
 })
 
@@ -143,7 +171,8 @@ describe('agent-pane-routing — origin + unseen badge', () => {
     expect(helpers.unseenAgentPaneCount('/repo/a')).toBe(0)
   })
 
-  it('BUG-29: an agent-origin pane into the CURRENTLY visible folder bumps paneRevealTick instead, so a collapsed panel can still reveal', () => {
+  it('BUG-29: an agent-origin pane into the CURRENTLY visible folder is a tab there, marked until it is shown', async () => {
+    const tabs = withPaneTabs()
     const sessions = useSessionsStore()
     const helpers = useHelpersStore()
     sessions.folders = [
@@ -154,14 +183,19 @@ describe('agent-pane-routing — origin + unseen badge', () => {
     const actions = buildDispatchActions()
     // Stack already has a pane (the BUG-29 precondition — no false→true edge
     // exists for the second add) before the agent pane lands.
-    helpers.addShellHelper('/repo/a', '/repo/a')
-    const tickBefore = helpers.paneRevealTick
-    actions.addMarkdownHelper('/repo/a', '/repo/a/x.md', '/repo/a')
+    const mine = helpers.addShellHelper('/repo/a', '/repo/a')
+    await settlePaneTabs()
+    const id = actions.addMarkdownHelper('/repo/a', '/repo/a/x.md', '/repo/a')
+    await settlePaneTabs()
 
-    expect(helpers.paneRevealTick).toBe(tickBefore + 1)
+    // Tabs shell S-6 (until S-7): it opens in the active group, unfocused and marked; the operator's tab stays shown.
+    expect(tabs.layoutOf('/repo/a').tabs[id]).toBeTruthy()
+    expect(unseenAgentTabs.value.has(id)).toBe(true)
+    expect(shown(tabs, '/repo/a', mine)).toBe(true)
   })
 
-  it('an agent-origin pane into a NON-visible folder never bumps paneRevealTick', () => {
+  it('an agent-origin pane into a NON-visible folder never changes the visible folder', async () => {
+    const tabs = withPaneTabs()
     const sessions = useSessionsStore()
     const helpers = useHelpersStore()
     sessions.folders = [
@@ -174,13 +208,18 @@ describe('agent-pane-routing — origin + unseen badge', () => {
     sessions.select('s-b') // visible folder is B
 
     const actions = buildDispatchActions()
-    const tickBefore = helpers.paneRevealTick
+    const mine = helpers.addShellHelper('/repo/b', '/repo/b')
+    await settlePaneTabs()
+    const before = JSON.stringify(tabs.layoutOf('/repo/b'))
     actions.addMarkdownHelper('/repo/a', '/repo/a/x.md', '/repo/a')
+    await settlePaneTabs()
 
-    expect(helpers.paneRevealTick).toBe(tickBefore)
+    expect(JSON.stringify(tabs.layoutOf('/repo/b'))).toBe(before)
+    expect(shown(tabs, '/repo/b', mine)).toBe(true)
   })
 
-  it('BUG-186: a HUMAN-origin pane into the visible folder bumps paneRevealTick too (but never the unseen badge)', () => {
+  it('BUG-186: a HUMAN-origin pane into the visible folder is the shown tab (and never the unseen badge)', async () => {
+    const tabs = withPaneTabs()
     const sessions = useSessionsStore()
     const helpers = useHelpersStore()
     sessions.folders = [
@@ -188,11 +227,12 @@ describe('agent-pane-routing — origin + unseen badge', () => {
     ]
     sessions.select('s-a')
 
-    const tickBefore = helpers.paneRevealTick
     // Direct store call, no `origin` opt — the shape every human call site uses.
-    helpers.addMarkdownHelper('/repo/a', '/repo/a/x.md', '/repo/a')
+    const id = helpers.addMarkdownHelper('/repo/a', '/repo/a/x.md', '/repo/a')
+    await settlePaneTabs()
 
-    expect(helpers.paneRevealTick).toBe(tickBefore + 1)
+    expect(shown(tabs, '/repo/a', id)).toBe(true)
+    expect(unseenAgentTabs.value.has(id)).toBe(false)
     expect(helpers.unseenAgentPaneCount('/repo/a')).toBe(0)
   })
 

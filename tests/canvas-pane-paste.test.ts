@@ -11,6 +11,7 @@ import {
   operatorImageNode
 } from '../src/renderer/src/components/canvas/canvas-edit'
 import { validateCanvasDocument } from '../src/main/canvas-core'
+import { isDraftDirty } from '../src/renderer/src/lib/unsaved-drafts'
 
 installJsdomSvgShim()
 
@@ -231,5 +232,24 @@ describe('the image node itself', () => {
     expect(validateCanvasDocument({ capycanvas: 1, meta: {}, nodes: [node], edges: [] }).ok).toBe(
       true
     )
+  })
+})
+
+/**
+ * Tabs shell S-6: a canvas in a hidden tab stays a pane of the folder. Its unsaved edits count as unsaved work, as a
+ * file's do: the pane cap never recycles it, a close from anywhere asks first and the quit guard names it.
+ */
+describe('an unsaved canvas is an unsaved draft', () => {
+  it('a change marks the pane dirty in the drafts registry; a Save clears it', async () => {
+    const w = mountPane()
+    await settle()
+    const id = (w.props('pane') as { id: string }).id
+    expect(isDraftDirty(id)).toBe(false)
+    await paste(w, [pngFile()])
+    expect(isDraftDirty(id), 'the change is unsaved work').toBe(true)
+    await w.find('[data-testid="diagram-save"]').trigger('click')
+    await settle()
+    expect(isDraftDirty(id), 'saved').toBe(false)
+    w.unmount()
   })
 })

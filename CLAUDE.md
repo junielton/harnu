@@ -279,8 +279,8 @@ Theme tokens are read from CSS variables at terminal-construction time, but a `w
 | Hover preview (session)                            | `src/renderer/src/components/SessionPreview.vue`                                 |
 | Hover preview (folder) (§6 — Folder preview)       | `src/renderer/src/components/FolderPreview.vue`                                  |
 | Brand mark (§1)                                    | `src/renderer/src/components/BrandMark.vue`                                      |
-| Helper stack (split right side)                    | `src/renderer/src/components/HelperStack.vue`                                    |
-| Helper pane (one cell)                             | `src/renderer/src/components/HelperPane.vue`                                     |
+| Side panes as tabs (pane layer, S-6)               | `src/renderer/src/components/TabPaneLayer.vue` + `lib/pane-tab-sync.ts`          |
+| Helper pane (a terminal tab's pane)                | `src/renderer/src/components/HelperPane.vue`                                     |
 | Agent connection chip (pane header, T474 U1)       | `src/renderer/src/components/AgentConnectionChip.vue` + `lib/agent-chip.ts`      |
 | Image lightbox (Pasted-images gallery, §6)         | `src/renderer/src/components/ImageLightbox.vue`                                  |
 | Tooltip (app-wide, §6 — Tooltip)                   | `src/renderer/src/components/TooltipLayer.vue` + `lib/tooltip.ts`                |

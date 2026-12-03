@@ -2,7 +2,12 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { useHelpersStore } from '../src/renderer/src/stores/helpers'
-import type { WorktreeHelperState } from '../src/main/helpers-store'
+import {
+  installPaneTabs,
+  lastSavedLayout,
+  paneTabRecordApi,
+  settlePaneTabs
+} from './helpers/pane-tab-record'
 import {
   __resetUnsavedDraftsForTests,
   isDraftDirty,
@@ -81,21 +86,26 @@ describe('addMarkdownHelper', () => {
     expect(helpers.byWorktree.get(WT)?.panes).toHaveLength(6)
   })
 
-  it('persists markdown panes through toPersistShape (reopen on boot)', async () => {
+  it('persists markdown panes as tabs of the folder layout (reopen on boot)', async () => {
+    // Tabs shell S-6: the pane is saved as a tab of the folder's layout (tab-layouts.json), not in helpers.json.
+    const rec = paneTabRecordApi()
+    ;(window as unknown as { api: unknown }).api = new Proxy(rec.api, {
+      get(t: Record<string, unknown>, p: string) {
+        return p in t ? t[p] : () => () => {}
+      }
+    })
+    installPaneTabs()
     const helpers = useHelpersStore()
     helpers.addShellHelper(WT, WT)
-    helpers.addMarkdownHelper(WT, `${WT}/hot.md`, WT)
+    const id = helpers.addMarkdownHelper(WT, `${WT}/hot.md`, WT)
+    await settlePaneTabs()
 
-    await helpers.flushNow()
-
-    expect(helpersSet).toHaveBeenCalled()
-    const call = helpersSet.mock.calls.find(
-      (c) => (c[0] as { worktreePath: string }).worktreePath === WT
-    ) as [{ worktreePath: string; state: WorktreeHelperState }] | undefined
-    const persisted = call?.[0].state.panes ?? []
-    const md = persisted.filter((p) => p.type === 'markdown')
-    expect(md).toHaveLength(1)
-    expect(md[0].filePath).toBe(`${WT}/hot.md`)
+    const layout = lastSavedLayout(rec.tabLayoutsSet, WT)
+    const tabs = Object.values(layout?.tabs ?? {}).filter((t) => t.kind === 'file')
+    expect(tabs).toHaveLength(1)
+    expect(tabs[0]!.id).toBe(id)
+    expect(tabs[0]!.target).toBe(`${WT}/hot.md`)
+    expect(rec.helpersSet).not.toHaveBeenCalled()
   })
 })
 

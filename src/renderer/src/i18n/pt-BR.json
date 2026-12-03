@@ -161,13 +161,22 @@
     "missing": "Sessão não encontrada",
     "split": "Dividir este grupo (Shift: dividir para baixo)",
     "splitTooSmall": "Não há espaço para dividir este grupo",
-    "splitTooSmallBody": "Cada grupo precisa de pelo menos 280 por 160 pixels. Aumente a janela ou este grupo antes."
+    "splitTooSmallBody": "Cada grupo precisa de pelo menos 280 por 160 pixels. Aumente a janela ou este grupo antes.",
+    "unsavedClose": "Este arquivo tem alterações não salvas",
+    "unsavedDiscard": "Descartar e fechar",
+    "pane": {
+      "terminal": "Terminal",
+      "terminalN": "Terminal {n}",
+      "file": "Arquivo",
+      "memory": "Memória",
+      "explorer": "Arquivos",
+      "walk": "Caminhada",
+      "walks": "Caminhadas",
+      "agentNew": "Aberta por um agente, ainda não vista"
+    }
   },
   "helperStack": {
-    "label": "Painéis auxiliares",
-    "paneLabel": "Painel auxiliar",
-    "hide": "Ocultar painel",
-    "show": "Mostrar painel"
+    "paneLabel": "Painel auxiliar"
   },
   "agentTerminal": {
     "connectedTo": "Conectado a {session}",
@@ -187,20 +196,14 @@
   },
   "helperPane": {
     "close": "Fechar painel",
-    "maximize": "Maximizar",
-    "restore": "Restaurar",
     "expand": "Expandir para a janela",
     "exitExpand": "Sair da visão expandida",
-    "shellTitle": "Shell",
-    "claudeTitle": "Claude",
-    "forkTitle": "Claude (fork)",
     "spawnFailed": "Falha ao iniciar painel",
     "processExited": "Processo encerrado",
     "staleSession": {
       "title": "Sessão do painel não existe mais",
       "remove": "Remover painel"
     },
-    "forkAbandoned": "Fork não foi concluído",
     "agentAlert": {
       "title": "{n} painéis novos",
       "body": "{folder} — aberto pelo agente"
@@ -1673,7 +1676,6 @@
       "app_search": "Abrir a paleta de comandos",
       "inbox_toggle": "Abrir ou recolher Precisa de você",
       "view_toggleSidebar": "Alternar a barra lateral esquerda",
-      "view_toggleHelper": "Alternar o painel dividido à direita",
       "project_switch": "Trocar de projeto",
       "folder_add": "Adicionar pasta",
       "notes_openToday": "Nova nota de hoje",

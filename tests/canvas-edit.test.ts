@@ -52,6 +52,10 @@ import { i18n } from '@renderer/i18n'
 import { installJsdomSvgShim, svgHost } from './helpers/jsdom-svg'
 import { useUiStore } from '../src/renderer/src/stores/ui'
 import { mountCloseTakeover, pressEsc } from './helpers/close-takeover-harness'
+import { closeRegion } from '../src/renderer/src/composables/useTerminalFocus'
+
+/** Tabs shell S-6: the pane's Close is its tab's close, which runs the pane's own close (`pane.close`). */
+const closeFromTab = (paneId: string): boolean => closeRegion(paneId)
 
 installJsdomSvgShim()
 
@@ -1042,7 +1046,7 @@ describe('DiagramPane — the edit loop (U3-1, U3-3, U3-8)', () => {
     await w.find('[data-testid="diagram-rename-input"]').trigger('keydown', { key: 'Enter' })
     await settle()
 
-    await w.find('button[aria-label="Close helper"]').trigger('click')
+    closeFromTab('h-canvas')
     await settle()
     expect(removed).not.toHaveBeenCalled()
 
@@ -1087,9 +1091,9 @@ describe('DiagramPane — the edit loop (U3-1, U3-3, U3-8)', () => {
     await settle()
 
     const ui = (await import('../src/renderer/src/stores/ui')).useUiStore()
-    await w.find('button[aria-label="Close helper"]').trigger('click')
-    await w.find('button[aria-label="Close helper"]').trigger('click')
-    await w.find('button[aria-label="Close helper"]').trigger('click')
+    closeFromTab('h-canvas')
+    closeFromTab('h-canvas')
+    closeFromTab('h-canvas')
     await settle()
     // The toast never auto-dismisses, so stacking it would leave three
     // identical permanent warnings on screen — seen in the real app.
@@ -1107,7 +1111,7 @@ describe('DiagramPane — the edit loop (U3-1, U3-3, U3-8)', () => {
     await settle()
     const helpers = (await import('../src/renderer/src/stores/helpers')).useHelpersStore()
     const removed = vi.spyOn(helpers, 'removeHelper')
-    await w.find('button[aria-label="Close helper"]').trigger('click')
+    closeFromTab('h-canvas')
     await settle()
     expect(removed).toHaveBeenCalledWith('/wt', 'h-canvas')
     w.unmount()

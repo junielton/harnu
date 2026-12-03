@@ -261,3 +261,109 @@ describe('closing a session tab (AC-21)', () => {
     expect(env.api.ptyDestroy).not.toHaveBeenCalled()
   })
 })
+
+/**
+ * Tabs shell S-6 (spec "Tabs" → "Close another tab", AC-24). Every side pane is a tab of the folder's layout, with
+ * the pane's id: closing the tab does what closing the pane did. The pane's remove hooks run (they end a shell and
+ * dispose its terminal), a browser's guest view is destroyed, and a file with unsaved changes asks first.
+ */
+describe('closing a pane tab (AC-24)', () => {
+  it('each tab type closes as its pane did', async () => {
+    const browserDestroy = vi.fn(async () => true)
+    ;(env.api as Record<string, unknown>).browserDestroy = browserDestroy
+    const { sync, tabs } = await load()
+    const { useHelpersStore } = await import('../src/renderer/src/stores/helpers')
+    const { useUiStore } = await import('../src/renderer/src/stores/ui')
+    const { installPaneTabSync, ensurePanes } =
+      await import('../src/renderer/src/lib/pane-tab-sync')
+    const drafts = await import('../src/renderer/src/lib/unsaved-drafts')
+    installPaneTabSync()
+    const helpers = useHelpersStore()
+    const ui = useUiStore()
+    await ensurePanes(FOLDER)
+    const removed: string[] = []
+    helpers.registerRemoveHandler((id) => removed.push(id))
+
+    // One pane of each kind, opened as the operator opens them.
+    const opened: Array<[string, string]> = [
+      [helpers.addShellHelper(FOLDER, FOLDER), 'terminal'],
+      [
+        helpers.addBrowserHelper(FOLDER, { paneId: 'b-1', url: 'http://localhost:5173/' }),
+        'browser'
+      ],
+      [helpers.addMarkdownHelper(FOLDER, `${FOLDER}/notes.md`, FOLDER), 'file'],
+      [helpers.addCanvasHelper(FOLDER, `${FOLDER}/board.harnucanvas.json`, FOLDER), 'canvas'],
+      [helpers.addMemoryHelper(FOLDER, FOLDER), 'memory'],
+      [helpers.addExplorerHelper(FOLDER, FOLDER), 'explorer'],
+      [helpers.addWalkHelper(FOLDER, 'wlk-1', 'run-1'), 'walk'],
+      [helpers.addWalksHelper(FOLDER), 'walks'],
+      [helpers.addReviewCompanionHelper(FOLDER, FOLDER), 'review-companion']
+    ]
+    await settle(10)
+    const layout = tabs.layoutOf(FOLDER)
+    const order = (await import('../src/renderer/src/lib/tab-layout')).groupsInOrder(layout)
+    const groupOf = (id: string) => order.findIndex((g) => g.tabOrder.includes(id))
+    for (const [id, kind] of opened) {
+      expect(layout.tabs[id]?.kind, kind).toBe(kind)
+      // Every pane opens in the group it was asked from; a Review companion opens beside it, on the right.
+      if (kind === 'review-companion') expect(groupOf(id), kind).toBe(1)
+      else expect(groupOf(id), kind).toBe(0)
+    }
+
+    // A file with unsaved changes asks first: its tab stays until the operator discards.
+    const dirty = helpers.addMarkdownHelper(FOLDER, `${FOLDER}/draft.md`, FOLDER)
+    await settle(10)
+    drafts.setDraftDirty(
+      { paneId: dirty, filePath: `${FOLDER}/draft.md`, worktreePath: FOLDER },
+      true
+    )
+    sync.closeTabOf(FOLDER, dirty)
+    await settle(10)
+    expect(tabs.layoutOf(FOLDER).tabs[dirty]).toBeDefined()
+    expect(removed).not.toContain(dirty)
+    const ask = ui.toasts.find((t) => t.kind === 'warning' && t.action)
+    expect(ask).toBeDefined()
+    await ask!.action!.handler()
+    await settle(10)
+    expect(tabs.layoutOf(FOLDER).tabs[dirty]).toBeUndefined()
+    expect(removed).toContain(dirty)
+
+    // Every other tab closes at once, through the pane's own removal.
+    for (const [id, kind] of opened) {
+      sync.closeTabOf(FOLDER, id)
+      await settle(10)
+      expect(tabs.layoutOf(FOLDER).tabs[id], kind).toBeUndefined()
+      expect(removed, kind).toContain(id)
+      expect(helpers.byWorktree.get(FOLDER)?.panes.some((p) => p.id === id) ?? false, kind).toBe(
+        false
+      )
+    }
+    // A terminal ends its shell and a browser's page goes with its tab.
+    expect(browserDestroy).toHaveBeenCalledWith('b-1')
+  })
+})
+
+/**
+ * The browser pane's own close forgot what the renderer held for the page (its state, words, comments, destinations)
+ * before it removed the pane. Its tab close is that close now, so it forgets the same.
+ */
+describe('closing a browser tab', () => {
+  it('forgets what the renderer held for its page', async () => {
+    ;(env.api as Record<string, unknown>).browserDestroy = vi.fn(async () => true)
+    const { sync } = await load()
+    const { useHelpersStore } = await import('../src/renderer/src/stores/helpers')
+    const { useBrowserStore } = await import('../src/renderer/src/stores/browser')
+    const { installPaneTabSync, ensurePanes } =
+      await import('../src/renderer/src/lib/pane-tab-sync')
+    installPaneTabSync()
+    const helpers = useHelpersStore()
+    const browser = useBrowserStore()
+    await ensurePanes(FOLDER)
+    const id = helpers.addBrowserHelper(FOLDER, { paneId: 'b-2', url: 'http://localhost:5173/' })
+    await settle(10)
+    browser.states = { ...browser.states, [id]: { paneId: id } as never }
+    sync.closeTabOf(FOLDER, id)
+    await settle(10)
+    expect(browser.states[id]).toBeUndefined()
+  })
+})

@@ -2,26 +2,36 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { useHelpersStore } from '../src/renderer/src/stores/helpers'
+import { installPaneTabSync } from '../src/renderer/src/lib/pane-tab-sync'
+import type { TabLayout } from '../src/renderer/src/lib/tab-layout'
 
 /**
  * `initialMode: 'edit'` is a one-shot "open this pane ready to type" request (a new note, a
  * WORKTREE.md scaffold, a new file from the Explorer, the keybindings file). It must never reach
- * helpers.json: a restored pane would otherwise open in edit mode after every restart and steal
+ * disk (tabs shell S-6: the pane's tab in `tab-layouts.json`; it was `helpers.json`): a restored pane would otherwise open in edit mode after every restart and steal
  * focus from the session terminal. Restored panes open in view mode.
  */
 const WT = '/repo/alpha'
 const helpersSet = vi.fn(async () => undefined)
+const tabLayoutsSet = vi.fn()
 let persisted: unknown = null
 
 beforeEach(() => {
   vi.useFakeTimers()
   setActivePinia(createPinia())
   helpersSet.mockClear()
+  tabLayoutsSet.mockClear()
   persisted = { splitVisible: false, splitRatio: 0.65, panes: [] }
   ;(window as unknown as { api: unknown }).api = new Proxy(
-    { helpersGet: vi.fn(async () => persisted), helpersSet },
+    {
+      helpersGet: vi.fn(async () => persisted),
+      helpersSet,
+      tabLayoutsGet: vi.fn(async () => null),
+      tabLayoutsSet
+    },
     { get: (t: Record<string, unknown>, k: string) => (k in t ? t[k] : () => () => {}) }
   )
+  installPaneTabSync()
 })
 afterEach(() => vi.useRealTimers())
 
@@ -35,18 +45,17 @@ describe('initialMode is not persisted', () => {
     // The live pane still carries it, so the first mount opens in edit.
     expect(helpers.byWorktree.get(WT)!.panes[0]).toMatchObject({ initialMode: 'edit' })
     await vi.advanceTimersByTimeAsync(700)
-    expect(helpersSet).toHaveBeenCalled()
-    const calls = helpersSet.mock.calls as unknown as Array<
-      [{ state: { panes: Array<Record<string, unknown>> } }]
-    >
-    const written = calls.at(-1)![0]
-    expect(written.state.panes).toHaveLength(1)
-    expect(written.state.panes[0]).toMatchObject({ type: 'markdown' })
-    expect(written.state.panes[0]).not.toHaveProperty('initialMode')
+    expect(tabLayoutsSet).toHaveBeenCalled()
+    const written = tabLayoutsSet.mock.calls.at(-1)![1] as TabLayout
+    const files = Object.values(written.tabs).filter((t) => t.kind === 'file')
+    expect(files).toHaveLength(1)
+    expect(files[0]).toMatchObject({ target: '/repo/alpha/.harnu/notes/2026-11-24.md' })
+    expect(JSON.stringify(tabLayoutsSet.mock.calls)).not.toContain('initialMode')
+    expect(helpersSet).not.toHaveBeenCalled()
   })
 })
 
-describe('initialMode in an older helpers.json', () => {
+describe('initialMode in an older helpers.json (imported once as tabs)', () => {
   it('is dropped on load, so the restored pane opens in view mode', async () => {
     persisted = {
       splitVisible: true,
@@ -67,5 +76,6 @@ describe('initialMode in an older helpers.json', () => {
     const pane = helpers.byWorktree.get(WT)!.panes[0]
     expect(pane).toMatchObject({ id: 'h-old', filePath: '/repo/alpha/.harnu/notes/2026-11-23.md' })
     expect(pane).not.toHaveProperty('initialMode')
+    expect(JSON.stringify(tabLayoutsSet.mock.calls)).not.toContain('initialMode')
   })
 })

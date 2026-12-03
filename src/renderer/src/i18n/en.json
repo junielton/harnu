@@ -161,13 +161,22 @@
     "missing": "Session not found",
     "split": "Split this group (Shift: split down)",
     "splitTooSmall": "Not enough room to split this group",
-    "splitTooSmallBody": "Each group needs at least 280 by 160 pixels. Make the window or this group larger first."
+    "splitTooSmallBody": "Each group needs at least 280 by 160 pixels. Make the window or this group larger first.",
+    "unsavedClose": "This file has unsaved changes",
+    "unsavedDiscard": "Discard and close",
+    "pane": {
+      "terminal": "Terminal",
+      "terminalN": "Terminal {n}",
+      "file": "File",
+      "memory": "Memory",
+      "explorer": "Files",
+      "walk": "Walk",
+      "walks": "Walks",
+      "agentNew": "Opened by an agent, not seen yet"
+    }
   },
   "helperStack": {
-    "label": "Helper panes",
-    "paneLabel": "Helper pane",
-    "hide": "Hide panel",
-    "show": "Show panel"
+    "paneLabel": "Helper pane"
   },
   "agentTerminal": {
     "connectedTo": "Connected to {session}",
@@ -187,20 +196,14 @@
   },
   "helperPane": {
     "close": "Close helper",
-    "maximize": "Maximize",
-    "restore": "Restore",
     "expand": "Expand to window",
     "exitExpand": "Exit expanded view",
-    "shellTitle": "Shell",
-    "claudeTitle": "Claude",
-    "forkTitle": "Claude (fork)",
     "spawnFailed": "Helper failed to start",
     "processExited": "Process exited",
     "staleSession": {
       "title": "Helper session no longer exists",
       "remove": "Remove helper"
     },
-    "forkAbandoned": "Fork didn't complete",
     "agentAlert": {
       "title": "{n} new panes",
       "body": "{folder} — opened by the agent"
@@ -1673,7 +1676,6 @@
       "app_search": "Open command palette",
       "inbox_toggle": "Open or fold Needs you",
       "view_toggleSidebar": "Toggle the left sidebar",
-      "view_toggleHelper": "Toggle the right split panel",
       "project_switch": "Switch project",
       "folder_add": "Add folder",
       "notes_openToday": "New note for today",

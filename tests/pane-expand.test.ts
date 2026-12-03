@@ -9,14 +9,18 @@ import { setActivePinia, createPinia } from 'pinia'
 import { nextTick } from 'vue'
 
 /**
- * T628 (floating layout S-7) — expand a helper pane to the window, and animate the layout.
+ * T628 (floating layout S-7) — expand to the window, and animate the layout.
  *
- *  - AC-26 enter and exit: the header button, Esc and ⌘⇧M (the existing maximize chord) exit; the
+ * Tabs shell S-6: the helper stack is gone and every side pane is a tab of its folder's layout. Expand to window is
+ * now a GROUP action: `pane.expandToWindow` expands the active group, which is drawn over the others as the maximized
+ * one (`tabs.expandedGroupOf`), and the sidebar hides per the `expandHides` setting.
+ *
+ *  - AC-26 enter and exit: the `pane.expandToWindow` binding, Esc and ⌘⇧M (the existing maximize chord) exit; the
  *    `pane.expandToWindow` action exists and shares no chord with another action.
  *  - AC-27 variants: the `expandHides` setting (`everything` default | `session-only`).
- *  - AC-28 no remount: the expanded pane is never moved; its xterm and PTY are the same objects.
- *  - AC-29 ephemeral and focus ring: per worktree, never persisted, reset on a worktree switch, and
- *    the F6 ring holds only the expanded pane.
+ *  - AC-28 no remount: the panes of the expanded group are never moved; their xterm and PTY are the same objects.
+ *  - AC-29 ephemeral and focus ring: per folder, never persisted, reset on a folder switch, and the F6 ring holds
+ *    only the expanded group.
  *  - AC-31 single reflow after motion: an xterm refits once, after the last frame of a motion.
  *  - AC-33 reduced motion: no layout transition, no flag, no browser freeze.
  *
@@ -82,7 +86,7 @@ const hoisted = vi.hoisted(() => {
     }
   }
   const dims = { cols: 80, rows: 24 }
-  const observers: Array<{ cb: () => void }> = []
+  const observers: Array<{ cb: () => void; targets: Element[] }> = []
   const mode = { real: false }
   return { terminals, FakeTerminal, dims, observers, mode }
 })
@@ -101,27 +105,42 @@ vi.mock('../src/renderer/src/lib/terminalMetrics', () => ({
   measureXtermCells: () => ({ ...hoisted.dims })
 }))
 
-// HelperStack's job under test is the LAYOUT around the panes: every pane type renders a probe,
-// except when a test asks for the real xterm-backed HelperPane.
+// The job under test is the LAYOUT around the panes: every pane type renders a probe (a focus region of its own,
+// reporting the `concealed` prop the pane layer hands it), except when a test asks for the real pane components.
 vi.mock('../src/renderer/src/lib/pane-components', async () => {
-  const { defineComponent, h } = await import('vue')
+  const { defineComponent, h, ref, onMounted, onBeforeUnmount, onUnmounted } = await import('vue')
+  const { registerFocusRegion } = await import('../src/renderer/src/composables/useTerminalFocus')
   const actual = await vi.importActual<typeof import('../src/renderer/src/lib/pane-components')>(
     '../src/renderer/src/lib/pane-components'
   )
   const probe = { mounted: 0, unmounted: 0 }
   ;(globalThis as unknown as { __probe: typeof probe }).__probe = probe
   const Probe = defineComponent({
-    props: { pane: { type: Object, required: true }, worktreePath: String, resizable: Boolean },
-    emits: ['header-mouse-down', 'open-file'],
+    props: { pane: { type: Object, required: true }, worktreePath: String, concealed: Boolean },
+    emits: ['open-file'],
     setup(props) {
+      const id = (props.pane as { id: string }).id
+      const root = ref<HTMLElement | null>(null)
+      let off: (() => void) | null = null
+      onMounted(() => {
+        probe.mounted++
+        if (root.value) {
+          off = registerFocusRegion({ id, el: root.value, focus: () => root.value?.focus() })
+        }
+      })
+      onBeforeUnmount(() => off?.())
+      onUnmounted(() => {
+        probe.unmounted++
+      })
       return () =>
-        h('div', { class: 'probe-pane', 'data-pane-id': (props.pane as { id: string }).id })
-    },
-    mounted() {
-      probe.mounted++
-    },
-    unmounted() {
-      probe.unmounted++
+        h('div', {
+          ref: root,
+          class: 'probe-pane',
+          tabindex: -1,
+          'data-probe-id': id,
+          'data-focus-region': id,
+          'data-concealed': String(props.concealed)
+        })
     }
   })
   return {
@@ -163,16 +182,22 @@ const binding = (id: string): CapturedBinding => {
 
 import { i18n } from '@renderer/i18n'
 import App from '../src/renderer/src/App.vue'
-import HelperStack from '../src/renderer/src/components/HelperStack.vue'
 import { useSessionsStore } from '../src/renderer/src/stores/sessions'
 import SettingsDialog from '../src/renderer/src/components/SettingsDialog.vue'
 import { useUiStore } from '../src/renderer/src/stores/ui'
 import { useSettingsStore } from '../src/renderer/src/stores/settings'
 import * as layoutModule from '../src/renderer/src/stores/layout'
 import { useLayoutStore } from '../src/renderer/src/stores/layout'
-import * as helpersModule from '../src/renderer/src/stores/helpers'
 import { useHelpersStore } from '../src/renderer/src/stores/helpers'
-import { paneRing } from '../src/renderer/src/lib/pane-ring'
+import { useTabsStore } from '../src/renderer/src/stores/tabs'
+import {
+  createLayout,
+  focusTab,
+  openTab,
+  splitGroup,
+  type TabLayout
+} from '../src/renderer/src/lib/tab-layout'
+import { focusRegion, focusedRegionId } from '../src/renderer/src/composables/useTerminalFocus'
 import { KEYBINDINGS } from '../src/main/keybindings-core'
 import { sanitizePatch } from '../src/main/settings'
 
@@ -180,6 +205,8 @@ const none = (): (() => void) => () => {}
 type SavedPatch = Record<string, unknown>
 let saved: SavedPatch[] = []
 let helpersSets: unknown[] = []
+let layoutSets: Array<[string, TabLayout]> = []
+let storedLayouts: Record<string, TabLayout> = {}
 let ptyCounter = 0
 let browserDrag: ReturnType<typeof vi.fn>
 let ptyResize: ReturnType<typeof vi.fn>
@@ -207,6 +234,11 @@ function stubApi(persisted: Record<string, unknown> = {}): void {
       helpersGet: vi.fn(async () => null),
       helpersSet: vi.fn(async (...args: unknown[]) => {
         helpersSets.push(args)
+      }),
+      // Tabs shell S-6: the layout (the side panes among its tabs) is saved to `tab-layouts.json`.
+      tabLayoutsGet: vi.fn(async (folder: string) => storedLayouts[folder] ?? null),
+      tabLayoutsSet: vi.fn((folder: string, layout: TabLayout) => {
+        layoutSets.push([folder, layout])
       }),
       ptyCreate: vi.fn(async () => `pty-${++ptyCounter}`),
       ptyDestroy: vi.fn(),
@@ -255,8 +287,8 @@ function seedFolder(path: string, sessionId: string): void {
 const ROOT = resolve(__dirname, '..')
 const read = (rel: string): string => readFileSync(resolve(ROOT, rel), 'utf8')
 
-// jsdom's CSS parser drops a unitless-zero flex basis (`1 1 0`), which is exactly what the panes
-// carry; remember the raw string Vue assigns so the tests can read back what the layout asked for.
+// jsdom's CSS parser drops a unitless-zero flex basis (`1 1 0`); remember the raw string Vue assigns so a test can
+// read back what the layout asked for.
 const rawFlex = new WeakMap<object, string>()
 let flexDescriptor: PropertyDescriptor | undefined
 beforeAll(() => {
@@ -286,6 +318,8 @@ beforeEach(() => {
   localStorage.clear()
   saved = []
   helpersSets = []
+  layoutSets = []
+  storedLayouts = {}
   hoisted.terminals.length = 0
   hoisted.observers.length = 0
   hoisted.dims.cols = 80
@@ -293,11 +327,14 @@ beforeEach(() => {
   hoisted.mode.real = false
   ;(globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver = class {
     cb: () => void
+    targets: Element[] = []
     constructor(cb: () => void) {
       this.cb = cb
       hoisted.observers.push(this)
     }
-    observe(): void {}
+    observe(el: Element): void {
+      this.targets.push(el)
+    }
     unobserve(): void {}
     disconnect(): void {}
   }
@@ -332,7 +369,6 @@ const APP_STUBS = Object.fromEntries(
     'CloudSessionPanel',
     'Onboarding',
     'TakeoverHost',
-    'HelperStack',
     'TerminalPane',
     'SessionPreview',
     'FolderPreview',
@@ -356,103 +392,140 @@ const APP_STUBS = Object.fromEntries(
   ].map((n) => [n, true])
 )
 
-/** Mount the App shell with one folder, one session and two shell helper panes; returns the pane ids. */
-async function mountApp(): Promise<{ w: VueWrapper; ids: string[] }> {
+/** Let the folder's layout load, the pane tabs land and the group bodies register. */
+async function settle(): Promise<void> {
+  for (let i = 0; i < 8; i++) {
+    await flushPromises()
+    await nextTick()
+  }
+}
+
+/** The group of `folder` holding tab `tabId`. */
+function groupOf(tabId: string, folder = FOLDER): string {
+  const l = useTabsStore().layoutOf(folder)
+  const g = Object.values(l.groups).find((x) => x.tabOrder.includes(tabId))
+  expect(g, `a group holds ${tabId}`).toBeDefined()
+  return g!.id
+}
+
+/** The tab group element `groupId` of the folder on screen. */
+const groupEl = (groupId: string): HTMLElement =>
+  document.querySelector(`[data-group-id="${groupId}"]`) as HTMLElement
+
+/** The pane wrapper the pane layer teleports into its group's body. */
+const paneEl = (id: string): HTMLElement =>
+  document.querySelector(`[data-tab-pane][data-pane-id="${id}"]`) as HTMLElement
+
+/**
+ * Mount the App shell with one folder, its session and two shell panes as tabs. With `split` (the default) the second
+ * pane moves to a group of its own, so the folder holds two groups side by side: `a` shown in the first, `b` in the
+ * second, which is the active one. Returns the pane ids.
+ */
+async function mountApp(opts: { real?: boolean; split?: boolean; other?: boolean } = {}): Promise<{
+  w: VueWrapper
+  ids: string[]
+}> {
+  hoisted.mode.real = opts.real === true
   seedFolder(FOLDER, 's1')
-  useSessionsStore().select('s1')
-  const helpers = useHelpersStore()
-  const a = helpers.addShellHelper(FOLDER, FOLDER)
-  const b = helpers.addShellHelper(FOLDER, FOLDER)
+  if (opts.other) seedFolder(OTHER, 's2')
   wrapper = mount(App, {
     attachTo: document.body,
     global: { plugins: [i18n], stubs: APP_STUBS }
   })
-  await flushPromises()
-  return { w: wrapper, ids: [a, b] }
-}
-
-async function mountStack(real = false): Promise<{ w: VueWrapper; ids: string[] }> {
-  hoisted.mode.real = real
-  seedFolder(FOLDER, 's1')
   useSessionsStore().select('s1')
+  await settle()
   const helpers = useHelpersStore()
   const a = helpers.addShellHelper(FOLDER, FOLDER)
+  await settle()
   const b = helpers.addShellHelper(FOLDER, FOLDER)
-  wrapper = mount(HelperStack, { attachTo: document.body, global: { plugins: [i18n] } })
-  for (let i = 0; i < 6; i++) {
-    await flushPromises()
-    await nextTick()
+  await settle()
+  if (opts.split !== false) {
+    useTabsStore().update(FOLDER, (l) => splitGroup(l, l.activeGroupId, 'row'))
+    await settle()
+    expect(groupOf(a), 'the panes stand in two groups').not.toBe(groupOf(b))
   }
   return { w: wrapper, ids: [a, b] }
 }
 
-const panes = (w: VueWrapper) => w.findAll('[data-island="helper-pane"]')
+/** `pane.expandToWindow`, as its chord would run it. */
+async function expandActiveGroup(): Promise<void> {
+  binding('pane.expandToWindow').handler()
+  await settle()
+}
 
 /* ---------------------------------------------------------------------------------------------- */
 
 describe('enter and exit', () => {
   it('the store enters, toggles off, re-targets and exits explicitly', async () => {
-    const helpers = useHelpersStore()
-    expect(typeof helpers.toggleExpandPane, 'toggleExpandPane exists').toBe('function')
-    expect(typeof helpers.exitExpand, 'exitExpand exists').toBe('function')
-    seedFolder(FOLDER, 's1')
-    useSessionsStore().select('s1')
-    const a = helpers.addShellHelper(FOLDER, FOLDER)
-    const b = helpers.addShellHelper(FOLDER, FOLDER)
+    // Tabs shell S-6: expand is held per group by the tabs store, no longer per pane by the helpers store.
+    const tabs = useTabsStore()
+    expect(typeof tabs.toggleExpand, 'toggleExpand exists').toBe('function')
+    expect(typeof tabs.exitExpand, 'exitExpand exists').toBe('function')
+    let l = openTab(createLayout(), { kind: 'session', target: 's1' })
+    l = openTab(l, { kind: 'session', target: 's2' })
+    storedLayouts[FOLDER] = splitGroup(l, 'g-1', 'row')
+    await tabs.load(FOLDER)
+    const [a, b] = Object.keys(tabs.layoutOf(FOLDER).groups)
+    expect(a).toBeDefined()
+    expect(b).toBeDefined()
 
-    expect(helpers.expandedPaneIdForCurrentWorktree).toBeNull()
-    helpers.toggleExpandPane(FOLDER, a)
-    expect(helpers.expandedPaneIdForCurrentWorktree).toBe(a)
-    // Another pane's button re-targets directly, no exit first.
-    helpers.toggleExpandPane(FOLDER, b)
-    expect(helpers.expandedPaneIdForCurrentWorktree).toBe(b)
-    // The same pane again exits.
-    helpers.toggleExpandPane(FOLDER, b)
-    expect(helpers.expandedPaneIdForCurrentWorktree).toBeNull()
+    expect(tabs.expandedGroupOf(FOLDER)).toBeNull()
+    tabs.toggleExpand(FOLDER, a)
+    expect(tabs.expandedGroupOf(FOLDER)).toBe(a)
+    // The expanded group is drawn over the others exactly as the maximized one.
+    expect(tabs.maximizedGroupOf(FOLDER)).toBe(a)
+    // Another group re-targets directly, no exit first.
+    tabs.toggleExpand(FOLDER, b)
+    expect(tabs.expandedGroupOf(FOLDER)).toBe(b)
+    // The same group again exits.
+    tabs.toggleExpand(FOLDER, b)
+    expect(tabs.expandedGroupOf(FOLDER)).toBeNull()
 
-    helpers.toggleExpandPane(FOLDER, a)
-    helpers.exitExpand(FOLDER)
-    expect(helpers.expandedPaneIdForCurrentWorktree).toBeNull()
+    tabs.toggleExpand(FOLDER, a)
+    tabs.exitExpand(FOLDER)
+    expect(tabs.expandedGroupOf(FOLDER)).toBeNull()
   })
 
   it('closing the expanded pane clears the expanded state', async () => {
-    const helpers = useHelpersStore()
-    seedFolder(FOLDER, 's1')
-    useSessionsStore().select('s1')
-    const a = helpers.addShellHelper(FOLDER, FOLDER)
-    helpers.addShellHelper(FOLDER, FOLDER)
-    expect(typeof helpers.toggleExpandPane).toBe('function')
-    helpers.toggleExpandPane(FOLDER, a)
-    helpers.removeHelper(FOLDER, a)
-    expect(helpers.expandedPaneIdForCurrentWorktree).toBeNull()
+    // Tabs shell S-6: the expanded group holds only that pane; closing it closes the group, and the expand goes.
+    const { w, ids } = await mountApp()
+    const tabs = useTabsStore()
+    await expandActiveGroup()
+    expect(tabs.expandedGroupOf(FOLDER)).toBe(groupOf(ids[1]))
+    useHelpersStore().removeHelper(FOLDER, ids[1])
+    await settle()
+    expect(tabs.expandedGroupOf(FOLDER)).toBeNull()
+    expect(w.get('[data-app-shell]').attributes('data-expand')).toBeUndefined()
   })
 
-  it('each xterm pane header has an Expand to window button before maximize; clicking toggles', async () => {
-    const { w, ids } = await mountStack(true)
-    const helpers = useHelpersStore()
-    const header = w.get(`[data-focus-region="${ids[0]}"] header`)
-    const buttons = header.findAll('button')
-    const labels = buttons.map((b) => b.attributes('aria-label'))
-    const expandAt = labels.indexOf('Expand to window')
-    const maximizeAt = labels.indexOf('Maximize')
-    expect(expandAt, 'an Expand to window button exists').toBeGreaterThanOrEqual(0)
-    expect(maximizeAt, 'the Maximize button is still there').toBeGreaterThan(expandAt)
-    expect(expandAt).toBe(maximizeAt - 1)
+  it('pane.expandToWindow expands the group of an xterm pane and leaves it again', async () => {
+    // Tabs shell S-6: the pane header's Expand button went; expand is the group's, reached by the binding.
+    const { w, ids } = await mountApp({ real: true })
+    const tabs = useTabsStore()
+    const group = groupOf(ids[1])
+    expect(useTabsStore().layoutOf(FOLDER).activeGroupId).toBe(group)
 
-    await buttons[expandAt].trigger('click')
-    expect(helpers.expandedPaneIdForCurrentWorktree).toBe(ids[0])
-    const pressed = w.get(`[data-focus-region="${ids[0]}"] header [aria-pressed="true"]`)
-    expect(pressed.attributes('aria-label')).toBe('Exit expanded view')
-    await pressed.trigger('click')
-    expect(helpers.expandedPaneIdForCurrentWorktree).toBeNull()
+    await expandActiveGroup()
+    expect(tabs.expandedGroupOf(FOLDER)).toBe(group)
+    expect(w.get('[data-app-shell]').attributes('data-expand')).toBe('everything')
+    expect(groupEl(group).hasAttribute('data-maximized'), 'drawn over the others').toBe(true)
+    expect(paneEl(ids[1]).closest('[data-group-id]')).toBe(groupEl(group))
+    await expandActiveGroup()
+    expect(tabs.expandedGroupOf(FOLDER)).toBeNull()
+    expect(groupEl(group).hasAttribute('data-maximized')).toBe(false)
   })
 
-  it('every helper pane kind has the Expand to window button, in the same place, and it toggles', async () => {
+  it('every helper pane kind can be expanded to the window, and it toggles', async () => {
     hoisted.mode.real = true
     seedFolder(FOLDER, 's1')
+    wrapper = mount(App, {
+      attachTo: document.body,
+      global: { plugins: [i18n], stubs: APP_STUBS }
+    })
     useSessionsStore().select('s1')
+    await settle()
     const helpers = useHelpersStore()
-    expect(typeof helpers.toggleExpandPane).toBe('function')
+    const tabs = useTabsStore()
     const ids: Record<string, string> = {
       shell: helpers.addShellHelper(FOLDER, FOLDER),
       markdown: helpers.addMarkdownHelper(FOLDER, `${FOLDER}/README.md`, FOLDER),
@@ -468,56 +541,51 @@ describe('enter and exit', () => {
         ownerSessionId: null
       })
     }
-    wrapper = mount(HelperStack, { attachTo: document.body, global: { plugins: [i18n] } })
-    for (let i = 0; i < 8; i++) {
-      await flushPromises()
-      await nextTick()
-    }
-    const wrappers = wrapper.findAll('[data-island="helper-pane"]')
-    expect(wrappers).toHaveLength(Object.keys(ids).length)
-    for (const [index, [kind, id]] of Object.entries(ids).entries()) {
-      const wrap = wrappers[index]
-      expect(wrap, `${kind}: pane is rendered`).toBeDefined()
-      const header = wrap!.get('header')
-      const buttons = header.findAll('button')
-      const labels = buttons.map((b) => b.attributes('aria-label'))
-      const at = labels.indexOf('Expand to window')
-      const maximizeAt = labels.findIndex((l) => l === 'Maximize')
-      expect(at, `${kind}: has an Expand to window button`).toBeGreaterThanOrEqual(0)
-      expect(at, `${kind}: right before Maximize`).toBe(maximizeAt - 1)
-      const button = buttons[at]
-      expect(button.attributes('aria-pressed')).toBe('false')
-      await button.trigger('click')
-      expect(helpers.expandedPaneIdForCurrentWorktree, `${kind}: click expands it`).toBe(id)
-      const pressed = wrap!.get('header [aria-pressed="true"]')
-      expect(pressed.attributes('aria-label')).toBe('Exit expanded view')
-      expect(pressed.classes(), `${kind}: accent ink while expanded`).toContain('text-accent')
-      await pressed.trigger('click')
-      expect(helpers.expandedPaneIdForCurrentWorktree, `${kind}: click exits it`).toBeNull()
+    await settle()
+    expect(document.querySelectorAll('[data-tab-pane]')).toHaveLength(Object.keys(ids).length)
+    for (const [kind, id] of Object.entries(ids)) {
+      // Tabs shell S-6: the pane's tab is shown in its group, and the binding expands that group.
+      tabs.update(FOLDER, (l) => focusTab(l, id))
+      await settle()
+      const wrap = paneEl(id)
+      expect(wrap, `${kind}: pane is rendered`).toBeTruthy()
+      expect(
+        wrap.querySelector('button[aria-label="Expand to window"]'),
+        `${kind}: the pane header carries no expand button of its own`
+      ).toBeNull()
+      expect(tabs.expandedGroupOf(FOLDER)).toBeNull()
+      await expandActiveGroup()
+      expect(tabs.expandedGroupOf(FOLDER), `${kind}: the binding expands its group`).toBe(
+        groupOf(id)
+      )
+      const group = wrap.closest('[data-group-id]') as HTMLElement
+      expect(group.hasAttribute('data-maximized'), `${kind}: its group is drawn over all`).toBe(
+        true
+      )
+      expect(wrap.style.display, `${kind}: shown while expanded`).not.toBe('none')
+      await expandActiveGroup()
+      expect(tabs.expandedGroupOf(FOLDER), `${kind}: the binding exits it`).toBeNull()
     }
   })
 
   it('Esc exits the expanded view', async () => {
-    const { ids } = await mountApp()
-    const helpers = useHelpersStore()
-    expect(typeof helpers.toggleExpandPane).toBe('function')
-    helpers.toggleExpandPane(FOLDER, ids[0])
-    await flushPromises()
-    expect(helpers.expandedPaneIdForCurrentWorktree).toBe(ids[0])
+    await mountApp()
+    const tabs = useTabsStore()
+    await expandActiveGroup()
+    expect(tabs.expandedGroupOf(FOLDER)).not.toBeNull()
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     await flushPromises()
-    expect(helpers.expandedPaneIdForCurrentWorktree).toBeNull()
+    expect(tabs.expandedGroupOf(FOLDER)).toBeNull()
   })
 
-  it('Esc does nothing when no pane is expanded and leaves a terminal its own Esc', async () => {
+  it('Esc does nothing when no group is expanded and leaves a terminal its own Esc', async () => {
     const { w, ids } = await mountApp()
-    const helpers = useHelpersStore()
+    const tabs = useTabsStore()
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     await flushPromises()
-    expect(helpers.expandedPaneIdForCurrentWorktree).toBeNull()
+    expect(tabs.expandedGroupOf(FOLDER)).toBeNull()
 
-    helpers.toggleExpandPane(FOLDER, ids[0])
-    await flushPromises()
+    await expandActiveGroup()
     const xterm = document.createElement('textarea')
     xterm.className = 'xterm-helper-textarea'
     const host = document.createElement('div')
@@ -526,19 +594,18 @@ describe('enter and exit', () => {
     w.element.appendChild(host)
     xterm.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     await flushPromises()
-    expect(helpers.expandedPaneIdForCurrentWorktree, 'a terminal keeps its Esc').toBe(ids[0])
+    expect(tabs.expandedGroupOf(FOLDER), 'a terminal keeps its Esc').toBe(groupOf(ids[1]))
   })
 
   it('the maximize chord (⌘⇧M) exits an expanded view instead of toggling maximize', async () => {
-    const { ids } = await mountApp()
-    const helpers = useHelpersStore()
-    expect(typeof helpers.toggleExpandPane).toBe('function')
-    helpers.toggleExpandPane(FOLDER, ids[0])
-    await flushPromises()
+    await mountApp()
+    const tabs = useTabsStore()
+    await expandActiveGroup()
+    expect(tabs.expandedGroupOf(FOLDER)).not.toBeNull()
     binding('pane.toggleMaximize').handler()
     await flushPromises()
-    expect(helpers.expandedPaneIdForCurrentWorktree).toBeNull()
-    expect(helpers.maximizedPaneIdForCurrentWorktree, 'maximize was not toggled').toBeNull()
+    expect(tabs.expandedGroupOf(FOLDER)).toBeNull()
+    expect(tabs.maximizedGroupOf(FOLDER), 'maximize was not toggled').toBeNull()
   })
 
   it('pane.expandToWindow is a bindable action with no default chord, and no chord is shared', () => {
@@ -640,35 +707,42 @@ describe('variants', () => {
     }
   })
 
-  it('everything: the sidebar and the session area collapse', async () => {
+  it('everything: the sidebar collapses and the expanded group covers the others', async () => {
     const { w, ids } = await mountApp()
-    const helpers = useHelpersStore()
-    expect(typeof helpers.toggleExpandPane).toBe('function')
-    const session = () => w.get('[data-island="session"]')
-    expect(session().classes()).not.toContain('lm-collapse')
-    helpers.toggleExpandPane(FOLDER, ids[0])
-    await flushPromises()
+    const [a, b] = ids
+    expect(groupEl(groupOf(b)).hasAttribute('data-maximized')).toBe(false)
+    await expandActiveGroup()
     expect(w.get('[data-app-shell]').attributes('data-expand')).toBe('everything')
-    expect(session().classes()).toContain('lm-collapse')
+    // Tabs shell S-6: the session area is the tab layout; the expanded group covers the other groups instead of the
+    // area collapsing, and the panes under it are concealed (still mounted, still running).
+    expect(groupEl(groupOf(b)).hasAttribute('data-maximized')).toBe(true)
+    expect(groupEl(groupOf(b)).classList.contains('tab-group-max')).toBe(true)
+    expect(groupEl(groupOf(a)).hasAttribute('data-maximized')).toBe(false)
+    expect(document.querySelector(`[data-probe-id="${a}"]`)?.getAttribute('data-concealed')).toBe(
+      'true'
+    )
+    expect(document.querySelector(`[data-probe-id="${b}"]`)?.getAttribute('data-concealed')).toBe(
+      'false'
+    )
     expect(w.get('sidebar-stub').classes()).toContain('lm-collapse-w')
-    // The dividers that touched a collapsed column collapse with it.
-    const dividers = w.findAll('[role="separator"]')
-    expect(dividers.length).toBeGreaterThanOrEqual(2)
-    expect(dividers.every((d) => /lm-collapse/.test(d.classes().join(' ')))).toBe(true)
+    // The divider that touched the collapsed sidebar collapses with it.
+    expect(w.get('[data-float-divider]').classes()).toContain('lm-collapse-w')
     // Topbar and footer are never collapsed.
     expect(w.findAll('[data-app-shell] > :last-child.lm-collapse')).toHaveLength(0)
 
-    helpers.exitExpand(FOLDER)
-    await flushPromises()
+    useTabsStore().exitExpand(FOLDER)
+    await settle()
     expect(w.get('[data-app-shell]').attributes('data-expand')).toBeUndefined()
-    expect(session().classes()).not.toContain('lm-collapse')
+    expect(groupEl(groupOf(b)).hasAttribute('data-maximized')).toBe(false)
+    expect(w.get('sidebar-stub').classes()).not.toContain('lm-collapse-w')
+    expect(document.querySelector(`[data-probe-id="${a}"]`)?.getAttribute('data-concealed')).toBe(
+      'false'
+    )
   })
 
   it('opening Needs you leaves an expand that hides the sidebar', async () => {
-    const { w, ids } = await mountApp()
-    const helpers = useHelpersStore()
-    helpers.toggleExpandPane(FOLDER, ids[0])
-    await flushPromises()
+    const { w } = await mountApp()
+    await expandActiveGroup()
     expect(w.get('[data-app-shell]').attributes('data-expand')).toBe('everything')
 
     useLayoutStore().openNeedsYou()
@@ -676,31 +750,32 @@ describe('variants', () => {
     expect(w.get('[data-app-shell]').attributes('data-expand')).toBeUndefined()
   })
 
-  it('session-only: only the session area collapses; the sidebar stays', async () => {
+  it('session-only: the expanded group covers the others; the sidebar stays', async () => {
     const { w, ids } = await mountApp()
-    const helpers = useHelpersStore()
     expect(typeof useSettingsStore().setExpandHides).toBe('function')
     useSettingsStore().setExpandHides('session-only')
-    helpers.toggleExpandPane(FOLDER, ids[0])
-    await flushPromises()
+    await expandActiveGroup()
     expect(w.get('[data-app-shell]').attributes('data-expand')).toBe('session-only')
-    expect(w.get('[data-island="session"]').classes()).toContain('lm-collapse')
+    // Tabs shell S-6: the session area's collapse is now the expanded group covering the others.
+    expect(groupEl(groupOf(ids[1])).hasAttribute('data-maximized')).toBe(true)
+    expect(groupEl(groupOf(ids[0])).hasAttribute('data-maximized')).toBe(false)
     expect(w.get('sidebar-stub').classes()).not.toContain('lm-collapse-w')
+    expect(w.get('[data-float-divider]').classes()).not.toContain('lm-collapse-w')
   })
 
-  it('the helper stack: the expanded pane takes the room and the others collapse to nothing', async () => {
-    const { w, ids } = await mountStack()
-    const helpers = useHelpersStore()
-    expect(typeof helpers.toggleExpandPane).toBe('function')
-    helpers.toggleExpandPane(FOLDER, ids[1])
-    await nextTick()
-    const [first, second] = panes(w)
-    expect(second.classes()).not.toContain('lm-collapse')
-    expect((second.element as HTMLElement).style.flex).toContain('1 1 0')
-    expect(first.classes()).toContain('lm-collapse')
-    expect((first.element as HTMLElement).style.flex).toContain('0 0 0')
-    // Not the 24px header strip a maximize leaves.
-    expect((first.element as HTMLElement).style.flex).not.toContain('24px')
+  it('the expanded group takes the whole layout and the others stay under it at their size', async () => {
+    // Tabs shell S-6: the stack's per-pane flex collapse is gone. The expanded group is drawn over the whole layout
+    // (`tab-group-max`), and the split around the covered group keeps its ratio: nothing under it resizes.
+    const { ids } = await mountApp()
+    const split = document.querySelector('[data-split-id]') as HTMLElement
+    expect(split).toBeTruthy()
+    const sides = [...split.children].filter((c) => !c.hasAttribute('data-split-divider'))
+    const before = sides.map((s) => (s as HTMLElement).style.flex)
+    expect(before[0]).toContain('1 0')
+    await expandActiveGroup()
+    expect(groupEl(groupOf(ids[1])).classList.contains('tab-group-max')).toBe(true)
+    expect(groupEl(groupOf(ids[0])).classList.contains('tab-group-max')).toBe(false)
+    expect(sides.map((s) => (s as HTMLElement).style.flex)).toEqual(before)
   })
 })
 
@@ -708,122 +783,127 @@ describe('variants', () => {
 
 describe('no remount', () => {
   it('the expanded pane keeps its DOM node and its component instance across enter and exit', async () => {
-    const { w, ids } = await mountStack()
-    const helpers = useHelpersStore()
-    expect(typeof helpers.toggleExpandPane).toBe('function')
+    // Tabs shell S-6: "no remount" is now the same teleported pane node in the same group body across the group expand.
+    const { ids } = await mountApp()
     const probe = (globalThis as unknown as { __probe: { mounted: number; unmounted: number } })
       .__probe
-    const node = panes(w)[0].element
+    const node = paneEl(ids[1])
     const inner = node.firstElementChild
+    const parent = node.parentElement
+    const other = paneEl(ids[0])
     const mountedBefore = probe.mounted
 
-    helpers.toggleExpandPane(FOLDER, ids[0])
-    await nextTick()
-    expect(panes(w)[0].element).toBe(node)
+    await expandActiveGroup()
+    expect(paneEl(ids[1])).toBe(node)
     expect(node.firstElementChild).toBe(inner)
-    helpers.toggleExpandPane(FOLDER, ids[0])
-    await nextTick()
-    expect(panes(w)[0].element).toBe(node)
+    expect(node.parentElement, 'never re-parented').toBe(parent)
+    expect(paneEl(ids[0])).toBe(other)
+    await expandActiveGroup()
+    expect(paneEl(ids[1])).toBe(node)
     expect(node.firstElementChild).toBe(inner)
+    expect(node.parentElement).toBe(parent)
     expect(probe.mounted).toBe(mountedBefore)
     expect(probe.unmounted).toBe(0)
   })
 
   it('an xterm pane keeps the same Terminal and the same PTY across enter and exit', async () => {
-    const { w, ids } = await mountStack(true)
-    const helpers = useHelpersStore()
-    expect(typeof helpers.toggleExpandPane).toBe('function')
+    await mountApp({ real: true })
     const created = (window.api.ptyCreate as unknown as ReturnType<typeof vi.fn>).mock.calls.length
     expect(created).toBe(2)
-    const [term] = hoisted.terminals
-    const termElement = term.element
+    const terms = [...hoisted.terminals]
+    const elements = terms.map((t) => t.element)
 
-    helpers.toggleExpandPane(FOLDER, ids[0])
-    for (let i = 0; i < 4; i++) {
-      await flushPromises()
-      await nextTick()
-    }
-    helpers.toggleExpandPane(FOLDER, ids[0])
-    for (let i = 0; i < 4; i++) {
-      await flushPromises()
-      await nextTick()
-    }
+    await expandActiveGroup()
+    await expandActiveGroup()
 
     expect(hoisted.terminals).toHaveLength(2)
-    expect(hoisted.terminals[0]).toBe(term)
-    expect(term.disposed).toBe(false)
-    expect(term.element).toBe(termElement)
-    expect(document.body.contains(termElement)).toBe(true)
+    expect(hoisted.terminals).toEqual(terms)
+    for (const [i, term] of terms.entries()) {
+      expect(term.disposed).toBe(false)
+      expect(term.element).toBe(elements[i])
+      expect(document.body.contains(term.element)).toBe(true)
+    }
     expect((window.api.ptyCreate as unknown as ReturnType<typeof vi.fn>).mock.calls).toHaveLength(
       created
     )
     expect(window.api.ptyDestroy as unknown as ReturnType<typeof vi.fn>).not.toHaveBeenCalled()
-    expect(w.findAll('[data-island="helper-pane"]')).toHaveLength(2)
+    expect(document.querySelectorAll('[data-tab-pane]')).toHaveLength(2)
   })
 })
 
 /* ---------------------------------------------------------------------------------------------- */
 
 describe('ephemeral and focus ring', () => {
-  it('never reaches helpers.json', async () => {
-    const helpers = useHelpersStore()
-    seedFolder(FOLDER, 's1')
-    useSessionsStore().select('s1')
-    const a = helpers.addShellHelper(FOLDER, FOLDER)
-    await flushPromises()
+  it('never reaches the saved layout, helpers.json or localStorage', async () => {
+    // Tabs shell S-6: the layout is saved to `tab-layouts.json`; `helpers.json` is never written any more.
+    await mountApp()
     await vi.advanceTimersByTimeAsync(2000)
-    helpersSets = []
-    expect(typeof helpers.toggleExpandPane).toBe('function')
-    helpers.toggleExpandPane(FOLDER, a)
-    await flushPromises()
+    const writesBefore = layoutSets.length
+    await expandActiveGroup()
     await vi.advanceTimersByTimeAsync(2000)
-    expect(JSON.stringify(helpersSets)).not.toMatch(/expand/i)
+    expect(useTabsStore().expandedGroupOf(FOLDER)).not.toBeNull()
+    expect(JSON.stringify(layoutSets.slice(writesBefore))).not.toMatch(/expand/i)
+    expect(JSON.stringify(useTabsStore().layoutOf(FOLDER))).not.toMatch(/expand/i)
+    expect(helpersSets).toEqual([])
     expect(localStorage.length === 0 || !/expand/i.test(JSON.stringify({ ...localStorage }))).toBe(
       true
     )
   })
 
-  it('resets on a worktree switch, and is per worktree', async () => {
-    const helpers = useHelpersStore()
+  it('resets on a folder switch, and is per folder', async () => {
+    // Tabs shell S-6: the expand is held per folder by the tabs store. The folder's own session tab sits in the
+    // expanded group here, so coming back to it does not change the active group on its own.
+    const { w } = await mountApp({ other: true })
+    const tabs = useTabsStore()
     const sessions = useSessionsStore()
-    seedFolder(FOLDER, 's1')
-    seedFolder(OTHER, 's2')
-    sessions.select('s1')
-    const a = helpers.addShellHelper(FOLDER, FOLDER)
-    const b = helpers.addShellHelper(OTHER, OTHER)
-    expect(typeof helpers.toggleExpandPane).toBe('function')
+    const s1Tab = Object.values(tabs.layoutOf(FOLDER).tabs).find((t) => t.target === 's1')!
+    tabs.update(FOLDER, (l) => focusTab(l, s1Tab.id))
+    await settle()
+    const home = groupOf(s1Tab.id)
+    await expandActiveGroup()
+    expect(tabs.expandedGroupOf(FOLDER)).toBe(home)
 
-    helpers.toggleExpandPane(FOLDER, a)
-    expect(helpers.expandedPaneIdForCurrentWorktree).toBe(a)
     sessions.select('s2')
-    await flushPromises()
-    expect(helpers.expandedPaneIdForCurrentWorktree).toBeNull()
-    // Expanding in the other worktree does not touch the first one…
-    helpers.toggleExpandPane(OTHER, b)
-    expect(helpers.expandedPaneIdForCurrentWorktree).toBe(b)
-    // …and coming back finds the first worktree back in its normal layout.
+    await settle()
+    expect(w.get('[data-app-shell]').attributes('data-expand')).toBeUndefined()
+    expect(tabs.expandedGroupOf(OTHER)).toBeNull()
+    // Expanding in the other folder does not touch the first one…
+    await expandActiveGroup()
+    expect(tabs.expandedGroupOf(OTHER)).not.toBeNull()
+    expect(w.get('[data-app-shell]').attributes('data-expand')).toBe('everything')
+    // …and coming back finds the first folder back in its normal layout.
     sessions.select('s1')
-    await flushPromises()
-    expect(helpers.expandedPaneIdForCurrentWorktree).toBeNull()
-    expect(helpers.expandedPaneId(FOLDER)).toBeNull()
+    await settle()
+    expect(tabs.expandedGroupOf(FOLDER)).toBeNull()
+    expect(w.get('[data-app-shell]').attributes('data-expand')).toBeUndefined()
   })
 
-  it('the F6 ring holds only the expanded pane (no main terminal, no other pane)', () => {
-    expect(typeof helpersModule.applyExpandToRing, 'applyExpandToRing exists').toBe('function')
-    const state = {
-      mainForeground: true,
-      stackShown: true,
-      helperCollapsed: false,
-      paneIds: ['p1', 'p2', 'p3'],
-      maximizedId: null as string | null
+  // Tabs shell S-6: the pure `applyExpandToRing` went with the stack; the ring is App's walk over the groups,
+  // asserted in the app below.
+  it('in the app, F6 walks only the expanded group while a group is expanded', async () => {
+    // Tabs shell S-6: the ring is App's walk over the groups; the groups under the expanded one are out of it.
+    const { ids } = await mountApp()
+    const [a, b] = ids
+    const tabs = useTabsStore()
+    expect(focusRegion(b)).toBe(true)
+    await settle()
+    expect(focusedRegionId()).toBe(b)
+    // Sanity: with nothing expanded F6 reaches the other group.
+    binding('pane.focusNext').handler()
+    await settle()
+    expect(focusedRegionId()).toBe(a)
+    focusRegion(b)
+    await settle()
+    expect(tabs.layoutOf(FOLDER).activeGroupId).toBe(groupOf(b))
+
+    await expandActiveGroup()
+    expect(tabs.expandedGroupOf(FOLDER)).toBe(groupOf(b))
+    for (const id of ['pane.focusNext', 'pane.focusPrev']) {
+      binding(id).handler()
+      await settle()
+      expect(focusedRegionId(), `${id} stays in the expanded group`).toBe(b)
+      expect(tabs.expandedGroupOf(FOLDER), `${id} keeps the expanded view`).toBe(groupOf(b))
     }
-    expect(paneRing(helpersModule.applyExpandToRing(state, 'p2'))).toEqual(['p2'])
-    // Expanded wins over a maximized pane; with none expanded the ring is untouched.
-    expect(
-      paneRing(helpersModule.applyExpandToRing({ ...state, maximizedId: 'p1' }, 'p3'))
-    ).toEqual(['p3'])
-    expect(paneRing(helpersModule.applyExpandToRing(state, null))).toEqual(paneRing(state))
-    expect(paneRing(state)).toEqual(['main', 'p1', 'p2', 'p3'])
   })
 })
 
@@ -871,17 +951,20 @@ describe('single reflow after motion', () => {
   })
 
   it('a real xterm pane resizes its grid once for a whole animated expand', async () => {
-    const { ids } = await mountStack(true)
+    const { ids } = await mountApp({ real: true })
     const layout = useLayoutStore()
-    const helpers = useHelpersStore()
     expect(typeof layout.beginLayoutMotion).toBe('function')
-    const term = hoisted.terminals[0]
-    expect(hoisted.observers.length).toBeGreaterThan(0)
-    const observer = hoisted.observers[hoisted.observers.length - 2] // the first pane's observer
+    await vi.advanceTimersByTimeAsync(2000)
+    // Tabs shell S-6: the expanded group's pane, found by where its terminal and its observer live.
+    const wrap = paneEl(ids[1])
+    const term = hoisted.terminals.find((t) => t.element && wrap.contains(t.element))!
+    expect(term, 'the pane of the expanded group has a terminal').toBeDefined()
+    const observer = hoisted.observers.find((o) => o.targets.some((el) => wrap.contains(el)))!
+    expect(observer, 'the pane observes its host').toBeDefined()
     const before = term.resizes
 
     layout.beginLayoutMotion()
-    helpers.toggleExpandPane(FOLDER, ids[0])
+    binding('pane.expandToWindow').handler()
     await nextTick()
     // The grid takes 18 different sizes over the animation; the pane must not follow them.
     for (let i = 0; i < 18; i++) {
@@ -970,12 +1053,10 @@ describe('motion controller', () => {
   })
 
   it('the layout store drives it: an expand starts a motion that freezes browser panes, then ends', async () => {
-    const { ids } = await mountApp()
+    await mountApp()
     const layout = useLayoutStore()
-    const helpers = useHelpersStore()
-    expect(typeof helpers.toggleExpandPane).toBe('function')
     expect(layout.layoutMotion).toBe(false)
-    helpers.toggleExpandPane(FOLDER, ids[0])
+    binding('pane.expandToWindow').handler()
     await flushPromises()
     expect(layout.layoutMotion).toBe(true)
     expect(document.querySelector('[data-app-shell]')?.getAttribute('data-layout-motion')).toBe(
@@ -994,7 +1075,7 @@ describe('motion controller', () => {
   it('maximize and sidebar collapse start a motion too; a divider drag does not', async () => {
     const { w, ids } = await mountApp()
     const layout = useLayoutStore()
-    const helpers = useHelpersStore()
+    const tabs = useTabsStore()
     const motionAfter = async (fn: () => void): Promise<boolean> => {
       await vi.advanceTimersByTimeAsync(1500)
       fn()
@@ -1003,22 +1084,45 @@ describe('motion controller', () => {
       await vi.advanceTimersByTimeAsync(1500)
       return on
     }
-    expect(await motionAfter(() => helpers.toggleMaximizePane(FOLDER, ids[0]))).toBe(true)
+    // Tabs shell S-6: a pane maximizes with its group.
+    expect(await motionAfter(() => tabs.toggleMaximize(FOLDER, groupOf(ids[0])))).toBe(true)
+    expect(await motionAfter(() => tabs.toggleMaximize(FOLDER, groupOf(ids[0])))).toBe(true)
     expect(await motionAfter(() => layout.setSidebarCollapsed(true))).toBe(true)
     expect(await motionAfter(() => layout.setSidebarCollapsed(false))).toBe(true)
+    await settle()
 
-    // Dragging a divider changes a width on every move and never animates.
-    const divider = w.findAll('[role="separator"][aria-orientation="vertical"]').pop()!
-    const move = async (): Promise<boolean> => {
-      divider.element.dispatchEvent(
-        new MouseEvent('mousedown', { clientX: 1000, bubbles: true, cancelable: true })
+    // Dragging a divider changes a size on every move and never animates.
+    const drag = async (el: Element, from: number, to: number): Promise<boolean> => {
+      el.dispatchEvent(
+        new MouseEvent('mousedown', { clientX: from, bubbles: true, cancelable: true })
       )
-      document.dispatchEvent(new MouseEvent('mousemove', { clientX: 960, bubbles: true }))
-      document.dispatchEvent(new MouseEvent('mouseup', { clientX: 960, bubbles: true }))
+      document.dispatchEvent(new MouseEvent('mousemove', { clientX: to, bubbles: true }))
+      document.dispatchEvent(new MouseEvent('mouseup', { clientX: to, bubbles: true }))
       await flushPromises()
       return layout.layoutMotion
     }
-    expect(await move()).toBe(false)
+    const widthBefore = layout.sidebarWidth
+    expect(await drag(w.get('[data-float-divider]').element, 300, 340)).toBe(false)
+    expect(layout.sidebarWidth, 'the sidebar divider did move').not.toBe(widthBefore)
+
+    // Tabs shell S-6: the divider between two groups (the stack's divider went); jsdom has no layout, so the split
+    // reports a box of its own.
+    const split = document.querySelector('[data-split-id]') as HTMLElement
+    vi.spyOn(split, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 1000,
+      bottom: 600,
+      width: 1000,
+      height: 600,
+      x: 0,
+      y: 0,
+      toJSON: () => ({})
+    } as DOMRect)
+    const root = () => tabs.layoutOf(FOLDER).root as { ratio?: number }
+    const ratioBefore = root().ratio
+    expect(await drag(w.get('[data-split-divider]').element, 500, 400)).toBe(false)
+    expect(root().ratio, 'the split divider did move').not.toBe(ratioBefore)
   })
 })
 
@@ -1087,13 +1191,69 @@ describe('reduced motion', () => {
     })) as unknown as typeof window.matchMedia
     const { ids } = await mountApp()
     const layout = useLayoutStore()
-    const helpers = useHelpersStore()
-    expect(typeof helpers.toggleExpandPane).toBe('function')
-    helpers.toggleExpandPane(FOLDER, ids[0])
-    await flushPromises()
-    // The layout still changes (the pane is expanded), it just snaps.
-    expect(helpers.expandedPaneIdForCurrentWorktree).toBe(ids[0])
+    await expandActiveGroup()
+    // The layout still changes (the group is expanded), it just snaps.
+    expect(useTabsStore().expandedGroupOf(FOLDER)).toBe(groupOf(ids[1]))
     expect(layout.layoutMotion).toBe(false)
     expect(browserDrag).not.toHaveBeenCalled()
+  })
+})
+
+/* ---------------------------------------------------------------------------------------------- */
+
+/**
+ * Tabs shell S-6: the pane shortcuts act on the tab they name. A terminal behind another tab of its group is shown by
+ * the terminal toggle, and ⌘W with a pane tab focused closes that tab, never a session tab hidden behind it.
+ */
+describe('the pane shortcuts on pane tabs', () => {
+  it('the terminal toggle shows a terminal tab that sits behind another tab', async () => {
+    const { ids } = await mountApp({ split: false })
+    const [a, b] = ids
+    const tabs = useTabsStore()
+    const g = groupOf(a)
+    expect(tabs.layoutOf(FOLDER).groups[g].activeTabId, 'the second shell is shown').toBe(b)
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    binding('terminal.toggle').handler()
+    await settle()
+    expect(tabs.layoutOf(FOLDER).groups[g].activeTabId, 'the first shell is shown').toBe(a)
+  })
+
+  it('⌘W with a pane tab focused closes that tab, not the session tab behind it', async () => {
+    const { ids } = await mountApp({ split: false })
+    const [, b] = ids
+    const tabs = useTabsStore()
+    const sessionTab = Object.values(tabs.layoutOf(FOLDER).tabs).find((t) => t.kind === 'session')
+    expect(sessionTab, 'the session has its tab').toBeDefined()
+    // The pane's own root holds the focus (not its xterm, so the chord is not the terminal's Ctrl+W).
+    const root = document.querySelector(`[data-focus-region="${b}"]`) as HTMLElement
+    root.focus()
+    expect(focusedRegionId()).toBe(b)
+    binding('session.close').handler()
+    await settle()
+    expect(tabs.layoutOf(FOLDER).tabs[b], 'the focused pane tab closed').toBeUndefined()
+    expect(tabs.layoutOf(FOLDER).tabs[sessionTab!.id], 'the session tab stays').toBeDefined()
+  })
+})
+
+describe('a pane under the restoring cover', () => {
+  it('while a shelved worktree restores for a clicked session, the pane tabs on screen are concealed', async () => {
+    const { ids } = await mountApp()
+    const [, b] = ids
+    const probe = (): string | null | undefined =>
+      document.querySelector(`[data-probe-id="${b}"]`)?.getAttribute('data-concealed')
+    expect(probe(), 'shown before the restore').toBe('false')
+    // The restore never ends in this test: the "Restoring worktree" cover stays over the session area.
+    ;(window.api as unknown as Record<string, unknown>).gcRestoreShelved = () =>
+      new Promise(() => undefined)
+    const member = {
+      id: 'shelved-1',
+      label: 'feat/old',
+      repoPath: FOLDER,
+      worktreePath: '/repo/alpha-old'
+    }
+    void useSessionsStore().restoreShelvedWorktree(member as never, 's9')
+    await settle()
+    expect(useSessionsStore().shelvedRestoringLabel).toBe('feat/old')
+    expect(probe(), 'a native page view never paints over the cover').toBe('true')
   })
 })

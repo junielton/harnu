@@ -692,9 +692,9 @@ Examples: `⌘K` / `Ctrl+K` (search), `⌘N` / `Ctrl+N` (new session), `⌘⇧P`
 | `Esc`              | Close the top layer: a dialog, palette, menu or popover; else the takeover's own state (Cleanup selection, PR Stack filter, Roadmap dispatch confirm, a Review line selection, the Diagram's shape in progress, drawing tool or selection); else the open takeover itself | global   | One layer per press. The takeover close is `view.closeTakeover` (rebindable, renderer-only): off while a popover is open, and it ignores a press made in a text field. In a terminal the program gets Esc (Claude Code cancels with it)                                                                                                                                                                          |
 | `⌘⌥S`              | Open Settings on the Keyboard Shortcuts tab                                                                                                                                                                                                                               | global   | Native menu: macOS app menu after Settings…, View elsewhere. Inert while Settings is open. On Windows layouts where Ctrl+Alt is AltGr (Polish: AltGr+S types ś) the chord may type a character instead                                                                                                                                                                                                           |
 | `⌘⇧D`              | Review the active folder's branch                                                                                                                                                                                                                                         | global   | Renderer-only; opens the Review pane (T164)                                                                                                                                                                                                                                                                                                                                                                      |
-| `F6` / `⇧F6`       | Focus the next / previous pane: the main terminal, then the helper panes in stack order, wrapping                                                                                                                                                                         | global   | **Shielded** (`pane.focusNext` / `pane.focusPrev`): works while a terminal holds focus, so the program there no longer gets F6. Inert while a dialog, palette or menu is open. On a Mac keyboard: Fn+F6 / Fn+⇧F6. See "Pane focus"                                                                                                                                                                               |
-| `⌘⇧M`              | Maximize or restore the focused helper pane; with none focused, restore the maximized one. While a pane is **expanded to the window** it exits the expanded view instead (T628)                                                                                           | global   | Renderer-only (`pane.toggleMaximize`), but fires over a focused terminal (xterm sends nothing for Ctrl/⌘+Shift+letter)                                                                                                                                                                                                                                                                                           |
-| _unbound_          | Expand the focused helper pane to the window, or exit the expanded view (`pane.expandToWindow`, T628; not in the palette, like the other focus-dependent pane actions)                                                                                                    | global   | Renderer-only, no default chord (⌘⇧M is `pane.toggleMaximize`; two actions never share one). Esc and the pane's own button exit too — see "Expanding a pane to the window"                                                                                                                                                                                                                                       |
+| `F6` / `⇧F6`       | Focus the next / previous tab group on screen (its shown tab), in layout order, wrapping (tabs shell S-6)                                                                                                                                                                 | global   | **Shielded** (`pane.focusNext` / `pane.focusPrev`): works while a terminal holds focus, so the program there no longer gets F6. Inert while a dialog, palette or menu is open. On a Mac keyboard: Fn+F6 / Fn+⇧F6. See "Pane focus"                                                                                                                                                                               |
+| `⌘⇧M`              | Maximize or restore the focused tab group (tabs shell S-6). While a group is **expanded to the window** it exits the expanded view instead (T628)                                                                                                                         | global   | Renderer-only (`pane.toggleMaximize`), but fires over a focused terminal (xterm sends nothing for Ctrl/⌘+Shift+letter)                                                                                                                                                                                                                                                                                           |
+| _unbound_          | Expand the active tab group to the window, or exit the expanded view (`pane.expandToWindow`, T628; not in the palette, like the other focus-dependent pane actions)                                                                                                       | global   | Renderer-only, no default chord (⌘⇧M is `pane.toggleMaximize`; two actions never share one). Esc and the pane's own button exit too — see "Expanding a pane to the window"                                                                                                                                                                                                                                       |
 | `⌘C` / `⌃⇧C`       | Copy terminal selection                                                                                                                                                                                                                                                   | terminal | Only with a selection; reads `term.getSelection()` (xterm's selection isn't a native DOM selection). On Mac, `editMenu` may intercept `⌘C` before xterm — see `menu.ts`                                                                                                                                                                                                                                          |
 | `⌘V` / `⌃⇧V`       | Paste into the terminal                                                                                                                                                                                                                                                   | terminal | Via `term.paste()` — respects _bracketed paste_, so a multi-line paste doesn't auto-submit in the Claude TUI                                                                                                                                                                                                                                                                                                     |
 | `⇧↩`               | Line break (without sending)                                                                                                                                                                                                                                              | terminal | Sends `\u000a` (LF, = Ctrl+J) to the PTY — Claude treats it as a newline; `Enter` alone (`\r`) sends. xterm's default ignores `Shift` and would send                                                                                                                                                                                                                                                             |
@@ -4130,8 +4130,8 @@ helper-stack** (split).
 The main area shows the **tab groups** of the folder on screen (spec
 `docs/specs/2026-12-02-tabs-shell/spec.md`, approved screen `shell` of `docs/design/tabs-shell/`, parts
 `tab-strip` and `tab-group`). A group is one strip and the body under it; the layout of a folder is its groups
-and how they are split (`lib/tab-layout.ts`, one layout per folder in `tab-layouts.json`). The helper stack keeps
-its place on the right, beside the groups, until S-6 turns side panes into tabs.
+and how they are split (`lib/tab-layout.ts`, one layout per folder in `tab-layouts.json`). Since S-6 every side
+pane is a tab of a group too (next section); the helper stack is gone.
 
 - **Group** (`TabGroup.vue`, `data-dsqa-part="tab-group"`): a `bg-bg` column, the 30px strip on top and the body
   under it. The body is one session host (`TerminalPane`, S-2): the terminal is drawn out of the flow
@@ -4192,8 +4192,61 @@ its place on the right, beside the groups, until S-6 turns side panes into tabs.
 - **Floating panels** draw the same: the group dividers keep their 1px line (they are not floating islands'
   gaps), and the floating separator rules skip `[data-split-divider]`.
 - **Gone with this slice:** the split orientation setting and its Topbar toggle (T627), the stacked helper
-  stack, and tucking the session away (T790). Free splits replace them; the helper stack always sits on the
-  right.
+  stack, and tucking the session away (T790). Free splits replace them.
+
+#### Side panes as tabs (tabs shell S-6)
+
+Every side pane is a **tab of a group**: terminal, browser, file (markdown), canvas, memory, explorer, walk, walks
+and the review companion. The helper stack, its panel toggle (`view.toggleHelper`, the Topbar `panel-right`
+button) and the Claude pane type are gone: a resumed or forked session opens as a **session tab**. Where an older
+section of this file says "the helper stack", read "a tab of the folder's active group".
+
+- **One pane, one place** (`TabPaneLayer.vue`, `lib/pane-tab-sync.ts`). A pane is rendered once per folder and
+  teleported into the body of the group that holds its tab (`[data-tab-pane]`, `absolute inset-0`, `z-1`, `--bg`
+  fill, over the group's session host). Moving its tab, splitting, maximizing or showing another tab moves the
+  same component, so a terminal keeps its shell, a browser its page and a file its unsaved edit. Only the group's
+  active tab is shown (`v-show`); a pane whose group is not mounted waits hidden. `tab.id === pane.id`.
+- **Tab anatomy.** The same tab as a session's (S-5): a 12px **glyph** slot, the title, then the close button.
+  Glyphs (lucide, 12px, stroke 1.75, the tab's ink): `terminal`, `globe` (browser), `file-text` (file), `shapes`
+  (canvas), `notebook-text` (memory), `folder-tree` (explorer), `list-checks` (walk), `library` (walks),
+  `chevron-right` (review companion). **Title:** a terminal is "Terminal", or "Terminal {n}" once a folder has
+  more than one (numbered in group then strip order); a browser shows its page title, else its address's
+  host, else its name, else "New tab"; a file or canvas its file name; memory, explorer, walk and walks a fixed label; the companion its own
+  title. **Tooltip** (`title`): the full path, a browser's address, a terminal's folder.
+- **Terminal inset.** A terminal tab pads its grid like a session tab: `14px 24px 0` (`lib/terminal-inset.ts`),
+  on the element the grid is measured from, so a prompt never touches the divider on its left and the column count
+  leaves room for it. The review companion keeps a 24px top for its header, with the same 24px sides.
+- **Agent connection chip on the tab.** A terminal tab carries the `AgentConnectionChip` (below) between its title
+  and its close button, the same chip the pane header had; it renders nothing for an operator shell nobody reads.
+  Its tip is placed `fixed` under the icon there, so the strip (which clips its overflow) never cuts it off. A key
+  pressed on a control inside a tab (the chip's Disconnect, the close button) is that control's: Enter and the arrows
+  pick or walk tabs only from the tab itself.
+- **Agent tabs (until S-7).** A pane an agent opens lands in the **active group**, **unfocused**: the tab the
+  operator is looking at stays shown. The new tab carries a **6px `--accent` dot** (`size-1.5`, `rounded-full`)
+  before its close button, `role="img"` with `aria-label`/`title` from `tabs.pane.agentNew`; showing the tab
+  clears it. It is born with the tab, so it never pushes a tab that is already there.
+- **Close.** The tab's close is the pane's own close (`pane.close`), so every guard stays: a file or a canvas
+  with unsaved changes asks first; a terminal ends its shell. The close button's tooltip carries `pane.close`'s
+  chord on a pane tab and `session.close`'s on a session tab.
+- **Pane headers.** A pane keeps only what is its own: its name row and its own controls (a browser's address
+  bar and page tabs, a file's Edit/Save, a walk's library button). The expand, maximize and close buttons went to
+  the group (strip double click, `pane.expandToWindow`, `pane.toggleMaximize`) and the tab. A terminal pane has
+  no header at all; the review companion keeps its header (it is not a tab of a group yet).
+- **The review companion (until S-8).** The Review is still a takeover over the groups, so its companion is drawn
+  in a slot beside it (`[data-review-companion-slot]`, the Review's right half) while the Review is open; its tab
+  stays in the layout and the pane goes back to it when the Review closes.
+- **Opening.** The Topbar buttons (Terminal, Browser, Browse files, notes) open their tab in the active group,
+  focused; a pane already open is shown again instead of opened twice. A resumed session, a fork and the review
+  companion open **beside** the active group (a new group on the right), as they opened beside the session
+  before.
+- **Saved and imported.** Pane tabs are saved with the layout (`tab-layouts.json`); a browser saves its page
+  state in the tab's payload with the address stripped of its query and fragment. Terminals an agent opened, and
+  sessions not born yet, are dropped when the layout loads. On the first run after the update, a folder's old
+  side panes in `helpers.json` are imported once, in their order, into its active group; `helpers.json` is only
+  read, never written or deleted. A layout that cannot be read is never written over.
+- **The native browser view.** A browser page is a native view over the window; it is hidden whenever its tab is
+  not the one shown, its group is under a maximized or expanded group, or a takeover covers the groups, so it is
+  never left painted over something else.
 
 #### Floating panels layout (T626)
 
@@ -4322,6 +4375,9 @@ None added here: the grip fades in with `--dur-fast`; layout changes are instant
 
 #### Origins of a helper-stack pane
 
+> **Superseded by "Side panes as tabs (tabs shell S-6)".** A shell is a terminal tab; a fork and "Open in new
+> tab" open a session tab beside the active group. Kept for history.
+
 A split pane is born from three paths, all using the same visual anatomy
 (`HelperPane`) and differing only in the `kind` of PTY they spawn:
 
@@ -4337,6 +4393,9 @@ A split pane is born from three paths, all using the same visual anatomy
   (avoids two `claude --resume` fighting over the same JSONL).
 
 #### Pane header (title bar)
+
+> **Tabs shell S-6:** the expand, maximize and close buttons below and the header-as-resize-handle are gone (see
+> "Side panes as tabs"); a terminal pane has no header, and the other panes keep their name row and own controls.
 
 Each helper-stack pane has a thin **title bar** at the top, mirroring the footer /
 status bar anatomy (§6 — Footer / status bar): a full-width strip that identifies the
@@ -4383,6 +4442,9 @@ padding — the first pane touches the top of the column.
 
 #### Maximizing a pane
 
+> **Tabs shell S-6:** a pane maximizes with its group ("Tab groups → Maximize"); `pane.toggleMaximize` on a focused
+> pane maximizes the group holding it. The rest of this section describes the helper stack, kept for history.
+
 Clicking a pane's maximize button grows it to fill essentially all of the
 helper-stack's vertical space; every OTHER pane in the stack collapses to its own
 24px header-only strip — still visible, still alive (a running shell command
@@ -4395,6 +4457,11 @@ pane id is **ephemeral, per-worktree state** — never persisted to `helpers.jso
 — so it resets to the normal split on a worktree switch or app restart.
 
 #### Expanding a pane to the window (T628)
+
+> **Tabs shell S-6:** expand is the **group's**: `pane.expandToWindow` expands the active group, drawn over the
+> others as a maximized one, and the sidebar hides when **Expand hides** is `everything`. Esc, `⌘⇧M` and the
+> binding exit it. It is per folder, in memory, and ends when the operator leaves the folder. The F6 ring holds
+> only the expanded (or maximized) group. The header button described below is gone.
 
 Maximize works inside the helper stack. **Expand to window** is the stage beyond it: one helper
 pane takes the whole working area of the window. The Topbar and the footer always stay; what else
@@ -4444,11 +4511,16 @@ holding `document.activeElement` is the focused one.
   24px headers); while a pane is expanded to the window it holds only that pane too, and not
   the main terminal (T628). Focus outside the ring goes to the first region (`F6`) or the last
   (`⇧F6`); an empty ring does nothing.
+- **Tabs shell S-6.** Every side pane is a tab, and the ring walks the **tab groups** on screen in layout
+  order: a group's region is its shown tab's region (a session's terminal or the pane). The stack-order and
+  panel wording below describes the helper stack that S-6 removed.
 - **What takes focus.** An xterm pane focuses its terminal (its root, `tabindex="-1"`,
   while the terminal is not live yet). The Markdown, Memory and Explorer panes focus
   their scroll body (`tabindex="-1"`; the Markdown editor in edit mode) — never the
   `overflow-hidden` root, where Chromium would find no scroller for `PageDown` / arrows;
-  the Diagram pane focuses its canvas body, where its own keys live.
+  the Diagram pane focuses its canvas body, where its own keys live. The Browser pane
+  focuses its root (`tabindex="-1"`, `.no-default-ring`, no cue of its own): the page view
+  is native, so a click into the page is what hands it the keyboard.
 - **Focus indicator (T657).** No pane draws an outline or border around itself: an accent
   outline around the whole pane read as noise next to the neighbouring pane's header. A focused
   non-xterm pane (Markdown, Memory, Explorer, Diagram) instead **brightens its header text**

@@ -17,15 +17,12 @@ import {
   Bug,
   Check,
   Download,
-  Expand,
   ChevronDown,
   FileX,
   Globe,
   Laptop,
-  Maximize2,
   MessageSquare,
   MessageSquarePlus,
-  Minimize2,
   Minus,
   Monitor,
   MoreHorizontal,
@@ -47,6 +44,7 @@ import {
   X
 } from 'lucide-vue-next'
 import { browserPayload, useHelpersStore, type AnyHelperPane } from '../stores/helpers'
+import { useFocusRegion } from '../composables/useTerminalFocus'
 import { useBrowserStore } from '../stores/browser'
 import { useSessionsStore } from '../stores/sessions'
 import { useUiStore } from '../stores/ui'
@@ -102,14 +100,12 @@ import type { BrowserPaneState } from '../../../preload'
 interface Props {
   pane: AnyHelperPane
   worktreePath: string
-  /** Whether this pane's header doubles as the resize handle (false for pane 0). */
-  resizable?: boolean
+  /** Its tab group is covered: the page view is hidden though the pane keeps its place (tabs shell S-6). */
+  concealed?: boolean
 }
 const props = defineProps<Props>()
-const emit = defineEmits<{ headerMouseDown: [ev: MouseEvent] }>()
 
 const { t } = useI18n()
-const helpers = useHelpersStore()
 const browser = useBrowserStore()
 const sessions = useSessionsStore()
 const ui = useUiStore()
@@ -198,6 +194,20 @@ function onChromeKeydown(ev: KeyboardEvent): void {
 }
 const rootEl = ref<HTMLElement | null>(null)
 
+// Tabs shell S-6: a group's focus region is its shown tab's region, so the browser pane is one. F6 and a click on its
+// tab land on the pane (the page view itself takes the keyboard on a click into it); `pane.close` and the tab's close
+// run the close the old header X ran: forget what the renderer held for the page, then remove the pane.
+useFocusRegion(paneId, rootEl, {
+  focus: () => {
+    rootEl.value?.focus()
+    browser.paneFocused(paneId)
+  },
+  close: () => {
+    browser.forget(paneId)
+    useHelpersStore().removeHelper(props.worktreePath, paneId)
+  }
+})
+
 /* ---- Discarded (T574, spec §10.1) ---------------------------------------------------------------- */
 
 /** The line under the title: the address, and for a pane the timer paused how long it had been hidden. */
@@ -221,18 +231,7 @@ const title = computed(() =>
     : headerTitle(state.value) || payload.value.name || t('browserPane.newTab')
 )
 
-const isMaximized = computed(() => helpers.maximizedPaneId(props.worktreePath) === paneId)
-const onToggleMaximize = (): void => helpers.toggleMaximizePane(props.worktreePath, paneId)
 // T628: expand this pane to the window. The native view follows through the layout-motion freeze.
-const isExpanded = computed(() => helpers.expandedPaneId(props.worktreePath) === paneId)
-const onToggleExpand = (): void => helpers.toggleExpandPane(props.worktreePath, paneId)
-const onClose = (): void => {
-  browser.forget(paneId)
-  helpers.removeHelper(props.worktreePath, paneId)
-}
-function onHeaderMouseDown(ev: MouseEvent): void {
-  if (props.resizable) emit('headerMouseDown', ev)
-}
 
 /* ---- Connection chip -------------------------------------------------------------------------- */
 
@@ -500,7 +499,9 @@ function report(): boolean {
   const el = hostEl.value
   if (!el) return false
   const r = el.getBoundingClientRect()
-  const visible = r.width >= 1 && r.height >= 1
+  // A covered tab group keeps its rect (`visibility: hidden`, a maximized neighbour drawn over it): the page view,
+  // drawn by main above the window, must not stay painted over the cover.
+  const visible = r.width >= 1 && r.height >= 1 && !props.concealed
   const key = `${r.x},${r.y},${r.width},${r.height},${visible}`
   if (key === last) return false
   last = key
@@ -606,6 +607,14 @@ watch(
   () => (placeholder.value === 'start' ? state.value.activeTabId : null),
   (tabId) => {
     if (tabId) void nextTick(focusAddress)
+  }
+)
+
+watch(
+  () => props.concealed,
+  () => {
+    settleFrames = Math.max(settleFrames, 2)
+    schedule()
   }
 )
 
@@ -852,7 +861,9 @@ watch(isFrozen, async (frozen) => {
 <template>
   <div
     ref="rootEl"
-    class="@container relative flex h-full w-full flex-col overflow-hidden bg-bg"
+    class="@container no-default-ring relative flex h-full w-full flex-col overflow-hidden bg-bg"
+    tabindex="-1"
+    :data-focus-region="paneId"
     :aria-label="$t('browserPane.label')"
     data-testid="browser-pane"
     data-dsqa="browser-pane"
@@ -861,12 +872,9 @@ watch(isFrozen, async (frozen) => {
   >
     <header
       class="@container flex h-6 shrink-0 items-center gap-1.5 border-b border-border bg-surface pr-2 text-[11px] text-text-2 transition-colors"
-      :class="[
-        hasStrip ? 'pl-0' : 'pl-2',
-        resizable ? 'cursor-row-resize border-t border-t-border-2 hover:border-t-accent-line' : ''
-      ]"
+      :class="hasStrip ? 'pl-0' : 'pl-2'"
       data-dsqa-part="header"
-      @mousedown="(onHeaderMouseDown($event), browser.paneFocused(paneId))"
+      @mousedown="browser.paneFocused(paneId)"
       @focusin="onChromeFocus"
     >
       <!-- One tab: today's header (globe and title) plus `+`. Two or more: the strip takes their place. -->
@@ -989,41 +997,6 @@ watch(isFrozen, async (frozen) => {
         @click="((menuOpen = !menuOpen), (pickerOpen = false))"
       >
         <MoreHorizontal :size="12" :stroke-width="1.5" />
-      </button>
-      <button
-        class="flex shrink-0 items-center justify-center rounded-sm transition hover:bg-surface-2 hover:text-text"
-        :class="isExpanded ? 'text-accent' : 'text-text-3'"
-        style="width: 18px; height: 18px"
-        data-test="pane-expand"
-        :title="isExpanded ? $t('helperPane.exitExpand') : $t('helperPane.expand')"
-        :aria-label="isExpanded ? $t('helperPane.exitExpand') : $t('helperPane.expand')"
-        :aria-pressed="isExpanded"
-        @mousedown.stop
-        @click="onToggleExpand"
-      >
-        <Expand :size="12" :stroke-width="1.5" />
-      </button>
-      <button
-        class="flex shrink-0 items-center justify-center rounded-sm text-text-3 transition hover:bg-surface-2 hover:text-text"
-        style="width: 18px; height: 18px"
-        :title="isMaximized ? $t('helperPane.restore') : $t('helperPane.maximize')"
-        :aria-label="isMaximized ? $t('helperPane.restore') : $t('helperPane.maximize')"
-        @mousedown.stop
-        @click="onToggleMaximize"
-      >
-        <Minimize2 v-if="isMaximized" :size="12" :stroke-width="1.5" />
-        <Maximize2 v-else :size="12" :stroke-width="1.5" />
-      </button>
-      <button
-        class="-mr-1 flex shrink-0 items-center justify-center rounded-sm text-text-3 transition hover:bg-surface-2 hover:text-text"
-        style="width: 18px; height: 18px"
-        :title="$t('helperPane.close')"
-        :aria-label="$t('helperPane.close')"
-        data-testid="browser-close"
-        @mousedown.stop
-        @click="onClose"
-      >
-        <X :size="12" :stroke-width="1.5" />
       </button>
     </header>
 

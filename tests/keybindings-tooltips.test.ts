@@ -101,8 +101,7 @@ const TOOLTIP_SITES: Record<string, string[]> = {
     'folder.browseFiles',
     'notes.openToday',
     'notes.open',
-    'folder.newTerminal',
-    'view.toggleHelper'
+    'folder.newTerminal'
   ],
   'MissionPill.vue': ['view.missionProgress'],
   'ActivityBell.vue': ['view.activity'],
@@ -116,11 +115,8 @@ const TOOLTIP_SITES: Record<string, string[]> = {
   'StatusFooter.vue': ['view.pastedImages', 'view.claudeStatus', 'view.cleanup', 'view.scheduler'],
   'HeapGauge.vue': ['view.systemMonitor'],
   'TakeoverShell.vue': ['view.closeTakeover'],
-  'HelperPane.vue': ['pane.toggleMaximize', 'pane.close'],
-  'MarkdownPane.vue': ['pane.toggleMaximize', 'pane.close'],
-  'MemoryPane.vue': ['pane.toggleMaximize', 'pane.close'],
-  'ExplorerPane.vue': ['pane.toggleMaximize', 'pane.close'],
-  'DiagramPane.vue': ['pane.toggleMaximize', 'pane.close']
+  // Tabs shell S-6: a pane's close is its tab's close; maximize is the group's (a double click on the strip).
+  'TabStrip.vue': ['pane.close', 'session.close']
 }
 
 /** The argument text of every `withChord(…)` call in `src`, parens balanced. */

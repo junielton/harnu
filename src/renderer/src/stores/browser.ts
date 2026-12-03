@@ -357,8 +357,8 @@ export const useBrowserStore = defineStore('browser', () => {
       // A refusal (`TAB_LIMIT`, a pane main no longer knows) or a failed call falls back to a pane, as with no pane.
       const res = await tabNewStart(target.paneId, target.afterTabId).catch(() => null)
       if (res?.ok) {
-        // The pane may be in a collapsed helper panel: ask the app to show it.
-        if (folder === helpers.currentWorktreePath) helpers.paneRevealTick++
+        // The browser may not be the tab its group shows: show it.
+        helpers.revealPane(folder, target.paneId)
         return 'tab'
       }
     }

@@ -11,7 +11,6 @@ import {
 
 const STORAGE_KEY = 'om2tab.sidebarWidth'
 const SIDEBAR_COLLAPSED_KEY = 'om2tab.sidebarCollapsed'
-const HELPER_COLLAPSED_KEY = 'om2tab.helperCollapsed'
 const ATTENTION_OPEN_KEY = 'om2tab.attentionOpen'
 // The Fleet panel's order and state filter keep the keys of the removed Fleet rail, so the choice the
 // operator made there still applies (tabs shell spec, "The Fleet").
@@ -32,20 +31,6 @@ function clampWidth(w: number): number {
 // literal string `'true'` deserializes back to `true` (anything else is false).
 // Mirrors the number codec's explicit `serialize:String` to dodge JSON quirks.
 const BOOL_CODEC = { serialize: String, deserialize: (raw: string): boolean => raw === 'true' }
-
-/**
- * Whether the right-hand helper panel (HelperStack) should actually render.
- *
- * Two gates compose (design.md §6 — Collapsing sidebars): the panel auto-shows
- * only when the current worktree HAS panes, AND a manual `helperCollapsed`
- * override can hide it even while panes exist ("full screen for the terminal").
- * Pure so the collapse-hides-even-with-panes rule is unit-testable without a
- * DOM. `App.vue` feeds it `helpers.hasHelpersForCurrentWorktree` +
- * `layout.helperCollapsed`.
- */
-export function helperPanelVisible(hasHelpers: boolean, collapsed: boolean): boolean {
-  return hasHelpers && !collapsed
-}
 
 /* ---------------------------------------------------------------------------------------------- */
 /* Layout motion (T628, design.md §7 "Layout motion")                                              */
@@ -193,12 +178,9 @@ export const useLayoutStore = defineStore('layout', () => {
     validate: Number.isFinite
   })
 
-  // Collapse state (design.md §6 — Colapsar sidebars). Both default OFF and
-  // persist globally, alongside `sidebarWidth`. `sidebarCollapsed` hides the
-  // left folder/session sidebar; `helperCollapsed` hides the right helper panel
-  // even when the worktree has panes (composed via `helperPanelVisible`).
+  // Collapse state (design.md §6 — Colapsar sidebars). Defaults OFF and persists globally, alongside
+  // `sidebarWidth`: hides the left folder/session sidebar.
   const sidebarCollapsed = persistedRef<boolean>(SIDEBAR_COLLAPSED_KEY, false, BOOL_CODEC)
-  const helperCollapsed = persistedRef<boolean>(HELPER_COLLAPSED_KEY, false, BOOL_CODEC)
 
   // The bottom dock (design.md §6 "Bottom dock"). Both sections start folded and are never
   // opened by the app: only the operator's own gestures set these, and an emptied section folds
@@ -247,14 +229,6 @@ export const useLayoutStore = defineStore('layout', () => {
 
   function setSidebarCollapsed(v: boolean): void {
     sidebarCollapsed.value = v
-  }
-
-  function toggleHelper(): void {
-    helperCollapsed.value = !helperCollapsed.value
-  }
-
-  function setHelperCollapsed(v: boolean): void {
-    helperCollapsed.value = v
   }
 
   /**
@@ -328,11 +302,8 @@ export const useLayoutStore = defineStore('layout', () => {
     setSidebarWidth,
     resetSidebarWidth,
     sidebarCollapsed,
-    helperCollapsed,
     toggleSidebar,
     setSidebarCollapsed,
-    toggleHelper,
-    setHelperCollapsed,
     needsYouOpen,
     returnHereOpen,
     attentionOpen,

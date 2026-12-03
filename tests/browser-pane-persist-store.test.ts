@@ -8,10 +8,13 @@ import {
   payloadPatchFromState
 } from '../src/renderer/src/lib/browser-persist'
 import { ipcFn } from './helpers/ipc-clone'
+import { installPaneTabSync } from '../src/renderer/src/lib/pane-tab-sync'
+import type { TabLayout } from '../src/renderer/src/lib/tab-layout'
 
 /**
- * T574 (U7, AC-6) — the helpers store keeps a browser pane's restorable state on the pane and writes it to
- * `helpers.json` through the same IPC boundary the app uses: a reactive proxy of the live store inside the payload
+ * T574 (U7, AC-6) — the helpers store keeps a browser pane's restorable state on the pane and writes it to disk
+ * through the same IPC boundary the app uses (tabs shell S-6: as the payload of the pane's tab, in
+ * `tab-layouts.json`; it was `helpers.json`): a reactive proxy of the live store inside the payload
  * (the emulation record, the pins) made `helpers:set` throw "An object could not be cloned" in the live app and
  * the file silently stopped updating. `ipcFn` clones its arguments exactly as `ipcRenderer.invoke` does.
  */
@@ -20,19 +23,30 @@ const WT = '/repo/alpha'
 const PANE = 'bp-aaaa1111'
 
 let helpersSet: ReturnType<typeof ipcFn>
+let tabLayoutsSet: ReturnType<typeof ipcFn>
+
+/** The browser tabs of the last layout written, by id. */
+function written(): Record<string, { payload?: Record<string, unknown> }> {
+  const layout = tabLayoutsSet.mock.calls.at(-1)![1] as TabLayout
+  return Object.fromEntries(Object.entries(layout.tabs).filter(([, t]) => t.kind === 'browser'))
+}
 
 beforeEach(() => {
   vi.useFakeTimers()
   setActivePinia(createPinia())
   helpersSet = ipcFn(async () => undefined)
+  tabLayoutsSet = ipcFn(() => undefined)
   ;(window as unknown as { api: unknown }).api = new Proxy(
     {
       helpersGet: vi.fn(async () => ({ splitVisible: false, splitRatio: 0.65, panes: [] })),
       helpersSet,
+      tabLayoutsGet: vi.fn(async () => null),
+      tabLayoutsSet,
       browserDestroy: vi.fn(async () => true)
     },
     { get: (t: Record<string, unknown>, k: string) => (k in t ? t[k] : () => () => {}) }
   )
+  installPaneTabSync()
 })
 afterEach(() => vi.useRealTimers())
 
@@ -52,22 +66,21 @@ function addPane(helpers: ReturnType<typeof useHelpersStore>): void {
   })
 }
 
-describe('a browser pane in helpers.json', () => {
+describe('a browser pane in the saved tab layout', () => {
   it('is written (persistable) with its payload', async () => {
     const helpers = useHelpersStore()
     await helpers.ensureLoaded(WT)
     addPane(helpers)
     await flushed()
-    expect(helpersSet).toHaveBeenCalled()
-    const written = helpersSet.mock.calls.at(-1)![0] as {
-      state: { panes: Array<Record<string, unknown>> }
-    }
-    expect(written.state.panes).toHaveLength(1)
-    expect(written.state.panes[0]).toMatchObject({
+    expect(tabLayoutsSet).toHaveBeenCalled()
+    const tabs = written()
+    expect(Object.keys(tabs)).toEqual([PANE])
+    expect(tabs[PANE]).toMatchObject({
       id: PANE,
-      type: 'browser',
+      kind: 'browser',
       payload: { url: 'http://localhost:3000/cart', openedBy: 'agent', ownerSessionId: 'sess-1' }
     })
+    expect(helpersSet).not.toHaveBeenCalled()
   })
 
   it('keeps the pushed zoom, emulation and pins, and the write survives the IPC clone', async () => {
@@ -100,11 +113,7 @@ describe('a browser pane in helpers.json', () => {
       payloadPatchFromPersist(saved, { scroll: { x: 0, y: 600 } })
     )
     await flushed()
-    const calls = helpersSet.mock.calls
-    const written = calls.at(-1)![0] as {
-      state: { panes: Array<{ payload: Record<string, unknown> }> }
-    }
-    expect(written.state.panes[0]!.payload).toMatchObject({
+    expect(written()[PANE]!.payload).toMatchObject({
       url: 'http://localhost:3000/pay',
       zoom: 1.25,
       emulation: { device: { preset: 'phone-m' }, colorScheme: 'dark' },
@@ -113,12 +122,12 @@ describe('a browser pane in helpers.json', () => {
     })
   })
 
-  it('survives a rebalance and a ratio drag: a pane spread through the reactive state holds a proxy of its payload', async () => {
+  it('survives a rebalance: a pane spread through the reactive state holds a proxy of its payload', async () => {
     const helpers = useHelpersStore()
     await helpers.ensureLoaded(WT)
     addPane(helpers)
     helpers.patchBrowserPayload(PANE, () => ({ zoom: 1.5, pins: [{ id: 'p1' }] }))
-    // a second pane rebalances every ratio by spreading the first, and a drag does the same
+    // a second pane rebalances every ratio by spreading the first
     helpers.addBrowserHelper(WT, {
       paneId: 'bp-bbbb2222',
       name: 'second',
@@ -127,13 +136,10 @@ describe('a browser pane in helpers.json', () => {
       partition: 'operator',
       ownerSessionId: null
     })
-    helpers.setPaneRatios(WT, [0.3, 0.7])
     await flushed()
-    const written = helpersSet.mock.calls.at(-1)![0] as {
-      state: { panes: Array<{ id: string; payload: Record<string, unknown> }> }
-    }
-    expect(written.state.panes.map((p) => p.id)).toEqual([PANE, 'bp-bbbb2222'])
-    expect(written.state.panes[0]!.payload).toMatchObject({ zoom: 1.5, pins: [{ id: 'p1' }] })
+    const tabs = written()
+    expect(Object.keys(tabs).sort()).toEqual(['bp-bbbb2222', PANE].sort())
+    expect(tabs[PANE]!.payload).toMatchObject({ zoom: 1.5, pins: [{ id: 'p1' }] })
   })
 
   it('writes nothing for a patch that changes nothing', async () => {
@@ -141,7 +147,8 @@ describe('a browser pane in helpers.json', () => {
     await helpers.ensureLoaded(WT)
     addPane(helpers)
     await flushed()
-    const before = helpersSet.mock.calls.length
+    expect(tabLayoutsSet).toHaveBeenCalled()
+    const before = tabLayoutsSet.mock.calls.length
     helpers.patchBrowserPayload(PANE, (saved) =>
       payloadPatchFromState(saved, {
         url: 'http://localhost:3000/cart',
@@ -153,7 +160,7 @@ describe('a browser pane in helpers.json', () => {
       })
     )
     await flushed()
-    expect(helpersSet.mock.calls.length).toBe(before)
+    expect(tabLayoutsSet.mock.calls.length).toBe(before)
   })
 
   it('writes the address without its query string or fragment', async () => {
@@ -164,18 +171,17 @@ describe('a browser pane in helpers.json', () => {
       url: 'https://app.example.com/cart?token=s3cr3t&x=1#frag'
     }))
     await flushed()
-    const written = helpersSet.mock.calls.at(-1)![0] as {
-      state: { panes: Array<{ payload: { url: string } }> }
-    }
-    expect(written.state.panes[0]!.payload.url).toBe('https://app.example.com/cart')
-    expect(JSON.stringify(written)).not.toContain('s3cr3t')
+    expect(written()[PANE]!.payload!.url).toBe('https://app.example.com/cart')
+    expect(JSON.stringify(tabLayoutsSet.mock.calls)).not.toContain('s3cr3t')
   })
 
   it('ignores a pane the store does not hold', async () => {
     const helpers = useHelpersStore()
     await helpers.ensureLoaded(WT)
+    const before = tabLayoutsSet.mock.calls.length
     helpers.patchBrowserPayload('bp-missing', () => ({ zoom: 2 }))
     await flushed()
+    expect(tabLayoutsSet.mock.calls.length).toBe(before)
     expect(helpersSet).not.toHaveBeenCalled()
   })
 })

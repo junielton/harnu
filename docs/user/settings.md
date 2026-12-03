@@ -50,7 +50,7 @@ With it on:
 - Every helper pane is its own island, and the session area is one too.
 - Pane dividers draw no line at rest. The gap itself is the drag handle: hover it and a short grip appears, then drag to resize or double-click to reset, exactly as before.
 - The footer at the bottom stays a flat full-width bar; it is not an island.
-- Collapsing the sidebar or closing the helper stack never closes the gap.
+- Collapsing the sidebar never closes the gap.
 
 The switch takes effect immediately and is remembered across restarts; the setting is saved in `settings.json` as `floatingPanels`. Every theme has a darker background to float on; on the light themes it is a soft grey picked by hand, not a heavy dark slab.
 

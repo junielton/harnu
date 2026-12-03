@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ArchiveRestore } from 'lucide-vue-next'
 import Sidebar from './components/Sidebar.vue'
@@ -14,7 +14,15 @@ import TabLayout from './components/TabLayout.vue'
 import { useTabsStore } from './stores/tabs'
 import { groupsInOrder } from './lib/tab-layout'
 import { hasTabs, hostIdFor, sessionTabOf } from './lib/tab-groups'
-import { closeTabOf, folderOfSession, folderOnScreen, installTabSync } from './lib/tab-sync'
+import {
+  closeTabOf,
+  focusTabOf,
+  folderOfSession,
+  folderOnScreen,
+  installTabSync
+} from './lib/tab-sync'
+import { installPaneTabSync, registerTabBody, REVIEW_SLOT } from './lib/pane-tab-sync'
+import { isPaneTab } from './lib/pane-tabs'
 import Onboarding from './components/Onboarding.vue'
 import AddFolderDialog from './components/AddFolderDialog.vue'
 import SettingsDialog from './components/SettingsDialog.vue'
@@ -38,20 +46,14 @@ import CommandPalette from './components/CommandPalette.vue'
 import McpConfirmOverlay from './components/McpConfirmOverlay.vue'
 import ToastStack from './components/ToastStack.vue'
 import TooltipLayer from './components/TooltipLayer.vue'
-import HelperStack from './components/HelperStack.vue'
 import TakeoverHost from './components/TakeoverHost.vue'
 import { useThemeStore } from './stores/theme'
 import { useSessionsStore } from './stores/sessions'
 import { useWalkStore } from './stores/walk'
 import { formatWindowTitle } from './stores/attention'
 import { useUiStore, SETTINGS_TAB_IDS } from './stores/ui'
-import {
-  useHelpersStore,
-  isAgentTerminalPane,
-  applyExpandToRing,
-  HELPER_SPLIT_RATIO_DEFAULT
-} from './stores/helpers'
-import { useLayoutStore, helperPanelVisible } from './stores/layout'
+import { useHelpersStore, isAgentTerminalPane } from './stores/helpers'
+import { useLayoutStore } from './stores/layout'
 import { useSettingsStore } from './stores/settings'
 import { useClaudeChangelogStore } from './stores/claudeChangelog'
 import { useCompanionStore } from './stores/companion'
@@ -174,41 +176,6 @@ watch(
   { immediate: true }
 )
 
-// The divider between the tab groups and the helper stack: the groups' share of the row, per folder, clamped by the
-// helpers store. `startRatio` is the share at mousedown.
-let mainDragging: { start: number; startRatio: number } | null = null
-const mainRowEl = ref<HTMLElement | null>(null)
-const mainSplitRatio = computed(() => helpers.splitRatioForCurrentWorktree)
-
-function onMainDividerMouseDown(ev: MouseEvent): void {
-  if (!helpers.currentWorktreePath) return
-  ev.preventDefault()
-  mainDragging = { start: ev.clientX, startRatio: helpers.splitRatioForCurrentWorktree }
-  document.addEventListener('mousemove', onMainDividerMouseMove)
-  document.addEventListener('mouseup', onMainDividerMouseUp)
-}
-
-function onMainDividerMouseMove(ev: MouseEvent): void {
-  const wt = helpers.currentWorktreePath
-  if (!mainDragging || !wt) return
-  // The row's own width when it has one; otherwise the window minus a typical sidebar (250px). The store clamps.
-  const total = mainRowEl.value?.offsetWidth || window.innerWidth - 250
-  if (total < 1) return
-  helpers.setSplitRatio(wt, mainDragging.startRatio + (ev.clientX - mainDragging.start) / total)
-}
-
-// Double-click resets the helper-stack split to its default, like the sidebar divider resets its width.
-function onMainDividerDblClick(): void {
-  const wt = helpers.currentWorktreePath
-  if (wt) helpers.setSplitRatio(wt, HELPER_SPLIT_RATIO_DEFAULT)
-}
-
-function onMainDividerMouseUp(): void {
-  mainDragging = null
-  document.removeEventListener('mousemove', onMainDividerMouseMove)
-  document.removeEventListener('mouseup', onMainDividerMouseUp)
-}
-
 /**
  * Shared `terminalFocused` flag — flipped by `TerminalPane.vue` on the
  * xterm-managed element's `focusin`/`focusout` DOM events. Read here by the
@@ -257,7 +224,13 @@ const showOnboarding = computed(
  * that layout. The selection and the layout are kept in step by `lib/tab-sync.ts`.
  */
 installTabSync()
+// Tabs shell S-6: every side pane is a tab of its folder's layout.
+installPaneTabSync()
 const tabsFolder = computed(() => (showOnboarding.value ? null : folderOnScreen(sessions)))
+// Expand to window is per visit (design.md §6 "Expanding a pane to the window → State"): leaving the folder ends it.
+watch(tabsFolder, (_now, before) => {
+  if (before) tabs.exitExpand(before)
+})
 const tabsLayoutLoaded = computed(() => !!tabsFolder.value && !!tabs.layouts[tabsFolder.value])
 const tabsHaveTabs = computed(
   () => tabsLayoutLoaded.value && hasTabs(tabs.layoutOf(tabsFolder.value!))
@@ -338,17 +311,23 @@ const showActiveView = computed(
     showContainers.value ||
     showRoadmap.value
 )
-/**
- * Whether the right helper panel + its divider render (design.md §6 — Colapsar
- * sidebars). Composes the existing auto-show (`hasHelpersForCurrentWorktree`)
- * with the manual `helperCollapsed` override, so a collapsed panel stays hidden
- * even while the worktree has panes. When collapsed-with-panes the Topbar's
- * panel-toggle button remains the reopen affordance (it's gated on `hasHelpers`,
- * which stays true while collapsed).
- */
-const showHelper = computed(() =>
-  helperPanelVisible(helpers.hasHelpersForCurrentWorktree, layout.helperCollapsed)
+/** A Review companion pane in the folder on screen (shown beside the Review until S-8). */
+const reviewCompanionShown = computed(
+  () =>
+    !!tabsFolder.value &&
+    (helpers.byWorktree.get(tabsFolder.value)?.panes ?? []).some(
+      (p) => p.type === 'review-companion'
+    )
 )
+let releaseReviewSlot: (() => void) | null = null
+function setReviewSlot(el: unknown): void {
+  releaseReviewSlot?.()
+  releaseReviewSlot = null
+  const folder = tabsFolder.value
+  if (el instanceof HTMLElement && folder) {
+    releaseReviewSlot = registerTabBody(folder, REVIEW_SLOT, el)
+  }
+}
 
 /**
  * Whether the tab groups are the FOREGROUND layer (BUG-103 kept them mounted under every cover): a folder's layout is
@@ -368,25 +347,15 @@ watch(tabsForeground, (foreground) => {
   const active = document.activeElement as HTMLElement | null
   if (active?.closest('.xterm')) active.blur()
 })
-// T212: the Folder View joins the views a pane makes sense next to — without it,
-// "Browse files" with a folder selected opens a pane that never renders.
-// T245 (AC-1): so does the Review pane. A session beside the diff is the whole
-// point of the companion — the review has to be one of the views a pane can
-// stand next to, or the pane it opens is invisible.
-const showHelperStack = computed(
-  () =>
-    showHelper.value &&
-    (showRoadmap.value || tabsForeground.value || showFolder.value || showReview.value)
-)
-
 /**
- * T628 — expand to window. The expanded pane id, and what the expanded view hides (the "Expand hides"
- * setting) while it is in force; `null` when nothing is expanded or the helper stack is not on screen.
- * Collapsing is CSS (`.lm-collapse*` in `main.css`): nothing is moved, re-parented or remounted.
+ * T628 / tabs shell S-6 — expand to window: the active group of the folder on screen is drawn over the whole layout
+ * (`tabs.expandedGroupOf`), and the "Expand hides" setting says whether the sidebar goes too. `null` when nothing is
+ * expanded or the layout is not on screen.
  */
-const expandedPaneId = computed(() => helpers.expandedPaneIdForCurrentWorktree)
 const expandMode = computed<'everything' | 'session-only' | null>(() =>
-  expandedPaneId.value && showHelperStack.value ? settings.expandHides : null
+  tabsFolder.value && tabsForeground.value && tabs.expandedGroupOf(tabsFolder.value)
+    ? settings.expandHides
+    : null
 )
 /** The sidebar is out of the way: collapsed by the operator, or hidden by the expanded view. */
 const sidebarHidden = computed(() => layout.sidebarCollapsed || expandMode.value === 'everything')
@@ -396,79 +365,20 @@ const sidebarHidden = computed(() => layout.sidebarCollapsed || expandMode.value
 watch(
   () => layout.sidebarRevealRequest,
   () => {
-    const wt = helpers.currentWorktreePath
-    if (wt && expandMode.value === 'everything') helpers.exitExpand(wt)
+    const folder = tabsFolder.value
+    if (folder && expandMode.value === 'everything') tabs.exitExpand(folder)
   }
 )
 
-/** The session area is out of the way while a pane is expanded; its tab layout is pinned meanwhile. */
-const sessionCollapsed = computed<boolean>(() => !!expandMode.value)
-
-/**
- * T628 — layout motion (design.md §7). Each of these is a layout STATE change (never a drag, which
- * only moves a width or a ratio), so each raises the transient motion flag first: the `pre` flush
- * runs before this component patches, so the flag and the new sizes land in the same frame and the
- * transitions in `main.css` see both. The store also freezes browser panes for the duration.
- */
-const sessionIslandEl = ref<HTMLElement | null>(null)
-/** The size the tab layout is pinned to while the session area is collapsed (px). */
-const pinnedTerminal = ref<{ width: number; height: number } | null>(null)
-
+// Layout motion (design.md §7): an expand, a maximize or a sidebar collapse is a layout state change.
 watch(
-  [expandMode, () => helpers.maximizedPaneIdForCurrentWorktree, () => layout.sidebarCollapsed],
+  [
+    expandMode,
+    () => (tabsFolder.value ? tabs.maximizedGroupOf(tabsFolder.value) : null),
+    () => layout.sidebarCollapsed
+  ],
   () => void layout.beginLayoutMotion(),
   { flush: 'pre' }
-)
-
-// The tab groups sit inside the session area. Collapsing that area to zero would resize their hosts and reflow every
-// PTY to two columns, so the layout keeps the pixel size it had until the area is back.
-watch(
-  sessionCollapsed,
-  (collapsed, prev) => {
-    if (!collapsed || prev) return
-    const box = sessionIslandEl.value?.getBoundingClientRect()
-    if (box && box.width > 0 && box.height > 0) {
-      pinnedTerminal.value = { width: box.width, height: box.height }
-    }
-  },
-  { flush: 'pre' }
-)
-watch([() => layout.layoutMotion, sessionCollapsed], ([moving, collapsed]) => {
-  if (!collapsed && !moving) pinnedTerminal.value = null
-})
-const terminalHostStyle = computed(() =>
-  pinnedTerminal.value
-    ? {
-        inset: 'auto',
-        top: '0',
-        left: '0',
-        width: `${pinnedTerminal.value.width}px`,
-        height: `${pinnedTerminal.value.height}px`
-      }
-    : undefined
-)
-
-// Reveal-on-appear: spawning the first pane into an empty worktree (Split, fork,
-// "open in new tab") clears a stale `helperCollapsed` so the freshly-created
-// pane is never born invisible. Fires only on the false→true edge, so a manual
-// collapse while panes already exist sticks (no re-reveal on the same worktree).
-watch(
-  () => helpers.hasHelpersForCurrentWorktree,
-  (has, prev) => {
-    if (has && !prev) layout.setHelperCollapsed(false)
-  }
-)
-
-// Reveal-on-pane-add (BUG-29, BUG-186): a pane of ANY origin landing in — or
-// re-focused by a dedup hit in — the folder already visible never crosses the
-// false→true edge above when the stack already has panes, so a collapsed panel
-// would swallow it with zero signal. `helpers.paneRevealTick` is bumped only
-// for that visible-folder case (`revealIfVisible` in the helpers store) — any
-// change un-collapses. Hydration, folder switches and terminal output never
-// bump it, and a manual collapse afterwards sticks until the next add.
-watch(
-  () => helpers.paneRevealTick,
-  () => layout.setHelperCollapsed(false)
 )
 
 /**
@@ -563,42 +473,57 @@ onUnmounted(installKeyOrigin())
  * command is mounted (and registered) before it is focused.
  */
 const paneDeps: PaneCommandDeps = {
+  // Tabs shell S-6: F6 walks the groups; a group's region is its shown tab's (a pane's own, or the session host's).
   ring: () =>
-    paneRing(
-      applyExpandToRing(
-        {
-          mainForeground: tabsForeground.value,
-          mainRegions: groupRegions(),
-          stackShown: showHelperStack.value,
-          helperCollapsed: layout.helperCollapsed,
-          paneIds: helpers.panesForCurrentWorktree.map((p) => p.id),
-          maximizedId: helpers.maximizedPaneIdForCurrentWorktree
-        },
-        expandMode.value ? expandedPaneId.value : null
-      )
-    ),
+    paneRing({
+      mainForeground: tabsForeground.value,
+      mainRegions: groupRegions(),
+      stackShown: false,
+      helperCollapsed: false,
+      paneIds: [],
+      maximizedId: null
+    }),
   current: () => focusedRegionId(),
   main: () => activeGroupRegion() ?? MAIN_REGION,
   focus: (id) => void focusRegion(id),
   close: (id) => closeRegion(id),
-  worktree: () => helpers.currentWorktreePath,
+  worktree: () => tabsFolder.value,
   panes: () =>
-    helpers.panesForCurrentWorktree.map((p) => ({
+    (tabsFolder.value ? (helpers.byWorktree.get(tabsFolder.value)?.panes ?? []) : []).map((p) => ({
       id: p.id,
       type: p.type,
       agentOwned: isAgentTerminalPane(p)
     })),
-  maximizedId: () => helpers.maximizedPaneIdForCurrentWorktree,
-  toggleMaximize: (wt, id) => helpers.toggleMaximizePane(wt, id),
+  // Tabs shell S-6: a pane maximizes with its group; the "maximized pane" is the tab the maximized group shows.
+  maximizedId: () => {
+    const folder = tabsFolder.value
+    const g = folder ? tabs.maximizedGroupOf(folder) : null
+    return folder && g ? (tabs.layoutOf(folder).groups[g]?.activeTabId ?? null) : null
+  },
+  toggleMaximize: (wt, paneId) => {
+    const g = Object.values(tabs.layoutOf(wt).groups).find((x) => x.tabOrder.includes(paneId))
+    if (g) tabs.toggleMaximize(wt, g.id)
+  },
   addShell: (wt) => void helpers.addShellHelper(wt, wt),
-  setHelperCollapsed: (collapsed) => layout.setHelperCollapsed(collapsed),
-  // §8.2: Roadmap and Review host the helper stack; any other takeover covers it.
+  // Tabs shell S-6: no panel is left to collapse. "Toggle terminal" from the terminal shows the tab used before it.
+  setHelperCollapsed: (collapsed) => {
+    const folder = tabsFolder.value
+    if (collapsed && folder) showPreviousTab(folder)
+  },
+  show: (wt, paneId) => focusTabOf(wt, paneId),
   closeCoveringTakeover: () => {
-    const view = ui.activeView?.id
-    if (view && view !== 'roadmap' && view !== 'review') ui.closeAllTakeovers()
+    if (ui.activeView) ui.closeAllTakeovers()
   },
   blur: () => (document.activeElement as HTMLElement | null)?.blur(),
   afterRender: (fn) => void nextTick(fn)
+}
+
+/** Show the tab of the active group used before the one shown (toggle terminal, from the terminal). */
+function showPreviousTab(folder: string): void {
+  const l = tabs.layoutOf(folder)
+  const g = l.groups[l.activeGroupId]
+  const prev = g?.recentTabIds.find((id) => id !== g.activeTabId && l.tabs[id])
+  if (prev) focusTabOf(folder, prev)
 }
 
 /**
@@ -608,23 +533,22 @@ const paneDeps: PaneCommandDeps = {
  */
 function onExpandEscape(ev: KeyboardEvent): void {
   if (ev.key !== 'Escape' || ev.defaultPrevented) return
-  const wt = helpers.currentWorktreePath
-  if (!wt || !helpers.expandedPaneId(wt)) return
+  const folder = tabsFolder.value
+  if (!folder || !tabs.expandedGroupOf(folder)) return
   if (anyOverlayOpen.value || isTextEntryTarget()) return
   if (ev.target instanceof Element && ev.target.closest('.xterm')) return
-  helpers.exitExpand(wt)
+  tabs.exitExpand(folder)
 }
 onMounted(() => window.addEventListener('keydown', onExpandEscape))
 onUnmounted(() => window.removeEventListener('keydown', onExpandEscape))
 
 /** `pane.toggleMaximize` (⌘⇧M): while a pane is expanded it exits the expanded view instead. */
 function onToggleMaximizeChord(): void {
-  const wt = helpers.currentWorktreePath
-  if (wt && helpers.expandedPaneId(wt)) {
-    helpers.exitExpand(wt)
+  const folder = tabsFolder.value
+  if (folder && tabs.expandedGroupOf(folder)) {
+    tabs.exitExpand(folder)
     return
   }
-  const folder = tabsFolder.value
   const group = folder ? groupOfRegion(focusedRegionId()) : null
   if (folder && group && tabsForeground.value) {
     tabs.toggleMaximize(folder, group)
@@ -637,7 +561,18 @@ function onToggleMaximizeChord(): void {
 function groupRegions(): string[] {
   const folder = tabsFolder.value
   if (!folder) return []
-  return groupsInOrder(tabs.layoutOf(folder)).map((g) => hostIdFor(folder, g.id))
+  const l = tabs.layoutOf(folder)
+  // A maximized or expanded group covers the others: F6 walks only it, never a group hidden under it.
+  const max = tabs.maximizedGroupOf(folder)
+  if (max) return [regionOfGroup(folder, max)]
+  return groupsInOrder(l).map((g) => regionOfGroup(folder, g.id))
+}
+
+/** A group's focus region: its shown pane tab's own region, else its session host's. */
+function regionOfGroup(folder: string, groupId: string): string {
+  const l = tabs.layoutOf(folder)
+  const shown = l.groups[groupId]?.activeTabId
+  return shown && isPaneTab(l.tabs[shown]) ? shown : hostIdFor(folder, groupId)
 }
 
 /** The focus region of the active group, or null without one. */
@@ -645,7 +580,7 @@ function activeGroupRegion(): string | null {
   const folder = tabsFolder.value
   if (!folder) return null
   const l = tabs.layoutOf(folder)
-  return l.groups[l.activeGroupId] ? hostIdFor(folder, l.activeGroupId) : null
+  return l.groups[l.activeGroupId] ? regionOfGroup(folder, l.activeGroupId) : null
 }
 
 /** The group whose focus region is `region`, or null when it is not a group of the folder on screen. */
@@ -653,8 +588,17 @@ function groupOfRegion(region: string | null): string | null {
   const folder = tabsFolder.value
   if (!folder || !region) return null
   return (
-    groupsInOrder(tabs.layoutOf(folder)).find((g) => hostIdFor(folder, g.id) === region)?.id ?? null
+    groupsInOrder(tabs.layoutOf(folder)).find((g) => regionOfGroup(folder, g.id) === region)?.id ??
+    null
   )
+}
+
+/** The pane tab of the folder on screen whose region holds the focus, or null. */
+function focusedPaneTab(): { folder: string; tabId: string } | null {
+  const folder = tabsFolder.value
+  const region = focusedRegionId()
+  if (!folder || !region) return null
+  return isPaneTab(tabs.layoutOf(folder).tabs[region]) ? { folder, tabId: region } : null
 }
 
 /**
@@ -662,6 +606,12 @@ function groupOfRegion(region: string | null): string | null {
  * group shows the tab used before it, and the selection follows.
  */
 function closeSelectedSessionTab(): void {
+  // Tabs shell S-6: a pane tab that holds the focus is the tab on screen; the session tab may sit hidden behind it.
+  const pane = focusedPaneTab()
+  if (pane) {
+    closeTabOf(pane.folder, pane.tabId)
+    return
+  }
   const id = sessions.selectedId
   const folder = id ? folderOfSession(sessions, id) : null
   const tab = folder && id ? sessionTabOf(tabs.layoutOf(folder), id) : undefined
@@ -669,17 +619,18 @@ function closeSelectedSessionTab(): void {
   else sessions.clearSelection()
 }
 
-/** `pane.expandToWindow` (unbound): toggle the focused helper pane; with none focused, exit. */
+/** `pane.expandToWindow` (unbound): expand the active group to the window, or leave the expanded view. */
 function onExpandToWindow(): void {
-  const wt = helpers.currentWorktreePath
-  if (!wt) return
-  const focused = focusedRegionId()
-  if (focused && helpers.panesForCurrentWorktree.some((p) => p.id === focused)) {
-    helpers.toggleExpandPane(wt, focused)
-    void nextTick(() => void focusRegion(focused))
+  const folder = tabsFolder.value
+  if (!folder) return
+  const l = tabs.layoutOf(folder)
+  if (tabs.expandedGroupOf(folder) || !l.groups[l.activeGroupId]) {
+    tabs.exitExpand(folder)
     return
   }
-  helpers.exitExpand(wt)
+  const focused = focusedRegionId()
+  tabs.toggleExpand(folder, l.activeGroupId)
+  if (focused) void nextTick(() => void focusRegion(focused))
 }
 
 function kb(id: ShortcutActionId): string | undefined {
@@ -784,16 +735,6 @@ useShortcuts(
       // accelerator, exactly like `session.new` / `app.search`.
       keys: kb('view.toggleSidebar'),
       handler: () => layout.toggleSidebar()
-    },
-    {
-      id: 'view.toggleHelper',
-      scope: 'global',
-      // Collapse/expand the right helper panel (VS Code's "secondary side bar"
-      // → ⌘⌥B / Ctrl+Alt+B). Same OS-menu-owned + renderer-fallback shape as
-      // above. No-op visually when the worktree has no panes; the flag still
-      // flips and takes effect once panes exist.
-      keys: kb('view.toggleHelper'),
-      handler: () => layout.toggleHelper()
     },
     {
       // Session navigation history (docs/specs/2026-10-06-session-nav-history.md
@@ -1050,7 +991,8 @@ useShortcuts(
       // browser-tabs S-4: while a browser pane's header or address bar has the focus, the chord is the pane's
       // close-tab (macOS routes ⌘W here through the menu before the pane's own key handler sees it).
       enabled: () =>
-        !!browser.chromeFocusPaneId || (!!sessions.selectedId && !terminalFocused.value),
+        !!browser.chromeFocusPaneId ||
+        (!terminalFocused.value && (!!sessions.selectedId || !!focusedPaneTab())),
       // Closes the selected session's tab (tabs shell S-5). We do NOT delete
       // or stop the session — the JSONL on disk, the sessions store model
       // entry and the live terminal stay intact; ⌘W is "close current tab".
@@ -1755,7 +1697,6 @@ onMounted(() => {
   })
 })
 onUnmounted(() => {
-  void helpers.flushNow()
   unsubscribeUpdater?.()
   unsubscribeUpdater = null
   unsubscribeUpdateError?.()
@@ -1803,7 +1744,7 @@ onUnmounted(() => {
       </div>
       <main class="flex min-w-0 flex-1 flex-col" data-main>
         <Topbar />
-        <div ref="mainRowEl" class="relative flex min-h-0 flex-1">
+        <div class="relative flex min-h-0 flex-1">
           <!--
             Main-content view. Wrapped in a sizing div (rather than each view
             owning its own flex-basis) so the SAME split-ratio math applies
@@ -1811,14 +1752,7 @@ onUnmounted(() => {
             (T80) share the row with the helper stack instead of the two
             being mutually exclusive takeovers.
           -->
-          <div
-            ref="sessionIslandEl"
-            class="relative flex min-w-0 min-h-0 flex-col"
-            :class="{ 'lm-collapse': sessionCollapsed }"
-            data-lm
-            data-island="session"
-            :style="showHelperStack ? { flex: `${mainSplitRatio} 1 0` } : { flex: '1 1 0' }"
-          >
+          <div class="relative flex min-w-0 min-h-0 flex-1 flex-col" data-lm data-island="session">
             <!--
               BUG-103: a session host renders UNCONDITIONALLY here (never `v-if`). Every takeover below used
               to outrank the terminal in a `v-else-if` chain, so the component (and the background
@@ -1834,7 +1768,6 @@ onUnmounted(() => {
             -->
             <div
               class="absolute inset-0 flex"
-              :style="terminalHostStyle"
               data-test="terminal-pane-host"
               :class="{
                 invisible: !tabsForeground,
@@ -1849,11 +1782,13 @@ onUnmounted(() => {
               >
                 <TerminalPane :session-id="null" :register-focus="false" :primary="false" covered />
               </div>
+              <!-- The "Restoring worktree" cover below is HTML: a native page view of a browser tab would paint
+                   over it, so the groups count as covered while it shows. -->
               <TabLayout
                 v-if="tabsFolder"
                 :key="tabsFolder"
                 :folder="tabsFolder"
-                :covered="!tabsForeground || sessionCollapsed"
+                :covered="!tabsForeground || !!sessions.shelvedRestoringLabel"
               />
             </div>
             <div v-if="showActiveView" class="absolute inset-0 bg-bg">
@@ -1893,35 +1828,16 @@ onUnmounted(() => {
             </div>
           </div>
           <!--
-            Right helper panel — auto-show gated by `showHelperStack`, which ANDs
-            the pane-count auto-show (`showHelper`) with whether the active main
-            view is one a pane makes sense next to (Roadmap board or the tab groups —
-            design.md §6). Collapsed hides the divider + stack even with panes;
-            the Topbar panel-toggle button (⌘⌥B / Ctrl+Alt+B) brings it back.
-            The line stays flush against the helper stack's edge.
+            Tabs shell S-6, until S-8 makes the Review a tab: the Review companion stands beside the Review view
+            (T245). Its pane is teleported here from its tab while the Review is open.
           -->
           <div
-            v-if="showHelperStack"
-            data-lm
-            class="group relative flex w-1.5 shrink-0 cursor-col-resize justify-end"
-            :class="{ 'lm-collapse-w': sessionCollapsed }"
-            data-float-divider
-            role="separator"
-            aria-orientation="vertical"
-            @mousedown="onMainDividerMouseDown"
-            @dblclick="onMainDividerDblClick"
+            v-if="showReview && reviewCompanionShown"
+            class="flex min-h-0 min-w-0 border-l border-border-2"
+            style="flex: 0.6 1 0"
+            data-review-companion-slot
           >
-            <div
-              class="relative h-full w-px bg-border-2 transition-colors group-hover:bg-accent-line"
-            />
-          </div>
-          <div
-            v-if="showHelperStack"
-            data-lm
-            class="flex min-w-0 min-h-0 flex-col"
-            :style="{ flex: sessionCollapsed ? '1 1 0' : `${1 - mainSplitRatio} 1 0` }"
-          >
-            <HelperStack />
+            <div :ref="setReviewSlot" class="relative min-h-0 min-w-0 flex-1" />
           </div>
         </div>
       </main>

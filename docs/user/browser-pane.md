@@ -1,6 +1,6 @@
 # Browser pane
 
-A **browser pane** is a real Chromium page that lives in the split stack beside your session. Use it to look at the dev server a session just started, to read documentation next to the conversation, or to let a session open a page for you. It works like any other pane: it can be maximized, resized by dragging its header, and closed.
+A **browser pane** is a real Chromium page that opens as a tab beside your sessions. Use it to look at the dev server a session just started, to read documentation next to the conversation, or to let a session open a page for you. It works like any other pane: it can be maximized, resized by dragging its header, and closed.
 
 > **What is and isn't built yet.** This page describes what ships today. A session can open, list, navigate and close panes, open a local `.html` file as a live panel (below), read what is on the page (a snapshot, a screenshot, the console, the network if you let it) and drive it (run a script, click, type, fill a form, press keys); it can also show the page as a phone or tablet, zoom it, attach files from the folder to a form, and download a file into the folder. You can point at an element and send a note to a session (below). Panes come back after you restart Harnu, and a pane nobody looks at for ten minutes is paused to save memory (both below).
 

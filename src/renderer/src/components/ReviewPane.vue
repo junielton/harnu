@@ -617,7 +617,7 @@ const corrective = computed(() =>
  * `addReviewCompanionHelper`'s return value is always consumed (BUG-94 AC-1):
  * with the companion's `dedupKey` a constant, a second activation returns the
  * SAME pane's id rather than creating a new one, and that id is what
- * `maximizePane` uses to bring the running companion into focus — so a second
+ * `revealPane` uses to bring the running companion into focus — so a second
  * click reveals it instead of being a silent no-op.
  */
 function openCompanion(): void {
@@ -625,7 +625,7 @@ function openCompanion(): void {
   if (!path || companionDisabled.value) return
   if (sessions.activeFolderPath !== path) sessions.selectFolder(path)
   const id = helpers.addReviewCompanionHelper(path, path, corrective.value)
-  helpers.maximizePane(path, id)
+  helpers.revealPane(path, id)
 }
 
 /**

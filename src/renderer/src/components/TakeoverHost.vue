@@ -12,7 +12,7 @@
  * `stores/ui.ts`'s `VIEW_REGISTRY` deliberately: every one of the seven
  * components already imports `useUiStore`, so importing them back from the
  * store would open a store↔component cycle — exactly what `lib/pane-
- * components.ts`'s header comment calls out avoiding (`HelperStack.vue`, a
+ * components.ts`'s header comment calls out avoiding (`TabPaneLayer.vue`, a
  * leaf nothing imports, holds that map for the same reason). Nothing imports
  * `TakeoverHost.vue` besides `App.vue`, so it is safe to be that leaf here too.
  *

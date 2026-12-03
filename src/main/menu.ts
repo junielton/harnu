@@ -302,11 +302,6 @@ export function buildAppMenu(
           click: (): void => emit('view.toggleSidebar')
         },
         {
-          label: 'Toggle Panel',
-          accelerator: a('view.toggleHelper'),
-          click: (): void => emit('view.toggleHelper')
-        },
-        {
           // No default accelerator; present so a chord the user binds is owned
           // at the OS level, like the Folder menu items.
           label: 'Usage Overview',

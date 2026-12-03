@@ -5,7 +5,7 @@
  * restart; a cloud session draws its panel there instead. A click or the focus inside the group makes it the active
  * group.
  */
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import TabStrip from './TabStrip.vue'
 import TerminalPane from './TerminalPane.vue'
@@ -17,6 +17,9 @@ import { isCloudStub } from '../lib/cloud-session'
 import { hostIdFor, sessionShownBy } from '../lib/tab-groups'
 import { focusHost } from '../lib/session-host'
 import { closeTabOf, focusGroupOf, focusTabOf, splitGroupOf } from '../lib/tab-sync'
+import { markTabSeen, registerTabBody } from '../lib/pane-tab-sync'
+import { isPaneTab } from '../lib/pane-tabs'
+import { focusRegion } from '../composables/useTerminalFocus'
 
 const props = defineProps<{
   folder: string
@@ -49,6 +52,31 @@ const cloud = computed(
 
 const rootEl = ref<HTMLElement | null>(null)
 
+/** The body a side pane's tab is drawn in (tabs shell S-6): the pane layer teleports the pane here. */
+const bodyEl = ref<HTMLElement | null>(null)
+let unregister: (() => void) | null = null
+watch(
+  [bodyEl, () => props.folder, () => props.groupId],
+  ([el, folder, groupId]) => {
+    unregister?.()
+    unregister = el ? registerTabBody(folder, groupId, el) : null
+  },
+  { immediate: true, flush: 'post' }
+)
+onBeforeUnmount(() => {
+  unregister?.()
+  unregister = null
+})
+
+/** Showing a tab an agent opened clears its "new" mark. */
+watch(
+  () => group.value?.activeTabId,
+  (id) => {
+    if (id) markTabSeen(id)
+  },
+  { immediate: true }
+)
+
 /**
  * The keyboard leaves the strip for the session the group shows. The focus is taken off the strip first, so a terminal
  * that is still being attached takes it when it arrives (`showInHost` never pulls it out of a strip).
@@ -56,7 +84,12 @@ const rootEl = ref<HTMLElement | null>(null)
 function onShow(): void {
   const el = document.activeElement as HTMLElement | null
   if (el?.closest('[role="tablist"]')) el.blur()
-  void nextTick(() => focusHost(hostId.value))
+  // Tabs shell S-6: a side pane's tab gives it to the pane (its focus region), a session tab to the session host.
+  void nextTick(() => {
+    const shown = group.value?.activeTabId
+    if (shown && isPaneTab(layout.value.tabs[shown])) focusRegion(shown)
+    else focusHost(hostId.value)
+  })
 }
 
 function onSplit(down: boolean): void {
@@ -101,6 +134,8 @@ function onSplit(down: boolean): void {
     <TabStrip
       :group="group"
       :tabs="layout.tabs"
+      :layout="layout"
+      :folder="folder"
       :active="active"
       @focus="(tabId) => focusTabOf(folder, tabId)"
       @show="onShow"
@@ -109,7 +144,7 @@ function onSplit(down: boolean): void {
       @maximize="tabs.toggleMaximize(folder, groupId)"
     />
     <!-- The terminal is drawn at a fixed pixel size until it refits: out of the flow, so it never sizes the group. -->
-    <div class="relative min-h-0 flex-1 overflow-hidden">
+    <div ref="bodyEl" class="relative min-h-0 flex-1 overflow-hidden" data-tab-body>
       <div class="absolute inset-0">
         <TerminalPane
           :host-id="hostId"

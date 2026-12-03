@@ -1,0 +1,264 @@
+/**
+ * The side panes and the tab layouts, kept in step (tabs shell S-6, spec "Tabs" and "Saved layout", ADR 0027).
+ *
+ * - The helpers store keeps the panes; every pane is a tab of its folder's layout with the pane's id. A pane opened
+ *   by the operator gets the focus in the active group (a Review companion beside it); one opened by an agent lands
+ *   in the active group without the focus, marked (`openedBy: 'agent'`), until S-7 places it.
+ * - A folder's panes come from its layout: the first load imports the old `helpers.json` panes once (only when that
+ *   file was read), drops what never comes back after a restart, and rebuilds the panes from the tabs.
+ * - Closing a pane tab is closing the pane: its own close runs (a dirty file asks first), then the tab goes.
+ * - A session tab follows its session from a synthetic id to the real one.
+ */
+import { ref, shallowReactive } from 'vue'
+import { i18n } from '../i18n'
+import { useHelpersStore, type AnyHelperPane, type PaneListener } from '../stores/helpers'
+import { useSessionsStore } from '../stores/sessions'
+import { useTabsStore } from '../stores/tabs'
+import { useUiStore } from '../stores/ui'
+import { useBrowserStore } from '../stores/browser'
+import { closeRegion, hasFocusRegionClose } from '../composables/useTerminalFocus'
+import { isDraftDirty } from './unsaved-drafts'
+import { closeTab, focusTab, openTab, type TabLayout } from './tab-layout'
+import { hostIdFor } from './tab-groups'
+import {
+  dropTransientTabs,
+  isPaneTab,
+  openBeside,
+  paneOfTab,
+  retargetSessionTab,
+  tabOfPane
+} from './pane-tabs'
+
+/* ---- Group bodies: where the pane layer teleports each pane ------------------------------------------------- */
+
+/** The body element of each mounted tab group, by host id (`tabs:<folder>#<groupId>`). */
+const bodies = shallowReactive(new Map<string, HTMLElement>())
+
+/** The body beside the Review view that a Review companion is drawn in while the Review is open (until S-8). */
+export const REVIEW_SLOT = '__review'
+
+export function registerTabBody(folder: string, groupId: string, el: HTMLElement): () => void {
+  const key = hostIdFor(folder, groupId)
+  bodies.set(key, el)
+  return () => {
+    if (bodies.get(key) === el) bodies.delete(key)
+  }
+}
+
+export function tabBodyOf(folder: string, groupId: string): HTMLElement | null {
+  return bodies.get(hostIdFor(folder, groupId)) ?? null
+}
+
+/* ---- Agent tabs not seen yet (the mark until S-7 owns it) ----------------------------------------------------- */
+
+/** Tabs an agent opened that the operator has not shown yet. */
+export const unseenAgentTabs = ref<ReadonlySet<string>>(new Set())
+
+function markUnseen(id: string, on: boolean): void {
+  const has = unseenAgentTabs.value.has(id)
+  if (has === on) return
+  const next = new Set(unseenAgentTabs.value)
+  if (on) next.add(id)
+  else next.delete(id)
+  unseenAgentTabs.value = next
+}
+
+/** The operator showed `tabId`: its mark goes. */
+export function markTabSeen(tabId: string): void {
+  markUnseen(tabId, false)
+}
+
+/* ---- Loading a folder's panes ------------------------------------------------------------------------------- */
+
+const ready = new Map<string, Promise<boolean>>()
+
+async function loadPanes(folder: string): Promise<boolean> {
+  const tabs = useTabsStore()
+  try {
+    await tabs.load(folder)
+  } catch {
+    // A layout that cannot be read is never written over: no pane tab is added until it can be.
+    ready.delete(folder)
+    return false
+  }
+  try {
+    await tabs.importHelperPanes(folder)
+  } catch {
+    /* not imported this time; the folder stays unmarked */
+  }
+  tabs.update(folder, dropTransientTabs)
+  const layout = tabs.layoutOf(folder)
+  const panes = Object.values(layout.tabs)
+    .filter(isPaneTab)
+    .map((t) => paneOfTab(t, folder))
+    .filter((p): p is AnyHelperPane => p !== null)
+  useHelpersStore().restorePanes(folder, panes)
+  return true
+}
+
+/** Load `folder`'s layout and rebuild its panes from it, once per run. Resolves `false` when it could not be read. */
+export function ensurePanes(folder: string): Promise<boolean> {
+  let p = ready.get(folder)
+  if (!p) {
+    p = loadPanes(folder)
+    ready.set(folder, p)
+  }
+  return p
+}
+
+/** Run `op` on `folder`'s layout once its panes are loaded; dropped when the layout cannot be read. */
+function whenReady(folder: string, op: () => void): void {
+  void ensurePanes(folder).then((ok) => {
+    if (ok) op()
+  })
+}
+
+/* ---- The listener ------------------------------------------------------------------------------------------- */
+
+function setPayload(layout: TabLayout, pane: AnyHelperPane): TabLayout {
+  const tab = layout.tabs[pane.id]
+  const input = tabOfPane(pane)
+  if (!tab || !input) return layout
+  if (
+    JSON.stringify(tab.payload ?? null) === JSON.stringify(input.payload ?? null) &&
+    tab.target === input.target
+  ) {
+    return layout
+  }
+  const l = JSON.parse(JSON.stringify(layout)) as TabLayout
+  const next = l.tabs[pane.id]!
+  if (input.payload === undefined) delete next.payload
+  else next.payload = input.payload
+  if (input.target === undefined) delete next.target
+  else next.target = input.target
+  return l
+}
+
+/** Whether `paneId` is the tab a group of `folder` shows. */
+function isShown(folder: string, paneId: string): boolean {
+  const layout = useTabsStore().layouts[folder]
+  if (!layout) return false
+  return Object.values(layout.groups).some((g) => g.activeTabId === paneId)
+}
+
+const listener: PaneListener = {
+  opened(folder, opened, how) {
+    whenReady(folder, () => {
+      const tabs = useTabsStore()
+      // The pane as it is now: a change that landed while the layout loaded (a page's zoom, its address) is kept.
+      const pane =
+        useHelpersStore()
+          .byWorktree.get(folder)
+          ?.panes.find((p) => p.id === opened.id) ?? null
+      if (!pane) return
+      const input = tabOfPane(pane)
+      if (!input) return
+      const layout = tabs.layoutOf(folder)
+      if (layout.tabs[pane.id]) {
+        if (how.focus) tabs.update(folder, (l) => focusTab(l, pane.id))
+        return
+      }
+      tabs.update(folder, (l) =>
+        how.beside ? openBeside(l, input) : openTab(l, input, { focus: how.focus })
+      )
+      const now = tabs.layoutOf(folder)
+      if (!how.focus && now.tabs[pane.id]) {
+        const shown = Object.values(now.groups).some((g) => g.activeTabId === pane.id)
+        if (!shown) markUnseen(pane.id, true)
+      }
+    })
+  },
+  removed(folder, paneId) {
+    markUnseen(paneId, false)
+    const tabs = useTabsStore()
+    if (!tabs.layouts[folder]?.tabs[paneId]) return
+    tabs.update(folder, (l) => closeTab(l, paneId))
+  },
+  changed(folder, pane) {
+    const tabs = useTabsStore()
+    if (!tabs.layouts[folder]?.tabs[pane.id]) return
+    tabs.update(folder, (l) => setPayload(l, pane))
+  },
+  openSession(folder, sessionId, how) {
+    whenReady(folder, () => {
+      const tabs = useTabsStore()
+      const input = { kind: 'session' as const, target: sessionId, openedBy: 'operator' as const }
+      if (!how.focus) {
+        tabs.update(folder, (l) => openTab(l, { ...input, openedBy: 'agent' }, { focus: false }))
+        return
+      }
+      tabs.update(folder, (l) => (how.beside ? openBeside(l, input) : openTab(l, input)))
+      useSessionsStore().selectShown(sessionId)
+    })
+  },
+  ensure: async (folder) => {
+    await ensurePanes(folder)
+  },
+  onScreen: (folder, paneId) => isShown(folder, paneId)
+}
+
+/* ---- Closing a pane tab ------------------------------------------------------------------------------------- */
+
+let unsavedToastId: string | null = null
+
+/**
+ * Close the pane tab `tabId` as its pane closed (spec "Close another tab"): the pane's own close when it is mounted
+ * (each keeps its discard guard), else the same rule here: a file with unsaved changes asks before it goes.
+ */
+export function closePaneTab(folder: string, tabId: string): void {
+  const helpers = useHelpersStore()
+  const tabs = useTabsStore()
+  const pane = helpers.byWorktree.get(folder)?.panes.find((p) => p.id === tabId)
+  if (!pane) {
+    // A tab whose pane could not be rebuilt (its target is gone): only the tab is left to close.
+    if (tabs.layouts[folder]?.tabs[tabId]) tabs.update(folder, (l) => closeTab(l, tabId))
+    return
+  }
+  if (hasFocusRegionClose(tabId)) {
+    closeRegion(tabId)
+    return
+  }
+  if (!isDraftDirty(tabId)) {
+    // A browser's own close (its old header X) forgot what the renderer held for the page first.
+    if (pane.type === 'browser') useBrowserStore().forget(tabId)
+    helpers.removeHelper(folder, tabId)
+    return
+  }
+  const ui = useUiStore()
+  const t = i18n.global.t
+  if (unsavedToastId) ui.dismissToast(unsavedToastId)
+  unsavedToastId = ui.pushToast({
+    kind: 'warning',
+    title: t('tabs.unsavedClose'),
+    timeoutMs: 0,
+    action: {
+      label: t('tabs.unsavedDiscard'),
+      handler: () => {
+        unsavedToastId = null
+        helpers.removeHelper(folder, tabId)
+      }
+    }
+  })
+}
+
+/* ---- Install ------------------------------------------------------------------------------------------------ */
+
+let installedFor: object | null = null
+
+/** Wire the helpers store to the tab layouts, once per helpers store (a fresh Pinia replaces the wiring). */
+export function installPaneTabSync(): void {
+  const helpers = useHelpersStore()
+  if (installedFor === helpers) return
+  installedFor = helpers
+  ready.clear()
+  helpers.setPaneListener(listener)
+  useSessionsStore().registerMigrateHandler((fromId, toId) => {
+    const tabs = useTabsStore()
+    for (const folder of Object.keys(tabs.layouts)) {
+      const layout = tabs.layouts[folder]!
+      if (Object.values(layout.tabs).some((t) => t.kind === 'session' && t.target === fromId)) {
+        tabs.update(folder, (l) => retargetSessionTab(l, fromId, toId))
+      }
+    }
+  })
+}

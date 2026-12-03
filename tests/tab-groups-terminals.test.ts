@@ -10,6 +10,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
  * The first case is the verifier's repro (a group collapsing under another made a tab show another session's
  * terminal). The second walks a long random sequence of open, close, split, resize, maximize, move and folder
  * switch with a fixed seed, checking the three rules after every step; a failure prints the steps that led to it.
+ *
+ * Tabs shell S-6 adds a third walk with side panes as tabs (terminal, browser, file) mixed in: each group shows the
+ * pane its active tab names and nothing else, a pane is in one place only and is moved, never made again, and what
+ * the operator types into a terminal pane goes to that pane's shell.
  */
 
 const fakes = vi.hoisted(() => {
@@ -105,9 +109,10 @@ function fakeApi() {
   const ptyOf = new Map<string, string>()
   const saved = new Map<string, unknown>()
   const api = {
-    ptyCreate: vi.fn(async (opts: { sessionKey: string }) => {
+    ptyCreate: vi.fn(async (opts: { sessionKey?: string; terminal?: { terminalId: string } }) => {
       const id = `pty-${++n}`
-      ptyOf.set(id, opts.sessionKey)
+      // A session's PTY is keyed by its session, a terminal pane's by its pane id (tabs shell S-6).
+      ptyOf.set(id, opts.sessionKey ?? opts.terminal?.terminalId ?? '')
       return id
     }),
     onPtyData: () => () => {},
@@ -131,7 +136,10 @@ function fakeApi() {
     getPathForFile: vi.fn(),
     tabLayoutsGet: vi.fn(async (folder: string) => saved.get(folder) ?? null),
     tabLayoutsSet: vi.fn((folder: string, layout: unknown) => void saved.set(folder, layout)),
-    helpersGet: vi.fn(async () => null)
+    helpersGet: vi.fn(async () => null),
+    // A browser pane's native-view reports; its overlay watcher outlives the walk that opened one.
+    browserBounds: vi.fn(),
+    browserOverlays: vi.fn()
   }
   return { api, ptyOf }
 }
@@ -204,8 +212,10 @@ function violations(
   for (const el of document.querySelectorAll<HTMLElement>('[data-dsqa-part="tab-group"]')) {
     const groupId = el.dataset.groupId!
     const want = groupsLib.sessionShownBy(layout, groupId)
+    // A terminal pane's xterm sits in its pane (tabs shell S-6): only the session host's count here.
     const terms = fakes.FakeTerminal.all.filter(
-      (t) => !t.disposed && t.element && el.contains(t.element)
+      (t) =>
+        !t.disposed && t.element && el.contains(t.element) && !t.element.closest('[data-tab-pane]')
     )
     for (const t of terms) {
       if (seen.has(t.element!)) out.push(`a terminal is in ${seen.get(t.element!)} and ${groupId}`)
@@ -369,6 +379,253 @@ describe('each group shows the terminal its active tab names', () => {
     }
     env.wrapper.unmount()
   })
+})
+
+/**
+ * Where each pane wrapper was first seen in this visit of its folder: within a visit a pane is moved, never made
+ * again (tabs shell S-6). Leaving the folder unmounts its layout, as leaving a worktree unmounted the helper stack;
+ * what must survive that is the pane's terminal, checked across the whole walk in `firstTerminal`.
+ */
+const firstWrapper = new Map<string, HTMLElement>()
+let wrapperVisit: string | null = null
+/** The xterm each terminal pane started with: it is kept, never disposed, while its tab is open. */
+const firstTerminal = new Map<string, InstanceType<typeof fakes.FakeTerminal>>()
+
+/** The pane rules of S-6, checked on the DOM. Returns what is wrong, or []. */
+function paneViolations(
+  env: Env,
+  ptyOf: Map<string, string>,
+  writes: ReturnType<typeof vi.fn>
+): string[] {
+  const { sessions, tabs, sync } = env
+  const out: string[] = []
+  const folder = sync.folderOnScreen(sessions)
+  if (!folder) return out
+  const layout = tabs.layoutOf(folder)
+  if (wrapperVisit !== folder) {
+    firstWrapper.clear()
+    wrapperVisit = folder
+  }
+  const wrappers = [...document.querySelectorAll<HTMLElement>('[data-tab-pane]')]
+  const byId = new Map<string, HTMLElement[]>()
+  for (const w of wrappers) byId.set(w.dataset.paneId!, [...(byId.get(w.dataset.paneId!) ?? []), w])
+  for (const [id, els] of byId) {
+    if (els.length > 1) out.push(`pane ${id} is drawn ${els.length} times`)
+  }
+  const groupEls = new Map<string, HTMLElement>()
+  for (const el of document.querySelectorAll<HTMLElement>('[data-dsqa-part="tab-group"]')) {
+    groupEls.set(el.dataset.groupId!, el)
+  }
+  for (const g of Object.values(layout.groups)) {
+    const el = groupEls.get(g.id)
+    if (!el) continue
+    for (const id of g.tabOrder) {
+      const tab = layout.tabs[id]
+      if (!tab || tab.kind === 'session') continue
+      const w = byId.get(id)?.[0]
+      if (!w) {
+        out.push(`${g.id} holds pane tab ${id} but the pane is not drawn`)
+        continue
+      }
+      if (!el.contains(w)) out.push(`pane ${id} of ${g.id} is drawn outside its group`)
+      const first = firstWrapper.get(id)
+      if (first && first !== w) out.push(`pane ${id} was made again instead of moved`)
+      firstWrapper.set(id, w)
+    }
+    const shown = wrappers.filter((w) => el.contains(w) && w.style.display !== 'none')
+    const active = g.activeTabId ? layout.tabs[g.activeTabId] : undefined
+    if (active && active.kind !== 'session') {
+      if (shown.length !== 1 || shown[0]!.dataset.paneId !== active.id) {
+        out.push(
+          `${g.id} should show pane ${active.id} but shows [${shown.map((w) => w.dataset.paneId).join(', ')}]`
+        )
+        continue
+      }
+      if (active.kind === 'terminal') {
+        const term = fakes.FakeTerminal.all.find(
+          (t) => !t.disposed && t.element && shown[0]!.contains(t.element)
+        )
+        if (!term) {
+          out.push(`${g.id} shows terminal pane ${active.id} with no terminal in it`)
+          continue
+        }
+        writes.mockClear()
+        term.type('k')
+        const call = writes.mock.calls.at(-1) as [string, string] | undefined
+        const got = call ? ptyOf.get(call[0]) : undefined
+        if (got !== active.id)
+          out.push(`${g.id} shows pane ${active.id} but types into ${got ?? 'nothing'}`)
+      }
+    } else if (shown.length) {
+      out.push(
+        `${g.id} shows a session but also pane(s) [${shown.map((w) => w.dataset.paneId).join(', ')}]`
+      )
+    }
+  }
+  // A terminal pane whose tab is still open keeps its shell: nothing the operator has open is lost.
+  for (const t of Object.values(layout.tabs)) {
+    if (t.kind !== 'terminal') continue
+    const w = byId.get(t.id)?.[0]
+    const term = w
+      ? fakes.FakeTerminal.all.find((x) => !x.disposed && x.element && w.contains(x.element))
+      : undefined
+    const first = firstTerminal.get(t.id)
+    if (first?.disposed) out.push(`terminal pane ${t.id} lost its shell`)
+    if (first && term && term !== first) out.push(`terminal pane ${t.id} got a new terminal`)
+    if (!first && term) firstTerminal.set(t.id, term)
+  }
+  return out
+}
+
+describe('side panes as tabs in the random walk (tabs shell S-6)', () => {
+  it('a long random walk with terminal, browser and file tabs keeps every group on what its tab names', async () => {
+    // Every browser call and any other bridge call a pane makes is a harmless stub here.
+    const base = api.api as unknown as Record<string, unknown>
+    base.markdownRead = vi.fn(async (path: string) => ({
+      ok: true,
+      path,
+      kind: 'text',
+      content: '# notes'
+    }))
+    ;(window as unknown as { api: unknown }).api = new Proxy(base, {
+      get: (t, k: string) =>
+        k in t ? t[k] : k.startsWith('on') ? () => () => {} : vi.fn(async () => null)
+    })
+    firstWrapper.clear()
+    firstTerminal.clear()
+    wrapperVisit = null
+    const env = await boot()
+    const { sessions, tabs, layoutLib, sync } = env
+    const { installPaneTabSync } = await import('../src/renderer/src/lib/pane-tab-sync')
+    const { useHelpersStore } = await import('../src/renderer/src/stores/helpers')
+    installPaneTabSync()
+    const helpers = useHelpersStore()
+
+    let seed = 20261204
+    const rand = (n: number): number => {
+      seed = (seed + 0x6d2b79f5) | 0
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+      return ((t ^ (t >>> 14)) >>> 0) % n
+    }
+    const pick = <T>(xs: T[]): T => xs[rand(xs.length)]!
+    const steps: string[] = []
+    const folderNow = (): string => sync.folderOnScreen(sessions) ?? A
+    const name = (folder: string, id: string): string => {
+      const t = tabs.layouts[folder]?.tabs[id]
+      return t ? `${t.kind}:${t.target ?? t.id}` : id
+    }
+    let n = 0
+
+    sessions.select('a1')
+    await settle()
+    try {
+      for (let i = 0; i < 200; i++) {
+        const folder = folderNow()
+        const layout = tabs.layouts[folder]
+        const groupIds = layout ? Object.keys(layout.groups) : []
+        const tabIds = layout ? Object.keys(layout.tabs) : []
+        const op = rand(11)
+        if (op === 0 || !layout) {
+          const id = pick(SESSIONS[folder]!)
+          steps.push(`open ${id}`)
+          sessions.select(id)
+        } else if (op === 1) {
+          steps.push('open terminal pane')
+          helpers.addShellHelper(folder, folder)
+        } else if (op === 2) {
+          const paneId = `bp-${++n}`
+          steps.push(`open browser pane ${paneId}`)
+          helpers.addBrowserHelper(folder, {
+            paneId,
+            name: paneId,
+            url: 'http://localhost:5173/',
+            openedBy: 'operator',
+            partition: 'operator',
+            ownerSessionId: null
+          })
+        } else if (op === 3) {
+          const file = `${folder}/notes-${rand(3)}.md`
+          steps.push(`open file ${file}`)
+          helpers.addMarkdownHelper(folder, file, folder)
+        } else if (op === 4 && tabIds.length) {
+          const t = pick(tabIds)
+          steps.push(`close ${name(folder, t)}`)
+          sync.closeTabOf(folder, t)
+        } else if (op === 5 && groupIds.length) {
+          const g = pick(groupIds)
+          const dir = rand(2) ? 'row' : 'column'
+          steps.push(`split ${g} ${dir}`)
+          sync.splitGroupOf(folder, g, dir, BIG)
+        } else if (op === 6 && groupIds.length) {
+          const g = pick(groupIds)
+          steps.push(`maximize ${g}`)
+          tabs.toggleMaximize(folder, g)
+        } else if (op === 7 && tabIds.length && groupIds.length) {
+          const t = pick(tabIds)
+          const g = pick(groupIds)
+          steps.push(`move ${name(folder, t)} to ${g}`)
+          tabs.update(folder, (l) => layoutLib.moveTab(l, t, g))
+        } else if (op === 8 && tabIds.length) {
+          const t = pick(tabIds)
+          steps.push(`focus ${name(folder, t)}`)
+          sync.focusTabOf(folder, t)
+        } else if (op === 9) {
+          const splits: string[] = []
+          const walk = (node: (typeof layout)['root']): void => {
+            if (node.type === 'split') {
+              splits.push(node.id)
+              walk(node.first)
+              walk(node.second)
+            }
+          }
+          walk(layout.root)
+          if (splits.length) {
+            const s = pick(splits)
+            const r = 0.2 + rand(60) / 100
+            steps.push(`resize ${s} ${r}`)
+            tabs.update(folder, (l) => layoutLib.resizeSplit(l, s, r))
+          }
+        } else {
+          const other = folder === A ? B : A
+          const id = pick(SESSIONS[other]!)
+          steps.push(`switch folder: open ${id}`)
+          sessions.select(id)
+        }
+        await settle(10)
+        // The terminal object of every open terminal pane is the one it started with.
+        for (const [f, l] of Object.entries(tabs.layouts)) {
+          for (const t of Object.values(l.tabs)) {
+            if (t.kind !== 'terminal') continue
+            const pane = helpers.byWorktree.get(f)?.panes.find((p) => p.id === t.id)
+            if (!pane) {
+              throw new Error(
+                `after step ${i + 1}:\n  ${steps.join('\n  ')}\n=> terminal tab ${t.id} has no pane`
+              )
+            }
+          }
+        }
+        const bad = [
+          ...violations(env, api.ptyOf, api.api.ptyWrite),
+          ...paneViolations(env, api.ptyOf, api.api.ptyWrite)
+        ]
+        if (bad.length) {
+          throw new Error(`after step ${i + 1}:\n  ${steps.join('\n  ')}\n=> ${bad.join('; ')}`)
+        }
+      }
+      // The walk really drew side panes, of all three kinds.
+      const kinds = new Set(
+        Object.values(tabs.layouts).flatMap((l) => Object.values(l.tabs).map((t) => t.kind))
+      )
+      expect(steps.some((s) => s.startsWith('open browser'))).toBe(true)
+      expect(steps.some((s) => s.startsWith('open file'))).toBe(true)
+      expect(steps.some((s) => s.startsWith('open terminal'))).toBe(true)
+      expect(kinds.size).toBeGreaterThan(1)
+    } finally {
+      env.wrapper.unmount()
+      await settle(10)
+    }
+  }, 120_000)
 })
 
 describe('splitting a group with one tab', () => {
