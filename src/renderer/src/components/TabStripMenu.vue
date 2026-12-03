@@ -158,11 +158,29 @@ function onMenuKey(e: KeyboardEvent): void {
 function onResize(): void {
   if (open.value) measure()
 }
-watch(open, (isOpen) => {
-  if (isOpen) window.addEventListener('resize', onResize)
-  else window.removeEventListener('resize', onResize)
-})
-onBeforeUnmount(() => window.removeEventListener('resize', onResize))
+
+/**
+ * A menu opened with the mouse leaves the keyboard where it was (a terminal, a page). Its Esc still closes the
+ * menu, and only the menu: caught before anything else sees it, so Claude Code never gets an Esc meant for us.
+ */
+function onWindowKey(e: KeyboardEvent): void {
+  if (e.key !== 'Escape' || !open.value || menuRef.value?.contains(e.target as Node)) return
+  e.preventDefault()
+  e.stopPropagation()
+  close(false)
+}
+
+function listen(on: boolean): void {
+  if (on) {
+    window.addEventListener('resize', onResize)
+    window.addEventListener('keydown', onWindowKey, true)
+  } else {
+    window.removeEventListener('resize', onResize)
+    window.removeEventListener('keydown', onWindowKey, true)
+  }
+}
+watch(open, listen)
+onBeforeUnmount(() => listen(false))
 </script>
 
 <template>
