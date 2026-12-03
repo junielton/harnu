@@ -337,6 +337,14 @@ export function focusTab(layout: TabLayout, tabId: string): TabLayout {
   return l
 }
 
+/** Make `groupId` the active group (a click in its body), keeping the tab it shows. */
+export function focusGroup(layout: TabLayout, groupId: string): TabLayout {
+  if (!layout.groups[groupId] || layout.activeGroupId === groupId) return layout
+  const l = clone(layout)
+  l.activeGroupId = groupId
+  return l
+}
+
 /** Close a tab: its group shows the tab used before; an emptied group goes unless it is the last one. */
 export function closeTab(layout: TabLayout, tabId: string): TabLayout {
   if (!groupOf(layout, tabId)) return layout

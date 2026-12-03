@@ -1,0 +1,158 @@
+/**
+ * The selection and the tab layout of the folder on screen, kept in step (tabs shell S-5, spec "Tabs" and "The
+ * focused session", ADR 0027 §5).
+ *
+ * - A session selected anywhere (a sidebar row, the palette, a spawn) opens its tab in the active group of its
+ *   folder, or focuses the tab it has.
+ * - A folder selected with tabs in its layout shows them (D-3): the session its active group shows becomes the
+ *   selection. With no tab, the Folder View fills the empty layout.
+ * - Closing a session tab only stops showing it; the selection moves to the session tab shown after the close, or to
+ *   the folder when none is left.
+ *
+ * `selectedId` keeps its meaning: the session tab focused last in the folder on screen.
+ */
+import { effectScope, watch } from 'vue'
+import { useSessionsStore } from '../stores/sessions'
+import { useTabsStore } from '../stores/tabs'
+import {
+  closeTab,
+  focusGroup,
+  focusTab,
+  openTab,
+  splitGroup,
+  canSplit,
+  type SplitDirection
+} from './tab-layout'
+import { focusedSession, sessionShownBy } from './tab-groups'
+
+type Sessions = ReturnType<typeof useSessionsStore>
+
+/**
+ * The folder whose layout holds session `sessionId`: its working directory, as `activeFolderPath` reads it, else the
+ * sidebar folder that lists it.
+ */
+export function folderOfSession(sessions: Sessions, sessionId: string): string | null {
+  const own = sessions.findSessionById(sessionId)?.projectPath
+  if (own) return own
+  return (
+    sessions.folders.find((f) => f.sessions.some((s) => s.sessionId === sessionId))?.path ?? null
+  )
+}
+
+/** The folder whose layout is on screen: the selected folder, else the selected session's. */
+export function folderOnScreen(sessions: Sessions): string | null {
+  if (sessions.selectedFolderPath) return sessions.selectedFolderPath
+  return sessions.selectedId ? folderOfSession(sessions, sessions.selectedId) : null
+}
+
+const exists =
+  (sessions: Sessions) =>
+  (id: string): boolean =>
+    sessions.findSessionById(id) !== null
+
+async function syncFromSelection(id: string | null, folderPath: string | null): Promise<void> {
+  const sessions = useSessionsStore()
+  const tabs = useTabsStore()
+  if (id) {
+    const folder = folderOfSession(sessions, id)
+    if (!folder) return
+    try {
+      await tabs.load(folder)
+    } catch {
+      return
+    }
+    if (sessions.selectedId !== id) return // the selection moved on while the layout was read
+    const layout = tabs.layoutOf(folder)
+    if (sessionShownBy(layout, layout.activeGroupId) === id) return
+    tabs.update(folder, (l) => openTab(l, { kind: 'session', target: id, openedBy: 'operator' }))
+    return
+  }
+  if (!folderPath) return
+  try {
+    await tabs.load(folderPath)
+  } catch {
+    return
+  }
+  if (sessions.selectedFolderPath !== folderPath || sessions.selectedId) return
+  const shown = focusedSession(tabs.layoutOf(folderPath), exists(sessions))
+  if (shown) sessions.selectShown(shown)
+}
+
+let installed = false
+
+/** Wire the selection to the layouts, once; the watcher outlives the component that installs it. */
+export function installTabSync(): void {
+  if (installed) return
+  installed = true
+  const sessions = useSessionsStore()
+  effectScope(true).run(() => {
+    watch(
+      () => [sessions.selectedId, sessions.selectedFolderPath] as const,
+      ([id, folderPath]) => void syncFromSelection(id, folderPath),
+      { immediate: true }
+    )
+  })
+}
+
+/** After the layout changed, select the session it now focuses, or the folder when it shows none. */
+function followLayout(folder: string): void {
+  const sessions = useSessionsStore()
+  const shown = focusedSession(useTabsStore().layoutOf(folder), exists(sessions))
+  if (shown) {
+    if (sessions.selectedId !== shown) sessions.selectShown(shown)
+  } else if (sessions.selectedFolderPath !== folder || sessions.selectedId) {
+    sessions.selectFolder(folder)
+  }
+}
+
+/**
+ * Close a tab of `folder` (spec "Close a session tab", "After a close"). A session tab only stops being shown: its
+ * session keeps running and its sidebar row opens it again. When it was the selected session, the selection follows
+ * the tab shown after the close.
+ */
+export function closeTabOf(folder: string, tabId: string): void {
+  const tabs = useTabsStore()
+  if (!tabs.layouts[folder]) return
+  const tab = tabs.layoutOf(folder).tabs[tabId]
+  if (!tab) return
+  tabs.update(folder, (l) => closeTab(l, tabId))
+  const sessions = useSessionsStore()
+  if (tab.kind === 'session' && tab.target === sessions.selectedId) followLayout(folder)
+}
+
+/** Show tab `tabId` and make its group the active one (a tab clicked in a strip). */
+export function focusTabOf(folder: string, tabId: string): void {
+  const tabs = useTabsStore()
+  if (!tabs.layouts[folder]?.tabs[tabId]) return
+  tabs.update(folder, (l) => focusTab(l, tabId))
+  followLayout(folder)
+}
+
+/** Make `groupId` the active group (a click or the focus inside its body). */
+export function focusGroupOf(folder: string, groupId: string): void {
+  const tabs = useTabsStore()
+  const layout = tabs.layouts[folder]
+  if (!layout || layout.activeGroupId === groupId) return
+  tabs.update(folder, (l) => focusGroup(l, groupId))
+  if (sessionShownBy(tabs.layoutOf(folder), groupId)) followLayout(folder)
+}
+
+/**
+ * Split a group (spec "Splits and sizes"): a new group on the right, or below with `column`, takes the active tab.
+ * Refused, with nothing changed, when the group's `size` cannot give both halves 280px by 160px.
+ */
+export function splitGroupOf(
+  folder: string,
+  groupId: string,
+  direction: SplitDirection,
+  size: { width: number; height: number }
+): 'split' | 'too-small' | 'nothing' {
+  const tabs = useTabsStore()
+  if (!tabs.layouts[folder]) return 'nothing'
+  if (!canSplit(size, direction)) return 'too-small'
+  const before = tabs.layoutOf(folder)
+  const after = tabs.update(folder, (l) => splitGroup(l, groupId, direction))
+  if (after === before) return 'nothing'
+  followLayout(folder)
+  return 'split'
+}
