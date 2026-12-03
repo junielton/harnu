@@ -20,7 +20,7 @@ import { TEST_SHELL_ENV, quitApp, removeHome } from './fixtures/app-lifecycle'
  */
 
 const id = (folder: number, n: number): string =>
-  `dddddd${folder}${n.toString(16)}-0000-4000-8000-000000000011`
+  `dddddd${folder.toString(16)}${n.toString(16)}-0000-4000-8000-000000000011`
 const GATEWAY = [1, 2, 3].map((n) => id(1, n))
 const WEB = [1].map((n) => id(2, n))
 /** Twelve sessions, enough to overflow one strip. */
@@ -35,6 +35,8 @@ const ADMIN = [1, 2].map((n) => id(7, n))
 const SHOP = [1].map((n) => id(8, n))
 /** Delta 1 item 7's folder: a page the strip menu gives the keyboard back to. */
 const STORE = [1].map((n) => id(9, n))
+/** Delta 2's folder: a page closed with another page next to it. */
+const MALL = [1].map((n) => id(0xa, n))
 
 const PROBE = 'PASTE-PROBE-7f3a'
 
@@ -59,6 +61,9 @@ let server: Server
 let base = ''
 const hits = new Map<string, number>()
 const pageKeys: string[] = []
+/** The keys each keys page received, by its path (`/keys`, `/keys/a`, ...). */
+const keysBy = new Map<string, string[]>()
+const keysOf = (path: string): string => (keysBy.get(path) ?? []).join('')
 const folder = (name: string): string => join(home, 'Workspace', 'org', name)
 
 function seed(): void {
@@ -74,7 +79,8 @@ function seed(): void {
     'web-console': CONSOLE,
     'admin-panel': ADMIN,
     'web-shop': SHOP,
-    'web-store': STORE
+    'web-store': STORE,
+    'web-mall': MALL
   }
   const projects = Object.entries(sessions).map(([name, ids]) => {
     const path = folder(name)
@@ -284,19 +290,26 @@ async function openBrowser(name: string, path: string): Promise<string> {
 test.describe('tabs move by mouse (tabs shell S-11)', () => {
   test.beforeAll(async () => {
     server = createServer((req, res) => {
-      const path = (req.url ?? '/').split('?')[0]!
+      const url = new URL(req.url ?? '/', 'http://probe')
+      const path = url.pathname
       hits.set(path, (hits.get(path) ?? 0) + 1)
-      // AC-42: the keys page reports every key it receives.
+      // AC-42: the keys page reports every key it receives, and which keys page it is.
       if (path.startsWith('/k/')) {
-        pageKeys.push(decodeURIComponent(path.slice(3)))
+        const key = decodeURIComponent(path.slice(3))
+        pageKeys.push(key)
+        const from = url.searchParams.get('from') ?? ''
+        keysBy.set(from, [...(keysBy.get(from) ?? []), key])
         res.end('')
         return
       }
       res.setHeader('Content-Type', 'text/html')
-      if (path === '/keys') {
+      if (path === '/keys' || path.startsWith('/keys/')) {
         res.end(
           `<title>Keys</title><body style="margin:0;background:#cde"><h1>keys</h1><script>` +
-            `addEventListener('keydown', (e) => fetch('/k/' + encodeURIComponent(e.key)))</script></body>`
+            // One report at a time, so the keys arrive in the order they were typed.
+            `let q = Promise.resolve(); addEventListener('keydown', (e) => { q = q.then(() => ` +
+            `fetch('/k/' + encodeURIComponent(e.key) + '?from=' + encodeURIComponent(location.pathname))) })` +
+            `</script></body>`
         )
         return
       }
@@ -732,5 +745,68 @@ test.describe('tabs move by mouse (tabs shell S-11)', () => {
     await page.waitForTimeout(300)
     xdo('type', '--delay', '30', 'btn')
     await expect.poll(() => pageKeys.join('')).toContain('btn')
+  })
+  // S-11 delta 2 item 1 (AC-41), with real keys: the page that holds the keyboard closes with another page next in its
+  // group. Whoever closes it, the page that comes up takes the keyboard: the next letters reach it.
+  test('a page closed with a page next gives that page the keyboard', async () => {
+    test.setTimeout(180_000)
+    await openSession(MALL[0]!)
+    const group = (): Locator =>
+      page.locator(`[data-tab-layout][data-folder="${folder('web-mall')}"] [data-group-id]`).first()
+    const realClick = async (x: number, y: number, button = '1'): Promise<void> => {
+      const [sx, sy] = await screenPoint(x, y)
+      xdo('mousemove', String(sx), String(sy))
+      xdo('click', button)
+    }
+    const tabAt = (tabId: string): Locator => page.locator(`[data-tab][data-tab-id="${tabId}"]`)
+    const closers: Array<[string, (tabId: string) => Promise<void>]> = [
+      ['ctrlshiftw', async () => xdo('key', 'ctrl+shift+w')],
+      ['ctrlw', async () => xdo('key', 'ctrl+w')],
+      [
+        'xbutton',
+        async (tabId) => {
+          const at = await centre(tabAt(tabId).locator('[data-tab-close]'))
+          await realClick(at.x, at.y)
+        }
+      ],
+      [
+        'middle',
+        async (tabId) => {
+          const at = await centre(tabAt(tabId))
+          await realClick(at.x, at.y, '2')
+        }
+      ],
+      [
+        'menu',
+        async (tabId) => {
+          const at = await centre(tabAt(tabId))
+          await realClick(at.x, at.y, '3')
+          await page.locator('[role="menu"] [data-menu-id="tab-close"]').click()
+        }
+      ],
+      // The page goes from main (an agent's browser_close, a page that closes): the renderer drops its pane.
+      [
+        'itself',
+        async (tabId) => {
+          await call('helpers', 'removeHelper', folder('web-mall'), tabId)
+        }
+      ]
+    ]
+    // The page that stays next to the one closed each time.
+    const stays = await openBrowser('web-mall', '/keys/stays')
+    for (const [word, closeIt] of closers) {
+      const closed = await openBrowser('web-mall', `/keys/${word}`)
+      const at = await bodyPoint(group(), 0.5, 0.6)
+      await realClick(at.x, at.y)
+      await page.waitForTimeout(300)
+      xdo('type', '--delay', '30', 'in')
+      await expect.poll(() => keysOf(`/keys/${word}`)).toContain('in')
+      await closeIt(closed)
+      await expect(tabAt(closed)).toHaveCount(0)
+      await expect(tabAt(stays)).toHaveAttribute('aria-selected', 'true')
+      await page.waitForTimeout(300)
+      xdo('type', '--delay', '30', word)
+      await expect.poll(() => keysOf('/keys/stays'), { message: word }).toContain(word)
+    }
   })
 })
