@@ -360,13 +360,16 @@ function hotForRead(hot) {
     .trim()
 }
 
-/** cutToBytes (memory-core.ts): at most `maxBytes` bytes, on a line boundary. */
+/** UTF-8 bytes of `text` serialized as a JSON string, without its quotes (memory-core.ts). */
+const jsonBytes = (text) => utf8Bytes(JSON.stringify(text)) - 2
+
+/** cutToBytes (memory-core.ts): at most `maxBytes` serialized bytes, on a line boundary. */
 function cutToBytes(text, maxBytes) {
-  if (utf8Bytes(text) <= maxBytes) return { text, cut: false }
+  if (jsonBytes(text) <= maxBytes) return { text, cut: false }
   const kept = []
   let used = 0
   for (const line of text.split('\n')) {
-    const next = used + utf8Bytes(line) + (kept.length > 0 ? 1 : 0)
+    const next = used + jsonBytes(line) + (kept.length > 0 ? jsonBytes('\n') : 0)
     if (next > maxBytes) break
     kept.push(line)
     used = next
@@ -374,7 +377,7 @@ function cutToBytes(text, maxBytes) {
   if (kept.length === 0) {
     let out = ''
     for (const ch of text) {
-      if (utf8Bytes(out + ch) > maxBytes) break
+      if (jsonBytes(out + ch) > maxBytes) break
       out += ch
     }
     return { text: out, cut: true }
