@@ -10,6 +10,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-01
+
+### Added
+
+- **Edit any file like in VS Code.** Edit mode of the file pane (notes, files opened from Browse files, files an agent hands over) is now a real code editor instead of a plain text box. You get several cursors (`Ctrl+Shift+↓/↑` or `Ctrl+Alt+↓/↑` add one on the next or previous line, `Alt+click` adds one anywhere, `Alt+drag` draws a rectangle, `Esc` goes back to one), `Ctrl+D` to select the next match and `Ctrl+Shift+L` for all of them, `Alt+↑/↓` to move a line, `Shift+Alt+↑/↓` to copy it, `Ctrl+Shift+K` to delete it, `Tab` / `Shift+Tab` to indent, and `Ctrl+F` for find and replace with a regex option. It follows your theme and switches colors with it. Saving, the unsaved-changes prompt and the stale-file banner work as before. Prose files (`.md`, `.txt`) wrap long lines; code files do not. Syntax colors for code files come in a later update.
+
 ## 2026-11-25
 
 ### Changed

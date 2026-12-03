@@ -58,6 +58,8 @@ import { useKeybindingsStore } from '../stores/keybindings'
 import { useSessionsStore } from '../stores/sessions'
 import { forgetDraft, setDraftDirty } from '../lib/unsaved-drafts'
 import MarkdownRenderer from './MarkdownRenderer.vue'
+import CodeEditor from './CodeEditor.vue'
+import { shouldWrap } from '../lib/code-editor'
 import UnsavedChangesDialog from './UnsavedChangesDialog.vue'
 import QuizBlock from './QuizBlock.vue'
 import { livePtyIdFor } from './TerminalPane.vue'
@@ -166,7 +168,7 @@ const isProseFile = computed<boolean>(() => /\.(md|markdown)$/i.test(activeFileP
  * base64 data: URL instead of UTF-8 text (the CSP allows `img-src data:`).
  * The pane renders it as an `<img>` — including `.svg`, which an `<img>`
  * context neuters (scripts never run) — and hides the edit affordances
- * (editing is a UTF-8 textarea model; an image is not editable here).
+ * (editing is a UTF-8 text model; an image is not editable here).
  */
 const fileKind = ref<'text' | 'image'>(cachedDraft?.kind ?? 'text')
 const isImageFile = computed<boolean>(() => fileKind.value === 'image')
@@ -286,15 +288,15 @@ type ViewState = { status: 'loading' } | { status: 'ready' } | { status: 'error'
 const state = ref<ViewState>(cachedDraft ? { status: 'ready' } : { status: 'loading' })
 
 // ── Edit state (phase 2) ──────────────────────────────────────────────────
-/** view = rendered prose; edit = raw textarea. */
+/** view = rendered prose; edit = the CodeMirror editor. */
 const mode = ref<'view' | 'edit'>(cachedDraft?.mode ?? 'view')
-/** The editable buffer — bound to the textarea, previewed in view mode. */
+/** The editable buffer — bound to the editor, previewed in view mode. */
 const draft = ref<string>(cachedDraft?.draft ?? '')
 /** The last-loaded/saved on-disk content — the dirty baseline. */
 const savedContent = ref<string>(cachedDraft?.savedContent ?? '')
 /** Unsaved edits present? Drives the dirty dot + the Save enablement + guards. */
 const dirty = computed<boolean>(() => draft.value !== savedContent.value)
-const editorEl = ref<HTMLTextAreaElement | null>(null)
+const editorEl = ref<InstanceType<typeof CodeEditor> | null>(null)
 
 // Report unsaved edits to the shared registry so the helper stack (cap-recycle), the
 // command router (agent closes) and main (quit guard) never drop this draft silently.
@@ -504,12 +506,8 @@ function toggleMode(): void {
 
 async function focusEditor(): Promise<void> {
   await nextTick()
-  const el = editorEl.value
-  if (!el) return
-  el.focus()
   // Caret at the end, so a note (or any file) opens ready to type after its last line.
-  const end = el.value.length
-  el.setSelectionRange(end, end)
+  editorEl.value?.focusEnd()
 }
 
 /**
@@ -834,17 +832,16 @@ watch(
       </button>
     </header>
 
-    <!-- Edit mode fills the pane with a raw textarea (no inner scroll padding);
-         view/loading/error share the padded scroll container. -->
-    <textarea
+    <!-- Edit mode fills the pane with the CodeMirror editor (it owns its own scroll and
+         padding); view/loading/error share the padded scroll container. -->
+    <CodeEditor
       v-if="state.status === 'ready' && mode === 'edit'"
       ref="editorEl"
       v-model="draft"
-      class="md-editor min-h-0 flex-1 resize-none bg-bg text-text-2 outline-none"
-      spellcheck="false"
-      :aria-label="$t('markdownPane.editMode')"
+      :wrap="shouldWrap(activeFilePath)"
+      :editor-label="$t('markdownPane.editMode')"
       @keydown="onEditorKeydown"
-    ></textarea>
+    />
     <!-- `select-text` opts the file body back into selection: `body` sets
          `user-select: none` app-wide, which left rendered/plain files uncopyable. -->
     <div
@@ -930,23 +927,8 @@ watch(
 </template>
 
 <style scoped>
-/* Raw editor surface (design.md §6 — Markdown pane · edit mode): monospace,
-   the same prose scale as the rendered `pre`, mapped only to §9 tokens. */
-.md-editor {
-  width: 100%;
-  border: 0;
-  padding: 14px 16px;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 1.6;
-  tab-size: 2;
-  overflow-y: auto;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
 /* View-mode plain-text render (Cluster G — any non-prose openable file): the
-   SAME monospace scale/tokens as `.md-editor`, just read-only and un-padded
+   SAME monospace scale/tokens as the editor (`lib/code-editor/theme.ts`), just read-only and un-padded
    (the `.scrollable` container already carries the 14px/16px padding). No new
    §9 token — reuses --font-mono + --color-text-2. */
 .plain-text-view {

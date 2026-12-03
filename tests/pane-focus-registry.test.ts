@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import { nextTick } from 'vue'
+import { EditorView } from '@codemirror/view'
 import {
   registerFocusRegion,
   focusedRegionId,
@@ -16,6 +17,15 @@ import MarkdownPane, {
 import MemoryPane from '../src/renderer/src/components/MemoryPane.vue'
 import { useHelpersStore } from '../src/renderer/src/stores/helpers'
 import { i18n } from '@renderer/i18n'
+
+// jsdom has no layout engine: CodeMirror's measure pass reads Range rects, so give it empty ones.
+Range.prototype.getClientRects = (): DOMRectList =>
+  ({
+    length: 0,
+    item: () => null,
+    [Symbol.iterator]: [][Symbol.iterator]
+  }) as unknown as DOMRectList
+Range.prototype.getBoundingClientRect = (): DOMRect => new DOMRect()
 
 /**
  * T486 U5b — the pane-focus registry (`useTerminalFocus.ts`, spec §8.1). Every
@@ -147,7 +157,11 @@ describe('non-xterm panes register themselves (AC-25, AC-27)', () => {
     })
     await settle()
     await w.get('button[aria-label="Edit"]').trigger('click')
-    await w.get('textarea').setValue('unsaved change')
+    const view = EditorView.findFromDOM(w.get('.cm-editor').element as HTMLElement)
+    view?.dispatch({
+      changes: { from: 0, to: view.state.doc.length, insert: 'unsaved change' },
+      userEvent: 'input.type'
+    })
     await nextTick()
     expect(closeRegion('h-md')).toBe(true)
     // Held by the guard: the discard toast decides, not the chord.
@@ -166,7 +180,7 @@ describe('non-xterm panes register themselves (AC-25, AC-27)', () => {
     await nextTick()
     ;(document.activeElement as HTMLElement | null)?.blur()
     expect(focusRegion('h-md')).toBe(true)
-    expect(document.activeElement).toBe(w.get('textarea').element)
+    expect(document.activeElement).toBe(w.get('.cm-content').element)
     w.unmount()
   })
 

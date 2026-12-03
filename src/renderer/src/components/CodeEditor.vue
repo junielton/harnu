@@ -1,0 +1,120 @@
+<script setup lang="ts">
+/**
+ * CodeEditor — the file pane's edit surface (design.md §6 "Markdown pane" → "Editor"): a
+ * CodeMirror 6 view with the VS Code keymap, multiple cursors and search/replace, wrapped as a
+ * plain v-model component so the pane's draft/dirty/save state stays in `MarkdownPane.vue`.
+ * Plain text only; every colour comes from `themes.css` tokens (see `lib/code-editor/theme.ts`).
+ */
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { EditorState, Transaction } from '@codemirror/state'
+import { EditorView } from '@codemirror/view'
+import { codeEditorExtensions, setWrap } from '../lib/code-editor'
+
+const props = defineProps<{
+  /** The buffer (v-model). */
+  modelValue: string
+  /** Soft-wrap long lines. */
+  wrap: boolean
+  /** Accessible name of the editing surface. */
+  editorLabel: string
+}>()
+const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
+
+const { t } = useI18n()
+const host = ref<HTMLDivElement | null>(null)
+let view: EditorView | null = null
+
+/** CodeMirror's built-in search strings → the app's localized copy. */
+function searchPhrases(): Record<string, string> {
+  return {
+    Find: t('codeEditor.search.find'),
+    Replace: t('codeEditor.search.replace'),
+    next: t('codeEditor.search.next'),
+    previous: t('codeEditor.search.previous'),
+    all: t('codeEditor.search.all'),
+    'match case': t('codeEditor.search.matchCase'),
+    'by word': t('codeEditor.search.byWord'),
+    regexp: t('codeEditor.search.regexp'),
+    replace: t('codeEditor.search.replaceOne'),
+    'replace all': t('codeEditor.search.replaceAll'),
+    close: t('codeEditor.search.close'),
+    'current match': t('codeEditor.search.currentMatch'),
+    'on line': t('codeEditor.search.onLine'),
+    'replaced match on line $': t('codeEditor.search.replacedMatchOnLine'),
+    'replaced $ matches': t('codeEditor.search.replacedMatches'),
+    'Go to line': t('codeEditor.search.goToLine'),
+    go: t('codeEditor.search.go')
+  }
+}
+
+onMounted(() => {
+  if (!host.value) return
+  view = new EditorView({
+    parent: host.value,
+    state: EditorState.create({
+      doc: props.modelValue,
+      extensions: [
+        codeEditorExtensions({
+          wrap: props.wrap,
+          phrases: searchPhrases(),
+          ariaLabel: props.editorLabel
+        }),
+        EditorView.updateListener.of((update) => {
+          if (update.docChanged) emit('update:modelValue', update.state.doc.toString())
+        })
+      ]
+    })
+  })
+})
+
+onBeforeUnmount(() => {
+  view?.destroy()
+  view = null
+})
+
+// The pane swaps the buffer from outside (reload, re-target, stale-banner reload): mirror it
+// into the view without making it an undoable edit or echoing it back.
+watch(
+  () => props.modelValue,
+  (next) => {
+    if (!view || next === view.state.doc.toString()) return
+    view.dispatch({
+      changes: { from: 0, to: view.state.doc.length, insert: next },
+      annotations: Transaction.addToHistory.of(false)
+    })
+  }
+)
+
+watch(
+  () => props.wrap,
+  (wrap) => {
+    if (view) setWrap(view, wrap)
+  }
+)
+
+/** Focus the editor with the caret at the end, so a file opens ready to type after its last line. */
+function focusEnd(): void {
+  if (!view) return
+  const end = view.state.doc.length
+  view.dispatch({ selection: { anchor: end }, scrollIntoView: true })
+  view.focus()
+}
+
+/** Focus without moving the selection (F6 pane-focus ring). */
+function focus(): void {
+  view?.focus()
+}
+
+defineExpose({ focus, focusEnd })
+</script>
+
+<template>
+  <div ref="host" class="code-editor min-h-0 flex-1 overflow-hidden bg-bg"></div>
+</template>
+
+<style scoped>
+.code-editor :deep(.cm-editor) {
+  height: 100%;
+}
+</style>
