@@ -79,7 +79,7 @@ export function meterValueClass(pct: number): string {
 export function pillToneClass(state: ThrottleState): string {
   if (state === 'exhausted') return 'text-red hover:bg-surface-2'
   if (state === 'low') return 'text-warning hover:bg-surface-2'
-  return 'text-text-2 hover:bg-surface-2 hover:text-text'
+  return 'text-text-3 hover:bg-surface-2 hover:text-text'
 }
 
 /** Whole minutes until `resetMs` (rounded up, never below 1 while it is still ahead). */

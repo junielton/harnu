@@ -10,13 +10,11 @@ import { useBrowserStore } from '../stores/browser'
 import { useLayoutStore } from '../stores/layout'
 import { useTabsStore } from '../stores/tabs'
 import { viewShownInActiveGroup } from '../lib/view-tab-layout'
-import { useClaudeBootStore } from '../stores/claudeBoot'
 import { useFolderActions } from '../composables/useFolderActions'
 import { useEditorButton } from '../composables/useEditorButton'
 import EditorIcon from './EditorIcon.vue'
 import { macWindowControlsInset } from '../lib/platform'
 import { openAllNotes, openTodayNote } from '../lib/notes'
-import ActivityBell from './ActivityBell.vue'
 import MissionPill from './MissionPill.vue'
 import TopbarOverflowMenu from './TopbarOverflowMenu.vue'
 import {
@@ -38,8 +36,6 @@ import {
   FolderTree,
   NotebookPen,
   CheckSquare,
-  Crown,
-  Server,
   GitBranch,
   KanbanSquare,
   GitPullRequest,
@@ -57,45 +53,9 @@ const keybindings = useKeybindingsStore()
 const helpers = useHelpersStore()
 const browser = useBrowserStore()
 const layout = useLayoutStore()
-const boot = useClaudeBootStore()
 const { t } = useI18n()
 
 const titleEl = ref<HTMLSpanElement | null>(null)
-
-/**
- * Provenance badge (local-provider-endpoints spec, D6). When the selected
- * session runs against a non-default custom endpoint, show a distinct pill with
- * the endpoint name — no silent quality downgrade. The effective provider is the
- * session's one-shot `bootOverride.provider` (synthetic launches), else the
- * resolved global ⊕ folder provider for its folder. Resolved async on selection.
- */
-const providerName = ref<string | null>(null)
-watch(
-  () => sessions.selectedSession?.sessionId,
-  async () => {
-    providerName.value = null
-    const s = sessions.selectedSession
-    if (!s) return
-    // Folder terminals run a plain shell — no Claude provider to surface.
-    if (s.isShellTerminal) return
-    await boot.init()
-    let providerId = s.bootOverride?.provider
-    if (!providerId) {
-      const resolved = await boot.getResolved(s.projectPath)
-      providerId = resolved.provider
-    }
-    // Guard against a stale resolution if the selection changed mid-await.
-    if (sessions.selectedSession?.sessionId !== s.sessionId) return
-    providerName.value = boot.endpointById(providerId)?.name ?? null
-  },
-  { immediate: true }
-)
-
-/** Orchestrator role pill (T98) — reactive off the store's armed-session mirror. */
-const isOrchestrator = computed<boolean>(() => {
-  const id = sessions.selectedSession?.sessionId
-  return id ? sessions.isSessionOrchestratorOn(id) : false
-})
 
 /**
  * One-shot rename-focus channel. The `session.rename` shortcut in App.vue
@@ -491,8 +451,6 @@ watch(
   [
     () => allActions.value.map((a) => a.id).join(),
     hasCrumb,
-    providerName,
-    isOrchestrator,
     activeFolderBranch,
     () => layout.sidebarCollapsed
   ],
@@ -658,28 +616,6 @@ function onKeydown(e: KeyboardEvent): void {
           @keydown="onKeydown"
           >{{ displayTitle }}</span
         >
-        <!-- Provenance badge — non-default (local/custom) provider -->
-        <span
-          v-if="providerName"
-          data-topbar-extra
-          class="flex shrink-0 items-center rounded border border-warning text-warning"
-          style="gap: 4px; padding: 1px 7px; font-size: 10.5px; font-weight: 500; height: 18px"
-          :title="$t('topbar.providerBadgeTitle', { name: providerName })"
-        >
-          <Server :size="10" :stroke-width="1.8" class="shrink-0" />
-          {{ providerName }}
-        </span>
-        <!-- Orchestrator role pill (T98) -->
-        <span
-          v-if="isOrchestrator"
-          data-topbar-extra
-          class="flex shrink-0 items-center rounded border border-accent text-accent"
-          style="gap: 4px; padding: 1px 7px; font-size: 10.5px; font-weight: 500; height: 18px"
-          :title="$t('topbar.orchestratorBadgeTitle')"
-        >
-          <Crown :size="10" :stroke-width="1.8" class="shrink-0" />
-          {{ $t('topbar.orchestratorBadge') }}
-        </span>
         <!-- Mission pill (T370; Missions v4) — clickable, toggles the Mission dropdown; renders
              nothing when this session is in no open mission. -->
         <MissionPill
@@ -692,9 +628,6 @@ function onKeydown(e: KeyboardEvent): void {
 
     <!-- Right cluster -->
     <div class="flex shrink-0 items-center gap-0.5" style="-webkit-app-region: no-drag">
-      <!-- Activity bell (T152) — global, outside the selected-session guard
-           below: reachable with no session selected (design.md §6 "Activity bell"). -->
-      <ActivityBell />
       <!-- T212 — gated on the ACTIVE FOLDER, not on a selected session: every action below only
            ever needed a folder path, so a folder with no sessions used to be a dead end here.
            BUG-252: the buttons come from `barActions`; what the bar has no room for is in the `…`

@@ -76,31 +76,38 @@ afterEach(() => {
 })
 
 describe('footer GitHub pill (AC-1)', () => {
-  it('is hidden while the budget is unavailable', async () => {
+  it('stays, quiet, while the budget is unavailable (tabs shell S-9: an icon never appears later)', async () => {
     const w = await mountPill(unavailable())
-    expect(w.find('[data-dsqa="github-footer-pill"]').exists()).toBe(false)
+    const pill = w.get('[data-dsqa="github-footer-pill"]')
+    expect(pill.text()).toBe('')
+    expect(pill.attributes('title')).toBe(
+      'GitHub API budget: not known yet (gh missing or not signed in)'
+    )
+    expect(pill.classes()).toContain('text-text-4')
     expect(useUiStore().popoverAnchors.githubBudget).toBe(false)
   })
 
   it('healthy: calls left in the tighter bucket, quiet tone', async () => {
     const w = await mountPill(healthy())
     const pill = w.get('[data-dsqa="github-footer-pill"]')
-    expect(pill.text()).toBe('4,112 left')
-    expect(pill.classes()).toContain('text-text-2')
+    // Tabs shell S-9: an icon; the calls left are in its tooltip.
+    expect(pill.text()).toBe('')
+    expect(pill.attributes('title')).toBe('GitHub API budget: 4,112 calls left')
+    expect(pill.classes()).toContain('text-text-3')
     expect(useUiStore().popoverAnchors.githubBudget).toBe(true)
   })
 
   it('low: warning tone', async () => {
     const w = await mountPill(low())
     const pill = w.get('[data-dsqa="github-footer-pill"]')
-    expect(pill.text()).toBe('640 left')
+    expect(pill.attributes('title')).toContain('640 calls left')
     expect(pill.classes()).toContain('text-warning')
   })
 
   it('exhausted: red, with the reset countdown', async () => {
     const w = await mountPill(exhausted())
     const pill = w.get('[data-dsqa="github-footer-pill"]')
-    expect(pill.text()).toBe('0 left · 12m')
+    expect(pill.attributes('title')).toBe('GitHub API limit reached: 0 calls left, resets in 12m')
     expect(pill.classes()).toContain('text-red')
   })
 })
@@ -110,7 +117,9 @@ describe('footer GitHub pill — a limit GitHub did not put in `rate_limit`', ()
     const snap = exhausted()
     snap.rest!.bucket = { ...snap.rest!.bucket, remaining: 3116, used: 1884 }
     const w = await mountPill(snap)
-    expect(w.get('[data-dsqa="github-footer-pill"]').text()).toBe('3,116 left · 12m')
+    expect(w.get('[data-dsqa="github-footer-pill"]').attributes('title')).toBe(
+      'GitHub API limit reached: 3,116 calls left, resets in 12m'
+    )
   })
 })
 
@@ -188,7 +197,9 @@ describe('popover (AC-2)', () => {
     expect(note.text()).toContain('GitHub is slowing requests.')
     expect(note.text()).toContain('Harnu resumes at')
     expect(note.classes()).toContain('bg-accent-soft')
-    expect(w.get('[data-dsqa="github-footer-pill"]').text()).toBe('4,112 left')
+    expect(w.get('[data-dsqa="github-footer-pill"]').attributes('title')).toContain(
+      '4,112 calls left'
+    )
     // Never the "Limit reached" note while a bucket still has calls.
     expect(w.text()).not.toContain('Limit reached')
   })

@@ -117,15 +117,20 @@ describe('the single Cleanup footer pill', () => {
     const p = pill(wrapper)
     expect(p.exists()).toBe(true)
     expect(p.attributes('data-state')).toBe('idle')
-    expect(p.text()).toContain(formatBytes(500 * MIB))
+    // Tabs shell S-9: an icon; the reclaimable size is in its tooltip.
+    expect(p.text()).toBe('')
+    expect(p.attributes('title')).toContain(formatBytes(500 * MIB))
     expect(p.find('svg.lucide-recycle').exists()).toBe(true)
     expect(p.attributes('aria-label')).toBeTruthy()
     wrapper.unmount()
   })
 
-  it('is hidden when there is nothing to reclaim, nothing running and nothing failed', async () => {
+  it('stays quiet when there is nothing to reclaim, nothing running and nothing failed', async () => {
+    // Tabs shell S-9: the icon never disappears (nothing may appear later and move its neighbours).
     const { wrapper } = await mountFooter(snap([wt('a1', 'in-use', 900 * MIB)]))
-    expect(pill(wrapper).exists()).toBe(false)
+    expect(pill(wrapper).exists()).toBe(true)
+    expect(pill(wrapper).attributes('data-state')).toBe('quiet')
+    expect(pill(wrapper).attributes('title')).toBe('Open Cleanup — nothing to reclaim')
     wrapper.unmount()
   })
 
@@ -142,11 +147,10 @@ describe('the single Cleanup footer pill', () => {
     await flushPromises()
     const p = pill(wrapper)
     expect(p.attributes('data-state')).toBe('running')
-    expect(p.text()).toContain('3')
-    expect(p.text()).toContain('12')
+    // Tabs shell S-9: the progress is in the tooltip, the icon is accent.
+    expect(p.attributes('title')).toContain('3')
+    expect(p.attributes('title')).toContain('12')
     expect(p.classes()).toContain('text-accent')
-    // The accent dot, not the green pulse ring: a static 6px dot with a 3px accent-soft halo.
-    expect(p.find('.bg-accent').exists()).toBe(true)
     wrapper.unmount()
   })
 

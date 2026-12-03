@@ -187,13 +187,13 @@ describe('AC-54 — ActivityBell', () => {
   it('its button opens and closes it, and Esc closes it', async () => {
     const w = await mountBell()
     const ui = useUiStore()
-    await w.get('[data-dsqa="topbar-bell"]').trigger('click')
+    await w.get('[data-dsqa="activity-bell"]').trigger('click')
     expect(popover(w).exists()).toBe(true)
     expect(ui.popovers.activity).toBe(true)
     expect(ui.anyPopoverOpen).toBe(true)
-    await w.get('[data-dsqa="topbar-bell"]').trigger('click')
+    await w.get('[data-dsqa="activity-bell"]').trigger('click')
     expect(popover(w).exists()).toBe(false)
-    await w.get('[data-dsqa="topbar-bell"]').trigger('click')
+    await w.get('[data-dsqa="activity-bell"]').trigger('click')
     await esc()
     expect(popover(w).exists()).toBe(false)
     expect(ui.anyPopoverOpen).toBe(false)
@@ -204,7 +204,7 @@ describe('AC-54 — ActivityBell', () => {
     useUiStore().togglePopover('activity')
     await nextTick()
     expect(popover(w).exists()).toBe(true)
-    expect(w.get('[data-dsqa="topbar-bell"]').attributes('aria-expanded')).toBe('true')
+    expect(w.get('[data-dsqa="activity-bell"]').attributes('aria-expanded')).toBe('true')
   })
 
   it('its anchor follows the mount', async () => {

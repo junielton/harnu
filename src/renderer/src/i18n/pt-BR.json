@@ -125,7 +125,8 @@
       "railWorking": "{branch}, agente trabalhando",
       "railFailed": "{branch}, falhou",
       "railNeedsInput": "{branch}, precisa de você",
-      "railCount": "{label}, {count} sessão | {label}, {count} sessões"
+      "railCount": "{label}, {count} sessão | {label}, {count} sessões",
+      "tabCount": "{n} aba aberta aqui | {n} abas abertas aqui"
     }
   },
   "topbar": {
@@ -148,9 +149,6 @@
     "githubPulls": "Pull requests no GitHub",
     "roadmapBoard": "Board do roadmap",
     "prStack": "PR Stack",
-    "providerBadgeTitle": "Rodando em {name} (endpoint custom), não na API da Anthropic",
-    "orchestratorBadge": "Orquestrador",
-    "orchestratorBadgeTitle": "Orquestrador — esta sessão coordena o trabalho neste repo",
     "review": "Revisar esta branch",
     "walks": "Caminhadas"
   },
@@ -2183,7 +2181,16 @@
     "a11yReasonNone": "Esta sessão não enviou telemetria — mostrando o que o transcript guarda",
     "a11yReasonEmpty": "Ainda não chegou telemetria desta sessão",
     "silentHint": "Sem reportar — reinicie a sessão",
-    "a11ySilentHint": "Esta sessão respondeu, mas não enviou telemetria do statusLine. Clique para reiniciá-la; a conversa é mantida."
+    "a11ySilentHint": "Esta sessão respondeu, mas não enviou telemetria do statusLine. Clique para reiniciá-la; a conversa é mantida.",
+    "providerBadgeTitle": "Rodando em {name} (endpoint custom), não na API da Anthropic",
+    "orchestratorBadge": "Orquestrador",
+    "orchestratorBadgeTitle": "Orquestrador — esta sessão coordena o trabalho neste repo",
+    "schedulerRunning": "Agendador: {n} rodando",
+    "cleanupQuiet": "Abrir Limpeza — nada a recuperar",
+    "githubUnavailable": "Orçamento da API do GitHub: ainda desconhecido (gh ausente ou sem login)",
+    "heapWaiting": "Memória: aguardando a primeira leitura — clique para abrir o System Monitor",
+    "usageIcon": "Uso do plano: {detail} — clique para detalhes",
+    "githubExhausted": "Limite da API do GitHub atingido: {n} chamadas restantes, renova em {countdown}"
   },
   "fleet": {
     "title": "Frota",

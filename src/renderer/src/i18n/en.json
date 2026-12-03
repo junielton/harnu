@@ -125,7 +125,8 @@
       "railWorking": "{branch}, agent working",
       "railFailed": "{branch}, failed",
       "railNeedsInput": "{branch}, needs you",
-      "railCount": "{label}, {count} session | {label}, {count} sessions"
+      "railCount": "{label}, {count} session | {label}, {count} sessions",
+      "tabCount": "{n} tab open here | {n} tabs open here"
     }
   },
   "topbar": {
@@ -148,9 +149,6 @@
     "githubPulls": "Pull requests on GitHub",
     "roadmapBoard": "Roadmap board",
     "prStack": "PR Stack",
-    "providerBadgeTitle": "Running on {name} (custom endpoint), not the Anthropic API",
-    "orchestratorBadge": "Orchestrator",
-    "orchestratorBadgeTitle": "Orchestrator — this session coordinates work on this repo",
     "review": "Review this branch",
     "walks": "Walks"
   },
@@ -2183,7 +2181,16 @@
     "a11yReasonNone": "This session has not reported telemetry — showing what its transcript holds",
     "a11yReasonEmpty": "No telemetry has arrived for this session yet",
     "silentHint": "Not reporting — restart session",
-    "a11ySilentHint": "This session answered but sent no statusLine telemetry. Click to restart it; the conversation is kept."
+    "a11ySilentHint": "This session answered but sent no statusLine telemetry. Click to restart it; the conversation is kept.",
+    "providerBadgeTitle": "Running on {name} (custom endpoint), not the Anthropic API",
+    "orchestratorBadge": "Orchestrator",
+    "orchestratorBadgeTitle": "Orchestrator — this session coordinates work on this repo",
+    "schedulerRunning": "Scheduler: {n} running",
+    "cleanupQuiet": "Open Cleanup — nothing to reclaim",
+    "githubUnavailable": "GitHub API budget: not known yet (gh missing or not signed in)",
+    "heapWaiting": "Memory: waiting for the first reading — click to open System Monitor",
+    "usageIcon": "Plan usage: {detail} — click for details",
+    "githubExhausted": "GitHub API limit reached: {n} calls left, resets in {countdown}"
   },
   "fleet": {
     "title": "Fleet",

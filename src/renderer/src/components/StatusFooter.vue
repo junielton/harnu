@@ -31,12 +31,13 @@ export function shouldBumpImagePill(args: {
 /**
  * Footer / status bar (design.md §6 — Footer / status bar).
  *
- * Full-width bottom bar. LEFT = the active session's telemetry (model · context
- * · branch · effort · cost · lines + near-/compact), RIGHT = the fleet summary
- * (5h/7d rate-limit + cost · tabs). Presentational only: reads the existing
- * `usage` + `sessions` stores — no IPC, no token cost. Reactive on BOTH session
- * switch (`selectedId`) and live telemetry pushes (the store reassigns the map).
- * The fleet popover is added in a follow-up step.
+ * Full-width bottom bar. LEFT = the focused session (tabs shell S-9: `sessions.selectedSession`, the session tab
+ * focused last in the folder on screen, also while a file, a terminal, a browser or a view has the focus): its
+ * telemetry (model · context · branch · effort · cost · lines + near-/compact), the orchestrator and provider badges
+ * beside the model, the restart notice, pasted images and links. RIGHT = icons with tooltips in the spec's order
+ * (pinned by tests/status-footer-focus.test.ts): Fleet, Claude status, memory, Scheduler, Cleanup, GitHub, Usage, the Activity bell in the
+ * corner. Every right-hand icon is always rendered, so none appears later and moves its neighbours; the left side
+ * shrinks and never pushes them. Presentational only: reads the existing stores — no IPC, no token cost.
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
 import { useNativeOverlay } from '../composables/useNativeOverlay'
@@ -55,7 +56,10 @@ import {
   Recycle,
   Clock,
   RotateCw,
-  Layers
+  Layers,
+  ChartColumn,
+  Crown,
+  Server
 } from 'lucide-vue-next'
 import { useUsageStore } from '../stores/usage'
 import { useSessionsStore } from '../stores/sessions'
@@ -78,6 +82,8 @@ import ImageLightbox from './ImageLightbox.vue'
 import HeapGauge from './HeapGauge.vue'
 import GithubBudgetPill from './GithubBudgetPill.vue'
 import FleetPanel from './FleetPanel.vue'
+import ActivityBell from './ActivityBell.vue'
+import { useSessionProviderName } from '../lib/session-provider'
 import {
   FLEET_LIST_STATES,
   fleetCounts,
@@ -133,7 +139,7 @@ onMounted(() => {
   statuslineHeal.init()
 })
 
-/** The single Cleanup pill's content; null hides it (nothing to reclaim, nothing running or failed). */
+/** The single Cleanup pill's content; null when there is nothing to reclaim, nothing running and nothing failed. */
 const cleanupPill = computed(() => {
   const pill = gc.pill
   if (pill.kind === 'running') {
@@ -179,6 +185,20 @@ watch(
   }
 )
 const schedulerRunningCount = computed(() => scheduler.runningIds.length)
+/** The Cleanup icon's tooltip and colour (tabs shell S-9: an icon, always there). */
+const cleanupLabel = computed(() => cleanupPill.value?.aria ?? t('footer.cleanupQuiet'))
+const cleanupToneClass = computed(() => {
+  if (ui.cleanupOpen) return 'bg-surface-2 text-accent'
+  const kind = cleanupPill.value?.kind
+  if (kind === 'running') return 'text-accent'
+  if (kind === 'attention') return 'text-warning'
+  return 'text-text-3 hover:text-text'
+})
+const schedulerLabel = computed(() =>
+  schedulerRunningCount.value > 0
+    ? t('footer.schedulerRunning', { n: schedulerRunningCount.value })
+    : t('scheduler.footerPill')
+)
 
 // Tick once a minute so the fleet-chip countdowns stay live-ish — same
 // granularity UsagePanel's "resets in X" lines use, no second timer. Declared before the
@@ -251,6 +271,13 @@ const fallbackLabel = computed(
     (sess.value && sessionTitle(sess.value, sessions.allSessions, t)) || t('session.newPlaceholder')
 )
 
+// Orchestrator and provider badges (tabs shell S-9, from the Topbar): beside the model, only when they apply.
+const isOrchestrator = computed<boolean>(() => {
+  const id = sess.value?.sessionId
+  return id ? sessions.isSessionOrchestratorOn(id) : false
+})
+const providerName = useSessionProviderName(() => sess.value)
+
 const ICONS: Partial<Record<FooterChipKey, Component>> = {
   model: Cpu,
   context: Gauge,
@@ -295,7 +322,6 @@ function chipAriaBase(chip: FooterChip): string {
 }
 
 // ── Fleet (right) ──────────────────────────────────────────────────────────
-const fleetVisible = computed(() => usage.status !== 'unavailable')
 const fleet = computed(() => usage.fleetSummary)
 const rl = computed(() => usage.rateLimits)
 const fiveHourPct = computed(() => rl.value?.fiveHour?.usedPercent ?? null)
@@ -321,6 +347,18 @@ const sevenDayAria = computed(() =>
     ? windowAria(t('footer.sevenDay'), sevenDayPct.value, sevenDayCountdown.value)
     : ''
 )
+/** The Usage icon's tooltip: the two windows and the cost in words, else that it opens the details. */
+const usageLabel = computed(() => {
+  const parts = [fiveHourAria.value, sevenDayAria.value].filter(Boolean)
+  if (fleetCost.value) parts.push(fleetCost.value)
+  return parts.length ? t('footer.usageIcon', { detail: parts.join(' · ') }) : t('footer.a11yFleet')
+})
+/** The Usage icon turns accent, then red, near a window's ceiling (the 80/95 breakpoints of `footerPctClass`). */
+const usageToneClass = computed(() => {
+  const pct = Math.max(fiveHourPct.value ?? 0, sevenDayPct.value ?? 0)
+  const tone = footerPctClass(pct)
+  return tone === 'text-text-2' ? 'text-text-3 hover:text-text' : tone
+})
 const fleetCost = computed(() =>
   fleet.value
     ? t('usage.fleetCost', {
@@ -343,7 +381,8 @@ useNativeOverlay('footer-fleet-popover', fleetPopoverEl)
 const fleetRef = ref<HTMLElement | null>(null)
 onClickOutside(fleetRef, () => ui.closePopover('usagePanel'))
 onKeyStroke('Escape', () => ui.closePopover('usagePanel'))
-watch(fleetVisible, (v) => ui.setPopoverAnchor('usagePanel', v), { immediate: true })
+// The Usage icon is always there (tabs shell S-9); with no figures its popover says so.
+ui.setPopoverAnchor('usagePanel', true)
 
 // ── Fleet icon (design.md §6 "Fleet icon and panel") ─────────────────────────
 // No number: the colour of the first state of the fixed order that has a session, and the counts in
@@ -538,142 +577,171 @@ function openFullDashboard(): void {
 
 <template>
   <footer
-    class="flex h-6 shrink-0 items-center gap-3 border-t border-border bg-surface px-3 text-[11px] text-text-2"
+    class="flex h-6 shrink-0 items-center gap-3 border-t border-border bg-sidebar pl-2.5 pr-1.5 text-[11px] text-text-2"
   >
-    <!-- Left: active session -->
-    <template v-if="chips.length">
-      <span
-        v-for="chip in chips"
-        :key="chip.key"
-        class="flex items-center gap-1 whitespace-nowrap"
-        :class="[chipClass(chip.key), MONO[chip.key] ? 'font-mono' : '']"
-        :aria-label="chipAria(chip)"
-        :title="chipAria(chip)"
-      >
-        <component
-          :is="ICONS[chip.key]"
-          v-if="ICONS[chip.key]"
-          :size="12"
-          :stroke-width="1.6"
-          class="shrink-0"
-        />
+    <!-- Left: the focused session. It shrinks (the chips clip) and never pushes the icons on the right. -->
+    <div data-footer-left class="flex min-w-0 flex-1 items-center gap-3">
+      <div class="flex min-w-0 items-center gap-3 overflow-hidden">
+        <template v-if="chips.length">
+          <template v-for="chip in chips" :key="chip.key">
+            <span
+              class="flex shrink-0 items-center gap-1 whitespace-nowrap"
+              :class="[chipClass(chip.key), MONO[chip.key] ? 'font-mono' : '']"
+              :aria-label="chipAria(chip)"
+              :title="chipAria(chip)"
+            >
+              <component
+                :is="ICONS[chip.key]"
+                v-if="ICONS[chip.key]"
+                :size="12"
+                :stroke-width="1.6"
+                class="shrink-0"
+              />
+              <span
+                :class="
+                  chip.key === 'cost' || chip.key === 'context' || chip.key === 'lines'
+                    ? 'tabular-nums'
+                    : ''
+                "
+                >{{ chip.value }}</span
+              >
+            </span>
+            <!-- Tabs shell S-9: the orchestrator and provider badges, beside the model, only when they apply -->
+            <template v-if="chip.key === 'model'">
+              <span
+                v-if="isOrchestrator"
+                data-footer-badge="orchestrator"
+                class="flex h-4 shrink-0 items-center gap-1 whitespace-nowrap rounded-sm border border-accent px-1.5 text-accent"
+                :title="t('footer.orchestratorBadgeTitle')"
+                :aria-label="t('footer.orchestratorBadgeTitle')"
+              >
+                <Crown :size="10" :stroke-width="1.8" class="shrink-0" />
+                {{ t('footer.orchestratorBadge') }}
+              </span>
+              <span
+                v-if="providerName"
+                data-footer-badge="provider"
+                class="flex h-4 min-w-0 shrink items-center gap-1 whitespace-nowrap rounded-sm border border-warning px-1.5 text-warning"
+                :title="t('footer.providerBadgeTitle', { name: providerName })"
+                :aria-label="t('footer.providerBadgeTitle', { name: providerName })"
+              >
+                <Server :size="10" :stroke-width="1.8" class="shrink-0" />
+                <span class="truncate">{{ providerName }}</span>
+              </span>
+            </template>
+          </template>
+          <span
+            v-if="warnReason"
+            class="flex shrink-0 items-center gap-1 whitespace-nowrap"
+            :class="warnReason === 'pct' ? 'text-red' : 'text-accent'"
+            :aria-label="warnAria"
+            :title="warnAria"
+          >
+            <TriangleAlert :size="12" :stroke-width="1.6" class="shrink-0" />
+            <span>{{ warnLabel }}</span>
+          </span>
+        </template>
+        <span v-else-if="sessions.selectedId" class="truncate text-text-4">{{
+          fallbackLabel
+        }}</span>
+        <span v-else class="truncate text-text-4">{{ t('footer.noSession') }}</span>
+        <!-- BUG-196: why the chips are dimmed or absent (design.md §6 — Last-known state) -->
         <span
-          :class="
-            chip.key === 'cost' || chip.key === 'context' || chip.key === 'lines'
-              ? 'tabular-nums'
-              : ''
-          "
-          >{{ chip.value }}</span
+          v-if="reason"
+          class="shrink-0 whitespace-nowrap text-text-4"
+          data-testid="footer-telemetry-reason"
+          :aria-label="reason.aria"
+          :title="reason.aria"
+          >{{ reason.label }}</span
         >
-      </span>
-      <span
-        v-if="warnReason"
-        class="flex items-center gap-1 whitespace-nowrap"
-        :class="warnReason === 'pct' ? 'text-red' : 'text-accent'"
-        :aria-label="warnAria"
-        :title="warnAria"
-      >
-        <TriangleAlert :size="12" :stroke-width="1.6" class="shrink-0" />
-        <span>{{ warnLabel }}</span>
-      </span>
-    </template>
-    <span v-else-if="sessions.selectedId" class="truncate text-text-4">{{ fallbackLabel }}</span>
-    <span v-else class="text-text-4">{{ t('footer.noSession') }}</span>
-    <!-- BUG-196: why the chips are dimmed or absent (design.md §6 — Last-known state) -->
-    <span
-      v-if="reason"
-      class="whitespace-nowrap text-text-4"
-      data-testid="footer-telemetry-reason"
-      :aria-label="reason.aria"
-      :title="reason.aria"
-      >{{ reason.label }}</span
-    >
-    <!-- BUG-196: a live session that answered but sent no telemetry — restart it -->
-    <button
-      v-if="silent"
-      type="button"
-      data-testid="footer-silent-hint"
-      class="flex items-center gap-1 whitespace-nowrap rounded-sm px-1.5 text-warning transition-colors hover:bg-surface-2"
-      :aria-label="t('footer.a11ySilentHint')"
-      :title="t('footer.a11ySilentHint')"
-      @click="restartSilentSession"
-    >
-      <RotateCw :size="12" :stroke-width="1.6" class="shrink-0" />
-      <span>{{ t('footer.silentHint') }}</span>
-    </button>
-
-    <!-- Pasted-images pill (hide-when-zero) — left of the ml-auto cluster -->
-    <div v-if="imageCount > 0" ref="imagesRef" class="relative">
-      <button
-        type="button"
-        class="flex items-center gap-1 rounded border px-1 transition-colors"
-        :class="[
-          imagesPopoverOpen
-            ? 'border-accent-line bg-accent-soft text-accent'
-            : 'border-border bg-surface-2 text-text-2 hover:border-border-2 hover:text-text',
-          pillBump ? 'anim-pill-bump' : ''
-        ]"
-        :aria-label="t('images.pillAria', { count: imageCount })"
-        :title="
-          keybindings.withChord(t('images.pillAria', { count: imageCount }), 'view.pastedImages')
-        "
-        :aria-expanded="imagesPopoverOpen"
-        @click="ui.togglePopover('pastedImages')"
-      >
-        <Image :size="12" :stroke-width="1.6" class="shrink-0" />
-        <span class="tabular-nums">{{ imageCount }}</span>
-      </button>
-      <div
-        v-if="imagesPopoverOpen"
-        ref="imagesPopoverEl"
-        class="anim-fade-in-scale absolute bottom-full left-0 z-50 mb-1.5 w-[320px] rounded-lg border border-border-2 bg-surface-2 shadow-pop"
-      >
-        <FooterImagePopover
-          :entries="imageEntries"
-          :uuid="imagesUuid ?? ''"
-          :folder-alias="imageFolderAlias"
-          :count="imageCount"
-          :can-reattach="canReattach"
-          @open-lightbox="ui.openImageLightbox($event)"
-        />
       </div>
-    </div>
-
-    <!-- Links pill (hide-when-zero) — immediately right of the images pill -->
-    <div v-if="linkCount > 0" ref="linksRef" class="relative">
+      <!-- BUG-196: a live session that answered but sent no telemetry — restart it -->
       <button
+        v-if="silent"
         type="button"
-        class="flex items-center gap-1 rounded border px-1 transition-colors"
-        :class="
-          linksPopoverOpen
-            ? 'border-accent-line bg-accent-soft text-accent'
-            : 'border-border bg-surface-2 text-text-2 hover:border-border-2 hover:text-text'
-        "
-        :aria-label="t('links.pillAria', { count: linkCount })"
-        :title="t('links.pillAria', { count: linkCount })"
-        :aria-expanded="linksPopoverOpen"
-        data-testid="footer-links-pill"
-        @click="ui.togglePopover('links')"
+        data-testid="footer-silent-hint"
+        class="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-sm px-1.5 text-warning transition-colors hover:bg-surface-2"
+        :aria-label="t('footer.a11ySilentHint')"
+        :title="t('footer.a11ySilentHint')"
+        @click="restartSilentSession"
       >
-        <Link :size="12" :stroke-width="1.6" class="shrink-0" />
-        <span class="tabular-nums">{{ linkCount }}</span>
+        <RotateCw :size="12" :stroke-width="1.6" class="shrink-0" />
+        <span>{{ t('footer.silentHint') }}</span>
       </button>
-      <div
-        v-if="linksPopoverOpen"
-        ref="linksPopoverEl"
-        class="anim-fade-in-scale absolute bottom-full left-0 z-50 mb-1.5 w-[400px] rounded-lg border border-border-2 bg-surface-2 shadow-pop"
-      >
-        <FooterLinksPopover
-          v-model:scope="linksScope"
-          :entries="linkEntries"
-          :groups="linkFolderGroups"
-          :folder-alias="imageFolderAlias"
-          :count="linkCount"
-          :folder-count="linkFolderCount"
-          :uuid="imagesUuid ?? ''"
-          :can-reference="canReattach"
-          @referenced="ui.closePopover('links')"
-        />
+
+      <!-- Pasted-images pill (hide-when-zero) -->
+      <div v-if="imageCount > 0" ref="imagesRef" class="relative shrink-0">
+        <button
+          type="button"
+          class="flex items-center gap-1 rounded border px-1 transition-colors"
+          :class="[
+            imagesPopoverOpen
+              ? 'border-accent-line bg-accent-soft text-accent'
+              : 'border-border bg-surface-2 text-text-2 hover:border-border-2 hover:text-text',
+            pillBump ? 'anim-pill-bump' : ''
+          ]"
+          :aria-label="t('images.pillAria', { count: imageCount })"
+          :title="
+            keybindings.withChord(t('images.pillAria', { count: imageCount }), 'view.pastedImages')
+          "
+          :aria-expanded="imagesPopoverOpen"
+          @click="ui.togglePopover('pastedImages')"
+        >
+          <Image :size="12" :stroke-width="1.6" class="shrink-0" />
+          <span class="tabular-nums">{{ imageCount }}</span>
+        </button>
+        <div
+          v-if="imagesPopoverOpen"
+          ref="imagesPopoverEl"
+          class="anim-fade-in-scale absolute bottom-full left-0 z-50 mb-1.5 w-[320px] rounded-lg border border-border-2 bg-surface-2 shadow-pop"
+        >
+          <FooterImagePopover
+            :entries="imageEntries"
+            :uuid="imagesUuid ?? ''"
+            :folder-alias="imageFolderAlias"
+            :count="imageCount"
+            :can-reattach="canReattach"
+            @open-lightbox="ui.openImageLightbox($event)"
+          />
+        </div>
+      </div>
+
+      <!-- Links pill (hide-when-zero) — immediately right of the images pill -->
+      <div v-if="linkCount > 0" ref="linksRef" class="relative shrink-0">
+        <button
+          type="button"
+          class="flex items-center gap-1 rounded border px-1 transition-colors"
+          :class="
+            linksPopoverOpen
+              ? 'border-accent-line bg-accent-soft text-accent'
+              : 'border-border bg-surface-2 text-text-2 hover:border-border-2 hover:text-text'
+          "
+          :aria-label="t('links.pillAria', { count: linkCount })"
+          :title="t('links.pillAria', { count: linkCount })"
+          :aria-expanded="linksPopoverOpen"
+          data-testid="footer-links-pill"
+          @click="ui.togglePopover('links')"
+        >
+          <Link :size="12" :stroke-width="1.6" class="shrink-0" />
+          <span class="tabular-nums">{{ linkCount }}</span>
+        </button>
+        <div
+          v-if="linksPopoverOpen"
+          ref="linksPopoverEl"
+          class="anim-fade-in-scale absolute bottom-full left-0 z-50 mb-1.5 w-[400px] rounded-lg border border-border-2 bg-surface-2 shadow-pop"
+        >
+          <FooterLinksPopover
+            v-model:scope="linksScope"
+            :entries="linkEntries"
+            :groups="linkFolderGroups"
+            :folder-alias="imageFolderAlias"
+            :count="linkCount"
+            :folder-count="linkFolderCount"
+            :uuid="imagesUuid ?? ''"
+            :can-reference="canReattach"
+            @referenced="ui.closePopover('links')"
+          />
+        </div>
       </div>
     </div>
 
@@ -690,12 +758,14 @@ function openFullDashboard(): void {
       @reattached="closeImageFlow"
     />
 
-    <!-- Right cluster: service-status dot + fleet summary -->
-    <div class="ml-auto flex items-center gap-3">
+    <!-- Right: icons with tooltips in the spec's order (tests/status-footer-focus.test.ts), the Activity bell in the corner. Each is
+         a 24×20 button, always there; its state is its colour, its words are its tooltip. -->
+    <div class="ml-auto flex shrink-0 items-center gap-0.5">
       <!-- Fleet icon — opens the floating Fleet panel; the session count it replaced is gone -->
       <button
         type="button"
         data-fleet-icon
+        data-footer-item="fleet"
         data-dsqa-part="fleet-entry"
         class="grid h-5 w-6 shrink-0 place-items-center rounded-sm transition-colors hover:bg-surface-2"
         :class="[fleetIconClass, ui.fleetPanelOpen ? 'bg-surface-2' : '']"
@@ -708,11 +778,12 @@ function openFullDashboard(): void {
       </button>
       <FleetPanel v-if="ui.fleetPanelOpen" />
 
-      <!-- Claude service status — always visible health dot + panel popover -->
-      <div ref="statusRef" class="relative">
+      <!-- Claude service status — the health dot is the icon; click opens its panel -->
+      <div ref="statusRef" class="relative" data-footer-item="claude-status">
         <button
           type="button"
-          class="flex items-center rounded text-text-2 transition-colors hover:text-text"
+          class="grid h-5 w-6 shrink-0 place-items-center rounded-sm transition-colors hover:bg-surface-2"
+          :class="statusOpen ? 'bg-surface-2' : ''"
           :aria-label="t('claudeStatus.a11yDot', { status: statusLabel })"
           :title="
             keybindings.withChord(
@@ -738,132 +809,63 @@ function openFullDashboard(): void {
         </div>
       </div>
 
-      <!-- Heap gauge (T127 S3) — the always-on early-warning signal, grafted
-           into the fleet pill; opens the System Monitor takeover on click -->
+      <!-- Memory gauge (T127 S3) — the heap status is its colour; opens the System Monitor -->
       <HeapGauge />
 
-      <!-- GitHub budget pill (T611) — calls left in the tighter gh bucket, left of the Cleanup
-           pill. Owns its popover; hidden while the budget is unavailable. -->
-      <GithubBudgetPill />
-
-      <!-- Cleanup pill (T443) — ONE pill for Workspace GC, replacing the old Cleanup and
-           Containers pills. Idle shows what is reclaimable, running mirrors the hero's progress
-           chip, attention counts the items that need the operator. Hidden when there is nothing
-           to reclaim, nothing running and nothing failed. -->
+      <!-- Scheduler (T295) — green while a tick is in flight; opens the Scheduler -->
       <button
-        v-if="cleanupPill"
+        type="button"
+        data-dsqa="scheduler-footer-pill"
+        data-footer-item="scheduler"
+        class="grid h-5 w-6 shrink-0 place-items-center rounded-sm transition-colors hover:bg-surface-2"
+        :class="[
+          schedulerRunningCount > 0 ? 'text-green' : 'text-text-3 hover:text-text',
+          ui.schedulerOpen ? 'bg-surface-2' : ''
+        ]"
+        :aria-label="schedulerLabel"
+        :title="keybindings.withChord(schedulerLabel, 'view.scheduler')"
+        :aria-pressed="ui.schedulerOpen"
+        @click="ui.toggleScheduler()"
+      >
+        <Clock :size="13" :stroke-width="1.7" />
+      </button>
+
+      <!-- Cleanup (T443) — ONE icon for Workspace GC: accent while cleaning, amber when items need review; the
+           reclaimable size, the progress or the count are in its tooltip -->
+      <button
         type="button"
         data-dsqa="cleanup-footer-pill"
-        :data-state="cleanupPill.kind"
-        class="flex h-5 items-center gap-1.5 whitespace-nowrap rounded-sm px-1.5 text-[11px] transition-colors"
-        :class="
-          ui.cleanupOpen
-            ? 'text-accent'
-            : cleanupPill.kind === 'running'
-              ? 'text-accent'
-              : cleanupPill.kind === 'attention'
-                ? 'text-warning'
-                : 'text-text-2 hover:bg-surface-2 hover:text-text'
-        "
-        :aria-label="cleanupPill.aria"
-        :title="keybindings.withChord(cleanupPill.aria, 'view.cleanup')"
+        data-footer-item="cleanup"
+        :data-state="cleanupPill?.kind ?? 'quiet'"
+        class="grid h-5 w-6 shrink-0 place-items-center rounded-sm transition-colors hover:bg-surface-2"
+        :class="cleanupToneClass"
+        :aria-label="cleanupLabel"
+        :title="keybindings.withChord(cleanupLabel, 'view.cleanup')"
         :aria-pressed="ui.cleanupOpen"
         @click="ui.toggleCleanup()"
       >
-        <Recycle :size="12" :stroke-width="1.6" class="shrink-0" />
-        <span
-          v-if="cleanupPill.kind === 'running'"
-          class="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-accent"
-          style="box-shadow: 0 0 0 3px var(--color-accent-soft)"
-          aria-hidden="true"
-        />
-        <span class="tabular-nums">{{ cleanupPill.text }}</span>
+        <Recycle :size="13" :stroke-width="1.7" />
       </button>
       <span class="sr-only" aria-live="polite" data-testid="cleanup-footer-live">{{
         cleanupAnnouncement
       }}</span>
 
-      <!-- Scheduler pill (T295, design.md "Scheduler footer pill") — always visible
-           (no hide-when-zero): quiet with a Clock glyph when nothing is running, a
-           pulsing green dot + live count when a tick is in flight. -->
-      <button
-        type="button"
-        data-dsqa="scheduler-footer-pill"
-        class="flex h-5 items-center gap-1.5 whitespace-nowrap rounded-sm px-1.5 text-[11px] transition-colors hover:bg-surface-2"
-        :class="schedulerRunningCount > 0 ? 'text-green' : 'text-text-4 hover:text-text-2'"
-        :aria-label="
-          schedulerRunningCount > 0
-            ? t('scheduler.footerRunning', { n: schedulerRunningCount })
-            : t('scheduler.footerPill')
-        "
-        :title="
-          keybindings.withChord(
-            schedulerRunningCount > 0
-              ? t('scheduler.footerRunning', { n: schedulerRunningCount })
-              : t('scheduler.footerPill'),
-            'view.scheduler'
-          )
-        "
-        :aria-pressed="ui.schedulerOpen"
-        @click="ui.toggleScheduler()"
-      >
-        <template v-if="schedulerRunningCount > 0">
-          <span
-            class="anim-pulse-dot shrink-0 rounded-full bg-green"
-            style="width: 7px; height: 7px; --pulse-from: 0.47"
-          />
-          <span class="tabular-nums">{{
-            t('scheduler.footerRunning', { n: schedulerRunningCount })
-          }}</span>
-        </template>
-        <template v-else>
-          <Clock :size="12" :stroke-width="1.6" class="shrink-0" />
-          <span>{{ t('scheduler.footerPill') }}</span>
-        </template>
-      </button>
+      <!-- GitHub budget (T611) — owns its popover -->
+      <GithubBudgetPill />
 
-      <!-- Fleet summary (click → full meters popover) -->
-      <div v-if="fleetVisible" ref="fleetRef" class="relative">
+      <!-- Usage — the plan windows and the cost in the tooltip; click opens the meters -->
+      <div ref="fleetRef" class="relative" data-footer-item="usage">
         <button
           type="button"
-          class="flex items-center gap-2 whitespace-nowrap rounded text-text-2 transition-colors hover:text-text"
-          :aria-label="t('footer.a11yFleet')"
+          data-dsqa="usage-footer-icon"
+          class="grid h-5 w-6 shrink-0 place-items-center rounded-sm transition-colors hover:bg-surface-2"
+          :class="[usageToneClass, popoverOpen ? 'bg-surface-2' : '']"
+          :aria-label="usageLabel"
+          :title="usageLabel"
           :aria-expanded="popoverOpen"
           @click="ui.togglePopover('usagePanel')"
         >
-          <span
-            v-if="fiveHourPct != null"
-            class="flex items-center gap-1"
-            :aria-label="fiveHourAria"
-            :title="fiveHourAria"
-          >
-            <span class="flex items-center"
-              ><span class="text-text-3">{{ t('footer.fiveHour') }}</span
-              ><span v-if="fiveHourCountdown" class="text-text-2 tabular-nums">{{
-                t('footer.windowCountdown', { time: fiveHourCountdown })
-              }}</span></span
-            >
-            <span class="tabular-nums" :class="footerPctClass(fiveHourPct)"
-              >{{ Math.round(fiveHourPct) }}%</span
-            >
-          </span>
-          <span
-            v-if="sevenDayPct != null"
-            class="flex items-center gap-1"
-            :aria-label="sevenDayAria"
-            :title="sevenDayAria"
-          >
-            <span class="flex items-center"
-              ><span class="text-text-3">{{ t('footer.sevenDay') }}</span
-              ><span v-if="sevenDayCountdown" class="text-text-2 tabular-nums">{{
-                t('footer.windowCountdown', { time: sevenDayCountdown })
-              }}</span></span
-            >
-            <span class="tabular-nums" :class="footerPctClass(sevenDayPct)"
-              >{{ Math.round(sevenDayPct) }}%</span
-            >
-          </span>
-          <span v-if="fleetCost" class="tabular-nums">{{ fleetCost }}</span>
+          <ChartColumn :size="13" :stroke-width="1.7" />
         </button>
         <div
           v-if="popoverOpen"
@@ -881,6 +883,9 @@ function openFullDashboard(): void {
           </button>
         </div>
       </div>
+
+      <!-- Activity bell (T152) — the right corner (tabs shell S-9, from the Topbar) -->
+      <ActivityBell />
     </div>
   </footer>
 </template>
