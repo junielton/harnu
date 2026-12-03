@@ -138,6 +138,23 @@ watch(
   (covered) => setHostCovered(props.hostId, covered)
 )
 
+// A host whose id changes (a reused component) moves its registration with it, or `showInHost` under the new id finds
+// nothing and the old id keeps the terminal it had.
+watch(
+  () => props.hostId,
+  async (id, prev) => {
+    unregisterHost(prev)
+    if (!termEl.value) return
+    registerHost(id, termEl.value, {
+      focusRegionId: id,
+      primary: isPrimary.value,
+      covered: props.covered
+    })
+    if (shownId.value) await ensureReadopted()
+    await showInHost(id, shownId.value)
+  }
+)
+
 watch(isPrimary, (primary) => setHostPrimary(props.hostId, primary))
 
 watch(

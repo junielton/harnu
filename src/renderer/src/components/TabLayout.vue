@@ -95,6 +95,7 @@ function onDividerReset(): void {
   </div>
   <TabGroup
     v-else-if="current.type === 'group'"
+    :key="current.groupId"
     :folder="folder"
     :group-id="current.groupId"
     :covered="!!covered || (maximizedId !== null && maximizedId !== current.groupId)"
