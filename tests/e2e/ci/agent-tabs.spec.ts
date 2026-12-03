@@ -235,7 +235,23 @@ async function agentDrivesBrowsers(dir: string): Promise<void> {
     })
     await mcp.call('browser_navigate', { paneId: first, action: 'reload', waitUntil: 'load' })
     // The pane the agent just drove: still read without taking the keyboard.
-    await mcp.call('browser_snapshot', { paneId: first })
+    const after = await mcp.call('browser_snapshot', { paneId: first })
+    // Input is ready after a reload: the input verbs work without the operator's keyboard.
+    const box = /textbox[^\n]*\[ref=(s\d+e\d+)\]/.exec(String(after.text ?? ''))?.[1]
+    expect(box, 'the reloaded page has its text box').toBeTruthy()
+    for (const [verb, args] of [
+      ['browser_click', { ref: box }],
+      ['browser_type', { ref: box, text: 'q' }],
+      ['browser_press', { ref: box, keys: ['End'] }]
+    ] as const) {
+      const ack = await mcp.send(verb, { paneId: first, ...args })
+      expect(ack.isError, `${verb} refused: ${ack.text}`).toBe(false)
+    }
+    const typedInPage = await mcp.call('browser_eval', {
+      paneId: first,
+      expression: 'document.getElementById("i").value'
+    })
+    expect(typedInPage.value).toBe('q')
     const shot = await mcp.send('browser_screenshot', { paneId: first })
     expect(shot.isError, `browser_screenshot refused: ${shot.text}`).toBe(false)
     await mcp.call('browser_eval', { paneId: first, expression: 'window.focus(); 1' })
