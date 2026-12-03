@@ -42,7 +42,7 @@ import { closeOtherTabsOf, closeTabOf, focusTabOf, splitTabOf } from '../lib/tab
  * Behaviors:
  *  - Esc closes
  *  - outside `mousedown` closes
- *  - any `wheel` event closes (mirrors native macOS context menus)
+ *  - a `wheel` outside the menu closes it; over the menu it scrolls the menu
  *  - arrow keys move focus between items (skipping the separator)
  *  - Enter activates the focused item
  *  - left/top are re-clamped against the menu's *measured* bounding rect
@@ -517,8 +517,8 @@ function onWindowKeydown(e: KeyboardEvent): void {
 }
 
 /**
- * Any wheel event dismisses the menu — both inside and outside, matching
- * native macOS context menu behavior (see finding 08 §5 / §10).
+ * A wheel outside the menu dismisses it, like a native context menu (see
+ * finding 08 §5 / §10); a wheel over it scrolls a menu taller than the window.
  */
 function onWindowWheel(e: WheelEvent): void {
   if (!menuState.value.open) return
