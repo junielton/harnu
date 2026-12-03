@@ -9962,7 +9962,8 @@ text-accent-ink`) and **Deny** (bordered `border-border-2 text-text-2`) sit unde
   decided on 2026-12-02 that a session that stopped matters more than anything else on screen (R-11).
   It never opens for the sessions already urgent at startup (they colour the icon only; the first load
   and 10 s after it are a baseline), for a blip under 1 s, or twice for one urgency: a session that
-  turns urgent again within 5 minutes of its last urgency is the same one. Opening by itself never
+  turns urgent again within 5 minutes of its last urgency is the same one, unless the operator saw it
+  calm in between (visible in a focused window), which ends that urgency. Opening by itself never
   takes the focus. Its `x`, the icon, Esc while the focus is inside it (the filter first), a click on a
   card or row and a click on a browser page it covers close it; a click elsewhere does not. Closed, it
   stays closed until another urgency arrives; one that opened by itself also closes when nothing urgent

@@ -25,6 +25,7 @@ export const ARRIVAL_HOLD_MS = 1_000
  * How long a known urgency that stopped is still remembered. Back inside this window it is the same
  * episode and never opens the panel twice; after it, a return is a new arrival. 5 minutes, as in
  * `mission-cue.ts`: longer than the 3-minute stuck cycle of a session that prints a line now and then.
+ * Seeing the session calm (visible in a focused window) ends the episode at once.
  */
 export const FLAP_GRACE_MS = 5 * 60_000
 
@@ -104,6 +105,8 @@ export function stepArrival(memory: ArrivalMemory, input: ArrivalInput): Arrival
   }
   for (const [id, prev] of memory.sessions) {
     if (input.urgent.has(id) || !prev.known) continue // a pending blip is forgotten at once
+    // Seen calm (visible in a focused window): that urgency is over, so its next one is a new arrival.
+    if (input.quiet.has(id)) continue
     const leftAt = prev.leftAt ?? now
     if (now - leftAt < FLAP_GRACE_MS) sessions.set(id, { ...prev, leftAt })
   }
