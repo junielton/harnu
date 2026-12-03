@@ -66,6 +66,15 @@ export const useTabsStore = defineStore('tabs', () => {
     return [...(recentGroups[folder] ?? [])]
   }
 
+  /**
+   * How many tabs a folder's layout holds (tabs shell S-9, the sidebar's tab count). Zero for a folder not loaded yet:
+   * the sidebar loads the layout of each checkout it lists.
+   */
+  function tabCountOf(folder: string): number {
+    const layout = layouts.value[folder]
+    return layout ? Object.keys(layout.tabs).length : 0
+  }
+
   /** A folder's layout as last known; an empty one when the folder has none yet (not stored until it changes). */
   function layoutOf(folder: string): TabLayout {
     return layouts.value[folder] ?? createLayout()
@@ -207,6 +216,7 @@ export const useTabsStore = defineStore('tabs', () => {
   return {
     layouts,
     layoutOf,
+    tabCountOf,
     load,
     update,
     importHelperPanes,
