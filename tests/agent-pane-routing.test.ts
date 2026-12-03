@@ -7,6 +7,7 @@ import { buildDispatchActions } from '../src/renderer/src/stores/command-dispatc
 import { useTabsStore } from '../src/renderer/src/stores/tabs'
 import { installPaneTabSync, unseenAgentTabs } from '../src/renderer/src/lib/pane-tab-sync'
 import { paneTabRecordApi, settlePaneTabs } from './helpers/pane-tab-record'
+import { focusGroup, splitGroup } from '../src/renderer/src/lib/tab-layout'
 
 /**
  * 2026-07-13 agent-pane-routing design — the two root causes pinned together:
@@ -394,5 +395,142 @@ describe('agent-pane-routing — coalesced OS alert', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+/* ---- Tabs shell S-7: where an agent's tab goes (spec "Opened by an agent", D-2) ------------------------------- */
+
+describe('agent-pane-routing — tabs shell S-7', () => {
+  const A = '/repo/a'
+
+  function onScreen(): ReturnType<typeof useSessionsStore> {
+    const sessions = useSessionsStore()
+    sessions.folders = [makeFolder({ path: A, sessions: [makeSession({ sessionId: 's-a' })] })]
+    sessions.select('s-a')
+    return sessions
+  }
+
+  /** What every group shows, and which group is active: what an agent must never change. */
+  function view(tabs: ReturnType<typeof useTabsStore>, folder: string): string {
+    const l = tabs.layoutOf(folder)
+    return JSON.stringify({
+      active: l.activeGroupId,
+      shows: Object.fromEntries(Object.values(l.groups).map((g) => [g.id, g.activeTabId]))
+    })
+  }
+
+  function groupOfTab(tabs: ReturnType<typeof useTabsStore>, folder: string, id: string): string {
+    return Object.values(tabs.layoutOf(folder).groups).find((g) => g.tabOrder.includes(id))!.id
+  }
+
+  it('agent tabs never cover or take the focus', async () => {
+    const tabs = withPaneTabs()
+    onScreen()
+    const helpers = useHelpersStore()
+    const actions = buildDispatchActions()
+
+    // The operator types in a terminal: the only group shows it, and the keyboard is in it.
+    const mine = helpers.addShellHelper(A, A)
+    await settlePaneTabs()
+    const typing = document.createElement('textarea')
+    document.body.appendChild(typing)
+    typing.focus()
+    const g1 = groupOfTab(tabs, A, mine)
+
+    // With a single group, the first agent tab opens a second group on the right and shows it there (D-2).
+    const file = actions.addMarkdownHelper(A, `${A}/report.md`, A)
+    await settlePaneTabs()
+    let l = tabs.layoutOf(A)
+    expect(l.tabs[file]?.kind).toBe('file')
+    expect(l.root.type).toBe('split')
+    if (l.root.type === 'split') {
+      expect(l.root.direction).toBe('row')
+      expect(l.root.first).toEqual({ type: 'group', groupId: g1 })
+    }
+    const g2 = groupOfTab(tabs, A, file)
+    expect(g2).not.toBe(g1)
+    expect(l.groups[g2]!.activeTabId).toBe(file)
+    expect(l.activeGroupId).toBe(g1)
+    expect(shown(tabs, A, mine)).toBe(true)
+    expect(document.activeElement).toBe(typing)
+
+    // Every other verb: a tab of the folder with the id the verb answers, in the group used last that is not the
+    // active one, never shown over what that group shows, never moving the active group or the keyboard.
+    const before = view(tabs, A)
+    const opened: Array<[string, string]> = []
+    opened.push(['canvas', actions.addCanvasHelper(A, `${A}/plan.harnucanvas.json`, A)])
+    opened.push([
+      'terminal',
+      actions.addShellHelper(A, A, {
+        paneId: 'term-agent-1',
+        ptyId: 'pty-agent-1',
+        ownerSessionId: 's-a',
+        spawnedAt: Date.now()
+      })
+    ])
+    opened.push([
+      'browser',
+      actions.addBrowserHelper!(A, {
+        paneId: 'browser-agent-1',
+        url: 'http://127.0.0.1:5173/',
+        openedBy: 'agent',
+        partition: 'agent',
+        ownerSessionId: 's-a',
+        name: ''
+      } as never)
+    ])
+    opened.push(['walk', helpers.addWalkHelper(A, 'wlk-1', 'run-1', { origin: 'agent' })])
+    await settlePaneTabs()
+    l = tabs.layoutOf(A)
+    for (const [kind, id] of opened) {
+      expect(l.tabs[id]?.kind, kind).toBe(kind)
+      expect(groupOfTab(tabs, A, id), kind).toBe(g2)
+    }
+    const resumed = actions.addResumeHelper(A, 'resume-uuid', A)
+    await settlePaneTabs()
+    l = tabs.layoutOf(A)
+    const sessionTab = Object.values(l.tabs).find(
+      (t) => t.kind === 'session' && t.target === resumed
+    )
+    expect(sessionTab).toBeTruthy()
+    expect(groupOfTab(tabs, A, sessionTab!.id)).toBe(g2)
+    expect(view(tabs, A)).toBe(before)
+    expect(document.activeElement).toBe(typing)
+
+    // Three groups: the agent's tab goes to the group used last that is not the active one.
+    const g3 = (() => {
+      tabs.update(A, (x) => splitGroup(x, g2, 'row'))
+      return tabs.layoutOf(A).activeGroupId
+    })()
+    tabs.update(A, (x) => focusGroup(x, g1))
+    tabs.update(A, (x) => focusGroup(x, g3))
+    tabs.update(A, (x) => focusGroup(x, g1))
+    const shownBefore = view(tabs, A)
+    const late = actions.addMarkdownHelper(A, `${A}/late.md`, A)
+    await settlePaneTabs()
+    expect(groupOfTab(tabs, A, late)).toBe(g3)
+    expect(view(tabs, A)).toBe(shownBefore)
+
+    // A browser page in use: the operator's browser is what the active group shows; an agent file never covers it.
+    const page = helpers.addBrowserHelper(A, {
+      paneId: 'browser-operator-1',
+      url: 'http://127.0.0.1:5173/app',
+      openedBy: 'operator',
+      partition: 'operator',
+      ownerSessionId: null,
+      name: ''
+    } as never)
+    await settlePaneTabs()
+    expect(shown(tabs, A, page)).toBe(true)
+    const pageGroup = groupOfTab(tabs, A, page)
+    expect(tabs.layoutOf(A).activeGroupId).toBe(pageGroup)
+    const inUse = view(tabs, A)
+    const another = actions.addMarkdownHelper(A, `${A}/another.md`, A)
+    await settlePaneTabs()
+    expect(groupOfTab(tabs, A, another)).not.toBe(pageGroup)
+    expect(view(tabs, A)).toBe(inUse)
+    expect(shown(tabs, A, page)).toBe(true)
+    expect(document.activeElement).toBe(typing)
+    typing.remove()
   })
 })
