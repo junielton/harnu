@@ -138,7 +138,9 @@ function rect(r: { left: number; right: number; top: number; bottom: number }): 
 }
 
 describe('the homes of the Topbar (AC-35)', () => {
-  it('every topbar action has its home', async () => {
+  // The first test of the file pays the one-time module transform (about 1.9 s) on top of its own run (about 1 s):
+  // close to vitest's 5 s default on a loaded CI runner, where shard 4 once timed it out. Assertions unchanged.
+  it('every topbar action has its home', { timeout: 15_000 }, async () => {
     const { env: e, right } = await twoGroups()
     const kinds = (): string[] => Object.values(e.tabs.layoutOf(A).tabs).map((t) => t.kind)
 

@@ -1116,7 +1116,7 @@ export type { EditorSetting, OpenInEditorResult }
 export interface SettingsData {
   terminalFontSize: number
   uiZoom: number
-  /** T581: which editor the Topbar "Open in {editor}" button launches. Absent = VS Code. */
+  /** T581: which editor the folder menu's "Open in {editor}" launches. Absent = VS Code. */
   editor?: EditorSetting
   /** T626: the opt-in "Floating panels" layout. Absent means off. */
   floatingPanels?: boolean
@@ -1431,7 +1431,7 @@ const api = {
       if (s.size === 0) ptyExitListeners.delete(id)
     }
   },
-  /** Toggle the main window's fullscreen state (B-3 — topbar Maximize button). */
+  /** Toggle the main window's fullscreen state (B-3). No app control calls it since the Topbar went (tabs shell S-10). */
   windowToggleFullscreen: (): Promise<void> => ipcRenderer.invoke('window:toggleFullscreen'),
   /**
    * Open a URL in the OS default browser via `shell.openExternal`, bypassing
@@ -1449,7 +1449,7 @@ const api = {
   dialogOpenDirectory: (): Promise<{ path: string | null }> =>
     ipcRenderer.invoke('dialog:openDirectory'),
 
-  // ---- Open in external app (Topbar buttons) -------------------------------
+  // ---- Open in external app (folder menu) ----------------------------------
   // `openPath` reveals a folder in the OS file manager (resolves with '' on
   // success, or an error message string). `openInEditor` (T581) launches the editor
   // configured in Settings: a GUI editor is spawned detached, a terminal editor is
@@ -1577,7 +1577,7 @@ const api = {
   openInEditor: (path: string): Promise<OpenInEditorResult> =>
     ipcRenderer.invoke('external:openInEditor', path),
   // The folder's `origin` as its github.com `/pulls` URL, or `null` when there
-  // is no GitHub origin (the Topbar hides its button then). Never rejects.
+  // is no GitHub origin (the folder menu disables its row then). Never rejects.
   githubPullsUrl: (path: string): Promise<string | null> =>
     ipcRenderer.invoke('external:githubPullsUrl', path),
 
@@ -2730,7 +2730,7 @@ const api = {
     ipcRenderer.invoke('mcp:agentBrowserWrites:set', enabled),
 
   // ---- T564 U1: the browser pane. The renderer owns geometry and chrome, main owns the native view. ----
-  /** The operator opened a pane (Topbar Browser button): main creates the guest view and returns its pane id. */
+  /** The operator opened a pane (the strip `+` menu's Browser): main creates the guest view and returns its pane id. */
   browserOpen: (payload: {
     folder: string
     url?: string
@@ -2768,9 +2768,15 @@ const api = {
     ipcRenderer.invoke('browser:devtools', paneId),
   /** Move the OS keyboard focus from a guest page back to the app (a chord that needs the address bar). */
   browserFocusApp: (): Promise<boolean> => ipcRenderer.invoke('browser:focusApp'),
-  /** Tabs shell S-11: hand a shown page the keyboard (F6 walked into its group). */
-  browserFocusPage: (paneId: string): Promise<boolean> =>
-    ipcRenderer.invoke('browser:focusPage', paneId),
+  /** The page that held the keyboard when the mouse last went down in the app, or `null` (tabs shell S-10). */
+  browserKeyboardAtClick: (): Promise<{ paneId: string; tabId: string } | null> =>
+    ipcRenderer.invoke('browser:keyboardAtClick'),
+  /**
+   * Give a page the keyboard: F6 into its group (tabs shell S-11), or back after a menu closes (S-10). Without `tabId`,
+   * the pane's active tab. Now, or when the closing overlay stops covering it.
+   */
+  browserFocusPage: (paneId: string, tabId?: string): Promise<boolean> =>
+    ipcRenderer.invoke('browser:focusPage', { paneId, tabId }),
   browserDismissFlag: (paneId: string): Promise<boolean> =>
     ipcRenderer.invoke('browser:dismissFlag', paneId),
   browserDismissNotice: (paneId: string): Promise<boolean> =>

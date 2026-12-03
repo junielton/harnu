@@ -405,7 +405,9 @@ export const KEYBINDINGS: readonly KeyBindingDescriptor[] = [
   // "Open approvals" stays in the empty palette, as it was before T486.
   def('inbox.open', 'views', null, { paletteFeatured: true }),
   def('view.activity', 'views', null),
-  def('view.missionProgress', 'views', null),
+  // Shielded (tabs shell S-10): the dropdown hangs under the focused session's tab, so its chord must work while
+  // that session's terminal has the keyboard, and never reach the program there.
+  def('view.missionProgress', 'views', null, { shield: true }),
   def('view.pastedImages', 'views', null),
   def('view.claudeStatus', 'views', null),
   def('view.usagePanel', 'views', null),

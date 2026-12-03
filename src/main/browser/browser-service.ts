@@ -324,7 +324,7 @@ export function bindBrowserWindow(getWindow: () => BrowserWindow | null): void {
 }
 
 /**
- * Create a pane the OPERATOR opened (the Topbar Browser button). Operator panes use the operator partition and are
+ * Create a pane the OPERATOR opened (the strip `+` menu's Browser). Operator panes use the operator partition and are
  * never capped (spec §10.1). A page's new window is a tab of its opener's pane, not a pane (browser-tabs D-2).
  */
 export function openOperatorPane(opts: {

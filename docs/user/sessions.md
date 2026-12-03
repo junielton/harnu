@@ -364,7 +364,7 @@ others need you to pick from a list.
 shortcut as well, again with none out of the box: `inbox.open` (Open approvals —
 opens Needs you, expanding the sidebar if it is collapsed), `view.activity` (the
 Activity bell), `view.missionProgress` (the Mission dropdown, which opens under the tab of the
-session you are working in, with or without a mission pill), `view.pastedImages` (the pasted-images pill), `view.claudeStatus` (the
+session you are working in, with or without a mission pill, also while its terminal has the keyboard), `view.pastedImages` (the pasted-images pill), `view.claudeStatus` (the
 Claude service status dot) and `view.usagePanel` (the plan-usage meters).
 Pressing a popover's shortcut again closes it, and `Esc` closes it exactly as
 when you opened it with a click. These shortcuts only work while their button is

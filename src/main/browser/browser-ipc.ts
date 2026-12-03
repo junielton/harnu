@@ -80,7 +80,7 @@ export function registerBrowserIpc(getWindow: () => BrowserWindow | null): void 
   // Point-and-comment (T573): the guest's private channels and the composer's app channels.
   getOverlayBridge().registerIpc({ onApp, handleApp })
 
-  // The operator opened a pane (the Topbar Browser button). `folder` is the stack's worktree path.
+  // The operator opened a pane (the strip `+` menu's Browser). `folder` is the stack's worktree path.
   handleApp('browser:open', (payload: unknown) => {
     if (!isRecord(payload) || typeof payload.folder !== 'string' || payload.folder.length === 0) {
       return { ok: false as const, error: 'BAD_ARGS' }
@@ -227,9 +227,16 @@ export function registerBrowserIpc(getWindow: () => BrowserWindow | null): void 
     host().focusApp()
     return true
   })
-  // Tabs shell S-11 (AC-42): F6 walked into a page's group; the page takes the keyboard.
-  handleApp('browser:focusPage', (paneId: unknown) =>
-    isPaneId(paneId) ? host().focusPage(paneId) : false
+  // A strip menu opened with the mouse asks which page had the keyboard, and gives it back on Esc (tabs shell S-10).
+  handleApp('browser:keyboardAtClick', () => host().keyboardAtLastClick())
+  // A page takes the keyboard: F6 walked into its group (S-11, AC-42), or a closing menu gives it back (S-10). Without
+  // a tab id, the pane's active tab.
+  handleApp('browser:focusPage', (payload: unknown) =>
+    isRecord(payload) &&
+    isPaneId(payload.paneId) &&
+    (payload.tabId === undefined || isTabId(payload.tabId))
+      ? host().focusPage(payload.paneId, payload.tabId as string | undefined)
+      : false
   )
   handleApp('browser:devtools', (paneId: unknown) => {
     if (isPaneId(paneId)) host().openDevTools(paneId)

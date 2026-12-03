@@ -2,8 +2,8 @@ import { reactive } from 'vue'
 
 /**
  * Each folder's "Pull requests on GitHub" page (the `origin` remote as its github.com `/pulls` URL, resolved in main),
- * kept once read: the folder menu shows its row only for a folder with a GitHub origin (tabs shell S-10, the Topbar's
- * button moved there), and a folder read before opens the menu with its row already in place. `null` = no GitHub
+ * kept once read: the folder menu always draws its row and enables it only for a folder with a GitHub origin (tabs shell
+ * S-10, the Topbar's button moved there), so a folder read before opens the menu with its row already enabled. `null` = no GitHub
  * origin; absent = not read yet.
  */
 const urls = reactive(new Map<string, string | null>())
