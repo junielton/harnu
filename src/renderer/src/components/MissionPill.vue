@@ -50,7 +50,7 @@ const open = computed(() => ui.popovers.missionProgress)
     :aria-expanded="open"
     data-mission-pill
     :data-dsqa="`tab-pill--${numbers.readyToClose ? 'ready' : numbers.forYou > 0 ? 'waiting' : 'quiet'}`"
-    @mousedown.stop
+    @mousedown.stop.prevent
     @dblclick.stop
     @click.stop="ui.togglePopover('missionProgress')"
   >

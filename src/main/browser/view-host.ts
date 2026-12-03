@@ -157,6 +157,19 @@ function isFocused(wc: WebContents): boolean {
 
 /** Give the renderer this long to paint the frozen image before the view is hidden anyway. */
 const FREEZE_PAINT_TIMEOUT_MS = 150
+/**
+ * A frozen page that gave no usable picture (it had not painted yet) is asked again, first after this long, then twice
+ * as long each time up to `FREEZE_RETAKE_MAX_MS`, for as long as the layer stays (S-11 delta 2).
+ */
+const FREEZE_RETAKE_FIRST_MS = 100
+const FREEZE_RETAKE_MAX_MS = 2_000
+/**
+ * How many times. A page that never painted while it was shown cannot be captured hidden (measured on Electron:
+ * "Current display surface not available for capture"), so asking for ever would only fail: it stays blank until the
+ * layer goes. One that painted in the moment it stays shown for the pane to paint the picture gives it on the first
+ * retake (measured: 10 of 10).
+ */
+const FREEZE_RETAKE_TRIES = 8
 /** How long after a page lost the keyboard an app mouse-down still counts as the click that took it from the page. */
 const CLICK_TOOK_KEYBOARD_MS = 500
 /** How long after an app mouse-down a layer that opens may still ask which page that click took the keyboard from. */
@@ -2477,28 +2490,7 @@ export class BrowserViewHost implements BrowserReadHost {
       e.view.setVisible(false)
       return
     }
-    let dataUrl: string | null = null
-    const bounds = e.view.getBounds()
-    // Never stretch a tiny or stale capture over the host: a view that is not yet at its reported rect (or is
-    // still parked) is hidden instead, and the pane paints its own background (delta 3).
-    const plan = freezeImagePlan({
-      parked: e.parked,
-      bounds,
-      reported: e.rectCss,
-      zoomFactor: this.zoomFactor()
-    })
-    if (plan === 'capture') {
-      try {
-        const rect = freezeCaptureRect(bounds, this.deviceMode(e.paneId))
-        const image = rect ? await e.wc.capturePage(rect) : await e.wc.capturePage()
-        // JPEG, not PNG: PNG at DPR 2 was over the 100 ms budget in U0 (A12).
-        if (!image.isEmpty() && captureMatchesBounds(image.getSize(), bounds)) {
-          dataUrl = `data:image/jpeg;base64,${image.toJPEG(FREEZE_JPEG_QUALITY).toString('base64')}`
-        }
-      } catch {
-        // A failed capture degrades to a blank rect of the pane background, never to a live view under an overlay.
-      }
-    }
+    const dataUrl = await this.freezePicture(e)
     if (!e.gen.isCurrent(gen) || !e.frozen) return
     this.send('browser:freeze', { paneId: e.paneId, dataUrl })
     await new Promise<void>((resolve) => {
@@ -2511,6 +2503,57 @@ export class BrowserViewHost implements BrowserReadHost {
     e.paintedWaiter = null
     if (!e.gen.isCurrent(gen) || !e.frozen || e.wc.isDestroyed()) return
     e.view.setVisible(false)
+    if (dataUrl === null) void this.retakePicture(e, gen)
+  }
+
+  /**
+   * The still picture of page `e`, or null when it gives none worth showing: an empty image (a page that has not
+   * painted yet), one of another size, a failed capture. Never stretch a tiny or stale capture over the host: a view
+   * that is not yet at its reported rect (or is still parked) gives none, and the pane paints its own background
+   * (delta 3).
+   */
+  private async freezePicture(e: ViewEntry): Promise<string | null> {
+    const bounds = e.view.getBounds()
+    const plan = freezeImagePlan({
+      parked: e.parked,
+      bounds,
+      reported: e.rectCss,
+      zoomFactor: this.zoomFactor()
+    })
+    if (plan !== 'capture') return null
+    try {
+      const rect = freezeCaptureRect(bounds, this.deviceMode(e.paneId))
+      const image = rect ? await e.wc.capturePage(rect) : await e.wc.capturePage()
+      // JPEG, not PNG: PNG at DPR 2 was over the 100 ms budget in U0 (A12).
+      if (image.isEmpty() || !captureMatchesBounds(image.getSize(), bounds)) return null
+      return `data:image/jpeg;base64,${image.toJPEG(FREEZE_JPEG_QUALITY).toString('base64')}`
+    } catch {
+      // A failed capture degrades to a blank rect of the pane background, never to a live view under an overlay.
+      return null
+    }
+  }
+
+  /**
+   * S-11 delta 2: a layer came over page `e` before its first paint, and its picture came out empty. The page stays
+   * hidden under the layer (it never comes back over it); its picture is taken again, more and more seldom, until one
+   * is worth showing, the freeze ends (the layer goes, the page is hidden or closed) or `FREEZE_RETAKE_TRIES` ran out.
+   * An empty one is never sent.
+   */
+  private async retakePicture(e: ViewEntry, gen: number): Promise<void> {
+    const still = (): boolean =>
+      e.gen.isCurrent(gen) && e.frozen && !e.parked && !e.wc.isDestroyed()
+    let wait = FREEZE_RETAKE_FIRST_MS
+    for (let tries = 0; tries < FREEZE_RETAKE_TRIES && still(); tries++) {
+      await new Promise((resolve) => setTimeout(resolve, wait))
+      if (!still()) return
+      const dataUrl = await this.freezePicture(e)
+      if (!still()) return
+      if (dataUrl !== null) {
+        this.send('browser:freeze', { paneId: e.paneId, dataUrl })
+        return
+      }
+      wait = Math.min(wait * 2, FREEZE_RETAKE_MAX_MS)
+    }
   }
 
   private thaw(e: ViewEntry): void {

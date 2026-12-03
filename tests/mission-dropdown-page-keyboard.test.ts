@@ -94,9 +94,32 @@ describe('the Mission dropdown gives a page its keyboard back on Esc', () => {
     await vi.waitFor(() => expect(api.browserFocusPage).toHaveBeenCalledWith('bp-2', undefined))
   })
 
-  it('no page had it: the keyboard goes to the pill, as before, and no page is focused', async () => {
-    await openAndEsc(openPopover)
-    expect(document.activeElement).toBe(pill)
+  // S-11 delta 2, item 3 (the leader's call): this case used to say "the keyboard goes to the pill, as before". The
+  // dropdown now does what every other menu does and gives the keyboard back to what had it, here a terminal.
+  it('no page had it: the keyboard goes back to what had it, not the pill, and no page is focused', async () => {
+    const term = document.createElement('textarea')
+    document.body.appendChild(term)
+    api.browserKeyboardAtClick.mockImplementation(async () => null)
+    await openAndEsc(() => {
+      term.focus()
+      openPopover()
+    })
+    expect(document.activeElement).toBe(term)
     expect(api.browserFocusPage).not.toHaveBeenCalled()
+  })
+
+  it('its pill closing it gives the page its keyboard back, as Esc does', async () => {
+    api.browserKeyboardAtClick.mockImplementation(async () => ({ paneId: 'bp-3', tabId: 'tab-3' }))
+    const ui = useUiStore()
+    pill.addEventListener('click', () => ui.togglePopover('missionProgress'))
+    openPopover()
+    await nextTick()
+    await nextTick()
+    await Promise.resolve()
+    pill.click()
+    await nextTick()
+    await nextTick()
+    expect(ui.popovers.missionProgress).toBe(false)
+    await vi.waitFor(() => expect(api.browserFocusPage).toHaveBeenCalledWith('bp-3', 'tab-3'))
   })
 })

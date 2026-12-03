@@ -4344,13 +4344,20 @@ and unsaved edits come along.
   does (it arrives as the same mouse event, so it is told apart by the agent input run it belongs to): the keyboard
   stays where the operator is typing.
 - **A page that goes:** when the page that holds the keyboard is closed (its `x`, a key, middle click, its menu,
-  `Ctrl+W` inside the page) or hidden (another tab in front, another folder), the keyboard goes to what the layout
-  now shows in front, a session's terminal, a file or another page, and to the app's window when nothing is shown.
-  A page that did not hold the keyboard takes nothing from anyone when it goes, so an agent closing its own page
-  moves no focus.
+  `Ctrl+W` inside the page, or the page going from main) or hidden (another tab in front, another folder), the
+  keyboard goes to what the layout now shows in front, a session's terminal, a file, a view or another page, and to
+  the app's window when nothing is shown. One path for every closer (`focusFrontOf`, as the tab keys): a close of the
+  tab in front always hands the keyboard on, even when the app still points at the closed page's container. A page
+  that did not hold the keyboard takes nothing from anyone when it goes, so an agent closing its own page moves no
+  focus.
+- **A shortcut pressed in a page:** main forwards every chord the app binds, so any command runs from a page. When the
+  command moves the app's focus to something that takes typing (the jump palette, the command palette, a rename, a
+  dialog's field), the app takes the keyboard from the page; Esc that closes that layer gives it back to the page
+  (`lib/page-chord-keyboard.ts`, through `useKeyboardReturn`). A command that focuses nothing to type in (reload,
+  zoom, back) leaves the page its keyboard.
 - **Menus give the keyboard back:** Esc on a strip menu, on a tab or sidebar session menu, or on the Mission dropdown
-  (and a strip menu's own button) gives the keyboard back to what had it when it opened: an element of the app, a
-  terminal, or the page a click or a forwarded key took it from (`composables/useKeyboardReturn.ts`; main knows which
+  (and a strip menu's own button, or the mission pill) gives the keyboard back to what had it when it opened: an
+  element of the app, a terminal, or the page a click or a forwarded key took it from (`composables/useKeyboardReturn.ts`; main knows which
   page had it from the page's own focus and blur, never from the click). A right click on a tab or a session row does
   not take the focus first. Choosing an entry goes where the entry says.
 - **Scroll:** a pane or view keeps its scroll (the board's sideways scroll, Review's list) across a split, a move,
@@ -7848,9 +7855,10 @@ doors" below).
   dropdown). **Initial focus:** the next step's button (or Approve / Allow when that card is a staged
   Done when or a request to join); when nothing is owed, the dropdown itself (`tabindex="-1"`).
 - **Focus trap:** Tab and Shift+Tab cycle inside the dropdown (a `role="dialog"`, not modal: the page
-  behind stays visible and is not dimmed). Esc closes it and **returns focus where it was** when it opened (the
-  pill, a terminal, a file, a page); only when nothing had the focus does it go to the pill. The pill sits in a tab
-  strip, so focusing it from elsewhere would make its group the active one.
+  behind stays visible and is not dimmed). Esc, or the pill closing it, **returns focus where it was** when it
+  opened (a terminal, a file, a page, or the pill when the keyboard opened it from there); only when nothing had the
+  focus does it go to the pill. A click on the pill does not take the focus on mousedown, as a strip menu's trigger
+  does not: the pill sits in a tab strip, so focusing it from elsewhere would make its group the active one.
 - **Dialogs** (close) are teleported after the dropdown, so at the same `--z-dialog` layer they sit above it; the dropdown becomes `inert` and dimmed; Esc closes the
   dialog first and returns focus to the button that opened it. Initial focus in a dialog: Cancel.
 - **The tree** is `role="tree"`: Up / Down move between visible rows, Right / Left open / close a milestone

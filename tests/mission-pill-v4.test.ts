@@ -388,3 +388,67 @@ describe('tabs shell S-10 — the pill in the session’s tab', () => {
     ])
   })
 })
+
+/**
+ * Tabs shell S-11 delta 2, item 3: the dropdown does what every other menu does and gives the keyboard back to what
+ * had it, a terminal or a file, whether Esc or the pill closes it. A real click on the pill must not take the keyboard
+ * first: the browser focuses a button on mousedown unless that is prevented. Opened by the keyboard from the pill
+ * itself, the keyboard goes back to the pill.
+ */
+describe('the dropdown gives the keyboard back to what had it (S-11 delta 2)', () => {
+  /** A click as the browser does it: a mousedown left to its default focuses the button. */
+  async function realClick(el: HTMLElement): Promise<void> {
+    const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 })
+    el.dispatchEvent(down)
+    if (!down.defaultPrevented) el.focus()
+    el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }))
+    el.click()
+    await flushPromises()
+  }
+  const dropdownOpen = (): boolean => useUiStore().popovers.missionProgress === true
+  function terminal(): HTMLTextAreaElement {
+    const t = document.createElement('textarea')
+    t.className = 'xterm-helper-textarea'
+    document.body.appendChild(t)
+    t.focus()
+    return t
+  }
+
+  it('Esc after a click on the pill gives it back to the terminal', async () => {
+    viewReply = reply()
+    const w = await mountPill()
+    const term = terminal()
+    await realClick(w.get('button').element as HTMLElement)
+    expect(dropdownOpen()).toBe(true)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await flushPromises()
+    expect(dropdownOpen()).toBe(false)
+    expect(document.activeElement).toBe(term)
+  })
+
+  it('the pill that closes it gives it back to the terminal', async () => {
+    viewReply = reply()
+    const w = await mountPill()
+    const term = terminal()
+    const pill = w.get('button').element as HTMLElement
+    await realClick(pill)
+    expect(dropdownOpen()).toBe(true)
+    await realClick(pill)
+    expect(dropdownOpen()).toBe(false)
+    expect(document.activeElement).toBe(term)
+  })
+
+  it('opened by the keyboard from the pill, Esc gives it back to the pill', async () => {
+    viewReply = reply()
+    const w = await mountPill()
+    const pill = w.get('button').element as HTMLElement
+    pill.focus()
+    // Enter on a focused button clicks it.
+    pill.click()
+    await flushPromises()
+    expect(dropdownOpen()).toBe(true)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await flushPromises()
+    expect(document.activeElement).toBe(pill)
+  })
+})
