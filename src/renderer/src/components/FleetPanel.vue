@@ -221,13 +221,13 @@ onBeforeUnmount(() => observer?.disconnect())
   <div
     ref="rootEl"
     data-fleet-panel
-    data-dsqa-part="fleet-panel"
     class="anim-fade-in-scale fixed z-40 text-text"
     style="right: 8px; bottom: 32px; width: 300px; font-size: 12px; line-height: 1.45"
     @keydown="onKeydown"
   >
     <section
       ref="panelEl"
+      data-dsqa-part="fleet-panel"
       class="flex flex-col overflow-hidden rounded-lg border border-border-2 bg-sidebar shadow-pop"
       :style="{ maxHeight: '640px', minHeight: minHeight ? `${minHeight}px` : undefined }"
       :aria-label="t('fleet.title')"
