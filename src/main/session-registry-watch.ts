@@ -29,7 +29,7 @@ import { homedir } from 'node:os'
 import * as path from 'node:path'
 import chokidar, { type FSWatcher } from 'chokidar'
 import type { TaskState } from './hook-state'
-import { markSessionLive } from './claude-reader'
+import { markSessionLive, setLiveSeed } from './claude-reader'
 
 /** `~/.claude/sessions` — hardcoded like every other `~/.claude` path in the app
  *  (no `CLAUDE_CONFIG_DIR` support today; see `image-cache.ts`). */
@@ -146,6 +146,11 @@ export function startSessionRegistryWatcher(
   /** sessionId → the last status emitted for it; an emitted clear removes it. */
   const current = new Map<string, SessionRegistryWire>()
 
+  // S-3 delta 1 (AC-30): the boot scan's first chunk reads every transcript short unless its session is known
+  // live, and chokidar's seed lands only after its stability and debounce windows. Read the registered ids once,
+  // directly, and hand that read to the boot scan, which waits for it (bounded). Statuses still come from chokidar.
+  setLiveSeed(seedLiveSessions(dir))
+
   function emitFor(absPath: string): void {
     void fs
       .readFile(absPath, 'utf8')
@@ -237,6 +242,26 @@ export function startSessionRegistryWatcher(
       }
     }
   }
+}
+
+/** Mark every session registered in `dir` live, in one direct read. Resolves when done; never rejects. */
+async function seedLiveSessions(dir: string): Promise<void> {
+  let names: string[]
+  try {
+    names = await fs.readdir(dir)
+  } catch {
+    return
+  }
+  await Promise.all(
+    names.filter(isRegistryFile).map(async (name) => {
+      try {
+        const entry = parseRegistryEntry(await fs.readFile(path.join(dir, name), 'utf8'))
+        if (entry) markSessionLive(entry.sessionId)
+      } catch {
+        /* vanished or unreadable: chokidar's own read covers it */
+      }
+    })
+  )
 }
 
 /** Register the registry watcher against the main window. Best-effort, fail-open. */

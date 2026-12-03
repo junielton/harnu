@@ -1288,6 +1288,52 @@ export function isSessionLive(sessionId: string): boolean {
 /** Test hook: forget every live mark. */
 export function __resetLiveSessionsForTests(): void {
   liveSessionIds.clear()
+  liveSeed = null
+  lastLiveSeedWait = null
+}
+
+/**
+ * The longest the streamed boot scan waits for the registry watcher's first read before its short first
+ * pass (S-3 delta 1, AC-30). A missing or slow `~/.claude/sessions` must never hold the first rows back; past
+ * the bound the scan goes on and the next chunk corrects any live row it read short.
+ */
+export const LIVE_SEED_WAIT_MS = 500
+
+/** The registry watcher's first read, until a boot scan has waited for it once. */
+let liveSeed: Promise<unknown> | null = null
+let lastLiveSeedWait: { waitedMs: number; timedOut: boolean } | null = null
+
+/**
+ * Hand the boot scan the read that marks every registered `claude` process live. Set by the registry
+ * watcher when it starts; a boot without the watcher (tests, a machine without the registry) never waits.
+ */
+export function setLiveSeed(seed: Promise<unknown> | null): void {
+  liveSeed = seed
+}
+
+/** Wait, at most `LIVE_SEED_WAIT_MS`, for the live seed. Spent once: a later scan never waits. Never throws. */
+async function awaitLiveSeed(): Promise<void> {
+  const seed = liveSeed
+  liveSeed = null
+  if (!seed) return
+  const started = Date.now()
+  let timer: NodeJS.Timeout | undefined
+  const timedOut = await Promise.race([
+    seed.then(
+      () => false,
+      () => false
+    ),
+    new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => resolve(true), LIVE_SEED_WAIT_MS)
+    })
+  ])
+  clearTimeout(timer)
+  lastLiveSeedWait = { waitedMs: Date.now() - started, timedOut }
+}
+
+/** Test hook: how long the last boot scan waited for the live seed, or null when it did not wait. */
+export function __lastLiveSeedWaitForTests(): { waitedMs: number; timedOut: boolean } | null {
+  return lastLiveSeedWait
 }
 
 /** Per-scan state of the tier decision: one existence probe per distinct cwd. */
@@ -2113,6 +2159,8 @@ export async function scanFoldersStreamed(
   // read. It only reaches the renderer: the same slugs are scanned again through the ordinary tiers just
   // below, and only that pass feeds the complete list, so the sealed result is the same as without it.
   if (onChunk && shortCtx && batches.length > 0 && batches[0].length > 0) {
+    // Delta 1 (AC-30): a live session must be known before its short read, or it would show a head row.
+    await awaitLiveSeed()
     await emit(sessionsOf(await Promise.all(batches[0].map(scanSlugShort))))
   }
 
