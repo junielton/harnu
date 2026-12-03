@@ -264,6 +264,7 @@ const tabEntries = computed<MenuEntry[]>(() => {
       id: 'tab-close',
       kind: 'item',
       label: t('tabs.menu.close'),
+      shortcut: keybindings.chordLabel('tab.close') || undefined,
       icon: X,
       onSelect: () => closeTabOf(target.folder, target.tabId)
     }
@@ -283,6 +284,7 @@ const tabEntries = computed<MenuEntry[]>(() => {
       id: 'tab-split-right',
       kind: 'item',
       label: t('tabs.menu.splitRight'),
+      shortcut: keybindings.chordLabel('tab.splitRight') || undefined,
       icon: SquareSplitHorizontal,
       onSelect: split('row')
     },
@@ -290,6 +292,7 @@ const tabEntries = computed<MenuEntry[]>(() => {
       id: 'tab-split-down',
       kind: 'item',
       label: t('tabs.menu.splitDown'),
+      shortcut: keybindings.chordLabel('tab.splitDown') || undefined,
       icon: SquareSplitVertical,
       onSelect: split('column')
     },
