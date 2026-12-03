@@ -3,7 +3,8 @@
  * to take the keyboard a frame before it reports the page's place, so main used to refuse, and the renderer asked again
  * 32 ms later: letters typed at once went nowhere. Main now keeps the ask and focuses the page the moment it is shown.
  * The answer stays `false` until the page has it. The ask is short-lived and is withdrawn when the app is asked
- * for the keyboard, so a page behind another tab never takes the keyboard later. The real `BrowserViewHost` runs over a fake Electron.
+ * for the keyboard, so a page behind another tab never takes the keyboard later. The real `BrowserViewHost` runs
+ * over a fake Electron.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -16,8 +17,6 @@ import { views, win, type FakeWebContents } from './helpers/fake-browser-electro
 
 const FOLDER = '/work/acme-store'
 const PAGE = { x: 0, y: 40, width: 800, height: 600 }
-const PANEL = { x: 492, y: 300, width: 300, height: 300 }
-const TOAST = { x: 440, y: 560, width: 352, height: 72 }
 
 type Listener = (...a: unknown[]) => void
 const appListeners = new Map<string, Listener[]>()
@@ -27,30 +26,6 @@ app.on = (ev: string, fn: Listener) => {
   return app
 }
 app.isFocused = () => false
-
-function appEmit(ev: string, ...a: unknown[]): void {
-  for (const fn of appListeners.get(ev) ?? []) fn(...a)
-}
-
-/** A real left click in the app window at (x, y). */
-function click(x: number, y: number): void {
-  appEmit(
-    'before-mouse-event',
-    { preventDefault: () => undefined },
-    { type: 'mouseDown', button: 'left', x, y }
-  )
-}
-
-/** A key typed while the app window holds the keyboard; true when the host dropped it. */
-function key(k: string): boolean {
-  let dropped = false
-  appEmit(
-    'before-input-event',
-    { preventDefault: () => void (dropped = true) },
-    { type: 'keyDown', key: k }
-  )
-  return dropped
-}
 
 function rig() {
   let clock = 5_000_000
