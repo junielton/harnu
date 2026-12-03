@@ -342,3 +342,126 @@ describe('view tabs (AC-29)', () => {
     }
   })
 })
+
+describe('view tabs (AC-30)', () => {
+  it('a view keeps its own folder', async () => {
+    const env = await boot()
+    const { sessions, tabs, ui, sync } = env
+    const C = '/work/acme-wt'
+    try {
+      // Review of card-1 in acme, then of card-2 in portal: each folder's tab holds its own.
+      sessions.select('a1')
+      await settle()
+      ui.openReview(A, 'card-1')
+      await settle()
+      expect(stubOf('review')!.dataset.card).toBe('card-1')
+      sessions.select('b1')
+      await settle()
+      expect(sync.folderOnScreen(sessions)).toBe(B)
+      // acme's views are not drawn while portal is on screen; nothing of acme's is read there.
+      expect(stubOf('review')).toBeNull()
+      ui.openReview(B, 'card-2')
+      await settle()
+      expect(tabsOfKind(env, A, 'review')[0]!.payload).toMatchObject({
+        folderPath: A,
+        cardSlug: 'card-1'
+      })
+      expect(tabsOfKind(env, B, 'review')[0]!.payload).toMatchObject({
+        folderPath: B,
+        cardSlug: 'card-2'
+      })
+      expect(stubOf('review')!.dataset.folder).toBe(B)
+      expect(stubOf('review')!.dataset.card).toBe('card-2')
+
+      // The board in both folders: each tab reads its own folder.
+      ui.openRoadmap(B, 'portal')
+      await settle()
+      expect(stubOf('roadmap')!.dataset.folder).toBe(B)
+      sessions.select('a1')
+      await settle()
+      ui.openRoadmap(A, 'acme')
+      await settle()
+      expect(stubOf('roadmap')!.dataset.folder).toBe(A)
+      expect(stubOf('review')!.dataset.card).toBe('card-1')
+      expect(tabsOfKind(env, B, 'roadmap')[0]!.payload).toMatchObject({ folderPath: B })
+
+      // A PR stack card in acme asks for the Review of another worktree: acme's Review tab shows it, beside the
+      // PR stack, and acme stays on screen; portal's Review is untouched.
+      ui.openPrStack(A, 'acme')
+      await settle()
+      ui.openReview(C, null, 7, { from: A })
+      await settle()
+      expect(sync.folderOnScreen(sessions)).toBe(A)
+      expect(tabsOfKind(env, A, 'review')).toHaveLength(1)
+      expect(tabsOfKind(env, A, 'review')[0]!.payload).toMatchObject({
+        folderPath: C,
+        cardSlug: null,
+        prNumber: 7
+      })
+      expect(tabsOfKind(env, C, 'review')).toHaveLength(0)
+      const review = stubOf('review')!
+      expect(review.dataset.folder).toBe(C)
+      expect(review.dataset.host).toBe(A)
+      expect(review.dataset.pr).toBe('7')
+      expect(tabsOfKind(env, B, 'review')[0]!.payload).toMatchObject({ cardSlug: 'card-2' })
+
+      // A view that is not on screen is concealed; shown, it is not.
+      expect(review.dataset.concealed).toBe('false')
+      expect(stubOf('pr-stack')!.dataset.concealed).toBe('true')
+      const prTab = tabsOfKind(env, A, 'pr-stack')[0]!
+      sync.focusTabOf(A, prTab.id)
+      await settle()
+      expect(stubOf('pr-stack')!.dataset.concealed).toBe('false')
+      expect(stubOf('review')!.dataset.concealed).toBe('true')
+      // Covered by a full-area view: concealed too.
+      ui.openCleanup()
+      await settle()
+      expect(ui.anyTakeoverOpen).toBe(true)
+      expect(tabs.layoutOf(A).tabs[prTab.id]).toBeDefined()
+    } finally {
+      env.wrapper.unmount()
+      await settle()
+    }
+  })
+
+  it('a hidden PR stack reads nothing and polls nothing', async () => {
+    const { createPinia, setActivePinia } = await import('pinia')
+    setActivePinia(createPinia())
+    const api = window.api as unknown as Record<string, ReturnType<typeof vi.fn>>
+    const snapshot = {
+      shape: 'one',
+      placements: [],
+      edges: [],
+      ghosts: [],
+      ghAvailable: true,
+      ghFailure: null
+    }
+    api.prStackLoad = vi.fn(async () => snapshot)
+    api.prStackPrefs = vi.fn(async () => ({ autoRefresh: true, intervalMs: 300 }))
+    const { usePrStackStore } = await import('../src/renderer/src/stores/pr-stack')
+    const store = usePrStackStore()
+    store.start(A, [])
+    await settle(20)
+    expect(api.prStackLoad).toHaveBeenCalledTimes(1)
+    // Hidden: the poll stops.
+    store.stop()
+    await settle(50)
+    expect(api.prStackLoad).toHaveBeenCalledTimes(1)
+    // Shown again within the interval on the same repo: nothing is read until the clock fires.
+    store.start(A, [])
+    await settle(20)
+    expect(api.prStackLoad).toHaveBeenCalledTimes(1)
+    await settle(330)
+    expect(api.prStackLoad.mock.calls.length).toBeGreaterThan(1)
+    store.stop()
+    const n = api.prStackLoad.mock.calls.length
+    await settle(350)
+    expect(api.prStackLoad).toHaveBeenCalledTimes(n)
+    // Another repo starts from nothing: one folder never shows another's canvas.
+    store.start(B, [])
+    expect(store.snapshot).toBeNull()
+    await settle(20)
+    expect(api.prStackLoad).toHaveBeenLastCalledWith(B, [])
+    store.stop()
+  })
+})
