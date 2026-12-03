@@ -12,6 +12,7 @@ import { i18n } from '@renderer/i18n'
 import type { CardView } from '../../src/main/your-move/core'
 import SidebarReturnZone from '../../src/renderer/src/components/SidebarReturnZone.vue'
 import { QUEUE_PAGE } from '../../src/renderer/src/lib/your-move-view'
+import { useLayoutStore } from '../../src/renderer/src/stores/layout'
 import { useYourMoveStore } from '../../src/renderer/src/stores/your-move'
 
 const OPEN = 2_000
@@ -144,4 +145,45 @@ describe('Return here zone with a huge queue (BUG-271)', () => {
     await nextTick()
     expect(clocks()).toEqual(before)
   })
+})
+
+/**
+ * Return here by session, AC-19: in modes Off and Observe the zone renders the legacy
+ * forgotten-session rows exactly as before the grouped panel. The snapshot was taken from the
+ * code before that change; a diff here is a change to the legacy rows.
+ */
+describe('legacy rows', () => {
+  const legacy = [
+    {
+      sessionId: 'sess-a',
+      summary: 'Rate limit middleware',
+      modified: new Date(START - 900_000).toISOString()
+    },
+    {
+      sessionId: 'sess-b',
+      summary: 'Hero section copy',
+      modified: new Date(START - 60_000).toISOString()
+    }
+  ]
+  for (const mode of ['off', 'observe'] as const) {
+    it(`mode ${mode} renders the forgotten-session rows as before`, async () => {
+      ;(window as unknown as { api: Record<string, unknown> }).api.yourMovePrefsGet = vi.fn(
+        async () => ({ mode })
+      )
+      const { useSessionsStore } = await import('../../src/renderer/src/stores/sessions')
+      const sessions = useSessionsStore()
+      Object.defineProperty(sessions, 'forgottenSessions', {
+        get: () => legacy,
+        configurable: true
+      })
+      ;(sessions as unknown as { folderAliasOf: (id: string) => string }).folderAliasOf = (id) =>
+        id === 'sess-a' ? 'api-gateway' : 'example-web'
+      useLayoutStore().returnHereOpen = true
+      const w = await mountZone()
+      expect(w.findAll('[data-testid="your-move-card"]')).toHaveLength(0)
+      // The head and the rows; comments and the live branch around them are free to change.
+      expect(w.get('[data-dock-head]').html()).toMatchSnapshot('head')
+      expect(w.get('[data-dock-body] > div').html()).toMatchSnapshot('rows')
+    })
+  }
 })

@@ -1,0 +1,466 @@
+// @vitest-environment jsdom
+/**
+ * Return here by session (spec docs/specs/2026-12-02-your-move-by-session, slice S-2): in mode
+ * Live the panel lists one row per session, the ask that has waited longest on the row, and a
+ * click opens it. The pure half (grouping, held order, paging) is tested on the view model; the
+ * rendered half mounts the zone. Box geometry (no shift) and the keyboard run in the built app:
+ * tests/e2e/ci/return-here-by-session.spec.ts.
+ *
+ * Neutral vocabulary only.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { nextTick } from 'vue'
+import { i18n } from '@renderer/i18n'
+import type { CardView } from '../../src/main/your-move/core'
+import SidebarReturnZone from '../../src/renderer/src/components/SidebarReturnZone.vue'
+import {
+  QUEUE_PAGE,
+  SESSION_PAGE,
+  formatAge,
+  groupBySession,
+  inHeldOrder,
+  orderOf,
+  queueCards
+} from '../../src/renderer/src/lib/your-move-view'
+import { useLayoutStore } from '../../src/renderer/src/stores/layout'
+import { useYourMoveStore } from '../../src/renderer/src/stores/your-move'
+
+const NAMES: Record<string, string> = {
+  'sess-a': 'Webhook retry policy',
+  'sess-b': 'Checkout tax rounding',
+  'sess-c': 'Audit log retention'
+}
+const FOLDERS: Record<string, string> = {
+  'sess-a': 'api-gateway',
+  'sess-b': 'example-web',
+  'sess-c': 'portal'
+}
+
+// The zone names a session only through the id index (BUG-261): no folder scan.
+const sessionsFake = vi.hoisted(() => ({
+  forgottenSessions: [] as unknown[],
+  allSessions: [] as unknown[],
+  index: new Map<string, unknown>(),
+  activateSession: vi.fn((_id: string) => true),
+  markSessionSeen: vi.fn(),
+  folderAliasOf: vi.fn((_id: string) => ''),
+  get sessionIndex() {
+    return this.index
+  }
+}))
+vi.mock('../../src/renderer/src/stores/sessions', () => ({ useSessionsStore: () => sessionsFake }))
+vi.mock('../../src/renderer/src/stores/missions', () => ({
+  useMissionsStore: () => ({ openMissionDropdown: vi.fn() })
+}))
+
+const NOW = 1_800_000_000_000
+const MIN = 60_000
+const HOUR = 60 * MIN
+const DAY = 24 * HOUR
+
+let seq = 0
+const card = (sessionId: string, age: number, over: Partial<CardView> = {}): CardView => ({
+  id: over.id ?? `card-${++seq}`,
+  sessionId,
+  folder: `/org/proj/${FOLDERS[sessionId] ?? 'www'}`,
+  kind: 'go_no_go',
+  ask: `Ask ${seq} of ${sessionId}`,
+  source: 'judge',
+  lane: 'live',
+  openedAt: NOW - age,
+  updatedAt: NOW - age,
+  answerable: true,
+  optionDeliverable: [],
+  ...over
+})
+
+let wrapper: VueWrapper | null = null
+let list: CardView[] = []
+let changed: (() => void) | null = null
+let exitCard: ReturnType<typeof vi.fn>
+
+function seedNames(ids: Iterable<string>): void {
+  sessionsFake.index = new Map(
+    [...ids].map((id) => [
+      id,
+      {
+        session: { sessionId: id, summary: NAMES[id] ?? `Session ${id}` },
+        folderAlias: FOLDERS[id] ?? 'www'
+      }
+    ])
+  )
+  sessionsFake.allSessions = [...sessionsFake.index.values()].map(
+    (v) => (v as { session: unknown }).session
+  )
+}
+
+async function mountZone(cards: CardView[], open = true): Promise<VueWrapper> {
+  list = cards
+  seedNames(new Set(cards.map((c) => c.sessionId)))
+  exitCard = vi.fn(async (args: { cardId: string }) => {
+    list = list.map((c) =>
+      c.id === args.cardId ? { ...c, closedAt: NOW, closedBy: 'not-for-me' as const } : c
+    )
+    return { ok: true }
+  })
+  ;(window as unknown as { api: unknown }).api = {
+    yourMoveList: vi.fn(async () => structuredClone(list)),
+    yourMovePrefsGet: vi.fn(async () => ({ mode: 'live' })),
+    onYourMoveChanged: vi.fn((cb: () => void) => {
+      changed = cb
+      return () => undefined
+    }),
+    yourMoveExit: exitCard,
+    shellOpenExternal: vi.fn(async () => undefined)
+  }
+  useLayoutStore().returnHereOpen = open
+  wrapper = mount(SidebarReturnZone, { attachTo: document.body, global: { plugins: [i18n] } })
+  await flushPromises()
+  await nextTick()
+  return wrapper
+}
+
+/** Main re-lists: the store refreshes as it does on `yourMove:changed`. */
+async function relist(cards: CardView[]): Promise<void> {
+  list = cards
+  seedNames(new Set(cards.map((c) => c.sessionId)))
+  changed?.()
+  await flushPromises()
+  await nextTick()
+}
+
+const sessionEls = (w: VueWrapper) => w.findAll('[data-ym-session]')
+const sessionIds = (w: VueWrapper): string[] =>
+  sessionEls(w).map((s) => s.attributes('data-ym-session')!)
+const sessionEl = (w: VueWrapper, id: string) => w.get(`[data-ym-session="${id}"]`)
+const headRow = (w: VueWrapper, id: string) => sessionEl(w, id).get('[data-ym-row]')
+const bodies = (w: VueWrapper) => w.findAll('[data-testid="your-move-card"]')
+const bodyIds = (w: VueWrapper): string[] => bodies(w).map((b) => b.attributes('data-card-id')!)
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(NOW)
+  setActivePinia(createPinia())
+  seq = 0
+  changed = null
+  sessionsFake.forgottenSessions = []
+  sessionsFake.activateSession.mockClear()
+})
+afterEach(() => {
+  wrapper?.unmount()
+  wrapper = null
+  vi.useRealTimers()
+  delete (window as unknown as { api?: unknown }).api
+})
+
+describe('grouping', () => {
+  it('groups the open live cards by session, oldest waiting session first and oldest card first', () => {
+    const cards = [
+      card('sess-b', 2 * DAY, { id: 'b1' }),
+      card('sess-a', 8 * DAY, { id: 'a1' }),
+      card('sess-a', 3 * HOUR, { id: 'a2' }),
+      card('sess-c', 10 * MIN, { id: 'c1' }),
+      card('sess-b', 5 * DAY, { id: 'b0' }),
+      card('sess-c', 9 * DAY, { id: 'gone', closedAt: NOW, closedBy: 'answered' }),
+      card('sess-c', 9 * DAY, { id: 'observe', lane: 'observe' })
+    ]
+    const groups = groupBySession(queueCards(cards))
+    expect(groups.map((g) => g.sessionId)).toEqual(['sess-a', 'sess-b', 'sess-c'])
+    expect(groups.map((g) => g.cards.map((c) => c.id))).toEqual([
+      ['a1', 'a2'],
+      ['b0', 'b1'],
+      ['c1']
+    ])
+  })
+
+  it('every open live card is reachable from exactly one group', () => {
+    const sessions = ['sess-a', 'sess-b', 'sess-c', 'sess-d', 'sess-e']
+    const cards = Array.from({ length: 64 }, (_, i) =>
+      card(sessions[(i * 7) % sessions.length], ((i * 37) % 97) * HOUR + i)
+    )
+    const queue = queueCards(cards)
+    const groups = groupBySession(queue)
+    const seen = groups.flatMap((g) => g.cards.map((c) => c.id))
+    expect(seen.slice().sort()).toEqual(queue.map((c) => c.id).sort())
+    expect(new Set(seen).size).toBe(seen.length)
+    for (const g of groups) expect(g.cards.every((c) => c.sessionId === g.sessionId)).toBe(true)
+  })
+
+  it('renders one row per session that has an open live card, in that order', async () => {
+    const w = await mountZone([
+      card('sess-b', 2 * DAY, { id: 'b1' }),
+      card('sess-a', 8 * DAY, { id: 'a1' }),
+      card('sess-a', 3 * HOUR, { id: 'a2' }),
+      card('sess-c', 10 * MIN, { id: 'c1' }),
+      card('sess-c', 1 * DAY, { id: 'closed', closedAt: NOW - 1, closedBy: 'answered' })
+    ])
+    expect(sessionIds(w)).toEqual(['sess-a', 'sess-b', 'sess-c'])
+    // A closed row holds the ask that has waited longest, not every card.
+    expect(sessionEl(w, 'sess-a').get('[data-ym-ask]').text()).toBe('Ask 2 of sess-a')
+    // Every open live card is reachable from exactly one row: open them all and count.
+    for (const id of sessionIds(w)) {
+      if (sessionEl(w, id).attributes('data-open') !== 'true') await headRow(w, id).trigger('click')
+    }
+    const reach = [
+      ...bodyIds(w),
+      ...w.findAll('[data-ym-card]').map((r) => r.attributes('data-ym-card')!)
+    ]
+    expect(reach.slice().sort()).toEqual(['a1', 'a2', 'b1', 'c1'].sort())
+  })
+
+  it('a closed row shows the name, the folder, the oldest ask, its age and the count above 1', async () => {
+    const w = await mountZone([
+      card('sess-a', 8 * DAY + 3 * HOUR, { id: 'a1', ask: 'Pick Redis or Postgres' }),
+      card('sess-a', 3 * HOUR, { id: 'a2' }),
+      card('sess-c', 47 * MIN, { id: 'c1', ask: 'Keep audit logs for 1 year?' })
+    ])
+    const a = sessionEl(w, 'sess-a')
+    expect(a.get('[data-ym-name]').text()).toBe('Webhook retry policy')
+    expect(a.get('[data-ym-folder]').text()).toBe('api-gateway')
+    expect(a.get('[data-ym-ask]').text()).toBe('Pick Redis or Postgres')
+    expect(a.get('[data-ym-age]').text()).toBe('8d')
+    expect(a.get('[data-ym-count]').text()).toBe('2')
+    const c = sessionEl(w, 'sess-c')
+    expect(c.get('[data-ym-age]').text()).toBe('47m')
+    // One card: no count is drawn.
+    expect(c.get('[data-ym-count]').text()).toBe('')
+    // The full clock is in the tooltip, and the row is named for assistive tech.
+    const row = headRow(w, 'sess-a')
+    expect(row.attributes('title')).toContain('8d 03h 00m')
+    expect(row.attributes('aria-label')).toContain('Webhook retry policy')
+    expect(row.attributes('aria-label')).toContain('2 cards')
+  })
+
+  it('a row age shows its largest unit only', () => {
+    expect(formatAge(30_000)).toBe('0m')
+    expect(formatAge(47 * MIN)).toBe('47m')
+    expect(formatAge(3 * HOUR + 59 * MIN)).toBe('3h')
+    expect(formatAge(8 * DAY + 23 * HOUR)).toBe('8d')
+  })
+
+  it('model-written text on a row renders as literal text', async () => {
+    const ask = '<img src=x onerror="boom()"> Merge **now**'
+    const w = await mountZone([card('sess-a', DAY, { ask })])
+    expect(sessionEl(w, 'sess-a').get('[data-ym-ask]').text()).toBe(ask)
+    expect(w.find('img').exists()).toBe(false)
+  })
+})
+
+describe('opening', () => {
+  const three = (): CardView[] => [
+    card('sess-a', 8 * DAY, { id: 'a1', context: 'Redis is already in the stack.' }),
+    card('sess-a', 5 * DAY, { id: 'a2' }),
+    card('sess-a', 2 * DAY, { id: 'a3' }),
+    card('sess-b', 1 * DAY, { id: 'b1' })
+  ]
+
+  it('a closed row renders no card body', async () => {
+    const w = await mountZone(three())
+    expect(bodies(w)).toHaveLength(0)
+    expect(w.findAll('[data-ym-card]')).toHaveLength(0)
+  })
+
+  it('one click opens the oldest card with its buttons, the others are rows below it', async () => {
+    const w = await mountZone(three())
+    await headRow(w, 'sess-a').trigger('click')
+    expect(sessionEl(w, 'sess-a').attributes('data-open')).toBe('true')
+    expect(headRow(w, 'sess-a').attributes('aria-expanded')).toBe('true')
+    expect(bodyIds(w)).toEqual(['a1'])
+    const body = bodies(w)[0]
+    expect(body.text()).toContain('Redis is already in the stack.')
+    expect(body.findAll('button').map((b) => b.text())).toEqual([
+      'Go',
+      'No-go',
+      'Open session',
+      'Not for me',
+      'Already handled'
+    ])
+    const rows = sessionEl(w, 'sess-a').findAll('[data-ym-card]')
+    expect(rows.map((r) => r.attributes('data-ym-card'))).toEqual(['a2', 'a3'])
+    // The other session stays closed.
+    expect(sessionEl(w, 'sess-b').attributes('data-open')).toBe('false')
+  })
+
+  it('a click on a card row opens it in place without closing any other', async () => {
+    const w = await mountZone(three())
+    await headRow(w, 'sess-a').trigger('click')
+    await sessionEl(w, 'sess-a').get('[data-ym-card="a3"] [data-ym-row]').trigger('click')
+    expect(bodyIds(w)).toEqual(['a1', 'a3'])
+    await sessionEl(w, 'sess-a').get('[data-ym-card="a2"] [data-ym-row]').trigger('click')
+    expect(bodyIds(w)).toEqual(['a1', 'a2', 'a3'])
+    // Opening another session closes nothing either.
+    await headRow(w, 'sess-b').trigger('click')
+    expect(bodyIds(w)).toEqual(['a1', 'a2', 'a3', 'b1'])
+    // A second click on a card row closes only that card.
+    await sessionEl(w, 'sess-a').get('[data-ym-card="a2"] [data-ym-row]').trigger('click')
+    expect(bodyIds(w)).toEqual(['a1', 'a3', 'b1'])
+  })
+
+  it('a panel with a single session starts it open', async () => {
+    const w = await mountZone([card('sess-c', HOUR, { id: 'c1' })])
+    expect(sessionEl(w, 'sess-c').attributes('data-open')).toBe('true')
+    expect(bodyIds(w)).toEqual(['c1'])
+  })
+
+  it('an exit still closes the card and logs its label; a failed write keeps the card', async () => {
+    const w = await mountZone(three())
+    await headRow(w, 'sess-a').trigger('click')
+    exitCard.mockResolvedValueOnce({ ok: false, reason: 'write failed' })
+    const exit = (): ReturnType<VueWrapper['get']> =>
+      bodies(w)[0]
+        .findAll('button')
+        .find((b) => b.text() === 'Not for me')!
+    await exit().trigger('click')
+    await flushPromises()
+    expect(bodies(w)[0].get('[data-testid="your-move-exit-error"]').text()).toContain('still here')
+    await exit().trigger('click')
+    await flushPromises()
+    await nextTick()
+    expect(exitCard).toHaveBeenLastCalledWith({ cardId: 'a1', label: 'not-for-me' })
+    expect(useYourMoveStore().count).toBe(3)
+    // Nobody is in the panel: the card leaves and the next one becomes the row's ask.
+    expect(sessionEl(w, 'sess-a').get('[data-ym-ask]').text()).toBe('Ask 2 of sess-a')
+    expect(sessionsFake.activateSession).not.toHaveBeenCalled()
+  })
+})
+
+describe('dock count', () => {
+  it('the dock head counts sessions, and its tooltip and accessible name count cards', async () => {
+    const w = await mountZone([
+      card('sess-a', 8 * DAY, { id: 'a1' }),
+      card('sess-a', 3 * HOUR, { id: 'a2' }),
+      card('sess-a', 2 * HOUR, { id: 'a3' }),
+      card('sess-b', 2 * DAY, { id: 'b1' }),
+      card('sess-c', 3_723_000, { id: 'c1' })
+    ])
+    const head = w.get('[data-dock-head]')
+    const count = w.get('[data-testid="your-move-eyebrow"]')
+    expect(count.text()).toContain('3')
+    expect(count.text()).not.toContain('5')
+    expect(count.text()).toContain('8d 00h 00m')
+    expect(head.attributes('title')).toContain('3 sessions')
+    expect(head.attributes('title')).toContain('5 cards')
+    expect(head.attributes('aria-label')).toContain('Return here')
+    expect(head.attributes('aria-label')).toContain('3 sessions')
+    expect(head.attributes('aria-label')).toContain('5 cards')
+    expect(useYourMoveStore().sessionCount).toBe(3)
+  })
+
+  it('one session with one card says so in the singular', async () => {
+    const w = await mountZone([card('sess-a', HOUR, { id: 'a1' })])
+    const head = w.get('[data-dock-head]')
+    expect(head.attributes('title')).toContain('1 session,')
+    expect(head.attributes('title')).toContain('1 card')
+  })
+})
+
+describe('stable order', () => {
+  it('holds the order it opened with and appends what arrives', () => {
+    const before = groupBySession(
+      queueCards([
+        card('sess-a', 5 * DAY, { id: 'a1' }),
+        card('sess-a', HOUR, { id: 'a2' }),
+        card('sess-b', 2 * DAY, { id: 'b1' })
+      ])
+    )
+    const held = orderOf(before)
+    // a1 is answered (sess-a's oldest is now 1h, younger than sess-b), a new card and a new
+    // session arrive. Natural order would put sess-b first; the held order does not move.
+    const after = groupBySession(
+      queueCards([
+        card('sess-a', HOUR, { id: 'a2' }),
+        card('sess-b', 2 * DAY, { id: 'b1' }),
+        card('sess-c', 3 * DAY, { id: 'c1' }),
+        card('sess-a', 6 * DAY, { id: 'a0' })
+      ])
+    )
+    expect(after.map((g) => g.sessionId)).toEqual(['sess-c', 'sess-a', 'sess-b'])
+    const shown = inHeldOrder(after, held)
+    expect(shown.map((g) => g.sessionId)).toEqual(['sess-a', 'sess-b', 'sess-c'])
+    // Inside a session too: the new card joins at the end, even when it is older.
+    expect(shown[0].cards.map((c) => c.id)).toEqual(['a2', 'a0'])
+    // Without a held order it is the natural order.
+    expect(inHeldOrder(after, null).map((g) => g.sessionId)).toEqual(['sess-c', 'sess-a', 'sess-b'])
+  })
+
+  it('a card that arrives while the panel is open joins at the end; reopening re-sorts', async () => {
+    const w = await mountZone([
+      card('sess-a', 5 * DAY, { id: 'a1' }),
+      card('sess-b', 2 * DAY, { id: 'b1' })
+    ])
+    expect(sessionIds(w)).toEqual(['sess-a', 'sess-b'])
+    // A session older than both arrives, and sess-a's only card is replaced by a young one.
+    await relist([
+      card('sess-a', 10 * MIN, { id: 'a2' }),
+      card('sess-b', 2 * DAY, { id: 'b1' }),
+      card('sess-c', 9 * DAY, { id: 'c1' })
+    ])
+    expect(sessionIds(w)).toEqual(['sess-a', 'sess-b', 'sess-c'])
+    // Fold and open the panel again: now it is oldest first.
+    await w.get('[data-dock-head]').trigger('click')
+    await w.get('[data-dock-head]').trigger('click')
+    await nextTick()
+    expect(sessionIds(w)).toEqual(['sess-c', 'sess-b', 'sess-a'])
+  })
+})
+
+describe('bounded', () => {
+  const big = (): CardView[] =>
+    Array.from({ length: 1_500 }, (_, i) =>
+      card(`sess-${i % 300}`, (1_500 - i) * MIN, { id: `big-${i}` })
+    )
+
+  it('with 1,500 open cards over 300 sessions it renders at most 50 rows until more are asked for', async () => {
+    const w = await mountZone(big())
+    expect(SESSION_PAGE).toBe(50)
+    expect(sessionEls(w)).toHaveLength(SESSION_PAGE)
+    // A closed row renders no hidden card: no body and no card row anywhere.
+    expect(bodies(w)).toHaveLength(0)
+    expect(w.findAll('[data-ym-card]')).toHaveLength(0)
+    // The head still counts every session.
+    expect(w.get('[data-testid="your-move-eyebrow"]').text()).toContain('300')
+    const more = w.get('[data-testid="your-move-more"]')
+    expect(more.text()).toContain('50')
+    expect(more.text()).toContain('250')
+    await more.trigger('click')
+    expect(sessionEls(w)).toHaveLength(2 * SESSION_PAGE)
+  })
+
+  it('an open session renders at most 25 cards until more are asked for', async () => {
+    const cards = Array.from({ length: 60 }, (_, i) =>
+      card('sess-a', (100 - i) * HOUR, { id: `a-${i}` })
+    ).concat([card('sess-b', HOUR, { id: 'b1' })])
+    const w = await mountZone(cards)
+    await headRow(w, 'sess-a').trigger('click')
+    const a = sessionEl(w, 'sess-a')
+    // The open card plus the rows below it.
+    expect(QUEUE_PAGE).toBe(25)
+    expect(
+      a.findAll('[data-testid="your-move-card"]').length + a.findAll('[data-ym-card]').length
+    ).toBe(QUEUE_PAGE)
+    const more = a.get('[data-testid="your-move-more-cards"]')
+    expect(more.text()).toContain('25')
+    expect(more.text()).toContain('35')
+    await more.trigger('click')
+    expect(a.findAll('[data-ym-card]').length + 1).toBe(2 * QUEUE_PAGE)
+  })
+
+  it('one 1 s tick writes no text on rows whose ages did not change', async () => {
+    const w = await mountZone(big())
+    let writes = 0
+    const observer = new MutationObserver((records) => {
+      for (const r of records) writes += r.type === 'characterData' ? 1 : r.addedNodes.length
+    })
+    observer.observe(w.element, { childList: true, characterData: true, subtree: true })
+    const yourMove = useYourMoveStore()
+    yourMove.now += 1_000
+    await nextTick()
+    await nextTick()
+    observer.disconnect()
+    // Ages are whole minutes plus 0 s: one second later no row's largest unit changed; the dock
+    // head's own clock (minutes) did not change either.
+    expect(writes).toBe(0)
+  })
+})
