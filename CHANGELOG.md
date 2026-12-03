@@ -43,6 +43,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Fixed
 
+- **Floating panels: each tab group is its own island.** With Settings → Appearance → Floating panels on, every tab group now has its own border and rounded corners, with the same even gap between groups as around the rest of the window, instead of one box around all the groups with thin lines inside. The gap is the handle: hover it for the grip, drag it, or double-click to reset. With the setting off nothing changes.
 - **No tooltip during a drag.** A tooltip closes when you start dragging a tab, and none opens while you hold a mouse button or a drag runs.
 - **Browser pages stay still while anything moves.** A page shown as a still picture during a divider drag, a layout animation or a tab drag no longer comes back live while another of them is still running, and after a tab drop it comes back only at its new place.
 - **`Ctrl+W` no longer quits Harnu on Linux and Windows.** With the keyboard outside a terminal it closed the session tab and then the whole window, because two menu items shared the key. It now closes the tab only, and no two menu items share a key, your own bindings included.

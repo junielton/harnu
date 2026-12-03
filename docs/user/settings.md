@@ -47,8 +47,10 @@ With it on:
 
 - The sidebar toolbar heads the sidebar as one bar at the top of the window.
 - The sidebar is a stack of islands: the folder list with its toolbar (and **Needs attention**) joined on top as one box, then **Needs you** and **Return here** (each its own island, only while something is waiting), and a **dock** at the bottom with Add folder and Settings.
-- Every helper pane is its own island, and the session area is one too.
-- Pane dividers draw no line at rest. The gap itself is the drag handle: hover it and a short grip appears, then drag to resize or double-click to reset, exactly as before.
+- Every tab group is its own island, with the same gap between two groups, side by side or one above the other, as between the sidebar and the groups. A tab strip is the top of its group's island.
+- The Folder View, a full-area view such as Cleanup, and a group you maximized are one island across the whole area.
+- A browser page stops just above the rounded bottom corners of its group, so the corners stay visible.
+- Dividers draw no line at rest, between tab groups too. The gap itself is the drag handle: hover it and a short grip appears, then drag to resize or double-click to reset, exactly as before. No group gets smaller than it does without the setting, and turning the setting on or off keeps the sizes you set.
 - The footer at the bottom stays a flat full-width bar; it is not an island.
 - Collapsing the sidebar never closes the gap.
 
