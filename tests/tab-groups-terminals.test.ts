@@ -14,6 +14,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
  * Tabs shell S-6 adds a third walk with side panes as tabs (terminal, browser, file) mixed in: each group shows the
  * pane its active tab names and nothing else, a pane is in one place only and is moved, never made again, and what
  * the operator types into a terminal pane goes to that pane's shell.
+ *
+ * Tabs shell S-8 adds a fourth with the folder views (the board, the PR stack, Review and its companion): one of each
+ * per layout, each in one group, drawn there and live only while shown, showing its own folder, and a closed Review
+ * leaves no companion behind.
  */
 
 const fakes = vi.hoisted(() => {
@@ -86,6 +90,29 @@ vi.mock('../src/renderer/src/lib/terminal-file-links', () => ({
   registerFileLinkProvider: () => () => {}
 }))
 vi.mock('../src/renderer/src/lib/terminalKeymap', () => ({ installTerminalKeymap: () => {} }))
+
+/** The folder views stand in as stubs (tabs shell S-8): their bodies are tested on their own; here, where they go. */
+async function viewStub(kind: string) {
+  const { defineComponent, h } = await import('vue')
+  return {
+    default: defineComponent({
+      name: `Stub-${kind}`,
+      props: ['folderPath', 'repoLabel', 'cardSlug', 'prNumber', 'concealed', 'hostFolder'],
+      setup(props) {
+        return () =>
+          h('div', {
+            'data-view-stub': kind,
+            'data-folder': props.folderPath ?? '',
+            'data-card': props.cardSlug ?? '',
+            'data-concealed': String(!!props.concealed)
+          })
+      }
+    })
+  }
+}
+vi.mock('../src/renderer/src/components/RoadmapBoard.vue', () => viewStub('roadmap'))
+vi.mock('../src/renderer/src/components/PrStackCanvas.vue', () => viewStub('pr-stack'))
+vi.mock('../src/renderer/src/components/ReviewPane.vue', () => viewStub('review'))
 
 class FakeResizeObserver {
   observe(): void {
@@ -621,6 +648,177 @@ describe('side panes as tabs in the random walk (tabs shell S-6)', () => {
       expect(steps.some((s) => s.startsWith('open file'))).toBe(true)
       expect(steps.some((s) => s.startsWith('open terminal'))).toBe(true)
       expect(kinds.size).toBeGreaterThan(1)
+    } finally {
+      env.wrapper.unmount()
+      await settle(10)
+    }
+  }, 120_000)
+})
+
+/** The view rules of S-8, checked on the layouts and the DOM. Returns what is wrong, or []. */
+function viewViolations(env: Env, companions: (folder: string) => number): string[] {
+  const { sessions, tabs, sync } = env
+  const out: string[] = []
+  for (const [folder, layout] of Object.entries(tabs.layouts)) {
+    const views = Object.values(layout.tabs).filter((t) =>
+      ['roadmap', 'pr-stack', 'review'].includes(t.kind)
+    )
+    for (const kind of ['roadmap', 'pr-stack', 'review']) {
+      const n = views.filter((t) => t.kind === kind).length
+      if (n > 1) out.push(`${folder} has ${n} ${kind} tabs`)
+    }
+    for (const t of views) {
+      const groups = Object.values(layout.groups).filter((g) => g.tabOrder.includes(t.id))
+      if (groups.length !== 1) out.push(`${t.kind} of ${folder} is in ${groups.length} groups`)
+    }
+    if (!views.some((t) => t.kind === 'review') && companions(folder) > 0)
+      out.push(`${folder} has no Review but ${companions(folder)} companion(s)`)
+  }
+  const folder = sync.folderOnScreen(sessions)
+  if (!folder) return out
+  const layout = tabs.layoutOf(folder)
+  for (const t of Object.values(layout.tabs)) {
+    if (!['roadmap', 'pr-stack', 'review'].includes(t.kind)) continue
+    const stubs = document.querySelectorAll<HTMLElement>(
+      `[data-pane-id="${t.id}"] [data-view-stub="${t.kind}"]`
+    )
+    if (stubs.length !== 1) {
+      out.push(`${t.kind} of ${folder} is drawn ${stubs.length} times`)
+      continue
+    }
+    const want = (t.payload as { folderPath?: string } | undefined)?.folderPath ?? folder
+    if (stubs[0]!.dataset.folder !== want)
+      out.push(`${t.kind} of ${folder} shows ${stubs[0]!.dataset.folder} instead of ${want}`)
+    const group = Object.values(layout.groups).find((g) => g.tabOrder.includes(t.id))
+    // On screen: the active tab of its group, and no other group maximized over it.
+    const maximized = tabs.maximizedGroupOf(folder)
+    const shown = !!group && group.activeTabId === t.id && (!maximized || maximized === group.id)
+    const concealed = stubs[0]!.dataset.concealed === 'true'
+    if (shown === concealed)
+      out.push(`${t.kind} of ${folder} is ${shown ? 'shown but concealed' : 'hidden but live'}`)
+  }
+  return out
+}
+
+describe('the folder views as tabs in the random walk (tabs shell S-8)', () => {
+  it('a long random walk with the board, the PR stack, Review and its companion keeps every view in one place', async () => {
+    const base = api.api as unknown as Record<string, unknown>
+    ;(window as unknown as { api: unknown }).api = new Proxy(base, {
+      get: (t, k: string) =>
+        k in t ? t[k] : k.startsWith('on') ? () => () => {} : vi.fn(async () => null)
+    })
+    firstWrapper.clear()
+    firstTerminal.clear()
+    wrapperVisit = null
+    const env = await boot()
+    const { sessions, tabs, layoutLib, sync } = env
+    const { installPaneTabSync } = await import('../src/renderer/src/lib/pane-tab-sync')
+    const { installViewTabs } = await import('../src/renderer/src/lib/view-tabs')
+    const { useHelpersStore } = await import('../src/renderer/src/stores/helpers')
+    const { useUiStore } = await import('../src/renderer/src/stores/ui')
+    installPaneTabSync()
+    installViewTabs()
+    const helpers = useHelpersStore()
+    const ui = useUiStore()
+    const companions = (folder: string): number =>
+      helpers.byWorktree.get(folder)?.panes.filter((p) => p.type === 'review-companion').length ?? 0
+
+    let seed = 20261203
+    const rand = (n: number): number => {
+      seed = (seed + 0x6d2b79f5) | 0
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+      return ((t ^ (t >>> 14)) >>> 0) % n
+    }
+    const pick = <T>(xs: T[]): T => xs[rand(xs.length)]!
+    const steps: string[] = []
+    const folderNow = (): string => sync.folderOnScreen(sessions) ?? A
+    const name = (folder: string, id: string): string => {
+      const t = tabs.layouts[folder]?.tabs[id]
+      return t ? `${t.kind}:${t.target ?? t.id}` : id
+    }
+    const opened = new Set<string>()
+
+    sessions.select('a1')
+    await settle()
+    try {
+      for (let i = 0; i < 200; i++) {
+        const folder = folderNow()
+        const layout = tabs.layouts[folder]
+        const groupIds = layout ? Object.keys(layout.groups) : []
+        const tabIds = layout ? Object.keys(layout.tabs) : []
+        const hasReview = !!layout && Object.values(layout.tabs).some((t) => t.kind === 'review')
+        const op = rand(13)
+        if (op === 0 || !layout) {
+          const id = pick(SESSIONS[folder]!)
+          steps.push(`open ${id}`)
+          sessions.select(id)
+        } else if (op === 1) {
+          steps.push(`open the board of ${folder}`)
+          ui.openRoadmap(folder, folder.split('/').pop()!)
+          opened.add('roadmap')
+        } else if (op === 2) {
+          steps.push(`open the PR stack of ${folder}`)
+          ui.openPrStack(folder, folder.split('/').pop()!)
+          opened.add('pr-stack')
+        } else if (op === 3) {
+          const card = pick([null, 'card-a', 'card-b'])
+          steps.push(`open the Review of ${folder} on ${card ?? 'the branch'}`)
+          ui.openReview(folder, card)
+          opened.add('review')
+        } else if (op === 4 && hasReview) {
+          steps.push(`ask a companion in ${folder}`)
+          if (!companions(folder)) helpers.addReviewCompanionHelper(folder, folder)
+          opened.add('companion')
+        } else if (op === 5 && hasReview) {
+          steps.push(`close the Review of ${folder}`)
+          ui.closeReview(folder)
+        } else if (op === 6 && tabIds.length) {
+          const t = pick(tabIds)
+          steps.push(`close ${name(folder, t)}`)
+          sync.closeTabOf(folder, t)
+        } else if (op === 7 && groupIds.length) {
+          const g = pick(groupIds)
+          const dir = rand(2) ? 'row' : 'column'
+          steps.push(`split ${g} ${dir}`)
+          sync.splitGroupOf(folder, g, dir, BIG)
+        } else if (op === 8 && groupIds.length) {
+          const g = pick(groupIds)
+          steps.push(`maximize ${g}`)
+          tabs.toggleMaximize(folder, g)
+        } else if (op === 9 && tabIds.length && groupIds.length) {
+          const t = pick(tabIds)
+          const g = pick(groupIds)
+          steps.push(`move ${name(folder, t)} to ${g}`)
+          tabs.update(folder, (l) => layoutLib.moveTab(l, t, g))
+        } else if (op === 10 && tabIds.length) {
+          const t = pick(tabIds)
+          steps.push(`focus ${name(folder, t)}`)
+          sync.focusTabOf(folder, t)
+        } else if (op === 11) {
+          steps.push('Esc')
+          ui.closeAllTakeovers()
+        } else {
+          const other = folder === A ? B : A
+          const id = pick(SESSIONS[other]!)
+          steps.push(`switch folder: open ${id}`)
+          sessions.select(id)
+        }
+        await settle(10)
+        // A tab closed and opened again is a new tab that may get the old id back: forget what the closed one was.
+        const live = tabs.layouts[folderNow()]?.tabs ?? {}
+        for (const id of [...firstWrapper.keys()]) if (!live[id]) firstWrapper.delete(id)
+        const bad = [
+          ...violations(env, api.ptyOf, api.api.ptyWrite),
+          ...paneViolations(env, api.ptyOf, api.api.ptyWrite),
+          ...viewViolations(env, companions)
+        ]
+        if (bad.length) {
+          throw new Error(`after step ${i + 1}:\n  ${steps.join('\n  ')}\n=> ${bad.join('; ')}`)
+        }
+      }
+      // The walk really opened every view and a companion.
+      expect([...opened].sort()).toEqual(['companion', 'pr-stack', 'review', 'roadmap'])
     } finally {
       env.wrapper.unmount()
       await settle(10)
