@@ -174,6 +174,12 @@ const FREEZE_RETAKE_TRIES = 8
 const CLICK_TOOK_KEYBOARD_MS = 500
 /** How long after an app mouse-down a layer that opens may still ask which page that click took the keyboard from. */
 const CLICK_ANSWER_MS = 1_000
+/**
+ * How long main keeps the renderer's ask to focus a page that is not shown yet (S-11 delta 3, item 3, AC-41). The
+ * renderer asks as it shows the page, a frame or two before it reports the page's place; measured 15 to 20 ms. A page
+ * shown later than this was not the one the ask was for.
+ */
+const FOCUS_ON_SHOW_MS = 500
 /** How long after an agent input run a mouse-down in its page is still taken for the agent's (CDP events trail). */
 const AGENT_CLICK_TAIL_MS = 250
 /** Tabs shell S-11: how long a page waits for its new place after a tab drop before it comes back live anyway. */
@@ -370,6 +376,8 @@ export class BrowserViewHost implements BrowserReadHost {
   private readonly entries = new Map<string, ViewEntry>()
   /** The page that held the keyboard when the mouse last went down in the app (S-10 delta 1), or `null`. */
   private keyboardAtMouseDown: { paneId: string; tabId: string; at: number } | null = null
+  /** A page the renderer asked to focus before it was shown: it takes the keyboard as it is shown (AC-41). */
+  private focusOnShow: { tabId: string; at: number } | null = null
   /**
    * The page that has, or last had, the keyboard, from its own focus and blur (S-11 delta 1, item 7): `lostAt` is when
    * it lost it, `null` while it holds it. Read at an app mouse-down, where `isFocused()` already says no: Chromium
@@ -1680,8 +1688,19 @@ export class BrowserViewHost implements BrowserReadHost {
     this.place(e)
     this.reconcileFreeze()
     if (heldKeyboard) this.keyboardBack(e.paneId)
+    if (visible) this.takeFocusOnShow(e, now)
     // A device relayout was waiting for this rect (spec §9.2): the page scale follows the bounds just set.
     e.boundsWaiter?.()
+  }
+
+  /** The page asked to take the keyboard before it was shown takes it now that it is (S-11 delta 3, AC-41). */
+  private takeFocusOnShow(e: ViewEntry, now: number): void {
+    const ask = this.focusOnShow
+    if (!ask || ask.tabId !== e.tabId) return
+    this.focusOnShow = null
+    if (now - ask.at > FOCUS_ON_SHOW_MS || e.parked || e.fileRemoved) return
+    if (e.frozen) e.focusOnThaw = true
+    else e.wc.focus()
   }
 
   /** Put the native view where `placeView` says (spec §2.3): parked, unparked, or hidden. */
@@ -1845,8 +1864,16 @@ export class BrowserViewHost implements BrowserReadHost {
    */
   focusPage(paneId: string, tabId?: string): boolean {
     const e = this.entry(paneId, tabId)
-    if (!e || e.wc.isDestroyed() || !e.attached || e.parked || e.fileRemoved) return false
-    if (!e.visibleReported) return false
+    if (!e || e.wc.isDestroyed() || !e.attached || e.fileRemoved) return false
+    // Not shown yet (hidden, or parked until its first place): the renderer shows it now and reports its place a frame
+    // later. The keys typed meanwhile went nowhere while the renderer asked again; main focuses it the moment it is
+    // shown instead (S-11 delta 3, AC-41). A page not shown within `FOCUS_ON_SHOW_MS` takes nothing. The answer
+    // stays `false`: the page has not taken the keyboard yet.
+    if (e.parked || !e.visibleReported) {
+      this.focusOnShow = { tabId: e.tabId, at: this.deps.now() }
+      return false
+    }
+    this.focusOnShow = null
     if (e.frozen) e.focusOnThaw = true
     else e.wc.focus()
     return true
@@ -1863,6 +1890,7 @@ export class BrowserViewHost implements BrowserReadHost {
 
   /** The renderer needs the keyboard (focus the address field): move the OS focus to the app's webContents. */
   focusApp(): void {
+    this.focusOnShow = null
     this.deps.getWindow()?.webContents.focus()
   }
 
