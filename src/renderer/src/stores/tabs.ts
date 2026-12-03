@@ -122,6 +122,22 @@ export const useTabsStore = defineStore('tabs', () => {
    * The folder must be loaded first (`await load(folder)`): an operation on a layout never read would replace the
    * saved one, so it throws instead.
    */
+  /**
+   * Called after every change that took tabs away, whatever closed them (a close, a pane that ended, a recycle, a
+   * synthetic tab replaced): `before` and `after` are the layouts around the change, `removed` the tab ids gone.
+   */
+  type TabsGoneListener = (
+    folder: string,
+    before: TabLayout,
+    after: TabLayout,
+    removed: string[]
+  ) => void
+  const goneListeners = new Set<TabsGoneListener>()
+  function onTabsGone(listener: TabsGoneListener): () => void {
+    goneListeners.add(listener)
+    return () => goneListeners.delete(listener)
+  }
+
   function update(folder: string, op: (layout: TabLayout) => TabLayout): TabLayout {
     if (!layouts.value[folder]) {
       throw new Error(`tabs: load the layout of ${folder} before changing it`)
@@ -148,6 +164,11 @@ export const useTabsStore = defineStore('tabs', () => {
       delete expanded.value[folder]
     }
     window.api.tabLayoutsSet(folder, JSON.parse(JSON.stringify(plain)))
+    const removed = Object.keys(current.tabs).filter((id) => !plain.tabs[id])
+    if (removed.length > 0) {
+      for (const listener of [...goneListeners])
+        listener(folder, current, layouts.value[folder]!, removed)
+    }
     return layouts.value[folder]!
   }
 
@@ -239,6 +260,7 @@ export const useTabsStore = defineStore('tabs', () => {
     tabCountOf,
     load,
     update,
+    onTabsGone,
     importHelperPanes,
     forget,
     recentGroupsOf,

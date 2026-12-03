@@ -185,8 +185,10 @@ function expectKeyboardAgrees(sessions: ReturnType<typeof useSessionsStore>): vo
   expect(el?.isConnected).toBe(true)
   const terminal = el?.closest('[data-stub-terminal]')
   if (terminal) {
+    // A shell's terminal belongs to no session; a session's terminal must be the focused session's.
     const group = terminal.closest<HTMLElement>('[data-group-id]')!.dataset.groupId!
-    expect(sessionShownBy(useTabsStore().layoutOf(FOLDER), group)).toBe(sessions.selectedId)
+    const shown = sessionShownBy(useTabsStore().layoutOf(FOLDER), group)
+    if (shown) expect(shown).toBe(sessions.selectedId)
   }
 }
 
@@ -371,18 +373,21 @@ describe('a random walk of closes and focuses', () => {
         else tabs.update(FOLDER, (l) => closeTab(l, pick))
         await flushPromises()
         const after = tabs.layoutOf(FOLDER)
-        if (pick !== front && pick !== selectedTab) {
+        // With no session focused (the folder selected) there is nothing to keep: a session that comes up fills it.
+        if (selected && pick !== front && pick !== selectedTab) {
           expect(sessions.selectedId, `${where}: a background close moved the selection`).toBe(
             selected
           )
         }
-        // The selection always names a session that still has a tab here, or nothing is left to show.
+        // While a group shows a session, the selection names a session that still has a tab here; with none shown,
+        // the folder is selected (spec "After a close": else the folder).
         const id = sessions.selectedId
         const hasTab = Object.values(after.tabs).some(
           (t) => t.kind === 'session' && t.target === id
         )
-        const anySession = Object.values(after.tabs).some((t) => t.kind === 'session')
-        if (anySession) expect(hasTab, `${where}: the selection has no tab`).toBe(true)
+        const anyShown = Object.keys(after.groups).some((g) => sessionShownBy(after, g) !== null)
+        if (anyShown) expect(hasTab, `${where}: the selection has no tab`).toBe(true)
+        else expect(id === null || hasTab, `${where}: a session with no tab is selected`).toBe(true)
       }
     }
   })

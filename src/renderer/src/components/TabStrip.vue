@@ -406,7 +406,7 @@ const splitTitle = computed(() => t('tabs.split'))
           :title="closeTitle(tab)"
           :aria-label="$t('tabs.closeNamed', { name: tab.title })"
           data-tab-close
-          @mousedown.stop
+          @mousedown.stop.prevent
           @click.stop="emit('close', tab.id)"
         >
           <X :size="11" :stroke-width="2" />

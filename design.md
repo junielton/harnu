@@ -9885,8 +9885,13 @@ main, like VS Code), **24px tall** (`h-6`), `bg-sidebar` (tabs shell S-9, the ap
 session**: `sessions.selectedSession`, the session tab focused last in the folder on screen, also while a file,
 a terminal, a browser or a view has the focus (spec "The focused session"; when the active group shows no
 session, the session focused before stays, even if another group shows one). Making a group active is not
-focusing its session: only a session tab the operator shows, or a click or a key inside its terminal, changes it;
-closing a tab of the group the operator is on focuses the session it then shows. Its chips sit in a clipping row,
+focusing its session: only a session tab the operator shows, or a click or a key inside its terminal, changes it.
+A tab that goes away, however it closes (its X, the shortcut, a shell that exits, an agent's browser, a recycle),
+moves the focused session only when it was the tab in front of the active group (the session that comes up there is
+focused) or the focused session's own tab (the selection follows what is shown); a tab closed in the background, in
+another group or in another folder moves nothing. A tab's X never makes its group active nor takes the keyboard, and
+a keyboard that went with its tab goes to what the active group shows (the group itself when that is another
+session), never to nothing. Its chips sit in a clipping row,
 so a longer model name or a new chip never pushes anything on the right, and **a chip is shown whole or not at
 all**: when the row runs out of room, chips go in `FOOTER_DROP_ORDER` (lines, branch, effort, cost, the stale
 reason, context, the provider and orchestrator badges, the near-compact warning, the model last) and come back,
