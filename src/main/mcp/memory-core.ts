@@ -59,7 +59,7 @@ export const MEMORY_READ_MAX_BYTES = 16_384
 /** Byte cap of the regenerated `index.md` (U2 F-3). */
 export const INDEX_MAX_BYTES = 8_192
 
-/** The default read cuts `hot` at this many bytes, on a line boundary (U2 F-1). */
+/** The default read cuts `hot` at this many serialized bytes, on a line boundary (U2 F-1). */
 export const READ_HOT_MAX_BYTES = 8_192
 
 /** The default read lists at most this many in-progress and this many ready cards. */
@@ -686,16 +686,21 @@ export function hotForRead(hot: string): string {
     .trim()
 }
 
+/** UTF-8 bytes of `text` once serialized as a JSON string, without its quotes (escapes count). */
+const jsonBytes = (text: string): number => utf8Bytes(JSON.stringify(text)) - 2
+
 /**
- * Cut `text` to at most `maxBytes` UTF-8 bytes on a line boundary. One line longer than the
- * budget is cut on a character boundary rather than dropped. Reports whether anything was cut.
+ * Cut `text` to at most `maxBytes` bytes on a line boundary, measured as the text serializes in
+ * a JSON answer: `"`, `\` and control characters cost their escapes, so the cap holds in the
+ * answer and not only on disk. One line longer than the budget is cut on a character boundary
+ * rather than dropped. Reports whether anything was cut.
  */
 export function cutToBytes(text: string, maxBytes: number): { text: string; cut: boolean } {
-  if (utf8Bytes(text) <= maxBytes) return { text, cut: false }
+  if (jsonBytes(text) <= maxBytes) return { text, cut: false }
   const kept: string[] = []
   let used = 0
   for (const line of text.split('\n')) {
-    const next = used + utf8Bytes(line) + (kept.length > 0 ? 1 : 0)
+    const next = used + jsonBytes(line) + (kept.length > 0 ? jsonBytes('\n') : 0)
     if (next > maxBytes) break
     kept.push(line)
     used = next
@@ -703,7 +708,7 @@ export function cutToBytes(text: string, maxBytes: number): { text: string; cut:
   if (kept.length === 0) {
     let out = ''
     for (const ch of text) {
-      if (utf8Bytes(out + ch) > maxBytes) break
+      if (jsonBytes(out + ch) > maxBytes) break
       out += ch
     }
     return { text: out, cut: true }
