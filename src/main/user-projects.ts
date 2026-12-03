@@ -3,6 +3,7 @@ import { promises as fs, existsSync } from 'node:fs'
 import * as path from 'node:path'
 import * as os from 'node:os'
 import { removeHelpersForWorktree } from './helpers-store'
+import { removeTabLayouts } from './tab-layouts-store'
 import type { MemoryLocationConfig } from './mcp/memory-core'
 import { canonicalWorktreeParentRepo } from './worktree-core'
 import { WIP_LIMIT, clampWipLimit } from './roadmap-core'
@@ -1607,6 +1608,12 @@ export async function removeUserProject(targetPath: string): Promise<UserProject
     } catch (err) {
       console.warn(`[user-projects] cascade helpers cleanup failed for ${p}:`, err)
     }
+  }
+  // Tabs shell S-1: the tab layouts of the folder and its worktrees go too (ADR 0027).
+  try {
+    removeTabLayouts(pathsToScrub)
+  } catch (err) {
+    console.warn('[user-projects] cascade tab layouts cleanup failed:', err)
   }
 
   return next

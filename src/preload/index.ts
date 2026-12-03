@@ -1739,6 +1739,14 @@ const api = {
   helpersRemoveWorktree: (args: { worktreePath: string }): Promise<void> =>
     ipcRenderer.invoke('helpers:removeWorktree', args),
 
+  // ---- Tab layouts (tabs shell S-1, ADR 0027) ---------------------------------
+  // One layout per folder in `<userData>/tab-layouts.json` (`src/main/tab-layouts-store.ts`). The renderer owns it:
+  // it reads a folder's layout once and repairs it (`lib/tab-layout.ts`), then sends every new layout at once (fire
+  // and forget); main batches the disk writes and flushes at quit.
+  tabLayoutsGet: (folder: string): Promise<unknown> => ipcRenderer.invoke('tabLayouts:get', folder),
+  tabLayoutsSet: (folder: string, layout: unknown): void =>
+    ipcRenderer.send('tabLayouts:set', { folder, layout }),
+
   // ---- Session archive (T655) -----------------------------------------------
   // The archived-session set lives in the main process (`<userData>/archived-sessions.json`),
   // so the `archive_session` MCP verb works with the window closed. The renderer hydrates
