@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { useMissionsStore } from './missions'
 import { useNotificationsStore } from './notifications'
 
@@ -665,6 +665,11 @@ export const useUiStore = defineStore('ui', () => {
 
   function triggerRenameFocus(): void {
     requestRenameFocus.value = true
+    // One-shot: the strips' watchers run before this callback; when none took the ask (a terminal tab, no strip on
+    // screen) it is dropped, so a strip mounted later never starts a rename by itself.
+    void nextTick(() => {
+      requestRenameFocus.value = false
+    })
   }
 
   function openDialog(id: DialogId): void {
