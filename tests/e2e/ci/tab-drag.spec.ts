@@ -41,6 +41,8 @@ const MALL = [1].map((n) => id(0xa, n))
 const PLAZA = [1].map((n) => id(0xb, n))
 /** Delta 3 item 4's folder: a tooltip shows over a page being typed in. */
 const ARCADE = [1].map((n) => id(0xc, n))
+/** Delta 3 item 5's folder: pages opened while a layer covers the group. */
+const GALLERY = [1].map((n) => id(0xd, n))
 
 const PROBE = 'PASTE-PROBE-7f3a'
 
@@ -86,7 +88,8 @@ function seed(): void {
     'web-store': STORE,
     'web-mall': MALL,
     'web-plaza': PLAZA,
-    'web-arcade': ARCADE
+    'web-arcade': ARCADE,
+    'web-gallery': GALLERY
   }
   const projects = Object.entries(sessions).map(([name, ids]) => {
     const path = folder(name)
@@ -309,6 +312,14 @@ test.describe('tabs move by mouse (tabs shell S-11)', () => {
         return
       }
       res.setHeader('Content-Type', 'text/html')
+      // A page that takes 1.5 s to arrive: it stays loading meanwhile.
+      if (path.startsWith('/slow/')) {
+        setTimeout(
+          () => res.end(`<title>Slow</title><body style="background:#cde">slow</body>`),
+          1_500
+        )
+        return
+      }
       if (path === '/keys' || path.startsWith('/keys/')) {
         res.end(
           `<title>Keys</title><body style="margin:0;background:#cde"><h1>keys</h1><script>` +
@@ -908,5 +919,65 @@ test.describe('tabs move by mouse (tabs shell S-11)', () => {
     xdo('type', '--delay', '30', 'tooltip')
     await expect(page.getByTestId('app-tooltip')).toBeVisible()
     await expect.poll(() => keysOf('/keys/tip')).toContain('tooltip')
+  })
+
+  // S-11 delta 3, item 5: a page opened while a layer covers its group is never drawn over the layer, whether it
+  // paints at once or loads for a while: its native view stays hidden, the group's background in its place, until the
+  // layer closes. Main samples the view every few milliseconds, as a frame grabber would.
+  test('a page opened under a layer is never drawn over it', async () => {
+    test.setTimeout(120_000)
+    await openSession(GALLERY[0]!)
+    await call('ui', 'openSettings')
+    const settings = page.locator('[role="dialog"][aria-labelledby="settings-dialog-title"]')
+    await expect(settings).toHaveCount(1)
+    const startSampling = (): Promise<void> =>
+      app.evaluate(({ BrowserWindow }) => {
+        const w = BrowserWindow.getAllWindows()[0]!
+        const before = new Set(w.contentView.children)
+        const g = globalThis as unknown as {
+          shown: number
+          sampler: ReturnType<typeof setInterval>
+        }
+        g.shown = 0
+        g.sampler = setInterval(() => {
+          for (const v of w.contentView.children) {
+            if (before.has(v) || !(v as unknown as { getVisible(): boolean }).getVisible()) continue
+            // A new page waits for its place parked as a 1×1 view in the window's corner: not a page on screen.
+            const b = v.getBounds()
+            if (b.width > 1 || b.height > 1) g.shown++
+          }
+        }, 4)
+      })
+    const stopSampling = (): Promise<number> =>
+      app.evaluate(() => {
+        const g = globalThis as unknown as {
+          shown: number
+          sampler: ReturnType<typeof setInterval>
+        }
+        clearInterval(g.sampler)
+        return g.shown
+      })
+    for (const path of ['/gallery/new', '/slow/gallery']) {
+      await startSampling()
+      await openBrowser('web-gallery', path)
+      await page.waitForTimeout(path.startsWith('/slow/') ? 2_000 : 600)
+      expect(await stopSampling(), path).toBe(0)
+    }
+    // The layer closes: the page is back.
+    await page.keyboard.press('Escape')
+    await expect(settings).toHaveCount(0)
+    await expect
+      .poll(() =>
+        app.evaluate(({ BrowserWindow }) =>
+          BrowserWindow.getAllWindows()[0]!.contentView.children.some(
+            (v) =>
+              (v as unknown as { getVisible(): boolean }).getVisible() &&
+              (v as unknown as { webContents?: { getURL(): string } }).webContents
+                ?.getURL()
+                .includes('/slow/gallery')
+          )
+        )
+      )
+      .toBe(true)
   })
 })
