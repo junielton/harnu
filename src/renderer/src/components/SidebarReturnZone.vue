@@ -320,8 +320,13 @@ const onFocusIn = (e: FocusEvent): void => {
   if (row?.dataset.ymKey) tabKey.value = row.dataset.ymKey
   if (focusVisibleIn()) hold()
 }
+let focusOutTimer: ReturnType<typeof setTimeout> | null = null
 const onFocusOut = (): void => {
-  setTimeout(settle, 0)
+  if (focusOutTimer !== null) clearTimeout(focusOutTimer)
+  focusOutTimer = setTimeout(() => {
+    focusOutTimer = null
+    settle()
+  }, 0)
 }
 const onPointerDown = (): void => {
   keyboard = false
@@ -333,6 +338,13 @@ function attach(): void {
   if (el === attached) return
   detach()
   attached = el
+  // A section mounted under a resting pointer gets no pointerenter until it moves.
+  try {
+    pointerIn = el?.matches(':hover') ?? false
+  } catch {
+    pointerIn = false
+  }
+  if (pointerIn) hold()
   el?.addEventListener('pointerenter', onEnter)
   el?.addEventListener('pointerleave', onLeave)
   el?.addEventListener('focusin', onFocusIn)
@@ -346,6 +358,12 @@ function detach(): void {
   attached?.removeEventListener('focusout', onFocusOut)
   attached?.removeEventListener('pointerdown', onPointerDown)
   attached = null
+  // Unmounted under the pointer, the section sends no pointerleave: forget what it last saw, or
+  // the next attach would hold dealt-with cards for a pointer that has long gone.
+  pointerIn = false
+  holding.value = false
+  for (const t of [settleTimer, focusOutTimer]) if (t !== null) clearTimeout(t)
+  settleTimer = focusOutTimer = null
 }
 /** The right lane ends on the dock chevron's x: the padding gives back the scrollbar gutter. */
 function measureGutter(): void {
@@ -367,10 +385,7 @@ watch(
   () => layout.returnHereOpen,
   () => void nextTick(measureGutter)
 )
-onBeforeUnmount(() => {
-  detach()
-  if (settleTimer !== null) clearTimeout(settleTimer)
-})
+onBeforeUnmount(detach)
 
 // ---- keyboard: one tab stop, arrows walk the rows (spec AC-16) ----
 
