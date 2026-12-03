@@ -2287,7 +2287,9 @@ icon's centre) over its full height, so a checkout's sessions join into one line
   saved on disk counts before the folder is opened (the sidebar reads it; reading changes nothing), less the saved
   tabs that do not come back after a restart (an agent's terminal, an unfinished new session, a Review companion),
   which the folder drops when it opens: the count is what the folder will show. The row's
-  height is fixed and the label truncates, so the count only narrows the label: no other item moves.
+  height is fixed and the label truncates, so the count only narrows the label: no other item moves. The count has
+  no padding, margin or height of its own. An **idle worktree** row (under "n idle worktrees") shows the same count
+  in the same place; its layout is read once its row is drawn, so a closed idle list reads nothing.
   A **non-git folder** has no checkout row, so its [folder header](#folder-header) carries the same count, as the
   first of its signals: inside the name's button, after the name, never under the Focus button nor in the value
   slot (whose number stays the folded session count). A repo's header never shows it.
@@ -9800,8 +9802,13 @@ main, like VS Code), **24px tall** (`h-6`), `bg-sidebar` (tabs shell S-9, the ap
 **Tabs shell S-9 — the layout.** The left side (`data-footer-left`, `min-w-0 flex-1`) is the **focused
 session**: `sessions.selectedSession`, the session tab focused last in the folder on screen, also while a file,
 a terminal, a browser or a view has the focus (spec "The focused session"; when the active group shows no
-session, the session focused before stays, even if another group shows one). Its chips sit in a clipping row,
-so a longer model name or a new chip never pushes anything on the right. The right side (`shrink-0`, gap 2px)
+session, the session focused before stays, even if another group shows one). Making a group active is not
+focusing its session: only a session tab the operator shows, or a click or a key inside its terminal, changes it;
+closing a tab of the group the operator is on focuses the session it then shows. Its chips sit in a clipping row,
+so a longer model name or a new chip never pushes anything on the right, and **a chip is shown whole or not at
+all**: when the row runs out of room, chips go in `FOOTER_DROP_ORDER` (lines, branch, effort, cost, the stale
+reason, context, the provider and orchestrator badges, the near-compact warning, the model last) and come back,
+in reverse, when there is room again. The right side (`shrink-0`, gap 2px)
 is **icons with tooltips**, in this order (pinned by `tests/status-footer-focus.test.ts`): **Fleet, Claude status, memory, Scheduler,
 Cleanup, GitHub, Usage, Activity** — the Activity bell in the corner. Each is a 24×20 button (`h-5 w-6`,
 `rounded-sm`, hover `bg-surface-2`; the same while its popover or view is open) with a `title` and an
@@ -12148,8 +12155,9 @@ the hero is disabled "Nothing to clean"; Docker shows zeros.
 #### Footer pill — one pill
 
 > **Tabs shell S-9:** the pill is the footer's **Cleanup** icon (`recycle` 13px, 24×20), always there: no text;
-> `text-accent` while cleaning, `text-warning` when items need review; the size, the progress or the count are in
-> the tooltip ("Open Cleanup — nothing to reclaim" when there is none). The live region below stays. (supersedes "Cleanup footer pill" and "Containers footer pill")
+> `text-accent` with the pill's 6px accent dot over its top-right corner (absolute, so nothing moves) while cleaning,
+> `text-warning` when items need review, `--text` (full ink) when something can be reclaimed, `--text-3` when quiet;
+> the size, the progress or the count are in the tooltip ("Open Cleanup — nothing to reclaim" when there is none). The live region below stays. (supersedes "Cleanup footer pill" and "Containers footer pill")
 
 One `Recycle` pill (12px, stroke 1.6) in the footer's right cluster, before the fleet pill, 20px high,
 `padding: 0 8px`, `gap: 6px`, 11px, radius `--radius-sm`. It replaces both old pills. Click **toggles the

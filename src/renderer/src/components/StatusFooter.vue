@@ -39,7 +39,7 @@ export function shouldBumpImagePill(args: {
  * corner. Every right-hand icon is always rendered, so none appears later and moves its neighbours; the left side
  * shrinks and never pushes them. Presentational only: reads the existing stores — no IPC, no token cost.
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
 import { useNativeOverlay } from '../composables/useNativeOverlay'
 import { useI18n } from 'vue-i18n'
 import { onClickOutside, onKeyStroke, useNow } from '@vueuse/core'
@@ -92,6 +92,7 @@ import {
 } from '../lib/fleet-list'
 import { severityDotClass, severityLabelKey } from './claude-status-format'
 import {
+  fitFooterChips,
   footerSessionChips,
   nearCompactReason,
   type FooterChip,
@@ -192,6 +193,8 @@ const cleanupToneClass = computed(() => {
   const kind = cleanupPill.value?.kind
   if (kind === 'running') return 'text-accent'
   if (kind === 'attention') return 'text-warning'
+  // Something to reclaim: full ink, so it reads apart from a quiet icon without hovering (the pill showed its size).
+  if (kind === 'idle') return 'text-text'
   return 'text-text-3 hover:text-text'
 })
 const schedulerLabel = computed(() =>
@@ -546,6 +549,64 @@ onBeforeUnmount(() => {
   ui.setPopoverAnchor('links', false)
 })
 
+/**
+ * Tabs shell S-9: a chip of the left side is shown whole or not at all. When the left side runs out of room, the
+ * least useful chips go first and the model last (`FOOTER_DROP_ORDER`). A chip's width is measured while it is shown
+ * and remembered while it is hidden, so it comes back once there is room for it again.
+ */
+const leftEl = ref<HTMLElement | null>(null)
+const silentEl = ref<HTMLElement | null>(null)
+const hiddenChips = ref<Set<string>>(new Set())
+const chipWidths = new Map<string, number>()
+const CHIP_GAP = 12
+function fitChips(): void {
+  const left = leftEl.value
+  if (!left) return
+  const els = [...left.querySelectorAll<HTMLElement>('[data-footer-chip]')]
+  let unmeasured = false
+  for (const el of els) {
+    const key = el.dataset.footerChip!
+    if (el.style.display !== 'none') chipWidths.set(key, el.offsetWidth)
+    else if (!chipWidths.has(key)) unmeasured = true
+  }
+  const silent = silentEl.value ? silentEl.value.offsetWidth + CHIP_GAP : 0
+  const items = els.map((el) => ({
+    key: el.dataset.footerChip!,
+    width: chipWidths.get(el.dataset.footerChip!) ?? 0
+  }))
+  const next = fitFooterChips(items, left.clientWidth - silent, CHIP_GAP)
+  const same =
+    next.size === hiddenChips.value.size && [...next].every((k) => hiddenChips.value.has(k))
+  // A chip that comes back was sized from when it was last shown; its value may have grown since. Measure it once it
+  // is drawn and fit again (a second pass uses its real width, so it settles).
+  const returning = [...hiddenChips.value].some((k) => !next.has(k))
+  if (!same) hiddenChips.value = next
+  if (returning) void nextTick(fitChips)
+  // A chip that never showed has no width yet: show it once so it is measured.
+  if (unmeasured) {
+    hiddenChips.value = new Set()
+    void nextTick(fitChips)
+  }
+}
+watch(
+  () => [chips.value, isOrchestrator.value, providerName.value, warnReason.value, reason.value],
+  () => void nextTick(fitChips),
+  { deep: true }
+)
+let leftObserver: ResizeObserver | null = null
+onMounted(() => {
+  void nextTick(fitChips)
+  window.addEventListener('resize', fitChips)
+  if (typeof ResizeObserver !== 'undefined' && leftEl.value) {
+    leftObserver = new ResizeObserver(() => fitChips())
+    leftObserver.observe(leftEl.value)
+  }
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', fitChips)
+  leftObserver?.disconnect()
+})
+
 /** One clean exit out of the whole image flow: lightbox AND popover behind it. */
 function closeImageFlow(): void {
   ui.closePopover('pastedImages')
@@ -588,7 +649,7 @@ function openFullDashboard(): void {
     class="flex h-6 shrink-0 items-center gap-3 border-t border-border bg-sidebar pl-2.5 pr-1.5 text-[11px] text-text-2"
   >
     <!-- Left: the focused session. It shrinks (the chips clip) and never pushes the icons on the right. -->
-    <div data-footer-left class="flex min-w-0 flex-1 items-center gap-3">
+    <div ref="leftEl" data-footer-left class="flex min-w-0 flex-1 items-center gap-3">
       <div class="flex min-w-0 items-center gap-3 overflow-hidden">
         <!-- No telemetry: the session's name (or that none is focused) stands where the model would be. -->
         <span v-if="!chips.length && sessions.selectedId" class="truncate text-text-4">{{
@@ -603,7 +664,9 @@ function openFullDashboard(): void {
           <template v-if="item.key === 'badges'">
             <span
               v-if="isOrchestrator"
+              v-show="!hiddenChips.has('orchestrator')"
               data-footer-badge="orchestrator"
+              data-footer-chip="orchestrator"
               class="flex h-4 shrink-0 items-center gap-1 whitespace-nowrap rounded-sm border border-accent px-1.5 text-accent"
               :title="t('footer.orchestratorBadgeTitle')"
               :aria-label="t('footer.orchestratorBadgeTitle')"
@@ -613,8 +676,10 @@ function openFullDashboard(): void {
             </span>
             <span
               v-if="providerName"
+              v-show="!hiddenChips.has('provider')"
               data-footer-badge="provider"
-              class="flex h-4 min-w-0 shrink items-center gap-1 whitespace-nowrap rounded-sm border border-warning px-1.5 text-warning"
+              data-footer-chip="provider"
+              class="flex h-4 shrink-0 items-center gap-1 whitespace-nowrap rounded-sm border border-warning px-1.5 text-warning"
               :title="t('footer.providerBadgeTitle', { name: providerName })"
               :aria-label="t('footer.providerBadgeTitle', { name: providerName })"
             >
@@ -624,6 +689,8 @@ function openFullDashboard(): void {
           </template>
           <span
             v-else
+            v-show="!hiddenChips.has(item.chip.key)"
+            :data-footer-chip="item.chip.key"
             class="flex shrink-0 items-center gap-1 whitespace-nowrap"
             :class="[chipClass(item.chip.key), MONO[item.chip.key] ? 'font-mono' : '']"
             :aria-label="chipAria(item.chip)"
@@ -648,6 +715,8 @@ function openFullDashboard(): void {
         </template>
         <span
           v-if="warnReason"
+          v-show="!hiddenChips.has('warn')"
+          data-footer-chip="warn"
           class="flex shrink-0 items-center gap-1 whitespace-nowrap"
           :class="warnReason === 'pct' ? 'text-red' : 'text-accent'"
           :aria-label="warnAria"
@@ -659,6 +728,8 @@ function openFullDashboard(): void {
         <!-- BUG-196: why the chips are dimmed or absent (design.md §6 — Last-known state) -->
         <span
           v-if="reason"
+          v-show="!hiddenChips.has('reason')"
+          data-footer-chip="reason"
           class="shrink-0 whitespace-nowrap text-text-4"
           data-testid="footer-telemetry-reason"
           :aria-label="reason.aria"
@@ -669,6 +740,7 @@ function openFullDashboard(): void {
       <!-- BUG-196: a live session that answered but sent no telemetry — restart it -->
       <button
         v-if="silent"
+        ref="silentEl"
         type="button"
         data-testid="footer-silent-hint"
         class="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-sm px-1.5 text-warning transition-colors hover:bg-surface-2"
@@ -848,7 +920,7 @@ function openFullDashboard(): void {
         data-dsqa="cleanup-footer-pill"
         data-footer-item="cleanup"
         :data-state="cleanupPill?.kind ?? 'quiet'"
-        class="grid h-5 w-6 shrink-0 place-items-center rounded-sm transition-colors hover:bg-surface-2"
+        class="relative grid h-5 w-6 shrink-0 place-items-center rounded-sm transition-colors hover:bg-surface-2"
         :class="cleanupToneClass"
         :aria-label="cleanupLabel"
         :title="keybindings.withChord(cleanupLabel, 'view.cleanup')"
@@ -856,6 +928,14 @@ function openFullDashboard(): void {
         @click="ui.toggleCleanup()"
       >
         <Recycle :size="13" :stroke-width="1.7" />
+        <!-- While cleaning, the pill's accent dot, over the icon's corner: it takes no room, so nothing moves. -->
+        <span
+          v-if="cleanupPill?.kind === 'running'"
+          data-cleanup-dot
+          class="absolute top-0.5 right-0.5 h-1.5 w-1.5 rounded-full bg-accent"
+          style="box-shadow: 0 0 0 1.5px var(--color-bg)"
+          aria-hidden="true"
+        />
       </button>
       <span class="sr-only" aria-live="polite" data-testid="cleanup-footer-live">{{
         cleanupAnnouncement

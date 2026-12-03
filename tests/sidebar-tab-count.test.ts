@@ -250,3 +250,106 @@ describe('the tab count after a restart', () => {
     expect(row(wrapper, WT_FEAT).get('[data-tab-count]').text()).toBe('3')
   })
 })
+
+const WT_IDLE = '/w/org-a/wt/PROJ-232-old-spike'
+
+/** The repo with an idle worktree: no session and no terminal there, but two tabs saved in its layout. */
+function installIdleWindow(): ReturnType<typeof vi.fn> {
+  installWindow()
+  const api = (window as unknown as { api: Record<string, unknown> }).api
+  const folders = [
+    entry(APP, 'main', [session('main-1', APP)]),
+    entry(WT_FEAT, 'PROJ-231-rate-limit', [session('feat-1', WT_FEAT)]),
+    entry(WT_IDLE, 'PROJ-232-old-spike', [])
+  ]
+  api.foldersLoad = vi.fn(async () => folders)
+  api.userProjectsList = vi.fn(async () => ({
+    projects: folders.map((d) => ({
+      path: d.path,
+      alias: d.alias,
+      addedAt: new Date().toISOString(),
+      worktrees: []
+    })),
+    hiddenPaths: []
+  }))
+  const get = vi.fn(async (folder: string) => {
+    if (folder === WT_FEAT) return savedFeatLayout()
+    if (folder !== WT_IDLE) return null
+    let l = openTab(createLayout(), { kind: 'terminal', openedBy: 'operator' })
+    l = openTab(l, { kind: 'file', target: `${WT_IDLE}/notes.md`, openedBy: 'operator' })
+    return JSON.parse(JSON.stringify(l))
+  })
+  api.tabLayoutsGet = get
+  return get
+}
+
+const idleRow = (w: VueWrapper, path: string) =>
+  w.get(`[data-idle-worktree][data-sidebar-row="folder:${path}"]`)
+
+/** The count never adds height of its own: no padding, margin, border or height utility (the row's height is fixed). */
+function expectNoHeightOfItsOwn(count: Element): void {
+  const own = [...count.classList].filter((c) =>
+    /^-?(p[ytb]?|m[ytb]?|h|min-h|max-h|border(-[tby])?)(-|$)/.test(c)
+  )
+  expect(own, 'classes that could give the count its own height').toEqual([])
+}
+
+describe('the tab count of an idle worktree', () => {
+  it('reads nothing while the idle list is closed, then shows the count in the same place, read once', async () => {
+    const get = installIdleWindow()
+    const store = useSessionsStore()
+    await store.reloadModel()
+    for (const f of store.folders) f.expanded = true
+    wrapper = mount(Sidebar, { global: { plugins: [i18n] }, attachTo: document.body })
+    await flushPromises()
+
+    // The idle list is closed: its worktree is not drawn, and its layout is not read.
+    expect(wrapper.find('[data-idle-row]').exists()).toBe(true)
+    expect(wrapper.find('[data-idle-worktree]').exists()).toBe(false)
+    expect(get.mock.calls.map((c) => c[0])).not.toContain(WT_IDLE)
+
+    // Open: the idle worktree's row shows its two tabs, between the label and the value slot, as a checkout row does.
+    await wrapper.get('[data-idle-row]').trigger('click')
+    await flushPromises()
+    const idle = idleRow(wrapper, WT_IDLE)
+    const count = idle.get('[data-tab-count]')
+    expect(count.text()).toBe('2')
+    expect(count.attributes('title')).toBe('2 tabs open here')
+    const children = [...idle.element.children]
+    const at = children.indexOf(count.element)
+    expect(children[at - 1]!.textContent).toContain('PROJ-232-old-spike')
+    expect(children[at + 1]!.getAttribute('data-dsqa-part')).toBe('value-slot')
+    expectNoHeightOfItsOwn(count.element)
+    const checkoutCount = row(wrapper, WT_FEAT).get('[data-tab-count]').element
+    expect(count.element.className).toBe(checkoutCount.className)
+
+    // Closed and opened again: the layout was read once.
+    await wrapper.get('[data-idle-row]').trigger('click')
+    await wrapper.get('[data-idle-row]').trigger('click')
+    await flushPromises()
+    expect(get.mock.calls.filter((c) => c[0] === WT_IDLE).length).toBe(1)
+    expect(idleRow(wrapper, WT_IDLE).get('[data-tab-count]').text()).toBe('2')
+  })
+})
+
+describe('the tab count never gives a row height of its own', () => {
+  it('on a checkout row and on the header of a folder with no git', async () => {
+    installWindow()
+    const store = useSessionsStore()
+    await store.reloadModel()
+    for (const f of store.folders) f.expanded = true
+    wrapper = mount(Sidebar, { global: { plugins: [i18n] }, attachTo: document.body })
+    await flushPromises()
+    expectNoHeightOfItsOwn(row(wrapper, WT_FEAT).get('[data-tab-count]').element)
+    wrapper.unmount()
+    document.body.innerHTML = ''
+
+    setActivePinia(createPinia())
+    installPlainWindow()
+    const plain = useSessionsStore()
+    await plain.reloadModel()
+    wrapper = mount(Sidebar, { global: { plugins: [i18n] }, attachTo: document.body })
+    await flushPromises()
+    expectNoHeightOfItsOwn(head(wrapper, PLAIN).get('[data-tab-count]').element)
+  })
+})
