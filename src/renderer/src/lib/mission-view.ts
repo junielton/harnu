@@ -300,7 +300,7 @@ export const TONE_TEXT_CLASS: Record<PillTone, string> = {
   success: 'text-green'
 }
 
-/** The pill's border + text classes per tone (design.md §6 "Topbar pill"). */
+/** The pill's border + text classes per tone (design.md §6 "The mission pill: label and look"). */
 export const PILL_TONE_CLASS: Record<PillTone, string> = {
   neutral: `border-border-2 ${TONE_TEXT_CLASS.neutral}`,
   accent: `border-accent ${TONE_TEXT_CLASS.accent}`,

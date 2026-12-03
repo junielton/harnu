@@ -109,8 +109,8 @@ export function useFolderActions(): FolderActions {
   /**
    * "Pull requests on GitHub" → the folder's `origin` as its github.com
    * `/pulls` page, resolved in main. A no-op when the folder has no GitHub
-   * origin — the folder menu hides its row in that case, the shortcut just does
-   * nothing.
+   * origin — the folder menu shows its row disabled in that case, the shortcut just
+   * does nothing.
    */
   async function openGithubPulls(folder?: string): Promise<void> {
     const wt = folder ?? sessions.activeFolderPath

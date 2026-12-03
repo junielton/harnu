@@ -60,8 +60,8 @@ export function installKeyOrigin(): () => void {
 
 /**
  * The binding's key guard: the press neither started in a text field nor lands
- * while one has focus. Reading focus alone is not enough: the Topbar title
- * rename blurs itself on Esc, so by the time the binding runs focus is back on
+ * while one has focus. Reading focus alone is not enough: an inline rename (a
+ * tab's title) closes on Esc and takes the focus with it, so by the time the binding runs focus is back on
  * `body` and the takeover would close under the user's cancelled edit.
  */
 export function keyNotFromTextEntry(): boolean {

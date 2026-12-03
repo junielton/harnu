@@ -522,7 +522,7 @@ export class BrowserViewHost implements BrowserReadHost {
   create(opts: { paneId: string; folder: string; partition: BrowserPartition; url: string }): void {
     const rec = this.deps.registry.get(opts.paneId)
     if (!rec) throw new Error('unknown pane')
-    // An operator pane opened with no address (the Topbar button, Shift+click, Split → Browser) starts on the start
+    // An operator pane opened with no address (the `+` menu's Browser, Shift+click, Split → Browser) starts on the start
     // page. An agent pane and a live panel never do (spec R-3).
     if (
       rec.openedBy === 'operator' &&
@@ -2702,7 +2702,7 @@ export class BrowserViewHost implements BrowserReadHost {
       // An action that needs the app (focus the address bar) asks for it through `focusApp`.
       this.send('browser:chord', { paneId: e.paneId, chord: decision.chord })
     })
-    // Focus in the page makes this pane the operator's last used one (the Topbar's Browser button adds its tab there).
+    // Focus in the page makes this pane the operator's last used one (the `+` menu's Browser adds its tab there).
     wc.on('focus', () => this.markFocused(e.paneId))
     wc.on('before-mouse-event', (_event, mouse) => {
       if (mouse.type !== 'mouseDown') return

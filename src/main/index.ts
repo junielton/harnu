@@ -634,7 +634,7 @@ app.whenReady().then(async () => {
   // T52: hover-triggered per-folder git status (dirty count + ahead/behind) for
   // the FolderPreview card. Throttled + cached, outside the folder-scan hot path.
   registerFolderGitStatusHandlers()
-  // Open-in-external-app channels (Topbar "Open folder" / "Open in {editor}").
+  // Open-in-external-app channels (the folder menu's "Open folder" / "Open in {editor}").
   // `external:openPath` reveals a folder in the OS file manager; `external:openInEditor`
   // launches the configured editor and never crashes if its binary is absent from PATH.
   registerExternal()
@@ -1018,10 +1018,10 @@ app.whenReady().then(async () => {
   // .deb does not — that asymmetry is documented in README + CLAUDE.md.
   registerUpdater(() => mainWindow)
 
-  // Topbar Maximize button (B-3) — IPC because the renderer can't reach
-  // `BrowserWindow#setFullScreen` directly. The application menu also has F11
-  // wired to the same action; this handler is the click-path alongside the
-  // accelerator.
+  // Fullscreen over IPC (B-3), because the renderer can't reach
+  // `BrowserWindow#setFullScreen` directly. The application menu has F11 wired
+  // to the same action. Its click path was the Topbar's Maximize button; no app
+  // control calls it since the Topbar went (tabs shell S-10).
   ipcMain.handle('window:toggleFullscreen', () => {
     if (!mainWindow) return
     mainWindow.setFullScreen(!mainWindow.isFullScreen())
