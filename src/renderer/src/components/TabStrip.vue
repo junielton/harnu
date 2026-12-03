@@ -95,6 +95,48 @@ watch(
   { immediate: true }
 )
 
+/** Set by an arrow key: the tab it shows takes the keyboard focus once the strip draws it active. */
+const focusOnShow = ref<string | null>(null)
+
+/**
+ * The tabs pattern with automatic activation: one tab is in the Tab order, Left / Right reach the previous / next
+ * (wrapping), Home / End the first / last, and the tab reached is shown. A key on the close button stays its own.
+ */
+function onTabKey(ev: KeyboardEvent, tabId: string): void {
+  if ((ev.target as Element | null)?.closest('[data-tab-close]')) return
+  const order = props.group.tabOrder
+  const at = order.indexOf(tabId)
+  if (at < 0 || order.length === 0) return
+  const next =
+    ev.key === 'ArrowRight'
+      ? order[(at + 1) % order.length]
+      : ev.key === 'ArrowLeft'
+        ? order[(at - 1 + order.length) % order.length]
+        : ev.key === 'Home'
+          ? order[0]
+          : ev.key === 'End'
+            ? order[order.length - 1]
+            : undefined
+  if (!next) return
+  ev.preventDefault()
+  focusOnShow.value = next
+  emit('focus', next)
+}
+
+watch(
+  () => props.group.activeTabId,
+  (id) => {
+    if (!id || id !== focusOnShow.value) return
+    focusOnShow.value = null
+    void nextTick(() => {
+      const el = [...(listEl.value?.querySelectorAll<HTMLElement>('[data-tab-id]') ?? [])].find(
+        (e) => e.dataset.tabId === id
+      )
+      el?.focus({ preventScroll: true })
+    })
+  }
+)
+
 /** A vertical wheel over the strip scrolls it sideways. */
 function onWheel(ev: WheelEvent): void {
   const list = listEl.value
@@ -146,6 +188,7 @@ const splitTitle = computed(() => t('tabs.split'))
         :data-active-group="tab.on && active ? '' : undefined"
         @mousedown.left="emit('focus', tab.id)"
         @keydown.enter.prevent="emit('focus', tab.id)"
+        @keydown="onTabKey($event, tab.id)"
       >
         <span class="grid size-3 shrink-0 place-items-center" data-tab-glyph aria-hidden="true">
           <Terminal v-if="tab.terminal" :size="12" :stroke-width="1.75" />

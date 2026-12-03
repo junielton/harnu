@@ -4149,6 +4149,9 @@ its place on the right, beside the groups, until S-6 turns side panes into tabs.
   both groups the same; with two groups that leaves no way to tell where the keys go). The bar is drawn out of
   the flow, so moving the focus between groups moves no pixel. The active tab and titles under 10 characters
   keep their natural width; the others shrink.
+  **Keyboard:** the list is a `tablist` with one tab in the Tab order, the active one (`tabindex` 0, the others
+  -1). `ArrowLeft` / `ArrowRight` show the previous / next tab and wrap, `Home` / `End` the first / last; the tab
+  reached takes the focus (automatic activation). A key on a close button stays the button's own.
   **Width:** at least **96px**, at most **240px**: the minimum the spec's "Tabs shrink to a minimum width" asks
   for, which the mockup leaves free.
 - **Close button:** a 16px square, `--radius-xs`, an 11px `x`, `--text-3`; hover `--border-2` fill and `--text`.
