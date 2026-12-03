@@ -1,13 +1,24 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import { persistedRef } from './persisted'
+import { persistedRef, persistedSet } from './persisted'
 import { useSettingsStore } from './settings'
 import { resolveSplitOrientation, type SplitOrientation } from '../lib/split-orientation'
+import {
+  DEFAULT_FLEET_ORDER,
+  isFleetListState,
+  isFleetOrder,
+  type FleetListState,
+  type FleetOrder
+} from '../lib/fleet-list'
 
 const STORAGE_KEY = 'om2tab.sidebarWidth'
 const SIDEBAR_COLLAPSED_KEY = 'om2tab.sidebarCollapsed'
 const HELPER_COLLAPSED_KEY = 'om2tab.helperCollapsed'
 const ATTENTION_OPEN_KEY = 'om2tab.attentionOpen'
+// The Fleet panel's order and state filter keep the keys of the removed Fleet rail, so the choice the
+// operator made there still applies (tabs shell spec, "The Fleet").
+const FLEET_ORDER_KEY = 'om2tab.inboxRailOrder'
+const FLEET_HIDDEN_STATES_KEY = 'om2tab.inboxRailHiddenStates'
 
 // Sidebar drag-resize bounds (design.md §4 — Layout dimensions). The width is
 // clamped to [MIN, MAX]; a missing/invalid persisted value falls back to DEFAULT.
@@ -202,6 +213,28 @@ export const useLayoutStore = defineStore('layout', () => {
   // expand-to-window for it, which hides the sidebar without collapsing it.
   const sidebarRevealRequest = ref(0)
 
+  // The Fleet panel (design.md §6 "Fleet icon and panel"): creation order inside each state, and
+  // the states the list hides. An unknown stored value falls back to the default or is dropped, so
+  // a bad value can only ever show more, never hide everything.
+  const fleetOrder = persistedRef<FleetOrder>(FLEET_ORDER_KEY, DEFAULT_FLEET_ORDER, {
+    validate: isFleetOrder
+  })
+  const fleetHidden = persistedSet<FleetListState>(FLEET_HIDDEN_STATES_KEY, {
+    validate: isFleetListState
+  })
+
+  function toggleFleetOrder(): void {
+    fleetOrder.value = fleetOrder.value === 'newest-first' ? 'oldest-first' : 'newest-first'
+  }
+
+  function toggleFleetState(state: FleetListState): void {
+    fleetHidden.toggle(state)
+  }
+
+  function showAllFleetStates(): void {
+    fleetHidden.clear()
+  }
+
   // Split orientation (T627). The operator's choice lives in the settings store;
   // `auto` needs the main area's size (the box holding the session area and the
   // helper stack, measured by App.vue) and remembers its last result so the
@@ -332,6 +365,11 @@ export const useLayoutStore = defineStore('layout', () => {
     attentionOpen,
     sidebarRevealRequest,
     openNeedsYou,
-    toggleNeedsYou
+    toggleNeedsYou,
+    fleetOrder,
+    fleetHiddenStates: fleetHidden.set,
+    toggleFleetOrder,
+    toggleFleetState,
+    showAllFleetStates
   }
 })
