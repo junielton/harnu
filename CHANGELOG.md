@@ -14,6 +14,8 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Added
 
+- **Drag tabs where you want them.** Drag a tab between two tabs, onto another group, or to an edge of a group to split it; a line or shaded box shows where it will land, also over terminals and browser pages. Esc, releasing outside the window or switching windows cancels with nothing changed. A moved tab keeps its shell, page, scroll and unsaved edits.
+- **Tab menu, middle click and tab keys.** Right-click a tab for Close, Close others, Split right, Split down and Expand to window. A middle click closes a tab and pastes nothing. `Ctrl+PageDown` / `Ctrl+PageUp` switch tabs, `Cmd/Ctrl+Shift+W` closes one and `Cmd/Ctrl+Shift+T` reopens the last one you closed, from a terminal or a browser page too. A reopened session is shown, never started twice; a closed shell comes back as a new shell, and Harnu says so.
 - **Every tab strip has a `+` and a dots menu.** `+`, right after the last tab, makes something new: New session, Terminal, Browser and File… (the file browser opens with its search ready; the file you pick opens as a tab, or the tab that shows it comes forward). The dots at the right end open the folder's views: Roadmap board, PR stack, Review this branch, Walks, Explorer and Today's note. Both act on the group whose strip you used, stay in place when the tabs scroll, and work from the keyboard (arrows, Enter, Esc gives your keys back).
 - **A folder's view has the `+` and dots menus too.** With only a folder on screen there are no tabs, so the thin strip above its view now carries the same `+` and dots menus as a tab strip: Browser, File…, Walks, the file browser and Today's note are one click away, and what you open there appears as a tab of that folder.
 - **Rename a session from its tab.** Double-click the title of a session's tab to rename it in place: Enter keeps the name, Esc puts the old one back. The Rename menu entry and its shortcut do the same on the tab.
@@ -40,6 +42,9 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Fixed
 
+- **`Ctrl+W` no longer quits Harnu on Linux and Windows.** With the keyboard outside a terminal it closed the session tab and then the whole window, because two menu items shared the key. It now closes the tab only, and no two menu items share a key, your own bindings included.
+- **F6 reaches browser pages.** `F6` and `Shift+F6` now move the keyboard into a browser page and back out of it, and clicking in a page makes its group the active one.
+- **The Roadmap board and Review keep their scroll** when their group splits, moves, resizes or is maximized.
 - **A tab strip's menu keeps its keys.** With a `+` or dots menu opened by a click, the arrows, Enter, Space, Home, End and Tab now go to the menu, never to the Claude Code session typing behind it, and the menu closes if a full-screen view covers its strip.
 - **The Mission dropdown stays with its tab.** It hangs from the right tab when a notice opens it on another session, follows that tab when you pick another session or move the sidebar or a divider, and opens under the top edge when that tab is hidden behind a maximized group or a full-screen view. Esc gives the keyboard back to the file, page or terminal you were in, instead of moving you to the pill's group.
 - **Terminals keep their size when a full-screen view or the folder page comes and goes.** The thin strip shown at the top then no longer pushes the sessions underneath, so Claude Code is not redrawn each time.

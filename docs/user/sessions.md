@@ -110,6 +110,15 @@ There is no bar above the tabs any more: every strip carries its folder's action
 - **The mission pill.** When the session you are working in leads a [mission](missions.md), its tab shows a small pill after the title, such as `4/21 ⚠ 3`: steps done, steps in all, and how many things wait for you (a check when it is ready to close). Point at it for the full label; click it to open the Mission dropdown under it. The tab keeps one width so the pill never pushes the close button; a long title is shortened instead.
 - **Hiding the sidebar.** The button at the left end of the sidebar toolbar hides the sidebar (`Cmd/Ctrl+B` too). While it is hidden, the top-left strip starts with the button that shows it again. On macOS that strip leaves room for the window buttons, and the empty part of the top strips moves the window when you drag it. It acts as the window's title bar: a double click there does what your Mac does for a title bar (zoom or minimize, as set in System Settings → Desktop & Dock), not a maximize of the group. A strip full of tabs keeps a little empty space for this. When no strip is on screen (no folder open, the folder page, a full-screen view such as Cleanup), a thin strip at the top keeps both.
 
+#### Moving tabs and tab keys
+
+- **Drag a tab** to move it: drop it between two tabs of any strip, on the middle of a group to add it there, or near an edge of a group to split that group and give the tab the new half. A line or a shaded box shows where it will land, over terminals and browser pages too. Press **Esc**, release it outside the window or switch to another window to cancel: nothing changes. A moved tab keeps everything: its shell, its page, its scroll and its unsaved edits.
+- **Middle-click** a tab to close it (nothing gets pasted).
+- **Right-click** a tab for **Close**, **Close others**, **Split right**, **Split down** and **Expand to window**. On a session's tab the session's own actions follow.
+- **Keys**, from anywhere (a terminal and a browser page included): `Ctrl+PageDown` / `Ctrl+PageUp` show the next / previous tab of the group you are in, `Cmd/Ctrl+Shift+W` closes the tab in front, and `Cmd/Ctrl+Shift+T` reopens the last tab you closed in this folder, in its group and place. A session is never started twice: if its tab is already open, it is shown. A closed shell comes back as a new shell in the same folder, and Harnu tells you so. **Split right**, **Split down** and **New tab menu** have no keys by default; set them in Settings → Keyboard Shortcuts.
+- `Ctrl+W` still closes the session tab you are on. It never closes Harnu's window; use the window's own button or Quit for that.
+- `F6` and `Shift+F6` move the keyboard between groups, into a browser page and back out of it. Clicking in a page makes its group the one you are working in.
+
 Side panes are tabs too (next section). The **Split layout** setting (side by side or stacked) and **tucking the session away** are gone: free splits replace them.
 
 ### Sessions you can see

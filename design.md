@@ -4281,6 +4281,44 @@ The Topbar is gone (spec "Where the Topbar goes", approved screen `shell` states
   opens comes on screen. The Folder View keeps its own buttons. With no folder, or under a full-area view, the
   window strip has only the show-sidebar button and the drag area.
 
+#### Tab drag, tab menu and tab keys (tabs shell S-11)
+
+Tabs move by hand and by key (spec "Moving tabs", "Keyboard"). A moved tab is the same tab: its shell, page, scroll
+and unsaved edits come along.
+
+- **Tab drag** (`composables/useTabDrag.ts`, `lib/tab-drop.ts`, `TabDropOverlay.vue`): a left press on a tab arms a
+  drag; it starts once the pointer travels **6px**, so a click stays a click. While it drags, the tab stays in its
+  place at **50%** opacity and the pointer is `grabbing` everywhere. The landing place is drawn above everything
+  (`z-[60]`, `pointer-events: none`), browser pages included (each page is a still picture during the drag):
+  - **between two tabs of a strip:** a 2px `--accent` line, the strip's height, at the gap (a scrolled strip counts
+    only the tabs it shows);
+  - **an edge of a group's body** (the outer **20%** of its width or height): `--accent-soft` fill and a 1px
+    `--accent-line` border, `--radius-sm`, over the half the new group takes; an edge whose split would leave a group
+    under 280×160 is not offered;
+  - **the centre of a body:** the same box over the whole body; the tab joins that group last.
+    Release drops it. **Esc**, a release outside the window or the window losing the focus ends the drag with nothing
+    changed and nothing drawn, and the pages come back live. The overlay draws no motion: it moves with the pointer.
+- **Middle click** on a tab closes it, like its X; the press and the release are kept from the page, so nothing is
+  pasted and no autoscroll starts.
+- **Tab menu** (right click on a tab, `SessionMenu.vue` `tabEntries`, the §6 Context menu): **Close**,
+  **Close others** (only when the group has other tabs), a separator, **Split right**, **Split down**, **Expand to
+  window** (or **Exit expand**: the old side pane entry, same words and setting). Rows show their chord when bound.
+  A session's tab adds its session's entries after a separator. Split from the menu moves the tab right-clicked
+  into the new group.
+- **Tab keys** (`composables/useTabShortcuts.ts`, `lib/tab-keys.ts`, shielded so a terminal and a page hand them on):
+  **Next tab** `Ctrl+PageDown`, **Previous tab** `Ctrl+PageUp` (wrap within the active group, and the tab reached
+  takes the keyboard), **Close tab** `Cmd/Ctrl+Shift+W`, **Reopen closed tab** `Cmd/Ctrl+Shift+T`; **Split right**,
+  **Split down** and **New tab menu** exist unbound. `Ctrl+W` keeps closing the session's tab (and in a page, the
+  page's own tab); it never closes the window: no two items of the app menu share keys (`menu.ts`
+  `withUniqueAccelerators`), and the Window menu holds only Minimize on Linux and Windows.
+- **Reopen** (`lib/tab-reopen.ts`): the last **30** closed tabs per folder, newest first, come back in their group
+  (when it still exists) at their place. A tab whose target is open already is focused instead; a session is never
+  started twice. A closed shell comes back as a **new shell** in the same folder, with an info toast saying so.
+- **F6 and pages:** F6 / Shift+F6 hand a browser page the keyboard when its group's turn comes and take it back when
+  they leave it; a real click in a page makes its group the active one.
+- **Scroll:** a pane or view keeps its scroll (the board's sideways scroll, Review's list) across a split, a move,
+  a resize and a maximize (`lib/keep-scroll.ts`); a terminal keeps its own scrollback.
+
 #### Side panes as tabs (tabs shell S-6)
 
 Every side pane is a **tab of a group**: terminal, browser, file (markdown), canvas, memory, explorer, walk, walks
