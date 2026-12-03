@@ -13,6 +13,17 @@
  * Every marker is chosen so that no pattern matches it: redaction is idempotent and a redacted
  * text passes the lint.
  *
+ * Linear time (delta 1, D-1): redaction runs on whole assistant messages in the main process, so
+ * no rule may backtrack over a long run more than once. The two rules a regex cannot keep linear
+ * (the URL password and the JWT) are small scanners.
+ *
+ * Anchors (D-2): a token is found after any non-letter (a digit, `_`, punctuation) and after an
+ * escaped `\n`, `\t` or `\r` (pasted JSON), and it needs no word boundary after it.
+ *
+ * Zero-width characters (D-4): U+200B, U+2060 and U+FEFF are removed from quoted text. U+200C to
+ * U+200F belong to real text (emoji sequences, Persian, right-to-left scripts) and stay, but a
+ * token split by one of them is still found: matching runs on the text without them.
+ *
  * Not shared with `transcript-redact.ts` (the `get_session` / terminal scrubber): that one is a
  * disclosure scrubber with its own `<redacted>` marker, home-path aliasing and a broad
  * `KEY=VALUE` rule tuned for env dumps, and its behavior is pinned by the terminal and session
@@ -22,12 +33,99 @@
  * Pure (ADR-0001): no I/O.
  */
 
+/** A region of the text to replace with a marker, `[start, end)`. */
+interface Span {
+  start: number
+  end: number
+}
+
 /** One credential shape. */
 interface SecretPattern {
   /** Named in the marker and in a write refusal. Never the value. */
   kind: string
-  /** Non-global. When it has a capture group 1, that group is kept and only the rest replaced. */
-  re: RegExp
+  /** The regions to replace, in order and not overlapping. */
+  find(text: string): Generator<Span>
+}
+
+/**
+ * Where a token may start: after anything but a letter, or right after an escaped `\n`, `\t` or
+ * `\r` (whose last character is a letter).
+ */
+const LEAD = String.raw`(?:(?<![A-Za-z])|(?<=\\[nrt]))`
+
+/**
+ * A rule written as a regex. When it has a capture group 1, that group is kept and only the rest
+ * of the match is replaced. Every regex here fails within a bounded distance or matches and
+ * consumes what it scanned, so `matchAll` stays linear.
+ */
+function regexPattern(kind: string, source: string, flags = ''): SecretPattern {
+  const re = new RegExp(source, flags + 'g')
+  return {
+    kind,
+    *find(text) {
+      for (const m of text.matchAll(re)) {
+        const keep = typeof m[1] === 'string' ? m[1].length : 0
+        yield { start: (m.index ?? 0) + keep, end: (m.index ?? 0) + m[0].length }
+      }
+    }
+  }
+}
+
+/** The characters of a URL scheme. */
+const SCHEME_CHAR = /[A-Za-z0-9+.-]/
+
+/** After `://`: the user, a colon, the password up to the LAST `@` before a space or a `/`. */
+const URL_CREDENTIALS = /([^\s:/@]+:)(?!\[redacted:)([^\s/]+)(?=@)/y
+
+/** A password that is a documentation placeholder, not a secret (D-6). */
+const PLACEHOLDER =
+  /^(?:password|passwd|pass|pwd|secret|token|<[^<>]*>|\*+|x{3,}|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?)$/i
+
+/**
+ * The password of `scheme://user:password@host`; the user and the host stay. Scans each `://`
+ * once: the regions after two of them do not overlap (a password holds no `/`), so it is linear.
+ */
+const urlPassword: SecretPattern = {
+  kind: 'url-password',
+  *find(text) {
+    for (let i = text.indexOf('://'); i !== -1; i = text.indexOf('://', i + 3)) {
+      if (i === 0 || !SCHEME_CHAR.test(text[i - 1])) continue
+      URL_CREDENTIALS.lastIndex = i + 3
+      const m = URL_CREDENTIALS.exec(text)
+      if (!m || PLACEHOLDER.test(m[2])) continue
+      const start = i + 3 + m[1].length
+      yield { start, end: start + m[2].length }
+    }
+  }
+}
+
+const JWT_START = new RegExp(LEAD + 'eyJ', 'g')
+const JWT_FULL = /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/y
+const JWT_SEGMENT = /[A-Za-z0-9_-]*/y
+
+/**
+ * `eyJ<header>.<payload>.<signature>`. A start that fails fails for every later `eyJ` inside the
+ * same header run too (they share what follows it), so the scan skips past that run: linear.
+ */
+const jwt: SecretPattern = {
+  kind: 'jwt',
+  *find(text) {
+    JWT_START.lastIndex = 0
+    let m: RegExpExecArray | null
+    while ((m = JWT_START.exec(text)) !== null) {
+      const at = m.index
+      JWT_FULL.lastIndex = at
+      const full = JWT_FULL.exec(text)
+      if (full) {
+        yield { start: at, end: at + full[0].length }
+        JWT_START.lastIndex = at + full[0].length
+        continue
+      }
+      JWT_SEGMENT.lastIndex = at + 3
+      JWT_SEGMENT.exec(text)
+      JWT_START.lastIndex = Math.max(JWT_SEGMENT.lastIndex, at + 1)
+    }
+  }
 }
 
 /**
@@ -36,39 +134,37 @@ interface SecretPattern {
  */
 const SECRET_PATTERNS: readonly SecretPattern[] = [
   // From the BEGIN line to its END line, or to the end of the text when the END line is missing.
-  {
-    kind: 'private-key-block',
-    re: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/
-  },
-  { kind: 'anthropic-key', re: /\bsk-ant-[A-Za-z0-9_-]{20,}/ },
-  { kind: 'openai-project-key', re: /\bsk-proj-[A-Za-z0-9_-]{20,}/ },
-  { kind: 'openai-key', re: /\bsk-[A-Za-z0-9]{20,}\b/ },
-  { kind: 'stripe-key', re: /\b[rs]k_(?:live|test)_[A-Za-z0-9]{20,}\b/ },
-  { kind: 'aws-access-key-id', re: /\bA(?:KIA|SIA)[0-9A-Z]{16}\b/ },
-  { kind: 'github-fine-grained-token', re: /\bgithub_pat_[A-Za-z0-9_]{22,}/ },
-  { kind: 'github-token', re: /\bgh[pousr]_[A-Za-z0-9]{20,}\b/ },
-  { kind: 'gitlab-token', re: /\bglpat-[A-Za-z0-9_-]{20,}/ },
-  { kind: 'npm-token', re: /\bnpm_[A-Za-z0-9]{36}\b/ },
-  { kind: 'pypi-token', re: /\bpypi-[A-Za-z0-9_-]{50,}/ },
-  { kind: 'slack-token', re: /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/ },
-  { kind: 'google-api-key', re: /\bAIza[0-9A-Za-z_-]{35}\b/ },
-  { kind: 'jwt', re: /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/ },
+  regexPattern(
+    'private-key-block',
+    String.raw`-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)`
+  ),
+  regexPattern('anthropic-key', LEAD + String.raw`sk-ant-[A-Za-z0-9_-]{20,}`),
+  regexPattern('openai-project-key', LEAD + String.raw`sk-proj-[A-Za-z0-9_-]{20,}`),
+  regexPattern('openai-key', LEAD + String.raw`sk-[A-Za-z0-9]{20,}`),
+  regexPattern('stripe-key', LEAD + String.raw`[rs]k_(?:live|test)_[A-Za-z0-9]{20,}`),
+  regexPattern('aws-access-key-id', LEAD + String.raw`A(?:KIA|SIA)[0-9A-Z]{16}(?![0-9A-Z])`),
+  regexPattern('github-fine-grained-token', LEAD + String.raw`github_pat_[A-Za-z0-9_]{22,}`),
+  regexPattern('github-token', LEAD + String.raw`gh[pousr]_[A-Za-z0-9]{20,}`),
+  regexPattern('gitlab-token', LEAD + String.raw`glpat-[A-Za-z0-9_-]{20,}`),
+  regexPattern('npm-token', LEAD + String.raw`npm_[A-Za-z0-9]{36}`),
+  regexPattern('pypi-token', LEAD + String.raw`pypi-[A-Za-z0-9_-]{50,}`),
+  regexPattern('slack-token', LEAD + String.raw`xox[baprs]-[A-Za-z0-9-]{10,}`),
+  regexPattern('google-api-key', LEAD + String.raw`AIza[0-9A-Za-z_-]{35}`),
+  jwt,
   // A token after `Bearer`: at least 20 characters with a digit, so "a Bearer token" or
-  // "Bearer authentication" in prose is not one.
-  {
-    kind: 'bearer-token',
-    re: /(\b[Bb]earer[ \t]+)(?=[A-Za-z0-9._~+/-]*[0-9])[A-Za-z0-9._~+/-]{20,}=*/
-  },
-  // The password of `scheme://user:password@host`; the user and the host stay. Up to the LAST `@`
-  // of the token, so a password holding an `@` goes whole. `host:port/path` has no `@`.
-  {
-    kind: 'url-password',
-    re: /(\b[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s:/@]+:)(?!\[redacted:)[^\s/]+(?=@)/
-  },
-  {
-    kind: 'credential-assignment',
-    re: /(\b(?:password|passwd|secret|api[_-]?key|access[_-]?token|client[_-]?secret|private[_-]?key)\b\s*[:=]\s*["']?)[A-Za-z0-9/+_=.-]{12,}/i
-  }
+  // "Bearer authentication" in prose is not one (pinned by D-7).
+  regexPattern(
+    'bearer-token',
+    '(' + LEAD + String.raw`[Bb]earer[ \t]+)(?=[A-Za-z0-9._~+/-]*[0-9])[A-Za-z0-9._~+/-]{20,}=*`
+  ),
+  urlPassword,
+  regexPattern(
+    'credential-assignment',
+    '(' +
+      LEAD +
+      String.raw`(?:password|passwd|secret|api[_-]?key|access[_-]?token|client[_-]?secret|private[_-]?key)\b\s*[:=]\s*["']?)[A-Za-z0-9/+_=.-]{12,}`,
+    'i'
+  )
 ]
 
 /** The marker a redacted match becomes. No pattern matches it. */
@@ -76,19 +172,47 @@ export function redactionMarker(kind: string): string {
   return `[redacted:${kind}]`
 }
 
+/** Zero-width characters that real text uses and that therefore stay, but never split a match. */
+const KEPT_ZERO_WIDTH = /[\u200C-\u200F]/
+const KEPT_ZERO_WIDTH_G = /[\u200C-\u200F]/g
+
+/** `text` folded for matching: without U+200C to U+200F, plus where those characters were. */
+interface Folded {
+  folded: string
+  /** Their indexes in the original text, ascending. Empty when the text has none. */
+  removed: number[]
+}
+
+function foldZeroWidth(text: string): Folded {
+  if (!KEPT_ZERO_WIDTH.test(text)) return { folded: text, removed: [] }
+  const removed: number[] = []
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i)
+    if (c >= 0x200c && c <= 0x200f) removed.push(i)
+  }
+  return { folded: text.replace(KEPT_ZERO_WIDTH_G, ''), removed }
+}
+
+/**
+ * Maps folded indexes back to the original, for indexes asked in ascending order (spans come in
+ * order), in one pass over the removed positions.
+ */
+function originalIndexer(removed: readonly number[]): (k: number) => number {
+  let j = 0
+  return (k) => {
+    while (j < removed.length && removed[j] <= k + j) j++
+    return k + j
+  }
+}
+
 /** The kind of the first credential shape in `text`, or null when there is none. */
 export function findSecret(text: string): string | null {
-  for (const { kind, re } of SECRET_PATTERNS) {
-    if (re.test(text)) return kind
+  const t = stripControlChars(text).replace(KEPT_ZERO_WIDTH_G, '')
+  for (const p of SECRET_PATTERNS) {
+    if (!p.find(t).next().done) return p.kind
   }
   return null
 }
-
-/** Every pattern as a global regex, built once. */
-const GLOBAL_PATTERNS = SECRET_PATTERNS.map((p) => ({
-  kind: p.kind,
-  re: new RegExp(p.re.source, p.re.flags + 'g')
-}))
 
 /**
  * Replaces every credential shape in `text` with `[redacted:<kind>]` (a pattern with a kept
@@ -97,24 +221,37 @@ const GLOBAL_PATTERNS = SECRET_PATTERNS.map((p) => ({
 export function redactSecrets(text: string): { text: string; kinds: string[] } {
   const kinds: string[] = []
   let out = text
-  for (const { kind, re } of GLOBAL_PATTERNS) {
-    re.lastIndex = 0
-    out = out.replace(re, (_m: string, keep?: unknown) => {
-      kinds.push(kind)
-      return (typeof keep === 'string' ? keep : '') + redactionMarker(kind)
-    })
+  // Folded once, and again only after a pattern changed the text.
+  let fold = foldZeroWidth(out)
+  for (const p of SECRET_PATTERNS) {
+    const toOriginal = originalIndexer(fold.removed)
+    let rebuilt = ''
+    let last = 0
+    for (const span of p.find(fold.folded)) {
+      const start = toOriginal(span.start)
+      const end = toOriginal(span.end - 1) + 1
+      rebuilt += out.slice(last, start) + redactionMarker(p.kind)
+      last = end
+      kinds.push(p.kind)
+    }
+    if (last > 0) {
+      out = rebuilt + out.slice(last)
+      fold = foldZeroWidth(out)
+    }
   }
   return { text: out, kinds }
 }
 
 /**
- * C0 controls but tab and newline, DEL, C1 controls, and the bidi embeddings, overrides and
- * isolates (U+202A–U+202E, U+2066–U+2069): what can hide or reorder text a digest quotes.
+ * C0 controls but tab and newline, DEL, C1 controls, the bidi embeddings, overrides and isolates
+ * (U+202A–U+202E, U+2066–U+2069), and the zero-width space, word joiner and byte-order mark
+ * (U+200B, U+2060, U+FEFF): what can hide, split or reorder text a digest quotes.
  */
-// eslint-disable-next-line no-control-regex
-const CONTROL_CHARS = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/g
+const CONTROL_CHARS =
+  // eslint-disable-next-line no-control-regex
+  /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u200B\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g
 
-/** `text` without control characters (tab and newline kept) and bidi overrides. */
+/** `text` without control characters (tab and newline kept), bidi overrides and zero-width spaces. */
 export function stripControlChars(text: string): string {
   return text.replace(CONTROL_CHARS, '')
 }
@@ -125,4 +262,32 @@ export function stripControlChars(text: string): string {
  */
 export function sanitizeQuoted(text: string): string {
   return redactSecrets(stripControlChars(text)).text
+}
+
+const PEM_BEGIN = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/g
+const PEM_END = /-----END [A-Z0-9 ]*PRIVATE KEY-----/g
+
+/** The index just past the first private-key END line in `text`, or -1 when it has none. */
+export function keyBlockEnd(text: string): number {
+  PEM_END.lastIndex = 0
+  const e = PEM_END.exec(text)
+  return e ? e.index + e[0].length : -1
+}
+
+/**
+ * Whether `text` ends inside a private-key block: a BEGIN line no END line closes, as the
+ * redaction rule pairs them (each BEGIN with the first END after it). A text read in parts uses
+ * it to carry the open block into the next part (D-3).
+ */
+export function leavesKeyBlockOpen(text: string): boolean {
+  let pos = 0
+  for (;;) {
+    PEM_BEGIN.lastIndex = pos
+    const b = PEM_BEGIN.exec(text)
+    if (!b) return false
+    PEM_END.lastIndex = b.index + b[0].length
+    const e = PEM_END.exec(text)
+    if (!e) return true
+    pos = e.index + e[0].length
+  }
 }
