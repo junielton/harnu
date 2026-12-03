@@ -13,6 +13,7 @@ import { buildDispatchActions } from '../src/renderer/src/stores/command-dispatc
 import { useTabsStore } from '../src/renderer/src/stores/tabs'
 import { installPaneTabSync, unseenAgentTabs } from '../src/renderer/src/lib/pane-tab-sync'
 import { folderViewOnScreen } from '../src/renderer/src/lib/folder-view-hold'
+import { installTabSync } from '../src/renderer/src/lib/tab-sync'
 import { paneTabRecordApi, settlePaneTabs } from './helpers/pane-tab-record'
 
 const A = '/repo/a'
@@ -142,6 +143,22 @@ describe('an agent tab never covers the Folder View (tabs shell S-7)', () => {
     sessions.selectFolder(A)
     expect(folderViewOnScreen(A)).toBe(false)
     expect(helpers.unseenAgentPaneCount(A)).toBe(0)
+  })
+
+  it("a session an agent creates leaves the Folder View on screen (the orchestrator's door)", async () => {
+    installTabSync() // App.vue keeps the selection and the layouts in step
+    const { sessions, tabs } = await folderViewOfA()
+    sessions.insertAgentSession({
+      syntheticId: 'synthetic-x',
+      correlationId: 'corr-x',
+      folderPath: A
+    })
+    await settlePaneTabs()
+    // Nothing the operator asked for: the folder stays selected and its Folder View on screen, its boot is queued.
+    expect(sessions.selectedFolderPath).toBe(A)
+    expect(folderViewOnScreen(A)).toBe(true)
+    expect(sessions.agentBootQueue).toContain('synthetic-x')
+    expect(Object.values(tabs.layoutOf(A).tabs).some((t) => t.openedBy === 'operator')).toBe(false)
   })
 
   it('a layout that already has tabs is not held', async () => {
