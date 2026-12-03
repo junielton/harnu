@@ -10,6 +10,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-03
+
+### Fixed
+
+- **Secret redaction in session digests is faster and catches more.** A very long pasted line (for example a long run of dashed or dotted words) could make the digest step hang for seconds or longer; every secret check now takes well under a second even on several megabytes. A secret is now found right after an escaped `\n` or `\t` in pasted JSON, after a digit or `_`, inside a branch name, when split by a zero-width character, and when a private key is split across two parts of one message. Documentation placeholders such as `scheme://user:password@host` or `https://user:<token>@host` are no longer treated as secrets, so a note mentioning one is no longer refused.
+
 ## 2026-12-02
 
 ### Changed
