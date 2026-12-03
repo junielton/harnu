@@ -6,8 +6,8 @@ import { useSessionsStore, type Session } from '../src/renderer/src/stores/sessi
 import { useLayoutStore } from '../src/renderer/src/stores/layout'
 import { useUiStore } from '../src/renderer/src/stores/ui'
 import { hostViews } from '../src/renderer/src/lib/visible-sessions'
-import { BOOT_SETTLE_MS, startFleetArrival } from '../src/renderer/src/lib/fleet-arrival'
-import type { TaskState } from '../src/preload'
+import { startFleetArrival } from '../src/renderer/src/lib/fleet-arrival'
+import type { PendingApprovalWire, TaskState } from '../src/preload'
 
 /**
  * Tabs shell S-4 (spec "The Fleet" → "Opens by itself", AC-14, AC-15). Drives the real sessions, layout
@@ -44,7 +44,7 @@ function session(sessionId: string, taskState?: TaskState, over: Partial<Session
 
 let stop: (() => void) | null = null
 
-/** A loaded world: the folder with its sessions, the window focused, the boot baseline over. */
+/** A loaded world: the folder with its sessions, the window focused, the first load over. */
 async function boot(list: Session[], opts: { settle?: boolean } = {}) {
   const sessions = useSessionsStore()
   sessions.folders.push({
@@ -58,12 +58,25 @@ async function boot(list: Session[], opts: { settle?: boolean } = {}) {
   const ui = useUiStore()
   stop = startFleetArrival(sessions, ui)
   sessions.foldersLoading = false
-  if (opts.settle !== false) await vi.advanceTimersByTimeAsync(BOOT_SETTLE_MS + 100)
+  if (opts.settle !== false) await vi.advanceTimersByTimeAsync(100)
   return { sessions, ui, layout: useLayoutStore() }
 }
 
 function set(id: string, over: Partial<Session>): void {
   Object.assign(useSessionsStore().findSessionById(id)!, over)
+}
+
+/** A tool call Harnu holds for the operator, as main streams it (live, or rehydrated at startup). */
+function approval(requestId: string, sessionId: string, createdAtMs: number): PendingApprovalWire {
+  return {
+    requestId,
+    sessionId,
+    kind: 'permission',
+    toolName: 'Bash',
+    toolInput: {},
+    createdAtMs,
+    deadlineMs: createdAtMs + 3_500
+  } as unknown as PendingApprovalWire
 }
 
 beforeEach(() => {
@@ -145,6 +158,17 @@ describe('the Fleet opens by itself (AC-14)', () => {
     expect(w.ui.fleetPanelOpen).toBe(false)
   })
 
+  it('opens for a session that first stops seconds after the load', async () => {
+    // The first seconds after the load are not a quiet window: a session that starts to need the operator
+    // then, through a live hook, opens the panel like any other.
+    const w = await boot([session('a1'), session('b1')], { settle: false })
+    await vi.advanceTimersByTimeAsync(5_000)
+    w.sessions.applyTaskState('b1', 'needs-input')
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(w.ui.fleetPanelOpen).toBe(true)
+    expect(w.ui.fleetPanelOpenedByArrival).toBe(true)
+  })
+
   it('opens again for a session the operator answered that stops again', async () => {
     const w = await boot([session('a1'), session('b1')])
     // b1 stops while hidden: the panel opens, the operator closes it.
@@ -184,9 +208,11 @@ describe('the Fleet opens once per arrival (AC-15)', () => {
       ],
       { settle: false }
     )
+    // Restored state that loads a moment after the first load is still old: a request held since before
+    // the start, rehydrated 3 s in, only colours the icon. Its age, not a quiet window, says so.
     await vi.advanceTimersByTimeAsync(3_000)
-    set('a3', { taskState: 'failed' })
-    await vi.advanceTimersByTimeAsync(BOOT_SETTLE_MS)
+    w.sessions.addPendingApproval(approval('r-a3', 'a3', Date.now() - MINUTE))
+    await vi.advanceTimersByTimeAsync(10_000)
     expect([...w.sessions.fleetUrgentIds].sort()).toEqual(['a1', 'a2', 'a3'])
     expect(w.ui.fleetPanelOpen).toBe(false)
 
@@ -203,14 +229,37 @@ describe('the Fleet opens once per arrival (AC-15)', () => {
     expect(w.ui.fleetPanelOpen).toBe(true)
     w.ui.closeFleetPanel()
 
-    // The same session flickers (answered, works, asks again within minutes): it stays closed.
+    // The same state flickers with nothing new (no hook, no request): it stays closed.
     set('b1', { taskState: 'working' })
-    await vi.advanceTimersByTimeAsync(30_000)
+    await vi.advanceTimersByTimeAsync(5_000)
     set('b1', { taskState: 'needs-input' })
     await vi.advanceTimersByTimeAsync(5_000)
-    set('b1', { taskState: 'failed' })
-    await vi.advanceTimersByTimeAsync(5_000)
     expect(w.ui.fleetPanelOpen).toBe(false)
+
+    // Answered (Allow, never on screen), it works, and 20 s later it asks again: a new request is a new
+    // arrival, whatever the time since the last one.
+    w.sessions.addPendingApproval(approval('r-b1-1', 'b1', Date.now()))
+    await vi.advanceTimersByTimeAsync(2_000)
+    w.sessions.removePendingApproval('r-b1-1')
+    w.sessions.applyTaskState('b1', 'working')
+    await vi.advanceTimersByTimeAsync(20_000)
+    w.sessions.addPendingApproval(approval('r-b1-2', 'b1', Date.now()))
+    w.sessions.applyTaskState('b1', 'needs-input')
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(w.ui.fleetPanelOpen).toBe(true)
+    w.ui.closeFleetPanel()
+
+    // Allow on that request: until the next hook the session still reads as needing input. The answer
+    // alone is not a new arrival.
+    w.sessions.removePendingApproval('r-b1-2')
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(w.ui.fleetPanelOpen).toBe(false)
+
+    // A new failure is a new arrival too.
+    w.sessions.applyTaskState('b1', 'failed')
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(w.ui.fleetPanelOpen).toBe(true)
+    w.ui.closeFleetPanel()
 
     // Another session becomes urgent: it opens again.
     set('c1', { taskState: 'needs-input' })
