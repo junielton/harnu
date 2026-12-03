@@ -1,7 +1,10 @@
 import { test, expect, type ElectronApplication, type Locator, type Page } from '@playwright/test'
 import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { createServer, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { PNG } from 'pngjs'
 import { launchApp } from './fixtures/launch-app'
 import { TEST_SHELL_ENV, quitApp, removeHome } from './fixtures/app-lifecycle'
 
@@ -128,6 +131,16 @@ function colourOf(name: string): Promise<string> {
     probe.remove()
     return out
   }, name)
+}
+
+/** The native page views main shows over the window, with their bounds. */
+function shownViews(): Promise<Array<{ x: number; y: number; width: number; height: number }>> {
+  return app.evaluate(({ BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows()[0]!
+    return win.contentView.children
+      .filter((v) => v.getVisible() && v.getBounds().width > 1 && v.getBounds().height > 1)
+      .map((v) => v.getBounds())
+  })
 }
 
 function expectMinimum(all: Box[]): void {
@@ -473,5 +486,151 @@ test.describe('floating tab groups (tabs shell S-12)', () => {
       BrowserWindow.getAllWindows()[0]?.setContentSize(1280, 800)
     })
     await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(1280)
+  })
+
+  test('a group clips what it holds to its rounded corners', async () => {
+    // S-12 delta 2. A solid red block over the whole of a group, as its last child, stands for anything a group holds
+    // (the strip's fill, the active tab's bar, a terminal). The corners are drawn larger for the check: at the 4px
+    // radius the part of a corner outside the curve is under one pixel, too small to read steadily.
+    const group = groups().first()
+    await page.evaluate(() => document.documentElement.style.setProperty('--float-radius', '16px'))
+    await group.evaluate((el) => {
+      const probe = document.createElement('div')
+      probe.setAttribute('data-corner-probe', '')
+      probe.style.cssText = 'position:absolute;inset:0;z-index:2147483647;background:#ff0000'
+      el.appendChild(probe)
+    })
+    try {
+      await expect(group.locator('[data-corner-probe]')).toBeVisible()
+      await expect
+        .poll(() => group.evaluate((el) => getComputedStyle(el).borderTopLeftRadius))
+        .toBe('16px')
+      const g = await box(group)
+      const shot = PNG.sync.read(await page.screenshot({ scale: 'css' }))
+      const red = (x: number, y: number): boolean => {
+        const i = (Math.floor(y) * shot.width + Math.floor(x)) * 4
+        return shot.data[i]! > 200 && shot.data[i + 1]! < 60 && shot.data[i + 2]! < 60
+      }
+      // Two pixels in from each corner the curve has passed: the block must not show there.
+      const corners = {
+        topLeft: red(g.x + 2, g.y + 2),
+        topRight: red(g.right - 3, g.y + 2),
+        bottomLeft: red(g.x + 2, g.bottom - 3),
+        bottomRight: red(g.right - 3, g.bottom - 3)
+      }
+      // Halfway along each edge, the same two pixels in: the block shows, so it does reach the border.
+      const edges = {
+        top: red(g.x + g.width / 2, g.y + 2),
+        bottom: red(g.x + g.width / 2, g.bottom - 3),
+        left: red(g.x + 2, g.y + g.height / 2),
+        right: red(g.right - 3, g.y + g.height / 2)
+      }
+      await capture('delta2-corner-probe')
+      expect(edges, 'the block reaches every edge').toEqual({
+        top: true,
+        bottom: true,
+        left: true,
+        right: true
+      })
+      expect(corners, 'nothing shows past a rounded corner').toEqual({
+        topLeft: false,
+        topRight: false,
+        bottomLeft: false,
+        bottomRight: false
+      })
+    } finally {
+      await group.evaluate((el) => el.querySelector('[data-corner-probe]')?.remove())
+      await page.evaluate(() => document.documentElement.style.removeProperty('--float-radius'))
+    }
+  })
+
+  test('a browser page stays inside its group, off the bottom corners, live and as a still picture', async () => {
+    test.setTimeout(60_000)
+    // S-12 delta 2. A page is a native view with square corners: it must sit inside the group's border and stop one
+    // corner radius above the group's bottom edge, both live and as the still picture shown while something covers it.
+    let hits = 0
+    const server: Server = createServer((_req, res) => {
+      hits++
+      res.writeHead(200, { 'content-type': 'text/html', 'cache-control': 'no-store' })
+      res.end('<!doctype html><title>page</title><body style="margin:0;background:#ff0000"></body>')
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/page`
+    let paneId = ''
+    try {
+      const opened = (await page.evaluate(
+        (p) =>
+          (window as unknown as { api: { browserOpen: (p: unknown) => unknown } }).api.browserOpen(
+            p
+          ),
+        { folder: folder('api-gateway'), url }
+      )) as { ok: boolean; paneId: string }
+      expect(opened.ok).toBe(true)
+      paneId = opened.paneId
+      await call('helpers', 'addBrowserHelper', folder('api-gateway'), {
+        paneId,
+        name: '',
+        url,
+        openedBy: 'operator',
+        partition: 'operator',
+        ownerSessionId: null
+      })
+      const tab = page.locator(`[data-tab][data-tab-id="${paneId}"]`)
+      await expect(tab).toHaveAttribute('aria-selected', 'true')
+      await expect.poll(() => hits, { timeout: 20_000 }).toBeGreaterThan(0)
+      const group = groups().filter({ has: tab })
+      const g = await box(group)
+      const radius = await token('--float-radius')
+
+      // Live: the native view.
+      const below = async (): Promise<number> => {
+        const views = await shownViews()
+        if (views.length !== 1) return -1
+        return g.bottom - (views[0]!.y + views[0]!.height)
+      }
+      await expect
+        .poll(below, { message: 'the live page stops one corner radius above the group bottom' })
+        .toBeGreaterThanOrEqual(radius - 1)
+      const [view] = await shownViews()
+      expect(view!.x, 'the live page is inside the left border').toBeGreaterThanOrEqual(
+        g.x + 1 - 0.5
+      )
+      expect(view!.x + view!.width, 'the live page is inside the right border').toBeLessThanOrEqual(
+        g.right - 1 + 0.5
+      )
+      expect(view!.y, 'the live page is below the top border').toBeGreaterThan(g.y + 1)
+
+      // Still: every page becomes a picture, as during a tab drag; the native view is gone.
+      await page.evaluate(() =>
+        (window as unknown as { api: { browserDrag: (on: boolean) => void } }).api.browserDrag(true)
+      )
+      const still = group.getByTestId('browser-frozen')
+      await expect(still).toBeVisible()
+      await expect.poll(async () => (await shownViews()).length).toBe(0)
+      const s = await box(still)
+      expect(
+        g.bottom - s.bottom,
+        'the still picture stops one corner radius above the group bottom'
+      ).toBeGreaterThanOrEqual(radius - 0.5)
+      expect(s.x, 'the still picture is inside the left border').toBeGreaterThanOrEqual(
+        g.x + 1 - 0.5
+      )
+      expect(s.right, 'the still picture is inside the right border').toBeLessThanOrEqual(
+        g.right - 1 + 0.5
+      )
+      await capture('delta2-browser-still')
+      await page.evaluate(() =>
+        (window as unknown as { api: { browserDrag: (on: boolean) => void } }).api.browserDrag(
+          false
+        )
+      )
+      await expect(still).toHaveCount(0)
+    } finally {
+      if (paneId) {
+        await call('helpers', 'removeHelper', folder('api-gateway'), paneId)
+        await expect(page.locator(`[data-tab][data-tab-id="${paneId}"]`)).toHaveCount(0)
+      }
+      server.close()
+    }
   })
 })
