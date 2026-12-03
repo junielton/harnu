@@ -106,7 +106,7 @@ export function registerFocusRegion(region: FocusRegion): () => void {
 
 /**
  * The registered region holding `active` (default `document.activeElement`), or
- * `null` — focus in the sidebar, the Topbar, a takeover body or `<body>`.
+ * `null` — focus in the sidebar, a tab strip, a takeover body or `<body>`.
  */
 export function focusedRegionId(
   active: Element | null = typeof document === 'undefined' ? null : document.activeElement

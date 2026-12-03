@@ -1,7 +1,7 @@
 /**
  * Mission progress view model (T370; Mission v3 S3 — design.md §6 "Mission
  * progress"). One pure derivation from a `mission:list` view to everything the
- * three surfaces render — the Topbar pill, the popover's step rail, the
+ * three surfaces render — the mission pill, the popover's step rail, the
  * sidebar chip — so they can never disagree.
  *
  * It RENDERS the server's `progress` (Mission v3 §3.1, computed once in

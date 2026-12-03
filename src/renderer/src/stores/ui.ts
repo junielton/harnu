@@ -221,7 +221,7 @@ export interface SidebarJumpPaletteState {
 
 /**
  * The anchored popovers whose open flag lives here (T486 U4a, spec §3.5 / §6.1):
- * the Topbar's Activity bell and Mission pill, the footer's pasted images, links shelf,
+ * the Mission dropdown, the footer's Activity bell, pasted images, links shelf,
  * Claude service status and plan usage. Each
  * component keeps its own Esc and click-outside handlers; the flag moved here so
  * a keybinding can open the popover and so `anyPopoverOpen` can tell the App's
@@ -651,11 +651,11 @@ export const useUiStore = defineStore('ui', () => {
   const toasts = ref<Toast[]>([])
 
   /**
-   * Cross-component signal asking the Topbar to focus its inline-rename
-   * contenteditable. Flipped to `true` by `triggerRenameFocus()` (which the
-   * `session.rename` shortcut calls in `App.vue`), the Topbar watches it,
-   * focuses its title element, and resets the flag back to `false` to keep
-   * the signal one-shot.
+   * Cross-component signal asking the tab strip that holds the focused
+   * session's tab to make its title editable (tabs shell S-10). Flipped to
+   * `true` by `triggerRenameFocus()` (which the `session.rename` shortcut in
+   * `App.vue` and the sidebar row's Rename call), the strip watches it, edits
+   * the title, and resets the flag back to `false` to keep the signal one-shot.
    *
    * This is the lightest possible "request" channel between two components
    * that have no parent/child relationship — a Pinia ref + watcher beats
@@ -1020,8 +1020,8 @@ export const useUiStore = defineStore('ui', () => {
   }
 
   /**
-   * The Topbar buttons and the `view.roadmap` / `view.prStack` / `view.review` keys. Tabs shell S-8 (AC-31): the
-   * folder views are tabs, so their button opens or focuses the tab and never closes it (a tab closes from its
+   * The `view.roadmap` / `view.prStack` / `view.review` keys. Tabs shell S-8 (AC-31): the
+   * folder views are tabs, so these open or focus the tab and never close it (a tab closes from its
    * strip). The names stay so the call sites never change.
    */
   function toggleRoadmap(folderPath: string, repoLabel: string): void {
@@ -1125,7 +1125,7 @@ export const useUiStore = defineStore('ui', () => {
       }
       case 'mission': {
         // Not a takeover: select the owner first (the caller's job), then open the Mission dropdown under the
-        // Topbar pill, which follows the selected session (Mission dropdown S-7).
+        // owner's session tab, which follows the selected session (Mission dropdown S-7, tabs shell S-10).
         if (!params?.missionId) return
         useMissionsStore().openMissionDropdown(params.missionId)
         return

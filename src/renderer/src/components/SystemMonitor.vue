@@ -31,7 +31,7 @@ import type { SessionSample } from '../../../preload'
 /**
  * System Monitor — main-pane takeover (design.md "System Monitor (takeover,
  * T127 S2)"). Same anatomy as `UsageDashboard`/`RoadmapBoard`: replaces the
- * `<main>` content, sidebar and topbar stay visible.
+ * `<main>` content, sidebar and footer stay visible.
  *
  * Owns the full sampler's start/stop lifecycle (spec §5): acquires it on
  * mount and on window focus, releases it on unmount and on window blur. The

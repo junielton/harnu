@@ -1,6 +1,7 @@
 import { watch } from 'vue'
 import { useSessionsStore } from '../stores/sessions'
 import { useUiStore } from '../stores/ui'
+import { useMissionsStore } from '../stores/missions'
 
 /**
  * The Mission dropdown's anchor (tabs shell S-10, spec "Where the Topbar goes" → Mission pill, AC-36). With the
@@ -12,6 +13,8 @@ import { useUiStore } from '../stores/ui'
 export function installMissionAnchor(): () => void {
   const sessions = useSessionsStore()
   const ui = useUiStore()
+  // The pill draws only for a mission the store already knows: the store polls from the start, not from a pill.
+  useMissionsStore().ensureStarted()
   return watch(
     () => {
       const s = sessions.selectedSession

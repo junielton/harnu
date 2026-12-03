@@ -129,7 +129,7 @@ function onRoadmap(): void {
 }
 
 // --- The More menu: PR Stack, the editor, Open folder. Anatomy is the Context
-// menu of §6, the keyboard contract the Topbar overflow's. --------------------
+// menu of §6, the keyboard contract of the strip menus'. --------------------
 interface MenuItem {
   id: 'open-pr-stack' | 'editor' | 'open-folder'
   label: string

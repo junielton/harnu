@@ -231,7 +231,7 @@ export function buildAppMenu(
     },
 
     {
-      // The Topbar's per-folder actions. They ship with no default accelerator;
+      // The per-folder actions (the strip menus, the folder menu). They ship with no default accelerator;
       // the items exist so a chord the user binds in keybindings.json is owned at
       // the OS level (and so fires over the terminal pane), like every other
       // menu-backed action.

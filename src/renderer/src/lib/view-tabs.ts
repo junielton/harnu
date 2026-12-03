@@ -1,6 +1,6 @@
 /**
  * The folder's views as tabs (tabs shell S-8): where the ui store's `openRoadmap` / `openPrStack` / `openReview` (and
- * their Topbar, menu, link and notification doors) put the tab, and how a view tab closes. The pure mapping lives in
+ * their strip-menu, folder-menu, link and notification doors) put the tab, and how a view tab closes. The pure mapping lives in
  * `view-tab-layout.ts`; this module only drives the stores.
  */
 import { useSessionsStore } from '../stores/sessions'

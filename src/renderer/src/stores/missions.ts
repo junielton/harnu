@@ -2,7 +2,7 @@
  * Mission progress store (T370; Mission v3 S3 — design.md §6 "Mission progress").
  *
  * Holds every open mission of the repos the sidebar knows, as `mission:list`
- * projects it, and derives one {@link MissionModel} per mission so the Topbar
+ * projects it, and derives one {@link MissionModel} per mission so the mission
  * pill and the sidebar chip read the same answer. Read-only
  * except {@link runDoor} — the operator's doors, the only writes the mission UI
  * makes.
@@ -629,7 +629,7 @@ export const useMissionsStore = defineStore('missions', () => {
 
   /**
    * The chip of `sessionId`: the leader of an open mission. Every record, a v3 file included (S-35), shows
-   * what its Topbar pill shows: the view's counts and tone ("2/5 · 1 for you"), for the mission {@link pickedFor}
+   * what its mission pill shows: the view's counts and tone ("2/5 · 1 for you"), for the mission {@link pickedFor}
    * names. Only a build without the view channel (`readers` is `null`) keeps the v3 words. `null` for anyone else.
    */
   function chipFor(sessionId: string | null | undefined): ChipModel | null {
@@ -791,13 +791,13 @@ export const useMissionsStore = defineStore('missions', () => {
   let stopPendingOpen: (() => void) | null = null
 
   /**
-   * Open the Mission dropdown under the Topbar pill (Mission dropdown S-7: the ONE door every opener goes
+   * Open the Mission dropdown under the selected session's tab (Mission dropdown S-7, tabs shell S-10: the ONE door every opener goes
    * through — the Activity row and the Your move card; the pill and the `view.missionProgress` chord flip the
    * same flag themselves). With `missionId` the dropdown shows the mission it names, not the session's default
    * one, and a mission the session does not lead shows as a named read; nothing is written. The dropdown follows
-   * the selected session, so a caller selects the mission's leader first. The pill is the dropdown's anchor: a
-   * door that selected the session in the same tick finds the pill not yet drawn, so the open waits for it
-   * (for at most a second) and opens nothing when there is no pill to hang on.
+   * the selected session, so a caller selects the mission's leader first. The selected session's tab is the
+   * dropdown's anchor (`lib/mission-anchor.ts`): a door that selected the session in the same tick finds no anchor
+   * yet, so the open waits for it (for at most a second) and opens nothing when there is none to hang on.
    */
   function openMissionDropdown(missionId?: string): void {
     const ui = useUiStore()

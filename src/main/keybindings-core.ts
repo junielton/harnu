@@ -316,7 +316,7 @@ export const KEYBINDINGS: readonly KeyBindingDescriptor[] = [
   def('notes.openToday', 'folders', 'Cmd+Shift+N', { ...MENU, paletteFeatured: true }),
   def('notes.open', 'folders', 'Cmd+Alt+N', MENU),
   def('view.review', 'takeovers', 'Cmd+Shift+D'),
-  // The Topbar's per-folder actions. No default chord — they ship unbound and
+  // The per-folder actions (the strip menus, the folder menu). No default chord — they ship unbound and
   // are listed so the user can give them one. `menu: true` (the `&Folder` menu
   // in `menu.ts`) so a chord the user binds still fires over the terminal pane.
   def('view.roadmap', 'takeovers', null, MENU),
@@ -392,8 +392,8 @@ export const KEYBINDINGS: readonly KeyBindingDescriptor[] = [
   def('repoGroup.rename', 'folders', null),
   def('repoGroup.resetName', 'folders', null),
   def('repoGroup.cleanup', 'folders', null),
-  // T486 §3.5 — "Open approvals" (the dock's Needs you) and the Topbar / footer
-  // popovers (their open flags live in `stores/ui.ts`). All unbound.
+  // T486 §3.5 — "Open approvals" (the dock's Needs you) and the footer popovers
+  // and the Mission dropdown (their open flags live in `stores/ui.ts`). All unbound.
   // "Open approvals" stays in the empty palette, as it was before T486.
   def('inbox.open', 'views', null, { paletteFeatured: true }),
   def('view.activity', 'views', null),

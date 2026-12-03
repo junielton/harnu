@@ -9,7 +9,7 @@
  * it; Cleanup and the Diagram pane do the same for their own selection, on
  * `document` so those window-capture surfaces still win over them; the PR
  * Stack filter and the Roadmap dispatch confirm stop it on their element. The
- * footer / Topbar popovers close on a bubble listener that runs AFTER this
+ * footer popovers and the Mission dropdown close on a bubble listener that runs AFTER this
  * binding (Chromium runs a microtask checkpoint after each listener), so the
  * binding steps aside while `ui.anyPopoverOpen` is true.
  */

@@ -964,7 +964,7 @@ function zoomIn(): void {
   settings.setUiZoom(next)
 }
 
-// Editor picker (T581): which editor the Topbar "Open in {editor}" button
+// Editor picker (T581): which editor the "Open in {editor}" buttons
 // launches. A preset, or Custom with a command template + a "runs in a terminal"
 // switch. The value lives in `settings.json` through the settings store.
 const editorSetting = computed(() => effectiveEditorSetting(settings.editor))
@@ -1751,7 +1751,7 @@ onBeforeUnmount(() => {
                 </div>
               </section>
 
-              <!-- Editor — which editor the Topbar "Open in {editor}" button launches (T581) -->
+              <!-- Editor — which editor the "Open in {editor}" buttons launches (T581) -->
               <section style="margin-bottom: 16px">
                 <div
                   class="text-text-3"

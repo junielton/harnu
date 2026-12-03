@@ -949,7 +949,7 @@ function openAutopilotSettings(): void {
 /**
  * Esc peels one layer: the checked set, then the open block panel. Stops only what
  * it consumed, so the next Esc reaches `view.closeTakeover`. Skipped while a cleanup
- * dialog is open, and while a footer / Topbar popover is (its bubble listener runs
+ * dialog is open, and while a footer popover or the Mission dropdown is (its bubble listener runs
  * after this one and owns that Esc).
  */
 function onKeydown(e: KeyboardEvent): void {

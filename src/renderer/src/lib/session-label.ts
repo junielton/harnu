@@ -3,7 +3,7 @@
  *
  * Before this module ~20 call sites each built a session's name with their own
  * cascade — only some included the Haiku title, one the teammate rule, three
- * resolved the fork placeholder independently — and the topbar/sidebar split
+ * resolved the fork placeholder independently — and the header/sidebar split
  * is what hid BUG-78 for two months. Every surface now calls `sessionTitle`
  * and appends only its own empty fallback:
  *

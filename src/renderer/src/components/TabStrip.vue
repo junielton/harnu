@@ -408,7 +408,7 @@ function startRename(tab: TabView): void {
   })
 }
 
-/** End the edit: a changed, non-empty title becomes the session's name (local only, as the Topbar did). */
+/** End the edit: a changed, non-empty title becomes the session's name (local only, as the rename always was). */
 function endRename(commit: boolean): void {
   const id = editingId.value
   if (!id) return

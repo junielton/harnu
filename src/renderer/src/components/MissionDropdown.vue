@@ -3,10 +3,10 @@
  * Mission dropdown — the shell (Missions v4; design.md §6 "Mission dropdown" → "Anchoring, size, scroll"
  * and "Keyboard and focus"; mockup `docs/design/mission-dropdown/`).
  *
- * A teleported, non-modal `role="dialog"` layer that hangs under the Topbar pill: `position: fixed` on
- * `--z-dialog`, 6px under the Topbar's bottom edge, its left edge on the pill's (flipped to the right edge
- * near the window's), 8px clear of every window edge (`lib/mission-dropdown-position.ts`); both sizes follow
- * the window. It is a column: the **body** (a size container) and the **footer** pinned under it. With a tree
+ * A teleported, non-modal `role="dialog"` layer, mounted once by `App.vue`, that hangs under the focused
+ * session's tab (tabs shell S-10): its mission pill when it has one, else the tab itself. `position: fixed` on
+ * `--z-dialog`, 6px under the anchor's bottom edge, its left edge on the anchor's (flipped to the right edge
+ * near the window's), 8px clear of every window edge, 600px wide (`lib/mission-dropdown-position.ts`). It is a column: the **body** (a size container) and the **footer** pinned under it. With a tree
  * on screen the head and the next card are pinned too and only the **tree** scrolls; every other state scrolls
  * the whole body. Under 420px of window height nothing is pinned: the footer and the head scroll with the body.
  *
@@ -19,8 +19,8 @@
  * S-2 draws the top of the body: the head (the title, one progress row and, when the session leads several
  * missions, the one-line switch) and the one card that holds what the operator owes next. S-3 draws the tree
  * under them: milestone, step, criteria, with the state glyphs' labels and Ask. It reads the same view the pane
- * does (the sample while one shows, else the session's own reply), and the Topbar pill, which is always mounted,
- * is what keeps the store polling. S-4 drew the open step. S-5 draws what is not a mission (the loading line, a
+ * does (the sample while one shows, else the session's own reply); `lib/mission-anchor.ts` keeps the store
+ * polling. S-4 drew the open step. S-5 draws what is not a mission (the loading line, a
  * refused read and the empty state with its picker and its "See a sample mission" link: `MissionDropdownEmpty`),
  * the strip over a shown sample, the footer ("Close mission…", pinned) and the close dialog the dropdown opens: a
  * dialog makes the dropdown `inert` and dimmed, takes initial focus on Cancel and gives focus back to its opener
@@ -29,7 +29,7 @@
  * mission" for a mission that is ready to close) and the seam they call, `lib/walk-entry.ts`: a control is drawn
  * only when `walkEntryAvailable(source)` says yes, a click calls `startWalk(source)` and then this component
  * closes the dropdown; opening the walk's pane is the provider's job. The shipped provider says no.
- * The Topbar pill opens it (S-7), and the Mission pane it replaced is gone (S-8).
+ * The pill and `view.missionProgress` open it (S-7, tabs shell S-10), and the Mission pane it replaced is gone (S-8).
  */
 import { computed, customRef, nextTick, onBeforeUnmount, ref, useSlots, watch, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -388,10 +388,10 @@ function onClickOutside(e: MouseEvent): void {
   const target = e.target
   if (!(target instanceof Node)) return
   if (root.value?.contains(target)) return
-  // The pill toggles the flag itself; closing here too would reopen it on the same click.
-  if (pill()?.contains(target)) return
-  // A click that lands on a dialog (the close confirm opened from here) does not close it.
+  // A mission pill toggles the flag itself; closing here too would reopen it on the same click.
   const el = target instanceof Element ? target : target.parentElement
+  if (el?.closest('[data-mission-pill]')) return
+  // A click that lands on a dialog (the close confirm opened from here) does not close it.
   if (el?.closest('[role="dialog"]')) return
   close()
 }

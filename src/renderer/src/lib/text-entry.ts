@@ -10,7 +10,7 @@
  * True when focus is in an input, textarea, select or contenteditable. The xterm
  * hidden input is a `<textarea class="xterm-helper-textarea">` — explicitly NOT
  * text entry, so terminal key handling (xterm + `lib/terminalKeymap`) is
- * unchanged. Catches the Topbar inline-rename contenteditable, which pushes no
+ * unchanged. Catches the tab title's inline-rename contenteditable, which pushes no
  * shortcut scope.
  */
 export function isTextEntryTarget(): boolean {

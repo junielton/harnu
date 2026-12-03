@@ -130,7 +130,7 @@ async function loadRoot(): Promise<void> {
 
 onMounted(() => {
   void loadRoot().then(() => void consumeRevealRequest())
-  // Opening the pane is a "find me a file" gesture (Topbar / Folder View
+  // Opening the pane is a "find me a file" gesture (the strip menus / Folder View
   // "Browse files"), so the finder takes focus the moment the pane appears.
   if (helpers.explorerFocusRequest === props.pane.id) focusSearch()
 })
