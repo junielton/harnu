@@ -66,6 +66,7 @@ Everything a session puts on screen — a file, a canvas, a terminal, a browser,
 
 - With **one group**, a second group opens on the right and shows the new tab there. Your group keeps its tab and your cursor: what you are typing in a terminal or a page arrives whole. When the window is too narrow for two groups, the tab goes behind the one your group shows instead.
 - With **two or more groups**, the tab goes to the group you used last that is not the one you are in, behind the tab that group shows.
+- When you are looking at the folder's **Folder View** (no tab open yet), it stays on screen. The tab joins the folder's layout behind it, and the folder's row in the sidebar shows the same badge as a folder you are not looking at. The tabs show as soon as you click the folder, a session or the notification, or open a tab yourself.
 - A file or board that is **already open** is not opened twice: its tab only gets the mark.
 
 The **mark** is a small accent dot on the tab. It stays until you see the tab — it is the one its group shows, with nothing over it — and comes back when a session types into that terminal, drives that page or updates that live panel while you can't see it. In a folder you are not looking at, the folder's sidebar badge and the notification work as before. Tabs a session opened don't come back after a restart.

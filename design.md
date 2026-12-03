@@ -4225,7 +4225,9 @@ section of this file says "the helper stack", read "a tab of the folder's active
   what a group shows. It goes to the **group used last that is not the active one** (else the next group in tree
   order, else the one before), **behind** the tab that group shows. With a **single group** that shows something, a
   **second group** opens on the right (`row` split, default ratio) and shows the new tab there (D-2), unless a half would be
-  narrower than 280px: then it goes behind the tab that group shows. A single empty group takes it. The element that had the keyboard keeps it, also when the split remounts the group. A target that
+  narrower than 280px: then it goes behind the tab that group shows. A single empty group takes it. When the folder's **Folder View** is on screen (an empty layout), it stays: the tab
+  joins the layout behind it, marked, the folder's sidebar row gets the unseen badge as for a folder not on screen,
+  and the tabs show at the operator's next click on the folder, a session or the notice, or a tab they open. The element that had the keyboard keeps it, also when the split remounts the group. A target that
   already has a tab is not moved: it only gets the mark. The mark is a **6px `--accent` dot** (`size-1.5`,
   `rounded-full`) before the close button, `role="img"` with `aria-label`/`title` from `tabs.pane.agentNew`. It stays
   until the tab is **seen** (the tab its group shows, with nothing over it) and comes back when an agent types into

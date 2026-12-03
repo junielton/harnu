@@ -164,7 +164,9 @@ call `get_fleet` or `list_worktrees` for the exact path and retry.
 It never takes the focus, never changes the group the operator works in and never covers what a group shows: it
 goes to the group they used last that is not the active one, behind the tab that group shows; with a single group,
 a second group opens on the right and shows it (behind the shown tab instead when the group is too narrow
-to split). Your tab carries a "new" dot until the operator sees it; one you
+to split). When the operator looks at the folder's Folder View (no tab open yet), it stays on screen: your tab
+joins the folder's layout behind it, and the folder's sidebar badge counts it until they click the folder, a session
+or the notice, or open a tab. Your tab carries a "new" dot until the operator sees it; one you
 type into (`send_terminal`), drive (`browser_navigate`, the acting verbs) or write to (`browser_set_data`,
 `browser_patch`) gets the dot again while it is out of sight. Opening a
 file or board that is already open only marks its tab. The answers are unchanged: `paneId` is the tab's id. Tell
