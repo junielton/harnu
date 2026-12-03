@@ -46,6 +46,8 @@ vi.mock('../src/renderer/src/stores/sessions', () => ({
     },
     // The footer's Fleet icon reads the Fleet list; this suite has none.
     fleetEntries: [],
+    // Tabs shell S-9: the orchestrator badge beside the model; no session here is one.
+    isSessionOrchestratorOn: () => false,
     isSessionLive: () => fakeSessions.live,
     reloadSession: (id: string) => void fakeSessions.reloaded.push(id)
   })

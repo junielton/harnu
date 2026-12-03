@@ -10,7 +10,7 @@ Nothing carries over from one run to the next. A worker has no memory of its pre
 
 ## Opening it
 
-Click the **Scheduler** pill in the footer. It reads quietly ("Scheduler") when nothing is running, and turns green with a live count ("2 running") the moment a tick is in flight — click it from either state to open the takeover. The × in the header, or selecting a session in the sidebar, closes it again.
+Click the **Scheduler** icon (a clock) in the footer. It is grey when nothing is running and turns green the moment a tick is in flight; its tooltip says how many ("Scheduler: 2 running"). Click it from either state to open the takeover. The × in the header, or selecting a session in the sidebar, closes it again.
 
 Inside: a worker list on the left, **grouped by folder**, and the selected worker's detail on the right, with **Runs** and **Settings** tabs.
 

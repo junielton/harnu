@@ -120,6 +120,12 @@ Each row is one line: a state ring, the session's name and its folder. Hover it 
 
 A session that is merely stuck (working but quiet) is not listed; its dot in the tree says so.
 
+## The footer
+
+The bar at the bottom of the window follows the **focused session**: the session tab you focused last in the folder on screen. It keeps following it while you work in a file, a terminal, a browser or a view of the same folder, even when another group shows a different session. Its left side shows that session's model, context, branch, effort, cost and lines, then your pasted images and links, and the restart notice when a session stopped reporting. An **Orchestrator** badge and the name of a custom provider sit right after the model, only when they apply (they used to be in the top bar).
+
+Its right side is a row of icons, in this order: **Fleet**, **Claude status** (the coloured dot), **memory**, **Scheduler**, **Cleanup**, **GitHub**, **Usage**, and the **Activity** bell in the corner. None of them shows a number or a word: the colour says the state (amber or red when something needs a look) and the tooltip says the rest, such as the reclaimable size, the calls left or the plan windows. Every icon is always there, so nothing appears later and pushes the others; one with nothing to report stays grey and says so in its tooltip.
+
 ## The Fleet
 
 The **Fleet** icon (a stack of layers) at the right of the footer shows the state of every session you have running, from every folder. It has no number. Its colour is the most urgent thing happening: **amber** when a session needs you, **red** when one failed or has gone quiet for three minutes ("stuck"), **green** while agents work, gray when only finished sessions or nothing is left. Hover it for the counts in words, for example "Fleet: 2 need you, 1 failed, 8 working".

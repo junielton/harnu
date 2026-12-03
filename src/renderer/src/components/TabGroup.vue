@@ -132,6 +132,18 @@ function onShow(): void {
   })
 }
 
+/**
+ * A press or the focus anywhere in the group makes it the active one. Only one inside the terminal of the session it
+ * shows focuses that session (S-9): the strip, its menus and a file, browser or view drawn in the body do not.
+ */
+function onGroupEvent(e: Event): void {
+  const target = e.target as Node | null
+  // A tab's X closes it and nothing else: the group the operator is on and the keyboard stay where they were (S-9).
+  if (target instanceof Element && target.closest('[data-tab-close]')) return
+  const inTerminal = !!shownId.value && !!target && !!bodyEl.value?.contains(target)
+  focusGroupOf(props.folder, props.groupId, inTerminal)
+}
+
 function onSplit(down: boolean): void {
   const box = rootEl.value?.getBoundingClientRect()
   const size = { width: box?.width ?? 0, height: box?.height ?? 0 }
@@ -168,8 +180,8 @@ function onSplit(down: boolean): void {
     :data-active="active ? '' : undefined"
     :data-maximized="maximized ? '' : undefined"
     tabindex="-1"
-    @mousedown.capture="focusGroupOf(folder, groupId)"
-    @focusin="focusGroupOf(folder, groupId)"
+    @mousedown.capture="onGroupEvent"
+    @focusin="onGroupEvent"
   >
     <TabStrip
       :group="group"

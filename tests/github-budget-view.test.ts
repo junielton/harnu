@@ -49,7 +49,7 @@ describe('plan-usage ramp (80/95)', () => {
   })
 
   it('tones the pill by throttle state', () => {
-    expect(pillToneClass('normal')).toContain('text-text-2')
+    expect(pillToneClass('normal')).toContain('text-text-3')
     expect(pillToneClass('low')).toContain('text-warning')
     expect(pillToneClass('exhausted')).toContain('text-red')
   })

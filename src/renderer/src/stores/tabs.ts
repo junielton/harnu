@@ -14,11 +14,18 @@ import {
   repairLayout,
   type TabLayout
 } from '../lib/tab-layout'
+import { isTransientTab } from '../lib/pane-tabs'
 
 export const useTabsStore = defineStore('tabs', () => {
   /** The layouts read or changed this run, by absolute folder path. */
   const layouts = ref<Record<string, TabLayout>>({})
   const pending = new Map<string, Promise<TabLayout>>()
+  /**
+   * The tabs of each folder that were read from disk and do not come back after a restart (an agent's terminal, an
+   * unfinished new session, a Review companion): dead since the last run, they are dropped when the folder opens, so
+   * the sidebar's count leaves them out until then. A tab opened this run is never in here.
+   */
+  const deadAtLoad = new Map<string, Set<string>>()
 
   /**
    * The group of each folder that fills the main area (spec "Maximize"), in memory only: a restart shows every group
@@ -66,6 +73,18 @@ export const useTabsStore = defineStore('tabs', () => {
     return [...(recentGroups[folder] ?? [])]
   }
 
+  /**
+   * How many tabs a folder's layout holds (tabs shell S-9, the sidebar's tab count). Zero for a folder not loaded yet:
+   * the sidebar loads the layout of each checkout it lists. The saved tabs that do not come back after a restart are
+   * left out (see `deadAtLoad`), so the count is what the folder shows once opened.
+   */
+  function tabCountOf(folder: string): number {
+    const layout = layouts.value[folder]
+    if (!layout) return 0
+    const dead = deadAtLoad.get(folder)
+    return Object.keys(layout.tabs).filter((id) => !dead?.has(id)).length
+  }
+
   /** A folder's layout as last known; an empty one when the folder has none yet (not stored until it changes). */
   function layoutOf(folder: string): TabLayout {
     return layouts.value[folder] ?? createLayout()
@@ -86,7 +105,10 @@ export const useTabsStore = defineStore('tabs', () => {
         .finally(() => pending.delete(folder))
         .then((raw) => {
           if (!layouts.value[folder]) {
-            layouts.value[folder] = raw == null ? createLayout() : repairLayout(raw)
+            const read = raw == null ? createLayout() : repairLayout(raw)
+            const dead = Object.values(read.tabs).filter(isTransientTab)
+            if (dead.length) deadAtLoad.set(folder, new Set(dead.map((tab) => tab.id)))
+            layouts.value[folder] = read
           }
           return layouts.value[folder]!
         })
@@ -100,7 +122,31 @@ export const useTabsStore = defineStore('tabs', () => {
    * The folder must be loaded first (`await load(folder)`): an operation on a layout never read would replace the
    * saved one, so it throws instead.
    */
-  function update(folder: string, op: (layout: TabLayout) => TabLayout): TabLayout {
+  /**
+   * Called after every change that took tabs away, whatever closed them (a close, a pane that ended, a recycle, a
+   * synthetic tab replaced): `before` and `after` are the layouts around the change, `removed` the tab ids gone.
+   */
+  type TabsGoneListener = (
+    folder: string,
+    before: TabLayout,
+    after: TabLayout,
+    removed: string[]
+  ) => void
+  const goneListeners = new Set<TabsGoneListener>()
+  function onTabsGone(listener: TabsGoneListener): () => void {
+    goneListeners.add(listener)
+    return () => goneListeners.delete(listener)
+  }
+
+  /**
+   * `restore`: a change that only puts the saved layout back as it can be after a restart (the tabs that do not come
+   * back), not a tab the operator or a process closed: the tabs-gone listeners are not told.
+   */
+  function update(
+    folder: string,
+    op: (layout: TabLayout) => TabLayout,
+    opts: { restore?: boolean } = {}
+  ): TabLayout {
     if (!layouts.value[folder]) {
       throw new Error(`tabs: load the layout of ${folder} before changing it`)
     }
@@ -109,6 +155,12 @@ export const useTabsStore = defineStore('tabs', () => {
     if (next === current) return current
     const plain = JSON.parse(JSON.stringify(next)) as TabLayout
     noteActive(folder, current.activeGroupId)
+    // A dead tab that closed leaves the set at once: ids are reused, and a tab opened later under its id is live.
+    const dead = deadAtLoad.get(folder)
+    if (dead) {
+      for (const id of dead) if (!plain.tabs[id]) dead.delete(id)
+      if (dead.size === 0) deadAtLoad.delete(folder)
+    }
     layouts.value[folder] = plain
     noteActive(folder, plain.activeGroupId)
     // Another group became the active one (a session picked in the sidebar, a tab focused): the maximized group gives
@@ -120,6 +172,11 @@ export const useTabsStore = defineStore('tabs', () => {
       delete expanded.value[folder]
     }
     window.api.tabLayoutsSet(folder, JSON.parse(JSON.stringify(plain)))
+    const removed = Object.keys(current.tabs).filter((id) => !plain.tabs[id])
+    if (removed.length > 0 && !opts.restore) {
+      for (const listener of [...goneListeners])
+        listener(folder, current, layouts.value[folder]!, removed)
+    }
     return layouts.value[folder]!
   }
 
@@ -194,6 +251,7 @@ export const useTabsStore = defineStore('tabs', () => {
     delete heldFolderViews.value[folder]
     delete recentGroups[folder]
     pending.delete(folder)
+    deadAtLoad.delete(folder)
   }
 
   // Main dropped these folders' layouts from the file (they left Harnu; a shelved worktree keeps its layout and is
@@ -207,8 +265,10 @@ export const useTabsStore = defineStore('tabs', () => {
   return {
     layouts,
     layoutOf,
+    tabCountOf,
     load,
     update,
+    onTabsGone,
     importHelperPanes,
     forget,
     recentGroupsOf,

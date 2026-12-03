@@ -117,15 +117,20 @@ describe('the single Cleanup footer pill', () => {
     const p = pill(wrapper)
     expect(p.exists()).toBe(true)
     expect(p.attributes('data-state')).toBe('idle')
-    expect(p.text()).toContain(formatBytes(500 * MIB))
+    // Tabs shell S-9: an icon; the reclaimable size is in its tooltip.
+    expect(p.text()).toBe('')
+    expect(p.attributes('title')).toContain(formatBytes(500 * MIB))
     expect(p.find('svg.lucide-recycle').exists()).toBe(true)
     expect(p.attributes('aria-label')).toBeTruthy()
     wrapper.unmount()
   })
 
-  it('is hidden when there is nothing to reclaim, nothing running and nothing failed', async () => {
+  it('stays quiet when there is nothing to reclaim, nothing running and nothing failed', async () => {
+    // Tabs shell S-9: the icon never disappears (nothing may appear later and move its neighbours).
     const { wrapper } = await mountFooter(snap([wt('a1', 'in-use', 900 * MIB)]))
-    expect(pill(wrapper).exists()).toBe(false)
+    expect(pill(wrapper).exists()).toBe(true)
+    expect(pill(wrapper).attributes('data-state')).toBe('quiet')
+    expect(pill(wrapper).attributes('title')).toBe('Open Cleanup — nothing to reclaim')
     wrapper.unmount()
   })
 
@@ -142,11 +147,10 @@ describe('the single Cleanup footer pill', () => {
     await flushPromises()
     const p = pill(wrapper)
     expect(p.attributes('data-state')).toBe('running')
-    expect(p.text()).toContain('3')
-    expect(p.text()).toContain('12')
+    // Tabs shell S-9: the progress is in the tooltip, the icon is accent.
+    expect(p.attributes('title')).toContain('3')
+    expect(p.attributes('title')).toContain('12')
     expect(p.classes()).toContain('text-accent')
-    // The accent dot, not the green pulse ring: a static 6px dot with a 3px accent-soft halo.
-    expect(p.find('.bg-accent').exists()).toBe(true)
     wrapper.unmount()
   })
 
@@ -222,5 +226,39 @@ describe('the single Cleanup footer pill', () => {
         expect(typeof f?.[key], `${locale}:${key}`).toBe('string')
       }
     }
+  })
+})
+
+describe('the Cleanup icon keeps the signals of the pill (tabs shell S-9, delta 1)', () => {
+  it('ready: something to reclaim is set apart from quiet without hovering', async () => {
+    const ready = await mountFooter()
+    setActivePinia(createPinia())
+    const quiet = await mountFooter(snap([wt('a1', 'in-use', 900 * MIB)]))
+    const on = pill(ready.wrapper)
+    const off = pill(quiet.wrapper)
+    expect(on.attributes('data-state')).toBe('idle')
+    expect(off.attributes('data-state')).toBe('quiet')
+    expect(on.text()).toBe('')
+    expect(on.classes()).toContain('text-text')
+    expect(off.classes()).not.toContain('text-text')
+    ready.wrapper.unmount()
+    quiet.wrapper.unmount()
+  })
+
+  it('cleaning: the accent dot is back on the icon, placed over it so nothing moves', async () => {
+    const { wrapper, push } = await mountFooter()
+    const box = pill(wrapper).classes().join(' ')
+    expect(pill(wrapper).find('[data-cleanup-dot]').exists()).toBe(false)
+    push.progress({ jobId: 'j1', done: 1, total: 4, freedBytes: 1, current: null, results: [] })
+    await flushPromises()
+    const p = pill(wrapper)
+    const dot = p.get('[data-cleanup-dot]')
+    expect(dot.classes()).toContain('bg-accent')
+    expect(dot.classes()).toContain('absolute')
+    expect(p.text()).toBe('')
+    // The icon's own box classes stay: 24×20, nothing grows.
+    for (const c of ['h-5', 'w-6']) expect(box).toContain(c)
+    for (const c of ['h-5', 'w-6']) expect(p.classes()).toContain(c)
+    wrapper.unmount()
   })
 })

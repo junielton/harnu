@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick } from 'vue'
-import { BotOff, Crown, EyeOff, PanelRight, Target } from 'lucide-vue-next'
+import { BotOff, Columns2, Crown, EyeOff, PanelRight, Target } from 'lucide-vue-next'
 import { useHoverPreview } from '../composables/useHoverPreview'
 import { checkoutLabel, treeHeaderCursor, type TreeFolder } from '../lib/sidebar-tree'
 import { useHelpersStore } from '../stores/helpers'
 import { useSessionsStore, type Folder } from '../stores/sessions'
+import { useTabsStore } from '../stores/tabs'
 import { useUiStore } from '../stores/ui'
 import { densityMetrics } from './sidebar-density'
 import SidebarValueSlot from './SidebarValueSlot.vue'
@@ -20,6 +21,7 @@ const props = defineProps<{ tree: TreeFolder }>()
 const sessions = useSessionsStore()
 const ui = useUiStore()
 const helpers = useHelpersStore()
+const tabs = useTabsStore()
 const hoverPreview = useHoverPreview()
 
 const metrics = computed(() => densityMetrics(sessions.sidebarDensity))
@@ -54,6 +56,12 @@ const count = computed(() => {
     ? undefined
     : sessions.sidebarSessionRows(props.tree.primary).rows.length || undefined
 })
+
+/**
+ * Tabs shell S-9 (R-8): a folder with no git has no checkout row, so its header shows how many tabs it has open. A
+ * repo's count stays on each checkout row.
+ */
+const tabCount = computed(() => (props.tree.git ? 0 : tabs.tabCountOf(props.tree.primary.path)))
 
 /** A non-git folder with nothing under it cannot fold; a repo always has checkouts. */
 const foldable = computed(
@@ -160,6 +168,19 @@ function preview(event: MouseEvent): void {
           >· {{ tree.parentHint }}</span
         >
       </span>
+      <!-- Tabs shell S-9: first of the signals, inside the name's button, so it never sits under the Focus button
+           nor in the value slot; the name truncates and nothing else moves. -->
+      <span
+        v-if="tabCount > 0"
+        data-tab-count
+        data-dsqa-part="tab-count"
+        class="flex flex-none items-center gap-0.75 text-eyebrow leading-none font-normal text-text-4 tabular-nums"
+        :title="$t('sidebar.tree.tabCount', tabCount, { named: { n: tabCount } })"
+      >
+        <Columns2 :size="11" :stroke-width="1.6" class="shrink-0" aria-hidden="true" />{{
+          tabCount
+        }}</span
+      >
       <span
         v-if="unseen"
         data-signal="agent-panes"

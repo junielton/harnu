@@ -55,7 +55,7 @@ let activate: ReturnType<typeof vi.fn>
 
 async function openBell(): Promise<VueWrapper> {
   wrapper = mount(ActivityBell, { attachTo: document.body, global: { plugins: [i18n] } })
-  await wrapper.get('[data-dsqa="topbar-bell"]').trigger('click')
+  await wrapper.get('[data-dsqa="activity-bell"]').trigger('click')
   await nextTick()
   return wrapper
 }

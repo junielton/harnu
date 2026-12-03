@@ -89,7 +89,7 @@ async function tidy(page) {
 /** Clear stray dialogs and a stray bell popover (the Mission dropdown keeps its open state between routes). */
 async function reset(page) {
   await closeAllDialogs(page)
-  const bell = page.locator('[data-dsqa="topbar-bell"]')
+  const bell = page.locator('[data-dsqa="activity-bell"]')
   if ((await bell.getAttribute('aria-expanded').catch(() => 'false')) === 'true') await bell.click()
   await tidy(page)
 }

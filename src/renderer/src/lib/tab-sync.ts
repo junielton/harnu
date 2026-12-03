@@ -11,7 +11,7 @@
  *
  * `selectedId` keeps its meaning: the session tab focused last in the folder on screen.
  */
-import { effectScope, watch, type EffectScope } from 'vue'
+import { effectScope, nextTick, watch, type EffectScope } from 'vue'
 import { useSessionsStore } from '../stores/sessions'
 import { useTabsStore } from '../stores/tabs'
 import { useUiStore } from '../stores/ui'
@@ -23,12 +23,15 @@ import {
   openTab,
   splitGroup,
   canSplit,
-  type SplitDirection
+  type SplitDirection,
+  type TabLayout
 } from './tab-layout'
-import { focusedSession, sessionShownBy, sessionTabOf } from './tab-groups'
+import { focusedSession, hostIdFor, sessionShownBy, sessionTabOf } from './tab-groups'
 import { isPaneTab } from './pane-tabs'
 import { isViewTab } from './view-tab-layout'
 import { closePaneTab, placeAgentSessionTab } from './pane-tab-sync'
+import { focusHost } from './session-host'
+import { focusRegion } from '../composables/useTerminalFocus'
 
 type Sessions = ReturnType<typeof useSessionsStore>
 
@@ -96,6 +99,7 @@ let installed: { store: object; scope: EffectScope } | null = null
  * A new store (a fresh Pinia: a test, a hot reload) replaces the old wiring.
  */
 export function installTabSync(): void {
+  watchCloses()
   const sessions = useSessionsStore()
   if (installed?.store === sessions) return
   installed?.scope.stop()
@@ -110,16 +114,27 @@ export function installTabSync(): void {
   })
 }
 
-/** After the layout changed, select the session it now focuses, or the folder when it shows none. */
+/**
+ * After the layout changed, select the session it now focuses, or the folder when it shows none (spec "The focused
+ * session": the session tab focused last in the folder on screen, also while a file or a browser has the focus).
+ *
+ * 1. The session the active group shows.
+ * 2. Else the selected session, while it still has a tab here: a file, a terminal, a browser or a view took the focus,
+ *    and the session tab focused last stays the focused session even when another group shows a session (S-9).
+ * 3. Else the first group in tree order that shows one; else the folder.
+ */
 function followLayout(folder: string): void {
   const sessions = useSessionsStore()
-  const shown = focusedSession(useTabsStore().layoutOf(folder), exists(sessions))
   const layout = useTabsStore().layoutOf(folder)
+  const active = sessionShownBy(layout, layout.activeGroupId)
+  if (active && exists(sessions)(active)) {
+    if (sessions.selectedId !== active) sessions.selectShown(active)
+    return
+  }
+  if (sessions.selectedId && sessionTabOf(layout, sessions.selectedId)) return
+  const shown = focusedSession(layout, exists(sessions))
   if (shown) {
     if (sessions.selectedId !== shown) sessions.selectShown(shown)
-  } else if (sessions.selectedId && sessionTabOf(layout, sessions.selectedId)) {
-    // A file, a terminal or a browser has the focus: the focused session stays the session tab focused last
-    // (spec "The focused session").
   } else if (sessions.selectedFolderPath !== folder || sessions.selectedId) {
     sessions.selectFolder(folder)
   }
@@ -136,6 +151,7 @@ export function closeTabOf(folder: string, tabId: string): void {
   const tab = tabs.layoutOf(folder).tabs[tabId]
   if (!tab) return
   // A side pane's tab closes as the pane did (tabs shell S-6): its own close, which may ask first.
+  watchCloses()
   if (isPaneTab(tab)) {
     closePaneTab(folder, tabId)
     return
@@ -145,25 +161,109 @@ export function closeTabOf(folder: string, tabId: string): void {
   if (isViewTab(tab)) useViewMemoryStore().forget(folder, tab.kind as ViewMemoryKind)
   // A Review ends with its tab, and its companion with it (spec "Close another tab", tabs shell S-8).
   if (tab.kind === 'review') useUiStore().reviewClosed(folder)
+}
+
+/**
+ * The one rule after any tab went away (S-9, spec "After a close"), whatever closed it: its X, the shortcut, a shell
+ * that exited, an agent that closed its browser, a recycle. Only the folder on screen is concerned.
+ *
+ * - The focused session's own tab went, or no session was focused: the selection follows what the layout shows
+ *   (`followLayout`).
+ * - The tab in front of the active group went: what comes up there is the tab the operator is on, so a session that
+ *   comes up becomes the focused one.
+ * - Anything else (a tab in the background, the front of another group) moves nothing.
+ *
+ * Then the keyboard, if it went with the tab, goes to what the active group shows, and never to another session's
+ * terminal than the focused one.
+ */
+function afterTabsGone(
+  folder: string,
+  before: TabLayout,
+  after: TabLayout,
+  removed: string[]
+): void {
   const sessions = useSessionsStore()
-  if (tab.kind === 'session' && tab.target === sessions.selectedId) followLayout(folder)
+  if (folderOnScreen(sessions) !== folder) return
+  const selected = sessions.selectedId
+  const front = before.groups[before.activeGroupId]?.activeTabId
+  let moved = false
+  if (!selected) {
+    // No session was focused (every group showed something else): one that comes up anywhere is the one shown.
+    followLayout(folder)
+  } else if (sessionTabOf(before, selected) && !sessionTabOf(after, selected)) {
+    followLayout(folder)
+    moved = true
+  } else if (front && removed.includes(front)) {
+    const shown = sessionShownBy(after, after.activeGroupId)
+    if (shown && exists(sessions)(shown) && sessions.selectedId !== shown)
+      sessions.selectShown(shown)
+    moved = true
+  }
+  void nextTick(() => keepKeyboard(folder, moved))
+}
+
+const groupElement = (groupId: string): HTMLElement | undefined =>
+  [...document.querySelectorAll<HTMLElement>('[data-group-id]')].find(
+    (g) => g.dataset.groupId === groupId
+  )
+
+/**
+ * Put the keyboard on what the active group shows when it went with a tab (S-9: never on nothing), or, with `moved`,
+ * when the close moved the operator to another tab while the keyboard is still outside the active group. It never
+ * goes to the terminal of a session that is not the focused one: the group itself takes it then.
+ */
+function keepKeyboard(folder: string, moved: boolean): void {
+  const sessions = useSessionsStore()
+  if (folderOnScreen(sessions) !== folder) return
+  const layout = useTabsStore().layoutOf(folder)
+  const groupId = layout.activeGroupId
+  const el = document.activeElement
+  const lost = !el || el === document.body || !el.isConnected
+  if (!lost && !(moved && !groupElement(groupId)?.contains(el))) return
+  const front = layout.groups[groupId]?.activeTabId
+  const tab = front ? layout.tabs[front] : undefined
+  if (front && tab && (isPaneTab(tab) || isViewTab(tab)) && focusRegion(front)) return
+  if (tab?.kind === 'session' && tab.target === sessions.selectedId) {
+    focusHost(hostIdFor(folder, groupId))
+    if (groupElement(groupId)?.contains(document.activeElement)) return
+  }
+  groupElement(groupId)?.focus({ preventScroll: true })
+}
+
+const watching = new WeakSet<object>()
+/** Wire `afterTabsGone` to the tabs store, once per store. */
+function watchCloses(): void {
+  const tabs = useTabsStore()
+  if (watching.has(tabs)) return
+  watching.add(tabs)
+  tabs.onTabsGone(afterTabsGone)
 }
 
 /** Show tab `tabId` and make its group the active one (a tab clicked in a strip). */
 export function focusTabOf(folder: string, tabId: string): void {
+  watchCloses()
   const tabs = useTabsStore()
   if (!tabs.layouts[folder]?.tabs[tabId]) return
   tabs.update(folder, (l) => focusTab(l, tabId))
   followLayout(folder)
 }
 
-/** Make `groupId` the active group (a click or the focus inside its body). */
-export function focusGroupOf(folder: string, groupId: string): void {
+/**
+ * Make `groupId` the active group (a click or the focus anywhere in it). Making a group active is not focusing its
+ * session (S-9, spec "The focused session"): only `inTerminal`, a click or a key inside the terminal of the session
+ * the group shows, makes that session the focused one. A click on its strip, a menu, a file, a browser or a view, and
+ * F6 to it while another kind of tab is shown, leave the focused session where it was.
+ */
+export function focusGroupOf(folder: string, groupId: string, inTerminal = false): void {
+  watchCloses()
   const tabs = useTabsStore()
   const layout = tabs.layouts[folder]
-  if (!layout || layout.activeGroupId === groupId) return
-  tabs.update(folder, (l) => focusGroup(l, groupId))
-  if (sessionShownBy(tabs.layoutOf(folder), groupId)) followLayout(folder)
+  if (!layout) return
+  if (layout.activeGroupId !== groupId) tabs.update(folder, (l) => focusGroup(l, groupId))
+  if (!inTerminal) return
+  const shown = sessionShownBy(tabs.layoutOf(folder), groupId)
+  const sessions = useSessionsStore()
+  if (shown && exists(sessions)(shown) && sessions.selectedId !== shown) sessions.selectShown(shown)
 }
 
 /**

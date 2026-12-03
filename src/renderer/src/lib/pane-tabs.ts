@@ -170,13 +170,18 @@ export function retargetSessionTab(layout: TabLayout, fromId: string, toId: stri
 export function dropTransientTabs(layout: TabLayout): TabLayout {
   let l = layout
   for (const tab of Object.values(layout.tabs)) {
-    const transient =
-      tab.kind === 'review-companion' ||
-      (tab.kind === 'session' && (tab.target ?? '').startsWith('synthetic-')) ||
-      (tab.kind === 'terminal' && tab.openedBy === 'agent')
-    if (transient) l = closeTab(l, tab.id)
+    if (isTransientTab(tab)) l = closeTab(l, tab.id)
   }
   return l
+}
+
+/** A tab that does not come back after a restart (see `dropTransientTabs`). */
+export function isTransientTab(tab: Pick<Tab, 'kind' | 'target' | 'openedBy'>): boolean {
+  return (
+    tab.kind === 'review-companion' ||
+    (tab.kind === 'session' && (tab.target ?? '').startsWith('synthetic-')) ||
+    (tab.kind === 'terminal' && tab.openedBy === 'agent')
+  )
 }
 
 /**
