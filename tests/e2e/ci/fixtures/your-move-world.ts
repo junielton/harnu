@@ -90,8 +90,12 @@ export function seedYourMoveWorld(folders: string[], sessions: SeedSession[]): W
         ask: c.ask,
         source: 'judge',
         lane: 'live',
+        // `openedAt` is the age the panel shows and orders by. `updatedAt` is the card's last
+        // activity: the seed moment, one value for every card, so a world of 10 to 90 day old
+        // asks is not closed at boot as idle (7 days without activity, BUG-308) nor as an older
+        // turn of its own session.
         openedAt: now - c.age,
-        updatedAt: now - c.age,
+        updatedAt: now,
         ...c.extra
       })
     }
