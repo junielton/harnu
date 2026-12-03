@@ -904,8 +904,8 @@ onBeforeUnmount(() => {
              discrepancy strip are the first thing a short window squeezes away
              — which would silently hide the evidence the pane exists to show. -->
       <section class="flex-none overflow-clip rounded border border-border bg-surface">
-        <div class="flex items-center gap-2.5 px-3 py-2.5">
-          <span class="flex items-center gap-[7px] font-mono text-[12.5px] text-text">
+        <div class="flex flex-wrap items-center gap-x-2.5 gap-y-2 px-3 py-2.5">
+          <span class="flex min-w-0 items-center gap-[7px] font-mono text-[12.5px] text-text">
             <GitBranch :size="13" class="text-text-3" />
             <span class="truncate">{{ evidence.branch }}</span>
             <span class="text-text-4">→</span>
@@ -1639,26 +1639,31 @@ onBeforeUnmount(() => {
     <CheckSquare :size="15" class="text-accent" />
   </Teleport>
   <Teleport :to="header.actions" defer>
-    <span class="truncate font-mono text-[11px] text-text-4">{{ subject }}</span>
-    <Button
-      variant="soft"
-      class="ml-auto"
-      :disabled="companionDisabled"
-      :title="companionDisabled ? t('review.companionDisabledHint') : t('review.companionHint')"
-      :aria-label="t('review.companion')"
-      @click="openCompanion"
-    >
-      <MessageSquare :size="12" />
-      {{ t('review.companion') }}
-    </Button>
-    <Button
-      variant="ghost"
-      size="icon"
-      :title="t('review.refresh')"
-      :aria-label="t('review.refresh')"
-      @click="refresh"
-    >
-      <RefreshCw :size="13" :class="store.refreshing ? 'animate-spin' : ''" />
-    </Button>
+    <span class="min-w-0 flex-[1_1_4rem] truncate font-mono text-[11px] text-text-4">{{
+      subject
+    }}</span>
+    <!-- The two actions wrap together, under the subject, in a narrow group. -->
+    <span class="ml-auto flex shrink-0 items-center gap-2">
+      <Button
+        variant="soft"
+        class="whitespace-nowrap"
+        :disabled="companionDisabled"
+        :title="companionDisabled ? t('review.companionDisabledHint') : t('review.companionHint')"
+        :aria-label="t('review.companion')"
+        @click="openCompanion"
+      >
+        <MessageSquare :size="12" />
+        {{ t('review.companion') }}
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon"
+        :title="t('review.refresh')"
+        :aria-label="t('review.refresh')"
+        @click="refresh"
+      >
+        <RefreshCw :size="13" :class="store.refreshing ? 'animate-spin' : ''" />
+      </Button>
+    </span>
   </Teleport>
 </template>

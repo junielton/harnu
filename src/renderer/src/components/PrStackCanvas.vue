@@ -702,9 +702,9 @@ onBeforeUnmount(() => {
       data-dsqa="pr-stack-kpis"
       role="group"
       :aria-label="kpiLine"
-      class="inline-flex items-center gap-0.5 text-[11px] text-text-3"
+      class="flex min-w-0 flex-1 flex-wrap items-center gap-x-0.5 gap-y-1 whitespace-nowrap text-[11px] text-text-3"
     >
-      <span class="mr-2 font-mono text-text-4">{{ repoLabel }}</span>
+      <span class="mr-2 min-w-0 truncate font-mono text-text-4">{{ repoLabel }}</span>
       <template v-for="(item, i) in kpiItems" :key="item.id">
         <span v-if="i > 0" class="text-text-4">·</span>
         <button

@@ -92,7 +92,7 @@ const holderTitle = (slug: string): string =>
   <span ref="root" class="relative inline-flex">
     <button
       type="button"
-      class="inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-[11px] tabular-nums transition hover:bg-surface-2"
+      class="inline-flex items-center gap-1 whitespace-nowrap rounded-sm px-1.5 py-0.5 text-[11px] tabular-nums transition hover:bg-surface-2"
       :class="stateClass"
       :title="$t('roadmap.wipHint')"
       aria-haspopup="dialog"

@@ -285,7 +285,7 @@ const MODES = ['dim', 'hide'] as const
   <div
     ref="root"
     data-dsqa="pr-stack-filterbar"
-    class="pointer-events-auto relative inline-flex min-w-0 max-w-full items-center gap-0.5 rounded border border-border bg-surface p-1 shadow-pop"
+    class="pointer-events-auto relative inline-flex min-w-0 max-w-full flex-wrap items-center gap-0.5 rounded border border-border bg-surface p-1 shadow-pop"
     @pointerdown.stop
   >
     <!-- Query field: complete terms are chips, the term being typed is the input. -->

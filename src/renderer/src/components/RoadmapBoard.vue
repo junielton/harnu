@@ -1186,7 +1186,7 @@ async function doClose(card: RoadmapCard): Promise<void> {
       <!-- Normal column (every column, or Done once expanded) -->
       <section
         v-else
-        class="flex min-h-0 w-[272px] shrink-0 flex-col rounded-lg border transition-colors"
+        class="flex min-h-0 w-[272px] max-w-[80%] shrink-0 flex-col rounded-lg border transition-colors"
         :class="
           dragOverCol === col ? 'border-accent-line bg-surface' : 'border-border bg-surface/40'
         "
@@ -1588,12 +1588,12 @@ async function doClose(card: RoadmapCard): Promise<void> {
     <KanbanSquare :size="15" :stroke-width="1.7" class="shrink-0 text-accent" />
   </Teleport>
   <Teleport :to="header.actions" defer>
-    <span v-if="repoLabel" class="min-w-0 truncate text-[12px] text-text-3">
+    <!-- In a narrow group the label truncates first (`basis-16`), then the row wraps. -->
+    <span class="min-w-0 flex-[1_1_4rem] truncate text-[12px] text-text-3">
       {{ repoLabel }}
     </span>
-    <span class="flex-1" />
     <!-- Header counts (B7): non-done cards after filters · bound sessions working -->
-    <span class="eyebrow text-text-4">
+    <span class="eyebrow whitespace-nowrap text-text-4">
       {{ $t('roadmap.headerCounts', { cards: headerCardsCount, working: headerWorkingCount }) }}
     </span>
     <!-- WIP chip (BUG-197): live In Progress vs the repo's limit, with the holders + stepper -->

@@ -45,7 +45,7 @@ useFocusRegion(props.tabId, rootEl, {
     :data-view-tab="kind"
   >
     <header
-      class="flex h-10 shrink-0 items-center gap-2 border-b border-border bg-surface px-3 text-text-2"
+      class="flex min-h-10 shrink-0 flex-wrap content-center items-center gap-x-2 gap-y-1 border-b border-border bg-surface px-3 py-[2px] text-text-2"
       data-view-tab-header
     >
       <span :id="iconId" class="contents" />

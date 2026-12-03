@@ -3188,8 +3188,8 @@ paused — {live} of {limit} slots in use ({cards}). Move or finish one to resum
 the live holders. The same pause (same limit, same holders) does not notify again; the
 memory resets when the pause ends. The chip's Paused state is the persistent form.
 
-**Filter bar (T80 S2 PR2, 38px, `--bg`, `border-b --border`, directly under the board
-header, above the columns).** Same visual system as the mockup's `.filterbar`
+**Filter bar (T80 S2 PR2, at least 38px: `min-h-[38px]` with `py-[5px]`, `--bg`, `border-b --border`, directly
+under the board header, above the columns).** Same visual system as the mockup's `.filterbar`
 (`.harnu/memory/mockups/card-modal/v1-dossier.html`), existing tokens only:
 
 - **Search** (`.search`, `--surface`/`--border-2`, `--radius-sm`, 200px, focus →
@@ -3231,15 +3231,19 @@ chore · scout · review`, pill, `--surface`/`--border-2`): `on` state fills
   right — even on an **empty board** (no cards yet), the bar itself still renders
   so the button stays reachable to create the first one. Clicking it opens the
   card detail modal in **create mode** (below).
-- **Overflow:** every direct control in the bar is `shrink-0` — none of
+- **Overflow:** every control in the bar is `shrink-0` and every label `whitespace-nowrap` — none of
   them may be squeezed below its own natural width (a shrinkable `flex-wrap`
   child, like `SegmentedControl`'s root, would otherwise collapse to its
   narrowest child and explode onto multiple rows). If the bar's full content
-  still doesn't fit, the bar itself scrolls horizontally (`overflow-x-auto`)
-  rather than squeezing or wrapping any child — paired with the shared
-  `scrollable` class (`main.css`) so the scrollbar is themed, not the native
-  OS one, matching the same `overflow-x-auto`+`scrollable` pairing already used
-  by this same "Roadmap board" section's own columns row (`RoadmapBoard.vue`).
+  doesn't fit (the board is a tab, and a group can be 280px wide), **the bar wraps
+  onto more lines** (`flex-wrap`, `gap-x-2 gap-y-1.5`): it never scrolls sideways
+  and never clips. It used to scroll with a scrollbar shown only on hover, which
+  hid the Group switch, Hide done and `+ New card` with no sign of them, and took
+  8px off the bottom of the bar. Each separator travels with the control after
+  it; the kind chips wrap among themselves; `+ New card` is `ml-auto`, so it sits
+  at the right end of whatever line it lands on. On one line the search field is
+  centred: 5px of padding above and below, plus half the difference between the
+  field (26px) and the line's tallest control.
 
 **Group-by (T80 S2 PR2).** Inside each column's body, cards render under **eyebrow
 sub-headers** (`.group-head`, `.eyebrow` + a mono count `.cap` in `--text-4`) instead
@@ -4272,13 +4276,22 @@ System Monitor, Cleanup, Usage, Scheduler and Containers stay full-area views ("
 - **A hidden view costs nothing.** A view tab not on screen (not its group's active tab, under a maximized group, or
   covered by a full-area view) is `concealed`: no polling, no `gh`, no clock. Shown again, it reads once if its data
   is stale, then polls again.
-- **Anatomy.** `TabViewShell.vue`: the view's own controls row (`h-10`, `px-3`, `gap-2`, `--surface` fill,
+- **Anatomy.** `TabViewShell.vue`: the view's own controls row (`min-h-10`, `px-3`, `gap-x-2`, `--surface` fill,
   `--border` bottom; the view's icon and actions, as they were in the takeover header) over the view. No title and no
   close button: the tab carries both. Tab glyphs (lucide, 12px, stroke 1.75): `kanban-square` (board),
   `git-pull-request` (PR stack), `check-square` (Review). **Title:** the view's name; **tooltip:** the name and the
   folder (`Roadmap board · harnu`).
 - **Moved, never made again.** Like a side pane, a view is rendered once per folder and teleported into the group
   that holds its tab: moving, splitting or maximizing keeps its state (scroll, selection, filter).
+- **Narrow groups.** A group can be 280px wide, so nothing a view offers may become unreachable in it. The
+  controls row is `min-h-10` with `py-[2px]` and wraps (`flex-wrap`, `content-center`, `gap-x-2 gap-y-1`): on one
+  line it is 40px as before; when it does not fit, items go to a second line instead of being clipped. No label
+  breaks inside itself (`whitespace-nowrap`). A long label that only names the view's subject (the board's repo, the
+  Review's branch) truncates first: `min-w-0 flex-[1_1_4rem] truncate`, so it keeps at least 64px and gives the
+  rest to the controls. Review keeps its two actions together (one `ml-auto` group). The PR stack's KPI line wraps
+  between items, never inside one. Toolbars inside the views wrap the same way (the board's filter bar, the PR stack's filter bar,
+  Review's evidence head). The board's columns keep scrolling sideways, but a column is at most 80% of the board's
+  width (`max-w-[80%]`), so the next column always shows at the edge as the sign that there is more.
 - **Keys.** Esc no longer closes a view; a dialog, menu or filter inside it keeps its own Esc. A view's own shortcuts
   act only while the keyboard is inside it. The shell is the tab's focus region (F6, `pane.close`).
 - **Review closes its companion.** Closing the Review tab (its close button, `pane.close`, or a door that ends the
@@ -13102,7 +13115,9 @@ shadow-pop`, `gap-0.5`), at `top-3`, **immediately right of it** — both live i
 its width changes. Left to right: the **query field** (26px high, min-width 260px,
 `Search` 13px, placeholder 11px `--text-4`, a `/` keycap in `font-mono` 10px at the
 right), a 1px separator, then four **facet buttons** — Author, Review, Checks,
-Labels (26px, 11px/500, `--text-3`, a `ChevronDown` 11px). The field is a token
+Labels (26px, 11px/500, `--text-3`, a `ChevronDown` 11px). In a narrow group the bar
+wraps (`flex-wrap`): the query field shrinks to its 120px minimum, then the facets go
+to the next line; none is ever cut off. The field is a token
 field: every complete term is a chip (`h-[18px] rounded-[3px] border
 border-accent-line bg-accent-soft px-1.5 font-mono text-[10.5px]`, the key in
 `--accent` 500 weight, the value in `--text`, a negated term keeps its leading
