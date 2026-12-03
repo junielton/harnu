@@ -26,6 +26,8 @@ import { memoryDirFor, resolveMemoryCheckout } from '../src/main/mcp/memory-core
 import { appendMemoryEntry } from '../src/main/mcp/memory-store'
 import { probeGitMeta } from '../src/main/git-probe'
 import { atMinute, buildMemoryU1Home, type MemoryU1Home } from './helpers/memory-u1-fixture'
+import { SECRET_FIXTURES } from './helpers/secret-fixtures'
+import { secretTranscriptLines } from './helpers/secret-transcript'
 
 /**
  * Memory U1 S-5: the sessions of orphaned transcripts are digested into their owning repo's memory
@@ -376,5 +378,40 @@ describe('digestOrphans', () => {
     const [out] = await digestOrphans([goneItem()], deps)
     expect(calls).toEqual([])
     expect(out!.digest).toEqual({ done: 0, total: 1, home: null })
+  })
+})
+
+describe('the orphan digest redacts secrets (S-1b, AC-R7)', () => {
+  it('writes the digest with each secret replaced by its marker, and the value nowhere', async () => {
+    const fixture = (kind: string): string => SECRET_FIXTURES.find(([k]) => k === kind)![1]
+    const key = fixture('anthropic-key')
+    const pem = fixture('private-key-block')
+    const sid = id('b5ec2e70')
+    const transcriptPath = join(tmp, `${sid}.jsonl`)
+    await fs.writeFile(
+      transcriptPath,
+      secretTranscriptLines({
+        title: `Rotate ${key}`,
+        lastText: `The key was:\n${pem}\nShould I delete it\u0007 now?`
+      }).join('\n') + '\n'
+    )
+    const engine = engineOver()
+    await engine.digestTranscriptInto({
+      sessionId: sid,
+      transcriptPath,
+      memoryFolder: fx.repo,
+      branch: null
+    })
+    engine.close()
+    const dir = join(memoryDirFor(fx.repo), 'sessions')
+    const [name] = (await fs.readdir(dir)).filter((n) => n.endsWith('-b5ec2e70.md'))
+    expect(name).toBeDefined()
+    const text = await fs.readFile(join(dir, name!), 'utf8')
+    expect(text).toMatch(/· evidence: orphan_$/m)
+    expect(text).toContain('[redacted:anthropic-key]')
+    expect(text).toContain('[redacted:private-key-block]')
+    expect(text).not.toContain(key)
+    expect(text).not.toContain('PRIVATE KEY')
+    expect(text).not.toContain('\u0007')
   })
 })
