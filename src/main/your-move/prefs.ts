@@ -114,6 +114,22 @@ export async function readYourMovePrefs(filePath: string): Promise<YourMovePrefs
   }
 }
 
+/**
+ * Put the cutoff back to `since`, or remove it when `since` is undefined (T848): a Start fresh
+ * whose cards could not be closed undoes its cutoff. Every other field stays as it is on disk.
+ */
+export async function restoreActiveSince(
+  filePath: string,
+  since: number | undefined
+): Promise<YourMovePrefs> {
+  const next = { ...(await readYourMovePrefs(filePath)) }
+  if (since === undefined) delete next.activeSince
+  else next.activeSince = since
+  await fs.mkdir(path.dirname(filePath), { recursive: true })
+  await atomicWriteFile(filePath, JSON.stringify(next, null, 2) + '\n', 0o600)
+  return next
+}
+
 export async function writeYourMovePrefs(
   filePath: string,
   patch: Partial<YourMovePrefs>

@@ -2,15 +2,22 @@
  * The activation cutoff (T848): Your move starts from the moment it is switched on.
  *
  * `activeSince` lives in the prefs. It is set when the mode leaves Off and by Start fresh, and
- * every card of a cut source opened before it closes with the reason `fresh-start`. The cutoff is
- * written first and the cards closed second, so a crash in between is finished at the next start
- * by {@link applySavedCutoff}.
+ * every card of a cut source opened before it closes with the reason `fresh-start`. Leaving Off
+ * drops every cursor first, then writes the cutoff, then closes the cards, so a crash after the
+ * cutoff is saved is finished at the next start by {@link applySavedCutoff}. A Start fresh whose
+ * cards cannot be closed puts the cutoff back, so its "Not saved" is true.
  *
  * Pure plus the two small files: no electron import. `ipc.ts` is the shell around it.
  */
 
 import { closeBeforeCutoff, resetCursors } from './core'
-import { planPrefs, readYourMovePrefs, writeYourMovePrefs, type YourMovePrefs } from './prefs'
+import {
+  planPrefs,
+  readYourMovePrefs,
+  restoreActiveSince,
+  writeYourMovePrefs,
+  type YourMovePrefs
+} from './prefs'
 import type { YourMoveStore } from './store'
 
 export interface CutoffDeps {
@@ -47,13 +54,12 @@ async function writeCutoff(
 export async function setPrefs(deps: CutoffDeps, patch: unknown): Promise<YourMovePrefs> {
   const prev = await readYourMovePrefs(deps.prefsPath)
   const plan = planPrefs(prev, patch, deps.now())
+  // Cursors go before the cutoff is saved: a crash after the save cannot leave the days spent Off
+  // to be read, and one before it leaves Your move Off, where no cursor is read.
+  if (plan.activated) await deps.store.transact((s) => ({ next: resetCursors(s), result: null }))
   const next = await writeCutoff(deps, prev, plan.patch)
   if (plan.activated && next.activeSince !== undefined) {
-    const since = next.activeSince
-    await deps.store.transact((s) => ({
-      next: closeBeforeCutoff(resetCursors(s), since, deps.now()),
-      result: null
-    }))
+    await closeSince(deps.store, next.activeSince, deps.now())
   }
   return next
 }
@@ -65,8 +71,18 @@ export async function startFresh(
   const prev = await readYourMovePrefs(deps.prefsPath)
   const since = deps.now()
   const prefs = await writeCutoff(deps, prev, { activeSince: since })
-  const closed = await closeSince(deps.store, since, deps.now())
-  return { prefs, closed }
+  try {
+    return { prefs, closed: await closeSince(deps.store, since, deps.now()) }
+  } catch (e) {
+    // The cards stay open, so the cutoff goes back. If that write fails too, the cutoff stays
+    // saved and the next start closes the cards.
+    try {
+      deps.publish(await restoreActiveSince(deps.prefsPath, prev.activeSince))
+    } catch (undo) {
+      console.error(`[your-move] start fresh not undone: ${(undo as Error).message}`)
+    }
+    throw e
+  }
 }
 
 /** At start: a cutoff saved before a crash closes its cards. No cutoff closes nothing. */
