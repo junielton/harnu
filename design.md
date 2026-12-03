@@ -7713,7 +7713,11 @@ doors" below).
   dropdown with or without a pill, also while a file or another view has the focus (`lib/mission-anchor.ts`). It
   is mounted once, in `App.vue`. The dropdown sits **6px under the anchor's bottom edge**, its left edge on the
   anchor's left edge, and is clamped to **8px** from each viewport edge (it flips to the anchor's right edge near
-  the window's), so it stays inside the window from any tab of any group. It is a `position: fixed` layer on
+  the window's), so it stays inside the window from any tab of any group. It follows the anchor while open: it is
+  read again once the page has drawn (a door that picks a session and opens the dropdown in one tick), when another
+  session is picked, and when the anchor's strip changes size (the sidebar, a divider). A tab nobody sees (its
+  group under a maximized one, or the layout under a full-area view) is no anchor: the dropdown then sits 6px under
+  the 30px top strip, 8px from the left edge. It is a `position: fixed` layer on
   `--z-dialog`, teleported to `body` (`no-drag`), `bg-surface`, `border border-border-2`, `rounded-lg`,
   `shadow-pop`, entering with `.anim-fade-in-scale` (origin top-left; none under reduced motion).
 - **Width.** From the window: `min(clamp(420px, 45vw, 760px), 100vw - 16px)` — 45% of the window, never

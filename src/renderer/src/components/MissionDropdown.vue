@@ -237,7 +237,9 @@ function anchorEl(): HTMLElement | null {
   if (!id) return null
   const quoted = id.replace(/["\\]/g, '\\$&')
   const tab = document.querySelector<HTMLElement>(`[data-tab][data-session-id="${quoted}"]`)
-  return tab?.querySelector<HTMLElement>('[data-mission-pill]') ?? tab
+  // A tab nobody sees (its group under a maximized one, the layout under a full-area view) is no anchor.
+  if (!tab || tab.closest('[inert]')) return null
+  return tab.querySelector<HTMLElement>('[data-mission-pill]') ?? tab
 }
 
 const open = computed(() => ui.popovers.missionProgress)
@@ -285,6 +287,10 @@ function pill(): HTMLElement | null {
   return el?.matches('[data-mission-pill]') ? el : null
 }
 
+/** Watches the anchor's strip: it changes size when the sidebar or a divider moves the tab. */
+let anchorObserver: ResizeObserver | null = null
+let observed: Element | null = null
+
 function measure(): void {
   viewport.value = { width: window.innerWidth, height: window.innerHeight }
   const el = anchorEl()
@@ -294,7 +300,29 @@ function measure(): void {
   } else {
     pillRect.value = null
   }
+  observeAnchor(el)
 }
+
+function observeAnchor(el: HTMLElement | null): void {
+  const target = el ? (el.closest('[data-dsqa-part="tab-strip"]') ?? el) : null
+  if (target === observed) return
+  anchorObserver?.disconnect()
+  observed = target
+  if (!target || !open.value || typeof ResizeObserver === 'undefined') return
+  anchorObserver ??= new ResizeObserver(() => {
+    if (open.value) measure()
+  })
+  anchorObserver.observe(target)
+}
+
+// The tab it hangs from is drawn after the session is picked: follow it when another one is, while it is open.
+watch(
+  () => sessions.selectedId,
+  () => {
+    if (open.value) measure()
+  },
+  { flush: 'post' }
+)
 
 const placement = computed(() =>
   placeMissionDropdown({
@@ -351,6 +379,8 @@ watch(
       opener = document.activeElement
       measure()
       await nextTick()
+      // Again once the page has drawn: a door that picks a session and opens this in one tick draws its tab now.
+      measure()
       document.addEventListener('click', onClickOutside, true)
       window.addEventListener('keydown', onKeydown)
       window.addEventListener('resize', measure)
@@ -372,6 +402,8 @@ watch(
 )
 
 function detach(): void {
+  anchorObserver?.disconnect()
+  observed = null
   document.removeEventListener('click', onClickOutside, true)
   window.removeEventListener('keydown', onKeydown)
   window.removeEventListener('resize', measure)
