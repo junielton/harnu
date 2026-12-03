@@ -142,7 +142,7 @@ describe('a chip of the footer is shown whole or not at all', () => {
   it('narrower, the least useful go first and the model goes last', async () => {
     const w = await mountFooter()
     await resize(w, 400)
-    expect(shown(w)).toEqual(['model', 'context', 'effort'])
+    expect(shown(w)).toEqual(['model', 'context', 'cost'])
     await resize(w, 340)
     expect(shown(w)).toEqual(['model', 'context'])
     await resize(w, 300)

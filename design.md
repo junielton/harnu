@@ -9884,8 +9884,13 @@ main, like VS Code), **24px tall** (`h-6`), `bg-sidebar` (tabs shell S-9, the ap
 **Tabs shell S-9 — the layout.** The left side (`data-footer-left`, `min-w-0 flex-1`) is the **focused
 session**: `sessions.selectedSession`, the session tab focused last in the folder on screen, also while a file,
 a terminal, a browser or a view has the focus (spec "The focused session"; when the active group shows no
-session, the session focused before stays, even if another group shows one). Its chips sit in a clipping row,
-so a longer model name or a new chip never pushes anything on the right. The right side (`shrink-0`, gap 2px)
+session, the session focused before stays, even if another group shows one). Making a group active is not
+focusing its session: only a session tab the operator shows, or a click or a key inside its terminal, changes it;
+closing a tab of the group the operator is on focuses the session it then shows. Its chips sit in a clipping row,
+so a longer model name or a new chip never pushes anything on the right, and **a chip is shown whole or not at
+all**: when the row runs out of room, chips go in `FOOTER_DROP_ORDER` (lines, branch, effort, cost, the stale
+reason, context, the provider and orchestrator badges, the near-compact warning, the model last) and come back,
+in reverse, when there is room again. The right side (`shrink-0`, gap 2px)
 is **icons with tooltips**, in this order (pinned by `tests/status-footer-focus.test.ts`): **Fleet, Claude status, memory, Scheduler,
 Cleanup, GitHub, Usage, Activity** — the Activity bell in the corner. Each is a 24×20 button (`h-5 w-6`,
 `rounded-sm`, hover `bg-surface-2`; the same while its popover or view is open) with a `title` and an
