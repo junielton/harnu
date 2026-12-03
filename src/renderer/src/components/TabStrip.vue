@@ -508,7 +508,7 @@ const showSidebarTitle = computed(() =>
       <div
         v-for="tab in views"
         :key="tab.id"
-        class="group/tab relative flex min-w-[96px] max-w-[240px] cursor-pointer items-center gap-1.5 self-stretch border-r border-border pl-2.5 pr-[5px]"
+        class="group/tab relative flex min-w-[96px] max-w-[min(240px,100%)] cursor-pointer items-center gap-1.5 self-stretch border-r border-border pl-2.5 pr-[5px]"
         :class="[
           tab.on ? 'shrink-0 bg-bg text-text' : 'text-text-3 hover:text-text',
           tab.on && active ? 'tab-bar' : '',

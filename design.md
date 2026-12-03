@@ -4178,7 +4178,8 @@ pane is a tab of a group too (next section); the helper stack is gone.
   `Home`, `End`, `Enter`, `Space`, without `Ctrl`/`Cmd`/`Alt`) stop at the strip, so they never also drive the
   sidebar's keyboard cursor; every other key goes on to the app's shortcuts.
   **Width:** at least **96px**, at most **240px**: the minimum the spec's "Tabs shrink to a minimum width" asks
-  for, which the mockup leaves free.
+  for, which the mockup leaves free. A tab is never wider than its tab list (`max-width: min(240px, 100%)`), so in a
+  280px group the active tab, the mission tab included, still shows its glyph and its title truncates.
 - **Close button:** a 16px square, `--radius-xs`, an 11px `x`, `--text-3`; hover `--border-2` fill and `--text`.
   It keeps its 16px **at rest** and only fades in (`opacity`, `--dur-fast` / `--ease`) on the tab's hover, on
   keyboard focus, and always on the active tab, so the pointer reaching a tab moves nothing. `title` "Close tab",
@@ -4254,8 +4255,8 @@ The Topbar is gone (spec "Where the Topbar goes", approved screen `shell` states
   `text-eyebrow`, `tabular-nums`; hover and open `--surface-2` and `--text`. It reads **"{done}/{total}"**, then a
   10px `triangle-alert` in `--warning` and the count of what waits for the operator, or a 10px `check` in `--green`
   when the mission is ready to close. The full label ("4/21 · 3 for you") is its `title` (with the
-  `view.missionProgress` chord) and `aria-label`. The tab that holds it is **240px** wide, fixed, so a count that
-  changes never moves the strip; the title truncates and the pill never shrinks, so it never pushes the close
+  `view.missionProgress` chord) and `aria-label`. The tab that holds it is **240px** wide, fixed (or its tab list's
+  width in a narrower group), so a count that changes never moves the strip; the title truncates and the pill never shrinks, so it never pushes the close
   button. A click opens the Mission dropdown under it.
 - **Window duties:** with the sidebar hidden, the top-left strip starts with the **show-sidebar** button (22px,
   `panel-left-open` 13px, `--text-3`, hover `--surface-2`), after a **78px** room for the window buttons on macOS.
