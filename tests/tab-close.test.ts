@@ -86,8 +86,12 @@ vi.mock('../src/renderer/src/lib/terminal-file-links', () => ({
 vi.mock('../src/renderer/src/lib/terminalKeymap', () => ({ installTerminalKeymap: () => {} }))
 
 class FakeResizeObserver {
-  observe(): void {}
-  disconnect(): void {}
+  observe(): void {
+    // jsdom has no layout: nothing to observe
+  }
+  disconnect(): void {
+    // nothing was observed
+  }
 }
 
 const FOLDER = '/work/acme'
