@@ -2203,6 +2203,56 @@
     "silentHint": "Sem reportar — reinicie a sessão",
     "a11ySilentHint": "Esta sessão respondeu, mas não enviou telemetria do statusLine. Clique para reiniciá-la; a conversa é mantida."
   },
+  "fleet": {
+    "title": "Frota",
+    "icon": {
+      "label": "Frota: {counts}",
+      "quiet": "Frota: nada rodando"
+    },
+    "count": {
+      "needsInput": "{n} precisa de você | {n} precisam de você",
+      "errored": "{n} com falha",
+      "stuck": "{n} travada | {n} travadas",
+      "working": "{n} trabalhando",
+      "done": "{n} concluída | {n} concluídas"
+    },
+    "state": {
+      "needsInput": "Precisa de você",
+      "errored": "Com falha",
+      "stuck": "Travada",
+      "working": "Trabalhando",
+      "done": "Concluída"
+    },
+    "order": {
+      "newestFirst": "Mais novas primeiro — clique para as mais antigas primeiro",
+      "oldestFirst": "Mais antigas primeiro — clique para as mais novas primeiro"
+    },
+    "filter": {
+      "title": "Filtrar estados",
+      "showAll": "Mostrar tudo",
+      "toggleAria": "Mostrar ou ocultar cartões {state}",
+      "hiddenUrgent": "{n} oculta pelo filtro | {n} ocultas pelo filtro",
+      "allHidden": "Todos os estados estão ocultos pelo filtro"
+    },
+    "more": {
+      "working": "mais {n} trabalhando",
+      "done": "{n} concluída | {n} concluídas"
+    },
+    "showLess": "Mostrar menos",
+    "close": "Fechar a Frota",
+    "open": "Abrir a sessão",
+    "now": "agora",
+    "empty": "Nada rodando",
+    "line": {
+      "needsInput": "Esperando sua resposta",
+      "failed": "Falhou",
+      "stuck": "Sem sinal de vida há {time}"
+    },
+    "allow": "Permitir",
+    "deny": "Negar",
+    "allowAria": "Permitir {tool}",
+    "denyAria": "Negar {tool}"
+  },
   "statuslineHeal": {
     "title": "A configuração statusLine do Claude Code foi removida — reinstalada",
     "description": "Sessões iniciadas antes de {time} precisam ser reiniciadas: {sessions}.",

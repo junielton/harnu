@@ -2203,6 +2203,56 @@
     "silentHint": "Not reporting — restart session",
     "a11ySilentHint": "This session answered but sent no statusLine telemetry. Click to restart it; the conversation is kept."
   },
+  "fleet": {
+    "title": "Fleet",
+    "icon": {
+      "label": "Fleet: {counts}",
+      "quiet": "Fleet: nothing running"
+    },
+    "count": {
+      "needsInput": "{n} needs you | {n} need you",
+      "errored": "{n} failed",
+      "stuck": "{n} stuck",
+      "working": "{n} working",
+      "done": "{n} done"
+    },
+    "state": {
+      "needsInput": "Needs input",
+      "errored": "Errored",
+      "stuck": "Stuck",
+      "working": "Working",
+      "done": "Done"
+    },
+    "order": {
+      "newestFirst": "Newest first — click for oldest first",
+      "oldestFirst": "Oldest first — click for newest first"
+    },
+    "filter": {
+      "title": "Filter states",
+      "showAll": "Show all",
+      "toggleAria": "Show or hide {state} cards",
+      "hiddenUrgent": "{n} hidden by the filter",
+      "allHidden": "Every state is hidden by the filter"
+    },
+    "more": {
+      "working": "{n} more working",
+      "done": "{n} done"
+    },
+    "showLess": "Show less",
+    "close": "Close the Fleet",
+    "open": "Open the session",
+    "now": "now",
+    "empty": "Nothing is running",
+    "line": {
+      "needsInput": "Waiting for your answer",
+      "failed": "Failed",
+      "stuck": "No sign of life for {time}"
+    },
+    "allow": "Allow",
+    "deny": "Deny",
+    "allowAria": "Allow {tool}",
+    "denyAria": "Deny {tool}"
+  },
   "statuslineHeal": {
     "title": "Claude Code's statusLine setting was removed — re-installed",
     "description": "Sessions started before {time} need a restart: {sessions}.",
