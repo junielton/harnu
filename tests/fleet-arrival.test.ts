@@ -145,3 +145,76 @@ describe('the Fleet opens by itself (AC-14)', () => {
     expect(w.ui.fleetPanelOpen).toBe(false)
   })
 })
+
+describe('the Fleet opens once per arrival (AC-15)', () => {
+  it('opens once per arrival', async () => {
+    // Already urgent when Harnu starts: the icon colours, the panel stays closed. A state that only
+    // loads a moment after the first load (inside the settle) counts as already urgent too.
+    const w = await boot(
+      [
+        session('a1', 'needs-input'),
+        session('a2', 'failed'),
+        session('a3'),
+        // Ended before the restart: its transcript ends on a question, but no process is alive.
+        session('a4', undefined, { transcriptState: 'needs-input' }),
+        session('b1'),
+        session('c1')
+      ],
+      { settle: false }
+    )
+    await vi.advanceTimersByTimeAsync(3_000)
+    set('a3', { taskState: 'failed' })
+    await vi.advanceTimersByTimeAsync(BOOT_SETTLE_MS)
+    expect([...w.sessions.fleetUrgentIds].sort()).toEqual(['a1', 'a2', 'a3'])
+    expect(w.ui.fleetPanelOpen).toBe(false)
+
+    // A blip shorter than a second opens nothing.
+    set('b1', { taskState: 'needs-input' })
+    await vi.advanceTimersByTimeAsync(300)
+    set('b1', { taskState: 'working' })
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(w.ui.fleetPanelOpen).toBe(false)
+
+    // A real arrival opens it; the operator closes it.
+    set('b1', { taskState: 'needs-input' })
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(w.ui.fleetPanelOpen).toBe(true)
+    w.ui.closeFleetPanel()
+
+    // The same session flickers (answered, works, asks again within minutes): it stays closed.
+    set('b1', { taskState: 'working' })
+    await vi.advanceTimersByTimeAsync(30_000)
+    set('b1', { taskState: 'needs-input' })
+    await vi.advanceTimersByTimeAsync(5_000)
+    set('b1', { taskState: 'failed' })
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(w.ui.fleetPanelOpen).toBe(false)
+
+    // Another session becomes urgent: it opens again.
+    set('c1', { taskState: 'needs-input' })
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(w.ui.fleetPanelOpen).toBe(true)
+    expect(w.ui.fleetPanelOpenedByArrival).toBe(true)
+
+    // Opened by itself, it closes when nothing urgent is left.
+    for (const id of ['a1', 'a2', 'a3', 'b1', 'c1']) set(id, { taskState: 'completed' })
+    await vi.advanceTimersByTimeAsync(100)
+    expect(w.ui.fleetPanelOpen).toBe(false)
+
+    // Opened by the operator, it never closes by itself.
+    w.ui.toggleFleetPanel()
+    expect(w.ui.fleetPanelOpenedByArrival).toBe(false)
+    set('c1', { taskState: 'failed' })
+    await vi.advanceTimersByTimeAsync(2_000)
+    set('c1', { taskState: 'completed' })
+    await vi.advanceTimersByTimeAsync(100)
+    expect(w.ui.fleetPanelOpen).toBe(true)
+    w.ui.closeFleetPanel()
+
+    // Long after its last urgency (past the flap grace), the same session stopping again is a new arrival.
+    await vi.advanceTimersByTimeAsync(6 * MINUTE)
+    set('b1', { taskState: 'needs-input' })
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(w.ui.fleetPanelOpen).toBe(true)
+  })
+})
