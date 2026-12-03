@@ -43,7 +43,8 @@ import {
   Wind,
   X
 } from 'lucide-vue-next'
-import { browserPayload, type AnyHelperPane } from '../stores/helpers'
+import { browserPayload, useHelpersStore, type AnyHelperPane } from '../stores/helpers'
+import { useFocusRegion } from '../composables/useTerminalFocus'
 import { useBrowserStore } from '../stores/browser'
 import { useSessionsStore } from '../stores/sessions'
 import { useUiStore } from '../stores/ui'
@@ -192,6 +193,20 @@ function onChromeKeydown(ev: KeyboardEvent): void {
   dispatchForwardedChord(id)
 }
 const rootEl = ref<HTMLElement | null>(null)
+
+// Tabs shell S-6: a group's focus region is its shown tab's region, so the browser pane is one. F6 and a click on its
+// tab land on the pane (the page view itself takes the keyboard on a click into it); `pane.close` and the tab's close
+// run the close the old header X ran: forget what the renderer held for the page, then remove the pane.
+useFocusRegion(paneId, rootEl, {
+  focus: () => {
+    rootEl.value?.focus()
+    browser.paneFocused(paneId)
+  },
+  close: () => {
+    browser.forget(paneId)
+    useHelpersStore().removeHelper(props.worktreePath, paneId)
+  }
+})
 
 /* ---- Discarded (T574, spec §10.1) ---------------------------------------------------------------- */
 
@@ -846,7 +861,9 @@ watch(isFrozen, async (frozen) => {
 <template>
   <div
     ref="rootEl"
-    class="@container relative flex h-full w-full flex-col overflow-hidden bg-bg"
+    class="@container no-default-ring relative flex h-full w-full flex-col overflow-hidden bg-bg"
+    tabindex="-1"
+    :data-focus-region="paneId"
     :aria-label="$t('browserPane.label')"
     data-testid="browser-pane"
     data-dsqa="browser-pane"
