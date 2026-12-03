@@ -326,6 +326,32 @@ describe('session host (AC-5)', () => {
     expect(host.livePtyIdFor('s3')).toBe('pty-1')
     expect(elA.querySelectorAll('.xterm')).toHaveLength(0)
   })
+
+  it('a host remounted under the same id during a create gets the terminal in its new element', async () => {
+    const { host } = await load()
+    host.registerHost('A', hostEl(100, 30), { focusRegionId: 'main', primary: true })
+    const oldEl = hostEl(60, 20)
+    host.registerHost('B', oldEl, { focusRegionId: 'side' })
+
+    // The side stack unmounts and mounts again (a quick folder switch) while s3 is starting.
+    const first = host.showInHost('B', 's3')
+    host.unregisterHost('B')
+    oldEl.remove()
+    const newEl = hostEl(60, 20)
+    host.registerHost('B', newEl, { focusRegionId: 'side' })
+    const again = host.showInHost('B', 's3')
+    await Promise.all([first, again])
+
+    expect(env.api.ptyCreate).toHaveBeenCalledTimes(1)
+    const t3 = termOf('pty-1')
+    expect(t3.element?.parentNode).toBe(newEl)
+    expect(oldEl.querySelectorAll('.xterm')).toHaveLength(0)
+    // It refits to the new element and watches it for resizes.
+    newEl.dataset.cols = '72'
+    FakeResizeObserver.fire(newEl)
+    await settle(200)
+    expect([t3.cols, t3.rows]).toEqual([72, 20])
+  })
 })
 
 describe('a session opened to the side (AC-6)', () => {
