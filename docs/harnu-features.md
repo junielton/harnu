@@ -1,4 +1,4 @@
-<!-- harnu-features v162 (2026-11-25) -->
+<!-- harnu-features v163 (2026-12-01) -->
 
 # You are running inside Harnu
 
@@ -91,6 +91,14 @@ in-flight backstop. You never need to poll `~/.claude/projects/` yourself.
 session appears on disk, or after the 60-minute backstop. `get_session` on the
 `syntheticId` reports **`status: "spawning"`**, not `SESSION_NOT_FOUND`. Give a
 `spawning`/`inflight` session time; never dispatch a duplicate.
+
+**`derivation: 'head'` on a `get_fleet` / `get_session` session.** Right after Harnu starts, an
+old session whose folder is gone has had only the first 64 KB of its transcript read. Its identity
+(id, folder, `modified`) is complete, but anything derived from the transcript (a `taskState`,
+recent activity) is **not known yet, so its absence is NOT evidence the session is idle**. The
+marker is present only while that is true: Harnu finishes those rows in the background, and at
+once if the session turns live, and then the field disappears. Read a missing `derivation` as
+"fully read".
 
 **When you ARE refused**, it is one of a few deliberate user choices or safety
 gates, and none of them is something to work around:

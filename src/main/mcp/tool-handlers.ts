@@ -438,6 +438,8 @@ function toFleetInputs(
         // below filters by `liveSessionKeys()`, so liveness would erase it exactly where
         // an agent needs to read "parked, not dead" (spec §5.1).
         ...(parkedSessionIds.has(s.sessionId) ? { hibernated: true } : {}),
+        // S-1: only the transcript's head was read — identity is complete, derived fields are no evidence.
+        ...(s.derivation === 'head' ? { derivation: 'head' as const } : {}),
         // T215: the resolved cross-session address, only when a socket actually
         // answered — absence is "not addressable right now", never "dead".
         ...(peers.has(s.sessionId) ? { peer: peers.get(s.sessionId) } : {})
