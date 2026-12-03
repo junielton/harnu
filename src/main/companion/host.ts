@@ -48,7 +48,7 @@ import { createTaskStateAdapter, type TaskStateAdapter } from './ingest/task-sta
 import { createTelemetryAdapter, type TelemetryAdapter } from './ingest/telemetry-adapter'
 import { telemetryStore } from '../telemetry-store'
 import { getUsageHistoryPolicy } from '../usage-history'
-import { setUsageCostCalibration } from '../usage-cost'
+import { readUsageLedgerTotals, setUsageCostCalibration } from '../usage-cost'
 import { configureTurnLedger, createTurnLedger, type TurnLedger } from './turn-ledger'
 import {
   clearPlanUsageGate,
@@ -77,6 +77,7 @@ import type { ChannelMode } from './command-gate-core'
 import { cliGate } from './version-gate'
 import type { SpawnOwner } from './session-table'
 import surface from '../../../resources/companion/api-surface.json'
+import { runFile } from '../spawn-runner'
 
 export type { CompanionBus, CompanionDiagnostics, CompanionHostFacade } from './host-core'
 
@@ -173,24 +174,21 @@ function recordIdentityParity(rec: IdentityParityRecord): void {
 async function runPluginList(): Promise<{ exitCode: number; output: string } | null> {
   const bin = await resolveClaudePath()
   if (!bin) return null
-  const { execFile } = await import('node:child_process')
-  return new Promise((resolve) => {
-    execFile(
-      bin,
-      ['plugin', 'list', '--json'],
-      {
-        cwd: homedir(),
-        timeout: 10_000,
-        maxBuffer: 1 << 20,
-        env: sanitizeSpawnEnv(process.env, { execPath: process.execPath })
-      },
-      (err, stdout, stderr) =>
-        resolve({
-          exitCode: err ? (typeof err.code === 'number' ? err.code : 1) : 0,
-          output: String(stdout) + String(stderr)
-        })
-    )
-  })
+  try {
+    const { stdout, stderr } = await runFile(bin, ['plugin', 'list', '--json'], {
+      cwd: homedir(),
+      timeout: 10_000,
+      maxBuffer: 1 << 20,
+      env: sanitizeSpawnEnv(process.env, { execPath: process.execPath })
+    })
+    return { exitCode: 0, output: stdout + stderr }
+  } catch (err) {
+    const e = err as { code?: unknown; stdout?: string; stderr?: string }
+    return {
+      exitCode: typeof e.code === 'number' ? e.code : 1,
+      output: (e.stdout ?? '') + (e.stderr ?? '')
+    }
+  }
 }
 
 /** Called once from `src/main/index.ts` beside `registerHookBridge`. */
@@ -312,7 +310,11 @@ export async function registerCompanionHost(getWindow: () => BrowserWindow | nul
   // The Usage Dashboard's scan stays the structure and the history; for a session the ledger fully
   // covers (and whose project has `telemetry` active) the CLI's own total replaces the scan price.
   setUsageCostCalibration({
-    totals: () => turnLedger!.calibrationTotals((p) => familyMode('telemetry', p) === 'active'),
+    totals: () =>
+      turnLedger!.calibrationTotals(
+        (p) => familyMode('telemetry', p) === 'active',
+        readUsageLedgerTotals
+      ),
     onSkip: (x) =>
       recordFact('telemetry', 'legacy', x.sessionId, 'calibration:skip', {
         reason: x.reason,
