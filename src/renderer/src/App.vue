@@ -227,6 +227,10 @@ installTabSync()
 // Tabs shell S-6: every side pane is a tab of its folder's layout.
 installPaneTabSync()
 const tabsFolder = computed(() => (showOnboarding.value ? null : folderOnScreen(sessions)))
+// Expand to window is per visit (design.md §6 "Expanding a pane to the window → State"): leaving the folder ends it.
+watch(tabsFolder, (_now, before) => {
+  if (before) tabs.exitExpand(before)
+})
 const tabsLayoutLoaded = computed(() => !!tabsFolder.value && !!tabs.layouts[tabsFolder.value])
 const tabsHaveTabs = computed(
   () => tabsLayoutLoaded.value && hasTabs(tabs.layoutOf(tabsFolder.value!))
@@ -557,6 +561,9 @@ function groupRegions(): string[] {
   const folder = tabsFolder.value
   if (!folder) return []
   const l = tabs.layoutOf(folder)
+  // A maximized or expanded group covers the others: F6 walks only it, never a group hidden under it.
+  const max = tabs.maximizedGroupOf(folder)
+  if (max) return [regionOfGroup(folder, max)]
   return groupsInOrder(l).map((g) => regionOfGroup(folder, g.id))
 }
 

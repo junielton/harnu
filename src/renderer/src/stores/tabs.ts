@@ -125,7 +125,6 @@ export const useTabsStore = defineStore('tabs', () => {
     }
   }
 
-  /** Drop a folder's layout from memory (main drops it from the file when the folder leaves Harnu). */
   /**
    * Expand to window (tabs shell S-6, `pane.expandToWindow`): one group of a folder drawn over the whole layout, as a
    * maximized one, and the sidebar hidden when the "Expand hides" setting says so. One at a time per folder.
@@ -147,6 +146,7 @@ export const useTabsStore = defineStore('tabs', () => {
     delete expanded.value[folder]
   }
 
+  /** Drop a folder's layout from memory (main drops it from the file when the folder leaves Harnu). */
   function forget(folder: string): void {
     delete expanded.value[folder]
     delete layouts.value[folder]

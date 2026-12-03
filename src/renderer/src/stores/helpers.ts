@@ -5,7 +5,6 @@ import { useUiStore } from './ui'
 import { useAgentTerminalsStore } from './agent-terminals'
 import { i18n } from '../i18n'
 import { paneRegistry } from '../lib/pane-registry'
-import type { PaneRingState } from '../lib/pane-ring'
 import { SPLIT_RATIO_DEFAULT } from '../lib/split-orientation'
 import { displayAlias } from '../components/folder-alias'
 import {
@@ -23,16 +22,6 @@ import { UNKNOWN_CORRECTIVE, type ReviewCorrective } from '../../../main/review-
 
 /** An exit sooner than this after spawn means the helper never really started (stale session). */
 export const STALE_EXIT_WINDOW_MS = 2000
-
-/**
- * T628: the F6 ring while a pane is expanded to the window. Only the expanded pane is on screen, so
- * the ring holds it alone: the main terminal (inside the collapsed session area) and the other panes
- * are not reachable. With nothing expanded the state is returned untouched. Pure.
- */
-export function applyExpandToRing(state: PaneRingState, expandedId: string | null): PaneRingState {
-  if (!expandedId || !state.paneIds.includes(expandedId)) return state
-  return { ...state, mainForeground: false, maximizedId: expandedId }
-}
 
 /** Content/helper-stack split a worktree starts with, and the one the divider's double-click resets to. */
 export const HELPER_SPLIT_RATIO_DEFAULT = SPLIT_RATIO_DEFAULT
