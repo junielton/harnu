@@ -208,3 +208,31 @@ describe('the tab count of a folder with no git', () => {
     expect(head(wrapper, EMPTY).attributes('style')).toBe(heightBefore)
   })
 })
+
+describe('the tab count after a restart', () => {
+  it('leaves out the saved tabs that do not come back, and counts what opens this run', async () => {
+    installWindow()
+    const api = (window as unknown as { api: Record<string, unknown> }).api
+    // Saved by the last run: a session, an agent's terminal and an unfinished new session. The last two died with
+    // the app, and the folder drops them when it opens (`dropTransientTabs`).
+    api.tabLayoutsGet = vi.fn(async (folder: string) => {
+      if (folder !== WT_FEAT) return null
+      let l = openTab(createLayout(), { kind: 'session', target: 'feat-1', openedBy: 'operator' })
+      l = openTab(l, { kind: 'terminal', openedBy: 'agent' })
+      l = openTab(l, { kind: 'session', target: 'synthetic-abc', openedBy: 'operator' })
+      return JSON.parse(JSON.stringify(l))
+    })
+    const store = useSessionsStore()
+    await store.reloadModel()
+    for (const f of store.folders) f.expanded = true
+    wrapper = mount(Sidebar, { global: { plugins: [i18n] }, attachTo: document.body })
+    await flushPromises()
+
+    expect(row(wrapper, WT_FEAT).get('[data-tab-count]').text()).toBe('1')
+
+    // An agent opens a terminal there now: it is live, so it counts.
+    useTabsStore().update(WT_FEAT, (l) => openTab(l, { kind: 'terminal', openedBy: 'agent' }))
+    await flushPromises()
+    expect(row(wrapper, WT_FEAT).get('[data-tab-count]').text()).toBe('2')
+  })
+})
