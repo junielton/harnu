@@ -2500,10 +2500,13 @@ export class BrowserViewHost implements BrowserReadHost {
       dragActive: this.dragActive,
       parkedRect: this.parkedCssRect()
     }
+    // A passive layer (a tooltip) never takes the keyboard: the page that holds it is not frozen for one.
+    const active = this.overlays.filter((o) => o === 'fullscreen' || !o.passive)
     for (const e of this.entries.values()) {
       // Only an attached view is on screen: a background tab has nothing to freeze.
       if (e.wc.isDestroyed() || !e.attached) continue
-      const action = decideFreeze(e, ctx)
+      const typing = e.frozen ? e.focusedAtFreeze : isFocused(e.wc)
+      const action = decideFreeze(e, typing ? { ...ctx, overlays: active } : ctx)
       if (action === 'freeze') void this.freeze(e)
       else if (action === 'thaw' && !this.settling?.has(e.paneId)) this.thaw(e)
     }
