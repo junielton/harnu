@@ -13,11 +13,14 @@ import {
 import {
   REOPEN_LIMIT,
   closedTabsOf,
+  defaultReopenDeps,
   forgetClosedTabs,
   reopenClosedTab,
   watchClosedTabs,
   type ReopenDeps
 } from '../src/renderer/src/lib/tab-reopen'
+import { useUiStore } from '../src/renderer/src/stores/ui'
+import { useSessionsStore } from '../src/renderer/src/stores/sessions'
 
 /**
  * Tabs shell S-11 (spec "Keyboard": reopen closed tab). Every tab that goes away, through the one rule of the tabs
@@ -143,5 +146,77 @@ describe('reopen a closed tab', () => {
   it('a layout put back after a restart is not a close', () => {
     useTabsStore().update(FOLDER, (l) => closeTab(l, 'f-a'), { restore: true })
     expect(closedTabsOf(FOLDER)).toHaveLength(0)
+  })
+})
+
+describe('reopen, the hard cases', () => {
+  it('a Review comes back with its PR, its card and the folder it reviewed', () => {
+    const ui = useUiStore()
+    const openReview = vi.spyOn(ui, 'openReview').mockImplementation(() => {})
+    const tab = {
+      id: 'r-1',
+      kind: 'review' as const,
+      payload: { folderPath: '/work/example-web-wt', cardSlug: 'search-box', prNumber: 48 }
+    }
+    void defaultReopenDeps().openView(FOLDER, 'review', tab)
+    expect(openReview).toHaveBeenCalledWith('/work/example-web-wt', 'search-box', 48, {
+      from: FOLDER
+    })
+  })
+
+  it('an archived session is not brought back', () => {
+    const sessions = useSessionsStore()
+    vi.spyOn(sessions, 'findSessionById').mockReturnValue({ sessionId: 'sess-1' } as never)
+    vi.spyOn(sessions, 'isArchived').mockReturnValue(true)
+    expect(defaultReopenDeps().sessionExists('sess-1')).toBe(false)
+  })
+
+  it('a tab that cannot come back is skipped, and the one closed before it comes back', async () => {
+    close('f-a')
+    useTabsStore().update(FOLDER, (l) =>
+      openTab(l, { id: 'b-1', kind: 'browser', payload: { url: 'https://a.test/' } })
+    )
+    close('b-1')
+    // The page could not open again.
+    const d = deps({ openBrowser: vi.fn(async () => {}) })
+    expect(await reopenClosedTab(FOLDER, d)).toBe('reopened')
+    expect(d.openBrowser).toHaveBeenCalledTimes(1)
+    expect(order('g-1')[0]).toBe('/work/example-web/a.md')
+  })
+
+  it('two reopens in a row each bring their own tab back to its own place', async () => {
+    close('f-a')
+    close('f-b')
+    const slow = deps({
+      openPane: vi.fn(async (_folder, tab) => {
+        await new Promise((r) => setTimeout(r, 30))
+        useTabsStore().update(FOLDER, (l) =>
+          openTab(l, { id: `new-${++n}`, kind: tab.kind, target: tab.target, payload: tab.payload })
+        )
+      })
+    })
+    const [first, second] = await Promise.all([
+      reopenClosedTab(FOLDER, slow),
+      reopenClosedTab(FOLDER, slow)
+    ])
+    expect([first, second]).toEqual(['reopened', 'reopened'])
+    expect(order('g-1')).toEqual(['/work/example-web/a.md', 'sess-1', '/work/example-web/b.md'])
+  })
+
+  it('a tab an agent opens meanwhile is never taken for the reopened one', async () => {
+    close('f-a')
+    const d = deps({
+      openPane: vi.fn(async (_folder, tab) => {
+        useTabsStore().update(FOLDER, (l) =>
+          openTab(l, { id: 'agent-page', kind: 'browser', payload: { url: 'https://b.test/' } })
+        )
+        await new Promise((r) => setTimeout(r, 20))
+        useTabsStore().update(FOLDER, (l) =>
+          openTab(l, { id: `new-${++n}`, kind: tab.kind, target: tab.target, payload: tab.payload })
+        )
+      })
+    })
+    await reopenClosedTab(FOLDER, d)
+    expect(order('g-1')[0]).toBe('/work/example-web/a.md')
   })
 })

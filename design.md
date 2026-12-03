@@ -4327,7 +4327,11 @@ and unsaved edits come along.
   system's window menu (Minimize, Zoom, Bring All to Front, the list of windows and the tiling items).
 - **Reopen** (`lib/tab-reopen.ts`): the last **30** closed tabs per folder, newest first, come back in their group
   (when it still exists) at their place. A tab whose target is open already is focused instead; a session is never
-  started twice. A closed shell comes back as a **new shell** in the same folder, with an info toast saying so.
+  started twice, and an archived one stays archived (it is skipped). A view comes back as it was (a Review with its
+  PR, card and folder). A tab that cannot come back (its page would not open) is skipped and the one closed before it
+  comes back; a file deleted since opens as the file pane's "not found". Reopens run one after another, so a key held
+  down brings each tab back to its own place. A closed shell comes back as a **new shell** in the same folder, with an
+  info toast saying so.
 - **F6 and pages:** F6 / Shift+F6 hand a browser page the keyboard when its group's turn comes and take it back when
   they leave it; a real click in a page makes its group the active one.
 - **Scroll:** a pane or view keeps its scroll (the board's sideways scroll, Review's list) across a split, a move,

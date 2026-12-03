@@ -6,8 +6,10 @@
  *
  * Reopen takes the last one and brings it back where it was: its group and its place in it, or the active group when
  * that group is gone. It never starts anything twice: a tab whose target is open again is focused instead, and a
- * session is only shown again (a session that no longer exists is skipped). A shell does not come back from the dead:
- * a closed terminal reopens as a new shell, and the operator is told.
+ * session is only shown again (a session that no longer exists, or was archived, is skipped). A tab that cannot come
+ * back (its page would not open) is skipped too, and the one closed before it is tried. A shell does not come back
+ * from the dead: a closed terminal reopens as a new shell, and the operator is told. Reopens run one after another, so
+ * a key held down brings each tab back to its own place.
  */
 import { nextTick } from 'vue'
 import { useTabsStore } from '../stores/tabs'
@@ -18,6 +20,7 @@ import { i18n } from '../i18n'
 import { findTabByTarget, moveTab, type Tab, type TabKind, type TabLayout } from './tab-layout'
 import { paneOfTab } from './pane-tabs'
 import { focusGroupOf, focusTabOf } from './tab-sync'
+import { viewOfTab } from './view-tab-layout'
 
 export const REOPEN_LIMIT = 30
 
@@ -35,7 +38,7 @@ export interface ReopenDeps {
   openPane: (folder: string, tab: Tab) => void | Promise<void>
   openShell: (folder: string, tab: Tab) => void | Promise<void>
   openBrowser: (folder: string, url: string) => void | Promise<void>
-  openView: (folder: string, kind: TabKind) => void | Promise<void>
+  openView: (folder: string, kind: TabKind, tab: Tab) => void | Promise<void>
   newShellNotice: () => void
 }
 
@@ -90,7 +93,8 @@ export function defaultReopenDeps(): ReopenDeps {
   const helpers = useHelpersStore()
   const ui = useUiStore()
   return {
-    sessionExists: (id) => sessions.findSessionById(id) !== null,
+    // An archived session stays put away: reopening its tab would start it again behind the archive.
+    sessionExists: (id) => sessions.findSessionById(id) !== null && !sessions.isArchived(id),
     openSession: (_folder, id) => sessions.select(id),
     openPane: (folder, tab) => {
       const pane = paneOfTab(tab, folder) as (Record<string, unknown> & { cwd: string }) | null
@@ -140,10 +144,15 @@ export function defaultReopenDeps(): ReopenDeps {
         ownerSessionId: null
       })
     },
-    openView: (folder, kind) => {
-      if (kind === 'roadmap') ui.openRoadmap(folder, folderLabel(folder))
-      else if (kind === 'pr-stack') ui.openPrStack(folder, folderLabel(folder))
-      else if (kind === 'review') ui.openReview(folder)
+    openView: (folder, kind, tab) => {
+      // The view comes back as it was: a Review with its PR, its card and the folder it reviewed.
+      const view = viewOfTab(tab, folder)
+      const label = view?.repoLabel ?? folderLabel(folder)
+      if (kind === 'roadmap') ui.openRoadmap(folder, label)
+      else if (kind === 'pr-stack') ui.openPrStack(folder, label)
+      else if (kind === 'review') {
+        ui.openReview(view?.folderPath ?? folder, view?.cardSlug, view?.prNumber, { from: folder })
+      }
     },
     newShellNotice: () =>
       ui.pushToast({
@@ -154,21 +163,49 @@ export function defaultReopenDeps(): ReopenDeps {
   }
 }
 
-/** Wait for the tab an opener added (some open on a later tick); `null` when none came. */
-async function newTab(folder: string, before: Set<string>): Promise<string | null> {
+/**
+ * Wait for the tab an opener added (some open on a later tick); `null` when none came. Only a tab of the same kind
+ * (and target, when the closed tab had one) counts: a tab an agent opens meanwhile is not the one reopened.
+ */
+async function newTab(folder: string, before: Set<string>, like: Tab): Promise<string | null> {
+  const url = (t: Tab): unknown => t.payload?.url
+  const matches = (t: Tab | undefined): boolean =>
+    !!t &&
+    t.kind === like.kind &&
+    (!like.target || !t.target || t.target === like.target) &&
+    (like.kind !== 'browser' || url(t) === url(like))
   for (let i = 0; i < 60; i++) {
-    const ids = Object.keys(useTabsStore().layoutOf(folder).tabs).filter((id) => !before.has(id))
-    if (ids.length > 0) return ids[0]!
+    const layout = useTabsStore().layoutOf(folder)
+    const id = Object.keys(layout.tabs).find((id) => !before.has(id) && matches(layout.tabs[id]))
+    if (id) return id
     await (i < 10 ? nextTick() : new Promise((r) => setTimeout(r, 16)))
   }
   return null
 }
 
-/** Bring the last closed tab of `folder` back. */
-export async function reopenClosedTab(
+type ReopenResult = 'reopened' | 'new-shell' | 'nothing'
+
+/** The reopen running per folder: the next one waits for it. */
+const running = new Map<string, Promise<ReopenResult>>()
+
+/** Bring the last closed tab of `folder` back. A reopen asked while one runs waits for it, then takes the next. */
+export function reopenClosedTab(
   folder: string,
   deps: ReopenDeps = defaultReopenDeps()
-): Promise<'reopened' | 'new-shell' | 'nothing'> {
+): Promise<ReopenResult> {
+  const prev = running.get(folder) ?? Promise.resolve<ReopenResult>('nothing')
+  const next = prev.then(
+    () => reopenNow(folder, deps),
+    () => reopenNow(folder, deps)
+  )
+  running.set(folder, next)
+  void next.finally(() => {
+    if (running.get(folder) === next) running.delete(folder)
+  })
+  return next
+}
+
+async function reopenNow(folder: string, deps: ReopenDeps): Promise<ReopenResult> {
   const tabs = useTabsStore()
   if (!tabs.layouts[folder]) return 'nothing'
   const list = closed.get(folder) ?? []
@@ -184,13 +221,16 @@ export async function reopenClosedTab(
     if (tab.kind === 'session' && (!tab.target || !deps.sessionExists(tab.target))) continue
     if (tab.kind === 'browser' && typeof tab.payload?.url !== 'string') continue
     if (layout.groups[groupId]) focusGroupOf(folder, groupId)
-    const before = new Set(Object.keys(tabs.layoutOf(folder).tabs))
+    const shown = tabs.layoutOf(folder)
+    const before = new Set(Object.keys(shown.tabs))
     if (tab.kind === 'session') await deps.openSession(folder, tab.target!)
     else if (tab.kind === 'terminal') await deps.openShell(folder, tab)
     else if (tab.kind === 'browser') await deps.openBrowser(folder, tab.payload!.url as string)
-    else if (VIEW_KINDS.includes(tab.kind)) await deps.openView(folder, tab.kind)
+    else if (VIEW_KINDS.includes(tab.kind)) await deps.openView(folder, tab.kind, tab)
     else await deps.openPane(folder, tab)
-    const id = await newTab(folder, before)
+    const id = await newTab(folder, before, tab)
+    // Nothing came and nothing was shown instead (the page would not open): this one cannot come back, try the next.
+    if (!id && tabs.layoutOf(folder) === shown) continue
     // Its old place, when the group it was in is still there and the tab landed in it.
     if (id && tabs.layoutOf(folder).groups[groupId]?.tabOrder.includes(id)) {
       tabs.update(folder, (l) => moveTab(l, id, groupId, index))
