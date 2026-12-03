@@ -41,6 +41,11 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Fixed
 
+- **A tab strip's menu keeps its keys.** With a `+` or dots menu opened by a click, the arrows, Enter, Space, Home, End and Tab now go to the menu, never to the Claude Code session typing behind it, and the menu closes if a full-screen view covers its strip.
+- **The Mission dropdown stays with its tab.** It hangs from the right tab when a notice opens it on another session, follows that tab when you pick another session or move the sidebar or a divider, and opens under the top edge when that tab is hidden behind a maximized group or a full-screen view. Esc gives the keyboard back to the file, page or terminal you were in, instead of moving you to the pill's group.
+- **Terminals keep their size when a full-screen view or the folder page comes and goes.** The thin strip shown at the top then no longer pushes the sessions underneath, so Claude Code is not redrawn each time.
+- **A narrow group shows the start of its active tab.** A tab is never wider than the group's strip, so the mission tab of a 280-pixel group keeps its icon and the start of its title.
+- **On macOS, the window buttons get their room in an expanded view,** a strip full of tabs still has a bit of space to drag the window, and a maximized group's tabs are no longer caught by the drag areas of the groups underneath.
 - **The tab you work in no longer hides at the end of a crowded strip.** It comes into view when you pick it, when its group gets narrower and after Harnu starts again; a strip you scrolled by hand stays where you put it until one of those happens.
 - **A browser page no longer takes your keyboard.** When a session opened a page, sent it to another address, reloaded it, or the page redirected itself or asked for the focus, the page took the keyboard, even out of sight, and most of what you were typing in a terminal, an editor or another page was lost. Keys now go where you type. A page you send somewhere yourself, from its address bar or its back, forward and reload buttons, gets the keyboard as before.
 - Closing the last tab a session opened beside yours no longer drops the keyboard from the terminal you were typing in.
