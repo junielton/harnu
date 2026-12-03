@@ -5,7 +5,7 @@
  * restart; a cloud session draws its panel there instead. A click or the focus inside the group makes it the active
  * group.
  */
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import TabStrip from './TabStrip.vue'
 import TerminalPane from './TerminalPane.vue'
@@ -16,6 +16,7 @@ import { useUiStore } from '../stores/ui'
 import { isCloudStub } from '../lib/cloud-session'
 import { hostIdFor, sessionShownBy } from '../lib/tab-groups'
 import { closeTabOf, focusGroupOf, focusTabOf, splitGroupOf } from '../lib/tab-sync'
+import { markTabSeen, registerTabBody } from '../lib/pane-tab-sync'
 
 const props = defineProps<{
   folder: string
@@ -48,6 +49,31 @@ const cloud = computed(
 
 const rootEl = ref<HTMLElement | null>(null)
 
+/** The body a side pane's tab is drawn in (tabs shell S-6): the pane layer teleports the pane here. */
+const bodyEl = ref<HTMLElement | null>(null)
+let unregister: (() => void) | null = null
+watch(
+  [bodyEl, () => props.folder, () => props.groupId],
+  ([el, folder, groupId]) => {
+    unregister?.()
+    unregister = el ? registerTabBody(folder, groupId, el) : null
+  },
+  { immediate: true, flush: 'post' }
+)
+onBeforeUnmount(() => {
+  unregister?.()
+  unregister = null
+})
+
+/** Showing a tab an agent opened clears its "new" mark. */
+watch(
+  () => group.value?.activeTabId,
+  (id) => {
+    if (id) markTabSeen(id)
+  },
+  { immediate: true }
+)
+
 function onSplit(down: boolean): void {
   const box = rootEl.value?.getBoundingClientRect()
   const size = { width: box?.width ?? 0, height: box?.height ?? 0 }
@@ -77,6 +103,8 @@ function onSplit(down: boolean): void {
     <TabStrip
       :group="group"
       :tabs="layout.tabs"
+      :layout="layout"
+      :folder="folder"
       :active="active"
       @focus="(tabId) => focusTabOf(folder, tabId)"
       @close="(tabId) => closeTabOf(folder, tabId)"
@@ -84,7 +112,7 @@ function onSplit(down: boolean): void {
       @maximize="tabs.toggleMaximize(folder, groupId)"
     />
     <!-- The terminal is drawn at a fixed pixel size until it refits: out of the flow, so it never sizes the group. -->
-    <div class="relative min-h-0 flex-1 overflow-hidden">
+    <div ref="bodyEl" class="relative min-h-0 flex-1 overflow-hidden" data-tab-body>
       <div class="absolute inset-0">
         <TerminalPane
           :host-id="hostId"

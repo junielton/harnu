@@ -163,7 +163,17 @@
     "splitTooSmall": "Não há espaço para dividir este grupo",
     "splitTooSmallBody": "Cada grupo precisa de pelo menos 280 por 160 pixels. Aumente a janela ou este grupo antes.",
     "unsavedClose": "Este arquivo tem alterações não salvas",
-    "unsavedDiscard": "Descartar e fechar"
+    "unsavedDiscard": "Descartar e fechar",
+    "pane": {
+      "terminal": "Terminal",
+      "terminalN": "Terminal {n}",
+      "file": "Arquivo",
+      "memory": "Memória",
+      "explorer": "Arquivos",
+      "walk": "Caminhada",
+      "walks": "Caminhadas",
+      "agentNew": "Aberta por um agente, ainda não vista"
+    }
   },
   "helperStack": {
     "label": "Painéis auxiliares",

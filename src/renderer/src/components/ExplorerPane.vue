@@ -10,9 +10,6 @@ import {
   Folder,
   FolderTree,
   Loader2,
-  Expand,
-  Maximize2,
-  Minimize2,
   Plus,
   RotateCcw,
   Search,
@@ -21,7 +18,6 @@ import {
 import { useHelpersStore, type AnyHelperPane } from '../stores/helpers'
 import { useSessionsStore } from '../stores/sessions'
 import { useUiStore } from '../stores/ui'
-import { useKeybindingsStore } from '../stores/keybindings'
 import { ancestorChain } from '../lib/explorer-reveal'
 import type {
   HelperPane,
@@ -49,12 +45,9 @@ interface Props {
   /** The shared pane union (HelperStack routes only `type:'explorer'` here). */
   pane: AnyHelperPane
   worktreePath: string
-  /** Whether this pane's header doubles as the resize handle (false for pane 0). */
-  resizable?: boolean
 }
 const props = defineProps<Props>()
 const emit = defineEmits<{
-  headerMouseDown: [ev: MouseEvent]
   /** The eye icon on a file row was clicked (Cluster G — the ONLY way a file
    * opens now). HelperStack opens ANY text file in a MarkdownPane (images
    * render inline); a non-image binary or oversized file is refused with a
@@ -66,7 +59,6 @@ const { t } = useI18n()
 const helpers = useHelpersStore()
 const sessions = useSessionsStore()
 const ui = useUiStore()
-const keybindings = useKeybindingsStore()
 
 /** The project root this tree is confined to (HelperStack guarantees `explorer`). */
 const root = computed<string>(() => (props.pane as HelperPane).root ?? '')
@@ -484,23 +476,6 @@ function onClose(): void {
   helpers.removeHelper(props.worktreePath, props.pane.id)
 }
 
-/** Begin an inter-pane resize drag when the header (not a button) is pressed. */
-function onHeaderMouseDown(ev: MouseEvent): void {
-  if (props.resizable) emit('headerMouseDown', ev)
-}
-
-/** Whether THIS pane is the one currently maximized in its worktree's stack. */
-const isMaximized = computed(() => helpers.maximizedPaneId(props.worktreePath) === props.pane.id)
-function onToggleMaximize(): void {
-  helpers.toggleMaximizePane(props.worktreePath, props.pane.id)
-}
-
-/** T628: whether THIS pane is expanded to the window; its header button toggles that. */
-const isExpanded = computed(() => helpers.expandedPaneId(props.worktreePath) === props.pane.id)
-function onToggleExpand(): void {
-  helpers.toggleExpandPane(props.worktreePath, props.pane.id)
-}
-
 // T486 U5b — a region of the pane focus ring: F6 focuses its scroll body (focusing
 // the overflow-hidden root would leave PageDown / arrows with no scroller to drive),
 // `pane.close` runs the header X's close. The root draws the design.md §6
@@ -523,10 +498,6 @@ useFocusRegion(props.pane.id, rootEl, {
   >
     <header
       class="flex h-6 shrink-0 items-center gap-1.5 border-b border-border bg-surface px-2 text-[11px] text-text-2 transition-colors group-focus-within/pane:text-text"
-      :class="
-        resizable ? 'cursor-row-resize border-t border-t-border-2 hover:border-t-accent-line' : ''
-      "
-      @mousedown="onHeaderMouseDown"
     >
       <FolderTree :size="12" :stroke-width="1.6" class="shrink-0 text-text-3" />
       <span class="min-w-0 flex-1 truncate" :title="root">{{ rootName }}</span>
@@ -549,50 +520,6 @@ useFocusRegion(props.pane.id, rootEl, {
         @click="reload"
       >
         <RotateCcw :size="12" :stroke-width="1.5" />
-      </button>
-      <button
-        class="flex shrink-0 items-center justify-center rounded transition hover:bg-surface-2 hover:text-text"
-        :class="isExpanded ? 'text-accent' : 'text-text-3'"
-        style="width: 18px; height: 18px"
-        data-test="pane-expand"
-        :title="
-          keybindings.withChord(
-            isExpanded ? $t('helperPane.exitExpand') : $t('helperPane.expand'),
-            'pane.expandToWindow'
-          )
-        "
-        :aria-label="isExpanded ? $t('helperPane.exitExpand') : $t('helperPane.expand')"
-        :aria-pressed="isExpanded"
-        @mousedown.stop
-        @click="onToggleExpand"
-      >
-        <Expand :size="12" :stroke-width="1.5" />
-      </button>
-      <button
-        class="flex shrink-0 items-center justify-center rounded text-text-3 transition hover:bg-surface-2 hover:text-text"
-        style="width: 18px; height: 18px"
-        :title="
-          keybindings.withChord(
-            isMaximized ? $t('helperPane.restore') : $t('helperPane.maximize'),
-            'pane.toggleMaximize'
-          )
-        "
-        :aria-label="isMaximized ? $t('helperPane.restore') : $t('helperPane.maximize')"
-        @mousedown.stop
-        @click="onToggleMaximize"
-      >
-        <Minimize2 v-if="isMaximized" :size="12" :stroke-width="1.5" />
-        <Maximize2 v-else :size="12" :stroke-width="1.5" />
-      </button>
-      <button
-        class="-mr-1 flex shrink-0 items-center justify-center rounded text-text-3 transition hover:bg-surface-2 hover:text-text"
-        style="width: 18px; height: 18px"
-        :title="keybindings.withChord($t('helperPane.close'), 'pane.close')"
-        :aria-label="$t('helperPane.close')"
-        @mousedown.stop
-        @click="onClose"
-      >
-        <X :size="12" :stroke-width="1.5" />
       </button>
     </header>
 

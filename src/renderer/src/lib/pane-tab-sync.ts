@@ -9,7 +9,7 @@
  * - Closing a pane tab is closing the pane: its own close runs (a dirty file asks first), then the tab goes.
  * - A session tab follows its session from a synthetic id to the real one.
  */
-import { reactive, ref } from 'vue'
+import { ref, shallowReactive } from 'vue'
 import { i18n } from '../i18n'
 import { useHelpersStore, type AnyHelperPane, type PaneListener } from '../stores/helpers'
 import { useSessionsStore } from '../stores/sessions'
@@ -31,7 +31,10 @@ import {
 /* ---- Group bodies: where the pane layer teleports each pane ------------------------------------------------- */
 
 /** The body element of each mounted tab group, by host id (`tabs:<folder>#<groupId>`). */
-const bodies = reactive(new Map<string, HTMLElement>())
+const bodies = shallowReactive(new Map<string, HTMLElement>())
+
+/** The body beside the Review view that a Review companion is drawn in while the Review is open (until S-8). */
+export const REVIEW_SLOT = '__review'
 
 export function registerTabBody(folder: string, groupId: string, el: HTMLElement): () => void {
   const key = hostIdFor(folder, groupId)

@@ -163,7 +163,17 @@
     "splitTooSmall": "Not enough room to split this group",
     "splitTooSmallBody": "Each group needs at least 280 by 160 pixels. Make the window or this group larger first.",
     "unsavedClose": "This file has unsaved changes",
-    "unsavedDiscard": "Discard and close"
+    "unsavedDiscard": "Discard and close",
+    "pane": {
+      "terminal": "Terminal",
+      "terminalN": "Terminal {n}",
+      "file": "File",
+      "memory": "Memory",
+      "explorer": "Files",
+      "walk": "Walk",
+      "walks": "Walks",
+      "agentNew": "Opened by an agent, not seen yet"
+    }
   },
   "helperStack": {
     "label": "Helper panes",

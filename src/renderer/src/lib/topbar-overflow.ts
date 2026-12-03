@@ -18,7 +18,6 @@ export type TopbarActionId =
   | 'notes'
   | 'terminal'
   | 'browser'
-  | 'panel-right'
 
 /** The cluster order, left to right, in the bar and in the menu. */
 export const TOPBAR_BAR_ORDER: readonly TopbarActionId[] = [
@@ -33,8 +32,7 @@ export const TOPBAR_BAR_ORDER: readonly TopbarActionId[] = [
   'explorer',
   'notes',
   'terminal',
-  'browser',
-  'panel-right'
+  'browser'
 ]
 
 /** The priority order, declared once: hide first → hide last. */
@@ -50,7 +48,6 @@ export const TOPBAR_OVERFLOW_ORDER: readonly TopbarActionId[] = [
   'review',
   'pr-stack',
   'roadmap',
-  'panel-right',
   'new-session'
 ]
 

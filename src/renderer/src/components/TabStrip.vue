@@ -8,7 +8,29 @@
  */
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Check, SquareSplitHorizontal, Terminal, X } from 'lucide-vue-next'
+import {
+  Check,
+  ChevronRight,
+  FileText,
+  FolderTree,
+  Globe,
+  Library,
+  ListChecks,
+  NotebookText,
+  Shapes,
+  SquareSplitHorizontal,
+  Terminal,
+  X,
+  type LucideIcon
+} from 'lucide-vue-next'
+import AgentConnectionChip from './AgentConnectionChip.vue'
+import { useBrowserStore } from '../stores/browser'
+import { useHelpersStore, isAgentTerminalPane } from '../stores/helpers'
+import { headerTitle } from '../lib/browser-pane'
+import { isPaneTab } from '../lib/pane-tabs'
+import { unseenAgentTabs } from '../lib/pane-tab-sync'
+import { PANE_GLYPH, paneTabText, type PaneGlyph } from '../lib/tab-view'
+import type { TabLayout } from '../lib/tab-layout'
 import { useSessionsStore, type Session } from '../stores/sessions'
 import { dotFor, type Dot } from './session-dot'
 import { sessionTitle } from '../lib/session-label'
@@ -17,6 +39,10 @@ import type { Tab, TabGroup } from '../lib/tab-layout'
 const props = defineProps<{
   group: TabGroup
   tabs: Record<string, Tab>
+  /** The whole layout (pane tab titles count terminals across groups); left out, this group's tabs only. */
+  layout?: TabLayout
+  /** The folder the strip belongs to (a terminal tab's agent chip reads its pane). */
+  folder?: string
   /** This group is the active one: its active tab carries the accent bar. */
   active: boolean
 }>()
@@ -35,9 +61,71 @@ interface TabView {
   id: string
   sessionId: string | null
   title: string
+  /** The hover text: the title, or a pane tab's longer form (a path, an address). */
+  tooltip: string
   terminal: boolean
   dot: Dot | null
   on: boolean
+  /** A side pane's tab: its glyph. */
+  glyph: LucideIcon | null
+  kind: string
+  /** A terminal tab an agent can reach: the chip's inputs. */
+  chip: { origin?: 'agent'; ownerSessionId: string | null; exited: boolean } | null
+  /** Opened by an agent and not shown yet. */
+  unseen: boolean
+}
+
+const GLYPHS: Record<PaneGlyph, LucideIcon> = {
+  terminal: Terminal,
+  globe: Globe,
+  file: FileText,
+  shapes: Shapes,
+  notebook: NotebookText,
+  'folder-tree': FolderTree,
+  'list-checks': ListChecks,
+  library: Library,
+  review: ChevronRight
+}
+
+const browser = useBrowserStore()
+const helpers = useHelpersStore()
+
+function paneView(id: string, tab: Tab, on: boolean): TabView {
+  const layout: TabLayout =
+    props.layout ??
+    ({
+      version: 1,
+      root: { type: 'group', groupId: props.group.id },
+      groups: { [props.group.id]: props.group },
+      tabs: props.tabs,
+      activeGroupId: props.group.id
+    } as unknown as TabLayout)
+  const state = tab.kind === 'browser' ? browser.states[id] : undefined
+  const text = paneTabText(tab, layout, (k, v) => t(k, v ?? {}), state ? headerTitle(state) : null)
+  let chip: TabView['chip'] = null
+  if (tab.kind === 'terminal' && props.folder) {
+    const pane = helpers.byWorktree.get(props.folder)?.panes.find((p) => p.id === id)
+    const agent = pane && isAgentTerminalPane(pane) ? pane : null
+    chip = {
+      origin: agent ? 'agent' : undefined,
+      ownerSessionId: agent?.ownerSessionId ?? null,
+      exited: !!agent?.exited
+    }
+  }
+  const glyph = PANE_GLYPH[tab.kind]
+  return {
+    id,
+    sessionId: null,
+    title: text.title,
+    tooltip: text.tooltip,
+    terminal: false,
+    dot: null,
+    on,
+    glyph: glyph ? GLYPHS[glyph] : null,
+    kind: tab.kind,
+    chip,
+    unseen: unseenAgentTabs.value.has(id)
+  }
 }
 
 function terminalIndex(s: Session): number {
@@ -53,19 +141,22 @@ const views = computed<TabView[]>(() =>
     const sessionId = tab?.kind === 'session' ? (tab.target ?? null) : null
     const s = sessionId ? sessions.findSessionById(sessionId) : null
     const on = props.group.activeTabId === id
+    if (tab && isPaneTab(tab)) return paneView(id, tab, on)
+    const base = { tooltip: '', glyph: null, kind: 'session', chip: null, unseen: false }
     if (!s) {
-      return { id, sessionId, title: t('tabs.missing'), terminal: false, dot: null, on }
+      const title = t('tabs.missing')
+      return { ...base, id, sessionId, title, tooltip: title, terminal: false, dot: null, on }
     }
     if (s.isShellTerminal) {
       const n = terminalIndex(s)
       const title = n >= 0 ? t('sidebar.terminalLabel', { n: n + 1 }) : t('topbar.terminal')
-      return { id, sessionId, title, terminal: true, dot: null, on }
+      return { ...base, id, sessionId, title, tooltip: title, terminal: true, dot: null, on }
     }
     const dot = sessions.isArchived(s.sessionId)
       ? 'archived'
       : dotFor(s.taskState, s.status, sessions.activityOf(s, sessions.nowTick), s.transcriptState)
     const title = sessionTitle(s, sessions.allSessions, t) || t('session.unnamed')
-    return { id, sessionId, title, terminal: false, dot, on }
+    return { ...base, id, sessionId, title, tooltip: title, terminal: false, dot, on }
   })
 )
 
@@ -180,18 +271,21 @@ const splitTitle = computed(() => t('tabs.split'))
         ]"
         role="tab"
         :aria-selected="tab.on"
-        :title="tab.title"
+        :title="tab.tooltip"
         :tabindex="tab.on ? 0 : -1"
         data-tab
         :data-tab-id="tab.id"
         :data-session-id="tab.sessionId ?? undefined"
+        :data-tab-kind="tab.kind"
+        :data-tab-unseen="tab.unseen ? '' : undefined"
         :data-active-group="tab.on && active ? '' : undefined"
         @mousedown.left="emit('focus', tab.id)"
         @keydown.enter.prevent="emit('focus', tab.id)"
         @keydown="onTabKey($event, tab.id)"
       >
         <span class="grid size-3 shrink-0 place-items-center" data-tab-glyph aria-hidden="true">
-          <Terminal v-if="tab.terminal" :size="12" :stroke-width="1.75" />
+          <component :is="tab.glyph" v-if="tab.glyph" :size="12" :stroke-width="1.75" />
+          <Terminal v-else-if="tab.terminal" :size="12" :stroke-width="1.75" />
           <Check
             v-else-if="tab.dot === 'completed'"
             :size="11"
@@ -212,6 +306,24 @@ const splitTitle = computed(() => t('tabs.split'))
           />
         </span>
         <span class="min-w-0 truncate" data-tab-title>{{ tab.title }}</span>
+        <!-- An agent can reach this terminal: who, doing what, and Disconnect (T474 U1). Renders nothing otherwise. -->
+        <AgentConnectionChip
+          v-if="tab.chip"
+          :terminal-id="tab.id"
+          :origin="tab.chip.origin"
+          :owner-session-id="tab.chip.ownerSessionId"
+          :exited="tab.chip.exited"
+          @mousedown.stop
+        />
+        <!-- Opened by an agent and not shown yet (until S-7 owns agent tabs). -->
+        <span
+          v-if="tab.unseen"
+          class="size-1.5 shrink-0 rounded-full bg-accent"
+          role="img"
+          :aria-label="$t('tabs.pane.agentNew')"
+          :title="$t('tabs.pane.agentNew')"
+          data-tab-mark
+        />
         <button
           type="button"
           class="grid size-4 shrink-0 place-items-center rounded-xs text-text-3 opacity-0 transition-opacity duration-(--dur-fast) ease-(--ease) group-hover/tab:opacity-100 hover:bg-border-2 hover:text-text focus-visible:opacity-100"

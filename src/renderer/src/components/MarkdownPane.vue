@@ -39,22 +39,9 @@ export function __resetMarkdownDraftCacheForTests(): void {
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useFocusRegion } from '../composables/useTerminalFocus'
 import { useI18n } from 'vue-i18n'
-import {
-  Check,
-  Copy,
-  Eye,
-  FileText,
-  Expand,
-  Maximize2,
-  Minimize2,
-  Pencil,
-  RotateCcw,
-  Save,
-  X
-} from 'lucide-vue-next'
+import { Check, Copy, Eye, FileText, Pencil, RotateCcw, Save } from 'lucide-vue-next'
 import { useHelpersStore, type AnyHelperPane } from '../stores/helpers'
 import { useUiStore } from '../stores/ui'
-import { useKeybindingsStore } from '../stores/keybindings'
 import { useSessionsStore } from '../stores/sessions'
 import { forgetDraft, setDraftDirty } from '../lib/unsaved-drafts'
 import MarkdownRenderer from './MarkdownRenderer.vue'
@@ -97,11 +84,8 @@ interface Props {
   /** The shared pane union (HelperStack routes only `type:'markdown'` here). */
   pane: AnyHelperPane
   worktreePath: string
-  /** Whether this pane's header doubles as the resize handle (false for pane 0). */
-  resizable?: boolean
 }
 const props = defineProps<Props>()
-const emit = defineEmits<{ headerMouseDown: [ev: MouseEvent] }>()
 
 /** The pane's persisted `filePath` (HelperStack guarantees a markdown pane). */
 const paneFilePath = computed<string>(() => (props.pane as HelperPane).filePath ?? '')
@@ -116,7 +100,6 @@ const forceEditOnOpen = computed<boolean>(() => (props.pane as HelperPane).initi
 const { t } = useI18n()
 const helpers = useHelpersStore()
 const ui = useUiStore()
-const keybindings = useKeybindingsStore()
 const sessions = useSessionsStore()
 
 /** Cross-platform basename/dirname — the renderer has no node `path`. */
@@ -642,23 +625,6 @@ async function onCloseSave(): Promise<void> {
   if (saved && !dirty.value) closePane()
 }
 
-/** Begin an inter-pane resize drag when the header (not a button) is pressed. */
-function onHeaderMouseDown(ev: MouseEvent): void {
-  if (props.resizable) emit('headerMouseDown', ev)
-}
-
-/** Whether THIS pane is the one currently maximized in its worktree's stack. */
-const isMaximized = computed(() => helpers.maximizedPaneId(props.worktreePath) === props.pane.id)
-function onToggleMaximize(): void {
-  helpers.toggleMaximizePane(props.worktreePath, props.pane.id)
-}
-
-/** T628: whether THIS pane is expanded to the window; its header button toggles that. */
-const isExpanded = computed(() => helpers.expandedPaneId(props.worktreePath) === props.pane.id)
-function onToggleExpand(): void {
-  helpers.toggleExpandPane(props.worktreePath, props.pane.id)
-}
-
 // T486 U5b — a region of the pane focus ring: F6 focuses the editor in edit mode,
 // else the scroll body (focusing the overflow-hidden root would leave PageDown /
 // arrows with no scroller to drive), and `pane.close` runs the header X's close (the
@@ -704,10 +670,6 @@ watch(
   >
     <header
       class="flex h-6 shrink-0 items-center gap-1.5 border-b border-border bg-surface px-2 text-[11px] text-text-2 transition-colors group-focus-within/pane:text-text"
-      :class="
-        resizable ? 'cursor-row-resize border-t border-t-border-2 hover:border-t-accent-line' : ''
-      "
-      @mousedown="onHeaderMouseDown"
     >
       <!-- Stale-on-disk banner (T171, design.md §6): replaces the filename row
            when the file changed on disk while the pane has unsaved edits. -->
@@ -795,50 +757,6 @@ watch(
         @click="reload"
       >
         <RotateCcw :size="12" :stroke-width="1.5" />
-      </button>
-      <button
-        class="flex shrink-0 items-center justify-center rounded transition hover:bg-surface-2 hover:text-text"
-        :class="isExpanded ? 'text-accent' : 'text-text-3'"
-        style="width: 18px; height: 18px"
-        data-test="pane-expand"
-        :title="
-          keybindings.withChord(
-            isExpanded ? $t('helperPane.exitExpand') : $t('helperPane.expand'),
-            'pane.expandToWindow'
-          )
-        "
-        :aria-label="isExpanded ? $t('helperPane.exitExpand') : $t('helperPane.expand')"
-        :aria-pressed="isExpanded"
-        @mousedown.stop
-        @click="onToggleExpand"
-      >
-        <Expand :size="12" :stroke-width="1.5" />
-      </button>
-      <button
-        class="flex shrink-0 items-center justify-center rounded text-text-3 transition hover:bg-surface-2 hover:text-text"
-        style="width: 18px; height: 18px"
-        :title="
-          keybindings.withChord(
-            isMaximized ? $t('helperPane.restore') : $t('helperPane.maximize'),
-            'pane.toggleMaximize'
-          )
-        "
-        :aria-label="isMaximized ? $t('helperPane.restore') : $t('helperPane.maximize')"
-        @mousedown.stop
-        @click="onToggleMaximize"
-      >
-        <Minimize2 v-if="isMaximized" :size="12" :stroke-width="1.5" />
-        <Maximize2 v-else :size="12" :stroke-width="1.5" />
-      </button>
-      <button
-        class="-mr-1 flex shrink-0 items-center justify-center rounded text-text-3 transition hover:bg-surface-2 hover:text-text"
-        style="width: 18px; height: 18px"
-        :title="keybindings.withChord($t('helperPane.close'), 'pane.close')"
-        :aria-label="$t('helperPane.close')"
-        @mousedown.stop
-        @click="onClose"
-      >
-        <X :size="12" :stroke-width="1.5" />
       </button>
     </header>
 

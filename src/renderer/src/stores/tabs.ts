@@ -25,6 +25,8 @@ export const useTabsStore = defineStore('tabs', () => {
    * again. A group that is gone, or no longer the active one, is never maximized.
    */
   const maximized = ref<Record<string, string>>({})
+  /** The group expanded to the window per folder (see `toggleExpand`). */
+  const expanded = ref<Record<string, string>>({})
 
   /** A folder's layout as last known; an empty one when the folder has none yet (not stored until it changes). */
   function layoutOf(folder: string): TabLayout {
@@ -74,6 +76,9 @@ export const useTabsStore = defineStore('tabs', () => {
     if (maximized.value[folder] && maximized.value[folder] !== plain.activeGroupId) {
       delete maximized.value[folder]
     }
+    if (expanded.value[folder] && expanded.value[folder] !== plain.activeGroupId) {
+      delete expanded.value[folder]
+    }
     window.api.tabLayoutsSet(folder, JSON.parse(JSON.stringify(plain)))
     return layouts.value[folder]!
   }
@@ -104,6 +109,9 @@ export const useTabsStore = defineStore('tabs', () => {
 
   /** The maximized group of `folder`, or null. */
   function maximizedGroupOf(folder: string): string | null {
+    // An expanded group is drawn over the others exactly as a maximized one.
+    const wide = expanded.value[folder]
+    if (wide && layouts.value[folder]?.groups[wide]) return wide
     const id = maximized.value[folder]
     return id && layouts.value[folder]?.groups[id] ? id : null
   }
@@ -118,7 +126,29 @@ export const useTabsStore = defineStore('tabs', () => {
   }
 
   /** Drop a folder's layout from memory (main drops it from the file when the folder leaves Harnu). */
+  /**
+   * Expand to window (tabs shell S-6, `pane.expandToWindow`): one group of a folder drawn over the whole layout, as a
+   * maximized one, and the sidebar hidden when the "Expand hides" setting says so. One at a time per folder.
+   */
+  function expandedGroupOf(folder: string): string | null {
+    const id = expanded.value[folder]
+    return id && layouts.value[folder]?.groups[id] ? id : null
+  }
+
+  function toggleExpand(folder: string, groupId: string): void {
+    if (expandedGroupOf(folder) === groupId) {
+      delete expanded.value[folder]
+    } else if (layouts.value[folder]?.groups[groupId]) {
+      expanded.value[folder] = groupId
+    }
+  }
+
+  function exitExpand(folder: string): void {
+    delete expanded.value[folder]
+  }
+
   function forget(folder: string): void {
+    delete expanded.value[folder]
     delete layouts.value[folder]
     delete maximized.value[folder]
     pending.delete(folder)
@@ -132,6 +162,9 @@ export const useTabsStore = defineStore('tabs', () => {
     importHelperPanes,
     forget,
     maximizedGroupOf,
-    toggleMaximize
+    toggleMaximize,
+    expandedGroupOf,
+    toggleExpand,
+    exitExpand
   }
 })

@@ -45,9 +45,7 @@ import {
   Library,
   Plus,
   PanelLeftClose,
-  PanelLeftOpen,
-  PanelRightClose,
-  PanelRightOpen
+  PanelLeftOpen
 } from 'lucide-vue-next'
 
 const sessions = useSessionsStore()
@@ -317,14 +315,10 @@ const CHORDS: Partial<
   terminal: {
     title: (l) => keybindings.withChord(l, 'folder.newTerminal'),
     hint: () => keybindings.chordLabel('folder.newTerminal')
-  },
-  'panel-right': {
-    title: (l) => keybindings.withChord(l, 'view.toggleHelper'),
-    hint: () => keybindings.chordLabel('view.toggleHelper')
   }
 }
 
-/** `data-test` of each bar button (kept as they were; `panel-right` gained one). */
+/** `data-test` of each bar button. */
 const TEST_ID: Record<TopbarActionId, string> = {
   'new-session': 'topbar-new-session',
   roadmap: 'topbar-roadmap',
@@ -337,8 +331,7 @@ const TEST_ID: Record<TopbarActionId, string> = {
   explorer: 'topbar-explorer',
   notes: 'topbar-notes',
   terminal: 'topbar-split',
-  browser: 'topbar-browser',
-  'panel-right': 'topbar-panel-right'
+  browser: 'topbar-browser'
 }
 
 const LUCIDE = { size: 14, strokeWidth: 1.5 }
@@ -434,16 +427,6 @@ const allActions = computed<TopbarActionView[]>(() => {
     // browser-tabs D-1: with an operator pane open it adds a tab there (Shift+click opens a pane).
     view('browser', t('topbar.browser'), { icon: Globe, run: () => void onBrowserClick(false) })
   )
-  if (helpers.hasHelpersForCurrentWorktree) {
-    list.push(
-      // Right helper-panel toggle (design.md §6 — Colapsar sidebars): stays visible while collapsed so
-      // the panel is always reopenable.
-      view('panel-right', layout.helperCollapsed ? t('helperStack.show') : t('helperStack.hide'), {
-        icon: layout.helperCollapsed ? PanelRightOpen : PanelRightClose,
-        run: () => layout.toggleHelper()
-      })
-    )
-  }
   return list.sort((a, b) => TOPBAR_BAR_ORDER.indexOf(a.id) - TOPBAR_BAR_ORDER.indexOf(b.id))
 })
 

@@ -11,6 +11,7 @@ import { useTabsStore } from '../stores/tabs'
 import { resizeSplit, type LayoutNode } from '../lib/tab-layout'
 import { clampDividerRatio, minSizeOf } from '../lib/tab-groups'
 import TabGroup from './TabGroup.vue'
+import TabPaneLayer from './TabPaneLayer.vue'
 
 const props = defineProps<{
   folder: string
@@ -92,6 +93,7 @@ function onDividerReset(): void {
     data-tab-layout
   >
     <TabLayout :folder="folder" :node="current" :covered="covered" />
+    <TabPaneLayer :folder="folder" :covered="covered" />
   </div>
   <TabGroup
     v-else-if="current.type === 'group'"

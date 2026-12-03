@@ -72,24 +72,18 @@ import { ImageAddon } from '@xterm/addon-image'
 import {
   Bot,
   ChevronRight,
-  Expand,
   GitFork,
-  Maximize2,
-  Minimize2,
   ScrollText,
   Terminal as TerminalIcon,
   Unlock,
-  X,
   type LucideIcon
 } from 'lucide-vue-next'
 import {
-  focusRegion,
   registerFocusedPane,
   unregisterFocusedPane,
   useFocusRegion
 } from '../composables/useTerminalFocus'
 import { useUiStore } from '../stores/ui'
-import { useKeybindingsStore } from '../stores/keybindings'
 import { DEFAULT_TERMINAL_FONT_SIZE, useSettingsStore } from '../stores/settings'
 import { useHelpersStore, isAgentTerminalPane, type AnyHelperPane } from '../stores/helpers'
 import { adoptTerminal } from '../lib/adopt-pty'
@@ -102,7 +96,6 @@ import { themeFromCss } from '../lib/terminalTheme'
 import { installTerminalKeymap } from '../lib/terminalKeymap'
 import { composeReviewCorrective, type ReviewCorrective } from '../../../main/review-corrective'
 import { registerFileLinkProvider } from '../lib/terminal-file-links'
-import AgentConnectionChip from './AgentConnectionChip.vue'
 import TerminalPane from './TerminalPane.vue'
 import { focusHost } from '../lib/session-host'
 
@@ -139,18 +132,13 @@ import { focusHost } from '../lib/session-host'
 interface Props {
   pane: AnyHelperPane
   worktreePath: string
-  /** Whether this pane's header doubles as the resize handle for the boundary
-   * above it. False for the first pane in the stack (nothing above to size). */
-  resizable?: boolean
+  /** Its tab is not on screen (another tab shown, its group covered): the terminal stays, unseen. */
+  concealed?: boolean
 }
 const props = defineProps<Props>()
 
-/** Forwarded to `HelperStack`, which owns the inter-pane drag-resize state. */
-const emit = defineEmits<{ headerMouseDown: [ev: MouseEvent] }>()
-
 const { t: i18n } = useI18n()
 const ui = useUiStore()
-const keybindings = useKeybindingsStore()
 const settings = useSettingsStore()
 const helpers = useHelpersStore()
 const layout = useLayoutStore()
@@ -715,29 +703,10 @@ function onClose(): void {
   helpers.removeHelper(props.worktreePath, props.pane.id)
 }
 
-/** Whether THIS pane is the one currently maximized in its worktree's stack. */
-const isMaximized = computed(() => helpers.maximizedPaneId(props.worktreePath) === props.pane.id)
-function onToggleMaximize(): void {
-  helpers.toggleMaximizePane(props.worktreePath, props.pane.id)
-}
-
 /**
  * Another pane of this stack is maximized or expanded over this one: its session stays on
  * screen (never parked) but is not visible (tabs shell S-2).
  */
-const coveredByNeighbour = computed<boolean>(() => {
-  const maximized = helpers.maximizedPaneId(props.worktreePath)
-  const expanded = helpers.expandedPaneId(props.worktreePath)
-  return (!!maximized && maximized !== props.pane.id) || (!!expanded && expanded !== props.pane.id)
-})
-
-/** T628: whether THIS pane is expanded to the window; its button toggles that. */
-const isExpanded = computed(() => helpers.expandedPaneId(props.worktreePath) === props.pane.id)
-function onToggleExpand(): void {
-  helpers.toggleExpandPane(props.worktreePath, props.pane.id)
-  // The button held focus; the pane the operator is now working in should have it.
-  void nextTick(() => void focusRegion(props.pane.id))
-}
 
 // ---- File drop → path injection (file-explorer Cluster B) ----
 // Dragging a file/folder from the OS file manager onto a helper pane injects its
@@ -791,24 +760,6 @@ function onDrop(e: DragEvent): void {
   }
 }
 
-/** Begin an inter-pane resize drag when the header (not the close button) is
- * pressed. No-op on the first pane, which has no boundary above it. */
-function onHeaderMouseDown(ev: MouseEvent): void {
-  if (!props.resizable) return
-  emit('headerMouseDown', ev)
-}
-
-/** Cross-platform basename of the pane's cwd — the visible pane name. */
-const paneName = computed<string>(() => {
-  const cwd = props.pane.cwd
-  return (
-    cwd
-      .replace(/[/\\]+$/, '')
-      .split(/[/\\]/)
-      .pop() || cwd
-  )
-})
-
 /** Type icon shown left of the name in the header bar. */
 const paneIcon = computed<LucideIcon>(() => {
   if (props.pane.type === 'shell') return TerminalIcon
@@ -828,10 +779,6 @@ const paneIcon = computed<LucideIcon>(() => {
  * whether the thing beside the diff can change the diff is exactly the
  * uncertainty this feature exists to remove.
  */
-/** The pane as an agent terminal (T474), or null for an operator-opened one. */
-const agentTerminalPane = computed(() =>
-  isAgentTerminalPane(props.pane) && props.pane.origin === 'agent' ? props.pane : null
-)
 
 const isReviewCompanion = computed<boolean>(() => props.pane.type === 'review-companion')
 
@@ -908,7 +855,7 @@ function onPromote(): void {
     <div
       ref="host"
       class="h-full w-full"
-      style="padding-top: 24px"
+      :style="isReviewCompanion ? 'padding-top: 24px' : undefined"
       :aria-label="$t('helperStack.paneLabel')"
     >
       <TerminalPane
@@ -917,7 +864,7 @@ function onPromote(): void {
         :session-id="sessionKey"
         :register-focus="false"
         :padded="false"
-        :covered="coveredByNeighbour"
+        :covered="!!concealed"
       />
     </div>
     <!-- Drop affordance (file-explorer Cluster B): ring + centered hint, mirroring
@@ -932,112 +879,47 @@ function onPromote(): void {
       </span>
     </div>
     <header
+      v-if="isReviewCompanion"
       class="@container absolute inset-x-0 top-0 z-10 flex h-6 items-center gap-1.5 border-b border-border bg-surface px-2 text-[11px] text-text-2 transition-colors"
-      :class="
-        resizable ? 'cursor-row-resize border-t border-t-border-2 hover:border-t-accent-line' : ''
-      "
-      @mousedown="onHeaderMouseDown"
     >
       <!-- Review companion header (T245): what it is, that it cannot write, and
-           the one gesture that changes that. -->
-      <template v-if="isReviewCompanion">
-        <component :is="paneIcon" :size="12" :stroke-width="1.6" class="shrink-0 text-accent" />
-        <span class="shrink-0 text-text-2">{{ $t('reviewCompanion.title') }}</span>
-        <span class="min-w-0 flex-1 truncate text-text-4">{{
-          $t('reviewCompanion.subtitle')
-        }}</span>
-        <span
-          class="shrink-0 rounded-full border border-border bg-surface text-text-3"
-          style="padding: 1px 7px; font-size: 10px"
-          :title="$t('reviewCompanion.readOnlyHint')"
-          >{{ $t('reviewCompanion.readOnly') }}</span
-        >
-        <!-- T247 AC-26 — "what this session was told". The LABEL is UI copy and
+           the one gesture that changes that. A shell's name and agent chip are on its tab. -->
+      <component :is="paneIcon" :size="12" :stroke-width="1.6" class="shrink-0 text-accent" />
+      <span class="shrink-0 text-text-2">{{ $t('reviewCompanion.title') }}</span>
+      <span class="min-w-0 flex-1 truncate text-text-4">{{ $t('reviewCompanion.subtitle') }}</span>
+      <span
+        class="shrink-0 rounded-full border border-border bg-surface text-text-3"
+        style="padding: 1px 7px; font-size: 10px"
+        :title="$t('reviewCompanion.readOnlyHint')"
+        >{{ $t('reviewCompanion.readOnly') }}</span
+      >
+      <!-- T247 AC-26 — "what this session was told". The LABEL is UI copy and
              goes through $t(); the corrective itself is model-facing prose and
              deliberately does not (AC-31), so it renders verbatim below. -->
-        <button
-          class="grid h-[18px] w-[18px] shrink-0 place-items-center rounded text-text-4 transition-colors hover:bg-surface-2 hover:text-text"
-          :class="disclosureOpen ? 'bg-surface-2 text-text-2' : ''"
-          :title="$t('reviewCompanion.disclosure')"
-          :aria-label="$t('reviewCompanion.disclosure')"
-          :aria-expanded="disclosureOpen"
-          @mousedown.stop
-          @click="disclosureOpen = !disclosureOpen"
-        >
-          <ScrollText :size="11" :stroke-width="1.6" />
-        </button>
-        <button
-          class="flex shrink-0 items-center gap-1 rounded border border-border-2 bg-surface-2 text-text-3 transition-colors hover:border-text-4 hover:text-text disabled:cursor-default disabled:opacity-45 disabled:hover:border-border-2 disabled:hover:text-text-3"
-          style="padding: 1px 7px; font-size: 10px; height: 18px"
-          :disabled="!canPromote"
-          :title="
-            canPromote ? $t('reviewCompanion.promoteHint') : $t('reviewCompanion.promoteNotYet')
-          "
-          :aria-label="$t('reviewCompanion.promote')"
-          @mousedown.stop
-          @click="onPromote"
-        >
-          <Unlock :size="10" :stroke-width="1.6" />
-          <span class="truncate">{{ $t('reviewCompanion.promote') }}</span>
-        </button>
-      </template>
-      <!-- Default header: type icon + cwd basename -->
-      <template v-else>
-        <component :is="paneIcon" :size="12" :stroke-width="1.6" class="shrink-0 text-text-3" />
-        <span class="min-w-0 flex-1 truncate" :title="pane.cwd">{{ paneName }}</span>
-        <!-- T474 U1: who is connected to this terminal, what they are doing, and Disconnect.
-             Shell panes only: the chip renders nothing unless an agent can reach the terminal. -->
-        <AgentConnectionChip
-          v-if="pane.type === 'shell'"
-          :terminal-id="pane.id"
-          :origin="agentTerminalPane ? 'agent' : undefined"
-          :owner-session-id="agentTerminalPane?.ownerSessionId ?? null"
-          :exited="!!agentTerminalPane?.exited"
-        />
-      </template>
       <button
-        class="flex shrink-0 items-center justify-center rounded transition hover:bg-surface-2 hover:text-text"
-        :class="isExpanded ? 'text-accent' : 'text-text-3'"
-        style="width: 18px; height: 18px"
-        data-test="pane-expand"
-        :title="
-          keybindings.withChord(
-            isExpanded ? $t('helperPane.exitExpand') : $t('helperPane.expand'),
-            'pane.expandToWindow'
-          )
-        "
-        :aria-label="isExpanded ? $t('helperPane.exitExpand') : $t('helperPane.expand')"
-        :aria-pressed="isExpanded"
+        class="grid h-[18px] w-[18px] shrink-0 place-items-center rounded text-text-4 transition-colors hover:bg-surface-2 hover:text-text"
+        :class="disclosureOpen ? 'bg-surface-2 text-text-2' : ''"
+        :title="$t('reviewCompanion.disclosure')"
+        :aria-label="$t('reviewCompanion.disclosure')"
+        :aria-expanded="disclosureOpen"
         @mousedown.stop
-        @click="onToggleExpand"
+        @click="disclosureOpen = !disclosureOpen"
       >
-        <Expand :size="12" :stroke-width="1.5" />
+        <ScrollText :size="11" :stroke-width="1.6" />
       </button>
       <button
-        class="flex shrink-0 items-center justify-center rounded text-text-3 transition hover:bg-surface-2 hover:text-text"
-        style="width: 18px; height: 18px"
+        class="flex shrink-0 items-center gap-1 rounded border border-border-2 bg-surface-2 text-text-3 transition-colors hover:border-text-4 hover:text-text disabled:cursor-default disabled:opacity-45 disabled:hover:border-border-2 disabled:hover:text-text-3"
+        style="padding: 1px 7px; font-size: 10px; height: 18px"
+        :disabled="!canPromote"
         :title="
-          keybindings.withChord(
-            isMaximized ? $t('helperPane.restore') : $t('helperPane.maximize'),
-            'pane.toggleMaximize'
-          )
+          canPromote ? $t('reviewCompanion.promoteHint') : $t('reviewCompanion.promoteNotYet')
         "
-        :aria-label="isMaximized ? $t('helperPane.restore') : $t('helperPane.maximize')"
+        :aria-label="$t('reviewCompanion.promote')"
         @mousedown.stop
-        @click="onToggleMaximize"
+        @click="onPromote"
       >
-        <Minimize2 v-if="isMaximized" :size="12" :stroke-width="1.5" />
-        <Maximize2 v-else :size="12" :stroke-width="1.5" />
-      </button>
-      <button
-        class="-mr-1 flex shrink-0 items-center justify-center rounded text-text-3 transition hover:bg-surface-2 hover:text-text"
-        style="width: 18px; height: 18px"
-        :title="keybindings.withChord($t('helperPane.close'), 'pane.close')"
-        :aria-label="$t('helperPane.close')"
-        @mousedown.stop
-        @click="onClose"
-      >
-        <X :size="12" :stroke-width="1.5" />
+        <Unlock :size="10" :stroke-width="1.6" />
+        <span class="truncate">{{ $t('reviewCompanion.promote') }}</span>
       </button>
     </header>
     <!-- T247 AC-26 — the disclosure body. An absolute overlay under the header
