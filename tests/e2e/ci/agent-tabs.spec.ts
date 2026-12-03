@@ -1,11 +1,12 @@
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
 import { createServer, type Server } from 'node:http'
 import { execFile, execFileSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { launchApp } from './fixtures/launch-app'
+import { TEST_SHELL_ENV, quitApp, removeHome, waitForPrompt } from './fixtures/app-lifecycle'
 
 /**
  * Tabs shell S-7 (spec "Tabs" → "Opened by an agent", D-2; AC-27). What an agent opens never takes the focus, never
@@ -151,7 +152,7 @@ test.describe('agent tabs never take the keyboard (tabs shell S-7)', () => {
     seed()
     app = await launchApp({
       userData: home,
-      env: { PATH: `${bin}:${process.env.PATH ?? ''}`, SHELL: '/bin/sh' }
+      env: { PATH: `${bin}:${process.env.PATH ?? ''}`, ...TEST_SHELL_ENV }
     })
     page = await app.firstWindow()
     await app.evaluate(({ BrowserWindow }) => {
@@ -166,13 +167,9 @@ test.describe('agent tabs never take the keyboard (tabs shell S-7)', () => {
 
   test.afterAll(async () => {
     // A terminal is still running, so quitting asks first: stop waiting after a while.
-    if (app) {
-      const proc = app.process()
-      await Promise.race([app.close(), new Promise((resolve) => setTimeout(resolve, 10_000))])
-      if (proc.exitCode === null) proc.kill('SIGKILL')
-    }
+    await quitApp(app)
     await new Promise<void>((resolve) => (server ? server.close(() => resolve()) : resolve()))
-    if (home) rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+    removeHome(home)
   })
 
   test('a terminal being typed in', async () => {
@@ -183,8 +180,8 @@ test.describe('agent tabs never take the keyboard (tabs shell S-7)', () => {
     await expect(tab(term)).toHaveAttribute('aria-selected', 'true')
     const xterm = page.locator('.xterm').last()
     await expect(xterm).toBeVisible()
+    await waitForPrompt(xterm)
     await xterm.click()
-    await page.waitForTimeout(1500) // the shell's prompt
     await page.keyboard.type('echo ')
     const before = await focusLabel()
 
@@ -236,12 +233,13 @@ test.describe('agent tabs never take the keyboard (tabs shell S-7)', () => {
       ownerSessionId: null
     })
     await expect(tab(web)).toHaveAttribute('aria-selected', 'true')
-    await page.waitForTimeout(1500)
     const guest = (expr: string): Promise<unknown> =>
       app.evaluate(async ({ webContents }, expr) => {
         const wc = webContents.getAllWebContents().find((w) => w.getURL().endsWith('/page'))
         return wc ? wc.executeJavaScript(expr) : '<none>'
       }, expr)
+    // The page is loaded and its key recorder is in place.
+    await expect.poll(() => guest('window.__keys'), { timeout: 20_000 }).toBe('')
     const guestFocused = (): Promise<boolean> =>
       app.evaluate(({ webContents }) => {
         const wc = webContents.getAllWebContents().find((w) => w.getURL().endsWith('/page'))

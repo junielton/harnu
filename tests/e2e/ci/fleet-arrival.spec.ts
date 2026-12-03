@@ -1,11 +1,12 @@
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
 import { createServer, type Server } from 'node:http'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { launchApp } from './fixtures/launch-app'
+import { TEST_SHELL_ENV, quitApp, removeHome, waitForPrompt } from './fixtures/app-lifecycle'
 
 /**
  * Tabs shell S-4 (spec "The Fleet" → "Opens by itself", "Keyboard focus"; AC-16, AC-17). The Fleet panel
@@ -195,7 +196,7 @@ test.describe('the Fleet opens by itself (tabs shell S-4)', () => {
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
     seed()
-    app = await launchApp({ userData: home })
+    app = await launchApp({ userData: home, env: TEST_SHELL_ENV })
     page = await app.firstWindow()
     await expect(page.locator('[data-folder-head]').first()).toBeVisible()
     await expect.poll(() => loaded(AWAY[0])).toBe(true)
@@ -208,12 +209,9 @@ test.describe('the Fleet opens by itself (tabs shell S-4)', () => {
 
   test.afterAll(async () => {
     // The terminal of the first test is still running, so quitting asks first: stop waiting after a while.
-    if (app) {
-      await Promise.race([app.close(), new Promise((resolve) => setTimeout(resolve, 10_000))])
-      if (app.process().exitCode === null) app.process().kill('SIGKILL')
-    }
+    await quitApp(app)
     await new Promise<void>((resolve) => (server ? server.close(() => resolve()) : resolve()))
-    if (home) rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+    removeHome(home)
   })
 
   test('typing is not interrupted', async () => {
@@ -224,8 +222,8 @@ test.describe('the Fleet opens by itself (tabs shell S-4)', () => {
       await call('helpers', 'addShellHelper', folder('api-gateway'), folder('api-gateway'))
       const term = page.locator('.xterm').last()
       await expect(term).toBeVisible()
+      await waitForPrompt(term)
       await term.click()
-      await page.waitForTimeout(1500) // the shell's prompt
       await page.keyboard.type('echo ')
       const r = await typeThroughArrival(AWAY[0])
       await page.keyboard.type(' > out.txt')
@@ -283,12 +281,13 @@ test.describe('the Fleet opens by itself (tabs shell S-4)', () => {
     // Tabs shell S-6: the browser is a tab that fills its group; there is no pane header to expand it from.
     await address.fill(`${base}/page`)
     await address.press('Enter')
-    await page.waitForTimeout(1500)
     const guestKeys = (): Promise<string> =>
       app.evaluate(async ({ webContents }) => {
         const guest = webContents.getAllWebContents().find((wc) => wc.getURL().endsWith('/page'))
         return guest ? ((await guest.executeJavaScript('window.__keys')) as string) : '<none>'
       })
+    // The page is loaded and its key recorder is in place.
+    await expect.poll(guestKeys, { timeout: 20_000 }).toBe('')
 
     // The operator clicks into the page and types: it is in use.
     const host = (await pane.getByTestId('browser-host').boundingBox())!
