@@ -67,11 +67,12 @@ const rows = computed(() =>
 
 function measure(): void {
   const trigger = triggerRef.value?.getBoundingClientRect()
-  const menu = menuRef.value?.getBoundingClientRect()
+  // The laid-out size, not the on-screen box: the menu opens at `scale(0.97)` (`.anim-fade-in-scale`).
+  const menu = menuRef.value
   if (!trigger) return
   place.value = placeStripMenu({
     trigger,
-    menu: { width: menu?.width ?? 200, height: menu?.height ?? 0 },
+    menu: { width: menu?.offsetWidth || 200, height: menu?.offsetHeight ?? 0 },
     viewport: { width: window.innerWidth, height: window.innerHeight },
     align: props.kind === 'new' ? 'start' : 'end'
   })
