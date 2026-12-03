@@ -132,6 +132,16 @@ function onShow(): void {
   })
 }
 
+/**
+ * A press or the focus anywhere in the group makes it the active one. Only one inside the terminal of the session it
+ * shows focuses that session (S-9): the strip, its menus and a file, browser or view drawn in the body do not.
+ */
+function onGroupEvent(e: Event): void {
+  const target = e.target as Node | null
+  const inTerminal = !!shownId.value && !!target && !!bodyEl.value?.contains(target)
+  focusGroupOf(props.folder, props.groupId, inTerminal)
+}
+
 function onSplit(down: boolean): void {
   const box = rootEl.value?.getBoundingClientRect()
   const size = { width: box?.width ?? 0, height: box?.height ?? 0 }
@@ -168,8 +178,8 @@ function onSplit(down: boolean): void {
     :data-active="active ? '' : undefined"
     :data-maximized="maximized ? '' : undefined"
     tabindex="-1"
-    @mousedown.capture="focusGroupOf(folder, groupId)"
-    @focusin="focusGroupOf(folder, groupId)"
+    @mousedown.capture="onGroupEvent"
+    @focusin="onGroupEvent"
   >
     <TabStrip
       :group="group"

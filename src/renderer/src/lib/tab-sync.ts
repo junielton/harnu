@@ -23,7 +23,8 @@ import {
   openTab,
   splitGroup,
   canSplit,
-  type SplitDirection
+  type SplitDirection,
+  type TabLayout
 } from './tab-layout'
 import { focusedSession, sessionShownBy, sessionTabOf } from './tab-groups'
 import { isPaneTab } from './pane-tabs'
@@ -147,8 +148,10 @@ export function closeTabOf(folder: string, tabId: string): void {
   const tab = tabs.layoutOf(folder).tabs[tabId]
   if (!tab) return
   // A side pane's tab closes as the pane did (tabs shell S-6): its own close, which may ask first.
+  const before = tabs.layoutOf(folder)
   if (isPaneTab(tab)) {
     closePaneTab(folder, tabId)
+    followRevealed(folder, before, tabId)
     return
   }
   tabs.update(folder, (l) => closeTab(l, tabId))
@@ -158,6 +161,22 @@ export function closeTabOf(folder: string, tabId: string): void {
   if (tab.kind === 'review') useUiStore().reviewClosed(folder)
   const sessions = useSessionsStore()
   if (tab.kind === 'session' && tab.target === sessions.selectedId) followLayout(folder)
+  else followRevealed(folder, before, tabId)
+}
+
+/**
+ * After the operator closed a tab of the group they are on, the session that group now shows is the tab they are on,
+ * so it becomes the focused session (S-9). A close in another group, or a close still waiting on a confirm, changes
+ * nothing.
+ */
+function followRevealed(folder: string, before: TabLayout, tabId: string): void {
+  const after = useTabsStore().layoutOf(folder)
+  if (after.tabs[tabId]) return
+  const group = Object.values(before.groups).find((g) => g.tabOrder.includes(tabId))
+  if (!group || before.activeGroupId !== group.id) return
+  const sessions = useSessionsStore()
+  const shown = sessionShownBy(after, after.activeGroupId)
+  if (shown && exists(sessions)(shown) && sessions.selectedId !== shown) sessions.selectShown(shown)
 }
 
 /** Show tab `tabId` and make its group the active one (a tab clicked in a strip). */
@@ -168,13 +187,21 @@ export function focusTabOf(folder: string, tabId: string): void {
   followLayout(folder)
 }
 
-/** Make `groupId` the active group (a click or the focus inside its body). */
-export function focusGroupOf(folder: string, groupId: string): void {
+/**
+ * Make `groupId` the active group (a click or the focus anywhere in it). Making a group active is not focusing its
+ * session (S-9, spec "The focused session"): only `inTerminal`, a click or a key inside the terminal of the session
+ * the group shows, makes that session the focused one. A click on its strip, a menu, a file, a browser or a view, and
+ * F6 to it while another kind of tab is shown, leave the focused session where it was.
+ */
+export function focusGroupOf(folder: string, groupId: string, inTerminal = false): void {
   const tabs = useTabsStore()
   const layout = tabs.layouts[folder]
-  if (!layout || layout.activeGroupId === groupId) return
-  tabs.update(folder, (l) => focusGroup(l, groupId))
-  if (sessionShownBy(tabs.layoutOf(folder), groupId)) followLayout(folder)
+  if (!layout) return
+  if (layout.activeGroupId !== groupId) tabs.update(folder, (l) => focusGroup(l, groupId))
+  if (!inTerminal) return
+  const shown = sessionShownBy(tabs.layoutOf(folder), groupId)
+  const sessions = useSessionsStore()
+  if (shown && exists(sessions)(shown) && sessions.selectedId !== shown) sessions.selectShown(shown)
 }
 
 /**
