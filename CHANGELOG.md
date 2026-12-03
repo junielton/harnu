@@ -10,6 +10,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-03
+
+### Fixed
+
+- Updates that arrive while the sidebar is still loading your folders are no longer lost. Worktrees listed by git (including ones with no session yet) and their repo groups now appear on launch instead of staying missing until the next change, and a session running outside Harnu shows its real status right away instead of looking idle. Sessions removed, renamed or updated, subagents, and folders added by an agent during that time are also applied once the list has loaded.
+
 ## 2026-12-01
 
 ### Added

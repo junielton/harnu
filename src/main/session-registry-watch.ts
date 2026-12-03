@@ -107,6 +107,12 @@ export interface SessionRegistryWire {
 
 export interface SessionRegistryWatcherHandle {
   close(): Promise<void>
+  /**
+   * The current status of every registered session, as last emitted (stp-6). The boot seed is sent
+   * before the renderer page exists, and a window reload starts a new page that heard none of it; the
+   * page subscribes, then reads this once (`claude:sessionRegistry:list`).
+   */
+  snapshot(): SessionRegistryWire[]
 }
 
 /** Coalesce the rapid add→change bursts a status write produces. */
@@ -129,7 +135,7 @@ export function startSessionRegistryWatcher(
   const dir = opts.dir ?? sessionsRegistryDir()
   if (!existsSync(dir)) {
     console.info(`[session-registry] ${dir} absent — skipping (older CLI / BG_SESSIONS off)`)
-    return { close: async () => {} }
+    return { close: async () => {}, snapshot: () => [] }
   }
 
   // pid-file path → sessionId, so an unlink (process exit) can CLEAR the override
@@ -137,6 +143,8 @@ export function startSessionRegistryWatcher(
   const pathToSession = new Map<string, string>()
   const debounce = new Map<string, NodeJS.Timeout>()
   let sawStatus = false
+  /** sessionId → the last status emitted for it; an emitted clear removes it. */
+  const current = new Map<string, SessionRegistryWire>()
 
   function emitFor(absPath: string): void {
     void fs
@@ -153,12 +161,14 @@ export function startSessionRegistryWatcher(
           sawStatus = true
           console.info('[session-registry] live status present — using registry as a fleet signal')
         }
-        send('claude:sessionRegistry', {
+        const wire: SessionRegistryWire = {
           sessionId: entry.sessionId,
           taskState,
           waitingFor: entry.waitingFor,
           updatedAt: entry.updatedAt
-        })
+        }
+        current.set(entry.sessionId, wire)
+        send('claude:sessionRegistry', wire)
       })
       .catch(() => {
         /* file vanished mid-read / unreadable — ignore */
@@ -202,13 +212,21 @@ export function startSessionRegistryWatcher(
     const sessionId = pathToSession.get(absPath)
     pathToSession.delete(absPath)
     // Clear the registry override so the session falls back to its other signals.
-    if (sessionId) send('claude:sessionRegistry', { sessionId, taskState: null })
+    if (!sessionId) return
+    current.delete(sessionId)
+    send('claude:sessionRegistry', { sessionId, taskState: null })
   })
   watcher.on('error', () => {
     /* a watcher error must never crash main — the other overlays still work */
   })
 
   return {
+    snapshot() {
+      // Drop the keys a wire left undefined, so the IPC payload stays plain.
+      return [...current.values()].map((w) =>
+        Object.fromEntries(Object.entries(w).filter(([, v]) => v !== undefined))
+      ) as SessionRegistryWire[]
+    },
     async close() {
       for (const t of debounce.values()) clearTimeout(t)
       debounce.clear()
