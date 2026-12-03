@@ -12,6 +12,10 @@ let inspectNow: ReturnType<typeof vi.fn>
 let prefsNow: Record<string, unknown>
 let pageCall: ReturnType<typeof vi.fn>
 let listCall: ReturnType<typeof vi.fn>
+let freshPreview: ReturnType<typeof vi.fn>
+let startFresh: ReturnType<typeof vi.fn>
+let preview = { close: 12, sessions: 4, keep: 3 }
+let startMode = 'off'
 
 const card = (over: Record<string, unknown> = {}) => ({
   id: 'c1',
@@ -29,7 +33,7 @@ const card = (over: Record<string, unknown> = {}) => ({
 })
 
 async function mountPane(cards: unknown[] = []): Promise<VueWrapper> {
-  prefsNow = { mode: 'off', disabledFolders: [], firstRunNoticeSeen: false, midTurnLive: false }
+  prefsNow = { mode: startMode, disabledFolders: [], firstRunNoticeSeen: false, midTurnLive: false }
   setPrefs = vi.fn(async (patch: Record<string, unknown>) => {
     prefsNow = { ...prefsNow, ...patch }
     return prefsNow
@@ -41,12 +45,21 @@ async function mountPane(cards: unknown[] = []): Promise<VueWrapper> {
     cards: cards.slice(offset, offset + 25)
   }))
   listCall = vi.fn(async () => cards)
+  freshPreview = vi.fn(async () => preview)
+  startFresh = vi.fn(async () => ({
+    ok: true,
+    closed: preview.close,
+    keep: preview.keep,
+    since: Date.parse('2026-12-02T14:32:00Z')
+  }))
   ;(window as unknown as { api: unknown }).api = {
     yourMovePrefsGet: vi.fn(async () => prefsNow),
     yourMoveSetPrefs: setPrefs,
     yourMoveList: listCall,
     yourMovePage: pageCall,
     yourMoveInspectNow: inspectNow,
+    yourMoveFreshPreview: freshPreview,
+    yourMoveStartFresh: startFresh,
     onYourMoveChanged: vi.fn(() => () => undefined)
   }
   wrapper = mount(YourMovePane, { attachTo: document.body, global: { plugins: [i18n] } })
@@ -56,10 +69,13 @@ async function mountPane(cards: unknown[] = []): Promise<VueWrapper> {
 
 beforeEach(() => {
   setActivePinia(createPinia())
+  preview = { close: 12, sessions: 4, keep: 3 }
+  startMode = 'off'
 })
 afterEach(() => {
   wrapper?.unmount()
   wrapper = null
+  i18n.global.locale.value = 'en'
 })
 
 describe('YourMovePane', () => {
@@ -147,5 +163,138 @@ describe('YourMovePane', () => {
   it('Inspect now is disabled with no session selected', async () => {
     const w = await mountPane()
     expect(w.get('[data-testid="your-move-inspect"]').attributes('disabled')).toBeDefined()
+  })
+})
+
+describe('start fresh', () => {
+  const row = (w: VueWrapper) => w.get('[data-testid="your-move-fresh-row"]')
+  const first = (w: VueWrapper) => row(w).element.firstElementChild as HTMLButtonElement
+
+  it('states how many cards it will close before the click and again on the confirm button', async () => {
+    startMode = 'live'
+    const w = await mountPane()
+    expect(row(w).text()).toContain('Start fresh from now')
+    expect(row(w).text()).toContain('12 cards would close')
+    await w.get('[data-testid="your-move-fresh"]').trigger('click')
+    expect(w.get('[data-testid="your-move-fresh-confirm"]').text()).toBe('Close 12 cards')
+    expect(row(w).text()).toContain('from 4 sessions')
+    expect(startFresh).not.toHaveBeenCalled()
+  })
+
+  it('says one card in the singular', async () => {
+    startMode = 'live'
+    preview = { close: 1, sessions: 1, keep: 0 }
+    const w = await mountPane()
+    expect(row(w).text()).toContain('1 card would close')
+    await w.get('[data-testid="your-move-fresh"]').trigger('click')
+    expect(w.get('[data-testid="your-move-fresh-confirm"]').text()).toBe('Close 1 card')
+  })
+
+  it('puts Cancel where the first button was, at least as wide, so a double click closes nothing', async () => {
+    startMode = 'live'
+    const width = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(137)
+    try {
+      const w = await mountPane()
+      const before = first(w)
+      expect(before.dataset.testid).toBe('your-move-fresh')
+      before.click()
+      await flushPromises()
+      const after = first(w)
+      expect(after.dataset.testid).toBe('your-move-fresh-cancel')
+      expect(after.style.minWidth).toBe('137px')
+      // the second click of a double click lands on the same spot
+      after.click()
+      await flushPromises()
+      expect(startFresh).not.toHaveBeenCalled()
+      expect(first(w).dataset.testid).toBe('your-move-fresh')
+    } finally {
+      width.mockRestore()
+    }
+  })
+
+  it('Esc cancels only the confirm: the pane owns it while confirming, and the event goes no further', async () => {
+    startMode = 'live'
+    const w = await mountPane()
+    const { DEFAULT_ESC_IGNORE } = await import('../../src/renderer/src/composables/useDialogStack')
+    const root = w.element as HTMLElement
+    expect(root.closest(DEFAULT_ESC_IGNORE)).toBeNull()
+    await w.get('[data-testid="your-move-fresh"]').trigger('click')
+    const cancel = w.get('[data-testid="your-move-fresh-cancel"]').element as HTMLElement
+    // the Settings dialog leaves an Esc from inside a [data-esc-owner] to its owner
+    expect(cancel.closest(DEFAULT_ESC_IGNORE)).not.toBeNull()
+    const reached = vi.fn()
+    document.addEventListener('keydown', reached)
+    try {
+      cancel.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      await flushPromises()
+      expect(reached).not.toHaveBeenCalled()
+    } finally {
+      document.removeEventListener('keydown', reached)
+    }
+    expect(w.find('[data-testid="your-move-fresh-confirm"]').exists()).toBe(false)
+    expect(root.closest(DEFAULT_ESC_IGNORE)).toBeNull()
+    // at rest, Esc is the dialog's again: the pane lets it through
+    const again = vi.fn()
+    document.addEventListener('keydown', again)
+    try {
+      w.get('[data-testid="your-move-fresh"]').element.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+      )
+      expect(again).toHaveBeenCalled()
+    } finally {
+      document.removeEventListener('keydown', again)
+    }
+    expect(startFresh).not.toHaveBeenCalled()
+  })
+
+  it('the confirm closes the cards once and says what is left', async () => {
+    startMode = 'observe'
+    const w = await mountPane()
+    await w.get('[data-testid="your-move-fresh"]').trigger('click')
+    await w.get('[data-testid="your-move-fresh-confirm"]').trigger('click')
+    await flushPromises()
+    expect(startFresh).toHaveBeenCalledTimes(1)
+    expect(row(w).text()).toContain('Closed 12 cards. 3 still open.')
+    expect(pageCall.mock.calls.length).toBeGreaterThan(1)
+  })
+
+  it('is disabled in mode Off', async () => {
+    startMode = 'off'
+    const w = await mountPane()
+    expect(w.get('[data-testid="your-move-fresh"]').attributes('disabled')).toBeDefined()
+    w.unmount()
+    startMode = 'live'
+    const live = await mountPane()
+    expect(live.get('[data-testid="your-move-fresh"]').attributes('disabled')).toBeUndefined()
+  })
+})
+
+describe('fresh-start reason', () => {
+  const closedFresh = () =>
+    card({ id: 'c9', ask: 'Old ask', closedAt: 9_000, closedBy: 'fresh-start' })
+
+  it('shows a readable reason in English', async () => {
+    const w = await mountPane([closedFresh()])
+    expect(w.get('[data-testid="your-move-card"]').text()).toContain('closed · started fresh')
+  })
+
+  it('shows a readable reason in pt-BR', async () => {
+    i18n.global.locale.value = 'pt-BR'
+    const w = await mountPane([closedFresh()])
+    const text = w.get('[data-testid="your-move-card"]').text()
+    expect(text).toContain('recomeçado do zero')
+    expect(text).not.toContain('yourMove.closedBy')
+  })
+
+  it('stays in the list for 7 days, then goes', async () => {
+    const { pruneClosed } = await import('../../src/main/your-move/core')
+    const DAY = 86_400_000
+    const s = {
+      version: 1 as const,
+      cards: [{ ...closedFresh(), closedAt: 0 } as never],
+      cursors: {}
+    }
+    expect(pruneClosed(s, 7 * DAY).cards).toHaveLength(1)
+    expect(pruneClosed(s, 7 * DAY + 1).cards).toHaveLength(0)
   })
 })
