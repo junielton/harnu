@@ -82,6 +82,8 @@ export interface PaneCommandDeps {
    * revealing is the focus that follows.
    */
   setHelperCollapsed: (collapsed: boolean) => void
+  /** Tabs shell S-6: make the pane's tab the one its group shows (a terminal behind another tab). */
+  show?: (worktree: string, paneId: string) => void
   /** Close an open takeover that does not host the helper stack (§8.2). */
   closeCoveringTakeover: () => void
   /** Leave focus on `<body>`. */
@@ -167,6 +169,7 @@ export function toggleTerminal(d: PaneCommandDeps): void {
   }
   d.closeCoveringTakeover()
   d.setHelperCollapsed(false)
+  d.show?.(wt, shell.id)
   const max = d.maximizedId()
   if (max && max !== shell.id) d.toggleMaximize(wt, max)
   d.afterRender(() => d.focus(shell.id))

@@ -1198,3 +1198,39 @@ describe('reduced motion', () => {
     expect(browserDrag).not.toHaveBeenCalled()
   })
 })
+
+/* ---------------------------------------------------------------------------------------------- */
+
+/**
+ * Tabs shell S-6: the pane shortcuts act on the tab they name. A terminal behind another tab of its group is shown by
+ * the terminal toggle, and ⌘W with a pane tab focused closes that tab, never a session tab hidden behind it.
+ */
+describe('the pane shortcuts on pane tabs', () => {
+  it('the terminal toggle shows a terminal tab that sits behind another tab', async () => {
+    const { ids } = await mountApp({ split: false })
+    const [a, b] = ids
+    const tabs = useTabsStore()
+    const g = groupOf(a)
+    expect(tabs.layoutOf(FOLDER).groups[g].activeTabId, 'the second shell is shown').toBe(b)
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    binding('terminal.toggle').handler()
+    await settle()
+    expect(tabs.layoutOf(FOLDER).groups[g].activeTabId, 'the first shell is shown').toBe(a)
+  })
+
+  it('⌘W with a pane tab focused closes that tab, not the session tab behind it', async () => {
+    const { ids } = await mountApp({ split: false })
+    const [, b] = ids
+    const tabs = useTabsStore()
+    const sessionTab = Object.values(tabs.layoutOf(FOLDER).tabs).find((t) => t.kind === 'session')
+    expect(sessionTab, 'the session has its tab').toBeDefined()
+    // The pane's own root holds the focus (not its xterm, so the chord is not the terminal's Ctrl+W).
+    const root = document.querySelector(`[data-focus-region="${b}"]`) as HTMLElement
+    root.focus()
+    expect(focusedRegionId()).toBe(b)
+    binding('session.close').handler()
+    await settle()
+    expect(tabs.layoutOf(FOLDER).tabs[b], 'the focused pane tab closed').toBeUndefined()
+    expect(tabs.layoutOf(FOLDER).tabs[sessionTab!.id], 'the session tab stays').toBeDefined()
+  })
+})

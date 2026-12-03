@@ -510,6 +510,7 @@ const paneDeps: PaneCommandDeps = {
     const folder = tabsFolder.value
     if (collapsed && folder) showPreviousTab(folder)
   },
+  show: (wt, paneId) => focusTabOf(wt, paneId),
   closeCoveringTakeover: () => {
     if (ui.activeView) ui.closeAllTakeovers()
   },
@@ -592,11 +593,25 @@ function groupOfRegion(region: string | null): string | null {
   )
 }
 
+/** The pane tab of the folder on screen whose region holds the focus, or null. */
+function focusedPaneTab(): { folder: string; tabId: string } | null {
+  const folder = tabsFolder.value
+  const region = focusedRegionId()
+  if (!folder || !region) return null
+  return isPaneTab(tabs.layoutOf(folder).tabs[region]) ? { folder, tabId: region } : null
+}
+
 /**
  * `session.close` (⌘W) — close the tab of the selected session (spec "Closing"). The session keeps running; the
  * group shows the tab used before it, and the selection follows.
  */
 function closeSelectedSessionTab(): void {
+  // Tabs shell S-6: a pane tab that holds the focus is the tab on screen; the session tab may sit hidden behind it.
+  const pane = focusedPaneTab()
+  if (pane) {
+    closeTabOf(pane.folder, pane.tabId)
+    return
+  }
   const id = sessions.selectedId
   const folder = id ? folderOfSession(sessions, id) : null
   const tab = folder && id ? sessionTabOf(tabs.layoutOf(folder), id) : undefined
@@ -976,7 +991,8 @@ useShortcuts(
       // browser-tabs S-4: while a browser pane's header or address bar has the focus, the chord is the pane's
       // close-tab (macOS routes ⌘W here through the menu before the pane's own key handler sees it).
       enabled: () =>
-        !!browser.chromeFocusPaneId || (!!sessions.selectedId && !terminalFocused.value),
+        !!browser.chromeFocusPaneId ||
+        (!terminalFocused.value && (!!sessions.selectedId || !!focusedPaneTab())),
       // Closes the selected session's tab (tabs shell S-5). We do NOT delete
       // or stop the session — the JSONL on disk, the sessions store model
       // entry and the live terminal stay intact; ⌘W is "close current tab".
