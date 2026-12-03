@@ -4151,7 +4151,9 @@ its place on the right, beside the groups, until S-6 turns side panes into tabs.
   keep their natural width; the others shrink.
   **Keyboard:** the list is a `tablist` with one tab in the Tab order, the active one (`tabindex` 0, the others
   -1). `ArrowLeft` / `ArrowRight` show the previous / next tab and wrap, `Home` / `End` the first / last; the tab
-  reached takes the focus (automatic activation). A key on a close button stays the button's own.
+  reached takes the focus (automatic activation) and keeps it: the session shown never pulls the focus out of a
+  strip. `Enter` on a tab, or a click on one, hands the keyboard to what the tab shows, so the operator types at
+  once (the tab itself does not take the focus on a click). A key on a close button stays the button's own.
   **Width:** at least **96px**, at most **240px**: the minimum the spec's "Tabs shrink to a minimum width" asks
   for, which the mockup leaves free.
 - **Close button:** a 16px square, `--radius-xs`, an 11px `x`, `--text-3`; hover `--border-2` fill and `--text`.

@@ -1030,7 +1030,9 @@ export async function showInHost(hostId: string, sessionId: string | null): Prom
     // Staleness guard (T17): whoever asks for it now gets it; a host that moved on does not.
     reconcile()
   }
-  if (live.hostId === hostId && host.primary) live.term.focus()
+  // A keyboard user walking a tab strip with the arrows keeps the focus there until Enter.
+  const onStrip = (document.activeElement as Element | null)?.closest?.('[role="tablist"]')
+  if (live.hostId === hostId && host.primary && !onStrip) live.term.focus()
   // T119: it has a live PTY again, so it is no longer parked.
   sessions.clearHibernated(sessionId)
 }

@@ -23,6 +23,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   focus: [tabId: string]
+  /** The keyboard goes to what the active tab shows (a click on a tab, or Enter on it). */
+  show: []
   close: [tabId: string]
   split: [down: boolean]
   maximize: []
@@ -102,6 +104,15 @@ const focusOnShow = ref<string | null>(null)
  * The tabs pattern with automatic activation: one tab is in the Tab order, Left / Right reach the previous / next
  * (wrapping), Home / End the first / last, and the tab reached is shown. A key on the close button stays its own.
  */
+/**
+ * A click or Enter on a tab: it is shown and the keyboard goes to what it shows, so the operator types at once. The
+ * arrow keys only walk the strip (`onTabKey`), and the focus stays on it until Enter.
+ */
+function onTabPick(tabId: string): void {
+  emit('focus', tabId)
+  emit('show')
+}
+
 function onTabKey(ev: KeyboardEvent, tabId: string): void {
   if ((ev.target as Element | null)?.closest('[data-tab-close]')) return
   const order = props.group.tabOrder
@@ -186,8 +197,8 @@ const splitTitle = computed(() => t('tabs.split'))
         :data-tab-id="tab.id"
         :data-session-id="tab.sessionId ?? undefined"
         :data-active-group="tab.on && active ? '' : undefined"
-        @mousedown.left="emit('focus', tab.id)"
-        @keydown.enter.prevent="emit('focus', tab.id)"
+        @mousedown.left.prevent="onTabPick(tab.id)"
+        @keydown.enter.prevent="onTabPick(tab.id)"
         @keydown="onTabKey($event, tab.id)"
       >
         <span class="grid size-3 shrink-0 place-items-center" data-tab-glyph aria-hidden="true">

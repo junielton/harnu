@@ -407,3 +407,53 @@ describe('splitting a group with one tab', () => {
     box.mockRestore()
   })
 })
+
+describe('where the keyboard goes from a tab', () => {
+  /** The terminal drawn in the group whose active tab shows `sessionId`. */
+  function termShowing(sessionId: string) {
+    const el = document.querySelector<HTMLElement>(
+      `[data-dsqa-part="tab-group"]:has([data-tab][data-session-id="${sessionId}"][aria-selected="true"])`
+    )!
+    return fakes.FakeTerminal.all.find((t) => !t.disposed && t.element && el.contains(t.element))!
+  }
+  const tabOf = (sessionId: string): HTMLElement =>
+    document.querySelector<HTMLElement>(`[data-tab][data-session-id="${sessionId}"]`)!
+  const focusCalls = (): number =>
+    fakes.FakeTerminal.all.reduce((n, t) => n + t.focus.mock.calls.length, 0)
+  const clearFocus = (): void => fakes.FakeTerminal.all.forEach((t) => t.focus.mockClear())
+
+  it('the arrows keep it on the strip, Enter and a click give it to the session shown', async () => {
+    const env = await boot()
+    const { sessions } = env
+    for (const id of ['a1', 'a2', 'a3']) {
+      sessions.select(id)
+      await settle()
+    }
+    clearFocus()
+
+    // An arrow shows the previous tab; the keyboard stays on the strip.
+    tabOf('a3').focus()
+    tabOf('a3').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))
+    await settle(20)
+    expect(sessions.selectedId).toBe('a2')
+    expect(focusCalls()).toBe(0)
+    expect(document.activeElement).toBe(tabOf('a2'))
+
+    // Enter hands it to the session the tab shows.
+    tabOf('a2').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await settle(20)
+    expect(termShowing('a2').focus).toHaveBeenCalled()
+
+    // A click on another tab shows it and its session takes the keyboard; so does a click on the tab already shown.
+    clearFocus()
+    tabOf('a1').dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true }))
+    await settle(20)
+    expect(sessions.selectedId).toBe('a1')
+    expect(termShowing('a1').focus).toHaveBeenCalled()
+    clearFocus()
+    tabOf('a1').dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true }))
+    await settle(20)
+    expect(termShowing('a1').focus).toHaveBeenCalled()
+    env.wrapper.unmount()
+  })
+})

@@ -15,6 +15,7 @@ import { useTabsStore } from '../stores/tabs'
 import { useUiStore } from '../stores/ui'
 import { isCloudStub } from '../lib/cloud-session'
 import { hostIdFor, sessionShownBy } from '../lib/tab-groups'
+import { focusHost } from '../lib/session-host'
 import { closeTabOf, focusGroupOf, focusTabOf, splitGroupOf } from '../lib/tab-sync'
 
 const props = defineProps<{
@@ -47,6 +48,16 @@ const cloud = computed(
 )
 
 const rootEl = ref<HTMLElement | null>(null)
+
+/**
+ * The keyboard leaves the strip for the session the group shows. The focus is taken off the strip first, so a terminal
+ * that is still being attached takes it when it arrives (`showInHost` never pulls it out of a strip).
+ */
+function onShow(): void {
+  const el = document.activeElement as HTMLElement | null
+  if (el?.closest('[role="tablist"]')) el.blur()
+  void nextTick(() => focusHost(hostId.value))
+}
 
 function onSplit(down: boolean): void {
   const box = rootEl.value?.getBoundingClientRect()
@@ -92,6 +103,7 @@ function onSplit(down: boolean): void {
       :tabs="layout.tabs"
       :active="active"
       @focus="(tabId) => focusTabOf(folder, tabId)"
+      @show="onShow"
       @close="(tabId) => closeTabOf(folder, tabId)"
       @split="onSplit"
       @maximize="tabs.toggleMaximize(folder, groupId)"
