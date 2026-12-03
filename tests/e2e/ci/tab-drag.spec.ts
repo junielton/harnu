@@ -50,6 +50,7 @@ let page: Page
 let server: Server
 let base = ''
 const hits = new Map<string, number>()
+const pageKeys: string[] = []
 const folder = (name: string): string => join(home, 'Workspace', 'org', name)
 
 function seed(): void {
@@ -267,7 +268,20 @@ test.describe('tabs move by mouse (tabs shell S-11)', () => {
     server = createServer((req, res) => {
       const path = (req.url ?? '/').split('?')[0]!
       hits.set(path, (hits.get(path) ?? 0) + 1)
+      // AC-42: the keys page reports every key it receives.
+      if (path.startsWith('/k/')) {
+        pageKeys.push(decodeURIComponent(path.slice(3)))
+        res.end('')
+        return
+      }
       res.setHeader('Content-Type', 'text/html')
+      if (path === '/keys') {
+        res.end(
+          `<title>Keys</title><body style="margin:0;background:#cde"><h1>keys</h1><script>` +
+            `addEventListener('keydown', (e) => fetch('/k/' + encodeURIComponent(e.key)))</script></body>`
+        )
+        return
+      }
       res.end(
         `<title>Page ${path}</title><body style="margin:0;background:#cde"><h1>${path}</h1></body>`
       )
@@ -438,6 +452,61 @@ test.describe('tabs move by mouse (tabs shell S-11)', () => {
         BrowserWindow.getAllWindows()[0]!.focus()
       })
     }
+  })
+
+  // AC-42, with real keys: F6 into a page's group hands the page the keyboard, F6 out of it gives it back.
+  test('F6 moves the keyboard into a page and back', async () => {
+    test.setTimeout(120_000)
+    await openSession(WEB[0]!)
+    const paneId = await openBrowser('web-api', '/keys')
+    await groups().first().locator('[data-tab-split]').click()
+    await expect(groups()).toHaveCount(2)
+    const [g1, g2] = [groups().nth(0), groups().nth(1)]
+    expect(await stripOf(g2)).toEqual([paneId])
+    // The keyboard in the session's terminal, by a real click.
+    const inTerm = await bodyPoint(g1, 0.5, 0.5)
+    const [tx, ty] = await screenPoint(inTerm.x, inTerm.y)
+    xdo('mousemove', String(tx), String(ty))
+    xdo('click', '1')
+    xdo('type', '--delay', '30', 'first')
+    xdo('key', 'Return')
+    await expect.poll(() => typedLog(WEB[0]!)).toContain('first')
+
+    // F6: the page takes the keyboard.
+    xdo('key', 'F6')
+    await page.waitForTimeout(300)
+    xdo('type', '--delay', '30', 'abc')
+    await expect.poll(() => pageKeys.join('')).toContain('abc')
+    expect(typedLog(WEB[0]!)).not.toContain('abc')
+
+    // F6 from the page: back to the session's terminal.
+    xdo('key', 'F6')
+    await page.waitForTimeout(300)
+    xdo('type', '--delay', '30', 'back')
+    xdo('key', 'Return')
+    await expect.poll(() => typedLog(WEB[0]!)).toContain('back')
+    expect(pageKeys.join('')).not.toContain('back')
+
+    // Shift+F6 both ways.
+    xdo('key', 'shift+F6')
+    await page.waitForTimeout(300)
+    xdo('type', '--delay', '30', 'xyz')
+    await expect.poll(() => pageKeys.join('')).toContain('xyz')
+    xdo('key', 'shift+F6')
+    await page.waitForTimeout(300)
+    xdo('type', '--delay', '30', 'home')
+    xdo('key', 'Return')
+    await expect.poll(() => typedLog(WEB[0]!)).toContain('home')
+
+    // A real click in the page makes its group the active one.
+    expect((await layoutOf('web-api')).activeGroupId).toBe(await g1.getAttribute('data-group-id'))
+    const inPage = await bodyPoint(g2, 0.5, 0.6)
+    const [px, py] = await screenPoint(inPage.x, inPage.y)
+    xdo('mousemove', String(px), String(py))
+    xdo('click', '1')
+    await expect
+      .poll(async () => (await layoutOf('web-api')).activeGroupId)
+      .toBe(await g2.getAttribute('data-group-id'))
   })
 
   test('middle click closes and pastes nothing', async () => {
