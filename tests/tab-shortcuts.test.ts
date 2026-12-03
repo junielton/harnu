@@ -209,3 +209,108 @@ describe('tab keys', () => {
     expect(run.next).toHaveBeenCalledTimes(3)
   })
 })
+
+/*
+ * AC-42. F6 walks every group on screen, a browser page included: walking into a page's group hands the page the
+ * keyboard, and walking out of a page takes the keyboard back to the app first (main forwards F6 from the page, so
+ * the renderer knows which page held it). A real click in a page makes its group the active one.
+ */
+describe('focus', () => {
+  it('focus walks and follows the groups', async () => {
+    const { paneRing, focusPaneStep } = await import('../src/renderer/src/lib/pane-ring')
+    const { currentRegion, focusRegionWithPage, followPagePointer } =
+      await import('../src/renderer/src/lib/tab-focus')
+    const { createPinia, setActivePinia } = await import('pinia')
+    const { useTabsStore } = await import('../src/renderer/src/stores/tabs')
+    const { createLayout, openTab, splitGroup } = await import('../src/renderer/src/lib/tab-layout')
+
+    // Three groups on screen: a session host, a browser page, a file.
+    const ring = paneRing({
+      mainForeground: true,
+      mainRegions: ['host-g-1', 'bp-1', 'f-1'],
+      stackShown: false,
+      helperCollapsed: false,
+      paneIds: [],
+      maximizedId: null
+    })
+    expect(ring).toEqual(['host-g-1', 'bp-1', 'f-1'])
+
+    const log: string[] = []
+    let appHasKeyboard = true
+    let pageWithKeyboard: string | null = null
+    let domRegion: string | null = 'host-g-1'
+    const page = {
+      hasFocus: () => appHasKeyboard,
+      pageWithKeyboard: () => pageWithKeyboard,
+      isPage: (id: string) => id.startsWith('bp-'),
+      focusApp: async () => {
+        log.push('app')
+        appHasKeyboard = true
+        pageWithKeyboard = null
+      },
+      focusPage: async (id: string) => {
+        log.push(`page:${id}`)
+        appHasKeyboard = false
+        pageWithKeyboard = id
+      },
+      focusRegion: (id: string) => {
+        log.push(`region:${id}`)
+        domRegion = id
+        return true
+      }
+    }
+    let pending: Promise<void> = Promise.resolve()
+    const deps = {
+      ring: () => ring,
+      current: () => currentRegion(page, domRegion),
+      focus: (id: string) => void (pending = focusRegionWithPage(page, id)),
+      close: () => false,
+      worktree: () => '/work/example-web',
+      panes: () => [],
+      maximizedId: () => null,
+      toggleMaximize: () => {},
+      addShell: () => {},
+      setHelperCollapsed: () => {},
+      closeCoveringTakeover: () => {},
+      blur: () => {},
+      afterRender: (fn: () => void) => fn()
+    }
+
+    // F6 from the session: into the page, which takes the keyboard.
+    focusPaneStep(deps, 1)
+    await pending
+    expect(log).toEqual(['region:bp-1', 'page:bp-1'])
+    expect(appHasKeyboard).toBe(false)
+    // F6 from the page (forwarded): the app takes the keyboard back, then the next group gets it.
+    log.length = 0
+    focusPaneStep(deps, 1)
+    await pending
+    expect(log).toEqual(['app', 'region:f-1'])
+    expect(appHasKeyboard).toBe(true)
+    // Shift+F6 back into the page, and Shift+F6 out of it to the session.
+    log.length = 0
+    focusPaneStep(deps, -1)
+    await pending
+    focusPaneStep(deps, -1)
+    await pending
+    expect(log).toEqual(['region:bp-1', 'page:bp-1', 'app', 'region:host-g-1'])
+
+    // A real click in a page makes its group the active one; an unknown page changes nothing.
+    setActivePinia(createPinia())
+    ;(window as unknown as { api: unknown }).api = {
+      onShortcut: () => () => {},
+      tabLayoutsSet: vi.fn()
+    }
+    let l = createLayout()
+    l = openTab(l, { id: 'f-a', kind: 'file', target: '/work/example-web/a.md' })
+    l = openTab(l, { id: 'bp-1', kind: 'browser', payload: { url: 'http://localhost:5173/' } })
+    l = splitGroup(l, 'g-1', 'row', { tabId: 'bp-1' })
+    l = { ...l, activeGroupId: 'g-1' }
+    const tabs = useTabsStore()
+    tabs.layouts['/work/example-web'] = l
+    followPagePointer('bp-404')
+    expect(tabs.layoutOf('/work/example-web').activeGroupId).toBe('g-1')
+    followPagePointer('bp-1')
+    expect(tabs.layoutOf('/work/example-web').activeGroupId).toBe('g-2')
+  })
+})
