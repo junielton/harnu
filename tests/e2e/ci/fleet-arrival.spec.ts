@@ -280,7 +280,7 @@ test.describe('the Fleet opens by itself (tabs shell S-4)', () => {
     const pane = page.getByTestId('browser-pane').last()
     const address = pane.getByTestId('browser-address')
     await expect(address).toBeVisible()
-    await pane.locator('[data-test="pane-expand"]').click()
+    // Tabs shell S-6: the browser is a tab that fills its group; there is no pane header to expand it from.
     await address.fill(`${base}/page`)
     await address.press('Enter')
     await page.waitForTimeout(1500)

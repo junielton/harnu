@@ -578,7 +578,8 @@ test.describe('canvas tools in the built app (T536 U1 + U2 + U3 + U4, spec §9.3
         // left a diamond selected and the panel may be re-laying the pane out, so aim at A
         // only once its box has stopped moving.
         await expectStableGeometry(idOf.A)
-        await page.mouse.click(...xy(centre(await nodeBox(idOf.A))))
+        // Aim at a part of A that is A: a node an earlier step placed, or the panel, can cover its centre.
+        await page.mouse.click(...xy(await ownPoint(idOf.A)))
         await handlesFor(idOf.A, 'A selected, before any pick')
         const handleCount = await transformHandles.count()
         // The body's own size, not the stroke attribute: a repaint that dropped the shape's
@@ -655,7 +656,10 @@ test.describe('canvas tools in the built app (T536 U1 + U2 + U3 + U4, spec §9.3
 
         // Close the pane and reopen the board (as `open_file` does for an agent): the
         // reopened pane loads the file and draws A's outline in the new tone.
-        await page.getByRole('button', { name: 'Close helper', exact: true }).click()
+        // Tabs shell S-6: a pane closes from its tab's X.
+        const canvasTab = page.locator('[data-tab][data-tab-kind="canvas"]')
+        await canvasTab.hover()
+        await canvasTab.locator('[data-tab-close]').click()
         await expect(pane).toHaveCount(0)
         await mcp.call('open_file', { folder, path: boardPath })
         await expect(pane).toBeVisible({ timeout: STARTUP_TIMEOUT })
@@ -694,7 +698,7 @@ test.describe('canvas tools in the built app (T536 U1 + U2 + U3 + U4, spec §9.3
         // A mixed selection offers only the groups every selected node takes.
         const text = doc.nodes.find((n) => n.shape === 'text')
         expect(text, 'the text node from step 4').toBeDefined()
-        await page.mouse.click(...xy(centre(await nodeBox(idOf.A))))
+        await page.mouse.click(...xy(await ownPoint(idOf.A)))
         await expect(selected).toHaveCount(1)
         const textAt = centre(await nodeBox((text as SavedNode).id))
         await page.keyboard.down('Shift')
@@ -1125,7 +1129,7 @@ test.describe('canvas tools in the built app (T536 U1 + U2 + U3 + U4, spec §9.3
         // A mixed selection (the arrow and box A) offers only what both take: tone and
         // stroke, plus Layers.
         await clickEdge(edgeId)
-        const a = centre(await nodeBox(idOf.A))
+        const a = await ownPoint(idOf.A)
         await page.keyboard.down('Shift')
         await page.mouse.click(a.x, a.y)
         await page.keyboard.up('Shift')
@@ -1402,6 +1406,29 @@ async function saveAndRead(): Promise<SavedDoc> {
   await page.keyboard.press('Control+s')
   await expect(pane.getByTestId('diagram-dirty-dot')).toHaveCount(0)
   return JSON.parse(readFileSync(boardPath, 'utf8')) as SavedDoc
+}
+
+/**
+ * A point of node `id` that is the node itself on screen: no other cell, panel or toolbar over it. Scanned on a lattice
+ * of its box, so a node an earlier step placed (or the properties panel) over the centre is aimed around, not hit.
+ */
+async function ownPoint(id: string): Promise<{ x: number; y: number }> {
+  const box = await nodeBox(id)
+  const point = await page.evaluate(
+    ({ id, box }) => {
+      for (const fy of [0.5, 0.3, 0.7, 0.15, 0.85])
+        for (const fx of [0.5, 0.7, 0.85, 0.3, 0.15]) {
+          const x = box.x + box.width * fx
+          const y = box.y + box.height * fy
+          const cell = document.elementFromPoint(x, y)?.closest('g.x6-cell')
+          if (cell?.getAttribute('data-cell-id') === id) return { x, y }
+        }
+      return null
+    },
+    { id, box }
+  )
+  expect(point, `a point of node ${id} that nothing covers`).not.toBeNull()
+  return point as { x: number; y: number }
 }
 
 /** A point as spread-able `[x, y]` arguments for `page.mouse`. */
