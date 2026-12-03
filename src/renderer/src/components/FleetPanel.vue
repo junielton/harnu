@@ -191,7 +191,9 @@ let observer: ResizeObserver | null = null
 onMounted(() => {
   if (typeof ResizeObserver === 'undefined' || !panelEl.value) return
   observer = new ResizeObserver(() => {
-    const h = panelEl.value?.getBoundingClientRect().height ?? 0
+    // The layout height, not the drawn box: the opening animation scales the panel, and a height read
+    // mid-animation would let it shrink by that much afterwards.
+    const h = panelEl.value?.offsetHeight ?? 0
     if (h > minHeight.value) minHeight.value = h
   })
   observer.observe(panelEl.value)
@@ -204,8 +206,8 @@ onBeforeUnmount(() => observer?.disconnect())
     ref="rootEl"
     data-fleet-panel
     data-dsqa-part="fleet-panel"
-    class="anim-fade-in-scale fixed z-40"
-    style="right: 8px; bottom: 32px; width: 300px"
+    class="anim-fade-in-scale fixed z-40 text-text"
+    style="right: 8px; bottom: 32px; width: 300px; font-size: 12px; line-height: 1.45"
     @keydown="onKeydown"
   >
     <section
@@ -319,15 +321,18 @@ onBeforeUnmount(() => observer?.disconnect())
                 <span class="fleet-ring-arc" />
                 <span class="fleet-ring-dot" />
               </span>
-              <span
-                class="min-w-0 flex-1 truncate text-ui text-text underline-offset-[3px] group-hover:underline"
-                >{{ card.title }}</span
-              >
-              <span
-                class="shrink-0 text-right text-caption tabular-nums text-text-4"
-                style="min-width: 24px"
-                >{{ card.age }}</span
-              >
+              <!-- Title and age share one baseline; the pair is centred on the ring. -->
+              <span class="flex min-w-0 flex-1 items-baseline" style="gap: 8px">
+                <span
+                  class="min-w-0 flex-1 truncate text-ui text-text underline-offset-[3px] group-hover:underline"
+                  >{{ card.title }}</span
+                >
+                <span
+                  class="shrink-0 text-right text-caption tabular-nums text-text-4"
+                  style="min-width: 24px"
+                  >{{ card.age }}</span
+                >
+              </span>
             </span>
             <span
               class="w-full whitespace-pre-wrap font-mono text-caption text-text-2 [overflow-wrap:anywhere]"
@@ -394,12 +399,14 @@ onBeforeUnmount(() => observer?.disconnect())
               <span class="fleet-ring-arc" />
               <span class="fleet-ring-dot" />
             </span>
-            <span class="min-w-0 flex-1 truncate">{{ row.title }}</span>
-            <span
-              class="shrink-0 text-right text-caption tabular-nums text-text-4"
-              style="min-width: 24px"
-              >{{ row.age }}</span
-            >
+            <span class="flex min-w-0 flex-1 items-baseline" style="gap: 8px">
+              <span class="min-w-0 flex-1 truncate">{{ row.title }}</span>
+              <span
+                class="shrink-0 text-right text-caption tabular-nums text-text-4"
+                style="min-width: 24px"
+                >{{ row.age }}</span
+              >
+            </span>
           </button>
           <button
             v-if="view.foldable"
