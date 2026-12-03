@@ -305,7 +305,9 @@ test.describe('the Fleet opens by itself (tabs shell S-4)', () => {
     xdo('type', '--delay', '40', 'cd')
     await page.waitForTimeout(500)
     expect(await page.evaluate(() => (window as unknown as Probe).__appKeys)).toBe('')
-    expect(['ab', 'abcd']).toContain(await guestKeys())
+    // A key the page took before its view hid (the freeze is asynchronous) reached the page, which is
+    // allowed; the rest are dropped while it is a still picture.
+    expect(await guestKeys()).toMatch(/^abc?d?$/)
     await expect(panel()).toBeVisible()
 
     // A click on the covered page closes the panel and gives the page the keyboard back.
