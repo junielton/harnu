@@ -28,7 +28,11 @@ describe('stripChrome', () => {
   })
 
   it('shows the room and the show-sidebar button on the corner strip of a collapsed sidebar', () => {
-    expect(stripChrome({ ...base, sidebarCollapsed: true })).toEqual({ room: 78, showSidebar: true, drag: true })
+    expect(stripChrome({ ...base, sidebarCollapsed: true })).toEqual({
+      room: 78,
+      showSidebar: true,
+      drag: true
+    })
     expect(stripChrome({ ...base, corner: false, sidebarCollapsed: true })).toEqual({
       room: 0,
       showSidebar: false,
@@ -46,7 +50,9 @@ describe('stripChrome', () => {
   })
 
   it('is what TabGroup uses', () => {
-    expect(readFileSync('src/renderer/src/components/TabGroup.vue', 'utf8')).toMatch(/stripChrome\(/)
+    expect(readFileSync('src/renderer/src/components/TabGroup.vue', 'utf8')).toMatch(
+      /stripChrome\(/
+    )
   })
 })
 

@@ -20,16 +20,30 @@ beforeEach(() => {
   )
   const isMenu = (el: Element): boolean => el.getAttribute('role') === 'menu'
   const box = (x: number, y: number, w: number, h: number): DOMRect =>
-    ({ left: x, top: y, right: x + w, bottom: y + h, width: w, height: h, x, y, toJSON: () => ({}) }) as DOMRect
+    ({
+      left: x,
+      top: y,
+      right: x + w,
+      bottom: y + h,
+      width: w,
+      height: h,
+      x,
+      y,
+      toJSON: () => ({})
+    }) as DOMRect
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
     if (isMenu(this)) return box(0, 0, 200 * 0.97, 120 * 0.97)
     if (this.hasAttribute('data-strip-menu-trigger')) return box(window.innerWidth - 26, 4, 22, 22)
     return box(0, 0, 0, 0)
   })
-  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (
+    this: HTMLElement
+  ) {
     return isMenu(this) ? 200 : 0
   })
-  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (
+    this: HTMLElement
+  ) {
     return isMenu(this) ? 120 : 0
   })
 })

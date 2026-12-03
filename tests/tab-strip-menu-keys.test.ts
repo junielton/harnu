@@ -79,7 +79,9 @@ describe('a strip menu opened with the mouse', () => {
     await flushPromises()
     const key = (k: string): void => {
       const target = document.activeElement ?? document.body
-      target.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }))
+      target.dispatchEvent(
+        new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })
+      )
     }
 
     key('ArrowDown')
@@ -113,7 +115,9 @@ describe('a strip menu opened with the mouse', () => {
       await trigger.trigger('mousedown')
       await trigger.trigger('click')
       await flushPromises()
-      terminal.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }))
+      terminal.dispatchEvent(
+        new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })
+      )
       await flushPromises()
       expect(seen).toEqual([])
       expect(wrapper.emitted('select')).toBeUndefined()

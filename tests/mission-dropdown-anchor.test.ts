@@ -21,7 +21,9 @@ class FakeResizeObserver {
   observe(): void {
     observers.push(this.cb)
   }
-  unobserve(): void {}
+  unobserve(): void {
+    // Nothing is observed per element here.
+  }
   disconnect(): void {
     const at = observers.indexOf(this.cb)
     if (at >= 0) observers.splice(at, 1)
@@ -46,7 +48,8 @@ function tabEl(sessionId: string, left: number): HTMLElement {
 function mountDropdown(): void {
   wrappers.push(mount(MissionDropdown, { global: { plugins: [i18n] }, attachTo: document.body }))
 }
-const dialog = (): HTMLElement => document.body.querySelector<HTMLElement>('[data-test="mission-dropdown"]')!
+const dialog = (): HTMLElement =>
+  document.body.querySelector<HTMLElement>('[data-test="mission-dropdown"]')!
 async function settle(): Promise<void> {
   for (let i = 0; i < 3; i++) await nextTick()
 }

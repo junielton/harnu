@@ -38,7 +38,9 @@ class FakeResizeObserver {
   observe(): void {
     observers.push(this.cb)
   }
-  unobserve(): void {}
+  unobserve(): void {
+    // Nothing is observed per element here.
+  }
   disconnect(): void {
     const at = observers.indexOf(this.cb)
     if (at >= 0) observers.splice(at, 1)
