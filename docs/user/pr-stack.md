@@ -6,12 +6,18 @@ page on GitHub.
 
 Open it from a folder's context menu → **PR Stack**, or from the
 **pull-request icon** in the topbar's right-hand button row (it opens the stack
-for the selected session's repo). It replaces the main pane, like the Roadmap
-board or Cleanup, and the sidebar stays where it is.
+for the selected session's repo). It opens as a **tab** of that folder, next to
+your sessions, like the Roadmap board and Review: split it, move it or maximize it
+like any tab, and close it with its tab's `x`. Each folder has its own PR stack,
+so switching folders never changes an open one: coming back, it has the same
+filter, pan, zoom and open card. If the graph changed meanwhile (a PR merged or
+opened), it is fitted to the screen again instead.
 
-The topbar button is a toggle: it's highlighted while the stack is open, and
-clicking it again takes you back to your session. Esc does the same, and so does
-clicking any session in the sidebar.
+The topbar button is highlighted while the stack is the tab you are looking at;
+clicking it again brings the tab forward. Esc does not close it. While its tab is
+hidden (another tab is shown in its group, or a group is maximized over it) the
+stack stops refreshing and makes no GitHub calls; showing it again refreshes it
+if its data is old.
 
 It is **read-only**. Nothing here writes to GitHub.
 
@@ -371,7 +377,7 @@ roles:
 
 - A worktree checked out on an **open PR's branch** is linked to that PR's card.
   A small house button appears on the card's branch line: click it and Harnu
-  reveals that folder in the sidebar and closes the canvas. A pulsing green dot
+  reveals that folder in the sidebar; the PR stack stays open in its tab. A pulsing green dot
   on the button means a session is running in it. The same worktree is listed in
   the card's drawer, with an `Open worktree` button that does the same thing.
   Harnu reveals the folder rather than jumping into a session, so your current

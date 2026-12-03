@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   Bot,
@@ -50,6 +50,8 @@ import {
 import { useSessionsStore } from '../stores/sessions'
 import { useHelpersStore } from '../stores/helpers'
 import { useUiStore } from '../stores/ui'
+import { useViewMemoryStore, type BoardMemory, type NewCardDraft } from '../stores/view-memory'
+import { STANDALONE_VIEW_HEADER, VIEW_HEADER } from '../lib/view-tab-layout'
 import { useMissionGrants } from '../composables/useMissionGrants'
 import type { FleetState } from '../stores/fleet-state'
 import type {
@@ -88,11 +90,29 @@ function formatDispatchedWith(r: ResolvedRouting): string {
  * and nothing moves a card to Done except the explicit human Close (§0).
  */
 
+/**
+ * Tabs shell S-8: the board is a tab of its folder and reads its folder from that tab. `concealed`: the tab is not on
+ * screen, so the WIP poll stops; shown again, it re-reads its own folder when the store holds another one (a Review
+ * of another repo can point the shared roadmap store elsewhere).
+ */
+const props = withDefaults(
+  defineProps<{
+    folderPath: string
+    repoLabel?: string
+    hostFolder?: string | null
+    concealed?: boolean
+  }>(),
+  { repoLabel: '', hostFolder: null, concealed: false }
+)
+/** Where the header controls go: the tab's own row, or the takeover's when the view is mounted alone (tests). */
+const header = inject(VIEW_HEADER, STANDALONE_VIEW_HEADER)
+
 const { t } = useI18n()
 const roadmap = useRoadmapStore()
 const sessions = useSessionsStore()
 const helpers = useHelpersStore()
 const ui = useUiStore()
+const repoLabel = computed(() => props.repoLabel)
 const missionGrants = useMissionGrants()
 
 // ---- Mission-grant strip (T80 S2 §3.4) -------------------------------------
@@ -329,6 +349,79 @@ const hideDone = ref<boolean>(DEFAULT_FILTER_STATE.hideDone)
 const worktreeScope = ref<string | null>(null)
 const localBranches = ref<string[]>([])
 
+// ---- What the board showed (tabs shell S-8, AC-30) ---------------------------
+// A trip to another folder unmounts the board while its tab stays: the filter bar, the scroll and a half-written New
+// card live in the view memory as the operator sets them, and come back when the tab is mounted again. Closing the
+// tab forgets them (`lib/tab-sync.ts`, `lib/view-tabs.ts`).
+const viewMemory = useViewMemoryStore()
+const memoryHost = props.hostFolder || props.folderPath
+const remembered = viewMemory.recall(memoryHost, 'roadmap')
+const boardMemory: BoardMemory = remembered
+  ? { ...remembered, columnScroll: { ...remembered.columnScroll } }
+  : {
+      search: '',
+      kinds: [...activeKinds.value],
+      group: groupMode.value,
+      hideDone: hideDone.value,
+      scope: null,
+      scrollX: 0,
+      columnScroll: {},
+      newCard: null
+    }
+if (remembered) {
+  searchQuery.value = remembered.search
+  activeKinds.value = [...remembered.kinds]
+  groupMode.value = remembered.group as GroupMode
+  hideDone.value = remembered.hideDone
+  worktreeScope.value = remembered.scope
+}
+function keepBoard(patch: Partial<BoardMemory>): void {
+  Object.assign(boardMemory, patch)
+  viewMemory.remember(memoryHost, 'roadmap', boardMemory)
+}
+watch(
+  [searchQuery, activeKinds, groupMode, hideDone, worktreeScope],
+  ([search, kinds, group, hide, scope]) =>
+    keepBoard({ search, kinds: [...kinds], group, hideDone: hide, scope }),
+  { flush: 'sync' }
+)
+
+/** The columns' scroller; its scroll and each column's are put back once the cards are drawn again. */
+const boardScroller = ref<HTMLElement | null>(null)
+let scrollToRestore: BoardMemory | null =
+  remembered && (remembered.scrollX > 0 || Object.keys(remembered.columnScroll).length > 0)
+    ? remembered
+    : null
+watch(
+  boardScroller,
+  (el) => {
+    const saved = scrollToRestore
+    if (!el || !saved) return
+    scrollToRestore = null
+    // A column that is shorter now clamps to its end: the nearest place that still exists.
+    el.scrollLeft = saved.scrollX
+    for (const column of el.querySelectorAll<HTMLElement>('[data-column-scroll]')) {
+      column.scrollTop = saved.columnScroll[column.dataset.columnScroll ?? ''] ?? 0
+    }
+  },
+  { flush: 'post' }
+)
+function onBoardScroll(e: Event): void {
+  if (e.target === e.currentTarget) keepBoard({ scrollX: (e.target as HTMLElement).scrollLeft })
+}
+function onColumnScroll(col: ColumnKey, e: Event): void {
+  keepBoard({
+    columnScroll: { ...boardMemory.columnScroll, [col]: (e.target as HTMLElement).scrollTop }
+  })
+}
+
+/** The New card the operator was writing; the dialog shows it again when opened. */
+const newCardDraft = ref<NewCardDraft | null>(remembered?.newCard ?? null)
+function keepNewCard(draft: NewCardDraft | null): void {
+  newCardDraft.value = draft
+  keepBoard({ newCard: draft })
+}
+
 async function loadLocalBranches(repoPath: string): Promise<void> {
   try {
     const refs = await window.api.worktreeBranches({ repoPath })
@@ -454,21 +547,43 @@ watch([activeKinds, groupMode, hideDone], () => {
 // event, so re-ask main for the live/stale verdict while the board is open.
 const WIP_REFRESH_MS = 30_000
 let wipRefreshTimer: ReturnType<typeof setInterval> | null = null
-onMounted(() => {
-  if (ui.roadmap.folderPath) {
-    void roadmap.open(ui.roadmap.folderPath)
-    autoScopeFor(ui.roadmap.folderPath)
-    void loadLocalBranches(ui.roadmap.folderPath)
-  }
-  void refreshGrant()
+function startWipRefresh(): void {
+  if (wipRefreshTimer || props.concealed) return
   wipRefreshTimer = setInterval(() => void roadmap.refreshWip(), WIP_REFRESH_MS)
-})
-onBeforeUnmount(() => {
+}
+function stopWipRefresh(): void {
   if (wipRefreshTimer) clearInterval(wipRefreshTimer)
   wipRefreshTimer = null
+}
+onMounted(() => {
+  if (props.folderPath) {
+    void roadmap.open(props.folderPath)
+    // A board coming back keeps the scope it had; a fresh one scopes itself to its folder.
+    if (!remembered) autoScopeFor(props.folderPath)
+    void loadLocalBranches(props.folderPath)
+  }
+  void refreshGrant()
+  startWipRefresh()
 })
+onBeforeUnmount(() => stopWipRefresh())
 watch(
-  () => ui.roadmap.folderPath,
+  () => props.concealed,
+  (hidden) => {
+    if (hidden) {
+      stopWipRefresh()
+      return
+    }
+    // Shown again: the shared store may hold another folder's board by now.
+    if (props.folderPath && props.folderPath !== roadmap.folderPath) {
+      void roadmap.open(props.folderPath)
+    } else {
+      void roadmap.refreshWip()
+    }
+    startWipRefresh()
+  }
+)
+watch(
+  () => props.folderPath,
   (path) => {
     if (path && path !== roadmap.folderPath) {
       void roadmap.open(path)
@@ -920,8 +1035,7 @@ async function confirmDispatch(): Promise<void> {
       return
     }
     dispatchConfirm.value = null
-    // Reveal the freshly-spawned session so the operator watches the agent boot.
-    ui.closeRoadmap()
+    // Tabs shell S-8: the board stays a tab; the spawned session's tab shows as it boots.
   } finally {
     dispatching.value = false
   }
@@ -931,8 +1045,8 @@ async function confirmDispatch(): Promise<void> {
 /** Click a bound card → open its session in the sidebar (leaves the board). */
 function openSession(card: RoadmapCard): void {
   if (!card.session) return
+  // Tabs shell S-8: the session's tab gets the focus; the board stays a tab.
   sessions.select(card.session)
-  ui.closeRoadmap()
 }
 
 // ---- Card detail modal (card-detail PRD §2-S1) -------------------------------
@@ -962,9 +1076,11 @@ function openCreate(): void {
 }
 function closeCreate(): void {
   creatingCard.value = false
+  keepNewCard(null)
 }
 function onCardCreated(slug: string): void {
   creatingCard.value = false
+  keepNewCard(null)
   detailSlug.value = slug
 }
 /** A linked-card chip click navigates the modal to that card (same board). */
@@ -1122,7 +1238,12 @@ async function doClose(card: RoadmapCard): Promise<void> {
   </div>
 
   <!-- Columns -->
-  <div v-else class="scrollable flex min-h-0 flex-1 gap-3 overflow-x-auto p-4">
+  <div
+    v-else
+    ref="boardScroller"
+    class="scrollable flex min-h-0 flex-1 gap-3 overflow-x-auto p-4"
+    @scroll="onBoardScroll"
+  >
     <template v-for="col in COLUMN_ORDER" :key="col">
       <!-- Done rail (T80 S2 PR2, design.md §6 "Done rail") — collapsed while Hide done is ON -->
       <button
@@ -1147,7 +1268,7 @@ async function doClose(card: RoadmapCard): Promise<void> {
       <!-- Normal column (every column, or Done once expanded) -->
       <section
         v-else
-        class="flex min-h-0 w-[272px] shrink-0 flex-col rounded-lg border transition-colors"
+        class="flex min-h-0 w-[272px] max-w-[80%] shrink-0 flex-col rounded-lg border transition-colors"
         :class="
           dragOverCol === col ? 'border-accent-line bg-surface' : 'border-border bg-surface/40'
         "
@@ -1173,7 +1294,11 @@ async function doClose(card: RoadmapCard): Promise<void> {
         </div>
 
         <!-- Cards, bucketed per the Group segmented control -->
-        <div class="scrollable flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-2">
+        <div
+          class="scrollable flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-2"
+          :data-column-scroll="col"
+          @scroll="onColumnScroll(col, $event)"
+        >
           <template v-for="group in groupedColumns[col]" :key="group.key">
             <!-- Group-by eyebrow sub-header (epic/kind); no header for the unlabeled bucket -->
             <div v-if="group.label !== null" class="flex items-center gap-1.5 px-1 pb-1 pt-2">
@@ -1537,7 +1662,13 @@ async function doClose(card: RoadmapCard): Promise<void> {
   />
 
   <!-- Create mode (T80 S2 PR3, M14/B8) -->
-  <CardCreateModal v-if="creatingCard" @close="closeCreate" @created="onCardCreated" />
+  <CardCreateModal
+    v-if="creatingCard"
+    :draft="newCardDraft"
+    @update:draft="keepNewCard"
+    @close="closeCreate"
+    @created="onCardCreated"
+  />
 
   <!-- T300/U3: header markup rendered into the shared TakeoverShell (design.md §6
        "TakeoverShell — shared chrome") via Teleport, since a dynamically swapped
@@ -1545,17 +1676,20 @@ async function doClose(card: RoadmapCard): Promise<void> {
        real body content (not first) so this stays a component whose first root
        node is a real element — Vue Test Utils resolves `wrapper.element` off the
        first root, and a Teleport placeholder there breaks every `find`/`get`. -->
-  <Teleport to="#takeover-shell-icon" defer>
+  <Teleport :to="header.icon" defer>
     <KanbanSquare :size="15" :stroke-width="1.7" class="shrink-0 text-accent" />
   </Teleport>
-  <Teleport to="#takeover-shell-actions" defer>
-    <span v-if="ui.roadmap.repoLabel" class="min-w-0 truncate text-[12px] text-text-3">
-      · {{ ui.roadmap.repoLabel }}
-    </span>
-    <span class="flex-1" />
-    <!-- Header counts (B7): non-done cards after filters · bound sessions working -->
-    <span class="eyebrow text-text-4">
-      {{ $t('roadmap.headerCounts', { cards: headerCardsCount, working: headerWorkingCount }) }}
+  <Teleport :to="header.actions" defer>
+    <!-- The label and the counts share one baseline (12px text beside the 10.5px eyebrow). In a narrow group the
+         label truncates first (`basis-16`), then the row wraps. -->
+    <span class="flex min-w-min flex-[1_1_4rem] items-baseline gap-2">
+      <span class="min-w-0 flex-[1_1_4rem] truncate text-[12px] text-text-3">
+        {{ repoLabel }}
+      </span>
+      <!-- Header counts (B7): non-done cards after filters · bound sessions working -->
+      <span class="eyebrow whitespace-nowrap text-text-4">
+        {{ $t('roadmap.headerCounts', { cards: headerCardsCount, working: headerWorkingCount }) }}
+      </span>
     </span>
     <!-- WIP chip (BUG-197): live In Progress vs the repo's limit, with the holders + stepper -->
     <RoadmapWipChip />

@@ -115,7 +115,12 @@ describe('topbar overflow menu', () => {
       openInEditor: vi.fn(),
       githubPullsUrl: vi.fn().mockResolvedValue('https://github.com/acme/alpha/pulls'),
       shellOpenExternal: vi.fn(),
-      browserOpen: vi.fn().mockResolvedValue({ ok: true, paneId: 'pane-1' })
+      browserOpen: vi.fn().mockResolvedValue({ ok: true, paneId: 'pane-1' }),
+      // Tabs shell S-8: the folder views are tabs, so the folder's layout is read and written.
+      helpersGet: vi.fn().mockResolvedValue(null),
+      helpersSet: vi.fn(),
+      tabLayoutsGet: vi.fn().mockResolvedValue(null),
+      tabLayoutsSet: vi.fn()
     }
   })
 
@@ -229,7 +234,9 @@ describe('topbar overflow menu', () => {
     const row = (): ReturnType<typeof wrapper.get> =>
       wrapper.get('[data-test="topbar-overflow-item-roadmap"]')
     expect(row().attributes('aria-checked')).toBe('false')
+    ;(await import('../src/renderer/src/lib/view-tabs')).installViewTabs()
     ui.toggleRoadmap('/repo/alpha', 'alpha')
+    await flushPromises()
     await nextTick()
     expect(row().attributes('aria-checked')).toBe('true')
     expect(row().classes()).toContain('text-accent')

@@ -16,6 +16,9 @@
  * leaf nothing imports, holds that map for the same reason). Nothing imports
  * `TakeoverHost.vue` besides `App.vue`, so it is safe to be that leaf here too.
  *
+ * Tabs shell S-8: the Roadmap board, the PR stack and Review left this host; they
+ * are tabs of their folder, drawn by `TabPaneLayer.vue`.
+ *
  * T300 (U3): every view now renders wrapped in `TakeoverShell` — the shared
  * root + header (design.md §6 "TakeoverShell — shared chrome"). This is the
  * ONLY place that wraps it; a view never imports `TakeoverShell` itself.
@@ -23,12 +26,9 @@
 import { computed } from 'vue'
 import type { Component } from 'vue'
 import TakeoverShell from './TakeoverShell.vue'
-import RoadmapBoard from './RoadmapBoard.vue'
-import PrStackCanvas from './PrStackCanvas.vue'
 import CleanupView from './CleanupView.vue'
 import UsageDashboard from './UsageDashboard.vue'
 import SystemMonitor from './SystemMonitor.vue'
-import ReviewPane from './ReviewPane.vue'
 import SchedulerView from './SchedulerView.vue'
 import ContainersView from './ContainersView.vue'
 import { useUiStore } from '../stores/ui'
@@ -37,12 +37,9 @@ import type { ViewId } from '../stores/ui'
 const ui = useUiStore()
 
 const VIEW_COMPONENTS: Record<ViewId, Component> = {
-  roadmap: RoadmapBoard,
-  prStack: PrStackCanvas,
   cleanup: CleanupView,
   usageDashboard: UsageDashboard,
   systemMonitor: SystemMonitor,
-  review: ReviewPane,
   scheduler: SchedulerView,
   containers: ContainersView
 }

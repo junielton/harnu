@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { vKeepInside } from '../lib/keep-inside'
 import { useI18n } from 'vue-i18n'
 import { Minus, Pause, Plus } from 'lucide-vue-next'
 import { useRoadmapStore, WIP_LIMIT_BOUNDS } from '../stores/roadmap'
@@ -92,7 +93,7 @@ const holderTitle = (slug: string): string =>
   <span ref="root" class="relative inline-flex">
     <button
       type="button"
-      class="inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-[11px] tabular-nums transition hover:bg-surface-2"
+      class="inline-flex items-center gap-1 whitespace-nowrap rounded-sm px-1.5 py-0.5 text-[11px] tabular-nums transition hover:bg-surface-2"
       :class="stateClass"
       :title="$t('roadmap.wipHint')"
       aria-haspopup="dialog"
@@ -108,6 +109,7 @@ const holderTitle = (slug: string): string =>
       v-if="open"
       role="dialog"
       :aria-label="$t('roadmap.wipChip.title')"
+      v-keep-inside
       class="anim-fade-in-scale absolute right-0 top-full z-50 mt-1 w-72 rounded-lg border border-border bg-surface p-3 text-[12px] shadow-pop"
       data-testid="wip-panel"
     >

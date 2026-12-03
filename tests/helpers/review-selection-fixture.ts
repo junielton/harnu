@@ -126,7 +126,11 @@ export async function mountSelectionPane(): Promise<ReturnType<typeof mount>> {
   const review = useReviewStore()
   review.snapshot = selectionSnapshot()
   ui.openReview('/repos/harnu')
-  const wrapper = mount(ReviewPane, { global: { plugins: [i18n] }, attachTo: document.body })
+  const wrapper = mount(ReviewPane, {
+    props: { folderPath: '/repos/harnu', cardSlug: null, prNumber: null },
+    global: { plugins: [i18n] },
+    attachTo: document.body
+  })
   await flushPromises()
   // Everything open: the auto-expand rule is not what these tests are about.
   review.expanded = Object.fromEntries(review.snapshot!.files.map((f) => [f.path, true]))

@@ -36,9 +36,6 @@ import {
 /** The body element of each mounted tab group, by host id (`tabs:<folder>#<groupId>`). */
 const bodies = shallowReactive(new Map<string, HTMLElement>())
 
-/** The body beside the Review view that a Review companion is drawn in while the Review is open (until S-8). */
-export const REVIEW_SLOT = '__review'
-
 export function registerTabBody(folder: string, groupId: string, el: HTMLElement): () => void {
   const key = hostIdFor(folder, groupId)
   bodies.set(key, el)
@@ -251,6 +248,16 @@ function setPayload(layout: TabLayout, pane: AnyHelperPane): TabLayout {
   return l
 }
 
+/**
+ * The group a tab opened beside goes right of (tabs shell S-8): a Review companion stands beside its Review, wherever
+ * the Review is; else the active group.
+ */
+function besideOf(layout: TabLayout): string | undefined {
+  const review = Object.values(layout.tabs).find((t) => t.kind === 'review')
+  if (!review) return undefined
+  return Object.values(layout.groups).find((g) => g.tabOrder.includes(review.id))?.id
+}
+
 /** Whether `paneId` is the tab a group of `folder` shows. */
 function isShown(folder: string, paneId: string): boolean {
   const layout = useTabsStore().layouts[folder]
@@ -284,7 +291,11 @@ const listener: PaneListener = {
         if (how.mark && tabs.layoutOf(folder).tabs[pane.id]) markUnlessSeen(pane.id)
         return
       }
-      tabs.update(folder, (l) => (how.beside ? openBeside(l, input) : openTab(l, input)))
+      tabs.update(folder, (l) =>
+        how.beside
+          ? openBeside(l, input, pane.type === 'review-companion' ? besideOf(l) : undefined)
+          : openTab(l, input)
+      )
     })
   },
   removed(folder, paneId) {

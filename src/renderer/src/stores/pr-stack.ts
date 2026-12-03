@@ -13,6 +13,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed, shallowRef, watch } from 'vue'
 import type { PrStackPrefs } from '../../../main/pr-stack-prefs'
+import type { PrStackMemory } from './view-memory'
 import {
   applyOverrides,
   pruneOverrides,
@@ -90,6 +91,12 @@ function readOverrides(): Overrides {
   }
 }
 
+/** What the operator set on a canvas (tabs shell S-8): zoom, pan, the open card and the tray, on one graph shape. */
+export type CanvasView = Pick<
+  PrStackMemory,
+  'repo' | 'shape' | 'scale' | 'panX' | 'panY' | 'expandedId' | 'trayOpen'
+>
+
 export const usePrStackStore = defineStore('prStack', () => {
   /** `shallowRef`: the snapshot is a large, wholly-replaced payload. */
   const snapshot = shallowRef<PrStackSnapshot | null>(null)
@@ -112,6 +119,8 @@ export const usePrStackStore = defineStore('prStack', () => {
 
   const expandedId = ref<string | null>(null)
   const trayOpen = ref(false)
+  /** A view handed to {@link start} that waits for its graph to load (tabs shell S-8). */
+  let pendingView: CanvasView | null = null
 
   /** Foreground-refresh prefs; `null` until the first read from main lands. */
   const prefs = ref<PrStackPrefs | null>(null)
@@ -133,6 +142,13 @@ export const usePrStackStore = defineStore('prStack', () => {
   const fittedShape = ref<string | null>(null)
 
   let timer: ReturnType<typeof setInterval> | null = null
+  /** When the last load came back (tabs shell S-8: a canvas shown again within the interval reads nothing). */
+  let loadedAt = 0
+  /**
+   * Which load is the latest (tabs shell S-8). A folder switch mounts another folder's canvas on this one store, so a
+   * read of the repo left behind can come back after the new repo's: only the latest load writes.
+   */
+  let loadSeq = 0
   /** Worktrees the live clock was armed with, so a pref change can re-arm it. */
   let timerArgs: WorktreeNode[] | null = null
   /**
@@ -441,12 +457,14 @@ export const usePrStackStore = defineStore('prStack', () => {
     opts?: { background?: boolean }
   ): Promise<void> {
     currentRepo.value = repoPath
+    const seq = ++loadSeq
     refreshing.value = true
     if (!snapshot.value) loading.value = true
     try {
       const next = opts?.background
         ? await window.api.prStackLoad(repoPath, worktrees, { background: true })
         : await window.api.prStackLoad(repoPath, worktrees)
+      if (seq !== loadSeq) return
       // A transient `gh` failure comes back as an empty graph. Overwriting a
       // populated canvas with it is the bug: keep the last good snapshot (and
       // its `fetchedAt`) and record the failure. With nothing to keep, take the
@@ -458,6 +476,7 @@ export const usePrStackStore = defineStore('prStack', () => {
         return
       }
       const shapeChanged = next.shape !== previous?.shape
+      loadedAt = Date.now()
       snapshot.value = next
       error.value = null
       refreshFailure.value = next.ghFailure
@@ -475,19 +494,25 @@ export const usePrStackStore = defineStore('prStack', () => {
 
       if (shapeChanged) {
         const ringed = highlightedId.value
-        fit()
+        // The view the operator left this canvas in comes back, on the same graph; another shape is fitted.
+        const view = pendingView
+        pendingView = null
+        if (!(view && view.repo === repoPath && applyView(view))) fit()
         fittedShape.value = next.shape
         // A refit would undo a focus that just landed on the earlier snapshot.
         const again = ringed ? next.placements.find((p) => p.id === ringed) : null
         if (again) centerOn(again)
       }
     } catch (e) {
+      if (seq !== loadSeq) return
       error.value = e instanceof Error ? e.message : String(e)
       refreshFailure.value = 'other'
     } finally {
-      refreshing.value = false
-      loading.value = false
-      applyPendingFocus(true)
+      if (seq === loadSeq) {
+        refreshing.value = false
+        loading.value = false
+        applyPendingFocus(true)
+      }
     }
   }
 
@@ -529,18 +554,31 @@ export const usePrStackStore = defineStore('prStack', () => {
     return prefs.value
   }
 
-  /** Opens the canvas on a repo: first load, then the foreground clock. */
-  function start(repoPath: string, worktrees: WorktreeNode[] = []): void {
-    if (currentRepo.value !== repoPath) {
+  /**
+   * Opens the canvas on a repo: first load, then the foreground clock. Tabs shell S-8: a PR stack tab shown again
+   * calls this after `stop()`; on the same repo, a snapshot younger than the refresh interval is kept and nothing is
+   * read until the clock fires. Another repo starts from nothing, so one folder never shows another's canvas.
+   */
+  function start(repoPath: string, worktrees: WorktreeNode[] = [], view?: CanvasView | null): void {
+    const sameRepo = currentRepo.value === repoPath
+    if (!sameRepo) {
       snapshot.value = null
       fittedShape.value = null
       expandedId.value = null
       trayOpen.value = false
+      loadedAt = 0
     }
+    // Tabs shell S-8 (AC-30): the canvas's own view, put back now on the graph on screen, or once its graph loads.
+    pendingView = view && view.repo === repoPath ? view : null
+    if (pendingView && applyView(pendingView)) pendingView = null
     timerArgs = worktrees
-    void load(repoPath, worktrees)
+    const every = prefs.value?.intervalMs ?? FALLBACK_REFRESH_MS
+    const fresh = sameRepo && !!snapshot.value && Date.now() - loadedAt < every
+    if (!fresh) void load(repoPath, worktrees)
     void (async () => {
       prefs.value = await window.api.prStackPrefs()
+      // Stopped (or started again) while the prefs were read: that call owns the clock.
+      if (timerArgs !== worktrees) return
       armTimer(repoPath, worktrees)
     })()
   }
@@ -552,7 +590,31 @@ export const usePrStackStore = defineStore('prStack', () => {
     }
   }
 
-  /** Closing the takeover must not leave a `gh` poll running in the background. */
+  /**
+   * A canvas's view (tabs shell S-8, AC-30): put back on the graph it was set on. `false`, and nothing changes, when
+   * the graph on screen has another shape: the caller fits it instead. A card that closed is not reopened.
+   */
+  function applyView(view: CanvasView): boolean {
+    const snap = snapshot.value
+    if (!snap || snap.repoPath !== view.repo || snap.shape !== view.shape) return false
+    scale.value = view.scale
+    panX.value = view.panX
+    panY.value = view.panY
+    expandedId.value =
+      view.expandedId && snap.placements.some((p) => p.id === view.expandedId)
+        ? view.expandedId
+        : null
+    trayOpen.value = view.trayOpen
+    fittedShape.value = snap.shape
+    return true
+  }
+
+  /** Whether a view handed to {@link start} still waits for its graph. */
+  function viewPending(): boolean {
+    return pendingView !== null
+  }
+
+  /** A closed or hidden canvas must not leave a `gh` poll running in the background. */
   function stop(): void {
     stopTimer()
     timerArgs = null
@@ -614,6 +676,7 @@ export const usePrStackStore = defineStore('prStack', () => {
     toggleExpanded,
     load,
     start,
-    stop
+    stop,
+    viewPending
   }
 })

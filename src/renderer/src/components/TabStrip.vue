@@ -18,6 +18,9 @@ import {
   Library,
   ListChecks,
   Moon,
+  KanbanSquare,
+  GitPullRequest,
+  CheckSquare,
   NotebookText,
   Shapes,
   SquareSplitHorizontal,
@@ -30,6 +33,7 @@ import { useBrowserStore } from '../stores/browser'
 import { useHelpersStore, isAgentTerminalPane } from '../stores/helpers'
 import { headerTitle } from '../lib/browser-pane'
 import { isPaneTab } from '../lib/pane-tabs'
+import { isViewTab } from '../lib/view-tab-layout'
 import { unseenAgentTabs } from '../lib/pane-tab-sync'
 import { PANE_GLYPH, paneTabText, type PaneGlyph } from '../lib/tab-view'
 import type { TabLayout } from '../lib/tab-layout'
@@ -90,7 +94,10 @@ const GLYPHS: Record<PaneGlyph, LucideIcon> = {
   'folder-tree': FolderTree,
   'list-checks': ListChecks,
   library: Library,
-  review: ChevronRight
+  review: ChevronRight,
+  board: KanbanSquare,
+  'pr-stack': GitPullRequest,
+  'review-view': CheckSquare
 }
 
 const browser = useBrowserStore()
@@ -155,7 +162,7 @@ const views = computed<TabView[]>(() =>
     const sessionId = tab?.kind === 'session' ? (tab.target ?? null) : null
     const s = sessionId ? sessions.findSessionById(sessionId) : null
     const on = props.group.activeTabId === id
-    if (tab && isPaneTab(tab)) return paneView(id, tab, on)
+    if (tab && (isPaneTab(tab) || isViewTab(tab))) return paneView(id, tab, on)
     const base = { tooltip: '', glyph: null, kind: 'session', chip: null, unseen: false }
     if (!s) {
       const title = t('tabs.missing')

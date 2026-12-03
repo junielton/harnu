@@ -23,6 +23,29 @@ import type { ReviewVerdict } from '../../../main/review-submit-core'
 import type { ViewedState } from '../../../main/review-viewed'
 import { autoExpanded, AUTO_EXPAND_ROW_BUDGET } from '../components/review-format'
 
+/** What a Review had half written: the GitHub review composer and the bounce note (tabs shell S-8). */
+export interface ReviewDraft {
+  composing: boolean
+  reviewBody: string
+  bouncing: boolean
+  bounceNote: string
+}
+
+/**
+ * The key of a Review's draft: what it reviews. The folder, the card or pull request, the branch and its base; the
+ * folder whose tab shows it does not count, so a Review closed and opened again, or pointed elsewhere and back, finds
+ * its draft again.
+ */
+export function reviewDraftKey(
+  folderPath: string,
+  cardSlug: string,
+  prNumber: number | null,
+  branch: string,
+  base: string
+): string {
+  return [folderPath, cardSlug, prNumber ?? '', branch, base].join('\n')
+}
+
 export const useReviewStore = defineStore('review', () => {
   /** `shallowRef`: a branch-wide diff is a large, wholly-replaced payload. */
   const snapshot = shallowRef<ReviewSnapshot | null>(null)
@@ -57,6 +80,30 @@ export const useReviewStore = defineStore('review', () => {
   const railOpen = ref(false)
 
   let subscribed: (() => void) | null = null
+
+  /**
+   * Half-written drafts, by {@link reviewDraftKey} (tabs shell S-8). A folder switch unmounts the folder's Review
+   * while its tab stays, a close ends it, a re-point shows another target: what the operator was typing lives here,
+   * not in the pane, and comes back when the same target is reviewed again. Sending it or Cancel drops it; a window
+   * reload loses it (nothing is written to disk).
+   */
+  const drafts = new Map<string, ReviewDraft>()
+
+  function keepDraft(key: string, draft: ReviewDraft): void {
+    if (draft.composing || draft.bouncing) drafts.set(key, { ...draft })
+    else drafts.delete(key)
+  }
+
+  function draftOf(key: string): ReviewDraft | null {
+    return drafts.get(key) ?? null
+  }
+
+  /**
+   * Which load is the latest (tabs shell S-8). A folder switch unmounts one folder's Review and mounts another's on
+   * this one store, so a diff of the folder left behind can come back after the new one's, or after the Review closed.
+   * Only the latest load writes, and {@link reset} retires every load in flight.
+   */
+  let loadSeq = 0
 
   const sensitivePaths = computed<Set<string>>(
     () => new Set(snapshot.value?.evidence.sensitivePaths ?? [])
@@ -142,6 +189,7 @@ export const useReviewStore = defineStore('review', () => {
   ): Promise<void> {
     if (!folder) return
     ensureSubscribed()
+    const seq = ++loadSeq
     if (opts.silent) refreshing.value = true
     else {
       loading.value = true
@@ -157,6 +205,7 @@ export const useReviewStore = defineStore('review', () => {
         ...(opts.fetch ? { fetch: true, force: true } : {}),
         session: opts.session ?? null
       })
+      if (seq !== loadSeq) return
       snapshot.value = next
       viewedFiles.value = { ...next.viewed.files }
       reseedExpanded()
@@ -164,13 +213,17 @@ export const useReviewStore = defineStore('review', () => {
       // runs in the repo's MAIN worktree, and reading the blast radius of the
       // folder the caller happened to pass would flag against the wrong repo
       // entry.
-      blastGlobs.value = (await window.api.reviewBlastRadius(next.folder || folder)).globs
+      const globs = (await window.api.reviewBlastRadius(next.folder || folder)).globs
+      if (seq === loadSeq) blastGlobs.value = globs
     } catch (e) {
+      if (seq !== loadSeq) return
       error.value = e instanceof Error ? e.message : String(e)
       snapshot.value = null
     } finally {
-      loading.value = false
-      refreshing.value = false
+      if (seq === loadSeq) {
+        loading.value = false
+        refreshing.value = false
+      }
     }
   }
 
@@ -263,6 +316,7 @@ export const useReviewStore = defineStore('review', () => {
 
   /** Drop everything the pane held. Called when the takeover closes. */
   function reset(): void {
+    loadSeq++
     snapshot.value = null
     expanded.value = {}
     viewedFiles.value = {}
@@ -273,6 +327,8 @@ export const useReviewStore = defineStore('review', () => {
   }
 
   return {
+    keepDraft,
+    draftOf,
     snapshot,
     loading,
     refreshing,

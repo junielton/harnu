@@ -1,5 +1,5 @@
 /**
- * How a side pane's tab reads in the strip (tabs shell S-6, design.md §6 "Tab strip"): its glyph, its title and the
+ * How a side pane's or a folder view's tab reads in the strip (tabs shell S-6 / S-8, design.md §6 "Tab strip"): its glyph, its title and the
  * tooltip. Pure: the strip passes what it knows (the layout, a page title, the translator).
  */
 import type { Tab, TabKind, TabLayout } from './tab-layout'
@@ -16,6 +16,9 @@ export type PaneGlyph =
   | 'list-checks'
   | 'library'
   | 'review'
+  | 'board'
+  | 'pr-stack'
+  | 'review-view'
 
 export const PANE_GLYPH: Partial<Record<TabKind, PaneGlyph>> = {
   terminal: 'terminal',
@@ -26,7 +29,10 @@ export const PANE_GLYPH: Partial<Record<TabKind, PaneGlyph>> = {
   explorer: 'folder-tree',
   walk: 'list-checks',
   walks: 'library',
-  'review-companion': 'review'
+  'review-companion': 'review',
+  roadmap: 'board',
+  'pr-stack': 'pr-stack',
+  review: 'review-view'
 }
 
 const baseName = (path: string): string =>
@@ -87,6 +93,22 @@ export function paneTabText(
       return { title: t('tabs.pane.walks'), tooltip: t('tabs.pane.walks') }
     case 'review-companion':
       return { title: t('reviewCompanion.title'), tooltip: t('reviewCompanion.subtitle') }
+    // Tabs shell S-8: a folder view. The tooltip names what it shows: the repo, or the folder under review.
+    case 'roadmap':
+    case 'pr-stack':
+    case 'review': {
+      const key =
+        tab.kind === 'roadmap'
+          ? 'roadmap.title'
+          : tab.kind === 'pr-stack'
+            ? 'prStack.title'
+            : 'review.title'
+      const title = t(key)
+      const label = typeof tab.payload?.repoLabel === 'string' ? tab.payload.repoLabel : ''
+      const folder = typeof tab.payload?.folderPath === 'string' ? tab.payload.folderPath : ''
+      const what = label || folder
+      return { title, tooltip: what ? `${title} · ${what}` : title }
+    }
     default:
       return { title: t('tabs.missing'), tooltip: t('tabs.missing') }
   }

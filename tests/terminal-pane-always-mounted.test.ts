@@ -70,6 +70,10 @@ const STUB_ALL = {
   CloudSessionPanel: true,
   Onboarding: true,
   TakeoverHost: true,
+  // Tabs shell S-8: the folder views are tabs drawn in the groups; their bodies are not under test here.
+  RoadmapBoard: true,
+  PrStackCanvas: true,
+  ReviewPane: true,
   HelperStack: true,
   TerminalPane: true,
   SessionPreview: true,
@@ -142,13 +146,11 @@ function isHidden(host: ReturnType<typeof terminalHost>): boolean {
 
 type UiStore = ReturnType<typeof useUiStore>
 
+/** The full-area views (tabs shell S-8: the board, the PR stack and Review are tabs and cover nothing). */
 const TAKEOVERS: { name: string; open: (ui: UiStore) => void }[] = [
-  { name: 'roadmap board', open: (ui) => ui.openRoadmap('/repo/alpha', 'alpha') },
-  { name: 'PR Stack canvas', open: (ui) => ui.openPrStack('/repo/alpha', 'alpha') },
   { name: 'cleanup', open: (ui) => ui.openCleanup() },
   { name: 'usage dashboard', open: (ui) => ui.openUsageDashboard() },
   { name: 'system monitor', open: (ui) => ui.openSystemMonitor() },
-  { name: 'review', open: (ui) => ui.openReview('/repo/alpha') },
   { name: 'scheduler', open: (ui) => ui.openScheduler() }
 ]
 
@@ -268,6 +270,26 @@ describe('BUG-103: TerminalPane renders unconditionally regardless of the active
     expect(isHidden(host)).toBe(true)
   })
 
+  it('a folder view tab (tabs shell S-8) covers nothing: the groups stay the foreground', async () => {
+    const store = useSessionsStore()
+    const ui = useUiStore()
+    seedFolder(store)
+    store.select('s1')
+    const wrapper = mountApp()
+    await flushPromises()
+
+    ui.openRoadmap('/repo/alpha', 'alpha')
+    await flushPromises()
+
+    const { useTabsStore } = await import('../src/renderer/src/stores/tabs')
+    const layout = useTabsStore().layoutOf('/repo/alpha')
+    expect(Object.values(layout.tabs).map((t) => t.kind)).toContain('roadmap')
+    expect(ui.anyTakeoverOpen).toBe(false)
+    const host = terminalHost(wrapper)
+    expect(host.exists()).toBe(true)
+    expect(isHidden(host)).toBe(false)
+  })
+
   it('AC-3: insertAgentSession with a session already selected never moves selection or closes the takeover', async () => {
     const store = useSessionsStore()
     const ui = useUiStore()
@@ -275,7 +297,7 @@ describe('BUG-103: TerminalPane renders unconditionally regardless of the active
     store.select('s1')
     const wrapper = mountApp()
 
-    ui.openRoadmap('/repo/alpha', 'alpha')
+    ui.openScheduler()
     await flushPromises()
 
     store.insertAgentSession({

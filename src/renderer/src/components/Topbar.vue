@@ -8,6 +8,8 @@ import { useKeybindingsStore } from '../stores/keybindings'
 import { useHelpersStore } from '../stores/helpers'
 import { useBrowserStore } from '../stores/browser'
 import { useLayoutStore } from '../stores/layout'
+import { useTabsStore } from '../stores/tabs'
+import { viewShownInActiveGroup } from '../lib/view-tab-layout'
 import { useClaudeBootStore } from '../stores/claudeBoot'
 import { useFolderActions } from '../composables/useFolderActions'
 import { useEditorButton } from '../composables/useEditorButton'
@@ -49,6 +51,7 @@ import {
 } from 'lucide-vue-next'
 
 const sessions = useSessionsStore()
+const tabs = useTabsStore()
 const ui = useUiStore()
 const keybindings = useKeybindingsStore()
 const helpers = useHelpersStore()
@@ -203,20 +206,15 @@ function onReviewClick(): void {
 }
 
 /**
- * The takeover open for the ACTIVE FOLDER — drives the buttons' active state.
- * T212: resolved from `activeFolderPath`, not from the selected session. With a
- * folder selected there is no session, so keying this off `selectedSession`
- * would leave the button dark while its own board is open right there.
+ * Tabs shell S-8: the view whose tab the active group of the ACTIVE FOLDER shows — drives the buttons' active state.
+ * T212: resolved from `activeFolderPath`, not from the selected session.
  */
-const roadmapActive = computed(
-  () => ui.roadmap.open && ui.roadmap.folderPath === sessions.activeFolderPath
+const activeLayout = computed(() =>
+  sessions.activeFolderPath ? tabs.layouts[sessions.activeFolderPath] : undefined
 )
-const prStackActive = computed(
-  () => ui.prStack.open && ui.prStack.folderPath === sessions.activeFolderPath
-)
-const reviewActive = computed(
-  () => ui.review.open && ui.review.folderPath === sessions.activeFolderPath
-)
+const roadmapActive = computed(() => viewShownInActiveGroup(activeLayout.value, 'roadmap'))
+const prStackActive = computed(() => viewShownInActiveGroup(activeLayout.value, 'pr-stack'))
+const reviewActive = computed(() => viewShownInActiveGroup(activeLayout.value, 'review'))
 
 /**
  * T212 — the Topbar has three states now: a session, a folder, or nothing. The

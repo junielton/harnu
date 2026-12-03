@@ -64,7 +64,10 @@ async function mountWith(...answers: PrStackSnapshot[]) {
     shellOpenExternal: vi.fn()
   }
   useUiStore().openPrStack('/repos/harnu', 'harnu')
-  const wrapper = mount(PrStackCanvas, { global: { plugins: [i18n] } })
+  const wrapper = mount(PrStackCanvas, {
+    props: { folderPath: '/repos/harnu', repoLabel: 'harnu' },
+    global: { plugins: [i18n] }
+  })
   await flushPromises()
   return wrapper
 }

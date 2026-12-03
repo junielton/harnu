@@ -3188,8 +3188,8 @@ paused — {live} of {limit} slots in use ({cards}). Move or finish one to resum
 the live holders. The same pause (same limit, same holders) does not notify again; the
 memory resets when the pause ends. The chip's Paused state is the persistent form.
 
-**Filter bar (T80 S2 PR2, 38px, `--bg`, `border-b --border`, directly under the board
-header, above the columns).** Same visual system as the mockup's `.filterbar`
+**Filter bar (T80 S2 PR2, at least 38px: `min-h-[38px]` with `py-[5px]`, `--bg`, `border-b --border`, directly
+under the board header, above the columns).** Same visual system as the mockup's `.filterbar`
 (`.harnu/memory/mockups/card-modal/v1-dossier.html`), existing tokens only:
 
 - **Search** (`.search`, `--surface`/`--border-2`, `--radius-sm`, 200px, focus →
@@ -3231,15 +3231,19 @@ chore · scout · review`, pill, `--surface`/`--border-2`): `on` state fills
   right — even on an **empty board** (no cards yet), the bar itself still renders
   so the button stays reachable to create the first one. Clicking it opens the
   card detail modal in **create mode** (below).
-- **Overflow:** every direct control in the bar is `shrink-0` — none of
+- **Overflow:** every control in the bar is `shrink-0` and every label `whitespace-nowrap` — none of
   them may be squeezed below its own natural width (a shrinkable `flex-wrap`
   child, like `SegmentedControl`'s root, would otherwise collapse to its
   narrowest child and explode onto multiple rows). If the bar's full content
-  still doesn't fit, the bar itself scrolls horizontally (`overflow-x-auto`)
-  rather than squeezing or wrapping any child — paired with the shared
-  `scrollable` class (`main.css`) so the scrollbar is themed, not the native
-  OS one, matching the same `overflow-x-auto`+`scrollable` pairing already used
-  by this same "Roadmap board" section's own columns row (`RoadmapBoard.vue`).
+  doesn't fit (the board is a tab, and a group can be 280px wide), **the bar wraps
+  onto more lines** (`flex-wrap`, `gap-x-2 gap-y-1.5`): it never scrolls sideways
+  and never clips. It used to scroll with a scrollbar shown only on hover, which
+  hid the Group switch, Hide done and `+ New card` with no sign of them, and took
+  8px off the bottom of the bar. Each separator travels with the control after
+  it; the kind chips wrap among themselves; `+ New card` is `ml-auto`, so it sits
+  at the right end of whatever line it lands on. On one line the search field is
+  centred: 5px of padding above and below, plus half the difference between the
+  field (26px) and the line's tallest control.
 
 **Group-by (T80 S2 PR2).** Inside each column's body, cards render under **eyebrow
 sub-headers** (`.group-head`, `.eyebrow` + a mono count `.cap` in `--text-4`) instead
@@ -4241,9 +4245,8 @@ section of this file says "the helper stack", read "a tab of the folder's active
   bar and page tabs, a file's Edit/Save, a walk's library button). The expand, maximize and close buttons went to
   the group (strip double click, `pane.expandToWindow`, `pane.toggleMaximize`) and the tab. A terminal pane has
   no header at all; the review companion keeps its header (it is not a tab of a group yet).
-- **The review companion (until S-8).** The Review is still a takeover over the groups, so its companion is drawn
-  in a slot beside it (`[data-review-companion-slot]`, the Review's right half) while the Review is open; its tab
-  stays in the layout and the pane goes back to it when the Review closes.
+- **The review companion.** The Review is a tab since S-8 (below), so its companion opens as a tab **beside the
+  Review's own group** and closes when the Review does.
 - **Opening.** The Topbar buttons (Terminal, Browser, Browse files, notes) open their tab in the active group,
   focused; a pane already open is shown again instead of opened twice. A resumed session, a fork and the review
   companion open **beside** the active group (a new group on the right), as they opened beside the session
@@ -4256,6 +4259,62 @@ section of this file says "the helper stack", read "a tab of the folder's active
 - **The native browser view.** A browser page is a native view over the window; it is hidden whenever its tab is
   not the one shown, its group is under a maximized or expanded group, or a takeover covers the groups, so it is
   never left painted over something else.
+
+#### Views as tabs (tabs shell S-8)
+
+The **Roadmap board**, the **PR stack** and **Review** are tabs of their folder, no longer takeovers over the groups.
+System Monitor, Cleanup, Usage, Scheduler and Containers stay full-area views ("Takeover dismissal" below).
+
+- **One of each per folder** (`lib/view-tabs.ts`, `lib/view-tab-layout.ts`). Every door that opened a view (the
+  Topbar buttons, the folder and session menus, the Folder View, a PR link, a notification, the agent verbs' links,
+  `openNavigableView`) opens its tab **focused in the active group** of the folder it was asked from, or focuses the
+  one that folder has and points it at what was asked (the card, the PR). The Topbar buttons are no longer toggles:
+  a second click focuses the tab; the button is lit (`aria-pressed`) while the active group shows that view.
+- **Each view keeps its own folder.** The tab's payload holds the folder (and for Review the card and PR) it shows;
+  switching folders, or opening the same view in another folder, never changes an open one. A PR stack card's
+  Review of another worktree opens as a tab of the PR stack's folder, showing that worktree.
+- **A hidden view costs nothing.** A view tab not on screen (not its group's active tab, under a maximized group, or
+  covered by a full-area view) is `concealed`: no polling, no `gh`, no clock. Shown again, it reads once if its data
+  is stale, then polls again.
+- **Anatomy.** `TabViewShell.vue`: the view's own controls row (`min-h-10`, `px-3`, `gap-x-2`, `--surface` fill,
+  `--border` bottom; the view's icon and actions, as they were in the takeover header) over the view. No title and no
+  close button: the tab carries both. Tab glyphs (lucide, 12px, stroke 1.75): `kanban-square` (board),
+  `git-pull-request` (PR stack), `check-square` (Review). **Title:** the view's name; **tooltip:** the name and the
+  folder (`Roadmap board · harnu`).
+- **Moved, never made again.** Like a side pane, a view is rendered once per folder and teleported into the group
+  that holds its tab: moving, splitting or maximizing keeps its state (scroll, selection, filter).
+- **Narrow groups.** A group can be 280px wide, so nothing a view offers may become unreachable in it. The
+  controls row is `min-h-10` with `py-[2px]` and wraps (`flex-wrap`, `content-center`, `gap-x-2 gap-y-1`): on one
+  line it is 40px as before; when it does not fit, items go to a second line instead of being clipped. No label
+  breaks inside itself (`whitespace-nowrap`). A long label that only names the view's subject (the board's repo, the
+  Review's branch) truncates first: `min-w-0 flex-[1_1_4rem] truncate`, so it keeps at least 64px and gives the
+  rest to the controls. Review keeps its two actions together (one `ml-auto` group). The PR stack's KPI line wraps
+  between items, never inside one. **Baselines:** text in a controls row shares one baseline (within 0.5px). The
+  PR stack's KPI line aligns by baseline (`items-baseline`), the board's repo label and counts sit in one `items-baseline` group (`min-w-min`, so the counts never clip), and Review's monospace subject takes `pt-0.5`, since
+  a centred 11px monospace label sits 1px higher than the sans text beside it. Toolbars inside the views wrap the same way (the board's filter bar, the PR stack's filter bar,
+  Review's evidence head). The board's columns keep scrolling sideways, but a column is at most 80% of the board's
+  width (`max-w-[80%]`), so the next column always shows at the edge as the sign that there is more.
+  **Popovers** a view anchors to a control (the board's WIP panel, the PR stack's suggestions, facet menus and
+  stale-age help) stay inside the tab: `v-keep-inside` (`lib/keep-inside.ts`) caps their width at the tab's less
+  8px on each side and moves them sideways just enough to sit 8px in from the edge. Review's narrow intent rail
+  is `max-w-full`.
+- **Per-folder state.** One folder's tabs are mounted at a time, so a view's store serves whichever folder is on
+  screen: only its latest load writes (a late answer of the folder left behind is dropped).
+- **A view comes back as it was.** A trip to another folder and back, or hiding the tab and showing it, changes
+  nothing a view shows: the board's filter text, kind chips, group, worktree scope and scroll (both axes) and a
+  half-written New card; the PR stack's filters, pan, zoom and open card; Review's line selection, folded files and
+  scroll. Each view keeps this in a small in-memory state per folder and view (`stores/view-memory.ts`), forgotten
+  when its tab closes; nothing is written to disk. What no longer exists falls back to the nearest valid place: a
+  shorter column or diff clamps its scroll, a PR graph that changed shape is fitted, a card that closed is not
+  reopened, and a diff whose head or base moved starts fresh, so a selection never lands on a wrong line.
+- **A half-written review is kept by what it reviews.** Review keeps a half-written review or bounce note by folder,
+  card or pull request, branch and base. A folder switch, a close, or a re-point and back shows it again, with no
+  question asked; sending it or Cancel drops it. A window reload loses it.
+- **Keys.** Esc no longer closes a view; a dialog, menu or filter inside it keeps its own Esc. A view's own shortcuts
+  act only while the keyboard is inside it. The shell is the tab's focus region (F6, `pane.close`).
+- **Review closes its companion.** Closing the Review tab (its close button, `pane.close`, or a door that ends the
+  review: Close card, Bounce back, promoting the companion) disposes its folder's companion. Pointing the Review at
+  another card or PR ends the companion too, since it read the previous diff. Another folder's Review keeps its own.
 
 #### Floating panels layout (T626)
 
@@ -5715,6 +5774,10 @@ collapsed) = hasHelpers && !collapsed`: it composes the existing **auto-show** (
 
 #### Takeover dismissal (shared rule — all main-pane takeovers)
 
+> **Tabs shell S-8:** the Roadmap board, the PR stack and Review left this registry: they are tabs of their folder
+> ("Views as tabs (tabs shell S-8)"). The rules below now hold for the five full-area views (System Monitor,
+> Cleanup, Usage, Scheduler, Containers). Opening a view tab closes a full-area view, so the tab is on screen.
+
 The seven main-pane takeovers (`Roadmap board`, `PR Stack Canvas`, `Usage Dashboard`,
 `System Monitor`, `Cleanup`, `Review pane`, `Scheduler`) are mutually exclusive and cover
 the transcript. Since T297/T299 they are not independently-tracked booleans a hand-kept
@@ -5812,6 +5875,9 @@ them for free by being added to the registry, not by re-implementing them:
   itself needed no changes — the fix is entirely in what `App.vue` mounts.
 
 #### TakeoverShell — shared chrome for all six takeovers
+
+> **Tabs shell S-8:** the board, the PR stack and Review no longer use `TakeoverShell`; their controls row is
+> `TabViewShell` ("Views as tabs"). The views still teleport their icon and actions, to the row their tab provides.
 
 Before this slice the six takeovers each hand-rolled their own root and header: four used
 `flex h-full w-full flex-col bg-bg`, two used `min-h-0` instead of `w-full`; four had
@@ -13067,7 +13133,9 @@ shadow-pop`, `gap-0.5`), at `top-3`, **immediately right of it** — both live i
 its width changes. Left to right: the **query field** (26px high, min-width 260px,
 `Search` 13px, placeholder 11px `--text-4`, a `/` keycap in `font-mono` 10px at the
 right), a 1px separator, then four **facet buttons** — Author, Review, Checks,
-Labels (26px, 11px/500, `--text-3`, a `ChevronDown` 11px). The field is a token
+Labels (26px, 11px/500, `--text-3`, a `ChevronDown` 11px). In a narrow group the bar
+wraps (`flex-wrap`): the query field shrinks to its 120px minimum, then the facets go
+to the next line; none is ever cut off. The field is a token
 field: every complete term is a chip (`h-[18px] rounded-[3px] border
 border-accent-line bg-accent-soft px-1.5 font-mono text-[10.5px]`, the key in
 `--accent` 500 weight, the value in `--text`, a negated term keeps its leading

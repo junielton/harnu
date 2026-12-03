@@ -99,7 +99,10 @@ function stubApi(snap: ReviewSnapshot): void {
 async function mountPane(snap: ReviewSnapshot, prNumber: number | null = 412) {
   stubApi(snap)
   useUiStore().openReview('/repos/harnu', null, prNumber)
-  const wrapper = mount(ReviewPane, { global: { plugins: [i18n] } })
+  const wrapper = mount(ReviewPane, {
+    props: { folderPath: '/repos/harnu', cardSlug: null, prNumber: prNumber },
+    global: { plugins: [i18n] }
+  })
   await flushPromises()
   return wrapper
 }
