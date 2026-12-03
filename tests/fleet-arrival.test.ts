@@ -215,6 +215,7 @@ describe('the Fleet opens once per arrival (AC-15)', () => {
     await vi.advanceTimersByTimeAsync(10_000)
     expect([...w.sessions.fleetUrgentIds].sort()).toEqual(['a1', 'a2', 'a3'])
     expect(w.ui.fleetPanelOpen).toBe(false)
+    w.sessions.removePendingApproval('r-a3') // it times out; a3 is calm again
 
     // A blip shorter than a second opens nothing.
     set('b1', { taskState: 'needs-input' })

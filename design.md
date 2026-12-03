@@ -9960,10 +9960,14 @@ text-accent-ink`) and **Deny** (bordered `border-border-2 text-text-2`) sit unde
   and also over a full-area view or a browser page. This replaces the rule that nothing opens it by
   itself (inherited from the Fleet rail, which was never to reopen by watching a count): the operator
   decided on 2026-12-02 that a session that stopped matters more than anything else on screen (R-11).
-  It never opens for the sessions already urgent at startup (they colour the icon only; the first load
-  and 10 s after it are a baseline), for a blip under 1 s, or twice for one urgency: a session that
-  turns urgent again within 5 minutes of its last urgency is the same one, unless the operator saw it
-  calm in between (visible in a focused window), which ends that urgency. Opening by itself never
+  It never opens for an urgency that was already there when Harnu started (it colours the icon only):
+  what the first load finds, and any state restored later with its old age (a request held since
+  before the start), unless a live input (a hook, a new request) began it after the start. There is no
+  quiet window: a session that first stops a second after the load opens it. It never opens for a blip
+  under 1 s, or twice for one urgency: the same request, failure or silence coming back within 5
+  minutes with nothing new is the same one. An answer (Allow or Deny from anywhere, or the session
+  moving on) ends it, and so does seeing the session calm (visible in a focused window): the next
+  request, failure or silence opens the panel again, however soon. Opening by itself never
   takes the focus. Its `x`, the icon, Esc while the focus is inside it (the filter first), a click on a
   card or row and a click on a browser page it covers close it; a click elsewhere does not. Closed, it
   stays closed until another urgency arrives; one that opened by itself also closes when nothing urgent

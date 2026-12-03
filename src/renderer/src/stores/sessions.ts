@@ -13,7 +13,8 @@ import type {
   FleetChangedEvent,
   TrackedRepoWire,
   TrackedWorktreeWire,
-  WorktreesChangedEvent
+  WorktreesChangedEvent,
+  PendingApprovalWire
 } from '../../../preload'
 import {
   classifyFolder,
@@ -82,7 +83,12 @@ import { isForkSyntheticLike, sessionTitle } from '../lib/session-label'
 import { injectionLedger } from './injection-ledger'
 import { createNavHistory } from '../lib/nav-history'
 import { createKeyedComputeds } from '../lib/keyed-computeds'
-import { classifyFleetListState, type FleetEntry, type FleetListState } from '../lib/fleet-list'
+import {
+  classifyFleetListState,
+  FLEET_URGENT_STATES,
+  type FleetEntry,
+  type FleetListState
+} from '../lib/fleet-list'
 import {
   claimedAway,
   claimFor,
@@ -115,7 +121,7 @@ import { useMissionsStore } from './missions'
 import { useRoadmapStore } from './roadmap'
 import { speech } from '../lib/speech'
 import { hostViews, quietSessions, visibleSessions } from '../lib/visible-sessions'
-import { urgentFleetIds } from '../lib/fleet-arrival'
+import { urgentFleetIds, type FleetUrgency } from '../lib/fleet-arrival'
 import { playNotificationSound } from '../lib/notification-sound'
 import {
   renderVoicePhrase,
@@ -1163,15 +1169,40 @@ export const useSessionsStore = defineStore('sessions', () => {
     pendingApprovals,
     pendingApprovalList,
     pendingApprovalCount,
-    addPendingApproval,
-    removePendingApproval,
-    removeApprovalsForSession,
-    resolveApproval
+    addPendingApproval: queueAddApproval,
+    removePendingApproval: queueRemoveApproval,
+    removeApprovalsForSession: queueRemoveSessionApprovals,
+    resolveApproval: queueResolveApproval
   } = useApprovalQueue({
     folderAliasOf,
     findSessionById,
     allSessions: () => allSessions.value
   })
+
+  // Tabs shell S-4: every way a held request comes or goes also marks the session's urgency episode
+  // (`markUrgencyEntered` / `markUrgencyAnswered`), so the Fleet arrival can tell a new request from the
+  // one it already announced, and a request held since before the start from one that just arrived.
+  function addPendingApproval(wire: PendingApprovalWire): void {
+    if (pendingApprovals.value.has(wire.requestId)) return queueAddApproval(wire)
+    const before = isFleetUrgent(wire.sessionId)
+    queueAddApproval(wire)
+    markUrgencyEntered(wire.sessionId, wire.createdAtMs, before)
+  }
+  function removePendingApproval(requestId: string): void {
+    const held = pendingApprovals.value.get(requestId)
+    queueRemoveApproval(requestId)
+    if (held) markUrgencyAnswered(held.sessionId)
+  }
+  function removeApprovalsForSession(sessionId: string): void {
+    const had = [...pendingApprovals.value.values()].some((w) => w.sessionId === sessionId)
+    queueRemoveSessionApprovals(sessionId)
+    if (had) markUrgencyAnswered(sessionId)
+  }
+  function resolveApproval(requestId: string, decision: 'allow' | 'deny'): Promise<void> {
+    const held = pendingApprovals.value.get(requestId)
+    if (held) markUrgencyAnswered(held.sessionId)
+    return queueResolveApproval(requestId, decision)
+  }
 
   // ---- Parked MCP confirms (T44 S4c) ----
   // The async sibling of the hook approval queue: agent-action confirms that
@@ -2075,9 +2106,12 @@ export const useSessionsStore = defineStore('sessions', () => {
     taskState: TaskState | null,
     updatedAt?: number
   ): void {
+    const prev = registryStates.value.get(sessionId) ?? null
+    const before = isFleetUrgent(sessionId)
     if (taskState === null) registryStates.value.delete(sessionId)
     else registryStates.value.set(sessionId, taskState)
     bumpLastEvent(sessionId, updatedAt ?? Date.now())
+    markUrgencyEdge(sessionId, prev, taskState, updatedAt ?? Date.now(), before)
   }
 
   /**
@@ -2973,6 +3007,77 @@ export const useSessionsStore = defineStore('sessions', () => {
 
   /** The urgent sessions of the Fleet (needs input, errored, stuck), unfiltered: the arrival reads it. */
   const fleetUrgentIds = computed<Set<string>>(() => urgentFleetIds(fleetEntries.value))
+
+  /**
+   * Tabs shell S-4: what tells one urgency of a session from the next, and a restored one from a live one.
+   * An episode begins when a live input makes the session urgent (a hook, the session registry, a held
+   * request, a terminal exit) while it was not, or after it was answered; an answer (Allow or Deny from
+   * anywhere, or a live input that moves it on) ends it. Restored state (a reload, a rehydrated request
+   * with its old age) never begins one by itself. Not reactive on purpose for the guards that read it
+   * before a mutation; `fleetUrgency` reads it reactively.
+   */
+  const urgencyMarks = shallowReactive(new Map<string, { episodeAt: number; answered: boolean }>())
+  const URGENT_TASK_STATES: ReadonlySet<TaskState> = new Set(['needs-input', 'failed'])
+
+  /** The session is urgent in the Fleet right now (needs input, errored or stuck). */
+  function isFleetUrgent(sessionId: string): boolean {
+    const e = fleetEntryOf.get(sessionId)
+    return !!e && FLEET_URGENT_STATES.has(e.state)
+  }
+
+  /** A live input made the session urgent at `at` (epoch ms); `before` = it was urgent just before. */
+  function markUrgencyEntered(sessionId: string, at: number, before: boolean): void {
+    const m = urgencyMarks.get(sessionId)
+    if (before && m && !m.answered) return // the same request, still unanswered
+    urgencyMarks.set(sessionId, { episodeAt: at, answered: false })
+  }
+
+  /** The operator answered, or a live input moved the session on: the next urgency is a new one. */
+  function markUrgencyAnswered(sessionId: string): void {
+    const m = urgencyMarks.get(sessionId)
+    if (m?.answered) return
+    urgencyMarks.set(sessionId, { episodeAt: m?.episodeAt ?? -Infinity, answered: true })
+  }
+
+  /** One live task-state edge (`prev` → `next`) at `at`, judged before the mutation (`before`). */
+  function markUrgencyEdge(
+    sessionId: string,
+    prev: TaskState | null,
+    next: TaskState | null,
+    at: number,
+    before: boolean
+  ): void {
+    if (prev === next) return
+    if (prev !== null && URGENT_TASK_STATES.has(prev)) markUrgencyAnswered(sessionId)
+    if (next !== null && URGENT_TASK_STATES.has(next)) {
+      markUrgencyEntered(sessionId, at, before && !URGENT_TASK_STATES.has(prev as TaskState))
+    }
+  }
+
+  /**
+   * Each urgent session's episode for the Fleet arrival (`lib/fleet-arrival.ts`): a key that changes only
+   * with a new request, a new failure or a new silence, and when the episode began (`null`: no live input
+   * dates it, as for a stuck verdict or restored state).
+   */
+  const fleetUrgency = computed<Map<string, FleetUrgency>>(() => {
+    const out = new Map<string, FleetUrgency>()
+    for (const e of fleetEntries.value) {
+      if (!FLEET_URGENT_STATES.has(e.state)) continue
+      if (e.state === 'stuck') {
+        const modified = Date.parse(sessionById(e.sessionId)?.modified ?? '')
+        const lastSign = Math.max(
+          Number.isFinite(modified) ? modified : -Infinity,
+          lastEventMs.value.get(e.sessionId) ?? -Infinity
+        )
+        out.set(e.sessionId, { key: `stuck#${lastSign}`, beganAt: null })
+        continue
+      }
+      const m = urgencyMarks.get(e.sessionId)
+      const began = m && Number.isFinite(m.episodeAt) ? m.episodeAt : null
+      out.set(e.sessionId, { key: `${e.state}#${began ?? '-'}`, beganAt: began })
+    }
+    return out
+  })
 
   /**
    * When each listed session entered its current Fleet state, for the age a card and a row show.
@@ -4894,7 +4999,9 @@ export const useSessionsStore = defineStore('sessions', () => {
     // set a task-state dot or fire a "task completed/failed" OS notification.
     if (s.isShellTerminal) return
     const prev: TaskState = s.taskState ?? 'idle'
+    const before = isFleetUrgent(sessionId)
     s.taskState = next
+    markUrgencyEdge(sessionId, prev, next, Date.now(), before)
     // Left needs-input by another path (terminal answer, Stop, …) → drop its
     // parked approvals so the inbox doesn't show a row Claude already moved past.
     if (next !== 'needs-input') removeApprovalsForSession(sessionId)
@@ -4928,11 +5035,14 @@ export const useSessionsStore = defineStore('sessions', () => {
     const s = findSessionById(sessionId)
     if (!s || !s.isShellTerminal) return
     const prev: TaskState = s.taskState ?? 'idle'
+    const before = isFleetUrgent(sessionId)
     if (next === null) {
       s.taskState = undefined
+      markUrgencyEdge(sessionId, prev, null, Date.now(), before)
       return
     }
     s.taskState = next
+    markUrgencyEdge(sessionId, prev, next, Date.now(), before)
     maybeNotify(s, prev, next)
   }
 
@@ -6765,6 +6875,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     attentionSessions,
     fleetEntries,
     fleetUrgentIds,
+    fleetUrgency,
     fleetStateSince,
     triageQueue,
     dismissedFolders,
