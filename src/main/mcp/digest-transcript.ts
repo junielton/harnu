@@ -16,7 +16,13 @@
  * here looks for keywords, so it works the same in any language.
  */
 
-import { sanitizeQuoted } from './secret-patterns'
+import {
+  keyBlockEnd,
+  leavesKeyBlockOpen,
+  redactSecrets,
+  sanitizeQuoted,
+  stripControlChars
+} from './secret-patterns'
 
 export interface TranscriptFacts {
   userTurns: number
@@ -35,6 +41,11 @@ export interface TranscriptFacts {
   lastAssistantId: string | null
   /** The last {@link TAIL_MAX} code points of its uncut text. */
   lastAssistantTail: string
+  /**
+   * Set while the last assistant message, read so far, ends inside a private-key block with no END
+   * line: its next part is dropped up to that END line (delta 1, D-3). Absent otherwise.
+   */
+  openKeyBlock?: true
   /** Git and ask calls with no result yet. */
   pending: { id: string; kind: 'git' | 'ask'; startMs: number | null }[]
 }
@@ -213,15 +224,29 @@ function foldAssistant(f: TranscriptFacts, entry: Obj, ms: number | null, blocks
   if (sidechain) return
   const texts = blocks.filter((b) => b.type === 'text')
   if (texts.length === 0) return
-  // Sanitized before any cut (S-1b): a token the head cut or the tail cut would split is already
-  // a `[redacted:<kind>]` marker, and control characters never reach the digest.
-  const text = sanitizeQuoted(
-    texts.map((b) => (typeof b.text === 'string' ? b.text : '')).join('\n\n')
-  )
   const message = entry.message
   const rawId = isObj(message) ? message.id : undefined
   const id = typeof rawId === 'string' && rawId ? rawId : null
-  if (id !== null && id === f.lastAssistantId) {
+  const continues = id !== null && id === f.lastAssistantId
+  let part = stripControlChars(
+    texts.map((b) => (typeof b.text === 'string' ? b.text : '')).join('\n\n')
+  )
+  // A private-key block the previous part of this message left open goes on here up to its END
+  // line, so that part is dropped: the previous part already ends in its marker (delta 1, D-3).
+  if (continues && f.openKeyBlock === true) {
+    const end = keyBlockEnd(part)
+    part = end === -1 ? '' : part.slice(end)
+  }
+  if (leavesKeyBlockOpen(part) || (continues && f.openKeyBlock === true && part === '')) {
+    f.openKeyBlock = true
+  } else {
+    delete f.openKeyBlock
+  }
+  if (continues && part === '') return
+  // Redacted before any cut (S-1b): a token the head cut or the tail cut would split is already
+  // a `[redacted:<kind>]` marker, and control characters never reach the digest.
+  const text = redactSecrets(part).text
+  if (continues) {
     // The same message continues: the head (and so the cut text) only changes while it is short.
     const prevTail = f.lastAssistantTail
     if (Array.from(prevTail).length <= LAST_TEXT_MAX) {
