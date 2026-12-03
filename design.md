@@ -2436,7 +2436,9 @@ own under Floating panels).
   open. Hover `--surface-2`. **Folded by default**: label, count and age are the whole signal.
   The age reads as the Your move clock (`11m`, `1h 02m`); an item starts when the approval or
   confirm was parked, the card was filed, or the forgotten session last wrote. A section that
-  empties folds again, so it never comes back already open.
+  empties folds again, so it never comes back already open. **Enter** and **Space** press the head
+  and nothing else: they never also reach the sidebar tree's keyboard cursor. Any other key and every
+  chord still reach the app.
 - **A section with nothing in it is not rendered at all.**
 - **Open body:** content-sized, at most `min(380px, 45vh)`, scrolls inside; the head stays put. The
   folder list keeps at least `min(160px, 40vh)`.
@@ -2573,7 +2575,8 @@ the folder the sidebar is focused on (R-3).
   **without closing any other**; a second click closes it. A session row clicked again closes the
   session. When the panel holds a single session, it starts open.
 - **Open session**: one `--surface` block with `--border` hairlines above and below **painted**
-  (`box-shadow`, never laid out); the name line is sticky at the top of the scroller. The card
+  (`box-shadow`, never laid out), stacked above its neighbours' sticky name lines so neither line is
+  covered; the name line is sticky at the top of the scroller. The card
   body has no box of its own: `padding: 2px 12px 10px`, `gap 8px`; the `context` (12px, `--text-2`),
   then one meta line `Decide · Blocks: the retry worker` (11.5px `--text-3`; the kind moves here
   from the old badge), then the buttons, then the two exits. The other cards sit under a 1px

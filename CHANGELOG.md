@@ -10,6 +10,13 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-03
+
+### Fixed
+
+- Pressing Enter or Space on the head of **Needs you** or **Return here** now only opens or folds
+  that section; it no longer also opens or folds the folder under the sidebar's keyboard cursor.
+
 ## 2026-12-02
 
 ### Changed
@@ -21,8 +28,9 @@ All notable changes to Harnu are recorded here, newest first. Format follows
   open in place. While the section is open its order holds, and a card you deal with stays where it
   is, dimmed, until the pointer and the focus leave, so nothing jumps under your pointer. A card that
   arrives for a session you have open is counted at once and shows up when the pointer and the
-  focus leave. The keyboard walks it as one stop with the arrow keys, **Show … more** included, and
-  those keys no longer also move the sidebar's cursor. Modes Off and Observe are unchanged.
+  focus leave. An open session has a thin line above and below it. The keyboard walks it as one stop
+  with the arrow keys, **Show … more** included, and those keys no longer also move the sidebar's
+  cursor. Modes Off and Observe are unchanged.
 
 ## 2026-11-25
 
