@@ -4981,8 +4981,13 @@ export const useSessionsStore = defineStore('sessions', () => {
         curByPath.set(nf.path, nf)
         continue
       }
-      const have = new Set(ex.sessions.map((x) => x.sessionId))
-      const fresh = nf.sessions.filter((x) => !have.has(x.sessionId))
+      const have = new Map(ex.sessions.map((x) => [x.sessionId, x]))
+      const fresh: Session[] = []
+      for (const ns of nf.sessions) {
+        const cur = have.get(ns.sessionId)
+        if (!cur) fresh.push(ns)
+        else if (cur !== ns) upgradeShownSession(cur, ns)
+      }
       if (fresh.length > 0) ex.sessions.push(...fresh)
       // A chunk that carries sessions is disk truth for the folder's scalars; one that does not (a pinned
       // placeholder) must not blank what an earlier chunk brought in.
@@ -4995,6 +5000,30 @@ export const useSessionsStore = defineStore('sessions', () => {
       }
     }
     if (added.length > 0) folders.value.push(...added)
+  }
+
+  /**
+   * A later chunk re-sends a session already shown (fast-cold-boot S-3: the short first chunk's head rows,
+   * then the same slugs fully scraped). Its disk fields are written onto the shown row in place, so the row
+   * keeps its place and identity, and the runtime overlays and renderer-only keys (never on a disk row) stay.
+   * A head row never overwrites a fully scraped one.
+   */
+  function upgradeShownSession(cur: Session, ns: Session): void {
+    const curRec = cur as unknown as Record<string, unknown>
+    const nsRec = ns as unknown as Record<string, unknown>
+    if (nsRec.derivation === 'head' && curRec.derivation !== 'head') return
+    for (const key of Object.keys(nsRec)) {
+      // BUG-198 G2, as in `reconcileSessions`: disk never downgrades a row born synthetic in this run.
+      if (
+        key === 'resumable' &&
+        curRec[key] === true &&
+        nsRec[key] === false &&
+        bornSyntheticIds.has(ns.sessionId)
+      )
+        continue
+      if (curRec[key] !== nsRec[key]) curRec[key] = nsRec[key]
+    }
+    if (curRec.derivation === 'head' && !('derivation' in nsRec)) delete curRec.derivation
   }
 
   /**
