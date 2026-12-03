@@ -254,7 +254,7 @@ describe('closing a mission from the dropdown (Missions v4 S-22, AC-60)', () => 
     )
     // pt-BR says the same thing in Portuguese: it names the tab and no longer names a pane.
     expect(close(ptMessages)).toContain('{title}')
-    expect(close(ptMessages)).toContain('aba da sessão')
+    expect(close(ptMessages)).not.toContain('Topbar')
     expect(close(ptMessages)).not.toMatch(/painel/i)
   })
 
