@@ -595,3 +595,115 @@ export function repairLayout(raw: unknown): TabLayout {
   }
   return layout
 }
+
+/* ---- Import of the old side panes ----------------------------------------------------------------- */
+
+const str = (v: unknown): string | undefined =>
+  typeof v === 'string' && v !== '' && v.length <= MAX_TARGET_CHARS ? v : undefined
+
+/** One persisted helper pane (`helpers.json`, `HelperPane`) as a tab, or `null` for a kind that is not one. */
+function tabFromPane(raw: unknown): Tab | null {
+  if (!isRecord(raw) || !isId(raw.id)) return null
+  const id = raw.id
+  const payload = isRecord(raw.payload)
+    ? (JSON.parse(JSON.stringify(raw.payload)) as Record<string, unknown>)
+    : undefined
+  const withTarget = (kind: TabKind, target: string | undefined): Tab | null =>
+    target === undefined ? null : { id, kind, target }
+  switch (raw.type) {
+    case 'shell':
+      return { id, kind: 'terminal' }
+    case 'claude':
+      return withTarget('session', str(raw.sessionId))
+    case 'markdown':
+      return withTarget('file', str(raw.filePath))
+    case 'canvas':
+      return withTarget('canvas', str(raw.filePath))
+    case 'memory':
+      return withTarget('memory', str(raw.folder))
+    case 'explorer':
+      return withTarget('explorer', str(raw.root))
+    case 'walks':
+      return { id, kind: 'walks' }
+    case 'walk': {
+      const tab: Tab = { id, kind: 'walk' }
+      const walkId = str(payload?.walkId)
+      if (walkId !== undefined) tab.target = walkId
+      if (payload) tab.payload = payload
+      return tab
+    }
+    case 'browser': {
+      const tab: Tab = { id, kind: 'browser' }
+      if (payload) tab.payload = payload
+      if (payload?.openedBy === 'agent' || payload?.openedBy === 'operator') {
+        tab.openedBy = payload.openedBy
+      }
+      return tab
+    }
+    default:
+      // `claude-fork-pending`, `review-companion` and retired kinds were never restored as panes.
+      return null
+  }
+}
+
+/**
+ * The side panes of a folder, as `helpers.json` holds them (`WorktreeHelperState`), become the tabs of a new group on
+ * the right of the whole layout, once (spec "Saved layout"). Pane ids are kept (they are the PTY and browser ids), the
+ * stack's `splitRatio` (0.4..0.8) becomes the left share, and the first pane is the tab the group shows. A target that
+ * already has a tab is not added again. The active group does not change. The result is marked `importedHelpers`, and
+ * a layout already marked comes back as it is, so a pane closed after the import never returns.
+ */
+export function importHelperPanes(layout: TabLayout, helperState: unknown): TabLayout {
+  if (layout.importedHelpers) return layout
+  const l = clone(layout)
+  l.importedHelpers = true
+  const state = isRecord(helperState) ? helperState : {}
+  const imported: Tab[] = []
+  const taken = (x: string): boolean => x in l.tabs || imported.some((t) => t.id === x)
+  const keys = new Set(
+    Object.values(l.tabs)
+      .map(targetKey)
+      .filter((k): k is string => k !== null)
+  )
+  for (const raw of Array.isArray(state.panes) ? state.panes : []) {
+    const tab = tabFromPane(raw)
+    if (!tab) continue
+    const key = targetKey(tab)
+    if (key !== null) {
+      if (keys.has(key)) continue
+      keys.add(key)
+    }
+    if (taken(tab.id)) tab.id = mint('t', taken)
+    imported.push(tab)
+  }
+  if (imported.length === 0) return l
+
+  for (const tab of imported) l.tabs[tab.id] = tab
+  const groupId = mint('g', (x) => x in l.groups)
+  const group: TabGroup = {
+    id: groupId,
+    tabOrder: imported.map((t) => t.id),
+    activeTabId: null,
+    recentTabIds: []
+  }
+  touch(group, imported[0]!.id)
+  l.groups[groupId] = group
+  // A main area with nothing open keeps its empty group: the next session opens there, left of the old panes.
+  for (const id of leaves(l.root)) {
+    if (l.groups[id]!.tabOrder.length === 0) l.groups[id]!.openedEmpty = true
+  }
+  const ratio = state.splitRatio
+  const takenSplits = new Set(splitIds(l.root))
+  l.root = {
+    type: 'split',
+    id: mint('s', (x) => takenSplits.has(x)),
+    direction: 'row',
+    ratio:
+      typeof ratio === 'number' && Number.isFinite(ratio) && ratio >= 0.4 && ratio <= 0.8
+        ? ratio
+        : DEFAULT_RATIO,
+    first: l.root,
+    second: { type: 'group', groupId }
+  }
+  return l
+}
