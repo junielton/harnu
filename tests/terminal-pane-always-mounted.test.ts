@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import App from '../src/renderer/src/App.vue'
 import { useSessionsStore } from '../src/renderer/src/stores/sessions'
@@ -50,7 +50,10 @@ function mockApi(): void {
     shellOpenExternal: vi.fn(),
     updaterInstallAndRestart: vi.fn(),
     onShortcut: on(),
-    helpersGet: vi.fn().mockResolvedValue(null)
+    helpersGet: vi.fn().mockResolvedValue(null),
+    // Tabs shell S-5: the folder's tab layout, read before the selection opens its tab.
+    tabLayoutsGet: vi.fn().mockResolvedValue(null),
+    tabLayoutsSet: vi.fn()
   }
 }
 
@@ -164,7 +167,7 @@ describe('BUG-103: TerminalPane renders unconditionally regardless of the active
       const wrapper = mountApp()
 
       open(ui)
-      await wrapper.vm.$nextTick()
+      await flushPromises()
 
       const host = terminalHost(wrapper)
       expect(host.exists()).toBe(true)
@@ -182,7 +185,7 @@ describe('BUG-103: TerminalPane renders unconditionally regardless of the active
       const wrapper = mountApp()
 
       open(ui)
-      await wrapper.vm.$nextTick()
+      await flushPromises()
 
       const host = terminalHost(wrapper)
       expect(host.exists()).toBe(true)
@@ -195,7 +198,7 @@ describe('BUG-103: TerminalPane renders unconditionally regardless of the active
     seedFolder(store)
     store.select('s1')
     const wrapper = mountApp()
-    await wrapper.vm.$nextTick()
+    await flushPromises()
 
     const host = terminalHost(wrapper)
     expect(host.exists()).toBe(true)
@@ -209,7 +212,7 @@ describe('BUG-103: TerminalPane renders unconditionally regardless of the active
     const wrapper = mountApp()
 
     store.selectFolder('/repo/alpha')
-    await wrapper.vm.$nextTick()
+    await flushPromises()
 
     const host = terminalHost(wrapper)
     expect(host.exists()).toBe(true)
@@ -218,7 +221,7 @@ describe('BUG-103: TerminalPane renders unconditionally regardless of the active
 
   it('TerminalPane is mounted (hidden) even during Onboarding, with zero folders', async () => {
     const wrapper = mountApp()
-    await wrapper.vm.$nextTick()
+    await flushPromises()
 
     const host = terminalHost(wrapper)
     expect(host.exists()).toBe(true)
@@ -239,7 +242,7 @@ describe('BUG-103: TerminalPane renders unconditionally regardless of the active
     const wrapper = mountApp()
 
     ui.openCleanup()
-    await wrapper.vm.$nextTick()
+    await flushPromises()
     expect(store.selectedId).toBeNull()
 
     store.insertAgentSession({
@@ -247,7 +250,7 @@ describe('BUG-103: TerminalPane renders unconditionally regardless of the active
       correlationId: 'corr-1',
       folderPath: '/repo/alpha'
     })
-    await wrapper.vm.$nextTick()
+    await flushPromises()
 
     // T78: idle selection is grabbed so the queue has a mounted consumer.
     expect(store.selectedId).toBe('synthetic-agent-1')
@@ -273,14 +276,14 @@ describe('BUG-103: TerminalPane renders unconditionally regardless of the active
     const wrapper = mountApp()
 
     ui.openRoadmap('/repo/alpha', 'alpha')
-    await wrapper.vm.$nextTick()
+    await flushPromises()
 
     store.insertAgentSession({
       syntheticId: 'synthetic-agent-2',
       correlationId: 'corr-2',
       folderPath: '/repo/alpha'
     })
-    await wrapper.vm.$nextTick()
+    await flushPromises()
 
     expect(store.selectedId).toBe('s1')
     expect(ui.anyTakeoverOpen).toBe(true)
@@ -314,14 +317,14 @@ describe('BUG-103: TerminalPane renders unconditionally regardless of the active
         }
       }
     })
-    await wrapper.vm.$nextTick()
+    await flushPromises()
 
     const textarea = wrapper.find('.xterm-helper-textarea')
     ;(textarea.element as HTMLTextAreaElement).focus()
     expect(document.activeElement).toBe(textarea.element)
 
     ui.openCleanup()
-    await wrapper.vm.$nextTick()
+    await flushPromises()
 
     expect(document.activeElement).not.toBe(textarea.element)
     wrapper.unmount()
@@ -352,7 +355,7 @@ describe('BUG-103: TerminalPane renders unconditionally regardless of the active
       expect(isInert(terminalHost(wrapper))).toBe(false)
 
       open(ui)
-      await wrapper.vm.$nextTick()
+      await flushPromises()
 
       expect(isInert(terminalHost(wrapper))).toBe(true)
     }
@@ -366,13 +369,13 @@ describe('BUG-103: TerminalPane renders unconditionally regardless of the active
     const wrapper = mountApp()
 
     ui.openCleanup()
-    await wrapper.vm.$nextTick()
+    await flushPromises()
     let host = terminalHost(wrapper)
     expect(isHidden(host)).toBe(true)
     expect(isInert(host)).toBe(true)
 
     ui.closeAllTakeovers()
-    await wrapper.vm.$nextTick()
+    await flushPromises()
 
     // Same host element throughout — App.vue never re-mounts TerminalPane to
     // cover/uncover it, only this wrapper's `:inert`/visibility attributes

@@ -11,7 +11,7 @@
  *
  * `selectedId` keeps its meaning: the session tab focused last in the folder on screen.
  */
-import { effectScope, watch } from 'vue'
+import { effectScope, watch, type EffectScope } from 'vue'
 import { useSessionsStore } from '../stores/sessions'
 import { useTabsStore } from '../stores/tabs'
 import {
@@ -78,14 +78,19 @@ async function syncFromSelection(id: string | null, folderPath: string | null): 
   if (shown) sessions.selectShown(shown)
 }
 
-let installed = false
+let installed: { store: object; scope: EffectScope } | null = null
 
-/** Wire the selection to the layouts, once; the watcher outlives the component that installs it. */
+/**
+ * Wire the selection to the layouts, once per sessions store; the watcher outlives the component that installs it.
+ * A new store (a fresh Pinia: a test, a hot reload) replaces the old wiring.
+ */
 export function installTabSync(): void {
-  if (installed) return
-  installed = true
   const sessions = useSessionsStore()
-  effectScope(true).run(() => {
+  if (installed?.store === sessions) return
+  installed?.scope.stop()
+  const scope = effectScope(true)
+  installed = { store: sessions, scope }
+  scope.run(() => {
     watch(
       () => [sessions.selectedId, sessions.selectedFolderPath] as const,
       ([id, folderPath]) => void syncFromSelection(id, folderPath),

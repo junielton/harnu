@@ -6,13 +6,7 @@ import { useAgentTerminalsStore } from './agent-terminals'
 import { i18n } from '../i18n'
 import { paneRegistry } from '../lib/pane-registry'
 import type { PaneRingState } from '../lib/pane-ring'
-import { persistedRef } from './persisted'
-import {
-  SPLIT_RATIO_DEFAULT,
-  SPLIT_RATIO_MIN,
-  clampSplitRatio,
-  type SplitOrientation
-} from '../lib/split-orientation'
+import { SPLIT_RATIO_DEFAULT, clampSplitRatio } from '../lib/split-orientation'
 import { displayAlias } from '../components/folder-alias'
 import {
   createPaneAlertQueue,
@@ -43,13 +37,6 @@ export function applyExpandToRing(state: PaneRingState, expandedId: string | nul
 
 /** Content/helper-stack split a worktree starts with, and the one the divider's double-click resets to. */
 export const HELPER_SPLIT_RATIO_DEFAULT = SPLIT_RATIO_DEFAULT
-
-/**
- * T627: the stacked layout's own session-area share, per worktree. The side-by-side
- * ratio lives in each worktree's `helpers.json` state (`splitRatio`); the stacked one
- * is kept here, in `localStorage`, so switching orientation never overwrites the other.
- */
-const STACKED_RATIOS_KEY = 'om2tab.stackedSplitRatios'
 
 /** Passed by the agent-dispatch shim (`command-dispatch.ts`) only — never by a
  * human call site. Drives the unseen-panes badge + coalesced OS alert
@@ -479,29 +466,6 @@ export const useHelpersStore = defineStore('helpers', () => {
     return stateForCurrentWorktree.value?.splitRatio ?? HELPER_SPLIT_RATIO_DEFAULT
   })
 
-  // T627: stacked ratios by worktree path. An absent or junk entry falls back to the default.
-  const stackedRatios = persistedRef<Record<string, number>>(
-    STACKED_RATIOS_KEY,
-    {},
-    {
-      validate: (v) => typeof v === 'object' && v !== null && !Array.isArray(v)
-    }
-  )
-
-  /** The session area's share for one worktree in one orientation (each has its own). */
-  function splitRatioFor(worktreePath: string, orientation: SplitOrientation): number {
-    if (orientation === 'stacked') {
-      const v = stackedRatios.value[worktreePath]
-      return typeof v === 'number' ? clampSplitRatio(v) : HELPER_SPLIT_RATIO_DEFAULT
-    }
-    return byWorktree.value.get(worktreePath)?.splitRatio ?? HELPER_SPLIT_RATIO_DEFAULT
-  }
-
-  const stackedSplitRatioForCurrentWorktree = computed<number>(() => {
-    const p = currentWorktreePath.value
-    return p ? splitRatioFor(p, 'stacked') : HELPER_SPLIT_RATIO_DEFAULT
-  })
-
   /** Maximized pane id (if any) for the currently selected worktree. */
   const maximizedPaneIdForCurrentWorktree = computed<string | null>(() => {
     const p = currentWorktreePath.value
@@ -610,62 +574,6 @@ export const useHelpersStore = defineStore('helpers', () => {
     },
     { flush: 'sync' }
   )
-
-  /**
-   * T790: per-worktree "the session area is tucked away". Ephemeral like {@link maximizedByWorktree}:
-   * never part of the persisted shape, so it cannot reach `helpers.json`, and a restart starts with the
-   * session shown. Unlike the expanded view it is kept when the operator leaves the worktree and comes
-   * back (it is that worktree's own layout), but it is never read for any other worktree.
-   */
-  const tuckedByWorktree = ref<Set<string>>(new Set())
-
-  /** Whether `worktreePath`'s session area is tucked away. */
-  function sessionTucked(worktreePath: string): boolean {
-    return tuckedByWorktree.value.has(worktreePath)
-  }
-
-  /** The tucked flag for the visible worktree (`App.vue` still requires the stack to be on screen). */
-  const sessionTuckedForCurrentWorktree = computed<boolean>(() => {
-    const p = currentWorktreePath.value
-    return p ? tuckedByWorktree.value.has(p) : false
-  })
-
-  function setSessionTucked(worktreePath: string, tucked: boolean): void {
-    if (tuckedByWorktree.value.has(worktreePath) === tucked) return
-    const next = new Set(tuckedByWorktree.value)
-    if (tucked) next.add(worktreePath)
-    else next.delete(worktreePath)
-    tuckedByWorktree.value = next
-  }
-
-  /** Tuck the session away. A no-op without a helper pane: nothing would fill the freed area. */
-  function tuckSession(worktreePath: string): void {
-    if ((byWorktree.value.get(worktreePath)?.panes.length ?? 0) === 0) return
-    setSessionTucked(worktreePath, true)
-  }
-
-  /** Bring the session back at the ratio the worktree already holds. */
-  function showSession(worktreePath: string): void {
-    setSessionTucked(worktreePath, false)
-  }
-
-  /** `session.toggleTuck` (the chord and the palette entry). */
-  function toggleSessionTuck(worktreePath: string): void {
-    if (sessionTucked(worktreePath)) showSession(worktreePath)
-    else tuckSession(worktreePath)
-  }
-
-  /**
-   * The edge strip's restore: the session comes back at exactly the floor (0.4) of the orientation in
-   * force, and the helper stack adapts.
-   */
-  function restoreSessionAtFloor(
-    worktreePath: string,
-    orientation: SplitOrientation = 'side-by-side'
-  ): void {
-    setSplitRatio(worktreePath, SPLIT_RATIO_MIN, orientation)
-    showSession(worktreePath)
-  }
 
   /**
    * Bumped every time a pane is added to — or re-focused by a dedup hit in —
@@ -1585,8 +1493,6 @@ export const useHelpersStore = defineStore('helpers', () => {
     }
     // Same for the expanded view (T628): nothing would be left on screen.
     if (expandedByWorktree.value.get(worktreePath) === helperId) exitExpand(worktreePath)
-    // T790: closing the last pane brings a tucked session back — never leave an empty main area.
-    if ((byWorktree.value.get(worktreePath)?.panes.length ?? 0) === 0) showSession(worktreePath)
   }
 
   /**
@@ -1651,21 +1557,11 @@ export const useHelpersStore = defineStore('helpers', () => {
   }
 
   /**
-   * Set the session area's share of the split for ONE orientation (default
-   * side-by-side, the original contract). Clamped to the [0.4, 0.8] user contract —
-   * the helper side stays at least 20% and never grows past 60%, so the session
-   * area is always visible. The other orientation's ratio is never touched (T627).
+   * Set the session area's share of the row it shares with the helper stack. Clamped to the [0.4, 0.8] user
+   * contract — the helper side stays at least 20% and never grows past 60%, so the session area is always visible.
    */
-  function setSplitRatio(
-    worktreePath: string,
-    ratio: number,
-    orientation: SplitOrientation = 'side-by-side'
-  ): void {
+  function setSplitRatio(worktreePath: string, ratio: number): void {
     const clamped = clampSplitRatio(ratio)
-    if (orientation === 'stacked') {
-      stackedRatios.value = { ...stackedRatios.value, [worktreePath]: clamped }
-      return
-    }
     mutateWorktree(worktreePath, (s) => ({ ...s, splitRatio: clamped }))
   }
 
@@ -1717,7 +1613,6 @@ export const useHelpersStore = defineStore('helpers', () => {
       maximizedByWorktree.value = nextMax
     }
     exitExpand(worktreePath)
-    showSession(worktreePath)
   }
 
   /**
@@ -1976,8 +1871,6 @@ export const useHelpersStore = defineStore('helpers', () => {
     hasHelpersForCurrentWorktree,
     panesForCurrentWorktree,
     splitRatioForCurrentWorktree,
-    stackedSplitRatioForCurrentWorktree,
-    splitRatioFor,
     maximizedByWorktree,
     maximizedPaneId,
     maximizedPaneIdForCurrentWorktree,
@@ -1988,13 +1881,6 @@ export const useHelpersStore = defineStore('helpers', () => {
     expandedPaneIdForCurrentWorktree,
     toggleExpandPane,
     exitExpand,
-    tuckedByWorktree,
-    sessionTucked,
-    sessionTuckedForCurrentWorktree,
-    tuckSession,
-    showSession,
-    toggleSessionTuck,
-    restoreSessionAtFloor,
     unseenAgentPanes,
     unseenAgentPaneCount,
     paneRevealTick,

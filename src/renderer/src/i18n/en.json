@@ -135,8 +135,6 @@
     "split": "Split horizontal",
     "browser": "Browser",
     "moreActions": "More actions",
-    "splitLayout": "Split layout: {mode}",
-    "splitLayoutAuto": "Auto ({layout})",
     "openFolder": "Open folder",
     "openInEditor": "Open in {editor}",
     "editorGeneric": "editor",
@@ -156,27 +154,20 @@
     "review": "Review this branch",
     "walks": "Walks"
   },
+  "tabs": {
+    "list": "Tabs of this group",
+    "close": "Close tab",
+    "closeNamed": "Close {name}",
+    "missing": "Session not found",
+    "split": "Split this group (Shift: split down)",
+    "splitTooSmall": "Not enough room to split this group",
+    "splitTooSmallBody": "Each group needs at least 280 by 160 pixels. Make the window or this group larger first."
+  },
   "helperStack": {
     "label": "Helper panes",
     "paneLabel": "Helper pane",
     "hide": "Hide panel",
     "show": "Show panel"
-  },
-  "sessionTuck": {
-    "strip": "Show session {name}",
-    "needsYou": "Needs you",
-    "hint": "Click or drag to bring it back",
-    "armedHint": "Release to tuck the session away",
-    "floor": "40% · session floor",
-    "state": {
-      "working": "Working",
-      "idle": "Idle",
-      "needsInput": "Waiting for your approval",
-      "stuck": "Stuck",
-      "failed": "Failed",
-      "completed": "Finished",
-      "archived": "Archived"
-    }
   },
   "agentTerminal": {
     "connectedTo": "Connected to {session}",
@@ -1491,13 +1482,6 @@
       "eyebrow": "Appearance",
       "extensionBadge": "Installed by {name}",
       "layoutEyebrow": "Layout",
-      "splitLayout": {
-        "label": "Split layout",
-        "hint": "How the session area and the helper panes share the window. Auto stacks them when the window is taller than wide.",
-        "auto": "Auto",
-        "sideBySide": "Side by side",
-        "stacked": "Stacked"
-      },
       "floatingPanels": {
         "label": "Floating panels",
         "hint": "Shows each pane as its own rounded island on a darker background, with an even gap between them. Off keeps the classic edge-to-edge layout."
@@ -1793,8 +1777,6 @@
       "pane_expandToWindow": "Expand the focused pane to the window",
       "pane_close": "Close the focused pane",
       "terminal_toggle": "Toggle the terminal pane",
-      "layout_cycleSplitOrientation": "Cycle the split layout (auto, side by side, stacked)",
-      "session_toggleTuck": "Tuck the session away or bring it back",
       "app_reload": "Reload the window",
       "app_devtools": "Toggle DevTools",
       "app_quit": "Quit Harnu",

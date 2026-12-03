@@ -265,15 +265,14 @@ describe('T658 gap, radius and joined heads', () => {
     expect(declsFor(rules, "[data-float-divider][aria-orientation='vertical']").width).toBe(
       'var(--float-gap)'
     )
-    expect(declsFor(rules, "[data-float-divider][aria-orientation='horizontal']").height).toBe(
-      'var(--float-gap)'
-    )
+    // Tabs shell S-5: the stacked split orientation is gone, and with it the horizontal column divider (App.vue)
+    // and the helper stack's width splitter. The sidebar and the helper-stack dividers remain.
     const app = read('src/renderer/src/App.vue')
     const stack = read('src/renderer/src/components/HelperStack.vue')
-    expect(app.match(/data-float-divider/g)).toHaveLength(3)
-    expect(stack.match(/data-float-divider/g)).toHaveLength(1)
+    expect(app.match(/data-float-divider/g)).toHaveLength(2)
+    expect(stack.match(/data-float-divider/g)).toBeNull()
     // Off, the dividers keep their Tailwind hit area (the floating rules do not apply).
-    expect(app.match(/shrink-0 cursor-(col|row)-resize[^"]*"/g)?.length).toBeGreaterThanOrEqual(3)
+    expect(app.match(/shrink-0 cursor-(col|row)-resize[^"]*"/g)?.length).toBeGreaterThanOrEqual(2)
     expect(app).not.toMatch(/class="group flex w-1 shrink-0/)
   })
 

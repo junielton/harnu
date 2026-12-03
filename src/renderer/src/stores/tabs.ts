@@ -4,7 +4,7 @@
  * goes through a pure operation of that module, and each new layout is sent to main at once (main batches the disk
  * writes and flushes them at quit).
  *
- * No screen reads this store yet; the slices after S-1 draw it.
+ * The tab groups of the folder on screen draw it (S-5, `components/TabLayout.vue`).
  */
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
@@ -91,11 +91,42 @@ export const useTabsStore = defineStore('tabs', () => {
     return update(folder, (l) => importPanes(l, state)) !== before
   }
 
+  /**
+   * The group of each folder that fills the main area (spec "Maximize"), in memory only: a restart shows every group
+   * again. A group that is gone is never maximized.
+   */
+  const maximized = ref<Record<string, string>>({})
+
+  /** The maximized group of `folder`, or null. */
+  function maximizedGroupOf(folder: string): string | null {
+    const id = maximized.value[folder]
+    return id && layouts.value[folder]?.groups[id] ? id : null
+  }
+
+  /** Make `groupId` fill the main area, or bring the other groups back when it already does. */
+  function toggleMaximize(folder: string, groupId: string): void {
+    if (maximizedGroupOf(folder) === groupId) {
+      delete maximized.value[folder]
+    } else if (layouts.value[folder]?.groups[groupId]) {
+      maximized.value[folder] = groupId
+    }
+  }
+
   /** Drop a folder's layout from memory (main drops it from the file when the folder leaves Harnu). */
   function forget(folder: string): void {
     delete layouts.value[folder]
+    delete maximized.value[folder]
     pending.delete(folder)
   }
 
-  return { layouts, layoutOf, load, update, importHelperPanes, forget }
+  return {
+    layouts,
+    layoutOf,
+    load,
+    update,
+    importHelperPanes,
+    forget,
+    maximizedGroupOf,
+    toggleMaximize
+  }
 })

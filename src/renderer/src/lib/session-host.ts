@@ -940,6 +940,17 @@ export function setHostCovered(hostId: string, covered: boolean): void {
   publishView(host)
 }
 
+/**
+ * Make host `hostId` the primary one, or not (tabs shell S-5: the active tab group). Background boots open into the
+ * primary host, and a session shown there takes the keyboard.
+ */
+export function setHostPrimary(hostId: string, primary: boolean): void {
+  const host = hosts.get(hostId)
+  if (!host || host.primary === primary) return
+  host.primary = primary
+  if (primary) void drainBgBoot()
+}
+
 /** The host a terminal nobody asked for opens into: the primary one, else any. */
 function openingHost(): Host | null {
   for (const host of hosts.values()) if (host.primary) return host

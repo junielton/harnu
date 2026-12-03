@@ -68,7 +68,6 @@ const TEST_ID: Record<TopbarActionId, string> = {
   notes: 'topbar-notes',
   terminal: 'topbar-split',
   browser: 'topbar-browser',
-  'split-layout': 'topbar-split-layout',
   'panel-right': 'topbar-panel-right'
 }
 
@@ -84,7 +83,7 @@ const menuIds = (w: VueWrapper): string[] =>
 async function mountFull(): Promise<VueWrapper> {
   const wrapper = mount(Topbar, { attachTo: document.body, global: { plugins: [i18n] } })
   await flushPromises()
-  // A browser pane makes `hasHelpersForCurrentWorktree` true: the split-layout toggle and the panel toggle appear.
+  // A browser pane makes `hasHelpersForCurrentWorktree` true: the panel toggle appears.
   await wrapper.get('[data-test="topbar-browser"]').trigger('click')
   await flushPromises()
   await resizeTo(1400)
@@ -135,24 +134,21 @@ describe('topbar overflow menu', () => {
 
   it('AC-2: moves the lowest-priority actions into `…`, one at a time, as the bar narrows', async () => {
     const wrapper = await mountFull()
-    // 14 actions need 14 slots. 13 slots: one action has to leave and the `…` button takes a slot, so two go.
-    await resizeTo(widthFor(13))
+    // 13 actions need 13 slots. 12 slots: one action has to leave and the `…` button takes a slot, so two go.
+    await resizeTo(widthFor(12))
     expect(barIds(wrapper)).toEqual(
       TOPBAR_BAR_ORDER.filter((id) => id !== 'github-pulls' && id !== 'open-folder')
     )
     expect(wrapper.find('[data-test="topbar-more"]').exists()).toBe(true)
 
-    await resizeTo(widthFor(12)) // one more slot short: one more action goes, in priority order
+    await resizeTo(widthFor(11)) // one more slot short: one more action goes, in priority order
     expect(inBar(wrapper, 'editor')).toBe(false)
     expect(inBar(wrapper, 'explorer')).toBe(true)
 
     await resizeTo(widthFor(9))
     expect(barIds(wrapper)).toEqual(
       TOPBAR_BAR_ORDER.filter(
-        (id) =>
-          !['github-pulls', 'open-folder', 'editor', 'explorer', 'split-layout', 'notes'].includes(
-            id
-          )
+        (id) => !['github-pulls', 'open-folder', 'editor', 'explorer', 'notes'].includes(id)
       )
     )
     // The `…` button is the last thing in the cluster.
@@ -171,14 +167,14 @@ describe('topbar overflow menu', () => {
 
   it('AC-2: does not oscillate when the width jitters on the boundary', async () => {
     const wrapper = await mountFull()
-    await resizeTo(widthFor(13)) // two hidden
+    await resizeTo(widthFor(12)) // two hidden
     const settled = barIds(wrapper)
-    // 14 slots would show everything; coming back needs 8px to spare, so jitter below that changes nothing.
-    for (const w of [widthFor(14), widthFor(14) + 3, widthFor(14) - 2, widthFor(14) + 7]) {
+    // 13 slots would show everything; coming back needs 8px to spare, so jitter below that changes nothing.
+    for (const w of [widthFor(13), widthFor(13) + 3, widthFor(13) - 2, widthFor(13) + 7]) {
       await resizeTo(w)
       expect(barIds(wrapper)).toEqual(settled)
     }
-    await resizeTo(widthFor(14) + 8)
+    await resizeTo(widthFor(13) + 8)
     expect(barIds(wrapper)).toEqual([...TOPBAR_BAR_ORDER])
   })
 
@@ -192,14 +188,7 @@ describe('topbar overflow menu', () => {
     )
     await resizeTo(widthFor(9))
     const hidden = TOPBAR_BAR_ORDER.filter((id) => !inBar(wrapper, id))
-    expect(hidden).toEqual([
-      'open-folder',
-      'editor',
-      'github-pulls',
-      'explorer',
-      'notes',
-      'split-layout'
-    ])
+    expect(hidden).toEqual(['open-folder', 'editor', 'github-pulls', 'explorer', 'notes'])
 
     await wrapper.get('[data-test="topbar-more"]').trigger('click')
     expect(menuIds(wrapper)).toEqual(hidden)
@@ -266,7 +255,7 @@ describe('topbar overflow menu', () => {
     expect(document.activeElement).toBe(item('editor'))
     await wrapper.get('[data-test="topbar-overflow-menu"]').trigger('keydown', { key: 'ArrowUp' })
     await wrapper.get('[data-test="topbar-overflow-menu"]').trigger('keydown', { key: 'ArrowUp' })
-    expect(document.activeElement).toBe(item('split-layout')) // wraps to the last
+    expect(document.activeElement).toBe(item('notes')) // wraps to the last
     await wrapper.get('[data-test="topbar-overflow-menu"]').trigger('keydown', { key: 'Home' })
     expect(document.activeElement).toBe(item('open-folder'))
 
@@ -297,10 +286,10 @@ describe('topbar overflow menu', () => {
     folder.gitBranch = 'fix/BUG-252-topbar-overflow-with-a-very-long-name'
     const wrapper = await mountFull()
     // 200 = padding, toggle, bell, gaps and the 96px title; +11 the branch icon, +8 its gap.
-    await resizeTo(widthFor(14) + 19)
+    await resizeTo(widthFor(13) + 19)
     expect(barIds(wrapper)).toEqual([...TOPBAR_BAR_ORDER])
-    await resizeTo(widthFor(14) + 18)
-    expect(barIds(wrapper)).toHaveLength(12)
+    await resizeTo(widthFor(13) + 18)
+    expect(barIds(wrapper)).toHaveLength(11)
   })
 
   it('keeps the 42px band and the island markers with Floating panels off and on', async () => {

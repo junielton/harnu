@@ -13,6 +13,8 @@ export const MAIN_REGION = 'main'
 export interface PaneRingState {
   /** The main terminal is the foreground layer (App.vue `showTerminalForeground`). */
   mainForeground: boolean
+  /** The regions of the main area in walk order (tabs shell S-5: the tab groups); left out, the one main region. */
+  mainRegions?: readonly string[]
   /** The helper stack renders beside the current view (App.vue `showHelperStack`). */
   stackShown: boolean
   helperCollapsed: boolean
@@ -29,7 +31,7 @@ export interface PaneRingState {
  */
 export function paneRing(s: PaneRingState): string[] {
   const ring: string[] = []
-  if (s.mainForeground) ring.push(MAIN_REGION)
+  if (s.mainForeground) ring.push(...(s.mainRegions ?? [MAIN_REGION]))
   if (!s.stackShown || s.helperCollapsed) return ring
   const max = s.maximizedId && s.paneIds.includes(s.maximizedId) ? s.maximizedId : null
   if (max) ring.push(max)
@@ -59,6 +61,8 @@ export interface PaneCommandDeps {
   ring: () => string[]
   /** The focused region id (`focusedRegionId`), or null. */
   current: () => string | null
+  /** The main area's region focus falls back to (tabs shell S-5: the active group); left out, the main region. */
+  main?: () => string
   focus: (id: string) => void
   /** The region's own close. False when it has none (the main terminal). */
   close: (id: string) => boolean
@@ -122,7 +126,8 @@ export function closeFocusedPane(d: PaneCommandDeps): void {
   const ring = d.ring()
   const at = ring.indexOf(id)
   const rest = ring.filter((r) => r !== id)
-  const target = rest.length === 0 ? MAIN_REGION : rest[at < 0 ? 0 : at % rest.length]
+  const target =
+    rest.length === 0 ? (d.main?.() ?? MAIN_REGION) : rest[at < 0 ? 0 : at % rest.length]
   if (!d.close(id)) return
   d.afterRender(() => {
     if (d.panes().some((p) => p.id === id)) return
@@ -150,7 +155,8 @@ export function toggleTerminal(d: PaneCommandDeps): void {
   if (d.current() === shell.id) {
     d.setHelperCollapsed(true)
     d.afterRender(() => {
-      if (d.ring().includes(MAIN_REGION)) d.focus(MAIN_REGION)
+      const main = d.main?.() ?? MAIN_REGION
+      if (d.ring().includes(main)) d.focus(main)
       else d.blur()
     })
     return
