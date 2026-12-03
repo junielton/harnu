@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useFocusRegion } from '../composables/useTerminalFocus'
+import { forgetDraft, setDraftDirty } from '../lib/unsaved-drafts'
 import { useI18n } from 'vue-i18n'
 import { Minus, Plus, Redo2, RotateCcw, Save, Scan, Shapes, Undo2 } from 'lucide-vue-next'
 import { ObjectExt, type Cell, type Graph, type Node } from '@antv/x6'
@@ -170,6 +171,20 @@ const zoomPct = ref(100)
  * bytes identical to what is already on disk, which is harmless.
  */
 const dirty = ref(false)
+// Tabs shell S-6: the unsaved edits are unsaved work for the rest of the app too (the pane cap never recycles this
+// pane, a close from anywhere asks first, the quit guard names the file), as a markdown pane's are.
+watch(
+  [dirty, filePath],
+  ([isDirty, path]) => {
+    setDraftDirty(
+      { paneId: props.pane.id, filePath: path, worktreePath: props.worktreePath },
+      isDirty
+    )
+  },
+  { immediate: true }
+)
+// The edits live in this component: once it is gone they are gone, so nothing is left to guard.
+onBeforeUnmount(() => forgetDraft(props.pane.id))
 /** §7.3 case B: the file moved under a pane with unsaved edits. */
 const staleOnDisk = ref(false)
 const canUndo = ref(false)
