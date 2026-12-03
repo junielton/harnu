@@ -50,6 +50,7 @@ import {
 import { useSessionsStore } from '../stores/sessions'
 import { useHelpersStore } from '../stores/helpers'
 import { useUiStore } from '../stores/ui'
+import { useViewMemoryStore, type BoardMemory, type NewCardDraft } from '../stores/view-memory'
 import { STANDALONE_VIEW_HEADER, VIEW_HEADER } from '../lib/view-tab-layout'
 import { useMissionGrants } from '../composables/useMissionGrants'
 import type { FleetState } from '../stores/fleet-state'
@@ -348,6 +349,78 @@ const hideDone = ref<boolean>(DEFAULT_FILTER_STATE.hideDone)
 const worktreeScope = ref<string | null>(null)
 const localBranches = ref<string[]>([])
 
+// ---- What the board showed (tabs shell S-8, AC-30) ---------------------------
+// A trip to another folder unmounts the board while its tab stays: the filter bar, the scroll and a half-written New
+// card live in the view memory as the operator sets them, and come back when the tab is mounted again. Closing the
+// tab forgets them (`lib/tab-sync.ts`, `lib/view-tabs.ts`).
+const viewMemory = useViewMemoryStore()
+const memoryHost = props.hostFolder || props.folderPath
+const remembered = viewMemory.recall(memoryHost, 'roadmap')
+const boardMemory: BoardMemory = remembered
+  ? { ...remembered, columnScroll: { ...remembered.columnScroll } }
+  : {
+      search: '',
+      kinds: [...activeKinds.value],
+      group: groupMode.value,
+      hideDone: hideDone.value,
+      scope: null,
+      scrollX: 0,
+      columnScroll: {},
+      newCard: null
+    }
+if (remembered) {
+  searchQuery.value = remembered.search
+  activeKinds.value = [...remembered.kinds]
+  groupMode.value = remembered.group as GroupMode
+  hideDone.value = remembered.hideDone
+  worktreeScope.value = remembered.scope
+}
+function keepBoard(patch: Partial<BoardMemory>): void {
+  Object.assign(boardMemory, patch)
+  viewMemory.remember(memoryHost, 'roadmap', boardMemory)
+}
+watch(
+  [searchQuery, activeKinds, groupMode, hideDone, worktreeScope],
+  ([search, kinds, group, hide, scope]) =>
+    keepBoard({ search, kinds: [...kinds], group, hideDone: hide, scope })
+)
+
+/** The columns' scroller; its scroll and each column's are put back once the cards are drawn again. */
+const boardScroller = ref<HTMLElement | null>(null)
+let scrollToRestore: BoardMemory | null =
+  remembered && (remembered.scrollX > 0 || Object.keys(remembered.columnScroll).length > 0)
+    ? remembered
+    : null
+watch(
+  boardScroller,
+  (el) => {
+    const saved = scrollToRestore
+    if (!el || !saved) return
+    scrollToRestore = null
+    // A column that is shorter now clamps to its end: the nearest place that still exists.
+    el.scrollLeft = saved.scrollX
+    for (const column of el.querySelectorAll<HTMLElement>('[data-column-scroll]')) {
+      column.scrollTop = saved.columnScroll[column.dataset.columnScroll ?? ''] ?? 0
+    }
+  },
+  { flush: 'post' }
+)
+function onBoardScroll(e: Event): void {
+  if (e.target === e.currentTarget) keepBoard({ scrollX: (e.target as HTMLElement).scrollLeft })
+}
+function onColumnScroll(col: ColumnKey, e: Event): void {
+  keepBoard({
+    columnScroll: { ...boardMemory.columnScroll, [col]: (e.target as HTMLElement).scrollTop }
+  })
+}
+
+/** The New card the operator was writing; the dialog shows it again when opened. */
+const newCardDraft = ref<NewCardDraft | null>(remembered?.newCard ?? null)
+function keepNewCard(draft: NewCardDraft | null): void {
+  newCardDraft.value = draft
+  keepBoard({ newCard: draft })
+}
+
 async function loadLocalBranches(repoPath: string): Promise<void> {
   try {
     const refs = await window.api.worktreeBranches({ repoPath })
@@ -484,7 +557,8 @@ function stopWipRefresh(): void {
 onMounted(() => {
   if (props.folderPath) {
     void roadmap.open(props.folderPath)
-    autoScopeFor(props.folderPath)
+    // A board coming back keeps the scope it had; a fresh one scopes itself to its folder.
+    if (!remembered) autoScopeFor(props.folderPath)
     void loadLocalBranches(props.folderPath)
   }
   void refreshGrant()
@@ -1001,9 +1075,11 @@ function openCreate(): void {
 }
 function closeCreate(): void {
   creatingCard.value = false
+  keepNewCard(null)
 }
 function onCardCreated(slug: string): void {
   creatingCard.value = false
+  keepNewCard(null)
   detailSlug.value = slug
 }
 /** A linked-card chip click navigates the modal to that card (same board). */
@@ -1161,7 +1237,12 @@ async function doClose(card: RoadmapCard): Promise<void> {
   </div>
 
   <!-- Columns -->
-  <div v-else class="scrollable flex min-h-0 flex-1 gap-3 overflow-x-auto p-4">
+  <div
+    v-else
+    ref="boardScroller"
+    class="scrollable flex min-h-0 flex-1 gap-3 overflow-x-auto p-4"
+    @scroll="onBoardScroll"
+  >
     <template v-for="col in COLUMN_ORDER" :key="col">
       <!-- Done rail (T80 S2 PR2, design.md §6 "Done rail") — collapsed while Hide done is ON -->
       <button
@@ -1212,7 +1293,11 @@ async function doClose(card: RoadmapCard): Promise<void> {
         </div>
 
         <!-- Cards, bucketed per the Group segmented control -->
-        <div class="scrollable flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-2">
+        <div
+          class="scrollable flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-2"
+          :data-column-scroll="col"
+          @scroll="onColumnScroll(col, $event)"
+        >
           <template v-for="group in groupedColumns[col]" :key="group.key">
             <!-- Group-by eyebrow sub-header (epic/kind); no header for the unlabeled bucket -->
             <div v-if="group.label !== null" class="flex items-center gap-1.5 px-1 pb-1 pt-2">
@@ -1576,7 +1661,13 @@ async function doClose(card: RoadmapCard): Promise<void> {
   />
 
   <!-- Create mode (T80 S2 PR3, M14/B8) -->
-  <CardCreateModal v-if="creatingCard" @close="closeCreate" @created="onCardCreated" />
+  <CardCreateModal
+    v-if="creatingCard"
+    :draft="newCardDraft"
+    @update:draft="keepNewCard"
+    @close="closeCreate"
+    @created="onCardCreated"
+  />
 
   <!-- T300/U3: header markup rendered into the shared TakeoverShell (design.md §6
        "TakeoverShell — shared chrome") via Teleport, since a dynamically swapped
