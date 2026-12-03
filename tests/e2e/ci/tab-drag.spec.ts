@@ -37,6 +37,8 @@ const SHOP = [1].map((n) => id(8, n))
 const STORE = [1].map((n) => id(9, n))
 /** Delta 2's folder: a page closed with another page next to it. */
 const MALL = [1].map((n) => id(0xa, n))
+/** Delta 2 item 2's folder: a shortcut pressed in a page opens something to type in. */
+const PLAZA = [1].map((n) => id(0xb, n))
 
 const PROBE = 'PASTE-PROBE-7f3a'
 
@@ -80,7 +82,8 @@ function seed(): void {
     'admin-panel': ADMIN,
     'web-shop': SHOP,
     'web-store': STORE,
-    'web-mall': MALL
+    'web-mall': MALL,
+    'web-plaza': PLAZA
   }
   const projects = Object.entries(sessions).map(([name, ids]) => {
     const path = folder(name)
@@ -808,5 +811,37 @@ test.describe('tabs move by mouse (tabs shell S-11)', () => {
       xdo('type', '--delay', '30', word)
       await expect.poll(() => keysOf('/keys/stays'), { message: word }).toContain(word)
     }
+  })
+  // S-11 delta 2 item 2, with real keys: the jump palette opened by its shortcut from a page takes the keyboard, and
+  // Esc gives it back to the page.
+  test('a shortcut pressed in a page opens a palette that takes the keyboard', async () => {
+    test.setTimeout(120_000)
+    await openSession(PLAZA[0]!)
+    await openBrowser('web-plaza', '/keys/jump')
+    const group = page
+      .locator(`[data-tab-layout][data-folder="${folder('web-plaza')}"] [data-group-id]`)
+      .first()
+    const at = await bodyPoint(group, 0.5, 0.6)
+    const [sx, sy] = await screenPoint(at.x, at.y)
+    xdo('mousemove', String(sx), String(sy))
+    xdo('click', '1')
+    await page.waitForTimeout(300)
+    xdo('type', '--delay', '30', 'p0')
+    await expect.poll(() => keysOf('/keys/jump')).toContain('p0')
+
+    const palette = page.locator('[data-sidebar-jump-palette]')
+    const input = page.locator('[data-sidebar-jump-input]')
+    xdo('key', 'ctrl+shift+f')
+    await expect(palette).toHaveCount(1)
+    await page.waitForTimeout(300)
+    xdo('type', '--delay', '30', 'plaza')
+    await expect(input).toHaveValue('plaza')
+    expect(keysOf('/keys/jump')).not.toContain('plaza')
+    xdo('key', 'Escape')
+    await expect(palette).toHaveCount(0)
+    await page.waitForTimeout(300)
+    xdo('type', '--delay', '30', 'back')
+    await expect.poll(() => keysOf('/keys/jump')).toContain('back')
+    expect(keysOf('/keys/jump')).not.toContain('Escape')
   })
 })
