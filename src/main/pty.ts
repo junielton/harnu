@@ -83,6 +83,7 @@ import {
 import { harnuOwnsSession, type SpawnOrigin } from './messaging-socket'
 import {
   evaluateFleet,
+  OnScreenSessions,
   type LiveSession,
   type Trigger,
   type FleetKind,
@@ -738,8 +739,11 @@ const sessionSpawnOrigins = new Map<string, SpawnOrigin>()
  */
 const lastFocusedAt = new Map<string, number>()
 
-/** The session the operator currently has open. Never a hibernation victim. */
-let selectedSessionKey: string | null = null
+/**
+ * The sessions on screen in the renderer (tabs shell S-2), pushed over `pty:setOnScreen`.
+ * Never hibernation victims.
+ */
+const onScreen = new OnScreenSessions()
 
 const SWEEP_INTERVAL_MS = 60_000
 let sweepTimer: ReturnType<typeof setInterval> | null = null
@@ -790,7 +794,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
   /**
    * Project the live PTY table into the pure policy's input shape (T119).
    *
-   * `isSelected` comes from the tracked `selectedSessionKey` rather than a global reach —
+   * `isSelected` comes from the tracked on-screen set (`onScreen`) rather than a global reach —
    * keeping `evaluateFleet` honest about everything it depends on. Sessions with no
    * `sessionKey` (plain split-terminal shells) are omitted: they have no transcript, so
    * there is nothing to resume them from.
@@ -806,7 +810,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
         taskState: states.get(rec.sessionKey) ?? null,
         lastFocusedAt: lastFocusedAt.get(rec.sessionKey) ?? rec.startedAt,
         lastActivityAt: rec.lastActivityAt,
-        isSelected: rec.sessionKey === selectedSessionKey,
+        isSelected: onScreen.has(rec.sessionKey),
         // The Approval Inbox lives outside pty.ts. A session blocked on a confirm is
         // `needs-input` in the hook FSM, which is NOT in the immunity list — parking it
         // is safe (the confirm is re-raised on resume). Wired as `false` deliberately,
@@ -996,7 +1000,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       lastFocusedAt.delete(fromKey)
       lastFocusedAt.set(toKey, focused)
     }
-    if (selectedSessionKey === fromKey) selectedSessionKey = toKey
+    onScreen.rekey(fromKey, toKey)
     // T215: carry the ownership marker across the migration too. The renderer
     // preserves it on the session entry, but this ledger is keyed by session
     // key — leaving it behind on the dead synthetic id would make an
@@ -1023,13 +1027,18 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     if (ptyId) companionHost.notifySessionKeyChange({ kind: 'pty', ptyId })
   })
 
-  /**
-   * The operator selected this session (T119). Feeds the LRU's focus axis and identifies
-   * the one session the policy may never park.
-   */
+  /** The operator showed this session (T119). Feeds the LRU's focus axis. */
   ipcMain.on('pty:touchFocus', (_e, sessionKey: string) => {
     lastFocusedAt.set(sessionKey, Date.now())
-    selectedSessionKey = sessionKey
+  })
+
+  /**
+   * The sessions on screen (tabs shell S-2): every one a session host shows. The policy never
+   * parks them. Sent whole, before any create the change leads to.
+   */
+  ipcMain.on('pty:setOnScreen', (_e, keys: unknown) => {
+    if (!Array.isArray(keys)) return
+    onScreen.set(keys.filter((k): k is string => typeof k === 'string'))
   })
 
   // Enumerate live PTYs that carry a logical session key, so a freshly-mounted
@@ -1272,7 +1281,7 @@ export interface LivePtyDescriptor {
   lastActivityAt: number
   /** Epoch ms the operator last selected this session. Falls back to `startedAt`. */
   lastFocusedAt: number
-  /** Whether this is the ONE session currently open in the renderer. */
+  /** Whether a session host in the renderer shows it (on screen, tabs shell S-2). */
   isSelected: boolean
   /** The hook FSM's live claim, or `null` when no hook has reported yet. */
   taskState: FleetTaskState
@@ -1283,7 +1292,7 @@ export interface LivePtyDescriptor {
  * System Monitor's Sessions group, joined by the caller with `hibernatedKeys()` for
  * the parked rows — per the feature's hard rule (spec §2), this reads only the
  * in-memory `ptys` map + the same in-memory state `fleetSnapshot()` already reads
- * (`lastFocusedAt`, `selectedSessionKey`, the hook-bridge task states), never disk.
+ * (`lastFocusedAt`, `onScreen`, the hook-bridge task states), never disk.
  *
  * Mirrors `pty:list`'s sessionKey filter: a plain shell (split terminal) carries no
  * `sessionKey` and is omitted — the monitor is Chrome-task-manager style over the
@@ -1302,7 +1311,7 @@ export function livePtyDescriptors(): LivePtyDescriptor[] {
       startedAt: rec.startedAt,
       lastActivityAt: rec.lastActivityAt,
       lastFocusedAt: lastFocusedAt.get(rec.sessionKey) ?? rec.startedAt,
-      isSelected: rec.sessionKey === selectedSessionKey,
+      isSelected: onScreen.has(rec.sessionKey),
       taskState: states.get(rec.sessionKey) ?? null
     })
   }

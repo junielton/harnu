@@ -86,6 +86,12 @@ The shelf is **read-only and derived**: Harnu reads the session's transcript eac
 
 Harnu caps how many `claude` processes it keeps alive at once (each one holds real memory). When a session has been idle for a while and you're over that cap, Harnu quietly kills its process to free memory — this is called **hibernating** a session. Nothing is lost: the conversation is intact on disk, and clicking the session's row respawns it exactly like a normal resume. A hibernated session just briefly shows no live status until you reopen it.
 
+A session that is on screen is never hibernated: the one in the main pane and every session in a side pane, even one collapsed under a maximized neighbour.
+
+### Sessions you can see
+
+While Harnu's window has the focus, a session you can see (the main pane's, or one in a side pane, with nothing over it) counts as one you are looking at: it is marked as seen, it sends no notification (not even a toast), it is not read aloud and it is not listed in **Return here**. As soon as something covers it (a takeover such as Cleanup, a maximized or expanded pane) or you switch away from Harnu, it notifies again like any other session.
+
 ### Cloud sessions and "Resume anyway"
 
 Some sessions have no conversation on your disk to resume — their transcript lives on claude.ai (a Remote Control / cloud session). Selecting one shows a quiet **"This session lives in the cloud"** panel instead of a terminal, because running `claude --resume` on it would only print "No conversation found".
@@ -181,7 +187,7 @@ The area to the right of your main terminal can hold a vertical stack of extra p
 - A **browser** (Topbar's Browser button, next to the Terminal button) — see [Browser pane](browser-pane.md)
 - A **file browser** (Topbar's browse-files button), and clicking a file in it opens that file in a **Markdown viewer** pane. Every code block in that viewer has a hover-revealed copy button, and the pane's toolbar has a "Copy file" button that copies the whole raw file — no more hand-selecting text out of the pane
 - A folder's **Project memory** pane (from the folder's right-click menu)
-- Another session, resumed as its own pane (a session's **Open in new tab** action)
+- Another session, resumed as its own pane (a session's **Open in new tab** action). It is the session itself, not a copy: it is parked, woken and messaged like any other, it is re-attached with its scrollback after a window reload, and selecting it in the sidebar moves the same running terminal into the main pane (the side pane stays empty until you select another session). Closing the pane only stops showing it; the session keeps running in the sidebar.
 
 ### Side by side or stacked
 

@@ -62,7 +62,7 @@ import CodeEditor from './CodeEditor.vue'
 import { shouldWrap } from '../lib/code-editor'
 import UnsavedChangesDialog from './UnsavedChangesDialog.vue'
 import QuizBlock from './QuizBlock.vue'
-import { livePtyIdFor } from './TerminalPane.vue'
+import { livePtyIdFor } from '../lib/session-host'
 import { pasteAndSubmit } from './prompt-inject'
 import {
   formatLessonSummary,

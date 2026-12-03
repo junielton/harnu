@@ -25,8 +25,8 @@ export interface ClosureCtx {
   nowMs: number
   /** How long a needs-input session must go unviewed to count as forgotten. */
   thresholdMs: number
-  /** The session you're currently looking at (never nagged). */
-  selectedId: string | null
+  /** The sessions you can see right now (visible, window focused): never nagged. */
+  viewing: ReadonlySet<string>
   /** Effective last-view time for a session (stored, or the boot time for unseen ones). */
   lastViewedAt: (id: string) => number
   /** Whether the session is archived (excluded). */
@@ -38,12 +38,12 @@ export const FORGOTTEN_THRESHOLD_MS = 10 * 60_000
 
 /**
  * A session is `awaiting-return` (forgotten) when it is blocked on you
- * (`needs-input`), is NOT the one you're viewing, is not archived, and you last
+ * (`needs-input`), is NOT one you're viewing, is not archived, and you last
  * looked at it at least `thresholdMs` ago. Pure.
  */
 export function isAwaitingReturn(s: ClosureSession, ctx: ClosureCtx): boolean {
   if (s.taskState !== 'needs-input') return false
-  if (s.sessionId === ctx.selectedId) return false
+  if (ctx.viewing.has(s.sessionId)) return false
   if (ctx.isArchived(s.sessionId)) return false
   return ctx.nowMs - ctx.lastViewedAt(s.sessionId) >= ctx.thresholdMs
 }

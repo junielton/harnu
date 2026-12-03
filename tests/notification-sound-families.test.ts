@@ -30,7 +30,7 @@ describe('session kinds → family', () => {
   })
 
   it('the decision follows the family mute and the Sound master', () => {
-    const ctx = (p: NotifyPrefs) => ({ prefs: p, isSelected: false, windowFocused: false })
+    const ctx = (p: NotifyPrefs) => ({ prefs: p, isVisible: false, windowFocused: false })
     expect(decideNotification('working', 'idle', ctx(prefs()))?.sound).toBe(true)
     expect(decideNotification('working', 'idle', ctx(prefs({ soundDone: false })))?.sound).toBe(
       false

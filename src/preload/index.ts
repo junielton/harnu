@@ -1356,6 +1356,9 @@ const api = {
    * focus axis and marks the one session the policy may never park.
    */
   ptyTouchFocus: (sessionKey: string): void => ipcRenderer.send('pty:touchFocus', sessionKey),
+  /** Tell main every session on screen (tabs shell S-2): it never parks one of them. */
+  ptySetOnScreen: (sessionKeys: string[]): void =>
+    ipcRenderer.send('pty:setOnScreen', [...sessionKeys]),
   /** Enumerate the live Claude PTYs so the renderer can re-adopt them on mount (I4). */
   ptyListLive: (): Promise<LivePty[]> => ipcRenderer.invoke('pty:list'),
   /** Drain + snapshot a PTY's scrollback ring buffer for re-adoption replay (I4). */

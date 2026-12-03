@@ -2141,7 +2141,7 @@ onUnmounted(() => {
               }"
               :inert="!showTerminalForeground"
             >
-              <TerminalPane />
+              <TerminalPane :covered="!showTerminalForeground || sessionCollapsed" />
             </div>
             <div v-if="showActiveView" class="absolute inset-0 bg-bg">
               <TakeoverHost />

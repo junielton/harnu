@@ -23,6 +23,7 @@ export interface LiveSession {
   lastFocusedAt: number
   /** Epoch ms of the session's last pulse — a PTY byte flush OR a hook-bridge event. */
   lastActivityAt: number
+  /** On screen in the renderer (any session host shows it, tabs shell S-2). Never parked. */
   isSelected: boolean
   hasPendingApproval: boolean
   /**
@@ -199,6 +200,30 @@ export function explainFleet(
       sweepRank: sweepRankBySessionKey.get(s.sessionKey) ?? null
     }
   })
+}
+
+/**
+ * The sessions the operator has on screen (tabs shell S-2): what every session host in the
+ * renderer shows, covered or not. Fed by `pty:setOnScreen`; a member is reported to the
+ * policy as `isSelected`, so it is never parked. Replaces the single selected session.
+ */
+export class OnScreenSessions {
+  private keys = new Set<string>()
+
+  /** Replace the whole set (the renderer sends it whole on every change). */
+  set(keys: Iterable<string>): void {
+    this.keys = new Set(keys)
+  }
+
+  has(key: string | undefined): boolean {
+    return key !== undefined && this.keys.has(key)
+  }
+
+  /** A synthetic session got its real id: it stays on screen under the new one. */
+  rekey(fromKey: string, toKey: string): void {
+    if (!this.keys.delete(fromKey)) return
+    this.keys.add(toKey)
+  }
 }
 
 export function evaluateFleet(
