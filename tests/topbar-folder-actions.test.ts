@@ -6,6 +6,7 @@ import Topbar from '../src/renderer/src/components/Topbar.vue'
 import FolderView from '../src/renderer/src/components/FolderView.vue'
 import { useSessionsStore } from '../src/renderer/src/stores/sessions'
 import { useUiStore } from '../src/renderer/src/stores/ui'
+import { useTabsStore } from '../src/renderer/src/stores/tabs'
 import { i18n } from '@renderer/i18n'
 
 /**
@@ -28,18 +29,44 @@ function mountTopbar() {
   return mount(Topbar, { global: { plugins: [i18n] } })
 }
 
+/** `window.api` for the Topbar plus what the tabs need (tabs shell S-8: the folder views open as tabs). */
+function api(extra: Record<string, unknown> = {}): Record<string, unknown> {
+  const saved = new Map<string, unknown>()
+  const base: Record<string, unknown> = {
+    openPath: vi.fn(),
+    openInEditor: vi.fn(),
+    githubPullsUrl: vi.fn().mockResolvedValue(null),
+    shellOpenExternal: vi.fn(),
+    helpersGet: vi.fn().mockResolvedValue(null),
+    tabLayoutsGet: vi.fn(async (f: string) => saved.get(f) ?? null),
+    tabLayoutsSet: vi.fn((f: string, l: unknown) => void saved.set(f, l)),
+    ...extra
+  }
+  return new Proxy(base, {
+    get: (t, k: string) =>
+      k in t ? t[k] : k.startsWith('on') ? () => () => {} : (t[k] = vi.fn(async () => null))
+  })
+}
+
+async function installTabs(): Promise<void> {
+  ;(await import('../src/renderer/src/lib/tab-sync')).installTabSync()
+  ;(await import('../src/renderer/src/lib/pane-tab-sync')).installPaneTabSync()
+  ;(await import('../src/renderer/src/lib/view-tabs')).installViewTabs()
+}
+
+/** The tab of view `kind` in `folder`'s layout, if any. */
+function viewTab(folder: string, kind: string) {
+  return Object.values(useTabsStore().layoutOf(folder).tabs).find((t) => t.kind === kind)
+}
+
 describe('topbar with a folder selected', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     setActivePinia(createPinia())
     const store = useSessionsStore()
     store.folders.splice(0, store.folders.length, folder)
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    ;(window as any).api = {
-      openPath: vi.fn(),
-      openInEditor: vi.fn(),
-      githubPullsUrl: vi.fn().mockResolvedValue(null),
-      shellOpenExternal: vi.fn()
-    }
+    ;(window as any).api = api()
+    await installTabs()
   })
 
   it('shows the roadmap button and opens the board for that folder', async () => {
@@ -49,9 +76,11 @@ describe('topbar with a folder selected', () => {
 
     const wrapper = mountTopbar()
     await wrapper.get('[data-test="topbar-roadmap"]').trigger('click')
+    await flushPromises()
 
-    expect(ui.roadmap.open).toBe(true)
-    expect(ui.roadmap.folderPath).toBe('/repo/alpha')
+    // Tabs shell S-8: the board is a tab of that folder.
+    expect(viewTab('/repo/alpha', 'roadmap')?.payload).toMatchObject({ folderPath: '/repo/alpha' })
+    expect(ui.anyTakeoverOpen).toBe(false)
   })
 
   /**
@@ -78,8 +107,9 @@ describe('topbar with a folder selected', () => {
     expect(view.find('[data-test="folder-view-open-roadmap"]').exists()).toBe(false)
 
     await wrapper.get('[data-test="topbar-roadmap"]').trigger('click')
-    expect(ui.roadmap.open).toBe(true)
-    expect(ui.roadmap.folderPath).toBe('/repo/alpha')
+    await flushPromises()
+    expect(viewTab('/repo/alpha', 'roadmap')?.payload).toMatchObject({ folderPath: '/repo/alpha' })
+    expect(ui.anyTakeoverOpen).toBe(false)
   })
 
   it('opens the folder in the OS file manager', async () => {
@@ -148,17 +178,13 @@ describe('topbar with a folder selected', () => {
 })
 
 describe('topbar takeover active state with a folder selected', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     setActivePinia(createPinia())
     const store = useSessionsStore()
     store.folders.splice(0, store.folders.length, folder)
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    ;(window as any).api = {
-      openPath: vi.fn(),
-      openInEditor: vi.fn(),
-      githubPullsUrl: vi.fn().mockResolvedValue(null),
-      shellOpenExternal: vi.fn()
-    }
+    ;(window as any).api = api()
+    await installTabs()
   })
 
   /**
@@ -168,37 +194,36 @@ describe('topbar takeover active state with a folder selected', () => {
    */
   it('lights the roadmap button when the board is open for the selected folder', async () => {
     const store = useSessionsStore()
-    const ui = useUiStore()
     store.selectFolder('/repo/alpha')
 
     const wrapper = mountTopbar()
     await wrapper.get('[data-test="topbar-roadmap"]').trigger('click')
+    await flushPromises()
 
-    expect(ui.roadmap.open).toBe(true)
+    expect(viewTab('/repo/alpha', 'roadmap')).toBeDefined()
     expect(wrapper.get('[data-test="topbar-roadmap"]').attributes('aria-pressed')).toBe('true')
   })
 
   it('lights the PR stack button when its canvas is open for the selected folder', async () => {
     const store = useSessionsStore()
-    const ui = useUiStore()
     store.selectFolder('/repo/alpha')
 
     const wrapper = mountTopbar()
     await wrapper.get('[data-test="topbar-pr-stack"]').trigger('click')
+    await flushPromises()
 
-    expect(ui.prStack.open).toBe(true)
+    expect(viewTab('/repo/alpha', 'pr-stack')).toBeDefined()
     expect(wrapper.get('[data-test="topbar-pr-stack"]').attributes('aria-pressed')).toBe('true')
   })
 
   /**
-   * T164 / PRD §9 Q3 — the review pane's topbar entry point. Same three
-   * properties as its two neighbours: it TOGGLES (a button that opens a view
-   * closes it), it carries `aria-pressed`, and its active state resolves from
-   * the ACTIVE FOLDER so it lights with a folder — not a session — selected.
+   * T164 / PRD §9 Q3 — the review pane's topbar entry point. It carries
+   * `aria-pressed`, and its active state resolves from the ACTIVE FOLDER so it
+   * lights with a folder — not a session — selected. Tabs shell S-8 (AC-31): it
+   * opens or focuses the Review tab and never closes it.
    */
-  it('toggles the review pane for the selected folder and lights while open', async () => {
+  it('opens the review tab for the selected folder, lights while shown, and a second click keeps it', async () => {
     const store = useSessionsStore()
-    const ui = useUiStore()
     store.selectFolder('/repo/alpha')
 
     const wrapper = mountTopbar()
@@ -207,42 +232,53 @@ describe('topbar takeover active state with a folder selected', () => {
     expect(button().attributes('aria-pressed')).toBe('false')
 
     await button().trigger('click')
-    expect(ui.review.open).toBe(true)
-    expect(ui.review.folderPath).toBe('/repo/alpha')
+    await flushPromises()
     // No card slug from here: the topbar knows a folder, not a binding.
-    expect(ui.review.cardSlug).toBe(null)
+    expect(viewTab('/repo/alpha', 'review')?.payload).toMatchObject({
+      folderPath: '/repo/alpha',
+      cardSlug: null
+    })
     expect(button().attributes('aria-pressed')).toBe('true')
 
     await button().trigger('click')
-    expect(ui.review.open).toBe(false)
-    expect(button().attributes('aria-pressed')).toBe('false')
+    await flushPromises()
+    expect(viewTab('/repo/alpha', 'review')).toBeDefined()
+    expect(button().attributes('aria-pressed')).toBe('true')
   })
 
-  it('stays dark while ANOTHER folder is under review, and switches to this one', async () => {
+  it("stays dark while only ANOTHER folder has a Review, and opens this folder's own", async () => {
     const store = useSessionsStore()
     const ui = useUiStore()
-    store.selectFolder('/repo/alpha')
+    store.folders.push({ ...folder, path: '/repo/beta', alias: 'beta' })
     ui.openReview('/repo/beta')
+    await flushPromises()
+    store.selectFolder('/repo/alpha')
+    await flushPromises()
 
     const wrapper = mountTopbar()
     const button = (): ReturnType<typeof wrapper.get> => wrapper.get('[data-test="topbar-review"]')
     expect(button().attributes('aria-pressed')).toBe('false')
 
     await button().trigger('click')
-    expect(ui.review.folderPath).toBe('/repo/alpha')
+    await flushPromises()
+    expect(viewTab('/repo/alpha', 'review')?.payload).toMatchObject({ folderPath: '/repo/alpha' })
+    expect(viewTab('/repo/beta', 'review')?.payload).toMatchObject({ folderPath: '/repo/beta' })
     expect(button().attributes('aria-pressed')).toBe('true')
   })
 
-  it('closes any other takeover when the review pane opens', async () => {
+  it('lights only the view its active group shows: the review opened after the PR stack', async () => {
     const store = useSessionsStore()
-    const ui = useUiStore()
     store.selectFolder('/repo/alpha')
 
     const wrapper = mountTopbar()
     await wrapper.get('[data-test="topbar-pr-stack"]').trigger('click')
+    await flushPromises()
     await wrapper.get('[data-test="topbar-review"]').trigger('click')
+    await flushPromises()
 
-    expect(ui.review.open).toBe(true)
-    expect(ui.prStack.open).toBe(false)
+    expect(viewTab('/repo/alpha', 'pr-stack')).toBeDefined()
+    expect(viewTab('/repo/alpha', 'review')).toBeDefined()
+    expect(wrapper.get('[data-test="topbar-review"]').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.get('[data-test="topbar-pr-stack"]').attributes('aria-pressed')).toBe('false')
   })
 })
