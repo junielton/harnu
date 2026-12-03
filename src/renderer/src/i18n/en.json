@@ -2917,7 +2917,18 @@
       "failed": "Could not save that. The card is still here; try again."
     },
     "queue": {
-      "more": "Show {n} more · {left} not shown"
+      "more": "Show {n} more · {left} not shown",
+      "moreSessions": "Show {n} more sessions · {left} not shown",
+      "sessions": "{n} session | {n} sessions",
+      "cards": "{n} card | {n} cards",
+      "waiting": "{sessions}, {cards} waiting",
+      "rowTitle": "{name} · {folder}\n{cards} waiting, oldest {clock}",
+      "rowLabel": "{name}, {folder}, {cards} waiting, oldest {clock}. {ask}"
+    },
+    "receipt": {
+      "sent": "Sent: {text}",
+      "closed": "Closed: {reason}",
+      "gone": "Closed"
     },
     "card": {
       "blocks": "Blocks: {what}",

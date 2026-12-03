@@ -1339,3 +1339,326 @@ textarea,
   inset: 0 0 0 -24px;
   mask-image: linear-gradient(to right, transparent, var(--color-sidebar) 24px);
 }
+
+/* Return here in Your move mode Live: one row per session (design.md §6 "RETURN HERE in Your move
+   mode Live", variation A of docs/design/your-move-by-session/). The scroller is the dock body;
+   `--ym-gut` is its measured scrollbar gutter, so the right lane ends on the dock chevron's x. */
+.ym-scroller {
+  scrollbar-gutter: stable;
+  /* Anchoring is done in SidebarReturnZone.vue: it must hold when the browser has no anchor node. */
+  overflow-anchor: none;
+}
+.ym-panel {
+  --ym-edge: 12px;
+  --ym-lane: 28px;
+  --ym-gut: 0px;
+  --ym-pad: 0 calc(var(--ym-edge) - var(--ym-gut)) 0 var(--ym-edge);
+  container-type: inline-size;
+}
+.ym-panel button {
+  cursor: pointer;
+  text-align: left;
+}
+.ym-ses {
+  position: relative;
+}
+.ym-l1 {
+  position: sticky;
+  top: -2px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 24px;
+  padding: 6px calc(var(--ym-edge) - var(--ym-gut)) 0 var(--ym-edge);
+  background: var(--color-sidebar);
+}
+/* Closed, the button covers both lines: one target, one tab stop. */
+.ym-ses:not(.ym-open) .ym-l1::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 22px;
+}
+.ym-tx {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  line-height: 18px;
+}
+.ym-nm {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--color-text);
+}
+.ym-fo {
+  flex: none;
+  max-width: 34%;
+  font-size: 11px;
+  color: var(--color-text-3);
+}
+.ym-lane {
+  position: relative;
+  flex: none;
+  width: var(--ym-lane);
+  height: 16px;
+  font-size: 11px;
+  line-height: 16px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-3);
+}
+.ym-lane .ym-t {
+  display: block;
+}
+.ym-lane .ym-t,
+.ym-lane .ym-ic {
+  transition: opacity var(--dur-fast) var(--ease);
+}
+.ym-lane .ym-ic {
+  position: absolute;
+  right: 0;
+  top: 2px;
+  opacity: 0;
+  color: var(--color-text-2);
+}
+.ym-l1:is(:hover, :focus-visible) .ym-lane .ym-t {
+  opacity: 0;
+}
+.ym-l1:is(:hover, :focus-visible) .ym-lane .ym-ic {
+  opacity: 1;
+}
+.ym-ses.ym-open .ym-lane .ym-dn,
+.ym-ses:not(.ym-open) .ym-lane .ym-up {
+  display: none;
+}
+.ym-ask1 {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 0 calc(var(--ym-edge) - var(--ym-gut)) 6px var(--ym-edge);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-text-2);
+}
+.ym-ask1 .ym-q {
+  flex: 1;
+  min-width: 0;
+}
+.ym-ses:not(.ym-open) .ym-ask1 .ym-q {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ym-ses.ym-open .ym-ask1 .ym-q {
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+.ym-cnt {
+  flex: none;
+  width: var(--ym-lane);
+  text-align: right;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-warning);
+}
+/* Row states are the sidebar's own (design.md "Row states"): a left bar and lit text, no fill, no box. */
+.ym-l1::before,
+.ym-row::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 2px;
+  bottom: 2px;
+  width: 2px;
+  background: transparent;
+  pointer-events: none;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+.ym-ses:not(.ym-open) .ym-l1::before {
+  bottom: -20px;
+}
+.ym-l1:hover::before,
+.ym-row:hover::before {
+  background: var(--color-text-2);
+}
+.ym-l1:focus-visible::before,
+.ym-row:focus-visible::before {
+  width: 3px;
+  background: var(--color-text);
+}
+.ym-panel :is(.ym-l1, .ym-row):focus-visible {
+  outline: none;
+}
+.ym-ses:is(:has(.ym-l1:hover), :has(.ym-l1:focus-visible)) .ym-ask1 .ym-q {
+  color: var(--color-text);
+}
+/* Open session: one quiet surface, hairlines above and below painted, not laid out. */
+.ym-ses.ym-open,
+.ym-ses.ym-open .ym-l1 {
+  background: var(--color-surface);
+}
+.ym-ses.ym-open {
+  box-shadow:
+    0 -1px 0 var(--color-border),
+    0 1px 0 var(--color-border);
+}
+.ym-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 2px calc(var(--ym-edge) - var(--ym-gut)) 10px var(--ym-edge);
+}
+.ym-body.ym-done {
+  overflow: hidden;
+}
+.ym-body p {
+  margin: 0;
+}
+.ym-cx {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--color-text-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ym-mt {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--color-text-3);
+}
+.ym-err {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--color-red);
+}
+.ym-bt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 25px;
+}
+.ym-btn {
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  border-radius: var(--radius-sm);
+  padding: 3px 8px;
+  font-size: 11.5px;
+  line-height: 17px;
+  color: var(--color-text-2);
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+.ym-btn:is(:hover, :focus-visible) {
+  background: var(--color-surface-2);
+  color: var(--color-text);
+}
+.ym-btn.ym-rec {
+  border-color: var(--color-accent);
+}
+.ym-rc {
+  color: var(--color-accent);
+  font-size: 10.5px;
+}
+.ym-ex {
+  display: flex;
+  gap: 12px;
+  height: 16px;
+}
+.ym-ex button {
+  position: relative;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--color-text-3);
+  transition: color var(--dur-fast) var(--ease);
+}
+.ym-ex button::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+}
+.ym-ex button:is(:hover, :focus-visible) {
+  color: var(--color-text);
+}
+.ym-rest {
+  border-top: 1px solid var(--color-border);
+  padding: 4px 0;
+}
+.ym-row {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 6px calc(var(--ym-edge) - var(--ym-gut)) 6px var(--ym-edge);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-text-2);
+}
+.ym-row .ym-q {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ym-row:is(:hover, :focus-visible),
+.ym-row[aria-expanded='true'] {
+  color: var(--color-text);
+}
+.ym-row[aria-expanded='true'] .ym-q {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* A dealt-with card keeps its exact height until the pointer and focus leave the panel. */
+.ym-done .ym-q,
+.ym-done .ym-cx,
+.ym-done .ym-mt,
+.ym-row.ym-done {
+  color: var(--color-text-4) !important;
+}
+.ym-rcpt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 11.5px;
+  line-height: 17px;
+  color: var(--color-text-2);
+}
+.ym-more {
+  display: block;
+  margin: 4px 0 2px;
+  padding: 4px var(--ym-edge);
+  font-size: 11.5px;
+  color: var(--color-text-3);
+  transition: color var(--dur-fast) var(--ease);
+}
+.ym-more:is(:hover, :focus-visible) {
+  color: var(--color-text);
+}
+@container (max-width: 239px) {
+  .ym-fo {
+    display: none;
+  }
+}
+/* Reduced motion: the universal reset above covers every transition here. */
+@media (forced-colors: active) {
+  .ym-panel :is(.ym-l1, .ym-row):focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .ym-ses.ym-open {
+    outline: 1px solid CanvasText;
+  }
+}

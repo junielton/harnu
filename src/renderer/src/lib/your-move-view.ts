@@ -83,6 +83,154 @@ export function pageOfQueue(queue: readonly CardView[], shown: number): QueuePag
   return { cards, hidden, next: Math.min(QUEUE_PAGE, hidden) }
 }
 
+/** A row's age: its largest unit only (`8d`, `3h`, `47m`); the full clock is the row's tooltip. */
+export function formatAge(ms: number): string {
+  const total = Math.max(0, Math.floor(ms))
+  if (total >= DAY) return `${Math.floor(total / DAY)}d`
+  if (total >= HOUR) return `${Math.floor(total / HOUR)}h`
+  return `${Math.floor(total / MINUTE)}m`
+}
+
+// ---- Return here by session (design.md §6 "RETURN HERE in Your move mode Live") -------------
+
+/** How many session rows the panel renders at a time (spec AC-17). */
+export const SESSION_PAGE = 50
+
+/** One session of the queue: its open live cards, oldest first. */
+export interface SessionGroup {
+  sessionId: string
+  cards: CardView[]
+}
+
+/**
+ * The queue grouped by session. `queue` is oldest first ({@link queueCards}), so a session's
+ * place is its oldest card's and its cards stay oldest first; every card lands in one group.
+ */
+export function groupBySession(queue: readonly CardView[]): SessionGroup[] {
+  const byId = new Map<string, SessionGroup>()
+  for (const c of queue) {
+    let g = byId.get(c.sessionId)
+    if (!g) byId.set(c.sessionId, (g = { sessionId: c.sessionId, cards: [] }))
+    g.cards.push(c)
+  }
+  return [...byId.values()]
+}
+
+/** The order the panel opened with: sessions, and the cards of each, by id. */
+export interface HeldOrder {
+  sessions: string[]
+  cards: Record<string, string[]>
+}
+
+export function orderOf(groups: readonly SessionGroup[]): HeldOrder {
+  const cards: Record<string, string[]> = {}
+  for (const g of groups) cards[g.sessionId] = g.cards.map((c) => c.id)
+  return { sessions: groups.map((g) => g.sessionId), cards }
+}
+
+/** `items` in the order of `held`; what `held` does not know joins at the end, in its own order. */
+function byHeld<T>(
+  items: readonly T[],
+  held: readonly string[] | undefined,
+  id: (t: T) => string
+): T[] {
+  if (!held || held.length === 0) return items.slice()
+  const at = new Map(held.map((k, i) => [k, i]))
+  const known = items.filter((t) => at.has(id(t)))
+  known.sort((a, b) => at.get(id(a))! - at.get(id(b))!)
+  return known.concat(items.filter((t) => !at.has(id(t))))
+}
+
+/**
+ * Groups in the held order, so nothing moves while the panel is open (spec AC-15): a session or a
+ * card that arrives joins at the end. `null` is the natural order, oldest first.
+ */
+export function inHeldOrder(
+  groups: readonly SessionGroup[],
+  held: HeldOrder | null
+): SessionGroup[] {
+  if (!held) return groups.slice()
+  return byHeld(groups, held.sessions, (g) => g.sessionId).map((g) => ({
+    sessionId: g.sessionId,
+    cards: byHeld(g.cards, held.cards[g.sessionId], (c) => c.id)
+  }))
+}
+
+/** A card as the panel shows it: `gone` once it left the queue while the panel held it. */
+export interface ShownCard {
+  card: CardView
+  gone: boolean
+}
+
+export interface ShownSession {
+  sessionId: string
+  cards: ShownCard[]
+  /** How many of `cards` are still open. */
+  left: number
+}
+
+/**
+ * What the panel draws. While `hold` (the pointer or the keyboard focus is in the panel), a card
+ * that left the queue stays where it was, marked `gone`, so no row moves under the operator
+ * (spec AC-14); new cards and sessions join at the end. Without `hold` it is `live` as is.
+ */
+export function shownSessions(
+  live: readonly SessionGroup[],
+  prev: readonly ShownSession[],
+  hold: boolean
+): ShownSession[] {
+  const fresh = (g: SessionGroup): ShownSession => ({
+    sessionId: g.sessionId,
+    cards: g.cards.map((card) => ({ card, gone: false })),
+    left: g.cards.length
+  })
+  if (!hold || prev.length === 0) return live.map(fresh)
+  const liveById = new Map(live.map((g) => [g.sessionId, g]))
+  const out: ShownSession[] = prev.map((p) => {
+    const g = liveById.get(p.sessionId)
+    const open = new Map((g?.cards ?? []).map((c) => [c.id, c]))
+    const cards: ShownCard[] = p.cards.map((s) => {
+      const now = open.get(s.card.id)
+      return now ? { card: now, gone: false } : { card: s.card, gone: true }
+    })
+    const had = new Set(p.cards.map((s) => s.card.id))
+    for (const c of g?.cards ?? []) if (!had.has(c.id)) cards.push({ card: c, gone: false })
+    return { sessionId: p.sessionId, cards, left: cards.filter((c) => !c.gone).length }
+  })
+  const had = new Set(prev.map((p) => p.sessionId))
+  for (const g of live) if (!had.has(g.sessionId)) out.push(fresh(g))
+  return out
+}
+
+/** Where keyboard focus goes after a card is dealt with: a row key (a session or a card id), or the dock head. */
+export type FocusTarget = { row: string } | 'head'
+
+/** A shown card's row key: the session row for the session's first card, its own row otherwise. */
+export function rowKeyOf(s: ShownSession, cardId: string): string {
+  return s.cards[0]?.card.id === cardId ? s.sessionId : cardId
+}
+
+/**
+ * After `cardId` is dealt with: the session's next open card, then the next session that still
+ * has one (then the ones before it, nearest first), then the dock head (spec AC-16).
+ */
+export function nextFocusAfter(shown: readonly ShownSession[], cardId: string): FocusTarget {
+  const at = shown.findIndex((s) => s.cards.some((c) => c.card.id === cardId))
+  if (at < 0) return 'head'
+  const s = shown[at]
+  const i = s.cards.findIndex((c) => c.card.id === cardId)
+  const next = s.cards
+    .slice(i + 1)
+    .concat(s.cards.slice(0, i))
+    .find((c) => !c.gone && c.card.id !== cardId)
+  if (next) return { row: rowKeyOf(s, next.card.id) }
+  const other = shown
+    .slice(at + 1)
+    .concat(shown.slice(0, at).reverse())
+    .find((x) => x.cards.some((c) => !c.gone && c.card.id !== cardId))
+  return other ? { row: other.sessionId } : 'head'
+}
+
 /** A model-written link is only ever followed when it is a plain http(s) URL. */
 export function safeHttpUrl(link: string | undefined): string | null {
   if (!link) return null
