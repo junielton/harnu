@@ -23,7 +23,9 @@ import {
   canSplit,
   type SplitDirection
 } from './tab-layout'
-import { focusedSession, sessionShownBy } from './tab-groups'
+import { focusedSession, sessionShownBy, sessionTabOf } from './tab-groups'
+import { isPaneTab } from './pane-tabs'
+import { closePaneTab } from './pane-tab-sync'
 
 type Sessions = ReturnType<typeof useSessionsStore>
 
@@ -103,8 +105,12 @@ export function installTabSync(): void {
 function followLayout(folder: string): void {
   const sessions = useSessionsStore()
   const shown = focusedSession(useTabsStore().layoutOf(folder), exists(sessions))
+  const layout = useTabsStore().layoutOf(folder)
   if (shown) {
     if (sessions.selectedId !== shown) sessions.selectShown(shown)
+  } else if (sessions.selectedId && sessionTabOf(layout, sessions.selectedId)) {
+    // A file, a terminal or a browser has the focus: the focused session stays the session tab focused last
+    // (spec "The focused session").
   } else if (sessions.selectedFolderPath !== folder || sessions.selectedId) {
     sessions.selectFolder(folder)
   }
@@ -120,6 +126,11 @@ export function closeTabOf(folder: string, tabId: string): void {
   if (!tabs.layouts[folder]) return
   const tab = tabs.layoutOf(folder).tabs[tabId]
   if (!tab) return
+  // A side pane's tab closes as the pane did (tabs shell S-6): its own close, which may ask first.
+  if (isPaneTab(tab)) {
+    closePaneTab(folder, tabId)
+    return
+  }
   tabs.update(folder, (l) => closeTab(l, tabId))
   const sessions = useSessionsStore()
   if (tab.kind === 'session' && tab.target === sessions.selectedId) followLayout(folder)

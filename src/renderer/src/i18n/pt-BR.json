@@ -161,7 +161,9 @@
     "missing": "Sessão não encontrada",
     "split": "Dividir este grupo (Shift: dividir para baixo)",
     "splitTooSmall": "Não há espaço para dividir este grupo",
-    "splitTooSmallBody": "Cada grupo precisa de pelo menos 280 por 160 pixels. Aumente a janela ou este grupo antes."
+    "splitTooSmallBody": "Cada grupo precisa de pelo menos 280 por 160 pixels. Aumente a janela ou este grupo antes.",
+    "unsavedClose": "Este arquivo tem alterações não salvas",
+    "unsavedDiscard": "Descartar e fechar"
   },
   "helperStack": {
     "label": "Painéis auxiliares",

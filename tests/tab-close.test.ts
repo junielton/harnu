@@ -301,9 +301,13 @@ describe('closing a pane tab (AC-24)', () => {
     ]
     await settle(10)
     const layout = tabs.layoutOf(FOLDER)
+    const order = (await import('../src/renderer/src/lib/tab-layout')).groupsInOrder(layout)
+    const groupOf = (id: string) => order.findIndex((g) => g.tabOrder.includes(id))
     for (const [id, kind] of opened) {
       expect(layout.tabs[id]?.kind, kind).toBe(kind)
-      expect(layout.groups[layout.activeGroupId]!.tabOrder, kind).toContain(id)
+      // Every pane opens in the group it was asked from; a Review companion opens beside it, on the right.
+      if (kind === 'review-companion') expect(groupOf(id), kind).toBe(1)
+      else expect(groupOf(id), kind).toBe(0)
     }
 
     // A file with unsaved changes asks first: its tab stays until the operator discards.

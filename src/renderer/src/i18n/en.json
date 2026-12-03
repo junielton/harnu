@@ -161,7 +161,9 @@
     "missing": "Session not found",
     "split": "Split this group (Shift: split down)",
     "splitTooSmall": "Not enough room to split this group",
-    "splitTooSmallBody": "Each group needs at least 280 by 160 pixels. Make the window or this group larger first."
+    "splitTooSmallBody": "Each group needs at least 280 by 160 pixels. Make the window or this group larger first.",
+    "unsavedClose": "This file has unsaved changes",
+    "unsavedDiscard": "Discard and close"
   },
   "helperStack": {
     "label": "Helper panes",
