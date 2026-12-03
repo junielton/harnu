@@ -4234,7 +4234,10 @@ The Topbar is gone (spec "Where the Topbar goes", approved screen `shell` states
   chord at the right end (`text-eyebrow`, `--text-4`). Over a browser page the page freezes under the list
   (`useNativeOverlay`). Keyboard: `Enter`, `Space` or `ArrowDown` on a trigger opens and focuses the first row;
   arrows, `Home`, `End` move; `Enter`/`Space` picks (with Shift, a Shift+click); `Esc` closes and gives the focus
-  back where it was. A row acts on **the group its strip belongs to**, which becomes the active group first.
+  back where it was. A menu opened with the mouse leaves the keyboard where it was, but its keys are still its own
+  and never reach the program behind it: `Esc` and `Tab` close it, an arrow, `Home`, `End`, `Enter` or `Space`
+  moves the focus onto a row (`ArrowUp` and `End` onto the last), and closing gives the focus back. A row acts on
+  **the group its strip belongs to**, which becomes the active group first.
 - **`+` rows, in order:** New session (today's New session dialog, unchanged), Terminal, Browser (a click adds a
   page to the browser used last and focuses its tab; Shift always opens a new browser), File… (the Explorer tab
   with its search focused; the file picked opens as a tab, or focuses the tab that shows it).

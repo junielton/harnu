@@ -160,14 +160,24 @@ function onResize(): void {
 }
 
 /**
- * A menu opened with the mouse leaves the keyboard where it was (a terminal, a page). Its Esc still closes the
- * menu, and only the menu: caught before anything else sees it, so Claude Code never gets an Esc meant for us.
+ * A menu opened with the mouse leaves the keyboard where it was (a terminal, a page). While it is open, its keys still
+ * belong to it, caught before anything else sees them, so Claude Code never gets a key meant for the menu: Esc closes
+ * it, Tab closes it, an arrow, Home, End, Enter or Space walks into it (Enter and Space pick nothing the operator has
+ * not seen focused). Once the keyboard is in the menu, `onMenuKey` takes over and closing gives it back.
  */
+const MENU_KEYS = new Set(['Escape', 'Tab', 'ArrowDown', 'ArrowUp', 'Home', 'End', 'Enter', ' '])
+
 function onWindowKey(e: KeyboardEvent): void {
-  if (e.key !== 'Escape' || !open.value || menuRef.value?.contains(e.target as Node)) return
+  if (!open.value || !MENU_KEYS.has(e.key) || menuRef.value?.contains(e.target as Node)) return
   e.preventDefault()
   e.stopPropagation()
-  close(false)
+  if (e.key === 'Escape' || e.key === 'Tab') {
+    close(false)
+    return
+  }
+  const last = e.key === 'ArrowUp' || e.key === 'End'
+  focusedIndex.value = last ? rows.value.length - 1 : 0
+  itemRefs.value[focusedIndex.value]?.focus()
 }
 
 function listen(on: boolean): void {
