@@ -662,6 +662,9 @@ test.describe('canvas tools in the built app (T536 U1 + U2 + U3 + U4, spec §9.3
         await canvasTab.locator('[data-tab-close]').click()
         await expect(pane).toHaveCount(0)
         await mcp.call('open_file', { folder, path: boardPath })
+        // Tabs shell S-7: closing the last tab brought the Folder View back, and an agent's tab
+        // never covers it. The tab waits behind it; clicking the folder shows it, as for the operator.
+        await page.getByText(basename(folder), { exact: true }).first().click()
         await expect(pane).toBeVisible({ timeout: STARTUP_TIMEOUT })
         await expect(nodes).not.toHaveCount(0, { timeout: STARTUP_TIMEOUT })
         await expectStableGeometry(idOf.A)
