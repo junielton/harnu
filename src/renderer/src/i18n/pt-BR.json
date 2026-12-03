@@ -2190,8 +2190,6 @@
     "a11yNearCompactPct": "Contexto ≥95% — perto do /compact",
     "a11yNearCompactOver200k": "Contexto acima de 200k tokens — faixa de preço estendida",
     "a11yFleet": "Uso do plano — clique pra detalhes",
-    "supervisionLoad": "{count} ativas",
-    "supervisionLoadHint": "{count} sessões trabalhando ou te esperando. A supervisão confortável fica em torno de 4–5.",
     "openFullDashboard": "Abrir dashboard completo",
     "a11yHeapGauge": "Heap {pct}% — clique para abrir o System Monitor",
     "lastSeen": "visto há {age}",
