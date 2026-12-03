@@ -14,9 +14,16 @@ import { useSessionsStore } from '../stores/sessions'
 import { useTabsStore } from '../stores/tabs'
 import { useUiStore } from '../stores/ui'
 import { isCloudStub } from '../lib/cloud-session'
-import { cornerGroupId, hostIdFor, sessionShownBy, topGroupIds } from '../lib/tab-groups'
+import {
+  cornerGroupId,
+  hostIdFor,
+  sessionShownBy,
+  stripChrome,
+  topGroupIds
+} from '../lib/tab-groups'
 import { isMac, macWindowControlsInset } from '../lib/platform'
 import { useLayoutStore } from '../stores/layout'
+import { useSettingsStore } from '../stores/settings'
 import { focusHost } from '../lib/session-host'
 import { closeTabOf, focusGroupOf, focusTabOf, splitGroupOf } from '../lib/tab-sync'
 import { registerTabBody, reportShownTab } from '../lib/pane-tab-sync'
@@ -37,6 +44,7 @@ const sessions = useSessionsStore()
 const tabs = useTabsStore()
 const ui = useUiStore()
 const layoutStore = useLayoutStore()
+const settings = useSettingsStore()
 const { t } = useI18n()
 
 const layout = computed(() => tabs.layoutOf(props.folder))
@@ -52,14 +60,16 @@ const shownId = computed(() => sessionShownBy(layout.value, props.groupId))
  */
 const chrome = computed(() => {
   const root = layout.value.root
-  const corner = props.maximized || cornerGroupId(root) === props.groupId
-  const top = props.maximized || topGroupIds(root).includes(props.groupId)
-  const hidden = layoutStore.sidebarCollapsed
-  return {
-    room: corner && hidden ? macWindowControlsInset : 0,
-    showSidebar: corner && hidden,
-    drag: isMac && top
-  }
+  return stripChrome({
+    corner: props.maximized || cornerGroupId(root) === props.groupId,
+    top: props.maximized || topGroupIds(root).includes(props.groupId),
+    covered: props.covered,
+    sidebarCollapsed: layoutStore.sidebarCollapsed,
+    sidebarHiddenByExpand:
+      settings.expandHides === 'everything' && tabs.expandedGroupOf(props.folder) === props.groupId,
+    mac: isMac,
+    inset: macWindowControlsInset
+  })
 })
 const shownSession = computed(() =>
   shownId.value ? sessions.findSessionById(shownId.value) : null

@@ -635,7 +635,7 @@ const showSidebarTitle = computed(() =>
     </span>
     <span
       class="min-w-0 flex-1 self-stretch"
-      :class="chrome?.drag ? 'app-drag' : ''"
+      :class="chrome?.drag ? 'app-drag min-w-[24px]' : ''"
       aria-hidden="true"
       data-strip-drag
     />
