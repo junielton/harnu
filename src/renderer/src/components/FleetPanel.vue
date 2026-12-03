@@ -6,7 +6,8 @@
  * the state filter are the removed Fleet rail's, stored under its keys (`stores/layout.ts`).
  *
  * Not a popover: no click elsewhere closes it and no other footer popover does either. Its `x`, the
- * footer icon, Esc while it has the focus and a click on a session close it. While it is open it never
+ * footer icon, Esc while it has the focus, a click on a session and a click on a browser page it covers
+ * close it. It also opens by itself (`lib/fleet-arrival.ts`) and never takes the focus when it does. While it is open it never
  * gets shorter, so the control under the pointer does not move.
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
@@ -178,6 +179,21 @@ function onKeydown(e: KeyboardEvent): void {
 // A browser page under the panel freezes into a still picture instead of drawing over it.
 const rootEl = ref<HTMLElement | null>(null)
 useNativeOverlay('fleet-panel', rootEl)
+
+// Tabs shell S-4: a click on the still picture of a browser page the panel covers closes the panel. The page
+// thaws, and main gives it the keyboard back (`view-host.ts`), so the operator goes on where they were.
+function onPagePointerDown(e: PointerEvent): void {
+  const picture = (e.target as Element | null)?.closest?.('[data-testid="browser-frozen"]')
+  const panel = rootEl.value
+  if (!picture || !panel) return
+  const a = picture.getBoundingClientRect()
+  const b = panel.getBoundingClientRect()
+  if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) {
+    ui.closeFleetPanel()
+  }
+}
+onMounted(() => document.addEventListener('pointerdown', onPagePointerDown, true))
+onBeforeUnmount(() => document.removeEventListener('pointerdown', onPagePointerDown, true))
 
 // The filter popover closes on a click outside it and its button; the panel does not.
 const filterEl = ref<HTMLElement | null>(null)

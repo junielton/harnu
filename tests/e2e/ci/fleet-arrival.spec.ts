@@ -207,7 +207,11 @@ test.describe('the Fleet opens by itself (tabs shell S-4)', () => {
   })
 
   test.afterAll(async () => {
-    await app?.close()
+    // The terminal of the first test is still running, so quitting asks first: stop waiting after a while.
+    if (app) {
+      await Promise.race([app.close(), new Promise((resolve) => setTimeout(resolve, 10_000))])
+      if (app.process().exitCode === null) app.process().kill('SIGKILL')
+    }
     await new Promise<void>((resolve) => (server ? server.close(() => resolve()) : resolve()))
     if (home) rmSync(home, { recursive: true, force: true })
   })
