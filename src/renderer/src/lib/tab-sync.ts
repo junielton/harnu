@@ -255,6 +255,16 @@ export async function focusFrontOf(folder: string, fromPage: string | null = nul
   if (front && layout.tabs[front]?.kind === 'browser') await focusPageWhenShown(folder, front)
 }
 
+/**
+ * S-11 delta 1 (AC-41): the page that held the keyboard went away (closed, hidden, its folder left), and main gave the
+ * keyboard back to the app's window. It goes on to what the folder on screen shows, a page included; with nothing
+ * shown it stays on the window, where the app's keys still work.
+ */
+export async function keyboardBackFromPage(): Promise<void> {
+  const folder = folderOnScreen(useSessionsStore())
+  if (folder) await focusFrontOf(folder)
+}
+
 /** How many times, and how far apart, a page just shown is asked to take the keyboard. */
 const PAGE_FOCUS_TRIES = 10
 const PAGE_FOCUS_GAP_MS = 32

@@ -653,6 +653,7 @@ export class BrowserViewHost implements BrowserReadHost {
 
   /** Take a tab's view out of the window (it keeps its page); a pending freeze for it is cancelled. */
   private detachView(e: ViewEntry): void {
+    const heldKeyboard = !e.wc.isDestroyed() && isFocused(e.wc)
     e.gen.bump()
     e.paintedWaiter?.()
     e.frozen = false
@@ -665,6 +666,20 @@ export class BrowserViewHost implements BrowserReadHost {
       /* already removed */
     }
     this.hidden.markHidden(e.tabId, this.deps.now())
+    if (heldKeyboard) this.keyboardBack(e.paneId)
+  }
+
+  /**
+   * S-11 delta 1 (AC-41): the page that held the keyboard went away (closed, hidden, its tab switched), and with it
+   * the window's focused web contents, so the next keys would go nowhere. The app's window takes the keyboard back
+   * and the renderer hands it to what the layout shows. Only a page that held it calls this: a page closed or hidden
+   * while the operator works elsewhere (an agent's own page, AC-27) moves no focus.
+   */
+  private keyboardBack(paneId: string): void {
+    const win = this.deps.getWindow()
+    if (!win || win.isDestroyed()) return
+    win.webContents.focus()
+    this.send('browser:keyboardBack', { paneId })
   }
 
   info(paneId: string, tabId?: string): LivePaneInfo | undefined {
@@ -780,6 +795,8 @@ export class BrowserViewHost implements BrowserReadHost {
       code: 'DOWNLOAD_CANCELLED',
       detail: 'The pane was closed.'
     })
+    // Read before the view goes: a page that held the keyboard takes it with it unless the app takes it back.
+    const heldKeyboard = !e.wc.isDestroyed() && isFocused(e.wc)
     this.entries.delete(tabId)
     this.byWebContentsId.delete(e.wc.id)
     // What the tab recorded stays in the pane's buffer; it just stops feeding it.
@@ -799,6 +816,7 @@ export class BrowserViewHost implements BrowserReadHost {
     }
     e.attached = false
     if (!e.wc.isDestroyed()) e.wc.close()
+    if (heldKeyboard) this.keyboardBack(e.paneId)
   }
 
   /* ---------------------------------------------------------------------------------------- */
@@ -1616,6 +1634,8 @@ export class BrowserViewHost implements BrowserReadHost {
       return
     }
     if (e.wc.isDestroyed()) return
+    // A page shown until now and holding the keyboard is being hidden: the keyboard must not go with it.
+    const heldKeyboard = !visible && isFocused(e.wc)
     this.lastBounds.set(paneId, { rect, visible })
     if (visible) this.hidden.markShown(e.tabId)
     else this.hidden.markHidden(e.tabId, now)
@@ -1636,6 +1656,7 @@ export class BrowserViewHost implements BrowserReadHost {
     }
     this.place(e)
     this.reconcileFreeze()
+    if (heldKeyboard) this.keyboardBack(e.paneId)
     // A device relayout was waiting for this rect (spec §9.2): the page scale follows the bounds just set.
     e.boundsWaiter?.()
   }

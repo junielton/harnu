@@ -20,7 +20,8 @@ import {
   focusTabOf,
   folderOfSession,
   folderOnScreen,
-  installTabSync
+  installTabSync,
+  keyboardBackFromPage
 } from './lib/tab-sync'
 import { installPaneTabSync } from './lib/pane-tab-sync'
 import { watchClosedTabs } from './lib/tab-reopen'
@@ -488,6 +489,8 @@ const pageFocus: PageFocusDeps = {
 }
 // A real click in a page makes its group the active one.
 window.api.onBrowserPagePointerDown?.(({ paneId }) => followPagePointer(paneId))
+// A page that held the keyboard went away: what the folder on screen shows takes it (S-11 delta 1, AC-41).
+window.api.onBrowserKeyboardBack?.(() => void keyboardBackFromPage())
 
 const paneDeps: PaneCommandDeps = {
   // Tabs shell S-6: F6 walks the groups; a group's region is its shown tab's (a pane's own, or the session host's).

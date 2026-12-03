@@ -2850,6 +2850,9 @@ const api = {
   /** Tabs shell S-11: the operator pressed the mouse in a page (never an agent's click). */
   onBrowserPagePointerDown: (cb: (p: { paneId: string }) => void): (() => void) =>
     subscribe('browser:pagePointerDown', cb),
+  /** S-11 delta 1: the page that held the keyboard went away, and the app's window took it back. */
+  onBrowserKeyboardBack: (cb: (p: { paneId: string }) => void): (() => void) =>
+    subscribe('browser:keyboardBack', cb),
   onBrowserChord: (cb: (p: { paneId: string; chord: string }) => void): (() => void) =>
     subscribe('browser:chord', cb),
   onBrowserActivity: (
