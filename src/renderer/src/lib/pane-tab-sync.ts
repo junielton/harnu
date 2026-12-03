@@ -30,6 +30,7 @@ import {
   retargetSessionTab,
   tabOfPane
 } from './pane-tabs'
+import { floatGapPx } from './float-gap'
 
 /* ---- Group bodies: where the pane layer teleports each pane ------------------------------------------------- */
 
@@ -213,7 +214,8 @@ function roomOf(folder: string, groupId: string): { width: number; height: numbe
   const group = tabBodyOf(folder, groupId)?.closest<HTMLElement>('[data-group-id]')
   if (!group) return undefined
   const box = group.getBoundingClientRect()
-  return box.width > 0 ? { width: box.width, height: box.height } : undefined
+  // Tabs shell S-12: with Floating panels on the two halves share the group's width less the gap between them.
+  return box.width > 0 ? { width: box.width - floatGapPx(), height: box.height } : undefined
 }
 
 function placeForAgent(folder: string, input: TabInput): void {

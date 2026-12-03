@@ -1651,6 +1651,7 @@ watch(isFrozen, async (frozen) => {
         v-else
         ref="hostEl"
         class="absolute inset-0 bg-bg"
+        data-browser-fill-host
         data-testid="browser-host"
         data-dsqa-part="host"
       >

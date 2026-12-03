@@ -33,6 +33,7 @@ import { closePaneTab, placeAgentSessionTab } from './pane-tab-sync'
 import { applyDrop, type DropTarget } from './tab-drop'
 import { focusHost } from './session-host'
 import { focusRegion } from '../composables/useTerminalFocus'
+import { floatGapPx } from './float-gap'
 
 type Sessions = ReturnType<typeof useSessionsStore>
 
@@ -333,7 +334,7 @@ export function splitGroupOf(
 ): 'split' | 'too-small' | 'nothing' {
   const tabs = useTabsStore()
   if (!tabs.layouts[folder]) return 'nothing'
-  if (!canSplit(size, direction)) return 'too-small'
+  if (!canSplit(size, direction, floatGapPx())) return 'too-small'
   const before = tabs.layoutOf(folder)
   const after = tabs.update(folder, (l) => splitGroup(l, groupId, direction))
   if (after === before) return 'nothing'

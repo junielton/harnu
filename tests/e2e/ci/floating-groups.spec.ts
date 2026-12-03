@@ -321,7 +321,8 @@ test.describe('floating tab groups (tabs shell S-12)', () => {
 
     // Hover: the grip shows in --accent-line, centred in the gap, and the pointer says what it drags.
     const cx = d.x + d.width / 2
-    const cy = d.y + d.height / 2
+    // A quarter of the way down, away from the T junction with the split inside the left column.
+    const cy = d.y + d.height / 4
     await page.mouse.move(cx, cy)
     const grip = outer().locator('[data-split-grip]')
     await expect
@@ -355,12 +356,13 @@ test.describe('floating tab groups (tabs shell S-12)', () => {
     const grabX = d.x + 0.5
     await page.mouse.move(grabX, cy)
     await page.mouse.down()
-    await page.mouse.move(grabX - 30, cy, { steps: 6 })
-    expect((await box(outer())).x).toBeCloseTo(d.x - 30, 0)
-    await page.mouse.move(grabX - 70, cy, { steps: 6 })
-    expect((await box(outer())).x).toBeCloseTo(d.x - 70, 0)
+    // Rightwards: at 1280 the left column already sits at its minimum (two groups and the gap).
+    await page.mouse.move(grabX + 30, cy, { steps: 6 })
+    expect((await box(outer())).x).toBeCloseTo(d.x + 30, 0)
+    await page.mouse.move(grabX + 70, cy, { steps: 6 })
+    expect((await box(outer())).x).toBeCloseTo(d.x + 70, 0)
     await page.mouse.up()
-    expect((await box(outer())).x).toBeCloseTo(d.x - 70, 0)
+    expect((await box(outer())).x).toBeCloseTo(d.x + 70, 0)
     for (const p of neighbours(await boxes())) expect(p.space).toBeCloseTo(gap, 1)
 
     // Far left and far right, far up and far down: no group under 280×160, the gap counted.
@@ -383,10 +385,22 @@ test.describe('floating tab groups (tabs shell S-12)', () => {
     // Squeezed to the minimum, the nested groups still keep the gap between them.
     for (const p of neighbours(await boxes())) expect(p.space).toBeCloseTo(gap, 1)
 
-    // A double click puts the outer split back at half and half: the left column as wide as the right group.
+    // A double click puts the outer split back at half and half, or as near as both minimums allow: at 1280 half is
+    // narrower than the left column's two groups and the gap, so the column keeps exactly that.
     await outer().dblclick()
-    const [first, , , last] = await boxes()
+    let [first, , , last] = await boxes()
+    expect(last!.x - gap - first!.x).toBeCloseTo(2 * 280 + gap, 0)
+    await app.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()[0]?.setContentSize(1600, 900)
+    })
+    await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(1600)
+    await outer().dblclick()
+    ;[first, , , last] = await boxes()
     expect(Math.abs(last!.x - gap - first!.x - last!.width)).toBeLessThan(1.5)
+    await app.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()[0]?.setContentSize(1280, 800)
+    })
+    await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(1280)
 
     // The keyboard walks the four groups as it does without the setting.
     await groups()
