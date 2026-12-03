@@ -32,6 +32,7 @@ import { createOperatorGate } from '../../src/main/your-move/operator'
 import { readYourMovePrefs, writeYourMovePrefs } from '../../src/main/your-move/prefs'
 import { openYourMoveStore, type YourMoveStore } from '../../src/main/your-move/store'
 import { readFrom } from '../../src/main/your-move/transcript'
+import { createSystemCards } from '../../src/main/your-move/triggers'
 
 let dir: string
 beforeEach(async () => {
@@ -621,5 +622,147 @@ describe('races', () => {
     ).rejects.toThrow('disk full')
     expect((await readYourMovePrefs(prefsPath)).activeSince).toBeUndefined()
     expect(published.at(-1)).toBeUndefined()
+  })
+
+  // Delta 1: a run that FAILS is a failure exit too. Wired as ipc.ts wires it: the inspector's
+  // onFailure files a "Could not check this session" card through the system cards.
+  async function failRig(detect: () => Promise<JudgeOutcome>) {
+    const store = await openYourMoveStore(path.join(dir, 'your-move.json'))
+    const clock = { now: CUT + 60_000 }
+    const cutoff: { since: number | undefined } = { since: CUT }
+    const write = { broken: false }
+    const inspectorStore: YourMoveStore = {
+      ...store,
+      state: () => store.state(),
+      onChange: (cb) => store.onChange(cb),
+      transact: (decide) =>
+        write.broken ? Promise.reject(new Error('disk full')) : store.transact(decide)
+    }
+    let n = 0
+    const failures: string[] = []
+    const system = createSystemCards({
+      store,
+      mode: () => 'live',
+      lane: () => 'live',
+      eligible: async () => true,
+      locate: async () => null,
+      resolveFolder: async () => null,
+      read: readFrom,
+      mintId: () => `sys${++n}`,
+      now: () => clock.now
+    })
+    const judge = vi.fn(detect)
+    const inspector = createInspector({
+      store: inspectorStore,
+      read: readFrom,
+      detect: judge,
+      enrich: vi.fn(async (): Promise<EnrichOutcome> => ({ ok: false, reason: 'off' })),
+      now: () => clock.now,
+      mintId: () => `id${++n}`,
+      isBlocked: () => false,
+      isArchived: () => false,
+      isFolderOff: () => false,
+      mode: () => 'live',
+      midTurnLive: () => false,
+      classify: () => 'interactive',
+      activeSince: () => cutoff.since,
+      hasOperator: async () => true,
+      onFailure: (req, reason) => {
+        failures.push(reason)
+        system.onInspectFailure(req, reason)
+      },
+      onSuccess: (req) => system.onInspectSuccess(req)
+    })
+    return { inspector, store, system, clock, cutoff, write, failures, judge }
+  }
+
+  const gated = <T>(value: T) => {
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    return { release, run: async (): Promise<T> => (await gate, value) }
+  }
+  const judgeFailed = { ok: false, reason: 'judge timed out' } as unknown as JudgeOutcome
+  const judgeAsks: JudgeOutcome = {
+    ok: true,
+    costUsd: 0,
+    durationMs: 1,
+    verdict: { new: [{ kind: 'decide', ask: 'Pick A or B' }], update: [], close: [] }
+  }
+
+  it('a judge run in flight when activeSince moves files no card when the judge fails', async () => {
+    const g = gated(judgeFailed)
+    const r = await failRig(g.run)
+    const file = await transcript('s1', [operator('hi', CUT + 10), asst('q?', CUT + 20)])
+    const run = r.inspector.request(stop('s1', file))
+    await vi.waitFor(() => expect(r.judge).toHaveBeenCalled())
+    r.clock.now += 5_000
+    r.cutoff.since = r.clock.now
+    g.release()
+    expect(await run).toBe('failed')
+    await r.system.idle()
+    expect(r.failures).toEqual([])
+    expect(r.store.state().cards).toEqual([])
+  })
+
+  it('a judge run in flight when activeSince moves files no card when the store write fails', async () => {
+    const g = gated(judgeAsks)
+    const r = await failRig(g.run)
+    const file = await transcript('s1', [operator('hi', CUT + 10), asst('q?', CUT + 20)])
+    const run = r.inspector.request(stop('s1', file))
+    await vi.waitFor(() => expect(r.judge).toHaveBeenCalled())
+    r.clock.now += 5_000
+    r.cutoff.since = r.clock.now
+    r.write.broken = true
+    g.release()
+    expect(await run).toBe('failed')
+    await r.system.idle()
+    expect(r.failures).toEqual([])
+    expect(r.store.state().cards).toEqual([])
+  })
+
+  it('a failed run that started after the cutoff still files its card', async () => {
+    const r = await failRig(async () => judgeFailed)
+    const file = await transcript('s1', [operator('hi', CUT + 10), asst('q?', CUT + 20)])
+    expect(await r.inspector.request(stop('s1', file))).toBe('failed')
+    await r.system.idle()
+    expect(r.failures).toEqual(['judge timed out'])
+    expect(r.store.state().cards.map((c) => [c.source, c.closedAt])).toEqual([
+      ['judge-failure', undefined]
+    ])
+  })
+
+  it('a store write that fails after the cutoff, in a run that started after it, still files', async () => {
+    const r = await failRig(async () => judgeAsks)
+    const file = await transcript('s1', [operator('hi', CUT + 10), asst('q?', CUT + 20)])
+    r.write.broken = true
+    expect(await r.inspector.request(stop('s1', file))).toBe('failed')
+    await r.system.idle()
+    expect(r.failures).toHaveLength(1)
+    expect(r.store.state().cards.map((c) => c.source)).toEqual(['judge-failure'])
+  })
+
+  it('a judge failure in flight when activeSince moves leaves its segment behind the cursor', async () => {
+    const g = gated(judgeFailed)
+    const r = await failRig(g.run)
+    // no timestamp: the cutoff filter keeps it, so only the cursor stops it being judged later
+    const file = await transcript('s1', [operator('hi', CUT + 10), asst('old question?')])
+    const run = r.inspector.request(stop('s1', file))
+    await vi.waitFor(() => expect(r.judge).toHaveBeenCalled())
+    r.clock.now += 5_000
+    r.cutoff.since = r.clock.now
+    g.release()
+    await run
+    expect(r.store.state().cursors.s1?.offset).toBe((await stat(file)).size)
+    // the next turn is judged on its own: the old segment is not read again as new
+    r.judge.mockImplementation(async () => judgeAsks)
+    await appendFile(
+      file,
+      jsonl([operator('next', r.clock.now + 10), asst('new?', r.clock.now + 20)])
+    )
+    r.clock.now += 1_000
+    expect(await r.inspector.request(stop('s1', file))).toBe('judged')
+    const input = String(r.judge.mock.calls.at(-1)?.[0])
+    expect(input).toContain('new?')
+    expect(input).not.toContain('old question?')
   })
 })
