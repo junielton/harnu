@@ -378,6 +378,8 @@ export class BrowserViewHost implements BrowserReadHost {
   private keyboardAtMouseDown: { paneId: string; tabId: string; at: number } | null = null
   /** A page the renderer asked to focus before it was shown: it takes the keyboard as it is shown (AC-41). */
   private focusOnShow: { tabId: string; at: number } | null = null
+  /** The page `applyBounds` is putting on screen right now: frozen at once, it has nothing on screen to keep. */
+  private appearing: ViewEntry | null = null
   /**
    * The page that has, or last had, the keyboard, from its own focus and blur (S-11 delta 1, item 7): `lostAt` is when
    * it lost it, `null` while it holds it. Read at an app mouse-down, where `isFocused()` already says no: Chromium
@@ -1667,6 +1669,7 @@ export class BrowserViewHost implements BrowserReadHost {
     if (e.wc.isDestroyed()) return
     // A page shown until now and holding the keyboard is being hidden: the keyboard must not go with it.
     const heldKeyboard = !visible && isFocused(e.wc)
+    const appearing = visible && (!e.visibleReported || e.parked)
     this.lastBounds.set(paneId, { rect, visible })
     if (visible) this.hidden.markShown(e.tabId)
     else this.hidden.markHidden(e.tabId, now)
@@ -1686,7 +1689,12 @@ export class BrowserViewHost implements BrowserReadHost {
       }
     }
     this.place(e)
-    this.reconcileFreeze()
+    this.appearing = appearing ? e : null
+    try {
+      this.reconcileFreeze()
+    } finally {
+      this.appearing = null
+    }
     if (heldKeyboard) this.keyboardBack(e.paneId)
     if (visible) this.takeFocusOnShow(e, now)
     // A device relayout was waiting for this rect (spec §9.2): the page scale follows the bounds just set.
@@ -2519,6 +2527,18 @@ export class BrowserViewHost implements BrowserReadHost {
     if (e.parked) {
       // Nothing to paint for a 1×1 corner: just get it out from under the overlay.
       e.view.setVisible(false)
+      return
+    }
+    // S-11 delta 3, item 5: a page with no picture to show yet (shown just now under the layer, or still loading, its
+    // picture only comes once it has loaded) is hidden at once, the pane's own background in its place. Kept on screen
+    // until its picture was painted, it covered the layer for 66 to 130 ms, or in white for the whole load.
+    if (this.appearing === e || e.wc.isLoading()) {
+      e.view.setVisible(false)
+      this.send('browser:freeze', { paneId: e.paneId, dataUrl: null })
+      const later = await this.freezePicture(e)
+      if (!e.gen.isCurrent(gen) || !e.frozen || e.wc.isDestroyed()) return
+      if (later !== null) this.send('browser:freeze', { paneId: e.paneId, dataUrl: later })
+      else void this.retakePicture(e, gen)
       return
     }
     const dataUrl = await this.freezePicture(e)
