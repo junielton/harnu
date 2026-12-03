@@ -465,3 +465,102 @@ describe('view tabs (AC-30)', () => {
     store.stop()
   })
 })
+
+describe('view tabs (AC-31)', () => {
+  it('every door focuses the tab', async () => {
+    const env = await boot()
+    const { sessions, tabs, ui, sync } = env
+    const { mount } = await import('@vue/test-utils')
+    const { defineComponent, h } = await import('vue')
+    const { useFolderActions } = await import('../src/renderer/src/composables/useFolderActions')
+    const { closeTakeoverBinding } = await import('../src/renderer/src/lib/takeover-esc')
+    const { i18n } = await import('../src/renderer/src/i18n')
+    const { getActivePinia } = await import('pinia')
+    // The Topbar buttons and the view.* keys go through `useFolderActions`, which needs a component.
+    let actions: ReturnType<typeof useFolderActions> | null = null
+    const harness = mount(
+      defineComponent({
+        setup() {
+          actions = useFolderActions()
+          return () => h('div')
+        }
+      }),
+      { global: { plugins: [getActivePinia()!, i18n] } }
+    )
+    /** The view `kind`'s tab: one in `folder`, the tab its active group shows, `folder` on screen. */
+    const focused = (folder: string, kind: string): void => {
+      const all = tabsOfKind(env, folder, kind)
+      expect(all, `${kind} in ${folder}`).toHaveLength(1)
+      const layout = tabs.layoutOf(folder)
+      expect(layout.groups[layout.activeGroupId]!.activeTabId, `${kind} focused`).toBe(all[0]!.id)
+      expect(sync.folderOnScreen(sessions)).toBe(folder)
+    }
+    /** Show the session tab again, so the next door has to bring the view forward. */
+    const showSession = async (): Promise<void> => {
+      const id = env.groupsLib.sessionTabOf(tabs.layoutOf(A), 'a1')!.id
+      sync.focusTabOf(A, id)
+      await settle()
+    }
+    const doors: Array<[string, string, () => void]> = [
+      ['folder menu: Roadmap board', 'roadmap', () => ui.openRoadmap(A, 'acme')],
+      ['folder menu: PR Stack', 'pr-stack', () => ui.openPrStack(A, 'acme')],
+      ['Topbar / view.roadmap', 'roadmap', () => actions!.toggleRoadmap()],
+      ['Topbar / view.prStack', 'pr-stack', () => actions!.togglePrStack()],
+      ['Topbar / view.review', 'review', () => ui.toggleReview(A)],
+      ['a PR stack card', 'review', () => ui.openReview(A, null, 3, { from: A })],
+      [
+        'an Activity row: roadmap',
+        'roadmap',
+        () => ui.openNavigableView('roadmap', { folderPath: A })
+      ],
+      [
+        'an Activity row: PR stack',
+        'pr-stack',
+        () => ui.openNavigableView('prStack', { folderPath: A })
+      ],
+      [
+        'an Activity row: review',
+        'review',
+        () => ui.openNavigableView('review', { folderPath: A, cardSlug: 'card-1' })
+      ]
+    ]
+    try {
+      sessions.select('a1')
+      await settle()
+      for (const [name, kind, open] of doors) {
+        await showSession()
+        open()
+        await settle()
+        focused(A, kind)
+        // The same door again opens nothing new and never closes the tab: a button is no longer a toggle.
+        open()
+        await settle()
+        expect(tabsOfKind(env, A, kind), `${name} twice`).toHaveLength(1)
+        focused(A, kind)
+      }
+
+      // A door for a folder that is not on screen brings it on screen with the view focused.
+      ui.openNavigableView('roadmap', { folderPath: B, repoLabel: 'portal' })
+      await settle(30)
+      focused(B, 'roadmap')
+      expect(stubOf('roadmap')!.dataset.folder).toBe(B)
+
+      // Esc no longer closes a view: the takeover binding is not even armed while only view tabs are open.
+      const binding = closeTakeoverBinding(ui)
+      expect(binding.enabled()).toBe(false)
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      await settle()
+      focused(B, 'roadmap')
+      // It still closes a full-area view.
+      ui.openCleanup()
+      expect(binding.enabled()).toBe(true)
+      binding.handler()
+      expect(ui.anyTakeoverOpen).toBe(false)
+      expect(tabsOfKind(env, B, 'roadmap')).toHaveLength(1)
+    } finally {
+      harness.unmount()
+      env.wrapper.unmount()
+      await settle()
+    }
+  })
+})
