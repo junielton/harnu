@@ -1,7 +1,8 @@
 /**
  * `compare <baseline> <candidate>`: the acceptance verdict for two rounds of one split, for
  * `harnu-spec` only. "The acceptance rule" and "Freshness" in
- * `docs/specs/2026-11-07-bakeoff-harness/spec.md` are the contract.
+ * `docs/specs/2026-11-07-bakeoff-harness/spec.md` are the contract, with its 2026-12-02 amendment:
+ * a candidate round that declared a goal when it started is accepted on that goal and no regression.
  *
  * On a holdout comparison nothing printed names a problem: aggregates and counters only. A
  * refusal (exit 2) writes nothing.
@@ -13,6 +14,21 @@ import { privateRoundDir, repoRoundDir } from './paths.mjs'
 
 const HARNU_SPEC = 'harnu-spec'
 const FLOOR_POINTS = 2
+/**
+ * The two judge counts are means of whole items over the judges: less than one item is a fraction
+ * of a single contradiction or decision, which one judge counting differently already makes.
+ */
+const FLOOR_ITEMS = 1
+/** What a declared goal must not make worse. `higher`: the measure is better when it rises. */
+const NO_REGRESSION = [
+  { key: 'hiddenPassRate', higher: true, floor: FLOOR_POINTS },
+  { key: 'coverage', higher: true, floor: FLOOR_POINTS },
+  { key: 'contradictions', higher: false, floor: FLOOR_ITEMS },
+  { key: 'decisionsLeft', higher: false, floor: FLOOR_ITEMS }
+]
+/** The goal named `tokens`; it has no floor of its own, only the two rounds' spreads. */
+const TOKENS = { key: 'tokensTotal', higher: false, floor: 0 }
+const GOAL_KINDS = new Set(['tokens', 'record'])
 /** Pass rates are doubles: a gain of exactly the tolerance can land a hair to either side of it. */
 const EPSILON_POINTS = 1e-9
 const MAX_ACCEPTED_USES = 3
@@ -52,21 +68,33 @@ function firstDifference(base, cand) {
   return null
 }
 
-/** Per problem: real id, content hash, and `harnu-spec`'s unrounded hidden pass rate. */
+const MEASURE_KEYS = ['hiddenPassRate', ...NO_REGRESSION.slice(1).map((m) => m.key), TOKENS.key]
+
+/** One problem: its hidden pass rate on top, every compared measure under `measures`. */
+function problemOf(id, hash, pick) {
+  const measures = Object.fromEntries(
+    MEASURE_KEYS.map((key) => {
+      const found = pick(key)
+      return [key, { mean: found?.mean ?? null, spread: found?.spread ?? null }]
+    })
+  )
+  return { id, hash, ...measures.hiddenPassRate, measures }
+}
+
+/** Per problem: real id, content hash, and `harnu-spec`'s unrounded means and spreads. */
 function devProblems(roundDir, round) {
   const report = readJsonOrNull(join(roundDir, 'report.json'))
   if (report === null) return coded('REPORT_MISSING', `Round ${round.roundId} has no report.json.`)
-  const rows = new Map(
-    report.measures.hiddenPassRate.rows
-      .filter((row) => row.contestant === HARNU_SPEC)
-      .map((row) => [row.problem, row])
+  const rowsOf = (key) =>
+    new Map(
+      (report.measures[key]?.rows ?? [])
+        .filter((row) => row.contestant === HARNU_SPEC)
+        .map((row) => [row.problem, row])
+    )
+  const rows = Object.fromEntries(MEASURE_KEYS.map((key) => [key, rowsOf(key)]))
+  return round.problems.map((problem) =>
+    problemOf(problem.id, problem.contentHash, (key) => rows[key].get(problem.id))
   )
-  return round.problems.map((problem) => ({
-    id: problem.id,
-    hash: problem.contentHash,
-    mean: rows.get(problem.id)?.mean ?? null,
-    spread: rows.get(problem.id)?.spread ?? null
-  }))
 }
 
 function holdoutProblems(roots, round) {
@@ -75,13 +103,8 @@ function holdoutProblems(roots, round) {
     return coded('ROUND_NOT_FOUND', `Round ${round.roundId} has no state in this holdout clone.`)
   }
   return state.problems.map((problem) => {
-    const measure = problem.contestants[HARNU_SPEC]?.measures?.hiddenPassRate
-    return {
-      id: problem.id,
-      hash: problem.contentHash,
-      mean: measure?.mean ?? null,
-      spread: measure?.spread ?? null
-    }
+    const measures = problem.contestants[HARNU_SPEC]?.measures
+    return problemOf(problem.id, problem.contentHash, (key) => measures?.[key])
   })
 }
 
@@ -105,6 +128,56 @@ function sharedPairs(baseProblems, candProblems) {
     }
   }
   return pairs
+}
+
+/**
+ * One measure over the shared problems that have it in both rounds. `change` is signed so that a
+ * positive value is better; the measure is worse when it falls below minus its tolerance.
+ */
+function measureOf(pairs, { key, higher, floor }) {
+  const scored = pairs.filter(
+    ({ base, cand }) => base.measures[key].mean !== null && cand.measures[key].mean !== null
+  )
+  if (scored.length === 0) return { key, missing: true, ok: false }
+  const side = (pick) => ({
+    mean: mean(scored.map((pair) => pick(pair).measures[key].mean)),
+    spread: mean(scored.map((pair) => pick(pair).measures[key].spread))
+  })
+  const baseline = side((pair) => pair.base)
+  const candidate = side((pair) => pair.cand)
+  const diff = mean(
+    scored.map(({ base, cand }) => cand.measures[key].mean - base.measures[key].mean)
+  )
+  const change = higher ? diff : -diff
+  const tolerance = Math.max(baseline.spread, candidate.spread, floor)
+  return {
+    key,
+    missing: false,
+    baseline: baseline.mean,
+    candidate: candidate.mean,
+    tolerance,
+    change,
+    ok: change >= -tolerance - EPSILON_POINTS
+  }
+}
+
+/**
+ * The declared-goal rule: no regression, then the goal. On the holdout a `tokens` goal joins the
+ * no-regression list, and nothing is met: the dev comparison already met it.
+ */
+function goalVerdict(pairs, goal, isHoldout) {
+  const holdsTokens = isHoldout && goal.kind === 'tokens'
+  const measures = [...NO_REGRESSION, ...(holdsTokens ? [TOKENS] : [])].map((m) =>
+    measureOf(pairs, m)
+  )
+  let goalResult = { ...goal, met: null }
+  if (goal.kind === 'tokens' && !isHoldout) {
+    const tokens = measureOf(pairs, TOKENS)
+    const met = !tokens.missing && tokens.change > tokens.tolerance + EPSILON_POINTS
+    goalResult = { ...goal, met, measure: tokens }
+  }
+  const accepted = measures.every((m) => m.ok) && goalResult.met !== false
+  return { verdict: accepted ? 'accepted' : 'rejected', measures, goal: goalResult }
 }
 
 const incomplete = (fields) => ({
@@ -134,11 +207,16 @@ export function compareRounds(baselineRoundId, candidateRoundId, ctx) {
   if (cand === null) return coded('ROUND_NOT_FOUND', `No round ${candidateRoundId}.`)
 
   if (base.split !== cand.split) return coded('ROUNDS_DIFFER', 'The rounds differ on split.')
+  const goal = cand.goal ?? null
+  if (goal !== null && !GOAL_KINDS.has(goal.kind)) {
+    return coded('BAD_GOAL', `Round ${candidateRoundId} declares an unknown goal.`)
+  }
 
   const fields = {
     split: base.split,
     baselineSkillSha: base.pins[HARNU_SPEC],
     candidateSkillSha: cand.pins[HARNU_SPEC],
+    declaredGoal: goal,
     baseline: null,
     candidate: null
   }
@@ -172,6 +250,18 @@ export function compareRounds(baselineRoundId, candidateRoundId, ctx) {
   const candidate = summaryOf((pair) => pair.cand)
   const gain = mean(pairs.map(({ base: b, cand: c }) => c.mean - b.mean))
   const spread = Math.max(baseline.spread, candidate.spread, FLOOR_POINTS)
+  const shared = pairs.map((pair) => pair.base.hash).sort()
+  if (goal !== null) {
+    return {
+      ...fields,
+      baseline,
+      candidate,
+      gain,
+      spread,
+      shared,
+      ...goalVerdict(pairs, goal, isHoldout)
+    }
+  }
   const accepted = isHoldout ? gain >= -spread - EPSILON_POINTS : gain > spread + EPSILON_POINTS
   return {
     ...fields,
@@ -180,7 +270,7 @@ export function compareRounds(baselineRoundId, candidateRoundId, ctx) {
     verdict: accepted ? 'accepted' : 'rejected',
     gain,
     spread,
-    shared: pairs.map((pair) => pair.base.hash).sort()
+    shared
   }
 }
 
@@ -202,10 +292,36 @@ function recordHoldoutUse(pair, shared, ctx) {
   }
 }
 
+/** Aggregates only, so a holdout comparison prints nothing that names a problem. */
+function measureLine(m) {
+  if (m.missing) return `${m.key}: missing\n`
+  const values = `baseline ${fixed2(m.baseline)} candidate ${fixed2(m.candidate)}`
+  return `${m.key}: ${values} tolerance ${fixed2(m.tolerance)} ${m.ok ? 'ok' : 'worse'}\n`
+}
+
+function goalLines(goal) {
+  if (goal.kind === 'record') {
+    return [
+      `goal record: ${goal.evidence}\n`,
+      'The recorded evidence must be settled by a blind verifier before the change is accepted.\n'
+    ]
+  }
+  const tokens = goal.measure
+  if (tokens === undefined)
+    return ['goal tokens: on the holdout, tokensTotal above must not rise\n']
+  if (tokens.missing) return ['goal tokens: missing\n']
+  const values = `baseline ${fixed2(tokens.baseline)} candidate ${fixed2(tokens.candidate)}`
+  const met = goal.met ? 'met' : 'missed'
+  return [`goal tokens: ${values} tolerance ${fixed2(tokens.tolerance)} ${met}\n`]
+}
+
 function printResult(result, ctx) {
   const { stdout } = ctx
   stdout.write(`split: ${result.split}\n`)
-  if (result.verdict !== 'incomplete') {
+  if (result.verdict !== 'incomplete' && result.goal !== undefined) {
+    for (const m of result.measures) stdout.write(measureLine(m))
+    for (const line of goalLines(result.goal)) stdout.write(line)
+  } else if (result.verdict !== 'incomplete') {
     const line = (name, side) =>
       `${HARNU_SPEC} ${name}: mean ${fixed2(side.mean)} spread ${fixed2(side.spread)} n ${side.n}\n`
     stdout.write(line('baseline', result.baseline))
@@ -224,6 +340,12 @@ function printResult(result, ctx) {
 export function compareCommand(args, ctx) {
   const [baseline, candidate] = args.positional
   if (!baseline || !candidate) return coded('USAGE', 'compare needs two round ids.')
+  if (args.goal !== undefined) {
+    return coded(
+      'GOAL_FIXED',
+      'compare reads the goal the candidate round declared; it takes no --goal.'
+    )
+  }
 
   const result = compareRounds(baseline, candidate, ctx)
   if (isCoded(result)) return result
@@ -234,7 +356,8 @@ export function compareCommand(args, ctx) {
     baseline,
     candidate,
     baselineSkillSha: result.baselineSkillSha,
-    candidateSkillSha: result.candidateSkillSha
+    candidateSkillSha: result.candidateSkillSha,
+    ...(result.declaredGoal === null ? {} : { goal: result.declaredGoal })
   })
   printResult(result, ctx)
   if (result.split === 'holdout' && result.verdict === 'accepted') {

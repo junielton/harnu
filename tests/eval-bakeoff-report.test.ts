@@ -381,6 +381,10 @@ interface RoundFixture {
   judges?: number
   seed?: string
   hashes?: Record<string, string>
+  /** the goal the round declared when it started; absent on a round made before goals */
+  goal?: Json
+  /** measure key -> problem id -> [mean, spread] of harnu-spec, besides the hidden pass rate */
+  measures?: Record<string, Record<string, [number, number]>>
 }
 
 function fixtureRound(id: string, f: RoundFixture): void {
@@ -388,16 +392,21 @@ function fixtureRound(id: string, f: RoundFixture): void {
   const status = f.status ?? 'done'
   const problemIds = Object.keys(f.scores)
   const hashOf = (problem: string): string => f.hashes?.[problem] ?? `hash-of-${problem}`
-  const rows = problemIds.flatMap((problem) => [
-    {
-      problem,
-      contestant: 'harnu-spec',
-      values: [],
-      mean: f.scores[problem][0],
-      spread: f.scores[problem][1]
-    },
-    { problem, contestant: 'superpowers', values: [], mean: CONTROL[0], spread: CONTROL[1] }
-  ])
+  const perMeasure: Record<string, Record<string, [number, number]>> = {
+    hiddenPassRate: f.scores,
+    ...f.measures
+  }
+  const rowsOf = (values: Record<string, [number, number]>): Json[] =>
+    Object.keys(values).flatMap((problem) => [
+      {
+        problem,
+        contestant: 'harnu-spec',
+        values: [],
+        mean: values[problem][0],
+        spread: values[problem][1]
+      },
+      { problem, contestant: 'superpowers', values: [], mean: CONTROL[0], spread: CONTROL[1] }
+    ])
   const isHoldout = split === 'holdout'
   const shared = {
     roundId: id,
@@ -411,6 +420,7 @@ function fixtureRound(id: string, f: RoundFixture): void {
   }
   writeJson(join(roundDir(id), 'round.json'), {
     ...shared,
+    ...(f.goal === undefined ? {} : { goal: f.goal }),
     args: isHoldout ? 'redacted' : { seed: f.seed ?? null },
     seed: f.seed ?? 'a-seed',
     budget: { cap: 1000, spent: 10 },
@@ -421,7 +431,12 @@ function fixtureRound(id: string, f: RoundFixture): void {
   })
   writeJson(join(roundDir(id), 'report.json'), {
     ...shared,
-    measures: { hiddenPassRate: { ...(isHoldout ? {} : { rows }), summary: [] } },
+    measures: Object.fromEntries(
+      Object.entries(perMeasure).map(([key, values]) => [
+        key,
+        { ...(isHoldout ? {} : { rows: rowsOf(values) }), summary: [] }
+      ])
+    ),
     runs: [],
     budget: {},
     confounds: []
@@ -431,14 +446,18 @@ function fixtureRound(id: string, f: RoundFixture): void {
       roundId: id,
       args: {},
       problems: problemIds.map((p, i) => {
-        const hiddenPassRate = { values: [], mean: f.scores[p][0], spread: f.scores[p][1] }
+        const own = Object.fromEntries(
+          Object.entries(perMeasure)
+            .filter(([, values]) => p in values)
+            .map(([key, values]) => [key, { values: [], mean: values[p][0], spread: values[p][1] }])
+        )
         const control = { values: [], mean: CONTROL[0], spread: CONTROL[1] }
         return {
           id: p,
           label: `H-${i + 1}`,
           contentHash: hashOf(p),
           contestants: {
-            'harnu-spec': { measures: { hiddenPassRate } },
+            'harnu-spec': { measures: own },
             superpowers: { measures: { hiddenPassRate: control } }
           }
         }
@@ -1176,6 +1195,197 @@ it(
     expectRefused(await cli(['compare', 'held-a']), 'USAGE')
     // A refusal leaves no verdict behind.
     expect(existsSync(join(roundDir('held-b'), 'compare.json'))).toBe(false)
+  },
+  SLOW_TEST_MS
+)
+
+/** One problem with every measure the declared-goal rule reads, then `over` on top. */
+const MEASURED: Record<string, [number, number]> = {
+  hiddenPassRate: [90, 0],
+  coverage: [80, 0],
+  contradictions: [1, 0],
+  decisionsLeft: [2, 0],
+  tokensTotal: [1000, 0]
+}
+function measured(
+  over: Record<string, [number, number]> = {},
+  extra: Partial<RoundFixture> = {},
+  problem = 'p'
+): RoundFixture {
+  const { hiddenPassRate, ...rest } = { ...MEASURED, ...over }
+  return {
+    scores: { [problem]: hiddenPassRate },
+    measures: Object.fromEntries(Object.entries(rest).map(([k, v]) => [k, { [problem]: v }])),
+    ...extra
+  }
+}
+const TOKENS_GOAL = { kind: 'tokens' }
+const RECORD_GOAL = { kind: 'record', evidence: 'docs/specs/example/spec.md AC-7' }
+
+it(
+  'compare with a declared goal needs the goal met and no measure worse',
+  async () => {
+    const expectVerdict = (result: Cli, code: number, verdict: string): void => {
+      expect(result.code, result.output).toBe(code)
+      expect(result.output).toContain(`verdict: ${verdict}`)
+    }
+    // The baseline carries no goal field, like every round made before goals existed.
+    const base = (over: Record<string, [number, number]> = {}): RoundFixture => measured(over)
+    const tokens = (over: Record<string, [number, number]> = {}): RoundFixture =>
+      measured(over, { goal: TOKENS_GOAL })
+    const cut: Record<string, [number, number]> = { tokensTotal: [500, 0] }
+
+    // Goal met and nothing worse: each measure, then the goal, then the verdict.
+    const met = await verdictOf(base(), tokens({ tokensTotal: [900, 0] }))
+    expectVerdict(met, 0, 'accepted')
+    const lines = [
+      'hiddenPassRate: baseline 90.00 candidate 90.00 tolerance 2.00 ok',
+      'coverage: baseline 80.00 candidate 80.00 tolerance 2.00 ok',
+      'contradictions: baseline 1.00 candidate 1.00 tolerance 1.00 ok',
+      'decisionsLeft: baseline 2.00 candidate 2.00 tolerance 1.00 ok',
+      'goal tokens: baseline 1000.00 candidate 900.00 tolerance 0.00 met',
+      'verdict: accepted'
+    ]
+    const at = lines.map((line) => met.output.indexOf(line))
+    expect(
+      at.every((i) => i >= 0),
+      met.output
+    ).toBe(true)
+    expect([...at].sort((a, b) => a - b)).toEqual(at)
+
+    // Goal missed: no fall, then a fall equal to the larger spread, then one just above it.
+    expectVerdict(await verdictOf(base(), tokens()), 1, 'rejected')
+    const spread = (tokensTotal: [number, number]): Record<string, [number, number]> => ({
+      tokensTotal
+    })
+    expectVerdict(
+      await verdictOf(base(spread([1000, 100])), tokens(spread([900, 50]))),
+      1,
+      'rejected'
+    )
+    expectVerdict(
+      await verdictOf(base(spread([1000, 100])), tokens(spread([899, 50]))),
+      0,
+      'accepted'
+    )
+
+    // Goal met, one measure worse beyond its tolerance: each of the four rejects.
+    const worse: Record<string, [number, number]>[] = [
+      { hiddenPassRate: [87.5, 0] },
+      { coverage: [77.5, 0] },
+      { contradictions: [2.5, 0] },
+      { decisionsLeft: [3.5, 0] }
+    ]
+    for (const one of worse) {
+      const result = await verdictOf(base(), tokens({ ...cut, ...one }))
+      expectVerdict(result, 1, 'rejected')
+      expect(result.output).toMatch(new RegExp(`^${Object.keys(one)[0]}: .* worse$`, 'm'))
+      expect(result.output).toContain('goal tokens: baseline 1000.00 candidate 500.00')
+    }
+    // Worse by exactly the floor, or within a larger spread, is not a regression.
+    expectVerdict(
+      await verdictOf(
+        base(),
+        tokens({
+          ...cut,
+          hiddenPassRate: [88, 0],
+          coverage: [78, 0],
+          contradictions: [2, 0],
+          decisionsLeft: [3, 0]
+        })
+      ),
+      0,
+      'accepted'
+    )
+    expectVerdict(
+      await verdictOf(base({ coverage: [80, 5] }), tokens({ ...cut, coverage: [76, 0] })),
+      0,
+      'accepted'
+    )
+    // A measure the candidate lacks cannot be shown not to be worse.
+    const lacking = tokens(cut)
+    delete lacking.measures?.coverage
+    const missing = await verdictOf(base(), lacking)
+    expectVerdict(missing, 1, 'rejected')
+    expect(missing.output).toMatch(/^coverage: missing$/m)
+
+    // A recorded goal: no regression only, and the evidence waits for a blind verifier.
+    const recorded = await verdictOf(base(), measured({}, { goal: RECORD_GOAL }))
+    expectVerdict(recorded, 0, 'accepted')
+    expect(recorded.output).toContain(`goal record: ${RECORD_GOAL.evidence}`)
+    expect(recorded.output).toMatch(/settled by a blind verifier/)
+    expectVerdict(
+      await verdictOf(base(), measured({ contradictions: [3, 0] }, { goal: RECORD_GOAL })),
+      1,
+      'rejected'
+    )
+
+    // No goal: today's rule, which reads the hidden pass rate alone.
+    expectVerdict(await verdictOf(base(), base({ tokensTotal: [10, 0] })), 1, 'rejected')
+    const old = await verdictOf(base(), base({ hiddenPassRate: [92.5, 0], coverage: [0, 0] }))
+    expectVerdict(old, 0, 'accepted')
+    expect(old.output).not.toContain('goal')
+
+    // compare.json carries the goal; a round without one keeps the old fields exactly.
+    fixtureRound('g-base', base())
+    fixtureRound('g-cand', tokens(cut))
+    expectVerdict(await compare('g-base', 'g-cand'), 0, 'accepted')
+    expect(readJson(join(roundDir('g-cand'), 'compare.json'))).toEqual({
+      split: 'dev',
+      verdict: 'accepted',
+      baseline: 'g-base',
+      candidate: 'g-cand',
+      baselineSkillSha: PINS['harnu-spec'],
+      candidateSkillSha: PINS['harnu-spec'],
+      goal: TOKENS_GOAL
+    })
+
+    // compare has no way to set or override the goal.
+    const overridden = await cli(['compare', 'g-base', 'g-cand', '--goal', 'record:x'])
+    expect(overridden.code, overridden.output).toBe(2)
+    expect(overridden.output).toContain('GOAL_FIXED')
+  },
+  SLOW_TEST_MS
+)
+
+it(
+  'a holdout compare with a goal holds every measure and names no problem',
+  async () => {
+    const held = (over: Record<string, [number, number]>, goal?: Json): RoundFixture =>
+      measured(over, { split: 'holdout', ...(goal ? { goal } : {}) }, SECRET_PROBLEM)
+    const outputs: string[] = []
+    const verdict = async (id: string, f: RoundFixture): Promise<Cli> => {
+      fixtureRound(id, f)
+      const result = await compare('hg-0', id)
+      outputs.push(result.output)
+      return result
+    }
+    fixtureRound('hg-0', held({}))
+
+    const same = await verdict('hg-1', held({}, TOKENS_GOAL))
+    expect(same.code, same.output).toBe(0)
+    expect(same.output).toContain(
+      'tokensTotal: baseline 1000.00 candidate 1000.00 tolerance 0.00 ok'
+    )
+
+    // The token mean may not rise on the holdout when the goal is tokens.
+    const rose = await verdict('hg-2', held({ tokensTotal: [1100, 0] }, TOKENS_GOAL))
+    expect(rose.code, rose.output).toBe(1)
+    expect(rose.output).toMatch(/^tokensTotal: .* worse$/m)
+    // The same no-regression list as dev, for either goal.
+    const dropped = await verdict('hg-3', held({ hiddenPassRate: [87.5, 0] }, TOKENS_GOAL))
+    expect(dropped.code, dropped.output).toBe(1)
+    const contradicted = await verdict('hg-4', held({ contradictions: [2.5, 0] }, RECORD_GOAL))
+    expect(contradicted.code, contradicted.output).toBe(1)
+    // A recorded goal does not hold the token mean.
+    const recorded = await verdict('hg-5', held({ tokensTotal: [5000, 0] }, RECORD_GOAL))
+    expect(recorded.code, recorded.output).toBe(0)
+
+    for (const text of outputs) {
+      expect(text).not.toContain(SECRET_PROBLEM)
+      expect(text).not.toContain('hash-of')
+      expect(text).not.toMatch(/\bH-\d+\b/)
+    }
   },
   SLOW_TEST_MS
 )

@@ -421,6 +421,7 @@ it(
         'budget',
         'dryRun',
         'finishedAt',
+        'goal',
         'judges',
         'models',
         'pins',
@@ -442,6 +443,7 @@ it(
       seed: SEED,
       repeats: 2,
       judges: 2,
+      goal: null,
       models: { contestant: 'fake-opus', operator: 'fake-sonnet', judge: 'fake-judge' },
       pins: { 'harnu-spec': skillHead(), superpowers: SUPERPOWERS_PIN }
     })
@@ -564,6 +566,7 @@ it(
     expect(heldRound.problems).toEqual([])
     expect(heldRound.units).toEqual([])
     expect(heldRound.status).toBe('done')
+    expect(heldRound.goal).toBeNull()
     const repoSide = read(join(roundsDir(), holdoutId, 'round.json'))
     for (const name of ['zeta', 'yak']) expect(repoSide).not.toContain(name)
 
@@ -661,6 +664,70 @@ it(
     expect(afterResume.length).toBeGreaterThan(0)
     expect(afterResume.filter((i) => contestantClones.includes(i.cwd))).toEqual([])
     expect(round.budget.spent).toBe(sumFromFiles(units))
+  },
+  SLOW_TEST_MS
+)
+
+it(
+  'a declared goal is fixed when the round starts',
+  async () => {
+    const RECORD = 'record:docs/specs/example/spec.md AC-7'
+    const small = ['--problems', 'alpha', '--repeats', '1', '--judges', '1', '--jobs', '2']
+    const refused = async (args: string[], code: string): Promise<void> => {
+      const result = await cli(args)
+      expect(result.code, result.output).toBe(2)
+      expect(result.output).toContain(code)
+    }
+
+    // A goal that names nothing, or that a holdout round would set itself, starts no round.
+    await refused(['run', ...small, '--goal', 'faster', ...FULL_IDS], 'BAD_GOAL')
+    await refused(['run', ...small, '--goal', 'record:  ', ...FULL_IDS], 'BAD_GOAL')
+    await refused(
+      ['run', '--split', 'holdout', '--after', 'any', '--goal', 'tokens', ...FULL_IDS],
+      'GOAL_ON_HOLDOUT'
+    )
+    expect(existsSync(roundsDir()) ? readdirSync(roundsDir()) : []).toEqual([])
+    expect(invocations()).toEqual([])
+
+    // The goal is in round.json once the round stops, here at its token cap.
+    setScenario([{ noResult: true }, ...Array.from({ length: 40 }, () => universal)])
+    const first = await cli(['run', ...small, '--budget', '1', '--goal', RECORD, ...FULL_IDS])
+    expect(first.code, first.output).toBe(3)
+    const id = onlyRoundId()
+    const goal = { kind: 'record', evidence: 'docs/specs/example/spec.md AC-7' }
+    expect(roundFile(id).goal).toEqual(goal)
+
+    // resume keeps it and cannot change it.
+    await refused(['resume', id, '--goal', 'tokens'], 'GOAL_FIXED')
+    expect(roundFile(id).goal).toEqual(goal)
+    const resumed = await cli(['resume', id, '--budget', '100000000'])
+    expect(resumed.code, resumed.output).toBe(0)
+    expect(roundFile(id)).toMatchObject({ status: 'done', goal })
+
+    // The holdout round takes the goal from its --after dev round and prints no problem.
+    resetCursor()
+    universalScenario()
+    acceptedDevRound(id)
+    const before = new Set(readdirSync(roundsDir()))
+    const held = await cli([
+      'run',
+      '--split',
+      'holdout',
+      '--after',
+      id,
+      '--repeats',
+      '1',
+      '--judges',
+      '1',
+      '--seed',
+      SEED,
+      ...FULL_IDS
+    ])
+    expect(held.code, held.output).toBe(0)
+    for (const name of ['zeta', 'yak', 'H-1', 'H-2']) expect(held.output).not.toContain(name)
+    const holdoutId = readdirSync(roundsDir()).find((n) => !before.has(n)) as string
+    expect(roundFile(holdoutId).goal).toEqual(goal)
+    expect(roundFile(holdoutId).args).toBe('redacted')
   },
   SLOW_TEST_MS
 )
