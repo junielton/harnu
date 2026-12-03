@@ -1,0 +1,143 @@
+// @vitest-environment jsdom
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
+import { setActivePinia, createPinia } from 'pinia'
+import { i18n } from '@renderer/i18n'
+import Sidebar from '../src/renderer/src/components/Sidebar.vue'
+import { useSessionsStore, type Session } from '../src/renderer/src/stores/sessions'
+import { useTabsStore } from '../src/renderer/src/stores/tabs'
+import { createLayout, openTab } from '../src/renderer/src/lib/tab-layout'
+import type { FolderEntry } from '../src/preload'
+
+/**
+ * Tabs shell S-9, AC-33 (spec R-8): a checkout row shows how many tabs its folder has open, and nothing at zero. The
+ * count sits between the branch label and the value slot, so the row keeps its height and its other items; the
+ * painted result is the `shell@default` capture. A layout saved on disk counts before the folder is opened.
+ */
+
+const APP = '/w/org-a/api-gateway'
+const WT_FEAT = '/w/org-a/wt/PROJ-231-rate-limit'
+const REPO_ID = `${APP}/.git`
+
+function session(id: string, path: string): Session {
+  const now = new Date().toISOString()
+  return {
+    sessionId: id,
+    fullPath: `${path}/${id}.jsonl`,
+    fileMtime: 1,
+    firstPrompt: '',
+    summary: `Summary ${id}`,
+    messageCount: 1,
+    created: now,
+    modified: now,
+    gitBranch: 'main',
+    projectPath: path,
+    isSidechain: false,
+    status: 'idle'
+  }
+}
+
+function entry(path: string, branch: string, sessions: Session[]): FolderEntry {
+  return {
+    path,
+    alias: path.split('/').pop()!,
+    worktrees: [],
+    sessions,
+    repoId: REPO_ID,
+    gitBranch: branch,
+    isMainWorktree: path === APP
+  } as FolderEntry
+}
+
+/** The layout saved for the feature worktree: a session, a terminal and a file. */
+function savedFeatLayout(): unknown {
+  let l = openTab(createLayout(), { kind: 'session', target: 'feat-1', openedBy: 'operator' })
+  l = openTab(l, { kind: 'terminal', openedBy: 'operator' })
+  l = openTab(l, { kind: 'file', target: `${WT_FEAT}/README.md`, openedBy: 'operator' })
+  return JSON.parse(JSON.stringify(l))
+}
+
+function installWindow(): void {
+  const folders = [
+    entry(APP, 'main', [session('main-1', APP)]),
+    entry(WT_FEAT, 'PROJ-231-rate-limit', [session('feat-1', WT_FEAT)])
+  ]
+  ;(window as unknown as { api: unknown }).api = {
+    foldersLoad: vi.fn(async () => folders),
+    userProjectsList: vi.fn(async () => ({
+      projects: folders.map((d) => ({
+        path: d.path,
+        alias: d.alias,
+        addedAt: new Date().toISOString(),
+        worktrees: []
+      })),
+      hiddenPaths: []
+    })),
+    orchestratorListArmed: vi.fn(async () => []),
+    probeGit: vi.fn(async () => []),
+    getPathForFile: vi.fn(() => null),
+    worktreeMdProbe: vi.fn(async () => ({ manifestPath: '', exists: false, repoRoot: APP })),
+    userProjectsListBornFromCandidates: vi.fn(async () => []),
+    tabLayoutsGet: vi.fn(async (folder: string) => (folder === WT_FEAT ? savedFeatLayout() : null)),
+    tabLayoutsSet: vi.fn()
+  }
+}
+
+let wrapper: VueWrapper | null = null
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+  localStorage.clear()
+  i18n.global.locale.value = 'en'
+  vi.stubGlobal('CSS', { escape: (value: string) => value })
+  Element.prototype.scrollIntoView = () => {}
+})
+
+afterEach(() => {
+  wrapper?.unmount()
+  wrapper = null
+  document.body.innerHTML = ''
+  delete (window as unknown as { api?: unknown }).api
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+const row = (w: VueWrapper, path: string) =>
+  w.get(`[data-checkout-row][data-checkout-path="${path}"]`)
+
+describe('the tab count of a checkout row', () => {
+  it('shows the open tabs of its folder and nothing at zero', async () => {
+    installWindow()
+    const store = useSessionsStore()
+    await store.reloadModel()
+    for (const f of store.folders) f.expanded = true
+    wrapper = mount(Sidebar, { global: { plugins: [i18n] }, attachTo: document.body })
+    await flushPromises()
+
+    // The feature worktree has a saved layout with three tabs: its row says so, before the folder is opened.
+    const feat = row(wrapper, WT_FEAT)
+    const count = feat.find('[data-tab-count]')
+    expect(count.exists()).toBe(true)
+    expect(count.text()).toBe('3')
+    expect(count.attributes('title')).toBe('3 tabs open here')
+    // Between the label and the value slot: the row's other items keep their place.
+    const children = [...feat.element.children]
+    const at = children.indexOf(count.element)
+    expect(children[at - 1]!.textContent).toContain('PROJ-231-rate-limit')
+    expect(children[at + 1]!.getAttribute('data-dsqa-part')).toBe('value-slot')
+
+    // The main checkout has no tab: nothing at zero.
+    const app = row(wrapper, APP)
+    const heightBefore = app.attributes('style')
+    expect(app.find('[data-tab-count]').exists()).toBe(false)
+
+    // A tab opens there: the count appears, and the row's height does not change.
+    const tabs = useTabsStore()
+    await tabs.load(APP)
+    tabs.update(APP, (l) => openTab(l, { kind: 'session', target: 'main-1', openedBy: 'operator' }))
+    await flushPromises()
+    expect(row(wrapper, APP).get('[data-tab-count]').text()).toBe('1')
+    expect(row(wrapper, APP).get('[data-tab-count]').attributes('title')).toBe('1 tab open here')
+    expect(row(wrapper, APP).attributes('style')).toBe(heightBefore)
+  })
+})
