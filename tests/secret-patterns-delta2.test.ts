@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { findSecret, redactSecrets } from '../src/main/mcp/secret-patterns'
 import { lintSecrets } from '../src/main/mcp/memory-core'
+import { j } from './helpers/secret-fixtures'
 
 /**
  * Memory S-1b, delta 2 (D-8): `credential-assignment` found a keyword after `_` or a digit once
@@ -40,6 +41,22 @@ describe('D-8: code that reads a secret is not one', () => {
     expect(lintSecrets(text)).toEqual({ ok: false, kind: 'credential-assignment' })
   })
 
+  // Delta 3, D-9: a skipped code reference can itself hold a keyword and a second assignment.
+  const LIT = j('Zq7', 'xLmP0', 'vTrW9k')
+  it.each([
+    `app_secret = config.password = "${LIT}"`,
+    `app_secret = config.secret = ${LIT}`,
+    `x_secret: config.password: ${LIT}`,
+    `db_password = process.env.password = '${LIT}'`,
+    `x_secret = settings.api_key = ${LIT}`
+  ])('a chained assignment after a skipped reference is still masked: %s', (text) => {
+    expect(BASE_RULE.test(text)).toBe(true)
+    expect(lintSecrets(text)).toEqual({ ok: false, kind: 'credential-assignment' })
+    const out = redactSecrets(text)
+    expect(out.text).not.toContain(LIT)
+    expect(out.kinds).toContain('credential-assignment')
+  })
+
   it('every text the rule refused before this branch is still refused', () => {
     const keywords = [
       'password',
@@ -64,7 +81,15 @@ describe('D-8: code that reads a secret is not one', () => {
       '"crypto.randomBytes"',
       'config.secret1Value',
       'abc.def.ghi.jkl',
-      'abcdefghijklmnop'
+      'abcdefghijklmnop',
+      // Delta 3, D-9: a value that is a reference holding a keyword, then a second assignment.
+      `config.password = "${LIT}"`,
+      `config.secret = ${LIT}`,
+      `config.password: ${LIT}`,
+      `process.env.password = '${LIT}'`,
+      `settings.api_key = ${LIT}`,
+      `settings.client_secret:${LIT}`,
+      `a.b.access_token=${LIT}`
     ]
     let checked = 0
     for (const b of before)
