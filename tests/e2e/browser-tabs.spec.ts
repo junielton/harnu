@@ -39,10 +39,15 @@ async function toggleExpand(): Promise<void> {
 }
 const address = () => page.getByTestId('browser-address')
 
-async function openBrowserPane(): Promise<void> {
+/** Click the seeded folder in the sidebar: its tabs, or its Folder View when it has none. */
+async function showFolderTabs(): Promise<void> {
   await page
     .locator(`[data-tree-folder]:has([data-folder-path="${seed.repo}"]) [data-folder-head]`)
     .click()
+}
+
+async function openBrowserPane(): Promise<void> {
+  await showFolderTabs()
   await page.locator('[data-strip-menu-trigger="new"]:visible').first().click()
   await page.getByRole('menuitem', { name: 'Browser' }).click()
   await expect(address()).toBeVisible()
@@ -55,13 +60,50 @@ async function go(url: string): Promise<void> {
   await address().press('Enter')
 }
 
-/** Close every browser tab by its X (the side pane's own close button went with S-6). */
+/** Close every tab of `kind` by its X (the side pane's own close button went with S-6). */
+async function closeTabs(kind: string): Promise<void> {
+  const tabsOf = page.locator(`[data-tab][data-tab-kind="${kind}"]`)
+  while ((await tabsOf.count()) > 0) {
+    const before = await tabsOf.count()
+    // A tab behind another shows its X only once it is in front.
+    await tabsOf.first().click()
+    await tabsOf.first().locator('[data-tab-close]').click()
+    await expect(tabsOf).toHaveCount(before - 1)
+  }
+}
+
+/** Close every browser tab, and the shells {@link narrowBySplits} opened. */
 async function closePanes(): Promise<void> {
-  const closes = page.locator('[data-tab][data-tab-kind="browser"] [data-tab-close]')
-  while ((await closes.count()) > 0) {
-    const before = await closes.count()
-    await closes.first().click()
-    await expect(closes).toHaveCount(before - 1)
+  await closeTabs('browser')
+  // The strip's Terminal entry opens a shell: a folder terminal (a session tab) or a terminal tab. No other session
+  // is opened here.
+  await closeTabs('session')
+  await closeTabs('terminal')
+}
+
+/** The width of the browser pane, in px. */
+const paneWidth = async (): Promise<number> =>
+  (await page.getByTestId('browser-pane').boundingBox())?.width ?? 0
+
+/**
+ * Make the browser's group narrow the way tabs do it now (S-6 removed the narrow side stack): open a shell in the
+ * browser's group, then split that shell into a new group on the right, `times` times. Each split halves what is left.
+ */
+async function narrowBySplits(times: number): Promise<void> {
+  for (let i = 0; i < times; i++) {
+    const wide = await paneWidth()
+    // The left-most strip is the browser's group.
+    await page.locator('[data-strip-menu-trigger="new"]:visible').first().click()
+    await page.getByRole('menuitem', { name: 'Terminal' }).click()
+    await expect(page.locator('[data-tab]:not([data-tab-kind="browser"])')).toHaveCount(i + 1)
+    // The new shell is the tab in front of the active group.
+    await page
+      .locator('[data-tab][data-active-group]:not([data-tab-kind="browser"])')
+      .click({ button: 'right' })
+    await page.locator('[role="menu"] [data-menu-id="tab-split-right"]').click()
+    // The browser is in front of its group again, and narrower.
+    await page.locator('[data-tab][data-tab-kind="browser"]').first().click()
+    await expect.poll(paneWidth).toBeLessThan(wide - 100)
   }
 }
 
@@ -85,7 +127,6 @@ test.describe('browser tabs (browser-tabs S-4)', () => {
     app = await launchApp({ userData: seed.userData, env: seedLaunchEnv(seed) })
     page = await app.firstWindow()
     await expect(page.locator('body')).toBeVisible()
-    await page.waitForTimeout(1500)
   })
 
   test.afterAll(async () => {
@@ -269,12 +310,20 @@ test.describe('browser tabs (browser-tabs S-4)', () => {
     })
 
     await test.step('overflow', async () => {
-      for (let i = 0; i < 4; i++) await address().press('Control+t')
+      // Eight tabs, the most a pane holds.
+      for (let i = 0; i < 6; i++) await address().press('Control+t')
       await expect(tabs().first()).toBeVisible()
-      // Out of the expanded view, back in the narrow stack: six tabs no longer fit the strip.
+      // Out of the expanded view, in a group split narrow (the narrow side stack went with S-6): with the sidebar
+      // hidden, two splits leave the browser a quarter of the window, about 320px, and eight tabs no longer fit.
       await toggleExpand()
-      await expect(page.getByTestId('browser-tab-more')).toBeVisible()
-      await expectOneLine('overflow')
+      await page.getByRole('button', { name: 'Hide sidebar' }).click()
+      try {
+        await narrowBySplits(2)
+        await expect(page.getByTestId('browser-tab-more')).toBeVisible()
+        await expectOneLine('overflow')
+      } finally {
+        await page.getByRole('button', { name: 'Show sidebar' }).first().click()
+      }
     })
 
     await test.step('agent', async () => {
@@ -324,6 +373,8 @@ test.describe('browser tabs (browser-tabs S-4)', () => {
             { timeout: 15_000 }
           )
           .toBe('opened')
+        // An agent's first tab waits behind the Folder View: a click on the folder shows the tabs.
+        await showFolderTabs()
         await expect(page.getByTestId('agent-icon')).toBeVisible()
         await expectOneLine('agent')
       } finally {
@@ -378,10 +429,13 @@ test.describe('browser tabs (browser-tabs S-4)', () => {
           { timeout: 15_000 }
         )
         .toBe('opened')
+      // An agent's first tab waits behind the Folder View: a click on the folder shows the tabs.
+      await showFolderTabs()
       await expect(page.getByTestId('agent-icon')).toBeVisible()
-      await toggleExpand()
       await address().press('Control+t')
       await expect(tabs()).toHaveCount(2)
+      // In a group split narrow, as the old side stack was.
+      await narrowBySplits(1)
       const box = async (id: string) => {
         const b = await page.getByTestId(id).boundingBox()
         if (!b) throw new Error(`no box for ${id}`)
