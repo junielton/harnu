@@ -577,7 +577,11 @@ function fitChips(): void {
   const next = fitFooterChips(items, left.clientWidth - silent, CHIP_GAP)
   const same =
     next.size === hiddenChips.value.size && [...next].every((k) => hiddenChips.value.has(k))
+  // A chip that comes back was sized from when it was last shown; its value may have grown since. Measure it once it
+  // is drawn and fit again (a second pass uses its real width, so it settles).
+  const returning = [...hiddenChips.value].some((k) => !next.has(k))
   if (!same) hiddenChips.value = next
+  if (returning) void nextTick(fitChips)
   // A chip that never showed has no width yet: show it once so it is measured.
   if (unmeasured) {
     hiddenChips.value = new Set()
