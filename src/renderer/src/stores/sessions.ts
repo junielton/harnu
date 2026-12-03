@@ -3279,6 +3279,15 @@ export const useSessionsStore = defineStore('sessions', () => {
     }
   }
 
+  /**
+   * Tabs shell S-5 — the session a tab shows becomes the selection: a tab clicked, a folder whose layout has tabs
+   * (D-3), the tab shown after a close. Unlike `select`, an open takeover stays: the operator acted on the tabs.
+   */
+  function selectShown(id: string): void {
+    selectedId.value = id
+    selectedFolderPath.value = null
+  }
+
   /** T212 — select a FOLDER, which opens its `FolderView` in the main pane. */
   function selectFolder(path: string): void {
     selectedFolderPath.value = path
@@ -6915,6 +6924,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     reloadModel,
     rescan,
     select,
+    selectShown,
     selectFolder,
     clearSelection,
     revealFolderPath,

@@ -18,7 +18,6 @@ export type TopbarActionId =
   | 'notes'
   | 'terminal'
   | 'browser'
-  | 'split-layout'
   | 'panel-right'
 
 /** The cluster order, left to right, in the bar and in the menu. */
@@ -35,7 +34,6 @@ export const TOPBAR_BAR_ORDER: readonly TopbarActionId[] = [
   'notes',
   'terminal',
   'browser',
-  'split-layout',
   'panel-right'
 ]
 
@@ -45,7 +43,6 @@ export const TOPBAR_OVERFLOW_ORDER: readonly TopbarActionId[] = [
   'open-folder',
   'editor',
   'explorer',
-  'split-layout',
   'notes',
   'browser',
   'terminal',

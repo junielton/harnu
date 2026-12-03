@@ -1,0 +1,85 @@
+/**
+ * What the tab groups on screen read from a folder's layout (tabs shell S-5, spec "Tabs", "Splits and sizes"). Pure
+ * functions over `lib/tab-layout.ts`: no Vue, no store.
+ */
+import {
+  groupsInOrder,
+  MIN_GROUP_HEIGHT,
+  MIN_GROUP_WIDTH,
+  MAX_RATIO,
+  MIN_RATIO,
+  type LayoutNode,
+  type Tab,
+  type TabLayout
+} from './tab-layout'
+
+/**
+ * The session-host id of a group. It names the folder too, so the groups of a folder that leaves the screen
+ * unregister and the next folder's groups never inherit what they asked for.
+ */
+export function hostIdFor(folder: string, groupId: string): string {
+  return `tabs:${folder}#${groupId}`
+}
+
+/** The tab that shows session `sessionId`, if any. */
+export function sessionTabOf(layout: TabLayout, sessionId: string): Tab | undefined {
+  return Object.values(layout.tabs).find((t) => t.kind === 'session' && t.target === sessionId)
+}
+
+/** The session group `groupId` shows (its active tab is a session tab), else null. */
+export function sessionShownBy(layout: TabLayout, groupId: string): string | null {
+  const g = layout.groups[groupId]
+  const tab = g?.activeTabId ? layout.tabs[g.activeTabId] : undefined
+  return tab?.kind === 'session' && tab.target ? tab.target : null
+}
+
+/**
+ * The session the operator works with in this layout (spec "The focused session"): the one the active group shows,
+ * else the first group in tree order that shows one. `exists` skips a session the store no longer knows.
+ */
+export function focusedSession(
+  layout: TabLayout,
+  exists: (sessionId: string) => boolean = () => true
+): string | null {
+  const active = sessionShownBy(layout, layout.activeGroupId)
+  if (active && exists(active)) return active
+  for (const g of groupsInOrder(layout)) {
+    const s = sessionShownBy(layout, g.id)
+    if (s && exists(s)) return s
+  }
+  return null
+}
+
+/** Whether the layout has any tab. An empty layout lets the Folder View fill the main area (D-3). */
+export function hasTabs(layout: TabLayout): boolean {
+  return Object.keys(layout.tabs).length > 0
+}
+
+/** The smallest box a subtree fits in with every group at least 280px by 160px. Dividers count 1px each. */
+export function minSizeOf(node: LayoutNode): { width: number; height: number } {
+  if (node.type === 'group') return { width: MIN_GROUP_WIDTH, height: MIN_GROUP_HEIGHT }
+  const a = minSizeOf(node.first)
+  const b = minSizeOf(node.second)
+  return node.direction === 'row'
+    ? { width: a.width + b.width + 1, height: Math.max(a.height, b.height) }
+    : { width: Math.max(a.width, b.width), height: a.height + b.height + 1 }
+}
+
+/**
+ * The share a divider can give its first side: `ratio` clamped so both sides keep their minimum along the axis, in a
+ * split whose two sides share `totalPx` (the divider excluded). When both minimums do not fit, the share follows
+ * their proportion, so neither side is the one crushed.
+ */
+export function clampDividerRatio(
+  ratio: number,
+  totalPx: number,
+  firstMinPx: number,
+  secondMinPx: number
+): number {
+  if (!Number.isFinite(ratio) || totalPx <= 0) return Math.min(MAX_RATIO, Math.max(MIN_RATIO, 0.5))
+  const lo = firstMinPx / totalPx
+  const hi = 1 - secondMinPx / totalPx
+  const clamped =
+    lo > hi ? firstMinPx / (firstMinPx + secondMinPx) : Math.min(hi, Math.max(lo, ratio))
+  return Math.min(MAX_RATIO, Math.max(MIN_RATIO, clamped))
+}

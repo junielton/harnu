@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import App from '../src/renderer/src/App.vue'
 import CloudSessionPanel from '../src/renderer/src/components/CloudSessionPanel.vue'
@@ -38,7 +38,10 @@ function mockApi(): void {
     shellOpenExternal: vi.fn(),
     updaterInstallAndRestart: vi.fn(),
     onShortcut: on(),
-    helpersGet: vi.fn().mockResolvedValue(null)
+    helpersGet: vi.fn().mockResolvedValue(null),
+    // Tabs shell S-5: the folder's tab layout, read before the selection opens its tab.
+    tabLayoutsGet: vi.fn().mockResolvedValue(null),
+    tabLayoutsSet: vi.fn()
   }
 }
 
@@ -110,7 +113,7 @@ describe('BUG-198: App.vue cloud-panel predicate', () => {
     seedZeroTurnSession(store)
     store.select('s1')
     const wrapper = mountApp()
-    await wrapper.vm.$nextTick()
+    await flushPromises()
     expect(panel(wrapper).exists()).toBe(true)
   })
 
@@ -120,7 +123,7 @@ describe('BUG-198: App.vue cloud-panel predicate', () => {
     store.registerLiveSession('s1')
     store.select('s1')
     const wrapper = mountApp()
-    await wrapper.vm.$nextTick()
+    await flushPromises()
     expect(panel(wrapper).exists()).toBe(false)
   })
 
@@ -129,11 +132,11 @@ describe('BUG-198: App.vue cloud-panel predicate', () => {
     seedZeroTurnSession(store)
     store.select('s1')
     const wrapper = mountApp()
-    await wrapper.vm.$nextTick()
+    await flushPromises()
     expect(panel(wrapper).exists()).toBe(true)
 
     store.registerLiveSession('s1')
-    await wrapper.vm.$nextTick()
+    await flushPromises()
     expect(panel(wrapper).exists()).toBe(false)
   })
 
@@ -142,12 +145,12 @@ describe('BUG-198: App.vue cloud-panel predicate', () => {
     seedZeroTurnSession(store)
     store.select('s1')
     const wrapper = mountApp()
-    await wrapper.vm.$nextTick()
+    await flushPromises()
     expect(panel(wrapper).exists()).toBe(true)
 
     // What the next reconcile does when the transcript gains its first turn.
     store.folders[0].sessions[0].resumable = true
-    await wrapper.vm.$nextTick()
+    await flushPromises()
     expect(panel(wrapper).exists()).toBe(false)
   })
 })
@@ -179,11 +182,11 @@ describe('BUG-198 AC-4: the cloud panel "Resume anyway" action', () => {
     seedZeroTurnSession(store)
     store.select('s1')
     const wrapper = mountApp()
-    await wrapper.vm.$nextTick()
+    await flushPromises()
     expect(panel(wrapper).exists()).toBe(true)
 
     store.resumeAnyway('s1')
-    await wrapper.vm.$nextTick()
+    await flushPromises()
     expect(panel(wrapper).exists()).toBe(false)
   })
 })

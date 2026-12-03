@@ -553,7 +553,8 @@ describe('AC-6 — closing the review disposes the companion', () => {
     const app = read('src/renderer/src/App.vue')
     const decl = app.slice(app.indexOf('const showHelperStack'))
     const expr = decl.slice(0, decl.indexOf('\n)'))
-    for (const term of ['showRoadmap', 'showTerminal', 'showFolder', 'showReview']) {
+    // Tabs shell S-5: the session terminal is the tab groups' layer (`tabsForeground`).
+    for (const term of ['showRoadmap', 'tabsForeground', 'showFolder', 'showReview']) {
       expect(expr, `showHelperStack is missing ${term}`).toContain(term)
     }
   })

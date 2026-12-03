@@ -6,12 +6,6 @@ import { useKeybindingsStore } from './keybindings'
 import type { EditorSetting, SettingsData } from '../../../preload'
 import { DEFAULT_EDITOR_SETTING, effectiveEditorSetting } from '../../../main/editor-launch'
 import {
-  DEFAULT_SPLIT_LAYOUT,
-  nextSplitLayout,
-  sanitizeSplitLayout,
-  type SplitLayoutSetting
-} from '../lib/split-orientation'
-import {
   DEFAULT_WALK_TEXT_SCALE,
   snapWalkTextScale,
   stepWalkTextScale as nextWalkTextScale
@@ -80,9 +74,6 @@ export const useSettingsStore = defineStore('settings', () => {
   // the user is mid-word); it is sanitized on the way to disk and compared
   // sanitized against external edits.
   const editor = ref<EditorSetting>({ ...DEFAULT_EDITOR_SETTING })
-  // T627: how the session area and the helper stack are laid out. `auto` follows
-  // the window's shape (`layout.splitOrientation` resolves it); the other two pin it.
-  const splitLayout = ref<SplitLayoutSetting>(DEFAULT_SPLIT_LAYOUT)
   // T626: the opt-in "Floating panels" layout. Mirrored onto <html> as `data-floating="on"` (absent
   // when off), the same mechanism as `data-theme`; every floating style is scoped to it.
   const floatingPanels = ref<boolean>(false)
@@ -102,7 +93,6 @@ export const useSettingsStore = defineStore('settings', () => {
   // after the user typed further) never rewinds the field.
   let editorSaveTimer: ReturnType<typeof setTimeout> | null = null
   let lastSavedEditor = ''
-  let splitLayoutSaveTimer: ReturnType<typeof setTimeout> | null = null
   let floatingSaveTimer: ReturnType<typeof setTimeout> | null = null
   let expandHidesSaveTimer: ReturnType<typeof setTimeout> | null = null
   let walkTextScaleSaveTimer: ReturnType<typeof setTimeout> | null = null
@@ -140,7 +130,6 @@ export const useSettingsStore = defineStore('settings', () => {
     uiZoom.value = clampZoom(data.uiZoom)
     window.api.uiZoomApply(uiZoom.value)
     editor.value = effectiveEditorSetting(data.editor)
-    splitLayout.value = sanitizeSplitLayout(data.splitLayout)
     floatingPanels.value = data.floatingPanels === true
     applyFloatingAttribute(floatingPanels.value)
     expandHides.value = sanitizeExpandHides(data.expandHides)
@@ -166,11 +155,6 @@ export const useSettingsStore = defineStore('settings', () => {
       if (nextZoom !== uiZoom.value) {
         uiZoom.value = nextZoom
         window.api.uiZoomApply(nextZoom)
-      }
-      // A split-layout change from outside; our own save echoes the in-memory value, so it is ignored.
-      if (!splitLayoutSaveTimer) {
-        const nextLayout = sanitizeSplitLayout(incoming.splitLayout)
-        if (nextLayout !== splitLayout.value) splitLayout.value = nextLayout
       }
       // A Floating panels change from outside; skip our own echo and anything still waiting to save.
       if (!floatingSaveTimer) {
@@ -250,20 +234,6 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   /**
-   * Choose the split layout (T627). Applies immediately (the layout store reads
-   * it) and debounced-persists to `settings.json` like the other settings.
-   */
-  function setSplitLayout(next: SplitLayoutSetting): void {
-    splitLayout.value = sanitizeSplitLayout(next)
-    if (splitLayoutSaveTimer) clearTimeout(splitLayoutSaveTimer)
-    splitLayoutSaveTimer = setTimeout(() => {
-      splitLayoutSaveTimer = null
-      if (!path.value) return
-      void window.api.settingsSave(path.value, { splitLayout: splitLayout.value })
-    }, SAVE_DEBOUNCE_MS)
-  }
-
-  /**
    * Turn the Floating panels layout on or off (T626). Applies at once (the attribute on <html>)
    * and debounced-persists to `settings.json` like the other settings.
    */
@@ -306,18 +276,12 @@ export const useSettingsStore = defineStore('settings', () => {
     }, SAVE_DEBOUNCE_MS)
   }
 
-  /** The Topbar button and `layout.cycleSplitOrientation`: auto → side-by-side → stacked → auto. */
-  function cycleSplitLayout(): void {
-    setSplitLayout(nextSplitLayout(splitLayout.value))
-  }
-
   /** Relocate settings.json via the native folder picker. */
   async function changeLocation(): Promise<void> {
     const data: SettingsData = {
       terminalFontSize: terminalFontSize.value,
       uiZoom: uiZoom.value,
       editor: effectiveEditorSetting(editor.value),
-      splitLayout: splitLayout.value,
       floatingPanels: floatingPanels.value,
       expandHides: expandHides.value,
       walkTextScale: walkTextScale.value
@@ -362,10 +326,6 @@ export const useSettingsStore = defineStore('settings', () => {
       clearTimeout(editorSaveTimer)
       editorSaveTimer = null
     }
-    if (splitLayoutSaveTimer) {
-      clearTimeout(splitLayoutSaveTimer)
-      splitLayoutSaveTimer = null
-    }
     if (floatingSaveTimer) {
       clearTimeout(floatingSaveTimer)
       floatingSaveTimer = null
@@ -387,7 +347,6 @@ export const useSettingsStore = defineStore('settings', () => {
     terminalFontSize,
     uiZoom,
     editor,
-    splitLayout,
     floatingPanels,
     expandHides,
     walkTextScale,
@@ -396,8 +355,6 @@ export const useSettingsStore = defineStore('settings', () => {
     setFontSize,
     setUiZoom,
     setEditor,
-    setSplitLayout,
-    cycleSplitLayout,
     setFloatingPanels,
     setExpandHides,
     stepWalkTextScale,

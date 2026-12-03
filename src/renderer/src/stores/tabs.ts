@@ -4,7 +4,7 @@
  * goes through a pure operation of that module, and each new layout is sent to main at once (main batches the disk
  * writes and flushes them at quit).
  *
- * No screen reads this store yet; the slices after S-1 draw it.
+ * The tab groups of the folder on screen draw it (S-5, `components/TabLayout.vue`).
  */
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
@@ -19,6 +19,12 @@ export const useTabsStore = defineStore('tabs', () => {
   /** The layouts read or changed this run, by absolute folder path. */
   const layouts = ref<Record<string, TabLayout>>({})
   const pending = new Map<string, Promise<TabLayout>>()
+
+  /**
+   * The group of each folder that fills the main area (spec "Maximize"), in memory only: a restart shows every group
+   * again. A group that is gone, or no longer the active one, is never maximized.
+   */
+  const maximized = ref<Record<string, string>>({})
 
   /** A folder's layout as last known; an empty one when the folder has none yet (not stored until it changes). */
   function layoutOf(folder: string): TabLayout {
@@ -63,6 +69,11 @@ export const useTabsStore = defineStore('tabs', () => {
     if (next === current) return current
     const plain = JSON.parse(JSON.stringify(next)) as TabLayout
     layouts.value[folder] = plain
+    // Another group became the active one (a session picked in the sidebar, a tab focused): the maximized group gives
+    // the area back, so the keyboard never goes to a group hidden under it.
+    if (maximized.value[folder] && maximized.value[folder] !== plain.activeGroupId) {
+      delete maximized.value[folder]
+    }
     window.api.tabLayoutsSet(folder, JSON.parse(JSON.stringify(plain)))
     return layouts.value[folder]!
   }
@@ -91,11 +102,42 @@ export const useTabsStore = defineStore('tabs', () => {
     return update(folder, (l) => importPanes(l, state)) !== before
   }
 
+  /** The maximized group of `folder`, or null. */
+  function maximizedGroupOf(folder: string): string | null {
+    const id = maximized.value[folder]
+    return id && layouts.value[folder]?.groups[id] ? id : null
+  }
+
+  /** Make `groupId` fill the main area, or bring the other groups back when it already does. */
+  function toggleMaximize(folder: string, groupId: string): void {
+    if (maximizedGroupOf(folder) === groupId) {
+      delete maximized.value[folder]
+    } else if (layouts.value[folder]?.groups[groupId]) {
+      maximized.value[folder] = groupId
+    }
+  }
+
   /** Drop a folder's layout from memory (main drops it from the file when the folder leaves Harnu). */
   function forget(folder: string): void {
     delete layouts.value[folder]
+    delete maximized.value[folder]
     pending.delete(folder)
   }
 
-  return { layouts, layoutOf, load, update, importHelperPanes, forget }
+  // Main dropped these folders' layouts from the file (they left Harnu; a shelved worktree keeps its layout and is
+  // never sent): forget them, or the next change of one would write it back.
+  window.api?.onTabLayoutsRemoved?.((folders) => {
+    for (const folder of folders) forget(folder)
+  })
+
+  return {
+    layouts,
+    layoutOf,
+    load,
+    update,
+    importHelperPanes,
+    forget,
+    maximizedGroupOf,
+    toggleMaximize
+  }
 })

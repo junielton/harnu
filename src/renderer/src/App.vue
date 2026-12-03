@@ -1,20 +1,20 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ArchiveRestore, ChevronLeft, ChevronUp } from 'lucide-vue-next'
+import { ArchiveRestore } from 'lucide-vue-next'
 import Sidebar from './components/Sidebar.vue'
 import TerminalPane from './components/TerminalPane.vue'
 import Topbar from './components/Topbar.vue'
 import StatusFooter from './components/StatusFooter.vue'
 import EmptyState from './components/EmptyState.vue'
 import FolderView from './components/FolderView.vue'
-import CloudSessionPanel from './components/CloudSessionPanel.vue'
-import { isCloudStub } from './lib/cloud-session'
 import { sessionTitle } from './lib/session-label'
 import { openAllNotes, openTodayNote } from './lib/notes'
-import { dotFor } from './components/session-dot'
-import { resolveDividerDrag, SESSION_TUCK_ARM_PX } from './lib/session-tuck'
-import { SPLIT_RATIO_MIN, SPLIT_RATIO_MAX } from './lib/split-orientation'
+import TabLayout from './components/TabLayout.vue'
+import { useTabsStore } from './stores/tabs'
+import { groupsInOrder } from './lib/tab-layout'
+import { hasTabs, hostIdFor, sessionTabOf } from './lib/tab-groups'
+import { closeTabOf, folderOfSession, folderOnScreen, installTabSync } from './lib/tab-sync'
 import Onboarding from './components/Onboarding.vue'
 import AddFolderDialog from './components/AddFolderDialog.vue'
 import SettingsDialog from './components/SettingsDialog.vue'
@@ -39,7 +39,6 @@ import McpConfirmOverlay from './components/McpConfirmOverlay.vue'
 import ToastStack from './components/ToastStack.vue'
 import TooltipLayer from './components/TooltipLayer.vue'
 import HelperStack from './components/HelperStack.vue'
-import SessionTuckStrip from './components/SessionTuckStrip.vue'
 import TakeoverHost from './components/TakeoverHost.vue'
 import { useThemeStore } from './stores/theme'
 import { useSessionsStore } from './stores/sessions'
@@ -52,7 +51,7 @@ import {
   applyExpandToRing,
   HELPER_SPLIT_RATIO_DEFAULT
 } from './stores/helpers'
-import { useLayoutStore, helperPanelVisible, slowDurationMs } from './stores/layout'
+import { useLayoutStore, helperPanelVisible } from './stores/layout'
 import { useSettingsStore } from './stores/settings'
 import { useClaudeChangelogStore } from './stores/claudeChangelog'
 import { useCompanionStore } from './stores/companion'
@@ -98,6 +97,7 @@ import {
   togglePaneMaximize,
   closeFocusedPane,
   toggleTerminal,
+  MAIN_REGION,
   type PaneCommandDeps
 } from './lib/pane-ring'
 import { startFleetArrival } from './lib/fleet-arrival'
@@ -112,6 +112,7 @@ const ui = useUiStore()
 // Tabs shell S-4: the Fleet panel opens by itself when a session the operator cannot see stops.
 onUnmounted(startFleetArrival(sessions, ui))
 const helpers = useHelpersStore()
+const tabs = useTabsStore()
 // Guided walks S-7: the Mission dropdown's "Test it" asks this store whether a walk can start and starts it.
 useWalkStore().installEntry()
 const layout = useLayoutStore()
@@ -173,193 +174,39 @@ watch(
   { immediate: true }
 )
 
-// Which axis the session-area / helper-stack divider drags on (T627): X when the two sit side by
-// side, Y when they are stacked. `startRatio` is the active orientation's ratio at mousedown.
-let mainDragging: {
-  start: number
-  startRatio: number
-  stacked: boolean
-  /** The island's share of the row at mousedown, as a size along the axis; with `startRatio` it gives the floor's. */
-  availablePx: number
-  /** The island's size across the axis, which a pull along the axis never changes. */
-  crossPx: number
-} | null = null
-/** T790: the drag is past the floor by the arm threshold, so releasing tucks the session away. */
-const tuckArmed = ref(false)
-/** T790: how far (px, at most the arm threshold) the divider is drawn past the floor, and the row's size. */
-const dragOvershoot = ref({ px: 0, total: 1 })
-
-// T627 — the box that holds the session area and the helper stack. `auto` resolves the split
-// orientation from its shape, so it is measured here (ResizeObserver) and fed to the layout store.
+// The divider between the tab groups and the helper stack: the groups' share of the row, per folder, clamped by the
+// helpers store. `startRatio` is the share at mousedown.
+let mainDragging: { start: number; startRatio: number } | null = null
 const mainRowEl = ref<HTMLElement | null>(null)
-const stackedLayout = computed(() => layout.splitOrientation === 'stacked')
-/** The session area's share in the layout in force; each orientation keeps its own. */
-const activeSplitRatio = computed(() =>
-  stackedLayout.value
-    ? helpers.stackedSplitRatioForCurrentWorktree
-    : helpers.splitRatioForCurrentWorktree
-)
-/**
- * T790: what the layout draws. The stored ratio stops at the floor; while the divider is pulled past it
- * the session area is drawn that much narrower (up to the arm threshold), so the operator sees the
- * resistance and, once armed, the picture the mockup approved. Released short of the threshold it
- * springs back to the stored ratio.
- */
-const displaySplitRatio = computed(
-  () => activeSplitRatio.value - dragOvershoot.value.px / dragOvershoot.value.total
-)
-let mainRowObserver: ResizeObserver | null = null
-watch(mainRowEl, (el) => {
-  mainRowObserver?.disconnect()
-  mainRowObserver = null
-  if (!el || typeof ResizeObserver === 'undefined') return
-  mainRowObserver = new ResizeObserver((entries) => {
-    const box = entries[0]?.contentRect
-    // While a pane is expanded the area is far wider than usual: `auto` must not flip on that.
-    if (box && !expandMode.value) layout.setMainAreaSize(box.width, box.height)
-  })
-  mainRowObserver.observe(el)
-})
-onUnmounted(() => mainRowObserver?.disconnect())
+const mainSplitRatio = computed(() => helpers.splitRatioForCurrentWorktree)
 
 function onMainDividerMouseDown(ev: MouseEvent): void {
-  const wt = helpers.currentWorktreePath
-  if (!wt) return
+  if (!helpers.currentWorktreePath) return
   ev.preventDefault()
-  const stacked = stackedLayout.value
-  // The island and the helper column split the row by flex ratio from a zero basis, so the island is
-  // `available * ratio` along the axis. Reading `available` here, while the DOM still shows the start
-  // ratio, gives the size the island has at the floor without waiting for a render.
-  const box = sessionIslandEl.value?.getBoundingClientRect()
-  const startRatio = activeSplitRatio.value
-  mainDragging = {
-    start: stacked ? ev.clientY : ev.clientX,
-    startRatio,
-    stacked,
-    availablePx: box && startRatio > 0 ? (stacked ? box.height : box.width) / startRatio : 0,
-    crossPx: box ? (stacked ? box.width : box.height) : 0
-  }
+  mainDragging = { start: ev.clientX, startRatio: helpers.splitRatioForCurrentWorktree }
   document.addEventListener('mousemove', onMainDividerMouseMove)
   document.addEventListener('mouseup', onMainDividerMouseUp)
 }
 
 function onMainDividerMouseMove(ev: MouseEvent): void {
-  if (!mainDragging) return
   const wt = helpers.currentWorktreePath
-  if (!wt) return
-  // The row's own size when it has one; otherwise approximate the available width as the
-  // window minus a typical sidebar (250px) and the height as the window minus the Topbar and
-  // footer. The store clamps to [0.4, 0.8] so exact precision isn't required here.
-  const row = mainRowEl.value
-  const measured = row ? (mainDragging.stacked ? row.offsetHeight : row.offsetWidth) : 0
-  const total =
-    measured > 0
-      ? measured
-      : mainDragging.stacked
-        ? window.innerHeight - 100
-        : window.innerWidth - 250
+  if (!mainDragging || !wt) return
+  // The row's own width when it has one; otherwise the window minus a typical sidebar (250px). The store clamps.
+  const total = mainRowEl.value?.offsetWidth || window.innerWidth - 250
   if (total < 1) return
-  const delta = (mainDragging.stacked ? ev.clientY : ev.clientX) - mainDragging.start
-  const drag = resolveDividerDrag({
-    startRatio: mainDragging.startRatio,
-    deltaPx: delta,
-    totalPx: total
-  })
-  helpers.setSplitRatio(wt, drag.ratio, mainDragging.stacked ? 'stacked' : 'side-by-side')
-  tuckArmed.value = drag.armed
-  dragOvershoot.value = { px: Math.min(drag.overshootPx, SESSION_TUCK_ARM_PX), total }
-  // T790: past the floor the session area is only DRAWN narrower. The terminal keeps the size it has at
-  // the floor from the moment the pull crosses it, so the PTY never reflows from arm to tuck to restore
-  // (a strip restore lands on that same size).
-  if (drag.overshootPx > 0 && !pinnedTerminal.value) {
-    const { availablePx, crossPx, stacked } = mainDragging
-    if (availablePx > 0 && crossPx > 0) {
-      const floorPx = availablePx * SPLIT_RATIO_MIN
-      pinnedTerminal.value = stacked
-        ? { width: crossPx, height: floorPx }
-        : { width: floorPx, height: crossPx }
-    }
-  } else if (drag.overshootPx === 0 && pinnedTerminal.value && !sessionCollapsed.value) {
-    pinnedTerminal.value = null
-  }
+  helpers.setSplitRatio(wt, mainDragging.startRatio + (ev.clientX - mainDragging.start) / total)
 }
 
-// Double-click resets the helper-stack split to its default, like the sidebar
-// divider resets its width. Only the orientation in force is reset.
+// Double-click resets the helper-stack split to its default, like the sidebar divider resets its width.
 function onMainDividerDblClick(): void {
   const wt = helpers.currentWorktreePath
-  if (!wt) return
-  helpers.setSplitRatio(
-    wt,
-    HELPER_SPLIT_RATIO_DEFAULT,
-    stackedLayout.value ? 'stacked' : 'side-by-side'
-  )
+  if (wt) helpers.setSplitRatio(wt, HELPER_SPLIT_RATIO_DEFAULT)
 }
 
 function onMainDividerMouseUp(): void {
   mainDragging = null
-  // T790: released armed → the session tucks away; released short of the threshold → it springs back
-  // to the floor. Either is a layout state change, so it animates (§7 "Layout motion").
-  const wt = helpers.currentWorktreePath
-  const animated =
-    tuckArmed.value || dragOvershoot.value.px > 0 ? layout.beginLayoutMotion() : false
-  if (tuckArmed.value && wt) helpers.tuckSession(wt)
-  // A pull that ends short of the threshold springs back to the floor, which is the size the pin holds:
-  // let it go with the motion (or at once when motion is reduced).
-  else if (!animated && !sessionCollapsed.value) pinnedTerminal.value = null
-  tuckArmed.value = false
-  dragOvershoot.value = { px: 0, total: 1 }
   document.removeEventListener('mousemove', onMainDividerMouseMove)
   document.removeEventListener('mouseup', onMainDividerMouseUp)
-}
-/**
- * T790 — the edge strip. A plain click (or Enter / Space) restores the session at exactly the floor.
- * Pressing and dragging restores it as soon as the pointer has moved a few pixels and then follows the
- * pointer, clamped to the normal [0.4, 0.8] range; the click that ends such a drag never reaches the
- * strip because the strip is gone by then.
- */
-const STRIP_DRAG_SLOP_PX = 4
-let stripDrag: { x: number; y: number; stacked: boolean; moved: boolean } | null = null
-
-function onTuckStripRestore(): void {
-  const wt = helpers.currentWorktreePath
-  if (!wt) return
-  layout.beginLayoutMotion()
-  helpers.restoreSessionAtFloor(wt, stackedLayout.value ? 'stacked' : 'side-by-side')
-}
-
-function onTuckStripDragStart(ev: MouseEvent): void {
-  if (ev.button !== 0 || !helpers.currentWorktreePath) return
-  stripDrag = { x: ev.clientX, y: ev.clientY, stacked: stackedLayout.value, moved: false }
-  document.addEventListener('mousemove', onTuckStripDragMove)
-  document.addEventListener('mouseup', onTuckStripDragEnd)
-}
-
-function onTuckStripDragMove(ev: MouseEvent): void {
-  const wt = helpers.currentWorktreePath
-  const row = mainRowEl.value
-  if (!stripDrag || !wt || !row) return
-  if (!stripDrag.moved) {
-    const travelled = Math.hypot(ev.clientX - stripDrag.x, ev.clientY - stripDrag.y)
-    if (travelled < STRIP_DRAG_SLOP_PX) return
-    stripDrag.moved = true
-    helpers.showSession(wt)
-  }
-  const box = row.getBoundingClientRect()
-  const total = stripDrag.stacked ? box.height : box.width
-  if (total < 1) return
-  const pos = stripDrag.stacked ? ev.clientY - box.top : ev.clientX - box.left
-  helpers.setSplitRatio(
-    wt,
-    Math.min(SPLIT_RATIO_MAX, Math.max(SPLIT_RATIO_MIN, pos / total)),
-    stripDrag.stacked ? 'stacked' : 'side-by-side'
-  )
-}
-
-function onTuckStripDragEnd(): void {
-  stripDrag = null
-  document.removeEventListener('mousemove', onTuckStripDragMove)
-  document.removeEventListener('mouseup', onTuckStripDragEnd)
 }
 
 /**
@@ -405,15 +252,31 @@ function onSidebarDividerMouseUp(): void {
 const showOnboarding = computed(
   () => sessions.folders.length === 0 && !sessions.foldersLoading && !sessions.foldersScanFailed
 )
+/**
+ * Tabs shell S-5 — the folder whose tab layout is on screen (the selected folder, else the selected session's), and
+ * that layout. The selection and the layout are kept in step by `lib/tab-sync.ts`.
+ */
+installTabSync()
+const tabsFolder = computed(() => (showOnboarding.value ? null : folderOnScreen(sessions)))
+const tabsLayoutLoaded = computed(() => !!tabsFolder.value && !!tabs.layouts[tabsFolder.value])
+const tabsHaveTabs = computed(
+  () => tabsLayoutLoaded.value && hasTabs(tabs.layoutOf(tabsFolder.value!))
+)
 // T212: a selected FOLDER renders its own view. It ranks BELOW the takeovers
-// (see `showTerminalForeground`'s priority, BUG-103), so opening the Roadmap
+// (see `tabsForeground`'s priority, BUG-103), so opening the Roadmap
 // board from a folder shows the board, and closing it returns here — the
-// folder selection was never lost.
-const showFolder = computed(() => !showOnboarding.value && !!sessions.selectedFolderPath)
+// folder selection was never lost. Tabs shell S-5 (D-3): a folder whose layout has tabs shows them instead; the
+// Folder View fills only an empty layout, once it is read.
+const showFolder = computed(
+  () =>
+    !showOnboarding.value &&
+    !!sessions.selectedFolderPath &&
+    tabsLayoutLoaded.value &&
+    !tabsHaveTabs.value
+)
 const showEmpty = computed(
   () => !showOnboarding.value && !sessions.selectedId && !sessions.selectedFolderPath
 )
-const showSession = computed(() => !showOnboarding.value && sessions.selectedId)
 // T80 S1 / T297 U2 (T299): the six main-pane takeovers are born from ONE
 // registry-backed `ui.activeView` now (see `stores/ui.ts`'s `VIEW_REGISTRY`),
 // not six independent open flags — but the per-view onboarding gate below is
@@ -476,20 +339,6 @@ const showActiveView = computed(
     showRoadmap.value
 )
 /**
- * The selected session is a cloud/bridge stub with no local transcript to
- * resume — render `CloudSessionPanel` instead of `TerminalPane` so we never
- * spawn a doomed `claude --resume` (which ends with "No conversation found …").
- * A session whose terminal is alive in this app run never qualifies (BUG-198 G1:
- * a fresh session's JSONL briefly reads zero-turn), and "Resume anyway" lifts it.
- * Folder terminals ARE resumable (a shell is its own live process), so the
- * `!isShellTerminal` clause is defence-in-depth: a terminal must always render
- * in `TerminalPane`, never the cloud panel, even if `resumable` ever flips.
- */
-const showCloudSession = computed(() =>
-  isCloudStub(sessions.selectedSession, sessions.isSessionLive(sessions.selectedId ?? ''))
-)
-
-/**
  * Whether the right helper panel + its divider render (design.md §6 — Colapsar
  * sidebars). Composes the existing auto-show (`hasHelpersForCurrentWorktree`)
  * with the manual `helperCollapsed` override, so a collapsed panel stays hidden
@@ -502,53 +351,19 @@ const showHelper = computed(() =>
 )
 
 /**
- * Whether the helper stack renders ALONGSIDE the current main-content view.
- * The Roadmap board and the terminal are the only two views a doc/session pane
- * makes sense next to — Usage Dashboard/Onboarding/Empty stay pure takeovers
- * (design.md §6). `showTerminal` mirrors the final `v-else-if="showSession"`
- * branch below (session shown as a live terminal, not the cloud-stub panel).
+ * Whether the tab groups are the FOREGROUND layer (BUG-103 kept them mounted under every cover): a folder's layout is
+ * on screen and no takeover or Folder View sits over it. The cloud panel of a cloud session is drawn inside its group.
  */
-const showTerminal = computed(() => Boolean(showSession.value) && !showCloudSession.value)
-/**
- * BUG-103: `TerminalPane` now renders UNCONDITIONALLY (see the main-content
- * view template below) instead of being the tail of a `v-else-if` chain, so
- * the background agent-boot-queue drain it owns (its own `onMounted` +
- * `watch(sessions.agentBootQueue.length)`) keeps running no matter which view
- * currently covers the screen. This computed is what used to be implicit in
- * "which `v-else-if` branch wins" — whether the terminal is the FOREGROUND
- * (visible, interactive) layer right now, vs. rendered-but-hidden underneath
- * whichever view is covering it. It mirrors the exact priority the old chain
- * encoded (takeover > onboarding > folder > empty > cloud session > terminal)
- * as ANDs instead of removed branches, because `showTerminal` (a session is
- * selected and it isn't a cloud stub) no longer implies "nothing else is
- * covering it" — a takeover can now be open at the same time a session is
- * selected, which is exactly BUG-103's failure mode. `showTerminal` already
- * implies `!showOnboarding` (via `showSession`) and a truthy `selectedId`
- * (which makes `showEmpty` false), so only `showActiveView` and `showFolder`
- * need to be excluded explicitly here.
- */
-const showTerminalForeground = computed(
-  () => showTerminal.value && !showActiveView.value && !showFolder.value
+const tabsForeground = computed(
+  () => !!tabsFolder.value && !showActiveView.value && !showFolder.value
 )
 /**
- * BUG-103 companion fix: since `TerminalPane` no longer unmounts when a
- * takeover/folder/etc. covers it, a focused xterm helper textarea would
- * otherwise keep DOM focus (and keep receiving keystrokes) after its layer
- * goes invisible — unmounting used to blur it as a side effect for free. The
- * host wrapper's `:inert` binding (below, in the template) is the primary
- * fix for this — `inert` removes the whole subtree from sequential focus
- * navigation AND the accessibility tree in one native attribute, in browsers
- * that implement it (Electron's bundled Chromium does). This watch is kept
- * as an explicit backstop: it is what our own jsdom-based test suite relies
- * on (jsdom does not implement `inert` — see
- * `tests/terminal-pane-always-mounted.test.ts`'s docblock), and it is
- * harmless defense-in-depth in the real app regardless of exactly how
- * reliably a given Chromium version blurs an already-focused descendant the
- * instant its ancestor becomes inert. `.xterm` is the same selector
- * `isTextEntryTarget()` above already uses to recognize xterm's own hidden
- * input, kept out of the generic text-entry check.
+ * BUG-103 companion fix: since the groups do not unmount when a takeover/folder covers them, a focused xterm helper
+ * textarea would otherwise keep DOM focus (and keep receiving keystrokes) after its layer goes invisible. The
+ * wrapper's `:inert` is the primary fix; this watch is the explicit backstop jsdom relies on
+ * (`tests/terminal-pane-always-mounted.test.ts`).
  */
-watch(showTerminalForeground, (foreground) => {
+watch(tabsForeground, (foreground) => {
   if (foreground) return
   const active = document.activeElement as HTMLElement | null
   if (active?.closest('.xterm')) active.blur()
@@ -561,7 +376,7 @@ watch(showTerminalForeground, (foreground) => {
 const showHelperStack = computed(
   () =>
     showHelper.value &&
-    (showRoadmap.value || showTerminal.value || showFolder.value || showReview.value)
+    (showRoadmap.value || tabsForeground.value || showFolder.value || showReview.value)
 )
 
 /**
@@ -586,41 +401,8 @@ watch(
   }
 )
 
-/**
- * T790 — the session area is tucked away: the operator pulled the divider past the floor (or used the
- * chord) and the helper stack owns the main area. Only while the stack is actually on screen: with no
- * pane, a collapsed panel or a takeover that does not host it, the session is simply shown.
- */
-const sessionTucked = computed(
-  () => showHelperStack.value && helpers.sessionTuckedForCurrentWorktree
-)
-/** The session area is out of the way, for either reason; its terminal host is pinned meanwhile. */
-const sessionCollapsed = computed<boolean>(() => !!expandMode.value || sessionTucked.value)
-/** The strip takes the session's place: along the left edge side by side, the top edge stacked. */
-const tuckStripOrientation = computed(() => (stackedLayout.value ? 'horizontal' : 'vertical'))
-/** What the strip says about the session: its dot, its name and its state in words. */
-const tuckSession = computed(() => {
-  const s = sessions.selectedSession
-  if (!s) {
-    const path = sessions.activeFolderPath ?? ''
-    return { name: path.split('/').filter(Boolean).pop() ?? '', dot: 'idle' as const, where: '' }
-  }
-  const dot = dotFor(
-    s.taskState,
-    s.status,
-    sessions.activityOf(s, sessions.nowTick),
-    s.transcriptState
-  )
-  const name = s.isShellTerminal
-    ? t('topbar.terminal')
-    : sessionTitle(s, sessions.allSessions, t) || t('session.unnamed')
-  return { name, dot, where: (s.projectPath ?? '').split('/').filter(Boolean).pop() ?? '' }
-})
-const tuckStateLabel = computed(() =>
-  t(
-    `sessionTuck.state.${tuckSession.value.dot === 'needs-input' ? 'needsInput' : tuckSession.value.dot}`
-  )
-)
+/** The session area is out of the way while a pane is expanded; its tab layout is pinned meanwhile. */
+const sessionCollapsed = computed<boolean>(() => !!expandMode.value)
 
 /**
  * T628 — layout motion (design.md §7). Each of these is a layout STATE change (never a drag, which
@@ -629,32 +411,21 @@ const tuckStateLabel = computed(() =>
  * transitions in `main.css` see both. The store also freezes browser panes for the duration.
  */
 const sessionIslandEl = ref<HTMLElement | null>(null)
-const helperColEl = ref<HTMLElement | null>(null)
-/** The size the main terminal's host is pinned to while the session area is collapsed (px). */
+/** The size the tab layout is pinned to while the session area is collapsed (px). */
 const pinnedTerminal = ref<{ width: number; height: number } | null>(null)
-/** Set for an orientation switch: transitions are off for it, the FLIP below animates instead. */
-const flipping = ref(false)
 
 watch(
-  [
-    expandMode,
-    sessionTucked,
-    () => helpers.maximizedPaneIdForCurrentWorktree,
-    () => layout.sidebarCollapsed
-  ],
+  [expandMode, () => helpers.maximizedPaneIdForCurrentWorktree, () => layout.sidebarCollapsed],
   () => void layout.beginLayoutMotion(),
   { flush: 'pre' }
 )
 
-// The main terminal sits inside the session area. Collapsing that area to zero would resize its host
-// and reflow the PTY to two columns, so its host keeps the pixel size it had until the area is back.
-// T790: tucking the session collapses the same area, so the same pin holds for it.
+// The tab groups sit inside the session area. Collapsing that area to zero would resize their hosts and reflow every
+// PTY to two columns, so the layout keeps the pixel size it had until the area is back.
 watch(
   sessionCollapsed,
   (collapsed, prev) => {
     if (!collapsed || prev) return
-    // A drag past the floor already pinned the host at the floor size: that is the size to keep.
-    if (pinnedTerminal.value) return
     const box = sessionIslandEl.value?.getBoundingClientRect()
     if (box && box.width > 0 && box.height > 0) {
       pinnedTerminal.value = { width: box.width, height: box.height }
@@ -665,12 +436,6 @@ watch(
 watch([() => layout.layoutMotion, sessionCollapsed], ([moving, collapsed]) => {
   if (!collapsed && !moving) pinnedTerminal.value = null
 })
-watch(
-  () => layout.layoutMotion,
-  (moving) => {
-    if (!moving) flipping.value = false
-  }
-)
 const terminalHostStyle = computed(() =>
   pinnedTerminal.value
     ? {
@@ -681,45 +446,6 @@ const terminalHostStyle = computed(() =>
         height: `${pinnedTerminal.value.height}px`
       }
     : undefined
-)
-
-/**
- * The orientation switch flips a flex row into a column, which no CSS transition can interpolate.
- * FLIP instead: measure both big boxes before the switch, let the layout change, then animate each
- * from its old box to its new one with a transform (one pass, `--dur-slow`, `--ease`).
- */
-watch(
-  () => layout.splitOrientation,
-  () => {
-    const els = [sessionIslandEl.value, helperColEl.value].filter((e): e is HTMLElement => !!e)
-    if (!els.length || !layout.beginLayoutMotion()) return
-    const before = els.map((e) => e.getBoundingClientRect())
-    flipping.value = true
-    void nextTick(() => {
-      if (typeof document === 'undefined') return
-      const css = getComputedStyle(document.documentElement)
-      const duration = slowDurationMs()
-      const easing = css.getPropertyValue('--ease').trim() || 'ease-out'
-      layout.beginLayoutMotion() // the animations below start now: keep the flag (and the freeze) for them
-      els.forEach((el, i) => {
-        if (typeof el.animate !== 'function') return
-        const from = before[i]
-        const to = el.getBoundingClientRect()
-        if (to.width < 1 || to.height < 1) return
-        el.animate(
-          [
-            {
-              transformOrigin: 'top left',
-              transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width}, ${from.height / to.height})`
-            },
-            { transformOrigin: 'top left', transform: 'none' }
-          ],
-          { duration, easing }
-        )
-      })
-    })
-  },
-  { flush: 'pre' }
 )
 
 // Reveal-on-appear: spawning the first pane into an empty worktree (Split, fork,
@@ -841,8 +567,8 @@ const paneDeps: PaneCommandDeps = {
     paneRing(
       applyExpandToRing(
         {
-          // T790: a tucked session is not reachable by F6 either.
-          mainForeground: showTerminalForeground.value && !sessionTucked.value,
+          mainForeground: tabsForeground.value,
+          mainRegions: groupRegions(),
           stackShown: showHelperStack.value,
           helperCollapsed: layout.helperCollapsed,
           paneIds: helpers.panesForCurrentWorktree.map((p) => p.id),
@@ -852,6 +578,7 @@ const paneDeps: PaneCommandDeps = {
       )
     ),
   current: () => focusedRegionId(),
+  main: () => activeGroupRegion() ?? MAIN_REGION,
   focus: (id) => void focusRegion(id),
   close: (id) => closeRegion(id),
   worktree: () => helpers.currentWorktreePath,
@@ -897,7 +624,49 @@ function onToggleMaximizeChord(): void {
     helpers.exitExpand(wt)
     return
   }
+  const folder = tabsFolder.value
+  const group = folder ? groupOfRegion(focusedRegionId()) : null
+  if (folder && group && tabsForeground.value) {
+    tabs.toggleMaximize(folder, group)
+    return
+  }
   togglePaneMaximize(paneDeps)
+}
+
+/** Tabs shell S-5 — the focus regions of the groups on screen, in tree order (F6 walks them). */
+function groupRegions(): string[] {
+  const folder = tabsFolder.value
+  if (!folder) return []
+  return groupsInOrder(tabs.layoutOf(folder)).map((g) => hostIdFor(folder, g.id))
+}
+
+/** The focus region of the active group, or null without one. */
+function activeGroupRegion(): string | null {
+  const folder = tabsFolder.value
+  if (!folder) return null
+  const l = tabs.layoutOf(folder)
+  return l.groups[l.activeGroupId] ? hostIdFor(folder, l.activeGroupId) : null
+}
+
+/** The group whose focus region is `region`, or null when it is not a group of the folder on screen. */
+function groupOfRegion(region: string | null): string | null {
+  const folder = tabsFolder.value
+  if (!folder || !region) return null
+  return (
+    groupsInOrder(tabs.layoutOf(folder)).find((g) => hostIdFor(folder, g.id) === region)?.id ?? null
+  )
+}
+
+/**
+ * `session.close` (⌘W) — close the tab of the selected session (spec "Closing"). The session keeps running; the
+ * group shows the tab used before it, and the selection follows.
+ */
+function closeSelectedSessionTab(): void {
+  const id = sessions.selectedId
+  const folder = id ? folderOfSession(sessions, id) : null
+  const tab = folder && id ? sessionTabOf(tabs.layoutOf(folder), id) : undefined
+  if (folder && tab) closeTabOf(folder, tab.id)
+  else sessions.clearSelection()
 }
 
 /** `pane.expandToWindow` (unbound): toggle the focused helper pane; with none focused, exit. */
@@ -911,21 +680,6 @@ function onExpandToWindow(): void {
     return
   }
   helpers.exitExpand(wt)
-}
-
-/**
- * `session.toggleTuck` (T790): tuck the session away, or bring it back. While a pane is expanded to the
- * window nothing of the session is on screen, so — like ⌘⇧M — the chord leaves the expanded view first
- * and does nothing else.
- */
-function onToggleTuckChord(): void {
-  const wt = helpers.currentWorktreePath
-  if (!wt) return
-  if (helpers.expandedPaneId(wt)) {
-    helpers.exitExpand(wt)
-    return
-  }
-  helpers.toggleSessionTuck(wt)
 }
 
 function kb(id: ShortcutActionId): string | undefined {
@@ -1094,22 +848,6 @@ useShortcuts(
       scope: 'global',
       keys: kb('pane.close'),
       handler: () => closeFocusedPane(paneDeps)
-    },
-    {
-      // T790 — Ctrl+Shift+J / ⌘⇧J. Tuck the session away, or bring it back. Bubbles out of xterm.
-      id: 'session.toggleTuck',
-      scope: 'global',
-      keys: kb('session.toggleTuck'),
-      enabled: () =>
-        !!helpers.currentWorktreePath && (showHelperStack.value || sessionTucked.value),
-      handler: onToggleTuckChord
-    },
-    {
-      // T627 — unbound. The Topbar split-layout button's twin: auto → side-by-side → stacked → auto.
-      id: 'layout.cycleSplitOrientation',
-      scope: 'global',
-      keys: kb('layout.cycleSplitOrientation'),
-      handler: () => settings.cycleSplitLayout()
     },
     {
       // Unbound. Add → reveal and focus → collapse the first shell pane (§8.2);
@@ -1313,12 +1051,12 @@ useShortcuts(
       // close-tab (macOS routes ⌘W here through the menu before the pane's own key handler sees it).
       enabled: () =>
         !!browser.chromeFocusPaneId || (!!sessions.selectedId && !terminalFocused.value),
-      // Clears the selection (back to the empty/idle pane). We do NOT
-      // delete the session — the JSONL on disk and the sessions store
-      // model entry stay intact; ⌘W is "close current tab", not "delete".
+      // Closes the selected session's tab (tabs shell S-5). We do NOT delete
+      // or stop the session — the JSONL on disk, the sessions store model
+      // entry and the live terminal stay intact; ⌘W is "close current tab".
       handler: () => {
         if (browser.chromeFocusPaneId) void browser.tabCloseActive(browser.chromeFocusPaneId)
-        else sessions.clearSelection()
+        else closeSelectedSessionTab()
       }
     },
     // --- T486 §3.2: the Session menu's items, on the SELECTED session. ---
@@ -2039,7 +1777,6 @@ onUnmounted(() => {
     data-app-shell
     :data-expand="expandMode ?? undefined"
     :data-layout-motion="layout.layoutMotion ? 'on' : undefined"
-    :data-lm-flip="flipping ? '' : undefined"
   >
     <div class="flex min-h-0 flex-1" data-columns>
       <!--
@@ -2066,27 +1803,7 @@ onUnmounted(() => {
       </div>
       <main class="flex min-w-0 flex-1 flex-col" data-main>
         <Topbar />
-        <div
-          ref="mainRowEl"
-          class="relative flex min-h-0 flex-1"
-          :class="{ 'flex-col': stackedLayout }"
-          :data-session-tucked="sessionTucked ? '' : undefined"
-        >
-          <!-- T790: where a tucked session was, a thin strip brings it back (design.md §6 "Tucking
-               the session away"). It collapses with the session area while a pane is expanded. -->
-          <SessionTuckStrip
-            v-if="sessionTucked"
-            data-lm
-            :class="expandMode ? (stackedLayout ? 'lm-collapse-h' : 'lm-collapse-w') : undefined"
-            :orientation="tuckStripOrientation"
-            :name="tuckSession.name"
-            :dot="tuckSession.dot"
-            :state-label="tuckStateLabel"
-            :where="tuckSession.where"
-            :chord="keybindings.chordLabel('session.toggleTuck')"
-            @restore="onTuckStripRestore"
-            @drag-start="onTuckStripDragStart"
-          />
+        <div ref="mainRowEl" class="relative flex min-h-0 flex-1">
           <!--
             Main-content view. Wrapped in a sizing div (rather than each view
             owning its own flex-basis) so the SAME split-ratio math applies
@@ -2097,54 +1814,47 @@ onUnmounted(() => {
           <div
             ref="sessionIslandEl"
             class="relative flex min-w-0 min-h-0 flex-col"
-            :class="{
-              'lm-collapse': sessionCollapsed,
-              'overflow-hidden': dragOvershoot.px > 0
-            }"
+            :class="{ 'lm-collapse': sessionCollapsed }"
             data-lm
             data-island="session"
-            :inert="sessionTucked || undefined"
-            :style="showHelperStack ? { flex: `${displaySplitRatio} 1 0` } : { flex: '1 1 0' }"
+            :style="showHelperStack ? { flex: `${mainSplitRatio} 1 0` } : { flex: '1 1 0' }"
           >
             <!--
-              BUG-103: TerminalPane renders UNCONDITIONALLY here (never `v-if`),
-              absolutely positioned to fill this box. Every takeover below used
-              to outrank it in a `v-else-if` chain, so the component (and the
-              background agent-boot-queue watchers it owns) didn't exist at all
-              while a takeover was open — a boot dispatched into that window
-              silently never ran until `armAgentBootDeadline` failed it. Keeping
-              it mounted (merely covered by whichever view below is foreground)
-              keeps the drain alive at all times, with no change to
-              TerminalPane.vue itself. See design.md's "Takeover dismissal"
-              section for the write-up of why this was chosen over moving the
-              drain to a separate mount-independent driver.
+              BUG-103: a session host renders UNCONDITIONALLY here (never `v-if`). Every takeover below used
+              to outrank the terminal in a `v-else-if` chain, so the component (and the background
+              agent-boot-queue watchers it owns) didn't exist at all while a takeover was open — a boot
+              dispatched into that window silently never ran until `armAgentBootDeadline` failed it. Tabs shell
+              S-5: the tab groups of the folder on screen are the session hosts; this hidden boot host shows
+              nothing and keeps the drain alive while no group exists (an empty layout, no folder, a cover).
 
-              `invisible`/`pointer-events-none` handle paint and pointer input;
-              `:inert` (not `aria-hidden`) handles the third axis — a covered
-              terminal must not be reachable by sequential (Tab) focus
-              navigation, which an unmounted component never was. `inert`
-              removes the whole subtree from both focus order AND the
-              accessibility tree in one native attribute, which makes a
-              separate `aria-hidden` binding redundant here — Electron ships a
-              single pinned, modern Chromium (inert has been supported since
-              Chromium 102), so there is no older-browser AT fallback to
-              support the way a public website would need. Toggling `inert` on
-              this static wrapper never touches TerminalPane's own lifecycle
-              (the component itself is never re-mounted by this — only the
-              wrapper's attribute flips), so the terminal's xterm/PTY state is
-              untouched by covering or uncovering it.
+              `invisible`/`pointer-events-none` handle paint and pointer input; `:inert` (not `aria-hidden`)
+              handles the third axis — a covered terminal must not be reachable by sequential (Tab) focus
+              navigation, which an unmounted component never was. Toggling `inert` on this static wrapper never
+              touches the terminals' own lifecycle, so their xterm/PTY state is untouched by covering them.
             -->
             <div
-              class="absolute inset-0"
+              class="absolute inset-0 flex"
               :style="terminalHostStyle"
               data-test="terminal-pane-host"
               :class="{
-                invisible: !showTerminalForeground,
-                'pointer-events-none': !showTerminalForeground
+                invisible: !tabsForeground,
+                'pointer-events-none': !tabsForeground
               }"
-              :inert="!showTerminalForeground"
+              :inert="!tabsForeground"
             >
-              <TerminalPane :covered="!showTerminalForeground || sessionCollapsed" />
+              <div
+                class="invisible pointer-events-none absolute inset-0"
+                data-test="session-boot-host"
+                inert
+              >
+                <TerminalPane :session-id="null" :register-focus="false" :primary="false" covered />
+              </div>
+              <TabLayout
+                v-if="tabsFolder"
+                :key="tabsFolder"
+                :folder="tabsFolder"
+                :covered="!tabsForeground || sessionCollapsed"
+              />
             </div>
             <div v-if="showActiveView" class="absolute inset-0 bg-bg">
               <TakeoverHost />
@@ -2157,12 +1867,6 @@ onUnmounted(() => {
             </div>
             <div v-else-if="showEmpty" class="absolute inset-0 bg-bg">
               <EmptyState />
-            </div>
-            <div
-              v-else-if="showSession && showCloudSession && sessions.selectedSession"
-              class="absolute inset-0 bg-bg"
-            >
-              <CloudSessionPanel :session="sessions.selectedSession" />
             </div>
             <!-- U2.3b: a session of a shelved worktree was clicked; its folder is being restored.
                  Nothing starts in the missing folder, so the pane says what it waits for
@@ -2187,125 +1891,37 @@ onUnmounted(() => {
                 </i18n-t>
               </div>
             </div>
-            <!-- T790: the divider is pulled far enough past the floor that releasing tucks the session
-                 away: dim it and say so (design.md §6 "Tucking the session away"). -->
-            <div
-              v-if="tuckArmed"
-              class="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-scrim"
-              data-test="session-tuck-armed"
-            >
-              <div
-                class="flex items-center rounded border border-accent-line bg-surface-2 text-text shadow-pop"
-                style="gap: 8px; padding: 8px 12px; font-size: 12px"
-              >
-                <component
-                  :is="stackedLayout ? ChevronUp : ChevronLeft"
-                  :size="14"
-                  :stroke-width="2"
-                  class="text-accent"
-                  aria-hidden="true"
-                />
-                {{ $t('sessionTuck.armedHint') }}
-              </div>
-            </div>
           </div>
           <!--
             Right helper panel — auto-show gated by `showHelperStack`, which ANDs
             the pane-count auto-show (`showHelper`) with whether the active main
-            view is one a pane makes sense next to (Roadmap board or terminal —
+            view is one a pane makes sense next to (Roadmap board or the tab groups —
             design.md §6). Collapsed hides the divider + stack even with panes;
             the Topbar panel-toggle button (⌘⌥B / Ctrl+Alt+B) brings it back.
+            The line stays flush against the helper stack's edge.
           -->
-          <!-- T627: the divider turns 90° when the helper stack sits below the session area. The line
-               stays flush against the helper stack's edge (right when side by side, top when stacked). -->
           <div
-            v-if="showHelperStack && !stackedLayout"
+            v-if="showHelperStack"
             data-lm
             class="group relative flex w-1.5 shrink-0 cursor-col-resize justify-end"
-            :class="{ 'lm-collapse-w': sessionCollapsed, 'z-20': tuckArmed }"
+            :class="{ 'lm-collapse-w': sessionCollapsed }"
             data-float-divider
             role="separator"
             aria-orientation="vertical"
-            :data-armed="tuckArmed ? '' : undefined"
             @mousedown="onMainDividerMouseDown"
             @dblclick="onMainDividerDblClick"
           >
-            <!-- Armed (design.md §6 "Tucking the session away"): the mockup's line, 2px wide and 2px into the
-                 6px hit area, and an accent-soft halo 6px beyond each side. The divider is lifted to z-20 so the
-                 halo shows above both the helper pane (a later sibling) and the session scrim (z-10). -->
-            <template v-if="tuckArmed">
-              <div
-                class="pointer-events-none absolute inset-y-0 -inset-x-1.5 bg-accent-soft"
-                data-test="session-tuck-halo"
-              />
-              <div
-                class="pointer-events-none absolute inset-y-0 left-0.5 w-0.5 bg-accent"
-                data-test="session-tuck-line"
-              />
-            </template>
             <div
-              v-else
               class="relative h-full w-px bg-border-2 transition-colors group-hover:bg-accent-line"
             />
           </div>
           <div
-            v-else-if="showHelperStack"
-            data-lm
-            class="group relative flex h-1.5 shrink-0 cursor-row-resize items-end"
-            :class="{ 'lm-collapse-h': sessionCollapsed, 'z-20': tuckArmed }"
-            data-float-divider
-            role="separator"
-            aria-orientation="horizontal"
-            :data-armed="tuckArmed ? '' : undefined"
-            @mousedown="onMainDividerMouseDown"
-            @dblclick="onMainDividerDblClick"
-          >
-            <template v-if="tuckArmed">
-              <div
-                class="pointer-events-none absolute inset-x-0 -inset-y-1.5 bg-accent-soft"
-                data-test="session-tuck-halo"
-              />
-              <div
-                class="pointer-events-none absolute inset-x-0 top-0.5 h-0.5 bg-accent"
-                data-test="session-tuck-line"
-              />
-            </template>
-            <div
-              v-else
-              class="relative h-px w-full bg-border-2 transition-colors group-hover:bg-accent-line"
-            />
-          </div>
-          <div
             v-if="showHelperStack"
-            ref="helperColEl"
             data-lm
             class="flex min-w-0 min-h-0 flex-col"
-            :style="{ flex: sessionCollapsed ? '1 1 0' : `${1 - displaySplitRatio} 1 0` }"
+            :style="{ flex: sessionCollapsed ? '1 1 0' : `${1 - mainSplitRatio} 1 0` }"
           >
             <HelperStack />
-          </div>
-          <!-- T790: a dashed marker where the 40% floor is, while armed. -->
-          <div
-            v-if="tuckArmed"
-            class="pointer-events-none absolute z-10"
-            :class="
-              stackedLayout
-                ? 'inset-x-0 border-t border-dashed border-accent-line'
-                : 'inset-y-0 border-l border-dashed border-accent-line'
-            "
-            :style="
-              stackedLayout
-                ? { top: `${SPLIT_RATIO_MIN * 100}%` }
-                : { left: `${SPLIT_RATIO_MIN * 100}%` }
-            "
-            data-test="session-tuck-floor"
-          >
-            <span
-              class="absolute rounded-xs border border-accent-line bg-surface-2 text-accent"
-              :class="stackedLayout ? 'right-2 top-1.5' : 'bottom-3 left-1.5'"
-              style="padding: 2px 6px; font-size: 10px; white-space: nowrap"
-              >{{ $t('sessionTuck.floor') }}</span
-            >
           </div>
         </div>
       </main>

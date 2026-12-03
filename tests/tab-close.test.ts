@@ -1,0 +1,263 @@
+// @vitest-environment jsdom
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+
+/**
+ * Tabs shell S-5 (spec "Tabs" → "Close a session tab", AC-21). Closing a session tab only stops showing it:
+ * the session keeps running, and its row in the sidebar opens it again with nothing lost. xterm, the font
+ * metrics and the PTY bridge are faked as in `tests/session-host.test.ts`; what is under test is the tab
+ * layout of the folder, the selection, and that the same live terminal comes back.
+ */
+
+const fakes = vi.hoisted(() => {
+  type Cb<T> = (v: T) => void
+  class FakeTerminal {
+    static all: FakeTerminal[] = []
+    element: HTMLElement | undefined
+    cols = 80
+    rows = 24
+    options: Record<string, unknown>
+    written: string[] = []
+    disposed = false
+    refresh = vi.fn()
+    focus = vi.fn()
+    buffer = { active: { length: 0, baseY: 0, getLine: () => undefined } }
+    private dataCbs: Cb<string>[] = []
+    private resizeCbs: Cb<{ cols: number; rows: number }>[] = []
+    constructor(opts: Record<string, unknown>) {
+      this.options = { ...opts }
+      FakeTerminal.all.push(this)
+    }
+    loadAddon(): void {
+      // addons are not under test
+    }
+    open(el: HTMLElement): void {
+      this.element = document.createElement('div')
+      this.element.className = 'xterm'
+      el.appendChild(this.element)
+    }
+    write(data: string, cb?: () => void): void {
+      this.written.push(data)
+      cb?.()
+    }
+    resize(cols: number, rows: number): void {
+      if (cols === this.cols && rows === this.rows) return
+      this.cols = cols
+      this.rows = rows
+      for (const cb of this.resizeCbs) cb({ cols, rows })
+    }
+    onData(cb: Cb<string>): { dispose: () => void } {
+      this.dataCbs.push(cb)
+      return { dispose: () => {} }
+    }
+    onResize(cb: Cb<{ cols: number; rows: number }>): { dispose: () => void } {
+      this.resizeCbs.push(cb)
+      return { dispose: () => {} }
+    }
+    onTitleChange(): { dispose: () => void } {
+      return { dispose: () => {} }
+    }
+    dispose(): void {
+      this.disposed = true
+      this.element?.remove()
+    }
+  }
+  const dims = (host: HTMLElement): { cols: number; rows: number } => ({
+    cols: Number(host.dataset.cols ?? 80),
+    rows: Number(host.dataset.rows ?? 24)
+  })
+  return { FakeTerminal, dims }
+})
+
+vi.mock('@xterm/xterm', () => ({ Terminal: fakes.FakeTerminal }))
+vi.mock('@xterm/addon-web-links', () => ({ WebLinksAddon: class {} }))
+vi.mock('@xterm/addon-image', () => ({ ImageAddon: class {} }))
+vi.mock('../src/renderer/src/lib/terminalMetrics', () => ({
+  ensureTerminalFontLoaded: async () => {},
+  measureCells: (host: HTMLElement) => fakes.dims(host),
+  measureXtermCells: (host: HTMLElement) => fakes.dims(host)
+}))
+vi.mock('../src/renderer/src/lib/terminal-gpu-renderer', () => ({
+  acquireGpuRenderer: () => {},
+  releaseGpuRenderer: () => {}
+}))
+vi.mock('../src/renderer/src/lib/terminal-file-links', () => ({
+  registerFileLinkProvider: () => () => {}
+}))
+vi.mock('../src/renderer/src/lib/terminalKeymap', () => ({ installTerminalKeymap: () => {} }))
+
+class FakeResizeObserver {
+  observe(): void {
+    // jsdom has no layout: nothing to observe
+  }
+  disconnect(): void {
+    // nothing was observed
+  }
+}
+
+const FOLDER = '/work/acme'
+
+/** The slice of `window.api` the session host and the tabs store use. */
+function fakeApi() {
+  let n = 0
+  const dataSubs = new Map<string, Set<(data: string, seq: number) => void>>()
+  const saved = new Map<string, unknown>()
+  const api = {
+    ptyCreate: vi.fn(async () => `pty-${++n}`),
+    onPtyData: (id: string, cb: (data: string, seq: number) => void) => {
+      if (!dataSubs.has(id)) dataSubs.set(id, new Set())
+      dataSubs.get(id)!.add(cb)
+      return () => dataSubs.get(id)?.delete(cb)
+    },
+    onPtyExit: () => () => {},
+    onPtyHibernated: () => () => {},
+    ptyWrite: vi.fn(),
+    ptyResize: vi.fn(),
+    ptyTouchFocus: vi.fn(),
+    ptySetOnScreen: vi.fn(),
+    ptyPauseFlow: vi.fn(),
+    ptyResumeFlow: vi.fn(),
+    ptyDestroy: vi.fn(),
+    ptyRekey: vi.fn(),
+    ptyListLive: vi.fn(async () => [] as unknown[]),
+    ptyReplay: vi.fn(async () => ({ data: '', seq: 0 })),
+    hooksStatus: vi.fn(async () => ({ injectPerSession: false })),
+    paneScreenSnapshot: vi.fn(),
+    paneScreenDetach: vi.fn(),
+    shellOpenExternal: vi.fn(),
+    explorerResolve: vi.fn(),
+    tabLayoutsGet: vi.fn(async (folder: string) => saved.get(folder) ?? null),
+    tabLayoutsSet: vi.fn((folder: string, layout: unknown) => void saved.set(folder, layout)),
+    helpersGet: vi.fn(async () => null)
+  }
+  return {
+    api,
+    emit(ptyId: string, data: string): void {
+      for (const cb of dataSubs.get(ptyId) ?? []) cb(data, 0)
+    }
+  }
+}
+
+function hostEl(cols: number, rows: number): HTMLDivElement {
+  const el = document.createElement('div')
+  el.dataset.cols = String(cols)
+  el.dataset.rows = String(rows)
+  document.body.appendChild(el)
+  return el
+}
+
+const settle = (ms = 0): Promise<void> => new Promise((r) => setTimeout(r, ms))
+
+async function load() {
+  const { createPinia, setActivePinia } = await import('pinia')
+  setActivePinia(createPinia())
+  const { useSessionsStore } = await import('../src/renderer/src/stores/sessions')
+  const { useTabsStore } = await import('../src/renderer/src/stores/tabs')
+  const host = await import('../src/renderer/src/lib/session-host')
+  const groups = await import('../src/renderer/src/lib/tab-groups')
+  const sync = await import('../src/renderer/src/lib/tab-sync')
+  const sessions = useSessionsStore()
+  const at = (id: string) => ({
+    sessionId: id,
+    projectPath: FOLDER,
+    summary: id,
+    firstPrompt: id,
+    fullPath: `/home/u/.claude/projects/-work-acme/${id}.jsonl`,
+    resumable: true,
+    modified: new Date().toISOString()
+  })
+  sessions.folders.push({
+    path: FOLDER,
+    alias: 'acme',
+    expanded: false,
+    sessions: ['s1', 's2'].map(at)
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  } as any)
+  host.installSessionHost()
+  sync.installTabSync()
+  return { host, groups, sync, sessions, tabs: useTabsStore() }
+}
+
+let env: ReturnType<typeof fakeApi>
+
+beforeEach(() => {
+  vi.resetModules()
+  fakes.FakeTerminal.all = []
+  document.body.innerHTML = ''
+  env = fakeApi()
+  ;(window as unknown as { api: unknown }).api = env.api
+  ;(globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver = FakeResizeObserver
+})
+
+afterEach(() => {
+  delete (window as unknown as { api?: unknown }).api
+})
+
+describe('closing a session tab (AC-21)', () => {
+  it('closing a session tab keeps the session', async () => {
+    const { host, groups, sync, sessions, tabs } = await load()
+
+    // A sidebar click shows the session in the folder's active group.
+    sessions.select('s1')
+    await settle(10)
+    const layout = tabs.layoutOf(FOLDER)
+    const tab = groups.sessionTabOf(layout, 's1')
+    expect(tab).toBeDefined()
+    const groupId = layout.activeGroupId
+    const hostId = groups.hostIdFor(FOLDER, groupId)
+    const el = hostEl(100, 30)
+    host.registerHost(hostId, el, { focusRegionId: hostId, primary: true })
+    await host.showInHost(hostId, groups.sessionShownBy(layout, groupId))
+    expect(env.api.ptyCreate).toHaveBeenCalledTimes(1)
+    const term = fakes.FakeTerminal.all[0]!
+    env.emit('pty-1', 'before the close')
+
+    // Close its tab: the tab is gone, the group shows nothing, the folder stays on screen.
+    sync.closeTabOf(FOLDER, tab!.id)
+    await settle(10)
+    const closed = tabs.layoutOf(FOLDER)
+    expect(groups.sessionTabOf(closed, 's1')).toBeUndefined()
+    expect(groups.sessionShownBy(closed, groupId)).toBeNull()
+    await host.showInHost(hostId, groups.sessionShownBy(closed, groupId))
+    expect(sessions.selectedId).toBeNull()
+    expect(sessions.selectedFolderPath).toBe(FOLDER)
+
+    // The session keeps running: nothing is destroyed, and it keeps printing.
+    expect(env.api.ptyDestroy).not.toHaveBeenCalled()
+    expect(term.disposed).toBe(false)
+    env.emit('pty-1', 'while the tab was closed')
+    expect(term.written).toContain('while the tab was closed')
+
+    // Its row opens it again: a tab in the active group, the same terminal, nothing lost.
+    sessions.select('s1')
+    await settle(10)
+    const back = tabs.layoutOf(FOLDER)
+    expect(groups.sessionTabOf(back, 's1')).toBeDefined()
+    expect(groups.sessionShownBy(back, back.activeGroupId)).toBe('s1')
+    await host.showInHost(
+      groups.hostIdFor(FOLDER, back.activeGroupId),
+      groups.sessionShownBy(back, back.activeGroupId)
+    )
+    expect(env.api.ptyCreate).toHaveBeenCalledTimes(1)
+    expect(term.element?.parentNode).toBe(el)
+    expect(term.written).toEqual(
+      expect.arrayContaining(['before the close', 'while the tab was closed'])
+    )
+  })
+
+  it('after a close the group shows the tab used before, and the selection follows it', async () => {
+    const { groups, sync, sessions, tabs } = await load()
+    sessions.select('s1')
+    await settle(10)
+    sessions.select('s2')
+    await settle(10)
+    const layout = tabs.layoutOf(FOLDER)
+    expect(groups.sessionShownBy(layout, layout.activeGroupId)).toBe('s2')
+
+    sync.closeTabOf(FOLDER, groups.sessionTabOf(layout, 's2')!.id)
+    await settle(10)
+    const after = tabs.layoutOf(FOLDER)
+    expect(groups.sessionShownBy(after, after.activeGroupId)).toBe('s1')
+    expect(sessions.selectedId).toBe('s1')
+    expect(env.api.ptyDestroy).not.toHaveBeenCalled()
+  })
+})

@@ -245,6 +245,15 @@ async function blur(): Promise<void> {
   await page.mouse.move(900, 500)
 }
 
+/**
+ * Tabs shell S-5 (spec D-3): a click on a folder whose layout has tabs shows them and selects the session they
+ * show, so its header is current only while the layout is empty. Close the tabs a session-row click opened.
+ */
+async function closeOpenTabs(): Promise<void> {
+  const close = page.locator('[data-tab-close]')
+  while ((await close.count()) > 0) await close.first().click()
+}
+
 /** Arrow down (from wherever the cursor is) until `row` holds it. */
 async function moveCursorTo(row: Locator): Promise<void> {
   await blur()
@@ -371,6 +380,7 @@ test('no row moves between states', async () => {
 
   // Current folder header, then focus on top of current.
   const header = targets()['folder header (repo)']
+  await closeOpenTabs()
   await header.locator(NAME_BUTTON).click()
   await expect(header).toHaveAttribute('data-current', 'true')
   await blur()
@@ -400,7 +410,10 @@ test('the selected session and the current header paint the selected bar and no 
     [
       'folder header',
       targets()['folder header (repo)'],
-      () => targets()['folder header (repo)'].locator(NAME_BUTTON).click(),
+      async () => {
+        await closeOpenTabs()
+        await targets()['folder header (repo)'].locator(NAME_BUTTON).click()
+      },
       'data-current',
       '0'
     ]

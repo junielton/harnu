@@ -8,7 +8,6 @@ import { useKeybindingsStore } from '../stores/keybindings'
 import { useHelpersStore } from '../stores/helpers'
 import { useBrowserStore } from '../stores/browser'
 import { useLayoutStore } from '../stores/layout'
-import { useSettingsStore } from '../stores/settings'
 import { useClaudeBootStore } from '../stores/claudeBoot'
 import { useFolderActions } from '../composables/useFolderActions'
 import { useEditorButton } from '../composables/useEditorButton'
@@ -45,8 +44,6 @@ import {
   Github,
   Library,
   Plus,
-  Columns2,
-  Rows2,
   PanelLeftClose,
   PanelLeftOpen,
   PanelRightClose,
@@ -59,24 +56,9 @@ const keybindings = useKeybindingsStore()
 const helpers = useHelpersStore()
 const browser = useBrowserStore()
 const layout = useLayoutStore()
-const settings = useSettingsStore()
 const boot = useClaudeBootStore()
 const { t } = useI18n()
 
-/** T627: "Split layout: Auto (stacked)" / "Split layout: Side by side" — the title and aria-label of the toggle. */
-const splitLayoutLabel = computed(() => {
-  const name = (o: 'side-by-side' | 'stacked'): string =>
-    t(
-      o === 'stacked'
-        ? 'settings.appearance.splitLayout.stacked'
-        : 'settings.appearance.splitLayout.sideBySide'
-    )
-  const mode =
-    settings.splitLayout === 'auto'
-      ? t('topbar.splitLayoutAuto', { layout: name(layout.splitOrientation).toLowerCase() })
-      : name(settings.splitLayout)
-  return t('topbar.splitLayout', { mode })
-})
 const titleEl = ref<HTMLSpanElement | null>(null)
 
 /**
@@ -336,10 +318,6 @@ const CHORDS: Partial<
     title: (l) => keybindings.withChord(l, 'folder.newTerminal'),
     hint: () => keybindings.chordLabel('folder.newTerminal')
   },
-  'split-layout': {
-    title: (l) => keybindings.withChord(l, 'layout.cycleSplitOrientation'),
-    hint: () => keybindings.chordLabel('layout.cycleSplitOrientation')
-  },
   'panel-right': {
     title: (l) => keybindings.withChord(l, 'view.toggleHelper'),
     hint: () => keybindings.chordLabel('view.toggleHelper')
@@ -360,7 +338,6 @@ const TEST_ID: Record<TopbarActionId, string> = {
   notes: 'topbar-notes',
   terminal: 'topbar-split',
   browser: 'topbar-browser',
-  'split-layout': 'topbar-split-layout',
   'panel-right': 'topbar-panel-right'
 }
 
@@ -458,14 +435,7 @@ const allActions = computed<TopbarActionView[]>(() => {
     view('browser', t('topbar.browser'), { icon: Globe, run: () => void onBrowserClick(false) })
   )
   if (helpers.hasHelpersForCurrentWorktree) {
-    // T627: split-layout toggle (design.md §6 "Split orientation"). The glyph is the layout in force;
-    // accent ink = an explicit choice overrides `auto`.
     list.push(
-      view('split-layout', splitLayoutLabel.value, {
-        icon: layout.splitOrientation === 'stacked' ? Rows2 : Columns2,
-        state: settings.splitLayout === 'auto' ? 'idle' : 'ink',
-        run: () => settings.cycleSplitLayout()
-      }),
       // Right helper-panel toggle (design.md §6 — Colapsar sidebars): stays visible while collapsed so
       // the panel is always reopenable.
       view('panel-right', layout.helperCollapsed ? t('helperStack.show') : t('helperStack.hide'), {

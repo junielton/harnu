@@ -1,0 +1,167 @@
+<script setup lang="ts">
+/**
+ * The tab layout of the folder on screen (tabs shell S-5, design.md §6 "Tab groups", ADR 0027): a split tree whose
+ * leaves are tab groups. Rendered recursively: the root call passes only the folder, each split renders its two sides
+ * with a divider between them. A divider drags (never under 280px by 160px for any group) and resets with a double
+ * click. A maximized group is drawn over the whole area while the others stay mounted under it, covered, so their
+ * sessions stay on screen and keep their size.
+ */
+import { computed, ref } from 'vue'
+import { useTabsStore } from '../stores/tabs'
+import { resizeSplit, type LayoutNode } from '../lib/tab-layout'
+import { clampDividerRatio, minSizeOf } from '../lib/tab-groups'
+import TabGroup from './TabGroup.vue'
+
+const props = defineProps<{
+  folder: string
+  /** The subtree to draw; left out, the whole layout. */
+  node?: LayoutNode
+  /** Something sits over the whole layout (a takeover, the Folder View). */
+  covered?: boolean
+}>()
+
+const tabs = useTabsStore()
+
+const layout = computed(() => tabs.layoutOf(props.folder))
+const isRoot = computed(() => props.node === undefined)
+const current = computed<LayoutNode>(() => props.node ?? layout.value.root)
+const maximizedId = computed(() => tabs.maximizedGroupOf(props.folder))
+
+/** While a divider is dragged its ratio is drawn here; the layout is written once, on release. */
+const dragRatio = ref<number | null>(null)
+const splitEl = ref<HTMLElement | null>(null)
+
+const ratio = computed(() =>
+  current.value.type === 'split' ? (dragRatio.value ?? current.value.ratio) : 1
+)
+
+/**
+ * A side of a split never gets under the smallest box its own groups fit in, at any depth: an outer divider or a
+ * smaller window shrinks a nested split's sides only down to their minimums, whatever its saved ratio. When even the
+ * minimums do not fit, every group keeps its size and the layout scrolls.
+ */
+function sideStyle(share: number, node: LayoutNode): Record<string, string> {
+  const min = minSizeOf(node)
+  return { flex: `${share} 1 0`, minWidth: `${min.width}px`, minHeight: `${min.height}px` }
+}
+
+function axisOf(node: LayoutNode): 'width' | 'height' {
+  return node.type === 'split' && node.direction === 'column' ? 'height' : 'width'
+}
+
+/** The share the first side can take at `pos` px from the split's start, both sides kept at their minimum. */
+function clampedAt(node: LayoutNode, raw: number, total: number): number {
+  if (node.type !== 'split') return raw
+  const axis = axisOf(node)
+  return clampDividerRatio(raw, total, minSizeOf(node.first)[axis], minSizeOf(node.second)[axis])
+}
+
+function onDividerDown(ev: MouseEvent): void {
+  const node = current.value
+  const el = splitEl.value
+  if (node.type !== 'split' || !el || ev.button !== 0) return
+  ev.preventDefault()
+  const row = node.direction === 'row'
+  const box = el.getBoundingClientRect()
+  const total = (row ? box.width : box.height) - 1
+  if (total <= 0) return
+  const start = row ? box.left : box.top
+  const move = (e: MouseEvent): void => {
+    const pos = (row ? e.clientX : e.clientY) - start
+    dragRatio.value = clampedAt(node, pos / total, total)
+  }
+  const up = (): void => {
+    document.removeEventListener('mousemove', move)
+    document.removeEventListener('mouseup', up)
+    const next = dragRatio.value
+    dragRatio.value = null
+    if (next !== null) tabs.update(props.folder, (l) => resizeSplit(l, node.id, next))
+  }
+  document.addEventListener('mousemove', move)
+  document.addEventListener('mouseup', up)
+}
+
+/** Double click: back to half and half, or as near as both sides' minimum allows. */
+function onDividerReset(): void {
+  const node = current.value
+  const el = splitEl.value
+  if (node.type !== 'split' || !el) return
+  const box = el.getBoundingClientRect()
+  const total = (node.direction === 'row' ? box.width : box.height) - 1
+  tabs.update(props.folder, (l) => resizeSplit(l, node.id, clampedAt(node, 0.5, total)))
+}
+</script>
+
+<template>
+  <!-- A split never animates its sizes: a divider follows the pointer 1:1 (design.md §6 "Resizable divider"). -->
+  <div
+    v-if="isRoot"
+    class="relative flex min-h-0 min-w-0 flex-1 overflow-auto"
+    :class="{ 'invisible pointer-events-none': covered }"
+    :inert="covered || undefined"
+    data-tab-layout
+  >
+    <TabLayout :folder="folder" :node="current" :covered="covered" />
+  </div>
+  <TabGroup
+    v-else-if="current.type === 'group'"
+    :key="current.groupId"
+    :folder="folder"
+    :group-id="current.groupId"
+    :covered="!!covered || (maximizedId !== null && maximizedId !== current.groupId)"
+    :maximized="maximizedId === current.groupId"
+    :class="maximizedId === current.groupId ? 'tab-group-max' : undefined"
+  />
+  <div
+    v-else
+    ref="splitEl"
+    class="flex h-full min-h-0 w-full min-w-0"
+    :class="current.direction === 'row' ? 'flex-row' : 'flex-col'"
+    :data-split-id="current.id"
+  >
+    <div
+      class="flex min-h-0 min-w-0 overflow-hidden transition-none"
+      :style="sideStyle(ratio, current.first)"
+    >
+      <TabLayout :folder="folder" :node="current.first" :covered="covered" />
+    </div>
+    <div
+      class="group/divider relative shrink-0 bg-border transition-colors duration-(--dur) ease-(--ease) hover:bg-accent-line"
+      :class="current.direction === 'row' ? 'w-px cursor-col-resize' : 'h-px cursor-row-resize'"
+      role="separator"
+      :aria-orientation="current.direction === 'row' ? 'vertical' : 'horizontal'"
+      :aria-valuenow="Math.round(ratio * 100)"
+      aria-valuemin="0"
+      aria-valuemax="100"
+      data-split-divider
+      @mousedown="onDividerDown"
+      @dblclick="onDividerReset"
+    >
+      <!-- The 6px hit area around the 1px line, above both neighbours. It stops 3px short of each end, so where it
+           meets the divider of an outer split (a T junction) the outer divider is the one grabbed. -->
+      <div
+        class="absolute z-10"
+        :class="
+          current.direction === 'row'
+            ? 'inset-y-[3px] -left-[3px] w-1.5'
+            : 'inset-x-[3px] -top-[3px] h-1.5'
+        "
+      />
+    </div>
+    <div
+      class="flex min-h-0 min-w-0 overflow-hidden transition-none"
+      :style="sideStyle(1 - ratio, current.second)"
+    >
+      <TabLayout :folder="folder" :node="current.second" :covered="covered" />
+    </div>
+  </div>
+</template>
+
+<style scoped>
+/* A maximized group is drawn over the whole layout; the groups under it keep their place and size. */
+.tab-group-max {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+}
+</style>

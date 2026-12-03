@@ -940,6 +940,17 @@ export function setHostCovered(hostId: string, covered: boolean): void {
   publishView(host)
 }
 
+/**
+ * Make host `hostId` the primary one, or not (tabs shell S-5: the active tab group). Background boots open into the
+ * primary host, and a session shown there takes the keyboard.
+ */
+export function setHostPrimary(hostId: string, primary: boolean): void {
+  const host = hosts.get(hostId)
+  if (!host || host.primary === primary) return
+  host.primary = primary
+  if (primary) void drainBgBoot()
+}
+
 /** The host a terminal nobody asked for opens into: the primary one, else any. */
 function openingHost(): Host | null {
   for (const host of hosts.values()) if (host.primary) return host
@@ -1019,7 +1030,9 @@ export async function showInHost(hostId: string, sessionId: string | null): Prom
     // Staleness guard (T17): whoever asks for it now gets it; a host that moved on does not.
     reconcile()
   }
-  if (live.hostId === hostId && host.primary) live.term.focus()
+  // A keyboard user walking a tab strip with the arrows keeps the focus there until Enter.
+  const onStrip = (document.activeElement as Element | null)?.closest?.('[role="tablist"]')
+  if (live.hostId === hostId && host.primary && !onStrip) live.term.focus()
   // T119: it has a live PTY again, so it is no longer parked.
   sessions.clearHibernated(sessionId)
 }

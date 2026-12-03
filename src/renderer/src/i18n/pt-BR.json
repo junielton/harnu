@@ -135,8 +135,6 @@
     "split": "Dividir horizontal",
     "browser": "Navegador",
     "moreActions": "Mais ações",
-    "splitLayout": "Divisão: {mode}",
-    "splitLayoutAuto": "Auto ({layout})",
     "openFolder": "Abrir pasta",
     "openInEditor": "Abrir no {editor}",
     "editorGeneric": "editor",
@@ -156,27 +154,20 @@
     "review": "Revisar esta branch",
     "walks": "Caminhadas"
   },
+  "tabs": {
+    "list": "Abas deste grupo",
+    "close": "Fechar aba",
+    "closeNamed": "Fechar {name}",
+    "missing": "Sessão não encontrada",
+    "split": "Dividir este grupo (Shift: dividir para baixo)",
+    "splitTooSmall": "Não há espaço para dividir este grupo",
+    "splitTooSmallBody": "Cada grupo precisa de pelo menos 280 por 160 pixels. Aumente a janela ou este grupo antes."
+  },
   "helperStack": {
     "label": "Painéis auxiliares",
     "paneLabel": "Painel auxiliar",
     "hide": "Ocultar painel",
     "show": "Mostrar painel"
-  },
-  "sessionTuck": {
-    "strip": "Mostrar a sessão {name}",
-    "needsYou": "Precisa de você",
-    "hint": "Clique ou arraste para trazer de volta",
-    "armedHint": "Solte para recolher a sessão",
-    "floor": "40% · limite da sessão",
-    "state": {
-      "working": "Trabalhando",
-      "idle": "Ociosa",
-      "needsInput": "Aguardando sua aprovação",
-      "stuck": "Travada",
-      "failed": "Falhou",
-      "completed": "Concluída",
-      "archived": "Arquivada"
-    }
   },
   "agentTerminal": {
     "connectedTo": "Conectado a {session}",
@@ -1491,13 +1482,6 @@
       "eyebrow": "Aparência",
       "extensionBadge": "Instalado por {name}",
       "layoutEyebrow": "Layout",
-      "splitLayout": {
-        "label": "Divisão da tela",
-        "hint": "Como a área da sessão e os painéis auxiliares dividem a janela. No modo automático, eles empilham quando a janela é mais alta que larga.",
-        "auto": "Automático",
-        "sideBySide": "Lado a lado",
-        "stacked": "Empilhado"
-      },
       "floatingPanels": {
         "label": "Painéis flutuantes",
         "hint": "Mostra cada painel como uma ilha arredondada própria sobre um fundo mais escuro, com um espaço uniforme entre eles. Desligado mantém o layout clássico, de ponta a ponta."
@@ -1793,8 +1777,6 @@
       "pane_expandToWindow": "Expandir o painel focado para a janela",
       "pane_close": "Fechar o painel focado",
       "terminal_toggle": "Alternar o painel do terminal",
-      "layout_cycleSplitOrientation": "Alternar a divisão da tela (automático, lado a lado, empilhado)",
-      "session_toggleTuck": "Recolher a sessão ou trazê-la de volta",
       "app_reload": "Recarregar a janela",
       "app_devtools": "Alternar o DevTools",
       "app_quit": "Sair do Harnu",

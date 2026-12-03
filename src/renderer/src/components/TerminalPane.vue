@@ -20,6 +20,7 @@ import {
   installSessionHost,
   registerHost,
   setHostCovered,
+  setHostPrimary,
   showInHost,
   unregisterHost
 } from '../lib/session-host'
@@ -36,13 +37,19 @@ const props = withDefaults(
     padded?: boolean
     /** Another view sits over this host: its session stays on screen but is not visible. */
     covered?: boolean
+    /**
+     * Background boots open into this host, and a session shown here takes the keyboard. Left out, only the main
+     * pane is primary; a tab group is primary while it is the active group.
+     */
+    primary?: boolean
   }>(),
   {
     hostId: MAIN_PANE_ID,
     sessionId: undefined,
     registerFocus: true,
     padded: true,
-    covered: false
+    covered: false,
+    primary: undefined
   }
 )
 
@@ -63,6 +70,8 @@ const shownId = computed<string | null>(() => {
 })
 
 installSessionHost()
+
+const isPrimary = computed(() => props.primary ?? props.hostId === MAIN_PANE_ID)
 
 // T486 U5b — the main terminal is the first region of the pane focus ring (F6).
 // It has no close of its own: `pane.close` leaves it alone (⌘W closes a session).
@@ -118,7 +127,7 @@ onMounted(() => {
   if (termEl.value) {
     registerHost(props.hostId, termEl.value, {
       focusRegionId: props.hostId,
-      primary: props.hostId === MAIN_PANE_ID,
+      primary: isPrimary.value,
       covered: props.covered
     })
   }
@@ -128,6 +137,25 @@ watch(
   () => props.covered,
   (covered) => setHostCovered(props.hostId, covered)
 )
+
+// A host whose id changes (a reused component) moves its registration with it, or `showInHost` under the new id finds
+// nothing and the old id keeps the terminal it had.
+watch(
+  () => props.hostId,
+  async (id, prev) => {
+    unregisterHost(prev)
+    if (!termEl.value) return
+    registerHost(id, termEl.value, {
+      focusRegionId: id,
+      primary: isPrimary.value,
+      covered: props.covered
+    })
+    if (shownId.value) await ensureReadopted()
+    await showInHost(id, shownId.value)
+  }
+)
+
+watch(isPrimary, (primary) => setHostPrimary(props.hostId, primary))
 
 watch(
   shownId,

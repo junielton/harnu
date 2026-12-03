@@ -1,0 +1,126 @@
+<script setup lang="ts">
+/**
+ * One tab group (tabs shell S-5, design.md §6 "Tab group", mockup part `tab-group`): its strip and its body. The body
+ * is a session host (`TerminalPane`, S-2) keyed by folder and group, so a session moves between groups without a
+ * restart; a cloud session draws its panel there instead. A click or the focus inside the group makes it the active
+ * group.
+ */
+import { computed, nextTick, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+import TabStrip from './TabStrip.vue'
+import TerminalPane from './TerminalPane.vue'
+import CloudSessionPanel from './CloudSessionPanel.vue'
+import { useSessionsStore } from '../stores/sessions'
+import { useTabsStore } from '../stores/tabs'
+import { useUiStore } from '../stores/ui'
+import { isCloudStub } from '../lib/cloud-session'
+import { hostIdFor, sessionShownBy } from '../lib/tab-groups'
+import { focusHost } from '../lib/session-host'
+import { closeTabOf, focusGroupOf, focusTabOf, splitGroupOf } from '../lib/tab-sync'
+
+const props = defineProps<{
+  folder: string
+  groupId: string
+  /** Something sits over this group: its session stays on screen but is not visible. */
+  covered: boolean
+  /** This group fills the main area over the others. */
+  maximized: boolean
+}>()
+
+const sessions = useSessionsStore()
+const tabs = useTabsStore()
+const ui = useUiStore()
+const { t } = useI18n()
+
+const layout = computed(() => tabs.layoutOf(props.folder))
+const group = computed(() => layout.value.groups[props.groupId])
+const active = computed(() => layout.value.activeGroupId === props.groupId)
+const hostId = computed(() => hostIdFor(props.folder, props.groupId))
+const shownId = computed(() => sessionShownBy(layout.value, props.groupId))
+const shownSession = computed(() =>
+  shownId.value ? sessions.findSessionById(shownId.value) : null
+)
+/** A cloud stub has no local transcript to resume: its panel shows, and the host asks for nothing. */
+const cloud = computed(
+  () =>
+    !!shownSession.value &&
+    isCloudStub(shownSession.value, sessions.isSessionLive(shownSession.value.sessionId))
+)
+
+const rootEl = ref<HTMLElement | null>(null)
+
+/**
+ * The keyboard leaves the strip for the session the group shows. The focus is taken off the strip first, so a terminal
+ * that is still being attached takes it when it arrives (`showInHost` never pulls it out of a strip).
+ */
+function onShow(): void {
+  const el = document.activeElement as HTMLElement | null
+  if (el?.closest('[role="tablist"]')) el.blur()
+  void nextTick(() => focusHost(hostId.value))
+}
+
+function onSplit(down: boolean): void {
+  const box = rootEl.value?.getBoundingClientRect()
+  const size = { width: box?.width ?? 0, height: box?.height ?? 0 }
+  const area = rootEl.value?.closest('[data-tab-layout]')
+  const result = splitGroupOf(props.folder, props.groupId, down ? 'column' : 'row', size)
+  if (result === 'split') {
+    // The button clicked may be gone with the group that split: an empty new group takes the keyboard (a new group
+    // with a tab shows its session, whose terminal takes it).
+    const fresh = layout.value.activeGroupId
+    if (!sessionShownBy(layout.value, fresh)) {
+      void nextTick(() =>
+        [...(area?.querySelectorAll<HTMLElement>('[data-group-id]') ?? [])]
+          .find((el) => el.dataset.groupId === fresh)
+          ?.focus({ preventScroll: true })
+      )
+    }
+  } else if (result === 'too-small') {
+    ui.pushToast({
+      kind: 'info',
+      title: t('tabs.splitTooSmall'),
+      description: t('tabs.splitTooSmallBody')
+    })
+  }
+}
+</script>
+
+<template>
+  <section
+    v-if="group"
+    ref="rootEl"
+    class="relative flex h-full min-h-0 w-full min-w-0 flex-col bg-bg outline-none"
+    data-dsqa-part="tab-group"
+    :data-group-id="groupId"
+    :data-active="active ? '' : undefined"
+    :data-maximized="maximized ? '' : undefined"
+    tabindex="-1"
+    @mousedown.capture="focusGroupOf(folder, groupId)"
+    @focusin="focusGroupOf(folder, groupId)"
+  >
+    <TabStrip
+      :group="group"
+      :tabs="layout.tabs"
+      :active="active"
+      @focus="(tabId) => focusTabOf(folder, tabId)"
+      @show="onShow"
+      @close="(tabId) => closeTabOf(folder, tabId)"
+      @split="onSplit"
+      @maximize="tabs.toggleMaximize(folder, groupId)"
+    />
+    <!-- The terminal is drawn at a fixed pixel size until it refits: out of the flow, so it never sizes the group. -->
+    <div class="relative min-h-0 flex-1 overflow-hidden">
+      <div class="absolute inset-0">
+        <TerminalPane
+          :host-id="hostId"
+          :session-id="cloud ? null : shownId"
+          :covered="covered"
+          :primary="active"
+        />
+      </div>
+      <div v-if="cloud && shownSession" class="absolute inset-0 bg-bg">
+        <CloudSessionPanel :session="shownSession" />
+      </div>
+    </div>
+  </section>
+</template>
