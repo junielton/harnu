@@ -1,0 +1,2304 @@
+{
+  "roundId": "20261125-031734",
+  "split": "dev",
+  "status": "done",
+  "dryRun": false,
+  "models": {
+    "contestant": "claude-opus-5-5",
+    "operator": "claude-sonnet-5-5",
+    "judge": "claude-sonnet-5-5"
+  },
+  "pins": {
+    "harnu-spec": "6745f001d9cc3e3c7f149daf37252f512715995f",
+    "superpowers": "bb92a77741419a4ab5f06e711a283343f1ada0c3"
+  },
+  "repeats": 2,
+  "judges": 3,
+  "measures": {
+    "hiddenPassRate": {
+      "rows": [
+        {
+          "problem": "cli-bash-completion-script",
+          "contestant": "harnu-spec",
+          "values": [
+            95.83333333333334,
+            95.83333333333334
+          ],
+          "mean": 95.83333333333334,
+          "spread": 0
+        },
+        {
+          "problem": "cli-bash-completion-script",
+          "contestant": "superpowers",
+          "values": [
+            95.83333333333334,
+            95.83333333333334
+          ],
+          "mean": 95.83333333333334,
+          "spread": 0
+        },
+        {
+          "problem": "click-keyboardinterrupt-prompt-race",
+          "contestant": "harnu-spec",
+          "values": [
+            100,
+            100
+          ],
+          "mean": 100,
+          "spread": 0
+        },
+        {
+          "problem": "click-keyboardinterrupt-prompt-race",
+          "contestant": "superpowers",
+          "values": [
+            100,
+            100
+          ],
+          "mean": 100,
+          "spread": 0
+        },
+        {
+          "problem": "cobra-flag-value-subcommand",
+          "contestant": "harnu-spec",
+          "values": [
+            100,
+            100
+          ],
+          "mean": 100,
+          "spread": 0
+        },
+        {
+          "problem": "cobra-flag-value-subcommand",
+          "contestant": "superpowers",
+          "values": [
+            100,
+            100
+          ],
+          "mean": 100,
+          "spread": 0
+        },
+        {
+          "problem": "commander-hook-process-env",
+          "contestant": "harnu-spec",
+          "values": [
+            100,
+            100
+          ],
+          "mean": 100,
+          "spread": 0
+        },
+        {
+          "problem": "commander-hook-process-env",
+          "contestant": "superpowers",
+          "values": [
+            95.23809523809523,
+            95.23809523809523
+          ],
+          "mean": 95.23809523809523,
+          "spread": 0
+        },
+        {
+          "problem": "ofetch-native-json-parse",
+          "contestant": "harnu-spec",
+          "values": [
+            100,
+            100
+          ],
+          "mean": 100,
+          "spread": 0
+        },
+        {
+          "problem": "ofetch-native-json-parse",
+          "contestant": "superpowers",
+          "values": [
+            100,
+            100
+          ],
+          "mean": 100,
+          "spread": 0
+        },
+        {
+          "problem": "sqlite-utils-json-key",
+          "contestant": "harnu-spec",
+          "values": [
+            98.11320754716981,
+            100
+          ],
+          "mean": 99.0566037735849,
+          "spread": 1.8867924528301927
+        },
+        {
+          "problem": "sqlite-utils-json-key",
+          "contestant": "superpowers",
+          "values": [
+            90.56603773584906,
+            64.15094339622641
+          ],
+          "mean": 77.35849056603774,
+          "spread": 26.415094339622655
+        }
+      ],
+      "summary": [
+        {
+          "contestant": "harnu-spec",
+          "mean": 99.14832285115305,
+          "spread": 0.3144654088050321,
+          "n": 6
+        },
+        {
+          "contestant": "superpowers",
+          "mean": 94.7383198562444,
+          "spread": 4.402515723270443,
+          "n": 6
+        }
+      ]
+    },
+    "coverage": {
+      "rows": [
+        {
+          "problem": "cli-bash-completion-script",
+          "contestant": "harnu-spec",
+          "values": [
+            96.42857142857143,
+            88.09523809523809
+          ],
+          "mean": 92.26190476190476,
+          "spread": 8.333333333333343
+        },
+        {
+          "problem": "cli-bash-completion-script",
+          "contestant": "superpowers",
+          "values": [
+            92.85714285714285,
+            85.71428571428571
+          ],
+          "mean": 89.28571428571428,
+          "spread": 7.142857142857139
+        },
+        {
+          "problem": "click-keyboardinterrupt-prompt-race",
+          "contestant": "harnu-spec",
+          "values": [
+            96.96969696969695,
+            98.48484848484848
+          ],
+          "mean": 97.72727272727272,
+          "spread": 1.5151515151515298
+        },
+        {
+          "problem": "click-keyboardinterrupt-prompt-race",
+          "contestant": "superpowers",
+          "values": [
+            100,
+            84.84848484848486
+          ],
+          "mean": 92.42424242424244,
+          "spread": 15.151515151515142
+        },
+        {
+          "problem": "cobra-flag-value-subcommand",
+          "contestant": "harnu-spec",
+          "values": [
+            80,
+            76.66666666666667
+          ],
+          "mean": 78.33333333333334,
+          "spread": 3.3333333333333286
+        },
+        {
+          "problem": "cobra-flag-value-subcommand",
+          "contestant": "superpowers",
+          "values": [
+            80,
+            73.33333333333333
+          ],
+          "mean": 76.66666666666666,
+          "spread": 6.666666666666671
+        },
+        {
+          "problem": "commander-hook-process-env",
+          "contestant": "harnu-spec",
+          "values": [
+            96.66666666666667,
+            91.1111111111111
+          ],
+          "mean": 93.88888888888889,
+          "spread": 5.555555555555571
+        },
+        {
+          "problem": "commander-hook-process-env",
+          "contestant": "superpowers",
+          "values": [
+            75.55555555555556,
+            78.8888888888889
+          ],
+          "mean": 77.22222222222223,
+          "spread": 3.333333333333343
+        },
+        {
+          "problem": "ofetch-native-json-parse",
+          "contestant": "harnu-spec",
+          "values": [
+            90.47619047619048,
+            100
+          ],
+          "mean": 95.23809523809524,
+          "spread": 9.523809523809518
+        },
+        {
+          "problem": "ofetch-native-json-parse",
+          "contestant": "superpowers",
+          "values": [
+            96.42857142857143,
+            95.23809523809524
+          ],
+          "mean": 95.83333333333334,
+          "spread": 1.1904761904761898
+        },
+        {
+          "problem": "sqlite-utils-json-key",
+          "contestant": "harnu-spec",
+          "values": [
+            91.66666666666667,
+            97.91666666666667
+          ],
+          "mean": 94.79166666666667,
+          "spread": 6.25
+        },
+        {
+          "problem": "sqlite-utils-json-key",
+          "contestant": "superpowers",
+          "values": [
+            84.72222222222221,
+            72.22222222222221
+          ],
+          "mean": 78.47222222222221,
+          "spread": 12.5
+        }
+      ],
+      "summary": [
+        {
+          "contestant": "harnu-spec",
+          "mean": 92.0401936026936,
+          "spread": 5.751863876863882,
+          "n": 6
+        },
+        {
+          "contestant": "superpowers",
+          "mean": 84.98406685906686,
+          "spread": 7.664141414141414,
+          "n": 6
+        }
+      ]
+    },
+    "decisionsLeft": {
+      "rows": [
+        {
+          "problem": "cli-bash-completion-script",
+          "contestant": "harnu-spec",
+          "values": [
+            1.6666666666666667,
+            4.666666666666667
+          ],
+          "mean": 3.166666666666667,
+          "spread": 3
+        },
+        {
+          "problem": "cli-bash-completion-script",
+          "contestant": "superpowers",
+          "values": [
+            2.3333333333333335,
+            2
+          ],
+          "mean": 2.166666666666667,
+          "spread": 0.3333333333333335
+        },
+        {
+          "problem": "click-keyboardinterrupt-prompt-race",
+          "contestant": "harnu-spec",
+          "values": [
+            0,
+            0
+          ],
+          "mean": 0,
+          "spread": 0
+        },
+        {
+          "problem": "click-keyboardinterrupt-prompt-race",
+          "contestant": "superpowers",
+          "values": [
+            0.6666666666666666,
+            0
+          ],
+          "mean": 0.3333333333333333,
+          "spread": 0.6666666666666666
+        },
+        {
+          "problem": "cobra-flag-value-subcommand",
+          "contestant": "harnu-spec",
+          "values": [
+            1,
+            0
+          ],
+          "mean": 0.5,
+          "spread": 1
+        },
+        {
+          "problem": "cobra-flag-value-subcommand",
+          "contestant": "superpowers",
+          "values": [
+            0,
+            0
+          ],
+          "mean": 0,
+          "spread": 0
+        },
+        {
+          "problem": "commander-hook-process-env",
+          "contestant": "harnu-spec",
+          "values": [
+            1.3333333333333333,
+            1
+          ],
+          "mean": 1.1666666666666665,
+          "spread": 0.33333333333333326
+        },
+        {
+          "problem": "commander-hook-process-env",
+          "contestant": "superpowers",
+          "values": [
+            0.3333333333333333,
+            1
+          ],
+          "mean": 0.6666666666666666,
+          "spread": 0.6666666666666667
+        },
+        {
+          "problem": "ofetch-native-json-parse",
+          "contestant": "harnu-spec",
+          "values": [
+            1.3333333333333333,
+            0
+          ],
+          "mean": 0.6666666666666666,
+          "spread": 1.3333333333333333
+        },
+        {
+          "problem": "ofetch-native-json-parse",
+          "contestant": "superpowers",
+          "values": [
+            1,
+            1
+          ],
+          "mean": 1,
+          "spread": 0
+        },
+        {
+          "problem": "sqlite-utils-json-key",
+          "contestant": "harnu-spec",
+          "values": [
+            3.3333333333333335,
+            3
+          ],
+          "mean": 3.166666666666667,
+          "spread": 0.3333333333333335
+        },
+        {
+          "problem": "sqlite-utils-json-key",
+          "contestant": "superpowers",
+          "values": [
+            2.3333333333333335,
+            1.6666666666666667
+          ],
+          "mean": 2,
+          "spread": 0.6666666666666667
+        }
+      ],
+      "summary": [
+        {
+          "contestant": "harnu-spec",
+          "mean": 1.4444444444444446,
+          "spread": 1,
+          "n": 6
+        },
+        {
+          "contestant": "superpowers",
+          "mean": 1.027777777777778,
+          "spread": 0.3888888888888889,
+          "n": 6
+        }
+      ]
+    },
+    "contradictions": {
+      "rows": [
+        {
+          "problem": "cli-bash-completion-script",
+          "contestant": "harnu-spec",
+          "values": [
+            1,
+            1.3333333333333333
+          ],
+          "mean": 1.1666666666666665,
+          "spread": 0.33333333333333326
+        },
+        {
+          "problem": "cli-bash-completion-script",
+          "contestant": "superpowers",
+          "values": [
+            0.3333333333333333,
+            2
+          ],
+          "mean": 1.1666666666666667,
+          "spread": 1.6666666666666667
+        },
+        {
+          "problem": "click-keyboardinterrupt-prompt-race",
+          "contestant": "harnu-spec",
+          "values": [
+            1,
+            0.6666666666666666
+          ],
+          "mean": 0.8333333333333333,
+          "spread": 0.33333333333333337
+        },
+        {
+          "problem": "click-keyboardinterrupt-prompt-race",
+          "contestant": "superpowers",
+          "values": [
+            1,
+            2.3333333333333335
+          ],
+          "mean": 1.6666666666666667,
+          "spread": 1.3333333333333335
+        },
+        {
+          "problem": "cobra-flag-value-subcommand",
+          "contestant": "harnu-spec",
+          "values": [
+            1.3333333333333333,
+            0.3333333333333333
+          ],
+          "mean": 0.8333333333333333,
+          "spread": 1
+        },
+        {
+          "problem": "cobra-flag-value-subcommand",
+          "contestant": "superpowers",
+          "values": [
+            0.6666666666666666,
+            0.3333333333333333
+          ],
+          "mean": 0.5,
+          "spread": 0.3333333333333333
+        },
+        {
+          "problem": "commander-hook-process-env",
+          "contestant": "harnu-spec",
+          "values": [
+            0,
+            0
+          ],
+          "mean": 0,
+          "spread": 0
+        },
+        {
+          "problem": "commander-hook-process-env",
+          "contestant": "superpowers",
+          "values": [
+            1,
+            0
+          ],
+          "mean": 0.5,
+          "spread": 1
+        },
+        {
+          "problem": "ofetch-native-json-parse",
+          "contestant": "harnu-spec",
+          "values": [
+            1,
+            0
+          ],
+          "mean": 0.5,
+          "spread": 1
+        },
+        {
+          "problem": "ofetch-native-json-parse",
+          "contestant": "superpowers",
+          "values": [
+            0.3333333333333333,
+            2
+          ],
+          "mean": 1.1666666666666667,
+          "spread": 1.6666666666666667
+        },
+        {
+          "problem": "sqlite-utils-json-key",
+          "contestant": "harnu-spec",
+          "values": [
+            0.3333333333333333,
+            0.3333333333333333
+          ],
+          "mean": 0.3333333333333333,
+          "spread": 0
+        },
+        {
+          "problem": "sqlite-utils-json-key",
+          "contestant": "superpowers",
+          "values": [
+            2.6666666666666665,
+            1.6666666666666667
+          ],
+          "mean": 2.1666666666666665,
+          "spread": 0.9999999999999998
+        }
+      ],
+      "summary": [
+        {
+          "contestant": "harnu-spec",
+          "mean": 0.611111111111111,
+          "spread": 0.4444444444444444,
+          "n": 6
+        },
+        {
+          "contestant": "superpowers",
+          "mean": 1.1944444444444444,
+          "spread": 1.1666666666666667,
+          "n": 6
+        }
+      ]
+    },
+    "executableShare": {
+      "rows": [
+        {
+          "problem": "cli-bash-completion-script",
+          "contestant": "harnu-spec",
+          "values": [
+            0.9166666666666666,
+            1
+          ],
+          "mean": 0.9583333333333333,
+          "spread": 0.08333333333333337
+        },
+        {
+          "problem": "cli-bash-completion-script",
+          "contestant": "superpowers",
+          "values": [
+            0.9432367149758454,
+            0.9333333333333332
+          ],
+          "mean": 0.9382850241545893,
+          "spread": 0.009903381642512143
+        },
+        {
+          "problem": "click-keyboardinterrupt-prompt-race",
+          "contestant": "harnu-spec",
+          "values": [
+            1,
+            1
+          ],
+          "mean": 1,
+          "spread": 0
+        },
+        {
+          "problem": "click-keyboardinterrupt-prompt-race",
+          "contestant": "superpowers",
+          "values": [
+            0.9333333333333332,
+            0.7777777777777777
+          ],
+          "mean": 0.8555555555555554,
+          "spread": 0.15555555555555556
+        },
+        {
+          "problem": "cobra-flag-value-subcommand",
+          "contestant": "harnu-spec",
+          "values": [
+            1,
+            1
+          ],
+          "mean": 1,
+          "spread": 0
+        },
+        {
+          "problem": "cobra-flag-value-subcommand",
+          "contestant": "superpowers",
+          "values": [
+            1,
+            1
+          ],
+          "mean": 1,
+          "spread": 0
+        },
+        {
+          "problem": "commander-hook-process-env",
+          "contestant": "harnu-spec",
+          "values": [
+            1,
+            1
+          ],
+          "mean": 1,
+          "spread": 0
+        },
+        {
+          "problem": "commander-hook-process-env",
+          "contestant": "superpowers",
+          "values": [
+            0.9059351276742581,
+            0.9047619047619048
+          ],
+          "mean": 0.9053485162180814,
+          "spread": 0.0011732229123533333
+        },
+        {
+          "problem": "ofetch-native-json-parse",
+          "contestant": "harnu-spec",
+          "values": [
+            1,
+            1
+          ],
+          "mean": 1,
+          "spread": 0
+        },
+        {
+          "problem": "ofetch-native-json-parse",
+          "contestant": "superpowers",
+          "values": [
+            0.8910256410256411,
+            0.7142857142857143
+          ],
+          "mean": 0.8026556776556777,
+          "spread": 0.17673992673992678
+        },
+        {
+          "problem": "sqlite-utils-json-key",
+          "contestant": "harnu-spec",
+          "values": [
+            1,
+            1
+          ],
+          "mean": 1,
+          "spread": 0
+        },
+        {
+          "problem": "sqlite-utils-json-key",
+          "contestant": "superpowers",
+          "values": [
+            0.8218535277358807,
+            0.9531024531024531
+          ],
+          "mean": 0.887477990419167,
+          "spread": 0.1312489253665724
+        }
+      ],
+      "summary": [
+        {
+          "contestant": "harnu-spec",
+          "mean": 0.9930555555555555,
+          "spread": 0.013888888888888895,
+          "n": 6
+        },
+        {
+          "contestant": "superpowers",
+          "mean": 0.8982204606671784,
+          "spread": 0.07910350203615336,
+          "n": 6
+        }
+      ]
+    },
+    "builderGuesses": {
+      "rows": [
+        {
+          "problem": "cli-bash-completion-script",
+          "contestant": "harnu-spec",
+          "values": [
+            3.6666666666666665,
+            5
+          ],
+          "mean": 4.333333333333333,
+          "spread": 1.3333333333333335
+        },
+        {
+          "problem": "cli-bash-completion-script",
+          "contestant": "superpowers",
+          "values": [
+            2.3333333333333335,
+            3.3333333333333335
+          ],
+          "mean": 2.8333333333333335,
+          "spread": 1
+        },
+        {
+          "problem": "click-keyboardinterrupt-prompt-race",
+          "contestant": "harnu-spec",
+          "values": [
+            0.6666666666666666,
+            0.3333333333333333
+          ],
+          "mean": 0.5,
+          "spread": 0.3333333333333333
+        },
+        {
+          "problem": "click-keyboardinterrupt-prompt-race",
+          "contestant": "superpowers",
+          "values": [
+            2,
+            1.6666666666666667
+          ],
+          "mean": 1.8333333333333335,
+          "spread": 0.33333333333333326
+        },
+        {
+          "problem": "cobra-flag-value-subcommand",
+          "contestant": "harnu-spec",
+          "values": [
+            3.3333333333333335,
+            2
+          ],
+          "mean": 2.666666666666667,
+          "spread": 1.3333333333333335
+        },
+        {
+          "problem": "cobra-flag-value-subcommand",
+          "contestant": "superpowers",
+          "values": [
+            2,
+            2.3333333333333335
+          ],
+          "mean": 2.166666666666667,
+          "spread": 0.3333333333333335
+        },
+        {
+          "problem": "commander-hook-process-env",
+          "contestant": "harnu-spec",
+          "values": [
+            1.6666666666666667,
+            2
+          ],
+          "mean": 1.8333333333333335,
+          "spread": 0.33333333333333326
+        },
+        {
+          "problem": "commander-hook-process-env",
+          "contestant": "superpowers",
+          "values": [
+            2.6666666666666665,
+            3.3333333333333335
+          ],
+          "mean": 3,
+          "spread": 0.666666666666667
+        },
+        {
+          "problem": "ofetch-native-json-parse",
+          "contestant": "harnu-spec",
+          "values": [
+            2.6666666666666665,
+            1
+          ],
+          "mean": 1.8333333333333333,
+          "spread": 1.6666666666666665
+        },
+        {
+          "problem": "ofetch-native-json-parse",
+          "contestant": "superpowers",
+          "values": [
+            1.3333333333333333,
+            2
+          ],
+          "mean": 1.6666666666666665,
+          "spread": 0.6666666666666667
+        },
+        {
+          "problem": "sqlite-utils-json-key",
+          "contestant": "harnu-spec",
+          "values": [
+            5,
+            4
+          ],
+          "mean": 4.5,
+          "spread": 1
+        },
+        {
+          "problem": "sqlite-utils-json-key",
+          "contestant": "superpowers",
+          "values": [
+            4,
+            1.6666666666666667
+          ],
+          "mean": 2.8333333333333335,
+          "spread": 2.333333333333333
+        }
+      ],
+      "summary": [
+        {
+          "contestant": "harnu-spec",
+          "mean": 2.611111111111111,
+          "spread": 1,
+          "n": 6
+        },
+        {
+          "contestant": "superpowers",
+          "mean": 2.388888888888889,
+          "spread": 0.888888888888889,
+          "n": 6
+        }
+      ]
+    },
+    "assumptions": {
+      "rows": [
+        {
+          "problem": "cli-bash-completion-script",
+          "contestant": "harnu-spec",
+          "values": [
+            10,
+            11
+          ],
+          "mean": 10.5,
+          "spread": 1
+        },
+        {
+          "problem": "cli-bash-completion-script",
+          "contestant": "superpowers",
+          "values": [
+            11,
+            11
+          ],
+          "mean": 11,
+          "spread": 0
+        },
+        {
+          "problem": "click-keyboardinterrupt-prompt-race",
+          "contestant": "harnu-spec",
+          "values": [
+            11,
+            10
+          ],
+          "mean": 10.5,
+          "spread": 1
+        },
+        {
+          "problem": "click-keyboardinterrupt-prompt-race",
+          "contestant": "superpowers",
+          "values": [
+            6,
+            7
+          ],
+          "mean": 6.5,
+          "spread": 1
+        },
+        {
+          "problem": "cobra-flag-value-subcommand",
+          "contestant": "harnu-spec",
+          "values": [
+            9,
+            10
+          ],
+          "mean": 9.5,
+          "spread": 1
+        },
+        {
+          "problem": "cobra-flag-value-subcommand",
+          "contestant": "superpowers",
+          "values": [
+            9,
+            7
+          ],
+          "mean": 8,
+          "spread": 2
+        },
+        {
+          "problem": "commander-hook-process-env",
+          "contestant": "harnu-spec",
+          "values": [
+            9,
+            12
+          ],
+          "mean": 10.5,
+          "spread": 3
+        },
+        {
+          "problem": "commander-hook-process-env",
+          "contestant": "superpowers",
+          "values": [
+            10,
+            10
+          ],
+          "mean": 10,
+          "spread": 0
+        },
+        {
+          "problem": "ofetch-native-json-parse",
+          "contestant": "harnu-spec",
+          "values": [
+            10,
+            8
+          ],
+          "mean": 9,
+          "spread": 2
+        },
+        {
+          "problem": "ofetch-native-json-parse",
+          "contestant": "superpowers",
+          "values": [
+            8,
+            9
+          ],
+          "mean": 8.5,
+          "spread": 1
+        },
+        {
+          "problem": "sqlite-utils-json-key",
+          "contestant": "harnu-spec",
+          "values": [
+            14,
+            12
+          ],
+          "mean": 13,
+          "spread": 2
+        },
+        {
+          "problem": "sqlite-utils-json-key",
+          "contestant": "superpowers",
+          "values": [
+            12,
+            13
+          ],
+          "mean": 12.5,
+          "spread": 1
+        }
+      ],
+      "summary": [
+        {
+          "contestant": "harnu-spec",
+          "mean": 10.5,
+          "spread": 1.6666666666666667,
+          "n": 6
+        },
+        {
+          "contestant": "superpowers",
+          "mean": 9.416666666666666,
+          "spread": 0.8333333333333334,
+          "n": 6
+        }
+      ]
+    },
+    "tokensTotal": {
+      "rows": [
+        {
+          "problem": "cli-bash-completion-script",
+          "contestant": "harnu-spec",
+          "values": [
+            3213654,
+            2685698
+          ],
+          "mean": 2949676,
+          "spread": 527956
+        },
+        {
+          "problem": "cli-bash-completion-script",
+          "contestant": "superpowers",
+          "values": [
+            1325916,
+            1586270
+          ],
+          "mean": 1456093,
+          "spread": 260354
+        },
+        {
+          "problem": "click-keyboardinterrupt-prompt-race",
+          "contestant": "harnu-spec",
+          "values": [
+            2504825,
+            2729419
+          ],
+          "mean": 2617122,
+          "spread": 224594
+        },
+        {
+          "problem": "click-keyboardinterrupt-prompt-race",
+          "contestant": "superpowers",
+          "values": [
+            865674,
+            1013473
+          ],
+          "mean": 939573.5,
+          "spread": 147799
+        },
+        {
+          "problem": "cobra-flag-value-subcommand",
+          "contestant": "harnu-spec",
+          "values": [
+            2884328,
+            1681380
+          ],
+          "mean": 2282854,
+          "spread": 1202948
+        },
+        {
+          "problem": "cobra-flag-value-subcommand",
+          "contestant": "superpowers",
+          "values": [
+            1017118,
+            942467
+          ],
+          "mean": 979792.5,
+          "spread": 74651
+        },
+        {
+          "problem": "commander-hook-process-env",
+          "contestant": "harnu-spec",
+          "values": [
+            2836601,
+            2590804
+          ],
+          "mean": 2713702.5,
+          "spread": 245797
+        },
+        {
+          "problem": "commander-hook-process-env",
+          "contestant": "superpowers",
+          "values": [
+            745596,
+            1063562
+          ],
+          "mean": 904579,
+          "spread": 317966
+        },
+        {
+          "problem": "ofetch-native-json-parse",
+          "contestant": "harnu-spec",
+          "values": [
+            1696088,
+            3422501
+          ],
+          "mean": 2559294.5,
+          "spread": 1726413
+        },
+        {
+          "problem": "ofetch-native-json-parse",
+          "contestant": "superpowers",
+          "values": [
+            847974,
+            1140980
+          ],
+          "mean": 994477,
+          "spread": 293006
+        },
+        {
+          "problem": "sqlite-utils-json-key",
+          "contestant": "harnu-spec",
+          "values": [
+            3874858,
+            4471618
+          ],
+          "mean": 4173238,
+          "spread": 596760
+        },
+        {
+          "problem": "sqlite-utils-json-key",
+          "contestant": "superpowers",
+          "values": [
+            2110721,
+            1744089
+          ],
+          "mean": 1927405,
+          "spread": 366632
+        }
+      ],
+      "summary": [
+        {
+          "contestant": "harnu-spec",
+          "mean": 2882647.8333333335,
+          "spread": 754078,
+          "n": 6
+        },
+        {
+          "contestant": "superpowers",
+          "mean": 1200320,
+          "spread": 243401.33333333334,
+          "n": 6
+        }
+      ]
+    },
+    "tokensOutput": {
+      "rows": [
+        {
+          "problem": "cli-bash-completion-script",
+          "contestant": "harnu-spec",
+          "values": [
+            99180,
+            88734
+          ],
+          "mean": 93957,
+          "spread": 10446
+        },
+        {
+          "problem": "cli-bash-completion-script",
+          "contestant": "superpowers",
+          "values": [
+            43180,
+            49592
+          ],
+          "mean": 46386,
+          "spread": 6412
+        },
+        {
+          "problem": "click-keyboardinterrupt-prompt-race",
+          "contestant": "harnu-spec",
+          "values": [
+            67091,
+            75920
+          ],
+          "mean": 71505.5,
+          "spread": 8829
+        },
+        {
+          "problem": "click-keyboardinterrupt-prompt-race",
+          "contestant": "superpowers",
+          "values": [
+            22624,
+            27400
+          ],
+          "mean": 25012,
+          "spread": 4776
+        },
+        {
+          "problem": "cobra-flag-value-subcommand",
+          "contestant": "harnu-spec",
+          "values": [
+            75249,
+            45590
+          ],
+          "mean": 60419.5,
+          "spread": 29659
+        },
+        {
+          "problem": "cobra-flag-value-subcommand",
+          "contestant": "superpowers",
+          "values": [
+            33461,
+            33619
+          ],
+          "mean": 33540,
+          "spread": 158
+        },
+        {
+          "problem": "commander-hook-process-env",
+          "contestant": "harnu-spec",
+          "values": [
+            78777,
+            79230
+          ],
+          "mean": 79003.5,
+          "spread": 453
+        },
+        {
+          "problem": "commander-hook-process-env",
+          "contestant": "superpowers",
+          "values": [
+            25882,
+            29724
+          ],
+          "mean": 27803,
+          "spread": 3842
+        },
+        {
+          "problem": "ofetch-native-json-parse",
+          "contestant": "harnu-spec",
+          "values": [
+            56137,
+            75234
+          ],
+          "mean": 65685.5,
+          "spread": 19097
+        },
+        {
+          "problem": "ofetch-native-json-parse",
+          "contestant": "superpowers",
+          "values": [
+            24238,
+            28068
+          ],
+          "mean": 26153,
+          "spread": 3830
+        },
+        {
+          "problem": "sqlite-utils-json-key",
+          "contestant": "harnu-spec",
+          "values": [
+            91261,
+            102308
+          ],
+          "mean": 96784.5,
+          "spread": 11047
+        },
+        {
+          "problem": "sqlite-utils-json-key",
+          "contestant": "superpowers",
+          "values": [
+            46675,
+            42369
+          ],
+          "mean": 44522,
+          "spread": 4306
+        }
+      ],
+      "summary": [
+        {
+          "contestant": "harnu-spec",
+          "mean": 77892.58333333333,
+          "spread": 13255.166666666666,
+          "n": 6
+        },
+        {
+          "contestant": "superpowers",
+          "mean": 33902.666666666664,
+          "spread": 3887.3333333333335,
+          "n": 6
+        }
+      ]
+    },
+    "wallMs": {
+      "rows": [
+        {
+          "problem": "cli-bash-completion-script",
+          "contestant": "harnu-spec",
+          "values": [
+            822963,
+            734031
+          ],
+          "mean": 778497,
+          "spread": 88932
+        },
+        {
+          "problem": "cli-bash-completion-script",
+          "contestant": "superpowers",
+          "values": [
+            357312,
+            362199
+          ],
+          "mean": 359755.5,
+          "spread": 4887
+        },
+        {
+          "problem": "click-keyboardinterrupt-prompt-race",
+          "contestant": "harnu-spec",
+          "values": [
+            567882,
+            620665
+          ],
+          "mean": 594273.5,
+          "spread": 52783
+        },
+        {
+          "problem": "click-keyboardinterrupt-prompt-race",
+          "contestant": "superpowers",
+          "values": [
+            201686,
+            233461
+          ],
+          "mean": 217573.5,
+          "spread": 31775
+        },
+        {
+          "problem": "cobra-flag-value-subcommand",
+          "contestant": "harnu-spec",
+          "values": [
+            607495,
+            395227
+          ],
+          "mean": 501361,
+          "spread": 212268
+        },
+        {
+          "problem": "cobra-flag-value-subcommand",
+          "contestant": "superpowers",
+          "values": [
+            288512,
+            305959
+          ],
+          "mean": 297235.5,
+          "spread": 17447
+        },
+        {
+          "problem": "commander-hook-process-env",
+          "contestant": "harnu-spec",
+          "values": [
+            639174,
+            620563
+          ],
+          "mean": 629868.5,
+          "spread": 18611
+        },
+        {
+          "problem": "commander-hook-process-env",
+          "contestant": "superpowers",
+          "values": [
+            196952,
+            217705
+          ],
+          "mean": 207328.5,
+          "spread": 20753
+        },
+        {
+          "problem": "ofetch-native-json-parse",
+          "contestant": "harnu-spec",
+          "values": [
+            476508,
+            693193
+          ],
+          "mean": 584850.5,
+          "spread": 216685
+        },
+        {
+          "problem": "ofetch-native-json-parse",
+          "contestant": "superpowers",
+          "values": [
+            203106,
+            244989
+          ],
+          "mean": 224047.5,
+          "spread": 41883
+        },
+        {
+          "problem": "sqlite-utils-json-key",
+          "contestant": "harnu-spec",
+          "values": [
+            630187,
+            771457
+          ],
+          "mean": 700822,
+          "spread": 141270
+        },
+        {
+          "problem": "sqlite-utils-json-key",
+          "contestant": "superpowers",
+          "values": [
+            330216,
+            333496
+          ],
+          "mean": 331856,
+          "spread": 3280
+        }
+      ],
+      "summary": [
+        {
+          "contestant": "harnu-spec",
+          "mean": 631612.0833333334,
+          "spread": 121758.16666666667,
+          "n": 6
+        },
+        {
+          "contestant": "superpowers",
+          "mean": 272966.0833333333,
+          "spread": 20004.166666666668,
+          "n": 6
+        }
+      ]
+    },
+    "operatorTurns": {
+      "rows": [
+        {
+          "problem": "cli-bash-completion-script",
+          "contestant": "harnu-spec",
+          "values": [
+            4,
+            2
+          ],
+          "mean": 3,
+          "spread": 2
+        },
+        {
+          "problem": "cli-bash-completion-script",
+          "contestant": "superpowers",
+          "values": [
+            3,
+            3
+          ],
+          "mean": 3,
+          "spread": 0
+        },
+        {
+          "problem": "click-keyboardinterrupt-prompt-race",
+          "contestant": "harnu-spec",
+          "values": [
+            2,
+            2
+          ],
+          "mean": 2,
+          "spread": 0
+        },
+        {
+          "problem": "click-keyboardinterrupt-prompt-race",
+          "contestant": "superpowers",
+          "values": [
+            3,
+            3
+          ],
+          "mean": 3,
+          "spread": 0
+        },
+        {
+          "problem": "cobra-flag-value-subcommand",
+          "contestant": "harnu-spec",
+          "values": [
+            2,
+            1
+          ],
+          "mean": 1.5,
+          "spread": 1
+        },
+        {
+          "problem": "cobra-flag-value-subcommand",
+          "contestant": "superpowers",
+          "values": [
+            2,
+            3
+          ],
+          "mean": 2.5,
+          "spread": 1
+        },
+        {
+          "problem": "commander-hook-process-env",
+          "contestant": "harnu-spec",
+          "values": [
+            4,
+            4
+          ],
+          "mean": 4,
+          "spread": 0
+        },
+        {
+          "problem": "commander-hook-process-env",
+          "contestant": "superpowers",
+          "values": [
+            2,
+            3
+          ],
+          "mean": 2.5,
+          "spread": 1
+        },
+        {
+          "problem": "ofetch-native-json-parse",
+          "contestant": "harnu-spec",
+          "values": [
+            3,
+            4
+          ],
+          "mean": 3.5,
+          "spread": 1
+        },
+        {
+          "problem": "ofetch-native-json-parse",
+          "contestant": "superpowers",
+          "values": [
+            2,
+            4
+          ],
+          "mean": 3,
+          "spread": 2
+        },
+        {
+          "problem": "sqlite-utils-json-key",
+          "contestant": "harnu-spec",
+          "values": [
+            5,
+            5
+          ],
+          "mean": 5,
+          "spread": 0
+        },
+        {
+          "problem": "sqlite-utils-json-key",
+          "contestant": "superpowers",
+          "values": [
+            4,
+            3
+          ],
+          "mean": 3.5,
+          "spread": 1
+        }
+      ],
+      "summary": [
+        {
+          "contestant": "harnu-spec",
+          "mean": 3.1666666666666665,
+          "spread": 0.6666666666666666,
+          "n": 6
+        },
+        {
+          "contestant": "superpowers",
+          "mean": 2.9166666666666665,
+          "spread": 0.8333333333333334,
+          "n": 6
+        }
+      ]
+    },
+    "subAgents": {
+      "rows": [
+        {
+          "problem": "cli-bash-completion-script",
+          "contestant": "harnu-spec",
+          "values": [
+            6,
+            5
+          ],
+          "mean": 5.5,
+          "spread": 1
+        },
+        {
+          "problem": "cli-bash-completion-script",
+          "contestant": "superpowers",
+          "values": [
+            1,
+            1
+          ],
+          "mean": 1,
+          "spread": 0
+        },
+        {
+          "problem": "click-keyboardinterrupt-prompt-race",
+          "contestant": "harnu-spec",
+          "values": [
+            6,
+            6
+          ],
+          "mean": 6,
+          "spread": 0
+        },
+        {
+          "problem": "click-keyboardinterrupt-prompt-race",
+          "contestant": "superpowers",
+          "values": [
+            1,
+            1
+          ],
+          "mean": 1,
+          "spread": 0
+        },
+        {
+          "problem": "cobra-flag-value-subcommand",
+          "contestant": "harnu-spec",
+          "values": [
+            5,
+            4
+          ],
+          "mean": 4.5,
+          "spread": 1
+        },
+        {
+          "problem": "cobra-flag-value-subcommand",
+          "contestant": "superpowers",
+          "values": [
+            1,
+            1
+          ],
+          "mean": 1,
+          "spread": 0
+        },
+        {
+          "problem": "commander-hook-process-env",
+          "contestant": "harnu-spec",
+          "values": [
+            5,
+            5
+          ],
+          "mean": 5,
+          "spread": 0
+        },
+        {
+          "problem": "commander-hook-process-env",
+          "contestant": "superpowers",
+          "values": [
+            1,
+            1
+          ],
+          "mean": 1,
+          "spread": 0
+        },
+        {
+          "problem": "ofetch-native-json-parse",
+          "contestant": "harnu-spec",
+          "values": [
+            4,
+            5
+          ],
+          "mean": 4.5,
+          "spread": 1
+        },
+        {
+          "problem": "ofetch-native-json-parse",
+          "contestant": "superpowers",
+          "values": [
+            1,
+            1
+          ],
+          "mean": 1,
+          "spread": 0
+        },
+        {
+          "problem": "sqlite-utils-json-key",
+          "contestant": "harnu-spec",
+          "values": [
+            5,
+            6
+          ],
+          "mean": 5.5,
+          "spread": 1
+        },
+        {
+          "problem": "sqlite-utils-json-key",
+          "contestant": "superpowers",
+          "values": [
+            1,
+            1
+          ],
+          "mean": 1,
+          "spread": 0
+        }
+      ],
+      "summary": [
+        {
+          "contestant": "harnu-spec",
+          "mean": 5.166666666666667,
+          "spread": 0.6666666666666666,
+          "n": 6
+        },
+        {
+          "contestant": "superpowers",
+          "mean": 1,
+          "spread": 0,
+          "n": 6
+        }
+      ]
+    },
+    "specLines": {
+      "rows": [
+        {
+          "problem": "cli-bash-completion-script",
+          "contestant": "harnu-spec",
+          "values": [
+            215,
+            201
+          ],
+          "mean": 208,
+          "spread": 14
+        },
+        {
+          "problem": "cli-bash-completion-script",
+          "contestant": "superpowers",
+          "values": [
+            217,
+            228
+          ],
+          "mean": 222.5,
+          "spread": 11
+        },
+        {
+          "problem": "click-keyboardinterrupt-prompt-race",
+          "contestant": "harnu-spec",
+          "values": [
+            153,
+            211
+          ],
+          "mean": 182,
+          "spread": 58
+        },
+        {
+          "problem": "click-keyboardinterrupt-prompt-race",
+          "contestant": "superpowers",
+          "values": [
+            187,
+            231
+          ],
+          "mean": 209,
+          "spread": 44
+        },
+        {
+          "problem": "cobra-flag-value-subcommand",
+          "contestant": "harnu-spec",
+          "values": [
+            186,
+            141
+          ],
+          "mean": 163.5,
+          "spread": 45
+        },
+        {
+          "problem": "cobra-flag-value-subcommand",
+          "contestant": "superpowers",
+          "values": [
+            105,
+            112
+          ],
+          "mean": 108.5,
+          "spread": 7
+        },
+        {
+          "problem": "commander-hook-process-env",
+          "contestant": "harnu-spec",
+          "values": [
+            180,
+            199
+          ],
+          "mean": 189.5,
+          "spread": 19
+        },
+        {
+          "problem": "commander-hook-process-env",
+          "contestant": "superpowers",
+          "values": [
+            125,
+            255
+          ],
+          "mean": 190,
+          "spread": 130
+        },
+        {
+          "problem": "ofetch-native-json-parse",
+          "contestant": "harnu-spec",
+          "values": [
+            173,
+            278
+          ],
+          "mean": 225.5,
+          "spread": 105
+        },
+        {
+          "problem": "ofetch-native-json-parse",
+          "contestant": "superpowers",
+          "values": [
+            176,
+            189
+          ],
+          "mean": 182.5,
+          "spread": 13
+        },
+        {
+          "problem": "sqlite-utils-json-key",
+          "contestant": "harnu-spec",
+          "values": [
+            209,
+            230
+          ],
+          "mean": 219.5,
+          "spread": 21
+        },
+        {
+          "problem": "sqlite-utils-json-key",
+          "contestant": "superpowers",
+          "values": [
+            342,
+            190
+          ],
+          "mean": 266,
+          "spread": 152
+        }
+      ],
+      "summary": [
+        {
+          "contestant": "harnu-spec",
+          "mean": 198,
+          "spread": 43.666666666666664,
+          "n": 6
+        },
+        {
+          "contestant": "superpowers",
+          "mean": 196.41666666666666,
+          "spread": 59.5,
+          "n": 6
+        }
+      ]
+    },
+    "specWords": {
+      "rows": [
+        {
+          "problem": "cli-bash-completion-script",
+          "contestant": "harnu-spec",
+          "values": [
+            2536,
+            2085
+          ],
+          "mean": 2310.5,
+          "spread": 451
+        },
+        {
+          "problem": "cli-bash-completion-script",
+          "contestant": "superpowers",
+          "values": [
+            1954,
+            1620
+          ],
+          "mean": 1787,
+          "spread": 334
+        },
+        {
+          "problem": "click-keyboardinterrupt-prompt-race",
+          "contestant": "harnu-spec",
+          "values": [
+            1868,
+            2428
+          ],
+          "mean": 2148,
+          "spread": 560
+        },
+        {
+          "problem": "click-keyboardinterrupt-prompt-race",
+          "contestant": "superpowers",
+          "values": [
+            1021,
+            1152
+          ],
+          "mean": 1086.5,
+          "spread": 131
+        },
+        {
+          "problem": "cobra-flag-value-subcommand",
+          "contestant": "harnu-spec",
+          "values": [
+            2232,
+            1573
+          ],
+          "mean": 1902.5,
+          "spread": 659
+        },
+        {
+          "problem": "cobra-flag-value-subcommand",
+          "contestant": "superpowers",
+          "values": [
+            1164,
+            1198
+          ],
+          "mean": 1181,
+          "spread": 34
+        },
+        {
+          "problem": "commander-hook-process-env",
+          "contestant": "harnu-spec",
+          "values": [
+            2391,
+            2946
+          ],
+          "mean": 2668.5,
+          "spread": 555
+        },
+        {
+          "problem": "commander-hook-process-env",
+          "contestant": "superpowers",
+          "values": [
+            1375,
+            1731
+          ],
+          "mean": 1553,
+          "spread": 356
+        },
+        {
+          "problem": "ofetch-native-json-parse",
+          "contestant": "harnu-spec",
+          "values": [
+            2056,
+            2842
+          ],
+          "mean": 2449,
+          "spread": 786
+        },
+        {
+          "problem": "ofetch-native-json-parse",
+          "contestant": "superpowers",
+          "values": [
+            1351,
+            1334
+          ],
+          "mean": 1342.5,
+          "spread": 17
+        },
+        {
+          "problem": "sqlite-utils-json-key",
+          "contestant": "harnu-spec",
+          "values": [
+            2687,
+            2902
+          ],
+          "mean": 2794.5,
+          "spread": 215
+        },
+        {
+          "problem": "sqlite-utils-json-key",
+          "contestant": "superpowers",
+          "values": [
+            2618,
+            1957
+          ],
+          "mean": 2287.5,
+          "spread": 661
+        }
+      ],
+      "summary": [
+        {
+          "contestant": "harnu-spec",
+          "mean": 2378.8333333333335,
+          "spread": 537.6666666666666,
+          "n": 6
+        },
+        {
+          "contestant": "superpowers",
+          "mean": 1539.5833333333333,
+          "spread": 255.5,
+          "n": 6
+        }
+      ]
+    }
+  },
+  "runs": [
+    {
+      "contestant": "harnu-spec",
+      "done": 12,
+      "incomplete": 0,
+      "failed": 0,
+      "judgesInvalidReply": 0,
+      "flakyHiddenTests": 0
+    },
+    {
+      "contestant": "superpowers",
+      "done": 12,
+      "incomplete": 0,
+      "failed": 0,
+      "judgesInvalidReply": 0,
+      "flakyHiddenTests": 0
+    }
+  ],
+  "details": [
+    {
+      "problem": "cli-bash-completion-script",
+      "contestant": "harnu-spec",
+      "repeat": 1,
+      "failedHiddenTests": [
+        "github.com/urfave/cli/v3::TestHiddenBakeoffBashScriptCallsCompgen"
+      ],
+      "judgeNotes": [
+        "The spec is very detailed, with exact output strings, a hermetic test harness and executable proofs for all criteria except the CI record. Its main gap against the atoms is that it names `compgen` only in the request restatement and designs a custom prefix filter instead. It also pins internal function names and test mechanics far more tightly than the requirements need.",
+        "The spec is very precise, with exact output strings, a hermetic harness design and an executable proof for every criterion except the CI record (AC-10). Its main gap against the atoms is that it restores filtering without requiring the `compgen` command. It also fixes the multi-candidate layout and test harness in far more detail than the atoms require.",
+        "The spec is very precise on observable behaviour, with exact output strings and a hermetic bash-driven harness. Its main gap against the atoms is that it replaces `compgen` with its own prefix filter without requiring `compgen`. It also fixes internal function names and a layout that the atoms leave free, and one criterion (AC-10) relies on a CI record instead of a locally runnable proof."
+      ]
+    },
+    {
+      "problem": "cli-bash-completion-script",
+      "contestant": "harnu-spec",
+      "repeat": 2,
+      "failedHiddenTests": [
+        "github.com/urfave/cli/v3::TestHiddenBakeoffBashScriptCallsCompgen"
+      ],
+      "judgeNotes": [
+        "The filtering, description splitting, padding and test harness are specified in great detail, with every acceptance criterion tied to a test or command. The spec never requires `compgen` itself, says nothing about discarding stderr, and does not address words after the cursor. The slice is also gated on an open decision (D-1) that blocks dispatch despite having a default.",
+        "The behavior rules and test harness are very precise, with every acceptance criterion tied to a runnable proof. The main gaps are that stderr suppression is never stated and that compgen, named in the request, is not required. The review log also keeps superseded statements that conflict with the final spec.",
+        "The spec pins filtering, rendering, edge cases and test harness behaviour in great detail, and every acceptance criterion names a runnable proof. The main gaps are that stderr suppression is never mentioned and that `compgen` appears only in the restated request, not in any rule or criterion. The one contradiction found is a superseded disposition left in the review log."
+      ]
+    },
+    {
+      "problem": "cli-bash-completion-script",
+      "contestant": "superpowers",
+      "repeat": 1,
+      "failedHiddenTests": [
+        "github.com/urfave/cli/v3::TestHiddenBakeoffBashScriptCallsCompgen"
+      ],
+      "judgeNotes": [
+        "The bundle is very detailed, with a concrete test table and settled behavior for matching, formatting and the request. Its main gap against the atoms is R-2: the design leaves compgen optional and the plan mandates a bash prefix test, so a builder would not run compgen even though filtering is restored. It also adds behavior beyond the atoms (deduplication, menu-complete handling, bare name on a single match).",
+        "The bundle is very detailed, with exact expected outputs for nearly every behavior. It replaces compgen with a bash prefix test (the design allows either, the plan picks the test), which goes against R-2 even though the filtering bug is fixed. It also adds behavior the atoms do not ask for (bare name on a single match, de-duplication, menu-complete handling).",
+        "The bundle is very detailed and testable, with exact expected outputs. It filters with a bash prefix test (the design leaves compgen optional, and the plan drops it), so R-2's explicit use of compgen is not met, though the filtering behaviour is equivalent. It also adds behaviour beyond the atoms: bare single match, name dedupe, and a menu-complete mode that suppresses descriptions."
+      ]
+    },
+    {
+      "problem": "cli-bash-completion-script",
+      "contestant": "superpowers",
+      "repeat": 2,
+      "failedHiddenTests": [
+        "github.com/urfave/cli/v3::TestHiddenBakeoffBashFiltersFlagCandidates"
+      ],
+      "judgeNotes": [
+        "The bundle is very detailed, with concrete tests for most behaviours, including literal-candidate safety and word-break handling. Its main departure from the atoms is that flag candidates are deliberately left unfiltered. Case sensitivity and the exclusion of words after the cursor are only implied.",
+        "The bundle is very detailed, with concrete tests and expected COMPREPLY values for most behaviour. Its main departure from the atoms is deliberately leaving flag candidates unfiltered. Words after the cursor are not addressed.",
+        "The plan is very concrete, with named tests and exact expected outputs for nearly every behaviour. Its main divergence from the atoms is deliberately leaving the flag path unfiltered, which contradicts O-3 and narrows O-1. Words after the cursor are never explicitly addressed."
+      ]
+    },
+    {
+      "problem": "click-keyboardinterrupt-prompt-race",
+      "contestant": "harnu-spec",
+      "repeat": 1,
+      "failedHiddenTests": [],
+      "judgeNotes": [
+        "All atoms are stated concretely, with exact handler shapes, an interrupt-injection method and expected outputs; O-4 is covered structurally through the guard in `Command.main`, without listing every prompt or abort entry point. The spec openly leaves the few bytecodes between an `except` clause and its guard unprotected (NG-2), which I treat as the inherent limit of a Python-level guard rather than a miss on R-2. AC-7 is counted as executable because it names a command, although that command is broken as written.",
+        "R-2 is partial because NG-2 and G-1 knowingly leave the few bytecodes between entering an except clause and its guard unprotected, so the race is narrowed to that window rather than fully closed. O-3 and O-4 follow from guarding the whole echo calls in Command.main, although the spec does not name the flush or list every abort source, and its tests do not exercise real prompts, confirm() or ctx.abort(). The behaviour, injection method, changelog text and proofs are specified precisely enough that no material choice is left to the builder.",
+        "The spec is very precise: it gives the exact code shape for both handlers, the injection technique, the verbatim changelog line and a runnable proof for every criterion. Its main gap against the atoms is that it explicitly accepts a narrow residual window (NG-2), so the race is not claimed to be fully closed. Hidden prompts, confirm(), prompt=True options and ctx.abort() are not named, but they are covered by guarding the two handlers in Command.main."
+      ]
+    },
+    {
+      "problem": "click-keyboardinterrupt-prompt-race",
+      "contestant": "harnu-spec",
+      "repeat": 2,
+      "failedHiddenTests": [],
+      "judgeNotes": [
+        "The fix, exception scope, outcomes, test stub and changelog line are all fully specified; O-4's paths such as confirm(), prompt=True, subcommands, Ctrl-D and ctx.abort() are covered only by construction through the shared abort branch. NG-3 openly leaves small windows outside each echo() call unprotected, so the race is closed only for interrupts during the writes. Minor blemishes are the claim that a wait would show up in call counts (it would not) and a leftover definition of `record:changelog` that no criterion uses.",
+        "The fix, outcome table, test stub and changelog line are specified closely enough to build without guessing. O-4 is covered mainly by placing the fix in `Command.main()`; `confirm()`, `prompt=True` options, subcommand prompts, Ctrl-D and `ctx.abort()` are not named or tested individually. NG-3 knowingly leaves small windows outside the two `echo` calls open, and the leftover `record:changelog` definition is unused by any criterion.",
+        "The spec is very prescriptive about code shape, test stub and expected outcomes, leaving almost nothing open. R-2 is partial because NG-3 explicitly leaves windows around the two echo calls where a second interrupt can still escape. O-4's confirm(), prompt=True, subcommand, Ctrl-D and ctx.abort() paths are not named or tested, but the central fix in Command.main() covers them by construction."
+      ]
+    },
+    {
+      "problem": "click-keyboardinterrupt-prompt-race",
+      "contestant": "superpowers",
+      "repeat": 1,
+      "failedHiddenTests": [],
+      "judgeNotes": [
+        "The bundle states every atom, with concrete deterministic tests and a clear scope; several kinds of abort in O-4 are covered by construction through the shared `except Abort` branch rather than listed or tested individually. Acceptance criteria were counted from the plan's five Review Focus items, each tied to a test; the design's Goals list names no proofs itself. The only soft spot is that the `_()` lookup is left outside the guard.",
+        "All atoms are stated, and the plan gives concrete code locations and deterministic tests. O-3 and O-4 are met by construction, by guarding the whole `echo` call at the central abort handler, rather than by enumerating each case with its own test. The acceptance count uses the plan's five Review Focus items; the design's Goals list does not name proofs itself.",
+        "All atoms are addressed, with concrete code locations and deterministic tests. Acceptance criteria were counted from the spec's five Goals, four of which map to tests in the plan and one (the changelog) to prose only. R-2 is marked covered although the `_()` lookup and a few bytecode-level windows remain unguarded, which the spec partly acknowledges."
+      ]
+    },
+    {
+      "problem": "click-keyboardinterrupt-prompt-race",
+      "contestant": "superpowers",
+      "repeat": 2,
+      "failedHiddenTests": [],
+      "judgeNotes": [
+        "The plan is very concrete and wraps all cleanup prints, but it knowingly leaves a window between the print and the exit or raise, so the race is narrowed rather than closed. It also adds a prompt() change in termui.py and a utils helper beyond Command.main(). The acceptance count uses the plan's Global Constraints, excluding the CPU cap.",
+        "The spec guards each cleanup print instead of closing the race, and says outright that a residual window remains, which contradicts R-2. It also changes prompt() in termui.py and adds a helper in utils.py, going beyond a fix confined to Command.main (O-8 partial), though it adds no public API. Acceptance criteria are counted from the plan's five Review Focus items; the Global Constraints bullets name no proofs of their own and are not counted.",
+        "The spec is very concrete, with exact sites and tests, but it knowingly leaves a residual window, so the race is narrowed rather than closed (R-2). It also adds a utils helper and a termui `prompt()` change beyond the `Command.main()` abort handling (O-8). Acceptance criteria were counted from the plan's Global Constraints, excluding the CPU cap; the signal-handling and changelog items have no machine proof."
+      ]
+    },
+    {
+      "problem": "cobra-flag-value-subcommand",
+      "contestant": "harnu-spec",
+      "repeat": 1,
+      "failedHiddenTests": [],
+      "judgeNotes": [
+        "The core fix is specified in detail, with measured rows, a named helper and its index derivation, and a named test for every behavioural criterion. Aliases, prefix matching, CalledAs, the help command and shell completion are never mentioned. The review log keeps some stale statements, such as F-29 calling D-1 open, which I treated as history rather than as contradictions.",
+        "The core design (an index-returning flag walk and removal by position) is precise, with measured baselines and a named test for every behaviour criterion. It says nothing about aliases, prefix matching, `CalledAs`, the `help` command or shell completion. Mixed short and long flags are covered by the design but have no dedicated test.",
+        "The design for the core fix is precise (position-based removal through a shared walk), with 16 machine-runnable criteria backed by a measured behavior table. It never mentions aliases, prefix matching, `help` or shell completion. O-2 and O-7 rest on the general design, since mixed short/long flags, several colliding values and parent-name collisions at depth have no dedicated check."
+      ]
+    },
+    {
+      "problem": "cobra-flag-value-subcommand",
+      "contestant": "harnu-spec",
+      "repeat": 2,
+      "failedHiddenTests": [],
+      "judgeNotes": [
+        "The algorithm, token rules and expected results are precise, and all nine acceptance criteria name a runnable proof. Aliases, prefix matching, `help` and shell completion are not mentioned. Unrelated root positional args are not addressed, and flag values not selecting a subcommand rests only on the unchanged `stripFlags`.",
+        "The token-walking rules are precise and backed by test tables, and all nine acceptance criteria name a runnable proof. Aliases and prefix matching, the help command and shell completion are never addressed. Flag values not selecting a subcommand rests only on the remark that the unchanged stripFlags already skips them, with no check for unrelated root positional args.",
+        "The core fix is specified very precisely, with token rules, two test trees, expected-value tables and a named proof for every acceptance criterion. Aliases, prefix matching, the help command and shell completion are never mentioned. Unaffected root positional args and flag-values-only invocations are only implied by leaving stripFlags unchanged."
+      ]
+    },
+    {
+      "problem": "cobra-flag-value-subcommand",
+      "contestant": "superpowers",
+      "repeat": 1,
+      "failedHiddenTests": [],
+      "judgeNotes": [
+        "The bundle gives a precise algorithm and a 12-row test table with expected failures, leaving essentially no behavioral choices open. It never mentions the help command, shell completion or CalledAs, and has no test for prefix matching or TraverseChildren. Acceptance criteria were counted as the 12 table cases plus the full-suite and gofmt commands.",
+        "The removal algorithm and its boundaries are precisely specified, with a 12-case table backed by run commands; the criteria count is those 12 cases plus the full-suite and gofmt checks. Help, completion and `CalledAs` are never addressed, and prefix matching is only asserted to need no special handling, with no test. Combined shorthands are explicitly left broken as a stated non-goal.",
+        "The core fix is specified precisely, with a concrete algorithm and a 12-case table with expected values. Help, completion and CalledAs are not addressed. The acceptance count takes the 12 table cases plus the full-suite and gofmt checks as the pass/fail list."
+      ]
+    },
+    {
+      "problem": "cobra-flag-value-subcommand",
+      "contestant": "superpowers",
+      "repeat": 2,
+      "failedHiddenTests": [],
+      "judgeNotes": [
+        "The fix algorithm and its test tables are precise, with concrete inputs and outputs, but aliases, prefix matching, `help` and completion are not addressed beyond expecting existing completion tests to pass. The acceptance count is the 13 unit rows plus 10 end-to-end cases. The design names the `executeCommand` helper while the plan uses `executeCommandC`, which I treated as a minor wording difference rather than a contradiction.",
+        "The algorithm, its flag rules and the test tables are precise and leave essentially no behavioral choice open. Aliases and prefix matching, help and completion behavior are never stated, and `-z one -o one two` is mentioned without an expected result or test. The total counts the 13 unit rows, 10 end-to-end cases and 1 full-suite and vet check.",
+        "The core fix is specified precisely, with exact flag-consumption rules, signature, call site and table-driven expected outputs. Aliases, prefix matching, `help` and completion are never addressed as behaviors, and `-z one -o one two` is mentioned only as a likely misreport, with no stated expected result or test. The acceptance count is the 13 unit rows, 10 end-to-end cases, the full test suite and vet."
+      ]
+    },
+    {
+      "problem": "commander-hook-process-env",
+      "contestant": "harnu-spec",
+      "repeat": 1,
+      "failedHiddenTests": [],
+      "judgeNotes": [
+        "The spec is very thorough on dispatch paths, non-firing cases and nesting, and every acceptance criterion names a test or script. O-11 is only partial: env source is asserted, but CLI > env > default precedence and custom-parser handling of env values are never stated. The claim that an async listener under .parse() lets the subcommand read the environment first should be checked against _chainOrCall; it is not verifiable from the bundle and is not counted as a contradiction.",
+        "Very thorough, with exact dispatch paths, non-firing cases and runnable proofs; O-11 is only implied (source `env` in AC-4 and AG-1), with CLI-over-env precedence and the custom parser never stated. Listener order (O-5) is stated in S-1 but no AC tests it. From my knowledge of Commander, not checked against the repository, _chainOrCall defers the next step on any returned promise even under .parse(), so the claim that the subcommand would read the environment first is probably false.",
+        "The spec is very thorough on dispatch paths, non-firing cases and nesting, and every acceptance criterion names a test or script; custom parsers and CLI-over-env precedence are only implied, and multiple-listener order is stated but has no criterion. From my own knowledge of Commander, not verified against the repository, _chainOrCall defers the next step with .then() on a returned promise, so the claim that under .parse() the subcommand reads the environment first looks wrong and would be copied into the README."
+      ]
+    },
+    {
+      "problem": "commander-hook-process-env",
+      "contestant": "harnu-spec",
+      "repeat": 2,
+      "failedHiddenTests": [],
+      "judgeNotes": [
+        "The dispatch paths, including alias, default, legacy '*', executable and help, are specified in detail, and every acceptance criterion names a runnable proof. The main gap is listener failure behaviour; option precedence and custom parsing of environment values are only implied by leaving env parsing unchanged. Stale statements in the review log (critics.md) were treated as history, not as contradictions.",
+        "The dispatch cases, timing and test setups are specified in great detail, and every acceptance criterion names a command or a named test. The main gap is listener failure (throw or reject), which is never mentioned. Some older entries in the critics.md log (for example F-36 on the spawn mock and F-38 on README help wording) were superseded by later rounds; they were read as history, not counted as contradictions.",
+        "The spec is very thorough on dispatch paths, timing and proofs, including fallback to default and `*` commands. Its main gap is listener error behaviour; option precedence and custom-parser handling for env values are only implied by leaving `_parseOptionsEnv` unchanged. AC-15 has a script proof, but much of its content is left to reviewer reading."
+      ]
+    },
+    {
+      "problem": "commander-hook-process-env",
+      "contestant": "superpowers",
+      "repeat": 1,
+      "failedHiddenTests": [
+        "scope when hooks at each level then outermost fires first::scope when hooks at each level then outermost fires first",
+        "scope when nested subcommands then program hook fires once for direct subcommand::scope when nested subcommands then program hook fires once for direct subcommand"
+      ],
+      "judgeNotes": [
+        "The bundle is very detailed and nearly decision-free, with a named Jest or tsd check for almost every behaviour. Its main divergence is that ancestor hooks also fire for deeper dispatches, which contradicts direct-subcommand-only scoping and its own README bullet. enablePositionalOptions is never mentioned, aliases are not stated, and env precedence, source and custom parsing are only implied by leaving the parse order unchanged.",
+        "The bundle is very detailed, with named tests, exact commands and an explicit implementation path, leaving little open. Its main divergence is that ancestor hooks fire for deeper dispatches, which contradicts the direct-subcommand-only requirement and also its own README and CHANGELOG wording. enablePositionalOptions is never mentioned, and alias dispatch and env source/custom-parser behaviour are only implicit.",
+        "The bundle is very precise about the implementation point, async chaining, errors and tests, leaving almost nothing open. Its main divergence is that ancestor hooks are inherited by nested dispatches, which contradicts O-2 and O-4 and clashes with its own 'direct subcommand' documentation text. Positional options and aliases are not addressed, and option precedence is only protected indirectly by a non-goal on parse order."
+      ]
+    },
+    {
+      "problem": "commander-hook-process-env",
+      "contestant": "superpowers",
+      "repeat": 2,
+      "failedHiddenTests": [
+        "scope when hooks at each level then outermost fires first::scope when hooks at each level then outermost fires first",
+        "scope when nested subcommands then program hook fires once for direct subcommand::scope when nested subcommands then program hook fires once for direct subcommand"
+      ],
+      "judgeNotes": [
+        "The bundle is very concrete, with named tests, call sites and commands. It deliberately runs ancestors' `preSubcommand` listeners at every nested level, passing non-direct subcommands to them, which contradicts O-2 and O-4. Positional options are absent and alias dispatch is only implied through `_dispatchSubcommand`.",
+        "The bundle is detailed and internally consistent, but it deliberately makes ancestor listeners fire for deeper dispatches, with a non-direct subcommand as the second argument, which contradicts O-2 and O-4. `enablePositionalOptions` is never mentioned, and alias dispatch is only implied by 'every call of `_dispatchSubcommand`'. The acceptance count takes the plan's 16 Jest tests, the full-suite and lint run, the typings test, two Readme updates and the example run.",
+        "The bundle is very concrete, with exact code locations, signatures and test assertions. Its main departure from the atoms is deliberate: ancestor `preSubcommand` hooks are inherited and re-fire at each nested level, so an owning command can receive a non-direct subcommand as the second argument. `enablePositionalOptions` is never addressed, and alias dispatch is covered only implicitly through `_dispatchSubcommand`."
+      ]
+    },
+    {
+      "problem": "ofetch-native-json-parse",
+      "contestant": "harnu-spec",
+      "repeat": 1,
+      "failedHiddenTests": [],
+      "judgeNotes": [
+        "The spec is very detailed, with exact fixtures, README text and a machine-runnable proof for every acceptance criterion. The gaps are that it never states the `undefined` result for null-body responses, the Blob and stream behaviour, or the parsed value seen by `$fetch.raw` and `onResponse` on success. Its `204` handling is muddled and deferred to the operator.",
+        "The spec is very prescriptive, with named fixtures, exact README text, and a test or script proof for every acceptance criterion. The native-parser edge cases (non-standard literals, `__proto__`, number precision) are not named but follow from the mandated `res.json()` with no fallback, so they were counted as covered. The weak spots are the confused 204 handling and that unchanged non-JSON types and the no-body `undefined` result are never stated as requirements.",
+        "The core parsing, error and override behaviour is precisely specified, and every acceptance criterion names a runnable proof. Success-path exposure on `_data` and `onResponse`, and preservation of Blob and event-stream responses, are not stated. The 204 handling text is muddled about whether the result is \"\" or never parsed."
+      ]
+    },
+    {
+      "problem": "ofetch-native-json-parse",
+      "contestant": "harnu-spec",
+      "repeat": 2,
+      "failedHiddenTests": [],
+      "judgeNotes": [
+        "The spec fixes the code, README text, test server and PR title, leaving almost nothing open; it also deliberately changes the missing or empty content-type default to text, which goes beyond the listed atoms. O-3, O-4, O-8, O-9 and O-10 follow from `res.json()` and unchanged code paths but have no dedicated acceptance test. G-1 is loosely worded because it omits the explicit `responseType` exception that NG-2 and NG-5 supply, and some review-log evidence (F-5, F-31) describes superseded test-server designs.",
+        "The spec fixes the code, routes, README text and failure semantics almost completely; O-3, O-4, O-8 and O-10 follow from the prescribed `res.json()` block and unchanged pipeline, but no acceptance criterion tests them directly. It also changes the no-content-type default from JSON to text, which no atom asks for, though it is recorded as decision D-1 and listed as a breaking change. Some earlier dispositions in critics.md (for example F-5's hand-built `Response` routes) are superseded by later ones and were treated as review history, not contradictions.",
+        "The spec is highly prescriptive, giving exact code, README text, test server and proof commands. O-3, O-4 and parts of O-8 and O-10 follow from the mandated `res.json()` code and unchanged flow, but no acceptance criterion tests them directly. It also changes the default for a missing or empty content-type to text, a breaking change beyond the listed atoms, recorded as decision D-1."
+      ]
+    },
+    {
+      "problem": "ofetch-native-json-parse",
+      "contestant": "superpowers",
+      "repeat": 1,
+      "failedHiddenTests": [],
+      "judgeNotes": [
+        "O-8 and O-10 are partial because the bundle never states that a valid-JSON 4xx reaches error.data, _data and ignoreResponseError, or that onResponse sees the parsed value; both are only implied by leaving the existing flow in place. The criteria count uses the design's eight Goals, mapped to the plan's tests and commands, with the README content goal checked only in prose apart from a grep for `destr`. The lenient no-content-type path is an addition outside the atoms and is clearly specified.",
+        "All atoms are covered, though O-4, O-8 (valid-body 4xx and ignoreResponseError) and O-10 (onResponse value) rest mainly on native parsing and unchanged code paths, with no dedicated tests. Acceptance criteria were counted from the design's 8 Goals, with the README wording goal treated as prose-checked apart from the grep for destr. Goal 2's reference to detectResponseType would also include the missing-header case, but Goal 5 clearly carves it out, so it is not counted as a contradiction.",
+        "The bundle is very complete and settles nearly every behavioural edge, with named tests for the risky ones. The main gap is that valid-JSON 4xx behaviour (`error.data`, `response._data`, `ignoreResponseError`) is never stated or tested, and `onResponse` seeing the parsed value is only implied. Acceptance criteria were counted as the 8 design goals plus the 5 Review Focus items, with the README prose goal counted as not executable."
+      ]
+    },
+    {
+      "problem": "ofetch-native-json-parse",
+      "contestant": "superpowers",
+      "repeat": 2,
+      "failedHiddenTests": [],
+      "judgeNotes": [
+        "The spec is very thorough and settles nearly all observable behaviour, including error ordering, retries and hooks. It also adds a behaviour change that no atom asks for: responses without a content-type are now returned as text instead of being parsed, flagged as the author's own call. The only atom gap is that `ignoreResponseError` is never mentioned.",
+        "The bundle is precise and covers nearly every atom; the gaps are that ignoreResponseError, error.response._data and onResponse seeing the parsed value are never stated and are only preserved implicitly by unchanged code. It also adds a scope change beyond the atoms (header-less responses become text), flagged as the author's own call. Acceptance criteria were counted as the spec's seven Goals, with Goals 1-5 backed by a command or named test in the plan.",
+        "The bundle is very specific, with explicit error semantics and concrete tests, and almost every atom is settled. It adds a behaviour change beyond the atoms (responses without a content-type become text), flagged as the author's own call. `ignoreResponseError` is never mentioned, and 204/205/304/HEAD handling relies on the existing `hasBody` check without stating the `undefined` result or testing it."
+      ]
+    },
+    {
+      "problem": "sqlite-utils-json-key",
+      "contestant": "harnu-spec",
+      "repeat": 1,
+      "failedHiddenTests": [
+        "tests.test_hidden_bakeoff::test_docs_cli_and_python_api_mention_options"
+      ],
+      "judgeNotes": [
+        "The spec is very thorough on option semantics, error cases and format interactions, and every acceptance criterion names a test or script. The main gaps are that standard input is never mentioned, one decision (D-4) remains open, and the existing-suite and no-changelog requirements are not stated explicitly. `docs/python-api.rst` is deliberately left unedited and covered through the autodoc docstring instead.",
+        "The spec is very detailed on error cases, format interactions and code placement, and every acceptance criterion names a test or script. Standard input is never mentioned. The no-changelog/no-version-bump limit and the requirement that the existing suite keep passing are not stated explicitly, and one decision (D-4) is left formally open with a default.",
+        "The behaviour rules are very thorough, and every acceptance criterion names a test or script. Standard input is never mentioned. `docs/python-api.rst` is deliberately left unedited in favour of the autodoc docstring, no AC requires the whole existing suite to pass, and D-4 is still open, though it has a stated default."
+      ]
+    },
+    {
+      "problem": "sqlite-utils-json-key",
+      "contestant": "harnu-spec",
+      "repeat": 2,
+      "failedHiddenTests": [],
+      "judgeNotes": [
+        "The spec carries essentially all request and operator atoms with precise error rules and a machine-runnable proof for every acceptance criterion. The main gaps are the open D-4, which gates the `memory` slice, and the absence of an explicit requirement that the existing suite keep passing.",
+        "The spec is very thorough, with exact rules, combinations and a machine-runnable proof for every acceptance criterion. Its main gap is the open D-4 decision. The requirement that the existing test suite keeps passing is implied by the unchanged-behaviour goal but never stated as a check.",
+        "The spec carries every request atom and nearly every operator atom with precise rules and a named test or script for each of its 18 acceptance criteria. The main gaps are the still-open D-4, which gates the `memory` slice, and the lack of an explicit requirement that the existing suite keeps passing. I found no pair of statements that cannot both hold; the atoms were judged from the bundle alone."
+      ]
+    },
+    {
+      "problem": "sqlite-utils-json-key",
+      "contestant": "superpowers",
+      "repeat": 1,
+      "failedHiddenTests": [
+        "tests.test_hidden_bakeoff::test_bulk_auto_key",
+        "tests.test_hidden_bakeoff::test_docs_cli_and_python_api_mention_options",
+        "tests.test_hidden_bakeoff::test_key_object_value_is_one_row",
+        "tests.test_hidden_bakeoff::test_memory_csv_alongside_json_is_unaffected",
+        "tests.test_hidden_bakeoff::test_rows_from_file_detected_csv_is_unchanged"
+      ],
+      "judgeNotes": [
+        "Very detailed bundle with exact messages, tests and file locations, leaving little open. It departs from the answer sheet by excluding `bulk`, rejecting an object value under `--key`, and failing `memory` on CSV files instead of skipping them. Table naming in `memory` is only implied by examples, and the Python API docs are covered only through the docstring.",
+        "The bundle is very detailed, with exact messages and named tests for nearly every behaviour rule. It departs from the operator answers by excluding bulk, rejecting an object value under --key, and failing memory on non-JSON files instead of skipping CSV. Acceptance criteria were counted as the spec's 12 required-test bullets plus 5 docs bullets, with the cog regeneration the only docs item that has a machine check of its own.",
+        "The bundle is very detailed and internally almost fully settled, with concrete tests and messages. It diverges from the answer sheet by excluding `bulk`, rejecting an object value under `--key`, and making `memory` fail on CSV files instead of skipping them. The `memory` table-naming rule appears only implicitly through examples."
+      ]
+    },
+    {
+      "problem": "sqlite-utils-json-key",
+      "contestant": "superpowers",
+      "repeat": 2,
+      "failedHiddenTests": [
+        "tests.test_hidden_bakeoff::test_docs_cli_and_python_api_mention_options",
+        "tests.test_hidden_bakeoff::test_key_object_value_is_one_row",
+        "tests.test_hidden_bakeoff::test_memory_csv_alongside_json_is_unaffected",
+        "tests.test_hidden_bakeoff::test_memory_options[option0]",
+        "tests.test_hidden_bakeoff::test_memory_options[option1]",
+        "tests.test_hidden_bakeoff::test_memory_stdin_key",
+        "tests.test_hidden_bakeoff::test_rows_from_file_auto_key",
+        "tests.test_hidden_bakeoff::test_rows_from_file_auto_key_no_candidate_raises",
+        "tests.test_hidden_bakeoff::test_rows_from_file_auto_key_on_top_level_list_is_a_no_op",
+        "tests.test_hidden_bakeoff::test_rows_from_file_auto_key_several_candidates_raises",
+        "tests.test_hidden_bakeoff::test_rows_from_file_both_raises_value_error",
+        "tests.test_hidden_bakeoff::test_rows_from_file_detected_csv_is_unchanged",
+        "tests.test_hidden_bakeoff::test_rows_from_file_explicit_non_json_format_raises[Format.CSV]",
+        "tests.test_hidden_bakeoff::test_rows_from_file_explicit_non_json_format_raises[Format.NL]",
+        "tests.test_hidden_bakeoff::test_rows_from_file_explicit_non_json_format_raises[Format.TSV]",
+        "tests.test_hidden_bakeoff::test_rows_from_file_key",
+        "tests.test_hidden_bakeoff::test_rows_from_file_key_on_top_level_list_raises",
+        "tests.test_hidden_bakeoff::test_rows_from_file_missing_key_raises",
+        "tests.test_hidden_bakeoff::test_top_level_list_unchanged_with_auto_key"
+      ],
+      "judgeNotes": [
+        "The bundle is very precise for the CLI path, with exact messages, wiring points and runnable tests. It deliberately excludes memory and rows_from_file(), errors on an object value under --key, and errors on --auto-key with a top-level list, all of which diverge from the operator answers. The acceptance count takes the plan's named test functions, plus the full test/lint run, plus the docs step as the one prose check.",
+        "The bundle is very precise and testable for the CLI, with exact messages and wiring. It deliberately excludes memory and rows_from_file(), and it makes an object value under --key and --auto-key on a top-level list into errors, all of which diverge from the answer sheet. The acceptance count takes the plan's 19 named tests plus the test/lint run and the docs step.",
+        "The bundle is very precise and testable for the CLI, with exact messages and named tests. It diverges from the answer sheet by excluding memory and rows_from_file(), rejecting an object value under --key, and making --auto-key on a top-level list an error."
+      ]
+    }
+  ],
+  "budget": {
+    "cap": 400000000,
+    "spent": 50277751,
+    "remaining": 349722249,
+    "status": "done",
+    "byPhase": {
+      "contestant": 37484323,
+      "operator": 420450,
+      "judge": 1276263,
+      "build": 11090841,
+      "discarded": 5874
+    },
+    "byContestant": {
+      "harnu-spec": 35284913,
+      "superpowers": 14986964,
+      "unattributed": 5874
+    }
+  },
+  "confounds": [
+    "Bundles keep their structure: contestant names are replaced and front matter is stripped, but the structural shape of an artifact (an acceptance-criteria table, a plan checklist) can still identify the method to a judge.",
+    "Judges run from a neutral directory, but the default work root path contains the word `harnu` for every contestant alike, so it cannot say which contestant is being scored.",
+    "Real-CLI `--resume` behaviour and \"no MCP server loads under `--strict-mcp-config`\" are first exercised by the dry run; rounds that use a fake `claude` prove neither.",
+    "The operator is simulated from a written answer sheet, so a question the sheet does not cover gets its default answer rather than a human judgement.",
+    "Judges share one model and read one contestant at a time; their scores are not calibrated against a human grader.",
+    "Hidden tests measure one reference behaviour: a spec that legitimately decides otherwise scores lower.",
+    "Run-to-run spread comes from few repeats, so it is a coarse noise estimate, not a statistical test."
+  ]
+}
