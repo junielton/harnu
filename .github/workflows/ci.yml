@@ -448,6 +448,11 @@ jobs:
       - name: Build
         run: npm run build
 
+      # tests/e2e/ci/fleet-arrival.spec.ts types and clicks through the OS (a native browser page only
+      # gets keys the OS routes to it): xdotool drives the xvfb display.
+      - name: Install xdotool
+        run: sudo apt-get update && sudo apt-get install -y xdotool
+
       # Electron needs a display; xvfb-run provides a virtual one. --no-sandbox is
       # set in the launch args (CI runs as root). No `playwright install` needed —
       # the `_electron` path uses the Electron from node_modules, not a browser.

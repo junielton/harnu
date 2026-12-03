@@ -4854,6 +4854,14 @@ overlap a pane registers with the native-overlay composable: context menus, dial
 and the pane's own ⋯ menu. A **parked** view (spec §2.3, a 1×1 view in the window's
 bottom-right corner) registers the same way and is hidden while an overlay intersects that corner.
 
+**The keyboard under a frozen frame** (tabs shell S-4, measured 2026-12-03). A hidden view cannot hold the
+keyboard: while a page is frozen no webContents has the focus, so keys typed then are **dropped**, never
+delivered to the app. At the thaw main gives the page the keyboard back when it held it at the freeze and
+nothing (the app, another page) took it since, or when the operator clicked its still picture (the click
+closes the Fleet panel that covered it, then the next key belongs to the page). That ask lasts until the
+thaw, however late another layer (a toast) makes it, and meanwhile the app drops every key, so none
+reaches a terminal or a dialog; a click anywhere else withdraws it.
+
 **Open from the Topbar.** The Topbar's **Browser** button (`globe`, next to the Terminal button) opens an operator
 pane at `about:blank` and focuses the address field. An operator pane uses the operator partition and an agent pane the
 agent partition (spec §3.4). Operator panes are unlimited; agent panes are capped at 4 per folder.
@@ -9948,10 +9956,27 @@ text-accent-ink`) and **Deny** (bordered `border-border-2 text-text-2`) sit unde
   `border-b`, 11px `text-warning`, `TriangleAlert`) says "1 hidden by the filter" with an underlined
   **Show all** (10.5px) that clears the filter. With every listed state hidden the body says "Every
   state is hidden by the filter · Show all".
-- **Opening and closing:** only the footer icon opens it; nothing opens it by itself. Its `x`, the
-  icon, Esc while the focus is inside it (the filter first) and a click on a card or row close it; a
-  click elsewhere does not. The other footer popovers draw above it (`z-50`) and do not close it.
-  A click on a card or row opens the session.
+- **Opening and closing:** the footer icon toggles it. It also **opens by itself** (tabs shell S-4,
+  `lib/fleet-arrival.ts`) when a session becomes urgent (needs input, errored, stuck) that was not, and
+  it is not a visible session in a focused window: within 2 s, also when the filter hides that state
+  and also over a full-area view or a browser page. This replaces the rule that nothing opens it by
+  itself (inherited from the Fleet rail, which was never to reopen by watching a count): the operator
+  decided on 2026-12-02 that a session that stopped matters more than anything else on screen (R-11).
+  It never opens for an urgency that was already there when Harnu started (it colours the icon only):
+  what the first load finds, and any state restored later with its old age (a request held since
+  before the start), unless a live input (a hook, a new request) began it after the start. There is no
+  quiet window: a session that first stops a second after the load opens it. It never opens for a blip
+  under 1 s, or twice for one urgency: the same request, failure or silence coming back within 5
+  minutes with nothing new is the same one. An answer (Allow or Deny from anywhere, or the session
+  moving on) ends it, and so does seeing the session calm (visible in a focused window): the next
+  request, failure or silence opens the panel again, however soon. When it opens for a stop, that
+  stop's "Needs your input" or "Failed" toast leaves (the panel says the same; its Activity row stays),
+  so no toast keeps a browser page under it frozen. Opening by itself never
+  takes the focus. Its `x`, the icon, Esc while the focus is inside it (the filter first), a click on a
+  card or row and a click on a browser page it covers close it; a click elsewhere does not. Closed, it
+  stays closed until another urgency arrives; one that opened by itself also closes when nothing urgent
+  is left. The other footer popovers draw above it (`z-50`) and do not close it. A click on a card or
+  row opens the session.
 - **It never gets shorter while open:** it keeps the tallest height it reached, so the control under
   the pointer does not move when a session leaves the list.
 

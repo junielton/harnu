@@ -426,14 +426,23 @@ export const useUiStore = defineStore('ui', () => {
   // dialog, palette, menu or footer popover closes it, and a click elsewhere does not either. Only its
   // own close, its footer icon, Esc inside it and a click on a session close it.
   const fleetPanelOpen = ref(false)
-  function openFleetPanel(): void {
+  /**
+   * Tabs shell S-4: the panel is open because a session the operator could not see stopped
+   * (`lib/fleet-arrival.ts`). Such a panel also closes when nothing urgent is left.
+   */
+  const fleetPanelOpenedByArrival = ref(false)
+  function openFleetPanel(by: 'operator' | 'arrival' = 'operator'): void {
+    if (fleetPanelOpen.value && by === 'arrival') return
     fleetPanelOpen.value = true
+    fleetPanelOpenedByArrival.value = by === 'arrival'
   }
   function closeFleetPanel(): void {
     fleetPanelOpen.value = false
+    fleetPanelOpenedByArrival.value = false
   }
   function toggleFleetPanel(): void {
-    fleetPanelOpen.value = !fleetPanelOpen.value
+    if (fleetPanelOpen.value) closeFleetPanel()
+    else openFleetPanel('operator')
   }
 
   // NOTE: pending approvals are NOT a floating surface. They sit in the sidebar's bottom dock
@@ -1185,6 +1194,19 @@ export const useUiStore = defineStore('ui', () => {
     if (idx >= 0) toasts.value.splice(idx, 1)
   }
 
+  /**
+   * Tabs shell S-4: withdraw the "needs your input" / "failed" toasts of these sessions. The Fleet panel
+   * that just opened for them says the same, and a toast left over a browser page would keep it frozen
+   * after the operator closed the panel. The Activity row stays.
+   */
+  function dismissSessionToasts(sessionIds: readonly string[]): void {
+    const ids = new Set(sessionIds)
+    const urgent = new Set(['needs-input', 'failed'])
+    toasts.value = toasts.value.filter(
+      (t) => !(t.sessionId && ids.has(t.sessionId) && urgent.has(t.notificationType ?? ''))
+    )
+  }
+
   return {
     dialog,
     settingsTab,
@@ -1205,6 +1227,7 @@ export const useUiStore = defineStore('ui', () => {
     imageLightboxIndex,
     anyPopoverOpen,
     fleetPanelOpen,
+    fleetPanelOpenedByArrival,
     openFleetPanel,
     closeFleetPanel,
     toggleFleetPanel,
@@ -1284,6 +1307,7 @@ export const useUiStore = defineStore('ui', () => {
     openNavigableView,
     pushToast,
     dismissToast,
+    dismissSessionToasts,
     triggerRenameFocus
   }
 })
