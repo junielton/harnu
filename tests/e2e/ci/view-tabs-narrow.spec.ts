@@ -1,9 +1,10 @@
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { launchApp } from './fixtures/launch-app'
+import { quitApp, removeHome } from './fixtures/app-lifecycle'
 
 /**
  * Tabs shell S-8 in a narrow group (design.md §6 "Views as tabs", "Narrow groups"). The board, the PR stack and Review
@@ -266,12 +267,8 @@ test.describe('the folder views in a narrow group (tabs shell S-8)', () => {
   })
 
   test.afterAll(async () => {
-    if (app) {
-      const proc = app.process()
-      await Promise.race([app.close(), new Promise((resolve) => setTimeout(resolve, 10_000))])
-      if (proc.exitCode === null) proc.kill('SIGKILL')
-    }
-    if (home) rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+    await quitApp(app)
+    removeHome(home)
   })
 
   test('the filter field is centred, and at 280px nothing is clipped or broken', async () => {

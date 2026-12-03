@@ -17,7 +17,9 @@ const S1 = '11111111-1111-4111-8111-111111111111'
 
 function stubApi(): void {
   const none = (): (() => void) => () => {}
-  ;(window as unknown as { api: unknown }).api = new Proxy({} as Record<string, unknown>, {
+  // Lists resolve to an array, as the real API does: the footer's image refresh maps over it.
+  const api: Record<string, unknown> = { imageCacheList: vi.fn(async () => []) }
+  ;(window as unknown as { api: unknown }).api = new Proxy(api, {
     get: (target, key: string) => {
       if (key in target) return target[key]
       return key.startsWith('on') ? none : vi.fn(async () => null)
@@ -26,6 +28,28 @@ function stubApi(): void {
 }
 
 let wrapper: VueWrapper | null = null
+
+function seed(): ReturnType<typeof useSessionsStore> {
+  const sessions = useSessionsStore()
+  sessions.folders.push({
+    path: FOLDER,
+    alias: 'portal',
+    expanded: true,
+    sessions: [
+      {
+        sessionId: S1,
+        projectPath: FOLDER,
+        summary: 'Plan the release',
+        firstPrompt: '',
+        created: new Date().toISOString(),
+        modified: new Date().toISOString(),
+        status: 'idle'
+      } as Session
+    ]
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  } as any)
+  return sessions
+}
 
 beforeEach(() => {
   i18n.global.locale.value = 'en'
@@ -42,24 +66,7 @@ afterEach(() => {
 
 describe('the footer badges', () => {
   it('an orchestrator session with no telemetry keeps its badge', async () => {
-    const sessions = useSessionsStore()
-    sessions.folders.push({
-      path: FOLDER,
-      alias: 'portal',
-      expanded: true,
-      sessions: [
-        {
-          sessionId: S1,
-          projectPath: FOLDER,
-          summary: 'Plan the release',
-          firstPrompt: '',
-          created: new Date().toISOString(),
-          modified: new Date().toISOString(),
-          status: 'idle'
-        } as Session
-      ]
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    } as any)
+    const sessions = seed()
     sessions.select(S1)
     sessions.orchestratorSessionIds = new Set([S1])
     wrapper = mount(StatusFooter, { global: { plugins: [i18n] }, attachTo: document.body })
@@ -72,5 +79,22 @@ describe('the footer badges', () => {
     expect(badge.attributes('title')).toBeTruthy()
     // After the session's name, which stands where the model would be.
     expect(left.text().indexOf('Plan the release')).toBeLessThan(left.text().indexOf(badge.text()))
+  })
+
+  it('lists the session images once the debounce fires, with no error', async () => {
+    const sessions = seed()
+    sessions.select(S1)
+    wrapper = mount(StatusFooter, { global: { plugins: [i18n] }, attachTo: document.body })
+    const errors: unknown[] = []
+    const onError = (reason: unknown): void => void errors.push(reason)
+    process.on('unhandledRejection', onError)
+    try {
+      // The footer's image list refreshes 80ms after the session changes.
+      await new Promise((resolve) => setTimeout(resolve, 150))
+      await flushPromises()
+    } finally {
+      process.off('unhandledRejection', onError)
+    }
+    expect(errors).toEqual([])
   })
 })

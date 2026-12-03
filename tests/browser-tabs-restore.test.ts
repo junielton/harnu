@@ -83,6 +83,9 @@ const h = vi.hoisted(() => {
     getVisible(): boolean {
       return this.visible
     }
+    setBackgroundColor(): void {
+      // the background is not under test here
+    }
   }
   const win = {
     contentView: { addChildView: () => undefined, removeChildView: () => undefined },

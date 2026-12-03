@@ -13,6 +13,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed, shallowRef, watch } from 'vue'
 import type { PrStackPrefs } from '../../../main/pr-stack-prefs'
+import type { PrStackMemory } from './view-memory'
 import {
   applyOverrides,
   pruneOverrides,
@@ -90,6 +91,12 @@ function readOverrides(): Overrides {
   }
 }
 
+/** What the operator set on a canvas (tabs shell S-8): zoom, pan, the open card and the tray, on one graph shape. */
+export type CanvasView = Pick<
+  PrStackMemory,
+  'repo' | 'shape' | 'scale' | 'panX' | 'panY' | 'expandedId' | 'trayOpen'
+>
+
 export const usePrStackStore = defineStore('prStack', () => {
   /** `shallowRef`: the snapshot is a large, wholly-replaced payload. */
   const snapshot = shallowRef<PrStackSnapshot | null>(null)
@@ -112,6 +119,8 @@ export const usePrStackStore = defineStore('prStack', () => {
 
   const expandedId = ref<string | null>(null)
   const trayOpen = ref(false)
+  /** A view handed to {@link start} that waits for its graph to load (tabs shell S-8). */
+  let pendingView: CanvasView | null = null
 
   /** Foreground-refresh prefs; `null` until the first read from main lands. */
   const prefs = ref<PrStackPrefs | null>(null)
@@ -485,7 +494,10 @@ export const usePrStackStore = defineStore('prStack', () => {
 
       if (shapeChanged) {
         const ringed = highlightedId.value
-        fit()
+        // The view the operator left this canvas in comes back, on the same graph; another shape is fitted.
+        const view = pendingView
+        pendingView = null
+        if (!(view && view.repo === repoPath && applyView(view))) fit()
         fittedShape.value = next.shape
         // A refit would undo a focus that just landed on the earlier snapshot.
         const again = ringed ? next.placements.find((p) => p.id === ringed) : null
@@ -547,7 +559,7 @@ export const usePrStackStore = defineStore('prStack', () => {
    * calls this after `stop()`; on the same repo, a snapshot younger than the refresh interval is kept and nothing is
    * read until the clock fires. Another repo starts from nothing, so one folder never shows another's canvas.
    */
-  function start(repoPath: string, worktrees: WorktreeNode[] = []): void {
+  function start(repoPath: string, worktrees: WorktreeNode[] = [], view?: CanvasView | null): void {
     const sameRepo = currentRepo.value === repoPath
     if (!sameRepo) {
       snapshot.value = null
@@ -556,6 +568,9 @@ export const usePrStackStore = defineStore('prStack', () => {
       trayOpen.value = false
       loadedAt = 0
     }
+    // Tabs shell S-8 (AC-30): the canvas's own view, put back now on the graph on screen, or once its graph loads.
+    pendingView = view && view.repo === repoPath ? view : null
+    if (pendingView && applyView(pendingView)) pendingView = null
     timerArgs = worktrees
     const every = prefs.value?.intervalMs ?? FALLBACK_REFRESH_MS
     const fresh = sameRepo && !!snapshot.value && Date.now() - loadedAt < every
@@ -573,6 +588,30 @@ export const usePrStackStore = defineStore('prStack', () => {
       clearInterval(timer)
       timer = null
     }
+  }
+
+  /**
+   * A canvas's view (tabs shell S-8, AC-30): put back on the graph it was set on. `false`, and nothing changes, when
+   * the graph on screen has another shape: the caller fits it instead. A card that closed is not reopened.
+   */
+  function applyView(view: CanvasView): boolean {
+    const snap = snapshot.value
+    if (!snap || snap.repoPath !== view.repo || snap.shape !== view.shape) return false
+    scale.value = view.scale
+    panX.value = view.panX
+    panY.value = view.panY
+    expandedId.value =
+      view.expandedId && snap.placements.some((p) => p.id === view.expandedId)
+        ? view.expandedId
+        : null
+    trayOpen.value = view.trayOpen
+    fittedShape.value = snap.shape
+    return true
+  }
+
+  /** Whether a view handed to {@link start} still waits for its graph. */
+  function viewPending(): boolean {
+    return pendingView !== null
   }
 
   /** A closed or hidden canvas must not leave a `gh` poll running in the background. */
@@ -637,6 +676,7 @@ export const usePrStackStore = defineStore('prStack', () => {
     toggleExpanded,
     load,
     start,
-    stop
+    stop,
+    viewPending
   }
 })

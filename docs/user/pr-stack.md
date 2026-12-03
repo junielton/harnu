@@ -9,7 +9,9 @@ the dots (`…`) menu at the right end of a tab strip (it opens the stack for th
 group's folder). It opens as a **tab** of that folder, next to
 your sessions, like the Roadmap board and Review: split it, move it or maximize it
 like any tab, and close it with its tab's `x`. Each folder has its own PR stack,
-so switching folders never changes an open one.
+so switching folders never changes an open one: coming back, it has the same
+filter, pan, zoom and open card. If the graph changed meanwhile (a PR merged or
+opened), it is fitted to the screen again instead.
 
 Opening it again brings its tab forward. Esc does not close it. While its tab is
 hidden (another tab is shown in its group, or a group is maximized over it) the

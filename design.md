@@ -4362,9 +4362,17 @@ System Monitor, Cleanup, Usage, Scheduler and Containers stay full-area views ("
   8px on each side and moves them sideways just enough to sit 8px in from the edge. Review's narrow intent rail
   is `max-w-full`.
 - **Per-folder state.** One folder's tabs are mounted at a time, so a view's store serves whichever folder is on
-  screen: only its latest load writes (a late answer of the folder left behind is dropped), and Review keeps a
-  half-written review or bounce note in its store by folder and subject, so it comes back with the tab and is
-  dropped when that Review closes.
+  screen: only its latest load writes (a late answer of the folder left behind is dropped).
+- **A view comes back as it was.** A trip to another folder and back, or hiding the tab and showing it, changes
+  nothing a view shows: the board's filter text, kind chips, group, worktree scope and scroll (both axes) and a
+  half-written New card; the PR stack's filters, pan, zoom and open card; Review's line selection, folded files and
+  scroll. Each view keeps this in a small in-memory state per folder and view (`stores/view-memory.ts`), forgotten
+  when its tab closes; nothing is written to disk. What no longer exists falls back to the nearest valid place: a
+  shorter column or diff clamps its scroll, a PR graph that changed shape is fitted, a card that closed is not
+  reopened, and a diff whose head or base moved starts fresh, so a selection never lands on a wrong line.
+- **A half-written review is kept by what it reviews.** Review keeps a half-written review or bounce note by folder,
+  card or pull request, branch and base. A folder switch, a close, or a re-point and back shows it again, with no
+  question asked; sending it or Cancel drops it. A window reload loses it.
 - **Keys.** Esc no longer closes a view; a dialog, menu or filter inside it keeps its own Esc. A view's own shortcuts
   act only while the keyboard is inside it. The shell is the tab's focus region (F6, `pane.close`).
 - **Review closes its companion.** Closing the Review tab (its close button, `pane.close`, or a door that ends the

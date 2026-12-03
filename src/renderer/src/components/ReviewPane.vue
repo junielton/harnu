@@ -44,6 +44,7 @@ import { reviewDraftKey, useReviewStore } from '../stores/review'
 import { useReviewSelectionStore } from '../stores/review-selection'
 import { useRoadmapStore } from '../stores/roadmap'
 import { useSessionsStore } from '../stores/sessions'
+import { useViewMemoryStore } from '../stores/view-memory'
 import MarkdownRenderer from './MarkdownRenderer.vue'
 import ReviewSelectionBar from './ReviewSelectionBar.vue'
 import Button from './ui/Button.vue'
@@ -63,7 +64,7 @@ import {
 } from './review-format'
 import type { DiffFile, DiffHunk, DiffRow } from '../../../main/review-core'
 import { correctiveFromSnapshot, UNKNOWN_CORRECTIVE } from '../../../main/review-corrective'
-import { gutterKeyAction, stepRow, type RowPos } from '../lib/review-selection'
+import { gutterKeyAction, judgeSnapshot, stepRow, type RowPos } from '../lib/review-selection'
 import { keyNotFromTextEntry } from '../lib/takeover-esc'
 import type { CapturedSelection } from '../stores/review-selection'
 import {
@@ -837,30 +838,114 @@ async function onSubmitReview(): Promise<void> {
 // ── Drafts (tabs shell S-8) ────────────────────────────────────────────────
 
 /**
- * A folder switch unmounts this pane while its tab stays in the folder's layout, so a half-written review or bounce
- * note is kept in the store as it is typed, and read back when the tab is mounted again. Closing the Review drops it.
+ * A half-written review or bounce note belongs to what is reviewed: the folder, the card or pull request, the branch
+ * and its base. It is kept in the store as it is typed and put back whenever that same target is on screen again:
+ * after a folder switch, after the Review closed and opened again, after a re-point and back. Sending it or Cancel
+ * drops it. The key needs the loaded diff (branch and base), so nothing is written while it loads.
  */
-const draftKey = computed(() =>
-  reviewDraftKey(hostFolder.value, folderPath.value, cardSlug.value, prNumber.value)
+const draftKey = computed(() => {
+  const snap = store.snapshot
+  if (!snap || store.loading) return null
+  return reviewDraftKey(
+    folderPath.value,
+    cardSlug.value,
+    prNumber.value,
+    snap.head?.ref ?? snap.branch ?? '',
+    snap.base ?? ''
+  )
+})
+/** The draft the composer writes to; `null` while the target is changing, so a re-point's reset writes nothing. */
+let draftOwner: string | null = null
+watch(
+  draftKey,
+  (key) => {
+    draftOwner = null
+    if (!key) return
+    const saved = store.draftOf(key)
+    if (saved) {
+      composing.value = saved.composing
+      reviewBody.value = saved.reviewBody
+      bouncing.value = saved.bouncing
+      bounceNote.value = saved.bounceNote
+    }
+    draftOwner = key
+  },
+  { flush: 'sync', immediate: true }
 )
-const savedDraft = store.draftOf(draftKey.value)
-if (savedDraft) {
-  composing.value = savedDraft.composing
-  reviewBody.value = savedDraft.reviewBody
-  bouncing.value = savedDraft.bouncing
-  bounceNote.value = savedDraft.bounceNote
-}
 watch(
   [composing, reviewBody, bouncing, bounceNote],
-  ([c, body, b, note]) =>
-    store.keepDraft(draftKey.value, {
+  ([c, body, b, note]) => {
+    if (!draftOwner) return
+    store.keepDraft(draftOwner, {
       composing: c,
       reviewBody: body,
       bouncing: b,
       bounceNote: note
-    }),
+    })
+  },
   { flush: 'sync' }
 )
+
+// ── What Review showed (tabs shell S-8, AC-30) ─────────────────────────────
+
+/**
+ * A folder switch unmounts this pane while its tab stays, and another folder's Review uses the same stores. The
+ * folded files, the selected lines and the scroll are kept in the view memory as they change, for the diff they were
+ * set on (its folder, head and base), and put back when that same diff loads again. A diff that moved meanwhile starts
+ * fresh: nothing of the old one lands on a wrong line. Closing the tab forgets them.
+ */
+const viewMemory = useViewMemoryStore()
+const subjectOf = (snap: NonNullable<typeof store.snapshot>): string =>
+  `${snap.folder}\n${snap.head?.sha ?? ''}\n${snap.baseSha ?? ''}`
+/** What this pane comes back to, until its diff has loaded; `null` once put back or dropped. */
+let viewToRestore = viewMemory.recall(hostFolder.value, 'review')
+
+function keepView(): void {
+  const snap = store.snapshot
+  if (!snap || viewToRestore || store.loading) return
+  viewMemory.remember(hostFolder.value, 'review', {
+    subject: subjectOf(snap),
+    expanded: { ...store.expanded },
+    selection: selection.capture(),
+    scrollTop: body.value?.scrollTop ?? 0
+  })
+}
+const stopKeeping = watch([() => store.expanded, () => selection.live], keepView, {
+  flush: 'sync'
+})
+function onBodyScroll(): void {
+  keepView()
+}
+
+/** Put back what this pane showed, once its diff is on screen. */
+async function restoreView(): Promise<void> {
+  const view = viewToRestore
+  viewToRestore = null
+  const snap = store.snapshot
+  if (!view || !snap || view.subject !== subjectOf(snap)) return
+  // Only files this diff still has; the others keep the seed they got.
+  const paths = new Set(snap.files.map((f) => f.path))
+  store.expanded = {
+    ...store.expanded,
+    ...Object.fromEntries(Object.entries(view.expanded).filter(([path]) => paths.has(path)))
+  }
+  const saved = view.selection as CapturedSelection | null
+  const sel = saved?.sel
+  if (
+    sel &&
+    judgeSnapshot(
+      sel,
+      { baseSha: snap.baseSha, headSha: snap.head?.sha, paths },
+      store.isExpanded(sel.path)
+    ).keep
+  ) {
+    selection.restore(saved)
+  }
+  await nextTick()
+  // A diff that is shorter now clamps the scroll to its end: the nearest place that still exists.
+  if (body.value) body.value.scrollTop = view.scrollTop
+  keepView()
+}
 
 // ── Lifecycle ──────────────────────────────────────────────────────────────
 
@@ -869,6 +954,7 @@ async function boot(path: string, slug: string): Promise<void> {
   if (slug && roadmap.folderPath !== path) await roadmap.open(path)
   // No `fetch` here, deliberately: opening a view must not cost a network call.
   await store.load(path, { prNumber: prNumber.value, session: sessionEndState.value })
+  await restoreView()
 }
 
 onMounted(() => {
@@ -883,6 +969,10 @@ onMounted(() => {
 })
 
 watch([folderPath, cardSlug, prNumber], ([path, slug]) => {
+  // A re-point shows another subject: what the old one showed is not put back on it, and the composer it empties
+  // below is not written over the old target's draft.
+  viewToRestore = null
+  draftOwner = null
   selection.clear('context')
   cancelBounce()
   cancelReview()
@@ -895,6 +985,8 @@ onBeforeUnmount(() => {
   window.removeEventListener('mouseup', endDrag)
   window.removeEventListener('keydown', onDragKey, true)
   document.removeEventListener('keydown', onEscCapture, true)
+  // Kept as it was: the reset below must not be written over it.
+  stopKeeping()
   store.reset()
   selection.reset()
 })
@@ -912,6 +1004,7 @@ onBeforeUnmount(() => {
   <div
     ref="body"
     class="scrollable flex min-h-0 flex-1 flex-col gap-[14px] overflow-y-auto px-5 pb-7 [&>*:first-child]:mt-4"
+    @scroll="onBodyScroll"
   >
     <p v-if="store.loading" class="py-10 text-center text-[12.5px] text-text-3">
       {{ t('review.loading') }}

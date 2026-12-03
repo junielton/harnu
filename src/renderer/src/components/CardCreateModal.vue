@@ -6,6 +6,7 @@ import SegmentedControl from './ui/SegmentedControl.vue'
 import { KIND_FILTERS } from '../lib/board-filters'
 import { useRoadmapStore } from '../stores/roadmap'
 import { useUiStore } from '../stores/ui'
+import type { NewCardDraft } from '../stores/view-memory'
 import type { RoadmapWriteCode } from '../../../preload'
 
 /**
@@ -26,9 +27,16 @@ import type { RoadmapWriteCode } from '../../../preload'
  * longer clobbers work in progress.
  */
 
+const props = defineProps<{
+  /** What the operator had written before the dialog last went away (tabs shell S-8); `null` starts fresh. */
+  draft?: NewCardDraft | null
+}>()
+
 const emit = defineEmits<{
   close: []
   created: [slug: string]
+  /** What is written so far, as it is typed; `null` while nothing is. */
+  'update:draft': [draft: NewCardDraft | null]
 }>()
 
 const { t } = useI18n()
@@ -53,6 +61,15 @@ let templates: Record<string, string> = {}
 /** The kind the current `body` was last seeded for (`null` before templates load). */
 const seededFor = ref<string | null>(null)
 
+// A dialog opened again shows what was written in it (its board's view memory keeps it).
+if (props.draft) {
+  kind.value = props.draft.kind
+  complexity.value = props.draft.complexity
+  title.value = props.draft.title
+  body.value = props.draft.body
+  seededFor.value = props.draft.seededFor
+}
+
 /** Dirty once a title exists or the body no longer matches the last-seeded template. */
 const dirty = computed(
   () =>
@@ -72,6 +89,21 @@ watch(kind, (next) => {
     reseed(next)
   }
 })
+
+watch([kind, complexity, title, body, seededFor], () =>
+  emit(
+    'update:draft',
+    dirty.value
+      ? {
+          kind: kind.value,
+          complexity: complexity.value,
+          title: title.value,
+          body: body.value,
+          seededFor: seededFor.value
+        }
+      : null
+  )
+)
 
 function writeError(code: RoadmapWriteCode): string {
   return t(`roadmap.dispatch.error.${code}`)
@@ -125,7 +157,7 @@ function onKeydown(e: KeyboardEvent): void {
 onMounted(async () => {
   window.addEventListener('keydown', onKeydown, true)
   templates = await roadmap.cardTemplates()
-  reseed(kind.value)
+  if (!props.draft) reseed(kind.value)
   void nextTick(() => titleInputRef.value?.focus())
 })
 onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
