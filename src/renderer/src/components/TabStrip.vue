@@ -32,6 +32,7 @@ import { unseenAgentTabs } from '../lib/pane-tab-sync'
 import { PANE_GLYPH, paneTabText, type PaneGlyph } from '../lib/tab-view'
 import type { TabLayout } from '../lib/tab-layout'
 import { useSessionsStore, type Session } from '../stores/sessions'
+import { useKeybindingsStore } from '../stores/keybindings'
 import { dotFor, type Dot } from './session-dot'
 import { sessionTitle } from '../lib/session-label'
 import type { Tab, TabGroup } from '../lib/tab-layout'
@@ -88,6 +89,14 @@ const GLYPHS: Record<PaneGlyph, LucideIcon> = {
 }
 
 const browser = useBrowserStore()
+const keybindings = useKeybindingsStore()
+
+/** The close button's tooltip, with the shortcut that does the same: a pane's own close, or a session tab's. */
+function closeTitle(tab: TabView): string {
+  return tab.kind === 'session'
+    ? keybindings.withChord(t('tabs.close'), 'session.close')
+    : keybindings.withChord(t('tabs.close'), 'pane.close')
+}
 const helpers = useHelpersStore()
 
 function paneView(id: string, tab: Tab, on: boolean): TabView {
@@ -328,7 +337,7 @@ const splitTitle = computed(() => t('tabs.split'))
           type="button"
           class="grid size-4 shrink-0 place-items-center rounded-xs text-text-3 opacity-0 transition-opacity duration-(--dur-fast) ease-(--ease) group-hover/tab:opacity-100 hover:bg-border-2 hover:text-text focus-visible:opacity-100"
           :class="{ 'opacity-100': tab.on }"
-          :title="$t('tabs.close')"
+          :title="closeTitle(tab)"
           :aria-label="$t('tabs.closeNamed', { name: tab.title })"
           data-tab-close
           @mousedown.stop

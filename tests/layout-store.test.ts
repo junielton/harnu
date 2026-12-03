@@ -1,13 +1,12 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { setActivePinia, createPinia } from 'pinia'
-import { useLayoutStore, helperPanelVisible } from '../src/renderer/src/stores/layout'
+import { useLayoutStore } from '../src/renderer/src/stores/layout'
 
 /**
  * Layout collapse state (feat/layout-collapse — design.md §6 "Colapsar
- * sidebars"). Two persisted booleans (`sidebarCollapsed` / `helperCollapsed`)
- * on the layout store + the pure `helperPanelVisible` predicate that gates the
- * right panel. `localStorage` is stubbed with `vi.stubGlobal` (same harness as
+ * sidebars"). A persisted `sidebarCollapsed` boolean on the layout store; the right helper panel and its
+ * `helperCollapsed` flag went with the helper stack (tabs shell S-6: side panes are tabs). `localStorage` is stubbed with `vi.stubGlobal` (same harness as
  * `persisted.test.ts`); the store persists via a Vue `watch`, so writes need an
  * `await nextTick()` to flush.
  */
@@ -26,56 +25,33 @@ function makeLocalStorage(initial: Record<string, string> = {}): Storage {
   } as Storage
 }
 
-describe('helperPanelVisible', () => {
-  it('renders only when the worktree has panes AND is not collapsed', () => {
-    expect(helperPanelVisible(true, false)).toBe(true)
-  })
-
-  it('collapsed hides the panel EVEN WHEN panes exist', () => {
-    // The core rule of the feature: a manual collapse beats the auto-show.
-    expect(helperPanelVisible(true, true)).toBe(false)
-  })
-
-  it('no panes → hidden regardless of the collapse flag', () => {
-    expect(helperPanelVisible(false, false)).toBe(false)
-    expect(helperPanelVisible(false, true)).toBe(false)
-  })
-})
-
 describe('useLayoutStore collapse state', () => {
   beforeEach(() => {
     vi.stubGlobal('localStorage', makeLocalStorage())
     setActivePinia(createPinia())
   })
 
-  it('both collapse flags default to false (nothing hidden until asked)', () => {
+  it('the collapse flag defaults to false (nothing hidden until asked); no helper panel flag is left', () => {
     const s = useLayoutStore()
     expect(s.sidebarCollapsed).toBe(false)
-    expect(s.helperCollapsed).toBe(false)
+    expect('helperCollapsed' in s).toBe(false)
+    expect('toggleHelper' in s).toBe(false)
   })
 
-  it('toggleSidebar / toggleHelper flip the respective flags', () => {
+  it('toggleSidebar flips the flag', () => {
     const s = useLayoutStore()
     s.toggleSidebar()
     expect(s.sidebarCollapsed).toBe(true)
-    expect(s.helperCollapsed).toBe(false) // independent
     s.toggleSidebar()
     expect(s.sidebarCollapsed).toBe(false)
-
-    s.toggleHelper()
-    expect(s.helperCollapsed).toBe(true)
-    s.toggleHelper()
-    expect(s.helperCollapsed).toBe(false)
   })
 
-  it('setSidebarCollapsed / setHelperCollapsed set the flags explicitly', () => {
+  it('setSidebarCollapsed sets the flag explicitly', () => {
     const s = useLayoutStore()
     s.setSidebarCollapsed(true)
     expect(s.sidebarCollapsed).toBe(true)
-    s.setHelperCollapsed(true)
-    expect(s.helperCollapsed).toBe(true)
-    s.setHelperCollapsed(false) // idempotent set-false path (reveal-on-appear)
-    expect(s.helperCollapsed).toBe(false)
+    s.setSidebarCollapsed(false)
+    expect(s.sidebarCollapsed).toBe(false)
   })
 
   it('does NOT write the default on init (absent key stays absent)', () => {
@@ -92,10 +68,6 @@ describe('useLayoutStore collapse state', () => {
     s.toggleSidebar()
     await nextTick()
     expect(localStorage.getItem('om2tab.sidebarCollapsed')).toBe('false')
-
-    s.toggleHelper()
-    await nextTick()
-    expect(localStorage.getItem('om2tab.helperCollapsed')).toBe('true')
   })
 
   it('reads a persisted collapsed=true on init (survives a restart)', () => {
@@ -106,7 +78,6 @@ describe('useLayoutStore collapse state', () => {
     setActivePinia(createPinia())
     const s = useLayoutStore()
     expect(s.sidebarCollapsed).toBe(true)
-    expect(s.helperCollapsed).toBe(true)
   })
 
   it('a non-"true" persisted value deserializes to false (corruption-safe)', () => {

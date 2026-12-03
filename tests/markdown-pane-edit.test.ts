@@ -296,6 +296,9 @@ describe('MarkdownPane — unsaved-changes dialog on operator close', () => {
     return wrapper
   }
 
+  /** Tabs shell S-6: the pane's Close is its tab's close, which runs the pane's own close (`pane.close`). */
+  const closeFromTab = (paneId: string): boolean => closeRegion(paneId)
+
   beforeEach(() => resetFocusRegionsForTests())
   afterEach(() => {
     wrapper?.unmount()
@@ -307,7 +310,7 @@ describe('MarkdownPane — unsaved-changes dialog on operator close', () => {
     wrapper = mountPane()
     await settle()
     const remove = vi.spyOn(useHelpersStore(), 'removeHelper')
-    await wrapper.get('button[aria-label="Close helper"]').trigger('click')
+    closeFromTab('h-md')
     expect(dialog()).toBeNull()
     expect(remove).toHaveBeenCalledWith('/wt', 'h-md')
   })
@@ -315,7 +318,7 @@ describe('MarkdownPane — unsaved-changes dialog on operator close', () => {
   it('a dirty pane asks first, naming the file, and Cancel keeps the pane and its draft', async () => {
     const w = await dirtyPane()
     const remove = vi.spyOn(useHelpersStore(), 'removeHelper')
-    await w.get('button[aria-label="Close helper"]').trigger('click')
+    closeFromTab('h-md')
     await nextTick()
 
     expect(dialog()).not.toBeNull()
@@ -333,7 +336,7 @@ describe('MarkdownPane — unsaved-changes dialog on operator close', () => {
   it('Esc is Cancel', async () => {
     const w = await dirtyPane()
     const remove = vi.spyOn(useHelpersStore(), 'removeHelper')
-    await w.get('button[aria-label="Close helper"]').trigger('click')
+    closeFromTab('h-md')
     await nextTick()
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     await settle()
@@ -344,7 +347,7 @@ describe('MarkdownPane — unsaved-changes dialog on operator close', () => {
   it("Don't save drops the draft and closes the pane without writing", async () => {
     const w = await dirtyPane()
     const remove = vi.spyOn(useHelpersStore(), 'removeHelper')
-    await w.get('button[aria-label="Close helper"]').trigger('click')
+    closeFromTab('h-md')
     await nextTick()
 
     dialogButton("Don't save").click()
@@ -358,7 +361,7 @@ describe('MarkdownPane — unsaved-changes dialog on operator close', () => {
   it('Save writes the draft, then closes the pane', async () => {
     const w = await dirtyPane()
     const remove = vi.spyOn(useHelpersStore(), 'removeHelper')
-    await w.get('button[aria-label="Close helper"]').trigger('click')
+    closeFromTab('h-md')
     await nextTick()
 
     dialogButton('Save').click()
@@ -375,7 +378,7 @@ describe('MarkdownPane — unsaved-changes dialog on operator close', () => {
     const w = await dirtyPane()
     const remove = vi.spyOn(useHelpersStore(), 'removeHelper')
     const ui = useUiStore()
-    await w.get('button[aria-label="Close helper"]').trigger('click')
+    closeFromTab('h-md')
     await nextTick()
 
     dialogButton('Save').click()
@@ -398,7 +401,7 @@ describe('MarkdownPane — unsaved-changes dialog on operator close', () => {
     )
     const w = await dirtyPane()
     const remove = vi.spyOn(useHelpersStore(), 'removeHelper')
-    await w.get('button[aria-label="Close helper"]').trigger('click')
+    closeFromTab('h-md')
     await nextTick()
 
     dialogButton('Save').click()

@@ -149,7 +149,8 @@ describe('BUG-292 — the walk pane content is selectable', () => {
     const w = await mountWalk()
     const body = w.get('[data-test="walk-body"]').element
     expect(body.textContent).toContain('curl http://localhost:3000/notes?q=standup')
-    expect(body.contains(w.get('[data-test="walk-close"]').element)).toBe(false) // header controls stay chrome
+    // header controls stay chrome (the close went to the pane's tab in tabs shell S-6)
+    expect(body.contains(w.get('[data-test="walk-library-open"]').element)).toBe(false)
     expect(body.contains(w.get('[data-test="walk-progress"]').element)).toBe(false) // so does the progress bar
   })
 
