@@ -904,7 +904,10 @@ onBeforeUnmount(() => {
              discrepancy strip are the first thing a short window squeezes away
              — which would silently hide the evidence the pane exists to show. -->
       <section class="flex-none overflow-clip rounded border border-border bg-surface">
-        <div class="flex flex-wrap items-center gap-x-2.5 gap-y-2 px-3 py-2.5">
+        <div
+          class="flex flex-wrap items-center gap-x-2.5 gap-y-2 px-3 py-2.5"
+          data-view-toolbar="review-evidence"
+        >
           <span class="flex min-w-0 items-center gap-[7px] font-mono text-[12.5px] text-text">
             <GitBranch :size="13" class="text-text-3" />
             <span class="truncate">{{ evidence.branch }}</span>
