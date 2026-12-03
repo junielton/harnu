@@ -12,6 +12,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-03
 
+### Changed
+
+- Your first folders show sooner on launch. Harnu reads just the start of each recent transcript to list them, then finishes reading those transcripts right after, so the title and details of a recent session that is not open can update a moment after its row appears. Sessions that are running are read in full from the start, so their status is right from the first rows
+
 ### Fixed
 
 - Updates that arrive while the sidebar is still loading your folders are no longer lost. Worktrees listed by git (including ones with no session yet) and their repo groups now appear on launch instead of staying missing until the next change, and a session running outside Harnu shows its real status right away instead of looking idle. Sessions removed, renamed or updated, subagents, and folders added by an agent during that time are also applied once the list has loaded.
