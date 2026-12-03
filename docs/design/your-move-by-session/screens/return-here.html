@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Return here · Harnu</title>
+    <link rel="stylesheet" href="../tokens.css" />
+    <link rel="stylesheet" href="../mockup.css" />
+  </head>
+  <body
+    class="th-dark"
+    data-states="many-sessions hover-focus one-card-open many-cards-open card-in-session last-card-leaving two-sessions narrow-sidebar light"
+  >
+    <div class="stage" data-dsqa="return-here">
+      <div id="frame"></div>
+      <button type="button" class="replay" id="again" hidden>Show again</button>
+    </div>
+    <script src="../mockup.js"></script>
+    <script src="../panel.js"></script>
+    <script>
+      /* One state per frame of the approved review page. Every frame works: click a session,
+         answer a card, then move the pointer out of the panel. */
+      ;(() => {
+        const host = document.getElementById('frame')
+        const pick = (...i) => i.map((k) => SESSIONS[k])
+        const last = () =>
+          new Panel(host, {
+            sessions: pick(9, 10, 11, 12, 13, 14, 15, 16),
+            held: true,
+            setup: (p) => {
+              p.toggle('s10')
+              p.finish(p.ym.querySelector('[data-body]'), 'Sent: 1 year')
+            }
+          })
+        const STATES = {
+          'many-sessions': () => new Panel(host, { full: true }),
+          'hover-focus': () =>
+            new Panel(host, {
+              sessions: SESSIONS.slice(0, 6),
+              setup: (p) => {
+                const s = p.ym.querySelectorAll('.ses')
+                s[1].classList.add('is-hover')
+                s[2].classList.add('is-focus')
+              }
+            }),
+          'one-card-open': () =>
+            new Panel(host, { sessions: SESSIONS.slice(10), setup: (p) => p.toggle('s10') }),
+          'many-cards-open': () => new Panel(host, { setup: (p) => p.toggle('s0') }),
+          'card-in-session': () =>
+            new Panel(host, {
+              setup: (p) => {
+                p.toggle('s0')
+                p.toggle('s0c3')
+                p.ym.scrollTop = 150
+              }
+            }),
+          'last-card-leaving': () => {
+            last()
+            const again = document.getElementById('again')
+            again.hidden = false
+            again.onclick = last
+          },
+          'two-sessions': () => new Panel(host, { sessions: pick(6, 21) }),
+          'narrow-sidebar': () =>
+            new Panel(host, {
+              width: 260,
+              sessions: SESSIONS.slice(1),
+              setup: (p) => p.toggle('s2')
+            }),
+          light: () => {
+            document.body.className = 'th-light'
+            new Panel(host, {
+              theme: 'light',
+              sessions: SESSIONS.slice(6),
+              setup: (p) => p.toggle('s7')
+            })
+          }
+        }
+        STATES[document.documentElement.dataset.state]()
+        document.activeElement?.blur?.()
+        scrollTo(0, 0)
+      })()
+    </script>
+  </body>
+</html>
