@@ -5,6 +5,7 @@ import { holdPageFreeze } from '../lib/page-freeze'
 import { actionForChord, boundChordsFrom } from '../lib/browser-chords'
 import { startNativeOverlayWatcher } from '../lib/native-overlay'
 import { dispatchForwardedChord } from '../composables/useShortcuts'
+import { runPageChord } from '../lib/page-chord-keyboard'
 import { i18n } from '../i18n'
 import { useUiStore } from './ui'
 import { browserPayload, useHelpersStore } from './helpers'
@@ -120,7 +121,7 @@ export const useBrowserStore = defineStore('browser', () => {
     chordPaneId.value = paneId
     forwarding = paneId
     try {
-      dispatchForwardedChord(hit.id)
+      runPageChord(paneId, () => dispatchForwardedChord(hit.id))
     } finally {
       forwarding = null
     }
