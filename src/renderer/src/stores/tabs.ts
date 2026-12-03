@@ -198,9 +198,11 @@ export const useTabsStore = defineStore('tabs', () => {
 
   // Main dropped these folders' layouts from the file (they left Harnu; a shelved worktree keeps its layout and is
   // never sent): forget them, or the next change of one would write it back.
-  window.api?.onTabLayoutsRemoved?.((folders) => {
-    for (const folder of folders) forget(folder)
-  })
+  // `typeof window`: the sessions store reaches this store from `select()`, also where no window exists (node tests).
+  if (typeof window !== 'undefined')
+    window.api?.onTabLayoutsRemoved?.((folders) => {
+      for (const folder of folders) forget(folder)
+    })
 
   return {
     layouts,
