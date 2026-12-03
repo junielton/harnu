@@ -10,6 +10,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-02
+
+### Changed
+
+- A folder you had focused on stays focused while the sidebar fills in at launch: it shows as soon as it arrives, and the focus is only dropped when the scan ends without it, never after a scan that could not read your project folders.
+
 ## 2026-12-01
 
 ### Added
