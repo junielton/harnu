@@ -83,8 +83,11 @@ page after the thaw works. This result is recorded as an `amendment` row of the 
 Memory per session: `{ known: boolean, pendingSince: number | null, leftAt: number | null }`, plus the
 time the boot baseline ends.
 
-- **Baseline.** Until the sessions store has loaded (`foldersLoading` false) and `BOOT_SETTLE_MS` (10 s)
-  after that, every urgent session is recorded as known: it only colours the icon (AC-15).
+- **Baseline.** Until the sessions store has loaded (`foldersLoading` false) and on its first snapshot,
+  every urgent session no live input began after the start is recorded as known: it only colours the
+  icon (AC-15). Delta 1 replaced the first version's 10 s settle (`BOOT_SETTLE_MS`), which hid a real
+  stop in its first seconds: an episode carries `beganAt`, and one restored with its old age stays known
+  later too.
 - **New urgency.** After the baseline, a session that turns urgent and is not known becomes pending. If it
   is quiet it becomes known at once (the operator sees it). A pending session that stays urgent for
   `ARRIVAL_HOLD_MS` (1 s) and is still not quiet is announced: the panel opens (AC-14, within 2 s).
@@ -168,9 +171,10 @@ time the boot baseline ends.
 
 ## Risks
 
-- **Boot data trickles in.** Liveness and registry states arrive after the first model load; a session that
-  turns urgent from late data inside the 10 s settle is baselined, after it is announced. A slower machine
-  could leak a false opening after boot. The operator's rule (a false alarm beats a miss) accepts that.
+- **Boot data trickles in.** Liveness and registry states arrive after the first model load. A restored
+  request or registry entry keeps its old date and is baselined; a state with no date (a stuck verdict
+  reached after the load) is announced. A slower machine could leak a false opening after boot. The
+  operator's rule (a false alarm beats a miss) accepts that.
 - **Window focus while a page has the keyboard.** `quietIds` reads `windowFocused` from `window` focus and
   blur; if the renderer gets `blur` while a page in the same window has the focus, a visible session would
   count as not quiet and could open the panel. Observed in the e2e, reported if true (S-2's rule).

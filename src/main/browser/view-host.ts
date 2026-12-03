@@ -150,9 +150,6 @@ import { normalizeNetError } from './nav-wait'
 import type { BrowserReadHost } from './read-verbs'
 import type { LivePaneInfo, NavigateOutcome, NavigateTarget } from './verbs-core'
 
-/** How long a click on a frozen page's picture keeps asking for the page's keyboard at its thaw. */
-const FOCUS_ON_THAW_MS = 1_000
-
 /** `isFocused`, tolerant of a webContents stand-in that lacks it. */
 function isFocused(wc: WebContents): boolean {
   return typeof wc.isFocused === 'function' && wc.isFocused()
@@ -293,8 +290,12 @@ interface ViewEntry {
    * typed meanwhile are dropped; at the thaw the page gets it back if nothing else took it.
    */
   focusedAtFreeze: boolean
-  /** Until when a click on the frozen picture asks for the keyboard at the thaw (epoch ms; 0 = no ask). */
-  focusOnThawUntil: number
+  /**
+   * The operator clicked the frozen picture: the page gets the keyboard when it thaws, however late (another
+   * layer, a toast, can keep it frozen after the click closed the Fleet panel). Until then the app drops
+   * every key; a click anywhere else withdraws the ask.
+   */
+  focusOnThaw: boolean
   paintedWaiter: (() => void) | null
   /** Real clicks/keys: one popup per activation (`view-logic.ts`). */
   gestures: GestureGate
@@ -566,7 +567,7 @@ export class BrowserViewHost implements BrowserReadHost {
       frozen: false,
       gen: new FreezeGeneration(),
       focusedAtFreeze: false,
-      focusOnThawUntil: 0,
+      focusOnThaw: false,
       paintedWaiter: null,
       gestures: createGestureGate(() => this.deps.now()),
       lastRealKeyDownAt: null,
@@ -2281,13 +2282,25 @@ export class BrowserViewHost implements BrowserReadHost {
       if (mouse.type === 'mouseDown' && mouse.button === 'left')
         this.onAppMouseDown(mouse.x, mouse.y)
     })
+    // While a clicked page waits for its thaw, the keys typed belong to it: the app gets none.
+    win.webContents?.on?.('before-input-event', (event) => {
+      if (this.pageAwaitsKeyboard()) event.preventDefault()
+    })
+  }
+
+  /** A clicked page is still frozen and will take the keyboard at its thaw. */
+  private pageAwaitsKeyboard(): boolean {
+    for (const e of this.entries.values()) {
+      if (e.focusOnThaw && e.frozen && e.attached && !e.parked && !e.wc.isDestroyed()) return true
+    }
+    return false
   }
 
   /**
    * The operator pressed the mouse in the app at (`x`, `y`), window DIP. Over the still picture of a frozen
-   * page, and under no overlay, that page gets the keyboard when it thaws: the click closes the layer that
-   * covered it (the Fleet panel closes on it), and a key typed next belongs to the page. A click anywhere
-   * else withdraws every such ask.
+   * page, and under no overlay, that page gets the keyboard when it thaws, however late: the click closes
+   * the layer that covered it (the Fleet panel closes on it), and a key typed next belongs to the page. A
+   * click anywhere else withdraws every such ask: the operator put the focus somewhere else.
    */
   private onAppMouseDown(x: number, y: number): void {
     const zoom = this.zoomFactor() || 1
@@ -2296,7 +2309,6 @@ export class BrowserViewHost implements BrowserReadHost {
     const inside = (r: Rect): boolean =>
       px >= r.x && px < r.x + r.width && py >= r.y && py < r.y + r.height
     const underOverlay = this.overlays.some((o) => o === 'fullscreen' || inside(o))
-    const until = this.deps.now() + FOCUS_ON_THAW_MS
     for (const e of this.entries.values()) {
       const onPicture =
         !underOverlay &&
@@ -2305,7 +2317,7 @@ export class BrowserViewHost implements BrowserReadHost {
         !e.parked &&
         e.rectCss !== null &&
         inside(e.rectCss)
-      e.focusOnThawUntil = onPicture ? until : 0
+      e.focusOnThaw = onPicture
     }
   }
 
@@ -2379,9 +2391,9 @@ export class BrowserViewHost implements BrowserReadHost {
     if (!e.parked) this.send('browser:unfreeze', { paneId: e.paneId })
     // Tabs shell S-4: give the page its keyboard back when a click on its picture asked for it, or when it
     // held the keyboard at the freeze and nothing (the app, another page) took it since.
-    const asked = e.focusOnThawUntil > this.deps.now()
+    const asked = e.focusOnThaw
     const untouched = e.focusedAtFreeze && !this.anyFocused()
-    e.focusOnThawUntil = 0
+    e.focusOnThaw = false
     e.focusedAtFreeze = false
     if (shown && !e.parked && !e.wc.isDestroyed() && (asked || untouched)) e.wc.focus()
   }

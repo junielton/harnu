@@ -1,31 +1,32 @@
 /**
  * The Fleet panel opens by itself (tabs shell S-4, spec "The Fleet" → "Opens by itself", design.md §6
  * "Fleet panel"). When a session the operator cannot see starts to need input, fails or gets stuck, the
- * panel opens: knowing that something stopped matters more than anything else on screen (R-11).
+ * panel opens: knowing that something stopped matters more than anything else on screen (R-11). A
+ * session that stopped and opened nothing is worse than a false alarm, so every rule that keeps the panel
+ * closed rests on evidence, never on a clock.
  *
  * Two parts:
- *  - {@link stepArrival}, pure: what is urgent now, what the operator can see now, and the memory of the
- *    last step, in; the sessions to announce and the next memory, out.
+ *  - {@link stepArrival}, pure: what is urgent now (each with its episode), what the operator can see
+ *    now, and the memory of the last step, in; the sessions to announce and the next memory, out.
  *  - {@link startFleetArrival}, a thin wiring App.vue starts once: it watches the sessions store and opens
  *    the ui store's panel, marked as opened by itself.
  *
  * Urgent is read from the whole Fleet list, never from what the panel's filter shows. "Can see" is the
- * quiet set of S-2 (`lib/visible-sessions.ts`): shown, not covered, in a focused window.
+ * quiet set of S-2 (`lib/visible-sessions.ts`): shown, not covered, in a focused window. The episode of
+ * an urgency comes from the sessions store (`fleetUrgency`): its key changes only with a new request, a
+ * new failure or a new silence, and `beganAt` dates it when a live input began it.
  */
 import { watch } from 'vue'
 import { FLEET_URGENT_STATES, type FleetEntry } from './fleet-list'
-
-/** How long after the first load every urgent session only colours the icon (data still trickles in). */
-export const BOOT_SETTLE_MS = 10_000
 
 /** How long a new urgency must last before it opens the panel: a blip of a state opens nothing. */
 export const ARRIVAL_HOLD_MS = 1_000
 
 /**
- * How long a known urgency that stopped is still remembered. Back inside this window it is the same
- * episode and never opens the panel twice; after it, a return is a new arrival. 5 minutes, as in
- * `mission-cue.ts`: longer than the 3-minute stuck cycle of a session that prints a line now and then.
- * Seeing the session calm (visible in a focused window) ends the episode at once.
+ * How long a known urgency that stopped is still remembered. The same episode (same key: the same
+ * request, the same silence) coming back inside this window with nothing new never opens the panel
+ * twice. A new episode always opens it, whatever the time; seeing the session calm (visible in a focused
+ * window) forgets the old one at once.
  */
 export const FLAP_GRACE_MS = 5 * 60_000
 
@@ -36,11 +37,21 @@ export function urgentFleetIds(entries: readonly FleetEntry[]): Set<string> {
   return out
 }
 
+/** One urgent session's episode, as the sessions store derives it. */
+export interface FleetUrgency {
+  /** Changes only when a new urgency begins: a new request, a new failure, a new silence. */
+  key: string
+  /** When a live input began this episode (epoch ms); `null` when nothing live dates it. */
+  beganAt: number | null
+}
+
 /** What the arrival remembers about one session's urgency. */
 export interface ArrivalTrack {
+  /** The episode this track is about. */
+  key: string
   /**
-   * The operator knows about this urgency: it was urgent at startup, announced, or seen while it began.
-   * An unknown one is pending: it waits out {@link ARRIVAL_HOLD_MS}.
+   * The operator knows about this urgency: it was there before Harnu started, announced, or seen while it
+   * began. An unknown one is pending: it waits out {@link ARRIVAL_HOLD_MS}.
    */
   known: boolean
   /** When this urgency began. */
@@ -58,12 +69,17 @@ export function emptyArrivalMemory(): ArrivalMemory {
 }
 
 export interface ArrivalInput {
-  /** Urgent sessions now, unfiltered. */
-  urgent: ReadonlySet<string>
+  /** Urgent sessions now, unfiltered, each with its episode. */
+  urgent: ReadonlyMap<string, FleetUrgency>
   /** Sessions the operator can see now: visible in a focused window. */
   quiet: ReadonlySet<string>
   now: number
-  /** Startup: every urgent session is recorded as known and nothing is announced. */
+  /** When the arrival started: an episode a live input began before it is restored state. */
+  startedAt: number
+  /**
+   * The first load is still running, or this is its first snapshot: an urgency nothing live dated after
+   * the start is recorded as known. One a live input began after the start is judged like any other.
+   */
   baseline: boolean
 }
 
@@ -81,8 +97,10 @@ export function stepArrival(memory: ArrivalMemory, input: ArrivalInput): Arrival
   const sessions = new Map<string, ArrivalTrack>()
   const announced: string[] = []
   let wakeAt: number | null = null
-  for (const id of input.urgent) {
+  for (const [id, urgency] of input.urgent) {
     let prev = memory.sessions.get(id)
+    // Another episode (a new request, a new failure, a new silence) is a new urgency, whatever the time.
+    if (prev && prev.key !== urgency.key) prev = undefined
     // A known urgency that stopped longer ago than the grace is over: this one is new.
     if (prev?.leftAt != null && now - prev.leftAt >= FLAP_GRACE_MS) prev = undefined
     if (prev?.known) {
@@ -90,16 +108,18 @@ export function stepArrival(memory: ArrivalMemory, input: ArrivalInput): Arrival
       continue
     }
     const since = prev?.since ?? now
-    if (input.baseline || input.quiet.has(id)) {
-      sessions.set(id, { known: true, since, leftAt: null })
+    const live = urgency.beganAt !== null && urgency.beganAt >= input.startedAt
+    const restored = urgency.beganAt !== null && urgency.beganAt < input.startedAt
+    if ((input.baseline && !live) || restored || input.quiet.has(id)) {
+      sessions.set(id, { key: urgency.key, known: true, since, leftAt: null })
       continue
     }
     if (now - since >= ARRIVAL_HOLD_MS) {
       announced.push(id)
-      sessions.set(id, { known: true, since, leftAt: null })
+      sessions.set(id, { key: urgency.key, known: true, since, leftAt: null })
       continue
     }
-    sessions.set(id, { known: false, since, leftAt: null })
+    sessions.set(id, { key: urgency.key, known: false, since, leftAt: null })
     const due = since + ARRIVAL_HOLD_MS
     wakeAt = wakeAt === null ? due : Math.min(wakeAt, due)
   }
@@ -115,7 +135,7 @@ export function stepArrival(memory: ArrivalMemory, input: ArrivalInput): Arrival
 
 /** What the wiring reads of the sessions store. */
 export interface ArrivalSessions {
-  readonly fleetUrgentIds: ReadonlySet<string>
+  readonly fleetUrgency: ReadonlyMap<string, FleetUrgency>
   readonly quietIds: ReadonlySet<string>
   readonly foldersLoading: boolean
 }
@@ -126,12 +146,15 @@ export interface ArrivalPanel {
   readonly fleetPanelOpenedByArrival: boolean
   openFleetPanel(by?: 'operator' | 'arrival'): void
   closeFleetPanel(): void
+  /** The panel now says what these sessions' toasts said: withdraw those toasts. */
+  dismissSessionToasts(sessionIds: readonly string[]): void
 }
 
 /**
- * Watch the stores and open the panel for each arrival. The baseline lasts while the first load runs
- * and {@link BOOT_SETTLE_MS} after it. A panel that opened by itself closes when nothing urgent is left;
- * one the operator opened never closes by itself. Returns the stopper.
+ * Watch the stores and open the panel for each arrival. While the first load runs, and on its first
+ * snapshot, an urgency that no live input began after the start only colours the icon. A panel that
+ * opened by itself closes when nothing urgent is left; one the operator opened never closes by itself.
+ * Returns the stopper.
  */
 export function startFleetArrival(
   sessions: ArrivalSessions,
@@ -139,29 +162,34 @@ export function startFleetArrival(
   clock: () => number = Date.now
 ): () => void {
   let memory = emptyArrivalMemory()
-  let readyAt: number | null = null
+  const startedAt = clock()
+  let snapshotTaken = false
   let timer: ReturnType<typeof setTimeout> | null = null
   const run = (): void => {
     if (timer !== null) clearTimeout(timer)
     timer = null
     const now = clock()
-    if (readyAt === null && !sessions.foldersLoading) readyAt = now
-    const urgent = sessions.fleetUrgentIds
+    const baseline = !snapshotTaken
+    if (!sessions.foldersLoading) snapshotTaken = true
+    const urgent = sessions.fleetUrgency
     const step = stepArrival(memory, {
       urgent,
       quiet: sessions.quietIds,
       now,
-      baseline: readyAt === null || now - readyAt < BOOT_SETTLE_MS
+      startedAt,
+      baseline
     })
     memory = step.memory
-    if (step.announced.length > 0) panel.openFleetPanel('arrival')
-    else if (panel.fleetPanelOpen && panel.fleetPanelOpenedByArrival && urgent.size === 0) {
+    if (step.announced.length > 0) {
+      panel.openFleetPanel('arrival')
+      panel.dismissSessionToasts(step.announced)
+    } else if (panel.fleetPanelOpen && panel.fleetPanelOpenedByArrival && urgent.size === 0) {
       panel.closeFleetPanel()
     }
     if (step.wakeAt !== null) timer = setTimeout(run, Math.max(0, step.wakeAt - now))
   }
   const stop = watch(
-    () => [sessions.fleetUrgentIds, sessions.quietIds, sessions.foldersLoading],
+    () => [sessions.fleetUrgency, sessions.quietIds, sessions.foldersLoading],
     run,
     { immediate: true }
   )

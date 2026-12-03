@@ -299,19 +299,25 @@ test.describe('the Fleet opens by itself (tabs shell S-4)', () => {
     xdo('type', '--delay', '40', 'ab')
     await expect.poll(guestKeys).toBe('ab')
 
-    // A session nobody is looking at stops: the panel opens over the page, which freezes.
+    // A session nobody is looking at stops, through the same entry a hook event takes (it raises the
+    // "Needs your input" toast too): the panel opens over the page, which freezes.
     await watchTyping()
-    await setTask(AWAY[3], 'needs-input')
+    await call('sessions', 'applyTaskState', AWAY[3], 'needs-input')
     await expect(panel()).toBeVisible({ timeout: 2_000 })
     await expect(pane.getByTestId('browser-frozen')).toBeVisible()
+    // The freeze ends when the page's view hides, and with it the page's keyboard.
+    const guestFocused = (): Promise<boolean> =>
+      app.evaluate(({ webContents }) => {
+        const guest = webContents.getAllWebContents().find((wc) => wc.getURL().endsWith('/page'))
+        return guest ? guest.isFocused() : true
+      })
+    await expect.poll(guestFocused).toBe(false)
 
-    // Keys typed meanwhile reach nothing but the page: the app gets none.
+    // Keys typed while the page is a still picture reach nothing: not the page, not the app.
     xdo('type', '--delay', '40', 'cd')
     await page.waitForTimeout(500)
     expect(await page.evaluate(() => (window as unknown as Probe).__appKeys)).toBe('')
-    // A key the page took before its view hid (the freeze is asynchronous) reached the page, which is
-    // allowed; the rest are dropped while it is a still picture.
-    expect(await guestKeys()).toMatch(/^abc?d?$/)
+    expect(await guestKeys()).toBe('ab')
     await expect(panel()).toBeVisible()
 
     // A click on the covered page closes the panel and gives the page the keyboard back.
@@ -319,10 +325,9 @@ test.describe('the Fleet opens by itself (tabs shell S-4)', () => {
     xdo('click', '1')
     await expect(panel()).toHaveCount(0)
     await expect(pane.getByTestId('browser-frozen')).toHaveCount(0)
-    const typedBefore = await guestKeys()
-    await page.waitForTimeout(300)
+    await expect.poll(guestFocused).toBe(true)
     xdo('type', '--delay', '40', 'ef')
-    await expect.poll(guestKeys).toBe(`${typedBefore}ef`)
+    await expect.poll(guestKeys).toBe('abef')
     expect(await page.evaluate(() => (window as unknown as Probe).__appKeys)).toBe('')
   })
 })
