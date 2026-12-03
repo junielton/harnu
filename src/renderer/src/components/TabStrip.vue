@@ -132,7 +132,7 @@ const splitTitle = computed(() => t('tabs.split'))
         :key="tab.id"
         class="group/tab relative flex min-w-[96px] max-w-[240px] cursor-pointer items-center gap-1.5 self-stretch border-r border-border pl-2.5 pr-[5px]"
         :class="[
-          tab.on ? 'tab-on shrink-0 bg-bg text-text' : 'border-b text-text-3 hover:text-text',
+          tab.on ? 'tab-on shrink-0 bg-bg text-text' : 'text-text-3 hover:text-text',
           isShort(tab.title) ? 'shrink-0' : ''
         ]"
         role="tab"
