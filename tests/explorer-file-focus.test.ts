@@ -61,9 +61,7 @@ beforeEach(() => {
     })
   )
   HTMLElement.prototype.focus = function (this: HTMLElement, opts?: FocusOptions) {
-    for (let el: HTMLElement | null = this; el; el = el.parentElement) {
-      if (el.style.display === 'none' || el.hidden) return
-    }
+    if (this.closest('[hidden], [style*="display: none"]')) return
     nativeFocus.call(this, opts)
   }
 })
