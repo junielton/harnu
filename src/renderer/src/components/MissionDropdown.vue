@@ -35,6 +35,7 @@ import { computed, customRef, nextTick, onBeforeUnmount, ref, useSlots, watch, t
 import { useI18n } from 'vue-i18n'
 import { Flag, ListChecks } from 'lucide-vue-next'
 import { useFocusTrap } from '../composables/useFocusTrap'
+import { useKeyboardReturn } from '../composables/useKeyboardReturn'
 import {
   DROPDOWN_SHORT_WINDOW,
   placeMissionDropdown,
@@ -55,6 +56,7 @@ import {
 } from '../lib/mission-pane-view'
 import { SAMPLE_STATES, type SampleState } from '../lib/mission-sample'
 import { startWalk, walkEntryAvailable, type WalkSource } from '../lib/walk-entry'
+import { useBrowserStore } from '../stores/browser'
 import { useMissionsStore } from '../stores/missions'
 import { useSessionsStore } from '../stores/sessions'
 import { useUiStore } from '../stores/ui'
@@ -371,6 +373,22 @@ useFocusTrap({
 let returnFocusToPill = false
 /** What had the keyboard when the dropdown opened. */
 let opener: Element | null = null
+/**
+ * A browser page that had the keyboard when the dropdown opened gets it back on Esc (S-11 delta 1, item 6): the page
+ * its key was forwarded from, or the one a click on the pill took it from. Read as it opens (`sync`): the page a key
+ * came from is known only while that key is being handled.
+ */
+const keyboard = useKeyboardReturn()
+const browser = useBrowserStore()
+watch(
+  open,
+  (isOpen) => {
+    if (!isOpen) return
+    const from = browser.forwardingFrom()
+    keyboard.take(true, from ? { paneId: from } : null)
+  },
+  { flush: 'sync' }
+)
 
 watch(
   open,
@@ -418,8 +436,11 @@ function dialogOnTop(): boolean {
 function onKeydown(e: KeyboardEvent): void {
   if (e.key !== 'Escape' || e.defaultPrevented || !open.value) return
   if (dialogOnTop()) return
-  returnFocusToPill = !opener || opener === document.body || !opener.isConnected
+  // A page that had the keyboard gets it back; the pill would only take it from the page and move its group.
+  const toPage = !!keyboard.page()
+  returnFocusToPill = !toPage && (!opener || opener === document.body || !opener.isConnected)
   close()
+  keyboard.giveBack({ restore: false, inside: false, toPage: true })
 }
 
 function onClickOutside(e: MouseEvent): void {

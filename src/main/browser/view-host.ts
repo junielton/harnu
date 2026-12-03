@@ -159,6 +159,8 @@ function isFocused(wc: WebContents): boolean {
 const FREEZE_PAINT_TIMEOUT_MS = 150
 /** How long after a page lost the keyboard an app mouse-down still counts as the click that took it from the page. */
 const CLICK_TOOK_KEYBOARD_MS = 500
+/** How long after an app mouse-down a layer that opens may still ask which page that click took the keyboard from. */
+const CLICK_ANSWER_MS = 1_000
 /** How long after an agent input run a mouse-down in its page is still taken for the agent's (CDP events trail). */
 const AGENT_CLICK_TAIL_MS = 250
 /** Tabs shell S-11: how long a page waits for its new place after a tab drop before it comes back live anyway. */
@@ -354,7 +356,7 @@ export class BrowserViewHost implements BrowserReadHost {
    */
   private readonly entries = new Map<string, ViewEntry>()
   /** The page that held the keyboard when the mouse last went down in the app (S-10 delta 1), or `null`. */
-  private keyboardAtMouseDown: { paneId: string; tabId: string } | null = null
+  private keyboardAtMouseDown: { paneId: string; tabId: string; at: number } | null = null
   /**
    * The page that has, or last had, the keyboard, from its own focus and blur (S-11 delta 1, item 7): `lostAt` is when
    * it lost it, `null` while it holds it. Read at an app mouse-down, where `isFocused()` already says no: Chromium
@@ -1816,7 +1818,10 @@ export class BrowserViewHost implements BrowserReadHost {
    * it. A strip menu opened by that click asks, so its Esc can give the keyboard back to the page (tabs shell S-10).
    */
   keyboardAtLastClick(): { paneId: string; tabId: string } | null {
-    return this.keyboardAtMouseDown ? { ...this.keyboardAtMouseDown } : null
+    const k = this.keyboardAtMouseDown
+    // Asked as the layer opens, at the click; a later ask (a layer a key opened) must not reach back to an old click.
+    if (!k || this.deps.now() - k.at > CLICK_ANSWER_MS) return null
+    return { paneId: k.paneId, tabId: k.tabId }
   }
 
   /**
@@ -2404,7 +2409,8 @@ export class BrowserViewHost implements BrowserReadHost {
       if (mouse.type !== 'mouseDown') return
       // The page the click took the keyboard from: a menu it opens gives it back to that page (S-10). The page's own
       // blur came first, so it is the page that still holds the keyboard or lost it a moment ago.
-      this.keyboardAtMouseDown = this.pageThatHadKeyboard()
+      const had = this.pageThatHadKeyboard()
+      this.keyboardAtMouseDown = had ? { ...had, at: this.deps.now() } : null
       if (mouse.button === 'left') this.onAppMouseDown(mouse.x, mouse.y)
     })
     // While a clicked page waits for its thaw, the keys typed belong to it: the app gets none.
