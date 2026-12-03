@@ -16,6 +16,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - **A session's first look at project memory is now a small answer instead of the whole archive.** Asking for memory without naming a page used to return `hot.md`, the full `index.md` and a list of every page (235 KB on this repo's own memory, mostly the card catalog); it now returns the "where we left off" note, the cards in progress and ready to start, and counts, capped at 16 KB with a `truncated` flag that says when rows were left out. Every card and every session digest is still reachable: `page: 'cards'` and `page: 'sessions'` list them a page at a time, with a `limit`, a `status` filter for cards and a `cursor` to continue. The `index.md` Harnu regenerates is capped at 8 KB the same way: counts per folder, the cards in progress and ready, and a pointer to the card list. The memory benchmark's `memory_read` size now measures the new answer.
 
+### Fixed
+
+- **A secret in a session no longer costs it its digest.** When a token was pasted or printed in a session, project memory used to refuse the whole digest, so the session left no trace. Now the digest is written with each secret replaced by a marker such as `[redacted:github-token]`, in every quoted part (the title, the last message, the asked-and-answered pairs, the open questions, the recap, commit subjects and file paths) and in `hot.md`, before anything is shortened, so a cut can't leave a piece of a token behind. Harnu also recognizes more kinds of secrets: Anthropic, OpenAI project, GitHub fine-grained, GitLab, npm, PyPI and Stripe keys, a password inside a `scheme://user:password@host` URL, a `Bearer` value and a private key whose END line is missing. Invisible control characters and text-direction overrides are removed from quoted text. A note an agent writes with `memory_append` that holds a secret is still refused, never rewritten.
+
 ## 2026-12-01
 
 ### Added
