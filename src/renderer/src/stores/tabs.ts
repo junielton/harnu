@@ -25,7 +25,11 @@ export const useTabsStore = defineStore('tabs', () => {
     return layouts.value[folder] ?? createLayout()
   }
 
-  /** Read a folder's saved layout once, repaired. A change made while the read was in flight wins over it. */
+  /**
+   * Read a folder's saved layout once, repaired. A change made while the read was in flight wins over it. A read that
+   * fails rejects and leaves the folder not loaded, so no change can be saved over the stored layout and the next call
+   * reads again.
+   */
   function load(folder: string): Promise<TabLayout> {
     const known = layouts.value[folder]
     if (known) return Promise.resolve(known)
@@ -33,9 +37,8 @@ export const useTabsStore = defineStore('tabs', () => {
     if (!read) {
       read = window.api
         .tabLayoutsGet(folder)
-        .catch(() => null)
+        .finally(() => pending.delete(folder))
         .then((raw) => {
-          pending.delete(folder)
           if (!layouts.value[folder]) {
             layouts.value[folder] = raw == null ? createLayout() : repairLayout(raw)
           }
@@ -70,7 +73,13 @@ export const useTabsStore = defineStore('tabs', () => {
    * be read (nothing is marked then, so the next call tries again).
    */
   async function importHelperPanes(folder: string): Promise<boolean> {
-    if ((await load(folder)).importedHelpers) return false
+    let layout: TabLayout
+    try {
+      layout = await load(folder)
+    } catch {
+      return false
+    }
+    if (layout.importedHelpers) return false
     let state: unknown = null
     try {
       state = await window.api.helpersGet({ worktreePath: folder })
