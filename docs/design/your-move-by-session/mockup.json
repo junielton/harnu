@@ -1,0 +1,76 @@
+{
+  "status": "approved",
+  "approvedAt": "2026-12-02",
+  "project": "harnu",
+  "card": null,
+  "spec": "docs/specs/2026-12-02-your-move-by-session/spec.md",
+  "tokensFrom": "src/renderer/src/styles/themes.css on origin/rc/sidebar-redesign (default dark, Catppuccin Mocha, Light), copied into tokens.css",
+  "viewports": [1280],
+  "targets": [
+    "src/renderer/src/components/SidebarReturnZone.vue",
+    "src/renderer/src/components/SidebarDockSection.vue",
+    "src/renderer/src/components/YourMoveCard.vue",
+    "src/renderer/src/components/YourMoveSession.vue",
+    "src/renderer/src/lib/your-move-view.ts",
+    "src/renderer/src/stores/your-move.ts",
+    "src/renderer/src/components/YourMovePane.vue"
+  ],
+  "screens": [
+    {
+      "id": "return-here",
+      "title": "Return here, one row per session",
+      "status": "approved",
+      "approvedAt": "2026-12-02",
+      "states": [
+        "many-sessions",
+        "hover-focus",
+        "one-card-open",
+        "many-cards-open",
+        "card-in-session",
+        "last-card-leaving",
+        "two-sessions",
+        "narrow-sidebar",
+        "light"
+      ],
+      "targets": [
+        "src/renderer/src/components/SidebarReturnZone.vue",
+        "src/renderer/src/components/SidebarDockSection.vue",
+        "src/renderer/src/components/YourMoveCard.vue",
+        "src/renderer/src/components/YourMoveSession.vue",
+        "src/renderer/src/lib/your-move-view.ts",
+        "src/renderer/src/stores/your-move.ts"
+      ],
+      "notes": "Variation A with 79 invented cards in 27 sessions. many-sessions is the whole column at rest; hover-focus hovers row 2 and focuses row 3; one-card-open, many-cards-open (14 cards) and card-in-session open in place; last-card-leaving shows Sent: 1 year held in place; two-sessions keeps the fixed open height; narrow-sidebar (260px) and light are the size and theme checks."
+    },
+    {
+      "id": "settings-start-fresh",
+      "title": "Settings, Your move: Start fresh from now",
+      "status": "approved",
+      "approvedAt": "2026-12-02",
+      "states": ["rest", "confirm", "done", "confirm-light"],
+      "targets": ["src/renderer/src/components/YourMovePane.vue"],
+      "notes": "Start fresh from now sits in the row of Inspect selected session. rest states the number before the click, confirm repeats it on the button with Cancel in the first button's place, done reports what closed and what stays open, confirm-light is confirm in Light."
+    }
+  ],
+  "parts": [],
+  "flows": [
+    {
+      "id": "answer-a-card",
+      "title": "Answer the last card of a session",
+      "steps": [
+        { "screen": "return-here", "state": "many-sessions", "via": "A session row" },
+        { "screen": "return-here", "state": "one-card-open", "via": "A decision button" },
+        { "screen": "return-here", "state": "last-card-leaving" }
+      ]
+    },
+    {
+      "id": "start-fresh",
+      "title": "Start the queue fresh",
+      "steps": [
+        { "screen": "settings-start-fresh", "state": "rest", "via": "Start fresh from now" },
+        { "screen": "settings-start-fresh", "state": "confirm", "via": "Close 75 cards" },
+        { "screen": "settings-start-fresh", "state": "done" }
+      ]
+    }
+  ]
+}

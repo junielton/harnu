@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Settings, Start fresh from now · Harnu</title>
+    <link rel="stylesheet" href="../tokens.css" />
+    <link rel="stylesheet" href="../mockup.css" />
+  </head>
+  <body class="th-dark" data-states="rest confirm done confirm-light">
+    <div class="stage" data-dsqa="settings-start-fresh">
+      <div id="frame"></div>
+    </div>
+    <script src="../mockup.js"></script>
+    <script src="../panel.js"></script>
+    <script>
+      /* Settings, Your move, with Start fresh from now in the row of Inspect selected session.
+         The confirm is reached the way a click reaches it, so Cancel takes the first button's width. */
+      ;(() => {
+        const state = document.documentElement.dataset.state
+        const light = state === 'confirm-light'
+        if (light) document.body.className = 'th-light'
+        const s = new Settings(document.getElementById('frame'), light ? 'light' : undefined)
+        if (state !== 'rest') s.host.querySelector('[data-x=ask]').click()
+        if (state === 'done') s.host.querySelector('[data-x=yes]').click()
+        document.activeElement?.blur?.()
+        scrollTo(0, 0)
+      })()
+    </script>
+  </body>
+</html>

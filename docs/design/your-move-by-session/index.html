@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Return here by session</title>
+    <style>
+      :root {
+        --ix-bg: #f6f6f7;
+        --ix-fg: #1b1b1f;
+        --ix-muted: #6b6b76;
+        --ix-line: #dcdce2;
+        --ix-card: #fff;
+        --ix-accent: #2f5bea;
+        --ix-draft: #b7791f;
+        --ix-ok: #2f855a;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --ix-bg: #121216;
+          --ix-fg: #ececf1;
+          --ix-muted: #9a9aa6;
+          --ix-line: #2b2b33;
+          --ix-card: #1b1b21;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font:
+          15px/1.5 system-ui,
+          sans-serif;
+        color: var(--ix-fg);
+        background: var(--ix-bg);
+      }
+      header {
+        padding: 20px 24px;
+        border-bottom: 1px solid var(--ix-line);
+        display: flex;
+        gap: 16px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      header h1 {
+        font-size: 20px;
+        margin: 0;
+      }
+      .status {
+        font-size: 12px;
+        font-weight: 600;
+        padding: 3px 10px;
+        border-radius: 999px;
+        color: #fff;
+        background: var(--ix-draft);
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+      }
+      .status[data-status='approved'] {
+        background: var(--ix-ok);
+      }
+      nav.toc {
+        font-size: 13px;
+        color: var(--ix-muted);
+        display: flex;
+        gap: 14px;
+        flex-wrap: wrap;
+        margin-left: auto;
+      }
+      nav.toc a {
+        color: inherit;
+      }
+      main {
+        max-width: 1400px;
+        margin: 0 auto;
+        padding: 24px;
+      }
+      section {
+        margin-bottom: 48px;
+      }
+      section > h2 {
+        font-size: 17px;
+        margin: 0 0 12px;
+      }
+      .prose {
+        max-width: 72ch;
+        color: var(--ix-fg);
+      }
+      .prose p {
+        margin: 0 0 10px;
+      }
+      /* one card per screen */
+      .screen {
+        background: var(--ix-card);
+        border: 1px solid var(--ix-line);
+        border-radius: 10px;
+        padding: 16px;
+        margin-bottom: 24px;
+      }
+      .screen .bar {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        flex-wrap: wrap;
+        margin-bottom: 12px;
+      }
+      .screen h3 {
+        margin: 0;
+        font-size: 15px;
+      }
+      .screen h3 code {
+        font-size: 12px;
+        color: var(--ix-muted);
+        font-weight: 400;
+        margin-left: 8px;
+      }
+      .screen .notes {
+        font-size: 13px;
+        color: var(--ix-muted);
+        margin: 0 0 12px;
+        max-width: 80ch;
+      }
+      .chips {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      .chips button {
+        font: inherit;
+        font-size: 12px;
+        padding: 3px 10px;
+        border-radius: 999px;
+        border: 1px solid var(--ix-line);
+        background: transparent;
+        color: var(--ix-fg);
+        cursor: pointer;
+      }
+      .chips button[aria-pressed='true'] {
+        background: var(--ix-accent);
+        border-color: var(--ix-accent);
+        color: #fff;
+      }
+      .open {
+        margin-left: auto;
+        font-size: 13px;
+      }
+      .viewport {
+        overflow: hidden;
+        border: 1px solid var(--ix-line);
+        border-radius: 6px;
+        background: #fff;
+      }
+      .viewport iframe {
+        display: block;
+        border: 0;
+        transform-origin: top left;
+      }
+      .screen .approval {
+        font-size: 12px;
+        margin-top: 8px;
+        color: var(--ix-muted);
+      }
+      /* flows */
+      .flow {
+        background: var(--ix-card);
+        border: 1px solid var(--ix-line);
+        border-radius: 10px;
+        padding: 16px;
+        margin-bottom: 16px;
+      }
+      .flow ol {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        align-items: center;
+        padding: 0;
+        margin: 8px 0 0;
+        list-style: none;
+        counter-reset: step;
+      }
+      .flow li {
+        counter-increment: step;
+        font-size: 13px;
+      }
+      .flow li::before {
+        content: counter(step) '. ';
+        color: var(--ix-muted);
+      }
+      .flow li + li::before {
+        content: '→ ' counter(step) '. ';
+      }
+      .flow li small {
+        color: var(--ix-muted);
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Return here by session</h1>
+      <span class="status" data-status="approved">Approved</span>
+      <nav class="toc">
+        <a href="#context">Context</a><a href="#screens">Screens</a><a href="#flows">Flows</a
+        ><a href="decisions.md">Decisions</a>
+      </nav>
+    </header>
+    <main>
+      <section id="context">
+        <h2>Context and decisions</h2>
+        <div class="prose">
+          <p>
+            Return here in mode Live shows one row per session: the ask that has waited longest,
+            with its age and the number of cards. One click opens that ask with its buttons; the
+            session's other cards are rows below it and open in place. Nothing moves under the
+            pointer, and an answered card keeps its height until the pointer and focus leave.
+          </p>
+          <p>
+            Settings, Your move gains Start fresh from now, which closes every card filed before
+            that moment except mission and approval cards. Spec:
+            <code>docs/specs/2026-12-02-your-move-by-session/spec.md</code>. Invented data: 79 cards
+            in 27 sessions.
+          </p>
+        </div>
+      </section>
+      <section id="screens">
+        <h2>Screens</h2>
+        <article
+          class="screen"
+          data-screen="return-here"
+          data-states="many-sessions hover-focus one-card-open many-cards-open card-in-session last-card-leaving two-sessions narrow-sidebar light"
+        >
+          <div class="bar">
+            <h3>Return here, one row per session <code>return-here</code></h3>
+            <div class="chips" data-role="viewports"></div>
+            <div class="chips" data-role="states"></div>
+            <a class="open" href="screens/return-here.html" target="_blank">Open screen ↗</a>
+          </div>
+          <p class="notes">
+            Variation A. many-sessions is the whole column at rest; hover-focus hovers row 2 and
+            focuses row 3; one-card-open, many-cards-open (14 cards) and card-in-session open in
+            place; last-card-leaving holds Sent: 1 year in place; two-sessions keeps the fixed open
+            height; narrow-sidebar (260px) and light are the size and theme checks.
+          </p>
+          <div class="viewport"><iframe loading="lazy" title="Return here"></iframe></div>
+          <p class="approval">Approved <time datetime="2026-12-02">2026-12-02</time></p>
+        </article>
+        <article
+          class="screen"
+          data-screen="settings-start-fresh"
+          data-states="rest confirm done confirm-light"
+        >
+          <div class="bar">
+            <h3>Settings, Your move: Start fresh from now <code>settings-start-fresh</code></h3>
+            <div class="chips" data-role="viewports"></div>
+            <div class="chips" data-role="states"></div>
+            <a class="open" href="screens/settings-start-fresh.html" target="_blank"
+              >Open screen ↗</a
+            >
+          </div>
+          <p class="notes">
+            The number is on screen before the click and again on the button that closes the cards.
+            Cancel takes the first button's place and width, so a double click closes nothing. Esc
+            cancels only the confirm.
+          </p>
+          <div class="viewport"><iframe loading="lazy" title="Settings, Your move"></iframe></div>
+          <p class="approval">Approved <time datetime="2026-12-02">2026-12-02</time></p>
+        </article>
+      </section>
+      <section id="flows">
+        <h2>Flows</h2>
+        <article class="flow" data-flow="answer-a-card">
+          <h3>
+            Answer the last card of a session
+            <a href="screens/return-here.html?state=many-sessions" target="_blank">Run flow ↗</a>
+          </h3>
+          <ol>
+            <li>
+              <a href="screens/return-here.html?state=many-sessions" target="_blank">Return here</a>
+              <small>via A session row</small>
+            </li>
+            <li>
+              <a href="screens/return-here.html?state=one-card-open" target="_blank">Card open</a>
+              <small>via A decision button</small>
+            </li>
+            <li>
+              <a href="screens/return-here.html?state=last-card-leaving" target="_blank"
+                >Card answered</a
+              >
+            </li>
+          </ol>
+        </article>
+        <article class="flow" data-flow="start-fresh">
+          <h3>
+            Start the queue fresh
+            <a href="screens/settings-start-fresh.html?state=rest" target="_blank">Run flow ↗</a>
+          </h3>
+          <ol>
+            <li>
+              <a href="screens/settings-start-fresh.html?state=rest" target="_blank">Settings</a>
+              <small>via Start fresh from now</small>
+            </li>
+            <li>
+              <a href="screens/settings-start-fresh.html?state=confirm" target="_blank">Confirm</a>
+              <small>via Close 75 cards</small>
+            </li>
+            <li>
+              <a href="screens/settings-start-fresh.html?state=done" target="_blank">Done</a>
+            </li>
+          </ol>
+        </article>
+      </section>
+    </main>
+    <script>
+      /* index runtime: sizes each frame to the chosen viewport, swaps ?state=, listens for
+   mockup:size from the screens. Do not add behaviour here; screens own their behaviour. */
+      ;(() => {
+        const VIEWPORTS = [1280] // MUST mirror mockup.json "viewports"
+        const frames = new Map() // iframe -> {w, h}
+        const fit = (card) => {
+          const vp = card.querySelector('.viewport'),
+            ifr = vp.querySelector('iframe'),
+            f = frames.get(ifr)
+          const s = Math.min(1, vp.parentElement.clientWidth / f.w)
+          ifr.style.width = f.w + 'px'
+          ifr.style.height = f.h + 'px'
+          ifr.style.transform = `scale(${s})`
+          vp.style.height = Math.ceil(f.h * s) + 'px'
+          vp.style.width = Math.ceil(f.w * s) + 'px'
+        }
+        const load = (card) => {
+          const ifr = card.querySelector('iframe')
+          const state =
+            card.querySelector('[data-role="states"] [aria-pressed="true"]')?.dataset.state ||
+            card.dataset.states.split(/\s+/)[0]
+          ifr.src = `screens/${card.dataset.screen}.html?state=${encodeURIComponent(state)}`
+        }
+        document.querySelectorAll('.screen').forEach((card) => {
+          const ifr = card.querySelector('iframe')
+          frames.set(ifr, { w: VIEWPORTS[0], h: 600 })
+          const vps = card.querySelector('[data-role="viewports"]')
+          VIEWPORTS.forEach((w, i) => {
+            const b = document.createElement('button')
+            b.textContent = w + 'px'
+            b.dataset.w = w
+            b.setAttribute('aria-pressed', String(i === 0))
+            b.onclick = () => {
+              vps
+                .querySelectorAll('button')
+                .forEach((x) => x.setAttribute('aria-pressed', String(x === b)))
+              frames.get(ifr).w = w
+              fit(card)
+            }
+            vps.append(b)
+          })
+          const sts = card.querySelector('[data-role="states"]')
+          card.dataset.states
+            .split(/\s+/)
+            .filter(Boolean)
+            .forEach((st, i) => {
+              const b = document.createElement('button')
+              b.textContent = st
+              b.dataset.state = st
+              b.setAttribute('aria-pressed', String(i === 0))
+              b.onclick = () => {
+                sts
+                  .querySelectorAll('button')
+                  .forEach((x) => x.setAttribute('aria-pressed', String(x === b)))
+                load(card)
+              }
+              sts.append(b)
+            })
+          new IntersectionObserver(
+            (es, io) =>
+              es.forEach((e) => {
+                if (e.isIntersecting) {
+                  io.disconnect()
+                  load(card)
+                }
+              }),
+            { rootMargin: '600px' }
+          ).observe(card)
+          fit(card)
+        })
+        addEventListener('message', (e) => {
+          const m = e.data
+          if (!m || m.type !== 'mockup:size') return
+          for (const [ifr, f] of frames)
+            if (ifr.contentWindow === e.source) {
+              f.h = Math.max(320, m.height)
+              fit(ifr.closest('.screen'))
+            }
+        })
+        addEventListener('resize', () => document.querySelectorAll('.screen').forEach(fit))
+      })()
+    </script>
+  </body>
+</html>
