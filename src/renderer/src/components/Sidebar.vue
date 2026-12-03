@@ -18,6 +18,7 @@ import {
   ChevronsDownUp,
   ChevronsUpDown,
   EyeOff,
+  PanelLeftClose,
   Plus,
   RefreshCw,
   Search,
@@ -268,6 +269,18 @@ const { dragOver, onDragOver, onDragLeave, onDrop } = useFolderDrop()
           macWindowControlsInset ? { paddingLeft: `${12 + macWindowControlsInset}px` } : undefined
         "
       >
+        <!-- Hide the sidebar (tabs shell S-10, the Topbar's sidebar toggle). The start of the top-left tab strip
+             shows it back. -->
+        <button
+          type="button"
+          data-sidebar-hide
+          class="mr-auto flex size-[26px] shrink-0 items-center justify-center rounded text-text-4 transition hover:bg-surface hover:text-text"
+          :title="keybindings.withChord($t('sidebar.hide'), 'view.toggleSidebar')"
+          :aria-label="$t('sidebar.hide')"
+          @click="layout.toggleSidebar()"
+        >
+          <PanelLeftClose :size="14" :stroke-width="1.7" />
+        </button>
         <template v-if="!sessions.filterActive">
           <template v-if="sessions.folders.length > 0">
             <button

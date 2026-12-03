@@ -1,0 +1,219 @@
+<script setup lang="ts">
+/**
+ * One menu of a tab strip (tabs shell S-10, design.md §6 "Tab strip menus", mockup parts `menu-new` and `menu-views`):
+ * `+` makes new things, the dots hold the views of the folder. A 22px trigger and a `role="menu"` list teleported to
+ * `<body>`, placed under the trigger and held inside the window (`lib/strip-menus.ts`). The trigger never takes the
+ * focus on a click, so the keyboard stays where the operator was typing; a menu walked with the keyboard gives it back
+ * where it was when it closes. A browser page under the list freezes instead of painting over it.
+ */
+import { computed, nextTick, onBeforeUnmount, ref, useId, watch, type Component } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { onClickOutside } from '@vueuse/core'
+import { useNativeOverlay } from '../composables/useNativeOverlay'
+import { useKeybindingsStore } from '../stores/keybindings'
+import {
+  placeStripMenu,
+  stripMenuItems,
+  STRIP_MENU_CHORD,
+  STRIP_MENU_LABEL,
+  type StripMenuItemId,
+  type StripMenuKind
+} from '../lib/strip-menus'
+
+export interface StripMenuRow {
+  id: StripMenuItemId
+  icon: Component
+}
+
+const props = defineProps<{
+  kind: StripMenuKind
+  /** The trigger's tooltip and the menu's accessible name. */
+  label: string
+  /** The trigger's glyph. */
+  icon: Component
+  /** The glyph of each row. */
+  icons: Record<string, Component>
+}>()
+const emit = defineEmits<{ select: [id: StripMenuItemId, shift: boolean] }>()
+
+const { t } = useI18n()
+const keybindings = useKeybindingsStore()
+
+const triggerRef = ref<HTMLButtonElement | null>(null)
+const menuRef = ref<HTMLElement | null>(null)
+const itemRefs = ref<Array<HTMLElement | null>>([])
+const open = ref(false)
+const focusedIndex = ref(0)
+const place = ref<{ top: number; left: number } | null>(null)
+/** The element that had the keyboard before the menu opened: it gets it back when the menu closes. */
+let returnTo: HTMLElement | null = null
+
+useNativeOverlay(`strip-menu-${props.kind}-${useId()}`, menuRef)
+onClickOutside(menuRef, () => close(false), { ignore: [triggerRef] })
+
+const rows = computed(() =>
+  stripMenuItems(props.kind).map((id) => {
+    const chord = STRIP_MENU_CHORD[id]
+    return {
+      id,
+      label: t(STRIP_MENU_LABEL[id]),
+      hint: chord ? keybindings.chordLabel(chord) : '',
+      icon: props.icons[id]
+    }
+  })
+)
+
+function measure(): void {
+  const trigger = triggerRef.value?.getBoundingClientRect()
+  const menu = menuRef.value?.getBoundingClientRect()
+  if (!trigger) return
+  place.value = placeStripMenu({
+    trigger,
+    menu: { width: menu?.width ?? 200, height: menu?.height ?? 0 },
+    viewport: { width: window.innerWidth, height: window.innerHeight },
+    align: props.kind === 'new' ? 'start' : 'end'
+  })
+}
+
+async function openMenu(focusFirst: boolean): Promise<void> {
+  const active = document.activeElement
+  returnTo = active instanceof HTMLElement && active !== document.body ? active : null
+  open.value = true
+  focusedIndex.value = 0
+  await nextTick()
+  measure()
+  if (focusFirst) itemRefs.value[0]?.focus()
+}
+
+/** Close; the keyboard goes back where it was when the menu took it (never when it stayed outside the menu). */
+function close(restore: boolean): void {
+  if (!open.value) return
+  const inside = !!menuRef.value?.contains(document.activeElement)
+  open.value = false
+  if ((restore || inside) && returnTo?.isConnected) returnTo.focus({ preventScroll: true })
+  returnTo = null
+}
+
+function select(index: number, shift: boolean): void {
+  const row = rows.value[index]
+  if (!row) return
+  close(true)
+  emit('select', row.id, shift)
+}
+
+function move(step: 1 | -1): void {
+  const n = rows.value.length
+  focusedIndex.value = (focusedIndex.value + step + n) % n
+  itemRefs.value[focusedIndex.value]?.focus()
+}
+
+function onTriggerKey(e: KeyboardEvent): void {
+  if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
+    e.preventDefault()
+    e.stopPropagation()
+    if (open.value) close(true)
+    else void openMenu(true)
+  }
+}
+
+function onMenuKey(e: KeyboardEvent): void {
+  const consume = (): void => {
+    e.preventDefault()
+    e.stopPropagation()
+  }
+  switch (e.key) {
+    case 'ArrowDown':
+      consume()
+      move(1)
+      break
+    case 'ArrowUp':
+      consume()
+      move(-1)
+      break
+    case 'Home':
+      consume()
+      focusedIndex.value = 0
+      itemRefs.value[0]?.focus()
+      break
+    case 'End':
+      consume()
+      focusedIndex.value = rows.value.length - 1
+      itemRefs.value[focusedIndex.value]?.focus()
+      break
+    case 'Enter':
+    case ' ':
+      consume()
+      select(focusedIndex.value, e.shiftKey)
+      break
+    case 'Escape':
+      consume()
+      close(true)
+      break
+    case 'Tab':
+      close(true)
+      break
+  }
+}
+
+function onResize(): void {
+  if (open.value) measure()
+}
+watch(open, (isOpen) => {
+  if (isOpen) window.addEventListener('resize', onResize)
+  else window.removeEventListener('resize', onResize)
+})
+onBeforeUnmount(() => window.removeEventListener('resize', onResize))
+</script>
+
+<template>
+  <button
+    ref="triggerRef"
+    type="button"
+    class="grid size-[22px] shrink-0 place-items-center rounded-sm transition-colors duration-(--dur-fast) ease-(--ease)"
+    :class="open ? 'bg-surface-2 text-text' : 'text-text-3 hover:bg-surface-2 hover:text-text'"
+    :title="label"
+    :aria-label="label"
+    aria-haspopup="menu"
+    :aria-expanded="open"
+    :data-strip-menu-trigger="kind"
+    @mousedown.prevent
+    @click="open ? close(false) : openMenu(false)"
+    @keydown="onTriggerKey"
+  >
+    <component :is="icon" :size="13" :stroke-width="1.75" />
+  </button>
+  <Teleport to="body">
+    <div
+      v-if="open"
+      ref="menuRef"
+      role="menu"
+      :aria-label="label"
+      class="anim-fade-in-scale fixed z-50 flex min-w-[200px] flex-col rounded border border-border-2 bg-surface p-1 text-text-2 shadow-pop"
+      :style="place ? { top: `${place.top}px`, left: `${place.left}px` } : { visibility: 'hidden' }"
+      :data-strip-menu="kind"
+      @keydown="onMenuKey"
+    >
+      <button
+        v-for="(row, i) in rows"
+        :key="row.id"
+        :ref="(el) => (itemRefs[i] = el as HTMLElement | null)"
+        type="button"
+        role="menuitem"
+        :tabindex="i === focusedIndex ? 0 : -1"
+        class="group/mi flex h-[26px] w-full items-center gap-2 whitespace-nowrap rounded-sm px-2 text-left text-[12px] text-text-2 outline-none hover:bg-surface-2 hover:text-text focus-visible:bg-surface-2 focus-visible:text-text"
+        :data-menu-item="row.id"
+        @focus="focusedIndex = i"
+        @click="select(i, $event.shiftKey)"
+      >
+        <component
+          :is="row.icon"
+          :size="13"
+          :stroke-width="1.6"
+          class="shrink-0 text-text-3 group-hover/mi:text-text"
+        />
+        <span class="min-w-0 flex-1 truncate">{{ row.label }}</span>
+        <span v-if="row.hint" class="ml-3 shrink-0 text-eyebrow text-text-4">{{ row.hint }}</span>
+      </button>
+    </div>
+  </Teleport>
+</template>

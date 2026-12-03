@@ -83,3 +83,20 @@ export function clampDividerRatio(
     lo > hi ? firstMinPx / (firstMinPx + secondMinPx) : Math.min(hi, Math.max(lo, ratio))
   return Math.min(MAX_RATIO, Math.max(MIN_RATIO, clamped))
 }
+
+/**
+ * The groups whose strip runs along the top edge of the layout (tabs shell S-10, spec "Where the Topbar goes": "the
+ * empty part of the top strips" drags the window): both sides of a side-by-side split, the upper side of a split
+ * below. In tree order.
+ */
+export function topGroupIds(node: LayoutNode): string[] {
+  if (node.type === 'group') return [node.groupId]
+  return node.direction === 'row'
+    ? [...topGroupIds(node.first), ...topGroupIds(node.second)]
+    : topGroupIds(node.first)
+}
+
+/** The group in the top-left corner of the layout: its strip starts with the button that shows a hidden sidebar. */
+export function cornerGroupId(node: LayoutNode): string {
+  return node.type === 'group' ? node.groupId : cornerGroupId(node.first)
+}

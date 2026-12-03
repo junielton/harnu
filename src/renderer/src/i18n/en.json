@@ -129,29 +129,6 @@
       "tabCount": "{n} tab open here | {n} tabs open here"
     }
   },
-  "topbar": {
-    "noSelection": "No session selected",
-    "newSessionHere": "New session in this folder",
-    "terminal": "Terminal",
-    "split": "Split horizontal",
-    "browser": "Browser",
-    "moreActions": "More actions",
-    "openFolder": "Open folder",
-    "openInEditor": "Open in {editor}",
-    "editorGeneric": "editor",
-    "openInEditorFailed": "Couldn't open {editor}",
-    "openInEditorNotFound": "`{command}` not found on PATH. Check Settings → General → Editor.",
-    "openInEditorVSCodeHint": "Couldn't launch the VS Code CLI (`code`). In VS Code, open the Command Palette and run \"Shell Command: Install 'code' command in PATH\", then try again.",
-    "openInEditorBadCommand": "The custom editor command is empty or malformed. Check Settings → General → Editor.",
-    "openExplorer": "Browse files",
-    "notes": "New note for today",
-    "notesAll": "Right-click: all notes…",
-    "githubPulls": "Pull requests on GitHub",
-    "roadmapBoard": "Roadmap board",
-    "prStack": "PR Stack",
-    "review": "Review this branch",
-    "walks": "Walks"
-  },
   "tabs": {
     "list": "Tabs of this group",
     "close": "Close tab",
@@ -171,7 +148,24 @@
       "walk": "Walk",
       "walks": "Walks",
       "agentNew": "Opened by an agent, not seen yet"
-    }
+    },
+    "newMenu": {
+      "label": "New tab",
+      "newSession": "New session",
+      "terminal": "Terminal",
+      "browser": "Browser",
+      "file": "File…"
+    },
+    "viewsMenu": {
+      "label": "Views of this folder",
+      "roadmap": "Roadmap board",
+      "prStack": "PR stack",
+      "review": "Review this branch",
+      "walks": "Walks",
+      "explorer": "Explorer",
+      "todayNote": "Today's note"
+    },
+    "terminal": "Terminal"
   },
   "helperStack": {
     "paneLabel": "Helper pane"
@@ -808,7 +802,10 @@
     "blockAgent": "Block agent control",
     "unblockAgent": "Unblock agent control",
     "prStack": "PR Stack",
-    "walks": "Walks"
+    "walks": "Walks",
+    "openInEditor": "Open in {editor}",
+    "openFolder": "Open folder",
+    "githubPulls": "Pull requests on GitHub"
   },
   "memoryLocation": {
     "intro": "Choose where Harnu stores your project memory — inside each repo, or in one central place outside it (a Google Drive folder, an Obsidian vault, an external disk). Overrides live only in Harnu's config, never in your repos.",
@@ -5872,5 +5869,13 @@
       "failed": "The walk could not be exported."
     },
     "rerunFailed": "The walk could not be re-run."
+  },
+  "editorLaunch": {
+    "label": "Open in {editor}",
+    "generic": "editor",
+    "failed": "Couldn't open {editor}",
+    "notFound": "`{command}` not found on PATH. Check Settings → General → Editor.",
+    "vscodeHint": "Couldn't launch the VS Code CLI (`code`). In VS Code, open the Command Palette and run \"Shell Command: Install 'code' command in PATH\", then try again.",
+    "badCommand": "The custom editor command is empty or malformed. Check Settings → General → Editor."
   }
 }

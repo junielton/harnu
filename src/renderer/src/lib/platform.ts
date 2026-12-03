@@ -16,7 +16,7 @@ export const isMac: boolean =
  * the top-left corner when the window uses `titleBarStyle: 'hiddenInset'`
  * (`src/main/index.ts`). The renderer paints the full window, including behind
  * those controls, so any element that reaches the top-left corner — the sidebar
- * header, or the topbar header when the sidebar is collapsed — must reserve this
+ * header, or the top-left tab strip when the sidebar is hidden — must reserve this
  * much left padding on macOS to stay clear of them (design.md §4 — Layout
  * dimensions, "macOS window-controls inset"). Zero on every other platform.
  */

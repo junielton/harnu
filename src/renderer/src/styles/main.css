@@ -1319,3 +1319,9 @@ textarea,
   inset: 0 0 0 -24px;
   mask-image: linear-gradient(to right, transparent, var(--color-sidebar) 24px);
 }
+
+/* Tabs shell S-10 (design.md §6 "Tab strip"): with the Topbar gone, the empty part of the top tab strips is the
+   window's drag area on macOS (`titleBarStyle: hiddenInset`). The controls of a strip never carry it. */
+.app-drag {
+  -webkit-app-region: drag;
+}

@@ -66,8 +66,9 @@ import MissionDropdownTree from './MissionDropdownTree.vue'
 
 const props = defineProps<{
   /**
-   * The pill's rectangle, when the caller knows it. Without it the dropdown reads the Topbar pill from
-   * the page (`PILL_SELECTOR`), and with no pill at all it sits on the left margin.
+   * The anchor's rectangle, when the caller knows it. Without it the dropdown reads the focused session's
+   * mission pill from the page, else that session's tab (`anchorEl`), and with neither it sits on the left
+   * margin.
    */
   anchorRect?: DropdownAnchor | null
 }>()
@@ -226,8 +227,18 @@ watch(
   }
 )
 
-/** The Topbar pill (`MissionPill.vue` draws `data-dsqa="topbar-pill--<tone>"`). */
-const PILL_SELECTOR = '[data-dsqa^="topbar-pill--"]'
+/**
+ * What the dropdown hangs from (tabs shell S-10): the mission pill in the focused session's tab (`MissionPill.vue`
+ * draws `data-mission-pill`), else that session's tab, so it opens from a session in no mission and while a file
+ * has the focus.
+ */
+function anchorEl(): HTMLElement | null {
+  const id = sessions.selectedId
+  if (!id) return null
+  const quoted = id.replace(/["\\]/g, '\\$&')
+  const tab = document.querySelector<HTMLElement>(`[data-tab][data-session-id="${quoted}"]`)
+  return tab?.querySelector<HTMLElement>('[data-mission-pill]') ?? tab
+}
 
 const open = computed(() => ui.popovers.missionProgress)
 const root = ref<HTMLElement | null>(null)
@@ -265,19 +276,21 @@ watch(
 
 /** The window's size, kept current while the layer is up. */
 const viewport = ref({ width: window.innerWidth, height: window.innerHeight })
-/** The pill's rectangle, read when the layer opens and when the window resizes. */
+/** The anchor's rectangle, read when the layer opens and when the window resizes. */
 const pillRect = ref<DropdownAnchor | null>(null)
 
+/** The pill to give the keyboard back to on Esc, when there is one. */
 function pill(): HTMLElement | null {
-  return document.querySelector<HTMLElement>(PILL_SELECTOR)
+  const el = anchorEl()
+  return el?.matches('[data-mission-pill]') ? el : null
 }
 
 function measure(): void {
   viewport.value = { width: window.innerWidth, height: window.innerHeight }
-  const el = pill()
+  const el = anchorEl()
   if (el) {
     const r = el.getBoundingClientRect()
-    pillRect.value = { left: r.left, right: r.right }
+    pillRect.value = { left: r.left, right: r.right, bottom: r.bottom }
   } else {
     pillRect.value = null
   }
@@ -398,9 +411,14 @@ function onClickOutside(e: MouseEvent): void {
       :inert="closeOpen ? true : undefined"
       data-test="mission-dropdown"
       data-dsqa="mission-dropdown"
-      class="anim-fade-in-scale fixed z-(--z-dialog) flex max-h-[calc(100vh-62px)] w-[min(clamp(420px,45vw,760px),calc(100vw-16px))] origin-top-left flex-col rounded-lg border border-border-2 bg-surface text-text shadow-pop outline-none [-webkit-app-region:no-drag]"
+      class="anim-fade-in-scale fixed z-(--z-dialog) flex origin-top-left flex-col rounded-lg border border-border-2 bg-surface text-text shadow-pop outline-none [-webkit-app-region:no-drag]"
       :class="closeOpen ? 'saturate-[0.7]' : ''"
-      :style="{ top: `${placement.top}px`, left: `${placement.left}px` }"
+      :style="{
+        top: `${placement.top}px`,
+        left: `${placement.left}px`,
+        width: `${placement.width}px`,
+        maxHeight: `${placement.maxHeight}px`
+      }"
     >
       <div
         class="scrollable @container min-h-0 flex-1 overflow-y-auto overflow-x-hidden"
