@@ -517,7 +517,7 @@ describe('the window duties of the top strips (AC-38)', () => {
 })
 
 describe('what the Topbar tests protected, in its new homes', () => {
-  it('the folder menu has no Pull requests on GitHub row for a folder whose origin is not on GitHub', async () => {
+  it('the folder menu keeps a disabled Pull requests on GitHub row for a folder whose origin is not on GitHub', async () => {
     api.githubPullsUrl.mockResolvedValue(null)
     const e = await bootShell({ [A]: ['a1'] })
     env = e
@@ -533,7 +533,54 @@ describe('what the Topbar tests protected, in its new homes', () => {
       await settle()
       expect(api.githubPullsUrl).toHaveBeenCalledWith(A)
       expect(document.querySelector('[data-menu-item="open-in-editor"]')).not.toBeNull()
-      expect(document.querySelector('[data-menu-item="github-pulls"]')).toBeNull()
+      const row = document.querySelector<HTMLElement>('[data-menu-item="github-pulls"]')
+      expect(row).not.toBeNull()
+      expect(row!.getAttribute('aria-disabled')).toBe('true')
+      row!.click()
+      await settle()
+      // A disabled row is never run: the menu stays open.
+      expect(e.ui.folderMenu.open).toBe(true)
+    } finally {
+      e.ui.closeFolderMenu()
+      menu.unmount()
+    }
+  })
+
+  it('the Pull requests on GitHub row is there before the answer, disabled, and a late answer moves no row', async () => {
+    let answer: (url: string | null) => void = () => undefined
+    api.githubPullsUrl.mockImplementation(
+      () => new Promise<string | null>((resolve) => (answer = resolve))
+    )
+    const B = '/work/acme-late'
+    const e = await bootShell({ [B]: ['b1'] })
+    env = e
+    const { mount } = await import('@vue/test-utils')
+    const { i18n } = await import('../src/renderer/src/i18n')
+    const FolderMenu = (await import('../src/renderer/src/components/FolderMenu.vue')).default
+    const menu = mount(FolderMenu, {
+      attachTo: document.body,
+      global: { plugins: [e.pinia, i18n] }
+    })
+    const ids = (): string[] =>
+      [...document.querySelectorAll<HTMLElement>('[data-menu-index]')].map(
+        (el) =>
+          el.getAttribute('data-menu-item') ??
+          el.parentElement?.getAttribute('data-menu-item') ??
+          ''
+      )
+    try {
+      e.ui.openFolderMenu({ projectPath: B, x: 10, y: 10 })
+      await settle()
+      const before = ids()
+      const row = document.querySelector<HTMLElement>('[data-menu-item="github-pulls"]')
+      expect(row).not.toBeNull()
+      expect(row!.getAttribute('aria-disabled')).toBe('true')
+
+      answer('https://github.com/owner/repo/pulls')
+      await settle()
+      expect(ids()).toEqual(before)
+      const after = document.querySelector<HTMLElement>('[data-menu-item="github-pulls"]')
+      expect(after!.getAttribute('aria-disabled')).not.toBe('true')
     } finally {
       e.ui.closeFolderMenu()
       menu.unmount()
