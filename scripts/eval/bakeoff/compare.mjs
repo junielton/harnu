@@ -15,10 +15,12 @@ import { privateRoundDir, repoRoundDir } from './paths.mjs'
 const HARNU_SPEC = 'harnu-spec'
 const FLOOR_POINTS = 2
 /**
- * The two judge counts are means of whole items over the judges: less than one item is a fraction
- * of a single contradiction or decision, which one judge counting differently already makes.
+ * The two judge counts are means over problems, repeats and judges (6 × 2 × 3 on dev), so one judge
+ * counting one item differently moves them by about 0.03, not 1. A floor of 1 would let a skill
+ * with 2.6 times the baseline's contradictions (mean 0.61, spread 0.44) pass; 0.5 stays just above
+ * the measured spread.
  */
-const FLOOR_ITEMS = 1
+const FLOOR_ITEMS = 0.5
 /** What a declared goal must not make worse. `higher`: the measure is better when it rises. */
 const NO_REGRESSION = [
   { key: 'hiddenPassRate', higher: true, floor: FLOOR_POINTS },

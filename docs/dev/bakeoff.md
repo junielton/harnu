@@ -304,8 +304,10 @@ so the rule above can still show damage but no longer improvement. A candidate r
 
 1. **No regression**, for `harnu-spec`, on hidden-test pass rate, coverage, contradictions and
    decisions left. Each may get worse by at most its tolerance, the larger of the two rounds' mean
-   per-problem spread and a floor: 2 points for the two percentages, 1 item for the two judge counts
-   (a judge mean below one item is a fraction of a single contradiction or decision).
+   per-problem spread and a floor: 2 points for the two percentages, 0.5 for the two judge counts.
+   Those are means over problems, repeats and judges (6 × 2 × 3 on dev), so one judge counting one
+   item differently moves them by about 0.03; a floor of 1 would let a skill with 2.6 times the
+   baseline's contradictions (mean 0.61, spread 0.44) pass, while 0.5 stays just above that spread.
 2. **The goal is met.**
    - `--goal tokens`: tokens per run, total (spec and build), fall by more than the larger of the
      two spreads.

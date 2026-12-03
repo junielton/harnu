@@ -69,7 +69,7 @@ A candidate round started with `--goal` is accepted by `compare` only when both 
 
 1. **No regression** of `harnu-spec` on `hiddenPassRate`, `coverage`, `contradictions` and
    `decisionsLeft`: each may get worse by at most `max(baseline spread, candidate spread, floor)`,
-   with a floor of 2 points for the two percentages and 1 for the two judge counts. A measure
+   with a floor of 2 points for the two percentages and 0.5 for the two judge counts. A measure
    missing from either round counts as worse.
 2. **The goal is met**: `tokens`, when `tokensTotal` falls by more than `max(baseline spread,
 candidate spread)`; `record:<evidence>`, never by `compare`, which prints that the evidence must be

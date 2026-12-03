@@ -1241,8 +1241,8 @@ it(
     const lines = [
       'hiddenPassRate: baseline 90.00 candidate 90.00 tolerance 2.00 ok',
       'coverage: baseline 80.00 candidate 80.00 tolerance 2.00 ok',
-      'contradictions: baseline 1.00 candidate 1.00 tolerance 1.00 ok',
-      'decisionsLeft: baseline 2.00 candidate 2.00 tolerance 1.00 ok',
+      'contradictions: baseline 1.00 candidate 1.00 tolerance 0.50 ok',
+      'decisionsLeft: baseline 2.00 candidate 2.00 tolerance 0.50 ok',
       'goal tokens: baseline 1000.00 candidate 900.00 tolerance 0.00 met',
       'verdict: accepted'
     ]
@@ -1290,13 +1290,32 @@ it(
           ...cut,
           hiddenPassRate: [88, 0],
           coverage: [78, 0],
-          contradictions: [2, 0],
-          decisionsLeft: [3, 0]
+          contradictions: [1.5, 0],
+          decisionsLeft: [2.5, 0]
         })
       ),
       0,
       'accepted'
     )
+    // The judge counts, with both spreads below the floor: worse by exactly 0.5 passes, a hair
+    // more does not.
+    for (const [key, start] of [
+      ['contradictions', 1],
+      ['decisionsLeft', 2]
+    ] as const) {
+      const at = await verdictOf(
+        base({ [key]: [start, 0.4] }),
+        tokens({ ...cut, [key]: [start + 0.5, 0.3] })
+      )
+      expectVerdict(at, 0, 'accepted')
+      expect(at.output).toMatch(new RegExp(`^${key}: .* tolerance 0\\.50 ok$`, 'm'))
+      const above = await verdictOf(
+        base({ [key]: [start, 0.4] }),
+        tokens({ ...cut, [key]: [start + 0.51, 0.3] })
+      )
+      expectVerdict(above, 1, 'rejected')
+      expect(above.output).toMatch(new RegExp(`^${key}: .* tolerance 0\\.50 worse$`, 'm'))
+    }
     expectVerdict(
       await verdictOf(base({ coverage: [80, 5] }), tokens({ ...cut, coverage: [76, 0] })),
       0,
