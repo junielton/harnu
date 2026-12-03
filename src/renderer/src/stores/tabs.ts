@@ -46,8 +46,15 @@ export const useTabsStore = defineStore('tabs', () => {
     return read
   }
 
-  /** Apply a pure operation to a folder's layout and save the result; an operation that changes nothing saves nothing. */
+  /**
+   * Apply a pure operation to a folder's layout and save the result; an operation that changes nothing saves nothing.
+   * The folder must be loaded first (`await load(folder)`): an operation on a layout never read would replace the
+   * saved one, so it throws instead.
+   */
   function update(folder: string, op: (layout: TabLayout) => TabLayout): TabLayout {
+    if (!layouts.value[folder]) {
+      throw new Error(`tabs: load the layout of ${folder} before changing it`)
+    }
     const current = layoutOf(folder)
     const next = op(current)
     if (next === current) return current
@@ -59,7 +66,8 @@ export const useTabsStore = defineStore('tabs', () => {
 
   /**
    * Turn the folder's side panes in `helpers.json` into tabs, once (spec "Saved layout"). `helpers.json` is only read.
-   * Resolves `true` when this call imported, `false` when the folder was imported before.
+   * Resolves `true` when this call imported, `false` when the folder was imported before or its side panes could not
+   * be read (nothing is marked then, so the next call tries again).
    */
   async function importHelperPanes(folder: string): Promise<boolean> {
     if ((await load(folder)).importedHelpers) return false
@@ -67,7 +75,8 @@ export const useTabsStore = defineStore('tabs', () => {
     try {
       state = await window.api.helpersGet({ worktreePath: folder })
     } catch {
-      // An unreadable stack imports as none; the mark still keeps the import from running again.
+      // Not read is not "none": leave the folder unmarked so its panes are imported once they can be read.
+      return false
     }
     const before = layoutOf(folder)
     return update(folder, (l) => importPanes(l, state)) !== before
