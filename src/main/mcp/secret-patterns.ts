@@ -128,6 +128,47 @@ const jwt: SecretPattern = {
   }
 }
 
+const CREDENTIAL_ASSIGNMENT = new RegExp(
+  '(' +
+    LEAD +
+    String.raw`(?:password|passwd|secret|api[_-]?key|access[_-]?token|client[_-]?secret|private[_-]?key)\b\s*[:=]\s*(["']?))([A-Za-z0-9/+_=.-]{12,})`,
+  'gi'
+)
+
+/** An environment accessor: `process.env.X`, `import.meta.env.X`. */
+const ENV_ACCESSOR = /^(?:process\.env|import\.meta\.env)(?:\.[A-Za-z_][A-Za-z0-9_]*)+$/
+/** A dotted identifier path with no digit in it: `config.secretValue`. */
+const DOTTED_PATH = /^[A-Za-z_]+(?:\.[A-Za-z_]+)+$/
+/** The callee of a call: `crypto.randomBytes` before `(`. */
+const CALLEE = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/
+
+/** Whether an unquoted value is code that reads a secret rather than the secret itself. */
+function isCodeReference(value: string, next: string | undefined): boolean {
+  return ENV_ACCESSOR.test(value) || DOTTED_PATH.test(value) || (next === '(' && CALLEE.test(value))
+}
+
+/**
+ * `password: <12+ characters>` and its kin; the keyword and the separator stay. Delta 1 widened
+ * the anchor (a keyword after `_` or a digit, as in `db_password`), which also caught code that
+ * merely reads a secret. A keyword found only through that wider anchor (a word character before
+ * it, where the old word boundary failed) is skipped when its value is unquoted code: an
+ * environment accessor, a dotted path with no digit, or a call (delta 2, D-8). Every match the old
+ * boundary allowed is kept, so nothing refused before is accepted now. Linear: one regex pass
+ * plus anchored checks on each value.
+ */
+const credentialAssignment: SecretPattern = {
+  kind: 'credential-assignment',
+  *find(text) {
+    for (const m of text.matchAll(CREDENTIAL_ASSIGNMENT)) {
+      const at = m.index ?? 0
+      const value = m[3]
+      const widened = at > 0 && /[A-Za-z0-9_]/.test(text[at - 1])
+      if (widened && m[2] === '' && isCodeReference(value, text[at + m[0].length])) continue
+      yield { start: at + m[1].length, end: at + m[0].length }
+    }
+  }
+}
+
 /**
  * The shapes, in the order they are tried. A private-key block goes first so its base64 body cannot
  * trip anything else; a specific prefix (`sk-ant-`, `sk-proj-`) before the generic one it extends.
@@ -158,13 +199,7 @@ const SECRET_PATTERNS: readonly SecretPattern[] = [
     '(' + LEAD + String.raw`[Bb]earer[ \t]+)(?=[A-Za-z0-9._~+/-]*[0-9])[A-Za-z0-9._~+/-]{20,}=*`
   ),
   urlPassword,
-  regexPattern(
-    'credential-assignment',
-    '(' +
-      LEAD +
-      String.raw`(?:password|passwd|secret|api[_-]?key|access[_-]?token|client[_-]?secret|private[_-]?key)\b\s*[:=]\s*["']?)[A-Za-z0-9/+_=.-]{12,}`,
-    'i'
-  )
+  credentialAssignment
 ]
 
 /** The marker a redacted match becomes. No pattern matches it. */
