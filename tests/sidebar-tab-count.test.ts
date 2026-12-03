@@ -7,6 +7,7 @@ import Sidebar from '../src/renderer/src/components/Sidebar.vue'
 import { useSessionsStore, type Session } from '../src/renderer/src/stores/sessions'
 import { useTabsStore } from '../src/renderer/src/stores/tabs'
 import { createLayout, openTab } from '../src/renderer/src/lib/tab-layout'
+import { dropTransientTabs } from '../src/renderer/src/lib/pane-tabs'
 import type { FolderEntry } from '../src/preload'
 
 /**
@@ -234,5 +235,18 @@ describe('the tab count after a restart', () => {
     useTabsStore().update(WT_FEAT, (l) => openTab(l, { kind: 'terminal', openedBy: 'agent' }))
     await flushPromises()
     expect(row(wrapper, WT_FEAT).get('[data-tab-count]').text()).toBe('2')
+
+    // The folder opens and drops the dead tabs; a tab opened next may take a dead tab's id, and it counts.
+    const tabs = useTabsStore()
+    tabs.update(WT_FEAT, dropTransientTabs)
+    tabs.update(WT_FEAT, (l) =>
+      openTab(l, { kind: 'file', target: `${WT_FEAT}/a.md`, openedBy: 'operator' })
+    )
+    tabs.update(WT_FEAT, (l) =>
+      openTab(l, { kind: 'file', target: `${WT_FEAT}/b.md`, openedBy: 'operator' })
+    )
+    await flushPromises()
+    expect(Object.keys(tabs.layoutOf(WT_FEAT).tabs).length).toBe(3)
+    expect(row(wrapper, WT_FEAT).get('[data-tab-count]').text()).toBe('3')
   })
 })
