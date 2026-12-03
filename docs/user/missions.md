@@ -226,4 +226,4 @@ The same waiting list shows up outside the dropdown:
 ## Related
 
 - [Agent control](agent-control.md) — what a session can do with missions today, through its Harnu commands.
-- [Sessions](sessions.md) — the helper stack and its panes.
+- [Sessions](sessions.md) — tab groups and side panes as tabs.

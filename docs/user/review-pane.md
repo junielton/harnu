@@ -332,7 +332,7 @@ The pane never goes blank.
 
 The pane tells you **what changed**. It does not tell you what that means. For
 that there is **Ask a fresh session** in the pane's header: it opens a Claude
-session in the split beside the diff, so you can ask "what breaks if this
+session beside the diff, so you can ask "what breaks if this
 ships?" without leaving the review, rebuilding the context in another window, or
 asking the thing that wrote the code to grade its own work.
 
