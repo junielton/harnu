@@ -3,13 +3,15 @@
  * CodeEditor — the file pane's edit surface (design.md §6 "Markdown pane" → "Editor"): a
  * CodeMirror 6 view with the VS Code keymap, multiple cursors and search/replace, wrapped as a
  * plain v-model component so the pane's draft/dirty/save state stays in `MarkdownPane.vue`.
- * Plain text only; every colour comes from `themes.css` tokens (see `lib/code-editor/theme.ts`).
+ * The language comes from the file's extension and loads lazily, one chunk per language; code
+ * files also get line numbers, folding and auto-close. Every colour comes from `themes.css`
+ * tokens (see `lib/code-editor/theme.ts` and `highlight.ts`).
  */
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { EditorState, Transaction } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
-import { codeEditorExtensions, setWrap } from '../lib/code-editor'
+import { codeEditorExtensions, destroyEditor, setFilePath, setWrap } from '../lib/code-editor'
 
 const props = defineProps<{
   /** The buffer (v-model). */
@@ -18,6 +20,8 @@ const props = defineProps<{
   wrap: boolean
   /** Accessible name of the editing surface. */
   editorLabel: string
+  /** The file being edited: picks the language, and decides line numbers, folding, auto-close. */
+  filePath?: string
 }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 
@@ -58,7 +62,8 @@ onMounted(() => {
         codeEditorExtensions({
           wrap: props.wrap,
           phrases: searchPhrases(),
-          ariaLabel: props.editorLabel
+          ariaLabel: props.editorLabel,
+          filePath: props.filePath
         }),
         EditorView.updateListener.of((update) => {
           if (update.docChanged) emit('update:modelValue', update.state.doc.toString())
@@ -66,10 +71,12 @@ onMounted(() => {
       ]
     })
   })
+  // The language arrives a moment later (its chunk is fetched the first time it is needed).
+  if (props.filePath) void setFilePath(view, props.filePath)
 })
 
 onBeforeUnmount(() => {
-  view?.destroy()
+  if (view) destroyEditor(view)
   view = null
 })
 
@@ -83,6 +90,14 @@ watch(
       changes: { from: 0, to: view.state.doc.length, insert: next },
       annotations: Transaction.addToHistory.of(false)
     })
+  }
+)
+
+// The pane re-targets another file without remounting: switch language and code-file chrome.
+watch(
+  () => props.filePath,
+  (filePath) => {
+    if (view && filePath) void setFilePath(view, filePath)
   }
 )
 
