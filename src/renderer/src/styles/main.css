@@ -1514,12 +1514,15 @@ textarea,
 .ym-ses:is(:has(.ym-l1:hover), :has(.ym-l1:focus-visible)) .ym-ask1 .ym-q {
   color: var(--color-text);
 }
-/* Open session: one quiet surface, hairlines above and below painted, not laid out. */
+/* Open session: one quiet surface, hairlines above and below painted, not laid out. The open
+   session stacks above its neighbours' sticky name lines (z-index 1, opaque): the next one starts
+   on the line below, and the previous one, pushed by the scroll, ends on the line above. */
 .ym-ses.ym-open,
 .ym-ses.ym-open .ym-l1 {
   background: var(--color-surface);
 }
 .ym-ses.ym-open {
+  z-index: 2;
   box-shadow:
     0 -1px 0 var(--color-border),
     0 1px 0 var(--color-border);
