@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { openDelay, placeTooltip, resolveAnchor, STASH_ATTR, type Placement } from '../lib/tooltip'
+import { tabDrag } from '../composables/useTabDrag'
 
 /**
  * The app-wide tooltip (design.md §6 "Tooltip"). One instance, mounted in App.vue's body teleport. It
@@ -89,8 +90,17 @@ function arm(target: Element | null): void {
   else openTimer = setTimeout(() => void show(), delay)
 }
 
+/** A drag never shows a tooltip: a held button may become one, and a tab drag keeps the pointer captured. */
+function dragging(e: PointerEvent): boolean {
+  return e.buttons !== 0 || tabDrag.value !== null
+}
+
 function onPointerOver(e: PointerEvent): void {
   if (e.pointerType === 'touch') return
+  if (dragging(e)) {
+    if (anchor) hide()
+    return
+  }
   arm(e.target instanceof Element ? e.target : null)
 }
 
@@ -116,6 +126,14 @@ function onDismiss(): void {
 
 const opts = { capture: true, passive: true } as const
 
+// A tab drag that starts closes the tooltip, even one the press never reached the document to dismiss.
+watch(
+  () => tabDrag.value !== null,
+  (running) => {
+    if (running && anchor) hide()
+  }
+)
+
 onMounted(() => {
   document.addEventListener('pointerover', onPointerOver, opts)
   document.addEventListener('pointerout', onPointerOut, opts)
@@ -125,6 +143,7 @@ onMounted(() => {
   document.addEventListener('keydown', onDismiss, opts)
   document.addEventListener('wheel', onDismiss, opts)
   document.addEventListener('scroll', onDismiss, opts)
+  document.addEventListener('dragstart', onDismiss, opts)
   window.addEventListener('blur', onDismiss)
 })
 
@@ -138,6 +157,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('keydown', onDismiss, opts)
   document.removeEventListener('wheel', onDismiss, opts)
   document.removeEventListener('scroll', onDismiss, opts)
+  document.removeEventListener('dragstart', onDismiss, opts)
   window.removeEventListener('blur', onDismiss)
 })
 </script>

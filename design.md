@@ -7106,6 +7106,8 @@ plain `title` (and `aria-label`); nothing per component opts in.
 - **Timing:** opens after 250ms of rest; once a tooltip has closed, the next one within 500ms opens at
   once (scanning a toolbar). Keyboard focus that is `:focus-visible` shows it with the same delay.
   Pointer down, a key press, wheel, scroll or window blur hides it. Touch never shows it.
+- **Drags:** none opens while a mouse button is held (a press that may become a drag) or while a tab drag
+  runs, and one that is showing closes when a tab drag starts or a native drag (`dragstart`) begins.
 - **Native suppression:** while hovered, the anchor's `title` moves to `data-harnu-title` and comes back
   on leave, so the native tooltip never doubles it and the markup reads as written at rest.
 - **Placement:** centered below the anchor with a 6px gap; flips above when it would leave the window;
