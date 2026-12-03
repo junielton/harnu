@@ -314,3 +314,55 @@ describe('focus', () => {
     expect(tabs.layoutOf('/work/example-web').activeGroupId).toBe('g-2')
   })
 })
+
+/*
+ * Measured live (xvfb, Electron 39): while a page holds the keyboard the app's document still says it has the
+ * focus. The page a chord is forwarded from is the one that holds it, whatever `document.hasFocus()` says, and
+ * leaving it takes the keyboard back to the app first.
+ */
+describe('focus, when the document claims it', () => {
+  it('a forwarded F6 leaves the page though the document says it has the focus', async () => {
+    const { currentRegion, focusRegionWithPage } = await import('../src/renderer/src/lib/tab-focus')
+    const log: string[] = []
+    const d = {
+      hasFocus: () => true,
+      pageWithKeyboard: () => 'bp-1',
+      isPage: (id: string) => id.startsWith('bp-'),
+      focusApp: async () => void log.push('app'),
+      focusPage: async (id: string) => void log.push(`page:${id}`),
+      focusRegion: (id: string) => (log.push(`region:${id}`), true)
+    }
+    expect(currentRegion(d, 'host-g-1')).toBe('bp-1')
+    await focusRegionWithPage(d, 'host-g-1')
+    expect(log).toEqual(['app', 'region:host-g-1'])
+    // From the app (no page forwarding), the document's region stands, and no app focus is asked.
+    log.length = 0
+    const app = { ...d, pageWithKeyboard: () => null }
+    expect(currentRegion(app, 'host-g-1')).toBe('host-g-1')
+    await focusRegionWithPage(app, 'f-1')
+    expect(log).toEqual(['region:f-1'])
+  })
+
+  it('the browser store names the page a chord is forwarded from, during that chord only', async () => {
+    const { createPinia, setActivePinia } = await import('pinia')
+    const { useBrowserStore } = await import('../src/renderer/src/stores/browser')
+    setActivePinia(createPinia())
+    const browser = useBrowserStore()
+    const seen: Array<string | null> = []
+    const { useShortcuts: register } = await import('../src/renderer/src/composables/useShortcuts')
+    register(
+      [
+        {
+          id: 'pane.focusPrev',
+          scope: 'global',
+          keys: 'Shift+F6',
+          handler: () => void seen.push(browser.forwardingFrom())
+        }
+      ],
+      () => resolved
+    )
+    browser.onChord('bp-7', 'Shift+F6')
+    expect(seen).toEqual(['bp-7'])
+    expect(browser.forwardingFrom()).toBeNull()
+  })
+})
