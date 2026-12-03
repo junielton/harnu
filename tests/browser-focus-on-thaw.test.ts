@@ -144,3 +144,41 @@ describe('the keyboard goes back to a page the Fleet panel covered (AC-17)', () 
     expect(r.page.focus).not.toHaveBeenCalled()
   })
 })
+
+/**
+ * Tabs shell S-10 delta 1: a strip menu opened with the mouse while a page held the keyboard gives it back to that
+ * page when Esc or its own button closes it. A page is no element of the app's document, so main says which page had
+ * the keyboard at the click, and focuses it again on the menu's word.
+ */
+describe('the keyboard goes back to the page that had it at the click (S-10 strip menus)', () => {
+  it('names the page that held the keyboard when the mouse went down in the app, and none when the app held it', () => {
+    const r = rig()
+    click(600, 10)
+    expect(r.host.keyboardAtLastClick()).toEqual({ paneId: 'bp-1', tabId: expect.any(String) })
+    r.page.isFocused = () => false
+    click(600, 10)
+    expect(r.host.keyboardAtLastClick()).toBeNull()
+  })
+
+  it('focuses the page again, or at its thaw when the menu still covers it', async () => {
+    const r = rig()
+    click(600, 10)
+    const held = r.host.keyboardAtLastClick()!
+    expect(r.host.focusPage(held.paneId, held.tabId)).toBe(true)
+    expect(r.page.focus).toHaveBeenCalledTimes(1)
+
+    r.host.setOverlays([PANEL] as never)
+    await vi.advanceTimersByTimeAsync(200)
+    expect(r.view.getVisible()).toBe(false)
+    expect(r.host.focusPage(held.paneId, held.tabId)).toBe(true)
+    expect(r.page.focus).toHaveBeenCalledTimes(1)
+    r.host.setOverlays([])
+    expect(r.page.focus).toHaveBeenCalledTimes(2)
+  })
+
+  it('refuses an unknown page', () => {
+    const r = rig()
+    expect(r.host.focusPage('bp-9', 'tab-00000000')).toBe(false)
+    expect(r.page.focus).not.toHaveBeenCalled()
+  })
+})
