@@ -136,7 +136,10 @@ function fakeApi() {
     getPathForFile: vi.fn(),
     tabLayoutsGet: vi.fn(async (folder: string) => saved.get(folder) ?? null),
     tabLayoutsSet: vi.fn((folder: string, layout: unknown) => void saved.set(folder, layout)),
-    helpersGet: vi.fn(async () => null)
+    helpersGet: vi.fn(async () => null),
+    // A browser pane's native-view reports; its overlay watcher outlives the walk that opened one.
+    browserBounds: vi.fn(),
+    browserOverlays: vi.fn()
   }
   return { api, ptyOf }
 }
