@@ -5,9 +5,16 @@ import { useSessionsStore, type Folder, type Session } from '../src/renderer/src
 import { useHelpersStore } from '../src/renderer/src/stores/helpers'
 import { buildDispatchActions } from '../src/renderer/src/stores/command-dispatch'
 import { useTabsStore } from '../src/renderer/src/stores/tabs'
-import { installPaneTabSync, unseenAgentTabs } from '../src/renderer/src/lib/pane-tab-sync'
+import {
+  installPaneTabSync,
+  isTabSeen,
+  markAgentWrite,
+  reportShownTab,
+  unseenAgentTabs
+} from '../src/renderer/src/lib/pane-tab-sync'
+import { setDraftDirty } from '../src/renderer/src/lib/unsaved-drafts'
 import { paneTabRecordApi, settlePaneTabs } from './helpers/pane-tab-record'
-import { focusGroup, splitGroup } from '../src/renderer/src/lib/tab-layout'
+import { focusGroup, focusTab, splitGroup } from '../src/renderer/src/lib/tab-layout'
 
 /**
  * 2026-07-13 agent-pane-routing design — the two root causes pinned together:
@@ -540,5 +547,160 @@ describe('agent-pane-routing — tabs shell S-7', () => {
     expect(shown(tabs, A, page)).toBe(true)
     expect(document.activeElement).toBe(typing)
     typing.remove()
+  })
+
+  it('marks and limits spare what is on screen', async () => {
+    // main's agent activity reaches the sync through these two subscriptions
+    let terminalActivity: ((e: { terminalId: string; kind: 'read' | 'write' }) => void) | null =
+      null
+    let browserActivity:
+      | ((e: {
+          paneId: string
+          tabId?: string
+          word: string | null
+          tabWord?: string | null
+        }) => void)
+      | null = null
+    const record = paneTabRecordApi().api
+    record.terminalStatus = async () => ({ known: true, state: 'running' })
+    record.onTerminalActivity = (cb: typeof terminalActivity) => {
+      terminalActivity = cb
+      return () => {}
+    }
+    record.onBrowserActivity = (cb: typeof browserActivity) => {
+      browserActivity = cb
+      return () => {}
+    }
+    ;(window as unknown as { api: unknown }).api = new Proxy(record, {
+      get(t: Record<string, unknown>, p: string) {
+        return p in t ? t[p] : () => () => {}
+      }
+    })
+    installPaneTabSync()
+    const tabs = useTabsStore()
+    const sessions = onScreen()
+    const B = '/repo/b'
+    sessions.folders = [
+      ...sessions.folders,
+      makeFolder({ path: B, sessions: [makeSession({ sessionId: 's-b', projectPath: B })] })
+    ]
+    const helpers = useHelpersStore()
+    const actions = buildDispatchActions()
+    const marked = (id: string): boolean => unseenAgentTabs.value.has(id)
+
+    // An agent tab shown in a group is marked until that group reports it uncovered.
+    const mine = helpers.addShellHelper(A, A)
+    await settlePaneTabs()
+    const g1 = groupOfTab(tabs, A, mine)
+    reportShownTab(A, g1, mine)
+    const x = actions.addMarkdownHelper(A, `${A}/x.md`, A)
+    await settlePaneTabs()
+    const g2 = groupOfTab(tabs, A, x)
+    expect(shown(tabs, A, x)).toBe(true)
+    expect(marked(x)).toBe(true)
+    reportShownTab(A, g2, x)
+    expect(marked(x)).toBe(false)
+    expect(isTabSeen(x)).toBe(true)
+
+    // One placed behind what its group shows stays marked; shown while covered, still marked; shown uncovered, seen.
+    const y = actions.addMarkdownHelper(A, `${A}/y.md`, A)
+    await settlePaneTabs()
+    expect(shown(tabs, A, y)).toBe(false)
+    expect(marked(y)).toBe(true)
+    tabs.update(A, (l) => focusTab(l, y))
+    reportShownTab(A, g2, null)
+    expect(marked(y)).toBe(true)
+    reportShownTab(A, g2, y)
+    expect(marked(y)).toBe(false)
+
+    // A target that already has a tab only gets the mark, and only when it is not seen.
+    tabs.update(A, (l) => focusGroup(l, g1))
+    const z = helpers.addMarkdownHelper(A, `${A}/z.md`, A)
+    await settlePaneTabs()
+    reportShownTab(A, g1, z)
+    tabs.update(A, (l) => focusTab(l, mine))
+    reportShownTab(A, g1, mine)
+    const before = JSON.stringify(tabs.layoutOf(A))
+    expect(actions.addMarkdownHelper(A, `${A}/z.md`, A)).toBe(z)
+    await settlePaneTabs()
+    expect(JSON.stringify(tabs.layoutOf(A))).toBe(before)
+    expect(marked(z)).toBe(true)
+    expect(actions.addMarkdownHelper(A, `${A}/y.md`, A)).toBe(y)
+    await settlePaneTabs()
+    expect(marked(y)).toBe(false)
+
+    // A tab an agent wrote to: marked unless seen; reads and unknown ids mark nothing.
+    const t2 = helpers.addShellHelper(A, A)
+    await settlePaneTabs()
+    tabs.update(A, (l) => focusTab(l, mine))
+    reportShownTab(A, g1, mine)
+    expect(marked(t2)).toBe(false)
+    terminalActivity!({ terminalId: t2, kind: 'read' })
+    expect(marked(t2)).toBe(false)
+    terminalActivity!({ terminalId: t2, kind: 'write' })
+    expect(marked(t2)).toBe(true)
+    terminalActivity!({ terminalId: mine, kind: 'write' })
+    expect(marked(mine)).toBe(false)
+    markAgentWrite('no-such-tab')
+    expect(marked('no-such-tab')).toBe(false)
+    const web = helpers.addBrowserHelper(A, {
+      paneId: 'browser-operator-2',
+      url: 'http://127.0.0.1:5173/',
+      openedBy: 'operator',
+      partition: 'operator',
+      ownerSessionId: null,
+      name: ''
+    } as never)
+    await settlePaneTabs()
+    tabs.update(A, (l) => focusTab(l, mine))
+    reportShownTab(A, g1, mine)
+    browserActivity!({ paneId: web, word: 'driving', tabWord: 'driving' })
+    expect(marked(web)).toBe(true)
+
+    // A folder not on screen: its tab is marked even where its group shows it, and the badge stays as today.
+    helpers.addShellHelper(B, B)
+    await settlePaneTabs()
+    const away = actions.addMarkdownHelper(B, `${B}/away.md`, B)
+    await settlePaneTabs()
+    expect(shown(tabs, B, away)).toBe(true)
+    expect(Object.keys(tabs.layoutOf(B).groups)).toHaveLength(2)
+    expect(marked(away)).toBe(true)
+    expect(helpers.unseenAgentPaneCount(B)).toBe(1)
+
+    // A terminal re-announced after a reload is placed again, with no mark.
+    const again = actions.addShellHelper(A, A, {
+      paneId: 'term-again',
+      ptyId: 'pty-again',
+      ownerSessionId: 's-a',
+      spawnedAt: Date.now(),
+      redispatch: true
+    })
+    await settlePaneTabs()
+    expect(tabs.layoutOf(A).tabs[again]).toBeTruthy()
+    expect(marked(again)).toBe(false)
+
+    // Limits: past 4 files the oldest one with nothing unsaved and not on screen gives its place.
+    const C = '/repo/c'
+    const files = [1, 2, 3, 4].map((n) => helpers.addMarkdownHelper(C, `${C}/f${n}.md`, C))
+    await settlePaneTabs()
+    setDraftDirty({ paneId: files[0]!, filePath: `${C}/f1.md`, worktreePath: C }, true)
+    expect(shown(tabs, C, files[3]!)).toBe(true)
+    const f5 = actions.addMarkdownHelper(C, `${C}/f5.md`, C)
+    await settlePaneTabs()
+    const f6 = actions.addMarkdownHelper(C, `${C}/f6.md`, C)
+    await settlePaneTabs()
+    const fileTabs = (): string[] =>
+      Object.values(tabs.layoutOf(C).tabs)
+        .filter((t) => t.kind === 'file')
+        .map((t) => t.id)
+    expect(fileTabs().sort()).toEqual([files[0]!, files[3]!, f5, f6].sort())
+    // With none to spare (dirty or shown), the new one opens anyway.
+    setDraftDirty({ paneId: f6, filePath: `${C}/f6.md`, worktreePath: C }, true)
+    const f7 = actions.addMarkdownHelper(C, `${C}/f7.md`, C)
+    await settlePaneTabs()
+    expect(fileTabs()).toHaveLength(5)
+    expect(fileTabs()).toContain(f7)
+    setDraftDirty({ paneId: files[0]!, filePath: `${C}/f1.md`, worktreePath: C }, false)
+    setDraftDirty({ paneId: f6, filePath: `${C}/f6.md`, worktreePath: C }, false)
   })
 })
