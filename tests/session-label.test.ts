@@ -3,7 +3,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import { i18n } from '@renderer/i18n'
-import Topbar from '../src/renderer/src/components/Topbar.vue'
+import TabStrip from '../src/renderer/src/components/TabStrip.vue'
+import { createLayout, openTab } from '../src/renderer/src/lib/tab-layout'
 import SidebarFolder from '../src/renderer/src/components/SidebarFolder.vue'
 import { useSessionsStore, type Folder, type Session } from '../src/renderer/src/stores/sessions'
 import {
@@ -245,7 +246,23 @@ describe('consistency (BUG-78 AC14, mounted surfaces)', () => {
     localStorage.clear()
   })
 
-  it('the sidebar row and the topbar both show the Haiku title', () => {
+  /** The strip of a one-tab layout showing session `id` (tabs shell S-10: the tab is where the title lives). */
+  function mountStrip(id: string, attach = false): ReturnType<typeof mount> {
+    const layout = openTab(createLayout(), { kind: 'session', target: id })
+    return mount(TabStrip, {
+      props: {
+        group: layout.groups['g-1']!,
+        tabs: layout.tabs,
+        layout,
+        folder: '/w',
+        active: true
+      },
+      global: { plugins: [i18n] },
+      ...(attach ? { attachTo: document.body } : {})
+    })
+  }
+
+  it('the sidebar row and the session tab both show the Haiku title', () => {
     const store = useSessionsStore()
     const folder = seed(store, [haikuOnly(ID)])
     store.select(ID)
@@ -257,8 +274,8 @@ describe('consistency (BUG-78 AC14, mounted surfaces)', () => {
     const row = side.find(`[data-session-row][data-session-id="${ID}"]`)
     expect(row.find('span.truncate').text().trim()).toBe('haiku-title')
 
-    const top = mount(Topbar, { global: { plugins: [i18n] } })
-    expect(top.text()).toContain('haiku-title')
+    const top = mountStrip(ID)
+    expect(top.get('[data-tab-title]').text()).toBe('haiku-title')
     expect(top.text()).not.toContain('a prompt')
   })
 
@@ -266,16 +283,19 @@ describe('consistency (BUG-78 AC14, mounted surfaces)', () => {
     const store = useSessionsStore()
     seed(store, [haikuOnly(ID)])
     store.select(ID)
-    const top = mount(Topbar, { global: { plugins: [i18n] }, attachTo: document.body })
-    const title = top.find('[contenteditable="true"]')
+    const top = mountStrip(ID, true)
+    await top.get('[data-tab-title]').trigger('dblclick')
+    const title = top.get('[data-tab-title][contenteditable="true"]')
 
     // Unchanged title (the Haiku one): not an edit, must not freeze into `summary`.
     await title.trigger('blur')
     expect(store.selectedSession?.summary).toBe('')
 
     // A real edit is persisted.
-    title.element.textContent = 'my own name'
-    await title.trigger('blur')
+    await top.get('[data-tab-title]').trigger('dblclick')
+    const again = top.get('[data-tab-title][contenteditable="true"]')
+    again.element.textContent = 'my own name'
+    await again.trigger('blur')
     expect(store.selectedSession?.summary).toBe('my own name')
     top.unmount()
   })

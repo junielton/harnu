@@ -5,7 +5,7 @@
  * the acceptance criteria, the records written by earlier versions). The agent-control
  * page points at it and no longer carries a campaign, a steward or a merge-batch section, and the
  * roadmap page says a card can be a step. Since Mission dropdown S-7 (AC-25) the page describes the dropdown the
- * Topbar pill opens and no pane.
+ * pill in the session's tab opens and no pane.
  *
  * Planted faults (each makes the named assertion red): rename a heading; link nothing from the
  * agent-control page; put a `## Tracking a whole delivery as a campaign` heading back; drop the
@@ -64,9 +64,10 @@ describe('the user guide covers missions (AC-85)', () => {
     expect(flat).not.toMatch(/Mission pane|The pane|the pane|helper stack, next to your session/)
     expect(flat).not.toMatch(/Continue in a new session|The Sessions line/)
     // What the pill and the dropdown do, in the words of the screen.
-    expect(flat).toMatch(/No mission/)
+    // Tabs shell S-10: the pill sits in the session's tab and a session in no mission shows none.
+    expect(flat).toMatch(/no mission\*\* shows no pill/)
     expect(flat).toMatch(/Esc puts the focus back on the pill/)
-    expect(flat).toMatch(/leaves the Topbar and cannot be reopened/)
+    expect(flat).toMatch(/leaves the session's tab and cannot be reopened/)
     expect(flat).toMatch(/How to close it/)
 
     // The agent-control page links to it, and has no campaign, steward or merge-batch section.

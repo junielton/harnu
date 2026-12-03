@@ -514,3 +514,28 @@ describe('the window duties of the top strips (AC-38)', () => {
     )
   })
 })
+
+describe('what the Topbar tests protected, in its new homes', () => {
+  it('the folder menu has no Pull requests on GitHub row for a folder whose origin is not on GitHub', async () => {
+    api.githubPullsUrl.mockResolvedValue(null)
+    const e = await bootShell({ [A]: ['a1'] })
+    env = e
+    const { mount } = await import('@vue/test-utils')
+    const { i18n } = await import('../src/renderer/src/i18n')
+    const FolderMenu = (await import('../src/renderer/src/components/FolderMenu.vue')).default
+    const menu = mount(FolderMenu, {
+      attachTo: document.body,
+      global: { plugins: [e.pinia, i18n] }
+    })
+    try {
+      e.ui.openFolderMenu({ projectPath: A, x: 10, y: 10 })
+      await settle()
+      expect(api.githubPullsUrl).toHaveBeenCalledWith(A)
+      expect(document.querySelector('[data-menu-item="open-in-editor"]')).not.toBeNull()
+      expect(document.querySelector('[data-menu-item="github-pulls"]')).toBeNull()
+    } finally {
+      e.ui.closeFolderMenu()
+      menu.unmount()
+    }
+  })
+})

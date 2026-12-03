@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 /**
  * Mission dropdown · S-1 · AC-1, AC-2, AC-3 — the shell: a teleported, non-modal `role="dialog"` layer
- * anchored under the Topbar pill, with one scroller and a pinned footer slot, opened by the existing
+ * anchored under the mission pill in the focused session's tab (tabs shell S-10: the Topbar is gone; with no
+ * pill, under the tab itself), with one scroller and a pinned footer slot, opened by the existing
  * `ui.popovers.missionProgress` flag (design.md §6 "Mission dropdown" → "Anchoring, size, scroll" and
  * "Keyboard and focus").
  *
- * jsdom has no layout engine, so the contract is read off the element: the Tailwind classes that carry
- * the width and the height (jsdom drops `min()` from inline style), the inline `top` / `left` the pure
- * placement function returns, the `.scrollable` class and where the footer sits.
+ * jsdom has no layout engine, so the contract is read off the element: the inline `top` / `left` / `width` /
+ * `max-height` the pure placement function returns, the `.scrollable` class and where the footer sits.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { h, nextTick } from 'vue'
@@ -16,15 +16,17 @@ import { createPinia, setActivePinia } from 'pinia'
 import { i18n } from '../src/renderer/src/i18n'
 import MissionDropdown from '../src/renderer/src/components/MissionDropdown.vue'
 import {
+  DROPDOWN_DEFAULT_TOP,
   DROPDOWN_EDGE,
   DROPDOWN_GAP,
+  DROPDOWN_WIDTH,
   dropdownWidth,
   DROPDOWN_SHORT_WINDOW,
-  DROPDOWN_TOP,
-  TOPBAR_HEIGHT,
+  STRIP_HEIGHT,
   placeMissionDropdown
 } from '../src/renderer/src/lib/mission-dropdown-position'
 import { useUiStore } from '../src/renderer/src/stores/ui'
+import { useSessionsStore } from '../src/renderer/src/stores/sessions'
 
 let wrapper: VueWrapper | null = null
 let extra: HTMLElement[] = []
@@ -55,12 +57,22 @@ const body = (): HTMLElement | null =>
 const footer = (): HTMLElement | null =>
   document.body.querySelector<HTMLElement>('[data-test="mission-dropdown-footer"]')
 
-/** A pill-like anchor in the page, so the dropdown has something to hang off and return focus to. */
+const SESSION = 'sess-1'
+
+/**
+ * The focused session's tab with its mission pill, so the dropdown has something to hang off and return
+ * focus to (tabs shell S-10: the pill lives in the tab).
+ */
 function addPill(): HTMLButtonElement {
+  useSessionsStore().selectedId = SESSION
+  const tab = document.createElement('div')
+  tab.setAttribute('data-tab', '')
+  tab.setAttribute('data-session-id', SESSION)
   const pill = document.createElement('button')
-  pill.setAttribute('data-dsqa', 'topbar-pill--accent')
-  document.body.appendChild(pill)
-  extra.push(pill)
+  pill.setAttribute('data-mission-pill', '')
+  tab.appendChild(pill)
+  document.body.appendChild(tab)
+  extra.push(tab)
   return pill
 }
 
@@ -96,30 +108,33 @@ afterEach(() => {
 })
 
 describe('placeMissionDropdown (the pure placement)', () => {
-  it('sits 6px under the Topbar: top 48 under the 42px bar', () => {
-    expect(TOPBAR_HEIGHT).toBe(42)
+  it('sits 6px under its anchor, and under the 30px top strip with none', () => {
+    expect(STRIP_HEIGHT).toBe(30)
     expect(DROPDOWN_GAP).toBe(6)
-    expect(DROPDOWN_TOP).toBe(48)
+    expect(DROPDOWN_DEFAULT_TOP).toBe(36)
     expect(
       placeMissionDropdown({
-        anchor: { left: 300, right: 380 },
+        anchor: { left: 300, right: 380, bottom: 24 },
         viewport: { width: 1280, height: 800 }
       }).top
-    ).toBe(48)
+    ).toBe(30)
+    expect(placeMissionDropdown({ anchor: null, viewport: { width: 1280, height: 800 } }).top).toBe(
+      36
+    )
   })
 
-  it('puts its left edge on the pill’s left edge', () => {
+  it('puts its left edge on the anchor’s left edge', () => {
     const p = placeMissionDropdown({
-      anchor: { left: 300, right: 380 },
+      anchor: { left: 300, right: 380, bottom: 24 },
       viewport: { width: 1280, height: 800 }
     })
     expect(p.left).toBe(300)
     expect(p.width).toBe(dropdownWidth(1280))
   })
 
-  it('flips to the pill’s right edge when the pill is near the right of the window', () => {
+  it('flips to the anchor’s right edge when the anchor is near the right of the window', () => {
     const p = placeMissionDropdown({
-      anchor: { left: 1100, right: 1180 },
+      anchor: { left: 1100, right: 1180, bottom: 24 },
       viewport: { width: 1280, height: 800 }
     })
     expect(p.left + p.width).toBe(1180)
@@ -128,35 +143,34 @@ describe('placeMissionDropdown (the pure placement)', () => {
   it('clamps 8px from each viewport edge', () => {
     expect(DROPDOWN_EDGE).toBe(8)
     const left = placeMissionDropdown({
-      anchor: { left: -40, right: 20 },
+      anchor: { left: -40, right: 20, bottom: 24 },
       viewport: { width: 1280, height: 800 }
     })
     expect(left.left).toBe(8)
     const right = placeMissionDropdown({
-      anchor: { left: 1270, right: 1280 },
+      anchor: { left: 1270, right: 1280, bottom: 24 },
       viewport: { width: 1280, height: 800 }
     })
     expect(right.left + right.width).toBeLessThanOrEqual(1280 - 8)
   })
 
-  it('is 45% of the window between 420 and 760px, never wider than window - 16, and as tall as the window - 62', () => {
+  it('is 600px wide, never wider than window - 16, and runs to 16px above the bottom', () => {
+    expect(DROPDOWN_WIDTH).toBe(600)
     const at = (width: number, height = 800): { width: number; maxHeight: number } =>
       placeMissionDropdown({ anchor: null, viewport: { width, height } })
-    expect(at(1280).width).toBe(576)
-    expect(at(1000).width).toBe(450)
-    expect(at(900).width).toBe(420)
-    expect(at(1700).width).toBe(760)
-    expect(at(2400).width).toBe(760)
+    expect(at(1280).width).toBe(600)
+    expect(at(2400).width).toBe(600)
+    expect(at(616).width).toBe(600)
     const narrow = placeMissionDropdown({
-      anchor: { left: 40, right: 100 },
+      anchor: { left: 40, right: 100, bottom: 24 },
       viewport: { width: 360, height: 640 }
     })
     expect(narrow.width).toBe(344)
     expect(narrow.left).toBe(8)
     expect(at(200, 300).width).toBe(184)
-    // No 640px cap: 46px from the top and a 16px gap.
-    expect(at(1280, 800).maxHeight).toBe(738)
-    expect(at(1280, 1400).maxHeight).toBe(1338)
+    // No height cap: 36px from the top and a 16px gap.
+    expect(at(1280, 800).maxHeight).toBe(748)
+    expect(at(1280, 1400).maxHeight).toBe(1348)
   })
 
   it('falls back to the left margin when there is no anchor', () => {
@@ -176,11 +190,11 @@ describe('MissionDropdown shell', () => {
   it('anchors, sizes and scrolls', async () => {
     const pill = addPill()
     pill.getBoundingClientRect = (): DOMRect =>
-      ({ left: 300, right: 380, top: 12, bottom: 30, width: 80, height: 18 }) as DOMRect
+      ({ left: 300, right: 380, top: 6, bottom: 24, width: 80, height: 18 }) as DOMRect
     const w = mountDropdown()
     await open()
 
-    // A role="dialog" layer teleported to <body>: not inside the mounted wrapper (the Topbar's drag region).
+    // A role="dialog" layer teleported to <body>: not inside the mounted wrapper (a strip's drag region).
     const el = dialog()
     expect(el).not.toBeNull()
     expect(el!.getAttribute('role')).toBe('dialog')
@@ -189,15 +203,15 @@ describe('MissionDropdown shell', () => {
     expect(el!.parentElement).toBe(document.body)
     expect(el!.className).toContain('[-webkit-app-region:no-drag]')
 
-    // position: fixed on --z-dialog, 6px under the 42px Topbar, left edge on the pill's.
+    // position: fixed on --z-dialog, 6px under the pill, left edge on the pill's.
     expect(el!.className).toMatch(/\bfixed\b/)
     expect(el!.className).toContain('z-(--z-dialog)')
-    expect(el!.style.top).toBe('48px')
+    expect(el!.style.top).toBe('30px')
     expect(el!.style.left).toBe('300px')
 
-    // The width and the height are the spec's two expressions (they follow the window).
-    expect(el!.className).toContain('w-[min(clamp(420px,45vw,760px),calc(100vw-16px))]')
-    expect(el!.className).toContain('max-h-[calc(100vh-62px)]')
+    // 600px wide, and as tall as the window allows (it follows the window).
+    expect(el!.style.width).toBe('600px')
+    expect(el!.style.maxHeight).toBe('754px')
     expect(el!.className).toMatch(/\bflex-col\b/)
 
     // The body is the one scroller, with the app's scrollbar; the footer is pinned under it.
@@ -220,7 +234,7 @@ describe('MissionDropdown shell', () => {
       ({ left: 1100, right: 1180, top: 12, bottom: 30, width: 80, height: 18 }) as DOMRect
     mountDropdown()
     await open()
-    expect(dialog()!.style.left).toBe(`${1180 - 576}px`)
+    expect(dialog()!.style.left).toBe(`${1180 - 600}px`)
 
     wrapper!.unmount()
     wrapper = null

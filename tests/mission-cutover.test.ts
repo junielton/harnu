@@ -33,6 +33,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { i18n } from '../src/renderer/src/i18n'
 import MissionPill from '../src/renderer/src/components/MissionPill.vue'
+import { installMissionAnchor } from '../src/renderer/src/lib/mission-anchor'
 import {
   classifyReply,
   missionPillText,
@@ -373,6 +374,8 @@ function selectSession(): void {
 
 async function mountPill(): Promise<VueWrapper> {
   selectSession()
+  // Tabs shell S-10: the dropdown's anchor is the focused session's tab (`App.vue` installs it).
+  installMissionAnchor()
   const w = mount(MissionPill, {
     props: { sessionId: SESSION },
     global: { plugins: [i18n] },
@@ -412,7 +415,11 @@ describe('the pill opens the dropdown for a v3 record', () => {
 
   it('reads the v4 numbers and toggles the dropdown on click, never a pane', async () => {
     const w = await mountPill()
-    expect(w.get('[data-test="mission-pill-label"]').text()).toBe('2/5 · 1 for you')
+    // Tabs shell S-10: the pill in the tab reads the compact "2/5", a warning glyph and the count; the full
+    // label is its accessible name.
+    expect(w.get('[data-test="mission-pill-label"]').text()).toBe('2/5')
+    expect(w.get('button').text()).toBe('2/51')
+    expect(w.get('button').attributes('aria-label')).toContain('2/5 · 1 for you')
     const ui = useUiStore()
     const button = w.get('button')
     await button.trigger('click')
