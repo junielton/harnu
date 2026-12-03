@@ -4,7 +4,7 @@ Harnu surfaces your Claude plan usage and per-session cost at three depths: a qu
 
 ## The footer popover
 
-Click the fleet indicator in the footer to open a popover with your current plan-usage meters — 5-hour and 7-day rate-limit bars (using whichever of Claude's own status line or a periodic `/usage` poll is freshest), a per-model weekly breakdown, how long ago the numbers were refreshed, and a rollup of cost and session count across your fleet. It also shows Claude's own service status (any active incidents or scheduled maintenance) alongside the usage meters. From here, **Open full dashboard** takes you to the deeper view.
+Click the **Usage** icon (a bar chart) in the footer to open a popover. Its tooltip already says the 5-hour and 7-day windows and the cost; it turns accent from 80 % of a window and red from 95 %. The popover holds with your current plan-usage meters — 5-hour and 7-day rate-limit bars (using whichever of Claude's own status line or a periodic `/usage` poll is freshest), a per-model weekly breakdown, how long ago the numbers were refreshed, and a rollup of cost and session count across your fleet. It also shows Claude's own service status (any active incidents or scheduled maintenance) alongside the usage meters. From here, **Open full dashboard** takes you to the deeper view.
 
 ### Today — your daily budget
 

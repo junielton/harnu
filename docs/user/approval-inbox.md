@@ -38,7 +38,7 @@ If a session's window is focused when it needs a decision, you'll see the same i
 
 ## Activity bell
 
-The notification history lives in a bell icon in the top bar, next to the session title — reachable even when you don't have a session selected, since the history isn't tied to any one folder. The bell shows a count badge when there's anything in the list; clicking it opens a popover with every notification, newest first.
+The notification history lives in a bell icon in the **bottom-right corner of the footer** — reachable even when you don't have a session selected, since the history isn't tied to any one folder. The bell shows a small amber dot when there's anything in the list, and its tooltip says how many (for example "Activity — 3 unhandled"); clicking it opens a popover upward with every notification, newest first. It draws over the Fleet panel without closing it.
 
 Each row shows a short title (and sometimes a longer description) with a colored bar on the left marking its kind — success, warning, danger, or a plain info notice. If a session posted the notice itself, it's marked "Session says." Short text always shows in full; if it's long enough to need clamping, you'll always see an expand arrow rather than text quietly getting cut off.
 

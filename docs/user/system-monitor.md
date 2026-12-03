@@ -10,7 +10,7 @@ Harnu's main process once ran out of memory with zero warning: nothing in the pr
 
 The System Monitor takes over the main pane, the same way the Roadmap board and the Usage Dashboard do — sidebar and topbar stay put, the transcript area swaps for the monitor.
 
-Click the **heap gauge** in the footer, next to the plan-usage summary in the bottom-right corner, to jump straight in. That gauge is always there once Harnu has been running for a few seconds — a small `heap ▓▓░ NN%` reading — and it's your early-warning signal even when the monitor itself isn't open (see below). Clicking it a second time closes the monitor again; so do Esc and clicking any session in the sidebar.
+Click the **memory** icon in the footer (third from the left on the right side, after the Claude status dot) to jump straight in. It is always there; hover it for the heap percentage. It's your early-warning signal even when the monitor itself isn't open (see below). Clicking it a second time closes the monitor again; so do Esc and clicking any session in the sidebar.
 
 ## What you see
 
@@ -86,13 +86,13 @@ The monitor's detailed sampling only runs while this pane is open and the window
 
 ## The footer heap gauge
 
-That background heartbeat feeds the small gauge in the footer, so you always have a read on memory pressure at a glance, whether or not the monitor is open:
+That background heartbeat feeds the memory icon in the footer, so you always have a read on memory pressure at a glance, whether or not the monitor is open:
 
-- **Green** — under 70% of the heap limit, nothing to worry about.
+- **Grey** — under 70% of the heap limit, nothing to worry about.
 - **Amber** — 70% and climbing, worth keeping an eye on.
-- **Red**, with a warning icon — 85% or higher, the same territory the 2026-07-14 incident reached before it took the app down.
+- **Red** — 85% or higher, the same territory the 2026-07-14 incident reached before it took the app down.
 
-Click the gauge any time to open the full System Monitor and see exactly what's using the memory.
+Its tooltip says the exact percentage ("waiting for the first reading" in the first seconds). Click the icon any time to open the full System Monitor and see exactly what's using the memory.
 
 ## The hibernation policy
 
