@@ -129,3 +129,20 @@ describe('the scroll of a view', () => {
     expect(keep.size()).toBe(1)
   })
 })
+
+describe('a scroll noted as it happens', () => {
+  it('is kept even when the move lands before the record', () => {
+    const keep = createScrollKeeper()
+    board.setAttribute('data-tab-pane', '')
+    board.dataset.paneId = 'roadmap'
+    columns.scrollLeft = 410
+    keep.note(columns)
+    // The group re-rendered first: by `before`, the board is already out of the page.
+    board.remove()
+    lose(columns)
+    keep.before(roots())
+    groupB.append(board)
+    keep.after(roots())
+    expect(columns.scrollLeft).toBe(410)
+  })
+})
