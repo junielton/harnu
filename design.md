@@ -5335,8 +5335,8 @@ refusing only what the binary sniff (below) rejects; **common images render inli
 instead of being refused (image fast-path, §Admission). The component's name was kept
 (smaller blast radius; most opened files are still markdown) but its scope grew:
 `.md`/`.markdown` still render as **prose** via `MarkdownRenderer`; any other accepted
-file (`.txt` included, now treated like the rest) renders as **monospaced plain text**
-(same editor tokens — `--font-mono` 12px/1.6 — just read-only). Unlike the
+file (`.txt` included, now treated like the rest) renders in the **same CodeMirror surface as
+edit mode, read-only** (see "View mode of code files" below). Unlike the
 shell/claude panes, it **has no PTY**: it's cheap, reproducible from the
 `filePath`, and mounts/unmounts freely (it doesn't enter `liveHelpers`, no
 `detach-not-dispose`). Component: `MarkdownPane.vue` (the file-backed "skin" that loads
@@ -5582,7 +5582,8 @@ surface changed. It fills the pane under the header and owns its scroll; no inne
   `--color-accent-line`, other occurrences of the selection `--color-accent-soft`, search
   matches `--color-warning-soft` (current one `--color-warning-line`). Every colour is a
   `var(--color-*)` read at paint time (`lib/code-editor/theme.ts`), so a theme switch recolours
-  a live editor with no rebuild. No raw colour, no new token.
+  a live editor with no rebuild. Scrollbars follow the app's `.scrollable` rule (thin, invisible until
+  hovered, `--color-border-2` thumb). No raw colour, no new token.
 - **Languages (S-2).** The language is picked from the file's extension by a pure table
   (`languageForPath`): Markdown (`.md .markdown .mdx`), JavaScript (`.js .mjs .cjs`, `.jsx`),
   TypeScript (`.ts .mts .cts`, `.tsx`), Vue, PHP, JSON (`.json .jsonc`), CSS, SCSS, HTML
@@ -5609,6 +5610,17 @@ surface changed. It fills the pane under the header and owns its scroll; no inne
   macOS), and `Backspace` deletes an auto-closed pair. None of these chords is a Harnu
   shortcut (`⌘[` / `⌘]` are `nav.back` / `nav.forward`, a different chord), so the editor wins
   them without touching the audit above.
+- **View mode of code files (S-3, D-4).** View mode of every non-prose text file (anything
+  but `.md` / `.markdown`, `.txt` included; images keep their `<img>`) is the SAME `CodeEditor`
+  instance as edit mode with `readOnly` on, replacing the old `<pre class="plain-text-view">`:
+  same language, `--color-syntax-*` colours, line numbers and folding for code files (D-2), no
+  wrap for code (D-1). Text stays selectable and copyable (`Ctrl+A`, `Ctrl+C`), `Ctrl+F` opens
+  the search panel without its replace row, and the multi-cursor keys still move the caret; only
+  typing, cut, paste and the line-changing keys are refused (`EditorState.readOnly`, so the
+  content keeps its caret and `aria-readonly="true"`). Toggling Preview ⇄ Edit flips `readOnly`
+  on the mounted view through a compartment, so the scroll position, the language and the colours
+  survive the switch. Its accessible name is the file name in view mode and "Edit" in edit mode.
+  Markdown view mode (prose and lesson) is untouched and still goes through `MarkdownRenderer`.
 - **Wrap (D-1).** Prose files (`.md`, `.markdown`, `.mdx`, `.txt`) soft-wrap; code and every
   other extension scroll horizontally (`shouldWrap`).
 - **Search panel.** `Ctrl/⌘+F` opens CodeMirror's search and replace panel docked at the top of

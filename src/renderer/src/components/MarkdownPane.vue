@@ -173,6 +173,16 @@ const isProseFile = computed<boolean>(() => /\.(md|markdown)$/i.test(activeFileP
 const fileKind = ref<'text' | 'image'>(cachedDraft?.kind ?? 'text')
 const isImageFile = computed<boolean>(() => fileKind.value === 'image')
 
+/**
+ * Edit mode, and the view mode of any non-prose text file, run on the CodeMirror editor (the
+ * latter read-only). Prose keeps its renderer and images their `<img>`.
+ */
+const showsEditor = computed<boolean>(
+  () =>
+    state.value.status === 'ready' &&
+    (mode.value === 'edit' || (!isProseFile.value && !isImageFile.value))
+)
+
 // ── Lesson mode (T120 — Harnu Learn) ──────────────────────────────────────
 /**
  * A prose file whose markdown carries at least one VALID quiz block renders as an
@@ -832,15 +842,18 @@ watch(
       </button>
     </header>
 
-    <!-- Edit mode fills the pane with the CodeMirror editor (it owns its own scroll and
-         padding); view/loading/error share the padded scroll container. -->
+    <!-- Edit mode, and the view mode of a non-prose file, fill the pane with the CodeMirror
+         editor (it owns its own scroll and padding; view mode is the same instance, read-only,
+         so switching keeps the colors); prose view/loading/error share the padded scroll
+         container. -->
     <CodeEditor
-      v-if="state.status === 'ready' && mode === 'edit'"
+      v-if="showsEditor"
       ref="editorEl"
       v-model="draft"
       :wrap="shouldWrap(activeFilePath)"
       :file-path="activeFilePath"
-      :editor-label="$t('markdownPane.editMode')"
+      :read-only="mode !== 'edit'"
+      :editor-label="mode === 'edit' ? $t('markdownPane.editMode') : fileName"
       @keydown="onEditorKeydown"
     />
     <!-- `select-text` opts the file body back into selection: `body` sets
@@ -906,15 +919,14 @@ watch(
           </span>
         </div>
       </template>
-      <!-- .md/.markdown → parsed prose (unchanged); every other openable file
-           (Cluster G) → plain monospace text, not run through the markdown parser. -->
+      <!-- .md/.markdown → parsed prose (unchanged); every other openable file is the
+           read-only CodeMirror view above, not run through the markdown parser. -->
       <MarkdownRenderer
         v-else-if="isProseFile"
         :source="draft"
         :link-base="fileDir"
         @relative-link="onRelativeLink"
       />
-      <pre v-else class="plain-text-view">{{ draft }}</pre>
     </div>
     <!-- Closing a pane with unsaved edits (design.md §6 "Unsaved changes dialog"). -->
     <UnsavedChangesDialog
@@ -928,22 +940,6 @@ watch(
 </template>
 
 <style scoped>
-/* View-mode plain-text render (Cluster G — any non-prose openable file): the
-   SAME monospace scale/tokens as the editor (`lib/code-editor/theme.ts`), just read-only and un-padded
-   (the `.scrollable` container already carries the 14px/16px padding). No new
-   §9 token — reuses --font-mono + --color-text-2. */
-.plain-text-view {
-  margin: 0;
-  width: 100%;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 1.6;
-  tab-size: 2;
-  white-space: pre-wrap;
-  word-break: break-word;
-  color: var(--color-text-2);
-}
-
 /* Image preview (design.md §6 — Body (image)): centered on both axes inside
    the padded scroll container; the img never overflows the pane's width and a
    --color-surface backdrop grounds transparent PNGs/SVGs. No new §9 token. */
