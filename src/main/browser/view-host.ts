@@ -1756,6 +1756,17 @@ export class BrowserViewHost implements BrowserReadHost {
     this.deps.getWindow()?.webContents.focus()
   }
 
+  /**
+   * Tabs shell S-11 (AC-42): F6 walked into this page's group, so the page takes the keyboard, or the next keys go
+   * nowhere. Only a page on screen: a hidden or parked one is refused.
+   */
+  focusPage(paneId: string): boolean {
+    const e = this.entry(paneId)
+    if (!e || e.wc.isDestroyed() || e.parked || e.fileRemoved || !e.visibleReported) return false
+    e.wc.focus()
+    return true
+  }
+
   openDevTools(paneId: string): void {
     const e = this.entry(paneId)
     if (e && !e.wc.isDestroyed()) e.wc.openDevTools({ mode: 'detach' })
@@ -2689,6 +2700,9 @@ export class BrowserViewHost implements BrowserReadHost {
       if (mouse.type !== 'mouseDown') return
       this.noteGesture(e)
       this.deps.registry.noteOperatorInteraction(e.paneId)
+      // Tabs shell S-11 (AC-42): a click in the page makes its group the active one. Only real input fires this
+      // event; an agent's click (CDP) never does.
+      this.send('browser:pagePointerDown', { paneId: e.paneId })
     })
   }
 

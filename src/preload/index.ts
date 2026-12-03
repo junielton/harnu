@@ -2764,6 +2764,9 @@ const api = {
     ipcRenderer.invoke('browser:devtools', paneId),
   /** Move the OS keyboard focus from a guest page back to the app (a chord that needs the address bar). */
   browserFocusApp: (): Promise<boolean> => ipcRenderer.invoke('browser:focusApp'),
+  /** Tabs shell S-11: hand a shown page the keyboard (F6 walked into its group). */
+  browserFocusPage: (paneId: string): Promise<boolean> =>
+    ipcRenderer.invoke('browser:focusPage', paneId),
   browserDismissFlag: (paneId: string): Promise<boolean> =>
     ipcRenderer.invoke('browser:dismissFlag', paneId),
   browserDismissNotice: (paneId: string): Promise<boolean> =>
@@ -2834,6 +2837,9 @@ const api = {
     subscribe('browser:unfreeze', cb),
   /** Tabs shell S-11: the window lost the focus during a drag; end it without a drop. */
   onBrowserDragCancel: (cb: () => void): (() => void) => subscribe('browser:dragCancel', cb),
+  /** Tabs shell S-11: the operator pressed the mouse in a page (never an agent's click). */
+  onBrowserPagePointerDown: (cb: (p: { paneId: string }) => void): (() => void) =>
+    subscribe('browser:pagePointerDown', cb),
   onBrowserChord: (cb: (p: { paneId: string; chord: string }) => void): (() => void) =>
     subscribe('browser:chord', cb),
   onBrowserActivity: (

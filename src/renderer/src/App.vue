@@ -25,6 +25,12 @@ import {
 import { installPaneTabSync } from './lib/pane-tab-sync'
 import { watchClosedTabs } from './lib/tab-reopen'
 import {
+  currentRegion,
+  focusRegionWithPage,
+  followPagePointer,
+  type PageFocusDeps
+} from './lib/tab-focus'
+import {
   closeActiveTabOf,
   openNewTabMenuOf,
   reopenTabOf,
@@ -464,6 +470,24 @@ onUnmounted(installKeyOrigin())
  * stores. `afterRender` waits a tick, so a pane revealed or restored by the same
  * command is mounted (and registered) before it is focused.
  */
+/**
+ * Tabs shell S-11 (AC-42): a browser page is a native view that holds the keyboard apart from the app. F6 into a
+ * page's group hands the page the keyboard; F6 from a page (main forwards it) takes it back to the app first.
+ */
+const pageFocus: PageFocusDeps = {
+  hasFocus: () => document.hasFocus(),
+  pageWithKeyboard: () => browser.chordPaneId,
+  isPage: (id) => {
+    const folder = tabsFolder.value
+    return !!folder && tabs.layoutOf(folder).tabs[id]?.kind === 'browser'
+  },
+  focusApp: () => window.api.browserFocusApp(),
+  focusPage: (id) => window.api.browserFocusPage(id),
+  focusRegion
+}
+// A real click in a page makes its group the active one.
+window.api.onBrowserPagePointerDown?.(({ paneId }) => followPagePointer(paneId))
+
 const paneDeps: PaneCommandDeps = {
   // Tabs shell S-6: F6 walks the groups; a group's region is its shown tab's (a pane's own, or the session host's).
   ring: () =>
@@ -475,9 +499,9 @@ const paneDeps: PaneCommandDeps = {
       paneIds: [],
       maximizedId: null
     }),
-  current: () => focusedRegionId(),
+  current: () => currentRegion(pageFocus, focusedRegionId()),
   main: () => activeGroupRegion() ?? MAIN_REGION,
-  focus: (id) => void focusRegion(id),
+  focus: (id) => void focusRegionWithPage(pageFocus, id),
   close: (id) => closeRegion(id),
   worktree: () => tabsFolder.value,
   panes: () =>

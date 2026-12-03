@@ -247,7 +247,11 @@ export async function focusFrontOf(folder: string): Promise<void> {
   if (!tabs.layouts[folder]) return
   if (!document.hasFocus()) await window.api?.browserFocusApp?.()
   await nextTick()
-  focusFront(folder, tabs.layoutOf(folder))
+  const layout = tabs.layoutOf(folder)
+  focusFront(folder, layout)
+  // A page shown now takes the keyboard (AC-42), as F6 into its group does.
+  const front = layout.groups[layout.activeGroupId]?.activeTabId
+  if (front && layout.tabs[front]?.kind === 'browser') await window.api?.browserFocusPage?.(front)
 }
 
 const watching = new WeakSet<object>()

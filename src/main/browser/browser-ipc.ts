@@ -225,6 +225,10 @@ export function registerBrowserIpc(getWindow: () => BrowserWindow | null): void 
     host().focusApp()
     return true
   })
+  // Tabs shell S-11 (AC-42): F6 walked into a page's group; the page takes the keyboard.
+  handleApp('browser:focusPage', (paneId: unknown) =>
+    isPaneId(paneId) ? host().focusPage(paneId) : false
+  )
   handleApp('browser:devtools', (paneId: unknown) => {
     if (isPaneId(paneId)) host().openDevTools(paneId)
     return true
