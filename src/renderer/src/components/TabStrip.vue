@@ -303,11 +303,20 @@ function onTabPick(tabId: string): void {
   emit('show')
 }
 
+/** The event happened in a tab's title while it is being renamed. */
+function inRenameField(ev: Event): boolean {
+  return (
+    ev.target instanceof Element && !!ev.target.closest('[data-tab-title][contenteditable="true"]')
+  )
+}
+
 /**
  * A left press on a tab arms a drag (tabs shell S-11); the mouse press that follows shows the tab, as a click always
  * did. The drag starts only once the pointer travels, so a click stays a click.
  */
 function onTabPress(ev: PointerEvent, tabId: string): void {
+  // The rename field is a text field: a press there selects text, it never drags the tab.
+  if (inRenameField(ev)) return
   // The pointer goes down before the mouse does: the press is armed before the click shows the tab.
   if (ev.pointerType === 'mouse' && props.folder) {
     startTabPress(ev, props.folder, props.groupId ?? props.group.id, tabId)
@@ -319,7 +328,8 @@ function onTabPress(ev: PointerEvent, tabId: string): void {
  * X selection is pasted nowhere and no autoscroll starts.
  */
 function onTabAux(ev: MouseEvent, tabId: string): void {
-  if (ev.button !== 1) return
+  // A middle click in the rename field pastes the X selection there (Linux): the tab stays.
+  if (ev.button !== 1 || inRenameField(ev)) return
   ev.preventDefault()
   emit('close', tabId)
 }

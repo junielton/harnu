@@ -4303,7 +4303,8 @@ and unsaved edits come along.
     selection alone: the folder the operator went to stays on screen. The overlay draws no motion: it moves with the
     pointer.
 - **Middle click** on a tab closes it, like its X; the press and the release are kept from the page, so nothing is
-  pasted and no autoscroll starts.
+  pasted and no autoscroll starts. While the tab's title is being renamed, its field is a text field: a press there
+  selects text and never drags the tab, and a middle click there pastes into it and never closes the tab.
 - **Tab menu** (right click on a tab, `SessionMenu.vue` `tabEntries`, the §6 Context menu): **Close**,
   **Close others** (only when the group has other tabs), a separator, **Split right**, **Split down**, **Expand to
   window** (or **Exit expand**: the old side pane entry, same words and setting). Rows show their chord when bound;
