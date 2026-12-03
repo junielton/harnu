@@ -106,3 +106,32 @@ describe('the agent chip on a terminal tab', () => {
     expect(inStrip && !fixed, 'the tip escapes the strip that clips its overflow').toBe(false)
   })
 })
+
+/** S-5 delta 2 holds for pane tabs: the keys a focused pane tab or a control in it uses never reach the window. */
+describe('a pane tab keeps its keys from the sidebar', () => {
+  it.each([
+    ['the terminal tab', '[data-tab-id="h-agent"]'],
+    ['its Disconnect', '[data-tab-id="h-agent"] [data-testid="agent-disconnect"]'],
+    ['its close button', '[data-tab-id="h-agent"] [data-tab-close]']
+  ])('%s: arrows, Home, End, Enter and Space stop in the strip', (_name, selector) => {
+    const reached: string[] = []
+    const onWindow = (e: KeyboardEvent): void => void reached.push(e.key)
+    window.addEventListener('keydown', onWindow)
+    const el = wrapper!.get(selector).element as HTMLElement
+    for (const key of [
+      'ArrowLeft',
+      'ArrowRight',
+      'ArrowUp',
+      'ArrowDown',
+      'Home',
+      'End',
+      'Enter',
+      ' '
+    ]) {
+      el.focus()
+      el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+    }
+    window.removeEventListener('keydown', onWindow)
+    expect(reached).toEqual([])
+  })
+})
