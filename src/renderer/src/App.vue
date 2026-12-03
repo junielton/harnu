@@ -21,8 +21,9 @@ import {
   folderOnScreen,
   installTabSync
 } from './lib/tab-sync'
-import { installPaneTabSync, registerTabBody, REVIEW_SLOT } from './lib/pane-tab-sync'
+import { installPaneTabSync } from './lib/pane-tab-sync'
 import { isPaneTab } from './lib/pane-tabs'
+import { installViewTabs, isViewTab } from './lib/view-tabs'
 import Onboarding from './components/Onboarding.vue'
 import AddFolderDialog from './components/AddFolderDialog.vue'
 import SettingsDialog from './components/SettingsDialog.vue'
@@ -226,6 +227,7 @@ const showOnboarding = computed(
 installTabSync()
 // Tabs shell S-6: every side pane is a tab of its folder's layout.
 installPaneTabSync()
+installViewTabs()
 const tabsFolder = computed(() => (showOnboarding.value ? null : folderOnScreen(sessions)))
 // Expand to window is per visit (design.md §6 "Expanding a pane to the window → State"): leaving the folder ends it.
 watch(tabsFolder, (_now, before) => {
@@ -251,17 +253,15 @@ const showFolder = computed(
 const showEmpty = computed(
   () => !showOnboarding.value && !sessions.selectedId && !sessions.selectedFolderPath
 )
-// T80 S1 / T297 U2 (T299): the six main-pane takeovers are born from ONE
-// registry-backed `ui.activeView` now (see `stores/ui.ts`'s `VIEW_REGISTRY`),
-// not six independent open flags — but the per-view onboarding gate below is
-// unchanged from before that refactor: `roadmap`/`prStack`/`review` are
-// repo-or-folder-scoped (dead weight with no folder pinned yet), the other
-// three are global and render even during onboarding. BUG-102: every
+// T80 S1 / T297 U2 (T299): the full-area takeovers are born from ONE
+// registry-backed `ui.activeView` (see `stores/ui.ts`'s `VIEW_REGISTRY`), all
+// global, so none takes the onboarding gate. Tabs shell S-8: the Roadmap board,
+// the PR stack and Review are tabs of their folder now (`lib/view-tabs.ts`),
+// drawn by the folder's `TabPaneLayer`. BUG-102: every
 // session-focus path (select, mint, fork, folder terminal) routes through
 // `sessions.select()`, which already calls `ui.closeAllTakeovers()` — so
 // whichever of these is open closes at the source, with no App-level watcher
 // needed to rescue it after the fact.
-const showRoadmap = computed(() => !showOnboarding.value && ui.activeView?.id === 'roadmap')
 // T47 P6 S2: the Usage Dashboard takeover, opened from the footer fleet pill's
 // "Open full dashboard" link. Global (not per-repo/folder), so no onboarding
 // gate — it's only ever open via an explicit user action.
@@ -278,57 +278,20 @@ const showScheduler = computed(() => ui.activeView?.id === 'scheduler')
 // T331: the Containers takeover, opened from its footer pill. Global like
 // Cleanup (every docker stack on the machine), so no onboarding gate.
 const showContainers = computed(() => ui.activeView?.id === 'containers')
-// T198: the PR Stack Canvas takeover, opened from the folder menu. Per-repo
-// like the roadmap board, so it takes the same onboarding gate.
-const showPrStack = computed(() => !showOnboarding.value && ui.activeView?.id === 'prStack')
-// T164: the Review takeover, opened for a folder (a worktree/branch) with an
-// optional bound card. Per-folder like the roadmap board, so it takes the same
-// onboarding gate. Session-select dismissal and Esc come from the shared
-// `closeAllTakeovers` — the mutex it joins in `stores/ui.ts`.
-const showReview = computed(() => !showOnboarding.value && ui.activeView?.id === 'review')
 /**
- * Whether ANY of the seven takeovers should render right now — the single `v-if`
- * `<TakeoverHost />` sits behind (T297/T299). One boolean, not a `v-else-if`
- * chain: the seven are mutually exclusive by construction (`ui.activeView` can
- * only ever be one id), so an OR of the seven per-view gates above is exactly
- * equivalent to the branch chain it replaces, onboarding gate included.
- *
- * NOTE (T295): this OR is still hand-kept — `VIEW_REGISTRY` (stores/ui.ts)
- * does not (yet) drive it, despite that file's own claim that registering a
- * view is the only thing a new takeover needs. Adding `scheduler` here is
- * exactly the "App.vue branch left to remember" that comment says doesn't
- * exist; a future cleanup could fold this into `ui.anyTakeoverOpen` if the
- * per-view onboarding gates (`showRoadmap`/`showPrStack`/`showReview`) move
- * into the registry too.
+ * Whether ANY of the full-area takeovers should render right now — the single `v-if`
+ * `<TakeoverHost />` sits behind (T297/T299). The views are mutually exclusive by
+ * construction (`ui.activeView` can only ever be one id). Hand-kept: a new
+ * full-area view adds its gate here.
  */
 const showActiveView = computed(
   () =>
     showCleanup.value ||
-    showReview.value ||
-    showPrStack.value ||
     showUsageDashboard.value ||
     showSystemMonitor.value ||
     showScheduler.value ||
-    showContainers.value ||
-    showRoadmap.value
+    showContainers.value
 )
-/** A Review companion pane in the folder on screen (shown beside the Review until S-8). */
-const reviewCompanionShown = computed(
-  () =>
-    !!tabsFolder.value &&
-    (helpers.byWorktree.get(tabsFolder.value)?.panes ?? []).some(
-      (p) => p.type === 'review-companion'
-    )
-)
-let releaseReviewSlot: (() => void) | null = null
-function setReviewSlot(el: unknown): void {
-  releaseReviewSlot?.()
-  releaseReviewSlot = null
-  const folder = tabsFolder.value
-  if (el instanceof HTMLElement && folder) {
-    releaseReviewSlot = registerTabBody(folder, REVIEW_SLOT, el)
-  }
-}
 
 /**
  * Whether the tab groups are the FOREGROUND layer (BUG-103 kept them mounted under every cover): a folder's layout is
@@ -573,7 +536,9 @@ function groupRegions(): string[] {
 function regionOfGroup(folder: string, groupId: string): string {
   const l = tabs.layoutOf(folder)
   const shown = l.groups[groupId]?.activeTabId
-  return shown && isPaneTab(l.tabs[shown]) ? shown : hostIdFor(folder, groupId)
+  return shown && (isPaneTab(l.tabs[shown]) || isViewTab(l.tabs[shown]))
+    ? shown
+    : hostIdFor(folder, groupId)
 }
 
 /** The focus region of the active group, or null without one. */
@@ -594,12 +559,13 @@ function groupOfRegion(region: string | null): string | null {
   )
 }
 
-/** The pane tab of the folder on screen whose region holds the focus, or null. */
+/** The pane or view tab of the folder on screen whose region holds the focus, or null. */
 function focusedPaneTab(): { folder: string; tabId: string } | null {
   const folder = tabsFolder.value
   const region = focusedRegionId()
   if (!folder || !region) return null
-  return isPaneTab(tabs.layoutOf(folder).tabs[region]) ? { folder, tabId: region } : null
+  const tab = tabs.layoutOf(folder).tabs[region]
+  return isPaneTab(tab) || isViewTab(tab) ? { folder, tabId: region } : null
 }
 
 /**
@@ -1827,18 +1793,6 @@ onUnmounted(() => {
                 </i18n-t>
               </div>
             </div>
-          </div>
-          <!--
-            Tabs shell S-6, until S-8 makes the Review a tab: the Review companion stands beside the Review view
-            (T245). Its pane is teleported here from its tab while the Review is open.
-          -->
-          <div
-            v-if="showReview && reviewCompanionShown"
-            class="flex min-h-0 min-w-0 border-l border-border-2"
-            style="flex: 0.6 1 0"
-            data-review-companion-slot
-          >
-            <div :ref="setReviewSlot" class="relative min-h-0 min-w-0 flex-1" />
           </div>
         </div>
       </main>

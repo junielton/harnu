@@ -4,15 +4,24 @@
  * rendered once here and teleported into the body of the group that holds its tab, so moving its tab to another
  * group, splitting, or showing another tab moves the same component: a terminal keeps its shell, a browser its page,
  * a file its unsaved edit. A pane whose group is not mounted yet is parked here, hidden, until it is.
+ *
+ * Tabs shell S-8: the folder's views (the Roadmap board, the PR stack, Review) are drawn the same way, each in a
+ * `TabViewShell`, with the folder and params its own tab holds. A view that is not on screen is `concealed`: it stops
+ * its timers and its polling.
  */
-import { computed } from 'vue'
+import { computed, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useHelpersStore, type AnyHelperPane } from '../stores/helpers'
 import { useTabsStore } from '../stores/tabs'
 import { useUiStore } from '../stores/ui'
 import { paneComponents } from '../lib/pane-components'
 import { hasCanvasSuffix } from '../lib/canvas-suffix'
-import { markTabSeen, REVIEW_SLOT, tabBodyOf } from '../lib/pane-tab-sync'
+import { markTabSeen, tabBodyOf } from '../lib/pane-tab-sync'
+import { isViewTab, viewOfTab, type ViewProps, type ViewTabKind } from '../lib/view-tab-layout'
+import TabViewShell from './TabViewShell.vue'
+import RoadmapBoard from './RoadmapBoard.vue'
+import PrStackCanvas from './PrStackCanvas.vue'
+import ReviewPane from './ReviewPane.vue'
 import type { ExplorerEntry } from '../../../preload'
 
 const props = defineProps<{
@@ -38,6 +47,16 @@ const groupOfTab = computed(() => {
   return map
 })
 
+/** Where a tab is drawn: its group's body, whether its group shows it, whether it is on screen at all. */
+function placeOf(tabId: string): { body: HTMLElement | null; shown: boolean; concealed: boolean } {
+  const groupId = groupOfTab.value.get(tabId)
+  const body = groupId ? tabBodyOf(props.folder, groupId) : null
+  const shown = !!groupId && layout.value.groups[groupId]?.activeTabId === tabId
+  const concealed =
+    !shown || !!props.covered || (maximizedId.value !== null && maximizedId.value !== groupId)
+  return { body, shown, concealed }
+}
+
 interface Placed {
   pane: AnyHelperPane
   body: HTMLElement | null
@@ -52,17 +71,36 @@ function panesOf(): AnyHelperPane[] {
 const placed = computed<Placed[]>(() =>
   panesOf()
     .filter((p) => paneComponents[p.type] && layout.value.tabs[p.id])
-    .map((pane) => {
-      // Until S-8 the Review is a takeover over the groups: its companion stands beside it, in the Review's slot.
-      const slot = pane.type === 'review-companion' ? tabBodyOf(props.folder, REVIEW_SLOT) : null
-      if (slot) return { pane, body: slot, shown: true, concealed: false }
-      const groupId = groupOfTab.value.get(pane.id)
-      const body = groupId ? tabBodyOf(props.folder, groupId) : null
-      const shown = !!groupId && layout.value.groups[groupId]?.activeTabId === pane.id
-      const concealed =
-        !shown || !!props.covered || (maximizedId.value !== null && maximizedId.value !== groupId)
-      return { pane, body, shown, concealed }
-    })
+    .map((pane) => ({ pane, ...placeOf(pane.id) }))
+)
+
+const VIEW_COMPONENTS: Record<ViewTabKind, Component> = {
+  roadmap: RoadmapBoard,
+  'pr-stack': PrStackCanvas,
+  review: ReviewPane
+}
+
+interface PlacedView {
+  tabId: string
+  view: ViewProps
+  body: HTMLElement | null
+  shown: boolean
+  concealed: boolean
+}
+
+/** The props a view declares, from what its tab holds. */
+function viewBindings(view: ViewProps): Record<string, unknown> {
+  const common = { hostFolder: view.hostFolder, folderPath: view.folderPath }
+  return view.kind === 'review'
+    ? { ...common, cardSlug: view.cardSlug, prNumber: view.prNumber }
+    : { ...common, repoLabel: view.repoLabel }
+}
+
+/** The folder's view tabs, each with what its own tab says it shows. */
+const placedViews = computed<PlacedView[]>(() =>
+  Object.values(layout.value.tabs)
+    .filter(isViewTab)
+    .map((tab) => ({ tabId: tab.id, view: viewOfTab(tab, props.folder)!, ...placeOf(tab.id) }))
 )
 
 /** markdown-read deny code → i18n subkey under `markdownPane.error` (mirrors MarkdownPane's own map). */
@@ -114,6 +152,25 @@ function onExplorerOpenFile(entry: ExplorerEntry): void {
             :concealed="item.concealed"
             @open-file="onExplorerOpenFile"
           />
+        </div>
+      </Teleport>
+    </template>
+    <template v-for="item in placedViews" :key="item.tabId">
+      <Teleport :to="item.body ?? 'body'" :disabled="!item.body">
+        <div
+          v-show="item.shown"
+          class="absolute inset-0 z-[1] flex min-h-0 min-w-0 bg-bg"
+          data-tab-pane
+          :data-pane-id="item.tabId"
+          :data-pane-type="item.view.kind"
+        >
+          <TabViewShell :kind="item.view.kind" :folder="folder" :tab-id="item.tabId">
+            <component
+              :is="VIEW_COMPONENTS[item.view.kind]"
+              v-bind="viewBindings(item.view)"
+              :concealed="item.concealed"
+            />
+          </TabViewShell>
         </div>
       </Teleport>
     </template>

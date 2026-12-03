@@ -1187,24 +1187,21 @@ export const useHelpersStore = defineStore('helpers', () => {
   })
 
   /**
-   * Dispose every review companion, in every worktree (T245 AC-6).
+   * Dispose the review companions of `folder` (T245 AC-6), or of every folder without one.
    *
-   * Registered against `ui.registerReviewClosedHandler` below, so closing the
-   * Review takeover — by the X, by Esc, by opening another takeover, by
-   * selecting a session — actually kills the PTY.
+   * Registered against `ui.registerReviewClosedHandler` below, so closing a
+   * folder's Review tab actually kills its companion's PTY (spec "Close another
+   * tab", tabs shell S-8). Per folder: two folders can each have a Review open,
+   * and closing one never ends the other's companion.
    *
    * It has to be a DISPOSE and it has to be driven from the close: `HelperPane`
-   * detaches rather than disposes on unmount (issue #10), and
-   * `showTabPaneLayer` stays true straight through a review → terminal
-   * transition whenever the same worktree also has a session selected — the
-   * common case. Left alone, the companion would simply keep running as an
-   * ordinary helper tab: not disposed, and no longer scoped to anything.
-   *
-   * Sweeps every worktree rather than just the current one because a companion
-   * outlives a folder switch, and only one review is ever open.
+   * detaches rather than disposes on unmount (issue #10). Left alone, the
+   * companion would simply keep running as an ordinary tab: not disposed, and no
+   * longer scoped to anything.
    */
-  function disposeReviewCompanions(): void {
+  function disposeReviewCompanions(folder?: string): void {
     for (const [path, state] of byWorktree.value) {
+      if (folder !== undefined && path !== folder) continue
       for (const pane of state.panes) {
         if (pane.type === 'review-companion') removeHelper(path, pane.id)
       }

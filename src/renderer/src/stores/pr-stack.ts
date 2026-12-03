@@ -133,6 +133,8 @@ export const usePrStackStore = defineStore('prStack', () => {
   const fittedShape = ref<string | null>(null)
 
   let timer: ReturnType<typeof setInterval> | null = null
+  /** When the last load came back (tabs shell S-8: a canvas shown again within the interval reads nothing). */
+  let loadedAt = 0
   /** Worktrees the live clock was armed with, so a pref change can re-arm it. */
   let timerArgs: WorktreeNode[] | null = null
   /**
@@ -458,6 +460,7 @@ export const usePrStackStore = defineStore('prStack', () => {
         return
       }
       const shapeChanged = next.shape !== previous?.shape
+      loadedAt = Date.now()
       snapshot.value = next
       error.value = null
       refreshFailure.value = next.ghFailure
@@ -529,18 +532,28 @@ export const usePrStackStore = defineStore('prStack', () => {
     return prefs.value
   }
 
-  /** Opens the canvas on a repo: first load, then the foreground clock. */
+  /**
+   * Opens the canvas on a repo: first load, then the foreground clock. Tabs shell S-8: a PR stack tab shown again
+   * calls this after `stop()`; on the same repo, a snapshot younger than the refresh interval is kept and nothing is
+   * read until the clock fires. Another repo starts from nothing, so one folder never shows another's canvas.
+   */
   function start(repoPath: string, worktrees: WorktreeNode[] = []): void {
-    if (currentRepo.value !== repoPath) {
+    const sameRepo = currentRepo.value === repoPath
+    if (!sameRepo) {
       snapshot.value = null
       fittedShape.value = null
       expandedId.value = null
       trayOpen.value = false
+      loadedAt = 0
     }
     timerArgs = worktrees
-    void load(repoPath, worktrees)
+    const every = prefs.value?.intervalMs ?? FALLBACK_REFRESH_MS
+    const fresh = sameRepo && !!snapshot.value && Date.now() - loadedAt < every
+    if (!fresh) void load(repoPath, worktrees)
     void (async () => {
       prefs.value = await window.api.prStackPrefs()
+      // Stopped (or started again) while the prefs were read: that call owns the clock.
+      if (timerArgs !== worktrees) return
       armTimer(repoPath, worktrees)
     })()
   }
@@ -552,7 +565,7 @@ export const usePrStackStore = defineStore('prStack', () => {
     }
   }
 
-  /** Closing the takeover must not leave a `gh` poll running in the background. */
+  /** A closed or hidden canvas must not leave a `gh` poll running in the background. */
   function stop(): void {
     stopTimer()
     timerArgs = null

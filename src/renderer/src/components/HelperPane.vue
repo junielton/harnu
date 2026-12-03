@@ -847,7 +847,8 @@ const correctiveText = computed<string>(() =>
 function onPromote(): void {
   if (props.pane.type !== 'review-companion') return
   if (!helpers.promoteReviewCompanion(props.worktreePath, props.pane.id)) return
-  ui.closeReview()
+  // Tabs shell S-8: the Review is a tab of this pane's folder; it ends here.
+  ui.closeReview(props.worktreePath)
 }
 </script>
 

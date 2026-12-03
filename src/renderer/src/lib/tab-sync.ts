@@ -14,6 +14,7 @@
 import { effectScope, watch, type EffectScope } from 'vue'
 import { useSessionsStore } from '../stores/sessions'
 import { useTabsStore } from '../stores/tabs'
+import { useUiStore } from '../stores/ui'
 import {
   closeTab,
   focusGroup,
@@ -138,6 +139,8 @@ export function closeTabOf(folder: string, tabId: string): void {
     return
   }
   tabs.update(folder, (l) => closeTab(l, tabId))
+  // A Review ends with its tab, and its companion with it (spec "Close another tab", tabs shell S-8).
+  if (tab.kind === 'review') useUiStore().reviewClosed(folder)
   const sessions = useSessionsStore()
   if (tab.kind === 'session' && tab.target === sessions.selectedId) followLayout(folder)
 }

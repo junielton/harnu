@@ -25,7 +25,7 @@
  *  - **R3 — sensitive paths force the human read.** A blast-radius file opens
  *    expanded and is exempt from the size-driven auto-collapse.
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   Check,
@@ -66,6 +66,33 @@ import { correctiveFromSnapshot, UNKNOWN_CORRECTIVE } from '../../../main/review
 import { gutterKeyAction, stepRow, type RowPos } from '../lib/review-selection'
 import { keyNotFromTextEntry } from '../lib/takeover-esc'
 import type { CapturedSelection } from '../stores/review-selection'
+import {
+  STANDALONE_VIEW_HEADER,
+  VIEW_HEADER,
+  VIEW_SCOPE,
+  viewHasFocus
+} from '../lib/view-tab-layout'
+
+/**
+ * Tabs shell S-8: the Review is a tab of its folder and reads what it shows from that tab, never from a store of the
+ * whole app. `hostFolder` is the folder whose layout holds the tab (a PR stack card reviews another worktree from
+ * its own folder); it defaults to `folderPath`. `concealed`: the tab is not on screen, so nothing ticks.
+ */
+const props = withDefaults(
+  defineProps<{
+    folderPath: string
+    cardSlug?: string | null
+    prNumber?: number | null
+    hostFolder?: string | null
+    concealed?: boolean
+  }>(),
+  { cardSlug: null, prNumber: null, hostFolder: null, concealed: false }
+)
+
+/** Where the header controls go: the tab's own row, or the takeover's when the view is mounted alone (tests). */
+const header = inject(VIEW_HEADER, STANDALONE_VIEW_HEADER)
+/** The tab's element: the view's keys act only while the keyboard is inside it. Absent when mounted alone. */
+const scope = inject(VIEW_SCOPE, null)
 
 const { t } = useI18n()
 const ui = useUiStore()
@@ -75,10 +102,12 @@ const roadmap = useRoadmapStore()
 const sessions = useSessionsStore()
 const helpers = useHelpersStore()
 
-const folderPath = computed(() => ui.review.folderPath ?? '')
-const cardSlug = computed(() => ui.review.cardSlug ?? '')
+const folderPath = computed(() => props.folderPath ?? '')
+const cardSlug = computed(() => props.cardSlug ?? '')
 /** Set when a PR Stack card asked for a PR whose branch is nowhere on disk. */
-const prNumber = computed(() => ui.review.prNumber)
+const prNumber = computed(() => props.prNumber ?? null)
+/** The folder whose layout holds this Review's tab. */
+const hostFolder = computed(() => props.hostFolder || folderPath.value)
 
 const snapshot = computed(() => store.snapshot)
 const evidence = computed(() => snapshot.value?.evidence ?? null)
@@ -422,7 +451,10 @@ function onEscCapture(e: KeyboardEvent): void {
   if (gutterKeyAction(e.key, false)?.kind !== 'clear') return
   if (!selection.live || ui.anyPopoverOpen) return
   if (!keyNotFromTextEntry()) return
-  if (document.activeElement?.closest('[data-focus-region]')) return
+  // Tabs shell S-8: in a tab, only while the keyboard is inside this Review (a session beside it keeps its Esc).
+  if (scope) {
+    if (!viewHasFocus(scope)) return
+  } else if (document.activeElement?.closest('[data-focus-region]')) return
   e.preventDefault()
   e.stopPropagation()
   selection.clear('esc')
@@ -445,6 +477,23 @@ function onEscCapture(e: KeyboardEvent): void {
  */
 const now = ref(Date.now())
 let clock: ReturnType<typeof setInterval> | null = null
+
+/** The clock ticks only while the Review is on screen (tabs shell S-8: a hidden tab costs nothing). */
+function startClock(): void {
+  if (clock !== null || props.concealed) return
+  now.value = Date.now()
+  clock = setInterval(() => (now.value = Date.now()), 30_000)
+}
+
+function stopClock(): void {
+  if (clock !== null) clearInterval(clock)
+  clock = null
+}
+
+watch(
+  () => props.concealed,
+  (hidden) => (hidden ? stopClock() : startClock())
+)
 
 const NARROW_PX = 1000
 const body = ref<HTMLElement | null>(null)
@@ -496,7 +545,8 @@ async function onClose(): Promise<void> {
       return
     }
     ui.pushToast({ kind: 'success', title: t('review.closed', { id: card.value?.id ?? slug }) })
-    ui.closeReview()
+    // The review ended: its tab closes, and its companion with it.
+    ui.closeReview(hostFolder.value)
   } finally {
     busy.value = false
   }
@@ -537,9 +587,10 @@ async function onBounce(): Promise<void> {
       return
     }
     ui.pushToast({ kind: 'success', title: t('review.bounced', { id: card.value?.id ?? slug }) })
+    // The review ended: its tab closes, and its companion with it.
     bouncing.value = false
     bounceNote.value = ''
-    ui.closeReview()
+    ui.closeReview(hostFolder.value)
   } finally {
     busy.value = false
   }
@@ -552,8 +603,8 @@ async function onBounce(): Promise<void> {
  */
 function openInTerminal(): void {
   if (!folderPath.value) return
+  // Tabs shell S-8: the Review stays a tab beside the terminal it opened.
   sessions.createFolderTerminal(folderPath.value)
-  ui.closeReview()
 }
 
 /**
@@ -623,9 +674,10 @@ const corrective = computed(() =>
 function openCompanion(): void {
   const path = folderPath.value
   if (!path || companionDisabled.value) return
-  if (sessions.activeFolderPath !== path) sessions.selectFolder(path)
-  const id = helpers.addReviewCompanionHelper(path, path, corrective.value)
-  helpers.revealPane(path, id)
+  // Tabs shell S-8: the companion is a tab of the Review's own layout, beside it; it runs in the folder under review.
+  const host = hostFolder.value
+  const id = helpers.addReviewCompanionHelper(host, path, corrective.value)
+  helpers.revealPane(host, id)
 }
 
 /**
@@ -793,7 +845,7 @@ async function boot(path: string, slug: string): Promise<void> {
 
 onMounted(() => {
   document.addEventListener('keydown', onEscCapture, true)
-  clock = setInterval(() => (now.value = Date.now()), 30_000)
+  startClock()
   measure()
   if (body.value) {
     ro = new ResizeObserver(measure)
@@ -810,7 +862,7 @@ watch([folderPath, cardSlug, prNumber], ([path, slug]) => {
 })
 
 onBeforeUnmount(() => {
-  if (clock !== null) clearInterval(clock)
+  stopClock()
   ro?.disconnect()
   window.removeEventListener('mouseup', endDrag)
   window.removeEventListener('keydown', onDragKey, true)
@@ -1583,10 +1635,10 @@ onBeforeUnmount(() => {
        real body content (not first) so this stays a component whose first root
        node is a real element — Vue Test Utils resolves `wrapper.element` off the
        first root, and a Teleport placeholder there breaks every `find`/`get`. -->
-  <Teleport to="#takeover-shell-icon" defer>
+  <Teleport :to="header.icon" defer>
     <CheckSquare :size="15" class="text-accent" />
   </Teleport>
-  <Teleport to="#takeover-shell-actions" defer>
+  <Teleport :to="header.actions" defer>
     <span class="truncate font-mono text-[11px] text-text-4">{{ subject }}</span>
     <Button
       variant="soft"

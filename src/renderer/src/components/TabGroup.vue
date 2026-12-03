@@ -19,6 +19,7 @@ import { focusHost } from '../lib/session-host'
 import { closeTabOf, focusGroupOf, focusTabOf, splitGroupOf } from '../lib/tab-sync'
 import { registerTabBody, reportShownTab } from '../lib/pane-tab-sync'
 import { isPaneTab } from '../lib/pane-tabs'
+import { isViewTab } from '../lib/view-tab-layout'
 import { focusRegion } from '../composables/useTerminalFocus'
 
 const props = defineProps<{
@@ -100,7 +101,9 @@ function onShow(): void {
   // Tabs shell S-6: a side pane's tab gives it to the pane (its focus region), a session tab to the session host.
   void nextTick(() => {
     const shown = group.value?.activeTabId
-    if (shown && isPaneTab(layout.value.tabs[shown])) focusRegion(shown)
+    const tab = layout.value.tabs[shown ?? '']
+    // Tabs shell S-8: a view's tab (the board, the PR stack, Review) gives it to the view, as a pane's does.
+    if (shown && (isPaneTab(tab) || isViewTab(tab))) focusRegion(shown)
     else focusHost(hostId.value)
   })
 }

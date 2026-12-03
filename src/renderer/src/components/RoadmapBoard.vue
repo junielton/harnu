@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   Bot,
@@ -50,6 +50,7 @@ import {
 import { useSessionsStore } from '../stores/sessions'
 import { useHelpersStore } from '../stores/helpers'
 import { useUiStore } from '../stores/ui'
+import { STANDALONE_VIEW_HEADER, VIEW_HEADER } from '../lib/view-tab-layout'
 import { useMissionGrants } from '../composables/useMissionGrants'
 import type { FleetState } from '../stores/fleet-state'
 import type {
@@ -88,11 +89,29 @@ function formatDispatchedWith(r: ResolvedRouting): string {
  * and nothing moves a card to Done except the explicit human Close (§0).
  */
 
+/**
+ * Tabs shell S-8: the board is a tab of its folder and reads its folder from that tab. `concealed`: the tab is not on
+ * screen, so the WIP poll stops; shown again, it re-reads its own folder when the store holds another one (a Review
+ * of another repo can point the shared roadmap store elsewhere).
+ */
+const props = withDefaults(
+  defineProps<{
+    folderPath: string
+    repoLabel?: string
+    hostFolder?: string | null
+    concealed?: boolean
+  }>(),
+  { repoLabel: '', hostFolder: null, concealed: false }
+)
+/** Where the header controls go: the tab's own row, or the takeover's when the view is mounted alone (tests). */
+const header = inject(VIEW_HEADER, STANDALONE_VIEW_HEADER)
+
 const { t } = useI18n()
 const roadmap = useRoadmapStore()
 const sessions = useSessionsStore()
 const helpers = useHelpersStore()
 const ui = useUiStore()
+const repoLabel = computed(() => props.repoLabel)
 const missionGrants = useMissionGrants()
 
 // ---- Mission-grant strip (T80 S2 §3.4) -------------------------------------
@@ -454,21 +473,42 @@ watch([activeKinds, groupMode, hideDone], () => {
 // event, so re-ask main for the live/stale verdict while the board is open.
 const WIP_REFRESH_MS = 30_000
 let wipRefreshTimer: ReturnType<typeof setInterval> | null = null
-onMounted(() => {
-  if (ui.roadmap.folderPath) {
-    void roadmap.open(ui.roadmap.folderPath)
-    autoScopeFor(ui.roadmap.folderPath)
-    void loadLocalBranches(ui.roadmap.folderPath)
-  }
-  void refreshGrant()
+function startWipRefresh(): void {
+  if (wipRefreshTimer || props.concealed) return
   wipRefreshTimer = setInterval(() => void roadmap.refreshWip(), WIP_REFRESH_MS)
-})
-onBeforeUnmount(() => {
+}
+function stopWipRefresh(): void {
   if (wipRefreshTimer) clearInterval(wipRefreshTimer)
   wipRefreshTimer = null
+}
+onMounted(() => {
+  if (props.folderPath) {
+    void roadmap.open(props.folderPath)
+    autoScopeFor(props.folderPath)
+    void loadLocalBranches(props.folderPath)
+  }
+  void refreshGrant()
+  startWipRefresh()
 })
+onBeforeUnmount(() => stopWipRefresh())
 watch(
-  () => ui.roadmap.folderPath,
+  () => props.concealed,
+  (hidden) => {
+    if (hidden) {
+      stopWipRefresh()
+      return
+    }
+    // Shown again: the shared store may hold another folder's board by now.
+    if (props.folderPath && props.folderPath !== roadmap.folderPath) {
+      void roadmap.open(props.folderPath)
+    } else {
+      void roadmap.refreshWip()
+    }
+    startWipRefresh()
+  }
+)
+watch(
+  () => props.folderPath,
   (path) => {
     if (path && path !== roadmap.folderPath) {
       void roadmap.open(path)
@@ -920,8 +960,7 @@ async function confirmDispatch(): Promise<void> {
       return
     }
     dispatchConfirm.value = null
-    // Reveal the freshly-spawned session so the operator watches the agent boot.
-    ui.closeRoadmap()
+    // Tabs shell S-8: the board stays a tab; the spawned session's tab shows as it boots.
   } finally {
     dispatching.value = false
   }
@@ -931,8 +970,8 @@ async function confirmDispatch(): Promise<void> {
 /** Click a bound card → open its session in the sidebar (leaves the board). */
 function openSession(card: RoadmapCard): void {
   if (!card.session) return
+  // Tabs shell S-8: the session's tab gets the focus; the board stays a tab.
   sessions.select(card.session)
-  ui.closeRoadmap()
 }
 
 // ---- Card detail modal (card-detail PRD §2-S1) -------------------------------
@@ -1545,12 +1584,12 @@ async function doClose(card: RoadmapCard): Promise<void> {
        real body content (not first) so this stays a component whose first root
        node is a real element — Vue Test Utils resolves `wrapper.element` off the
        first root, and a Teleport placeholder there breaks every `find`/`get`. -->
-  <Teleport to="#takeover-shell-icon" defer>
+  <Teleport :to="header.icon" defer>
     <KanbanSquare :size="15" :stroke-width="1.7" class="shrink-0 text-accent" />
   </Teleport>
-  <Teleport to="#takeover-shell-actions" defer>
-    <span v-if="ui.roadmap.repoLabel" class="min-w-0 truncate text-[12px] text-text-3">
-      · {{ ui.roadmap.repoLabel }}
+  <Teleport :to="header.actions" defer>
+    <span v-if="repoLabel" class="min-w-0 truncate text-[12px] text-text-3">
+      {{ repoLabel }}
     </span>
     <span class="flex-1" />
     <!-- Header counts (B7): non-done cards after filters · bound sessions working -->
