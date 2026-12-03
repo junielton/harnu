@@ -37,6 +37,8 @@ import {
   __jsonlBytesReadForTests,
   __subagentHeaderReadsForTests,
   __subagentMetaReadsForTests,
+  setLiveSeed,
+  LIVE_SEED_WAIT_MS,
   type FoldersChunk,
   type SessionEntry
 } from '../src/main/claude-reader'
@@ -48,6 +50,7 @@ import {
   __setCompletionDepsForTests
 } from '../src/main/fleet-model'
 import type { FolderEntry } from '../src/main/folder-model'
+import { startSessionRegistryWatcher } from '../src/main/session-registry-watch'
 import { handleToolCall } from '../src/main/mcp/server'
 import { WIRED_TOOLS } from '../src/main/mcp/tool-handlers'
 
@@ -426,5 +429,84 @@ describe('S-3 a short first chunk (spec 2026-12-01-fast-cold-boot)', () => {
     }
     expect(fleetRows.some((s) => s.sessionId === fx.recentExists.sid)).toBe(true)
     expect(rowOf(model!, fx.recentExists.sid)!.summary).toBe(`title ${fx.recentExists.sid}`)
+  })
+})
+
+/**
+ * Delta 1 of S-3 (AC-30): the registry watcher marks live sessions from an asynchronous first read. A boot
+ * scan started before that read must still fully read the registry's live sessions in chunk 1, so the
+ * streamed boot scan waits for it, up to a bound that never holds the first chunk back for long.
+ */
+describe('S-3 the first chunk waits for the registry (spec 2026-12-01-fast-cold-boot)', () => {
+  it("a boot scan started before the registry's first read fully reads its live sessions", async () => {
+    const { fx } = await mixedBatch()
+    // About 20 registered `claude` processes: one is the live fixture, the rest are sessions not on disk.
+    const regDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-s3-reg-'))
+    made.push(regDir)
+    const ids = [fx.live.sid, ...Array.from({ length: 19 }, (_, i) => sid(900 + i))]
+    for (const [i, id] of ids.entries()) {
+      await fs.writeFile(
+        path.join(regDir, `${4_190_000 + i}.json`),
+        JSON.stringify({ pid: 4_190_000 + i, sessionId: id, cwd: '/nowhere', status: 'busy' })
+      )
+    }
+
+    const chunks: FoldersChunk[] = []
+    // The boot scan starts first; the watcher is registered right after, as when a main consumer reads
+    // the fleet before `index.ts` reaches the watcher.
+    const stream = openFoldersStream((c) => chunks.push(c))
+    const watcher = startSessionRegistryWatcher(() => {}, { dir: regDir })
+    try {
+      const sealed = await stream
+      const liveFirst = rowOf(chunks[0].folders, fx.live.sid)!
+      expect(liveFirst).not.toHaveProperty('derivation')
+      expect(liveFirst.transcriptState).toBe('working')
+      expect(liveFirst.summary).toBe(`title ${fx.live.sid}`)
+      expect(liveFirst.agents).toHaveLength(1)
+      // The rest of the short read is unchanged: a large session that is not registered stays a head row.
+      expect(rowOf(chunks[0].folders, fx.recentExists.sid)!.derivation).toBe('head')
+      expect(rowOf(sealed.folders, fx.live.sid)).not.toHaveProperty('derivation')
+    } finally {
+      await watcher.close()
+    }
+  })
+
+  it('chunk 1 is still sent once the registry wait bound passes', async () => {
+    const { fx } = await mixedBatch()
+    // A registry read that never finishes.
+    setLiveSeed(new Promise<void>(() => {}))
+
+    const t0 = Date.now()
+    let firstAt = -1
+    const chunks: FoldersChunk[] = []
+    const sealed = await openFoldersStream((c) => {
+      if (c.seq === 1) firstAt = Date.now() - t0
+      chunks.push(c)
+    })
+
+    expect(LIVE_SEED_WAIT_MS).toBeLessThanOrEqual(500)
+    expect(firstAt).toBeGreaterThanOrEqual(LIVE_SEED_WAIT_MS - 20)
+    expect(firstAt).toBeLessThan(LIVE_SEED_WAIT_MS + 5_000)
+    // Nothing was marked live, so the large rows are short reads in chunk 1, fully read later.
+    expect(rowOf(chunks[0].folders, fx.live.sid)!.derivation).toBe('head')
+    expect(
+      rowOf(
+        chunks.slice(1).flatMap((c) => c.folders),
+        fx.live.sid
+      )
+    ).not.toHaveProperty('derivation')
+    expect(rowOf(sealed.folders, fx.live.sid)).not.toHaveProperty('derivation')
+
+    // The wait is spent once: a later boot scan does not wait again.
+    await __resetFleetModelForTests()
+    __setRootDirForTests(root)
+    __setCompletionDepsForTests({ autoStart: false })
+    const t1 = Date.now()
+    let secondAt = -1
+    await openFoldersStream((c) => {
+      if (c.seq === 1 && secondAt < 0) secondAt = Date.now() - t1
+    })
+    expect(secondAt).toBeGreaterThanOrEqual(0)
+    expect(secondAt).toBeLessThan(LIVE_SEED_WAIT_MS - 20)
   })
 })
