@@ -626,7 +626,10 @@ describe('races', () => {
 
   // Delta 1: a run that FAILS is a failure exit too. Wired as ipc.ts wires it: the inspector's
   // onFailure files a "Could not check this session" card through the system cards.
-  async function failRig(detect: () => Promise<JudgeOutcome>) {
+  async function failRig(
+    detect: (input: string) => Promise<JudgeOutcome>,
+    hooks: { hasOperator?: () => Promise<boolean>; read?: typeof readFrom } = {}
+  ) {
     const store = await openYourMoveStore(path.join(dir, 'your-move.json'))
     const clock = { now: CUT + 60_000 }
     const cutoff: { since: number | undefined } = { since: CUT }
@@ -654,7 +657,7 @@ describe('races', () => {
     const judge = vi.fn(detect)
     const inspector = createInspector({
       store: inspectorStore,
-      read: readFrom,
+      read: hooks.read ?? readFrom,
       detect: judge,
       enrich: vi.fn(async (): Promise<EnrichOutcome> => ({ ok: false, reason: 'off' })),
       now: () => clock.now,
@@ -666,7 +669,7 @@ describe('races', () => {
       midTurnLive: () => false,
       classify: () => 'interactive',
       activeSince: () => cutoff.since,
-      hasOperator: async () => true,
+      hasOperator: hooks.hasOperator ?? (async () => true),
       onFailure: (req, reason) => {
         failures.push(reason)
         system.onInspectFailure(req, reason)
@@ -765,4 +768,138 @@ describe('races', () => {
     expect(input).toContain('new?')
     expect(input).not.toContain('old question?')
   })
+
+  // Delta 2 (F-5): the cutoff can move between a run's start and its read, so an overtaken run
+  // can hold text written after the cutoff. It must never move a cursor past that text.
+  const held = () => {
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    return { release, wait: () => gate }
+  }
+
+  for (const judgeFails of [false, true]) {
+    it(`an overtaken run whose judge ${judgeFails ? 'fails' : 'answers'} leaves a question written after the cutoff to the next Stop`, async () => {
+      const check = held()
+      let started!: () => void
+      const checking = new Promise<void>((r) => (started = r))
+      const r = await failRig(async () => (judgeFails ? judgeFailed : judgeAsks), {
+        hasOperator: async () => {
+          started()
+          await check.wait()
+          return true
+        }
+      })
+      const file = await transcript('s1', [operator('hi', CUT + 10), asst('old?', CUT + 20)])
+      const run = r.inspector.request(stop('s1', file))
+      await checking
+      // Start fresh while the run waits on the operator check, then a new question lands
+      r.clock.now += 5_000
+      r.cutoff.since = r.clock.now
+      r.clock.now += 1_000
+      await appendFile(file, jsonl([asst('NEW question after the cutoff?', r.clock.now)]))
+      check.release()
+      await run
+      await r.system.idle()
+      expect(r.store.state().cards).toEqual([])
+      expect(r.failures).toEqual([])
+      // the next Stop, from a run that starts after the cutoff, judges the new question
+      r.judge.mockClear()
+      r.judge.mockImplementation(async () => judgeAsks)
+      expect(await r.inspector.request(stop('s1', file))).toBe('judged')
+      expect(String(r.judge.mock.calls.at(-1)?.[0])).toContain('NEW question after the cutoff?')
+      expect(String(r.judge.mock.calls.at(-1)?.[0])).not.toContain('old?')
+      expect(r.store.state().cards.filter((c) => c.closedAt === undefined)).toHaveLength(1)
+    })
+  }
+
+  it('an overtaken mid-turn run leaves the shadow cursor before a question written after the cutoff', async () => {
+    const r = await failRig(async () => judgeAsks)
+    const file = await transcript('s1', [operator('hi', CUT + 10), asst('old?', CUT + 20)])
+    // a Stop before the cutoff moves sets both cursors
+    expect(await r.inspector.request(stop('s1', file))).toBe('judged')
+    const before = r.store.state().cursors.s1
+    const again = held()
+    let startedAgain!: () => void
+    const checkingAgain = new Promise<void>((res) => (startedAgain = res))
+    r.judge.mockClear()
+    const mid = createInspector({
+      store: r.store,
+      read: readFrom,
+      detect: r.judge,
+      enrich: vi.fn(async (): Promise<EnrichOutcome> => ({ ok: false, reason: 'off' })),
+      now: () => r.clock.now,
+      mintId: () => 'mid1',
+      isBlocked: () => false,
+      isArchived: () => false,
+      isFolderOff: () => false,
+      mode: () => 'live',
+      midTurnLive: () => false,
+      classify: () => 'interactive',
+      activeSince: () => r.cutoff.since,
+      hasOperator: async () => {
+        startedAgain()
+        await again.wait()
+        return true
+      }
+    })
+    const run = mid.request({ ...stop('s1', file), trigger: 'mid-turn' })
+    await checkingAgain
+    r.clock.now += 5_000
+    r.cutoff.since = r.clock.now
+    r.clock.now += 1_000
+    await appendFile(file, jsonl([asst('NEW mid-turn question?', r.clock.now)]))
+    again.release()
+    await run
+    expect(r.store.state().cursors.s1?.shadowOffset).toBe(before?.shadowOffset)
+    expect(r.store.state().cursors.s1?.offset).toBe(before?.offset)
+  })
+
+  // Proof gap (F-1): the other failure exits of a run the cutoff overtook file no card either.
+  const overtaken = async (
+    exit: 'crash' | 'eligibility' | 'read'
+  ): Promise<{ outcome: string; failures: string[]; cards: number }> => {
+    const g = held()
+    let started!: () => void
+    const reached = new Promise<void>((res) => (started = res))
+    const stopHere = async () => {
+      started()
+      await g.wait()
+    }
+    const r = await failRig(
+      async () => {
+        if (exit === 'crash') {
+          await stopHere()
+          throw new Error('boom')
+        }
+        return judgeAsks
+      },
+      {
+        hasOperator: async () => {
+          if (exit !== 'eligibility') return true
+          await stopHere()
+          throw new Error('EACCES')
+        },
+        read: async (...a: Parameters<typeof readFrom>) => {
+          if (exit !== 'read') return readFrom(...a)
+          await stopHere()
+          throw new Error('EIO')
+        }
+      }
+    )
+    const file = await transcript('s1', [operator('hi', CUT + 10), asst('q?', CUT + 20)])
+    const run = r.inspector.request(stop('s1', file))
+    await reached
+    r.clock.now += 5_000
+    r.cutoff.since = r.clock.now
+    g.release()
+    const outcome = await run
+    await r.system.idle()
+    return { outcome, failures: r.failures, cards: r.store.state().cards.length }
+  }
+
+  for (const exit of ['crash', 'eligibility', 'read'] as const) {
+    it(`a run the cutoff overtook files no card when it fails at ${exit === 'read' ? 'an unreadable transcript' : exit === 'crash' ? 'a crash' : 'the eligibility check'}`, async () => {
+      expect(await overtaken(exit)).toEqual({ outcome: 'failed', failures: [], cards: 0 })
+    })
+  }
 })
