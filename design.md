@@ -4207,8 +4207,8 @@ section of this file says "the helper stack", read "a tab of the folder's active
   Glyphs (lucide, 12px, stroke 1.75, the tab's ink): `terminal`, `globe` (browser), `file-text` (file), `shapes`
   (canvas), `notebook-text` (memory), `folder-tree` (explorer), `list-checks` (walk), `library` (walks),
   `chevron-right` (review companion). **Title:** a terminal is "Terminal", or "Terminal {n}" once a folder has
-  more than one (numbered in group then strip order); a browser shows its page title, else its name, else "New
-  tab"; a file or canvas its file name; memory, explorer, walk and walks a fixed label; the companion its own
+  more than one (numbered in group then strip order); a browser shows its page title, else its address's
+  host, else its name, else "New tab"; a file or canvas its file name; memory, explorer, walk and walks a fixed label; the companion its own
   title. **Tooltip** (`title`): the full path, a browser's address, a terminal's folder.
 - **Agent connection chip on the tab.** A terminal tab carries the `AgentConnectionChip` (below) between its title
   and its close button, the same chip the pane header had; it renders nothing for an operator shell nobody reads.
