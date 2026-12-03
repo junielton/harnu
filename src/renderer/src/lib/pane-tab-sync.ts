@@ -15,6 +15,7 @@ import { useHelpersStore, type AnyHelperPane, type PaneListener } from '../store
 import { useSessionsStore } from '../stores/sessions'
 import { useTabsStore } from '../stores/tabs'
 import { useUiStore } from '../stores/ui'
+import { useBrowserStore } from '../stores/browser'
 import { closeRegion, hasFocusRegionClose } from '../composables/useTerminalFocus'
 import { isDraftDirty } from './unsaved-drafts'
 import { closeTab, focusTab, openTab, type TabLayout } from './tab-layout'
@@ -218,6 +219,8 @@ export function closePaneTab(folder: string, tabId: string): void {
     return
   }
   if (!isDraftDirty(tabId)) {
+    // A browser's own close (its old header X) forgot what the renderer held for the page first.
+    if (pane.type === 'browser') useBrowserStore().forget(tabId)
     helpers.removeHelper(folder, tabId)
     return
   }

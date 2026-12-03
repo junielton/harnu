@@ -342,3 +342,28 @@ describe('closing a pane tab (AC-24)', () => {
     expect(browserDestroy).toHaveBeenCalledWith('b-1')
   })
 })
+
+/**
+ * The browser pane's own close forgot what the renderer held for the page (its state, words, comments, destinations)
+ * before it removed the pane. Its tab close is that close now, so it forgets the same.
+ */
+describe('closing a browser tab', () => {
+  it('forgets what the renderer held for its page', async () => {
+    ;(env.api as Record<string, unknown>).browserDestroy = vi.fn(async () => true)
+    const { sync } = await load()
+    const { useHelpersStore } = await import('../src/renderer/src/stores/helpers')
+    const { useBrowserStore } = await import('../src/renderer/src/stores/browser')
+    const { installPaneTabSync, ensurePanes } =
+      await import('../src/renderer/src/lib/pane-tab-sync')
+    installPaneTabSync()
+    const helpers = useHelpersStore()
+    const browser = useBrowserStore()
+    await ensurePanes(FOLDER)
+    const id = helpers.addBrowserHelper(FOLDER, { paneId: 'b-2', url: 'http://localhost:5173/' })
+    await settle(10)
+    browser.states = { ...browser.states, [id]: { paneId: id } as never }
+    sync.closeTabOf(FOLDER, id)
+    await settle(10)
+    expect(browser.states[id]).toBeUndefined()
+  })
+})
