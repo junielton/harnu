@@ -144,6 +144,28 @@ describe('the Fleet opens by itself (AC-14)', () => {
     await vi.advanceTimersByTimeAsync(5_000)
     expect(w.ui.fleetPanelOpen).toBe(false)
   })
+
+  it('opens again for a session the operator answered that stops again', async () => {
+    const w = await boot([session('a1'), session('b1')])
+    // b1 stops while hidden: the panel opens, the operator closes it.
+    set('b1', { taskState: 'needs-input' })
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(w.ui.fleetPanelOpen).toBe(true)
+    w.ui.closeFleetPanel()
+
+    // The operator opens b1, answers, watches it work: that urgency is over.
+    hostViews.set('main', { hostId: 'main', sessionId: 'b1', covered: false })
+    await nextTick()
+    set('b1', { taskState: 'working' })
+    await vi.advanceTimersByTimeAsync(30_000)
+
+    // They go back to a1; two minutes later b1 asks again. That is a new stop, not a flicker.
+    hostViews.set('main', { hostId: 'main', sessionId: 'a1', covered: false })
+    await vi.advanceTimersByTimeAsync(2 * MINUTE)
+    set('b1', { taskState: 'needs-input' })
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(w.ui.fleetPanelOpen).toBe(true)
+  })
 })
 
 describe('the Fleet opens once per arrival (AC-15)', () => {
