@@ -268,6 +268,51 @@ describe('minting a session closes every open takeover (BUG-102 AC-3)', () => {
   })
 })
 
+describe('a session focused beside a view tab never closes it (tabs shell S-8)', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  /** The tabs the view openers drive, recorded: an open or a close of a view tab shows here. */
+  function recordViewTabs(ui: ReturnType<typeof useUiStore>): string[] {
+    const calls: string[] = []
+    ui.registerViewTabs({
+      open: (kind, host) => void calls.push(`open ${kind} ${host}`),
+      close: (kind, host) => void calls.push(`close ${kind} ${host}`)
+    })
+    return calls
+  }
+
+  const MINTS: { name: string; run: (store: ReturnType<typeof useSessionsStore>) => unknown }[] = [
+    { name: 'a fresh session', run: (store) => store.createNewSession('/repo/alpha') },
+    { name: 'a fork', run: (store) => store.createForkedSession('s1') },
+    { name: 'a folder terminal', run: (store) => store.createFolderTerminal('/repo/alpha') },
+    {
+      name: 'a manual card dispatch',
+      run: (store) => store.dispatchCardSession('/repo/alpha', 'do the thing')
+    }
+  ]
+
+  it.each(MINTS)('$name leaves the board, the PR stack and Review open', ({ run }) => {
+    const store = useSessionsStore()
+    const ui = useUiStore()
+    seedFolder(store)
+    const calls = recordViewTabs(ui)
+    ui.openRoadmap('/repo/alpha', 'alpha')
+    ui.openPrStack('/repo/alpha', 'alpha')
+    ui.openReview('/repo/alpha', 'card-a')
+
+    expect(run(store)).toBeTruthy()
+
+    expect(calls).toEqual([
+      'open roadmap /repo/alpha',
+      'open pr-stack /repo/alpha',
+      'open review /repo/alpha'
+    ])
+    expect(ui.anyTakeoverOpen).toBe(false)
+  })
+})
+
 describe('forking / folder terminal / dedupe / dispatch also close takeovers (BUG-102 AC-4, AC-5)', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
