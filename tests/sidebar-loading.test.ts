@@ -304,28 +304,27 @@ describe('Sidebar while folders stream in (S-2, AC-19)', () => {
     expect(app.find('onboarding-stub').exists()).toBe(true)
   })
 
-  it('does not mount the drill view while partial, and mounts it once loaded', async () => {
-    localStorage.setItem('om2tab.sidebarDrillDepth', '2')
-    localStorage.setItem(
-      'om2tab.sidebarDrillStack',
-      JSON.stringify([{ kind: 'folder', path: '/w/beta' }])
-    )
+  it('keeps a restored focus while partial and shows its folder once it arrives', async () => {
+    localStorage.setItem('om2tab.sidebarFocus', JSON.stringify('/w/beta'))
     const stream = installStream()
     const store = useSessionsStore()
     sidebar = mount(Sidebar, { global: { plugins: [i18n] }, attachTo: document.body })
     const boot = store.init()
     await flushPromises()
     await stream.chunk([fold('/w/alpha', 's1')])
-    expect(sidebar.find('[data-drill-view]').exists()).toBe(false)
+    // The focused folder has not arrived: the back row holds the place, no other folder shows.
+    expect(sidebar.find('[data-focus-back]').exists()).toBe(true)
+    expect(sidebar.find('[data-folder-path="/w/alpha"]').exists()).toBe(false)
     expect(sidebar.get('[data-sidebar-rescan] svg').classes()).toContain('anim-spin')
-    // The node arrives in a later chunk; the stack is still there.
+    // It arrives in a later chunk; the focus is still there and draws it.
     await stream.chunk([fold('/w/beta', 's2')])
-    expect(store.drillStack).toEqual([{ kind: 'folder', path: '/w/beta' }])
+    expect(store.sidebarFocus).toBe('/w/beta')
     stream.done(true)
     stream.finish([fold('/w/alpha', 's1'), fold('/w/beta', 's2')])
     await boot
     await flushPromises()
-    expect(sidebar.find('[data-drill-view]').exists()).toBe(true)
+    expect(sidebar.find('[data-focus-back]').exists()).toBe(true)
+    expect(sidebar.find('[data-tree-paths="/w/beta"]').exists()).toBe(true)
     expect(sidebar.get('[data-sidebar-rescan] svg').classes()).not.toContain('anim-spin')
   })
 

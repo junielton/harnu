@@ -265,41 +265,57 @@ describe('sessions store — streamed folders (S-2)', () => {
     expect(boot.load).toHaveBeenCalledTimes(2)
   })
 
-  it('drill stack survives a late chunk', async () => {
-    localStorage.setItem('om2tab.sidebarDrillDepth', '2')
-    localStorage.setItem('om2tab.sidebarDrillStack', JSON.stringify([{ kind: 'folder', path: C }]))
+  // The redesigned sidebar has no drill stack: its restored focus plays the same part.
+  it('a restored focus survives a late chunk', async () => {
+    localStorage.setItem('om2tab.sidebarFocus', JSON.stringify(C))
     const boot = installBoot()
     const store = useSessionsStore()
-    expect(store.drillStack).toEqual([{ kind: 'folder', path: C }])
+    expect(store.sidebarFocus).toBe(C)
     const init = store.init()
     await flushPromises()
 
-    // The node has not arrived yet: the stack is not touched by the first chunk.
+    // The folder has not arrived yet: the first chunk does not touch the focus.
     await boot.chunk(1, [folder(A, 's1')])
-    expect(store.drillStack).toEqual([{ kind: 'folder', path: C }])
-    // It arrives in a later chunk, and is still there when the load ends and the stack is resolved.
+    expect(store.sidebarFocus).toBe(C)
+    // It arrives in a later chunk, and is still focused when the load ends.
     await boot.chunk(2, [folder(C, 's4')])
-    expect(store.drillStack).toEqual([{ kind: 'folder', path: C }])
+    expect(store.sidebarFocus).toBe(C)
 
     boot.done(true)
     boot.finish([folder(A, 's1'), folder(C, 's4')])
     await init
-    expect(store.drillStack).toEqual([{ kind: 'folder', path: C }])
+    await flushPromises()
+    expect(store.sidebarFocus).toBe(C)
   })
 
-  it('a stack whose node never arrives is cleared on done, not before', async () => {
-    localStorage.setItem('om2tab.sidebarDrillDepth', '2')
-    localStorage.setItem('om2tab.sidebarDrillStack', JSON.stringify([{ kind: 'folder', path: D }]))
+  it('a focus whose folder never arrives is dropped on done, not before', async () => {
+    localStorage.setItem('om2tab.sidebarFocus', JSON.stringify(D))
     const boot = installBoot()
     const store = useSessionsStore()
     const init = store.init()
     await flushPromises()
     await boot.chunk(1, [folder(A, 's1')])
-    expect(store.drillStack).toHaveLength(1)
+    await flushPromises()
+    expect(store.sidebarFocus).toBe(D)
     boot.done(true)
     boot.finish([folder(A, 's1')])
     await init
-    expect(store.drillStack).toEqual([])
+    await flushPromises()
+    expect(store.sidebarFocus).toBeNull()
+  })
+
+  it('a failed scan keeps a focus whose folder did not arrive', async () => {
+    localStorage.setItem('om2tab.sidebarFocus', JSON.stringify(D))
+    const boot = installBoot()
+    const store = useSessionsStore()
+    const init = store.init()
+    await flushPromises()
+    await boot.chunk(1, [folder(A, 's1')])
+    boot.done(false)
+    boot.finish([folder(A, 's1')])
+    await init
+    await flushPromises()
+    expect(store.sidebarFocus).toBe(D)
   })
 
   it('overlays survive a chunk sequence and the done commit', async () => {
