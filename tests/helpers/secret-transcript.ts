@@ -12,6 +12,11 @@ export interface SecretTranscriptFields {
   lastText?: string
   awaySummary?: string
   lastPrompt?: string
+  /**
+   * The last assistant message written as several text blocks of the same message, one JSONL line
+   * each (delta 1, D-3). Replaces `lastText` when set.
+   */
+  lastTexts?: string[]
 }
 
 /** The transcript's epoch: every line is minutes after it. */
@@ -67,7 +72,9 @@ export function secretTranscriptLines(fields: SecretTranscriptFields = {}): stri
     user(25.1, [{ type: 'tool_result', tool_use_id: 'git1', content: '[main abc1234] fix' }]),
     { type: 'system', subtype: 'away_summary', timestamp: iso(29), content: f.awaySummary },
     { type: 'last-prompt', lastPrompt: f.lastPrompt },
-    assistant(30, 'm4', [{ type: 'text', text: f.lastText }])
+    ...(fields.lastTexts ?? [f.lastText]).map((text, i) =>
+      assistant(30 + i * 0.1, 'm4', [{ type: 'text', text }])
+    )
   ]
   return lines.map((l) => JSON.stringify(l))
 }
