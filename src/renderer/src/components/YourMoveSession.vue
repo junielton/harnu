@@ -178,7 +178,9 @@ const rowTip = (c: CardView, open: boolean): string => {
       <span class="ym-q" :title="open ? undefined : askOf(first.card)" data-ym-ask>{{
         askOf(first.card)
       }}</span>
-      <span class="ym-cnt" data-ym-count>{{ session.left > 1 ? session.left : '' }}</span>
+      <span class="ym-cnt" data-ym-count
+        ><template v-if="session.left > 1">{{ session.left }}</template></span
+      >
     </div>
 
     <template v-if="open">
