@@ -1514,18 +1514,30 @@ textarea,
 .ym-ses:is(:has(.ym-l1:hover), :has(.ym-l1:focus-visible)) .ym-ask1 .ym-q {
   color: var(--color-text);
 }
-/* Open session: one quiet surface, hairlines above and below painted, not laid out. The open
-   session stacks above its neighbours' sticky name lines (z-index 1, opaque): the next one starts
-   on the line below, and the previous one, pushed by the scroll, ends on the line above. */
+/* Open session: one quiet surface, hairlines above and below painted, not laid out. Each line is
+   its own 1px box stacked over the neighbours' sticky name lines (z-index 1, opaque): the next
+   session starts on the line below, and the previous one, pushed by the scroll, ends on the line
+   above. Only the lines stack: a stacking context on the session would re-raster its text. */
 .ym-ses.ym-open,
 .ym-ses.ym-open .ym-l1 {
   background: var(--color-surface);
 }
-.ym-ses.ym-open {
+.ym-ses.ym-open::before,
+.ym-ses.ym-open::after {
+  content: '';
+  position: absolute;
   z-index: 2;
-  box-shadow:
-    0 -1px 0 var(--color-border),
-    0 1px 0 var(--color-border);
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: var(--color-border);
+  pointer-events: none;
+}
+.ym-ses.ym-open::before {
+  top: -1px;
+}
+.ym-ses.ym-open::after {
+  bottom: -1px;
 }
 .ym-body {
   display: flex;
