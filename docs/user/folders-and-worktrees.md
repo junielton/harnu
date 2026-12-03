@@ -10,6 +10,26 @@ The sidebar is one flat list — every folder you've explicitly pinned, plus eve
 
 **Hide** is the only way to suppress a folder from the list regardless of its pin state. Hiding doesn't unpin — a pinned folder you hide stays pinned underneath, so unhiding it later brings it straight back as pinned (not relocated or lost). Manage hidden folders from the eye-off icon in the sidebar toolbar (above the folder list). The popover opens on a search box (already focused, so you can just start typing) that filters by folder name, branch and path, with an "N of M" counter on the right. Matching folders are grouped under their repo — the same label the sidebar's repo header uses — and each row shows how many sessions live in it. `↑`/`↓` move the selection, `↵` or a click on the **Unhide** chip restores that folder, and the popover stays open so you can restore several in a row. When a search narrows the list to two or more folders, the footer offers **Unhide all N** to restore the whole filtered set at once.
 
+## Opening Harnu with many folders
+
+Harnu does not wait to read every Claude project folder before it shows the sidebar. On launch it
+sends your **pinned folders** and the **most recently active ones** first (about twenty, ranked by the latest activity in their sessions, not by when the folder last changed), then the rest in
+batches of fifty, and the sidebar fills in as they arrive.
+
+- While folders are still arriving, the **Rescan** icon at the top of the sidebar spins, and hovering it
+  says **Loading folders…**. Clicking it does nothing until the scan ends, then it is Rescan again.
+  There is no count. Folders appear in growing steps (the first ones at once, then in larger batches) so Harnu stays responsive while a long list loads. Folders already on the screen do not move or disappear while it fills in, and the
+  full-screen spinner only shows until the first folders arrive.
+- You can use the folders you already see straight away. A **New session** or a folder terminal
+  you start while the Rescan icon is still spinning stays in its folder when the list finishes.
+- The **Welcome** screen only shows when the scan has ended and there are no folders at all.
+- If Harnu could not read your Claude projects folder (a permissions or disk error, not a missing
+  folder), the folders already shown stay, a row **Couldn't read every folder** with a
+  **Retry** button appears, and nothing is removed from the sidebar. A missing folder is simply "no
+  folders yet" and shows the Welcome screen.
+- If you had drilled into a repo or folder last time, the sidebar shows the plain list while the
+  scan runs and takes you back to that place once it has ended.
+
 ## Groups
 
 Folders that belong together collapse under one **group header** instead of each taking a flat row. Two things can make folders belong together, and both render the same way:

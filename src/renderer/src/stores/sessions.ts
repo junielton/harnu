@@ -759,6 +759,11 @@ export const useSessionsStore = defineStore('sessions', () => {
   // T180: true until init()'s first reloadModel() resolves. Lets the sidebar
   // distinguish "still scanning ~/.claude/projects/" from "genuinely empty".
   const foldersLoading = ref(true)
+  // S-2: the last full scan could not read the projects root (main sent `folders:done { ok: false }`).
+  // The folders streamed so far stay, the strict reconcile is skipped, and the sidebar offers a retry.
+  const foldersScanFailed = ref(false)
+  // S-2: at least one streamed chunk is on screen and the load has not ended (the "Loading folders…" row).
+  const foldersStreaming = ref(false)
   const selectedId = ref<string | null>(null)
 
   /**
@@ -4829,7 +4834,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     'resumeAnyway' // BUG-198 G4: the operator's "Resume anyway" override of a cloud-stub classification
   ])
 
-  function reconcileSessions(curArr: Session[], nextArr: Session[]): void {
+  function reconcileSessions(curArr: Session[], nextArr: Session[], keepOrder = false): void {
     const curById = new Map(curArr.map((s) => [s.sessionId, s]))
     const result: Session[] = []
     for (const ns of nextArr) {
@@ -4876,7 +4881,18 @@ export const useSessionsStore = defineStore('sessions', () => {
       }
       result.push(ex)
     }
-    if (!sameOrder(curArr, result)) curArr.splice(0, curArr.length, ...result)
+    // keepOrder (the strict reconcile that closes a streamed boot): rows already shown keep their
+    // places, rows that are new go after them.
+    const ordered = keepOrder ? keepShownOrder(curArr, result) : result
+    if (!sameOrder(curArr, ordered)) curArr.splice(0, curArr.length, ...ordered)
+  }
+
+  /** `result` with the entries of `shown` that survive in their current order, then the new ones. */
+  function keepShownOrder<T>(shown: T[], result: T[]): T[] {
+    const keep = new Set(result)
+    const survivors = shown.filter((x) => keep.has(x))
+    const had = new Set(survivors)
+    return [...survivors, ...result.filter((x) => !had.has(x))]
   }
 
   /**
@@ -4887,7 +4903,7 @@ export const useSessionsStore = defineStore('sessions', () => {
    * `folders.value` to all-new objects on every reload was what re-rendered the
    * entire sidebar and caused the visible stutter — this writes just the delta.
    */
-  function commitFolders(next: Folder[]): void {
+  function commitFolders(next: Folder[], keepOrder = false): void {
     const curByPath = new Map(folders.value.map((f) => [f.path, f]))
     const result: Folder[] = []
     for (const nf of next) {
@@ -4896,7 +4912,7 @@ export const useSessionsStore = defineStore('sessions', () => {
         result.push(nf)
         continue
       }
-      reconcileSessions(ex.sessions, nf.sessions)
+      reconcileSessions(ex.sessions, nf.sessions, keepOrder)
       // Copy scalar folder fields in place (everything except `sessions`, which
       // `reconcileSessions` already owns). Union of keys so a field that
       // disappeared on disk is cleared, matching the old wholesale semantics.
@@ -4911,7 +4927,39 @@ export const useSessionsStore = defineStore('sessions', () => {
     }
     // Only swap the array when membership or order changed; otherwise leave
     // `folders.value` untouched so the zone computeds stay cached.
-    if (!sameOrder(folders.value, result)) folders.value = result
+    const ordered = keepOrder ? keepShownOrder(folders.value, result) : result
+    if (!sameOrder(folders.value, ordered)) folders.value = ordered
+  }
+
+  /**
+   * Commit one streamed chunk (fast-cold-boot S-2): ADDITIVE. A folder or session already shown is never
+   * removed, replaced or moved; new folders go after the ones shown, new sessions after a folder's
+   * sessions. A chunk is a partial view, so only the strict reconcile at `done` may drop anything.
+   */
+  function commitFoldersAdditive(next: Folder[]): void {
+    const curByPath = new Map(folders.value.map((f) => [f.path, f]))
+    const added: Folder[] = []
+    for (const nf of next) {
+      const ex = curByPath.get(nf.path)
+      if (!ex) {
+        added.push(nf)
+        curByPath.set(nf.path, nf)
+        continue
+      }
+      const have = new Set(ex.sessions.map((x) => x.sessionId))
+      const fresh = nf.sessions.filter((x) => !have.has(x.sessionId))
+      if (fresh.length > 0) ex.sessions.push(...fresh)
+      // A chunk that carries sessions is disk truth for the folder's scalars; one that does not (a pinned
+      // placeholder) must not blank what an earlier chunk brought in.
+      if (nf.sessions.length === 0) continue
+      const exRec = ex as unknown as Record<string, unknown>
+      const nfRec = nf as unknown as Record<string, unknown>
+      for (const key of new Set([...Object.keys(ex), ...Object.keys(nf)])) {
+        if (key === 'sessions' || key === 'expanded') continue
+        if (exRec[key] !== nfRec[key]) exRec[key] = nfRec[key]
+      }
+    }
+    if (added.length > 0) folders.value.push(...added)
   }
 
   /**
@@ -5162,6 +5210,174 @@ export const useSessionsStore = defineStore('sessions', () => {
     return absorbed
   }
 
+  function applyUserStateMirrors(
+    userProjects: UserProject[],
+    hiddenPaths: string[],
+    armedSessionIds: string[]
+  ): void {
+    // Refresh the hidden-paths mirror in lockstep with the merge.
+    manuallyHiddenPaths.value = new Set(hiddenPaths)
+    // Refresh the MCP agent-DENYLIST mirror (the per-folder block) the same way.
+    agentDeniedPaths.value = new Set(userProjects.filter((p) => p.agentDenied).map((p) => p.path))
+    // Refresh the Approval Inbox trust-ramp mirror (T30) in lockstep too.
+    interceptFolders.value = new Set(
+      userProjects.filter((p) => p.interceptActive).map((p) => p.path)
+    )
+    // Refresh the auto-alias opt-in mirror (T52) the same way.
+    aliasFromBranchPaths.value = new Set(
+      userProjects.filter((p) => p.aliasFromBranch).map((p) => p.path)
+    )
+    // Refresh the auto-organize opt-out mirror (T106/D6) — inverted set (see
+    // the ref's own doc comment): only EXPLICIT `false` lands here.
+    autoOrganizeOffPaths.value = new Set(
+      userProjects.filter((p) => p.autoOrganizeCards === false).map((p) => p.path)
+    )
+    // Refresh the orchestrator-role mirror (T98) from the durable main-process
+    // truth (`armed.json`), so a restart never visually demotes a still-armed
+    // session.
+    orchestratorSessionIds.value = new Set(armedSessionIds)
+    // Refresh the "new sessions start as Orchestrator" default mirror (T344)
+    // the same way as `interceptFolders`/`aliasFromBranchPaths` — EXACT-PATH
+    // only, no worktree inheritance (AC-5).
+    orchestratorDefaultPaths.value = new Set(
+      userProjects.filter((p) => p.orchestratorDefault).map((p) => p.path)
+    )
+    // The "agents may read terminals I open" mirror (T481): EXACT-PATH only too.
+    terminalReadPaths.value = new Set(
+      userProjects.filter((p) => p.agentTerminalRead).map((p) => p.path)
+    )
+    mirrorBrowserFlags(userProjects)
+  }
+
+  // ---- Streamed cold boot (fast-cold-boot S-2) -------------------------------------------------
+  // While main runs the first scan it pushes `folders:chunk` batches; each is committed ADDITIVELY and
+  // the complete list that `foldersLoad` resolves with is committed strictly (the only commit that may
+  // drop anything). A chunk is a partial view: nothing that must see the whole list (the drill-stack
+  // reconcile, the missions load, a reload) runs before the load ends.
+
+  /** True from the first chunk commit until the strict commit of the same boot. */
+  let foldersStreamed = false
+  /** Chunks commit one at a time, in order (each waits for the user-projects read). */
+  let chunkChain: Promise<void> = Promise.resolve()
+  let streamUserState: Promise<
+    [Awaited<ReturnType<typeof window.api.userProjectsList>>, string[]]
+  > | null = null
+
+  /** Work done applying streamed chunks: how many applies ran and the folders on screen after each (the sum is the re-render cost). */
+  const streamStats = { applies: 0, rowsApplied: 0 }
+
+  async function applyFoldersChunk(chunk: { seq: number; folders: FolderEntry[] }): Promise<void> {
+    streamUserState ??= Promise.all([
+      window.api.userProjectsList(),
+      window.api.orchestratorListArmed()
+    ])
+    const [listResult, armedSessionIds] = await streamUserState
+    const userProjects: UserProject[] = Array.isArray(listResult) ? listResult : listResult.projects
+    const hiddenPaths: string[] = Array.isArray(listResult) ? [] : listResult.hiddenPaths
+    applyUserStateMirrors(userProjects, hiddenPaths, armedSessionIds)
+    lastBasePaths = new Set([
+      ...lastBasePaths,
+      ...chunk.folders.map((d) => d.path),
+      ...userProjects.map((u) => u.path)
+    ])
+    commitFoldersAdditive(
+      mergeFolders(chunk.folders, userProjects, hiddenPaths, adoptedGitByPath, gitListings())
+    )
+    foldersStreamed = true
+    streamStats.applies += 1
+    streamStats.rowsApplied += folders.value.length
+    if (firstLoadInFlight)
+      foldersStreaming.value = chunk.folders.length > 0 || folders.value.length > 0
+  }
+
+  // Applying a chunk re-renders the sidebar (every row reads the shared folder indexes), so its cost grows
+  // with the list on screen: one apply per chunk is quadratic over a boot (1,200 folders: 22 applies, a
+  // long task each, up to 0.5 s, 5 s in all). Small lists apply at once; past that, chunks wait until they
+  // are a fair share of what is shown (so applies are geometric: O(log n), total cost linear), and never
+  // longer than the staleness window.
+  const STREAM_IMMEDIATE_BELOW = 100
+  const STREAM_GROWTH_SHARE = 1
+  const STREAM_MAX_STALE_MS = 1500
+  let pendingFolders: FolderEntry[] = []
+  let queuedRows = 0
+  let pendingSeq = 0
+  let staleTimer: ReturnType<typeof setTimeout> | null = null
+
+  function flushPendingChunks(): void {
+    if (staleTimer !== null) clearTimeout(staleTimer)
+    staleTimer = null
+    if (pendingFolders.length === 0) return
+    const chunk = { seq: pendingSeq, folders: pendingFolders }
+    queuedRows += pendingFolders.length
+    pendingFolders = []
+    chunkChain = chunkChain
+      .then(() => applyFoldersChunk(chunk))
+      .catch((err) => console.error('[sessions] folders:chunk commit failed', err))
+      .finally(() => {
+        queuedRows -= chunk.folders.length
+      })
+  }
+
+  /** The stream is over (`done`) or the load failed: the complete list supersedes anything still held back. */
+  function dropPendingChunks(): void {
+    if (staleTimer !== null) clearTimeout(staleTimer)
+    staleTimer = null
+    pendingFolders = []
+  }
+
+  function onFoldersChunk(chunk: { seq: number; folders: FolderEntry[] }): void {
+    pendingFolders.push(...chunk.folders)
+    pendingSeq = chunk.seq
+    const shown = folders.value.length + queuedRows
+    if (
+      shown < STREAM_IMMEDIATE_BELOW ||
+      pendingFolders.length >= Math.max(1, shown * STREAM_GROWTH_SHARE)
+    ) {
+      flushPendingChunks()
+    } else if (staleTimer === null) {
+      staleTimer = setTimeout(flushPendingChunks, STREAM_MAX_STALE_MS)
+    }
+  }
+
+  function onFoldersDone(done: { ok: boolean }): void {
+    dropPendingChunks()
+    foldersScanFailed.value = done.ok === false
+  }
+
+  /**
+   * Events that reach the store while the first load is in flight (project added, session added,
+   * fleet:changed). They are wired before the stream starts but act on nothing partial: they are kept
+   * and replayed once, as one reload, after the load ends.
+   */
+  let firstLoadInFlight = false
+  const deferredEvents: {
+    projectAdded: boolean
+    fleet: FleetChangedEvent[]
+    sessionAdded: Array<{ slug: string; sessionId: string }>
+  } = { projectAdded: false, fleet: [], sessionAdded: [] }
+
+  function replayDeferredEvents(): void {
+    const { projectAdded, fleet, sessionAdded } = deferredEvents
+    const any = projectAdded || fleet.length > 0 || sessionAdded.length > 0
+    deferredEvents.projectAdded = false
+    deferredEvents.fleet = []
+    deferredEvents.sessionAdded = []
+    if (!any) return
+    for (const change of fleet) {
+      const seq = ++coverageSeq
+      if (change.full) pendingCoverage.full = seq
+      for (const slug of change.slugs) pendingCoverage.slugs.set(slug, seq)
+    }
+    for (const { slug, sessionId } of sessionAdded) reconcileSessionAdded(slug, sessionId)
+    void reloadModel()
+  }
+
+  /** The sidebar's Retry after a failed scan: one full rescan, reconciled strictly if it read the root. */
+  async function retryFoldersScan(): Promise<void> {
+    foldersScanFailed.value = false
+    await rescan()
+  }
+
   /**
    * Full re-scan. The merge layer runs here, so every reload re-overlays the
    * user-intent JSON onto the disk-derived folders. Snapshots synthetics + each
@@ -5175,11 +5391,15 @@ export const useSessionsStore = defineStore('sessions', () => {
     const coverage: Coverage = { slugs: new Map(pendingCoverage.slugs), full: pendingCoverage.full }
     pendingCoverage.slugs.clear()
     pendingCoverage.full = 0
-    // Snapshot expand state + every row the reader can NEVER independently
-    // reproduce from disk: a still-open synthetic placeholder (`synthetic ===
-    // true`), or a folder terminal (`isShellTerminal === true`) — the latter
-    // writes no JSONL by design (lesson 003) and keeps `fullPath === ''`
-    // forever, so it depends on this same re-injection to survive a reload.
+    // Every row the reader can NEVER independently reproduce from disk — a
+    // still-open synthetic placeholder (`synthetic === true`), or a folder
+    // terminal (`isShellTerminal === true`; it writes no JSONL by design, lesson
+    // 003, and keeps `fullPath === ''` forever) — and each folder's `expanded`
+    // flag depend on a re-injection at commit time. They are snapshotted THERE,
+    // in the same synchronous step as the commit, never before the disk read: a
+    // row created while the read was in flight (a "New session" clicked while a
+    // streamed boot is still loading) would otherwise be missing from the
+    // snapshot and dropped by the commit while its PTY keeps running (S-2 AC-15).
     // BUG-88: a row already migrated to a real id (`synthetic === false`,
     // `isShellTerminal` falsy, `fullPath` still blank) used to be snapshotted
     // here too — that is what let a wrong-folder or never-found migration
@@ -5187,8 +5407,6 @@ export const useSessionsStore = defineStore('sessions', () => {
     // is now left entirely to the ordinary per-folder reconcile: if the fresh
     // disk read confirms it (under this same folder), reconcile below
     // updates it in place; if not, it is correctly dropped.
-    const folderExpanded = new Map<string, boolean>()
-    const synthSnapshot: Array<{ folderPath: string; session: Session }> = []
     // Runtime overlays (task-state / aiSummary / failure) are NOT disk fields —
     // the reader rebuilds each real session from scratch, which would reset
     // hook-driven state (and re-trigger notifications) on every rescan. We
@@ -5199,14 +5417,6 @@ export const useSessionsStore = defineStore('sessions', () => {
     const taskStateById = new Map<string, TaskState>()
     const aiSummaryById = new Map<string, { title: string; summary: string }>()
     const failureById = new Map<string, { failureReason?: FailureReason; resetsAt?: number }>()
-    for (const f of folders.value) {
-      folderExpanded.set(f.path, f.expanded)
-      for (const s of f.sessions) {
-        if (s.synthetic !== true && !s.isShellTerminal) continue
-        synthSnapshot.push({ folderPath: f.path, session: s })
-      }
-    }
-
     const [disk, listResult, armedSessionIds] = await Promise.all([
       diskOverride ? Promise.resolve(diskOverride) : window.api.foldersLoad(),
       window.api.userProjectsList(),
@@ -5251,8 +5461,9 @@ export const useSessionsStore = defineStore('sessions', () => {
     lastBasePaths = new Set([...disk.map((d) => d.path), ...userProjects.map((u) => u.path)])
     const merged = mergeFolders(disk, userProjects, hiddenPaths, gitByPath, gitListings())
 
-    // Restore the expand state captured above (folders the user never touched
+    // Restore the expand state as it is NOW (folders the user never touched
     // keep the disk default of collapsed).
+    const folderExpanded = new Map(folders.value.map((f) => [f.path, f.expanded]))
     for (const f of merged) {
       const fe = folderExpanded.get(f.path)
       if (fe !== undefined) f.expanded = fe
@@ -5276,38 +5487,14 @@ export const useSessionsStore = defineStore('sessions', () => {
       }
     }
 
-    // Refresh the hidden-paths mirror in lockstep with the merge.
-    manuallyHiddenPaths.value = new Set(hiddenPaths)
-    // Refresh the MCP agent-DENYLIST mirror (the per-folder block) the same way.
-    agentDeniedPaths.value = new Set(userProjects.filter((p) => p.agentDenied).map((p) => p.path))
-    // Refresh the Approval Inbox trust-ramp mirror (T30) in lockstep too.
-    interceptFolders.value = new Set(
-      userProjects.filter((p) => p.interceptActive).map((p) => p.path)
-    )
-    // Refresh the auto-alias opt-in mirror (T52) the same way.
-    aliasFromBranchPaths.value = new Set(
-      userProjects.filter((p) => p.aliasFromBranch).map((p) => p.path)
-    )
-    // Refresh the auto-organize opt-out mirror (T106/D6) — inverted set (see
-    // the ref's own doc comment): only EXPLICIT `false` lands here.
-    autoOrganizeOffPaths.value = new Set(
-      userProjects.filter((p) => p.autoOrganizeCards === false).map((p) => p.path)
-    )
-    // Refresh the orchestrator-role mirror (T98) from the durable main-process
-    // truth (`armed.json`), so a restart never visually demotes a still-armed
-    // session.
-    orchestratorSessionIds.value = new Set(armedSessionIds)
-    // Refresh the "new sessions start as Orchestrator" default mirror (T344)
-    // the same way as `interceptFolders`/`aliasFromBranchPaths` — EXACT-PATH
-    // only, no worktree inheritance (AC-5).
-    orchestratorDefaultPaths.value = new Set(
-      userProjects.filter((p) => p.orchestratorDefault).map((p) => p.path)
-    )
-    // The "agents may read terminals I open" mirror (T481): EXACT-PATH only too.
-    terminalReadPaths.value = new Set(
-      userProjects.filter((p) => p.agentTerminalRead).map((p) => p.path)
-    )
-    mirrorBrowserFlags(userProjects)
+    applyUserStateMirrors(userProjects, hiddenPaths, armedSessionIds)
+
+    // A scan that could not read the projects root has said nothing about what is on disk (S-2 AC-18):
+    // keep every folder streamed so far, add the pinned ones, and skip the strict reconcile below.
+    if (foldersScanFailed.value) {
+      commitFoldersAdditive(merged)
+      return
+    }
 
     // Re-inject synthetics into matching folders (match by folder path).
     //
@@ -5338,20 +5525,23 @@ export const useSessionsStore = defineStore('sessions', () => {
     // A8: in-place migrated rows the model has not confirmed yet survive until
     // it confirms them or looks at their folder's slug and omits them.
     keepRowsAwaitingConfirm(merged, coverage)
-    const liveSessionIds = new Set<string>()
+    // The re-injection reads the live rows HERE, synchronously with the commit (S-2 AC-15): nothing
+    // created or removed while the disk was read can be missed or resurrected.
     for (const f of folders.value) {
-      for (const s of f.sessions) liveSessionIds.add(s.sessionId)
-    }
-    for (const { folderPath, session } of synthSnapshot) {
-      if (!liveSessionIds.has(session.sessionId)) continue
-      if (absorbedSynthIds.has(session.sessionId)) continue
-      const target = merged.find((f) => f.path === folderPath)
-      if (target && !target.sessions.some((s) => s.sessionId === session.sessionId)) {
-        target.sessions.unshift(session)
+      for (const session of f.sessions) {
+        if (session.synthetic !== true && !session.isShellTerminal) continue
+        if (absorbedSynthIds.has(session.sessionId)) continue
+        const target = merged.find((m) => m.path === f.path)
+        if (target && !target.sessions.some((x) => x.sessionId === session.sessionId)) {
+          target.sessions.unshift(session)
+        }
       }
     }
 
-    commitFolders(merged)
+    // After a streamed boot the rows on screen keep their places; the complete list only adds and drops.
+    const keepOrder = foldersStreamed
+    foldersStreamed = false
+    commitFolders(merged, keepOrder)
   }
 
   function scheduleIdle(sessionId: string): void {
@@ -5942,29 +6132,57 @@ export const useSessionsStore = defineStore('sessions', () => {
       )
     }
 
+    // Wired BEFORE the first load (S-2): the stream's chunks and closing signal, and the three events that
+    // would otherwise reload a partial list. Those are held until the load ends (see `deferredEvents`).
     foldersLoading.value = true
+    foldersScanFailed.value = false
+    foldersStreamed = false
+    streamUserState = null
+    firstLoadInFlight = true
+    if (typeof window.api.onFoldersChunk === 'function') {
+      cleanupFns.push(window.api.onFoldersChunk(onFoldersChunk))
+    }
+    if (typeof window.api.onFoldersDone === 'function') {
+      cleanupFns.push(window.api.onFoldersDone(onFoldersDone))
+    }
+    cleanupFns.push(
+      window.api.onProjectAdded(() => {
+        if (firstLoadInFlight) deferredEvents.projectAdded = true
+        else void reloadModelDebounced()
+      })
+    )
+    // Sidebar liveness (§4.A A6): main pushes after its model refresh changed
+    // membership — the reload that actually brings new sessions and folders.
+    // Feature-detected like the MCP feeds: an older preload simply lacks it.
+    if (typeof window.api.onFleetChanged === 'function') {
+      cleanupFns.push(
+        window.api.onFleetChanged((change) => {
+          if (firstLoadInFlight) deferredEvents.fleet.push(change)
+          else reloadOnFleetChange(change)
+        })
+      )
+    }
+    cleanupFns.push(
+      window.api.onSessionAdded(({ slug, sessionId }) => {
+        if (firstLoadInFlight) deferredEvents.sessionAdded.push({ slug, sessionId })
+        else reconcileSessionAdded(slug, sessionId)
+      })
+    )
     try {
       await reloadModel()
+      await chunkChain
     } finally {
       foldersLoading.value = false
+      foldersStreaming.value = false
+      dropPendingChunks()
+      firstLoadInFlight = false
+      streamUserState = null
     }
 
     // T289: the drill stack is restored from localStorage at construction time,
     // but only now can we tell whether its nodes still resolve.
     reconcileDrillStack()
-
-    cleanupFns.push(
-      window.api.onProjectAdded(() => {
-        void reloadModelDebounced()
-      })
-    )
-
-    // Sidebar liveness (§4.A A6): main pushes after its model refresh changed
-    // membership — the reload that actually brings new sessions and folders.
-    // Feature-detected like the MCP feeds: an older preload simply lacks it.
-    if (typeof window.api.onFleetChanged === 'function') {
-      cleanupFns.push(window.api.onFleetChanged((change) => reloadOnFleetChange(change)))
-    }
+    replayDeferredEvents()
     // T388: main's worktree tracker pushes each tracked repo's listing.
     if (typeof window.api.onWorktreesChanged === 'function') {
       cleanupFns.push(window.api.onWorktreesChanged((event) => onWorktreesChanged(event)))
@@ -5981,12 +6199,6 @@ export const useSessionsStore = defineStore('sessions', () => {
           const stillExists = allSessions.value.some((s) => s.sessionId === selectedId.value)
           if (!stillExists) selectedId.value = null
         }
-      })
-    )
-
-    cleanupFns.push(
-      window.api.onSessionAdded(({ slug, sessionId }) => {
-        reconcileSessionAdded(slug, sessionId)
       })
     )
 
@@ -6289,6 +6501,10 @@ export const useSessionsStore = defineStore('sessions', () => {
   return {
     folders,
     foldersLoading,
+    foldersScanFailed,
+    foldersStreaming,
+    streamStats,
+    retryFoldersScan,
     visibleFolders,
     boardBuckets,
     triageQueue,

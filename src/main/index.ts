@@ -93,6 +93,9 @@ import {
   notifySlugChanged,
   notifyWatcherDegraded,
   notifyWatcherReady,
+  openFoldersStream,
+  lastScanOk,
+  setPinnedPathsProvider,
   onFleetChanged,
   requestFullRescan
 } from './fleet-model'
@@ -1040,8 +1043,15 @@ app.whenReady().then(async () => {
   // renderer hot reload) reuse the same watcher and just return a fresh scan —
   // chokidar keeps its inotify registration. Returns the per-cwd `FolderEntry[]`
   // the sidebar consumes; live diffs flow via the `claude:*` subscriptions.
-  ipcMain.handle('folders:load', async () => {
-    const folders = await scanFolders()
+  // Cold boot streams (fast-cold-boot S-2): while the first scan runs, each batch of folders goes to the
+  // renderer as a `folders:chunk` event (a renderer-only view; main's model stays sealed until the scan
+  // ends), and this handler still resolves with the complete list, preceded by `folders:done`.
+  setPinnedPathsProvider(async () => (await readUserProjects()).projects.map((p) => p.path))
+  ipcMain.handle('folders:load', async (e) => {
+    const { folders, ok } = await openFoldersStream((chunk) => {
+      if (!e.sender.isDestroyed()) e.sender.send('folders:chunk', chunk)
+    })
+    if (!e.sender.isDestroyed()) e.sender.send('folders:done', { ok })
     if (!watcherHandle) {
       // T123 §5.1 W1: feed the watcher's typed per-slug events into the
       // central fleet model so it can incrementally refresh (AC3) instead of
@@ -1074,7 +1084,12 @@ app.whenReady().then(async () => {
   // app restart. Runs ONE full rescan of the shared fleet model (spec §4.D
   // SW-1) and returns the refreshed folders, so the sidebar and MCP
   // `get_fleet` read the same fresh state.
-  ipcMain.handle('claude:rescan', async () => requestFullRescan())
+  ipcMain.handle('claude:rescan', async (e) => {
+    const folders = await requestFullRescan()
+    // The same closing signal as a load: a retry after a failed scan learns here whether it read the root.
+    if (!e.sender.isDestroyed()) e.sender.send('folders:done', { ok: lastScanOk() })
+    return folders
+  })
 
   // Probe additive git metadata (branch / repoId / isMainWorktree) for a batch
   // of folder paths, reusing the same bounded, 60 s-cached probe as the folder

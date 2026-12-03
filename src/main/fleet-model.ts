@@ -7,6 +7,7 @@ import {
   scanFoldersUncached,
   setLiveSessionListener,
   __resetLiveSessionsForTests,
+  type FoldersChunk,
   type ReadOptions,
   type SessionEntry
 } from './claude-reader'
@@ -123,13 +124,92 @@ export async function getFleetFolders(): Promise<FolderEntry[]> {
   }
 }
 
+/** The boot stream a `folders:load` sees: chunks (replayed, then live) and, at the end, the sealed list. */
+export interface FoldersStreamResult {
+  folders: FolderEntry[]
+  /** False when the scan could not read the projects root (anything but ENOENT). */
+  ok: boolean
+}
+
+/** Folder paths the operator pinned; their slugs scan first. Set once by `index.ts`. */
+let pinnedProvider: (() => Promise<string[]>) | null = null
+export function setPinnedPathsProvider(provider: (() => Promise<string[]>) | null): void {
+  pinnedProvider = provider
+}
+
+/**
+ * The chunks the boot scan has emitted so far, kept only until it seals. A chunk is a renderer-only view
+ * (C-3, NG-5): it never reaches `state`, `booted` or `fleet:changed`; this buffer exists so a
+ * `folders:load` that starts mid-scan can be replayed what it missed.
+ */
+let bootChunks: FoldersChunk[] = []
+const chunkListeners = new Set<(chunk: FoldersChunk) => void>()
+/** Whether the last full scan could read the projects root. */
+let scanOk = true
+
+/** Whether the last full scan could read the projects root. */
+export function lastScanOk(): boolean {
+  return scanOk
+}
+
+/**
+ * Open the boot stream for one `folders:load`: calls `onChunk` for every chunk (the ones emitted so
+ * far first, in order, then the live ones) and resolves with the sealed list once the boot scan ends.
+ * After the seal there is nothing to stream: this is a plain model read.
+ */
+export async function openFoldersStream(
+  onChunk: (chunk: FoldersChunk) => void
+): Promise<FoldersStreamResult> {
+  if (!booted) {
+    // Replay and subscribe in one synchronous step: chunks are emitted from async continuations, so none
+    // can fall between the two.
+    for (const chunk of bootChunks) onChunk(chunk)
+    chunkListeners.add(onChunk)
+  }
+  try {
+    const folders = await getFleetFolders()
+    return { folders, ok: scanOk }
+  } finally {
+    chunkListeners.delete(onChunk)
+  }
+}
+
+function emitBootChunk(chunk: FoldersChunk): void {
+  bootChunks.push(chunk)
+  for (const listener of chunkListeners) {
+    try {
+      listener(chunk)
+    } catch (err) {
+      console.error('[fleet-model] folders:chunk listener threw', err)
+    }
+  }
+}
+
+async function readPinnedPaths(): Promise<string[]> {
+  if (!pinnedProvider) return []
+  try {
+    return await pinnedProvider()
+  } catch {
+    return []
+  }
+}
+
 async function runBootScan(): Promise<FolderEntry[]> {
   scanStats.fullScans += 1
-  const folders = await scanFoldersUncached({ rootDir: rootDirOverride ?? undefined })
+  bootChunks = []
+  const pinnedPaths = await readPinnedPaths()
+  // Through the `scanFoldersUncached` seam like every other scan; `ok` stays true if a stub never reports.
+  let ok = true
+  const folders = await scanFoldersUncached(
+    { rootDir: rootDirOverride ?? undefined },
+    { pinnedPaths, onChunk: emitBootChunk, onDone: (v) => (ok = v) }
+  )
+  scanOk = ok
   const { sessions, gitByPath } = flattenFolders(folders)
   state = replaceAllSessions(state, sessions, gitByPath)
   noteRefresh([], true)
   booted = true
+  bootChunks = [] // sealed: a later folders:load reads the model, there is nothing left to replay
   // Watcher events that arrived DURING the boot scan were queued but not
   // drained (the debounce callback defers while !booted). Re-schedule now so
   // nothing that raced the boot scan is lost.
@@ -296,10 +376,19 @@ async function drainRefresh(): Promise<void> {
       fullRescanWaiters = []
       try {
         scanStats.fullScans += 1
-        const folders = await scanFoldersUncached({ rootDir: rootDirOverride ?? undefined })
-        const { sessions, gitByPath } = flattenFolders(folders)
-        state = replaceAllSessions(state, sessions, gitByPath)
-        noteRefresh([], true)
+        let ok = true
+        const folders = await scanFoldersUncached(
+          { rootDir: rootDirOverride ?? undefined },
+          { onDone: (v) => (ok = v) }
+        )
+        scanOk = ok
+        // A scan that could not read the root says nothing about what is on disk: keep the model (an empty
+        // list here would read as "every session is gone" to cleanup, the drain and the sidebar).
+        if (ok) {
+          const { sessions, gitByPath } = flattenFolders(folders)
+          state = replaceAllSessions(state, sessions, gitByPath)
+          noteRefresh([], true)
+        }
       } catch (err) {
         console.error('[fleet-model] full rescan failed', err)
       } finally {
@@ -641,6 +730,10 @@ export async function __resetFleetModelForTests(): Promise<void> {
   cachedVersion = -1
   booted = false
   bootScan = null
+  bootChunks = []
+  chunkListeners.clear()
+  scanOk = true
+  pinnedProvider = null
   pendingSlugs.clear()
   fullRescanRequested = false
   if (debounceTimer) clearTimeout(debounceTimer)

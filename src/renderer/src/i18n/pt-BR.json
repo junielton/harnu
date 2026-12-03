@@ -38,6 +38,8 @@
     "emptyTitle": "Nenhuma pasta ainda",
     "emptyHint": "Adicione sua primeira pasta pra começar a organizar sessões.",
     "emptyShort": "Nenhuma pasta adicionada ainda.",
+    "scanFailed": "Não foi possível ler todas as pastas",
+    "scanRetry": "Tentar de novo",
     "loading": "Carregando pastas…",
     "dropHint": "Solte para adicionar pasta",
     "menu": {

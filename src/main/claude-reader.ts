@@ -4,7 +4,7 @@ import { promises as fs, createReadStream, existsSync, type Dirent, type Stats }
 import type { FileHandle } from 'node:fs/promises'
 import { createInterface } from 'node:readline'
 import { firstRealPrompt, rootRepoPath, stripMetaWrappers } from './claude-reader-derive'
-import { buildFolderEntries, type FolderEntry } from './folder-model'
+import { buildFolderEntries, type FolderEntry, type GitMeta } from './folder-model'
 import { probeGitMetaBatch } from './git-probe'
 import {
   deriveTranscriptTruth,
@@ -516,13 +516,23 @@ const TAIL_RING_MAX = 800
  * MAX_CONCURRENCY guard in `git-probe.ts`.
  */
 const SCRAPE_CONCURRENCY = 8
+const realSetImmediate = setImmediate
+let scrapeYields = 0
+function nextLoopTurn(): Promise<void> {
+  scrapeYields += 1
+  return new Promise<void>((resolve) => realSetImmediate(resolve))
+}
 let scrapeActive = 0
 const scrapeQueue: Array<() => void> = []
 function withScrapeSlot<T>(fn: () => Promise<T>): Promise<T> {
   const run = async (): Promise<T> => {
     scrapeActive++
     try {
-      return await fn()
+      const result = await fn()
+      // One event-loop turn between files, so IPC and typing are served while a scan runs (fast-cold-boot
+      // S-2, G-3). Taken from the real `setImmediate`, so a test that fakes timers cannot stall a scan.
+      await nextLoopTurn()
+      return result
     } finally {
       scrapeActive--
       const next = scrapeQueue.shift()
@@ -1201,6 +1211,11 @@ export function __resetHeaderCacheForTests(): void {
   scrapeMisses = 0
   jsonlBytesRead = 0
   fileOpens = 0
+  scrapeYields = 0
+}
+/** Event-loop turns the scrape took between files (S-2: the main process stays responsive during a scan). */
+export function __scrapeYieldsForTests(): number {
+  return scrapeYields
 }
 export function __scrapeMissesForTests(): number {
   return scrapeMisses
@@ -1868,14 +1883,131 @@ export async function scanFolders(opts: ReadOptions = {}): Promise<FolderEntry[]
  * directly, without a full-scan opts round-trip through `scanFolders` itself
  * (which would recurse back into the model it's building).
  */
-export async function scanFoldersUncached(opts: ReadOptions): Promise<FolderEntry[]> {
+export async function scanFoldersUncached(
+  opts: ReadOptions,
+  hooks: ScanStreamHooks = {}
+): Promise<FolderEntry[]> {
+  const scan = await scanFoldersStreamed(opts, hooks)
+  hooks.onDone?.(scan.ok)
+  return scan.folders
+}
+
+/** One batch of the boot stream (`folders:chunk`). */
+export interface FoldersChunk {
+  seq: number
+  folders: FolderEntry[]
+}
+
+/** What a streamed scan resolves with: the complete list, and whether the scan read the root at all. */
+export interface StreamedScan {
+  folders: FolderEntry[]
+  /** False when `readdir` of the projects root failed with anything but ENOENT (a machine with no data yet). */
+  ok: boolean
+}
+
+/** First chunk: the pinned folders plus this many newest slugs (D-4). */
+export const FIRST_CHUNK_SLUGS = 20
+/** Every later chunk holds this many slugs (D-4). */
+export const CHUNK_SLUGS = 50
+
+/** The directory name Claude Code gives a cwd: every non-alphanumeric character becomes `-`. */
+export function pathToSlug(path: string): string {
+  return path.replace(/[^a-zA-Z0-9]/g, '-')
+}
+
+export interface ScanStreamHooks {
+  /** Absolute folder paths the operator pinned: their slugs go first. */
+  pinnedPaths?: string[]
+  /** Called with each batch of folders once its git meta is probed, in order. Absent: one batch, no chunks. */
+  onChunk?: (chunk: FoldersChunk) => void
+  /** Called with the scan's outcome (`false`: the root could not be read) by `scanFoldersUncached`. */
+  onDone?: (ok: boolean) => void
+}
+
+/** Slugs ranked at once; each lists its directory and stats its transcripts, so this bounds open handles. */
+const RANK_SLUG_CONCURRENCY = 16
+/** Transcripts statted at once inside one slug (a home-directory slug holds thousands). */
+const RANK_STAT_BATCH = 64
+
+/**
+ * When a slug last saw transcript activity: the newest mtime of its top-level `*.jsonl` files. A
+ * directory's own mtime only moves when a file is added or removed, so a session that was started weeks
+ * ago and is appended to today would look old by it. One `stat` per transcript, no reads. A slug with no
+ * transcript (an index-only project) falls back to its directory's mtime; an unreadable one ranks last.
+ */
+async function slugActivityMs(rootDir: string, slug: string): Promise<number> {
+  const dirPath = join(rootDir, slug)
+  const names: string[] = []
+  try {
+    const dir = await fs.opendir(dirPath)
+    for await (const d of dir) if (d.isFile() && d.name.endsWith('.jsonl')) names.push(d.name)
+  } catch {
+    return 0
+  }
+  let newest = 0
+  for (let i = 0; i < names.length; i += RANK_STAT_BATCH) {
+    const stats = await Promise.all(
+      names.slice(i, i + RANK_STAT_BATCH).map((n) => fs.stat(join(dirPath, n)).catch(() => null))
+    )
+    for (const st of stats) if (st && st.mtimeMs > newest) newest = st.mtimeMs
+  }
+  if (names.length > 0) return newest
+  const st = await fs.stat(dirPath).catch(() => null)
+  return st ? st.mtimeMs : 0
+}
+
+/**
+ * Slugs in the order the stream scans them: the slugs of the pinned paths first (input order, only
+ * those that exist), then the rest most recently active first (see {@link slugActivityMs}). The order
+ * has to be known before the first batch is scanned, so this is its own stat pass: S-1's tiering stats
+ * a slug's transcripts only when that slug is scanned.
+ */
+async function orderSlugs(
+  rootDir: string,
+  slugs: string[],
+  pinnedPaths: string[]
+): Promise<{ ordered: string[]; pinnedCount: number }> {
+  const present = new Set(slugs)
+  const pinned: string[] = []
+  for (const p of pinnedPaths) {
+    const slug = pathToSlug(p)
+    if (present.has(slug) && !pinned.includes(slug)) pinned.push(slug)
+  }
+  const pinnedSet = new Set(pinned)
+  const rest = slugs.filter((s) => !pinnedSet.has(s))
+  const activity = new Map<string, number>()
+  let next = 0
+  await Promise.all(
+    Array.from({ length: Math.min(RANK_SLUG_CONCURRENCY, rest.length) }, async () => {
+      while (next < rest.length) {
+        const slug = rest[next++]
+        activity.set(slug, await slugActivityMs(rootDir, slug))
+      }
+    })
+  )
+  rest.sort((a, b) => (activity.get(b) ?? 0) - (activity.get(a) ?? 0))
+  return { ordered: [...pinned, ...rest], pinnedCount: pinned.length }
+}
+
+/**
+ * The scan behind `folders:load`: the same complete result as the old single-shot scan (same sessions,
+ * same git meta, same order), plus — when `onChunk` is given — the folders of each batch of slugs as soon
+ * as the batch is scanned and its git meta probed. Batches scan one after another (pinned + 20 newest,
+ * then 50 each, D-4); a batch's git probe and emission overlap the next batch's scan, in order.
+ * Never throws.
+ */
+export async function scanFoldersStreamed(
+  opts: ReadOptions,
+  hooks: ScanStreamHooks = {}
+): Promise<StreamedScan> {
   const rootDir = opts.rootDir ?? join(homedir(), '.claude', 'projects')
 
   let dirents: Dirent[]
   try {
     dirents = await fs.readdir(rootDir, { withFileTypes: true })
-  } catch {
-    return []
+  } catch (err) {
+    // No projects directory yet is an empty machine, not a failure; anything else must not look like one.
+    return { folders: [], ok: (err as NodeJS.ErrnoException)?.code === 'ENOENT' }
   }
 
   let slugs = dirents.filter((d) => d.isDirectory()).map((d) => d.name)
@@ -1892,23 +2024,66 @@ export async function scanFoldersUncached(opts: ReadOptions): Promise<FolderEntr
   // legacy everything-in-full scan.
   const tierCtx = opts.fullScrape ? null : newTierCtx()
 
-  const results = await Promise.all(
-    slugs.map(async (slug) => {
-      const project =
-        (await readProjectIndex(rootDir, slug)) ??
-        (await readProjectFromJsonls(rootDir, slug, gen, tierCtx))
-      if (project) {
-        const headOnly = new Set(
-          project.worktrees.flatMap((w) =>
-            w.sessions.filter((s) => s.derivation === 'head').map((s) => s.sessionId)
-          )
+  const onChunk = hooks.onChunk
+  let batches: string[][]
+  if (onChunk && slugs.length > 0) {
+    const { ordered, pinnedCount } = await orderSlugs(rootDir, slugs, hooks.pinnedPaths ?? [])
+    batches = [ordered.slice(0, pinnedCount + FIRST_CHUNK_SLUGS)]
+    for (let i = pinnedCount + FIRST_CHUNK_SLUGS; i < ordered.length; i += CHUNK_SLUGS)
+      batches.push(ordered.slice(i, i + CHUNK_SLUGS))
+  } else {
+    batches = [slugs]
+  }
+
+  const scanSlug = async (slug: string): Promise<ProjectEntry | null> => {
+    const project =
+      (await readProjectIndex(rootDir, slug)) ??
+      (await readProjectFromJsonls(rootDir, slug, gen, tierCtx))
+    if (project) {
+      const headOnly = new Set(
+        project.worktrees.flatMap((w) =>
+          w.sessions.filter((s) => s.derivation === 'head').map((s) => s.sessionId)
         )
-        await attachSubagents(rootDir, slug, project, gen, { skipParents: headOnly })
+      )
+      await attachSubagents(rootDir, slug, project, gen, { skipParents: headOnly })
+    }
+    return project
+  }
+
+  // BUG-56 D5: stamp each folder's disk-existence alongside its git meta — a
+  // folder whose directory is confirmed gone must never resurface as 'active'
+  // in the renderer's `classifyFolder`, independent of the three explicit
+  // `removeGhostFolder` call sites (belt-and-suspenders after an app restart).
+  const gitByPath = new Map<string, GitMeta>()
+  const diskExistsByPath = new Map<string, boolean>()
+  const allSessions: SessionEntry[] = []
+  let seq = 0
+  let emitted: Promise<void> = Promise.resolve()
+
+  for (const batch of batches) {
+    const results = await Promise.all(batch.map(scanSlug))
+    const sessions = results
+      .filter((p): p is ProjectEntry => p !== null)
+      .flatMap((p) => p.worktrees.flatMap((w) => w.sessions))
+    allSessions.push(...sessions)
+    if (!onChunk) continue
+    emitted = emitted.then(async () => {
+      const fresh = [...new Set(sessions.map((s) => s.projectPath))].filter(
+        (p) => !gitByPath.has(p)
+      )
+      for (const [p, meta] of await probeGitMetaBatch(fresh)) gitByPath.set(p, meta)
+      for (const p of fresh) diskExistsByPath.set(p, existsSync(p))
+      const folders = buildFolderEntries(sessions, gitByPath, diskExistsByPath)
+      if (folders.length === 0) return
+      folders.sort((a, b) => folderActivity(b) - folderActivity(a))
+      try {
+        onChunk({ seq: ++seq, folders })
+      } catch (err) {
+        console.error('[claude-reader] folders:chunk listener threw', err)
       }
-      return project
     })
-  )
-  const raw = results.filter((p): p is ProjectEntry => p !== null)
+  }
+  await emitted
 
   // Prune cache entries not seen this scan — but ONLY on a full scan; a filtered
   // scan (slugsFilter) doesn't visit every file, so its generation is partial.
@@ -1917,22 +2092,18 @@ export async function scanFoldersUncached(opts: ReadOptions): Promise<FolderEntr
     pruneSubagentCache(gen)
   }
 
+  if (!onChunk) {
+    for (const [p, meta] of await probeGitMetaBatch(allSessions.map((s) => s.projectPath)))
+      gitByPath.set(p, meta)
+    for (const p of new Set(allSessions.map((s) => s.projectPath))) {
+      diskExistsByPath.set(p, existsSync(p))
+    }
+  }
   // Flatten every session across all slugs/worktrees; the folder model regroups
   // them by their own cwd (`projectPath`), so the slug→worktree wrapping dissolves.
-  const sessions = raw.flatMap((p) => p.worktrees.flatMap((w) => w.sessions))
-  const gitByPath = await probeGitMetaBatch(sessions.map((s) => s.projectPath))
-  // BUG-56 D5: stamp each folder's disk-existence alongside its git meta — a
-  // folder whose directory is confirmed gone must never resurface as 'active'
-  // in the renderer's `classifyFolder`, independent of the three explicit
-  // `removeGhostFolder` call sites (belt-and-suspenders after an app restart).
-  const diskExistsByPath = new Map<string, boolean>()
-  for (const p of new Set(sessions.map((s) => s.projectPath))) {
-    diskExistsByPath.set(p, existsSync(p))
-  }
-  const folders = buildFolderEntries(sessions, gitByPath, diskExistsByPath)
-
+  const folders = buildFolderEntries(allSessions, gitByPath, diskExistsByPath)
   folders.sort((a, b) => folderActivity(b) - folderActivity(a))
-  return folders
+  return { folders, ok: true }
 }
 
 /** Most-recent activity (ms) of a folder, for sidebar sort. */
