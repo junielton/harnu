@@ -5453,6 +5453,12 @@ export const useSessionsStore = defineStore('sessions', () => {
     holdTaskStates = false
   }
 
+  /** The first load ended: replay the row handlers it held, then apply the held hook statuses (stp-6). */
+  function releaseHeldEvents(): void {
+    void replayDeferredEvents().then(() => flushHeldTaskStates(true))
+    flushHeldTaskStates(false)
+  }
+
   /** The sidebar's Retry after a failed scan: one full rescan, reconciled strictly if it read the root. */
   async function retryFoldersScan(): Promise<void> {
     foldersScanFailed.value = false
@@ -6479,23 +6485,29 @@ export const useSessionsStore = defineStore('sessions', () => {
     // strip + confirm-needed toast), independent of the board being open.
     cleanupFns.push(useRoadmapDrainStore().wire())
 
+    let loaded = false
     try {
       await reloadModel()
       await chunkChain
+      loaded = true
     } finally {
       foldersLoading.value = false
       foldersStreaming.value = false
       dropPendingChunks()
       firstLoadInFlight = false
       streamUserState = null
+      // A load that rejected still releases what it held (stp-6), then fails as before.
+      if (!loaded) {
+        applyDeferredListings()
+        releaseHeldEvents()
+      }
     }
 
     // T289: the drill stack is restored from localStorage at construction time,
     // but only now can we tell whether its nodes still resolve.
     applyDeferredListings()
     reconcileDrillStack()
-    void replayDeferredEvents().then(() => flushHeldTaskStates(true))
-    flushHeldTaskStates(false)
+    releaseHeldEvents()
 
     // T389 P1W3: the host's identity claims. Pulled once so a window reload loses nothing, then
     // pushed whole on every change. Both are absent on an old preload, and that changes nothing.
