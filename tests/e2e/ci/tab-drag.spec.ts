@@ -762,36 +762,52 @@ test.describe('tabs move by mouse (tabs shell S-11)', () => {
       xdo('click', button)
     }
     const tabAt = (tabId: string): Locator => page.locator(`[data-tab][data-tab-id="${tabId}"]`)
-    const closers: Array<[string, (tabId: string) => Promise<void>]> = [
-      ['ctrlshiftw', async () => xdo('key', 'ctrl+shift+w')],
-      ['ctrlw', async () => xdo('key', 'ctrl+w')],
+    // Each closer types the word AT ONCE after closing (S-11 delta 3, item 3): a key closer and its letters go in one
+    // xdotool call, a click and its letters too, so nothing waits for the tab to go before the first letter.
+    const typeNow = ['type', '--delay', '30']
+    const clickAndType = async (
+      x: number,
+      y: number,
+      button: string,
+      word: string
+    ): Promise<void> => {
+      const [sx, sy] = await screenPoint(x, y)
+      xdo('mousemove', String(sx), String(sy), 'click', button, ...typeNow, word)
+    }
+    const closers: Array<[string, (tabId: string, word: string) => Promise<void>]> = [
+      ['ctrlshiftw', async (_tabId, word) => xdo('key', 'ctrl+shift+w', ...typeNow, word)],
+      ['ctrlw', async (_tabId, word) => xdo('key', 'ctrl+w', ...typeNow, word)],
       [
         'xbutton',
-        async (tabId) => {
+        async (tabId, word) => {
           const at = await centre(tabAt(tabId).locator('[data-tab-close]'))
-          await realClick(at.x, at.y)
+          await clickAndType(at.x, at.y, '1', word)
         }
       ],
       [
         'middle',
-        async (tabId) => {
+        async (tabId, word) => {
           const at = await centre(tabAt(tabId))
-          await realClick(at.x, at.y, '2')
+          await clickAndType(at.x, at.y, '2', word)
         }
       ],
       [
         'menu',
-        async (tabId) => {
+        async (tabId, word) => {
           const at = await centre(tabAt(tabId))
           await realClick(at.x, at.y, '3')
-          await page.locator('[role="menu"] [data-menu-id="tab-close"]').click()
+          const item = page.locator('[role="menu"] [data-menu-id="tab-close"]')
+          await expect(item).toBeVisible()
+          const box = (await item.boundingBox())!
+          await clickAndType(box.x + box.width / 2, box.y + box.height / 2, '1', word)
         }
       ],
       // The page goes from main (an agent's browser_close, a page that closes): the renderer drops its pane.
       [
         'itself',
-        async (tabId) => {
+        async (tabId, word) => {
           await call('helpers', 'removeHelper', folder('web-mall'), tabId)
+          xdo(...typeNow, word)
         }
       ]
     ]
@@ -804,11 +820,9 @@ test.describe('tabs move by mouse (tabs shell S-11)', () => {
       await page.waitForTimeout(300)
       xdo('type', '--delay', '30', 'in')
       await expect.poll(() => keysOf(`/keys/${word}`)).toContain('in')
-      await closeIt(closed)
+      await closeIt(closed, word)
       await expect(tabAt(closed)).toHaveCount(0)
       await expect(tabAt(stays)).toHaveAttribute('aria-selected', 'true')
-      await page.waitForTimeout(300)
-      xdo('type', '--delay', '30', word)
       await expect.poll(() => keysOf('/keys/stays'), { message: word }).toContain(word)
     }
   })
