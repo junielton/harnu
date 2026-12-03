@@ -154,6 +154,12 @@ export const useTabsStore = defineStore('tabs', () => {
     pending.delete(folder)
   }
 
+  // Main dropped these folders' layouts from the file (they left Harnu; a shelved worktree keeps its layout and is
+  // never sent): forget them, or the next change of one would write it back.
+  window.api?.onTabLayoutsRemoved?.((folders) => {
+    for (const folder of folders) forget(folder)
+  })
+
   return {
     layouts,
     layoutOf,

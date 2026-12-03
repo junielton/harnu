@@ -11,11 +11,13 @@ import { useI18n } from 'vue-i18n'
 import {
   Check,
   ChevronRight,
+  Cloud,
   FileText,
   FolderTree,
   Globe,
   Library,
   ListChecks,
+  Moon,
   NotebookText,
   Shapes,
   SquareSplitHorizontal,
@@ -33,7 +35,7 @@ import { PANE_GLYPH, paneTabText, type PaneGlyph } from '../lib/tab-view'
 import type { TabLayout } from '../lib/tab-layout'
 import { useSessionsStore, type Session } from '../stores/sessions'
 import { useKeybindingsStore } from '../stores/keybindings'
-import { dotFor, type Dot } from './session-dot'
+import { rowGlyph, type RowGlyph } from './session-dot'
 import { sessionTitle } from '../lib/session-label'
 import type { Tab, TabGroup } from '../lib/tab-layout'
 
@@ -50,6 +52,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   focus: [tabId: string]
+  /** The keyboard goes to what the active tab shows (a click on a tab, or Enter on it). */
+  show: []
   close: [tabId: string]
   split: [down: boolean]
   maximize: []
@@ -65,7 +69,8 @@ interface TabView {
   /** The hover text: the title, or a pane tab's longer form (a path, an address). */
   tooltip: string
   terminal: boolean
-  dot: Dot | null
+  /** The same glyph as the session's sidebar row. */
+  dot: RowGlyph | null
   on: boolean
   /** A side pane's tab: its glyph. */
   glyph: LucideIcon | null
@@ -161,9 +166,7 @@ const views = computed<TabView[]>(() =>
       const title = n >= 0 ? t('sidebar.terminalLabel', { n: n + 1 }) : t('topbar.terminal')
       return { ...base, id, sessionId, title, tooltip: title, terminal: true, dot: null, on }
     }
-    const dot = sessions.isArchived(s.sessionId)
-      ? 'archived'
-      : dotFor(s.taskState, s.status, sessions.activityOf(s, sessions.nowTick), s.transcriptState)
+    const dot = rowGlyph(s, sessions)
     const title = sessionTitle(s, sessions.allSessions, t) || t('session.unnamed')
     return { ...base, id, sessionId, title, tooltip: title, terminal: false, dot, on }
   })
@@ -202,6 +205,15 @@ const focusOnShow = ref<string | null>(null)
  * The tabs pattern with automatic activation: one tab is in the Tab order, Left / Right reach the previous / next
  * (wrapping), Home / End the first / last, and the tab reached is shown. A key on the close button stays its own.
  */
+/**
+ * A click or Enter on a tab: it is shown and the keyboard goes to what it shows, so the operator types at once. The
+ * arrow keys only walk the strip (`onTabKey`), and the focus stays on it until Enter.
+ */
+function onTabPick(tabId: string): void {
+  emit('focus', tabId)
+  emit('show')
+}
+
 function onTabKey(ev: KeyboardEvent, tabId: string): void {
   if ((ev.target as Element | null)?.closest('[data-tab-close]')) return
   const order = props.group.tabOrder
@@ -288,13 +300,30 @@ const splitTitle = computed(() => t('tabs.split'))
         :data-tab-kind="tab.kind"
         :data-tab-unseen="tab.unseen ? '' : undefined"
         :data-active-group="tab.on && active ? '' : undefined"
-        @mousedown.left="emit('focus', tab.id)"
-        @keydown.enter.prevent="emit('focus', tab.id)"
+        @mousedown.left.prevent="onTabPick(tab.id)"
+        @keydown.enter.prevent="onTabPick(tab.id)"
         @keydown="onTabKey($event, tab.id)"
       >
-        <span class="grid size-3 shrink-0 place-items-center" data-tab-glyph aria-hidden="true">
+        <span
+          class="grid size-3 shrink-0 place-items-center"
+          data-tab-glyph
+          :data-state="tab.dot ?? undefined"
+          aria-hidden="true"
+        >
           <component :is="tab.glyph" v-if="tab.glyph" :size="12" :stroke-width="1.75" />
           <Terminal v-else-if="tab.terminal" :size="12" :stroke-width="1.75" />
+          <Cloud
+            v-else-if="tab.dot === 'cloud'"
+            :size="11"
+            :stroke-width="1.6"
+            class="text-text-4"
+          />
+          <Moon
+            v-else-if="tab.dot === 'parked'"
+            :size="11"
+            :stroke-width="1.6"
+            class="text-text-4"
+          />
           <Check
             v-else-if="tab.dot === 'completed'"
             :size="11"

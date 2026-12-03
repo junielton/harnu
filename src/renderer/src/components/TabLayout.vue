@@ -36,6 +36,16 @@ const ratio = computed(() =>
   current.value.type === 'split' ? (dragRatio.value ?? current.value.ratio) : 1
 )
 
+/**
+ * A side of a split never gets under the smallest box its own groups fit in, at any depth: an outer divider or a
+ * smaller window shrinks a nested split's sides only down to their minimums, whatever its saved ratio. When even the
+ * minimums do not fit, every group keeps its size and the layout scrolls.
+ */
+function sideStyle(share: number, node: LayoutNode): Record<string, string> {
+  const min = minSizeOf(node)
+  return { flex: `${share} 1 0`, minWidth: `${min.width}px`, minHeight: `${min.height}px` }
+}
+
 function axisOf(node: LayoutNode): 'width' | 'height' {
   return node.type === 'split' && node.direction === 'column' ? 'height' : 'width'
 }
@@ -87,7 +97,7 @@ function onDividerReset(): void {
   <!-- A split never animates its sizes: a divider follows the pointer 1:1 (design.md §6 "Resizable divider"). -->
   <div
     v-if="isRoot"
-    class="relative flex min-h-0 min-w-0 flex-1"
+    class="relative flex min-h-0 min-w-0 flex-1 overflow-auto"
     :class="{ 'invisible pointer-events-none': covered }"
     :inert="covered || undefined"
     data-tab-layout
@@ -97,6 +107,7 @@ function onDividerReset(): void {
   </div>
   <TabGroup
     v-else-if="current.type === 'group'"
+    :key="current.groupId"
     :folder="folder"
     :group-id="current.groupId"
     :covered="!!covered || (maximizedId !== null && maximizedId !== current.groupId)"
@@ -112,7 +123,7 @@ function onDividerReset(): void {
   >
     <div
       class="flex min-h-0 min-w-0 overflow-hidden transition-none"
-      :style="{ flex: `${ratio} 1 0` }"
+      :style="sideStyle(ratio, current.first)"
     >
       <TabLayout :folder="folder" :node="current.first" :covered="covered" />
     </div>
@@ -141,7 +152,7 @@ function onDividerReset(): void {
     </div>
     <div
       class="flex min-h-0 min-w-0 overflow-hidden transition-none"
-      :style="{ flex: `${1 - ratio} 1 0` }"
+      :style="sideStyle(1 - ratio, current.second)"
     >
       <TabLayout :folder="folder" :node="current.second" :covered="covered" />
     </div>

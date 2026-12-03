@@ -1747,6 +1747,9 @@ const api = {
   tabLayoutsGet: (folder: string): Promise<unknown> => ipcRenderer.invoke('tabLayouts:get', folder),
   tabLayoutsSet: (folder: string, layout: unknown): void =>
     ipcRenderer.send('tabLayouts:set', { folder, layout }),
+  // The folders whose layout main dropped (they left Harnu): the renderer forgets them too.
+  onTabLayoutsRemoved: (cb: (folders: string[]) => void): (() => void) =>
+    subscribe('tabLayouts:removed', cb),
 
   // ---- Session archive (T655) -----------------------------------------------
   // The archived-session set lives in the main process (`<userData>/archived-sessions.json`),

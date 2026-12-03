@@ -30,6 +30,12 @@ const PORTAL = Array.from(
   { length: 12 },
   (_, n) => `cccccc3${n.toString(16)}-0000-4000-8000-000000000005`
 )
+/** Two sessions of their own, for the close that reshapes the groups. */
+const EXAMPLE = [1, 2].map((n) => id(4, n))
+/** Three sessions of their own, for groups nested three deep. */
+const DOCS = [1, 2, 3].map((n) => id(5, n))
+/** Three sessions of their own, so the hover test runs alone too. */
+const STATUS = [1, 2, 3].map((n) => id(6, n))
 
 interface PiniaHost {
   __vue_app__: {
@@ -51,7 +57,10 @@ function seed(): void {
   const sessions: Record<string, string[]> = {
     'api-gateway': GATEWAY,
     'web-api': WEB,
-    portal: PORTAL
+    portal: PORTAL,
+    'example-web': EXAMPLE,
+    'docs-site': DOCS,
+    'status-page': STATUS
   }
   const projects = Object.entries(sessions).map(([name, ids]) => {
     const path = folder(name)
@@ -76,10 +85,18 @@ function seed(): void {
     join(home, 'projects.json'),
     JSON.stringify({ version: 1, projects, hiddenPaths: [] })
   )
-  // A stand-in `claude`: it records how it was started, then waits like a live session.
+  // A stand-in `claude`: it records how it was started, then waits like a live session and keeps every line typed
+  // into it in `typed-<session>.log`, so a test can tell which session got the keys.
   writeFileSync(
     join(bin, 'claude'),
-    `#!/bin/sh\necho "$*" >> "$HOME/claude-calls.log"\nif [ -t 0 ]; then exec sleep 600; fi\nexit 0\n`
+    [
+      '#!/bin/sh',
+      'echo "$*" >> "$HOME/claude-calls.log"',
+      'sid=$(echo "$*" | grep -o "[0-9a-f]\\{8\\}-0000-4000-8000-[0-9a-f]\\{12\\}" | head -n 1)',
+      'if [ -t 0 ]; then exec cat >> "$HOME/typed-$sid.log"; fi',
+      'exit 0',
+      ''
+    ].join('\n')
   )
   chmodSync(join(bin, 'claude'), 0o755)
   writeFileSync(join(bin, 'docker'), '#!/bin/sh\nexit 1\n')
@@ -233,6 +250,47 @@ test.describe('tab groups (tabs shell S-5)', () => {
     expectMinimum(await boxes())
   })
 
+  test('a nested group keeps its minimum when an outer divider or the window squeezes it', async () => {
+    test.setTimeout(90_000)
+    for (const s of DOCS) await open(s)
+    // Shift+split twice: the third session goes below, then the second below the first, inside the top half.
+    await groups()
+      .first()
+      .locator('[data-tab-split]')
+      .click({ modifiers: ['Shift'] })
+    await expect(groups()).toHaveCount(2)
+    await groups()
+      .first()
+      .locator('[data-tab-split]')
+      .click({ modifiers: ['Shift'] })
+    await expect(groups()).toHaveCount(3)
+    const outer = page.locator('[data-tab-layout] > [data-split-id] > [data-split-divider]')
+    // DOM order: the inner split (inside the outer one's first side) draws its divider first.
+    const inner = page.locator('[data-split-divider][aria-orientation="horizontal"]').first()
+    await expect(outer).toHaveCount(1)
+    // The inner divider as high as it goes, then the outer one too: the top group keeps 160px.
+    await drag(inner, 900, 0)
+    expectMinimum(await boxes())
+    await drag(outer, 900, 0)
+    expectMinimum(await boxes())
+
+    // The smallest window (500px tall) has no room for three groups of 160px: each keeps its size, and the area
+    // scrolls to reach them.
+    await app.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()[0]?.setContentSize(1280, 500)
+    })
+    const area = page.locator('[data-tab-layout]')
+    await expect
+      .poll(() => area.evaluate((el) => el.clientHeight), { timeout: 5_000 })
+      .toBeLessThan(483)
+    expectMinimum(await boxes())
+    expect(await area.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true)
+    await app.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()[0]?.setContentSize(1280, 800)
+    })
+    await expect.poll(() => area.evaluate((el) => el.clientHeight)).toBeGreaterThan(600)
+  })
+
   test('each folder gets its layout back', async () => {
     test.setTimeout(120_000)
     for (const s of WEB) await open(s)
@@ -301,7 +359,9 @@ test.describe('tab groups (tabs shell S-5)', () => {
 
   test('hover moves nothing in the strip', async () => {
     test.setTimeout(60_000)
-    await selectFolder('web-api')
+    // Two groups of its own: the first keeps two tabs, the third session goes right.
+    for (const s of STATUS) await open(s)
+    await groups().first().locator('[data-tab-split]').click()
     await expect(groups()).toHaveCount(2)
     const strip = groups().first().locator('[data-dsqa-part="tab-strip"]')
     const measure = (): Promise<
@@ -351,6 +411,43 @@ test.describe('tab groups (tabs shell S-5)', () => {
     }
     await strip.locator('[data-tab-split]').hover()
     expect(await measure()).toEqual(rest)
+  })
+
+  test('a group that closes leaves every tab with its own terminal', async () => {
+    test.setTimeout(90_000)
+    const [task1, task2] = EXAMPLE as [string, string]
+    const typed = (sessionId: string): string => {
+      const file = join(home, `typed-${sessionId}.log`)
+      return existsSync(file) ? readFileSync(file, 'utf8') : ''
+    }
+    await open(task1)
+    await open(task2)
+    await expect
+      .poll(() => (existsSync(callLog()) ? readFileSync(callLog(), 'utf8') : ''))
+      .toContain(task2)
+
+    // Split right (Task 2 goes right), split the right group down, close Task 1: the left group closes.
+    await groups().first().locator('[data-tab-split]').click()
+    await expect(groups()).toHaveCount(2)
+    await groups()
+      .nth(1)
+      .locator('[data-tab-split]')
+      .click({ modifiers: ['Shift'] })
+    await expect(groups()).toHaveCount(3)
+    await page.locator(`[data-tab][data-session-id="${task1}"] [data-tab-close]`).click()
+    await expect(groups()).toHaveCount(2)
+
+    // The group whose active tab is Task 2 holds one terminal, and what is typed there reaches Task 2.
+    const shows2 = page.locator(
+      `[data-dsqa-part="tab-group"]:has([data-tab][data-session-id="${task2}"][aria-selected="true"])`
+    )
+    await expect(shows2).toHaveCount(1)
+    await expect(shows2.locator('.xterm')).toHaveCount(1)
+    const box = (await shows2.boundingBox())!
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+    await page.keyboard.type('probe-after-close\n')
+    await expect.poll(() => typed(task2)).toContain('probe-after-close')
+    expect(typed(task1)).not.toContain('probe-after-close')
   })
 
   test('a full strip scrolls', async () => {

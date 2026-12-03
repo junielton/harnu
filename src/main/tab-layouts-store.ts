@@ -12,7 +12,7 @@
  * A file that is there but cannot be read is never written this run; one that cannot be parsed is copied to
  * `tab-layouts.json.unreadable` before the first write replaces it.
  */
-import { app, ipcMain } from 'electron'
+import { app, BrowserWindow, ipcMain } from 'electron'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import * as path from 'node:path'
 
@@ -231,11 +231,17 @@ export function flushTabLayouts(): void {
   singleton?.flush()
 }
 
-/** A folder left Harnu: its layout goes, at once. */
+/**
+ * A folder left Harnu: its layout goes, at once. The renderer keeps the layouts it read in memory, so the windows are
+ * told which folders went (`tabLayouts:removed`); otherwise their next change would write a layout back.
+ */
 export function removeTabLayouts(folders: readonly string[]): void {
   const store = tabLayoutsStore()
   store.remove(folders)
   store.flush()
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) win.webContents.send('tabLayouts:removed', [...folders])
+  }
 }
 
 /** Tests only: write what is pending (so no timer outlives the test), then forget the app's store. */

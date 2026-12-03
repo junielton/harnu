@@ -5,7 +5,7 @@
  * restart; a cloud session draws its panel there instead. A click or the focus inside the group makes it the active
  * group.
  */
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import TabStrip from './TabStrip.vue'
 import TerminalPane from './TerminalPane.vue'
@@ -15,8 +15,11 @@ import { useTabsStore } from '../stores/tabs'
 import { useUiStore } from '../stores/ui'
 import { isCloudStub } from '../lib/cloud-session'
 import { hostIdFor, sessionShownBy } from '../lib/tab-groups'
+import { focusHost } from '../lib/session-host'
 import { closeTabOf, focusGroupOf, focusTabOf, splitGroupOf } from '../lib/tab-sync'
 import { markTabSeen, registerTabBody } from '../lib/pane-tab-sync'
+import { isPaneTab } from '../lib/pane-tabs'
+import { focusRegion } from '../composables/useTerminalFocus'
 
 const props = defineProps<{
   folder: string
@@ -74,11 +77,38 @@ watch(
   { immediate: true }
 )
 
+/**
+ * The keyboard leaves the strip for the session the group shows. The focus is taken off the strip first, so a terminal
+ * that is still being attached takes it when it arrives (`showInHost` never pulls it out of a strip).
+ */
+function onShow(): void {
+  const el = document.activeElement as HTMLElement | null
+  if (el?.closest('[role="tablist"]')) el.blur()
+  // Tabs shell S-6: a side pane's tab gives it to the pane (its focus region), a session tab to the session host.
+  void nextTick(() => {
+    const shown = group.value?.activeTabId
+    if (shown && isPaneTab(layout.value.tabs[shown])) focusRegion(shown)
+    else focusHost(hostId.value)
+  })
+}
+
 function onSplit(down: boolean): void {
   const box = rootEl.value?.getBoundingClientRect()
   const size = { width: box?.width ?? 0, height: box?.height ?? 0 }
+  const area = rootEl.value?.closest('[data-tab-layout]')
   const result = splitGroupOf(props.folder, props.groupId, down ? 'column' : 'row', size)
-  if (result === 'too-small') {
+  if (result === 'split') {
+    // The button clicked may be gone with the group that split: an empty new group takes the keyboard (a new group
+    // with a tab shows its session, whose terminal takes it).
+    const fresh = layout.value.activeGroupId
+    if (!sessionShownBy(layout.value, fresh)) {
+      void nextTick(() =>
+        [...(area?.querySelectorAll<HTMLElement>('[data-group-id]') ?? [])]
+          .find((el) => el.dataset.groupId === fresh)
+          ?.focus({ preventScroll: true })
+      )
+    }
+  } else if (result === 'too-small') {
     ui.pushToast({
       kind: 'info',
       title: t('tabs.splitTooSmall'),
@@ -92,11 +122,12 @@ function onSplit(down: boolean): void {
   <section
     v-if="group"
     ref="rootEl"
-    class="relative flex h-full min-h-0 w-full min-w-0 flex-col bg-bg"
+    class="relative flex h-full min-h-0 w-full min-w-0 flex-col bg-bg outline-none"
     data-dsqa-part="tab-group"
     :data-group-id="groupId"
     :data-active="active ? '' : undefined"
     :data-maximized="maximized ? '' : undefined"
+    tabindex="-1"
     @mousedown.capture="focusGroupOf(folder, groupId)"
     @focusin="focusGroupOf(folder, groupId)"
   >
@@ -107,6 +138,7 @@ function onSplit(down: boolean): void {
       :folder="folder"
       :active="active"
       @focus="(tabId) => focusTabOf(folder, tabId)"
+      @show="onShow"
       @close="(tabId) => closeTabOf(folder, tabId)"
       @split="onSplit"
       @maximize="tabs.toggleMaximize(folder, groupId)"

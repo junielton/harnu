@@ -4142,7 +4142,8 @@ its place on the right, beside the groups, until S-6 turns side panes into tabs.
   1.45). Left: the tab list; then an empty flex filler; then the **split button** at the right end.
 - **Tab:** `align-self: stretch`, a 1px `--border` right edge, padding `0 5px 0 10px`, `gap: 6px`. Inside, left
   to right: a 12px glyph slot (a 6px state dot in the Session status colours, a check for done, the
-  `terminal` icon for a shell), the title (`truncate`) and the close button. Inactive: `--text-3`, hover
+  `terminal` icon for a shell, the `cloud` for a session with no local transcript, the `moon` for a parked one;
+  the same glyph as the session's sidebar row, from the same decision, `rowGlyph`), the title (`truncate`) and the close button. Inactive: `--text-3`, hover
   `--text`, no fill. Active: `--bg` fill, `--text` ink. The **2px `--accent` bar** along its top edge
   (`::before`) marks the **active group**: only the active group's active tab carries it. The active tab of
   any other group keeps its `--bg` fill and its `--text` ink but has no bar (the approved `shell` screen draws
@@ -4151,7 +4152,9 @@ its place on the right, beside the groups, until S-6 turns side panes into tabs.
   keep their natural width; the others shrink.
   **Keyboard:** the list is a `tablist` with one tab in the Tab order, the active one (`tabindex` 0, the others
   -1). `ArrowLeft` / `ArrowRight` show the previous / next tab and wrap, `Home` / `End` the first / last; the tab
-  reached takes the focus (automatic activation). A key on a close button stays the button's own.
+  reached takes the focus (automatic activation) and keeps it: the session shown never pulls the focus out of a
+  strip. `Enter` on a tab, or a click on one, hands the keyboard to what the tab shows, so the operator types at
+  once (the tab itself does not take the focus on a click). A key on a close button stays the button's own.
   **Width:** at least **96px**, at most **240px**: the minimum the spec's "Tabs shrink to a minimum width" asks
   for, which the mockup leaves free.
 - **Close button:** a 16px square, `--radius-xs`, an 11px `x`, `--text-3`; hover `--border-2` fill and `--text`.
@@ -4160,7 +4163,8 @@ its place on the right, beside the groups, until S-6 turns side panes into tabs.
   `aria-label` "Close {name}".
 - **Split button:** 22px square, `--radius-sm`, `square-split-horizontal` 13px, `--text-3`; hover `--surface-2`
   and `--text`. A click splits the group to the right and moves the active tab to the new group; with **Shift**
-  it splits below. With one tab the new group opens empty. A split that would leave a group under **280px by
+  it splits below. With one tab the new group opens empty: it becomes the active group and takes the keyboard
+  (the group itself, `tabindex="-1"`, no outline), and the selected session stays the one selected before. A split that would leave a group under **280px by
   160px** is refused with an info toast ("Not enough room to split this group"). The button sits outside the
   scrolling list, so it never moves.
 - **Too many tabs:** past the minimum width the list scrolls sideways (no visible scrollbar: a bar would cover
@@ -4178,6 +4182,10 @@ its place on the right, beside the groups, until S-6 turns side panes into tabs.
   split (a T junction) the outer one is grabbed. It drags 1:1 with the pointer, clamped so no group gets under
   280×160, and writes the ratio once, on release; a double click puts it back at half and half, or as near as
   both minimums allow. The split sides never animate their size (`transition: none`; a drag follows the hand).
+  Each side of a split has a `min-width`/`min-height` equal to the smallest box its own groups fit in, at any
+  depth, so an outer divider or a smaller window shrinks a nested split only down to its groups' minimums,
+  whatever its saved ratio. When the main area is smaller than every minimum together (the 800×500 window with
+  three groups stacked), every group keeps its 280×160 and the layout area scrolls (`overflow: auto`).
 - **Floating panels** draw the same: the group dividers keep their 1px line (they are not floating islands'
   gaps), and the floating separator rules skip `[data-split-divider]`.
 - **Gone with this slice:** the split orientation setting and its Topbar toggle (T627), the stacked helper
