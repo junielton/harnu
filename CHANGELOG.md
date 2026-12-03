@@ -381,6 +381,8 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Fixed
 
+- Pressing Enter or Space on the head of **Needs you** or **Return here** now only opens or folds
+  that section; it no longer also opens or folds the folder under the sidebar's keyboard cursor.
 - **A terminal shown again comes back at its last line.** A session or terminal tab that was hidden while its group got shorter (a split, a smaller window, maximizing another group and back, another folder) came back scrolled up by the rows it lost, its last lines and prompt out of view until you pressed a key. It now comes back with its last line in view, resized once, without the old screen flashing first; a terminal you had scrolled up stays at the text you were reading, and full-screen programs such as `less` are unchanged.
 - **A window too small for your tab groups scrolls with Harnu's own scrollbar.** It used the system bar, a light track in the dark themes; it is now the thin bar the rest of the app uses, shown when you point at the area, in every theme.
 - **Settings and messages no longer talk about helper panes.** The **Expand hides** hint says what it does now (expanding a group hides the sidebar, or leaves it where it is), a terminal that cannot start says "Terminal failed to start", and a tab whose session is gone offers **Close tab**.
@@ -430,8 +432,9 @@ All notable changes to Harnu are recorded here, newest first. Format follows
   open in place. While the section is open its order holds, and a card you deal with stays where it
   is, dimmed, until the pointer and the focus leave, so nothing jumps under your pointer. A card that
   arrives for a session you have open is counted at once and shows up when the pointer and the
-  focus leave. The keyboard walks it as one stop with the arrow keys, **Show … more** included, and
-  those keys no longer also move the sidebar's cursor. Modes Off and Observe are unchanged.
+  focus leave. An open session has a thin line above and below it. The keyboard walks it as one stop
+  with the arrow keys, **Show … more** included, and those keys no longer also move the sidebar's
+  cursor. Modes Off and Observe are unchanged.
 - A folder you had focused on stays focused while the sidebar fills in at launch: it shows as soon as it arrives, and the focus is only dropped when the scan ends without it, never after a scan that could not read your project folders.
 
 ## 2026-12-01
