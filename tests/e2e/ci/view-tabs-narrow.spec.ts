@@ -247,6 +247,8 @@ function overflowOf(
 }
 
 test.describe('the folder views in a narrow group (tabs shell S-8)', () => {
+  // One app for the whole file: each test builds on the split and the views the one before it opened.
+  test.describe.configure({ mode: 'serial' })
   test.beforeAll(async () => {
     seed()
     app = await launchApp({

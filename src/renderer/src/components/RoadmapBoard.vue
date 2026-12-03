@@ -1588,13 +1588,16 @@ async function doClose(card: RoadmapCard): Promise<void> {
     <KanbanSquare :size="15" :stroke-width="1.7" class="shrink-0 text-accent" />
   </Teleport>
   <Teleport :to="header.actions" defer>
-    <!-- In a narrow group the label truncates first (`basis-16`), then the row wraps. -->
-    <span class="min-w-0 flex-[1_1_4rem] truncate text-[12px] text-text-3">
-      {{ repoLabel }}
-    </span>
-    <!-- Header counts (B7): non-done cards after filters · bound sessions working -->
-    <span class="eyebrow whitespace-nowrap text-text-4">
-      {{ $t('roadmap.headerCounts', { cards: headerCardsCount, working: headerWorkingCount }) }}
+    <!-- The label and the counts share one baseline (12px text beside the 10.5px eyebrow). In a narrow group the
+         label truncates first (`basis-16`), then the row wraps. -->
+    <span class="flex min-w-min flex-[1_1_4rem] items-baseline gap-2">
+      <span class="min-w-0 flex-[1_1_4rem] truncate text-[12px] text-text-3">
+        {{ repoLabel }}
+      </span>
+      <!-- Header counts (B7): non-done cards after filters · bound sessions working -->
+      <span class="eyebrow whitespace-nowrap text-text-4">
+        {{ $t('roadmap.headerCounts', { cards: headerCardsCount, working: headerWorkingCount }) }}
+      </span>
     </span>
     <!-- WIP chip (BUG-197): live In Progress vs the repo's limit, with the holders + stepper -->
     <RoadmapWipChip />
