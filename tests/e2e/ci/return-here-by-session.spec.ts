@@ -122,8 +122,10 @@ function seedWorld(): World {
     ask,
     source: 'judge',
     lane: 'live',
+    // The age the panel shows; the last activity is the seed moment, so boot does not close
+    // the 8-day-old asks as idle (7 days, BUG-308). Same rule as fixtures/your-move-world.ts.
     openedAt: now - age,
-    updatedAt: now - age,
+    updatedAt: now,
     ...extra
   })
   const cards = [
