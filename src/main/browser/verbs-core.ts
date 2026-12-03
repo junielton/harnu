@@ -110,6 +110,11 @@ export interface BrowserHost {
   activateTab?(paneId: string, tabId: string): boolean
   /** Close one tab; the last one closes the pane (`paneClosed`). */
   closeTab?(paneId: string, tabId: string): BrowserTabCloseResult
+  /**
+   * An agent wrote to the pane without driving it (`browser_set_data`, `browser_patch`): its tab gets the "new" mark
+   * unless the operator sees it (tabs shell S-7, AC-28). Absent = nothing to tell.
+   */
+  wrote?(paneId: string): void
 }
 
 /**

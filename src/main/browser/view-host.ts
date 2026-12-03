@@ -1103,6 +1103,17 @@ export class BrowserViewHost implements BrowserReadHost {
   }
 
   /**
+   * An agent wrote to the pane without driving it (`browser_set_data`, `browser_patch`): the tab's word flashes
+   * `driving` and goes back, which is what marks the tab in the renderer (tabs shell S-7, AC-28). Works on a discarded
+   * pane too (no view entry): the pane's word is left as it is.
+   */
+  wrote(paneId: string): void {
+    const word = this.liveEntriesOf(paneId).some((t) => t.activity !== null) ? 'driving' : null
+    this.send('browser:activity', { paneId, word, tabWord: 'driving' })
+    this.send('browser:activity', { paneId, word, tabWord: null })
+  }
+
+  /**
    * How the pane's view is shown right now. `capturePage()` works on all three (spec §2.3, A3): a parked view is
    * attached and visible at 1×1 with a 1280×800 metrics override, and a view that painted and was then hidden
    * (under an overlay, in another tab) keeps its last frame.
