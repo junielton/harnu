@@ -17,7 +17,9 @@ const S1 = '11111111-1111-4111-8111-111111111111'
 
 function stubApi(): void {
   const none = (): (() => void) => () => {}
-  ;(window as unknown as { api: unknown }).api = new Proxy({} as Record<string, unknown>, {
+  // Lists resolve to an array, as the real API does: the footer's image refresh maps over it.
+  const api: Record<string, unknown> = { imageCacheList: vi.fn(async () => []) }
+  ;(window as unknown as { api: unknown }).api = new Proxy(api, {
     get: (target, key: string) => {
       if (key in target) return target[key]
       return key.startsWith('on') ? none : vi.fn(async () => null)
