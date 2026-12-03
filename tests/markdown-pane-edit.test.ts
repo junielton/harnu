@@ -334,7 +334,7 @@ describe('MarkdownPane — unsaved-changes dialog on operator close', () => {
   })
 
   it('Esc is Cancel', async () => {
-    const w = await dirtyPane()
+    await dirtyPane()
     const remove = vi.spyOn(useHelpersStore(), 'removeHelper')
     closeFromTab('h-md')
     await nextTick()
@@ -345,7 +345,7 @@ describe('MarkdownPane — unsaved-changes dialog on operator close', () => {
   })
 
   it("Don't save drops the draft and closes the pane without writing", async () => {
-    const w = await dirtyPane()
+    await dirtyPane()
     const remove = vi.spyOn(useHelpersStore(), 'removeHelper')
     closeFromTab('h-md')
     await nextTick()
@@ -359,7 +359,7 @@ describe('MarkdownPane — unsaved-changes dialog on operator close', () => {
   })
 
   it('Save writes the draft, then closes the pane', async () => {
-    const w = await dirtyPane()
+    await dirtyPane()
     const remove = vi.spyOn(useHelpersStore(), 'removeHelper')
     closeFromTab('h-md')
     await nextTick()
