@@ -3,12 +3,15 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { useHelpersStore } from '../src/renderer/src/stores/helpers'
 import { ipcFn } from './helpers/ipc-clone'
+import { useTabsStore } from '../src/renderer/src/stores/tabs'
+import { installPaneTabSync } from '../src/renderer/src/lib/pane-tab-sync'
+import { groupsInOrder } from '../src/renderer/src/lib/tab-layout'
 
 /**
  * Mission dropdown S-8 (AC-23): the Mission pane is gone, but a `helpers.json` written by an older build can still
- * hold one. The renderer hydrates through an explicit list of retired pane types, so such a file loads without
- * the pane (no error, no blank cell, no console warning), the other panes keep their order and their ratios are
- * renormalised to sum to 1, and the next write leaves no `mission` pane on disk. The main-side read stays untyped.
+ * hold one. Tabs shell S-6: the side panes of `helpers.json` are imported once as tabs, and the file is only read,
+ * never written. A mission pane has no tab kind, so it is not imported (no error, no blank tab, no console warning);
+ * the other panes keep their order. The main-side read stays untyped, and the file stays on disk as it was.
  */
 
 const WT = '/repo/alpha'
@@ -26,11 +29,20 @@ beforeEach(() => {
   ;(window as unknown as { api: unknown }).api = new Proxy(
     {
       helpersGet: vi.fn(async () => saved),
-      helpersSet
+      helpersSet,
+      tabLayoutsGet: vi.fn(async () => null),
+      tabLayoutsSet: vi.fn()
     },
     { get: (t: Record<string, unknown>, k: string) => (k in t ? t[k] : () => () => {}) }
   )
+  installPaneTabSync()
 })
+
+/** The tab ids of the folder's layout, group by group in strip order. */
+function tabIds(): string[] {
+  const l = useTabsStore().layoutOf(WT)
+  return groupsInOrder(l).flatMap((g) => [...g.tabOrder])
+}
 afterEach(() => {
   vi.useRealTimers()
   vi.restoreAllMocks()
@@ -64,34 +76,26 @@ describe('a helpers.json that holds a retired Mission pane', () => {
 
     const loaded = helpers.byWorktree.get(WT)!
     expect(loaded.panes.map((p) => p.id)).toEqual(['h-a', 'h-b'])
-    await helpers.flushNow()
-
-    const written = helpersSet.mock.calls.at(-1)![0] as { state: Saved }
-    expect(written.state.panes.map((p) => p.id)).toEqual(['h-a', 'h-b'])
-    expect(written.state.panes.some((p) => p.type === 'mission')).toBe(false)
-    const sum = written.state.panes.reduce((n, p) => n + p.ratio, 0)
-    expect(sum).toBeCloseTo(1, 10)
-    // proportional: 0.5 : 0.2 → 5/7 : 2/7
-    expect(written.state.panes[0].ratio).toBeCloseTo(5 / 7, 10)
-    expect(written.state.panes[1].ratio).toBeCloseTo(2 / 7, 10)
-    expect(written.state.splitVisible).toBe(true)
+    expect(tabIds()).toEqual(['h-a', 'h-b'])
+    expect(useTabsStore().layoutOf(WT).tabs['h-m']).toBeUndefined()
+    // The file is only read: an older build that still reads it finds it as it was.
+    expect(helpersSet).not.toHaveBeenCalled()
     for (const s of spies) expect(s).not.toHaveBeenCalled()
   })
 
-  it('shows the stack empty, not split, when the mission pane was the only one', async () => {
+  it('leaves the layout empty, not split, when the mission pane was the only one', async () => {
     saved = { splitVisible: true, splitRatio: 0.6, panes: [pane('h-m', 'mission', 1)] }
     const spies = watchConsole()
     const helpers = useHelpersStore()
     await helpers.ensureLoaded(WT)
-    await helpers.flushNow()
 
-    const written = helpersSet.mock.calls.at(-1)![0] as { state: Saved }
-    expect(written.state.panes).toEqual([])
-    expect(written.state.splitVisible).toBe(false)
+    expect(helpers.byWorktree.get(WT)?.panes ?? []).toEqual([])
+    expect(tabIds()).toEqual([])
+    expect(groupsInOrder(useTabsStore().layoutOf(WT))).toHaveLength(1)
     for (const s of spies) expect(s).not.toHaveBeenCalled()
   })
 
-  it('leaves a file with no mission pane exactly as it was', async () => {
+  it('imports a file with no mission pane whole, in its order', async () => {
     saved = {
       splitVisible: true,
       splitRatio: 0.6,
@@ -99,13 +103,9 @@ describe('a helpers.json that holds a retired Mission pane', () => {
     }
     const helpers = useHelpersStore()
     await helpers.ensureLoaded(WT)
-    await helpers.flushNow()
 
-    const written = helpersSet.mock.calls.at(-1)![0] as { state: Saved }
-    expect(written.state.panes.map((p) => [p.id, p.ratio])).toEqual([
-      ['h-a', 0.25],
-      ['h-b', 0.75]
-    ])
+    expect(tabIds()).toEqual(['h-a', 'h-b'])
+    expect(helpersSet).not.toHaveBeenCalled()
   })
 
   it('also drops it when a live pane was added while the saved state was being read', async () => {
@@ -115,17 +115,15 @@ describe('a helpers.json that holds a retired Mission pane', () => {
       panes: [pane('h-m', 'mission', 0.5), pane('h-a', 'shell', 0.5)]
     }
     const helpers = useHelpersStore()
-    helpers.addShellHelper(WT, WT)
+    const live = helpers.addShellHelper(WT, WT)
     await helpers.ensureLoaded(WT)
-    await helpers.flushNow()
+    for (let i = 0; i < 10; i++) await Promise.resolve()
 
-    const written = helpersSet.mock.calls.at(-1)![0] as { state: Saved }
-    expect(written.state.panes.some((p) => p.type === 'mission')).toBe(false)
-    expect(written.state.panes).toHaveLength(2)
-    expect(written.state.panes.reduce((n, p) => n + p.ratio, 0)).toBeCloseTo(1, 10)
+    expect(helpers.byWorktree.get(WT)!.panes.some((p) => p.type === 'mission')).toBe(false)
+    expect([...tabIds()].sort()).toEqual(['h-a', live].sort())
   })
 
-  it('keeps the main-side read untyped: an unknown type is not this list’s business', async () => {
+  it('keeps the main-side read untyped: an unknown type is not imported, and stays in the file', async () => {
     saved = {
       splitVisible: true,
       splitRatio: 0.6,
@@ -133,9 +131,8 @@ describe('a helpers.json that holds a retired Mission pane', () => {
     }
     const helpers = useHelpersStore()
     await helpers.ensureLoaded(WT)
-    await helpers.flushNow()
 
-    const written = helpersSet.mock.calls.at(-1)![0] as { state: Saved }
-    expect(written.state.panes.map((p) => p.id)).toEqual(['h-a', 'h-f'])
+    expect(tabIds()).toEqual(['h-a'])
+    expect(helpersSet).not.toHaveBeenCalled()
   })
 })

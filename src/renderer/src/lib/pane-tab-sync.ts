@@ -141,9 +141,15 @@ function isShown(folder: string, paneId: string): boolean {
 }
 
 const listener: PaneListener = {
-  opened(folder, pane, how) {
+  opened(folder, opened, how) {
     whenReady(folder, () => {
       const tabs = useTabsStore()
+      // The pane as it is now: a change that landed while the layout loaded (a page's zoom, its address) is kept.
+      const pane =
+        useHelpersStore()
+          .byWorktree.get(folder)
+          ?.panes.find((p) => p.id === opened.id) ?? null
+      if (!pane) return
       const input = tabOfPane(pane)
       if (!input) return
       const layout = tabs.layoutOf(folder)

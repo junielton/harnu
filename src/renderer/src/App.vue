@@ -490,10 +490,18 @@ const paneDeps: PaneCommandDeps = {
       type: p.type,
       agentOwned: isAgentTerminalPane(p)
     })),
-  maximizedId: () => null,
-  toggleMaximize: () => {},
+  // Tabs shell S-6: a pane maximizes with its group; the "maximized pane" is the tab the maximized group shows.
+  maximizedId: () => {
+    const folder = tabsFolder.value
+    const g = folder ? tabs.maximizedGroupOf(folder) : null
+    return folder && g ? (tabs.layoutOf(folder).groups[g]?.activeTabId ?? null) : null
+  },
+  toggleMaximize: (wt, paneId) => {
+    const g = Object.values(tabs.layoutOf(wt).groups).find((x) => x.tabOrder.includes(paneId))
+    if (g) tabs.toggleMaximize(wt, g.id)
+  },
   addShell: (wt) => void helpers.addShellHelper(wt, wt),
-  // A terminal tab hidden by "toggle terminal" goes back to the tab shown before it.
+  // Tabs shell S-6: no panel is left to collapse. "Toggle terminal" from the terminal shows the tab used before it.
   setHelperCollapsed: (collapsed) => {
     const folder = tabsFolder.value
     if (collapsed && folder) showPreviousTab(folder)

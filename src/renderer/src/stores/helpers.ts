@@ -6,7 +6,7 @@ import { useAgentTerminalsStore } from './agent-terminals'
 import { i18n } from '../i18n'
 import { paneRegistry } from '../lib/pane-registry'
 import type { PaneRingState } from '../lib/pane-ring'
-import { SPLIT_RATIO_DEFAULT, clampSplitRatio } from '../lib/split-orientation'
+import { SPLIT_RATIO_DEFAULT } from '../lib/split-orientation'
 import { displayAlias } from '../components/folder-alias'
 import {
   createPaneAlertQueue,
@@ -1312,32 +1312,6 @@ export const useHelpersStore = defineStore('helpers', () => {
     return true
   }
 
-  /**
-   * Set the session area's share of the row it shares with the helper stack. Clamped to the [0.4, 0.8] user
-   * contract — the helper side stays at least 20% and never grows past 60%, so the session area is always visible.
-   */
-  function setSplitRatio(worktreePath: string, ratio: number): void {
-    const clamped = clampSplitRatio(ratio)
-    mutateWorktree(worktreePath, (s) => ({ ...s, splitRatio: clamped }))
-  }
-
-  /**
-   * Set the vertical ratios for every pane in the stack. Length must
-   * match `panes.length` (silent no-op if not — the caller passed an
-   * inconsistent snapshot). Sum is normalized to 1 so callers can
-   * forward raw pixel-deltas without doing the arithmetic themselves.
-   */
-  function setPaneRatios(worktreePath: string, ratios: number[]): void {
-    mutateWorktree(worktreePath, (s) => {
-      if (ratios.length !== s.panes.length) return s
-      const sum = ratios.reduce((a, b) => a + b, 0)
-      if (sum <= 0) return s
-      const normalized = ratios.map((r) => r / sum)
-      const panes = s.panes.map((p, i) => ({ ...p, ratio: normalized[i] }))
-      return { ...s, panes }
-    })
-  }
-
   // ── Worktree removal (cascade target) ─────────────────────────────────
 
   /**
@@ -1636,8 +1610,6 @@ export const useHelpersStore = defineStore('helpers', () => {
     closeHelperByPath,
     closeHelperById,
     isPaneUnsaved,
-    setSplitRatio,
-    setPaneRatios,
     flushNow,
     dropWorktreeFromMemory,
     watchPaneForExit,

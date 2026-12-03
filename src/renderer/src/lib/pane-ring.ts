@@ -77,6 +77,10 @@ export interface PaneCommandDeps {
   toggleMaximize: (worktree: string, paneId: string) => void
   /** Append a shell pane to `worktree`'s stack, with `worktree` as its cwd. */
   addShell: (worktree: string) => void
+  /**
+   * Hide (`true`) or reveal the terminal. Tabs shell S-6: hiding shows the tab used before it in its group;
+   * revealing is the focus that follows.
+   */
   setHelperCollapsed: (collapsed: boolean) => void
   /** Close an open takeover that does not host the helper stack (§8.2). */
   closeCoveringTakeover: () => void
