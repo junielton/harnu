@@ -176,10 +176,7 @@
     }
   },
   "helperStack": {
-    "label": "Painéis auxiliares",
-    "paneLabel": "Painel auxiliar",
-    "hide": "Ocultar painel",
-    "show": "Mostrar painel"
+    "paneLabel": "Painel auxiliar"
   },
   "agentTerminal": {
     "connectedTo": "Conectado a {session}",
@@ -199,20 +196,14 @@
   },
   "helperPane": {
     "close": "Fechar painel",
-    "maximize": "Maximizar",
-    "restore": "Restaurar",
     "expand": "Expandir para a janela",
     "exitExpand": "Sair da visão expandida",
-    "shellTitle": "Shell",
-    "claudeTitle": "Claude",
-    "forkTitle": "Claude (fork)",
     "spawnFailed": "Falha ao iniciar painel",
     "processExited": "Processo encerrado",
     "staleSession": {
       "title": "Sessão do painel não existe mais",
       "remove": "Remover painel"
     },
-    "forkAbandoned": "Fork não foi concluído",
     "agentAlert": {
       "title": "{n} painéis novos",
       "body": "{folder} — aberto pelo agente"

@@ -176,10 +176,7 @@
     }
   },
   "helperStack": {
-    "label": "Helper panes",
-    "paneLabel": "Helper pane",
-    "hide": "Hide panel",
-    "show": "Show panel"
+    "paneLabel": "Helper pane"
   },
   "agentTerminal": {
     "connectedTo": "Connected to {session}",
@@ -199,20 +196,14 @@
   },
   "helperPane": {
     "close": "Close helper",
-    "maximize": "Maximize",
-    "restore": "Restore",
     "expand": "Expand to window",
     "exitExpand": "Exit expanded view",
-    "shellTitle": "Shell",
-    "claudeTitle": "Claude",
-    "forkTitle": "Claude (fork)",
     "spawnFailed": "Helper failed to start",
     "processExited": "Process exited",
     "staleSession": {
       "title": "Helper session no longer exists",
       "remove": "Remove helper"
     },
-    "forkAbandoned": "Fork didn't complete",
     "agentAlert": {
       "title": "{n} new panes",
       "body": "{folder} — opened by the agent"
