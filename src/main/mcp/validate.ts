@@ -28,7 +28,12 @@ import { MESSAGE_MAX_CHARS } from '../messaging-socket'
 import { MAX_KEYS, MAX_KEY_NAME_CHARS } from '../terminal-keys'
 import { IDLE_MAX_MS, IDLE_MIN_MS, TIMEOUT_MAX_MS, TIMEOUT_MIN_MS } from '../terminal-wait'
 import { SPEAK_MAX_CHARS } from '../speech-text'
-import { MEMORY_ENTRY_MAX_CHARS, parseMemoryPage, validateEntry } from './memory-core'
+import {
+  LIST_LIMIT_MAX,
+  MEMORY_ENTRY_MAX_CHARS,
+  parseMemoryPage,
+  validateEntry
+} from './memory-core'
 import { MAX_CANVAS_IMAGES_PER_CALL, MAX_CANVAS_OPS_PER_CALL } from './canvas-ops'
 import {
   CARD_BODY_MAX_CHARS,
@@ -321,8 +326,14 @@ export function parseGetSession(input: unknown): ParseResult<GetSessionArgs> {
 export interface MemoryReadArgs {
   /** Absolute path of the folder/worktree whose repo memory to read. */
   folder: string
-  /** Optional page id (in-layout, traversal-safe). Omitted → the tiered top. */
+  /** Optional page id (in-layout, traversal-safe), or a list view (`cards` | `sessions`). Omitted → the tiered top. */
   page?: string
+  /** U2 F-2: only with `page: 'cards'` — list only the cards with this status. */
+  status?: string
+  /** U2 F-2: only with a list view — rows per page (1..200). */
+  limit?: number
+  /** U2 F-2: only with a list view — the `nextCursor` of the previous answer (opaque). */
+  cursor?: string
 }
 
 /** Validated args for the `memory_append` mutation tool. */
@@ -351,24 +362,47 @@ export interface MemoryQueryArgs {
 
 const MemoryReadSchema = z.object({
   folder: absolutePathSchema,
-  page: z.string().min(1).optional()
+  page: z.string().min(1).optional(),
+  status: z.string().min(1).optional(),
+  limit: z.number().int().min(1).max(LIST_LIMIT_MAX).optional(),
+  cursor: z.string().min(1).optional()
 })
+
+/** U2 F-2: the reserved list ids, handled before the page gate (they never name a file). */
+const MEMORY_LIST_VIEWS: ReadonlySet<string> = new Set(['cards', 'sessions'])
 
 /**
  * Validate `memory_read` args. Requires an absolute `folder`; a `page`, when
- * present, must name an in-layout memory page ({@link parseMemoryPage} refuses
- * `..`/absolute/foreign-dir traversal at the gate).
+ * present, is either a list view (`cards` | `sessions`, U2 F-2) or an in-layout
+ * memory page ({@link parseMemoryPage} refuses `..`/absolute/foreign-dir
+ * traversal at the gate). `limit` and `cursor` belong to a list view and
+ * `status` to `cards` only: given anywhere else they are refused, so a caller
+ * never believes a filter applied when it was ignored.
  */
 export function parseMemoryRead(input: unknown): ParseResult<MemoryReadArgs> {
   const parsed = MemoryReadSchema.safeParse(input)
   if (!parsed.success) return fromZod(parsed.error)
-  const { folder, page } = parsed.data
-  if (page !== undefined) {
+  const { folder, page, status, limit, cursor } = parsed.data
+  const listView = page !== undefined && MEMORY_LIST_VIEWS.has(page)
+  if (page !== undefined && !listView) {
     const pageResult = parseMemoryPage(page)
     if (!pageResult.ok) return { ok: false, error: 'BAD_ARGS', detail: pageResult.detail }
   }
+  if (status !== undefined && page !== 'cards') {
+    return { ok: false, error: 'BAD_ARGS', detail: "status is only accepted with page 'cards'" }
+  }
+  if (!listView && (limit !== undefined || cursor !== undefined)) {
+    return {
+      ok: false,
+      error: 'BAD_ARGS',
+      detail: "limit and cursor are only accepted with page 'cards' or 'sessions'"
+    }
+  }
   const value: MemoryReadArgs = { folder }
   if (page !== undefined) value.page = page
+  if (status !== undefined) value.status = status
+  if (limit !== undefined) value.limit = limit
+  if (cursor !== undefined) value.cursor = cursor
   return { ok: true, value }
 }
 
