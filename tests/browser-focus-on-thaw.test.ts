@@ -182,6 +182,15 @@ describe('the keyboard goes back to the page that had it at the click (S-10 stri
     expect(r.host.keyboardAtLastClick()).toBeNull()
   })
 
+  it('forgets the click after a moment: a layer opened later by a key gives nothing back to that page', async () => {
+    const r = rig()
+    r.page.emit('focus')
+    pageLosesKeyboard(r)
+    click(600, 10)
+    await r.advance(2_000)
+    expect(r.host.keyboardAtLastClick()).toBeNull()
+  })
+
   it('names none once the page that had it is closed', () => {
     const r = rig()
     r.page.emit('focus')
