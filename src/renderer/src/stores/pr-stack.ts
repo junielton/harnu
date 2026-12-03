@@ -135,6 +135,11 @@ export const usePrStackStore = defineStore('prStack', () => {
   let timer: ReturnType<typeof setInterval> | null = null
   /** When the last load came back (tabs shell S-8: a canvas shown again within the interval reads nothing). */
   let loadedAt = 0
+  /**
+   * Which load is the latest (tabs shell S-8). A folder switch mounts another folder's canvas on this one store, so a
+   * read of the repo left behind can come back after the new repo's: only the latest load writes.
+   */
+  let loadSeq = 0
   /** Worktrees the live clock was armed with, so a pref change can re-arm it. */
   let timerArgs: WorktreeNode[] | null = null
   /**
@@ -443,12 +448,14 @@ export const usePrStackStore = defineStore('prStack', () => {
     opts?: { background?: boolean }
   ): Promise<void> {
     currentRepo.value = repoPath
+    const seq = ++loadSeq
     refreshing.value = true
     if (!snapshot.value) loading.value = true
     try {
       const next = opts?.background
         ? await window.api.prStackLoad(repoPath, worktrees, { background: true })
         : await window.api.prStackLoad(repoPath, worktrees)
+      if (seq !== loadSeq) return
       // A transient `gh` failure comes back as an empty graph. Overwriting a
       // populated canvas with it is the bug: keep the last good snapshot (and
       // its `fetchedAt`) and record the failure. With nothing to keep, take the
@@ -485,12 +492,15 @@ export const usePrStackStore = defineStore('prStack', () => {
         if (again) centerOn(again)
       }
     } catch (e) {
+      if (seq !== loadSeq) return
       error.value = e instanceof Error ? e.message : String(e)
       refreshFailure.value = 'other'
     } finally {
-      refreshing.value = false
-      loading.value = false
-      applyPendingFocus(true)
+      if (seq === loadSeq) {
+        refreshing.value = false
+        loading.value = false
+        applyPendingFocus(true)
+      }
     }
   }
 
