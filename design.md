@@ -2278,6 +2278,11 @@ icon's centre) over its full height, so a checkout's sessions join into one line
   peeks and the `+` that lived on the old folder row).
 - A **non-git folder** has no checkout row: its sessions sit directly under its header, with the same
   indent and guide.
+- **Tab count (tabs shell S-9, R-8).** Between the branch label and the value slot, a checkout row shows how
+  many tabs its folder's layout holds: `columns-2` 11px + the number, `gap: 3px`, `--text-4`, eyebrow size,
+  `line-height: 1`, tabular, `flex: none`, with the tooltip "5 tabs open here". **Nothing at zero.** A layout
+  saved on disk counts before the folder is opened (the sidebar reads it; reading changes nothing). The row's
+  height is fixed and the label truncates, so the count only narrows the label: no other item moves.
 
 **Idle worktrees.** Worktrees with **no listed session** (after the age filter and archive) fold into
 **one** quiet row per folder, `n idle worktrees` (`opacity .85`), after the checkouts that have
@@ -7217,6 +7222,12 @@ silently instead.
 
 ### Activity bell (Topbar notification popover)
 
+> **Tabs shell S-9:** the bell left the Topbar for the **right corner of the footer** (see "Footer / status bar").
+> It is a 24×20 footer icon (`bell` 13px) with **no count**: a 6px `bg-warning` dot at top 2 / right 5 while the
+> list has rows, and the count in its tooltip (`Activity — 3 unhandled`). The popover opens **upward**
+> (`bottom-full right-0 mb-1.5`, `max-height: min(520px, 100vh - 80px)`), at `z-50` above the Fleet panel. The
+> anatomy below is unchanged.
+
 The durable **history** of every toast the Toast section above describes — the
 memory `Toast` doesn't have. A toast auto-dismisses in 6s (or on explicit
 dismiss); once it's gone there was, until T83 S1, no record it ever happened.
@@ -9849,9 +9860,38 @@ confirm stays alive in the main process, and the agent keeps polling `get_approv
 ### Footer / status bar (active-session + fleet HUD)
 
 **File:** `StatusFooter.vue`. **Full-width** bar (covers sidebar +
-main, like VS Code), **24px tall** (`h-6`), `bg-surface`, `border-t
-border-border`, `text-[11px]`, numbers in `tabular-nums`. Fixed at the shell's
-bottom — always visible, doesn't scroll. Lucide icons 12px, `currentColor`.
+main, like VS Code), **24px tall** (`h-6`), `bg-sidebar` (tabs shell S-9, the approved `shell` screen),
+`border-t border-border`, padding `10px` left and `6px` right (`pl-2.5 pr-1.5`), `text-[11px]`, numbers in
+`tabular-nums`. Fixed at the shell's bottom — always visible, doesn't scroll. Lucide icons 12px on the left,
+13px on the right, `currentColor`.
+
+**Tabs shell S-9 — the layout.** The left side (`data-footer-left`, `min-w-0 flex-1`) is the **focused
+session**: `sessions.selectedSession`, the session tab focused last in the folder on screen, also while a file,
+a terminal, a browser or a view has the focus (spec "The focused session"; when the active group shows no
+session, the session focused before stays, even if another group shows one). Its chips sit in a clipping row,
+so a longer model name or a new chip never pushes anything on the right. The right side (`shrink-0`, gap 2px)
+is **icons with tooltips**, in this order (pinned by `tests/status-footer-focus.test.ts`): **Fleet, Claude status, memory, Scheduler,
+Cleanup, GitHub, Usage, Activity** — the Activity bell in the corner. Each is a 24×20 button (`h-5 w-6`,
+`rounded-sm`, hover `bg-surface-2`; the same while its popover or view is open) with a `title` and an
+`aria-label` and **no visible text and no number**: the state is the icon's colour, the words are the tooltip.
+Every one is always rendered (a quiet `text-text-3`, or `text-text-4` while it has nothing to read, with a
+tooltip saying so), so none appears later and moves its neighbours. The session count went with S-3.
+
+| Item          | Icon (13px, 1.7)                                      | Colour                                                                                 | Tooltip                                         | Click                         |
+| ------------- | ----------------------------------------------------- | -------------------------------------------------------------------------------------- | ----------------------------------------------- | ----------------------------- |
+| Fleet         | `layers`                                              | see "Fleet icon" below                                                                 | the counts in words                             | the Fleet panel               |
+| Claude status | the 8px severity dot                                  | the dot's severity colour                                                              | `Claude status: …`                              | the status panel              |
+| Memory        | `memory-stick`                                        | `text-red` critical · `text-warning` warning · `text-accent` while the monitor is open | `Heap N%` (or "waiting for the first reading")  | System Monitor                |
+| Scheduler     | `clock`                                               | `text-green` while a tick runs                                                         | `Scheduler` / `Scheduler: 2 running`            | Scheduler                     |
+| Cleanup       | `recycle`                                             | `text-accent` cleaning · `text-warning` needs review                                   | the reclaimable size, the progress or the count | Cleanup                       |
+| GitHub        | `github`                                              | `text-warning` low · `text-red` spent · `text-text-4` not known                        | the calls left, or why it is not known          | its popover (else Settings)   |
+| Usage         | `chart-column`                                        | `text-accent` ≥80% · `text-red` ≥95% of a window                                       | the 5h and 7d windows and the cost              | the usage popover             |
+| Activity      | `bell` + 6px `bg-warning` dot while the list has rows | `text-text-3`                                                                          | `Activity — N unhandled`                        | the Activity popover (upward) |
+
+**Badges (tabs shell S-9, from the Topbar).** Right after the `model` chip, only when they apply: the
+**orchestrator** badge (`Crown` 10px + "Orchestrator", `border-accent text-accent`) and the **provider** badge
+(`Server` 10px + the endpoint's name, `border-warning text-warning`, truncating). Both 16px tall (`h-4`),
+`rounded-sm`, `px-1.5`, with a tooltip. The Topbar no longer shows them.
 
 **Left — active session** (reactive:
 `usage.telemetryForSession(sessions.selectedSession)`). Passes the **Session object**
@@ -9935,7 +9975,8 @@ label stay as they are; the hint is additive.
 synthetic / nothing is selected. Click → gallery popover. Full detail in
 "Pasted-images pill + popover" above.
 
-**Right — fleet** (`margin-left:auto`): summary `5h·{time} {n}% · 7d·{time}
+**Right — fleet** _(superseded by tabs shell S-9: the summary below is now the **Usage** icon's tooltip and its
+popover; the text is no longer drawn in the footer)_ (`margin-left:auto`): summary `5h·{time} {n}% · 7d·{time}
 {n}% · {cost} · {n} tabs`, from `usage.rateLimits` + `usage.fleetSummary`. The
 window size (`5h`/`7d`) is constant — what matters is **how much is left**, not
 the size: the window id stays quiet (`text-text-3` — `text-text-4` was tested
@@ -10261,6 +10302,11 @@ names `GitHub` / `ClickUp` / `Figma` / `Notion` are technical and **untranslated
 ---
 
 ### Heap gauge (footer)
+
+> **Tabs shell S-9:** the gauge is the footer's **memory** icon (`memory-stick` 13px, 24×20), third on the right
+> after the Claude status: no bar and no percentage drawn; the percentage is in the tooltip and the heap status is
+> the colour (`text-red` critical, `text-warning` warning, `text-accent` while the System Monitor is open). Before
+> the first heartbeat it is quiet with "waiting for the first reading". The text below describes the old pill.
 
 **Files:** `HeapGauge.vue` (new, presentational) grafted into `StatusFooter.vue`'s
 existing **fleet pill** (the "Right — fleet" 5h/7d/cost button above). The
@@ -12166,7 +12212,11 @@ reads "The first scan didn't finish" in `--red` with the error and the toolbar's
 {ago}." The map stays, showing only In use blocks, so the screen still answers "where is my disk";
 the hero is disabled "Nothing to clean"; Docker shows zeros.
 
-#### Footer pill — one pill (supersedes "Cleanup footer pill" and "Containers footer pill")
+#### Footer pill — one pill
+
+> **Tabs shell S-9:** the pill is the footer's **Cleanup** icon (`recycle` 13px, 24×20), always there: no text;
+> `text-accent` while cleaning, `text-warning` when items need review; the size, the progress or the count are in
+> the tooltip ("Open Cleanup — nothing to reclaim" when there is none). The live region below stays. (supersedes "Cleanup footer pill" and "Containers footer pill")
 
 One `Recycle` pill (12px, stroke 1.6) in the footer's right cluster, before the fleet pill, 20px high,
 `padding: 0 8px`, `gap: 6px`, 11px, radius `--radius-sm`. It replaces both old pills. Click **toggles the
@@ -14323,6 +14373,9 @@ hint and button label goes through `$t()`.
 
 ### Scheduler footer pill (StatusFooter.vue)
 
+> **Tabs shell S-9:** the pill is the footer's **Scheduler** icon (`clock` 13px, 24×20): `text-green` while a tick
+> runs, no dot and no count drawn; the tooltip says "Scheduler: 2 running". The variants below are superseded.
+
 Right cluster of the footer, the same slot family as the Cleanup pill and the
 heap gauge above (`.fpill`, borderless, `20px`, `padding: 0 7px`, 11px). **Two
 variants, gated on whether anything is running:**
@@ -14345,6 +14398,10 @@ active-state contract every other takeover entry point follows (see
 ---
 
 ### GitHub budget pill (StatusFooter.vue → GithubBudgetPill.vue)
+
+> **Tabs shell S-9:** the pill is the footer's **GitHub** icon (`github` 13px, 24×20), after Cleanup: no text;
+> `text-warning` low, `text-red` spent; the calls left and the reset are in the tooltip. While the budget is not
+> known it stays (`text-text-4`, "not known yet") and opens Settings → GitHub API. The popover is unchanged.
 
 Spec: `docs/specs/2026-11-02-github-rate-limit/` (mockup `b--own-pill`). **No new tokens.** Its own
 pill in the footer's right cluster, in the same slot family as the Cleanup and Scheduler pills
