@@ -678,6 +678,12 @@ export function importHelperPanes(layout: TabLayout, helperState: unknown): TabL
   }
   if (imported.length === 0) return l
 
+  // An empty group that was already there and not opened empty by a split goes away, as it does on a load.
+  for (const id of leaves(l.root)) {
+    const g = l.groups[id]!
+    if (g.tabOrder.length === 0 && !g.openedEmpty) dropIfEmpty(l, id)
+  }
+
   for (const tab of imported) l.tabs[tab.id] = tab
   const groupId = mint('g', (x) => x in l.groups)
   const group: TabGroup = {
@@ -688,9 +694,10 @@ export function importHelperPanes(layout: TabLayout, helperState: unknown): TabL
   }
   touch(group, imported[0]!.id)
   l.groups[groupId] = group
-  // A main area with nothing open keeps its empty group: the next session opens there, left of the old panes.
-  for (const id of leaves(l.root)) {
-    if (l.groups[id]!.tabOrder.length === 0) l.groups[id]!.openedEmpty = true
+  // A main area with nothing open keeps its one empty group: the import's own split opens the old panes beside it, so
+  // it is the group that split leaves empty, and the next session opens there.
+  if (l.root.type === 'group' && l.groups[l.root.groupId]!.tabOrder.length === 0) {
+    l.groups[l.root.groupId]!.openedEmpty = true
   }
   const ratio = state.splitRatio
   const takenSplits = new Set(splitIds(l.root))
