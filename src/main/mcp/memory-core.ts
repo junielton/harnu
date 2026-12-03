@@ -35,6 +35,7 @@
 import * as path from 'node:path'
 import { dataDirAt } from '../data-dir'
 import { renderEntryMeta, type EntryMeta } from './memory-entries'
+import { findSecret } from './secret-patterns'
 
 // ---- Constants --------------------------------------------------------------
 
@@ -366,31 +367,16 @@ export function resolvePageFile(memoryDir: string, parsed: ParsedMemoryPage): st
 /** Uniform validation outcome for an entry (mirrors the gate's BAD_ARGS shape). */
 export type EntryCheck = { ok: true } | { ok: false; detail: string }
 
-/** Obvious credential shapes refused before disclosure/write. Kind, never the value. */
-const SECRET_PATTERNS: { kind: string; re: RegExp }[] = [
-  { kind: 'private-key-block', re: /-----BEGIN(?:[ A-Z]+)? PRIVATE KEY-----/ },
-  { kind: 'aws-access-key-id', re: /\bA(?:KIA|SIA)[0-9A-Z]{16}\b/ },
-  { kind: 'github-token', re: /\bgh[pousr]_[A-Za-z0-9]{20,}\b/ },
-  { kind: 'slack-token', re: /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/ },
-  { kind: 'google-api-key', re: /\bAIza[0-9A-Za-z_-]{35}\b/ },
-  { kind: 'openai-key', re: /\bsk-[A-Za-z0-9]{20,}\b/ },
-  { kind: 'jwt', re: /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/ },
-  {
-    kind: 'credential-assignment',
-    re: /\b(?:password|passwd|secret|api[_-]?key|access[_-]?token|client[_-]?secret|private[_-]?key)\b\s*[:=]\s*["']?[A-Za-z0-9/+_=.-]{12,}/i
-  }
-]
-
 /**
  * Refuse an entry that carries an OBVIOUS secret (§7 — "simple lint for obvious
  * patterns before writing"). Reports the matched pattern KIND so the steer names
- * the class without echoing the credential; fail-closed (a match blocks).
+ * the class without echoing the credential; fail-closed (a match blocks). The
+ * pattern list lives in `./secret-patterns.ts`, shared with the digest's redaction
+ * (S-1b): this path never redacts, it refuses.
  */
 export function lintSecrets(text: string): { ok: true } | { ok: false; kind: string } {
-  for (const { kind, re } of SECRET_PATTERNS) {
-    if (re.test(text)) return { ok: false, kind }
-  }
-  return { ok: true }
+  const kind = findSecret(text)
+  return kind === null ? { ok: true } : { ok: false, kind }
 }
 
 /** Count whitespace-delimited words (for the `hot.md` cap). */
