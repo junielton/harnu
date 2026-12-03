@@ -236,13 +236,20 @@ describe('the Fleet opens once per arrival (AC-15)', () => {
     await vi.advanceTimersByTimeAsync(5_000)
     expect(w.ui.fleetPanelOpen).toBe(false)
 
-    // Answered (Allow, never on screen), it works, and 20 s later it asks again: a new request is a new
+    // It works, then asks through a held request: a new arrival. The operator answers with Allow from the
+    // panel (never on screen) and closes it; it works, and 20 s later it asks again: a new request is a new
     // arrival, whatever the time since the last one.
+    w.sessions.applyTaskState('b1', 'working')
+    await vi.advanceTimersByTimeAsync(5_000)
     w.sessions.addPendingApproval(approval('r-b1-1', 'b1', Date.now()))
+    w.sessions.applyTaskState('b1', 'needs-input')
     await vi.advanceTimersByTimeAsync(2_000)
-    w.sessions.removePendingApproval('r-b1-1')
+    expect(w.ui.fleetPanelOpen).toBe(true)
+    w.ui.closeFleetPanel()
+    void w.sessions.resolveApproval('r-b1-1', 'allow')
     w.sessions.applyTaskState('b1', 'working')
     await vi.advanceTimersByTimeAsync(20_000)
+    expect(w.ui.fleetPanelOpen).toBe(false)
     w.sessions.addPendingApproval(approval('r-b1-2', 'b1', Date.now()))
     w.sessions.applyTaskState('b1', 'needs-input')
     await vi.advanceTimersByTimeAsync(2_000)
@@ -251,7 +258,7 @@ describe('the Fleet opens once per arrival (AC-15)', () => {
 
     // Allow on that request: until the next hook the session still reads as needing input. The answer
     // alone is not a new arrival.
-    w.sessions.removePendingApproval('r-b1-2')
+    void w.sessions.resolveApproval('r-b1-2', 'allow')
     await vi.advanceTimersByTimeAsync(3_000)
     expect(w.ui.fleetPanelOpen).toBe(false)
 
