@@ -352,6 +352,43 @@ describe('held at zero', () => {
     await flushPromises()
     expect(w.find('[data-dock="return-here"]').exists()).toBe(false)
   })
+
+  it('a section folded away with the pointer in does not keep holding cards once it is back', async () => {
+    const w = await mountZone([card('sess-a', 3 * HOUR, { id: 'only' })])
+    w.get('[data-dock="return-here"]').element.dispatchEvent(new Event('pointerenter'))
+    await w
+      .get('[data-testid="your-move-card"][data-card-id="only"]')
+      .findAll('button')
+      .find((b) => b.text() === 'Not for me')!
+      .trigger('click')
+    await flushPromises()
+    // The head folds the held card away: the section unmounts under the pointer, no pointerleave.
+    await w.get('[data-dock-head]').trigger('click')
+    await nextTick()
+    expect(w.find('[data-dock="return-here"]').exists()).toBe(false)
+
+    // Later a card arrives and the panel is opened from the keyboard, the pointer elsewhere.
+    const next = card('sess-b', HOUR, { id: 'b1' })
+    await relist([next])
+    useLayoutStore().returnHereOpen = true
+    await nextTick()
+    expect(bodyIds(w)).toEqual(['b1'])
+
+    // Main closes it: nobody is in the panel, so it leaves at once instead of being held.
+    await relist([{ ...next, closedAt: NOW, closedBy: 'not-for-me' }])
+    expect(w.find('[data-dock="return-here"]').exists()).toBe(false)
+  })
+
+  it('a focusout just before unmount arms no timer on the unmounted panel', async () => {
+    const w = await mountZone([card('sess-a', HOUR, { id: 'a1' }), card('sess-b', MIN)])
+    const spy = vi.spyOn(globalThis, 'setTimeout')
+    w.get('[data-dock="return-here"]').element.dispatchEvent(new FocusEvent('focusout'))
+    w.unmount()
+    wrapper = null
+    await new Promise((r) => setTimeout(r, 20))
+    expect(spy.mock.calls.filter(([, ms]) => ms === 200)).toHaveLength(0)
+    spy.mockRestore()
+  })
 })
 
 describe('dock count', () => {
