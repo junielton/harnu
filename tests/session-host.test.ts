@@ -395,3 +395,31 @@ describe('a session opened to the side (AC-6)', () => {
     wrapper.unmount()
   })
 })
+
+describe('the sessions on screen reach main (AC-7)', () => {
+  it('tells main what every host shows, before a create can trigger a park', async () => {
+    const { host } = await load()
+    host.registerHost('A', hostEl(100, 30), { focusRegionId: 'main', primary: true })
+    host.registerHost('B', hostEl(60, 20), { focusRegionId: 'side' })
+
+    await host.showInHost('A', 's1')
+    await host.showInHost('B', 's2')
+    const sent = env.api.ptySetOnScreen.mock.calls.map((c) => c[0] as string[])
+    expect(sent.at(-1)).toEqual(['s1', 's2'])
+
+    // The set naming s2 went out before s2's create (the create's cap check reads it).
+    const firstWithS2 = sent.findIndex((keys) => keys.includes('s2'))
+    const createS2 = env.api.ptyCreate.mock.calls.findIndex(
+      (c) => (c[0] as { sessionKey?: string }).sessionKey === 's2'
+    )
+    expect(env.api.ptySetOnScreen.mock.invocationCallOrder[firstWithS2]).toBeLessThan(
+      env.api.ptyCreate.mock.invocationCallOrder[createS2]
+    )
+
+    // A host that moves on or goes away takes its session off screen.
+    await host.showInHost('B', 's3')
+    expect(env.api.ptySetOnScreen.mock.calls.at(-1)?.[0]).toEqual(['s1', 's3'])
+    host.unregisterHost('B')
+    expect(env.api.ptySetOnScreen.mock.calls.at(-1)?.[0]).toEqual(['s1'])
+  })
+})
