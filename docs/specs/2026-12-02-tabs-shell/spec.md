@@ -385,3 +385,4 @@ Append-only after approval.
 | date       | kind      | what changed                                                                                                                        | by           |
 | ---------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------- | ------------ |
 | 2026-12-02 | amendment | S-1 and S-3 name their own test files and S-2 waits for both, so no two slices that run at once share a file. No criterion changed. | orchestrator |
+| 2026-12-02 | amendment | AC-1: a group that a split opened empty stays until it gets a tab or is closed; every other empty group goes away. | orchestrator |
