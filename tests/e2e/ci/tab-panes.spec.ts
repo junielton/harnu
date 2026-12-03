@@ -180,7 +180,7 @@ test.describe('side panes as tabs (tabs shell S-6)', () => {
   test.afterAll(async () => {
     await quit()
     server?.close()
-    if (home) rmSync(home, { recursive: true, force: true })
+    if (home) rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   })
 
   test('old side panes are tabs after the update', async () => {

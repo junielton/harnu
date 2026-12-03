@@ -213,7 +213,7 @@ test.describe('the Fleet opens by itself (tabs shell S-4)', () => {
       if (app.process().exitCode === null) app.process().kill('SIGKILL')
     }
     await new Promise<void>((resolve) => (server ? server.close(() => resolve()) : resolve()))
-    if (home) rmSync(home, { recursive: true, force: true })
+    if (home) rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   })
 
   test('typing is not interrupted', async () => {

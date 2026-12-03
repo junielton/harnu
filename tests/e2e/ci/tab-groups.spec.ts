@@ -199,7 +199,7 @@ test.describe('tab groups (tabs shell S-5)', () => {
 
   test.afterAll(async () => {
     await quit()
-    if (home) rmSync(home, { recursive: true, force: true })
+    if (home) rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   })
 
   test('splits both ways and keeps the minimum size', async () => {
