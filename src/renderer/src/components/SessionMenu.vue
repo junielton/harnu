@@ -474,8 +474,8 @@ const clamped = computed<{ left: number; top: number }>(() => {
 async function measureAndClamp(): Promise<void> {
   await nextTick()
   if (!rootRef.value) return
-  const rect = rootRef.value.getBoundingClientRect()
-  measuredSize.value = { width: rect.width, height: rect.height }
+  // The layout size: the opening animation scales the menu down, so its bounding box is still too small here.
+  measuredSize.value = { width: rootRef.value.offsetWidth, height: rootRef.value.offsetHeight }
 }
 
 // ---------------------------------------------------------------------------

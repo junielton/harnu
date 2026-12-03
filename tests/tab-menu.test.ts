@@ -197,14 +197,11 @@ describe('the tab menu of a session', () => {
     seedSession()
     const h = window.innerHeight
     Object.defineProperty(window, 'innerHeight', { configurable: true, value: 600 })
-    const real = Element.prototype.getBoundingClientRect
     // The menu measures 700px tall: more than the window has.
-    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
-      this: Element
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (
+      this: HTMLElement
     ) {
-      if (this.getAttribute('role') === 'menu')
-        return { left: 10, top: 500, right: 250, bottom: 1200, width: 240, height: 700 } as DOMRect
-      return real.call(this)
+      return this.getAttribute('role') === 'menu' ? 700 : 0
     })
     try {
       await openOn('f-1', 's1')
@@ -219,6 +216,46 @@ describe('the tab menu of a session', () => {
       document.body.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: 40 }))
       await nextTick()
       expect(useUiStore().menu.open).toBe(false)
+    } finally {
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: h })
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('measures its own size, not the size the opening animation scales it to', async () => {
+    seedSession()
+    const h = window.innerHeight
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 500 })
+    const real = Element.prototype.getBoundingClientRect
+    // Mid-animation the menu is drawn at 0.96 of its 484px: the box would say it still fits under y = 15.
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element
+    ) {
+      if (this.getAttribute('role') === 'menu')
+        return { left: 10, top: 15, right: 240, bottom: 480, width: 230, height: 465 } as DOMRect
+      return real.call(this)
+    })
+    const size = (prop: 'offsetHeight' | 'offsetWidth', v: number) =>
+      vi.spyOn(HTMLElement.prototype, prop, 'get').mockImplementation(function (this: HTMLElement) {
+        return this.getAttribute('role') === 'menu' ? v : 0
+      })
+    size('offsetHeight', 484)
+    size('offsetWidth', 240)
+    try {
+      useUiStore().openTabMenu({
+        folder: FOLDER,
+        groupId: 'g-1',
+        tabId: 'f-1',
+        sessionId: 's1',
+        x: 10,
+        y: 15
+      })
+      await nextTick()
+      await nextTick()
+      await nextTick()
+      const menu = document.querySelector<HTMLElement>('[role="menu"]')!
+      // 484px from the top margin ends 8px above the window's bottom.
+      expect(menu.style.top).toBe('8px')
     } finally {
       Object.defineProperty(window, 'innerHeight', { configurable: true, value: h })
       vi.restoreAllMocks()
