@@ -408,6 +408,16 @@ watch(
   },
   { immediate: true }
 )
+/** Set when a click on the pill is about to close the dropdown: a page that had the keyboard gets it back. */
+let closedByPill = false
+watch(open, (isOpen) => {
+  if (isOpen || !closedByPill) {
+    closedByPill = false
+    return
+  }
+  closedByPill = false
+  keyboard.giveBack({ restore: false, inside: false, toPage: true })
+})
 // After the trap has given focus back, Esc puts it on the pill when nothing held it before.
 watch(
   open,
@@ -448,9 +458,13 @@ function onClickOutside(e: MouseEvent): void {
   const target = e.target
   if (!(target instanceof Node)) return
   if (root.value?.contains(target)) return
-  // A mission pill toggles the flag itself; closing here too would reopen it on the same click.
+  // A mission pill toggles the flag itself; closing here too would reopen it on the same click. It is the
+  // dropdown's own button: the keyboard goes back as on Esc (S-11 delta 2).
   const el = target instanceof Element ? target : target.parentElement
-  if (el?.closest('[data-mission-pill]')) return
+  if (el?.closest('[data-mission-pill]')) {
+    closedByPill = true
+    return
+  }
   // A click that lands on a dialog (the close confirm opened from here) does not close it.
   if (el?.closest('[role="dialog"]')) return
   close()
