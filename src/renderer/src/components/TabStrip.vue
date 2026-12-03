@@ -582,6 +582,7 @@ const showSidebarTitle = computed(() =>
         @pointerdown.left="onTabPress($event, tab.id)"
         @mousedown.left.prevent="onTabPick(tab.id)"
         @mousedown.middle.prevent
+        @mousedown.right.prevent
         @mouseup.middle.prevent
         @auxclick="onTabAux($event, tab.id)"
         @contextmenu.prevent="onTabMenu($event, tab.id, tab.sessionId ?? null)"

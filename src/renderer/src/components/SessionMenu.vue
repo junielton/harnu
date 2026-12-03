@@ -28,6 +28,7 @@ import { useUiStore } from '../stores/ui'
 import { useSessionsStore } from '../stores/sessions'
 import { useKeybindingsStore } from '../stores/keybindings'
 import { useSessionActions, type SessionAction } from '../composables/useSessionActions'
+import { useKeyboardReturn } from '../composables/useKeyboardReturn'
 import { useTabsStore } from '../stores/tabs'
 import { closeOtherTabsOf, closeTabOf, focusTabOf, splitTabOf } from '../lib/tab-sync'
 
@@ -64,6 +65,8 @@ const { t } = useI18n()
 const menuState = computed(() => ui.menu)
 
 const rootRef = ref<HTMLElement | null>(null)
+/** Where the keyboard goes back when the menu closes (S-11 delta 1, item 2). */
+const keyboard = useKeyboardReturn()
 
 /**
  * Index in `interactiveItems` of the currently focused row. The separator
@@ -509,7 +512,10 @@ function onWindowKeydown(e: KeyboardEvent): void {
   if (e.key === 'Escape') {
     e.stopPropagation()
     e.preventDefault()
+    // Esc gives the keyboard back to what had it: an element of the app, or a page (S-11 delta 1, item 2).
+    const inside = keyboardInMenu()
     ui.closeMenu()
+    keyboard.giveBack({ restore: true, inside, toPage: true })
     return
   }
   if (e.key === 'ArrowDown') {
@@ -571,13 +577,20 @@ function activate(item: MenuItem | MenuToggle, sessionId: string): void {
     return
   }
   item.onSelect(sessionId)
+  // The entry goes where it says; only a keyboard left in the menu goes back to the element that had it.
+  const inside = keyboardInMenu()
   ui.closeMenu()
+  keyboard.giveBack({ restore: false, inside, toPage: false })
 }
+
+const keyboardInMenu = (): boolean => !!rootRef.value?.contains(document.activeElement)
 
 watch(
   () => menuState.value.open,
   async (open) => {
     if (open) {
+      // Opened by a right click, which may have taken the keyboard from a page.
+      keyboard.take(true)
       focusedIndex.value = 0
       measuredSize.value = null
       maxHeight.value = window.innerHeight - 16

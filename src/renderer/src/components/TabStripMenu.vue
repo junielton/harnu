@@ -10,6 +10,7 @@ import { computed, nextTick, onBeforeUnmount, ref, useId, watch, type Component 
 import { useI18n } from 'vue-i18n'
 import { onClickOutside } from '@vueuse/core'
 import { useNativeOverlay } from '../composables/useNativeOverlay'
+import { useKeyboardReturn } from '../composables/useKeyboardReturn'
 import { useKeybindingsStore } from '../stores/keybindings'
 import {
   placeStripMenu,
@@ -47,15 +48,8 @@ const itemRefs = ref<Array<HTMLElement | null>>([])
 const open = ref(false)
 const focusedIndex = ref(0)
 const place = ref<{ top: number; left: number } | null>(null)
-/** The element that had the keyboard before the menu opened: it gets it back when the menu closes. */
-let returnTo: HTMLElement | null = null
-type HeldPage = { paneId: string; tabId: string }
-/**
- * A browser page is no element of this document: when one held the keyboard at the click that opened the menu, main
- * says which, and Esc or the menu's own button gives it back to that page. `undefined` while main has not answered.
- */
-let pageLookup: Promise<HeldPage | null> | null = null
-let pageHeld: HeldPage | null | undefined = null
+/** Where the keyboard goes back when the menu closes: an element of the app, or the page that had it. */
+const keyboard = useKeyboardReturn()
 
 useNativeOverlay(`strip-menu-${props.kind}-${useId()}`, menuRef)
 onClickOutside(menuRef, () => close(false), { ignore: [triggerRef] })
@@ -86,18 +80,8 @@ function measure(): void {
 }
 
 async function openMenu(focusFirst: boolean): Promise<void> {
-  const active = document.activeElement
-  returnTo = active instanceof HTMLElement && active !== document.body ? active : null
-  pageLookup = null
-  pageHeld = null
-  if (!focusFirst) {
-    // Opened with the mouse: the click may have taken the keyboard from a page.
-    pageHeld = undefined
-    const lookup = (pageLookup = window.api.browserKeyboardAtClick().catch(() => null))
-    void lookup.then((page) => {
-      if (pageLookup === lookup) pageHeld = page ?? null
-    })
-  }
+  // Opened with the mouse: the click may have taken the keyboard from a page.
+  keyboard.take(!focusFirst)
   open.value = true
   focusedIndex.value = 0
   await nextTick()
@@ -114,21 +98,7 @@ function close(restore: boolean, toPage = false): void {
   if (!open.value) return
   const inside = !!menuRef.value?.contains(document.activeElement)
   open.value = false
-  const el = returnTo
-  const lookup = pageLookup
-  const held = pageHeld
-  returnTo = null
-  pageLookup = null
-  pageHeld = null
-  const giveBack = (page: HeldPage | null): void => {
-    if (page) {
-      if (toPage) void window.api.browserFocusPage(page.paneId, page.tabId)
-      return
-    }
-    if ((restore || inside) && el?.isConnected) el.focus({ preventScroll: true })
-  }
-  if (held === undefined && lookup) void lookup.then((page) => giveBack(page ?? null))
-  else giveBack(held ?? null)
+  keyboard.giveBack({ restore, inside, toPage })
 }
 
 function select(index: number, shift: boolean): void {

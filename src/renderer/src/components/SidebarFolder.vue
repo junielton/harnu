@@ -241,6 +241,7 @@ function onSelectTeammate(session: Session): void {
           fontSize: '12.5px'
         }"
         @click="sessions.select(s.sessionId)"
+        @mousedown.right.prevent
         @contextmenu="(e) => onSessionContext(e, s.sessionId)"
         @mouseenter="
           (e) =>
@@ -580,6 +581,7 @@ function onSelectTeammate(session: Session): void {
             fontSize: '11.5px'
           }"
           @click="onSelectTeammate(tm)"
+          @mousedown.right.prevent
           @contextmenu="(e) => onSessionContext(e, tm.sessionId)"
         >
           <CornerDownRight :size="11" :stroke-width="1.6" class="shrink-0 text-text-4" />
