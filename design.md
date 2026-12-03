@@ -4318,7 +4318,8 @@ and unsaved edits come along.
   the sidebar keeps all three as they were. Split from the menu moves the tab right-clicked into the new group.
 - **Tab keys** (`composables/useTabShortcuts.ts`, `lib/tab-keys.ts`, shielded so a terminal and a page hand them on):
   **Next tab** `Ctrl+PageDown`, **Previous tab** `Ctrl+PageUp` (wrap within the active group, and the tab reached
-  takes the keyboard; with one tab in the group they have nothing to do and the key goes on to the terminal, so vim
+  takes the keyboard, also when the key came from a page: the app takes it back from the page first, and a page
+  reached gets it as soon as main sees it shown; with one tab in the group they have nothing to do and the key goes on to the terminal, so vim
   and less keep it), **Close tab** `Cmd/Ctrl+Shift+W`, **Reopen closed tab** `Cmd/Ctrl+Shift+T`; **Split right**,
   **Split down** and **New tab menu** exist unbound. `Ctrl+W` keeps closing the session's tab (and in a page, the
   page's own tab); it never closes the window: no two items of the app menu share keys (`menu.ts`

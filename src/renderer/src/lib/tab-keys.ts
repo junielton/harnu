@@ -4,6 +4,7 @@
  */
 import { useTabsStore } from '../stores/tabs'
 import { useUiStore } from '../stores/ui'
+import { useBrowserStore } from '../stores/browser'
 import { i18n } from '../i18n'
 import type { TabLayout } from './tab-layout'
 import { closeTabOf, focusFrontOf, focusTabOf, splitGroupOnScreen } from './tab-sync'
@@ -24,8 +25,10 @@ export function stepTabOf(folder: string, dir: 1 | -1): void {
   if (!tabs.layouts[folder]) return
   const id = stepTab(tabs.layoutOf(folder), dir)
   if (!id) return
+  // Read now: the page a forwarded key came from is known only while that key is being handled.
+  const fromPage = useBrowserStore().forwardingFrom()
   focusTabOf(folder, id)
-  void focusFrontOf(folder)
+  void focusFrontOf(folder, fromPage)
 }
 
 /** Close the active tab of the active group (`Cmd+Shift+W`), the way its X closes it. */
@@ -39,7 +42,9 @@ export function closeActiveTabOf(folder: string): void {
 
 /** Reopen the last closed tab of the folder; it takes the keyboard. */
 export async function reopenTabOf(folder: string): Promise<void> {
-  if ((await reopenClosedTab(folder)) !== 'nothing') await focusFrontOf(folder)
+  // Read before any wait: the page a forwarded key came from is known only while that key is being handled.
+  const fromPage = useBrowserStore().forwardingFrom()
+  if ((await reopenClosedTab(folder)) !== 'nothing') await focusFrontOf(folder, fromPage)
 }
 
 /** Split the active group (the unbound split keys), saying so when there is no room. */

@@ -240,18 +240,38 @@ function focusFront(folder: string, layout: TabLayout): void {
 
 /**
  * After a tab key showed another tab (tabs shell S-11): the keyboard goes to what the active group shows now. When a
- * browser page held it (the key came from the page), the app takes it back from the page first.
+ * browser page held it, the app takes it back from the page first: `fromPage` is the page the key came from (the app's
+ * document keeps saying it has the focus while a page holds the keyboard, so `document.hasFocus()` alone misses it).
  */
-export async function focusFrontOf(folder: string): Promise<void> {
+export async function focusFrontOf(folder: string, fromPage: string | null = null): Promise<void> {
   const tabs = useTabsStore()
   if (!tabs.layouts[folder]) return
-  if (!document.hasFocus()) await window.api?.browserFocusApp?.()
+  if (!document.hasFocus() || fromPage !== null) await window.api?.browserFocusApp?.()
   await nextTick()
   const layout = tabs.layoutOf(folder)
   focusFront(folder, layout)
   // A page shown now takes the keyboard (AC-42), as F6 into its group does.
   const front = layout.groups[layout.activeGroupId]?.activeTabId
-  if (front && layout.tabs[front]?.kind === 'browser') await window.api?.browserFocusPage?.(front)
+  if (front && layout.tabs[front]?.kind === 'browser') await focusPageWhenShown(folder, front)
+}
+
+/** How many times, and how far apart, a page just shown is asked to take the keyboard. */
+const PAGE_FOCUS_TRIES = 10
+const PAGE_FOCUS_GAP_MS = 32
+
+/**
+ * Give page `paneId` the keyboard. A page just shown reports its place to main a frame or two later, and main refuses
+ * it the keyboard until then: ask again, until it takes it or another tab is in front.
+ */
+async function focusPageWhenShown(folder: string, paneId: string): Promise<void> {
+  const tabs = useTabsStore()
+  for (let i = 0; i < PAGE_FOCUS_TRIES; i++) {
+    if ((await window.api?.browserFocusPage?.(paneId)) !== false) return
+    await new Promise((resolve) => setTimeout(resolve, PAGE_FOCUS_GAP_MS))
+    if (!tabs.layouts[folder]) return
+    const l = tabs.layoutOf(folder)
+    if (l.groups[l.activeGroupId]?.activeTabId !== paneId) return
+  }
 }
 
 const watching = new WeakSet<object>()
