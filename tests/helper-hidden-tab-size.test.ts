@@ -13,6 +13,7 @@ import { setActivePinia, createPinia } from 'pinia'
 import { nextTick } from 'vue'
 
 const hoisted = vi.hoisted(() => {
+  const focused: unknown[] = []
   class FakeTerminal {
     options: Record<string, unknown>
     cols = 80
@@ -38,7 +39,9 @@ const hoisted = vi.hoisted(() => {
       this.cols = c
       this.rows = r
     }
-    focus(): void {}
+    focus(): void {
+      focused.push(this)
+    }
     refresh(): void {}
     registerLinkProvider(): { dispose(): void } {
       return { dispose() {} }
@@ -52,7 +55,7 @@ const hoisted = vi.hoisted(() => {
     }
     return { cols: 100, rows: 40 }
   }
-  return { FakeTerminal, measure }
+  return { FakeTerminal, measure, focused }
 })
 
 vi.mock('@xterm/xterm', () => ({ Terminal: hoisted.FakeTerminal }))
@@ -72,6 +75,7 @@ const ptyCreate = vi.fn(async (_args: { cols: number; rows: number }) => 'pty-1'
 const ptyResize = vi.fn()
 
 beforeEach(() => {
+  hoisted.focused.length = 0
   ptyCreate.mockClear()
   ptyResize.mockClear()
   ;(globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver = class {
@@ -168,5 +172,51 @@ describe('a terminal tab mounted hidden keeps a sane size', () => {
     await settle()
     expect(ptyResize.mock.calls.filter(tiny)).toEqual([])
     again.unmount()
+  })
+})
+
+/**
+ * An agent's pane never takes the focus (spec, until S-7: it opens unfocused). A terminal an agent opens in an empty
+ * group is the tab that group shows, so it mounts visible: it still must not take the keyboard from the operator.
+ */
+describe("an agent's terminal never takes the keyboard", () => {
+  it('a shown agent terminal does not focus itself when it mounts', async () => {
+    const w = mount(Harness, {
+      props: {
+        pane: {
+          id: 'h-agent-shown',
+          type: 'shell',
+          cwd: '/wt',
+          ratio: 1,
+          origin: 'agent',
+          terminalId: 'term-2',
+          ptyId: 'pty-agent-2',
+          ownerSessionId: 'synthetic-bbb',
+          spawnedAt: 0
+        } as never,
+        worktreePath: '/wt',
+        shown: true
+      },
+      attachTo: document.body,
+      global: { plugins: [i18n] }
+    })
+    await settle()
+    expect(hoisted.focused).toEqual([])
+    w.unmount()
+  })
+
+  it('an operator shell still focuses itself when it opens', async () => {
+    const w = mount(Harness, {
+      props: {
+        pane: { id: 'h-op-shown', type: 'shell', cwd: '/wt', ratio: 1 },
+        worktreePath: '/wt',
+        shown: true
+      },
+      attachTo: document.body,
+      global: { plugins: [i18n] }
+    })
+    await settle()
+    expect(hoisted.focused.length).toBeGreaterThan(0)
+    w.unmount()
   })
 })

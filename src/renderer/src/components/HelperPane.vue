@@ -583,7 +583,9 @@ async function createLiveHelper(
   liveHelpers.set(paneId, live)
   attachResizeObserver(live, host)
   live.focusCleanup = installFocusListeners(live, paneId)
-  term.focus()
+  // An agent's terminal never takes the keyboard from the operator (tabs shell S-6: it opens unfocused, even when it
+  // lands as the shown tab of an empty group).
+  if (!agentTerminal) term.focus()
   return live
 }
 
