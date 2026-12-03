@@ -4511,11 +4511,16 @@ holding `document.activeElement` is the focused one.
   24px headers); while a pane is expanded to the window it holds only that pane too, and not
   the main terminal (T628). Focus outside the ring goes to the first region (`F6`) or the last
   (`⇧F6`); an empty ring does nothing.
+- **Tabs shell S-6.** Every side pane is a tab, and the ring walks the **tab groups** on screen in layout
+  order: a group's region is its shown tab's region (a session's terminal or the pane). The stack-order and
+  panel wording below describes the helper stack that S-6 removed.
 - **What takes focus.** An xterm pane focuses its terminal (its root, `tabindex="-1"`,
   while the terminal is not live yet). The Markdown, Memory and Explorer panes focus
   their scroll body (`tabindex="-1"`; the Markdown editor in edit mode) — never the
   `overflow-hidden` root, where Chromium would find no scroller for `PageDown` / arrows;
-  the Diagram pane focuses its canvas body, where its own keys live.
+  the Diagram pane focuses its canvas body, where its own keys live. The Browser pane
+  focuses its root (`tabindex="-1"`, `.no-default-ring`, no cue of its own): the page view
+  is native, so a click into the page is what hands it the keyboard.
 - **Focus indicator (T657).** No pane draws an outline or border around itself: an accent
   outline around the whole pane read as noise next to the neighbouring pane's header. A focused
   non-xterm pane (Markdown, Memory, Explorer, Diagram) instead **brightens its header text**
