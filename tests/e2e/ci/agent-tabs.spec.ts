@@ -163,6 +163,34 @@ async function realClick(locator: ReturnType<Page['locator']>): Promise<void> {
 }
 
 /**
+ * Whether the terminal `xterm` draws holds the keyboard: its input is the app's focused element, and the app's window
+ * has the OS focus, so a real key reaches it.
+ */
+async function terminalHasKeyboard(xterm: ReturnType<Page['locator']>): Promise<boolean> {
+  const inTerminal = await xterm.evaluate(
+    (el) => document.hasFocus() && !!document.activeElement && el.contains(document.activeElement)
+  )
+  if (!inTerminal) return false
+  return app.evaluate(({ BrowserWindow }) => {
+    const w = BrowserWindow.getAllWindows()[0]
+    return !!w && w.isFocused() && w.webContents.isFocused()
+  })
+}
+
+/**
+ * A real click in the terminal, again until the terminal holds the keyboard (S-11 delta 2, item 5): a click that lands
+ * while the layout still moves leaves the keyboard where it was (the sidebar's folder row), and keys typed then never
+ * reach the terminal.
+ */
+async function clickUntilTerminalHasKeyboard(xterm: ReturnType<Page['locator']>): Promise<void> {
+  await expect(async () => {
+    if (await terminalHasKeyboard(xterm)) return
+    await realClick(xterm)
+    expect(await terminalHasKeyboard(xterm)).toBe(true)
+  }).toPass({ timeout: 15_000 })
+}
+
+/**
  * Real OS keys, typed with no pause between them, for as long as `work` runs; returns what was typed. Letters only, so
  * a target that wraps lines can be read back with its whitespace removed.
  */
@@ -439,7 +467,7 @@ test.describe('agent tabs never take the keyboard (tabs shell S-7)', () => {
         .toBe(true)
       const xterm = page.locator('.xterm:visible').first()
       await expect(xterm).toBeVisible()
-      await realClick(xterm)
+      await clickUntilTerminalHasKeyboard(xterm)
       const typed = await typeWhile(() => agentDrivesBrowsers(dir()))
       xdo('key', 'Return')
       await expect.poll(() => readText(join(dir(), 'session-keys.txt'))).toBe(`${typed}\n`)
@@ -452,7 +480,7 @@ test.describe('agent tabs never take the keyboard (tabs shell S-7)', () => {
       await expect(tab(term)).toHaveAttribute('aria-selected', 'true')
       const xterm = page.locator('.xterm:visible').first()
       await waitForPrompt(xterm)
-      await realClick(xterm)
+      await clickUntilTerminalHasKeyboard(xterm)
       xdo('type', 'echo ')
       const typed = await typeWhile(() => agentDrivesBrowsers(dir()))
       xdo('type', ' > keys.txt')
