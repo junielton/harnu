@@ -21,6 +21,7 @@ import { isDraftDirty } from './unsaved-drafts'
 import { closeTab, focusTab, openTab, type TabInput, type TabLayout } from './tab-layout'
 import { hostIdFor } from './tab-groups'
 import { placeAgentTab } from './agent-tabs'
+import { folderViewOnScreen } from './folder-view-hold'
 import {
   dropTransientTabs,
   isPaneTab,
@@ -185,6 +186,8 @@ function roomOf(folder: string, groupId: string): { width: number; height: numbe
 
 function placeForAgent(folder: string, input: TabInput): void {
   const tabs = useTabsStore()
+  // The Folder View on screen stays there: the tab joins the layout behind it (the operator's next click shows it).
+  if (folderViewOnScreen(folder)) tabs.holdFolderView(folder)
   keepFocus(() => {
     tabs.update(folder, (l) =>
       placeAgentTab(l, input, tabs.recentGroupsOf(folder), roomOf(folder, l.activeGroupId))
@@ -222,6 +225,8 @@ function isShown(folder: string, paneId: string): boolean {
 
 const listener: PaneListener = {
   opened(folder, opened, how) {
+    // The operator opened a tab: a Folder View an agent's tab left on screen gives way to the tabs.
+    if (how.focus) useTabsStore().releaseFolderView(folder)
     whenReady(folder, () => {
       const tabs = useTabsStore()
       // The pane as it is now: a change that landed while the layout loaded (a page's zoom, its address) is kept.
@@ -259,6 +264,7 @@ const listener: PaneListener = {
     tabs.update(folder, (l) => setPayload(l, pane))
   },
   openSession(folder, sessionId, how) {
+    if (how.focus) useTabsStore().releaseFolderView(folder)
     whenReady(folder, () => {
       const tabs = useTabsStore()
       const input = { kind: 'session' as const, target: sessionId, openedBy: 'operator' as const }

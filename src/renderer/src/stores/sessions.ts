@@ -113,6 +113,7 @@ import {
   type NotifyKind
 } from './session-notify'
 import { useUiStore } from './ui'
+import { useTabsStore } from './tabs'
 import { useRoadmapDrainStore } from './roadmap-drain'
 import { useLayoutStore } from './layout'
 import { dispatchNotification } from './notify-dispatch'
@@ -3257,6 +3258,8 @@ export const useSessionsStore = defineStore('sessions', () => {
    */
   function select(id: string): void {
     useUiStore().closeAllTakeovers()
+    // Tabs shell S-7: the operator asked for a session, so a Folder View an agent's tab left on screen gives way.
+    useTabsStore().releaseFolderView()
     const folder = findFolderBySessionId(id)
     if (folder) leaveFocusOutside(folder.path)
     selectedId.value = id
@@ -3290,6 +3293,8 @@ export const useSessionsStore = defineStore('sessions', () => {
 
   /** T212 — select a FOLDER, which opens its `FolderView` in the main pane. */
   function selectFolder(path: string): void {
+    // Tabs shell S-7: clicking a folder shows its tabs, also the ones an agent opened behind its Folder View.
+    useTabsStore().releaseFolderView()
     selectedFolderPath.value = path
     selectedId.value = null
   }

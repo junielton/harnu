@@ -99,21 +99,22 @@ describe('an agent tab never covers the Folder View (tabs shell S-7)', () => {
     expect(helpers.unseenAgentPaneCount(A)).toBe(0)
   })
 
-  it('clicking a session or the notice shows the tabs', async () => {
+  it('clicking the notice shows the tabs', async () => {
     const { sessions } = await folderViewOfA()
     buildDispatchActions().addMarkdownHelper(A, `${A}/report.md`, A)
     await settlePaneTabs()
     // The notice activates the folder's session (`notify:activate` → `activateSession`).
     expect(sessions.activateSession('s-a')).toBe(true)
-    sessions.selectFolder(A)
-    expect(folderViewOnScreen(A)).toBe(false)
+    expect(useTabsStore().isFolderViewHeld(A)).toBe(false)
+  })
 
-    const again = await folderViewOfA()
-    buildDispatchActions().addMarkdownHelper(A, `${A}/other.md`, A)
+  it('clicking a session shows the tabs', async () => {
+    const { sessions } = await folderViewOfA()
+    buildDispatchActions().addMarkdownHelper(A, `${A}/report.md`, A)
     await settlePaneTabs()
-    again.sessions.select('s-a')
-    again.sessions.selectFolder(A)
-    expect(folderViewOnScreen(A)).toBe(false)
+    sessions.select('s-a')
+    expect(useTabsStore().isFolderViewHeld(A)).toBe(false)
+    expect(useHelpersStore().unseenAgentPaneCount(A)).toBe(0)
   })
 
   it('the operator opening a tab shows the tabs', async () => {

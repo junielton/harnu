@@ -28,6 +28,26 @@ export const useTabsStore = defineStore('tabs', () => {
   /** The group expanded to the window per folder (see `toggleExpand`). */
   const expanded = ref<Record<string, string>>({})
   /**
+   * Folders whose Folder View stays on screen although their layout has tabs (tabs shell S-7): an agent opened the
+   * first tab while the operator looked at the Folder View. In memory only; `releaseFolderView` ends it.
+   */
+  const heldFolderViews = ref<Record<string, true>>({})
+
+  function holdFolderView(folder: string): void {
+    heldFolderViews.value[folder] = true
+  }
+
+  /** The operator asked for the tabs (clicked a folder, a session or the notice, opened a tab): every hold ends. */
+  function releaseFolderView(folder?: string): void {
+    if (folder === undefined) {
+      if (Object.keys(heldFolderViews.value).length > 0) heldFolderViews.value = {}
+    } else delete heldFolderViews.value[folder]
+  }
+
+  function isFolderViewHeld(folder: string): boolean {
+    return heldFolderViews.value[folder] === true
+  }
+  /**
    * The groups of each folder, most recently active first (tabs shell S-7: an agent's tab goes to the group used last
    * that is not the active one). In memory: after a restart it starts again from the active group.
    */
@@ -171,6 +191,7 @@ export const useTabsStore = defineStore('tabs', () => {
     delete expanded.value[folder]
     delete layouts.value[folder]
     delete maximized.value[folder]
+    delete heldFolderViews.value[folder]
     delete recentGroups[folder]
     pending.delete(folder)
   }
@@ -189,6 +210,9 @@ export const useTabsStore = defineStore('tabs', () => {
     importHelperPanes,
     forget,
     recentGroupsOf,
+    holdFolderView,
+    releaseFolderView,
+    isFolderViewHeld,
     maximizedGroupOf,
     toggleMaximize,
     expandedGroupOf,
