@@ -4,7 +4,8 @@ import { createPinia, setActivePinia } from 'pinia'
 import { useTabsStore } from '../src/renderer/src/stores/tabs'
 import { useBrowserStore } from '../src/renderer/src/stores/browser'
 import { createLayout, openTab } from '../src/renderer/src/lib/tab-layout'
-import { focusFrontOf } from '../src/renderer/src/lib/tab-sync'
+import { focusFrontOf, keyboardBackFromPage } from '../src/renderer/src/lib/tab-sync'
+import { useSessionsStore } from '../src/renderer/src/stores/sessions'
 import { stepTabOf } from '../src/renderer/src/lib/tab-keys'
 
 /**
@@ -86,3 +87,25 @@ async function showPageThenFocus(): Promise<void> {
   })
   await focusFrontOf(FOLDER)
 }
+
+/*
+ * S-11 delta 1 (AC-41): main took the keyboard back from a page that went away (closed, hidden) and says so; the
+ * keyboard goes to what the folder on screen shows, a page included.
+ */
+describe('the keyboard back from a page that went', () => {
+  it('goes to what the folder on screen shows', async () => {
+    seed([
+      ['browser', 'bp-1'],
+      ['browser', 'bp-2']
+    ])
+    useSessionsStore().selectedFolderPath = FOLDER
+    await keyboardBackFromPage()
+    await vi.waitFor(() => expect(api.browserFocusPage).toHaveBeenCalledWith('bp-2'))
+  })
+
+  it('does nothing with no folder on screen', async () => {
+    seed([['browser', 'bp-1']])
+    await keyboardBackFromPage()
+    expect(api.browserFocusPage).not.toHaveBeenCalled()
+  })
+})

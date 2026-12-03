@@ -31,6 +31,8 @@ const DOCS = [1, 2, 3].map((n) => id(5, n))
 const CONSOLE = [1].map((n) => id(6, n))
 /** The close-key test's own folder. */
 const ADMIN = [1, 2].map((n) => id(7, n))
+/** Delta 1's folder: a session the keyboard comes back to after its page is closed. */
+const SHOP = [1].map((n) => id(8, n))
 
 const PROBE = 'PASTE-PROBE-7f3a'
 
@@ -68,7 +70,8 @@ function seed(): void {
     'example-web': EXAMPLE,
     'docs-site': DOCS,
     'web-console': CONSOLE,
-    'admin-panel': ADMIN
+    'admin-panel': ADMIN,
+    'web-shop': SHOP
   }
   const projects = Object.entries(sessions).map(([name, ids]) => {
     const path = folder(name)
@@ -603,5 +606,42 @@ test.describe('tabs move by mouse (tabs shell S-11)', () => {
     expect(await windows()).toBe(1)
     // The sessions still run: a closed tab never ends a session.
     for (const s of ADMIN) expect(await loaded(s)).toBe(true)
+  })
+  // S-11 delta 1 (AC-41), with real keys: a page that holds the keyboard and is closed, by the tab key or by Ctrl+W
+  // inside the page, gives the keyboard back to what comes up in front, so the next keys arrive.
+  test('closing the page that holds the keyboard gives it back', async () => {
+    test.setTimeout(120_000)
+    await openSession(SHOP[0]!)
+    const inPage = async (): Promise<void> => {
+      const group = page
+        .locator(`[data-tab-layout][data-folder="${folder('web-shop')}"] [data-group-id]`)
+        .first()
+      const at = await bodyPoint(group, 0.5, 0.6)
+      const [x, y] = await screenPoint(at.x, at.y)
+      xdo('mousemove', String(x), String(y))
+      xdo('click', '1')
+      await page.waitForTimeout(300)
+    }
+    // The page has the keyboard; Ctrl+Shift+W closes its tab.
+    const first = await openBrowser('web-shop', '/keys')
+    await inPage()
+    xdo('type', '--delay', '30', 'pg')
+    await expect.poll(() => pageKeys.join('')).toContain('pg')
+    xdo('key', 'ctrl+shift+w')
+    await expect(page.locator(`[data-tab][data-tab-id="${first}"]`)).toHaveCount(0)
+    await page.waitForTimeout(300)
+    xdo('type', '--delay', '30', 'after-tab-key')
+    xdo('key', 'Return')
+    await expect.poll(() => typedLog(SHOP[0]!)).toContain('after-tab-key')
+
+    // Again, closed by Ctrl+W inside the page this time.
+    const second = await openBrowser('web-shop', '/keys')
+    await inPage()
+    xdo('key', 'ctrl+w')
+    await expect(page.locator(`[data-tab][data-tab-id="${second}"]`)).toHaveCount(0)
+    await page.waitForTimeout(300)
+    xdo('type', '--delay', '30', 'after-page-key')
+    xdo('key', 'Return')
+    await expect.poll(() => typedLog(SHOP[0]!)).toContain('after-page-key')
   })
 })

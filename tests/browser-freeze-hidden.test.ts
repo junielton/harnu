@@ -226,3 +226,64 @@ describe('a page thawed after a tab drop', () => {
     expect(view().visible).toBe(true)
   })
 })
+
+/*
+ * S-11 delta 1 (AC-41): a page that holds the keyboard and goes away (closed, hidden, its tab switched) leaves the
+ * window with no focused web contents, so the next keys go nowhere. The app's window takes the keyboard back and
+ * the renderer is told, so it hands it to what the layout shows. A page that did not hold the keyboard moves
+ * nothing (an agent closing its own page, AC-27).
+ */
+describe('the keyboard when its page goes', () => {
+  const focusPage = (on: boolean): void => {
+    const wc = views.at(-1)!.webContents as unknown as { isFocused: () => boolean }
+    wc.isFocused = () => on
+  }
+  const backs = (): unknown[] =>
+    sent.filter((m) => m.channel === 'browser:keyboardBack').map((m) => m.payload)
+
+  it('a closed page that held it gives it to the app', () => {
+    const host = rig()
+    const focusApp = vi.spyOn(win.webContents, 'focus')
+    focusPage(true)
+    host.destroy('bp-1')
+    expect(focusApp).toHaveBeenCalledTimes(1)
+    expect(backs()).toEqual([{ paneId: 'bp-1' }])
+    focusApp.mockRestore()
+  })
+
+  it('a page hidden while it held it gives it to the app', () => {
+    const host = rig()
+    const focusApp = vi.spyOn(win.webContents, 'focus')
+    focusPage(true)
+    host.applyBounds('bp-1', PAGE, false)
+    expect(focusApp).toHaveBeenCalledTimes(1)
+    expect(backs()).toEqual([{ paneId: 'bp-1' }])
+    focusApp.mockRestore()
+  })
+
+  it('a page closed inside the browser (Ctrl+W) gives it back, so the next page can take it', () => {
+    const host = rig()
+    const first = registry.get('bp-1')!.activeTabId!
+    expect(host.newTab('bp-1').ok).toBe(true)
+    host.activateTab('bp-1', first)
+    const focusApp = vi.spyOn(win.webContents, 'focus')
+    // The first tab's page holds the keyboard.
+    const wcOfFirst = views[0]!.webContents as unknown as { isFocused: () => boolean }
+    wcOfFirst.isFocused = () => true
+    expect(host.closeTab('bp-1', first).ok).toBe(true)
+    expect(focusApp).toHaveBeenCalledTimes(1)
+    expect(backs()).toEqual([{ paneId: 'bp-1' }])
+    focusApp.mockRestore()
+  })
+
+  it('a page that did not hold it moves nothing when it goes', () => {
+    const host = rig()
+    const focusApp = vi.spyOn(win.webContents, 'focus')
+    focusPage(false)
+    host.applyBounds('bp-1', PAGE, false)
+    host.destroy('bp-1')
+    expect(focusApp).not.toHaveBeenCalled()
+    expect(backs()).toEqual([])
+    focusApp.mockRestore()
+  })
+})
