@@ -69,8 +69,7 @@ A candidate round started with `--goal` is accepted by `compare` only when both 
 
 1. **No regression** of `harnu-spec` on `hiddenPassRate`, `coverage`, `contradictions` and
    `decisionsLeft`: each may get worse by at most `max(baseline spread, candidate spread, floor)`,
-   with a floor of 2 points for the two percentages and 0.5 for the two judge counts. A measure
-   missing from either round counts as worse.
+   with a floor of 2 points for the two percentages and 0.5 for the two judge counts. Every problem both rounds share (same id, same content hash) counts, the pass rate included: each measure must have a value on every one of them in both rounds. A measure without one on any shared problem counts as worse, and its line says on how many problems it is missing, a count and never a name (`coverage: missing on 1 of 6 problems, worse`); under `--goal tokens` a missing `tokensTotal` means the goal is not met (`goal tokens: missing on 1 of 6 problems, missed`). This happens when every judge fails on a problem, or on an empty spec.
 2. **The goal is met**: `tokens`, when `tokensTotal` falls by more than `max(baseline spread,
 candidate spread)`; `record:<evidence>`, never by `compare`, which prints that the evidence must be
    settled by a blind verifier before the change is accepted.

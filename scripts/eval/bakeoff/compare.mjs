@@ -119,28 +119,32 @@ function problemsOf(roundDir, round, roots) {
     : problems
 }
 
-/** The problems of both rounds with the same real id, the same hash and a score in each. */
-function sharedPairs(baseProblems, candProblems) {
+/**
+ * The problems of both rounds with the same real id and the same hash. Without a goal, also a
+ * score in each; with one, every such problem counts, so a missing score cannot narrow the set.
+ */
+function sharedPairs(baseProblems, candProblems, scoredOnly) {
   const candidates = new Map(candProblems.map((p) => [p.id, p]))
   const pairs = []
   for (const base of baseProblems) {
     const cand = candidates.get(base.id)
-    if (cand && cand.hash === base.hash && base.mean !== null && cand.mean !== null) {
-      pairs.push({ base, cand })
-    }
+    const scored = base.mean !== null && cand?.mean !== null
+    if (cand && cand.hash === base.hash && (scored || !scoredOnly)) pairs.push({ base, cand })
   }
   return pairs
 }
 
 /**
- * One measure over the shared problems that have it in both rounds. `change` is signed so that a
+ * One measure over every shared problem. A problem without it in either round makes it worse: a
+ * mean over fewer problems than the others could hide a regression. `change` is signed so that a
  * positive value is better; the measure is worse when it falls below minus its tolerance.
  */
 function measureOf(pairs, { key, higher, floor }) {
-  const scored = pairs.filter(
-    ({ base, cand }) => base.measures[key].mean !== null && cand.measures[key].mean !== null
-  )
-  if (scored.length === 0) return { key, missing: true, ok: false }
+  const missing = pairs.filter(
+    ({ base, cand }) => base.measures[key].mean === null || cand.measures[key].mean === null
+  ).length
+  if (missing > 0) return { key, missing, n: pairs.length, ok: false }
+  const scored = pairs
   const side = (pick) => ({
     mean: mean(scored.map((pair) => pick(pair).measures[key].mean)),
     spread: mean(scored.map((pair) => pick(pair).measures[key].spread))
@@ -154,7 +158,8 @@ function measureOf(pairs, { key, higher, floor }) {
   const tolerance = Math.max(baseline.spread, candidate.spread, floor)
   return {
     key,
-    missing: false,
+    missing: 0,
+    n: pairs.length,
     baseline: baseline.mean,
     candidate: candidate.mean,
     tolerance,
@@ -175,7 +180,7 @@ function goalVerdict(pairs, goal, isHoldout) {
   let goalResult = { ...goal, met: null }
   if (goal.kind === 'tokens' && !isHoldout) {
     const tokens = measureOf(pairs, TOKENS)
-    const met = !tokens.missing && tokens.change > tokens.tolerance + EPSILON_POINTS
+    const met = tokens.missing === 0 && tokens.change > tokens.tolerance + EPSILON_POINTS
     goalResult = { ...goal, met, measure: tokens }
   }
   const accepted = measures.every((m) => m.ok) && goalResult.met !== false
@@ -238,9 +243,13 @@ export function compareRounds(baselineRoundId, candidateRoundId, ctx) {
   if (isCoded(baseProblems)) return baseProblems
   const candProblems = problemsOf(candDir, cand, roots)
   if (isCoded(candProblems)) return candProblems
-  const pairs = sharedPairs(baseProblems, candProblems)
+  const pairs = sharedPairs(baseProblems, candProblems, goal === null)
   if (pairs.length === 0) {
     return coded('NO_SHARED_PROBLEMS', 'The rounds share no problem with the same content.')
+  }
+  const shared = pairs.map((pair) => pair.base.hash).sort()
+  if (goal !== null) {
+    return { ...fields, gain: null, spread: null, shared, ...goalVerdict(pairs, goal, isHoldout) }
   }
 
   const summaryOf = (pick) => ({
@@ -252,18 +261,6 @@ export function compareRounds(baselineRoundId, candidateRoundId, ctx) {
   const candidate = summaryOf((pair) => pair.cand)
   const gain = mean(pairs.map(({ base: b, cand: c }) => c.mean - b.mean))
   const spread = Math.max(baseline.spread, candidate.spread, FLOOR_POINTS)
-  const shared = pairs.map((pair) => pair.base.hash).sort()
-  if (goal !== null) {
-    return {
-      ...fields,
-      baseline,
-      candidate,
-      gain,
-      spread,
-      shared,
-      ...goalVerdict(pairs, goal, isHoldout)
-    }
-  }
   const accepted = isHoldout ? gain >= -spread - EPSILON_POINTS : gain > spread + EPSILON_POINTS
   return {
     ...fields,
@@ -295,8 +292,10 @@ function recordHoldoutUse(pair, shared, ctx) {
 }
 
 /** Aggregates only, so a holdout comparison prints nothing that names a problem. */
+const missingOn = (m) => `missing on ${m.missing} of ${m.n} problems`
+
 function measureLine(m) {
-  if (m.missing) return `${m.key}: missing\n`
+  if (m.missing > 0) return `${m.key}: ${missingOn(m)}, worse\n`
   const values = `baseline ${fixed2(m.baseline)} candidate ${fixed2(m.candidate)}`
   return `${m.key}: ${values} tolerance ${fixed2(m.tolerance)} ${m.ok ? 'ok' : 'worse'}\n`
 }
@@ -311,7 +310,7 @@ function goalLines(goal) {
   const tokens = goal.measure
   if (tokens === undefined)
     return ['goal tokens: on the holdout, tokensTotal above must not rise\n']
-  if (tokens.missing) return ['goal tokens: missing\n']
+  if (tokens.missing > 0) return [`goal tokens: ${missingOn(tokens)}, missed\n`]
   const values = `baseline ${fixed2(tokens.baseline)} candidate ${fixed2(tokens.candidate)}`
   const met = goal.met ? 'met' : 'missed'
   return [`goal tokens: ${values} tolerance ${fixed2(tokens.tolerance)} ${met}\n`]

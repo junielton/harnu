@@ -368,11 +368,13 @@ const MODELS = { contestant: 'fake-opus', operator: 'fake-sonnet', judge: 'fake-
 const PINS = { 'harnu-spec': 'a'.repeat(40), superpowers: 'b'.repeat(40) }
 /** The control contestant swings wildly, so a verdict that read its scores would flip. */
 const CONTROL: [number, number] = [11, 77]
+/** [mean, spread], or null where the reporter found no value, as when every judge failed. */
+type Score = [number, number] | null
 
 interface RoundFixture {
   split?: 'dev' | 'holdout'
   /** problem id -> [mean, spread] of harnu-spec's hidden pass rate */
-  scores: Record<string, [number, number]>
+  scores: Record<string, Score>
   status?: string
   dryRun?: boolean
   models?: Record<string, string>
@@ -384,7 +386,7 @@ interface RoundFixture {
   /** the goal the round declared when it started; absent on a round made before goals */
   goal?: Json
   /** measure key -> problem id -> [mean, spread] of harnu-spec, besides the hidden pass rate */
-  measures?: Record<string, Record<string, [number, number]>>
+  measures?: Record<string, Record<string, Score>>
 }
 
 function fixtureRound(id: string, f: RoundFixture): void {
@@ -392,18 +394,18 @@ function fixtureRound(id: string, f: RoundFixture): void {
   const status = f.status ?? 'done'
   const problemIds = Object.keys(f.scores)
   const hashOf = (problem: string): string => f.hashes?.[problem] ?? `hash-of-${problem}`
-  const perMeasure: Record<string, Record<string, [number, number]>> = {
+  const perMeasure: Record<string, Record<string, Score>> = {
     hiddenPassRate: f.scores,
     ...f.measures
   }
-  const rowsOf = (values: Record<string, [number, number]>): Json[] =>
+  const rowsOf = (values: Record<string, Score>): Json[] =>
     Object.keys(values).flatMap((problem) => [
       {
         problem,
         contestant: 'harnu-spec',
         values: [],
-        mean: values[problem][0],
-        spread: values[problem][1]
+        mean: values[problem]?.[0] ?? null,
+        spread: values[problem]?.[1] ?? null
       },
       { problem, contestant: 'superpowers', values: [], mean: CONTROL[0], spread: CONTROL[1] }
     ])
@@ -449,7 +451,10 @@ function fixtureRound(id: string, f: RoundFixture): void {
         const own = Object.fromEntries(
           Object.entries(perMeasure)
             .filter(([, values]) => p in values)
-            .map(([key, values]) => [key, { values: [], mean: values[p][0], spread: values[p][1] }])
+            .map(([key, values]) => [
+              key,
+              { values: [], mean: values[p]?.[0] ?? null, spread: values[p]?.[1] ?? null }
+            ])
         )
         const control = { values: [], mean: CONTROL[0], spread: CONTROL[1] }
         return {
@@ -1326,7 +1331,7 @@ it(
     delete lacking.measures?.coverage
     const missing = await verdictOf(base(), lacking)
     expectVerdict(missing, 1, 'rejected')
-    expect(missing.output).toMatch(/^coverage: missing$/m)
+    expect(missing.output).toMatch(/^coverage: missing on 1 of 1 problems, worse$/m)
 
     // A recorded goal: no regression only, and the evidence waits for a blind verifier.
     const recorded = await verdictOf(base(), measured({}, { goal: RECORD_GOAL }))
@@ -1405,6 +1410,74 @@ it(
       expect(text).not.toContain('hash-of')
       expect(text).not.toMatch(/\bH-\d+\b/)
     }
+  },
+  SLOW_TEST_MS
+)
+
+it(
+  'with a goal, a measure missing on one shared problem is worse',
+  async () => {
+    const PROBLEMS = ['secret-one', 'secret-two']
+    const KEYS = Object.keys(MEASURED)
+    const CUT: Score = [500, 0]
+    /** Two problems with every measure; `nullKey`, if any, has no value on the second. */
+    const twoProblems = (
+      extra: Partial<RoundFixture>,
+      nullKey: string | null,
+      tokens: Score = MEASURED.tokensTotal
+    ): RoundFixture => {
+      const valueOf = (key: string, problem: string): Score =>
+        key === nullKey && problem === PROBLEMS[1]
+          ? null
+          : key === 'tokensTotal'
+            ? tokens
+            : MEASURED[key]
+      const per = (key: string): Record<string, Score> =>
+        Object.fromEntries(PROBLEMS.map((problem) => [problem, valueOf(key, problem)]))
+      return {
+        scores: per('hiddenPassRate'),
+        measures: Object.fromEntries(
+          KEYS.filter((k) => k !== 'hiddenPassRate').map((k) => [k, per(k)])
+        ),
+        ...extra
+      }
+    }
+
+    for (const split of ['dev', 'holdout'] as const) {
+      const base = (nullKey: string | null): RoundFixture => twoProblems({ split }, nullKey)
+      const cand = (nullKey: string | null): RoundFixture =>
+        twoProblems({ split, goal: TOKENS_GOAL }, nullKey, CUT)
+
+      // Nothing missing: the goal is met and nothing is worse.
+      const whole = await verdictOf(base(null), cand(null))
+      expect(whole.code, whole.output).toBe(0)
+
+      for (const key of KEYS) {
+        for (const side of ['candidate', 'baseline']) {
+          const result = await verdictOf(
+            base(side === 'baseline' ? key : null),
+            cand(side === 'candidate' ? key : null)
+          )
+          const where = `${split} ${key} on the ${side}`
+          expect(result.code, `${where}\n${result.output}`).toBe(1)
+          expect(result.output, where).toContain('verdict: rejected')
+          const line =
+            key === 'tokensTotal' && split === 'dev'
+              ? 'goal tokens: missing on 1 of 2 problems, missed'
+              : `${key}: missing on 1 of 2 problems, worse`
+          expect(result.output, where).toContain(line)
+          for (const problem of PROBLEMS) expect(result.output, where).not.toContain(problem)
+        }
+      }
+    }
+
+    // Without a goal nothing changes: a problem with no pass rate is left out, as before.
+    const old = await verdictOf(
+      { scores: { 'secret-one': [90, 0], 'secret-two': [90, 0] } },
+      { scores: { 'secret-one': [92.5, 0], 'secret-two': null } }
+    )
+    expect(old.code, old.output).toBe(0)
+    expect(old.output).toContain('harnu-spec candidate: mean 92.50 spread 0.00 n 1')
   },
   SLOW_TEST_MS
 )

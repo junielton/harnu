@@ -316,8 +316,7 @@ so the rule above can still show damage but no longer improvement. A candidate r
      the evidence must be settled by a blind verifier before the change is accepted.
 
 `compare` then prints each measure with both means, its tolerance and `ok` or `worse`, the goal
-line, and the verdict; `compare.json` carries the goal. A measure missing from either round counts
-as worse. The holdout comparison applies the same no-regression list, and with `--goal tokens` its
+line, and the verdict; `compare.json` carries the goal. Every problem both rounds share (same id, same content hash) counts, the pass rate included: each measure must have a value on every one of them in both rounds. A measure without one on any shared problem counts as worse, and its line says on how many problems it is missing, a count and never a name (`coverage: missing on 1 of 6 problems, worse`); under `--goal tokens` a missing `tokensTotal` means the goal is not met (`goal tokens: missing on 1 of 6 problems, missed`). This happens when every judge fails on a problem, or on an empty spec. The holdout comparison applies the same no-regression list, and with `--goal tokens` its
 token mean must not rise beyond its tolerance either; its output stays aggregates only. A candidate
 round without a goal, and every round made before goals existed, keeps the rule above unchanged.
 
