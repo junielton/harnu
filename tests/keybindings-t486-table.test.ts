@@ -96,7 +96,8 @@ const SPEC_ROWS: Record<string, SpecRow> = {
   // §3.5 Views — "Open approvals" and the popover ids U4a adds. All unbound.
   'inbox.open': unbound('views'),
   'view.activity': unbound('views'),
-  'view.missionProgress': unbound('views'),
+  // Shielded since tabs shell S-10 (delta 1): it opens under the focused session's tab, often from its terminal.
+  'view.missionProgress': { ...unbound('views'), shield: true },
   'view.pastedImages': unbound('views'),
   'view.claudeStatus': unbound('views'),
   'view.usagePanel': unbound('views'),

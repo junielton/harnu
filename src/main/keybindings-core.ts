@@ -316,7 +316,7 @@ export const KEYBINDINGS: readonly KeyBindingDescriptor[] = [
   def('notes.openToday', 'folders', 'Cmd+Shift+N', { ...MENU, paletteFeatured: true }),
   def('notes.open', 'folders', 'Cmd+Alt+N', MENU),
   def('view.review', 'takeovers', 'Cmd+Shift+D'),
-  // The Topbar's per-folder actions. No default chord — they ship unbound and
+  // The per-folder actions (the strip menus, the folder menu). No default chord — they ship unbound and
   // are listed so the user can give them one. `menu: true` (the `&Folder` menu
   // in `menu.ts`) so a chord the user binds still fires over the terminal pane.
   def('view.roadmap', 'takeovers', null, MENU),
@@ -392,12 +392,14 @@ export const KEYBINDINGS: readonly KeyBindingDescriptor[] = [
   def('repoGroup.rename', 'folders', null),
   def('repoGroup.resetName', 'folders', null),
   def('repoGroup.cleanup', 'folders', null),
-  // T486 §3.5 — "Open approvals" (the dock's Needs you) and the Topbar / footer
-  // popovers (their open flags live in `stores/ui.ts`). All unbound.
+  // T486 §3.5 — "Open approvals" (the dock's Needs you) and the footer popovers
+  // and the Mission dropdown (their open flags live in `stores/ui.ts`). All unbound.
   // "Open approvals" stays in the empty palette, as it was before T486.
   def('inbox.open', 'views', null, { paletteFeatured: true }),
   def('view.activity', 'views', null),
-  def('view.missionProgress', 'views', null),
+  // Shielded (tabs shell S-10): the dropdown hangs under the focused session's tab, so its chord must work while
+  // that session's terminal has the keyboard, and never reach the program there.
+  def('view.missionProgress', 'views', null, { shield: true }),
   def('view.pastedImages', 'views', null),
   def('view.claudeStatus', 'views', null),
   def('view.usagePanel', 'views', null),
@@ -1068,6 +1070,17 @@ export const LEGACY_COMMAND_ALIASES: Readonly<Record<string, ShortcutActionId>> 
 }
 
 /**
+ * Command ids of actions that were removed with nothing taking their place (tabs shell: the Topbar's split
+ * orientation, right panel toggle and session tuck, gone with free splits). A user's binding of one is ignored
+ * without a warning: the action is gone, the saved line is not a mistake. Never remove an entry.
+ */
+export const RETIRED_COMMAND_IDS: ReadonlySet<string> = new Set([
+  'layout.cycleSplitOrientation',
+  'view.toggleHelper',
+  'session.toggleTuck'
+])
+
+/**
  * Merge `raw` (the parsed `keybindings.json` array) over the defaults.
  *
  * - `raw == null` → defaults only (still runs conflict detection).
@@ -1121,6 +1134,7 @@ export function resolveKeybindings(
         // A command id renamed in a later release: a binding saved under the old
         // id keeps working (T581: `folder.openInVSCode` → `folder.openInEditor`).
         command = LEGACY_COMMAND_ALIASES[command] ?? command
+        if (RETIRED_COMMAND_IDS.has(command)) continue
         const descriptor = DESCRIPTOR_BY_ID[command as ShortcutActionId]
         if (!descriptor) {
           warnings.push({ code: 'unknown-command', command })

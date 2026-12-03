@@ -95,8 +95,20 @@ The main area shows your sessions as **tabs**. Each folder has its own layout of
 - **Tabs.** Click a tab to show its session. The group you are working in marks its active tab with a thin accent line along the top; the active tab of every other group keeps its lighter background without the line, so you can tell at a glance where your keys go. From the keyboard, `Tab` reaches the active tab of a strip, the left and right arrow keys move to the other tabs, and `Home` and `End` jump to the first and the last; the keys stay on the strip until you press `Enter`, which sends them to the session, and they never also move the sidebar's keyboard cursor. A click on a tab sends your keys straight to its session, so you can type at once. The small `x` closes the tab: the session **keeps running**, and its row in the sidebar opens it again (`Cmd/Ctrl+W` does the same for the selected session). The `x` is always there on the active tab and appears on the others when you point at them; nothing in the strip moves when you do.
 - **Split.** The split button at the right end of a strip opens a new group **to the right** and moves the active tab there; hold **Shift** to open it **below**. With a single tab the new group opens empty. A group never gets smaller than 280 by 160 pixels: a split that would break that is refused with a short notice, a divider stops there, and a window too small for all your groups scrolls instead of squeezing one of them.
 - **Resize.** Drag the line between two groups; double-click it to share the space half and half again.
-- **Maximize.** Double-click the empty part of a strip, or press `Cmd/Ctrl+Shift+M`, to let that group fill the main area. Do it again to bring the others back; opening a session whose tab is in another group brings them back too.
-- **Many tabs.** Tabs shrink to a minimum width, then the strip scrolls sideways (the mouse wheel scrolls it too) and keeps the active tab in view. The split button never scrolls away.
+- **Maximize.** Double-click the empty part of a strip, or press `Cmd/Ctrl+Shift+M`, to let that group fill the main area (on macOS the empty part of a top strip is the window's title bar, so there use the shortcut; see below). Do it again to bring the others back; opening a session whose tab is in another group brings them back too.
+- **Many tabs.** Tabs shrink to a minimum width, then the strip scrolls sideways (the mouse wheel scrolls it too) and brings the active tab into view when you pick it, when its group gets narrower and when Harnu starts again; if you scroll the strip by hand, it stays where you put it until then. `+`, the split button and the dots never scroll away.
+- **Rename.** Double-click a session tab's title to rename the session in place: type, then press `Enter` (or click elsewhere) to keep it, or `Esc` to put the old name back. **Rename** in the session's right-click menu in the sidebar and the `session.rename` shortcut do the same on the tab. A terminal's title can't be renamed.
+
+#### `+` and the dots
+
+There is no bar above the tabs any more: every strip carries its folder's actions, and each acts on **the group whose strip you used**, even when another group was the one you were working in.
+
+- **`+`**, right after the last tab, makes something new: **New session** (the usual New session dialog), **Terminal**, **Browser** (adds a page to the browser you used last; **Shift**+click always opens a new browser) and **File…** (opens the file browser with its search field ready; the file you pick opens as a tab, or the tab that already shows it comes forward).
+- **The dots** (`…`), at the right end of the strip, open the folder's views: **Roadmap board**, **PR stack**, **Review this branch**, **Walks**, **Explorer** and **Today's note**.
+- **From the keyboard.** Press `Enter`, `Space` or the down arrow on `+` or the dots to open the menu; move with the arrow keys, `Enter` picks, `Esc` closes it and gives your keys back where they were. A row with a shortcut shows it at its right edge.
+- **Elsewhere.** **Open in your editor**, **Open folder**, **Pull requests on GitHub** (greyed out for a folder that is not on GitHub) and **All notes** are in the folder's right-click menu in the sidebar.
+- **The mission pill.** When the session you are working in leads a [mission](missions.md), its tab shows a small pill after the title, such as `4/21 ⚠ 3`: steps done, steps in all, and how many things wait for you (a check when it is ready to close). Point at it for the full label; click it to open the Mission dropdown under it. The tab keeps one width so the pill never pushes the close button; a long title is shortened instead.
+- **Hiding the sidebar.** The button at the left end of the sidebar toolbar hides the sidebar (`Cmd/Ctrl+B` too). While it is hidden, the top-left strip starts with the button that shows it again. On macOS that strip leaves room for the window buttons, and the empty part of the top strips moves the window when you drag it. It acts as the window's title bar: a double click there does what your Mac does for a title bar (zoom or minimize, as set in System Settings → Desktop & Dock), not a maximize of the group. A strip full of tabs keeps a little empty space for this. When no strip is on screen (no folder open, the folder page, a full-screen view such as Cleanup), a thin strip at the top keeps both.
 
 Side panes are tabs too (next section). The **Split layout** setting (side by side or stacked) and **tucking the session away** are gone: free splits replace them.
 
@@ -199,13 +211,13 @@ From the keyboard, `Shift+F10` opens the same menu for the row under the sidebar
 
 ### Promoting a session to Orchestrator
 
-Any session can be promoted to **Orchestrator** from this menu. Promoting arms a guard that blocks the session from editing files directly outside its own memory/scratch area, and gives it a coordinator-focused system prompt — the idea being it plans and delegates work to other sessions or subagents instead of touching your code itself. A promoted session is marked with a badge on its row and a pill in the topbar. You always have to promote it manually from this menu to get the coordinator system prompt — but the guard half can also be armed live, mid-conversation, by a session Harnu spawned for agent work (on itself or on another such session); a session you opened by hand can't arm it on itself.
+Any session can be promoted to **Orchestrator** from this menu. Promoting arms a guard that blocks the session from editing files directly outside its own memory/scratch area, and gives it a coordinator-focused system prompt — the idea being it plans and delegates work to other sessions or subagents instead of touching your code itself. A promoted session is marked with a badge on its row and a badge in the footer. You always have to promote it manually from this menu to get the coordinator system prompt — but the guard half can also be armed live, mid-conversation, by a session Harnu spawned for agent work (on itself or on another such session); a session you opened by hand can't arm it on itself.
 
 ## Side panes as tabs
 
 A shell, a browser, a file, a canvas, a folder's memory, the file browser and a guided walk each open as a **tab** in the group you are working in, next to your sessions. There is no separate panel on the right any more: split, move, resize and maximize them like any other tab.
 
-- **Opening.** The Topbar's Terminal, Browser and Browse files buttons, and a note, open their tab in the active group and show it. A file or a browser page that is already open is shown again, not opened twice. **Open in new tab** on a session, a fork and the review companion open beside the group you are in, as a new group on the right. A session opened this way is the session itself, not a copy, and closing its tab leaves it running in the sidebar.
+- **Opening.** Terminal, Browser and File… in a strip's `+`, Explorer in its dots, and a note, open their tab in the active group and show it. A file or a browser page that is already open is shown again, not opened twice. **Open in new tab** on a session, a fork and the review companion open beside the group you are in, as a new group on the right. A session opened this way is the session itself, not a copy, and closing its tab leaves it running in the sidebar.
 - **What the tab shows.** An icon for the kind of pane and a title: "Terminal" (numbered once a folder has more than one), the page title of a browser, the name of a file. Point at a tab to see the full path or address. A terminal an agent can reach shows the agent connection chip on its tab, with its Disconnect button.
 - **Moving is safe.** A tab can be moved to another group, split or maximized without restarting what is in it: a shell keeps its scrollback and its process, a browser keeps its page and its own page tabs, a file keeps your unsaved edit.
 - **Closing.** A pane tab's `x` closes the pane, as its old close button did: a file or a canvas with unsaved changes asks first, and a shell ends.
@@ -215,11 +227,11 @@ A shell, a browser, a file, a canvas, a folder's memory, the file browser and a 
 
 ### The board, the PR stack and Review as tabs
 
-The [Roadmap board](roadmap-board.md), the [PR stack](pr-stack.md) and the [Review](review-pane.md) also open as tabs of the folder you open them from, focused in the group you are in. Each folder has one of each: opening one again (from the Topbar, a menu, a link or a notification) brings its tab forward instead of opening a second, and switching folders never changes what an open one shows. Close one with its tab's `x`; `Esc` no longer closes them. A view whose tab is hidden stops refreshing and makes no GitHub calls until you show it again. System Monitor, Cleanup, Usage, the Scheduler and Containers still take the whole working area, and `Esc` still closes them.
+The [Roadmap board](roadmap-board.md), the [PR stack](pr-stack.md) and the [Review](review-pane.md) also open as tabs of the folder you open them from, focused in the group you are in. Each folder has one of each: opening one again (from a strip's dots, a menu, a link or a notification) brings its tab forward instead of opening a second, and switching folders never changes what an open one shows. Close one with its tab's `x`; `Esc` no longer closes them. A view whose tab is hidden stops refreshing and makes no GitHub calls until you show it again. System Monitor, Cleanup, Usage, the Scheduler and Containers still take the whole working area, and `Esc` still closes them.
 
 ### Expanding a group to the window
 
-**Expand to window** gives the group you are in the whole working area, with only the Topbar and the footer left around it. Bind **Expand the focused pane to the window** in Settings → Keyboard Shortcuts (it has no default key). To leave, press it again, press `Esc`, or press `Cmd/Ctrl+Shift+M`. Inside a terminal `Esc` still belongs to the program running there (Claude Code cancels with it), so from a terminal use the shortcut.
+**Expand to window** gives the group you are in the whole working area, with only the footer left around it. Bind **Expand the focused pane to the window** in Settings → Keyboard Shortcuts (it has no default key). To leave, press it again, press `Esc`, or press `Cmd/Ctrl+Shift+M`. Inside a terminal `Esc` still belongs to the program running there (Claude Code cancels with it), so from a terminal use the shortcut.
 
 - **What gets out of the way** is **Settings → Appearance → Layout → Expand hides**. **Everything** (the default) also hides the sidebar; **Session only** leaves the sidebar where it is. The choice is remembered across restarts (it is saved in `settings.json` as `expandHides`).
 - **Nothing restarts.** The other groups stay where they are, covered; a shell keeps its process and a browser page stays loaded.
@@ -241,7 +253,7 @@ The [Roadmap board](roadmap-board.md), the [PR stack](pr-stack.md) and the [Revi
 2. A terminal tab exists but doesn't have focus → it shows that tab, restores a maximized group so the terminal is visible, and focuses it. If a view such as Cleanup or the usage overview covers the screen, it closes that view first.
 3. The terminal already has focus → it goes back to the tab you were on before in that group.
 
-It always reuses your first terminal tab; the Topbar's Terminal button still adds another one every time. A terminal an agent opened is never taken by the toggle: if the only terminals belong to agents, the toggle opens a new one for you.
+It always reuses your first terminal tab; Terminal in a strip's `+` still adds another one every time. A terminal an agent opened is never taken by the toggle: if the only terminals belong to agents, the toggle opens a new one for you.
 
 The toggle's chord is taken from every terminal before the program sees it, so it works from inside the shell pane (that's how the third press collapses it). That also means the chord never reaches any program running in a terminal. **Pick a chord no terminal program needs:**
 
@@ -300,8 +312,8 @@ a binding written as `Cmd+K` is `⌘K` on a Mac and `Ctrl+K` elsewhere.
 | `Alt+→` / `Cmd+]`  | Forward again after going back                                                  |
 | Arrow keys / Enter | Move and activate the keyboard cursor in the sidebar                            |
 
-The Topbar's folder actions — roadmap board, PR Stack, open in file manager,
-open in your [editor](settings.md#editor), pull requests on GitHub, Browse files, and open a terminal —
+The folder actions — roadmap board, PR Stack, open in file manager,
+open in your [editor](settings.md#editor), pull requests on GitHub, the file browser, and open a terminal —
 have no shortcut out of the box, and neither does the usage overview, but you
 can give each one a chord (see
 [Customizing shortcuts](#customizing-shortcuts)). They're also in the native
@@ -339,11 +351,11 @@ folder belongs to. Blocking agents, letting agents read terminals, **Modes** and
 parent-folder pick stay click-only: the first two change what agents may do, the
 others need you to pick from a list.
 
-**Open approvals** and the popovers in the Topbar and the footer can be given a
+**Open approvals**, the footer's popovers and the Mission dropdown can be given a
 shortcut as well, again with none out of the box: `inbox.open` (Open approvals —
 opens Needs you, expanding the sidebar if it is collapsed), `view.activity` (the
-Activity bell), `view.missionProgress` (the mission pill, such as "4/21 · 3 for
-you"), `view.pastedImages` (the pasted-images pill), `view.claudeStatus` (the
+Activity bell), `view.missionProgress` (the Mission dropdown, which opens under the tab of the
+session you are working in, with or without a mission pill, also while its terminal has the keyboard), `view.pastedImages` (the pasted-images pill), `view.claudeStatus` (the
 Claude service status dot) and `view.usagePanel` (the plan-usage meters).
 Pressing a popover's shortcut again closes it, and `Esc` closes it exactly as
 when you opened it with a click. These shortcuts only work while their button is
@@ -369,8 +381,8 @@ footer button.
 `Esc` closes whatever covers the session — the Roadmap board, PR Stack, Review,
 Cleanup, the Scheduler, the System Monitor, Containers or the usage overview —
 exactly like its **X**, including the review's side pane. It peels **one layer
-per press**: a dialog, the command palette, a right-click menu or a footer /
-Topbar popover open over the view closes first; then the view's own state —
+per press**: a dialog, the command palette, a right-click menu, a footer popover or
+the Mission dropdown open over the view closes first; then the view's own state —
 Cleanup's selection, then its side panel, a PR Stack filter, the Roadmap's
 dispatch confirm, a line selection in Review, or a selection on a canvas pane
 beside the view; only the next
@@ -426,7 +438,7 @@ It's a VS Code-shaped array, one entry per action, merged over the defaults:
 ]
 ```
 
-The Topbar's folder actions have no default chord. Their command ids are
+The folder actions have no default chord. Their command ids are
 `view.roadmap`, `view.prStack`, `folder.openInFileManager`,
 `folder.openInEditor`, `folder.openGithubPulls`, `folder.browseFiles`, and
 `folder.newTerminal`. (`folder.openInEditor` used to be called `folder.openInVSCode`; a

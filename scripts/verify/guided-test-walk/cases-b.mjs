@@ -488,7 +488,7 @@ export const casesB = [
       )
       await ctx.shot('closeout')
       await ctx.clickIn('[data-test="walk-open-mission"]')
-      // the Mission pane is gone (the mission shows in the dropdown under the Topbar pill): the link opens that
+      // the Mission pane is gone (the mission shows in the dropdown under the mission pill in the session's tab): the link opens that
       let opened = false
       for (let i = 0; i < 20 && !opened; i++) {
         opened = await ctx.cdp.eval(`!!document.querySelector('[data-test="mission-dropdown"]')`)

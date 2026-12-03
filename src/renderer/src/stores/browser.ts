@@ -229,7 +229,7 @@ export const useBrowserStore = defineStore('browser', () => {
   }
   /**
    * A new tab with no address (the start page) right of `afterTabId`, and the cursor in its address field: what `+`,
-   * "New tab to the right", Ctrl+T and the Topbar's Browser button all do (spec D-1, AC-38).
+   * "New tab to the right", Ctrl+T and Browser in a strip's `+` menu all do (spec D-1, AC-38).
    */
   async function tabNewStart(paneId: string, afterTabId?: string): Promise<BrowserTabResult> {
     const res = await tabNew(paneId, {
@@ -317,8 +317,8 @@ export const useBrowserStore = defineStore('browser', () => {
     void window.api.browserPaneFocused(paneId)
   }
 
-  /** The folder's browser panes, as the Topbar's choice sees them (creation order = stack order). */
-  function topbarCandidates(folder: string): TabPaneCandidate[] {
+  /** The folder's browser panes, as the `+` menu's choice sees them (creation order = stack order). */
+  function newMenuCandidates(folder: string): TabPaneCandidate[] {
     const panes = helpers.byWorktree.get(folder)?.panes ?? []
     const out: TabPaneCandidate[] = []
     panes.forEach((pane, order) => {
@@ -343,16 +343,16 @@ export const useBrowserStore = defineStore('browser', () => {
   }
 
   /**
-   * The Topbar Browser button (spec D-1): a start tab in the folder's last-used operator pane with the cursor in its
+   * Browser in a strip's `+` menu (spec D-1, tabs shell S-10): a start tab in the folder's last-used operator pane with the cursor in its
    * address field; `openPane` (a new pane, as before) when the folder has none, that pane is at the tab limit, or the
    * operator Shift+clicked. @returns what happened.
    */
-  async function openFromTopbar(
+  async function openFromNewMenu(
     folder: string,
     opts: { shift: boolean },
     openPane: () => Promise<void>
   ): Promise<'tab' | 'pane'> {
-    const target = chooseBrowserTarget(topbarCandidates(folder), opts.shift)
+    const target = chooseBrowserTarget(newMenuCandidates(folder), opts.shift)
     if (target.kind === 'tab') {
       // A refusal (`TAB_LIMIT`, a pane main no longer knows) or a failed call falls back to a pane, as with no pane.
       const res = await tabNewStart(target.paneId, target.afterTabId).catch(() => null)
@@ -538,7 +538,7 @@ export const useBrowserStore = defineStore('browser', () => {
     tabNewActive,
     agentPaneAtCap,
     paneFocused,
-    openFromTopbar,
+    openFromNewMenu,
     pause,
     resume,
     disconnect,

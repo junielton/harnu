@@ -9,7 +9,7 @@
  * it; Cleanup and the Diagram pane do the same for their own selection, on
  * `document` so those window-capture surfaces still win over them; the PR
  * Stack filter and the Roadmap dispatch confirm stop it on their element. The
- * footer / Topbar popovers close on a bubble listener that runs AFTER this
+ * footer popovers and the Mission dropdown close on a bubble listener that runs AFTER this
  * binding (Chromium runs a microtask checkpoint after each listener), so the
  * binding steps aside while `ui.anyPopoverOpen` is true.
  */
@@ -60,8 +60,8 @@ export function installKeyOrigin(): () => void {
 
 /**
  * The binding's key guard: the press neither started in a text field nor lands
- * while one has focus. Reading focus alone is not enough: the Topbar title
- * rename blurs itself on Esc, so by the time the binding runs focus is back on
+ * while one has focus. Reading focus alone is not enough: an inline rename (a
+ * tab's title) closes on Esc and takes the focus with it, so by the time the binding runs focus is back on
  * `body` and the takeover would close under the user's cancelled edit.
  */
 export function keyNotFromTextEntry(): boolean {

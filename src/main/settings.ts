@@ -30,7 +30,7 @@ import { effectiveEditorSetting, sanitizeEditorSetting, type EditorSetting } fro
  * - `uiZoom` — whole-UI zoom factor applied via `webFrame.setZoomFactor`
  *   (T54): scales typography *and* icons across the app. Distinct from
  *   `terminalFontSize`, which only tunes the terminal relative to that zoom.
- * - `editor` — which editor the Topbar "Open in {editor}" button launches
+ * - `editor` — which editor the folder menu's "Open in {editor}" launches
  *   (T581). Absent means the default (VS Code); main reads it at launch time
  *   via {@link readEditorSetting}, so the renderer never names the command.
  * - `floatingPanels` — the opt-in floating-islands layout (T626). Absent = off.
@@ -241,7 +241,7 @@ function resolveAllowedPath(path: string): string {
 }
 
 /**
- * The editor the Topbar button should launch, read from the app's current
+ * The editor "Open in {editor}" should launch, read from the app's current
  * settings.json on every call (a hand edit or a Settings change applies on the
  * next click, no restart). Never rejects: a missing, unreadable or invalid file
  * yields the default (VS Code).

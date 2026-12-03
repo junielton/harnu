@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
@@ -223,11 +223,9 @@ describe('the footer and the focused session', () => {
     const last = [...footer.querySelectorAll('[data-footer-item]')].at(-1)!
     expect(last.getAttribute('data-footer-item')).toBe('activity')
 
-    // The Topbar lost the bell and the badges.
-    const topbar = readFileSync(
-      join(__dirname, '../src/renderer/src/components/Topbar.vue'),
-      'utf8'
-    )
+    // The Topbar lost the bell and the badges (tabs shell S-10 removed the Topbar itself: nothing else draws them).
+    const topbarPath = join(__dirname, '../src/renderer/src/components/Topbar.vue')
+    const topbar = existsSync(topbarPath) ? readFileSync(topbarPath, 'utf8') : ''
     expect(topbar).not.toContain('ActivityBell')
     expect(topbar).not.toContain('orchestratorBadge')
     expect(topbar).not.toContain('providerBadge')

@@ -438,7 +438,7 @@ export interface Session {
  * Type guard for fork synthetics — narrows `Session` to the shape consumers
  * actually use (synthetic + non-undefined `forkSourceId`). Without this, the
  * three callsites (`TerminalPane`'s kind-detection branch, `SidebarFolder`'s
- * `labelFor`, `Topbar`'s `displayTitle`) duplicate the truthiness check
+ * `labelFor`, the old Topbar's `displayTitle`) duplicated the truthiness check
  * `s.synthetic === true && s.forkSourceId` and burn TypeScript's narrowing
  * on each property access. The guard centralizes the invariant in a function
  * name — adding a 4th synth flavor later means updating one predicate, not
@@ -1443,7 +1443,7 @@ export const useSessionsStore = defineStore('sessions', () => {
    * `reloadModel()` (so a restart doesn't visually demote a still-armed
    * session) and mutated locally by `toggleOrchestrator` alongside the
    * `arm`/`disarm` IPC call. Drives the SessionMenu toggle state, the
-   * Sidebar badge, and the Topbar pill.
+   * Sidebar badge, and the footer's orchestrator badge.
    */
   const orchestratorSessionIds = ref<Set<string>>(new Set())
 

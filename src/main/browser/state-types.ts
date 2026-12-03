@@ -115,7 +115,7 @@ export interface BrowserPaneState {
   tabs: BrowserTabState[]
   /** The tab whose page the pane shows. */
   activeTabId: string
-  /** Epoch ms the operator last focused the pane, or `null` (the Topbar's last-used pane, S-4). */
+  /** Epoch ms the operator last focused the pane, or `null` (the `+` menu's last-used pane, S-4). */
   lastFocusedAt: number | null
 }
 

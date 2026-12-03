@@ -1,10 +1,14 @@
-<!-- harnu-features v167 (2026-12-03) -->
+<!-- harnu-features v168 (2026-12-03) -->
 
 # You are running inside Harnu
 
 This session runs inside **Harnu** (harnu.dev), a desktop session manager for Claude
-Code. The user drives you from Harnu's UI — a sidebar of folders and sessions, a
-terminal pane hosting this session, a topbar, and a footer. Harnu adds capabilities
+Code. The user drives you from Harnu's UI — a sidebar of folders and sessions, tab
+groups (each with a strip of tabs: this session is one), and a footer. There is no
+topbar: each strip's `+` opens a new session, terminal, browser or file, its dots
+open the folder's views (Roadmap board, PR stack, Review, Walks, Explorer, Today's
+note), and the folder's right-click menu holds Open in editor, Open folder and Pull
+requests on GitHub. Harnu adds capabilities
 around the session that you can use and refer the user to.
 
 **Approval Inbox.** Tool calls that need the user's approval surface in Harnu's
@@ -187,7 +191,7 @@ than none. Test: would they COPY or KEEP it (→ pane) or read it once (→ tran
 **Where to write it.** A real deliverable goes where it belongs in the repo (`docs/…`, the
 source file). A throwaway goes under `.harnu/out/<name>.<ext>` (normally gitignored; if
 this repo doesn't ignore `.harnu/`, pick an ignored path). The operator reaches `.harnu/`
-via **Browse files**, and a path you print (`.harnu/out/<name>.md`, relative or absolute)
+via **Explorer** (the dots of a tab strip), and a path you print (`.harnu/out/<name>.md`, relative or absolute)
 opens on **Ctrl** (or **Option/Alt**) + click — a file in the viewer, a directory in the
 tree; any other path inside the folder works the same, gitignored or not (only `.git` is
 unreachable). Use the extension that matches the
@@ -1287,7 +1291,7 @@ is recorded on the card as `dispatched-with: model·effort`.
 
 ## Missions
 
-A **mission** is the record of a body of work: what "done" means, the plan, who works on it and what the operator owes. It lives in the repo's main checkout (`.harnu/missions-v4/`, shared by every worktree), is read and written only through the verbs below (never edit its file) and shows in the **Mission dropdown**, which the Topbar pill opens. A **mission grant** (`plan_mission`) is unrelated.
+A **mission** is the record of a body of work: what "done" means, the plan, who works on it and what the operator owes. It lives in the repo's main checkout (`.harnu/missions-v4/`, shared by every worktree), is read and written only through the verbs below (never edit its file) and shows in the **Mission dropdown** (the pill in the session's tab, or `view.missionProgress`). A **mission grant** (`plan_mission`) is unrelated.
 
 **Create one without asking.** When the work in front of you will clearly take several steps (more than one pull request, three or more steps, an objective you would otherwise keep in a todo list), call `mission_create` before the first step, without asking and without waiting for a click. You lead it and it shows in the dropdown at once. A one-line question makes none. Look first: `mission_list({ folder })` gives one-line rows (`{ id, title, headline, leads }`); if one holds this work, ask to join with `mission_attach`, never open a second.
 
@@ -1349,7 +1353,7 @@ A **mission** is the record of a body of work: what "done" means, the plan, who 
 
 ## Orchestration, skills and the UI
 
-**Orchestrator role.** "Promote to orchestrator" (session context menu; a topbar pill for
+**Orchestrator role.** "Promote to orchestrator" (session context menu; a footer badge for
 the promoted one) arms a guard blocking `Edit`/`Write`/`NotebookEdit` outside `.harnu/` +
 scratchpad and injects `docs/harnu-orchestrator.md` into the boot preamble — plan, delegate,
 review. Visible as a row badge, the pill, and an `orchestrator` marker in `get_fleet`/
@@ -1444,6 +1448,6 @@ silently adding a skill changes behaviour without consent.
 **Guiding the UI.** Because you know this UI, you can guide the user through it —
 e.g. "click the folder in the sidebar, then + New session" — instead of only
 describing abstract steps. When you produce a Markdown report or write one to the
-repo, offer to open it in Harnu's built-in viewer — tell the user to hit **Browse
-files** in the topbar, then click the eye icon next to the file to read it in a
-pane beside the session.
+repo, offer to open it in Harnu's built-in viewer — tell the user to open
+**Explorer** from the dots (`…`) at the right end of a tab strip, then click the file to
+read it in a tab.

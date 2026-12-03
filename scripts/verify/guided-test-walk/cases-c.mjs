@@ -138,7 +138,7 @@ export const casesC = [
       await ctx.operate(live, 'start')
       await ctx.operate(live, 'done')
 
-      // the entry points: the walk pane's header icon, the folder menu and the Topbar
+      // the entry points: the walk pane's header icon, the folder menu and the dots menu of a tab strip
       await ctx.reset()
       await ctx.cdp.eval(
         `${ctx.S('helpers')}.addWalkHelper(${JSON.stringify(ctx.repo)}, ${JSON.stringify(live.walkId)}, ${JSON.stringify(live.runId)})`
@@ -162,13 +162,15 @@ export const casesC = [
       )
       a.ok(true, 'the folder menu item opens the library')
       await ctx.reset()
-      await ctx.clickIn('[data-test="topbar-walks"]')
+      // Tabs shell S-10: the Topbar's Walks button lives in the dots menu of a tab strip.
+      await ctx.clickIn('[data-strip-menu-trigger="views"]')
+      await ctx.clickIn('[data-strip-menu="views"] [data-menu-item="walks"]')
       await ctx.cdp.waitFor(
         `!!document.querySelector('[data-dsqa="library"]')`,
         10_000,
-        'the library from the Topbar'
+        'the library from the dots menu of a tab strip'
       )
-      a.ok(true, 'the Topbar item opens the library')
+      a.ok(true, 'the dots menu item opens the library')
 
       // what the rows say
       await sleep(500)
@@ -597,7 +599,7 @@ export const casesC = [
       'expect-wrong-scope': 'expect the step request to name the scope "milestone"'
     },
     /**
-     * The Mission dropdown, opened from the Topbar pill of the mission's leader. A sign-off step (only an operator
+     * The Mission dropdown, opened from the mission pill of the mission's leader. A sign-off step (only an operator
      * criterion) reads "waiting for review", so the operator owes it a check by hand: Test it is drawn on the step,
      * on its milestone and, once the criterion is ticked, on the whole mission. Each click sends one request to the
      * leader (the stub `claude` receives it and, as a session would, opens a walk of that source); the walk's pane
@@ -641,7 +643,7 @@ export const casesC = [
         'a sign-off step reads waiting for review'
       )
 
-      // ---- the leader is the selected session, and the dropdown is opened from the Topbar pill
+      // ---- the leader is the selected session, and the dropdown is opened from the mission pill
       await R(`${ctx.S('sessions')}.select(${JSON.stringify(leader)})`)
       await sleep(1500)
       await R(

@@ -114,12 +114,12 @@ type MenuEntry = MenuItem | MenuToggle | MenuSeparator
 // ---------------------------------------------------------------------------
 
 function onRename(sessionId: string): void {
-  // The inline-edit surface is the Topbar title, which always reflects the
-  // SELECTED session — so select the target first (if needed), then focus it
-  // for editing on the next tick, once the Topbar has rendered the new title.
-  // Mirrors the `session.rename` shortcut (App.vue), which edits the
-  // already-selected session. Folder terminals render a read-only title, so
-  // the Topbar simply won't enter edit mode for them.
+  // The inline-edit surface is the title of the session's tab (tabs shell S-10),
+  // which the strip edits for the SELECTED session — so select the target first
+  // (if needed; that opens or focuses its tab), then ask for the edit on the
+  // next tick, once the strip has drawn the tab. Mirrors the `session.rename`
+  // shortcut (App.vue), which edits the already-selected session. Folder
+  // terminals keep a read-only title, so their tab never enters edit mode.
   if (sessions.selectedSession?.sessionId === sessionId) {
     ui.triggerRenameFocus()
     return

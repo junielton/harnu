@@ -7,7 +7,7 @@
  * dropdown: it is tree-shaken out of the built renderer, and no pill, store or menu opens it. So this route
  * brings its own page. It serves a tiny harness through Vite (the renderer's own plugins, aliases and
  * `main.css`, so every token and utility is the product's), mounts the real `MissionDropdown` with the real
- * Pinia stores and the real i18n, and puts a stand-in for the Topbar band and its pill above it so the layer
+ * Pinia stores and the real i18n, and puts a stand-in for a tab strip and its pill above it so the layer
  * anchors the way it will in the app. `window.api` is a no-op proxy: the dropdown reads the sample mission
  * through `stores/missions.ts` (`showSample`), which calls nothing.
  *
@@ -206,9 +206,9 @@ export const MISSION_DROPDOWN_ENTRY_STATES = [
 const ALL_STATES = [...MISSION_DROPDOWN_STATES, ...MISSION_DROPDOWN_ENTRY_STATES]
 
 /**
- * The page the harness serves. The Topbar band is a stand-in (42px, the pill at the left of its centre) so the
- * dropdown has the same anchor it will have in the app: it carries the `data-dsqa="topbar-pill--<tone>"` the
- * dropdown reads. Only the stand-in uses inline styles; the dropdown itself is the product's component.
+ * The page the harness serves. A tab strip is a stand-in (30px, tabs shell S-10) so the dropdown has the same anchor
+ * it has in the app: the focused session's tab (`data-tab`, `data-session-id`) holding the mission pill
+ * (`data-mission-pill`). Only the stand-in uses inline styles; the dropdown itself is the product's component.
  */
 function harnessModule() {
   return `
@@ -244,15 +244,22 @@ const app = createApp({
   render: () =>
     h('div', { style: 'min-height:100vh;background:var(--color-bg);color:var(--color-text)' }, [
       h('div', {
-        style: 'height:42px;border-bottom:1px solid var(--color-border);background:var(--color-sidebar);display:flex;align-items:center;padding:0 12px 0 260px'
+        style: 'height:30px;border-bottom:1px solid var(--color-border);background:var(--color-sidebar);display:flex;align-items:stretch;padding:0 0 0 260px'
       }, [
-        h('button', {
-          type: 'button',
-          'data-dsqa': 'topbar-pill--accent',
-          'data-test': 'harness-pill',
-          style: 'height:18px;padding:1px 7px;font-size:10.5px;border:1px solid var(--color-accent-line);border-radius:var(--radius-sm);background:var(--color-accent-soft);color:var(--color-accent);cursor:pointer',
-          onClick: () => useUiStore().togglePopover('missionProgress')
-        }, '4/21 · 3 for you')
+        h('div', {
+          'data-tab': '',
+          'data-session-id': useSessionsStore().selectedId ?? undefined,
+          style: 'width:240px;display:flex;align-items:center;gap:6px;padding:0 5px 0 10px;background:var(--color-bg);border-right:1px solid var(--color-border);font-size:12px'
+        }, [
+          h('span', { style: 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' }, 'Leader'),
+          h('button', {
+            type: 'button',
+            'data-mission-pill': '',
+            'data-test': 'harness-pill',
+            style: 'height:18px;padding:1px 7px;font-size:10.5px;border:1px solid var(--color-accent-line);border-radius:var(--radius-sm);background:var(--color-accent-soft);color:var(--color-accent);cursor:pointer',
+            onClick: () => useUiStore().togglePopover('missionProgress')
+          }, '4/21 · 3 for you')
+        ])
       ]),
       h(MissionDropdown)
     ])

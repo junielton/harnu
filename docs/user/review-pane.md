@@ -31,9 +31,9 @@ a card — the pane works whether or not a board card is bound to the work.
 - **`Cmd+Shift+D`** (`Ctrl+Shift+D` on Linux/Windows), while a folder or a
   session in that folder is selected. Reviews that folder's current branch
   against the repo's default branch.
-- **The ✓ button in the topbar**, beside Roadmap board and PR Stack. Same
-  folder, same branch. A second click brings the Review tab forward, and the
-  button lights up while that tab is the one you are looking at.
+- **Review this branch** in the dots (`…`) menu at the right end of a tab
+  strip, beside Roadmap board and PR stack. Same folder, same branch. Choosing
+  it again brings the Review tab forward.
 - **`Review branch` on a PR Stack card.** This one reviews **that PR's**
   branch, not whatever folder is active — which is the point, since a PR node is
   where "it says it's done, is it?" actually gets asked. Expand a card to find
@@ -622,7 +622,7 @@ Named here so you know they are missing rather than broken:
 - **A ready-made way in for a PR that is not in the PR Stack canvas.** Foreign
   PRs are reviewed through a PR Stack card today; there is no "paste a PR URL"
   entry point.
-- **A menu entry.** The topbar button, the PR Stack card and `Cmd+Shift+D` are
+- **A menu entry.** The strip's dots menu, the PR Stack card and `Cmd+Shift+D` are
   the ways in. The board's Review column and the session/folder menus do not
   offer it yet, so a card sitting in Review is still opened by going to its
   folder first.

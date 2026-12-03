@@ -11,6 +11,7 @@ import { useHelpersStore } from '../src/renderer/src/stores/helpers'
 import { useSessionsStore } from '../src/renderer/src/stores/sessions'
 import ActivityBell from '../src/renderer/src/components/ActivityBell.vue'
 import MissionPill from '../src/renderer/src/components/MissionPill.vue'
+import { installMissionAnchor } from '../src/renderer/src/lib/mission-anchor'
 import StatusFooter from '../src/renderer/src/components/StatusFooter.vue'
 import ClaudeStatusPanel from '../src/renderer/src/components/ClaudeStatusPanel.vue'
 import UsagePanel from '../src/renderer/src/components/UsagePanel.vue'
@@ -69,6 +70,8 @@ const esc = async (): Promise<void> => {
 }
 
 let wrapper: VueWrapper | null = null
+/** The mission dropdown's anchor watcher a test installed (tabs shell S-10). */
+let stopAnchor: (() => void) | null = null
 
 beforeEach(() => {
   i18n.global.locale.value = 'en'
@@ -83,6 +86,8 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  stopAnchor?.()
+  stopAnchor = null
   wrapper?.unmount()
   wrapper = null
   document.body.innerHTML = ''
@@ -260,6 +265,8 @@ describe('AC-54 — MissionPill', () => {
       { path: '/repo', sessions: [{ sessionId: SID, projectPath: '/repo' }] }
     ] as never
     sessions.select(SID)
+    // Tabs shell S-10: the anchor is the focused session's tab (`App.vue` installs it), not the pill.
+    stopAnchor = installMissionAnchor()
     wrapper = mount(MissionPill, {
       attachTo: document.body,
       props: { sessionId: SID },
@@ -295,25 +302,32 @@ describe('AC-54 — MissionPill', () => {
     expect(ui.anyPopoverOpen).toBe(false)
   })
 
-  it('is the anchor even when the session owns no mission (the quiet pill opens the empty state)', async () => {
+  it('draws nothing for a session in no mission, and the dropdown still has its anchor (it opens the empty state)', async () => {
     stubApi()
+    const sessions = useSessionsStore()
+    sessions.folders = [
+      { path: '/repo', sessions: [{ sessionId: 'lone', projectPath: '/repo' }] }
+    ] as never
+    sessions.select('lone')
+    stopAnchor = installMissionAnchor()
     wrapper = mount(MissionPill, {
       attachTo: document.body,
-      props: { sessionId: 'no-such-session' },
+      props: { sessionId: 'lone' },
       global: { plugins: [i18n] }
     })
     await flushPromises()
+    expect(wrapper.find('button').exists()).toBe(false)
     const ui = useUiStore()
     expect(ui.popoverAnchors.missionProgress).toBe(true)
     expect(ui.openPopover('missionProgress')).toBe(true)
   })
 
-  it('drops its anchor and closes the dropdown when it leaves the page', async () => {
-    const w = await mountPill()
+  it('drops its anchor and closes the dropdown when no session is focused', async () => {
+    await mountPill()
     const ui = useUiStore()
     ui.openPopover('missionProgress')
-    w.unmount()
-    wrapper = null
+    useSessionsStore().clearSelection()
+    await flushPromises()
     expect(ui.popoverAnchors.missionProgress).toBe(false)
     expect(ui.popovers.missionProgress).toBe(false)
   })
@@ -455,7 +469,10 @@ describe('AC-37 — each binding runs its button’s function', () => {
       const reg = registration(id)
       expect(reg).toContain(`ui.togglePopover('${popover}')`)
       expect(reg).toContain(`ui.popoverAnchors.${popover}`)
-      expect(read(`src/renderer/src/${file}`)).toContain(`@click="ui.togglePopover('${popover}')"`)
+      // A click modifier (`.stop`: the mission pill sits inside a tab) still runs the same call.
+      expect(read(`src/renderer/src/${file}`)).toMatch(
+        new RegExp(`@click(\\.stop)?="ui\\.togglePopover\\('${popover}'\\)"`)
+      )
     })
   }
 })

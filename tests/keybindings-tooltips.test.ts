@@ -12,7 +12,7 @@ import { useSessionsStore } from '../src/renderer/src/stores/sessions'
 import { useUiStore } from '../src/renderer/src/stores/ui'
 import TakeoverShell from '../src/renderer/src/components/TakeoverShell.vue'
 import HeapGauge from '../src/renderer/src/components/HeapGauge.vue'
-import Topbar from '../src/renderer/src/components/Topbar.vue'
+import Sidebar from '../src/renderer/src/components/Sidebar.vue'
 import SessionMenu from '../src/renderer/src/components/SessionMenu.vue'
 import FolderMenu from '../src/renderer/src/components/FolderMenu.vue'
 
@@ -89,23 +89,13 @@ describe('keybindings.withChord', () => {
 
 /** Every §9.2 row: the file and the ids its buttons' titles must carry. */
 const TOOLTIP_SITES: Record<string, string[]> = {
-  'Topbar.vue': [
-    'view.toggleSidebar',
-    'session.newInFolder',
-    'view.roadmap',
-    'view.prStack',
-    'view.review',
-    'folder.openInFileManager',
-    'folder.openInEditor',
-    'folder.openGithubPulls',
-    'folder.browseFiles',
-    'notes.openToday',
-    'notes.open',
-    'folder.newTerminal'
-  ],
+  // Tabs shell S-10: the Topbar is gone. Its buttons moved: the strip menus show their rows' chords as hints
+  // (`lib/strip-menus.ts`), the sidebar toggle is in the sidebar toolbar, the corner strip and the window strip.
+  'TabWindowStrip.vue': ['view.toggleSidebar'],
   'MissionPill.vue': ['view.missionProgress'],
   'ActivityBell.vue': ['view.activity'],
   'Sidebar.vue': [
+    'view.toggleSidebar',
     'sidebar.rescan',
     'sidebar.toggleCollapseAll',
     'sidebar.hiddenFolders',
@@ -116,7 +106,7 @@ const TOOLTIP_SITES: Record<string, string[]> = {
   'HeapGauge.vue': ['view.systemMonitor'],
   'TakeoverShell.vue': ['view.closeTakeover'],
   // Tabs shell S-6: a pane's close is its tab's close; maximize is the group's (a double click on the strip).
-  'TabStrip.vue': ['pane.close', 'session.close']
+  'TabStrip.vue': ['pane.close', 'session.close', 'view.toggleSidebar']
 }
 
 /** The argument text of every `withChord(…)` call in `src`, parens balanced. */
@@ -187,9 +177,9 @@ describe('AC-43 — mounted tooltips', () => {
     expect(btn.attributes('title')).toBe(`${plain} (Ctrl+Alt+M)`)
   })
 
-  it('Topbar sidebar toggle: "Hide sidebar (Ctrl+B)"', async () => {
+  it('Sidebar toolbar hide button: "Hide sidebar (Ctrl+B)"', async () => {
     useLayoutStore()
-    wrapper = mount(Topbar, { global: { plugins: [i18n] } })
+    wrapper = mount(Sidebar, { global: { plugins: [i18n] } })
     await flushPromises()
     const plain = i18n.global.t('sidebar.hide')
     const btn = wrapper.get(`button[aria-label="${plain}"]`)

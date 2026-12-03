@@ -145,7 +145,7 @@ export interface HelperPaneReviewCompanion {
  * `HelperPane` (`type: 'markdown'` guarantees `filePath` is present). Non-PTY:
  * it never enters `liveHelpers`, is reproducible from `filePath`, and persists
  * like an editor tab. `MarkdownPane.vue` renders it; the MCP `open_file` verb
- * (S4) and the manual Topbar open both land here via {@link addMarkdownHelper}.
+ * (S4) and the manual opens (the Explorer, the notes) both land here via {@link addMarkdownHelper}.
  */
 export type HelperPaneMarkdown = HelperPane & { type: 'markdown'; filePath: string }
 
@@ -165,7 +165,7 @@ export type HelperPaneMemory = HelperPane & { type: 'memory'; folder: string }
  * Non-PTY like {@link HelperPaneMarkdown}: it never enters `liveHelpers`, is
  * reproducible from `root` (the project root its lazy, gitignore-aware tree is
  * confined to), and persists + reopens on boot. `ExplorerPane.vue` renders it;
- * the Topbar "Browse files" button opens it via {@link addExplorerHelper}.
+ * Explorer and File… in the strip menus open it via {@link addExplorerHelper}.
  */
 export type HelperPaneExplorer = HelperPane & { type: 'explorer'; root: string }
 
@@ -293,7 +293,7 @@ interface InMemoryWorktreeState {
  * Pane types an older build wrote to `helpers.json` that no build draws any more. Hydration drops them: a saved
  * file that holds one loads without it (no error, no blank cell, no warning), and the next write leaves it out.
  * Only the renderer filters; the main-side read of `helpers.json` stays untyped. `mission` is the Mission pane,
- * replaced by the dropdown the Topbar pill opens.
+ * replaced by the Mission dropdown.
  */
 export const RETIRED_PANE_TYPES: readonly string[] = ['mission']
 
@@ -444,8 +444,8 @@ export const useHelpersStore = defineStore('helpers', () => {
 
   /**
    * Id of the explorer pane whose search field should take focus, or `null`.
-   * Set by {@link addExplorerHelper} — the only two entry points are the Topbar
-   * "Browse files" button and the Folder View's, both deliberate operator
+   * Set by {@link addExplorerHelper} — the entry points are Explorer and File… in
+   * the strip menus and the Folder View's button, all deliberate operator
    * gestures, so focusing the finder is what they actually meant. Transient by
    * construction: it lives outside the pane shape, so a boot restore never
    * carries it and never steals focus from the terminal. `ExplorerPane` clears
@@ -509,7 +509,7 @@ export const useHelpersStore = defineStore('helpers', () => {
    * Open (or reuse) the Explorer pane for `projectRoot` and ask it to reveal
    * `path`. Returns the pane id.
    *
-   * Unlike the Topbar's "Browse files", this must NOT focus the search field:
+   * Unlike Explorer in the strip menus, this must NOT focus the search field:
    * `addExplorerHelper` sets `explorerFocusRequest` because a button click is a
    * find-me-a-file gesture, but a reveal is a look-at-the-tree gesture and the
    * finder would cover what we just revealed. So we clear it.

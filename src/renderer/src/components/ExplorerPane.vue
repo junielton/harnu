@@ -45,6 +45,8 @@ interface Props {
   /** The shared pane union (TabPaneLayer routes only `type:'explorer'` here). */
   pane: AnyHelperPane
   worktreePath: string
+  /** Its tab is not on screen (behind another tab, a covered or hidden group): its search cannot take the keyboard. */
+  concealed?: boolean
 }
 const props = defineProps<Props>()
 const emit = defineEmits<{
@@ -130,9 +132,6 @@ async function loadRoot(): Promise<void> {
 
 onMounted(() => {
   void loadRoot().then(() => void consumeRevealRequest())
-  // Opening the pane is a "find me a file" gesture (Topbar / Folder View
-  // "Browse files"), so the finder takes focus the moment the pane appears.
-  if (helpers.explorerFocusRequest === props.pane.id) focusSearch()
 })
 
 /**
@@ -147,14 +146,19 @@ function focusSearch(): void {
   })
 }
 
-// A re-click on "Browse files" dedups to THIS already-mounted pane (one explorer
-// per root), so `onMounted` never fires again — the store's request ref is what
-// carries the second gesture through.
+// Opening the pane is a "find me a file" gesture (File… and Explorer in the strip
+// menus, the Folder View's "Browse files"), so the finder takes the keyboard. The
+// pane is the one owner of that request, and it acts on it once its tab is on
+// screen: a pane that is new, or behind another tab of its group, is shown only
+// after its tab comes to the front, and a hidden field cannot take the focus. A
+// re-click dedups to THIS mounted pane (one explorer per root), so the store's
+// request ref carries the second gesture through.
 watch(
-  () => helpers.explorerFocusRequest,
-  (id) => {
-    if (id === props.pane.id) focusSearch()
-  }
+  () => [helpers.explorerFocusRequest, props.concealed] as const,
+  ([id, concealed]) => {
+    if (id === props.pane.id && !concealed) focusSearch()
+  },
+  { immediate: true }
 )
 
 // A reveal into an ALREADY-open pane never re-mounts, so the store's request

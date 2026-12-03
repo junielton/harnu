@@ -129,29 +129,6 @@
       "tabCount": "{n} aba aberta aqui | {n} abas abertas aqui"
     }
   },
-  "topbar": {
-    "noSelection": "Nenhuma sessão selecionada",
-    "newSessionHere": "Nova sessão nesta pasta",
-    "terminal": "Terminal",
-    "split": "Dividir horizontal",
-    "browser": "Navegador",
-    "moreActions": "Mais ações",
-    "openFolder": "Abrir pasta",
-    "openInEditor": "Abrir no {editor}",
-    "editorGeneric": "editor",
-    "openInEditorFailed": "Não foi possível abrir o {editor}",
-    "openInEditorNotFound": "`{command}` não encontrado no PATH. Confira Configurações → Geral → Editor.",
-    "openInEditorVSCodeHint": "Não foi possível iniciar a CLI do VS Code (`code`). No VS Code, abra a Paleta de Comandos e execute \"Shell Command: Install 'code' command in PATH\", depois tente de novo.",
-    "openInEditorBadCommand": "O comando do editor personalizado está vazio ou malformado. Confira Configurações → Geral → Editor.",
-    "openExplorer": "Navegar arquivos",
-    "notes": "Nova nota de hoje",
-    "notesAll": "Clique direito: todas as notas…",
-    "githubPulls": "Pull requests no GitHub",
-    "roadmapBoard": "Board do roadmap",
-    "prStack": "PR Stack",
-    "review": "Revisar esta branch",
-    "walks": "Caminhadas"
-  },
   "tabs": {
     "list": "Abas deste grupo",
     "close": "Fechar aba",
@@ -171,7 +148,24 @@
       "walk": "Caminhada",
       "walks": "Caminhadas",
       "agentNew": "Aberta por um agente, ainda não vista"
-    }
+    },
+    "newMenu": {
+      "label": "Nova aba",
+      "newSession": "Nova sessão",
+      "terminal": "Terminal",
+      "browser": "Navegador",
+      "file": "Arquivo…"
+    },
+    "viewsMenu": {
+      "label": "Visões desta pasta",
+      "roadmap": "Board do roadmap",
+      "prStack": "PR stack",
+      "review": "Revisar esta branch",
+      "walks": "Caminhadas",
+      "explorer": "Explorador",
+      "todayNote": "Nota de hoje"
+    },
+    "terminal": "Terminal"
   },
   "helperStack": {
     "paneLabel": "Painel auxiliar"
@@ -400,9 +394,6 @@
     "copied": "Copiado"
   },
   "missionDropdown": {
-    "pill": {
-      "none": "Sem missão"
-    },
     "shell": {
       "label": "Missão"
     },
@@ -691,7 +682,7 @@
     },
     "close": {
       "title": "Fechar esta missão?",
-      "body": "{title} sai da Topbar e não pode ser reaberta. O arquivo da missão continua no disco como registro.",
+      "body": "{title} sai da aba da sessão e não pode ser reaberta. O arquivo da missão continua no disco como registro.",
       "how": "Como fechar",
       "confirm": "Fechar missão",
       "doneWhen": "Fechar como entregue confirma este Pronto quando: “{text}”",
@@ -808,7 +799,10 @@
     "blockAgent": "Bloquear controle do agente",
     "unblockAgent": "Desbloquear controle do agente",
     "prStack": "PR Stack",
-    "walks": "Caminhadas"
+    "walks": "Caminhadas",
+    "openFolder": "Abrir pasta",
+    "githubPulls": "Pull requests no GitHub",
+    "githubPullsNone": "O origin desta pasta não está no GitHub"
   },
   "memoryLocation": {
     "intro": "Escolha onde o Harnu guarda a memória de projeto — dentro de cada repo, ou num lugar central fora dele (uma pasta do Google Drive, um vault do Obsidian, um HD externo). Os overrides ficam só na config do Harnu, nunca nos seus repos.",
@@ -5053,7 +5047,7 @@
     },
     "end": {
       "title": "Encerrar esta missão?",
-      "body": "{title} sai da Topbar e da sidebar e não pode ser reaberta. O arquivo da missão continua no disco como registro.",
+      "body": "{title} sai da aba da sessão e da sidebar e não pode ser reaberta. O arquivo da missão continua no disco como registro.",
       "choice": "Como encerrar",
       "asDelivered": "Fechar como entregue",
       "asDeliveredHint": "O trabalho está feito.",
@@ -5872,5 +5866,13 @@
       "failed": "Não foi possível exportar a caminhada."
     },
     "rerunFailed": "Não foi possível repetir a caminhada."
+  },
+  "editorLaunch": {
+    "label": "Abrir no {editor}",
+    "generic": "editor",
+    "failed": "Não foi possível abrir o {editor}",
+    "notFound": "`{command}` não encontrado no PATH. Confira Configurações → Geral → Editor.",
+    "vscodeHint": "Não foi possível iniciar a CLI do VS Code (`code`). No VS Code, abra a Paleta de Comandos e execute \"Shell Command: Install 'code' command in PATH\", depois tente de novo.",
+    "badCommand": "O comando do editor personalizado está vazio ou malformado. Confira Configurações → Geral → Editor."
   }
 }

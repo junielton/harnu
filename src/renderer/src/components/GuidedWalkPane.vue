@@ -232,7 +232,7 @@ async function onSourceLink(): Promise<void> {
   else if (src.kind === 'mission') openMission()
 }
 
-/** The mission the walk is about shows in the dropdown under the Topbar pill (the Mission pane is gone). */
+/** The mission the walk is about shows in the dropdown under the session's tab (the Mission pane is gone). */
 function openMission(): void {
   const src = state.value?.data?.script.source
   useMissionsStore().openMissionDropdown(src?.kind === 'mission' ? src.missionId : undefined)

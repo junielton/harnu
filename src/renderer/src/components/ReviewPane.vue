@@ -446,7 +446,7 @@ function onGutterKey(e: KeyboardEvent, file: DiffFile, hi: number, ri: number): 
  * listens in window capture and keeps its Esc, and so does a drag in flight
  * (`onDragKey`). A text field keeps its Esc (the bounce and verdict boxes
  * cancel on it), and so does a pane beside Review — the companion's terminal
- * gets Esc to interrupt Claude. A footer / Topbar popover owns it too.
+ * gets Esc to interrupt Claude. A footer popover or the Mission dropdown owns it too.
  */
 function onEscCapture(e: KeyboardEvent): void {
   if (gutterKeyAction(e.key, false)?.kind !== 'clear') return

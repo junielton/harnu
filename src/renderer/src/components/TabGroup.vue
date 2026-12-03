@@ -14,7 +14,16 @@ import { useSessionsStore } from '../stores/sessions'
 import { useTabsStore } from '../stores/tabs'
 import { useUiStore } from '../stores/ui'
 import { isCloudStub } from '../lib/cloud-session'
-import { hostIdFor, sessionShownBy } from '../lib/tab-groups'
+import {
+  cornerGroupId,
+  hostIdFor,
+  sessionShownBy,
+  stripChrome,
+  topGroupIds
+} from '../lib/tab-groups'
+import { isMac, macWindowControlsInset } from '../lib/platform'
+import { useLayoutStore } from '../stores/layout'
+import { useSettingsStore } from '../stores/settings'
 import { focusHost } from '../lib/session-host'
 import { closeTabOf, focusGroupOf, focusTabOf, splitGroupOf } from '../lib/tab-sync'
 import { registerTabBody, reportShownTab } from '../lib/pane-tab-sync'
@@ -34,6 +43,8 @@ const props = defineProps<{
 const sessions = useSessionsStore()
 const tabs = useTabsStore()
 const ui = useUiStore()
+const layoutStore = useLayoutStore()
+const settings = useSettingsStore()
 const { t } = useI18n()
 
 const layout = computed(() => tabs.layoutOf(props.folder))
@@ -41,6 +52,25 @@ const group = computed(() => layout.value.groups[props.groupId])
 const active = computed(() => layout.value.activeGroupId === props.groupId)
 const hostId = computed(() => hostIdFor(props.folder, props.groupId))
 const shownId = computed(() => sessionShownBy(layout.value, props.groupId))
+
+/**
+ * The window's duties this group's strip takes (tabs shell S-10, AC-38): the top-left strip shows a hidden sidebar
+ * back and, on macOS, leaves room for the window buttons; on macOS the empty part of every top strip drags the
+ * window (Linux and Windows keep the system title bar). A maximized group is the top-left one.
+ */
+const chrome = computed(() => {
+  const root = layout.value.root
+  return stripChrome({
+    corner: props.maximized || cornerGroupId(root) === props.groupId,
+    top: props.maximized || topGroupIds(root).includes(props.groupId),
+    covered: props.covered,
+    sidebarCollapsed: layoutStore.sidebarCollapsed,
+    sidebarHiddenByExpand:
+      settings.expandHides === 'everything' && tabs.expandedGroupOf(props.folder) === props.groupId,
+    mac: isMac,
+    inset: macWindowControlsInset
+  })
+})
 const shownSession = computed(() =>
   shownId.value ? sessions.findSessionById(shownId.value) : null
 )
@@ -188,7 +218,10 @@ function onSplit(down: boolean): void {
       :tabs="layout.tabs"
       :layout="layout"
       :folder="folder"
+      :group-id="groupId"
       :active="active"
+      :chrome="chrome"
+      :covered="covered"
       @focus="(tabId) => focusTabOf(folder, tabId)"
       @show="onShow"
       @close="(tabId) => closeTabOf(folder, tabId)"

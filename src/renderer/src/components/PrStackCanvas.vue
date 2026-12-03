@@ -374,7 +374,7 @@ function openWorktree(path: string): void {
  *
  * `openReview`, not `toggleReview`: this is a card asking for a specific
  * branch, the way `openWorktree` above is — the toggle semantics belong to a
- * persistent affordance that has to close what it opened (the Topbar button).
+ * persistent affordance that has to close what it opened.
  * Tabs shell S-8: the Review opens as a tab of this canvas's own folder (`from`), beside it, showing the PR's
  * worktree; the canvas stays.
  *

@@ -2,7 +2,7 @@
 /**
  * Closing a mission from the Mission dropdown (Missions v4 S-22, AC-60; the dropdown replaced the pane in the
  * Mission dropdown work) — ONE end dialog. It offers Close as delivered and Discard, with an optional reason;
- * every open matter is a warning in words and never disables the confirm; a closed mission leaves the Topbar and
+ * every open matter is a warning in words and never disables the confirm; a closed mission leaves the session's tab and
  * takes the dropdown with it. (The v3 popover that used to open the same dialog is gone, S-37, and its tests
  * with it.)
  */
@@ -41,7 +41,7 @@ afterEach(() => {
 
 // ---------------------------------------------------------------------------------------------------
 // Missions v4 · S-22 · AC-60 — closing a mission from the Mission dropdown. It offers Close as delivered and
-// Discard, lists the open matters as warnings and never refuses; a mission that is closed leaves the Topbar.
+// Discard, lists the open matters as warnings and never refuses; a mission that is closed leaves the session's tab.
 // ---------------------------------------------------------------------------------------------------
 
 const FOLDER = '/repo'
@@ -240,21 +240,21 @@ describe('closing a mission from the dropdown (Missions v4 S-22, AC-60)', () => 
     expect(q('[data-test="mission-end-choice-discarded"]')).not.toBeNull()
   })
 
-  it('the body names the Topbar', async () => {
+  it('the body names the session’s tab (tabs shell S-10: the Topbar is gone)', async () => {
     await mountPane(paneReply())
     await pressOn('[data-test="footer-close"]')
-    // The dropdown is the only surface that opens this dialog (S-7): the mission leaves the Topbar.
+    // The dropdown is the only surface that opens this dialog (S-7): the mission's pill leaves the tab.
     const body = text('[data-test="mission-close-confirm"] p')
-    expect(body).toContain('leaves the Topbar and cannot be reopened.')
+    expect(body).toContain('leaves the session’s tab and cannot be reopened.')
     expect(body).not.toMatch(/Mission pane/)
     const close = (m: unknown): string =>
       (m as { missionPane: { close: { body: string } } }).missionPane.close.body
     expect(close(enMessages)).toBe(
-      '{title} leaves the Topbar and cannot be reopened. The mission file stays on disk as the record.'
+      '{title} leaves the session’s tab and cannot be reopened. The mission file stays on disk as the record.'
     )
-    // pt-BR says the same thing in Portuguese: it names the Topbar and no longer names a pane.
+    // pt-BR says the same thing in Portuguese: it names the tab and no longer names a pane.
     expect(close(ptMessages)).toContain('{title}')
-    expect(close(ptMessages)).toContain('Topbar')
+    expect(close(ptMessages)).not.toContain('Topbar')
     expect(close(ptMessages)).not.toMatch(/painel/i)
   })
 
@@ -329,7 +329,7 @@ describe('closing a mission from the dropdown (Missions v4 S-22, AC-60)', () => 
     expect(q('[data-test="mission-close-done-when"]')).toBeNull()
   })
 
-  it('Discard sends the reason, and the mission leaves the Topbar: the dropdown closes with the dialog', async () => {
+  it('Discard sends the reason, and the mission leaves the session’s tab: the dropdown closes with the dialog', async () => {
     await mountPane(paneReply({ warnings: ALL_WARNINGS }))
     expect(q('[data-test="mission-title"]')).not.toBeNull()
     await pressOn('[data-test="footer-close"]')

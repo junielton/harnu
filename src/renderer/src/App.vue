@@ -4,7 +4,8 @@ import { useI18n } from 'vue-i18n'
 import { ArchiveRestore } from 'lucide-vue-next'
 import Sidebar from './components/Sidebar.vue'
 import TerminalPane from './components/TerminalPane.vue'
-import Topbar from './components/Topbar.vue'
+import TabWindowStrip from './components/TabWindowStrip.vue'
+import MissionDropdown from './components/MissionDropdown.vue'
 import StatusFooter from './components/StatusFooter.vue'
 import EmptyState from './components/EmptyState.vue'
 import FolderView from './components/FolderView.vue'
@@ -24,6 +25,7 @@ import {
 import { installPaneTabSync } from './lib/pane-tab-sync'
 import { isPaneTab } from './lib/pane-tabs'
 import { installViewTabs, isViewTab } from './lib/view-tabs'
+import { installMissionAnchor } from './lib/mission-anchor'
 import Onboarding from './components/Onboarding.vue'
 import AddFolderDialog from './components/AddFolderDialog.vue'
 import SettingsDialog from './components/SettingsDialog.vue'
@@ -228,6 +230,8 @@ installTabSync()
 // Tabs shell S-6: every side pane is a tab of its folder's layout.
 installPaneTabSync()
 installViewTabs()
+// The Mission dropdown hangs from the focused session's tab (tabs shell S-10): mounted once below.
+installMissionAnchor()
 const tabsFolder = computed(() => (showOnboarding.value ? null : folderOnScreen(sessions)))
 // Expand to window is per visit (design.md §6 "Expanding a pane to the window → State"): leaving the folder ends it.
 watch(tabsFolder, (_now, before) => {
@@ -250,6 +254,11 @@ const showFolder = computed(
     tabsLayoutLoaded.value &&
     (!tabsHaveTabs.value || tabs.isFolderViewHeld(tabsFolder.value!))
 )
+/**
+ * Tabs shell S-10, G-3: the Folder View is on screen with no tab strip, so the window strip above it carries the
+ * folder's `+` and dots (a full-area view over it hides them).
+ */
+const folderStrip = computed(() => showFolder.value && !showActiveView.value && !!tabsFolder.value)
 const showEmpty = computed(
   () => !showOnboarding.value && !sessions.selectedId && !sessions.selectedFolderPath
 )
@@ -299,6 +308,14 @@ const showActiveView = computed(
  */
 const tabsForeground = computed(
   () => !!tabsFolder.value && !showActiveView.value && !showFolder.value
+)
+/** The window strip shows (no tab strip on screen, tabs shell S-10): kept in step with its `v-if` in the template. */
+const windowStrip = computed(
+  () => folderStrip.value || (!tabsForeground.value && (isMac || layout.sidebarCollapsed))
+)
+/** One of the covers over the tab groups is drawn: a full-area view, onboarding, the Folder View or the empty state. */
+const coverShown = computed(
+  () => showActiveView.value || showOnboarding.value || showFolder.value || showEmpty.value
 )
 /**
  * BUG-103 companion fix: since the groups do not unmount when a takeover/folder covers them, a focused xterm helper
@@ -645,8 +662,9 @@ useShortcuts(
       handler: () =>
         expandMode.value === 'everything' ? layout.openNeedsYou() : layout.toggleNeedsYou()
     },
-    // --- T486 §3.5: the Topbar / footer popovers. Unbound. Each runs its button's own
-    // call; a popover is enabled only while its button is rendered (it anchors there),
+    // --- T486 §3.5: the footer popovers and the Mission dropdown. Unbound. Each runs its button's own
+    // call; a popover is enabled only while its anchor is on screen (the Mission dropdown's is the focused
+    // session's tab, `lib/mission-anchor.ts`),
     // and its open flag lives in the ui store, so the popover's own Esc still closes it.
     {
       // "Open approvals": opens, never folds.
@@ -797,8 +815,8 @@ useShortcuts(
     {
       // T164 — review the active folder's branch. PRD §9 Q3 (where the "review
       // this branch" affordance lives) was answered at the screen and NOT with
-      // the row/folder menus: the pane is reached from the Topbar's per-repo
-      // takeover row and from each PR Stack card, both of which are already
+      // the row/folder menus: the pane is reached from the dots menu of every
+      // tab strip and from each PR Stack card, both of which are already
       // branch-scoped the way the pane is (PRD D2). All three call the same door.
       id: 'view.review',
       scope: 'global',
@@ -809,11 +827,11 @@ useShortcuts(
         if (folder) ui.toggleReview(folder)
       }
     },
-    // The Topbar's per-folder actions (roadmap board, PR Stack, open folder,
-    // VS Code, GitHub pulls, Browse files, terminal). They ship with no default
-    // chord — `kb()` is `undefined` until the user binds one — and run the same
-    // `useFolderActions` code as the Topbar buttons. Each no-ops with no active
-    // folder.
+    // The per-folder actions (roadmap board, PR Stack, open folder, editor,
+    // GitHub pulls, Explorer, terminal). They ship with no default chord —
+    // `kb()` is `undefined` until the user binds one — and run the same
+    // `useFolderActions` code as the strip menus and the folder menu. Each
+    // no-ops with no active folder.
     {
       id: 'view.roadmap',
       scope: 'global',
@@ -882,15 +900,14 @@ useShortcuts(
       handler: () => ui.openSettings(tab)
     })),
     {
-      // Toggles the Usage Dashboard takeover — same gesture as the Topbar's
-      // per-repo views. No default chord.
+      // Toggles the Usage Dashboard takeover. No default chord.
       id: 'view.usageDashboard',
       scope: 'global',
       keys: kb('view.usageDashboard'),
       handler: () => ui.toggleUsageDashboard()
     },
     // T486 §3.6 — Esc closes the open takeover exactly like its X (§6.1). Off
-    // while a footer / Topbar popover is open (its own Esc closes it first), and
+    // while a footer popover or the Mission dropdown is open (its own Esc closes it first), and
     // a press made in a text field is left to the field. Dialogs, palettes,
     // menus and the takeovers' own state take Esc before it in capture.
     {
@@ -940,7 +957,8 @@ useShortcuts(
       // Defensive double-bind: the OS menu owns Cmd+R (and reroutes Electron's
       // default reload to F5), but we also bind it in the renderer in case a
       // webview-controlled element swallows the menu accelerator. The store
-      // flips `requestRenameFocus`, the Topbar watches and focuses the title.
+      // flips `requestRenameFocus`; the strip that holds the focused session's
+      // tab makes its title editable (tabs shell S-10).
       keys: kb('session.rename'),
       enabled: () => !!sessions.selectedId,
       handler: () => ui.triggerRenameFocus()
@@ -953,7 +971,7 @@ useShortcuts(
       // keystroke falls through to xterm.js, which sends `\u0017` (Ctrl+W)
       // to the PTY. Programs like `nano` listen for that to delete the word
       // before the cursor — overriding it at the app level would break
-      // muscle memory inside the terminal. When the sidebar or topbar own
+      // muscle memory inside the terminal. When the sidebar or a tab strip owns
       // focus, this binding does fire and the selection is cleared.
       // browser-tabs S-4: while a browser pane's header or address bar has the focus, the chord is the pane's
       // close-tab (macOS routes ⌘W here through the menu before the pane's own key handler sees it).
@@ -1298,7 +1316,7 @@ useShortcuts(
       scope: 'global',
       keys: kb('sidebar.cursor.activate'),
       // Only fire when the cursor is on a row. A key press from a text-entry
-      // surface is left alone (T22 — the Topbar inline-rename contenteditable
+      // surface is left alone (T22 — the tab title's inline-rename contenteditable
       // pushes no scope, so scope gating alone wouldn't catch it). The store
       // also no-ops on a null cursor.
       enabled: () => sessions.keyboardCursor !== null,
@@ -1692,7 +1710,8 @@ onUnmounted(() => {
         `v-if`) keeps the sidebar mounted so its scroll position / filter / zone
         expand-state survive a collapse round-trip. The resize divider is
         `v-if`'d out while collapsed (no width to drag). Reopen affordance: the
-        panel-toggle button in the Topbar (always visible) + ⌘B / Ctrl+B.
+        show-sidebar button at the start of the top-left tab strip (or the window strip when no strip is
+        on screen) + ⌘B / Ctrl+B. The sidebar toolbar hides it.
       -->
       <Sidebar data-lm :class="{ 'lm-collapse-w': sidebarHidden }" :inert="sidebarHidden" />
       <div
@@ -1710,7 +1729,6 @@ onUnmounted(() => {
         <div class="h-full w-px bg-border-2 transition-colors group-hover:bg-accent-line" />
       </div>
       <main class="flex min-w-0 flex-1 flex-col" data-main>
-        <Topbar />
         <div class="relative flex min-h-0 flex-1">
           <!--
             Main-content view. Wrapped in a sizing div (rather than each view
@@ -1758,17 +1776,30 @@ onUnmounted(() => {
                 :covered="!tabsForeground || !!sessions.shelvedRestoringLabel"
               />
             </div>
-            <div v-if="showActiveView" class="absolute inset-0 bg-bg">
-              <TakeoverHost />
-            </div>
-            <div v-else-if="showOnboarding" class="absolute inset-0 bg-bg">
-              <Onboarding />
-            </div>
-            <div v-else-if="showFolder" class="absolute inset-0 bg-bg">
-              <FolderView />
-            </div>
-            <div v-else-if="showEmpty" class="absolute inset-0 bg-bg">
-              <EmptyState />
+            <!--
+              The covers. With no tab strip on screen, the window strip on top keeps the window's duties (tabs shell
+              S-10, AC-38), and above the Folder View it carries the folder's + and dots menus (G-3). It lives here,
+              over the groups' host, never in its flow: the covered terminals keep their size when it comes and goes.
+            -->
+            <div v-if="windowStrip || coverShown" class="absolute inset-0 flex flex-col">
+              <TabWindowStrip
+                v-if="folderStrip || (!tabsForeground && (isMac || layout.sidebarCollapsed))"
+                :folder="folderStrip ? (tabsFolder ?? undefined) : undefined"
+              />
+              <div class="relative min-h-0 flex-1">
+                <div v-if="showActiveView" class="absolute inset-0 bg-bg">
+                  <TakeoverHost />
+                </div>
+                <div v-else-if="showOnboarding" class="absolute inset-0 bg-bg">
+                  <Onboarding />
+                </div>
+                <div v-else-if="showFolder" class="absolute inset-0 bg-bg">
+                  <FolderView />
+                </div>
+                <div v-else-if="showEmpty" class="absolute inset-0 bg-bg">
+                  <EmptyState />
+                </div>
+              </div>
             </div>
             <!-- U2.3b: a session of a shelved worktree was clicked; its folder is being restored.
                  Nothing starts in the missing folder, so the pane says what it waits for
@@ -1831,6 +1862,7 @@ onUnmounted(() => {
       <MemoryLocationDialog />
       <CommandPalette />
       <McpConfirmOverlay />
+      <MissionDropdown />
       <ToastStack />
       <TooltipLayer />
     </Teleport>

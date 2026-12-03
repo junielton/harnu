@@ -1,12 +1,14 @@
 <script setup lang="ts">
 /**
  * The tab strip of one group (tabs shell S-5, design.md §6 "Tab strip", mockup part `tab-strip`). Tabs on the left,
- * the split button at the right end. The close button keeps its 16px at rest and only fades in, so nothing in the
- * strip moves under the pointer. Past the minimum tab width the tab list scrolls and keeps the active tab in view;
- * the split button sits outside the scrolling list and never moves. A double click on the empty part of the strip
- * maximizes the group.
+ * then `+` (new things), the empty part, the split button and the dots (the folder's views) at the right end (S-10).
+ * The close button keeps its 16px at rest and only fades in, so nothing in the strip moves under the pointer. Past the
+ * minimum tab width the tab list scrolls and keeps the active tab in view; `+`, split and the dots sit outside the
+ * scrolling list and never move. A double click on the empty part of the strip maximizes the group; on a session
+ * tab's title it renames the session. The corner strip shows a hidden sidebar back and, on macOS, clears the window
+ * buttons; the empty part of a top strip drags the window there.
  */
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   Check,
@@ -26,9 +28,20 @@ import {
   SquareSplitHorizontal,
   Terminal,
   X,
+  Plus,
+  Ellipsis,
+  PanelLeftOpen,
   type LucideIcon
 } from 'lucide-vue-next'
 import AgentConnectionChip from './AgentConnectionChip.vue'
+import MissionPill from './MissionPill.vue'
+import TabStripMenu from './TabStripMenu.vue'
+import { useStripMenus } from '../composables/useStripMenus'
+import { useMissionsStore } from '../stores/missions'
+import { useUiStore } from '../stores/ui'
+import { useLayoutStore } from '../stores/layout'
+import type { StripMenuItemId } from '../lib/strip-menus'
+import { STRIP_MENU_ICONS } from '../lib/strip-menu-icons'
 import { useBrowserStore } from '../stores/browser'
 import { useHelpersStore, isAgentTerminalPane } from '../stores/helpers'
 import { headerTitle } from '../lib/browser-pane'
@@ -52,6 +65,15 @@ const props = defineProps<{
   folder?: string
   /** This group is the active one: its active tab carries the accent bar. */
   active: boolean
+  /** The group's id in its folder's layout (the menus act on it); left out, `group.id`. */
+  groupId?: string
+  /**
+   * The window's duties this strip takes (tabs shell S-10, AC-38): `room` px left clear for the macOS window buttons,
+   * the button that shows a hidden sidebar, and a drag area in the empty part. Left out, none.
+   */
+  chrome?: { room: number; showSidebar: boolean; drag: boolean }
+  /** The group is covered (a takeover, a maximized neighbour): its open menus close. */
+  covered?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -83,6 +105,10 @@ interface TabView {
   chip: { origin?: 'agent'; ownerSessionId: string | null; exited: boolean } | null
   /** Opened by an agent and not shown yet. */
   unseen: boolean
+  /** A session tab whose title renames the session on a double click. */
+  renamable: boolean
+  /** The focused session's active tab, in a mission: it carries the mission pill. */
+  mission: boolean
 }
 
 const GLYPHS: Record<PaneGlyph, LucideIcon> = {
@@ -102,6 +128,10 @@ const GLYPHS: Record<PaneGlyph, LucideIcon> = {
 
 const browser = useBrowserStore()
 const keybindings = useKeybindingsStore()
+const missions = useMissionsStore()
+const ui = useUiStore()
+const layoutStore = useLayoutStore()
+const stripMenus = useStripMenus()
 
 /** The close button's tooltip, with the shortcut that does the same: a pane's own close, or a session tab's. */
 function closeTitle(tab: TabView): string {
@@ -145,7 +175,9 @@ function paneView(id: string, tab: Tab, on: boolean): TabView {
     glyph: glyph ? GLYPHS[glyph] : null,
     kind: tab.kind,
     chip,
-    unseen: unseenAgentTabs.value.has(id)
+    unseen: unseenAgentTabs.value.has(id),
+    renamable: false,
+    mission: false
   }
 }
 
@@ -163,19 +195,41 @@ const views = computed<TabView[]>(() =>
     const s = sessionId ? sessions.findSessionById(sessionId) : null
     const on = props.group.activeTabId === id
     if (tab && (isPaneTab(tab) || isViewTab(tab))) return paneView(id, tab, on)
-    const base = { tooltip: '', glyph: null, kind: 'session', chip: null, unseen: false }
+    const base = {
+      tooltip: '',
+      glyph: null,
+      kind: 'session',
+      chip: null,
+      unseen: false,
+      renamable: false,
+      mission: false
+    }
     if (!s) {
       const title = t('tabs.missing')
       return { ...base, id, sessionId, title, tooltip: title, terminal: false, dot: null, on }
     }
     if (s.isShellTerminal) {
       const n = terminalIndex(s)
-      const title = n >= 0 ? t('sidebar.terminalLabel', { n: n + 1 }) : t('topbar.terminal')
+      const title = n >= 0 ? t('sidebar.terminalLabel', { n: n + 1 }) : t('tabs.terminal')
       return { ...base, id, sessionId, title, tooltip: title, terminal: true, dot: null, on }
     }
     const dot = rowGlyph(s, sessions)
     const title = sessionTitle(s, sessions.allSessions, t) || t('session.unnamed')
-    return { ...base, id, sessionId, title, tooltip: title, terminal: false, dot, on }
+    // The mission store follows the focused session: its active tab carries the pill (spec "Mission pill").
+    const mission =
+      on && s.sessionId === sessions.selectedId && !!missions.v4MissionForSession(s.sessionId)
+    return {
+      ...base,
+      id,
+      sessionId,
+      title,
+      tooltip: title,
+      terminal: false,
+      dot,
+      on,
+      renamable: true,
+      mission
+    }
   })
 )
 
@@ -199,11 +253,38 @@ function revealActive(): void {
   else if (right > list.scrollLeft + list.clientWidth) list.scrollLeft = right - list.clientWidth
 }
 
+/*
+ * When the active tab is brought into view (tabs shell S-10): when it becomes active, when the group gets narrower and
+ * after a reload (the list's first real width). Nothing else moves the list, so a scroll the operator did by hand stays:
+ * a tab opened behind the active one, or a group that gets wider, leaves it where it is.
+ */
 watch(
-  () => [props.group.activeTabId, props.group.tabOrder.length] as const,
+  () => props.group.activeTabId,
   () => void nextTick(revealActive),
   { immediate: true }
 )
+
+/** The list's width the last time it had one; 0 until it is first laid out. */
+let listWidth = 0
+let listObserver: ResizeObserver | null = null
+onMounted(() => {
+  const list = listEl.value
+  if (!list || typeof ResizeObserver === 'undefined') return
+  listWidth = list.clientWidth
+  listObserver = new ResizeObserver(() => {
+    const now = list.clientWidth
+    // A hidden strip (width 0) keeps the width it had, so coming back shown moves nothing.
+    if (now === 0) return
+    const reveal = now < listWidth || listWidth === 0
+    listWidth = now
+    if (reveal) revealActive()
+  })
+  listObserver.observe(list)
+})
+onBeforeUnmount(() => {
+  listObserver?.disconnect()
+  listObserver = null
+})
 
 /** Set by an arrow key: the tab it shows takes the keyboard focus once the strip draws it active. */
 const focusOnShow = ref<string | null>(null)
@@ -301,6 +382,93 @@ function onDblClick(ev: MouseEvent): void {
 }
 
 const splitTitle = computed(() => t('tabs.split'))
+
+/* ---- The menus (S-10) ------------------------------------------------------------------------------------------ */
+
+const MENU_ICONS = STRIP_MENU_ICONS
+
+/** A row of `+` or the dots: it acts on this strip's group, also when another group is the active one. */
+function onMenuSelect(id: StripMenuItemId, shift: boolean): void {
+  if (!props.folder) return
+  stripMenus.run(props.folder, props.groupId ?? props.group.id, id, { shift })
+}
+
+/* ---- Rename (S-10, spec "Rename the session") -------------------------------------------------------------------- */
+
+/** The tab whose title is being edited. Only one at a time. */
+const editingId = ref<string | null>(null)
+/** The title the edit started from: Esc puts it back, an unchanged title is not written. */
+let editingFrom = ''
+
+function titleEditor(): HTMLElement | null {
+  return (
+    listEl.value?.querySelector<HTMLElement>('[data-tab-title][contenteditable="true"]') ?? null
+  )
+}
+
+/** Make the title of `tab` editable, with the keyboard in it and its text selected. */
+function startRename(tab: TabView): void {
+  if (!tab.renamable) return
+  editingId.value = tab.id
+  editingFrom = tab.title
+  void nextTick(() => {
+    const el = titleEditor()
+    if (!el) return
+    el.textContent = tab.title
+    el.focus({ preventScroll: true })
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    const sel = window.getSelection()
+    sel?.removeAllRanges()
+    sel?.addRange(range)
+  })
+}
+
+/** End the edit: a changed, non-empty title becomes the session's name (local only, as the rename always was). */
+function endRename(commit: boolean): void {
+  const id = editingId.value
+  if (!id) return
+  const text = titleEditor()?.textContent?.trim() ?? ''
+  editingId.value = null
+  if (!commit || !text || text === editingFrom) return
+  const sessionId = props.tabs[id]?.target
+  const s = sessionId ? sessions.findSessionById(sessionId) : null
+  if (s && !s.isShellTerminal) s.summary = text
+}
+
+function onTitleKey(ev: KeyboardEvent): void {
+  // Every key typed into the title is the title's own: none reaches the strip or the app's shortcuts.
+  ev.stopPropagation()
+  if (ev.key === 'Enter') {
+    ev.preventDefault()
+    endRename(true)
+  } else if (ev.key === 'Escape') {
+    ev.preventDefault()
+    endRename(false)
+  }
+}
+
+/**
+ * `session.rename` and the sidebar row's Rename flip `ui.requestRenameFocus`: the strip that holds the focused
+ * session's tab edits its title. `flush: 'post'`: a palette that closes in the same tick restores its focus first.
+ */
+watch(
+  () => ui.requestRenameFocus,
+  (asked) => {
+    if (!asked) return
+    const tab = views.value.find((v) => v.renamable && v.sessionId === sessions.selectedId)
+    if (!tab) return
+    ui.requestRenameFocus = false
+    startRename(tab)
+  },
+  { flush: 'post', immediate: true }
+)
+
+/* ---- The window's duties (S-10, AC-38) ------------------------------------------------------------------------- */
+
+const showSidebarTitle = computed(() =>
+  keybindings.withChord(t('sidebar.show'), 'view.toggleSidebar')
+)
 </script>
 
 <template>
@@ -310,6 +478,25 @@ const splitTitle = computed(() => t('tabs.split'))
     @dblclick="onDblClick"
     @keydown="keepOwnKeys"
   >
+    <!-- macOS: the window buttons sit over this corner while the sidebar is hidden; the room drags the window. -->
+    <span
+      v-if="chrome && chrome.room > 0"
+      class="app-drag shrink-0 self-stretch"
+      :style="{ width: `${chrome.room}px` }"
+      aria-hidden="true"
+      data-strip-window-room
+    />
+    <button
+      v-if="chrome?.showSidebar"
+      type="button"
+      class="mx-1 grid size-[22px] shrink-0 place-items-center rounded-sm text-text-3 hover:bg-surface-2 hover:text-text"
+      :title="showSidebarTitle"
+      :aria-label="$t('sidebar.show')"
+      data-strip-show-sidebar
+      @click="layoutStore.toggleSidebar()"
+    >
+      <PanelLeftOpen :size="13" :stroke-width="1.75" />
+    </button>
     <div
       ref="listEl"
       class="tab-list -mb-px flex min-w-0 items-center self-stretch overflow-x-auto overflow-y-hidden"
@@ -321,11 +508,13 @@ const splitTitle = computed(() => t('tabs.split'))
       <div
         v-for="tab in views"
         :key="tab.id"
-        class="group/tab relative flex min-w-[96px] max-w-[240px] cursor-pointer items-center gap-1.5 self-stretch border-r border-border pl-2.5 pr-[5px]"
+        class="group/tab relative flex min-w-[96px] max-w-[min(240px,100%)] cursor-pointer items-center gap-1.5 self-stretch border-r border-border pl-2.5 pr-[5px]"
         :class="[
           tab.on ? 'shrink-0 bg-bg text-text' : 'text-text-3 hover:text-text',
           tab.on && active ? 'tab-bar' : '',
-          isShort(tab.title) ? 'shrink-0' : ''
+          isShort(tab.title) ? 'shrink-0' : '',
+          // A tab with the mission pill keeps one width, so a count that changes never moves the strip.
+          tab.mission ? 'w-[240px]' : ''
         ]"
         role="tab"
         :aria-selected="tab.on"
@@ -380,7 +569,27 @@ const splitTitle = computed(() => t('tabs.split'))
             }"
           />
         </span>
-        <span class="min-w-0 truncate" data-tab-title>{{ tab.title }}</span>
+        <span
+          v-if="editingId === tab.id"
+          class="min-w-0 flex-1 cursor-text truncate rounded-xs bg-surface-2 outline-none ring-1 ring-accent-line"
+          contenteditable="true"
+          spellcheck="false"
+          data-tab-title
+          @mousedown.stop
+          @dblclick.stop
+          @keydown="onTitleKey"
+          @blur="endRename(true)"
+        />
+        <span
+          v-else
+          class="min-w-0 truncate"
+          :class="tab.mission ? 'flex-1' : ''"
+          data-tab-title
+          @dblclick.stop="startRename(tab)"
+          >{{ tab.title }}</span
+        >
+        <!-- The focused session's mission (S-10): its pill opens the Mission dropdown under it. -->
+        <MissionPill v-if="tab.mission && tab.sessionId" :session-id="tab.sessionId" />
         <!-- An agent can reach this terminal: who, doing what, and Disconnect (T474 U1). Renders nothing otherwise. -->
         <AgentConnectionChip
           v-if="tab.chip"
@@ -413,7 +622,23 @@ const splitTitle = computed(() => t('tabs.split'))
         </button>
       </div>
     </div>
-    <span class="min-w-0 flex-1 self-stretch" aria-hidden="true" />
+    <!-- `+` follows the last tab and stays at the list's right edge when the list scrolls. -->
+    <span class="ml-1 flex shrink-0">
+      <TabStripMenu
+        kind="new"
+        :label="$t('tabs.newMenu.label')"
+        :icon="Plus"
+        :icons="MENU_ICONS"
+        :covered="covered"
+        @select="onMenuSelect"
+      />
+    </span>
+    <span
+      class="min-w-0 flex-1 self-stretch"
+      :class="chrome?.drag ? 'app-drag min-w-[24px]' : ''"
+      aria-hidden="true"
+      data-strip-drag
+    />
     <button
       type="button"
       class="grid size-[22px] shrink-0 place-items-center rounded-sm text-text-3 hover:bg-surface-2 hover:text-text"
@@ -424,6 +649,14 @@ const splitTitle = computed(() => t('tabs.split'))
     >
       <SquareSplitHorizontal :size="13" :stroke-width="1.75" />
     </button>
+    <TabStripMenu
+      kind="views"
+      :label="$t('tabs.viewsMenu.label')"
+      :icon="Ellipsis"
+      :icons="MENU_ICONS"
+      :covered="covered"
+      @select="onMenuSelect"
+    />
   </div>
 </template>
 

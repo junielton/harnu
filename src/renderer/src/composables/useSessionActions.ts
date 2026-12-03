@@ -359,14 +359,16 @@ export function useSessionActions(): SessionActions {
   /**
    * Bottom-left of the target's sidebar row — the keyboard-anchor fallback the
    * folder menu's own keyboard opener uses. A row not in the DOM falls back to the sidebar's
-   * top-left; a collapsed sidebar to the Topbar title.
+   * top-left; a collapsed sidebar to the focused session's tab, else under the top-left tab strip.
    */
   function anchorFor(target: ContextMenuTarget): { x: number; y: number } {
     const el = layout.sidebarCollapsed
-      ? document.querySelector('header [contenteditable]')
+      ? sessions.selectedId
+        ? document.querySelector(`[data-tab][data-session-id="${sessions.selectedId}"]`)
+        : null
       : (document.querySelector(rowSelector(target.kind, target.id)) ??
         document.querySelector('[data-sidebar]'))
-    if (!el) return { x: 8, y: 42 }
+    if (!el) return { x: 8, y: 30 }
     const rect = el.getBoundingClientRect()
     const fromRow = el.hasAttribute('data-sidebar-row') || layout.sidebarCollapsed
     return { x: rect.left, y: fromRow ? rect.bottom : rect.top }

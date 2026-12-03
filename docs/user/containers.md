@@ -8,7 +8,7 @@ Parallel work in worktrees leaves docker stacks behind. One measured repo had 40
 
 ## Opening it
 
-Containers takes over the main pane, like Cleanup and the System Monitor; the sidebar and topbar stay put. It opens from the **Inspect stacks** link in the Docker card on the Cleanup screen, and from the notification Harnu posts when a stack becomes a zombie (see [Settings](#settings)). It no longer has a footer pill: the single recycle pill opens [Cleanup](cleanup.md#opening-it), where stacks are cleaned.
+Containers takes over the main pane, like Cleanup and the System Monitor; the sidebar and the footer stay put. It opens from the **Inspect stacks** link in the Docker card on the Cleanup screen, and from the notification Harnu posts when a stack becomes a zombie (see [Settings](#settings)). It no longer has a footer pill: the single recycle pill opens [Cleanup](cleanup.md#opening-it), where stacks are cleaned.
 
 Harnu scans docker about a minute after start-up and then every hour (you can change that in [Settings](#settings)), even while the view is closed. Opening the view scans right away if no background scan has run yet.
 

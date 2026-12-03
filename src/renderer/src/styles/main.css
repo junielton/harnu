@@ -184,7 +184,7 @@ textarea,
    it in the DOM — find-in-page, focus, `scrollIntoView` and `querySelector` still
    reach it. Pure performance: no row changes size, position or paint.
    - `.sidebar-contain`: the sidebar column is a layout-containment root with a fixed
-     width, so a layout change elsewhere in the window (terminal, topbar)
+     width, so a layout change elsewhere in the window (terminal, tab strips)
      never re-walks the folder list, and a change inside it never escapes. Nothing in
      the column is `position: fixed` (menus and popovers are teleported to `body`),
      which is what makes the new containing block safe.
@@ -991,7 +991,6 @@ textarea,
 :root[data-floating='on'] [data-island='sidebar-dock'] {
   background: var(--color-sidebar);
 }
-:root[data-floating='on'] [data-island='topbar'],
 :root[data-floating='on'] [data-island='session'],
 :root[data-floating='on'] [data-island='helper-pane'] {
   background: var(--color-bg);
@@ -1003,7 +1002,7 @@ textarea,
   overflow: hidden;
 }
 
-/* the top band: three islands of the band height on one line */
+/* the top band: the sidebar toolbar's height */
 :root[data-floating='on'] [data-island-band] {
   box-sizing: border-box;
   height: var(--float-band);
@@ -1011,7 +1010,7 @@ textarea,
 
 /* a joined head (the sidebar toolbar) is the TOP of its list island, not an
    island of its own: it sits inside the island's 1px top border, so it is one px shorter than the
-   band and its bottom rule (its own `border-b`, the inner divider) lands on the Topbar's bottom edge.
+   band and its bottom rule (its own `border-b`, the inner divider) stays where the band ends.
    `!important` because the head carries its 42px as an inline style, which only that beats. */
 :root[data-floating='on'] [data-island-head][data-island-band] {
   box-sizing: border-box;
@@ -1022,9 +1021,6 @@ textarea,
 :root[data-floating='on'] aside[data-column] {
   background: transparent;
   gap: var(--float-gap);
-}
-:root[data-floating='on'] [data-island='topbar'] {
-  margin-bottom: var(--float-gap);
 }
 /* dock sections are drop-in slots: each extra section is divided from the one above */
 :root[data-floating='on'] [data-dock-section] + [data-dock-section] {
@@ -1318,4 +1314,10 @@ textarea,
   position: absolute;
   inset: 0 0 0 -24px;
   mask-image: linear-gradient(to right, transparent, var(--color-sidebar) 24px);
+}
+
+/* Tabs shell S-10 (design.md §6 "Tab strip"): with the Topbar gone, the empty part of the top tab strips is the
+   window's drag area on macOS (`titleBarStyle: hiddenInset`). The controls of a strip never carry it. */
+.app-drag {
+  -webkit-app-region: drag;
 }

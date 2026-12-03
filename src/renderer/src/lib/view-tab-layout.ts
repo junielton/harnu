@@ -72,13 +72,6 @@ export function viewTabOf(layout: TabLayout, kind: ViewTabKind): Tab | undefined
   return Object.values(layout.tabs).find((t) => t.kind === kind)
 }
 
-/** Whether the tab of view `kind` is the tab the active group of `layout` shows (a Topbar button lit). */
-export function viewShownInActiveGroup(layout: TabLayout | undefined, kind: ViewTabKind): boolean {
-  if (!layout) return false
-  const tab = viewTabOf(layout, kind)
-  return !!tab && layout.groups[layout.activeGroupId]?.activeTabId === tab.id
-}
-
 /** What a view shows, read from its tab. `hostFolder` is the folder whose layout holds the tab. */
 export interface ViewProps {
   kind: ViewTabKind

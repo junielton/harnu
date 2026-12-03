@@ -651,7 +651,7 @@ describe('topbar opens a tab', () => {
         { id: 'bp-a', openedBy: 'operator', stamp: 100, tabs: 2 },
         { id: 'bp-b', openedBy: 'operator', stamp: 300, tabs: 1 }
       ])
-      await browser.openFromTopbar(FOLDER, { shift: false }, openPane)
+      await browser.openFromNewMenu(FOLDER, { shift: false }, openPane)
       expect(tabNew).toHaveBeenCalledWith('bp-b', { hostView: 'start', afterTabId: ids(1)[0] })
       expect(openPane).not.toHaveBeenCalled()
       expect(browser.takeFocusAddressPending('bp-b')).toBe(true)
@@ -664,7 +664,7 @@ describe('topbar opens a tab', () => {
         [[{ id: 'bp-a', openedBy: 'operator' as const, stamp: 1, tabs: 1 }], true]
       ] as const) {
         const { browser, tabNew, openPane } = await setup([...panes])
-        await browser.openFromTopbar(FOLDER, { shift }, openPane)
+        await browser.openFromNewMenu(FOLDER, { shift }, openPane)
         expect(tabNew).not.toHaveBeenCalled()
         expect(openPane).toHaveBeenCalledTimes(1)
       }
@@ -674,7 +674,7 @@ describe('topbar opens a tab', () => {
       const { browser, tabNew, openPane } = await setup([
         { id: 'bp-x', openedBy: 'agent', stamp: 999, tabs: 1 }
       ])
-      await browser.openFromTopbar(FOLDER, { shift: false }, openPane)
+      await browser.openFromNewMenu(FOLDER, { shift: false }, openPane)
       expect(tabNew).not.toHaveBeenCalled()
       expect(openPane).toHaveBeenCalledTimes(1)
     })

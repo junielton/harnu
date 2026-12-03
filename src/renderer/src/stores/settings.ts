@@ -69,7 +69,7 @@ function clampZoom(n: number): number {
 export const useSettingsStore = defineStore('settings', () => {
   const terminalFontSize = ref<number>(DEFAULT_TERMINAL_FONT_SIZE)
   const uiZoom = ref<number>(DEFAULT_UI_ZOOM)
-  // T581: which editor the Topbar "Open in {editor}" button launches. The custom
+  // T581: which editor the "Open in {editor}" buttons launches. The custom
   // command is kept as typed here (untrimmed, so a trailing space survives while
   // the user is mid-word); it is sanitized on the way to disk and compared
   // sanitized against external edits.
@@ -217,7 +217,7 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   /**
-   * Choose the editor (T581). Applies immediately to the Topbar button and
+   * Choose the editor (T581). Applies immediately to the "Open in {editor}" buttons and
    * debounced-persists to `settings.json`; main reads it back from there at
    * launch time, so the command never travels with the click.
    */

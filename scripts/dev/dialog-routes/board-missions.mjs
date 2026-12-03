@@ -7,7 +7,7 @@
  *   CardCreateModal             CardCreateModal.vue               folder menu → Roadmap board → "New card"
  *   CardDetailModal             CardDetailModal.vue               Roadmap board → click a card
  *   RoadmapBoard.dispatch       RoadmapBoard.vue                  Roadmap board → an AGENT-authored card's "Dispatch"
- *   MissionCloseConfirmDialog   MissionCloseConfirmDialog.vue     owner session selected → Topbar mission pill → Mission dropdown → Close mission…
+ *   MissionCloseConfirmDialog   MissionCloseConfirmDialog.vue     owner session selected → the mission pill in its tab → Mission dropdown → Close mission…
  *
  * A route is `{ id, file, reach, note?, open({ page, app, seed }), close?({ page }) }`. `open`
  * drives the UI like a user (role / aria-label / data-testid / data-dsqa / data-test selectors,
@@ -22,7 +22,7 @@
  *      runs immediately under agent autonomy (it spawns a real `claude` session and shows no
  *      dialog), so the dispatch-confirm overlay is only reachable for `provenance.author: agent`.
  *   2. a transcript for the session that owns the seeded active mission, so the session appears in
- *      the sidebar and its Topbar mission pill can be clicked.
+ *      the sidebar and the mission pill in its tab can be clicked.
  *   3. two fresh finished missions written AFTER the first mission poll, because the app seeds its
  *      "already heard" memory silently on the first poll and only CUES (a bell entry) on a mission
  *      that appears later. The review dialog has no other entry point.
@@ -186,10 +186,10 @@ function ensureOwnerTranscript(seed) {
   return true
 }
 
-/** The Topbar mission pill of the selected session, or `null` when none is showing. */
-const pill = (page) => page.locator('[data-dsqa^="topbar-pill--"]').first()
+/** The mission pill in the selected session's tab (tabs shell S-10), or `null` when none is showing. */
+const pill = (page) => page.locator('[data-mission-pill]').first()
 
-/** Selects the seeded owner session so its mission pill renders in the Topbar. */
+/** Selects the seeded owner session so its mission pill renders in its tab. */
 async function selectOwnerSession({ page, seed }) {
   if (
     await pill(page)
