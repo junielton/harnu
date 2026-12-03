@@ -1,16 +1,31 @@
+import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { scanFoldersUncached, type ReadOptions } from './claude-reader'
+import {
+  completeHeadSession,
+  isSessionLive,
+  scanFoldersUncached,
+  setLiveSessionListener,
+  __resetLiveSessionsForTests,
+  type FoldersChunk,
+  type ReadOptions,
+  type SessionEntry
+} from './claude-reader'
 import type { FolderEntry } from './folder-model'
 import {
   EMPTY_FLEET_STATE,
+  applyCompletions,
   deriveFolders,
   flattenFolders,
+  headOnlySessions,
   membershipSignature,
   mergeSlugSessions,
+  orderHeadOnly,
   replaceAllSessions,
+  type CompletionOutcome,
   type FleetState
 } from './fleet-model-core'
+import { operatorTyping } from '../shared/operator-input'
 
 /**
  * Central in-memory fleet model (T123 spec §5.1 W1 / Task A brief).
@@ -109,17 +124,100 @@ export async function getFleetFolders(): Promise<FolderEntry[]> {
   }
 }
 
+/** The boot stream a `folders:load` sees: chunks (replayed, then live) and, at the end, the sealed list. */
+export interface FoldersStreamResult {
+  folders: FolderEntry[]
+  /** False when the scan could not read the projects root (anything but ENOENT). */
+  ok: boolean
+}
+
+/** Folder paths the operator pinned; their slugs scan first. Set once by `index.ts`. */
+let pinnedProvider: (() => Promise<string[]>) | null = null
+export function setPinnedPathsProvider(provider: (() => Promise<string[]>) | null): void {
+  pinnedProvider = provider
+}
+
+/**
+ * The chunks the boot scan has emitted so far, kept only until it seals. A chunk is a renderer-only view
+ * (C-3, NG-5): it never reaches `state`, `booted` or `fleet:changed`; this buffer exists so a
+ * `folders:load` that starts mid-scan can be replayed what it missed.
+ */
+let bootChunks: FoldersChunk[] = []
+const chunkListeners = new Set<(chunk: FoldersChunk) => void>()
+/** Whether the last full scan could read the projects root. */
+let scanOk = true
+
+/** Whether the last full scan could read the projects root. */
+export function lastScanOk(): boolean {
+  return scanOk
+}
+
+/**
+ * Open the boot stream for one `folders:load`: calls `onChunk` for every chunk (the ones emitted so
+ * far first, in order, then the live ones) and resolves with the sealed list once the boot scan ends.
+ * After the seal there is nothing to stream: this is a plain model read.
+ */
+export async function openFoldersStream(
+  onChunk: (chunk: FoldersChunk) => void
+): Promise<FoldersStreamResult> {
+  if (!booted) {
+    // Replay and subscribe in one synchronous step: chunks are emitted from async continuations, so none
+    // can fall between the two.
+    for (const chunk of bootChunks) onChunk(chunk)
+    chunkListeners.add(onChunk)
+  }
+  try {
+    const folders = await getFleetFolders()
+    return { folders, ok: scanOk }
+  } finally {
+    chunkListeners.delete(onChunk)
+  }
+}
+
+function emitBootChunk(chunk: FoldersChunk): void {
+  bootChunks.push(chunk)
+  for (const listener of chunkListeners) {
+    try {
+      listener(chunk)
+    } catch (err) {
+      console.error('[fleet-model] folders:chunk listener threw', err)
+    }
+  }
+}
+
+async function readPinnedPaths(): Promise<string[]> {
+  if (!pinnedProvider) return []
+  try {
+    return await pinnedProvider()
+  } catch {
+    return []
+  }
+}
+
 async function runBootScan(): Promise<FolderEntry[]> {
   scanStats.fullScans += 1
-  const folders = await scanFoldersUncached({ rootDir: rootDirOverride ?? undefined })
+  bootChunks = []
+  const pinnedPaths = await readPinnedPaths()
+  // Through the `scanFoldersUncached` seam like every other scan; `ok` stays true if a stub never reports.
+  let ok = true
+  const folders = await scanFoldersUncached(
+    { rootDir: rootDirOverride ?? undefined },
+    { pinnedPaths, onChunk: emitBootChunk, onDone: (v) => (ok = v) }
+  )
+  scanOk = ok
   const { sessions, gitByPath } = flattenFolders(folders)
   state = replaceAllSessions(state, sessions, gitByPath)
   noteRefresh([], true)
   booted = true
+  bootChunks = [] // sealed: a later folders:load reads the model, there is nothing left to replay
   // Watcher events that arrived DURING the boot scan were queued but not
   // drained (the debounce callback defers while !booted). Re-schedule now so
   // nothing that raced the boot scan is lost.
   if (pendingSlugs.size > 0 || fullRescanRequested) scheduleDebouncedRefresh()
+  // S-1: a session that turned live while the boot scan ran is finished at once; the rest of the head-only
+  // rows are finished in the background, while the operator is not typing.
+  promoteLiveHeadRows()
+  scheduleCompletion()
   return currentFolders()
 }
 
@@ -278,10 +376,19 @@ async function drainRefresh(): Promise<void> {
       fullRescanWaiters = []
       try {
         scanStats.fullScans += 1
-        const folders = await scanFoldersUncached({ rootDir: rootDirOverride ?? undefined })
-        const { sessions, gitByPath } = flattenFolders(folders)
-        state = replaceAllSessions(state, sessions, gitByPath)
-        noteRefresh([], true)
+        let ok = true
+        const folders = await scanFoldersUncached(
+          { rootDir: rootDirOverride ?? undefined },
+          { onDone: (v) => (ok = v) }
+        )
+        scanOk = ok
+        // A scan that could not read the root says nothing about what is on disk: keep the model (an empty
+        // list here would read as "every session is gone" to cleanup, the drain and the sidebar).
+        if (ok) {
+          const { sessions, gitByPath } = flattenFolders(folders)
+          state = replaceAllSessions(state, sessions, gitByPath)
+          noteRefresh([], true)
+        }
       } catch (err) {
         console.error('[fleet-model] full rescan failed', err)
       } finally {
@@ -307,6 +414,9 @@ async function drainRefresh(): Promise<void> {
       console.error('[fleet-model] slug refresh failed', err)
     }
   }
+  // A rescan can surface new head-only rows (a new old transcript, a folder that vanished): finish them too.
+  promoteLiveHeadRows()
+  scheduleCompletion()
 }
 
 // ---------------------------------------------------------------------------
@@ -344,20 +454,20 @@ export function onFleetChanged(listener: (c: FleetChange) => void): () => void {
  * only when the membership signature moved (D1). The boot scan only sets the
  * baseline: the renderer's own `foldersLoad` reads that state.
  */
-function noteRefresh(slugs: string[], full: boolean): void {
+function noteRefresh(slugs: string[], full: boolean): boolean {
   if (full) coveredFull = true
   else for (const s of slugs) coveredSlugs.add(s)
   // Same version → same state object → same membership; skip the sort.
-  if (state.version === lastSignatureVersion) return
+  if (state.version === lastSignatureVersion) return false
   lastSignatureVersion = state.version
   const sig = membershipSignature(state)
-  if (sig === lastSignature) return
+  if (sig === lastSignature) return false
   const isBaseline = lastSignature === null
   lastSignature = sig
   if (isBaseline) {
     coveredSlugs.clear()
     coveredFull = false
-    return
+    return false
   }
   // A slug dirty again at emit time (an event landed while its scan ran) may
   // have been read before that event's session existed: reporting it as
@@ -372,6 +482,11 @@ function noteRefresh(slugs: string[], full: boolean): void {
   }
   coveredSlugs.clear()
   coveredFull = false
+  emitChange(change)
+  return true
+}
+
+function emitChange(change: FleetChange): void {
   for (const listener of changeListeners) {
     try {
       listener(change)
@@ -380,6 +495,158 @@ function noteRefresh(slugs: string[], full: boolean): void {
     }
   }
 }
+
+// ---------------------------------------------------------------------------
+// Head-only completion (S-1, spec 2026-12-01-fast-cold-boot)
+// ---------------------------------------------------------------------------
+
+/** One batch window: results are applied and announced at most this often (AC-9). */
+const COMPLETION_BATCH_MS = 2000
+/** How often a paused job re-checks whether the operator went quiet. */
+const COMPLETION_QUIET_POLL_MS = 250
+
+/** The seams of the completion job; the defaults are the production ones. */
+export interface CompletionDeps {
+  /** Start on its own after a scan (default). A test sets false and drives it with the flush hook. */
+  autoStart: boolean
+  now: () => number
+  /** No operator keystroke reached any PTY in the last 1.5 s (D-2). */
+  isQuiet: () => boolean
+  /** Wait while the operator types. */
+  waitMs: (ms: number) => Promise<void>
+  /** Give the event loop one turn between files. */
+  yieldTurn: () => Promise<void>
+  onStart: (session: SessionEntry) => void
+  batchWindowMs: number
+}
+
+const DEFAULT_COMPLETION_DEPS: CompletionDeps = {
+  autoStart: true,
+  now: () => Date.now(),
+  isQuiet: () => operatorTyping.isQuiet(),
+  waitMs: (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+  yieldTurn: () => new Promise<void>((resolve) => setImmediate(resolve)),
+  onStart: () => {},
+  batchWindowMs: COMPLETION_BATCH_MS
+}
+
+let completionOverrides: Partial<CompletionDeps> = {}
+let completionRun: Promise<void> | null = null
+/** Bumped by the test reset: a run from an older epoch stops at its next check. */
+let completionEpoch = 0
+const promotions = new Set<Promise<void>>()
+
+function completionDeps(): CompletionDeps {
+  return { ...DEFAULT_COMPLETION_DEPS, ...completionOverrides }
+}
+
+/** Apply finished rows to the model and tell the renderer once (titles moved; membership may have). */
+function applyCompletionBatch(batch: CompletionOutcome[]): void {
+  const next = applyCompletions(state, batch)
+  if (next === state) return
+  state = next
+  // A dropped row (an SDK session the full scan filters) moves membership: the ordinary push covers it.
+  if (batch.some((o) => o.session === null) && noteRefresh([], false)) return
+  emitChange({ version: state.version, slugs: [], full: false })
+}
+
+function outcomeOf(
+  row: SessionEntry,
+  result: Awaited<ReturnType<typeof completeHeadSession>>
+): CompletionOutcome | null {
+  if (result.kind === 'upgraded') return { fullPath: row.fullPath, session: result.session }
+  if (result.kind === 'gone') return { fullPath: row.fullPath, session: null }
+  return null
+}
+
+/**
+ * Finish the head-only rows, one file per event-loop turn, cwd-exists first and then newest first, only while
+ * the operator is not typing (D-2), applying results in coalesced batches (AC-5, AC-9).
+ */
+async function runCompletion(): Promise<void> {
+  const epoch = completionEpoch
+  const deps = completionDeps()
+  const attempted = new Set<string>()
+  let pending: CompletionOutcome[] = []
+  let windowStart = deps.now()
+  const flush = (): void => {
+    windowStart = deps.now()
+    if (pending.length === 0) return
+    const batch = pending
+    pending = []
+    applyCompletionBatch(batch)
+  }
+  try {
+    for (;;) {
+      const rows = orderHeadOnly(
+        headOnlySessions(state).filter((r) => !attempted.has(r.fullPath)),
+        existsSync
+      )
+      if (rows.length === 0) break
+      for (const row of rows) {
+        if (epoch !== completionEpoch) return
+        attempted.add(row.fullPath)
+        while (!deps.isQuiet()) {
+          if (deps.now() - windowStart >= deps.batchWindowMs) flush()
+          await deps.waitMs(COMPLETION_QUIET_POLL_MS)
+          if (epoch !== completionEpoch) return
+        }
+        deps.onStart(row)
+        const outcome = outcomeOf(row, await completeHeadSession(row))
+        if (epoch !== completionEpoch) return
+        if (outcome) pending.push(outcome)
+        if (deps.now() - windowStart >= deps.batchWindowMs) flush()
+        await deps.yieldTurn()
+      }
+    }
+  } finally {
+    if (epoch === completionEpoch) flush()
+  }
+}
+
+function startCompletion(): Promise<void> {
+  if (completionRun) return completionRun
+  const run = runCompletion()
+    .catch((err) => console.error('[fleet-model] completion failed', err))
+    .finally(() => {
+      if (completionRun === run) completionRun = null
+    })
+  completionRun = run
+  return run
+}
+
+/** After a scan: start the job on its own, off the boot path (never delays `booted`). */
+function scheduleCompletion(): void {
+  if (!booted || completionRun || !completionDeps().autoStart) return
+  if (headOnlySessions(state).length === 0) return
+  const timer = setTimeout(() => void startCompletion(), 0)
+  timer.unref?.()
+}
+
+/** A session turned live: finish its row now, whatever its age or cwd (AC-7, C-5). */
+function promoteLive(sessionId: string): void {
+  if (!booted) return // the boot scan reads the live set itself; `promoteLiveHeadRows` covers the gap
+  const row = state.sessions.find((s) => s.sessionId === sessionId && s.derivation === 'head')
+  if (!row) return
+  promoteRow(row)
+}
+
+function promoteRow(row: SessionEntry): void {
+  const p = (async (): Promise<void> => {
+    const outcome = outcomeOf(row, await completeHeadSession(row))
+    if (outcome) applyCompletionBatch([outcome])
+  })()
+    .catch((err) => console.error('[fleet-model] live promotion failed', err))
+    .finally(() => void promotions.delete(p))
+  promotions.add(p)
+}
+
+/** Rows that turned live between the tier decision of a scan and the model being updated. */
+function promoteLiveHeadRows(): void {
+  for (const row of headOnlySessions(state)) if (isSessionLive(row.sessionId)) promoteRow(row)
+}
+
+setLiveSessionListener(promoteLive)
 
 let fullRescanWaiters: Array<() => void> = []
 
@@ -451,12 +718,22 @@ export function __setDegradedPollMsForTests(ms: number | null): void {
  * fresh, empty model.
  */
 export async function __resetFleetModelForTests(): Promise<void> {
+  // Stop the completion job and live promotions first: they write `state`.
+  completionEpoch += 1
+  const run = completionRun
+  completionRun = null
+  if (run) await run
+  await Promise.all([...promotions])
   if (refreshInFlight) await refreshInFlight
   state = EMPTY_FLEET_STATE
   cachedFolders = null
   cachedVersion = -1
   booted = false
   bootScan = null
+  bootChunks = []
+  chunkListeners.clear()
+  scanOk = true
+  pinnedProvider = null
   pendingSlugs.clear()
   fullRescanRequested = false
   if (debounceTimer) clearTimeout(debounceTimer)
@@ -481,6 +758,29 @@ export async function __resetFleetModelForTests(): Promise<void> {
   debounceMsOverride = null
   appendIntervalMsOverride = null
   degradedPollMsOverride = null
+  completionOverrides = {}
+  __resetLiveSessionsForTests()
+}
+
+/** Test-only: replace the completion job's seams (clock, typing signal, waiting, hooks); `null` restores them. */
+export function __setCompletionDepsForTests(deps: Partial<CompletionDeps> | null): void {
+  completionOverrides = deps ?? {}
+}
+
+/**
+ * Test-only: settle the live promotions alone, WITHOUT starting the completion job. A test that proves a live
+ * signal finishes a row must use this: `__flushCompletionForTests` finishes every head-only row, so it passes
+ * even when no live signal reaches the model.
+ */
+export async function __flushPromotionsForTests(): Promise<void> {
+  await Promise.all([...promotions])
+}
+
+/** Test-only: run the completion job to the end (starting it if it is not running) and settle live promotions. */
+export async function __flushCompletionForTests(): Promise<void> {
+  await Promise.all([...promotions])
+  if (headOnlySessions(state).length > 0 || completionRun) await startCompletion()
+  await Promise.all([...promotions])
 }
 
 /**

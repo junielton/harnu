@@ -1,10 +1,10 @@
 import { homedir } from 'node:os'
-import { basename, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { promises as fs, createReadStream, existsSync, type Dirent, type Stats } from 'node:fs'
 import type { FileHandle } from 'node:fs/promises'
 import { createInterface } from 'node:readline'
 import { firstRealPrompt, rootRepoPath, stripMetaWrappers } from './claude-reader-derive'
-import { buildFolderEntries, type FolderEntry } from './folder-model'
+import { buildFolderEntries, type FolderEntry, type GitMeta } from './folder-model'
 import { probeGitMetaBatch } from './git-probe'
 import {
   deriveTranscriptTruth,
@@ -179,6 +179,13 @@ export interface SessionEntry {
    * rename line is ignored (BUG-78).
    */
   agentName: string
+  /**
+   * `'head'` while only the first 64 KB of this transcript has been read (spec 2026-12-01-fast-cold-boot
+   * C-2): identity (`sessionId`, `projectPath`, `fullPath`, times, the SDK filter) is complete, but the
+   * derived fields (`transcriptState`, `awaySummary`, `stagnation`, `ctxPct`) carry their neutral defaults and
+   * are NOT evidence of anything. Absent on a fully scraped session.
+   */
+  derivation?: 'head'
 }
 
 /**
@@ -215,6 +222,8 @@ export interface ProjectEntry {
 export interface ReadOptions {
   /** Override `~/.claude/projects/` for testing. */
   rootDir?: string
+  /** Skip the tiering and fully scrape every transcript, as every scan did before S-1. Test seam. */
+  fullScrape?: boolean
   /** If set, only read these slugs (used by watcher incremental updates). */
   slugsFilter?: string[]
 }
@@ -507,13 +516,23 @@ const TAIL_RING_MAX = 800
  * MAX_CONCURRENCY guard in `git-probe.ts`.
  */
 const SCRAPE_CONCURRENCY = 8
+const realSetImmediate = setImmediate
+let scrapeYields = 0
+function nextLoopTurn(): Promise<void> {
+  scrapeYields += 1
+  return new Promise<void>((resolve) => realSetImmediate(resolve))
+}
 let scrapeActive = 0
 const scrapeQueue: Array<() => void> = []
 function withScrapeSlot<T>(fn: () => Promise<T>): Promise<T> {
   const run = async (): Promise<T> => {
     scrapeActive++
     try {
-      return await fn()
+      const result = await fn()
+      // One event-loop turn between files, so IPC and typing are served while a scan runs (fast-cold-boot
+      // S-2, G-3). Taken from the real `setImmediate`, so a test that fakes timers cannot stall a scan.
+      await nextLoopTurn()
+      return result
     } finally {
       scrapeActive--
       const next = scrapeQueue.shift()
@@ -826,6 +845,53 @@ async function scrapeJsonlHeaderFresh(
 }
 
 /**
+ * A head read is enough when it carries the identity the tier decision and the SDK filter need: a cwd, a
+ * sessionId, and either the `entrypoint` or a first user/assistant line (older transcripts have no
+ * `entrypoint`). Bridge-session headers can run past the window; those escalate to a full scrape.
+ */
+function headAccepted(h: ScrapedHeader): boolean {
+  return h.cwd !== '' && h.sessionId !== '' && (h.entrypoint !== '' || h.turnCount > 0)
+}
+
+/** What a tiered scrape produced: the header, its fold when complete, and whether it is the full derivation. */
+interface TieredScrape {
+  header: ScrapedHeader
+  fold: HeaderFold | null
+  complete: boolean
+}
+
+/**
+ * The head tier (S-1, spec 2026-12-01-fast-cold-boot C-4): ONE chunk-sized `read()` through the same fold a full
+ * scrape runs (`newFold` + `readInto`, its head fields from `foldHead`), no parser of its own. When the window
+ * covers the whole file, or is not enough to identify the session, or the session's cwd exists (`promote`), the
+ * SAME fold is carried on to the end exactly as an append would — so the result is bit-identical to a fresh
+ * full scrape and no byte is read twice. Otherwise the result stays head-only: neutral derived fields.
+ * Never throws — null on any I/O error.
+ */
+async function scrapeJsonlHead(
+  absPath: string,
+  size: number,
+  promote: (header: ScrapedHeader) => boolean
+): Promise<TieredScrape | null> {
+  let fh: FileHandle | null = null
+  try {
+    fh = await fs.open(absPath, 'r')
+    fileOpens += 1
+    const fold = newFold()
+    await readInto(fh, fold, Math.min(size, SCRAPE_CHUNK_BYTES))
+    if (fold.pos < size && headAccepted(fold.header) && !promote(fold.header)) {
+      return { header: { ...fold.header }, fold: null, complete: false }
+    }
+    await advanceFold(fh, fold, size)
+    return { header: await finalizeFold(fh, fold), fold, complete: true }
+  } catch {
+    return null
+  } finally {
+    if (fh) await fh.close().catch(() => undefined)
+  }
+}
+
+/**
  * Continue a fold over the bytes appended since it last ran (`[fold.pos,
  * size)`). Mutates the fold. Never throws — returns null on I/O error, after
  * which the fold must be discarded.
@@ -967,6 +1033,12 @@ interface CachedHeader {
   ino: number
   /** Retained fold for incremental appends; null once evicted (see below). */
   fold: HeaderFold | null
+  /**
+   * `false` for a head-only entry (S-1): only the first {@link SCRAPE_CHUNK_BYTES} were read, so the derived
+   * fields hold their neutral defaults. An entry only ever upgrades (head → full), never the reverse, and a
+   * head-only entry never carries a fold.
+   */
+  complete: boolean
 }
 const headerCache = new Map<string, CachedHeader>()
 let scanGeneration = 0
@@ -1014,18 +1086,27 @@ function dropFold(absPath: string, entry: CachedHeader): void {
  * appended bytes into one retained fold twice, so scrapes of a path run one at
  * a time.
  */
-const scrapesInFlight = new Map<string, Promise<ScrapedHeader | null>>()
+const scrapesInFlight = new Map<string, Promise<TieredScrape | null>>()
+
+/**
+ * The head tier of one scan: `promote` says whether a head-only header's session belongs in the full tier
+ * after all (its cwd exists, or it is known live). Absent = the full tier (today's path, unchanged).
+ */
+interface HeadTier {
+  promote: (header: ScrapedHeader) => boolean
+}
 
 /** Scrape a header, reusing the cached parse while `(mtimeMs, size)` are unchanged. */
 async function scrapeJsonlHeaderCached(
   absPath: string,
   stat: Stats,
-  gen: number
-): Promise<ScrapedHeader | null> {
+  gen: number,
+  tier?: HeadTier
+): Promise<TieredScrape | null> {
   for (let p = scrapesInFlight.get(absPath); p; p = scrapesInFlight.get(absPath)) {
     await p.catch(() => null)
   }
-  const run = scrapeJsonlHeaderCachedSerial(absPath, stat, gen)
+  const run = scrapeJsonlHeaderCachedSerial(absPath, stat, gen, tier)
   scrapesInFlight.set(absPath, run)
   try {
     return await run
@@ -1034,15 +1115,34 @@ async function scrapeJsonlHeaderCached(
   }
 }
 
+/**
+ * Whether a cached entry answers this request: a complete entry always does; a head-only one only for a head
+ * request whose session has not been promoted since (cwd now exists, or it became known live).
+ */
+function cacheEntryServes(entry: CachedHeader, tier: HeadTier | undefined): boolean {
+  return entry.complete || (tier !== undefined && !tier.promote(entry.header))
+}
+
 async function scrapeJsonlHeaderCachedSerial(
   absPath: string,
   stat: Stats,
-  gen: number
-): Promise<ScrapedHeader | null> {
+  gen: number,
+  tier?: HeadTier
+): Promise<TieredScrape | null> {
   const cached = headerCache.get(absPath)
-  if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
-    cached.gen = gen
-    return cached.header
+  const served = (c: CachedHeader): TieredScrape => ({
+    header: c.header,
+    fold: c.fold,
+    complete: c.complete
+  })
+  if (
+    cached &&
+    cached.mtimeMs === stat.mtimeMs &&
+    cached.size === stat.size &&
+    cacheEntryServes(cached, tier)
+  ) {
+    cached.gen = Math.max(cached.gen, gen)
+    return served(cached)
   }
   // A stat taken before an earlier scrape of this path (one this call waited
   // behind) advanced the cache: same file, strictly older observation. Reuse
@@ -1051,10 +1151,11 @@ async function scrapeJsonlHeaderCachedSerial(
     cached &&
     cached.ino === stat.ino &&
     stat.mtimeMs < cached.mtimeMs &&
-    stat.size <= cached.size
+    stat.size <= cached.size &&
+    cacheEntryServes(cached, tier)
   ) {
-    cached.gen = gen
-    return cached.header
+    cached.gen = Math.max(cached.gen, gen)
+    return served(cached)
   }
   scrapeMisses += 1
   if (cached?.fold) {
@@ -1064,16 +1165,20 @@ async function scrapeJsonlHeaderCachedSerial(
       if (header) {
         cached.mtimeMs = stat.mtimeMs
         cached.size = stat.size
-        cached.gen = gen
+        cached.gen = Math.max(cached.gen, gen)
         cached.header = header
         retainFold(absPath, cached)
-        return header
+        return { header, fold, complete: true }
       }
     }
     // Rewritten, shrunk, touched, or the append read failed: start over.
     dropFold(absPath, cached)
   }
-  const fresh = await scrapeJsonlHeaderFresh(absPath, stat.size)
+  const fresh: TieredScrape | null = tier
+    ? await scrapeJsonlHead(absPath, stat.size, tier.promote)
+    : await scrapeJsonlHeaderFresh(absPath, stat.size).then((r) =>
+        r ? { header: r.header, fold: r.fold, complete: true } : null
+      )
   if (!fresh) return null
   const entry: CachedHeader = {
     mtimeMs: stat.mtimeMs,
@@ -1081,11 +1186,12 @@ async function scrapeJsonlHeaderCachedSerial(
     gen,
     header: fresh.header,
     ino: stat.ino,
-    fold: fresh.fold
+    fold: fresh.fold,
+    complete: fresh.complete
   }
   headerCache.set(absPath, entry)
-  retainFold(absPath, entry)
-  return fresh.header
+  if (fresh.fold) retainFold(absPath, entry)
+  return fresh
 }
 
 /** Drop cache entries not touched by the `gen` scan (deleted/indexed-away files). */
@@ -1105,6 +1211,11 @@ export function __resetHeaderCacheForTests(): void {
   scrapeMisses = 0
   jsonlBytesRead = 0
   fileOpens = 0
+  scrapeYields = 0
+}
+/** Event-loop turns the scrape took between files (S-2: the main process stays responsive during a scan). */
+export function __scrapeYieldsForTests(): number {
+  return scrapeYields
 }
 export function __scrapeMissesForTests(): number {
   return scrapeMisses
@@ -1117,13 +1228,138 @@ export function __scrapeHeaderWithStatForTests(
   absPath: string,
   stat: Stats
 ): Promise<ScrapedHeader | null> {
-  return scrapeJsonlHeaderCached(absPath, stat, scanGeneration)
+  return scrapeJsonlHeaderCached(absPath, stat, scanGeneration).then((r) => r?.header ?? null)
+}
+/** Test hook: the generation stamp of a cached header, `-1` when the path is not cached. */
+export function __headerCacheGenForTests(absPath: string): number {
+  return headerCache.get(absPath)?.gen ?? -1
+}
+/** Test hook: the generation of the newest scan (what a completion result is stamped with). */
+export function __scanGenerationForTests(): number {
+  return scanGeneration
+}
+/** Test hook: the header a head read alone yields (the shared fold over `[0, 64 KB)`, never promoted). */
+export async function __readHeadForTests(absPath: string): Promise<ScrapedHeader | null> {
+  const stat = await fs.stat(absPath)
+  return (await scrapeJsonlHead(absPath, stat.size, () => false))?.header ?? null
+}
+/** Test hook: the header a full scrape yields. */
+export async function __scrapeFullForTests(absPath: string): Promise<ScrapedHeader | null> {
+  const stat = await fs.stat(absPath)
+  return (await scrapeJsonlHeaderFresh(absPath, stat.size))?.header ?? null
 }
 export function __jsonlBytesReadForTests(): number {
   return jsonlBytesRead
 }
 export function __fileOpensForTests(): number {
   return fileOpens
+}
+
+/**
+ * A transcript last written within this window is always fully scraped (spec 2026-12-01-fast-cold-boot D-3):
+ * it is the part of `~/.claude/projects` the operator is plausibly looking at.
+ */
+export const FULL_TIER_RECENT_MS = 7 * 24 * 60 * 60 * 1000
+
+/**
+ * Session ids Harnu knows to be live (an open PTY, a hook event, a `claude` process the monitor sees). A live
+ * session is always in the full tier whatever its cwd or age (C-5), and is promoted the moment it is marked.
+ * Grows by one id per session that was ever live this run; never shrinks — a cache entry only upgrades.
+ */
+const liveSessionIds = new Set<string>()
+let liveListener: ((sessionId: string) => void) | null = null
+
+/** Mark a session live: promote it to the full tier now and on every later scan. Idempotent and cheap. */
+export function markSessionLive(sessionId: string): void {
+  if (!sessionId || sessionId.startsWith('synthetic-') || liveSessionIds.has(sessionId)) return
+  liveSessionIds.add(sessionId)
+  liveListener?.(sessionId)
+}
+
+/** The fleet model subscribes here to finish a head-only row the instant its session turns live. */
+export function setLiveSessionListener(fn: ((sessionId: string) => void) | null): void {
+  liveListener = fn
+}
+
+export function isSessionLive(sessionId: string): boolean {
+  return liveSessionIds.has(sessionId)
+}
+
+/** Test hook: forget every live mark. */
+export function __resetLiveSessionsForTests(): void {
+  liveSessionIds.clear()
+}
+
+/** Per-scan state of the tier decision: one existence probe per distinct cwd. */
+interface TierCtx {
+  cwdExists: (cwd: string) => boolean
+  now: number
+}
+
+function newTierCtx(): TierCtx {
+  const memo = new Map<string, boolean>()
+  return {
+    now: Date.now(),
+    cwdExists: (cwd) => {
+      let v = memo.get(cwd)
+      if (v === undefined) {
+        v = existsSync(cwd)
+        memo.set(cwd, v)
+      }
+      return v
+    }
+  }
+}
+
+/** Build the renderer-facing row of a scraped transcript (shared by the scan and the completion job). */
+function buildSessionEntry(
+  header: ScrapedHeader,
+  stat: Stats,
+  absPath: string,
+  sessionId: string,
+  headOnly: boolean
+): SessionEntry {
+  return {
+    sessionId,
+    fullPath: absPath,
+    fileMtime: stat.mtimeMs,
+    // First real user prompt (cleaned of meta wrappers) so the sidebar can
+    // name sessions that never got a `/rename` (N1/N2). The renderer's
+    // `labelFor` cascade is `summary || firstPrompt || "Untitled"`.
+    firstPrompt: header.firstPrompt,
+    // Name cascade (N1): explicit `/rename` wins, else Claude's generated
+    // `ai-title`, else the renderer falls through to `firstPrompt`.
+    summary: header.customTitle || header.aiTitle,
+    messageCount: header.userMessageCount,
+    created: stat.birthtime.toISOString(),
+    modified: stat.mtime.toISOString(),
+    gitBranch: header.gitBranch,
+    projectPath: header.cwd,
+    isSidechain: false,
+    status: 'idle',
+    agents: [],
+    // A head-only row cannot tell a cloud stub from a session whose first turns lie past the window: a stub is
+    // metadata-only, so it is small and takes the complete path; a large file is resumable.
+    resumable: headOnly
+      ? true
+      : isResumableTranscript(header.turnCount, header.bridged, stat.mtimeMs),
+    bridged: header.bridged,
+    // Transcript ground truth (T91): the turn-state feeds the fleet
+    // classifier; away_summary/whatsHappening/ctxPct feed previews + HUD.
+    // A head-only row carries the neutral defaults (`emptyHeader`): no evidence.
+    transcriptState: header.transcriptState,
+    awaySummary: header.awaySummary,
+    stagnation: header.stagnation,
+    whatsHappening: pickWhatsHappening(
+      { taskSummary: header.taskSummary, lastPrompt: header.lastPrompt },
+      header.firstPrompt
+    ),
+    ctxPct: header.ctxPct,
+    // Agent-teams teammate grouping (T99): empty for a lead/normal session.
+    teamName: header.teamName,
+    agentName: header.agentName,
+    ...(headOnly ? { derivation: 'head' as const } : {})
+  }
 }
 
 /**
@@ -1144,7 +1380,8 @@ export function __fileOpensForTests(): number {
 async function readProjectFromJsonls(
   rootDir: string,
   slug: string,
-  gen: number
+  gen: number,
+  tierCtx: TierCtx | null
 ): Promise<ProjectEntry | null> {
   const projectDir = join(rootDir, slug)
   let dirents: Dirent[]
@@ -1161,6 +1398,7 @@ async function readProjectFromJsonls(
 
   let projectBranch = ''
   const sessions: SessionEntry[] = []
+  const tc = tierCtx
 
   await Promise.all(
     jsonlNames.map((name) =>
@@ -1170,49 +1408,23 @@ async function readProjectFromJsonls(
         // when the file is byte-identical to the last scan (perf spec §5.2a).
         const stat = await fs.stat(absPath).catch(() => null)
         if (!stat) return
-        const header = await scrapeJsonlHeaderCached(absPath, stat, gen)
-        if (!header) return
+        // S-1 tiers: recent or known-live files take today's full scrape; the rest are read through a 64 KB
+        // head first and promoted only when their cwd exists (D-3). `fullScrape` skips the tiering.
+        const base = name.slice(0, -'.jsonl'.length)
+        const headTier: HeadTier | undefined =
+          tc === null || tc.now - stat.mtimeMs < FULL_TIER_RECENT_MS || isSessionLive(base)
+            ? undefined
+            : { promote: (h) => tc.cwdExists(h.cwd) || isSessionLive(h.sessionId) }
+        const scraped = await scrapeJsonlHeaderCached(absPath, stat, gen, headTier)
+        if (!scraped) return
+        const header = scraped.header
         // #6: skip programmatic (SDK) sessions — e.g. the `/security-review` or
         // `/code-review` reviewers write their own `*.jsonl` with
         // `entrypoint: "sdk-py"`. Only `entrypoint: "cli"` is a real interactive
         // user session. A missing entrypoint (older transcripts) is left in.
         if (header.entrypoint && header.entrypoint !== 'cli') return
-        const sessionId = header.sessionId || name.slice(0, -'.jsonl'.length)
-        const session: SessionEntry = {
-          sessionId,
-          fullPath: absPath,
-          fileMtime: stat.mtimeMs,
-          // First real user prompt (cleaned of meta wrappers) so the sidebar can
-          // name sessions that never got a `/rename` (N1/N2). The renderer's
-          // `labelFor` cascade is `summary || firstPrompt || "Untitled"`.
-          firstPrompt: header.firstPrompt,
-          // Name cascade (N1): explicit `/rename` wins, else Claude's generated
-          // `ai-title`, else the renderer falls through to `firstPrompt`.
-          summary: header.customTitle || header.aiTitle,
-          messageCount: header.userMessageCount,
-          created: stat.birthtime.toISOString(),
-          modified: stat.mtime.toISOString(),
-          gitBranch: header.gitBranch,
-          projectPath: header.cwd,
-          isSidechain: false,
-          status: 'idle',
-          agents: [],
-          resumable: isResumableTranscript(header.turnCount, header.bridged, stat.mtimeMs),
-          bridged: header.bridged,
-          // Transcript ground truth (T91): the turn-state feeds the fleet
-          // classifier; away_summary/whatsHappening/ctxPct feed previews + HUD.
-          transcriptState: header.transcriptState,
-          awaySummary: header.awaySummary,
-          stagnation: header.stagnation,
-          whatsHappening: pickWhatsHappening(
-            { taskSummary: header.taskSummary, lastPrompt: header.lastPrompt },
-            header.firstPrompt
-          ),
-          ctxPct: header.ctxPct,
-          // Agent-teams teammate grouping (T99): empty for a lead/normal session.
-          teamName: header.teamName,
-          agentName: header.agentName
-        }
+        const sessionId = header.sessionId || base
+        const session = buildSessionEntry(header, stat, absPath, sessionId, !scraped.complete)
         sessions.push(session)
         if (!projectBranch && header.gitBranch) projectBranch = header.gitBranch
       })
@@ -1517,7 +1729,8 @@ async function attachSubagents(
   rootDir: string,
   slug: string,
   project: ProjectEntry,
-  gen: number
+  gen: number,
+  scope: { skipParents?: ReadonlySet<string>; onlyParents?: ReadonlySet<string> } = {}
 ): Promise<void> {
   const projectDir = join(rootDir, slug)
   let dirents: Dirent[]
@@ -1526,7 +1739,14 @@ async function attachSubagents(
   } catch {
     return
   }
-  const parentDirs = dirents.filter((d) => d.isDirectory() && !d.name.startsWith('.'))
+  // A head-only session (S-1) gets its subagents when the completion job finishes it (`onlyParents`).
+  const parentDirs = dirents.filter(
+    (d) =>
+      d.isDirectory() &&
+      !d.name.startsWith('.') &&
+      !scope.skipParents?.has(d.name) &&
+      (!scope.onlyParents || scope.onlyParents.has(d.name))
+  )
   if (parentDirs.length === 0) return
 
   const now = Date.now()
@@ -1663,14 +1883,131 @@ export async function scanFolders(opts: ReadOptions = {}): Promise<FolderEntry[]
  * directly, without a full-scan opts round-trip through `scanFolders` itself
  * (which would recurse back into the model it's building).
  */
-export async function scanFoldersUncached(opts: ReadOptions): Promise<FolderEntry[]> {
+export async function scanFoldersUncached(
+  opts: ReadOptions,
+  hooks: ScanStreamHooks = {}
+): Promise<FolderEntry[]> {
+  const scan = await scanFoldersStreamed(opts, hooks)
+  hooks.onDone?.(scan.ok)
+  return scan.folders
+}
+
+/** One batch of the boot stream (`folders:chunk`). */
+export interface FoldersChunk {
+  seq: number
+  folders: FolderEntry[]
+}
+
+/** What a streamed scan resolves with: the complete list, and whether the scan read the root at all. */
+export interface StreamedScan {
+  folders: FolderEntry[]
+  /** False when `readdir` of the projects root failed with anything but ENOENT (a machine with no data yet). */
+  ok: boolean
+}
+
+/** First chunk: the pinned folders plus this many newest slugs (D-4). */
+export const FIRST_CHUNK_SLUGS = 20
+/** Every later chunk holds this many slugs (D-4). */
+export const CHUNK_SLUGS = 50
+
+/** The directory name Claude Code gives a cwd: every non-alphanumeric character becomes `-`. */
+export function pathToSlug(path: string): string {
+  return path.replace(/[^a-zA-Z0-9]/g, '-')
+}
+
+export interface ScanStreamHooks {
+  /** Absolute folder paths the operator pinned: their slugs go first. */
+  pinnedPaths?: string[]
+  /** Called with each batch of folders once its git meta is probed, in order. Absent: one batch, no chunks. */
+  onChunk?: (chunk: FoldersChunk) => void
+  /** Called with the scan's outcome (`false`: the root could not be read) by `scanFoldersUncached`. */
+  onDone?: (ok: boolean) => void
+}
+
+/** Slugs ranked at once; each lists its directory and stats its transcripts, so this bounds open handles. */
+const RANK_SLUG_CONCURRENCY = 16
+/** Transcripts statted at once inside one slug (a home-directory slug holds thousands). */
+const RANK_STAT_BATCH = 64
+
+/**
+ * When a slug last saw transcript activity: the newest mtime of its top-level `*.jsonl` files. A
+ * directory's own mtime only moves when a file is added or removed, so a session that was started weeks
+ * ago and is appended to today would look old by it. One `stat` per transcript, no reads. A slug with no
+ * transcript (an index-only project) falls back to its directory's mtime; an unreadable one ranks last.
+ */
+async function slugActivityMs(rootDir: string, slug: string): Promise<number> {
+  const dirPath = join(rootDir, slug)
+  const names: string[] = []
+  try {
+    const dir = await fs.opendir(dirPath)
+    for await (const d of dir) if (d.isFile() && d.name.endsWith('.jsonl')) names.push(d.name)
+  } catch {
+    return 0
+  }
+  let newest = 0
+  for (let i = 0; i < names.length; i += RANK_STAT_BATCH) {
+    const stats = await Promise.all(
+      names.slice(i, i + RANK_STAT_BATCH).map((n) => fs.stat(join(dirPath, n)).catch(() => null))
+    )
+    for (const st of stats) if (st && st.mtimeMs > newest) newest = st.mtimeMs
+  }
+  if (names.length > 0) return newest
+  const st = await fs.stat(dirPath).catch(() => null)
+  return st ? st.mtimeMs : 0
+}
+
+/**
+ * Slugs in the order the stream scans them: the slugs of the pinned paths first (input order, only
+ * those that exist), then the rest most recently active first (see {@link slugActivityMs}). The order
+ * has to be known before the first batch is scanned, so this is its own stat pass: S-1's tiering stats
+ * a slug's transcripts only when that slug is scanned.
+ */
+async function orderSlugs(
+  rootDir: string,
+  slugs: string[],
+  pinnedPaths: string[]
+): Promise<{ ordered: string[]; pinnedCount: number }> {
+  const present = new Set(slugs)
+  const pinned: string[] = []
+  for (const p of pinnedPaths) {
+    const slug = pathToSlug(p)
+    if (present.has(slug) && !pinned.includes(slug)) pinned.push(slug)
+  }
+  const pinnedSet = new Set(pinned)
+  const rest = slugs.filter((s) => !pinnedSet.has(s))
+  const activity = new Map<string, number>()
+  let next = 0
+  await Promise.all(
+    Array.from({ length: Math.min(RANK_SLUG_CONCURRENCY, rest.length) }, async () => {
+      while (next < rest.length) {
+        const slug = rest[next++]
+        activity.set(slug, await slugActivityMs(rootDir, slug))
+      }
+    })
+  )
+  rest.sort((a, b) => (activity.get(b) ?? 0) - (activity.get(a) ?? 0))
+  return { ordered: [...pinned, ...rest], pinnedCount: pinned.length }
+}
+
+/**
+ * The scan behind `folders:load`: the same complete result as the old single-shot scan (same sessions,
+ * same git meta, same order), plus — when `onChunk` is given — the folders of each batch of slugs as soon
+ * as the batch is scanned and its git meta probed. Batches scan one after another (pinned + 20 newest,
+ * then 50 each, D-4); a batch's git probe and emission overlap the next batch's scan, in order.
+ * Never throws.
+ */
+export async function scanFoldersStreamed(
+  opts: ReadOptions,
+  hooks: ScanStreamHooks = {}
+): Promise<StreamedScan> {
   const rootDir = opts.rootDir ?? join(homedir(), '.claude', 'projects')
 
   let dirents: Dirent[]
   try {
     dirents = await fs.readdir(rootDir, { withFileTypes: true })
-  } catch {
-    return []
+  } catch (err) {
+    // No projects directory yet is an empty machine, not a failure; anything else must not look like one.
+    return { folders: [], ok: (err as NodeJS.ErrnoException)?.code === 'ENOENT' }
   }
 
   let slugs = dirents.filter((d) => d.isDirectory()).map((d) => d.name)
@@ -1683,16 +2020,70 @@ export async function scanFoldersUncached(opts: ReadOptions): Promise<FolderEntr
   // One generation per scan: the JSONL-scrape cache stamps every entry it
   // touches, so a full scan can prune untouched (deleted/indexed-away) entries.
   const gen = ++scanGeneration
+  // S-1: tier the scrape (full for what matters, a 64 KB head for the rest) unless a caller asked for the
+  // legacy everything-in-full scan.
+  const tierCtx = opts.fullScrape ? null : newTierCtx()
 
-  const results = await Promise.all(
-    slugs.map(async (slug) => {
-      const project =
-        (await readProjectIndex(rootDir, slug)) ?? (await readProjectFromJsonls(rootDir, slug, gen))
-      if (project) await attachSubagents(rootDir, slug, project, gen)
-      return project
+  const onChunk = hooks.onChunk
+  let batches: string[][]
+  if (onChunk && slugs.length > 0) {
+    const { ordered, pinnedCount } = await orderSlugs(rootDir, slugs, hooks.pinnedPaths ?? [])
+    batches = [ordered.slice(0, pinnedCount + FIRST_CHUNK_SLUGS)]
+    for (let i = pinnedCount + FIRST_CHUNK_SLUGS; i < ordered.length; i += CHUNK_SLUGS)
+      batches.push(ordered.slice(i, i + CHUNK_SLUGS))
+  } else {
+    batches = [slugs]
+  }
+
+  const scanSlug = async (slug: string): Promise<ProjectEntry | null> => {
+    const project =
+      (await readProjectIndex(rootDir, slug)) ??
+      (await readProjectFromJsonls(rootDir, slug, gen, tierCtx))
+    if (project) {
+      const headOnly = new Set(
+        project.worktrees.flatMap((w) =>
+          w.sessions.filter((s) => s.derivation === 'head').map((s) => s.sessionId)
+        )
+      )
+      await attachSubagents(rootDir, slug, project, gen, { skipParents: headOnly })
+    }
+    return project
+  }
+
+  // BUG-56 D5: stamp each folder's disk-existence alongside its git meta — a
+  // folder whose directory is confirmed gone must never resurface as 'active'
+  // in the renderer's `classifyFolder`, independent of the three explicit
+  // `removeGhostFolder` call sites (belt-and-suspenders after an app restart).
+  const gitByPath = new Map<string, GitMeta>()
+  const diskExistsByPath = new Map<string, boolean>()
+  const allSessions: SessionEntry[] = []
+  let seq = 0
+  let emitted: Promise<void> = Promise.resolve()
+
+  for (const batch of batches) {
+    const results = await Promise.all(batch.map(scanSlug))
+    const sessions = results
+      .filter((p): p is ProjectEntry => p !== null)
+      .flatMap((p) => p.worktrees.flatMap((w) => w.sessions))
+    allSessions.push(...sessions)
+    if (!onChunk) continue
+    emitted = emitted.then(async () => {
+      const fresh = [...new Set(sessions.map((s) => s.projectPath))].filter(
+        (p) => !gitByPath.has(p)
+      )
+      for (const [p, meta] of await probeGitMetaBatch(fresh)) gitByPath.set(p, meta)
+      for (const p of fresh) diskExistsByPath.set(p, existsSync(p))
+      const folders = buildFolderEntries(sessions, gitByPath, diskExistsByPath)
+      if (folders.length === 0) return
+      folders.sort((a, b) => folderActivity(b) - folderActivity(a))
+      try {
+        onChunk({ seq: ++seq, folders })
+      } catch (err) {
+        console.error('[claude-reader] folders:chunk listener threw', err)
+      }
     })
-  )
-  const raw = results.filter((p): p is ProjectEntry => p !== null)
+  }
+  await emitted
 
   // Prune cache entries not seen this scan — but ONLY on a full scan; a filtered
   // scan (slugsFilter) doesn't visit every file, so its generation is partial.
@@ -1701,22 +2092,18 @@ export async function scanFoldersUncached(opts: ReadOptions): Promise<FolderEntr
     pruneSubagentCache(gen)
   }
 
+  if (!onChunk) {
+    for (const [p, meta] of await probeGitMetaBatch(allSessions.map((s) => s.projectPath)))
+      gitByPath.set(p, meta)
+    for (const p of new Set(allSessions.map((s) => s.projectPath))) {
+      diskExistsByPath.set(p, existsSync(p))
+    }
+  }
   // Flatten every session across all slugs/worktrees; the folder model regroups
   // them by their own cwd (`projectPath`), so the slug→worktree wrapping dissolves.
-  const sessions = raw.flatMap((p) => p.worktrees.flatMap((w) => w.sessions))
-  const gitByPath = await probeGitMetaBatch(sessions.map((s) => s.projectPath))
-  // BUG-56 D5: stamp each folder's disk-existence alongside its git meta — a
-  // folder whose directory is confirmed gone must never resurface as 'active'
-  // in the renderer's `classifyFolder`, independent of the three explicit
-  // `removeGhostFolder` call sites (belt-and-suspenders after an app restart).
-  const diskExistsByPath = new Map<string, boolean>()
-  for (const p of new Set(sessions.map((s) => s.projectPath))) {
-    diskExistsByPath.set(p, existsSync(p))
-  }
-  const folders = buildFolderEntries(sessions, gitByPath, diskExistsByPath)
-
+  const folders = buildFolderEntries(allSessions, gitByPath, diskExistsByPath)
   folders.sort((a, b) => folderActivity(b) - folderActivity(a))
-  return folders
+  return { folders, ok: true }
 }
 
 /** Most-recent activity (ms) of a folder, for sidebar sort. */
@@ -1728,4 +2115,60 @@ function folderActivity(f: FolderEntry): number {
     if (candidate > max) max = candidate
   }
   return max
+}
+
+/** What finishing one head-only row produced. */
+export type HeadCompletion =
+  | { kind: 'upgraded'; session: SessionEntry }
+  /** The file vanished, or turned out to be an SDK session the full scan filters: drop the row. */
+  | { kind: 'gone' }
+  /** A read error: keep the head-only row; a later pass may retry. */
+  | { kind: 'failed' }
+
+/**
+ * Finish one head-only session (S-1 completion job): a fresh run of the same full scrape the full tier uses
+ * (C-4), through the header cache — which it upgrades, stamped with the newest scan generation so the prune of a
+ * scan in progress never drops it — plus that session's subagents. Never throws.
+ */
+export async function completeHeadSession(session: SessionEntry): Promise<HeadCompletion> {
+  const absPath = session.fullPath
+  try {
+    const stat = await fs.stat(absPath).catch(() => null)
+    if (!stat) return { kind: 'gone' }
+    const scraped = await withScrapeSlot(() =>
+      scrapeJsonlHeaderCached(absPath, stat, scanGeneration)
+    )
+    if (!scraped) return { kind: 'failed' }
+    const header = scraped.header
+    if (header.entrypoint && header.entrypoint !== 'cli') return { kind: 'gone' }
+    const sessionId = header.sessionId || basename(absPath).slice(0, -'.jsonl'.length)
+    const entry = buildSessionEntry(header, stat, absPath, sessionId, false)
+    const projectDir = dirname(absPath)
+    const slug = basename(projectDir)
+    const wrapper: ProjectEntry = {
+      slug,
+      alias: '',
+      path: '',
+      expanded: false,
+      worktrees: [
+        {
+          slug: 'main',
+          path: '',
+          branch: '',
+          isMain: true,
+          isBare: false,
+          isPrunable: false,
+          isLocked: false,
+          expanded: true,
+          sessions: [entry]
+        }
+      ]
+    }
+    await attachSubagents(dirname(projectDir), slug, wrapper, scanGeneration, {
+      onlyParents: new Set([sessionId])
+    })
+    return { kind: 'upgraded', session: entry }
+  } catch {
+    return { kind: 'failed' }
+  }
 }

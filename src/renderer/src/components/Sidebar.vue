@@ -22,6 +22,7 @@ import {
   RefreshCw,
   Search,
   Settings,
+  TriangleAlert,
   X
 } from 'lucide-vue-next'
 import FolderDropOverlay from './ui/FolderDropOverlay.vue'
@@ -41,10 +42,26 @@ const { t } = useI18n()
  * filter that leaves nothing of what the list shows (every folder, or the focused one).
  */
 const listStatus = computed<'loading' | 'empty' | 'noMatch' | null>(() => {
-  if (sessions.folders.length === 0) return sessions.foldersLoading ? 'loading' : 'empty'
+  if (sessions.folders.length === 0) {
+    if (sessions.foldersLoading) return 'loading'
+    // A failed scan said nothing about what is on disk: the retry row stands in, not "no folders".
+    return sessions.foldersScanFailed ? null : 'empty'
+  }
   if (sessions.filterQuery.trim() && sessions.drawnTree.length === 0) return 'noMatch'
   return null
 })
+
+/**
+ * S-2: folders are arriving in chunks — the first ones are on screen, the scan has not ended. A third
+ * state between "loading" (no folders yet: the list spinner) and "loaded" (design.md §6 "Streaming
+ * state"). A restored focus waits for its folder: it shows as soon as that folder arrives and is only
+ * dropped once a load has ended without it.
+ */
+const partial = computed(() => sessions.foldersStreaming && sessions.folders.length > 0)
+/** One row, at the height of a folder row, so the rows below do not shift when it goes away. */
+const statusRowStyle = computed(() => ({
+  height: `${densityMetrics(sessions.sidebarDensity).folderRowHeight}px`
+}))
 
 const filterInputRef = ref<HTMLInputElement | null>(null)
 const asideRef = ref<HTMLElement | null>(null)
@@ -257,11 +274,19 @@ const { dragOver, onDragOver, onDragLeave, onDrop } = useFolderDrop()
               data-sidebar-rescan
               class="flex items-center justify-center rounded text-text-4 transition hover:bg-surface hover:text-text"
               style="width: 26px; height: 26px"
-              :title="keybindings.withChord($t('sidebar.menu.rescan'), 'sidebar.rescan')"
-              :aria-label="$t('sidebar.menu.rescan')"
+              :title="
+                partial
+                  ? $t('sidebar.loading')
+                  : keybindings.withChord($t('sidebar.menu.rescan'), 'sidebar.rescan')
+              "
+              :aria-label="partial ? $t('sidebar.loading') : $t('sidebar.menu.rescan')"
               @click="rescan()"
             >
-              <RefreshCw :size="14" :stroke-width="1.7" :class="rescanning ? 'anim-spin' : ''" />
+              <RefreshCw
+                :size="14"
+                :stroke-width="1.7"
+                :class="rescanning || partial ? 'anim-spin' : ''"
+              />
             </button>
             <button
               :data-collapse-level="sessions.collapseLevel"
@@ -356,6 +381,34 @@ const { dragOver, onDragOver, onDragLeave, onDrop } = useFolderDrop()
       <!-- Needs attention: pinned under the toolbar, outside the scroller, so it never leaves the
          screen with the tree. Part of the list island (design.md §6 "Needs attention"). -->
       <SidebarAttention />
+
+      <!-- Loading signal (S-2, D-5 changed): while folders stream, the header Rescan icon spins and is
+         labelled "Loading folders…"; there is no row. This visually hidden status element keeps the state
+         announced to screen readers (design.md §6 "Streaming state"). After a failed scan the retry row
+         below shows. -->
+      <div data-sidebar-status role="status" class="sr-only">
+        {{ partial ? $t('sidebar.loading') : '' }}
+      </div>
+      <div
+        v-if="sessions.foldersScanFailed"
+        data-sidebar-scan-failed
+        role="status"
+        class="flex shrink-0 items-center text-text-3"
+        style="gap: 8px; padding: 0 12px"
+        :style="statusRowStyle"
+      >
+        <TriangleAlert :size="12" :stroke-width="1.5" class="shrink-0 text-warning" />
+        <span class="min-w-0 flex-1 truncate" style="font-size: 11.5px">{{
+          $t('sidebar.scanFailed')
+        }}</span>
+        <button
+          class="shrink-0 rounded text-text-2 transition hover:bg-surface hover:text-text"
+          style="padding: 2px 6px; font-size: 11.5px"
+          @click="sessions.retryFoldersScan()"
+        >
+          {{ $t('sidebar.scanRetry') }}
+        </button>
+      </div>
 
       <!-- Tree (folder view): every folder, or the focused one under its back row. -->
       <div

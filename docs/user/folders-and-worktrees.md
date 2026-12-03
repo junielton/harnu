@@ -10,6 +10,27 @@ The sidebar is one flat list — every folder you've explicitly pinned, plus eve
 
 **Hide** is the only way to suppress a folder from the list regardless of its pin state. Hiding doesn't unpin — a pinned folder you hide stays pinned underneath, so unhiding it later brings it straight back as pinned (not relocated or lost). Manage hidden folders from the eye-off icon in the sidebar toolbar (above the folder list). The popover opens on a search box (already focused, so you can just start typing) that filters by folder name, branch and path, with an "N of M" counter on the right. Matching folders are grouped under their repo — the same label the sidebar's repo header uses — and each row shows how many sessions live in it. `↑`/`↓` move the selection, `↵` or a click on the **Unhide** chip restores that folder, and the popover stays open so you can restore several in a row. When a search narrows the list to two or more folders, the footer offers **Unhide all N** to restore the whole filtered set at once.
 
+## Opening Harnu with many folders
+
+Harnu does not wait to read every Claude project folder before it shows the sidebar. On launch it
+sends your **pinned folders** and the **most recently active ones** first (about twenty, ranked by the latest activity in their sessions, not by when the folder last changed), then the rest in
+batches of fifty, and the sidebar fills in as they arrive.
+
+- While folders are still arriving, the **Rescan** icon at the top of the sidebar spins, and hovering it
+  says **Loading folders…**. Clicking it does nothing until the scan ends, then it is Rescan again.
+  There is no count. Folders appear in growing steps (the first ones at once, then in larger batches) so Harnu stays responsive while a long list loads. Folders already on the screen do not move or disappear while it fills in, and the
+  loading spinner only shows until the first folders arrive.
+- You can use the folders you already see straight away. A **New session** or a folder terminal
+  you start while the Rescan icon is still spinning stays in its folder when the list finishes.
+- The **Welcome** screen only shows when the scan has ended and there are no folders at all.
+- If Harnu could not read your Claude projects folder (a permissions or disk error, not a missing
+  folder), the folders already shown stay, a row **Couldn't read every folder** with a
+  **Retry** button appears, and nothing is removed from the sidebar. A missing folder is simply "no
+  folders yet" and shows the Welcome screen.
+- If you had [focused on one folder](#focus-on-one-folder) last time, the sidebar keeps that focus:
+  the folder shows under the back row as soon as it arrives. The focus is only dropped when the
+  scan ends without that folder, never after a scan that failed.
+
 ## The sidebar tree
 
 The list has three levels and no more: **folder → checkout → session**.
@@ -158,6 +179,8 @@ Selecting a folder never stops a running session. Pressing **Enter** on a folder
 **Walks.** Right-click a folder and choose **Walks** to open the repo's saved [guided test walks](guided-test-walk.md#the-walks-library) in a pane, or use the **Walks** button in the top bar. The walks belong to the repo, so every worktree of it shows the same list.
 
 **Folder actions no longer need a session.** The Topbar's buttons (Roadmap board, PR Stack, Browse files, Open in your [editor](settings.md#editor), Pull requests on GitHub, Open folder, terminal) act on whichever folder you have selected. Previously they were only available while a session was selected, which made a folder with no sessions a dead end — you had to start a session just to open that folder's board.
+
+**Viewing a file from Browse files.** Click the **eye** icon on a file row in **Browse files** to open it in a pane beside your session. A code file (`.vue`, `.php`, `.ts`, `.json`, `.css`, `.py` and the other [languages the editor knows](notes.md)) opens with its syntax colors, line numbers and folding, read-only, so you can read it, select and copy text, and search it with `Ctrl+F`, but not change it by accident. Press **Edit** to unlock the same view with the colors kept and all the multi-cursor keys; **Preview** locks it again. A Markdown file still opens as rendered prose, and a `.txt` file as plain wrapped text.
 
 **Pull requests on GitHub.** When the selected folder's `origin` remote points at github.com, the Topbar shows a pull-request button that opens the repo's **Pull requests** page in your browser. Both HTTPS and SSH remotes work, including SSH host aliases like `git@github.com-work:owner/repo.git`. The button is hidden when the folder isn't a git repo, has no `origin`, or its `origin` is somewhere else (GitLab, Bitbucket, a GitHub Enterprise host). It only reads `origin`, so a fork whose `origin` is your own copy opens your fork's pull requests, not the upstream's.
 

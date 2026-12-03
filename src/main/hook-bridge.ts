@@ -19,6 +19,7 @@ import {
   isAllowedOrigin
 } from './mcp/http-guard'
 import { classifyFailure, type FailureReason } from './hook-state'
+import { markSessionLive } from './claude-reader'
 import { buildHookSettingsBlobJson } from './hook-settings-blob'
 import {
   getTaskState,
@@ -263,6 +264,8 @@ export function startHookServer(
             ? { lastAssistantMessage: str(body.last_assistant_message) }
             : {})
         }
+        // A hook event proves the session is live (spec 2026-12-01-fast-cold-boot AC-7).
+        if (sessionId && event) markSessionLive(sessionId)
         if (sessionId && event)
           onEvent({
             sessionId,

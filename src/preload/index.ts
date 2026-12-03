@@ -779,6 +779,16 @@ interface ProjectAddedEvent {
  * renderer reloads on it and uses the coverage to settle migrated rows (D8).
  * Mirrors `FleetChange` in `src/main/fleet-model.ts`.
  */
+export interface FoldersChunkEvent {
+  /** 1-based, in emission order; a replayed chunk keeps its original number. */
+  seq: number
+  /** The folders one batch of slugs produced (a folder can reappear in a later chunk with more sessions). */
+  folders: FolderEntry[]
+}
+/** The closing signal of a full scan: `ok: false` when it failed, so the streamed folders must stay. */
+export interface FoldersDoneEvent {
+  ok: boolean
+}
 export interface FleetChangedEvent {
   version: number
   /** Slugs whose refresh produced this change; empty when `full` is true. */
@@ -2080,6 +2090,15 @@ const api = {
     subscribe('claude:project:added', cb),
   onFleetChanged: (cb: (payload: FleetChangedEvent) => void): (() => void) =>
     subscribe('fleet:changed', cb),
+  /**
+   * Cold-boot stream (fast-cold-boot S-2): one batch of folders at a time while main scans, before
+   * `foldersLoad` resolves with the complete list. A renderer-only view: apply it additively.
+   */
+  onFoldersChunk: (cb: (payload: FoldersChunkEvent) => void): (() => void) =>
+    subscribe('folders:chunk', cb),
+  /** A full scan ended (`foldersLoad` and `rescan` both send it just before they resolve). */
+  onFoldersDone: (cb: (payload: FoldersDoneEvent) => void): (() => void) =>
+    subscribe('folders:done', cb),
   /**
    * Replace the set of repos whose git worktrees main keeps listed (T388). Pass
    * the set ordered by priority (pinned, then active): main tracks the first 64.

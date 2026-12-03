@@ -38,6 +38,8 @@
     "emptyTitle": "Nenhuma pasta ainda",
     "emptyHint": "Adicione sua primeira pasta pra começar a organizar sessões.",
     "emptyShort": "Nenhuma pasta adicionada ainda.",
+    "scanFailed": "Não foi possível ler todas as pastas",
+    "scanRetry": "Tentar de novo",
     "loading": "Carregando pastas…",
     "dropHint": "Solte para adicionar pasta",
     "menu": {
@@ -211,6 +213,27 @@
     "agentAlert": {
       "title": "{n} painéis novos",
       "body": "{folder} — aberto pelo agente"
+    }
+  },
+  "codeEditor": {
+    "search": {
+      "find": "Buscar",
+      "replace": "Substituir",
+      "next": "Próximo",
+      "previous": "Anterior",
+      "all": "Todos",
+      "matchCase": "Diferenciar maiúsculas",
+      "byWord": "Palavra inteira",
+      "regexp": "Regex",
+      "replaceOne": "Substituir",
+      "replaceAll": "Substituir tudo",
+      "close": "Fechar",
+      "currentMatch": "Ocorrência atual",
+      "onLine": "Na linha",
+      "replacedMatchOnLine": "Ocorrência substituída na linha $",
+      "replacedMatches": "$ ocorrências substituídas",
+      "goToLine": "Ir para a linha",
+      "go": "Ir"
     }
   },
   "markdownPane": {

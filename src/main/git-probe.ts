@@ -90,7 +90,26 @@ export async function probeGitMeta(folderPath: string): Promise<GitMeta> {
   return value
 }
 
+/**
+ * True only when the path is definitively absent (`ENOENT`, or `ENOTDIR` when a
+ * parent segment is a file). Any other stat failure (permissions, I/O) is "unknown"
+ * and still goes through git, so a folder we merely cannot stat is never skipped.
+ */
+async function isGone(folderPath: string): Promise<boolean> {
+  try {
+    await fs.stat(folderPath)
+    return false
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code
+    return code === 'ENOENT' || code === 'ENOTDIR'
+  }
+}
+
 async function probeUncached(folderPath: string): Promise<GitMeta> {
+  // A deleted folder makes `git -C` fail, and the catch below answers `fallback()`.
+  // Answer it directly instead of paying a spawn to learn the same thing (on a cold
+  // boot most session cwds are long gone).
+  if (await isGone(folderPath)) return fallback(folderPath)
   try {
     const { stdout } = await runFile(
       'git',
@@ -121,11 +140,16 @@ async function fallback(folderPath: string): Promise<GitMeta> {
 export async function probeGitMetaBatch(paths: string[]): Promise<Map<string, GitMeta>> {
   const unique = [...new Set(paths)]
   const out = new Map<string, GitMeta>()
-  for (let i = 0; i < unique.length; i += MAX_CONCURRENCY) {
-    const chunk = unique.slice(i, i + MAX_CONCURRENCY)
-    const metas = await Promise.all(chunk.map((p) => probeGitMeta(p)))
-    chunk.forEach((p, j) => out.set(p, metas[j]))
+  // Sliding pool: each worker takes the next path the moment its previous probe
+  // settles, so one slow git never holds back the other seven slots.
+  let next = 0
+  const worker = async (): Promise<void> => {
+    while (next < unique.length) {
+      const p = unique[next++]
+      out.set(p, await probeGitMeta(p))
+    }
   }
+  await Promise.all(Array.from({ length: Math.min(MAX_CONCURRENCY, unique.length) }, worker))
   return out
 }
 
