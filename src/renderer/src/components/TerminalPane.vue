@@ -31,8 +31,10 @@ const props = withDefaults(
     sessionId?: string | null
     /** Whether this host is its own F6 focus region (a side pane already is one). */
     registerFocus?: boolean
+    /** The main pane's inset around the grid; a side pane has its own header and none. */
+    padded?: boolean
   }>(),
-  { hostId: MAIN_PANE_ID, sessionId: undefined, registerFocus: true }
+  { hostId: MAIN_PANE_ID, sessionId: undefined, registerFocus: true, padded: true }
 )
 
 const sessions = useSessionsStore()
@@ -41,10 +43,15 @@ const { t: i18n } = useI18n()
 const termEl = ref<HTMLDivElement | null>(null)
 const rootEl = ref<HTMLDivElement | null>(null)
 
-/** The session this host shows: its own, or the selected one. */
-const shownId = computed<string | null>(() =>
-  props.sessionId !== undefined ? props.sessionId : sessions.selectedId
-)
+/**
+ * The session this host shows: its own, or the selected one. A session of its own is shown
+ * only once the store knows it, so a pane restored before the fleet loads never spawns a
+ * stand-in shell for an id it cannot resolve yet.
+ */
+const shownId = computed<string | null>(() => {
+  if (props.sessionId === undefined) return sessions.selectedId
+  return props.sessionId && sessions.findSessionById(props.sessionId) ? props.sessionId : null
+})
 
 installSessionHost()
 
@@ -101,7 +108,7 @@ async function onDrop(e: DragEvent): Promise<void> {
 onMounted(() => {
   if (termEl.value) {
     registerHost(props.hostId, termEl.value, {
-      focusRegionId: props.registerFocus ? props.hostId : MAIN_PANE_ID,
+      focusRegionId: props.hostId,
       primary: props.hostId === MAIN_PANE_ID
     })
   }
@@ -155,7 +162,7 @@ onBeforeUnmount(() => {
     @dragleave="onDragLeave"
     @drop="onDrop"
   >
-    <div ref="termEl" class="h-full w-full bg-bg" style="padding: 14px 24px 0" />
+    <div ref="termEl" class="h-full w-full bg-bg" :style="padded ? 'padding: 14px 24px 0' : ''" />
     <!-- Drop affordance (file-explorer Cluster B): ring + centered hint so the
          drag-a-file-onto-a-session capability is discoverable. `pointer-events-none`
          keeps the overlay out of the drag hit-testing so it never triggers a

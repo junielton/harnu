@@ -103,6 +103,8 @@ import { installTerminalKeymap } from '../lib/terminalKeymap'
 import { composeReviewCorrective, type ReviewCorrective } from '../../../main/review-corrective'
 import { registerFileLinkProvider } from '../lib/terminal-file-links'
 import AgentConnectionChip from './AgentConnectionChip.vue'
+import TerminalPane from './TerminalPane.vue'
+import { focusHost } from '../lib/session-host'
 
 /**
  * Per-helper xterm host. One instance per pane in the right-side split
@@ -155,12 +157,26 @@ const layout = useLayoutStore()
 const theme = useThemeStore()
 const hostRef = useTemplateRef<HTMLDivElement>('host')
 const rootRef = useTemplateRef<HTMLDivElement>('root')
+
+/**
+ * Tabs shell S-2: a `claude` pane shows a SESSION, so its terminal is that session's live
+ * terminal from the shared session host (`lib/session-host.ts`), not a private PTY. It is
+ * spawned under its session key, parked, re-adopted after a reload and messaged like any
+ * other session, and it is never resumed twice. Closing the pane only stops showing it.
+ */
+const sessionKey = computed<string | null>(() =>
+  props.pane.type === 'claude' ? (props.pane.sessionId ?? null) : null
+)
 // T486 U5b — a region of the pane focus ring: F6 focuses the terminal (or the
 // root while its terminal is not live yet), `pane.close` runs the header X's close.
 // design.md §6 "Pane focus": the root draws no focus outline (T657); a focused xterm
 // shows its blinking cursor as the indicator.
 useFocusRegion(props.pane.id, rootRef, {
   focus: () => {
+    if (sessionKey.value) {
+      focusHost(props.pane.id)
+      return
+    }
     const live = liveHelpers.get(props.pane.id)
     if (live) live.term.focus()
     else rootRef.value?.focus()
@@ -594,7 +610,8 @@ onMounted(async () => {
   }
 
   const host = hostRef.value
-  if (!host) return
+  // A session pane's terminal belongs to the session host, mounted in the template.
+  if (!host || sessionKey.value) return
 
   const paneId = props.pane.id
   const existing = liveHelpers.get(paneId)
@@ -722,6 +739,8 @@ function onToggleExpand(): void {
 const dragOver = ref(false)
 
 function onDragOver(e: DragEvent): void {
+  // A session pane's own host handles the drop (into the session's PTY).
+  if (sessionKey.value) return
   // Only react to OS file drags, not text/element drags inside the app.
   if (!e.dataTransfer?.types.includes('Files')) return
   e.preventDefault()
@@ -738,6 +757,7 @@ function onDragLeave(e: DragEvent): void {
 }
 
 function onDrop(e: DragEvent): void {
+  if (sessionKey.value) return
   e.preventDefault()
   dragOver.value = false
   const files = e.dataTransfer?.files
@@ -880,7 +900,15 @@ function onPromote(): void {
       class="h-full w-full"
       style="padding-top: 24px"
       :aria-label="$t('helperStack.paneLabel')"
-    />
+    >
+      <TerminalPane
+        v-if="sessionKey"
+        :host-id="pane.id"
+        :session-id="sessionKey"
+        :register-focus="false"
+        :padded="false"
+      />
+    </div>
     <!-- Drop affordance (file-explorer Cluster B): ring + centered hint, mirroring
          the main TerminalPane. `pointer-events-none` + z-20 so it sits above the
          header without disturbing drag hit-testing. -->
