@@ -39,6 +39,7 @@ import {
   __subagentMetaReadsForTests,
   setLiveSeed,
   LIVE_SEED_WAIT_MS,
+  __lastLiveSeedWaitForTests,
   type FoldersChunk,
   type SessionEntry
 } from '../src/main/claude-reader'
@@ -466,6 +467,10 @@ describe('S-3 the first chunk waits for the registry (spec 2026-12-01-fast-cold-
       // The rest of the short read is unchanged: a large session that is not registered stays a head row.
       expect(rowOf(chunks[0].folders, fx.recentExists.sid)!.derivation).toBe('head')
       expect(rowOf(sealed.folders, fx.live.sid)).not.toHaveProperty('derivation')
+      // The scan waited for the registry's read, not for the bound.
+      const wait = __lastLiveSeedWaitForTests()!
+      expect(wait.timedOut).toBe(false)
+      expect(wait.waitedMs).toBeLessThan(LIVE_SEED_WAIT_MS)
     } finally {
       await watcher.close()
     }
