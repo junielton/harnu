@@ -12,7 +12,8 @@
  *   cards; a turn made only of agent work closes nothing (BUG-308);
  * - with a cutoff (`activeSince`, T848) no entry timestamped before it reaches the judge, the
  *   first-sight tail included; an entry with no readable timestamp is kept. A run that started
- *   before the cutoff moved files nothing: only its cursor advances.
+ *   at or before the cutoff files nothing, whatever its result: a verdict or a judge failure
+ *   only moves its cursor, and any other failure is logged without a card.
  *
  * The transcript text never leaves this module except to the judge calls: the inspection log
  * rows carry counts and outcomes only.
@@ -139,7 +140,18 @@ export function createInspector(deps: InspectorDeps): {
     }
   }
 
-  const fail = (req: InspectRequest, reason: string): InspectOutcome => {
+  /** Did the cutoff move to or past the moment this run started? */
+  const cutoffMoved = (startedAt: number): boolean => {
+    const since = deps.activeSince?.()
+    return since !== undefined && startedAt <= since
+  }
+
+  const fail = (req: InspectRequest, reason: string, startedAt?: number): InspectOutcome => {
+    if (startedAt !== undefined && cutoffMoved(startedAt)) {
+      // What this run looked at is from before the cutoff: its failure is no card (AC-6).
+      log(req, 'failed', { reason, cutoff: 'moved' })
+      return 'failed'
+    }
     log(req, 'failed', { reason })
     try {
       deps.onFailure?.(req, reason)
@@ -149,8 +161,8 @@ export function createInspector(deps: InspectorDeps): {
     return 'failed'
   }
 
-  async function inspect(req: InspectRequest): Promise<InspectOutcome> {
-    const startedAt = deps.now()
+  async function inspect(req: InspectRequest, startedAt: number): Promise<InspectOutcome> {
+    const failed = (reason: string): InspectOutcome => fail(req, reason, startedAt)
     const mode = deps.mode()
     if (
       mode === 'off' ||
@@ -166,7 +178,7 @@ export function createInspector(deps: InspectorDeps): {
         return 'skipped'
       }
     } catch (e) {
-      return fail(req, `eligibility unreadable: ${(e as Error).message}`)
+      return failed(`eligibility unreadable: ${(e as Error).message}`)
     }
     const field = req.trigger === 'mid-turn' ? 'shadowOffset' : 'offset'
     const cursor = deps.store.state().cursors[req.sessionId]
@@ -182,7 +194,7 @@ export function createInspector(deps: InspectorDeps): {
         from === null ? { tail: FIRST_SIGHT_TAIL_BYTES } : from
       )
     } catch (e) {
-      return fail(req, `transcript unreadable: ${(e as Error).message}`)
+      return failed(`transcript unreadable: ${(e as Error).message}`)
     }
     if (deps.classify(res.lines) === 'programmatic') return 'skipped'
 
@@ -199,7 +211,7 @@ export function createInspector(deps: InspectorDeps): {
         await deps.store.transact(apply)
         return true
       } catch (e) {
-        fail(req, `store write failed: ${(e as Error).message}`)
+        failed(`store write failed: ${(e as Error).message}`)
         return false
       }
     }
@@ -270,7 +282,19 @@ export function createInspector(deps: InspectorDeps): {
     for (const part of parts) {
       const open = openCardsFor(working, req.sessionId, lane).map((c) => ({ id: c.id, ask: c.ask }))
       const outcome = await judgeSegment({ detect: deps.detect, enrich: deps.enrich }, open, part)
-      if (!outcome.ok) return fail(req, outcome.reason)
+      if (!outcome.ok) {
+        // A run the cutoff overtook moves past what it read, as a stale verdict does, so the
+        // segment is never judged later as new. Best effort: the failure stays the outcome.
+        if (cutoffMoved(startedAt)) {
+          await deps.store
+            .transact((s) => ({
+              next: moveCursor(s, res.nextOffset, deps.now()),
+              result: undefined
+            }))
+            .catch(() => undefined)
+        }
+        return failed(outcome.reason)
+      }
       cost += outcome.costUsd
       detectorFailures += outcome.detectorFailures
       if (outcome.enrichment === 'fallback') fallbacks++
@@ -298,8 +322,7 @@ export function createInspector(deps: InspectorDeps): {
     const ok = await sync((s) => {
       // The cutoff moved while the judge ran (Start fresh, or Your move switched on): what this
       // run read is from before it, so it files and closes nothing. Its cursor still advances.
-      const moved = deps.activeSince?.()
-      stale = moved !== undefined && startedAt <= moved
+      stale = cutoffMoved(startedAt)
       if (stale) {
         return { next: moveCursor(s, res.nextOffset, now), result: undefined }
       }
@@ -349,8 +372,11 @@ export function createInspector(deps: InspectorDeps): {
   }
 
   function start(slot: Slot, req: InspectRequest): Promise<InspectOutcome> {
-    const run = inspect(req)
-      .catch((e): InspectOutcome => fail(req, `inspection crashed: ${(e as Error).message}`))
+    const startedAt = deps.now()
+    const run = inspect(req, startedAt)
+      .catch((e): InspectOutcome =>
+        fail(req, `inspection crashed: ${(e as Error).message}`, startedAt)
+      )
       .then((outcome) => {
         const next = slot.next
         slot.next = undefined
