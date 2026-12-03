@@ -1,16 +1,30 @@
+import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { scanFoldersUncached, type ReadOptions } from './claude-reader'
+import {
+  completeHeadSession,
+  isSessionLive,
+  scanFoldersUncached,
+  setLiveSessionListener,
+  __resetLiveSessionsForTests,
+  type ReadOptions,
+  type SessionEntry
+} from './claude-reader'
 import type { FolderEntry } from './folder-model'
 import {
   EMPTY_FLEET_STATE,
+  applyCompletions,
   deriveFolders,
   flattenFolders,
+  headOnlySessions,
   membershipSignature,
   mergeSlugSessions,
+  orderHeadOnly,
   replaceAllSessions,
+  type CompletionOutcome,
   type FleetState
 } from './fleet-model-core'
+import { operatorTyping } from '../shared/operator-input'
 
 /**
  * Central in-memory fleet model (T123 spec §5.1 W1 / Task A brief).
@@ -120,6 +134,10 @@ async function runBootScan(): Promise<FolderEntry[]> {
   // drained (the debounce callback defers while !booted). Re-schedule now so
   // nothing that raced the boot scan is lost.
   if (pendingSlugs.size > 0 || fullRescanRequested) scheduleDebouncedRefresh()
+  // S-1: a session that turned live while the boot scan ran is finished at once; the rest of the head-only
+  // rows are finished in the background, while the operator is not typing.
+  promoteLiveHeadRows()
+  scheduleCompletion()
   return currentFolders()
 }
 
@@ -307,6 +325,9 @@ async function drainRefresh(): Promise<void> {
       console.error('[fleet-model] slug refresh failed', err)
     }
   }
+  // A rescan can surface new head-only rows (a new old transcript, a folder that vanished): finish them too.
+  promoteLiveHeadRows()
+  scheduleCompletion()
 }
 
 // ---------------------------------------------------------------------------
@@ -344,20 +365,20 @@ export function onFleetChanged(listener: (c: FleetChange) => void): () => void {
  * only when the membership signature moved (D1). The boot scan only sets the
  * baseline: the renderer's own `foldersLoad` reads that state.
  */
-function noteRefresh(slugs: string[], full: boolean): void {
+function noteRefresh(slugs: string[], full: boolean): boolean {
   if (full) coveredFull = true
   else for (const s of slugs) coveredSlugs.add(s)
   // Same version → same state object → same membership; skip the sort.
-  if (state.version === lastSignatureVersion) return
+  if (state.version === lastSignatureVersion) return false
   lastSignatureVersion = state.version
   const sig = membershipSignature(state)
-  if (sig === lastSignature) return
+  if (sig === lastSignature) return false
   const isBaseline = lastSignature === null
   lastSignature = sig
   if (isBaseline) {
     coveredSlugs.clear()
     coveredFull = false
-    return
+    return false
   }
   // A slug dirty again at emit time (an event landed while its scan ran) may
   // have been read before that event's session existed: reporting it as
@@ -372,6 +393,11 @@ function noteRefresh(slugs: string[], full: boolean): void {
   }
   coveredSlugs.clear()
   coveredFull = false
+  emitChange(change)
+  return true
+}
+
+function emitChange(change: FleetChange): void {
   for (const listener of changeListeners) {
     try {
       listener(change)
@@ -380,6 +406,158 @@ function noteRefresh(slugs: string[], full: boolean): void {
     }
   }
 }
+
+// ---------------------------------------------------------------------------
+// Head-only completion (S-1, spec 2026-12-01-fast-cold-boot)
+// ---------------------------------------------------------------------------
+
+/** One batch window: results are applied and announced at most this often (AC-9). */
+const COMPLETION_BATCH_MS = 2000
+/** How often a paused job re-checks whether the operator went quiet. */
+const COMPLETION_QUIET_POLL_MS = 250
+
+/** The seams of the completion job; the defaults are the production ones. */
+export interface CompletionDeps {
+  /** Start on its own after a scan (default). A test sets false and drives it with the flush hook. */
+  autoStart: boolean
+  now: () => number
+  /** No operator keystroke reached any PTY in the last 1.5 s (D-2). */
+  isQuiet: () => boolean
+  /** Wait while the operator types. */
+  waitMs: (ms: number) => Promise<void>
+  /** Give the event loop one turn between files. */
+  yieldTurn: () => Promise<void>
+  onStart: (session: SessionEntry) => void
+  batchWindowMs: number
+}
+
+const DEFAULT_COMPLETION_DEPS: CompletionDeps = {
+  autoStart: true,
+  now: () => Date.now(),
+  isQuiet: () => operatorTyping.isQuiet(),
+  waitMs: (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+  yieldTurn: () => new Promise<void>((resolve) => setImmediate(resolve)),
+  onStart: () => {},
+  batchWindowMs: COMPLETION_BATCH_MS
+}
+
+let completionOverrides: Partial<CompletionDeps> = {}
+let completionRun: Promise<void> | null = null
+/** Bumped by the test reset: a run from an older epoch stops at its next check. */
+let completionEpoch = 0
+const promotions = new Set<Promise<void>>()
+
+function completionDeps(): CompletionDeps {
+  return { ...DEFAULT_COMPLETION_DEPS, ...completionOverrides }
+}
+
+/** Apply finished rows to the model and tell the renderer once (titles moved; membership may have). */
+function applyCompletionBatch(batch: CompletionOutcome[]): void {
+  const next = applyCompletions(state, batch)
+  if (next === state) return
+  state = next
+  // A dropped row (an SDK session the full scan filters) moves membership: the ordinary push covers it.
+  if (batch.some((o) => o.session === null) && noteRefresh([], false)) return
+  emitChange({ version: state.version, slugs: [], full: false })
+}
+
+function outcomeOf(
+  row: SessionEntry,
+  result: Awaited<ReturnType<typeof completeHeadSession>>
+): CompletionOutcome | null {
+  if (result.kind === 'upgraded') return { fullPath: row.fullPath, session: result.session }
+  if (result.kind === 'gone') return { fullPath: row.fullPath, session: null }
+  return null
+}
+
+/**
+ * Finish the head-only rows, one file per event-loop turn, cwd-exists first and then newest first, only while
+ * the operator is not typing (D-2), applying results in coalesced batches (AC-5, AC-9).
+ */
+async function runCompletion(): Promise<void> {
+  const epoch = completionEpoch
+  const deps = completionDeps()
+  const attempted = new Set<string>()
+  let pending: CompletionOutcome[] = []
+  let windowStart = deps.now()
+  const flush = (): void => {
+    windowStart = deps.now()
+    if (pending.length === 0) return
+    const batch = pending
+    pending = []
+    applyCompletionBatch(batch)
+  }
+  try {
+    for (;;) {
+      const rows = orderHeadOnly(
+        headOnlySessions(state).filter((r) => !attempted.has(r.fullPath)),
+        existsSync
+      )
+      if (rows.length === 0) break
+      for (const row of rows) {
+        if (epoch !== completionEpoch) return
+        attempted.add(row.fullPath)
+        while (!deps.isQuiet()) {
+          if (deps.now() - windowStart >= deps.batchWindowMs) flush()
+          await deps.waitMs(COMPLETION_QUIET_POLL_MS)
+          if (epoch !== completionEpoch) return
+        }
+        deps.onStart(row)
+        const outcome = outcomeOf(row, await completeHeadSession(row))
+        if (epoch !== completionEpoch) return
+        if (outcome) pending.push(outcome)
+        if (deps.now() - windowStart >= deps.batchWindowMs) flush()
+        await deps.yieldTurn()
+      }
+    }
+  } finally {
+    if (epoch === completionEpoch) flush()
+  }
+}
+
+function startCompletion(): Promise<void> {
+  if (completionRun) return completionRun
+  const run = runCompletion()
+    .catch((err) => console.error('[fleet-model] completion failed', err))
+    .finally(() => {
+      if (completionRun === run) completionRun = null
+    })
+  completionRun = run
+  return run
+}
+
+/** After a scan: start the job on its own, off the boot path (never delays `booted`). */
+function scheduleCompletion(): void {
+  if (!booted || completionRun || !completionDeps().autoStart) return
+  if (headOnlySessions(state).length === 0) return
+  const timer = setTimeout(() => void startCompletion(), 0)
+  timer.unref?.()
+}
+
+/** A session turned live: finish its row now, whatever its age or cwd (AC-7, C-5). */
+function promoteLive(sessionId: string): void {
+  if (!booted) return // the boot scan reads the live set itself; `promoteLiveHeadRows` covers the gap
+  const row = state.sessions.find((s) => s.sessionId === sessionId && s.derivation === 'head')
+  if (!row) return
+  promoteRow(row)
+}
+
+function promoteRow(row: SessionEntry): void {
+  const p = (async (): Promise<void> => {
+    const outcome = outcomeOf(row, await completeHeadSession(row))
+    if (outcome) applyCompletionBatch([outcome])
+  })()
+    .catch((err) => console.error('[fleet-model] live promotion failed', err))
+    .finally(() => void promotions.delete(p))
+  promotions.add(p)
+}
+
+/** Rows that turned live between the tier decision of a scan and the model being updated. */
+function promoteLiveHeadRows(): void {
+  for (const row of headOnlySessions(state)) if (isSessionLive(row.sessionId)) promoteRow(row)
+}
+
+setLiveSessionListener(promoteLive)
 
 let fullRescanWaiters: Array<() => void> = []
 
@@ -451,6 +629,12 @@ export function __setDegradedPollMsForTests(ms: number | null): void {
  * fresh, empty model.
  */
 export async function __resetFleetModelForTests(): Promise<void> {
+  // Stop the completion job and live promotions first: they write `state`.
+  completionEpoch += 1
+  const run = completionRun
+  completionRun = null
+  if (run) await run
+  await Promise.all([...promotions])
   if (refreshInFlight) await refreshInFlight
   state = EMPTY_FLEET_STATE
   cachedFolders = null
@@ -481,6 +665,29 @@ export async function __resetFleetModelForTests(): Promise<void> {
   debounceMsOverride = null
   appendIntervalMsOverride = null
   degradedPollMsOverride = null
+  completionOverrides = {}
+  __resetLiveSessionsForTests()
+}
+
+/** Test-only: replace the completion job's seams (clock, typing signal, waiting, hooks); `null` restores them. */
+export function __setCompletionDepsForTests(deps: Partial<CompletionDeps> | null): void {
+  completionOverrides = deps ?? {}
+}
+
+/**
+ * Test-only: settle the live promotions alone, WITHOUT starting the completion job. A test that proves a live
+ * signal finishes a row must use this: `__flushCompletionForTests` finishes every head-only row, so it passes
+ * even when no live signal reaches the model.
+ */
+export async function __flushPromotionsForTests(): Promise<void> {
+  await Promise.all([...promotions])
+}
+
+/** Test-only: run the completion job to the end (starting it if it is not running) and settle live promotions. */
+export async function __flushCompletionForTests(): Promise<void> {
+  await Promise.all([...promotions])
+  if (headOnlySessions(state).length > 0 || completionRun) await startCompletion()
+  await Promise.all([...promotions])
 }
 
 /**

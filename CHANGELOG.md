@@ -14,6 +14,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Changed
 
+- Faster startup with many project folders: on launch, Harnu now reads only the first 64 KB of old transcripts whose project folder no longer exists, instead of every transcript in full. Titles, folders and your recent sessions look the same; the details of those old sessions are filled in quietly in the background, and only while you are not typing.
 - Faster startup with many project folders: Harnu no longer runs a `git` check on folders that were deleted from disk, and the remaining checks no longer wait for the slowest one in their group.
 
 ## 2026-11-25

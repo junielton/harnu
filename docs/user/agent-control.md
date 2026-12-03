@@ -380,6 +380,10 @@ If a session goes idle for a while, Harnu may kill its underlying process to fre
 
 **A message can wake a parked session.** If one session messages another that Harnu has parked, Harnu brings it back first and then delivers — the same resume you'd get by clicking it, except it happens in the background and never moves your view to it. Harnu keeps a record of that: the wake is logged as agent-driven rather than as one of your clicks, so "who woke this session" stays answerable. If the resume takes too long, the message is **not** sent and the sending session is told so — Harnu never quietly drops it, and never starts a second process to force the delivery.
 
+## Old sessions that are still being read
+
+When Harnu starts with a lot of history, it reads old sessions whose project folder no longer exists only in part at first (the first 64 KB of each transcript), so startup stays fast. A session or an agent that looks at the fleet may see such a session marked `derivation: 'head'`: its name and folder are right, but what it was last doing is not known yet, so "nothing recent" does not mean "idle". Harnu fills these in quietly in the background, one file at a time and only while you are not typing, and immediately if the session becomes active.
+
 ## Sessions talking to each other
 
 Claude Code has its own cross-session inbox — one session can send another a message, and the message waits until the recipient finishes what it's doing rather than interrupting it. Harnu adds a door onto that: a session can call `message_session` with another Harnu session's id, and Harnu figures out which actual process that is and delivers the message.
