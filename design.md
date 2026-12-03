@@ -4299,7 +4299,10 @@ and unsaved edits come along.
   - **the centre of a body:** the same box over the whole body; the tab joins that group last.
     Release drops it. **Esc**, a release outside the window, the window losing the focus, the dragged tab closing
     (a key, an agent) and the layout going away or being covered (another folder, a takeover, the Folder View) end the
-    drag with nothing changed and nothing drawn, and the pages come back live. An end the layout caused leaves the
+    drag with nothing changed and nothing drawn, and the pages come back live. After a drop each page stays a picture
+    until its new place is reported (at most **200ms**), so no page shows live at the place it left. Pages stay still
+    pictures while any of their holders runs (a splitter drag, a layout motion, a tab drag: `lib/page-freeze.ts`); one
+    ending never thaws the pages under another. An end the layout caused leaves the
     selection alone: the folder the operator went to stays on screen. The overlay draws no motion: it moves with the
     pointer.
 - **Middle click** on a tab closes it, like its X; the press and the release are kept from the page, so nothing is

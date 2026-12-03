@@ -2742,8 +2742,12 @@ const api = {
   /** Every app layer that can overlap a pane (menus, dialogs, toasts, ...): rects or 'fullscreen'. */
   browserOverlays: (overlays: BrowserOverlayRect[]): void =>
     ipcRenderer.send('browser:overlays', overlays),
-  /** A splitter, pane or sidebar drag started or ended: freeze every visible view meanwhile. */
-  browserDrag: (active: boolean): void => ipcRenderer.send('browser:drag', active),
+  /**
+   * A splitter, pane or sidebar drag started or ended: freeze every visible view meanwhile. `settle` on the end (a tab
+   * drop moved pages): each page stays a picture until its new place is reported.
+   */
+  browserDrag: (active: boolean, settle = false): void =>
+    ipcRenderer.send('browser:drag', active, settle),
   /** The frozen image is on screen; main may hide the native view now. */
   browserFreezePainted: (paneId: string): void => ipcRenderer.send('browser:freezePainted', paneId),
   /** The canonical chords the renderer binds in the global and browser scopes. */

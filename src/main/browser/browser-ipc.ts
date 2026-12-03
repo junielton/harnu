@@ -186,7 +186,9 @@ export function registerBrowserIpc(getWindow: () => BrowserWindow | null): void 
     const overlays = payload.map(toOverlay).filter((o): o is BrowserOverlayRect => o !== null)
     host().setOverlays(overlays)
   })
-  onApp('browser:drag', (active: unknown) => host().setDragActive(active === true))
+  onApp('browser:drag', (active: unknown, settle: unknown) =>
+    host().setDragActive(active === true, settle === true)
+  )
   onApp('browser:freezePainted', (paneId: unknown) => {
     if (isPaneId(paneId)) host().freezePainted(paneId)
   })

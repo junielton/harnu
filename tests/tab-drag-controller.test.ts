@@ -12,6 +12,7 @@ import {
   type TabLayout
 } from '../src/renderer/src/lib/tab-layout'
 import { startTabPress, tabDrag } from '../src/renderer/src/composables/useTabDrag'
+import { holdPageFreeze } from '../src/renderer/src/lib/page-freeze'
 import TabDropOverlay from '../src/renderer/src/components/TabDropOverlay.vue'
 
 /**
@@ -305,5 +306,28 @@ describe('the tab drag controller', () => {
     await nextTick()
     expect(tabDrag.value?.target).toMatchObject({ kind: 'strip', groupId: 'g-2', index: 0 })
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  })
+
+  it('a layout motion still running keeps the pages frozen when the drag ends', async () => {
+    const motion = holdPageFreeze('motion')
+    api.browserDrag.mockClear()
+    pressAt('b', 'g-1', 150, 15)
+    mouse('mousemove', 1190, 300)
+    await nextTick()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await nextTick()
+    expect(tabDrag.value).toBeNull()
+    expect(api.browserDrag.mock.calls.some((c) => c[0] === false)).toBe(false)
+    motion()
+    expect(api.browserDrag.mock.calls.at(-1)).toEqual([false])
+  })
+
+  it('a drop asks the pages to wait for their new place before they come back live', async () => {
+    pressAt('b', 'g-1', 150, 15)
+    mouse('mousemove', 1190, 300)
+    await nextTick()
+    mouse('mouseup', 1190, 300, 0)
+    await nextTick()
+    expect(api.browserDrag.mock.calls.at(-1)).toEqual([false, true])
   })
 })

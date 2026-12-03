@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
 import { isMac } from '../lib/platform'
+import { holdPageFreeze } from '../lib/page-freeze'
 import { actionForChord, boundChordsFrom } from '../lib/browser-chords'
 import { startNativeOverlayWatcher } from '../lib/native-overlay'
 import { dispatchForwardedChord } from '../composables/useShortcuts'
@@ -176,19 +177,18 @@ export const useBrowserStore = defineStore('browser', () => {
     // Splitter, pane-resize and sidebar drags freeze every visible view (spec §2.4): once the pointer enters a
     // native view the renderer stops receiving `pointermove` and the drag would die. Every drag handle in the
     // app announces itself with a resize cursor, so one capture listener covers them all, present and future.
-    let dragFrozen = false
+    let releaseDragPages: (() => void) | null = null
     const onPointerDown = (ev: MouseEvent): void => {
       const target = ev.target
       if (!(target instanceof Element)) return
       const cursor = getComputedStyle(target).cursor
       if (cursor !== 'col-resize' && cursor !== 'row-resize') return
-      dragFrozen = true
-      window.api.browserDrag(true)
+      releaseDragPages?.()
+      releaseDragPages = holdPageFreeze('splitter')
     }
     const onPointerUp = (): void => {
-      if (!dragFrozen) return
-      dragFrozen = false
-      window.api.browserDrag(false)
+      releaseDragPages?.()
+      releaseDragPages = null
     }
     window.addEventListener('mousedown', onPointerDown, true)
     window.addEventListener('mouseup', onPointerUp, true)

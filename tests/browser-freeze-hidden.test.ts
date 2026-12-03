@@ -158,3 +158,45 @@ describe('the keyboard and the pages', () => {
     expect(downs()).toEqual([{ paneId: 'bp-1' }])
   })
 })
+
+describe('a page thawed after a tab drop', () => {
+  const MOVED = { x: 400, y: 40, width: 400, height: 600 }
+  const view = (): { visible: boolean; bounds: { x: number } } =>
+    views.at(-1) as unknown as { visible: boolean; bounds: { x: number } }
+
+  it('keeps its picture until its new place is reported, then shows the live page there', async () => {
+    const host = rig()
+    host.setDragActive(true)
+    // The picture is up and the live view hidden under it.
+    await vi.advanceTimersByTimeAsync(200)
+    expect(pictureShown()).toBe(true)
+    // The drop moved the page's tab: the end asks to wait for the new place.
+    host.setDragActive(false, true)
+    expect(pictureShown()).toBe(true)
+    expect(view().visible).toBe(false)
+    host.applyBounds('bp-1', MOVED, true)
+    expect(pictureShown()).toBe(false)
+    expect(view().visible).toBe(true)
+    expect(view().bounds.x).toBe(MOVED.x)
+  })
+
+  it('shows the live page after a short wait when no new place comes', async () => {
+    const host = rig()
+    host.setDragActive(true)
+    await vi.advanceTimersByTimeAsync(10)
+    host.setDragActive(false, true)
+    expect(pictureShown()).toBe(true)
+    await vi.advanceTimersByTimeAsync(500)
+    expect(pictureShown()).toBe(false)
+    expect(view().visible).toBe(true)
+  })
+
+  it('an end with nothing moved thaws at once, as before', async () => {
+    const host = rig()
+    host.setDragActive(true)
+    await vi.advanceTimersByTimeAsync(10)
+    host.setDragActive(false)
+    expect(pictureShown()).toBe(false)
+    expect(view().visible).toBe(true)
+  })
+})

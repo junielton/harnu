@@ -3,8 +3,8 @@
  *
  * A press on a tab arms it; {@link DRAG_START_PX} of travel starts the drag. Until then the press is the click it
  * always was. While the drag runs:
- * - every browser page is a still picture (`window.api.browserDrag(true)`, the splitter's stand-in), so the pointer
- *   stays with the app over a page;
+ * - every browser page is a still picture (`holdPageFreeze`, the splitter's stand-in), so the pointer stays with the
+ *   app over a page; a drop lets the pages come back live only at their new place;
  * - each move measures the strips and bodies of the folder's layout and keeps the landing place under the pointer
  *   (`lib/tab-drop.ts`), which `TabDropOverlay.vue` draws;
  * - a release drops the tab there. Esc, the window losing the focus or hiding, a release outside the window, a release
@@ -17,6 +17,7 @@ import { readonly, ref, watch } from 'vue'
 import { canSplit, type GroupEdge } from '../lib/tab-layout'
 import { dropTargetAt, type DropGeometry, type DropTarget, type Rect } from '../lib/tab-drop'
 import { dropTabOf, restoreLayoutOf } from '../lib/tab-sync'
+import { holdPageFreeze } from '../lib/page-freeze'
 import { useTabsStore } from '../stores/tabs'
 import type { TabLayout } from '../lib/tab-layout'
 
@@ -54,6 +55,8 @@ let before: TabLayout | null = null
 
 let press: Press | null = null
 let detach: (() => void) | null = null
+/** Lets the pages go back live; held while a drag runs. */
+let releasePages: ((settle?: boolean) => void) | null = null
 /** Stops watching the dragged tab: a drag ends when its tab leaves the layout (closed by a key or an agent). */
 let unwatchTab: (() => void) | null = null
 
@@ -131,7 +134,7 @@ function begin(p: Press): void {
   }
   state.value = { folder: p.folder, tabId: p.tabId, fromGroupId: p.groupId, target: null }
   document.documentElement.classList.add('tab-dragging')
-  window.api?.browserDrag?.(true)
+  releasePages = holdPageFreeze('tab-drag')
   // A removed element never hears its lostpointercapture (the document does), so the tab itself is watched.
   unwatchTab = watch(
     () => !!layoutNow(p.folder)?.tabs[p.tabId],
@@ -157,15 +160,19 @@ function end(drop: boolean, follow = true): void {
   if (!running) return
   state.value = null
   document.documentElement.classList.remove('tab-dragging')
-  window.api?.browserDrag?.(false)
+  const release = releasePages
+  releasePages = null
   const was = before
   const at = started
   before = null
   started = null
   if (drop && running.target) {
     dropTabOf(running.folder, running.tabId, running.target)
+    // The drop moved tabs: each page stays a picture until its new place reaches main.
+    release?.(true)
     return
   }
+  release?.()
   // No drop: the tab the press showed goes back to what was shown, unless something else changed the layout since.
   if (was && at && layoutNow(running.folder) === at) restoreLayoutOf(running.folder, was, follow)
 }

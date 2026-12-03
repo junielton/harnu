@@ -157,6 +157,8 @@ function isFocused(wc: WebContents): boolean {
 
 /** Give the renderer this long to paint the frozen image before the view is hidden anyway. */
 const FREEZE_PAINT_TIMEOUT_MS = 150
+/** Tabs shell S-11: how long a page waits for its new place after a tab drop before it comes back live anyway. */
+const SETTLE_TIMEOUT_MS = 200
 
 export interface ViewHostDeps {
   getWindow(): BrowserWindow | null
@@ -353,6 +355,12 @@ export class BrowserViewHost implements BrowserReadHost {
   private readonly captures = new Map<string, CaptureGroup>()
   private overlays: BrowserOverlayRect[] = []
   private dragActive = false
+  /**
+   * Tabs shell S-11: after a tab drop, the panes whose picture waits for their new place (their next bounds report),
+   * so a page never shows live at the place it left. Null when nothing waits.
+   */
+  private settling: Set<string> | null = null
+  private settleTimer: ReturnType<typeof setTimeout> | null = null
   private boundChords: ReadonlySet<string> = new Set()
   private readonly hardenedPartitions = new Set<string>()
   private windowHooked: BrowserWindow | null = null
@@ -1609,6 +1617,8 @@ export class BrowserViewHost implements BrowserReadHost {
     else this.hidden.markHidden(e.tabId, now)
     e.rectCss = rect
     e.visibleReported = visible
+    // A drop was waiting for this pane's new place: it has it now.
+    this.settling?.delete(paneId)
     if (!visible) {
       // Hidden: a freeze no longer applies, and a painted view keeps its bounds (`placeView` hides it). A picture the
       // renderer already drew goes with it: nothing else would take it down once the freeze is forgotten here.
@@ -1686,12 +1696,29 @@ export class BrowserViewHost implements BrowserReadHost {
     this.reconcileFreeze()
   }
 
-  setDragActive(active: boolean): void {
+  setDragActive(active: boolean, settle = false): void {
     this.dragActive = active
+    this.endSettle(false)
+    if (!active && settle) {
+      const waiting = [...this.entries.values()].filter((e) => e.frozen).map((e) => e.paneId)
+      if (waiting.length > 0) {
+        this.settling = new Set(waiting)
+        // A page whose place did not change sends no new rect: it comes back live after a short wait.
+        this.settleTimer = setTimeout(() => this.endSettle(true), SETTLE_TIMEOUT_MS)
+      }
+    }
     // A drag watches the window's focus even before any page exists (tabs shell S-11, AC-40).
     const win = active ? this.deps.getWindow() : null
     if (win) this.hookWindow(win)
     this.reconcileFreeze()
+  }
+
+  /** Stop waiting for new places after a drop; `reconcile` thaws the pages still waiting. */
+  private endSettle(reconcile: boolean): void {
+    if (this.settleTimer) clearTimeout(this.settleTimer)
+    this.settleTimer = null
+    this.settling = null
+    if (reconcile) this.reconcileFreeze()
   }
 
   /** The renderer painted the frozen image; the view may be hidden now. */
@@ -2374,7 +2401,7 @@ export class BrowserViewHost implements BrowserReadHost {
       if (e.wc.isDestroyed() || !e.attached) continue
       const action = decideFreeze(e, ctx)
       if (action === 'freeze') void this.freeze(e)
-      else if (action === 'thaw') this.thaw(e)
+      else if (action === 'thaw' && !this.settling?.has(e.paneId)) this.thaw(e)
     }
   }
 

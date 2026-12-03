@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { persistedRef, persistedSet } from './persisted'
+import { holdPageFreeze } from '../lib/page-freeze'
 import {
   DEFAULT_FLEET_ORDER,
   isFleetListState,
@@ -252,6 +253,7 @@ export const useLayoutStore = defineStore('layout', () => {
   // T628: the transient layout-motion flag. Raised around a layout state change that is not a drag.
   const layoutMotion = ref(false)
   let transitionsRunning = 0
+  let releaseMotionPages: (() => void) | null = null
   const motion = createLayoutMotion({
     busy: () => transitionsRunning > 0,
     durationMs: slowDurationMs,
@@ -259,8 +261,11 @@ export const useLayoutStore = defineStore('layout', () => {
     onChange: (on) => {
       layoutMotion.value = on
     },
-    // The same stand-in a splitter or sidebar drag uses (browser store, spec §2.4).
-    freeze: (on) => window.api?.browserDrag?.(on),
+    // The same stand-in a splitter or sidebar drag uses (browser store, spec §2.4), counted with the other holders.
+    freeze: (on) => {
+      releaseMotionPages?.()
+      releaseMotionPages = on ? holdPageFreeze('motion') : null
+    },
     setTimer: (cb, ms) => setTimeout(cb, ms),
     clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>)
   })
