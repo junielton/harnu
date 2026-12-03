@@ -9,8 +9,8 @@ import { launchApp } from './ci/fixtures/launch-app'
 import { seedDialogWorld, seedLaunchEnv, type DialogSeed } from './ci/fixtures/dialog-seed'
 
 /**
- * browser-tabs S-4 / AC-22, AC-40, AC-41 — the tab chords, the login shared across the tabs of a pane, and the Topbar
- * Browser button adding a tab. S-7 / AC-34 — every child of the pane header on one vertical centre line.
+ * browser-tabs S-4 / AC-22, AC-40, AC-41 — the tab chords, the login shared across the tabs of a pane, and the strip's `+` menu's
+ * Browser row adding a tab. S-7 / AC-34 — every child of the pane header on one vertical centre line.
  *
  * Launches the BUILT app on a throwaway `userData` (the `ci` fixtures: it never touches the operator's running
  * Harnu), serves two tiny pages from a local HTTP server (one sets a cookie, the other records the cookie it was
@@ -34,7 +34,8 @@ async function openBrowserPane(): Promise<void> {
   await page
     .locator(`[data-tree-folder]:has([data-folder-path="${seed.repo}"]) [data-folder-head]`)
     .click()
-  await page.getByRole('button', { name: 'Browser', exact: true }).first().click()
+  await page.locator('[data-strip-menu-trigger="new"]').first().click()
+  await page.getByRole('menuitem', { name: 'Browser' }).click()
   await expect(address()).toBeVisible()
   // The helper stack is narrow: expand the pane to the window so every tab fits in the strip.
   await page.locator('[data-test="pane-expand"]').first().click()
@@ -126,9 +127,9 @@ test.describe('browser tabs (browser-tabs S-4)', () => {
     await test.step('Ctrl+W closes the tab, not the session', async () => {
       await address().press('Control+w')
       await expect(tabs()).toHaveCount(0) // back to one tab
-      // The selection survived: the Topbar's Browser button only exists while a folder is selected, and
+      // The selection survived: the folder's tab strip (with its `+`) only shows while a folder is selected, and
       // close-session clears the selection. (The sidebar row is not a safe witness: it collapses while the pane expands.)
-      await expect(page.locator('[data-test="topbar-browser"]')).toBeVisible()
+      await expect(page.locator('[data-strip-menu-trigger="new"]').first()).toBeVisible()
       await expect(page.getByTestId('browser-pane')).toBeVisible()
     })
 
@@ -185,13 +186,14 @@ test.describe('browser tabs (browser-tabs S-4)', () => {
     })
   })
 
-  test('topbar focuses new tab', async () => {
+  test('the strip menu focuses new tab', async () => {
     await openBrowserPane()
     await go(`${base}/home`)
     await expect(tabs()).toHaveCount(0)
-    // Take the focus off the field, then click the Topbar button again.
+    // Take the focus off the field, then pick Browser in the strip's `+` menu again.
     await address().evaluate((el: HTMLInputElement) => el.blur())
-    await page.getByRole('button', { name: 'Browser', exact: true }).first().click()
+    await page.locator('[data-strip-menu-trigger="new"]').first().click()
+    await page.getByRole('menuitem', { name: 'Browser' }).click()
     await expect(tabs()).toHaveCount(2)
     await expect(page.getByTestId('browser-pane')).toHaveCount(1) // a tab, not one more pane
     await expect(address()).toBeFocused()
