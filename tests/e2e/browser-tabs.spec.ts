@@ -55,9 +55,14 @@ async function go(url: string): Promise<void> {
   await address().press('Enter')
 }
 
+/** Close every browser tab by its X (the side pane's own close button went with S-6). */
 async function closePanes(): Promise<void> {
-  const closes = page.getByTestId('browser-close')
-  while ((await closes.count()) > 0) await closes.first().click()
+  const closes = page.locator('[data-tab][data-tab-kind="browser"] [data-tab-close]')
+  while ((await closes.count()) > 0) {
+    const before = await closes.count()
+    await closes.first().click()
+    await expect(closes).toHaveCount(before - 1)
+  }
 }
 
 test.describe('browser tabs (browser-tabs S-4)', () => {
