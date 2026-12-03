@@ -1234,3 +1234,26 @@ describe('the pane shortcuts on pane tabs', () => {
     expect(tabs.layoutOf(FOLDER).tabs[sessionTab!.id], 'the session tab stays').toBeDefined()
   })
 })
+
+describe('a pane under the restoring cover', () => {
+  it('while a shelved worktree restores for a clicked session, the pane tabs on screen are concealed', async () => {
+    const { ids } = await mountApp()
+    const [, b] = ids
+    const probe = (): string | null | undefined =>
+      document.querySelector(`[data-probe-id="${b}"]`)?.getAttribute('data-concealed')
+    expect(probe(), 'shown before the restore').toBe('false')
+    // The restore never ends in this test: the "Restoring worktree" cover stays over the session area.
+    ;(window.api as unknown as Record<string, unknown>).gcRestoreShelved = () =>
+      new Promise(() => undefined)
+    const member = {
+      id: 'shelved-1',
+      label: 'feat/old',
+      repoPath: FOLDER,
+      worktreePath: '/repo/alpha-old'
+    }
+    void useSessionsStore().restoreShelvedWorktree(member as never, 's9')
+    await settle()
+    expect(useSessionsStore().shelvedRestoringLabel).toBe('feat/old')
+    expect(probe(), 'a native page view never paints over the cover').toBe('true')
+  })
+})

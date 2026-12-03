@@ -1782,11 +1782,13 @@ onUnmounted(() => {
               >
                 <TerminalPane :session-id="null" :register-focus="false" :primary="false" covered />
               </div>
+              <!-- The "Restoring worktree" cover below is HTML: a native page view of a browser tab would paint
+                   over it, so the groups count as covered while it shows. -->
               <TabLayout
                 v-if="tabsFolder"
                 :key="tabsFolder"
                 :folder="tabsFolder"
-                :covered="!tabsForeground"
+                :covered="!tabsForeground || !!sessions.shelvedRestoringLabel"
               />
             </div>
             <div v-if="showActiveView" class="absolute inset-0 bg-bg">
