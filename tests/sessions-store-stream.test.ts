@@ -53,6 +53,8 @@ interface Boot {
   finish: (disk: FolderEntry[]) => void
   fleetChanged: (full?: boolean) => void
   projectAdded: () => void
+  /** Fire any other channel the store subscribed to (`onX`); a channel not subscribed yet drops it, as IPC does. */
+  emit: (channel: string, payload: unknown) => void
   load: ReturnType<typeof vi.fn>
 }
 
@@ -61,6 +63,7 @@ function installBoot(projects: Array<{ path: string }> = []): Boot {
   let doneCb: ((p: { ok: boolean }) => void) | null = null
   let fleetCb: ((p: { version: number; slugs: string[]; full: boolean }) => void) | null = null
   let addedCb: ((p: unknown) => void) | null = null
+  const listeners: Record<string, ((p: unknown) => void) | undefined> = {}
   const first = Promise.withResolvers<FolderEntry[]>()
   const load = vi.fn(async () => (load.mock.calls.length === 1 ? first.promise : disk))
   let disk: FolderEntry[] = []
@@ -77,7 +80,13 @@ function installBoot(projects: Array<{ path: string }> = []): Boot {
   ;(window as unknown as { api: unknown }).api = new Proxy(base, {
     get: (t, key: string) => {
       if (key in t) return t[key]
-      return key.startsWith('on') ? () => () => {} : vi.fn(async () => null)
+      if (!key.startsWith('on')) return vi.fn(async () => null)
+      return (cb: (p: unknown) => void) => {
+        listeners[key] = cb
+        return () => {
+          if (listeners[key] === cb) delete listeners[key]
+        }
+      }
     }
   })
   return {
@@ -92,6 +101,7 @@ function installBoot(projects: Array<{ path: string }> = []): Boot {
     },
     fleetChanged: (full = true) => fleetCb?.({ version: 1, slugs: [], full }),
     projectAdded: () => addedCb?.({}),
+    emit: (channel, payload) => listeners[channel]?.(payload),
     load
   }
 }
@@ -342,5 +352,166 @@ describe('sessions store — streamed folders (S-2)', () => {
     await store.retryFoldersScan()
     expect(store.foldersScanFailed).toBe(false)
     expect(paths(store)).toEqual([A])
+  })
+})
+
+/**
+ * stp-6: events main sends while the first load is still streaming must reach the sidebar. The worktree
+ * tracker emits a repo's listing only when it changes, and the PID registry seeds its states once at boot,
+ * so a listener wired after the load loses them for good.
+ */
+describe('sessions store — events sent during the first load (stp-6)', () => {
+  const NOW = new Date().toISOString()
+  const R = '/w/repo'
+  const RID = '/w/repo/.git'
+  const repoFolder = (path: string, id: string, main: boolean): FolderEntry =>
+    ({
+      ...folder(path),
+      sessions: [session(id, path, NOW)],
+      repoId: RID,
+      isMainWorktree: main,
+      gitBranch: main ? 'main' : path.split('-').pop()
+    }) as FolderEntry
+  const root = (): FolderEntry => repoFolder(R, 'r1', true)
+  const linked = (): FolderEntry => repoFolder(`${R}-b`, 'b1', false)
+  const listing = {
+    repoId: RID,
+    entries: [
+      { path: R, branch: 'main', isMainWorktree: true, locked: false },
+      { path: `${R}-b`, branch: 'b', isMainWorktree: false, locked: false },
+      { path: `${R}-c`, branch: 'c', isMainWorktree: false, locked: false },
+      { path: `${R}-d`, branch: 'd', isMainWorktree: false, locked: false }
+    ]
+  }
+  const complete = (): FolderEntry[] => [root(), folder(A, 's1'), linked()]
+  const settle = (ms = 650): Promise<void> => new Promise((r) => setTimeout(r, ms))
+
+  /** What the sidebar shows: top-level rows, each repo group with its members, and the git-listed rows. */
+  function shape(store: ReturnType<typeof useSessionsStore>): string[] {
+    const nodes = store.visibleFolders.map((n) =>
+      'kind' in n && n.kind === 'folder-group'
+        ? `group ${n.id}: ${n.folders
+            .map((f) => f.path)
+            .sort()
+            .join(', ')}`
+        : (n as { path: string }).path
+    )
+    const listed = store.folders
+      .filter((f) => f.gitListed)
+      .map((f) => `listed ${f.path}`)
+      .sort()
+    return [...nodes.sort(), ...listed]
+  }
+
+  type When = 'before the first chunk' | 'between chunks' | 'before done' | 'after done'
+
+  /** One streamed boot of `complete()` in two chunks, with the listing sent at `when` (or after the load). */
+  async function bootWithListing(when: When | 'after the load'): Promise<string[]> {
+    const boot = installBoot()
+    const store = useSessionsStore()
+    const init = store.init()
+    await flushPromises()
+    const send = (): void => boot.emit('onWorktreesChanged', listing)
+
+    if (when === 'before the first chunk') send()
+    await boot.chunk(1, [root()])
+    await settle() // the known-repo set is sent to main mid-stream (500 ms debounce)
+    if (when === 'between chunks') send()
+    await boot.chunk(2, [folder(A, 's1'), linked()])
+    if (when === 'before done') send()
+    boot.done(true)
+    if (when === 'after done') send()
+    boot.finish(complete())
+    await init
+    await settle()
+    if (when === 'after the load') {
+      send()
+      await flushPromises()
+    }
+    return shape(store)
+  }
+
+  it('AC-1: a listing sent after the load shows the placeholders and the repo group (control)', async () => {
+    const after = await bootWithListing('after the load')
+    expect(after).toEqual(
+      expect.arrayContaining([
+        `group ${RID}: ${[R, `${R}-b`, `${R}-c`, `${R}-d`].join(', ')}`,
+        `listed ${R}-c`,
+        `listed ${R}-d`
+      ])
+    )
+  })
+
+  it.each<When>(['before the first chunk', 'between chunks', 'before done', 'after done'])(
+    'AC-1: a listing sent %s ends with the same rows and groups as one sent after the load',
+    async (when) => {
+      const control = await bootWithListing('after the load')
+      setActivePinia(createPinia())
+      localStorage.clear()
+      expect(await bootWithListing(when)).toEqual(control)
+    }
+  )
+
+  it('AC-2: a registry status sent before its folder arrived shows once the row lands', async () => {
+    const boot = installBoot()
+    const store = useSessionsStore()
+    const init = store.init()
+    await flushPromises()
+
+    boot.emit('onSessionRegistry', {
+      sessionId: 'x1',
+      taskState: 'needs-input',
+      updatedAt: Date.now()
+    })
+    await boot.chunk(1, [folder(A, 's1')])
+    await boot.chunk(2, [folder(B, 'x1')])
+    boot.done(true)
+    boot.finish([folder(A, 's1'), folder(B, 'x1')])
+    await init
+    expect(store.registryStates.get('x1')).toBe('needs-input')
+    expect(store.fleetStateFor('x1')).toBe('needs-input')
+  })
+
+  it('AC-2: the newer registry status for a session wins over an older one sent during the load', async () => {
+    const boot = installBoot()
+    const store = useSessionsStore()
+    const init = store.init()
+    await flushPromises()
+
+    const t = Date.now()
+    boot.emit('onSessionRegistry', { sessionId: 'x1', taskState: 'working', updatedAt: t })
+    await boot.chunk(1, [folder(B, 'x1')])
+    boot.emit('onSessionRegistry', { sessionId: 'x1', taskState: 'needs-input', updatedAt: t + 1 })
+    boot.emit('onSessionRegistry', { sessionId: 'x2', taskState: 'working', updatedAt: t })
+    boot.emit('onSessionRegistry', { sessionId: 'x2', taskState: null })
+    boot.done(true)
+    boot.finish([folder(B, 'x1', 'x2')])
+    await init
+    expect(store.registryStates.get('x1')).toBe('needs-input')
+    expect(store.registryStates.has('x2')).toBe(false)
+  })
+
+  it('AC-2: a hook status sent before its folder arrived shows once the row lands, newest first', async () => {
+    const boot = installBoot()
+    const store = useSessionsStore()
+    const init = store.init()
+    await flushPromises()
+    const row = (id: string): Row =>
+      store.folders.flatMap((f) => f.sessions).find((x) => x.sessionId === id) as Row
+
+    const t = Date.now()
+    // h1 has no row yet when both of its events arrive: the second one wins.
+    boot.emit('onHook', { sessionId: 'h1', taskState: 'working', ts: t })
+    boot.emit('onHook', { sessionId: 'h1', taskState: 'needs-input', ts: t + 1 })
+    // h2: an event arrives before its row, a newer one after it landed; the held older one must not win.
+    boot.emit('onHook', { sessionId: 'h2', taskState: 'working', ts: t })
+    await boot.chunk(1, [folder(A, 'h2')])
+    boot.emit('onHook', { sessionId: 'h2', taskState: 'completed', ts: t + 2 })
+    await boot.chunk(2, [folder(B, 'h1')])
+    boot.done(true)
+    boot.finish([folder(A, 'h2'), folder(B, 'h1')])
+    await init
+    expect(row('h1').taskState).toBe('needs-input')
+    expect(row('h2').taskState).toBe('completed')
   })
 })
