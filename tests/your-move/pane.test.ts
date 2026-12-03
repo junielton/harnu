@@ -181,6 +181,14 @@ describe('start fresh', () => {
     expect(startFresh).not.toHaveBeenCalled()
   })
 
+  it('the hint under it reserves two lines, so the row below does not move (delta 1)', async () => {
+    startMode = 'live'
+    const w = await mountPane()
+    const hint = row(w).element.nextElementSibling as HTMLElement
+    expect(hint.textContent).toContain('Closes every card filed before now')
+    expect(hint.style.minHeight).toBe('33px')
+  })
+
   it('says one card in the singular', async () => {
     startMode = 'live'
     preview = { close: 1, sessions: 1, keep: 0 }

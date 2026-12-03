@@ -301,7 +301,7 @@ onBeforeUnmount(() => off?.())
           </span>
         </template>
       </div>
-      <SettingHint style="margin-top: 6px">{{ freshHint }}</SettingHint>
+      <SettingHint style="margin-top: 6px; min-height: 33px">{{ freshHint }}</SettingHint>
     </section>
 
     <section style="margin-bottom: 16px">

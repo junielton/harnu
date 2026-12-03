@@ -10957,7 +10957,9 @@ close the row says "Closed N cards. K still open." (`role="status"`) and the but
 until something new could close. Disabled in mode Off. A `SettingHint` under the row says what it
 does (every card filed before now closes, mission and approval cards stay open, closed cards stay in
 the list for 7 days), after a close the cutoff and the day the closed cards leave the list, and in
-Off that the mode comes first. A failure is one `--red` status line; nothing closes.
+Off that the mode comes first. The hint reserves two lines (`min-height: 33px`, 2 × 11px × 1.5)
+so Block 2 does not move between rest, confirm and done. A failure is one `--red` status line;
+nothing closes.
 
 **Block 2 — Inspect now.** A row with a ghost `Button` ("Inspect selected session") and a one-line
 result beside it (the outcome word, `--text-3`). Disabled, with its reason in the hint, while no
