@@ -399,3 +399,91 @@ describe('plan_mission through planToolCall with SHELL-built input (the live pat
     expect(result.auditRecord.result).toMatch(/^BAD_ARGS/)
   })
 })
+
+/**
+ * U2 S-1 (F-2): `page: 'cards'` and `page: 'sessions'` are reserved list views with their own
+ * arguments (`status` for cards, `limit` and `cursor` for both). The handler always supported
+ * them, but the live gate refused both pages as BAD_ARGS and the translator dropped the three
+ * arguments, so an agent's real call never reached the handler. These tests go through the same
+ * path the server takes: `buildPlanInput` → `planToolCall` (which runs `parseToolInput`).
+ */
+describe('memory_read list views through the live gate (U2 S-1)', () => {
+  const policy = (): Policy => ({
+    serverEnabled: true,
+    allowFolders: [ALLOWED],
+    knownRoots: [ALLOWED]
+  })
+  const plan = (args: Record<string, unknown>) =>
+    planToolCall({
+      tool: 'memory_read',
+      input: buildPlanInput('memory_read', { folder: ALLOWED, ...args }, ALLOWED),
+      policy: policy(),
+      now: FIXED_NOW
+    })
+
+  it.each([
+    [{ page: 'cards' }],
+    [{ page: 'sessions' }],
+    [{ page: 'cards', status: 'ready', limit: 200, cursor: 'Y2FyZHM6NTA' }],
+    [{ page: 'cards', limit: 1 }],
+    [{ page: 'sessions', limit: 50, cursor: 'c2Vzc2lvbnM6NTA' }]
+  ])('%o is allowed and dispatched', (args) => {
+    const r = plan(args)
+    expect(r.auditRecord.result).not.toMatch(/^BAD_ARGS/)
+    expect(r.verdict).toBe('allow')
+    expect(r.shouldDispatch).toBe(true)
+  })
+
+  it('the translator forwards status, limit and cursor to the gate', () => {
+    const input = buildPlanInput(
+      'memory_read',
+      { folder: ALLOWED, page: 'cards', status: 'ready', limit: 20, cursor: 'abc' },
+      ALLOWED
+    )
+    expect(input).toEqual({
+      folder: ALLOWED,
+      page: 'cards',
+      status: 'ready',
+      limit: 20,
+      cursor: 'abc'
+    })
+    const parsed = parseToolInput('memory_read', input)
+    expect(parsed).toEqual({ ok: true, value: input })
+  })
+
+  it.each([
+    ['limit 0', { page: 'cards', limit: 0 }],
+    ['limit over 200', { page: 'sessions', limit: 201 }],
+    ['a fractional limit', { page: 'cards', limit: 2.5 }],
+    ['a string limit', { page: 'cards', limit: '50' }],
+    ['an empty cursor', { page: 'cards', cursor: '' }],
+    ['a non-string cursor', { page: 'sessions', cursor: 7 }],
+    ['an empty status', { page: 'cards', status: '' }],
+    ['status on the sessions view', { page: 'sessions', status: 'ready' }],
+    ['status without a list view', { page: 'hot', status: 'ready' }],
+    ['limit without a list view', { page: 'decisions', limit: 10 }],
+    ['cursor without a page', { cursor: 'abc' }]
+  ])('%s is refused BAD_ARGS', (_label, args) => {
+    const r = plan(args)
+    expect(r.verdict).toBe('deny')
+    expect(r.shouldDispatch).toBe(false)
+    expect(r.auditRecord.result).toMatch(/^BAD_ARGS/)
+  })
+
+  it.each([['card'], ['Cards'], ['session'], ['timeline'], ['../cards']])(
+    'an unknown page %s is still refused BAD_ARGS',
+    (page) => {
+      const r = plan({ page })
+      expect(r.verdict).toBe('deny')
+      expect(r.auditRecord.result).toMatch(/^BAD_ARGS/)
+    }
+  )
+
+  it('the existing pages still pass the gate unchanged', () => {
+    for (const page of ['hot', 'decisions', 'index', 'roadmap/T1-x', 'sessions/2026-11-01-x']) {
+      const r = plan({ page })
+      expect(r.auditRecord.result, page).not.toMatch(/^BAD_ARGS/)
+      expect(r.verdict, page).toBe('allow')
+    }
+  })
+})
