@@ -29,6 +29,8 @@ const EXAMPLE = [1, 2].map((n) => id(4, n))
 const DOCS = [1, 2, 3].map((n) => id(5, n))
 /** The F6 test's own folder: one session, and a page beside it. */
 const CONSOLE = [1].map((n) => id(6, n))
+/** The close-key test's own folder. */
+const ADMIN = [1, 2].map((n) => id(7, n))
 
 const PROBE = 'PASTE-PROBE-7f3a'
 
@@ -65,7 +67,8 @@ function seed(): void {
     portal: PORTAL,
     'example-web': EXAMPLE,
     'docs-site': DOCS,
-    'web-console': CONSOLE
+    'web-console': CONSOLE,
+    'admin-panel': ADMIN
   }
   const projects = Object.entries(sessions).map(([name, ids]) => {
     const path = folder(name)
@@ -554,5 +557,51 @@ test.describe('tabs move by mouse (tabs shell S-11)', () => {
     expect(fields).not.toContain(PROBE)
     // The closed sessions keep running: closing a tab never ends a session.
     for (const s of DOCS.slice(1)) expect(await loaded(s)).toBe(true)
+  })
+  // Note 1 (AC-41), with real keys: Ctrl+W with the keyboard outside a terminal closes the tab in front and nothing
+  // else; it used to run Window › Close too, and quit the app. Ctrl+Shift+W closes tabs from every focus, down to
+  // none, and neither key ever closes the window.
+  test('the close keys close tabs, never the window', async () => {
+    test.setTimeout(120_000)
+    const windows = (): Promise<number> =>
+      app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)
+    for (const s of ADMIN) await openSession(s)
+    const file = join(folder('admin-panel'), 'notes.md')
+    writeFileSync(file, '# notes\n')
+    await call('helpers', 'addMarkdownHelper', folder('admin-panel'), file, folder('admin-panel'))
+    const fileTab = page.locator('[data-tab][data-tab-kind="file"]')
+    await expect(fileTab).toHaveAttribute('aria-selected', 'true')
+    const mine = (): Locator =>
+      page.locator(`[data-tab-layout][data-folder="${folder('admin-panel')}"] [data-tab]`)
+    const before = await mine().count()
+    // The keyboard in the file pane, by a real click.
+    const body = await bodyPoint(
+      page
+        .locator(`[data-tab-layout][data-folder="${folder('admin-panel')}"] [data-group-id]`)
+        .first(),
+      0.5,
+      0.5
+    )
+    const [bx, by] = await screenPoint(body.x, body.y)
+    xdo('mousemove', String(bx), String(by))
+    xdo('click', '1')
+    await page.waitForTimeout(200)
+    xdo('key', 'ctrl+w')
+    await expect(fileTab).toHaveCount(0)
+    await page.waitForTimeout(500)
+    expect(await windows()).toBe(1)
+    expect(await mine().count()).toBe(before - 1)
+    // Ctrl+Shift+W from wherever the keyboard went (a session's terminal), down to no tab.
+    for (let i = 0; i < before - 1; i++) {
+      xdo('key', 'ctrl+shift+w')
+      await expect(mine()).toHaveCount(before - 2 - i)
+    }
+    // Nothing open: both keys again, the window stays.
+    xdo('key', 'ctrl+shift+w')
+    xdo('key', 'ctrl+w')
+    await page.waitForTimeout(800)
+    expect(await windows()).toBe(1)
+    // The sessions still run: a closed tab never ends a session.
+    for (const s of ADMIN) expect(await loaded(s)).toBe(true)
   })
 })
