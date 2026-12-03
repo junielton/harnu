@@ -392,3 +392,155 @@ describe('a random walk of closes and focuses', () => {
     }
   })
 })
+
+/*
+ * Tabs shell S-11: the middle click, the tab menu (Close, Close others), reopen and the drags go through the same one
+ * rule. A middle click is the X (`closeTabOf`); a drag starts with the press that shows its tab, then drops it on a
+ * strip, the centre of a group or an edge; a drag cut short puts back the layout it started from. After every step:
+ * a background close moves nothing, the selection always names a session with a tab here, and while the active
+ * group shows a session, that is the selected one.
+ */
+describe('a random walk of middle clicks, tab menus, reopens and drags (tabs shell S-11)', () => {
+  it('every way a tab moves or goes keeps the footer and the selected row on what the operator is on', async () => {
+    const { closeOtherTabsOf, dropTabOf, restoreLayoutOf } =
+      await import('../src/renderer/src/lib/tab-sync')
+    const { forgetClosedTabs, reopenClosedTab, watchClosedTabs } =
+      await import('../src/renderer/src/lib/tab-reopen')
+    const area = { x: 0, y: 0, width: 10, height: 10 }
+    const edges = ['left', 'right', 'top', 'bottom'] as const
+    for (let seed = 1; seed <= 30; seed++) {
+      setActivePinia(createPinia())
+      stubApi()
+      installTabSync()
+      forgetClosedTabs()
+      watchClosedTabs()
+      const sessions = useSessionsStore()
+      const ids = [S1, S2, S3, '44444444-4444-4444-8444-444444444444']
+      sessions.folders.push({
+        path: FOLDER,
+        alias: 'portal',
+        expanded: true,
+        sessions: ids.map((id, i) => session(id, FOLDER, `Session ${i}`))
+      } as never)
+      const random = rng(seed * 7919)
+      const tabs = useTabsStore()
+      let layout = openTab(createLayout(), {
+        kind: 'session',
+        target: ids[0],
+        openedBy: 'operator'
+      })
+      layout = openTab(layout, { kind: 'file', target: `${FOLDER}/a.md`, openedBy: 'operator' })
+      layout = openTabInNewGroup(
+        layout,
+        { kind: 'session', target: ids[1], openedBy: 'operator' },
+        'g-1',
+        { focus: true }
+      )
+      layout = openTab(layout, { kind: 'session', target: ids[2], openedBy: 'operator' })
+      layout = openTab(layout, { kind: 'file', target: `${FOLDER}/b.md`, openedBy: 'operator' })
+      tabs.layouts[FOLDER] = layout
+      focusTabOf(FOLDER, idOf(layout, 'session', ids[1]))
+      await flushPromises()
+      let opened = 0
+      const deps = {
+        sessionExists: (id: string) => ids.includes(id),
+        openSession: (_f: string, id: string) => sessions.select(id),
+        openPane: (_f: string, t: { kind: never; target?: string }) =>
+          void tabs.update(FOLDER, (l) =>
+            openTab(l, { kind: t.kind, target: t.target, openedBy: 'operator' })
+          ),
+        openShell: () =>
+          void tabs.update(FOLDER, (l) => openTab(l, { kind: 'terminal', openedBy: 'operator' })),
+        openBrowser: () =>
+          void tabs.update(FOLDER, (l) => openTab(l, { kind: 'browser', openedBy: 'operator' })),
+        openView: () => {},
+        newShellNotice: () => void opened++
+      }
+      for (let step = 0; step < 30; step++) {
+        const before = tabs.layoutOf(FOLDER)
+        const all = Object.keys(before.tabs)
+        const groupIds = Object.keys(before.groups)
+        const op = Math.floor(random() * 6)
+        const where = `seed ${seed} step ${step} op ${op}`
+        const selected = sessions.selectedId
+        const front = before.groups[before.activeGroupId]?.activeTabId
+        const selectedTab = Object.values(before.tabs).find(
+          (t) => t.kind === 'session' && t.target === selected
+        )?.id
+        const pick = all[Math.floor(random() * all.length)]
+        if (op === 0 && pick) {
+          // Middle click or the menu's Close.
+          closeTabOf(FOLDER, pick)
+          await flushPromises()
+          if (selected && pick !== front && pick !== selectedTab) {
+            expect(sessions.selectedId, `${where}: a background close moved the selection`).toBe(
+              selected
+            )
+          }
+        } else if (op === 1 && pick) {
+          // The menu's Close others, from the tab right-clicked.
+          closeOtherTabsOf(FOLDER, pick)
+          await flushPromises()
+        } else if (op === 2) {
+          await reopenClosedTab(FOLDER, deps as never)
+          await flushPromises()
+        } else if ((op === 3 || op === 4) && pick && groupIds.length) {
+          // A drag: the press shows the tab, then the drop.
+          focusTabOf(FOLDER, pick)
+          await flushPromises()
+          const groupId = groupIds[Math.floor(random() * groupIds.length)]!
+          const kind = Math.floor(random() * 3)
+          const target =
+            kind === 0
+              ? {
+                  kind: 'strip' as const,
+                  groupId,
+                  index: Math.floor(random() * 4),
+                  line: { x: 0, top: 0, bottom: 1 }
+                }
+              : kind === 1
+                ? { kind: 'center' as const, groupId, area }
+                : {
+                    kind: 'edge' as const,
+                    groupId,
+                    edge: edges[Math.floor(random() * 4)]!,
+                    area
+                  }
+          if (op === 3) dropTabOf(FOLDER, pick, target)
+          else {
+            // Cut short (Esc, a release outside, the window losing the focus): the layout it started from.
+            restoreLayoutOf(FOLDER, before)
+            await flushPromises()
+            expect(
+              JSON.stringify(tabs.layoutOf(FOLDER)),
+              `${where}: a cut drag changed the layout`
+            ).toBe(JSON.stringify(before))
+            if (selected && selectedTab === front) {
+              expect(sessions.selectedId, `${where}: a cut drag moved the selection`).toBe(selected)
+            }
+          }
+          await flushPromises()
+        } else if (pick) {
+          focusTabOf(FOLDER, pick)
+          await flushPromises()
+        }
+        const after = tabs.layoutOf(FOLDER)
+        const id = sessions.selectedId
+        const hasTab = Object.values(after.tabs).some(
+          (t) => t.kind === 'session' && t.target === id
+        )
+        const anyShown = Object.keys(after.groups).some((g) => sessionShownBy(after, g) !== null)
+        if (anyShown) expect(hasTab, `${where}: the selection has no tab`).toBe(true)
+        else expect(id === null || hasTab, `${where}: a session with no tab is selected`).toBe(true)
+        const shownHere = sessionShownBy(after, after.activeGroupId)
+        if (shownHere)
+          expect(id, `${where}: the active group shows another session`).toBe(shownHere)
+        // A session never has two tabs.
+        const targets = Object.values(after.tabs)
+          .filter((t) => t.kind === 'session')
+          .map((t) => t.target)
+        expect(new Set(targets).size, `${where}: a session has two tabs`).toBe(targets.length)
+      }
+    }
+  }, 120_000)
+})

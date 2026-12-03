@@ -130,7 +130,7 @@ export function defaultReopenDeps(): ReopenDeps {
     },
     openBrowser: async (folder, url) => {
       const res = await window.api.browserOpen({ folder, url })
-      if (!res.ok) return
+      if (!res?.ok) return
       helpers.addBrowserHelper(folder, {
         paneId: res.paneId,
         name: '',
