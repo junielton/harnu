@@ -168,7 +168,8 @@ to split). When the operator looks at the folder's Folder View (no tab open yet)
 joins the folder's layout behind it, and the folder's sidebar badge counts it until they click the folder, a session
 or the notice, or open a tab. Your tab carries a "new" dot until the operator sees it; one you
 type into (`send_terminal`), drive (`browser_navigate`, the acting verbs) or write to (`browser_set_data`,
-`browser_patch`) gets the dot again while it is out of sight. Opening a
+`browser_patch`) gets the dot again while it is out of sight. A session you start
+with `create_session` while the operator has no session selected gets its tab the same way. Opening a
 file or board that is already open only marks its tab. The answers are unchanged: `paneId` is the tab's id. Tell
 the operator "it is in a tab beside your work", never that it is on screen in front of them.
 
