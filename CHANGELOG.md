@@ -44,6 +44,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 ### Fixed
 
 - **No tooltip during a drag.** A tooltip closes when you start dragging a tab, and none opens while you hold a mouse button or a drag runs.
+- **Browser pages stay still while anything moves.** A page shown as a still picture during a divider drag, a layout animation or a tab drag no longer comes back live while another of them is still running, and after a tab drop it comes back only at its new place.
 - **`Ctrl+W` no longer quits Harnu on Linux and Windows.** With the keyboard outside a terminal it closed the session tab and then the whole window, because two menu items shared the key. It now closes the tab only, and no two menu items share a key, your own bindings included.
 - **F6 reaches browser pages.** `F6` and `Shift+F6` now move the keyboard into a browser page and back out of it, and clicking in a page makes its group the active one.
 - **The Roadmap board and Review keep their scroll** when their group splits, moves, resizes or is maximized.
