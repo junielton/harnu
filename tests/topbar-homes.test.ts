@@ -479,12 +479,13 @@ describe('the window duties of the top strips (AC-38)', () => {
       true
     )
     expect(room(right)).toBeNull()
-    // Split the right group down: the group below is not a top strip.
-    e.sync.focusGroupOf(A, right)
-    expect(e.sync.splitGroupOf(A, right, 'column', BIG)).toBe('split')
+    // Split the left group down (an empty group has nothing to split): the group below is not a top strip.
+    expect(e.sync.splitGroupOf(A, 'g-1', 'column', BIG)).toBe('split')
     await settle()
     const below = e.tabs.layoutOf(A).activeGroupId
+    expect(below).not.toBe('g-1')
     expect(filler(below).classList.contains('app-drag')).toBe(false)
+    expect(filler('g-1').classList.contains('app-drag')).toBe(true)
     expect(filler(right).classList.contains('app-drag')).toBe(true)
     // The controls of a strip never drag.
     const css = read('src/renderer/src/styles/main.css')
