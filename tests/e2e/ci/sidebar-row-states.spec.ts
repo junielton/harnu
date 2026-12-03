@@ -33,6 +33,7 @@ interface World {
   root: string
   home: string
   bin: string
+  repo: string
 }
 
 function seedWorld(): World {
@@ -139,7 +140,7 @@ function seedWorld(): World {
   shim('claude', 'if [ -t 0 ]; then exec sleep 600; fi\nexit 0')
   shim('docker', 'exit 1')
 
-  return { root, home, bin }
+  return { root, home, bin, repo }
 }
 
 let world: World
@@ -371,11 +372,21 @@ test('no row moves between states', async () => {
   await session.click()
   await expect(session).toHaveAttribute('data-selected', 'true')
   await blur()
-  expect(await measure(), 'selected session').toEqual(rest)
+  // The click opened the session's tab, and its checkout row now counts it (tabs shell S-9): content, not a state.
+  // Only that row's items change; no row moves or resizes, and every other row is as at rest.
+  const selected = await measure()
+  const checkout = `folder:${world.repo}`
+  const rowsOnly = (m: Record<string, unknown>): unknown =>
+    Object.fromEntries(Object.entries(m).map(([k, v]) => [k, (v as { row: unknown }).row]))
+  const others = (m: Record<string, unknown>): unknown =>
+    Object.fromEntries(Object.entries(m).filter(([k]) => k !== checkout))
+  expect(selected[checkout], 'the checkout row is measured').toBeTruthy()
+  expect(rowsOnly(selected), 'selected session: no row moves').toEqual(rowsOnly(rest))
+  expect(others(selected), 'selected session: the other rows').toEqual(others(rest))
   await session.hover()
-  expect(await measure(), 'selected session + hover').toEqual(rest)
+  expect(await measure(), 'selected session + hover').toEqual(selected)
   await keyboardFocus(session)
-  expect(await measure(), 'selected session + focus').toEqual(rest)
+  expect(await measure(), 'selected session + focus').toEqual(selected)
   await blur()
 
   // Current folder header, then focus on top of current.
