@@ -72,6 +72,8 @@ const props = defineProps<{
    * the button that shows a hidden sidebar, and a drag area in the empty part. Left out, none.
    */
   chrome?: { room: number; showSidebar: boolean; drag: boolean }
+  /** The group is covered (a takeover, a maximized neighbour): its open menus close. */
+  covered?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -627,6 +629,7 @@ const showSidebarTitle = computed(() =>
         :label="$t('tabs.newMenu.label')"
         :icon="Plus"
         :icons="MENU_ICONS"
+        :covered="covered"
         @select="onMenuSelect"
       />
     </span>
@@ -651,6 +654,7 @@ const showSidebarTitle = computed(() =>
       :label="$t('tabs.viewsMenu.label')"
       :icon="Ellipsis"
       :icons="MENU_ICONS"
+      :covered="covered"
       @select="onMenuSelect"
     />
   </div>

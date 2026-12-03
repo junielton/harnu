@@ -33,6 +33,8 @@ const props = defineProps<{
   icon: Component
   /** The glyph of each row. */
   icons: Record<string, Component>
+  /** The strip is covered (a takeover, a maximized neighbour): an open menu closes rather than float over it. */
+  covered?: boolean
 }>()
 const emit = defineEmits<{ select: [id: StripMenuItemId, shift: boolean] }>()
 
@@ -190,6 +192,12 @@ function listen(on: boolean): void {
   }
 }
 watch(open, listen)
+watch(
+  () => props.covered,
+  (covered) => {
+    if (covered) close(false)
+  }
+)
 onBeforeUnmount(() => listen(false))
 </script>
 

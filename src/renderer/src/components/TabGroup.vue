@@ -209,6 +209,7 @@ function onSplit(down: boolean): void {
       :group-id="groupId"
       :active="active"
       :chrome="chrome"
+      :covered="covered"
       @focus="(tabId) => focusTabOf(folder, tabId)"
       @show="onShow"
       @close="(tabId) => closeTabOf(folder, tabId)"
