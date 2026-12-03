@@ -46,7 +46,7 @@ describe('U2b-AC-6 — the new surfaces read no companion content', () => {
       const code = codeOnly(read(file))
       for (const forbidden of [
         'HelperPane',
-        'HelperStack',
+        'TabPaneLayer',
         'liveHelpers',
         'onPtyData',
         'pane-components',

@@ -120,7 +120,7 @@ const APP_STUBS = Object.fromEntries(
     'Onboarding',
     'TakeoverHost',
     'InboxRail',
-    'HelperStack',
+    'TabPaneLayer',
     'TerminalPane',
     'SessionPreview',
     'FolderPreview',
