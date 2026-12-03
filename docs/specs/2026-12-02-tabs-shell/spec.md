@@ -315,6 +315,18 @@ right-click menu of a tab: Close, Close others, Split right, Split down, and the
 - consumes: no-topbar
 - acs: AC-39, AC-40, AC-41, AC-42, AC-43
 
+### S-12 · Float each tab group on its own
+
+With Floating panels on, each tab group is an island ("Floating panels setting" above): its own border and rounded
+corners, `--float-gap` from its neighbours, and the gap is the handle that resizes them. Off, nothing changes.
+
+- depends-on: S-11
+- substrate: worktree
+- files-may-touch: `design.md`, `docs/specs/2026-12-02-tabs-shell/spec.md`, `src/renderer/src/components/Tab*.vue`, `src/renderer/src/components/BrowserPane.vue`, `src/renderer/src/App.vue`, `src/renderer/src/lib/**`, `src/renderer/src/styles/**`, `src/main/browser/**`, `tests/**`, `docs/user/**`, `CHANGELOG.md`
+- produces: floating-groups
+- consumes: tab-moves
+- acs: AC-44, AC-45, AC-46
+
 ## Acceptance criteria
 
 `capture:` proofs are screenshots of the running app (an isolated second instance,
@@ -367,6 +379,9 @@ folder of them CI runs.
 | AC-41 | The shortcuts for next, previous, close and reopen work from the app, from a terminal and from a browser page, and the browser and the terminals keep the keys this spec leaves to them.                                 | test:tests/tab-shortcuts.test.ts::tab keys work from every focus                     | —                | R-1           |
 | AC-42 | F6 walks every group on screen, and a click inside a browser page makes its group the active one.                                                                                                                        | test:tests/tab-shortcuts.test.ts::focus walks and follows the groups                 | AC-41            | R-2           |
 | AC-43 | A middle click closes a tab and pastes nothing anywhere.                                                                                                                                                                 | test:tests/e2e/ci/tab-drag.spec.ts::middle click closes and pastes nothing           | —                | R-1           |
+| AC-44 | With floating panels on, every group has its own border and rounded corners, and the space between two groups, side by side or one above the other, at any depth of splits, is `--float-gap`, the same as between the sidebar and the groups and at the window edge; no line is drawn between groups at rest. | test:tests/e2e/ci/floating-groups.spec.ts::each group is an island                  | —                | R-2           |
+| AC-45 | With floating panels on, the gap between two groups is the resize handle: it drags, shows the grip of the floating layout on hover, resets on a double click, works by keyboard as it does now, and no group goes under its minimum. | test:tests/e2e/ci/floating-groups.spec.ts::the gap is the handle                     | AC-44            | R-2           |
+| AC-46 | With floating panels off, the layout is pixel for pixel what it was before S-12, in both themes.                                                                                                                         | capture:shell@default, base of S-12 against its head, dark and light theme          | AC-44            | R-2           |
 
 ## Open decisions
 
@@ -389,3 +404,4 @@ Append-only after approval.
 | 2026-12-03 | amendment | S-4 live test (built app, xvfb, real OS keys): a frozen page cannot keep the keyboard, since its hidden view loses the focus and no webContents holds it. The Keyboard focus rule's second outcome applies: keys typed while the panel covers the page are dropped and reach nothing else. A click on the picture closes the panel and main gives the page the keyboard back at the thaw. No criterion changed. | S-4 builder |
 | 2026-12-03 | amendment | S-4 delta 1 (verifier, real app): AC-14, AC-15 and AC-17 unmet. No time window decides an arrival any more: an urgency restored with its old age (first load, a request held since before the start) only colours the icon, and one a live input began after the start opens the panel from the first second. An answer ends the episode, so a new request or failure is a new arrival whatever the time; the 5-minute grace covers only the same request coming back. Opening the panel withdraws that stop's toast, and a click on a covered page keeps its ask for the keyboard until the thaw, with the app dropping keys meanwhile. No criterion changed. | S-4 builder |
 | 2026-12-03 | amendment | Keyboard table: F6 and Shift+F6 walk the groups on screen, a browser page included, not the sidebar and the footer, as AC-42, the app and the user docs say. The leader narrowed the line and told the operator. No criterion changed. | leader |
+| 2026-12-03 | amendment | S-12 added with AC-44 to AC-46. The operator tried Floating panels and found one island around all the groups with 1px lines between them, as S-5 built it; the line "Floating panels setting · Each group is an island" had no criterion. No criterion changed. | S-12 builder |
