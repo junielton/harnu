@@ -13,7 +13,7 @@ import { buildDispatchActions } from '../src/renderer/src/stores/command-dispatc
 import { useTabsStore } from '../src/renderer/src/stores/tabs'
 import { installPaneTabSync, unseenAgentTabs } from '../src/renderer/src/lib/pane-tab-sync'
 import { folderViewOnScreen } from '../src/renderer/src/lib/folder-view-hold'
-import { installTabSync } from '../src/renderer/src/lib/tab-sync'
+import { folderOnScreen, installTabSync } from '../src/renderer/src/lib/tab-sync'
 import { paneTabRecordApi, settlePaneTabs } from './helpers/pane-tab-record'
 
 const A = '/repo/a'
@@ -107,6 +107,9 @@ describe('an agent tab never covers the Folder View (tabs shell S-7)', () => {
     // The notice activates the folder's session (`notify:activate` → `activateSession`).
     expect(sessions.activateSession('s-a')).toBe(true)
     expect(useTabsStore().isFolderViewHeld(A)).toBe(false)
+    // What is on screen: the folder's tabs, not its Folder View.
+    expect(folderViewOnScreen(A)).toBe(false)
+    expect(folderOnScreen(sessions)).toBe(A)
   })
 
   it('clicking a session shows the tabs', async () => {
@@ -115,6 +118,9 @@ describe('an agent tab never covers the Folder View (tabs shell S-7)', () => {
     await settlePaneTabs()
     sessions.select('s-a')
     expect(useTabsStore().isFolderViewHeld(A)).toBe(false)
+    // What is on screen: the folder's tabs, not its Folder View.
+    expect(folderViewOnScreen(A)).toBe(false)
+    expect(folderOnScreen(sessions)).toBe(A)
     expect(useHelpersStore().unseenAgentPaneCount(A)).toBe(0)
   })
 
