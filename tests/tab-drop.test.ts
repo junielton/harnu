@@ -151,8 +151,10 @@ describe('dropTargetAt', () => {
   it('hidden tabs of a scrolled strip are not targets', () => {
     // Scrolled by 150: a is at -150..-50 (hidden), b at -50..50 (half hidden), c at 50..150.
     const g = geometry(150, 400)
-    const d = { tabId: 'c', fromGroupId: 'g-1', sizeOk: anySize }
-    // x 10 is over the visible part of b: its midpoint is taken from what shows (0..50 → 25), so x 10 is before b.
+    // d comes from the other group, so every tab of this strip counts.
+    const d = { tabId: 'd', fromGroupId: 'g-2', sizeOk: anySize }
+    // x 10 is over the visible part of b: its midpoint is taken from what shows (0..50 → 25), so x 10 is before b
+    // (index 1: a, scrolled out on the left, is before every visible slot).
     expect(dropTargetAt(g, { x: 10, y: 15 }, d)).toMatchObject({ kind: 'strip', index: 1 })
     // x 30 is past the visible midpoint of b: after b.
     expect(dropTargetAt(g, { x: 30, y: 15 }, d)).toMatchObject({ kind: 'strip', index: 2 })
