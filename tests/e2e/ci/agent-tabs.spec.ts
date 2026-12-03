@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { launchApp } from './fixtures/launch-app'
 import { TEST_SHELL_ENV, quitApp, removeHome, waitForPrompt } from './fixtures/app-lifecycle'
+import { connectMcp, type McpClient } from './fixtures/mcp-client'
 
 /**
  * Tabs shell S-7 (spec "Tabs" → "Opened by an agent", D-2; AC-27). What an agent opens never takes the focus, never
@@ -21,6 +22,16 @@ import { TEST_SHELL_ENV, quitApp, removeHome, waitForPrompt } from './fixtures/a
 const PHRASE = 'the quick brown fox jumps over the lazy dog while an agent opens a tab'
 const GATEWAY = 'cccccc11-0000-4000-8000-000000000007'
 const WEB = 'cccccc21-0000-4000-8000-000000000007'
+const PORTAL = 'cccccc31-0000-4000-8000-000000000007'
+
+/** A page that does all it can to take the keyboard: an autofocused field, `window.focus()`, again a moment later. */
+const GRABBER =
+  '<title>Agent</title><body><input id="i" autofocus>' +
+  '<script>const grab=()=>{window.focus();document.getElementById("i").focus()};grab();setTimeout(grab,150)</script></body>'
+/** A page that records every key it receives. */
+const RECORDER =
+  '<title>Page</title><body style="margin:0"><input id="i" style="width:100%;height:600px">' +
+  '<script>window.__keys="";addEventListener("keydown",e=>{window.__keys+=e.key},true)</script></body>'
 
 interface PiniaHost {
   __vue_app__: {
@@ -34,17 +45,20 @@ let app: ElectronApplication
 let page: Page
 let server: Server
 let base = ''
+let mcp: McpClient
 const folder = (name: string): string => join(home, 'Workspace', 'org', name)
 
 function seed(): void {
   home = mkdtempSync(join(tmpdir(), 'harnu-agent-tabs-'))
   bin = join(home, 'bin')
   mkdirSync(bin, { recursive: true })
-  const projects = Object.entries({ 'api-gateway': GATEWAY, 'web-api': WEB }).map(
+  const projects = Object.entries({ 'api-gateway': GATEWAY, 'web-api': WEB, portal: PORTAL }).map(
     ([name, sessionId]) => {
       const path = folder(name)
       mkdirSync(path, { recursive: true })
       writeFileSync(join(path, 'report.md'), '# Report\n')
+      writeFileSync(join(path, 'notes.md'), '')
+      writeFileSync(join(path, 'panel.html'), GRABBER)
       const dir = join(home, '.claude', 'projects', path.replace(/[^a-zA-Z0-9]/g, '-'))
       mkdirSync(dir, { recursive: true })
       const line = {
@@ -131,6 +145,102 @@ const xdoAsync = (...args: string[]): Promise<void> =>
     execFile('xdotool', args, { env: process.env }, (err) => (err ? reject(err) : resolve()))
   )
 
+/** A real OS click in the middle of what `locator` draws: the window gets the OS focus, the element the keyboard. */
+async function realClick(locator: ReturnType<Page['locator']>): Promise<void> {
+  const box = (await locator.boundingBox())!
+  const [x, y] = await screenPoint(
+    box.x + Math.min(120, box.width / 2),
+    box.y + Math.min(60, box.height / 2)
+  )
+  xdo('mousemove', String(x), String(y))
+  xdo('click', '1')
+  await page.waitForTimeout(300)
+}
+
+/**
+ * Real OS keys, typed with no pause between them, for as long as `work` runs; returns what was typed. Letters only, so
+ * a target that wraps lines can be read back with its whitespace removed.
+ */
+async function typeWhile(work: () => Promise<void>): Promise<string> {
+  let done = false
+  let failure: unknown = null
+  const running = work()
+    .catch((err: unknown) => {
+      failure = err
+    })
+    .finally(() => {
+      done = true
+    })
+  const letters = 'abcdefghijklmnopqrstuvwxyz'
+  let typed = ''
+  for (let i = 0; !done; i += 1) {
+    const chunk = letters.slice(i % 20, (i % 20) + 6)
+    await xdoAsync('type', '--delay', '12', chunk)
+    typed += chunk
+  }
+  await running
+  if (failure) throw failure
+  return typed
+}
+
+/**
+ * An agent drives browser panes of `dir`, every one of them a page that grabs the keyboard: `browser_open` with a url,
+ * a path and inline html, a tab added with `background: false`, `browser_navigate` through a redirect and a reload,
+ * then the read and input verbs on each pane. The panes are closed at the end.
+ */
+async function agentDrivesBrowsers(dir: string): Promise<void> {
+  const panes: string[] = []
+  const open = async (args: Record<string, unknown>): Promise<string> => {
+    const ack = await mcp.call('browser_open', { folder: dir, ...args })
+    panes.push(String(ack.paneId))
+    return String(ack.paneId)
+  }
+  try {
+    const first = await open({ url: `${base}/agent` })
+    await open({ path: join(dir, 'panel.html') })
+    await open({ html: GRABBER, name: 'focus-probe' })
+    for (const paneId of panes) {
+      const snap = await mcp.call('browser_snapshot', { paneId })
+      // Its answer is an image block, not JSON.
+      const shot = await mcp.send('browser_screenshot', { paneId })
+      expect(shot.isError, `browser_screenshot refused: ${shot.text}`).toBe(false)
+      await mcp.call('browser_eval', {
+        paneId,
+        expression: 'window.focus(); document.getElementById("i")?.focus(); 1'
+      })
+      const ref = /textbox[^\n]*\[ref=(s\d+e\d+)\]/.exec(String(snap.text ?? ''))?.[1]
+      if (ref) {
+        // An input verb may be refused on a pane's first page (PANE_INPUT_NOT_READY); it must not take the
+        // keyboard either way.
+        await mcp.send('browser_fill', { paneId, fields: [{ ref, value: 'x' }] })
+        await mcp.send('browser_click', { paneId, ref })
+        await mcp.send('browser_type', { paneId, ref, text: 'y' })
+      }
+    }
+    await mcp.call('browser_open', {
+      folder: dir,
+      paneId: first,
+      url: `${base}/agent?tab=2`,
+      background: false
+    })
+    await mcp.call('browser_navigate', {
+      paneId: first,
+      url: `${base}/redirect`,
+      waitUntil: 'load'
+    })
+    await mcp.call('browser_navigate', { paneId: first, action: 'reload', waitUntil: 'load' })
+    // The pane the agent just drove: still read without taking the keyboard.
+    await mcp.call('browser_snapshot', { paneId: first })
+    await mcp.call('browser_eval', { paneId: first, expression: 'window.focus(); 1' })
+  } finally {
+    for (const paneId of panes) await mcp.send('browser_close', { paneId })
+  }
+}
+
+/** What `target` shows, whitespace removed: a terminal and an editor wrap long lines. */
+const flat = async (target: ReturnType<Page['locator']>): Promise<string> =>
+  (await target.innerText()).replace(/\s/g, '')
+
 async function screenPoint(x: number, y: number): Promise<[number, number]> {
   const b = await app.evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows()[0]!.getContentBounds()
@@ -140,12 +250,15 @@ async function screenPoint(x: number, y: number): Promise<[number, number]> {
 
 test.describe('agent tabs never take the keyboard (tabs shell S-7)', () => {
   test.beforeAll(async () => {
-    server = createServer((_req, res) => {
+    server = createServer((req, res) => {
+      if (req.url?.startsWith('/redirect')) {
+        res.statusCode = 302
+        res.setHeader('Location', '/agent?from=redirect')
+        res.end()
+        return
+      }
       res.setHeader('Content-Type', 'text/html')
-      res.end(
-        '<title>Page</title><body style="margin:0"><input id="i" style="width:100%;height:600px">' +
-          '<script>window.__keys="";addEventListener("keydown",e=>{window.__keys+=e.key},true)</script></body>'
-      )
+      res.end(req.url?.startsWith('/agent') ? GRABBER : RECORDER)
     })
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
@@ -163,6 +276,19 @@ test.describe('agent tabs never take the keyboard (tabs shell S-7)', () => {
     await expect.poll(() => loaded(WEB), { timeout: 20_000 }).toBe(true)
     const dismiss = page.getByRole('button', { name: 'Dismiss', exact: true })
     while ((await dismiss.count()) > 0) await dismiss.first().click()
+
+    // The agent's side: Harnu's MCP server, as a session reaches it.
+    const status = (await page.evaluate(() =>
+      (
+        window as unknown as { api: { mcpSetEnabled(v: boolean): Promise<unknown> } }
+      ).api.mcpSetEnabled(true)
+    )) as { enabled: boolean; port: number }
+    expect(status.enabled).toBe(true)
+    const cfg = JSON.parse(readFileSync(join(home, 'harnu.mcp.json'), 'utf8')) as {
+      mcpServers: Record<string, { headers?: Record<string, string> }>
+    }
+    const token = String(cfg.mcpServers.harnu?.headers?.Authorization ?? '').replace(/^Bearer /, '')
+    mcp = await connectMcp(status.port, token)
   })
 
   test.afterAll(async () => {
@@ -266,5 +392,88 @@ test.describe('agent tabs never take the keyboard (tabs shell S-7)', () => {
     await expect(tab(web)).toHaveAttribute('aria-selected', 'true')
     xdo('type', '--delay', '40', 'qr')
     await expect.poll(() => guest('window.__keys')).toBe('abcdefghijklmnopqr')
+  })
+
+  test.describe('an agent driving browser panes never takes the keyboard (AC-27)', () => {
+    const dir = (): string => folder('portal')
+
+    test('a session being typed in', async () => {
+      test.setTimeout(120_000)
+      await selectFolder('portal')
+      await call('sessions', 'select', PORTAL)
+      const xterm = page.locator('.xterm:visible').first()
+      await expect(xterm).toBeVisible()
+      await realClick(xterm)
+      const typed = await typeWhile(() => agentDrivesBrowsers(dir()))
+      await expect
+        .poll(() => flat(xterm.locator('.xterm-rows')), { timeout: 10_000 })
+        .toContain(typed)
+    })
+
+    test('a terminal being typed in', async () => {
+      test.setTimeout(120_000)
+      await selectFolder('portal')
+      const term = (await call('helpers', 'addShellHelper', dir(), dir())) as string
+      await expect(tab(term)).toHaveAttribute('aria-selected', 'true')
+      const xterm = page.locator('.xterm:visible').first()
+      await waitForPrompt(xterm)
+      await realClick(xterm)
+      const typed = await typeWhile(() => agentDrivesBrowsers(dir()))
+      await expect
+        .poll(() => flat(xterm.locator('.xterm-rows')), { timeout: 10_000 })
+        .toContain(typed)
+    })
+
+    test('another browser page being typed in', async () => {
+      test.setTimeout(120_000)
+      await selectFolder('portal')
+      const opened = (await page.evaluate(
+        (url) =>
+          (window as unknown as { api: { browserOpen: (p: unknown) => unknown } }).api.browserOpen(
+            url
+          ),
+        { folder: dir(), url: `${base}/op` }
+      )) as { ok: boolean; paneId: string }
+      expect(opened.ok).toBe(true)
+      await call('helpers', 'addBrowserHelper', dir(), {
+        paneId: opened.paneId,
+        name: '',
+        url: `${base}/op`,
+        openedBy: 'operator',
+        partition: 'operator',
+        ownerSessionId: null
+      })
+      await expect(tab(opened.paneId)).toHaveAttribute('aria-selected', 'true')
+      const keys = (): Promise<unknown> =>
+        app.evaluate(async ({ webContents }) => {
+          const wc = webContents.getAllWebContents().find((w) => w.getURL().endsWith('/op'))
+          return wc ? wc.executeJavaScript('window.__keys') : '<none>'
+        })
+      await expect.poll(keys, { timeout: 20_000 }).toBe('')
+      await realClick(page.getByTestId('browser-host').last())
+      const typed = await typeWhile(() => agentDrivesBrowsers(dir()))
+      await expect.poll(keys, { timeout: 10_000 }).toBe(typed)
+    })
+
+    test('a file being edited', async () => {
+      test.setTimeout(120_000)
+      await selectFolder('portal')
+      const file = (await call(
+        'helpers',
+        'addMarkdownHelper',
+        dir(),
+        join(dir(), 'notes.md'),
+        dir(),
+        {
+          initialMode: 'edit'
+        }
+      )) as string
+      await expect(tab(file)).toHaveAttribute('aria-selected', 'true')
+      const editor = page.locator('.cm-content:visible').first()
+      await expect(editor).toBeVisible()
+      await realClick(editor)
+      const typed = await typeWhile(() => agentDrivesBrowsers(dir()))
+      await expect.poll(() => flat(editor), { timeout: 10_000 }).toContain(typed)
+    })
   })
 })

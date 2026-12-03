@@ -120,6 +120,7 @@ const h = vi.hoisted(() => {
     getVisible(): boolean {
       return this.visible
     }
+    setBackgroundColor(): void {}
   }
 
   const win = {
