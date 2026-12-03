@@ -4218,6 +4218,9 @@ section of this file says "the helper stack", read "a tab of the folder's active
   leaves room for it. The review companion keeps a 24px top for its header, with the same 24px sides.
 - **Agent connection chip on the tab.** A terminal tab carries the `AgentConnectionChip` (below) between its title
   and its close button, the same chip the pane header had; it renders nothing for an operator shell nobody reads.
+  Its tip is placed `fixed` under the icon there, so the strip (which clips its overflow) never cuts it off. A key
+  pressed on a control inside a tab (the chip's Disconnect, the close button) is that control's: Enter and the arrows
+  pick or walk tabs only from the tab itself.
 - **Agent tabs (until S-7).** A pane an agent opens lands in the **active group**, **unfocused**: the tab the
   operator is looking at stays shown. The new tab carries a **6px `--accent` dot** (`size-1.5`, `rounded-full`)
   before its close button, `role="img"` with `aria-label`/`title` from `tabs.pane.agentNew`; showing the tab

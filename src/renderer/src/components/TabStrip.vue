@@ -216,7 +216,8 @@ function onTabPick(tabId: string): void {
 
 /** Enter on a tab opens it; on its close button the button's own click runs (it closes the tab). */
 function onTabEnter(ev: KeyboardEvent, tabId: string): void {
-  if ((ev.target as Element | null)?.closest('[data-tab-close]')) return
+  // Only the tab itself: a control inside it (the close button, the agent chip's Disconnect) keeps its own Enter.
+  if (ev.target !== ev.currentTarget) return
   ev.preventDefault()
   onTabPick(tabId)
 }
@@ -243,7 +244,7 @@ function keepOwnKeys(ev: KeyboardEvent): void {
 }
 
 function onTabKey(ev: KeyboardEvent, tabId: string): void {
-  if ((ev.target as Element | null)?.closest('[data-tab-close]')) return
+  if (ev.target !== ev.currentTarget) return
   const order = props.group.tabOrder
   const at = order.indexOf(tabId)
   if (at < 0 || order.length === 0) return
