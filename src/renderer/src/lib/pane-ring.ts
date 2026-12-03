@@ -15,7 +15,7 @@ export interface PaneRingState {
   mainForeground: boolean
   /** The regions of the main area in walk order (tabs shell S-5: the tab groups); left out, the one main region. */
   mainRegions?: readonly string[]
-  /** The helper stack renders beside the current view (App.vue `showHelperStack`). */
+  /** The helper stack renders beside the current view (App.vue `showTabPaneLayer`). */
   stackShown: boolean
   helperCollapsed: boolean
   /** The current folder's helper pane ids, in stack order. */

@@ -21,7 +21,7 @@ import type { HelperPane, MemoryPaneData, DigestMeta } from '../../../preload'
  * in the sidebar, degrading gracefully when no matching session is loaded.
  */
 interface Props {
-  /** The shared pane union (HelperStack routes only `type:'memory'` here). */
+  /** The shared pane union (TabPaneLayer routes only `type:'memory'` here). */
   pane: AnyHelperPane
   worktreePath: string
 }
@@ -33,7 +33,7 @@ const memory = useMemoryStore()
 const sessions = useSessionsStore()
 const ui = useUiStore()
 
-/** The repo folder this pane shows memory for (HelperStack guarantees `memory`). */
+/** The repo folder this pane shows memory for (TabPaneLayer guarantees `memory`). */
 const paneFolder = computed<string>(() => (props.pane as HelperPane).folder ?? '')
 
 /** Cross-platform basename — the renderer has no node `path`. */

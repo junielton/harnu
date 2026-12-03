@@ -69,7 +69,7 @@ import type { HelperPane, MarkdownReadResult } from '../../../preload'
  * `MarkdownRenderer`: owns the pane chrome (header + toggle/save/close/reload/
  * resize), reads through the confined `markdown:read` IPC (§3.4), browses
  * relative `.md` links in place, and (phase 2) edits through the confined
- * `markdown:write` IPC. NON-PTY — `HelperStack` routes `type:'markdown'` panes
+ * `markdown:write` IPC. NON-PTY — `TabPaneLayer` routes `type:'markdown'` panes
  * here instead of `HelperPane`, so none of the detach/dispose PTY machinery
  * applies; it closes via `removeHelper` like any pane.
  *
@@ -81,13 +81,13 @@ import type { HelperPane, MarkdownReadResult } from '../../../preload'
  * baseline the dirty flag compares against.
  */
 interface Props {
-  /** The shared pane union (HelperStack routes only `type:'markdown'` here). */
+  /** The shared pane union (TabPaneLayer routes only `type:'markdown'` here). */
   pane: AnyHelperPane
   worktreePath: string
 }
 const props = defineProps<Props>()
 
-/** The pane's persisted `filePath` (HelperStack guarantees a markdown pane). */
+/** The pane's persisted `filePath` (TabPaneLayer guarantees a markdown pane). */
 const paneFilePath = computed<string>(() => (props.pane as HelperPane).filePath ?? '')
 
 /**

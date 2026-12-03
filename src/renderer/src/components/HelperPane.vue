@@ -36,7 +36,7 @@ interface LiveHelper {
 
 /**
  * Cache keyed by `pane.id` — survives component remounts (HMR, or when
- * `HelperStack`'s `v-for` re-mounts a pane on worktree switch). Because it is
+ * `TabPaneLayer`'s `v-for` re-mounts a pane on worktree switch). Because it is
  * module-scoped, the terminal a leaving instance detaches is the SAME one the
  * returning instance re-attaches.
  */
@@ -101,7 +101,7 @@ import { focusHost } from '../lib/session-host'
 
 /**
  * Per-helper xterm host. One instance per pane in the right-side split
- * stack — `HelperStack` renders one of these for each entry in
+ * stack — `TabPaneLayer` renders one of these for each entry in
  * `helpers.panesForCurrentWorktree`.
  *
  * Spawns the correct PTY kind for its pane type:
@@ -120,7 +120,7 @@ import { focusHost } from '../lib/session-host'
  *
  * Detach-not-dispose (issue #10): mirroring `TerminalPane.vue`, each pane's
  * `Terminal` + PTY live in the module-level `liveHelpers` cache keyed by
- * `pane.id`. Switching worktree unmounts the whole `HelperStack` (it sits
+ * `pane.id`. Switching worktree unmounts the whole `TabPaneLayer` (it sits
  * under `v-if="hasHelpersForCurrentWorktree"`), but `onBeforeUnmount` only
  * DETACHES — the PTY keeps running and the xterm buffer keeps filling in the
  * background, so the process (e.g. `npm`) and scrollback survive. On remount
@@ -182,7 +182,7 @@ function openTerminalLink(_event: MouseEvent, uri: string): void {
 
 /**
  * T121: PTY kind is now looked up in `pane-registry.ts` instead of a local
- * switch. `HelperStack`'s `pane-components.ts` map only ever routes a
+ * switch. `pane-components.ts` only ever routes a
  * PTY-backed type (shell/claude/claude-fork-pending) to this
  * component — every registry entry for those types sets `ptyKind`, so the
  * `?? 'shell'` fallback is unreachable in practice; it exists only to keep
@@ -258,17 +258,22 @@ function installFocusListeners(live: LiveHelper, paneId: string): () => void {
  * FitAddon — its `parentNode.clientWidth` bug (findings/04 §5) makes it
  * unreliable in nested flex columns like the helper stack.
  */
-function attachResizeObserver(live: LiveHelper, host: HTMLElement, paneId: string): void {
+/** The pane's tab is not the one its group shows (`v-show`), or it waits parked for its group to mount. */
+function isHiddenTab(host: HTMLElement): boolean {
+  const wrap = host.closest<HTMLElement>('[data-tab-pane]')
+  return wrap?.style.display === 'none' || !!host.closest('[data-tab-pane-park]')
+}
+
+function attachResizeObserver(live: LiveHelper, host: HTMLElement): void {
   if (live.resizeObserver) {
     live.resizeObserver.disconnect()
     live.resizeObserver = null
   }
   live.reflowCancel?.()
   const fit = (): void => {
-    // T628: a pane collapsed away by another pane's expanded view keeps its grid (the host has no
-    // room, so measuring it would shrink the PTY to nothing); it refits when it is shown again.
-    const expanded = helpers.expandedPaneIdForCurrentWorktree
-    if (expanded && expanded !== paneId) return
+    // A tab not shown (another tab of its group is) keeps its grid: the host has no room, so measuring it
+    // would shrink the PTY to nothing; it refits when it is shown again.
+    if (isHiddenTab(host)) return
     const fs = settings.terminalFontSize
     const next = measureXtermCells(host, fs) ?? measureCells(host, undefined, fs)
     if (next.cols === live.term.cols && next.rows === live.term.rows) return
@@ -308,7 +313,7 @@ function attachLiveHelper(live: LiveHelper, host: HTMLElement, paneId: string): 
     live.term.resize(next.cols, next.rows)
     window.api.ptyResize(live.ptyId, next.cols, next.rows)
   }
-  attachResizeObserver(live, host, paneId)
+  attachResizeObserver(live, host)
   if (live.focusCleanup) {
     live.focusCleanup()
     live.focusCleanup = null
@@ -524,7 +529,7 @@ async function createLiveHelper(
     if (agentTerminal.exited.snapshot) term.write(agentTerminal.exited.snapshot)
     term.write(`\r\n\x1b[2m[${i18n('helperPane.processExited')}]\x1b[0m\r\n`)
     liveHelpers.set(paneId, live)
-    attachResizeObserver(live, host, paneId)
+    attachResizeObserver(live, host)
     live.focusCleanup = installFocusListeners(live, paneId)
     return live
   }
@@ -567,7 +572,7 @@ async function createLiveHelper(
   })
 
   liveHelpers.set(paneId, live)
-  attachResizeObserver(live, host, paneId)
+  attachResizeObserver(live, host)
   live.focusCleanup = installFocusListeners(live, paneId)
   term.focus()
   return live
@@ -635,7 +640,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   // Detach only — never dispose. The component unmounts on worktree switch
-  // (HelperStack's `v-if`), but the PTY + xterm must keep running so the
+  // (TabPaneLayer's `v-if`), but the PTY + xterm must keep running so the
   // process and scrollback survive (issue #10). Explicit removal disposes via
   // the store's remove handler; window unload disposes via `beforeunload`.
   const live = liveHelpers.get(props.pane.id)
@@ -832,7 +837,7 @@ function onPromote(): void {
   <!--
     HelperPane sizing: the host element directly carries `h-full w-full`,
     mirroring TerminalPane.vue:670's pattern. The parent wrapper in
-    HelperStack provides the explicit pixel height via flex track sizing
+    TabPaneLayer provides the explicit pixel height via flex track sizing
     + `overflow-hidden`, and xterm.js's internal canvas is bounded by
     `h-full`.
 

@@ -135,7 +135,7 @@ export function buildDispatchActions(): CommandRouterActions {
       sessions.insertAgentSession(session, prePrompt, bootOverride),
     // Every action below is the AGENT path — the only way a pane reaches the
     // store without a human click (Topbar "Browse files", FolderMenu,
-    // HelperStack drag-drop all call the store directly). `origin: 'agent'`
+    // TabPaneLayer drag-drop all call the store directly). `origin: 'agent'`
     // is free to stamp here (2026-07-13 agent-pane-routing design §Origin);
     // the store uses it to drive the unseen-panes badge + coalesced alert.
     addShellHelper: (worktreePath, cwd, terminal) =>

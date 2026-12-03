@@ -36,20 +36,20 @@ import type {
  * answer to dropping a plan/PRD into the chat without leaving Harnu. A FILE row
  * also carries a dedicated "view" (`eye`) button (Cluster G) — the ONLY way a
  * file opens now; clicking the row's name/body just toggles folders and is a
- * no-op on a file (HelperStack's `openFile` handler opens ANY text file, not
+ * no-op on a file (TabPaneLayer's `openFile` handler opens ANY text file, not
  * just markdown, and common images render inline via the image fast-path — a
  * non-image binary/oversized file is refused with a toast once the pane
  * actually tries to read it).
  */
 interface Props {
-  /** The shared pane union (HelperStack routes only `type:'explorer'` here). */
+  /** The shared pane union (TabPaneLayer routes only `type:'explorer'` here). */
   pane: AnyHelperPane
   worktreePath: string
 }
 const props = defineProps<Props>()
 const emit = defineEmits<{
   /** The eye icon on a file row was clicked (Cluster G — the ONLY way a file
-   * opens now). HelperStack opens ANY text file in a MarkdownPane (images
+   * opens now). TabPaneLayer opens ANY text file in a MarkdownPane (images
    * render inline); a non-image binary or oversized file is refused with a
    * toast once the pane reads it. */
   openFile: [entry: ExplorerEntry]
@@ -60,7 +60,7 @@ const helpers = useHelpersStore()
 const sessions = useSessionsStore()
 const ui = useUiStore()
 
-/** The project root this tree is confined to (HelperStack guarantees `explorer`). */
+/** The project root this tree is confined to (TabPaneLayer guarantees `explorer`). */
 const root = computed<string>(() => (props.pane as HelperPane).root ?? '')
 
 /** Cross-platform basename — the renderer has no node `path`. */
@@ -366,7 +366,7 @@ function onRowClick(entry: ExplorerEntry): void {
 }
 
 /** The eye icon on a file row (Cluster G) — emits `openFile`, which
- * HelperStack routes to `addMarkdownHelper` for ANY text file or image (a
+ * TabPaneLayer routes to `addMarkdownHelper` for ANY text file or image (a
  * non-image binary or oversized file is refused with a toast once the pane
  * reads it). */
 function onViewFile(entry: ExplorerEntry): void {
@@ -389,7 +389,7 @@ function findEntry(target: string): ExplorerEntry | undefined {
  * scrolls it into view.
  *
  * A FILE additionally emits `openFile` — the same seam the eye icon uses — so
- * `HelperStack`'s `markdown:read` gate decides whether a viewer pane opens and
+ * `TabPaneLayer`'s `markdown:read` gate decides whether a viewer pane opens and
  * surfaces its own toast for a non-image binary or oversized file. A DIRECTORY
  * is expanded instead; nothing opens.
  *

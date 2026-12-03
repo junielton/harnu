@@ -115,7 +115,7 @@ import type { HelperPane } from '../../../preload'
  * unmount and rebuilt on the next mount.
  */
 interface Props {
-  /** The shared pane union (HelperStack routes only `type:'canvas'` here). */
+  /** The shared pane union (TabPaneLayer routes only `type:'canvas'` here). */
   pane: AnyHelperPane
   worktreePath: string
 }
@@ -126,7 +126,7 @@ const helpers = useHelpersStore()
 const theme = useThemeStore()
 const ui = useUiStore()
 
-/** The pane's persisted `filePath` (HelperStack guarantees a canvas pane). */
+/** The pane's persisted `filePath` (TabPaneLayer guarantees a canvas pane). */
 const filePath = computed<string>(() => (props.pane as HelperPane).filePath ?? '')
 
 /** Cross-platform basename/dirname — the renderer has no node `path`. */

@@ -406,7 +406,7 @@ export const useHelpersStore = defineStore('helpers', () => {
    * selections are mutually exclusive (`select` clears `selectedFolderPath`,
    * `selectFolder` clears `selectedId`), so with a session selected this is the
    * same value it always was. What it ADDS is the folder-selected case — which
-   * T212 put into `App.vue`'s `showHelperStack` OR list but could never actually
+   * T212 put into `App.vue`'s `showTabPaneLayer` OR list but could never actually
    * reach, because a folder with no session left this `null` and the stack's
    * `showHelper` term false. T245 depends on it: the Review takeover is opened
    * from a FOLDER, so its companion pane needs a stack to land in.
@@ -430,17 +430,6 @@ export const useHelpersStore = defineStore('helpers', () => {
     return stateForCurrentWorktree.value?.panes ?? []
   })
 
-  const splitRatioForCurrentWorktree = computed<number>(() => {
-    return stateForCurrentWorktree.value?.splitRatio ?? HELPER_SPLIT_RATIO_DEFAULT
-  })
-
-  /** Maximized pane id (if any) for the currently selected worktree. */
-  const maximizedPaneIdForCurrentWorktree = computed<string | null>(() => {
-    const p = currentWorktreePath.value
-    if (!p) return null
-    return maximizedByWorktree.value.get(p) ?? null
-  })
-
   // ── Agent-pane badge + alert (2026-07-13 agent-pane-routing design) ────
 
   /**
@@ -453,107 +442,6 @@ export const useHelpersStore = defineStore('helpers', () => {
    * design, so a fresh boot never resurrects a stale badge.
    */
   const unseenAgentPanes = ref<Map<string, number>>(new Map())
-
-  /**
-   * Per-worktree "which pane is maximized" state (helper-pane maximize/restore
-   * toggle). Ephemeral — NEVER added to `InMemoryWorktreeState`/`toPersistShape`,
-   * so it must never reach `helpers.json`: resets on worktree switch away-and-back
-   * or app restart, mirroring `unseenAgentPanes`.
-   */
-  const maximizedByWorktree = ref<Map<string, string>>(new Map())
-
-  /** Which pane (if any) is maximized in `worktreePath`'s stack. */
-  function maximizedPaneId(worktreePath: string): string | null {
-    return maximizedByWorktree.value.get(worktreePath) ?? null
-  }
-
-  /**
-   * Toggle maximize for `paneId` in `worktreePath`'s stack: un-maximize if it's
-   * already the maximized one, otherwise set/switch the maximized target to it —
-   * so clicking a different pane's button re-targets directly without needing to
-   * restore first.
-   */
-  function toggleMaximizePane(worktreePath: string, paneId: string): void {
-    const current = maximizedByWorktree.value.get(worktreePath)
-    const next = new Map(maximizedByWorktree.value)
-    if (current === paneId) next.delete(worktreePath)
-    else next.set(worktreePath, paneId)
-    maximizedByWorktree.value = next
-  }
-
-  /**
-   * Set `paneId` as the maximized pane in `worktreePath`'s stack — idempotent,
-   * unlike {@link toggleMaximizePane}. Used to bring a pane into focus without
-   * risking un-maximizing it on a repeat call (BUG-94 AC-1): the review
-   * companion's "Ask a fresh session" button calls this on every activation, so
-   * a second click while the companion already exists reveals/focuses it
-   * instead of being a silent no-op.
-   */
-  function maximizePane(worktreePath: string, paneId: string): void {
-    const next = new Map(maximizedByWorktree.value)
-    next.set(worktreePath, paneId)
-    maximizedByWorktree.value = next
-  }
-
-  /**
-   * T628: per-worktree "which pane is expanded to the window". Ephemeral exactly like
-   * {@link maximizedByWorktree}: never added to the persisted shape, so it cannot reach
-   * `helpers.json`. Unlike maximize it is also cleared when the operator leaves the worktree, so
-   * coming back always finds the normal layout.
-   */
-  const expandedByWorktree = ref<Map<string, string>>(new Map())
-
-  /** The expanded pane id for the visible stack, or null. */
-  const expandedPaneIdForCurrentWorktree = computed<string | null>(() => {
-    const p = currentWorktreePath.value
-    if (!p) return null
-    return expandedByWorktree.value.get(p) ?? null
-  })
-
-  /** Which pane (if any) is expanded to the window in `worktreePath`'s stack. */
-  function expandedPaneId(worktreePath: string): string | null {
-    return expandedByWorktree.value.get(worktreePath) ?? null
-  }
-
-  /**
-   * Toggle expand-to-window for `paneId`: exit when it is the expanded one, otherwise expand it (or
-   * re-target from another expanded pane directly). Independent of maximize.
-   */
-  function toggleExpandPane(worktreePath: string, paneId: string): void {
-    const next = new Map(expandedByWorktree.value)
-    if (next.get(worktreePath) === paneId) next.delete(worktreePath)
-    else next.set(worktreePath, paneId)
-    expandedByWorktree.value = next
-  }
-
-  /** Leave the expanded view in `worktreePath` (no-op when nothing is expanded). */
-  function exitExpand(worktreePath: string): void {
-    if (!expandedByWorktree.value.has(worktreePath)) return
-    const next = new Map(expandedByWorktree.value)
-    next.delete(worktreePath)
-    expandedByWorktree.value = next
-  }
-
-  // Leaving a worktree resets its expanded view (flush 'sync' so it lands with the selection).
-  watch(
-    currentWorktreePath,
-    (_now, prev) => {
-      if (prev) exitExpand(prev)
-    },
-    { flush: 'sync' }
-  )
-
-  /**
-   * Bumped every time a pane is added to — or re-focused by a dedup hit in —
-   * the folder the operator is CURRENTLY looking at, whatever its origin
-   * (BUG-29 agent panes, BUG-186 operator panes). `App.vue`'s reveal watcher
-   * normally clears `helperCollapsed` on the `hasHelpersForCurrentWorktree`
-   * false→true edge, but that edge never fires when the stack already has
-   * panes — a collapsed panel would otherwise swallow the new pane with no
-   * signal at all. App.vue watches this tick for that case. Never bumped by
-   * hydration, folder switches or terminal output.
-   */
-  const paneRevealTick = ref(0)
 
   /**
    * Id of the explorer pane whose search field should take focus, or `null`.
@@ -588,11 +476,14 @@ export const useHelpersStore = defineStore('helpers', () => {
    * so the focus lands on something the operator can see.
    */
   function requestMarkdownEdit(worktreePath: string, paneId: string): void {
-    const max = maximizedByWorktree.value.get(worktreePath)
-    if (max && max !== paneId) toggleMaximizePane(worktreePath, max)
-    const exp = expandedByWorktree.value.get(worktreePath)
-    if (exp && exp !== paneId) exitExpand(worktreePath)
+    revealPane(worktreePath, paneId)
     markdownEditRequest.value = paneId
+  }
+
+  /** Show pane `paneId`'s tab and make its group the active one (tabs shell S-6). */
+  function revealPane(worktreePath: string, paneId: string): void {
+    const pane = byWorktree.value.get(worktreePath)?.panes.find((p) => p.id === paneId)
+    if (pane) paneListener?.opened(worktreePath, pane, { focus: true, beside: false })
   }
 
   /** Clear a pending edit request once `paneId` has entered edit mode and focused. */
@@ -1291,7 +1182,7 @@ export const useHelpersStore = defineStore('helpers', () => {
    *
    * It has to be a DISPOSE and it has to be driven from the close: `HelperPane`
    * detaches rather than disposes on unmount (issue #10), and
-   * `showHelperStack` stays true straight through a review → terminal
+   * `showTabPaneLayer` stays true straight through a review → terminal
    * transition whenever the same worktree also has a session selected — the
    * common case. Left alone, the companion would simply keep running as an
    * ordinary helper tab: not disposed, and no longer scoped to anything.
@@ -1358,15 +1249,6 @@ export const useHelpersStore = defineStore('helpers', () => {
     // never reaches here, so background panes keep running (issue #10).
     notifyPaneRemoved(helperId)
     if (removed) paneListener?.removed(worktreePath, helperId)
-    // Closing the maximized pane must clear the maximize state too, or the
-    // stack is left with every remaining pane collapsed and nothing shown large.
-    if (maximizedByWorktree.value.get(worktreePath) === helperId) {
-      const next = new Map(maximizedByWorktree.value)
-      next.delete(worktreePath)
-      maximizedByWorktree.value = next
-    }
-    // Same for the expanded view (T628): nothing would be left on screen.
-    if (expandedByWorktree.value.get(worktreePath) === helperId) exitExpand(worktreePath)
   }
 
   /**
@@ -1481,12 +1363,6 @@ export const useHelpersStore = defineStore('helpers', () => {
     map.delete(worktreePath)
     byWorktree.value = map
     hydrated.delete(worktreePath)
-    if (maximizedByWorktree.value.has(worktreePath)) {
-      const nextMax = new Map(maximizedByWorktree.value)
-      nextMax.delete(worktreePath)
-      maximizedByWorktree.value = nextMax
-    }
-    exitExpand(worktreePath)
   }
 
   /**
@@ -1724,23 +1600,12 @@ export const useHelpersStore = defineStore('helpers', () => {
     stateForCurrentWorktree,
     hasHelpersForCurrentWorktree,
     panesForCurrentWorktree,
-    splitRatioForCurrentWorktree,
-    maximizedByWorktree,
-    maximizedPaneId,
-    maximizedPaneIdForCurrentWorktree,
-    toggleMaximizePane,
-    maximizePane,
-    expandedByWorktree,
-    expandedPaneId,
-    expandedPaneIdForCurrentWorktree,
-    toggleExpandPane,
-    exitExpand,
     unseenAgentPanes,
     unseenAgentPaneCount,
-    paneRevealTick,
     explorerFocusRequest,
     markdownEditRequest,
     requestMarkdownEdit,
+    revealPane,
     consumeMarkdownEdit,
     consumeExplorerFocus,
     explorerRevealRequest,

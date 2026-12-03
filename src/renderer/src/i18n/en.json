@@ -1685,7 +1685,6 @@
       "app_search": "Open command palette",
       "inbox_toggle": "Open or fold Needs you",
       "view_toggleSidebar": "Toggle the left sidebar",
-      "view_toggleHelper": "Toggle the right split panel",
       "project_switch": "Switch project",
       "folder_add": "Add folder",
       "notes_openToday": "New note for today",
