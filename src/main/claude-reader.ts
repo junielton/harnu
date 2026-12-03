@@ -1294,12 +1294,19 @@ export function __resetLiveSessionsForTests(): void {
 interface TierCtx {
   cwdExists: (cwd: string) => boolean
   now: number
+  /**
+   * The short first read of the boot stream (S-3, D-6): every transcript that is not known live gets the 64 KB
+   * head read whatever its age or cwd, and is promoted only when it turns live. Its slugs are scanned again
+   * through the ordinary tiers right after.
+   */
+  shortRead?: boolean
 }
 
-function newTierCtx(): TierCtx {
+function newTierCtx(shortRead = false): TierCtx {
   const memo = new Map<string, boolean>()
   return {
     now: Date.now(),
+    shortRead,
     cwdExists: (cwd) => {
       let v = memo.get(cwd)
       if (v === undefined) {
@@ -1409,12 +1416,17 @@ async function readProjectFromJsonls(
         const stat = await fs.stat(absPath).catch(() => null)
         if (!stat) return
         // S-1 tiers: recent or known-live files take today's full scrape; the rest are read through a 64 KB
-        // head first and promoted only when their cwd exists (D-3). `fullScrape` skips the tiering.
+        // head first and promoted only when their cwd exists (D-3). `fullScrape` skips the tiering. The short
+        // first read (S-3) heads every file that is not known live.
         const base = name.slice(0, -'.jsonl'.length)
         const headTier: HeadTier | undefined =
-          tc === null || tc.now - stat.mtimeMs < FULL_TIER_RECENT_MS || isSessionLive(base)
+          tc === null || isSessionLive(base)
             ? undefined
-            : { promote: (h) => tc.cwdExists(h.cwd) || isSessionLive(h.sessionId) }
+            : tc.shortRead
+              ? { promote: (h) => isSessionLive(h.sessionId) }
+              : tc.now - stat.mtimeMs < FULL_TIER_RECENT_MS
+                ? undefined
+                : { promote: (h) => tc.cwdExists(h.cwd) || isSessionLive(h.sessionId) }
         const scraped = await scrapeJsonlHeaderCached(absPath, stat, gen, headTier)
         if (!scraped) return
         const header = scraped.header
@@ -2049,6 +2061,22 @@ export async function scanFoldersStreamed(
     }
     return project
   }
+  // The short first read (S-3): only a live session's subagents are read; the full pass attaches the rest.
+  const shortCtx = tierCtx ? newTierCtx(true) : null
+  const scanSlugShort = async (slug: string): Promise<ProjectEntry | null> => {
+    const project =
+      (await readProjectIndex(rootDir, slug)) ??
+      (await readProjectFromJsonls(rootDir, slug, gen, shortCtx))
+    if (project) {
+      const live = new Set(
+        project.worktrees.flatMap((w) =>
+          w.sessions.filter((s) => isSessionLive(s.sessionId)).map((s) => s.sessionId)
+        )
+      )
+      if (live.size > 0) await attachSubagents(rootDir, slug, project, gen, { onlyParents: live })
+    }
+    return project
+  }
 
   // BUG-56 D5: stamp each folder's disk-existence alongside its git meta — a
   // folder whose directory is confirmed gone must never resurface as 'active'
@@ -2059,15 +2087,9 @@ export async function scanFoldersStreamed(
   const allSessions: SessionEntry[] = []
   let seq = 0
   let emitted: Promise<void> = Promise.resolve()
-
-  for (const batch of batches) {
-    const results = await Promise.all(batch.map(scanSlug))
-    const sessions = results
-      .filter((p): p is ProjectEntry => p !== null)
-      .flatMap((p) => p.worktrees.flatMap((w) => w.sessions))
-    allSessions.push(...sessions)
-    if (!onChunk) continue
-    emitted = emitted.then(async () => {
+  const emit = (sessions: SessionEntry[]): Promise<void> =>
+    (emitted = emitted.then(async () => {
+      if (!onChunk) return
       const fresh = [...new Set(sessions.map((s) => s.projectPath))].filter(
         (p) => !gitByPath.has(p)
       )
@@ -2081,7 +2103,24 @@ export async function scanFoldersStreamed(
       } catch (err) {
         console.error('[claude-reader] folders:chunk listener threw', err)
       }
-    })
+    }))
+  const sessionsOf = (results: Array<ProjectEntry | null>): SessionEntry[] =>
+    results
+      .filter((p): p is ProjectEntry => p !== null)
+      .flatMap((p) => p.worktrees.flatMap((w) => w.sessions))
+
+  // S-3 (D-6): the first chunk comes from a short read of the first batch, sent before anything else is
+  // read. It only reaches the renderer: the same slugs are scanned again through the ordinary tiers just
+  // below, and only that pass feeds the complete list, so the sealed result is the same as without it.
+  if (onChunk && shortCtx && batches.length > 0 && batches[0].length > 0) {
+    await emit(sessionsOf(await Promise.all(batches[0].map(scanSlugShort))))
+  }
+
+  for (const batch of batches) {
+    const sessions = sessionsOf(await Promise.all(batch.map(scanSlug)))
+    allSessions.push(...sessions)
+    if (!onChunk) continue
+    void emit(sessions)
   }
   await emitted
 
