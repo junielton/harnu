@@ -102,6 +102,21 @@ Each row is one line: a state ring, the session's name and its folder. Hover it 
 
 A session that is merely stuck (working but quiet) is not listed; its dot in the tree says so.
 
+## The Fleet
+
+The **Fleet** icon (a stack of layers) at the right of the footer shows the state of every session you have running, from every folder. It has no number. Its colour is the most urgent thing happening: **amber** when a session needs you, **red** when one failed or has gone quiet for three minutes ("stuck"), **green** while agents work, gray when only finished sessions or nothing is left. Hover it for the counts in words, for example "Fleet: 2 need you, 1 failed, 8 working".
+
+Click the icon to open the Fleet panel above the footer. It floats over the right end of the window and takes no room from your panes.
+
+- Sessions that **need you**, **failed** or are **stuck** are cards: the name, how long it has been in that state, what it waits on (the whole pending command, the question, or the failure) and its folder. While Harnu holds the session's approval request, **Allow** and **Deny** sit on the card; once the request is answered (here, in the terminal or in Needs you) or times out, the buttons go away.
+- **Working** and **done** sessions are one line each. After four lines the rest fold into one line such as "4 more working · 2 done"; click it to see them all.
+- Archived and idle sessions are not listed, and the sidebar's filter does not change the list.
+- Click a card or a line to open that session; the panel closes.
+
+The arrow button in the panel's header turns the order around (newest first or oldest first), inside each state only: sessions that need you always come first and finished ones last. The filter button lets you hide whole states from the list, with each state's count beside its switch. The filter changes the list only: the icon's colour and its counts still see everything, and if it hides a session that needs you, failed or is stuck, the panel says "1 hidden by the filter" with **Show all**. Harnu remembers the order and the filter, including the choices you made in the old Fleet rail.
+
+The panel closes with its `x`, with the Fleet icon, with `Esc` while you are in it, or when you open a session. A click elsewhere does not close it, other footer popovers open on top of it, and it never opens by itself. While it is open it never gets shorter, so what is under your pointer does not move.
+
 ## Return here: sessions waiting on you
 
 **Return here** is a section at the bottom of the sidebar, above **Add folder** and under **Needs you** (see [Approvals](approval-inbox.md)). It shows only when it has something, and it starts folded: one line with the count and how long the oldest has been waiting. Click it to open it. It is global: a question from one project is never hidden while you are working in another. It works the same with Floating panels on or off.
