@@ -4335,7 +4335,9 @@ and unsaved edits come along.
   down brings each tab back to its own place. A closed shell comes back as a **new shell** in the same folder, with an
   info toast saying so.
 - **F6 and pages:** F6 / Shift+F6 hand a browser page the keyboard when its group's turn comes and take it back when
-  they leave it; a real click in a page makes its group the active one.
+  they leave it; the operator's click in a page makes its group the active one. An agent's click in a page never
+  does (it arrives as the same mouse event, so it is told apart by the agent input run it belongs to): the keyboard
+  stays where the operator is typing.
 - **Scroll:** a pane or view keeps its scroll (the board's sideways scroll, Review's list) across a split, a move,
   a resize and a maximize (`lib/keep-scroll.ts`); a terminal keeps its own scrollback.
 

@@ -17,9 +17,12 @@ import { sent, views, win } from './helpers/fake-browser-electron'
 const FOLDER = '/work/example-web'
 const PAGE = { x: 0, y: 40, width: 800, height: 600 }
 
+let clock = 5_000_000
+let registry: ReturnType<typeof createBrowserRegistry>
+
 function rig(): BrowserViewHost {
-  const clock = 5_000_000
-  const registry = createBrowserRegistry(() => clock)
+  clock = 5_000_000
+  registry = createBrowserRegistry(() => clock)
   const access = createBrowserAccess(() => clock)
   const host = new BrowserViewHost({
     getWindow: () => win as never,
@@ -156,6 +159,29 @@ describe('the keyboard and the pages', () => {
     expect(downs()).toEqual([])
     wc.emit('before-mouse-event', {}, { type: 'mouseDown', x: 1, y: 1, button: 'left' })
     expect(downs()).toEqual([{ paneId: 'bp-1' }])
+  })
+
+  it("never reports an agent's click: the keyboard stays where the operator is typing", () => {
+    rig()
+    const wc = views.at(-1)!.webContents as unknown as {
+      emit: (ev: string, ...a: unknown[]) => void
+    }
+    const downs = (): number => sent.filter((m) => m.channel === 'browser:pagePointerDown').length
+    const down = (): void =>
+      wc.emit('before-mouse-event', {}, { type: 'mouseDown', x: 1, y: 1, button: 'left' })
+    // `browser_click` dispatches a mouse-down through CDP, and Electron reports it like a real one.
+    registry.beginAgentInput('bp-1')
+    down()
+    clock += 40
+    registry.endAgentInput('bp-1')
+    // Its events can still arrive right after the run ends.
+    clock += 50
+    down()
+    expect(downs()).toBe(0)
+    // The operator clicks a while later: their click counts.
+    clock += 2000
+    down()
+    expect(downs()).toBe(1)
   })
 })
 

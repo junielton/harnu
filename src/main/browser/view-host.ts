@@ -158,6 +158,8 @@ function isFocused(wc: WebContents): boolean {
 /** Give the renderer this long to paint the frozen image before the view is hidden anyway. */
 const FREEZE_PAINT_TIMEOUT_MS = 150
 /** Tabs shell S-11: how long a page waits for its new place after a tab drop before it comes back live anyway. */
+/** How long after an agent input run a mouse-down in its page is still taken for the agent's (CDP events trail). */
+const AGENT_CLICK_TAIL_MS = 250
 const SETTLE_TIMEOUT_MS = 200
 
 export interface ViewHostDeps {
@@ -2727,8 +2729,11 @@ export class BrowserViewHost implements BrowserReadHost {
       if (mouse.type !== 'mouseDown') return
       this.noteGesture(e)
       this.deps.registry.noteOperatorInteraction(e.paneId)
-      // Tabs shell S-11 (AC-42): a click in the page makes its group the active one. Only real input fires this
-      // event; an agent's click (CDP) never does.
+      // Tabs shell S-11 (AC-42): the operator's click in the page makes its group the active one. An agent's click
+      // (`browser_click` through CDP) fires this event too, and must never move the keyboard away from where the
+      // operator is typing (AC-27): a mouse-down during an agent input run, or just after it, is not reported.
+      const now = this.deps.now()
+      if (this.deps.registry.agentInputOverlaps(e.paneId, now - AGENT_CLICK_TAIL_MS, now)) return
       this.send('browser:pagePointerDown', { paneId: e.paneId })
     })
   }
