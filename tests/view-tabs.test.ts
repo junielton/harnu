@@ -171,6 +171,7 @@ async function boot() {
   const viewTabs = await import('../src/renderer/src/lib/view-tabs')
   const TabLayout = (await import('../src/renderer/src/components/TabLayout.vue')).default
   const sessions = useSessionsStore()
+  const ui = useUiStore()
   for (const [folder, ids] of Object.entries(SESSIONS)) {
     sessions.folders.push({
       path: folder,
@@ -199,7 +200,16 @@ async function boot() {
         h(
           'div',
           { class: 'root' },
-          folder.value ? [h(TabLayout, { key: folder.value, folder: folder.value })] : []
+          folder.value
+            ? [
+                h(TabLayout, {
+                  key: folder.value,
+                  folder: folder.value,
+                  // A full-area view covers the groups, as App.vue passes it.
+                  covered: ui.anyTakeoverOpen
+                })
+              ]
+            : []
         )
     }
   })
@@ -420,11 +430,15 @@ describe('view tabs (AC-30)', () => {
       await settle()
       expect(stubOf('pr-stack')!.dataset.concealed).toBe('false')
       expect(stubOf('review')!.dataset.concealed).toBe('true')
-      // Covered by a full-area view: concealed too.
+      // Covered by a full-area view: concealed too, and shown again when it closes.
       ui.openCleanup()
       await settle()
       expect(ui.anyTakeoverOpen).toBe(true)
       expect(tabs.layoutOf(A).tabs[prTab.id]).toBeDefined()
+      expect(stubOf('pr-stack')!.dataset.concealed).toBe('true')
+      ui.closeAllTakeovers()
+      await settle()
+      expect(stubOf('pr-stack')!.dataset.concealed).toBe('false')
     } finally {
       env.wrapper.unmount()
       await settle()
@@ -485,6 +499,7 @@ describe('view tabs (AC-31)', () => {
     const { getActivePinia } = await import('pinia')
     // The Topbar buttons and the view.* keys go through `useFolderActions`, which needs a component.
     let actions: ReturnType<typeof useFolderActions> | null = null
+    let escHarness: { unmount: () => void } | null = null
     const harness = mount(
       defineComponent({
         setup() {
@@ -552,19 +567,24 @@ describe('view tabs (AC-31)', () => {
       focused(B, 'roadmap')
       expect(stubOf('roadmap')!.dataset.folder).toBe(B)
 
-      // Esc no longer closes a view: the takeover binding is not even armed while only view tabs are open.
+      // Esc no longer closes a view: the takeover binding is not even armed while only view tabs are open. The
+      // app's Esc binding listens, as in App.vue, so a real press reaches it.
+      const { mountCloseTakeover, pressEsc } = await import('./helpers/close-takeover-harness')
+      escHarness = mountCloseTakeover()
       const binding = closeTakeoverBinding(ui)
       expect(binding.enabled()).toBe(false)
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      await pressEsc(document.body)
       await settle()
       focused(B, 'roadmap')
-      // It still closes a full-area view.
+      // The same press still closes a full-area view, and the tab under it stays.
       ui.openCleanup()
       expect(binding.enabled()).toBe(true)
-      binding.handler()
+      await pressEsc(document.body)
       expect(ui.anyTakeoverOpen).toBe(false)
       expect(tabsOfKind(env, B, 'roadmap')).toHaveLength(1)
+      focused(B, 'roadmap')
     } finally {
+      escHarness?.unmount()
       harness.unmount()
       env.wrapper.unmount()
       await settle()
