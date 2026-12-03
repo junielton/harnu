@@ -75,3 +75,92 @@ describe('sessions on screen (AC-7)', () => {
     expect([...quietSessions(views, false)]).toEqual([])
   })
 })
+
+describe('visible sessions (AC-8)', () => {
+  it('visible sessions are seen and quiet', async () => {
+    const { vi } = await import('vitest')
+    const { nextTick } = await import('vue')
+    const { setActivePinia, createPinia } = await import('pinia')
+    const { useSessionsStore } = await import('../src/renderer/src/stores/sessions')
+    const { useUiStore } = await import('../src/renderer/src/stores/ui')
+    const { hostViews } = await import('../src/renderer/src/lib/visible-sessions')
+    const { speech } = await import('../src/renderer/src/lib/speech')
+
+    const old = '2026-06-11T12:00:00.000Z'
+    const disk = [
+      {
+        path: '/work/acme',
+        alias: 'acme',
+        sessions: ['s1', 's2', 's3'].map((id) => ({
+          sessionId: id,
+          summary: `Session ${id}`,
+          status: 'idle',
+          modified: old
+        }))
+      }
+    ]
+    const notify = vi.fn()
+    ;(globalThis as unknown as { window: unknown }).window = {
+      api: {
+        foldersLoad: vi.fn(async () =>
+          disk.map((f) => ({ ...f, sessions: f.sessions.map((s) => ({ ...s })) }))
+        ),
+        userProjectsList: vi.fn(async () => ({ projects: [], hiddenPaths: [] })),
+        orchestratorListArmed: vi.fn(async () => []),
+        notify,
+        pushSend: vi.fn()
+      }
+    }
+    const spoken = vi.spyOn(speech, 'speak').mockResolvedValue('spoken' as never)
+    try {
+      setActivePinia(createPinia())
+      hostViews.clear()
+      const store = useSessionsStore()
+      const ui = useUiStore()
+      await store.reloadModel()
+      store.windowFocused = true
+
+      // The main pane shows s1; a side pane shows s2 under a maximized neighbour; s3 is not shown.
+      const before = Date.now()
+      hostViews.set('main', { hostId: 'main', sessionId: 's1', covered: false })
+      hostViews.set('h-side', { hostId: 'h-side', sessionId: 's2', covered: true })
+      await nextTick()
+
+      // Seen: the visible session is stamped as viewed; the covered and hidden ones are not.
+      expect(store.lastViewedAt('s1')).toBeGreaterThanOrEqual(before)
+      expect(store.lastViewedAt('s2')).toBeLessThan(before)
+      expect(store.lastViewedAt('s3')).toBeLessThan(before)
+
+      // Quiet: the visible session raises nothing; the covered and hidden ones still do.
+      store.applyTaskState('s1', 'needs-input')
+      expect(ui.toasts).toHaveLength(0)
+      expect(spoken).not.toHaveBeenCalled()
+      store.applyTaskState('s2', 'needs-input')
+      store.applyTaskState('s3', 'needs-input')
+      expect(ui.toasts.map((t) => t.description)).toEqual([
+        'acme · Session s2',
+        'acme · Session s3'
+      ])
+      expect(spoken.mock.calls.map((c) => (c[1] as { sessionId?: string }).sessionId)).toEqual([
+        's2',
+        's3'
+      ])
+      expect(notify).not.toHaveBeenCalled()
+
+      // Not in Return here: long after the last look, only the covered and hidden ones are listed.
+      store.nowTick = Date.now() + 60 * 60_000
+      expect(store.forgottenSessions.map((s) => s.sessionId).sort()).toEqual(['s2', 's3'])
+
+      // With the window in the background nothing is visible: s1 notifies through the OS again.
+      store.windowFocused = false
+      await nextTick()
+      store.applyTaskState('s1', 'working')
+      store.applyTaskState('s1', 'failed')
+      expect(notify).toHaveBeenCalledTimes(1)
+      expect(notify.mock.calls[0][0].sessionId).toBe('s1')
+    } finally {
+      spoken.mockRestore()
+      delete (globalThis as unknown as { window?: unknown }).window
+    }
+  })
+})
