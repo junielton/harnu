@@ -10,11 +10,21 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-03
+
+### Fixed
+
+- **Secret redaction in session digests is faster and catches more.** A very long pasted line (for example a long run of dashed or dotted words) could make the digest step hang for seconds or longer; every secret check now takes well under a second even on several megabytes. A secret is now found right after an escaped `\n` or `\t` in pasted JSON, after a digit or `_`, inside a branch name, when split by a zero-width character, and when a private key is split across two parts of one message. Documentation placeholders such as `scheme://user:password@host` or `https://user:<token>@host` are no longer treated as secrets, so a note mentioning one is no longer refused.
+
 ## 2026-12-02
 
 ### Changed
 
 - **A session's first look at project memory is now a small answer instead of the whole archive.** Asking for memory without naming a page used to return `hot.md`, the full `index.md` and a list of every page (235 KB on this repo's own memory, mostly the card catalog); it now returns the "where we left off" note, the cards in progress and ready to start, and counts, capped at 16 KB with a `truncated` flag that says when rows were left out. Every card and every session digest is still reachable: `page: 'cards'` and `page: 'sessions'` list them a page at a time, with a `limit`, a `status` filter for cards and a `cursor` to continue. The `index.md` Harnu regenerates is capped at 8 KB the same way: counts per folder, the cards in progress and ready, and a pointer to the card list. The memory benchmark's `memory_read` size now measures the new answer.
+
+### Fixed
+
+- **A secret in a session no longer costs it its digest.** When a token was pasted or printed in a session, project memory used to refuse the whole digest, so the session left no trace. Now the digest is written with each secret replaced by a marker such as `[redacted:github-token]`, in every quoted part (the title, the last message, the asked-and-answered pairs, the open questions, the recap, commit subjects and file paths) and in `hot.md`, before anything is shortened, so a cut can't leave a piece of a token behind. Harnu also recognizes more kinds of secrets: Anthropic, OpenAI project, GitHub fine-grained, GitLab, npm, PyPI and Stripe keys, a password inside a `scheme://user:password@host` URL, a `Bearer` value and a private key whose END line is missing. Invisible control characters and text-direction overrides are removed from quoted text. A note an agent writes with `memory_append` that holds a secret is still refused, never rewritten.
 
 ## 2026-12-01
 
