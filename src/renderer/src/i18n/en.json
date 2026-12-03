@@ -394,9 +394,6 @@
     "copied": "Copied"
   },
   "missionDropdown": {
-    "pill": {
-      "none": "No mission"
-    },
     "shell": {
       "label": "Mission"
     },
@@ -803,7 +800,6 @@
     "unblockAgent": "Unblock agent control",
     "prStack": "PR Stack",
     "walks": "Walks",
-    "openInEditor": "Open in {editor}",
     "openFolder": "Open folder",
     "githubPulls": "Pull requests on GitHub",
     "githubPullsNone": "This folder's origin is not on GitHub"
