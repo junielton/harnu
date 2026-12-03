@@ -139,6 +139,8 @@
     "splitTooSmallBody": "Cada grupo precisa de pelo menos 280 por 160 pixels. Aumente a janela ou este grupo antes.",
     "unsavedClose": "Este arquivo tem alterações não salvas",
     "unsavedDiscard": "Descartar e fechar",
+    "reopenNewShell": "Um novo shell tomou o lugar do que fechou",
+    "reopenNewShellBody": "Um shell que fechou não volta: este começa do zero na mesma pasta.",
     "menu": {
       "close": "Fechar",
       "closeOthers": "Fechar as outras",

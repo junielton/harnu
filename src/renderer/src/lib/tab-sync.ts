@@ -221,6 +221,13 @@ function keepKeyboard(folder: string, moved: boolean): void {
   const el = document.activeElement
   const lost = !el || el === document.body || !el.isConnected
   if (!lost && !(moved && !groupElement(groupId)?.contains(el))) return
+  focusFront(folder, layout)
+}
+
+/** The keyboard to what the active group shows: a pane or view's region, the focused session's terminal, or the group. */
+function focusFront(folder: string, layout: TabLayout): void {
+  const sessions = useSessionsStore()
+  const groupId = layout.activeGroupId
   const front = layout.groups[groupId]?.activeTabId
   const tab = front ? layout.tabs[front] : undefined
   if (front && tab && (isPaneTab(tab) || isViewTab(tab)) && focusRegion(front)) return
@@ -229,6 +236,18 @@ function keepKeyboard(folder: string, moved: boolean): void {
     if (groupElement(groupId)?.contains(document.activeElement)) return
   }
   groupElement(groupId)?.focus({ preventScroll: true })
+}
+
+/**
+ * After a tab key showed another tab (tabs shell S-11): the keyboard goes to what the active group shows now. When a
+ * browser page held it (the key came from the page), the app takes it back from the page first.
+ */
+export async function focusFrontOf(folder: string): Promise<void> {
+  const tabs = useTabsStore()
+  if (!tabs.layouts[folder]) return
+  if (!document.hasFocus()) await window.api?.browserFocusApp?.()
+  await nextTick()
+  focusFront(folder, tabs.layoutOf(folder))
 }
 
 const watching = new WeakSet<object>()

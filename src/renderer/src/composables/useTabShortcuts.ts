@@ -7,6 +7,7 @@
  * to others stay theirs: `Cmd+W` in a terminal, `Cmd+T` and `Ctrl+Tab` in a page.
  */
 import type { ShortcutBinding } from './useShortcuts'
+import type { ShortcutActionId } from '../../../main/keybindings-core'
 
 export interface TabKeyActions {
   next: () => void
@@ -20,10 +21,10 @@ export interface TabKeyActions {
 
 /** The bindings App.vue registers, with `kb(id)` the chord each id is bound to now. */
 export function tabShortcutBindings(
-  kb: (id: string) => string | undefined,
+  kb: (id: ShortcutActionId) => string | undefined,
   run: TabKeyActions
 ): ShortcutBinding[] {
-  const row = (id: string, handler: () => void): ShortcutBinding => ({
+  const row = (id: ShortcutActionId, handler: () => void): ShortcutBinding => ({
     id,
     scope: 'global',
     keys: kb(id),

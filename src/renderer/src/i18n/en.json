@@ -139,6 +139,8 @@
     "splitTooSmallBody": "Each group needs at least 280 by 160 pixels. Make the window or this group larger first.",
     "unsavedClose": "This file has unsaved changes",
     "unsavedDiscard": "Discard and close",
+    "reopenNewShell": "A new shell took the closed one's place",
+    "reopenNewShellBody": "A shell that closed does not come back: this one starts fresh in the same folder.",
     "menu": {
       "close": "Close",
       "closeOthers": "Close others",

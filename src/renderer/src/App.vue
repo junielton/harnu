@@ -23,6 +23,15 @@ import {
   installTabSync
 } from './lib/tab-sync'
 import { installPaneTabSync } from './lib/pane-tab-sync'
+import { watchClosedTabs } from './lib/tab-reopen'
+import {
+  closeActiveTabOf,
+  openNewTabMenuOf,
+  reopenTabOf,
+  splitActiveGroupOf,
+  stepTabOf
+} from './lib/tab-keys'
+import { tabShortcutBindings } from './composables/useTabShortcuts'
 import { isPaneTab } from './lib/pane-tabs'
 import { installViewTabs, isViewTab } from './lib/view-tabs'
 import { installMissionAnchor } from './lib/mission-anchor'
@@ -227,6 +236,8 @@ const showOnboarding = computed(
  * that layout. The selection and the layout are kept in step by `lib/tab-sync.ts`.
  */
 installTabSync()
+// Tabs shell S-11: every tab that goes away can be reopened (`Cmd+Shift+T`).
+watchClosedTabs()
 // Tabs shell S-6: every side pane is a tab of its folder's layout.
 installPaneTabSync()
 installViewTabs()
@@ -589,11 +600,25 @@ function focusedPaneTab(): { folder: string; tabId: string } | null {
  * `session.close` (⌘W) — close the tab of the selected session (spec "Closing"). The session keeps running; the
  * group shows the tab used before it, and the selection follows.
  */
+/** Whether the active group of the folder on screen shows a tab. */
+function activeTabOnScreen(): boolean {
+  const folder = tabsFolder.value
+  if (!folder || !tabs.layouts[folder]) return false
+  const l = tabs.layoutOf(folder)
+  return !!l.groups[l.activeGroupId]?.activeTabId
+}
+
 function closeSelectedSessionTab(): void {
   // Tabs shell S-6: a pane tab that holds the focus is the tab on screen; the session tab may sit hidden behind it.
   const pane = focusedPaneTab()
   if (pane) {
     closeTabOf(pane.folder, pane.tabId)
+    return
+  }
+  // Tabs shell S-11 (spec "Keyboard"): Cmd+W closes the active tab of the active group, whatever it shows.
+  const onScreen = tabsFolder.value
+  if (onScreen && activeTabOnScreen()) {
+    closeActiveTabOf(onScreen)
     return
   }
   const id = sessions.selectedId
@@ -621,8 +646,27 @@ function kb(id: ShortcutActionId): string | undefined {
   return keybindings.chordFor(id) ?? defaultKeysFor(DESCRIPTOR_BY_ID[id], isMac) ?? undefined
 }
 
+/** Run `fn` on the folder on screen, when there is one (the tab keys act on its active group). */
+function onTabsFolder(fn: (folder: string) => void): () => void {
+  return () => {
+    const folder = tabsFolder.value
+    if (folder) fn(folder)
+  }
+}
+
 useShortcuts(
   [
+    // Tabs shell S-11 (spec "Keyboard"): next, previous, close and reopen are shielded, so they work from a
+    // terminal, and a browser page forwards them.
+    ...tabShortcutBindings(kb, {
+      next: onTabsFolder((f) => stepTabOf(f, 1)),
+      prev: onTabsFolder((f) => stepTabOf(f, -1)),
+      close: onTabsFolder(closeActiveTabOf),
+      reopen: onTabsFolder((f) => void reopenTabOf(f)),
+      splitRight: onTabsFolder((f) => splitActiveGroupOf(f, 'row')),
+      splitDown: onTabsFolder((f) => splitActiveGroupOf(f, 'column')),
+      newMenu: onTabsFolder(openNewTabMenuOf)
+    }),
     {
       id: 'session.new',
       scope: 'global',
@@ -977,7 +1021,8 @@ useShortcuts(
       // close-tab (macOS routes ⌘W here through the menu before the pane's own key handler sees it).
       enabled: () =>
         !!browser.chromeFocusPaneId ||
-        (!terminalFocused.value && (!!sessions.selectedId || !!focusedPaneTab())),
+        (!terminalFocused.value &&
+          (!!sessions.selectedId || !!focusedPaneTab() || activeTabOnScreen())),
       // Closes the selected session's tab (tabs shell S-5). We do NOT delete
       // or stop the session — the JSONL on disk, the sessions store model
       // entry and the live terminal stay intact; ⌘W is "close current tab".
