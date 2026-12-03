@@ -44,7 +44,12 @@ describe('D-1: every pattern runs in linear time', () => {
     'x_secret=a.b',
     '1password=process.env.',
     '_password: config.value',
-    '_secret=crypto.randomBytes'
+    '_secret=crypto.randomBytes',
+    // Delta 3, D-9: chains of skipped references, each rescanned from its start.
+    'x_secret=a.secret=',
+    'x_secret: a.secret: ',
+    'config.b_secret: ',
+    'config.b_secret = '
   ]
 
   it.each(units)('%j repeated to 500 KB', (unit) => {
