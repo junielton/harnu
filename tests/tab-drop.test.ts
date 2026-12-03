@@ -6,7 +6,6 @@
 import { describe, expect, it } from 'vitest'
 import {
   checkLayout,
-  closeOtherTabs,
   createLayout,
   groupsInOrder,
   moveTabToEdge,
@@ -112,17 +111,6 @@ describe('moveTabToEdge', () => {
     expect(moveTabToEdge(l, 'd', 'g-2', 'right')).toBe(l)
     expect(moveTabToEdge(l, 'nope', 'g-2', 'right')).toBe(l)
     expect(moveTabToEdge(l, 'a', 'g-9', 'right')).toBe(l)
-  })
-})
-
-describe('closeOtherTabs', () => {
-  it('keeps only the tab in its group and leaves other groups alone', () => {
-    const l = closeOtherTabs(twoGroups(), 'b')
-    expect(checkLayout(l)).toEqual([])
-    expect(l.groups['g-1']!.tabOrder).toEqual(['b'])
-    expect(l.groups['g-1']!.activeTabId).toBe('b')
-    expect(l.groups['g-2']!.tabOrder).toEqual(['d'])
-    expect(Object.keys(l.tabs).sort()).toEqual(['b', 'd'])
   })
 })
 

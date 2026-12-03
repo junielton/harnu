@@ -505,19 +505,6 @@ export function moveTabToEdge(
   return l
 }
 
-/** Close every other tab of the group that holds `tabId` (the tab menu's Close others); `tabId` is shown. */
-export function closeOtherTabs(layout: TabLayout, tabId: string): TabLayout {
-  const g = groupOf(layout, tabId)
-  if (!g || g.tabOrder.length === 1) return layout
-  const l = clone(layout)
-  const group = groupOf(l, tabId)!
-  for (const id of group.tabOrder) if (id !== tabId) delete l.tabs[id]
-  group.tabOrder = [tabId]
-  group.recentTabIds = [tabId]
-  group.activeTabId = tabId
-  return l
-}
-
 function setRatio(layout: TabLayout, splitId: string, ratio: number): TabLayout {
   if (!splitIds(layout.root).includes(splitId)) return layout
   const l = clone(layout)
