@@ -2955,7 +2955,9 @@ export const useSessionsStore = defineStore('sessions', () => {
   /**
    * When each listed session entered its current Fleet state, for the age a card and a row show.
    * Stamped when the state changes; a session first seen in a state counts from its last transcript
-   * write, the best guess for a state that started before Harnu looked.
+   * write, the best guess for a state that started before Harnu looked. Stuck always counts from the
+   * last sign of life (the anchor the stuck verdict reads), since the verdict fires only after three
+   * quiet minutes and "No sign of life for <1m" would understate the silence by all of them.
    */
   const fleetSince = shallowReactive(new Map<string, { state: FleetListState; at: number }>())
   watch(
@@ -2967,7 +2969,18 @@ export const useSessionsStore = defineStore('sessions', () => {
         const prev = fleetSince.get(e.sessionId)
         if (prev?.state === e.state) continue
         const modified = Date.parse(sessionById(e.sessionId)?.modified ?? '')
-        const at = prev ? Date.now() : Number.isFinite(modified) ? modified : Date.now()
+        const lastSign = Math.max(
+          Number.isFinite(modified) ? modified : -Infinity,
+          lastEventMs.value.get(e.sessionId) ?? -Infinity
+        )
+        const at =
+          e.state === 'stuck' && Number.isFinite(lastSign)
+            ? lastSign
+            : prev
+              ? Date.now()
+              : Number.isFinite(modified)
+                ? modified
+                : Date.now()
         fleetSince.set(e.sessionId, { state: e.state, at })
       }
       for (const id of [...fleetSince.keys()]) if (!seen.has(id)) fleetSince.delete(id)
