@@ -1471,19 +1471,20 @@ textarea,
   color: var(--color-warning);
 }
 /* The 11px figures share the 12px ask's baseline; a shorter line box keeps them from growing the
-   line at any dpr. An empty count keeps its width, not its height (it would hang below the baseline). */
+   line at any dpr. The count always holds its figure and is only hidden at one: an empty box would
+   take its baseline from its bottom edge and grow the line (spec AC-14, delta 1 A). */
 .ym-ask1 .ym-cnt,
 .ym-row .ym-lane {
   line-height: 14px;
   height: 14px;
 }
-.ym-ask1 .ym-cnt:empty {
-  height: 0;
-  line-height: 0;
+.ym-cnt-off {
+  visibility: hidden;
 }
 /* Row states are the sidebar's own (design.md "Row states"): a left bar and lit text, no fill, no box. */
 .ym-l1::before,
-.ym-row::before {
+.ym-row::before,
+.ym-more::before {
   content: '';
   position: absolute;
   left: 0;
@@ -1502,11 +1503,12 @@ textarea,
   background: var(--color-text-2);
 }
 .ym-l1:focus-visible::before,
-.ym-row:focus-visible::before {
+.ym-row:focus-visible::before,
+.ym-more:focus-visible::before {
   width: 3px;
   background: var(--color-text);
 }
-.ym-panel :is(.ym-l1, .ym-row):focus-visible {
+.ym-panel :is(.ym-l1, .ym-row, .ym-more):focus-visible {
   outline: none;
 }
 .ym-ses:is(:has(.ym-l1:hover), :has(.ym-l1:focus-visible)) .ym-ask1 .ym-q {
@@ -1648,6 +1650,7 @@ textarea,
   color: var(--color-text-2);
 }
 .ym-more {
+  position: relative;
   display: block;
   margin: 4px 0 2px;
   padding: 4px var(--ym-edge);
@@ -1665,7 +1668,7 @@ textarea,
 }
 /* Reduced motion: the universal reset above covers every transition here. */
 @media (forced-colors: active) {
-  .ym-panel :is(.ym-l1, .ym-row):focus-visible {
+  .ym-panel :is(.ym-l1, .ym-row, .ym-more):focus-visible {
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }

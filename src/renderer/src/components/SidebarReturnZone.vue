@@ -29,9 +29,12 @@ import type { Session } from '../stores/sessions'
 import { useLayoutStore } from '../stores/layout'
 import { useYourMoveStore } from '../stores/your-move'
 import {
+  MORE_SESSIONS_KEY,
   QUEUE_PAGE,
   SESSION_PAGE,
   inHeldOrder,
+  isMoreKey,
+  moreKeyOf,
   nextFocusAfter,
   orderOf,
   shownSessions,
@@ -118,7 +121,7 @@ const bodyOf = (id: string): HTMLElement | null =>
 const rowEl = (key: string): HTMLElement | null => byData('[data-ym-row]', 'ymKey', key)
 
 watch(
-  [() => yourMove.groups, () => layout.returnHereOpen, holding, live],
+  [() => yourMove.groups, () => layout.returnHereOpen, holding, live, openSessions],
   ([groups, open, hold, isLive]) => {
     if (!isLive) {
       shown.value = []
@@ -136,7 +139,8 @@ watch(
     wasOpen = open
     const ordered = inHeldOrder(groups, open ? held : null)
     if (open) held = orderOf(ordered)
-    const next = shownSessions(ordered, shown.value, hold && open)
+    // A card for an open session waits for the hold to end: drawn now, it would push the rows below.
+    const next = shownSessions(ordered, shown.value, hold && open, openSessions.value)
     // Measure what just went while it is still on the page (a pre-flush watcher runs before the DOM
     // update), unrounded: a rounded offsetHeight grows a held card by a fraction of a pixel.
     const before = new Set(
@@ -186,15 +190,21 @@ function receiptOf(c: CardView | undefined): string {
     : t('yourMove.receipt.gone')
 }
 
-/** The row keys on screen, top to bottom: what the arrows walk and the tab stop may sit on. */
+/**
+ * The stops on screen, top to bottom: what the arrows walk and the tab stop may sit on. Each
+ * "Show N more" button is a stop after the rows it follows (delta 1 D).
+ */
 const rowKeys = computed(() => {
   const keys: string[] = []
   for (const x of visible.value) {
     keys.push(x.sessionId)
     if (openSessions.value.has(x.sessionId)) {
-      for (const c of x.cards.slice(1, Math.max(1, pageOf(x.sessionId)))) keys.push(c.card.id)
+      const page = Math.max(1, pageOf(x.sessionId))
+      for (const c of x.cards.slice(1, page)) keys.push(c.card.id)
+      if (x.cards.length > page) keys.push(moreKeyOf(x.sessionId))
     }
   }
+  if (sessionsHidden.value > 0) keys.push(MORE_SESSIONS_KEY)
   return keys
 })
 const tabKey = ref<string | null>(null)
@@ -244,10 +254,22 @@ async function toggle(key: string): Promise<void> {
   if (opening && keyboard) reveal(key)
 }
 
-function moreCards(id: string): void {
+/** "Show N more": the next page comes, and the focus goes to its first row (delta 1 D). */
+async function moreSessions(): Promise<void> {
+  const from = sessionsShown.value
+  sessionsShown.value += SESSION_PAGE
+  await nextTick()
+  const first = visible.value[from]
+  if (first) rowEl(first.sessionId)?.focus({ preventScroll: !keyboard })
+}
+async function moreCards(id: string): Promise<void> {
+  const from = Math.max(1, pageOf(id))
   const next = new Map(cardPages.value)
   next.set(id, pageOf(id) + QUEUE_PAGE)
   cardPages.value = next
+  await nextTick()
+  const first = shown.value.find((x) => x.sessionId === id)?.cards[from]
+  if (first) rowEl(first.card.id)?.focus({ preventScroll: !keyboard })
 }
 
 /** A card was answered or exited: focus goes on to the next card, session, or the dock head (AC-16). */
@@ -390,40 +412,71 @@ onBeforeUnmount(detach)
 // ---- keyboard: one tab stop, arrows walk the rows (spec AC-16) ----
 
 function onKey(e: KeyboardEvent): void {
+  // A chord belongs to the app: the panel uses bare keys only (delta 1 C).
+  if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return
   keyboard = true
   const target = e.target as HTMLElement
-  const row = target.closest<HTMLElement>('[data-ym-row]')
-  const go = (key: string | undefined): void => {
+  /** A key the panel acts on goes no further: the window's shortcuts would act on it too. */
+  const own = (): void => {
     e.preventDefault()
-    if (key) rowEl(key)?.focus()
+    e.stopPropagation()
   }
+  // Enter and Space press the focused button natively; the sidebar must not activate its cursor too.
+  if ((e.key === 'Enter' || e.key === ' ') && target.closest('button')) e.stopPropagation()
+  /** Up, Down, Home and End walk the stops from `from`. */
+  const walk = (from: string): boolean => {
+    const keys = rowKeys.value
+    const i = keys.indexOf(from)
+    const to =
+      e.key === 'ArrowDown'
+        ? keys[Math.min(i + 1, keys.length - 1)]
+        : e.key === 'ArrowUp'
+          ? keys[Math.max(i - 1, 0)]
+          : e.key === 'Home'
+            ? keys[0]
+            : e.key === 'End'
+              ? keys[keys.length - 1]
+              : null
+    if (to === null) return false
+    own()
+    if (to) rowEl(to)?.focus()
+    return true
+  }
+  const sessionOf = (el: HTMLElement): HTMLElement | null => {
+    const ses = el.closest<HTMLElement>('[data-ym-session]')?.dataset.ymSession
+    return ses ? rowEl(ses) : null
+  }
+  const row = target.closest<HTMLElement>('[data-ym-row]')
   if (row) {
     const key = row.dataset.ymKey!
-    const keys = rowKeys.value
-    const i = keys.indexOf(key)
-    const isOpen = row.getAttribute('aria-expanded') === 'true'
-    switch (e.key) {
-      case 'ArrowDown':
-        return go(keys[Math.min(i + 1, keys.length - 1)])
-      case 'ArrowUp':
-        return go(keys[Math.max(i - 1, 0)])
-      case 'Home':
-        return go(keys[0])
-      case 'End':
-        return go(keys[keys.length - 1])
-      case 'ArrowRight':
-        e.preventDefault()
-        if (!isOpen) return void toggle(key)
-        return void actionsOf(row)[0]?.focus()
-      case 'ArrowLeft':
-      case 'Escape':
-        e.preventDefault()
-        if (isOpen) return void toggle(key)
-        if (!shown.value.some((x) => x.sessionId === key)) {
-          const ses = row.closest<HTMLElement>('[data-ym-session]')?.dataset.ymSession
-          if (ses) rowEl(ses)?.focus()
+    if (walk(key)) return
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') own()
+    if (isMoreKey(key)) {
+      // A session's "Show N more" goes back to its session, like its card rows.
+      if (e.key === 'ArrowLeft' || e.key === 'Escape') {
+        const ses = sessionOf(row)
+        if (ses) {
+          own()
+          ses.focus()
         }
-        return
+      }
+      return
+    }
+    const isOpen = row.getAttribute('aria-expanded') === 'true'
+    if (e.key === 'ArrowRight') {
+      if (!isOpen) return void toggle(key)
+      return void actionsOf(row)[0]?.focus()
+    }
+    if (e.key === 'ArrowLeft' || e.key === 'Escape') {
+      if (isOpen) {
+        own()
+        return void toggle(key)
+      }
+      if (!shown.value.some((x) => x.sessionId === key)) {
+        own()
+        sessionOf(row)?.focus()
+      }
+      // Esc on a closed session row does nothing here: it stays the app's.
     }
     return
   }
@@ -432,18 +485,19 @@ function onKey(e: KeyboardEvent): void {
   const body = action.closest<HTMLElement>('[data-testid="your-move-card"]')
   const list = body ? [...body.querySelectorAll<HTMLElement>('[data-ym-action]')] : []
   const j = list.indexOf(action)
-  const back = (): void => rowOfBody(body)?.focus()
+  const back = rowOfBody(body)
   if (e.key === 'ArrowRight') {
-    e.preventDefault()
+    own()
     list[j + 1]?.focus()
   } else if (e.key === 'ArrowLeft') {
-    e.preventDefault()
+    own()
     if (j > 0) list[j - 1].focus()
-    else back()
-  } else if (e.key === 'Escape') {
-    e.preventDefault()
-    back()
-  }
+    else back?.focus()
+  } else if (e.key === 'Escape' || e.key === 'ArrowUp') {
+    // Up from a card's buttons is its own row, the stop right above them.
+    own()
+    back?.focus()
+  } else if (back?.dataset.ymKey) walk(back.dataset.ymKey)
 }
 /** The buttons of the card a row opens: the session row's first card, or the card row's own. */
 function actionsOf(row: HTMLElement): HTMLElement[] {
@@ -505,10 +559,12 @@ function labelFor(s: Session): string {
       <button
         v-if="sessionsHidden > 0"
         type="button"
-        tabindex="-1"
+        :tabindex="rovingKey === MORE_SESSIONS_KEY ? 0 : -1"
         class="ym-more"
         data-testid="your-move-more"
-        @click="sessionsShown += SESSION_PAGE"
+        data-ym-row
+        :data-ym-key="MORE_SESSIONS_KEY"
+        @click="moreSessions"
       >
         {{
           $t('yourMove.queue.moreSessions', {

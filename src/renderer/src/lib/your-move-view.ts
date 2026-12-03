@@ -165,42 +165,63 @@ export interface ShownCard {
 export interface ShownSession {
   sessionId: string
   cards: ShownCard[]
-  /** How many of `cards` are still open. */
+  /** How many open cards the session has: the drawn ones still open, plus `waiting`. */
   left: number
+  /** Open cards that arrived for this OPEN session while held: counted, not drawn yet. */
+  waiting: number
 }
 
 /**
  * What the panel draws. While `hold` (the pointer or the keyboard focus is in the panel), a card
  * that left the queue stays where it was, marked `gone`, so no row moves under the operator
- * (spec AC-14); new cards and sessions join at the end. Without `hold` it is `live` as is.
+ * (spec AC-14). A new session joins at the end at once: nothing is below it. A new card joins at
+ * the end of a closed session at once (a closed session draws no card row), but for a session in
+ * `open` it waits, counted in `left`, until the hold ends: drawn, it would push every row below
+ * (delta 1 B). Without `hold` it is `live` as is.
  */
 export function shownSessions(
   live: readonly SessionGroup[],
   prev: readonly ShownSession[],
-  hold: boolean
+  hold: boolean,
+  open: ReadonlySet<string> = new Set()
 ): ShownSession[] {
   const fresh = (g: SessionGroup): ShownSession => ({
     sessionId: g.sessionId,
     cards: g.cards.map((card) => ({ card, gone: false })),
-    left: g.cards.length
+    left: g.cards.length,
+    waiting: 0
   })
   if (!hold || prev.length === 0) return live.map(fresh)
   const liveById = new Map(live.map((g) => [g.sessionId, g]))
   const out: ShownSession[] = prev.map((p) => {
     const g = liveById.get(p.sessionId)
-    const open = new Map((g?.cards ?? []).map((c) => [c.id, c]))
+    const byId = new Map((g?.cards ?? []).map((c) => [c.id, c]))
     const cards: ShownCard[] = p.cards.map((s) => {
-      const now = open.get(s.card.id)
+      const now = byId.get(s.card.id)
       return now ? { card: now, gone: false } : { card: s.card, gone: true }
     })
     const had = new Set(p.cards.map((s) => s.card.id))
-    for (const c of g?.cards ?? []) if (!had.has(c.id)) cards.push({ card: c, gone: false })
-    return { sessionId: p.sessionId, cards, left: cards.filter((c) => !c.gone).length }
+    const arrived = (g?.cards ?? []).filter((c) => !had.has(c.id))
+    const waits = open.has(p.sessionId)
+    if (!waits) for (const c of arrived) cards.push({ card: c, gone: false })
+    const waiting = waits ? arrived.length : 0
+    return {
+      sessionId: p.sessionId,
+      cards,
+      left: cards.filter((c) => !c.gone).length + waiting,
+      waiting
+    }
   })
   const had = new Set(prev.map((p) => p.sessionId))
   for (const g of live) if (!had.has(g.sessionId)) out.push(fresh(g))
   return out
 }
+
+/** The walk key of a session's "Show N more" cards button (a stop of the arrow walk, delta 1 D). */
+export const moreKeyOf = (sessionId: string): string => `more:${sessionId}`
+/** The walk key of the panel's "Show N more" sessions button. */
+export const MORE_SESSIONS_KEY = 'more:sessions'
+export const isMoreKey = (key: string): boolean => key.startsWith('more:')
 
 /** Where keyboard focus goes after a card is dealt with: a row key (a session or a card id), or the dock head. */
 export type FocusTarget = { row: string } | 'head'
@@ -211,8 +232,8 @@ export function rowKeyOf(s: ShownSession, cardId: string): string {
 }
 
 /**
- * After `cardId` is dealt with: the session's next open card, then the next session that still
- * has one (then the ones before it, nearest first), then the dock head (spec AC-16).
+ * After `cardId` is dealt with: the session's next open card, then the session itself while a
+ * card waits for it, then the next session that still has one (then the ones before it, nearest first), then the dock head (spec AC-16).
  */
 export function nextFocusAfter(shown: readonly ShownSession[], cardId: string): FocusTarget {
   const at = shown.findIndex((s) => s.cards.some((c) => c.card.id === cardId))
@@ -224,10 +245,12 @@ export function nextFocusAfter(shown: readonly ShownSession[], cardId: string): 
     .concat(s.cards.slice(0, i))
     .find((c) => !c.gone && c.card.id !== cardId)
   if (next) return { row: rowKeyOf(s, next.card.id) }
+  // A card waits for this session (delta 1 B): stay on it, closing and opening it draws the card.
+  if (s.waiting > 0) return { row: s.sessionId }
   const other = shown
     .slice(at + 1)
     .concat(shown.slice(0, at).reverse())
-    .find((x) => x.cards.some((c) => !c.gone && c.card.id !== cardId))
+    .find((x) => x.waiting > 0 || x.cards.some((c) => !c.gone && c.card.id !== cardId))
   return other ? { row: other.sessionId } : 'head'
 }
 

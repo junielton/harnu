@@ -56,7 +56,7 @@ const mounted: VueWrapper[] = []
 const mountCard = (c: CardView, onRender?: () => void): VueWrapper => {
   const w = mount(YourMoveSession, {
     props: {
-      session: { sessionId: c.sessionId, cards: [{ card: c, gone: false }], left: 1 },
+      session: { sessionId: c.sessionId, cards: [{ card: c, gone: false }], left: 1, waiting: 0 },
       open: false,
       openCards: new Set<string>(),
       page: 25,

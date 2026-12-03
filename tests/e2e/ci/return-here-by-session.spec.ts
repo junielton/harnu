@@ -514,8 +514,9 @@ test('count drop', async () => {
   expect(await keys()).toEqual(all)
 
   // Main closes a card of a CLOSED session (2 to 1) under a pointer resting on a row below it.
-  const below = (await row(S.exportLog).boundingBox())!
-  await page.mouse.move(below.x + below.width / 2, below.y + below.height / 2)
+  // (hover() scrolls the row into the panel first: a pointer below the fold would have left it.)
+  await row(S.exportLog).hover()
+  await page.waitForTimeout(100)
   await startFrames(page)
   await exitByMain(await cardIdOf('Check the menu on a phone'))
   await page.waitForTimeout(500)
