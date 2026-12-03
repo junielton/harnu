@@ -144,7 +144,8 @@ export function focusGroupOf(folder: string, groupId: string): void {
 
 /**
  * Split a group (spec "Splits and sizes"): a new group on the right, or below with `column`, takes the active tab.
- * Refused, with nothing changed, when the group's `size` cannot give both halves 280px by 160px.
+ * Refused, with nothing changed, when the group's `size` cannot give both halves 280px by 160px. A one-tab group
+ * opens the new group empty: it is the active one, and the selected session stays the one selected before.
  */
 export function splitGroupOf(
   folder: string,
@@ -158,6 +159,6 @@ export function splitGroupOf(
   const before = tabs.layoutOf(folder)
   const after = tabs.update(folder, (l) => splitGroup(l, groupId, direction))
   if (after === before) return 'nothing'
-  followLayout(folder)
+  if (sessionShownBy(after, after.activeGroupId)) followLayout(folder)
   return 'split'
 }

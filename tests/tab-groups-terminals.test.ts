@@ -370,3 +370,40 @@ describe('each group shows the terminal its active tab names', () => {
     env.wrapper.unmount()
   })
 })
+
+describe('splitting a group with one tab', () => {
+  it('the new empty group becomes the active one and the selected session stays', async () => {
+    // jsdom has no layout: every group reports room for a split.
+    const box = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(0, 0, 2000, 2000))
+    const env = await boot()
+    const { sessions, tabs } = env
+    sessions.select('a1')
+    await settle()
+    sessions.select('a2')
+    await settle()
+    // Split right: a2 moves to a second group, a1 stays in the first.
+    await env.wrapper.find('[data-tab-split]').trigger('click')
+    await settle(20)
+    const right = tabs.layoutOf(A).activeGroupId
+    expect(sessions.selectedId).toBe('a2')
+
+    // Split that one-tab group down: the new group opens empty and is the active one; a2 stays selected.
+    const strip = env.wrapper.find(`[data-group-id="${right}"] [data-tab-split]`)
+    await strip.trigger('click', { shiftKey: true })
+    await settle(20)
+    const after = tabs.layoutOf(A)
+    expect(Object.keys(after.groups)).toHaveLength(3)
+    const fresh = after.groups[after.activeGroupId]!
+    expect(fresh.tabOrder).toEqual([])
+    expect(sessions.selectedId).toBe('a2')
+
+    // The keyboard stays in the group just made, never on the page body.
+    const focused = document.activeElement as HTMLElement | null
+    expect(focused).not.toBe(document.body)
+    expect(focused?.closest<HTMLElement>('[data-group-id]')?.dataset.groupId).toBe(fresh.id)
+    env.wrapper.unmount()
+    box.mockRestore()
+  })
+})

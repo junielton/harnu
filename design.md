@@ -4160,7 +4160,8 @@ its place on the right, beside the groups, until S-6 turns side panes into tabs.
   `aria-label` "Close {name}".
 - **Split button:** 22px square, `--radius-sm`, `square-split-horizontal` 13px, `--text-3`; hover `--surface-2`
   and `--text`. A click splits the group to the right and moves the active tab to the new group; with **Shift**
-  it splits below. With one tab the new group opens empty. A split that would leave a group under **280px by
+  it splits below. With one tab the new group opens empty: it becomes the active group and takes the keyboard
+  (the group itself, `tabindex="-1"`, no outline), and the selected session stays the one selected before. A split that would leave a group under **280px by
   160px** is refused with an info toast ("Not enough room to split this group"). The button sits outside the
   scrolling list, so it never moves.
 - **Too many tabs:** past the minimum width the list scrolls sideways (no visible scrollbar: a bar would cover
