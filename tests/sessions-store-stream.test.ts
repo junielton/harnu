@@ -52,6 +52,8 @@ interface Boot {
   chunk: (seq: number, folders: FolderEntry[]) => Promise<void>
   done: (ok?: boolean) => void
   finish: (disk: FolderEntry[]) => void
+  /** The first `foldersLoad` rejects outright (an IPC failure, not a scan that resolved with ok: false). */
+  fail: (err: Error) => void
   fleetChanged: (full?: boolean) => void
   projectAdded: () => void
   /** Fire any other channel the store subscribed to (`onX`); a channel not subscribed yet drops it, as IPC does. */
@@ -100,6 +102,7 @@ function installBoot(projects: Array<{ path: string }> = []): Boot {
       disk = d
       first.resolve(d)
     },
+    fail: (err) => first.reject(err),
     fleetChanged: (full = true) => fleetCb?.({ version: 1, slugs: [], full }),
     projectAdded: () => addedCb?.({}),
     emit: (channel, payload) => listeners[channel]?.(payload),
@@ -530,6 +533,22 @@ describe('sessions store — events sent during the first load (stp-6)', () => {
     boot.finish([folder(A, 's1', 's2')]) // the scan had read s2 before it went
     await init
     expect(ids(store, A)).toEqual(['s1'])
+  })
+
+  it('AC-4: a first load that rejects still applies what it held, then fails as before', async () => {
+    const boot = installBoot()
+    const store = useSessionsStore()
+    const init = store.init()
+    await flushPromises()
+    await boot.chunk(1, [folder(A, 's1', 's2')])
+
+    boot.emit('onSessionRemoved', { slug: encodePathToSlug(A), sessionId: 's2' })
+    await flushPromises()
+    boot.fail(new Error('folders:load rejected'))
+    await expect(init).rejects.toThrow('folders:load rejected')
+    await flushPromises()
+    expect(ids(store, A)).toEqual(['s1'])
+    expect(store.foldersLoading).toBe(false)
   })
 
   it('AC-4: an index update during the load reloads once after it, never a partial list', async () => {
