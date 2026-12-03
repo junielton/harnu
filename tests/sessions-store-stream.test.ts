@@ -4,6 +4,7 @@ import { flushPromises } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import { useSessionsStore } from '../src/renderer/src/stores/sessions'
 import type { FolderEntry } from '../src/preload'
+import { encodePathToSlug } from '../src/renderer/src/lib/folder-slug'
 
 /**
  * S-2 streamed folders, renderer half (spec 2026-12-01-fast-cold-boot, AC-14..AC-18, AC-21's
@@ -469,7 +470,7 @@ describe('sessions store — events sent during the first load (stp-6)', () => {
     boot.finish([folder(A, 's1'), folder(B, 'x1')])
     await init
     expect(store.registryStates.get('x1')).toBe('needs-input')
-    expect(store.fleetStateFor('x1')).toBe('needs-input')
+    expect(store.fleetStateFor('x1')).toBe('needs-you')
   })
 
   it('AC-2: the newer registry status for a session wins over an older one sent during the load', async () => {
@@ -513,5 +514,58 @@ describe('sessions store — events sent during the first load (stp-6)', () => {
     await init
     expect(row('h1').taskState).toBe('needs-input')
     expect(row('h2').taskState).toBe('completed')
+  })
+
+  it('AC-4: a session removed during the load, after the scan read it, is gone once the load ends', async () => {
+    const boot = installBoot()
+    const store = useSessionsStore()
+    const init = store.init()
+    await flushPromises()
+    await boot.chunk(1, [folder(A, 's1', 's2')])
+
+    boot.emit('onSessionRemoved', { slug: encodePathToSlug(A), sessionId: 's2' })
+    await flushPromises()
+    expect(ids(store, A)).toEqual(['s1', 's2']) // nothing acts on the partial list
+    boot.done(true)
+    boot.finish([folder(A, 's1', 's2')]) // the scan had read s2 before it went
+    await init
+    expect(ids(store, A)).toEqual(['s1'])
+  })
+
+  it('AC-4: an index update during the load reloads once after it, never a partial list', async () => {
+    const boot = installBoot()
+    const store = useSessionsStore()
+    const init = store.init()
+    await flushPromises()
+    await boot.chunk(1, [folder(A, 's1')])
+    boot.emit('onIndexUpdated', {})
+    await flushPromises()
+    expect(boot.load).toHaveBeenCalledTimes(1)
+    boot.done(true)
+    boot.finish([folder(A, 's1')])
+    await init
+    await vi.waitFor(() => expect(boot.load).toHaveBeenCalledTimes(2), { timeout: 3000 })
+  })
+
+  it('AC-4: a subagent and a degraded watcher reported during the load are shown after it', async () => {
+    const boot = installBoot()
+    const store = useSessionsStore()
+    const init = store.init()
+    await flushPromises()
+
+    boot.emit('onSubagentUpdated', {
+      slug: A,
+      parentSessionId: 's1',
+      agentId: 'ag1',
+      meta: { agentType: 'explore' }
+    })
+    boot.emit('onWatcherDegraded', { code: 'ENOSPC', message: 'no watchers left' })
+    await boot.chunk(1, [folder(A, 's1')])
+    boot.done(true)
+    boot.finish([folder(A, 's1')])
+    await init
+    const s1 = store.folders.find((f) => f.path === A)!.sessions[0]
+    expect(s1.agents?.map((a) => a.agentId)).toEqual(['ag1'])
+    expect(store.watcherStatus).toMatchObject({ degraded: true, code: 'ENOSPC' })
   })
 })

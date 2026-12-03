@@ -2640,12 +2640,36 @@ export const useSessionsStore = defineStore('sessions', () => {
     commitFolders(applyGitListings(stripGitListings(folders.value, lastBasePaths), gitListings()))
   }
 
+  /**
+   * First load only (stp-6): a listing for a repo this renderer has not asked main to track yet. Main's
+   * tracker outlives a window reload and emits a repo only when its listing changes, so one sent before
+   * the repo's folder streamed in would never come again. It is held until the next track decision.
+   */
+  const heldListings = new Map<string, TrackedWorktreeWire[]>()
+  /** A listing landed while the first load was in flight: re-applied once when the load ends. */
+  let listingsDeferred = false
+
   function onWorktreesChanged({ repoId, entries }: WorktreesChangedEvent): void {
+    const list = Array.isArray(entries) ? entries : []
     // A late emit for a repo we already dropped must not resurrect its rows.
-    if (!trackedRepoIds.has(repoId)) return
+    if (!trackedRepoIds.has(repoId)) {
+      if (firstLoadInFlight) heldListings.set(repoId, list)
+      return
+    }
+    heldListings.delete(repoId)
     const next = new Map(gitWorktrees.value)
-    next.set(repoId, Array.isArray(entries) ? entries : [])
+    next.set(repoId, list)
     gitWorktrees.value = next
+    // While the list is partial the listing is only stored: the chunks and the strict commit merge it,
+    // and the load's end applies it once.
+    if (firstLoadInFlight) listingsDeferred = true
+    else applyWorktreeListings()
+  }
+
+  /** The first load ended: apply what arrived during it, before anything resolves against the list. */
+  function applyDeferredListings(): void {
+    if (!listingsDeferred) return
+    listingsDeferred = false
     applyWorktreeListings()
   }
 
@@ -2706,9 +2730,20 @@ export const useSessionsStore = defineStore('sessions', () => {
     lastTrackKey = key
     trackedRepoIds = new Set(repos.map((r) => r.repoId))
     const kept = new Map([...gitWorktrees.value].filter(([id]) => trackedRepoIds.has(id)))
-    if (kept.size !== gitWorktrees.value.size) {
+    let changed = kept.size !== gitWorktrees.value.size
+    // A listing held during the first load is adopted once its repo is tracked. The rest wait while the
+    // set is still partial; after the load, a repo this set leaves out is not known, so they are dropped.
+    for (const [id, list] of heldListings) {
+      if (!trackedRepoIds.has(id)) continue
+      kept.set(id, list)
+      heldListings.delete(id)
+      changed = true
+    }
+    if (!firstLoadInFlight) heldListings.clear()
+    if (changed) {
       gitWorktrees.value = kept
-      applyWorktreeListings()
+      if (firstLoadInFlight) listingsDeferred = true
+      else applyWorktreeListings()
     }
     void window.api.worktreesTrack(repos).catch((err: unknown) => {
       console.warn('[sessions] worktreesTrack failed:', err)
@@ -5346,30 +5381,76 @@ export const useSessionsStore = defineStore('sessions', () => {
 
   /**
    * Events that reach the store while the first load is in flight (project added, session added,
-   * fleet:changed). They are wired before the stream starts but act on nothing partial: they are kept
-   * and replayed once, as one reload, after the load ends.
+   * fleet:changed, the index updated). They are wired before the stream starts but act on nothing
+   * partial: they are kept and replayed once, as one reload, after the load ends. Handlers that act on
+   * rows (a session updated or removed, a subagent, a folder adopted or removed, a notification click)
+   * are kept in `replay`, in arrival order, and run once against the complete list (stp-6).
    */
   let firstLoadInFlight = false
   const deferredEvents: {
     projectAdded: boolean
+    indexUpdated: boolean
     fleet: FleetChangedEvent[]
     sessionAdded: Array<{ slug: string; sessionId: string }>
-  } = { projectAdded: false, fleet: [], sessionAdded: [] }
+    replay: Array<() => void>
+  } = { projectAdded: false, indexUpdated: false, fleet: [], sessionAdded: [], replay: [] }
 
-  function replayDeferredEvents(): void {
-    const { projectAdded, fleet, sessionAdded } = deferredEvents
-    const any = projectAdded || fleet.length > 0 || sessionAdded.length > 0
+  /** Run a row handler now, or, while the first load is in flight, once it has ended (in arrival order). */
+  function whenLoaded(fn: () => void): void {
+    if (firstLoadInFlight) deferredEvents.replay.push(fn)
+    else fn()
+  }
+
+  /** Replays what the first load held back; resolves when the reload it may start has landed. */
+  function replayDeferredEvents(): Promise<void> {
+    const { projectAdded, indexUpdated, fleet, sessionAdded, replay } = deferredEvents
+    const reload = projectAdded || indexUpdated || fleet.length > 0 || sessionAdded.length > 0
     deferredEvents.projectAdded = false
+    deferredEvents.indexUpdated = false
     deferredEvents.fleet = []
     deferredEvents.sessionAdded = []
-    if (!any) return
+    deferredEvents.replay = []
     for (const change of fleet) {
       const seq = ++coverageSeq
       if (change.full) pendingCoverage.full = seq
       for (const slug of change.slugs) pendingCoverage.slugs.set(slug, seq)
     }
     for (const { slug, sessionId } of sessionAdded) reconcileSessionAdded(slug, sessionId)
-    void reloadModel()
+    for (const fn of replay) {
+      try {
+        fn()
+      } catch (err) {
+        console.error('[sessions] replaying an event held during the first load failed', err)
+      }
+    }
+    if (!reload) return Promise.resolve()
+    const done = reloadModel()
+    return (indexUpdated ? done.then(collapseResolvedSynthetics) : done).catch((err) =>
+      console.error('[sessions] reload after the first load failed', err)
+    )
+  }
+
+  /**
+   * Hook task-states that arrived before their session's row (stp-6): the newest per session. Held from
+   * the start of the first load until the reload that follows it has landed, then applied to the rows
+   * that exist; a later status for the same session replaces or supersedes the held one.
+   */
+  const heldTaskStates = new Map<
+    string,
+    { taskState: TaskState; failureReason?: FailureReason; resetsAt?: number }
+  >()
+  let holdTaskStates = false
+
+  /** Apply the held statuses whose row now exists; `final` drops the rest and stops holding. */
+  function flushHeldTaskStates(final: boolean): void {
+    for (const [sessionId, held] of heldTaskStates) {
+      if (!findSessionById(sessionId)) continue
+      heldTaskStates.delete(sessionId)
+      applyTaskState(sessionId, held.taskState, held)
+    }
+    if (!final) return
+    heldTaskStates.clear()
+    holdTaskStates = false
   }
 
   /** The sidebar's Retry after a failed scan: one full rescan, reconciled strictly if it read the root. */
@@ -6139,6 +6220,8 @@ export const useSessionsStore = defineStore('sessions', () => {
     foldersStreamed = false
     streamUserState = null
     firstLoadInFlight = true
+    holdTaskStates = true
+    heldTaskStates.clear()
     if (typeof window.api.onFoldersChunk === 'function') {
       cleanupFns.push(window.api.onFoldersChunk(onFoldersChunk))
     }
@@ -6168,79 +6251,59 @@ export const useSessionsStore = defineStore('sessions', () => {
         else reconcileSessionAdded(slug, sessionId)
       })
     )
-    try {
-      await reloadModel()
-      await chunkChain
-    } finally {
-      foldersLoading.value = false
-      foldersStreaming.value = false
-      dropPendingChunks()
-      firstLoadInFlight = false
-      streamUserState = null
-    }
-
-    // T289: the drill stack is restored from localStorage at construction time,
-    // but only now can we tell whether its nodes still resolve.
-    reconcileDrillStack()
-    replayDeferredEvents()
-    // T388: main's worktree tracker pushes each tracked repo's listing.
+    // Wired before the first load too (stp-6): main sends these once, not again, so a listener wired after
+    // the load lost every one sent while the folders streamed in. Handlers that act on rows run through
+    // `whenLoaded` (held, in arrival order, until the list is complete); overlays keyed by session id apply
+    // at once and show when the row lands.
+    // T388: main's worktree tracker pushes each tracked repo's listing (see `onWorktreesChanged`).
     if (typeof window.api.onWorktreesChanged === 'function') {
       cleanupFns.push(window.api.onWorktreesChanged((event) => onWorktreesChanged(event)))
     }
-
     cleanupFns.push(
-      window.api.onProjectRemoved(({ slug }) => {
-        const folder = findFolderBySlugOrPath(slug)
-        if (folder) {
-          const idx = folders.value.indexOf(folder)
-          if (idx !== -1) folders.value.splice(idx, 1)
-        }
-        if (selectedId.value) {
-          const stillExists = allSessions.value.some((s) => s.sessionId === selectedId.value)
-          if (!stillExists) selectedId.value = null
-        }
-      })
+      window.api.onProjectRemoved(({ slug }) =>
+        whenLoaded(() => {
+          const folder = findFolderBySlugOrPath(slug)
+          if (folder) {
+            const idx = folders.value.indexOf(folder)
+            if (idx !== -1) folders.value.splice(idx, 1)
+          }
+          if (selectedId.value) {
+            const stillExists = allSessions.value.some((s) => s.sessionId === selectedId.value)
+            if (!stillExists) selectedId.value = null
+          }
+        })
+      )
     )
 
-    // T389 P1W3: the host's identity claims. Pulled once so a window reload loses nothing, then
-    // pushed whole on every change. Both are absent on an old preload, and that changes nothing.
-    if (typeof window.api.companionIdentityClaims === 'function') {
-      void window.api
-        .companionIdentityClaims()
-        .then((r) => applyIdentityClaims(r?.claims))
-        .catch(() => {})
-    }
-    if (typeof window.api.onCompanionIdentity === 'function') {
-      cleanupFns.push(window.api.onCompanionIdentity((p) => applyIdentityClaims(p?.claims)))
-    }
-
     cleanupFns.push(
-      window.api.onSessionRemoved(({ slug, sessionId }) => {
-        // A transcript gone before its refresh (a crashed `claude` start) must
-        // not stay pending or awaiting confirmation forever.
-        pendingCollapse.delete(sessionId)
-        awaitingConfirm.delete(sessionId)
-        const folder = findFolderBySlugOrPath(slug)
-        if (!folder) return
-        const idx = folder.sessions.findIndex((s) => s.sessionId === sessionId)
-        if (idx !== -1) {
-          const [removed] = folder.sessions.splice(idx, 1)
-          if (selectedId.value === sessionId) selectedId.value = null
-          dropArchived(sessionId)
-          const t = idleTimers.get(sessionId)
-          if (t) {
-            clearTimeout(t)
-            idleTimers.delete(sessionId)
-          }
-          for (const a of removed?.agents ?? []) {
-            const at = agentDoneTimers.get(a.agentId)
-            if (at) {
-              clearTimeout(at)
-              agentDoneTimers.delete(a.agentId)
+      window.api.onSessionRemoved(({ slug, sessionId }) =>
+        whenLoaded(() => {
+          // A transcript gone before its refresh (a crashed `claude` start) must
+          // not stay pending or awaiting confirmation forever.
+          pendingCollapse.delete(sessionId)
+          awaitingConfirm.delete(sessionId)
+          const folder = findFolderBySlugOrPath(slug)
+          if (!folder) return
+          const idx = folder.sessions.findIndex((s) => s.sessionId === sessionId)
+          if (idx !== -1) {
+            const [removed] = folder.sessions.splice(idx, 1)
+            if (selectedId.value === sessionId) selectedId.value = null
+            dropArchived(sessionId)
+            const t = idleTimers.get(sessionId)
+            if (t) {
+              clearTimeout(t)
+              idleTimers.delete(sessionId)
+            }
+            for (const a of removed?.agents ?? []) {
+              const at = agentDoneTimers.get(a.agentId)
+              if (at) {
+                clearTimeout(at)
+                agentDoneTimers.delete(a.agentId)
+              }
             }
           }
-        }
-      })
+        })
+      )
     )
 
     cleanupFns.push(
@@ -6255,41 +6318,42 @@ export const useSessionsStore = defineStore('sessions', () => {
           ctxPct,
           awaySummary,
           stagnation
-        }) => {
-          let s = findSessionById(sessionId)
-          if (!s) {
-            // Adopt the folder's pending synthetic ONLY when this append is a
-            // `/rename` (lands the title on the same row, unsticks the synthetic).
-            if (!renameTitle) return
-            s = promoteSyntheticForRealId(slug, sessionId)
-            if (!s) return
-          }
-          s.modified = new Date().toISOString()
-          if (s.status !== 'active') s.status = 'active'
-          // Same cascade as a disk row (`summary = customTitle || aiTitle`): a
-          // `/rename` always wins; an `ai-title` only fills an empty summary, so it
-          // never clobbers a rename the row already shows.
-          if (renameTitle) s.summary = renameTitle
-          else if (aiTitle && !s.summary) s.summary = aiTitle
+        }) =>
+          whenLoaded(() => {
+            let s = findSessionById(sessionId)
+            if (!s) {
+              // Adopt the folder's pending synthetic ONLY when this append is a
+              // `/rename` (lands the title on the same row, unsticks the synthetic).
+              if (!renameTitle) return
+              s = promoteSyntheticForRealId(slug, sessionId)
+              if (!s) return
+            }
+            s.modified = new Date().toISOString()
+            if (s.status !== 'active') s.status = 'active'
+            // Same cascade as a disk row (`summary = customTitle || aiTitle`): a
+            // `/rename` always wins; an `ai-title` only fills an empty summary, so it
+            // never clobbers a rename the row already shows.
+            if (renameTitle) s.summary = renameTitle
+            else if (aiTitle && !s.summary) s.summary = aiTitle
 
-          // Live transcript truth (T91): the watcher derived turn-state / ctx% /
-          // away recap from this delta. Apply only what the delta determined — a
-          // metadata-only append omits the fields and the prior values stand, so
-          // the dot never flickers to `unknown` on a pause/switch re-append.
-          if (transcriptState) s.transcriptState = transcriptState
-          if (typeof ctxPct === 'number') s.ctxPct = ctxPct
-          if (awaySummary) s.awaySummary = awaySummary
-          if (stagnation) s.stagnation = stagnation
+            // Live transcript truth (T91): the watcher derived turn-state / ctx% /
+            // away recap from this delta. Apply only what the delta determined — a
+            // metadata-only append omits the fields and the prior values stand, so
+            // the dot never flickers to `unknown` on a pause/switch re-append.
+            if (transcriptState) s.transcriptState = transcriptState
+            if (typeof ctxPct === 'number') s.ctxPct = ctxPct
+            if (awaySummary) s.awaySummary = awaySummary
+            if (stagnation) s.stagnation = stagnation
 
-          // Backfill firstPrompt for a just-migrated synthetic (perf spec §5.1a):
-          // the in-place migrate in `reconcileSessionAdded` skipped the disk
-          // reload, so without this the row shows "Untitled" and never auto-names.
-          // The next organic reload overwrites it with the canonical scraped value.
-          if (!s.firstPrompt && firstPromptCandidate) s.firstPrompt = firstPromptCandidate
+            // Backfill firstPrompt for a just-migrated synthetic (perf spec §5.1a):
+            // the in-place migrate in `reconcileSessionAdded` skipped the disk
+            // reload, so without this the row shows "Untitled" and never auto-names.
+            // The next organic reload overwrites it with the canonical scraped value.
+            if (!s.firstPrompt && firstPromptCandidate) s.firstPrompt = firstPromptCandidate
 
-          maybeAutoname(s)
-          scheduleIdle(sessionId)
-        }
+            maybeAutoname(s)
+            scheduleIdle(sessionId)
+          })
       )
     )
 
@@ -6299,6 +6363,13 @@ export const useSessionsStore = defineStore('sessions', () => {
         // them so a just-started turn (UserPromptSubmit, transcript not grown yet)
         // isn't misread as stalled.
         bumpLastEvent(sessionId, ts)
+        // A status for a session whose row has not streamed in yet is held (the newest per session) and
+        // applied once the row lands (stp-6); one for a row on screen drops what was held for it.
+        if (holdTaskStates && !findSessionById(sessionId)) {
+          heldTaskStates.set(sessionId, { taskState, failureReason, resetsAt })
+          return
+        }
+        heldTaskStates.delete(sessionId)
         applyTaskState(sessionId, taskState, { failureReason, resetsAt })
       })
     )
@@ -6324,6 +6395,119 @@ export const useSessionsStore = defineStore('sessions', () => {
         applyScreenState(sessionId, taskState)
       })
     )
+
+    if (typeof window.api.onNotifyActivateInbox === 'function') {
+      // Clicking the OS notification used to open the Inbox modal; it now summons
+      // the rail (T83 S0). Same intent — "put the queue in front of me" — minus
+      // the overlay.
+      cleanupFns.push(window.api.onNotifyActivateInbox(() => useLayoutStore().summonInboxRail()))
+    }
+    // T31: the Sentinel auto-denied a catastrophic command — a danger toast + OS
+    // attention so the operator knows WHY a command didn't run (not silent magic).
+    if (typeof window.api.onSentinelBlocked === 'function') {
+      cleanupFns.push(
+        window.api.onSentinelBlocked(({ reason }) => {
+          useUiStore().pushToast({
+            kind: 'danger',
+            title: i18n.global.t('sentinel.blockedTitle'),
+            description: reason
+          })
+          window.api.requestAttention?.()
+        })
+      )
+    }
+
+    // Click-to-focus: a clicked OS notification asks us to select its session.
+    cleanupFns.push(
+      window.api.onNotifyActivate(({ sessionId }) => whenLoaded(() => activateSession(sessionId)))
+    )
+
+    // Track window focus so we can suppress notifications for the session the
+    // user is already looking at (os-notifications spec §4).
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      const onFocus = (): void => {
+        windowFocused.value = true
+      }
+      const onBlur = (): void => {
+        windowFocused.value = false
+      }
+      window.addEventListener('focus', onFocus)
+      window.addEventListener('blur', onBlur)
+      cleanupFns.push(() => {
+        window.removeEventListener('focus', onFocus)
+        window.removeEventListener('blur', onBlur)
+      })
+    }
+
+    cleanupFns.push(
+      window.api.onIndexUpdated(() => {
+        if (firstLoadInFlight) deferredEvents.indexUpdated = true
+        else void reloadModelDebounced().then(collapseResolvedSynthetics)
+      })
+    )
+
+    cleanupFns.push(
+      window.api.onWatcherDegraded(({ code, message }) => {
+        watcherStatus.value = { degraded: true, code, message }
+      })
+    )
+
+    cleanupFns.push(
+      window.api.onSubagentUpdated(({ slug, parentSessionId, agentId, meta }) => {
+        whenLoaded(() => applySubagentUpdate(slug, parentSessionId, agentId, meta))
+      })
+    )
+    cleanupFns.push(
+      window.api.onSubagentRemoved(({ slug, parentSessionId, agentId }) => {
+        whenLoaded(() => removeSubagent(slug, parentSessionId, agentId))
+      })
+    )
+
+    // ---- MCP control surface (T25/T26) ----
+    // Worktree-adopt pushes: re-group a freshly-adopted worktree under its repo.
+    // Feature-detected — the channels are added to the preload by the integrator
+    // (T27); without them (or in unit tests) the wiring simply no-ops.
+    const mcp = getMcpApi()
+    if (typeof mcp.onFolderAdopted === 'function') {
+      cleanupFns.push(mcp.onFolderAdopted((p) => whenLoaded(() => onFolderAdopted(p))))
+    }
+    if (typeof mcp.onFolderRemoved === 'function') {
+      cleanupFns.push(mcp.onFolderRemoved((p) => whenLoaded(() => onFolderRemoved(p))))
+    }
+
+    // T113: mirror main's background manifest-drain progress app-wide (board
+    // strip + confirm-needed toast), independent of the board being open.
+    cleanupFns.push(useRoadmapDrainStore().wire())
+
+    try {
+      await reloadModel()
+      await chunkChain
+    } finally {
+      foldersLoading.value = false
+      foldersStreaming.value = false
+      dropPendingChunks()
+      firstLoadInFlight = false
+      streamUserState = null
+    }
+
+    // T289: the drill stack is restored from localStorage at construction time,
+    // but only now can we tell whether its nodes still resolve.
+    applyDeferredListings()
+    reconcileDrillStack()
+    void replayDeferredEvents().then(() => flushHeldTaskStates(true))
+    flushHeldTaskStates(false)
+
+    // T389 P1W3: the host's identity claims. Pulled once so a window reload loses nothing, then
+    // pushed whole on every change. Both are absent on an old preload, and that changes nothing.
+    if (typeof window.api.companionIdentityClaims === 'function') {
+      void window.api
+        .companionIdentityClaims()
+        .then((r) => applyIdentityClaims(r?.claims))
+        .catch(() => {})
+    }
+    if (typeof window.api.onCompanionIdentity === 'function') {
+      cleanupFns.push(window.api.onCompanionIdentity((p) => applyIdentityClaims(p?.claims)))
+    }
 
     // Approval Inbox: tool calls the responder parks (active mode) stream in here;
     // a resolved/timed-out one streams a removal. Re-hydrate the live set so a
@@ -6367,27 +6551,6 @@ export const useSessionsStore = defineStore('sessions', () => {
         .catch(() => {})
     }
 
-    if (typeof window.api.onNotifyActivateInbox === 'function') {
-      // Clicking the OS notification used to open the Inbox modal; it now summons
-      // the rail (T83 S0). Same intent — "put the queue in front of me" — minus
-      // the overlay.
-      cleanupFns.push(window.api.onNotifyActivateInbox(() => useLayoutStore().summonInboxRail()))
-    }
-    // T31: the Sentinel auto-denied a catastrophic command — a danger toast + OS
-    // attention so the operator knows WHY a command didn't run (not silent magic).
-    if (typeof window.api.onSentinelBlocked === 'function') {
-      cleanupFns.push(
-        window.api.onSentinelBlocked(({ reason }) => {
-          useUiStore().pushToast({
-            kind: 'danger',
-            title: i18n.global.t('sentinel.blockedTitle'),
-            description: reason
-          })
-          window.api.requestAttention?.()
-        })
-      )
-    }
-
     // T37 closure axis: stamp last-viewed on EVERY selection (one hook covers
     // select/create/fork/migrate), prune stale ids once, and tick the closure
     // clock so a needs-input session ages into "forgotten" after the threshold.
@@ -6407,26 +6570,6 @@ export const useSessionsStore = defineStore('sessions', () => {
       closureNow.value = Date.now()
     }, 30_000)
     cleanupFns.push(() => clearInterval(closureTimer))
-
-    // Click-to-focus: a clicked OS notification asks us to select its session.
-    cleanupFns.push(window.api.onNotifyActivate(({ sessionId }) => activateSession(sessionId)))
-
-    // Track window focus so we can suppress notifications for the session the
-    // user is already looking at (os-notifications spec §4).
-    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
-      const onFocus = (): void => {
-        windowFocused.value = true
-      }
-      const onBlur = (): void => {
-        windowFocused.value = false
-      }
-      window.addEventListener('focus', onFocus)
-      window.addEventListener('blur', onBlur)
-      cleanupFns.push(() => {
-        window.removeEventListener('focus', onFocus)
-        window.removeEventListener('blur', onBlur)
-      })
-    }
 
     // Usage-reset notification (usage-reset-notify spec): fire once when the
     // fleet-wide 5h rate-limit window actually rolls over. The decision +
@@ -6449,47 +6592,9 @@ export const useSessionsStore = defineStore('sessions', () => {
       )
     )
 
-    cleanupFns.push(
-      window.api.onIndexUpdated(() => {
-        void reloadModelDebounced().then(collapseResolvedSynthetics)
-      })
-    )
-
-    cleanupFns.push(
-      window.api.onWatcherDegraded(({ code, message }) => {
-        watcherStatus.value = { degraded: true, code, message }
-      })
-    )
-
-    cleanupFns.push(
-      window.api.onSubagentUpdated(({ slug, parentSessionId, agentId, meta }) => {
-        applySubagentUpdate(slug, parentSessionId, agentId, meta)
-      })
-    )
-    cleanupFns.push(
-      window.api.onSubagentRemoved(({ slug, parentSessionId, agentId }) => {
-        removeSubagent(slug, parentSessionId, agentId)
-      })
-    )
-
-    // ---- MCP control surface (T25/T26) ----
-    // Worktree-adopt pushes: re-group a freshly-adopted worktree under its repo.
-    // Feature-detected — the channels are added to the preload by the integrator
-    // (T27); without them (or in unit tests) the wiring simply no-ops.
-    const mcp = getMcpApi()
-    if (typeof mcp.onFolderAdopted === 'function') {
-      cleanupFns.push(mcp.onFolderAdopted(onFolderAdopted))
-    }
-    // T45: now that `folders:adopted` is subscribed, pull the folder Harnu was
-    // launched with (`harnu .`) — main adopts it → it pins into the sidebar.
+    // T45: `folders:adopted` is subscribed (before the load), so pull the folder Harnu
+    // was launched with (`harnu .`) — main adopts it → it pins into the sidebar.
     if (typeof window.api.cliOpenPending === 'function') void window.api.cliOpenPending()
-    if (typeof mcp.onFolderRemoved === 'function') {
-      cleanupFns.push(mcp.onFolderRemoved(onFolderRemoved))
-    }
-
-    // T113: mirror main's background manifest-drain progress app-wide (board
-    // strip + confirm-needed toast), independent of the board being open.
-    cleanupFns.push(useRoadmapDrainStore().wire())
 
     // Command-dispatch: bind the renderer command router to the real store
     // actions, subscribe to the CommandBridge, and emit the renderer-ready
