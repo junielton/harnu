@@ -273,3 +273,227 @@ describe('every operation leaves a valid tree', () => {
     }
   })
 })
+
+describe('repairs a damaged layout without losing a tab', () => {
+  // Imported lazily so the AC-1 suite above stays independent of the repair code.
+  const load = async () => (await import('../src/renderer/src/lib/tab-layout')).repairLayout
+
+  const tab = (id: string, kind = 'terminal', target?: string) => ({
+    id,
+    kind,
+    ...(target ? { target } : {})
+  })
+  const group = (
+    id: string,
+    tabOrder: string[],
+    activeTabId: string | null = tabOrder[0] ?? null
+  ) => ({
+    id,
+    tabOrder,
+    activeTabId,
+    recentTabIds: activeTabId ? [activeTabId] : []
+  })
+  const leaf = (groupId: string) => ({ type: 'group', groupId })
+  const split = (
+    id: string,
+    first: unknown,
+    second: unknown,
+    extra: Record<string, unknown> = {}
+  ) => ({
+    type: 'split',
+    id,
+    direction: 'row',
+    ratio: 0.5,
+    first,
+    second,
+    ...extra
+  })
+  const tabIdsOf = (l: TabLayout): string[] =>
+    groupsInOrder(l)
+      .flatMap((g) => g.tabOrder)
+      .sort()
+
+  it('junk becomes one fresh, valid, empty group', async () => {
+    const repairLayout = await load()
+    for (const junk of [null, undefined, 42, 'x', [], {}, { root: 'nope' }]) {
+      const l = repairLayout(junk)
+      expect(checkLayout(l)).toEqual([])
+      expect(groupsInOrder(l)).toHaveLength(1)
+      expect(Object.keys(l.tabs)).toEqual([])
+    }
+  })
+
+  it('a valid layout comes back unchanged', async () => {
+    const repairLayout = await load()
+    const a = open(createLayout(), 'terminal')
+    const b = open(a.l, 'session', 'sess-1')
+    let l = splitGroup(b.l, b.l.activeGroupId, 'column')
+    l = resizeSplit(l, splits(l.root)[0]!.id, 0.3)
+    expect(repairLayout(JSON.parse(JSON.stringify(l)))).toEqual(l)
+  })
+
+  it('drops a leaf naming an unknown group and a repeated leaf, and keeps every tab', async () => {
+    const repairLayout = await load()
+    const l = repairLayout({
+      version: 1,
+      root: split(
+        's-1',
+        leaf('g-1'),
+        split('s-2', leaf('g-ghost'), split('s-3', leaf('g-2'), leaf('g-1')))
+      ),
+      groups: { 'g-1': group('g-1', ['t-1']), 'g-2': group('g-2', ['t-2']) },
+      tabs: { 't-1': tab('t-1'), 't-2': tab('t-2') },
+      activeGroupId: 'g-2'
+    })
+    expect(checkLayout(l)).toEqual([])
+    expect(groupsInOrder(l).map((g) => g.id)).toEqual(['g-1', 'g-2'])
+    expect(tabIdsOf(l)).toEqual(['t-1', 't-2'])
+    expect(l.activeGroupId).toBe('g-2')
+  })
+
+  it('adopts tabs outside the tree: in no group, or in a group the tree does not reach', async () => {
+    const repairLayout = await load()
+    const l = repairLayout({
+      version: 1,
+      root: leaf('g-1'),
+      groups: { 'g-1': group('g-1', ['t-1']), 'g-lost': group('g-lost', ['t-2']) },
+      tabs: { 't-1': tab('t-1'), 't-2': tab('t-2'), 't-3': tab('t-3', 'file', '/work/acme/a.md') },
+      activeGroupId: 'g-1'
+    })
+    expect(checkLayout(l)).toEqual([])
+    expect(l.groups['g-1']!.tabOrder).toEqual(['t-1', 't-2', 't-3'])
+    expect(l.groups['g-1']!.activeTabId).toBe('t-1')
+    expect(l.groups['g-lost']).toBeUndefined()
+  })
+
+  it('keeps a tab listed twice once, and fixes the active tab, the recent list, ratios and directions', async () => {
+    const repairLayout = await load()
+    const l = repairLayout({
+      version: 1,
+      root: split('s-1', leaf('g-1'), leaf('g-2'), { ratio: 'wide', direction: 'diagonal' }),
+      groups: {
+        'g-1': {
+          id: 'g-1',
+          tabOrder: ['t-1', 't-2', 't-1'],
+          activeTabId: 't-9',
+          recentTabIds: ['t-9', 't-2']
+        },
+        'g-2': { id: 'g-2', tabOrder: ['t-2', 't-3'], activeTabId: 't-3', recentTabIds: 'nope' }
+      },
+      tabs: { 't-1': tab('t-1'), 't-2': tab('t-2'), 't-3': tab('t-3') },
+      activeGroupId: 'g-404'
+    })
+    expect(checkLayout(l)).toEqual([])
+    expect(l.groups['g-1']!.tabOrder).toEqual(['t-1', 't-2'])
+    expect(l.groups['g-1']!.activeTabId).toBe('t-2')
+    expect(l.groups['g-2']!.tabOrder).toEqual(['t-3'])
+    expect(l.root).toMatchObject({ ratio: 0.5, direction: 'row' })
+    expect(l.activeGroupId).toBe('g-1')
+    expect(tabIdsOf(l)).toEqual(['t-1', 't-2', 't-3'])
+  })
+
+  it('drops what is not a tab, and merges a second tab for the same target into the first', async () => {
+    const repairLayout = await load()
+    const l = repairLayout({
+      version: 1,
+      root: leaf('g-1'),
+      groups: { 'g-1': group('g-1', ['t-1', 't-2', 't-3', 't-4', 'nothing']) },
+      tabs: {
+        't-1': tab('t-1', 'session', 'sess-1'),
+        't-2': tab('t-2', 'session', 'sess-1'),
+        't-3': { id: 't-3', kind: 'spaceship' },
+        't-4': { kind: 'terminal' },
+        't-5': 'junk'
+      },
+      activeGroupId: 'g-1'
+    })
+    expect(checkLayout(l)).toEqual([])
+    expect(Object.keys(l.tabs)).toEqual(['t-1'])
+  })
+
+  it('a group emptied by the damage goes away; the last group stays, empty', async () => {
+    const repairLayout = await load()
+    const l = repairLayout({
+      version: 1,
+      root: split('s-1', leaf('g-1'), leaf('g-2')),
+      groups: { 'g-1': group('g-1', []), 'g-2': group('g-2', ['t-1']) },
+      tabs: { 't-1': tab('t-1') },
+      activeGroupId: 'g-1'
+    })
+    expect(checkLayout(l)).toEqual([])
+    expect(groupsInOrder(l).map((g) => g.id)).toEqual(['g-2'])
+    expect(l.activeGroupId).toBe('g-2')
+    const empty = repairLayout({
+      version: 1,
+      root: leaf('g-1'),
+      groups: { 'g-1': group('g-1', ['t-gone']) },
+      tabs: {},
+      activeGroupId: 'g-1'
+    })
+    expect(checkLayout(empty)).toEqual([])
+    expect(groupsInOrder(empty)).toHaveLength(1)
+  })
+
+  it('keeps the payload, the opener and the import mark of what it keeps', async () => {
+    const repairLayout = await load()
+    const l = repairLayout({
+      version: 1,
+      root: leaf('g-1'),
+      groups: { 'g-1': group('g-1', ['h-browser']) },
+      tabs: {
+        'h-browser': {
+          id: 'h-browser',
+          kind: 'browser',
+          openedBy: 'agent',
+          payload: { url: 'http://localhost:5173' }
+        }
+      },
+      activeGroupId: 'g-1',
+      importedHelpers: true
+    })
+    expect(l.tabs['h-browser']).toEqual({
+      id: 'h-browser',
+      kind: 'browser',
+      openedBy: 'agent',
+      payload: { url: 'http://localhost:5173' }
+    })
+    expect(l.importedHelpers).toBe(true)
+  })
+
+  it('random damage to random layouts always repairs to a valid tree holding every valid tab', async () => {
+    const repairLayout = await load()
+    for (const seed of [3, 11, 99]) {
+      const rand = rng(seed)
+      for (let round = 0; round < 40; round++) {
+        let l = createLayout()
+        for (let i = 0; i < 12; i++) {
+          const groups = groupsInOrder(l)
+          if (rand() < 0.25 && groups.length < 6) {
+            l = splitGroup(
+              l,
+              groups[Math.floor(rand() * groups.length)]!.id,
+              rand() < 0.5 ? 'row' : 'column'
+            )
+          } else {
+            l = open(l, 'terminal', undefined, groups[Math.floor(rand() * groups.length)]!.id).l
+          }
+        }
+        const valid = Object.keys(l.tabs).sort()
+        const raw = JSON.parse(JSON.stringify(l)) as {
+          root: unknown
+          groups: Record<string, { tabOrder: string[] }>
+        }
+        const groupIds = Object.keys(raw.groups)
+        // Damage: drop a group from the map, empty a tab order, or point the root at a ghost.
+        const victim = groupIds[Math.floor(rand() * groupIds.length)]!
+        const kind = Math.floor(rand() * 3)
+        if (kind === 0) delete raw.groups[victim]
+        if (kind === 1) raw.groups[victim]!.tabOrder = []
+        if (kind === 2) raw.root = split('s-x', raw.root, leaf('g-ghost'))
+        const fixed = repairLayout(raw)
+        expect(checkLayout(fixed), `seed ${seed} round ${round}`).toEqual([])
+        expect(tabIdsOf(fixed)).toEqual(valid)
+      }
+    }
+  })
+})
