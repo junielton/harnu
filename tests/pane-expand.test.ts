@@ -191,6 +191,7 @@ import { useLayoutStore } from '../src/renderer/src/stores/layout'
 import { useHelpersStore } from '../src/renderer/src/stores/helpers'
 import { useTabsStore } from '../src/renderer/src/stores/tabs'
 import {
+  closeTab,
   createLayout,
   focusTab,
   openTab,
@@ -496,6 +497,22 @@ describe('enter and exit', () => {
     await settle()
     expect(tabs.expandedGroupOf(FOLDER)).toBeNull()
     expect(w.get('[data-app-shell]').attributes('data-expand')).toBeUndefined()
+  })
+
+  it('the last tab of the only group closes: the expand goes and the window comes back', async () => {
+    // Tabs shell S-11: the only group stays when its last tab closes, empty; an expand held on it would keep the
+    // sidebar hidden over nothing (the expand entry is in the tab menu now, and no tab is left to open it).
+    const tabs = useTabsStore()
+    storedLayouts[FOLDER] = openTab(createLayout(), { kind: 'browser', openedBy: 'operator' })
+    await tabs.load(FOLDER)
+    const layout = tabs.layoutOf(FOLDER)
+    const [only] = Object.keys(layout.groups)
+    tabs.toggleExpand(FOLDER, only!)
+    expect(tabs.expandedGroupOf(FOLDER)).toBe(only)
+    const [tab] = Object.keys(layout.tabs)
+    tabs.update(FOLDER, (l) => closeTab(l, tab!))
+    expect(Object.keys(tabs.layoutOf(FOLDER).groups)).toEqual([only])
+    expect(tabs.expandedGroupOf(FOLDER)).toBeNull()
   })
 
   it('pane.expandToWindow expands the group of an xterm pane and leaves it again', async () => {
