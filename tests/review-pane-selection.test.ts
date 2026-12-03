@@ -142,11 +142,12 @@ describe('U1-AC-3 — whole file', () => {
 
 describe('U1-AC-5 — the pane-owned triggers', () => {
   it('row 5 — a folder, card or PR change clears it', async () => {
-    const ui = useUiStore()
+    // Tabs shell S-8: the folder, card and PR are the Review tab's props (its payload), which a door re-opening
+    // the tab replaces.
     for (const change of [
-      () => ui.openReview('/repos/other'),
-      () => ui.openReview('/repos/harnu', { prNumber: 12 }),
-      () => ui.openReview('/repos/harnu', { cardSlug: 'T1-x' })
+      () => wrapper.setProps({ folderPath: '/repos/other' }),
+      () => wrapper.setProps({ folderPath: '/repos/harnu', prNumber: 12 }),
+      () => wrapper.setProps({ prNumber: null, cardSlug: 'T1-x' })
     ]) {
       await press(gutters()[1])
       expect(selection().live).not.toBeNull()
@@ -420,19 +421,26 @@ describe('U1-AC-12 — strings', () => {
 // stopped only when it cleared something); a text field or a pane beside Review
 // keeps its own Esc.
 describe('T486 — Esc peels the Review selection before the takeover', () => {
-  it('Esc with a line selection clears it and Review stays open; the next Esc closes Review', async () => {
+  it('Esc with a line selection clears it; the next Esc leaves Review open (a tab, tabs shell S-8)', async () => {
     const harness = mountCloseTakeover()
     const ui = useUiStore()
+    const closed: string[] = []
+    ui.registerViewTabs({
+      open: () => {},
+      close: (kind, host) => void closed.push(`${kind} ${host}`)
+    })
     await press(gutters()[2])
     expect(selection().live).not.toBeNull()
     expect(document.activeElement).toBe(document.body)
 
     await pressEsc()
     expect(selection().live).toBeNull()
-    expect(ui.activeView?.id).toBe('review')
-
-    await pressEsc()
     expect(ui.activeView).toBeNull()
+
+    // Review is a tab of its folder: Esc no longer closes it (AC-31).
+    await pressEsc()
+    expect(closed).toEqual([])
+    expect(wrapper.text().length).toBeGreaterThan(0)
     harness.unmount()
   })
 

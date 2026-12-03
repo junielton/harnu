@@ -349,7 +349,10 @@ describe('AC-10 — Bounce back', () => {
     roadmap.folderPath = '/repos/harnu'
     review.snapshot = snapshot() as never
     ui.openReview('/repos/harnu', CARD.slug)
-    const wrapper = mount(ReviewPane, { global: { plugins: [i18n] } })
+    const wrapper = mount(ReviewPane, {
+      props: { folderPath: '/repos/harnu', cardSlug: CARD.slug },
+      global: { plugins: [i18n] }
+    })
     await flushPromises()
     return wrapper
   }
@@ -684,7 +687,10 @@ describe('T243 AC-8 — no aggregate "all viewed" state exists, at any data comb
       disconnect = vi.fn()
     } as never
     useUiStore().openReview('/repos/harnu', '')
-    const wrapper = mount(ReviewPane, { global: { plugins: [i18n] } })
+    const wrapper = mount(ReviewPane, {
+      props: { folderPath: '/repos/harnu', cardSlug: null },
+      global: { plugins: [i18n] }
+    })
     await flushPromises()
     const root = wrapper.element.cloneNode(true) as HTMLElement
     // Every per-file statement lives inside its own `<article>`; an AGGREGATE
@@ -734,7 +740,10 @@ describe('T243 AC-8 — no aggregate "all viewed" state exists, at any data comb
         disconnect = vi.fn()
       } as never
       useUiStore().openReview('/repos/harnu', '')
-      const wrapper = mount(ReviewPane, { global: { plugins: [i18n] } })
+      const wrapper = mount(ReviewPane, {
+        props: { folderPath: '/repos/harnu', cardSlug: null },
+        global: { plugins: [i18n] }
+      })
       await flushPromises()
       expect(wrapper.text()).not.toMatch(/\b\d+\s*\/\s*\d+\b/)
       wrapper.unmount()
@@ -915,7 +924,10 @@ async function mountWithPr(
   setActivePinia(createPinia())
   stubApi(snap, submit, calls)
   useUiStore().openReview('/repos/harnu', '')
-  const wrapper = mount(ReviewPane, { global: { plugins: [i18n], stubs: { Teleport: true } } })
+  const wrapper = mount(ReviewPane, {
+    props: { folderPath: '/repos/harnu', cardSlug: null },
+    global: { plugins: [i18n], stubs: { Teleport: true } }
+  })
   await flushPromises()
   return wrapper
 }

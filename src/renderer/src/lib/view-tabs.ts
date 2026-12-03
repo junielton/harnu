@@ -29,7 +29,11 @@ export async function openViewTabOf(
   if (folderOnScreen(sessions) !== hostFolder) sessions.selectFolder(hostFolder)
   if (!(await ensurePanes(hostFolder))) return
   const input = viewTabInput(kind, params as unknown as ViewTabParams[typeof kind])
+  // A Review re-pointed at another card, PR or folder ends the one before it: its companion read that diff.
+  const before = viewTabOf(tabs.layoutOf(hostFolder), kind)
+  const repointed = !!before && JSON.stringify(before.payload) !== JSON.stringify(input.payload)
   tabs.update(hostFolder, (l) => openViewTab(l, input))
+  if (kind === 'review' && repointed) useUiStore().reviewClosed(hostFolder)
 }
 
 /** Close the tab of view `kind` in `hostFolder`'s layout. A Review that closes ends its folder's companion. */

@@ -175,9 +175,17 @@ function canvasSnapshot(): PrStackSnapshot {
 }
 
 describe('PR Stack canvas — the review button is actually wired', () => {
+  let opened: string[] = []
+  let closed: string[] = []
   beforeEach(() => {
     setActivePinia(createPinia())
     stubTakeoverShellTargets()
+    opened = []
+    closed = []
+    useUiStore().registerViewTabs({
+      open: (kind, host, params) => void opened.push(`${kind} ${host} ${JSON.stringify(params)}`),
+      close: (kind, host) => void closed.push(`${kind} ${host}`)
+    })
     ;(window as unknown as { api: Record<string, unknown> }).api = {
       prStackLoad: async () => canvasSnapshot(),
       prStackPrefs: async () => ({}),
@@ -193,14 +201,16 @@ describe('PR Stack canvas — the review button is actually wired', () => {
   it('opens the review on the PR’s own head when no worktree holds it', async () => {
     const ui = useUiStore()
     const store = usePrStackStore()
-    ui.openPrStack('/repos/harnu', 'harnu')
     ;(window as unknown as { api: Record<string, unknown> }).api = {
       prStackLoad: async () => ({ ...canvasSnapshot(), worktrees: [] }),
       prStackPrefs: async () => ({}),
       shellOpenExternal: vi.fn()
     }
 
-    const wrapper = mount(PrStackCanvas, { global: { plugins: [i18n] } })
+    const wrapper = mount(PrStackCanvas, {
+      props: { folderPath: '/repos/harnu', repoLabel: 'harnu' },
+      global: { plugins: [i18n] }
+    })
     await flushPromises()
     store.toggleExpanded('251')
     await flushPromises()
@@ -209,17 +219,21 @@ describe('PR Stack canvas — the review button is actually wired', () => {
 
     // The repo folder the canvas is anchored on, plus the PR number. The pane
     // resolves the repo's MAIN worktree from git itself — the canvas must not
-    // be trusted to have been opened from the right folder.
-    expect(ui.review.folderPath).toBe('/repos/harnu')
-    expect(ui.review.prNumber).toBe(251)
+    // be trusted to have been opened from the right folder. Tabs shell S-8: the
+    // Review opens as a tab of the PR stack's own folder.
+    expect(opened).toEqual([
+      'review /repos/harnu {"folderPath":"/repos/harnu","cardSlug":null,"prNumber":251}'
+    ])
   })
 
-  it('opens the review takeover on the PR’s own worktree, and closes itself', async () => {
+  it('opens the review tab on the PR’s own worktree, beside the PR stack it came from', async () => {
     const ui = useUiStore()
     const store = usePrStackStore()
-    ui.openPrStack('/repos/harnu', 'harnu')
 
-    const wrapper = mount(PrStackCanvas, { global: { plugins: [i18n] } })
+    const wrapper = mount(PrStackCanvas, {
+      props: { folderPath: '/repos/harnu', repoLabel: 'harnu' },
+      global: { plugins: [i18n] }
+    })
     await flushPromises()
 
     // The drawer holds the button; `load()` clears `expandedId` on open, so
@@ -229,11 +243,11 @@ describe('PR Stack canvas — the review button is actually wired', () => {
 
     await wrapper.get('[data-test="pr-card-review"]').trigger('click')
 
-    expect(ui.review.open).toBe(true)
-    expect(ui.review.folderPath).toBe('/repos/harnu/wt/t164')
-    expect(ui.review.prNumber).toBeNull()
-    // The takeover mutex: the canvas the operator came from is gone.
-    expect(ui.prStack.open).toBe(false)
+    // Tabs shell S-8: a tab of the PR stack's folder showing the PR's own worktree; the PR stack stays open.
+    expect(opened).toEqual([
+      'review /repos/harnu {"folderPath":"/repos/harnu/wt/t164","cardSlug":null,"prNumber":null}'
+    ])
+    expect(closed).toEqual([])
   })
 })
 
