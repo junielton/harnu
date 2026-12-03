@@ -57,6 +57,12 @@ export const useReviewStore = defineStore('review', () => {
   const railOpen = ref(false)
 
   let subscribed: (() => void) | null = null
+  /**
+   * Which load is the latest (tabs shell S-8). A folder switch unmounts one folder's Review and mounts another's on
+   * this one store, so a diff of the folder left behind can come back after the new one's, or after the Review closed.
+   * Only the latest load writes, and {@link reset} retires every load in flight.
+   */
+  let loadSeq = 0
 
   const sensitivePaths = computed<Set<string>>(
     () => new Set(snapshot.value?.evidence.sensitivePaths ?? [])
@@ -142,6 +148,7 @@ export const useReviewStore = defineStore('review', () => {
   ): Promise<void> {
     if (!folder) return
     ensureSubscribed()
+    const seq = ++loadSeq
     if (opts.silent) refreshing.value = true
     else {
       loading.value = true
@@ -157,6 +164,7 @@ export const useReviewStore = defineStore('review', () => {
         ...(opts.fetch ? { fetch: true, force: true } : {}),
         session: opts.session ?? null
       })
+      if (seq !== loadSeq) return
       snapshot.value = next
       viewedFiles.value = { ...next.viewed.files }
       reseedExpanded()
@@ -164,13 +172,17 @@ export const useReviewStore = defineStore('review', () => {
       // runs in the repo's MAIN worktree, and reading the blast radius of the
       // folder the caller happened to pass would flag against the wrong repo
       // entry.
-      blastGlobs.value = (await window.api.reviewBlastRadius(next.folder || folder)).globs
+      const globs = (await window.api.reviewBlastRadius(next.folder || folder)).globs
+      if (seq === loadSeq) blastGlobs.value = globs
     } catch (e) {
+      if (seq !== loadSeq) return
       error.value = e instanceof Error ? e.message : String(e)
       snapshot.value = null
     } finally {
-      loading.value = false
-      refreshing.value = false
+      if (seq === loadSeq) {
+        loading.value = false
+        refreshing.value = false
+      }
     }
   }
 
@@ -263,6 +275,7 @@ export const useReviewStore = defineStore('review', () => {
 
   /** Drop everything the pane held. Called when the takeover closes. */
   function reset(): void {
+    loadSeq++
     snapshot.value = null
     expanded.value = {}
     viewedFiles.value = {}
