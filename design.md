@@ -2554,6 +2554,8 @@ the folder the sidebar is focused on (R-3).
     ellipsis; `--text` when open or lit) and, in the lane, the **count** of open cards (11px, 600,
     `--warning`, `tabular-nums`) when it is more than 1. One card draws no count.
   - **Right lane** (28px, right aligned, `tabular-nums`): the age on line 1, the count on line 2.
+    The count, and the age on an ask row, sit in a 14px line box on the 12px ask's baseline, so the
+    11px figures never grow the line; an empty count keeps its width and takes no height.
     The age shows the **largest unit only** (`8d`, `3h`, `47m`; `0m` in the first minute) in 11px
     `--text-3`; the full clock (`8d 03h 00m`) is the tooltip. On hover and keyboard focus the age
     gives its box to a chevron (down when closed, up when open, cropped to its ink so it ends on
