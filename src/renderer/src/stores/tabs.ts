@@ -171,6 +171,10 @@ export const useTabsStore = defineStore('tabs', () => {
     if (expanded.value[folder] && expanded.value[folder] !== plain.activeGroupId) {
       delete expanded.value[folder]
     }
+    // Tabs shell S-11: the expanded group lost its last tab (the only group stays, empty). Nothing is left to expand,
+    // and its tab menu, where the expand is undone, is gone with the tab: the window comes back.
+    const ex = expanded.value[folder]
+    if (ex && (plain.groups[ex]?.tabOrder.length ?? 0) === 0) delete expanded.value[folder]
     window.api.tabLayoutsSet(folder, JSON.parse(JSON.stringify(plain)))
     const removed = Object.keys(current.tabs).filter((id) => !plain.tabs[id])
     if (removed.length > 0 && !opts.restore) {

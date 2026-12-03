@@ -43,7 +43,7 @@ async function openBrowserPane(): Promise<void> {
   await page
     .locator(`[data-tree-folder]:has([data-folder-path="${seed.repo}"]) [data-folder-head]`)
     .click()
-  await page.locator('[data-strip-menu-trigger="new"]').first().click()
+  await page.locator('[data-strip-menu-trigger="new"]:visible').first().click()
   await page.getByRole('menuitem', { name: 'Browser' }).click()
   await expect(address()).toBeVisible()
   // The helper stack is narrow: expand the pane to the window so every tab fits in the strip.
@@ -201,7 +201,7 @@ test.describe('browser tabs (browser-tabs S-4)', () => {
     await expect(tabs()).toHaveCount(0)
     // Take the focus off the field, then pick Browser in the strip's `+` menu again.
     await address().evaluate((el: HTMLInputElement) => el.blur())
-    await page.locator('[data-strip-menu-trigger="new"]').first().click()
+    await page.locator('[data-strip-menu-trigger="new"]:visible').first().click()
     await page.getByRole('menuitem', { name: 'Browser' }).click()
     await expect(tabs()).toHaveCount(2)
     await expect(page.getByTestId('browser-pane')).toHaveCount(1) // a tab, not one more pane
