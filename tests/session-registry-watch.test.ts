@@ -114,4 +114,34 @@ describe('startSessionRegistryWatcher (effect)', () => {
       updatedAt: SAMPLE.statusUpdatedAt
     })
   })
+
+  it('stp-6 AC-5: the boot seed sent before any renderer listened stays readable as a snapshot', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'harnu-sessions-'))
+    writeFileSync(join(dir, '1033129.json'), JSON.stringify({ ...SAMPLE, status: 'busy' }))
+    writeFileSync(
+      join(dir, '1033130.json'),
+      JSON.stringify({ ...SAMPLE, pid: 1033130, sessionId: 'quiet', status: undefined })
+    )
+    // No window exists yet: every seed event is sent into the void, as it is 0.6 s after spawn.
+    let sent = 0
+    const handle = startSessionRegistryWatcher(() => sent++, { dir })
+    cleanup = () => {
+      void handle.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+    for (let i = 0; i < 60 && sent === 0; i++) await new Promise((r) => setTimeout(r, 50))
+    expect(sent).toBeGreaterThanOrEqual(1)
+
+    // The page asks once it is up (and again after a window reload): the busy session is still there.
+    expect(handle.snapshot()).toEqual([
+      { sessionId: SAMPLE.sessionId, taskState: 'working', updatedAt: SAMPLE.statusUpdatedAt }
+    ])
+    expect(handle.snapshot()).toEqual(handle.snapshot())
+
+    // The process exits: its entry leaves the snapshot with the clear event.
+    rmSync(join(dir, '1033129.json'))
+    for (let i = 0; i < 60 && handle.snapshot().length > 0; i++)
+      await new Promise((r) => setTimeout(r, 50))
+    expect(handle.snapshot()).toEqual([])
+  })
 })
