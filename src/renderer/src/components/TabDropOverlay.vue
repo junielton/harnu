@@ -3,12 +3,13 @@
  * Where a dragged tab will land (tabs shell S-11, design.md §6 "Tab drag"): a line between two tabs of a strip, or
  * the part of a group's body the tab will take (one half for an edge, all of it for the centre). Drawn above
  * everything, browser pages included (they are still pictures while a tab drags), and never in the pointer's way.
- * Mounted once per tab layout; the layout going away ends a drag in its folder.
+ * Mounted once per tab layout; the layout going away or being covered (a takeover, the Folder View) ends a drag in its
+ * folder.
  */
-import { computed, onBeforeUnmount } from 'vue'
+import { computed, onBeforeUnmount, watch } from 'vue'
 import { cancelTabDrag, tabDrag } from '../composables/useTabDrag'
 
-const props = defineProps<{ folder: string }>()
+const props = defineProps<{ folder: string; covered?: boolean }>()
 
 const target = computed(() =>
   tabDrag.value && tabDrag.value.folder === props.folder ? tabDrag.value.target : null
@@ -34,6 +35,12 @@ const style = computed<Record<string, string> | null>(() => {
   }
 })
 
+watch(
+  () => props.covered,
+  (covered) => {
+    if (covered) cancelTabDrag(props.folder)
+  }
+)
 onBeforeUnmount(() => cancelTabDrag(props.folder))
 </script>
 

@@ -4,6 +4,7 @@ import { mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
 import { useTabsStore } from '../src/renderer/src/stores/tabs'
+import { useSessionsStore } from '../src/renderer/src/stores/sessions'
 import {
   createLayout,
   openTab,
@@ -199,5 +200,63 @@ describe('the tab drag controller', () => {
       expect(thaws(), label).toEqual([true, false])
       expect(useTabsStore().layoutOf(FOLDER), label).toBe(before)
     }
+  })
+
+  it('a drag cut by a folder change leaves the new folder on screen', async () => {
+    const sessions = useSessionsStore()
+    sessions.selectFolder(FOLDER)
+    pressAt('b', 'g-1', 150, 15)
+    mouse('mousemove', 1190, 300)
+    await nextTick()
+    sessions.selectFolder('/work/api-gateway')
+    overlay?.unmount()
+    overlay = null
+    await nextTick()
+    expect(tabDrag.value).toBeNull()
+    expect(sessions.selectedFolderPath).toBe('/work/api-gateway')
+  })
+
+  it('a cover over the layout ends the drag, draws nothing and thaws the pages', async () => {
+    overlay?.unmount()
+    overlay = mount(TabDropOverlay, {
+      props: { folder: FOLDER, covered: false },
+      attachTo: document.body
+    })
+    api.browserDrag.mockClear()
+    pressAt('b', 'g-1', 150, 15)
+    mouse('mousemove', 1190, 300)
+    await nextTick()
+    expect(drawn()).not.toBeNull()
+    await overlay.setProps({ covered: true })
+    await nextTick()
+    expect(tabDrag.value).toBeNull()
+    expect(drawn()).toBeNull()
+    expect(thaws()).toEqual([true, false])
+    mouse('mouseup', 1190, 300, 0)
+    await nextTick()
+    expect(useTabsStore().layoutOf(FOLDER).groups['g-1']!.tabOrder).toEqual(['a', 'b', 'c'])
+  })
+
+  it('the dragged tab going away ends the drag', async () => {
+    pressAt('b', 'g-1', 150, 15)
+    mouse('mousemove', 1190, 300)
+    await nextTick()
+    expect(tabDrag.value?.tabId).toBe('b')
+    api.browserDrag.mockClear()
+    const tabs = useTabsStore()
+    tabs.update(FOLDER, (l) => {
+      const { b: _gone, ...rest } = l.tabs
+      void _gone
+      const g1 = l.groups['g-1']!
+      return {
+        ...l,
+        tabs: rest,
+        groups: { ...l.groups, 'g-1': { ...g1, tabOrder: ['a', 'c'], activeTabId: 'a' } }
+      }
+    })
+    await nextTick()
+    expect(tabDrag.value).toBeNull()
+    expect(drawn()).toBeNull()
+    expect(thaws()).toEqual([false])
   })
 })

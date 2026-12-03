@@ -8,11 +8,12 @@
  * - each move measures the strips and bodies of the folder's layout and keeps the landing place under the pointer
  *   (`lib/tab-drop.ts`), which `TabDropOverlay.vue` draws;
  * - a release drops the tab there. Esc, the window losing the focus or hiding, a release outside the window, a release
- *   the app never saw and the layout going away end it without a change.
+ *   the app never saw, the dragged tab going away and the layout going away or being covered end it without a change.
+ *   An end the layout caused puts the layout back without choosing a session or folder: the operator went elsewhere.
  *
  * Every end takes the listeners off, thaws the pages once and draws nothing.
  */
-import { readonly, ref } from 'vue'
+import { readonly, ref, watch } from 'vue'
 import { canSplit, type GroupEdge } from '../lib/tab-layout'
 import { dropTargetAt, type DropGeometry, type DropTarget, type Rect } from '../lib/tab-drop'
 import { dropTabOf, restoreLayoutOf } from '../lib/tab-sync'
@@ -53,6 +54,8 @@ let before: TabLayout | null = null
 
 let press: Press | null = null
 let detach: (() => void) | null = null
+/** Stops watching the dragged tab: a drag ends when its tab leaves the layout (closed by a key or an agent). */
+let unwatchTab: (() => void) | null = null
 
 function rectOf(el: Element): Rect {
   const r = el.getBoundingClientRect()
@@ -125,13 +128,25 @@ function begin(p: Press): void {
   state.value = { folder: p.folder, tabId: p.tabId, fromGroupId: p.groupId, target: null }
   document.documentElement.classList.add('tab-dragging')
   window.api?.browserDrag?.(true)
+  // A removed element never hears its lostpointercapture (the document does), so the tab itself is watched.
+  unwatchTab = watch(
+    () => !!layoutNow(p.folder)?.tabs[p.tabId],
+    (there) => {
+      if (!there) end(false, false)
+    }
+  )
 }
 
-/** End the press or the drag; `drop` drops a running drag on its landing place first. */
-function end(drop: boolean): void {
+/**
+ * End the press or the drag; `drop` drops a running drag on its landing place first. `follow` false puts the layout
+ * back without choosing a session or folder for it (the layout went away or was covered).
+ */
+function end(drop: boolean, follow = true): void {
   const running = state.value
   detach?.()
   detach = null
+  unwatchTab?.()
+  unwatchTab = null
   lostFrom?.removeEventListener('lostpointercapture', onLost)
   lostFrom = null
   press = null
@@ -148,7 +163,7 @@ function end(drop: boolean): void {
     return
   }
   // No drop: the tab the press showed goes back to what was shown, unless something else changed the layout since.
-  if (was && at && layoutNow(running.folder) === at) restoreLayoutOf(running.folder, was)
+  if (was && at && layoutNow(running.folder) === at) restoreLayoutOf(running.folder, was, follow)
 }
 
 function layoutNow(folder: string): TabLayout | null {
@@ -249,8 +264,11 @@ export function startTabPress(
   }
 }
 
-/** End any press or drag in `folder` (or any folder) without a change: its layout is going away. */
+/**
+ * End any press or drag in `folder` (or any folder) without a change: its layout is going away or is covered. The
+ * selection is left alone, so a folder change that unmounts the layout keeps the new folder on screen.
+ */
 export function cancelTabDrag(folder?: string): void {
   if (folder !== undefined && press?.folder !== folder && state.value?.folder !== folder) return
-  end(false)
+  end(false, false)
 }

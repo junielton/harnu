@@ -369,9 +369,10 @@ export function closeOtherTabsOf(folder: string, tabId: string): void {
 
 /**
  * Put back the layout `layout` of `folder` (a tab drag that ended without a drop, AC-40), and the focused session with
- * it. Only a layout of the same tabs comes back: one that lost or gained a tab meanwhile is left as it is.
+ * it unless `follow` is false (the layout went away or was covered: the operator is elsewhere). Only a layout of the
+ * same tabs comes back: one that lost or gained a tab meanwhile is left as it is.
  */
-export function restoreLayoutOf(folder: string, layout: TabLayout): void {
+export function restoreLayoutOf(folder: string, layout: TabLayout, follow = true): void {
   const tabs = useTabsStore()
   if (!tabs.layouts[folder]) return
   const now = tabs.layoutOf(folder)
@@ -379,7 +380,7 @@ export function restoreLayoutOf(folder: string, layout: TabLayout): void {
     Object.keys(a.tabs).sort().join() === Object.keys(b.tabs).sort().join()
   if (!same(now, layout)) return
   tabs.update(folder, () => layout)
-  followLayout(folder)
+  if (follow) followLayout(folder)
 }
 
 /**

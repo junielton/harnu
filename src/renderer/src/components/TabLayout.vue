@@ -140,7 +140,7 @@ function onDividerReset(): void {
   >
     <TabLayout :folder="folder" :node="current" :covered="covered" />
     <TabPaneLayer :folder="folder" :covered="covered" />
-    <TabDropOverlay :folder="folder" />
+    <TabDropOverlay :folder="folder" :covered="covered" />
   </div>
   <TabGroup
     v-else-if="current.type === 'group'"

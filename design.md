@@ -4296,8 +4296,11 @@ and unsaved edits come along.
     `--accent-line` border, `--radius-sm`, over the half the new group takes; an edge whose split would leave a group
     under 280×160 is not offered;
   - **the centre of a body:** the same box over the whole body; the tab joins that group last.
-    Release drops it. **Esc**, a release outside the window or the window losing the focus ends the drag with nothing
-    changed and nothing drawn, and the pages come back live. The overlay draws no motion: it moves with the pointer.
+    Release drops it. **Esc**, a release outside the window, the window losing the focus, the dragged tab closing
+    (a key, an agent) and the layout going away or being covered (another folder, a takeover, the Folder View) end the
+    drag with nothing changed and nothing drawn, and the pages come back live. An end the layout caused leaves the
+    selection alone: the folder the operator went to stays on screen. The overlay draws no motion: it moves with the
+    pointer.
 - **Middle click** on a tab closes it, like its X; the press and the release are kept from the page, so nothing is
   pasted and no autoscroll starts.
 - **Tab menu** (right click on a tab, `SessionMenu.vue` `tabEntries`, the §6 Context menu): **Close**,
