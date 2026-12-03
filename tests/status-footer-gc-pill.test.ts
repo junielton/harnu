@@ -228,3 +228,35 @@ describe('the single Cleanup footer pill', () => {
     }
   })
 })
+
+describe('the Cleanup icon keeps the signals of the pill (tabs shell S-9, delta 1)', () => {
+  it('ready: something to reclaim is set apart from quiet without hovering', async () => {
+    const ready = await mountFooter()
+    const quiet = await mountFooter(snap([wt('a1', 'in-use', 900 * MIB)]))
+    const on = pill(ready.wrapper)
+    const off = pill(quiet.wrapper)
+    expect(on.attributes('data-state')).toBe('idle')
+    expect(on.text()).toBe('')
+    expect(on.classes()).toContain('text-text')
+    expect(off.classes()).not.toContain('text-text')
+    ready.wrapper.unmount()
+    quiet.wrapper.unmount()
+  })
+
+  it('cleaning: the accent dot is back on the icon, placed over it so nothing moves', async () => {
+    const { wrapper, push } = await mountFooter()
+    const box = pill(wrapper).classes().join(' ')
+    expect(pill(wrapper).find('[data-cleanup-dot]').exists()).toBe(false)
+    push.progress({ jobId: 'j1', done: 1, total: 4, freedBytes: 1, current: null, results: [] })
+    await flushPromises()
+    const p = pill(wrapper)
+    const dot = p.get('[data-cleanup-dot]')
+    expect(dot.classes()).toContain('bg-accent')
+    expect(dot.classes()).toContain('absolute')
+    expect(p.text()).toBe('')
+    // The icon's own box classes stay: 24×20, nothing grows.
+    for (const c of ['h-5', 'w-6']) expect(box).toContain(c)
+    for (const c of ['h-5', 'w-6']) expect(p.classes()).toContain(c)
+    wrapper.unmount()
+  })
+})
