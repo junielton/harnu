@@ -13,7 +13,8 @@
  * - with a cutoff (`activeSince`, T848) no entry timestamped before it reaches the judge, the
  *   first-sight tail included; an entry with no readable timestamp is kept. A run that started
  *   at or before the cutoff files nothing, whatever its result: a verdict or a judge failure
- *   only moves its cursor, and any other failure is logged without a card.
+ *   only moves its cursor, and any other failure is logged without a card. Such a run never moves
+ *   a cursor past an entry dated at or after the cutoff: that text is the next Stop's to judge.
  *
  * The transcript text never leaves this module except to the judge calls: the inspection log
  * rows carry counts and outcomes only.
@@ -204,6 +205,22 @@ export function createInspector(deps: InspectorDeps): {
         ? followLive(advanceCursor(s, req.sessionId, 'offset', to, at), req.sessionId, to)
         : advanceCursor(s, req.sessionId, 'shadowOffset', to, at)
 
+    /**
+     * May a run the cutoff overtook move its cursor? Only when nothing it read is dated at or after
+     * the current cutoff: the cutoff can move between the start and the read, and text written
+     * after it must reach the next Stop. Left in place, the next Stop drops the older dated
+     * entries itself. An undated entry does not hold the cursor back: the filter keeps it, so it
+     * would be judged again as new.
+     */
+    const overtakenMayMove = (): boolean => {
+      const since = deps.activeSince?.()
+      if (since === undefined) return true
+      return !res.lines.some((l) => {
+        const t = entryTime(l)
+        return t !== Infinity && t >= since
+      })
+    }
+
     const sync = async (
       apply: Parameters<typeof deps.store.transact<void>>[0]
     ): Promise<boolean> => {
@@ -284,8 +301,9 @@ export function createInspector(deps: InspectorDeps): {
       const outcome = await judgeSegment({ detect: deps.detect, enrich: deps.enrich }, open, part)
       if (!outcome.ok) {
         // A run the cutoff overtook moves past what it read, as a stale verdict does, so the
-        // segment is never judged later as new. Best effort: the failure stays the outcome.
-        if (cutoffMoved(startedAt)) {
+        // segment is never judged later as new, unless it read text from after the cutoff.
+        // Best effort: the failure stays the outcome.
+        if (cutoffMoved(startedAt) && overtakenMayMove()) {
           await deps.store
             .transact((s) => ({
               next: moveCursor(s, res.nextOffset, deps.now()),
@@ -320,11 +338,14 @@ export function createInspector(deps: InspectorDeps): {
     const now = deps.now()
     let stale = false
     const ok = await sync((s) => {
-      // The cutoff moved while the judge ran (Start fresh, or Your move switched on): what this
-      // run read is from before it, so it files and closes nothing. Its cursor still advances.
+      // The cutoff moved while the run was under way (Start fresh, or Your move switched on): it
+      // files and closes nothing. Its cursor advances only past text from before the cutoff.
       stale = cutoffMoved(startedAt)
       if (stale) {
-        return { next: moveCursor(s, res.nextOffset, now), result: undefined }
+        return {
+          next: overtakenMayMove() ? moveCursor(s, res.nextOffset, now) : s,
+          result: undefined
+        }
       }
       let next = s
       for (const f of folds) {
