@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup — Tabs shell v2</title>
+<style>
+  :root { --ix-bg:#f6f6f7; --ix-fg:#1b1b1f; --ix-muted:#6b6b76; --ix-line:#dcdce2; --ix-card:#fff; --ix-accent:#2f5bea; --ix-draft:#b7791f; --ix-ok:#2f855a; }
+  @media (prefers-color-scheme: dark) { :root { --ix-bg:#121216; --ix-fg:#ececf1; --ix-muted:#9a9aa6; --ix-line:#2b2b33; --ix-card:#1b1b21; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font: 15px/1.5 system-ui, sans-serif; color:var(--ix-fg); background:var(--ix-bg); }
+  header { padding: 20px 24px; border-bottom: 1px solid var(--ix-line); display:flex; gap:16px; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size: 20px; margin: 0; }
+  .status { font-size:12px; font-weight:600; padding:3px 10px; border-radius:999px; color:#fff; background:var(--ix-draft); text-transform:uppercase; letter-spacing:.04em; }
+  .status[data-status="approved"] { background:var(--ix-ok); }
+  nav.toc { font-size:13px; color:var(--ix-muted); display:flex; gap:14px; flex-wrap:wrap; margin-left:auto; }
+  nav.toc a { color:inherit; }
+  main { max-width: 1400px; margin: 0 auto; padding: 24px; }
+  section { margin-bottom: 48px; }
+  section > h2 { font-size: 17px; margin: 0 0 12px; }
+  .prose { max-width: 72ch; color: var(--ix-fg); }
+  .prose p { margin: 0 0 10px; }
+  /* one card per screen */
+  .screen { background:var(--ix-card); border:1px solid var(--ix-line); border-radius:10px; padding:16px; margin-bottom:24px; }
+  .screen .bar { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-bottom:12px; }
+  .screen h3 { margin:0; font-size:15px; }
+  .screen h3 code { font-size:12px; color:var(--ix-muted); font-weight:400; margin-left:8px; }
+  .screen .notes { font-size:13px; color:var(--ix-muted); margin:0 0 12px; max-width:80ch; }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; }
+  .chips button { font:inherit; font-size:12px; padding:3px 10px; border-radius:999px; border:1px solid var(--ix-line); background:transparent; color:var(--ix-fg); cursor:pointer; }
+  .chips button[aria-pressed="true"] { background:var(--ix-accent); border-color:var(--ix-accent); color:#fff; }
+  .open { margin-left:auto; font-size:13px; }
+  .viewport { overflow:hidden; border:1px solid var(--ix-line); border-radius:6px; background:#fff; }
+  .viewport iframe { display:block; border:0; transform-origin: top left; }
+  .screen .approval { font-size:12px; margin-top:8px; color:var(--ix-muted); }
+  /* flows */
+  .flow { background:var(--ix-card); border:1px solid var(--ix-line); border-radius:10px; padding:16px; margin-bottom:16px; }
+  .flow ol { display:flex; gap:8px; flex-wrap:wrap; align-items:center; padding:0; margin:8px 0 0; list-style:none; counter-reset: step; }
+  .flow li { counter-increment: step; font-size:13px; }
+  .flow li::before { content: counter(step) ". "; color:var(--ix-muted); }
+  .flow li + li::before { content: "→ " counter(step) ". "; }
+  .flow li small { color:var(--ix-muted); }
+</style>
+</head>
+<body>
+<header><h1>Tabs shell v2: shell, Fleet and New session</h1><span class="status" data-status="approved">approved</span>
+<nav class="toc"><a href="#contexto">Context</a><a href="#telas">Screens</a><a href="#fluxos">Flows</a><a href="parts/index.html">Parts</a></nav></header>
+<main>
+<section id="contexto"><h2>Context and decisions</h2><div class="prose">
+<p><strong>Decided.</strong> Tab groups replace the Topbar, on the sidebar of PR 403. The Fleet is one footer icon in the colour of its most urgent session, with a small panel over the footer that opens by itself when a session needs you or fails. New session keeps the dialog Harnu has and gains the choice of client.</p>
+<p><strong>What is new work behind it.</strong> Harnu starts only Claude Code today: the other clients are the target, not something that runs. A permission can be answered outside the session for about 3.5 seconds today, then it goes back to the terminal, so Allow on an older card needs new work. So does answering a question such as “Keep it / Hide it”.</p>
+<p><strong>Approved with the mockup on 2026-12-02.</strong> The panel does not open for the session you are already looking at. A panel that opened by itself closes when nothing urgent is left. It also opens for an urgent card that the filter hides, and shows the hidden notice. Client marks come from the MIT package lobehub/icons and belong to their owners.</p>
+</div></section>
+<section id="telas"><h2>Screens</h2>
+<article class="screen" data-screen="shell" data-states="default plus views">
+<div class="bar"><h3>1 · Tabs shell <code>shell</code></h3><div class="chips" data-role="viewports"></div><div class="chips" data-role="states"></div><a class="open" href="screens/shell.html" target="_blank">open alone ↗</a></div>
+<p class="notes">The decided shell on the sidebar of PR 403. + makes new things, the dots hold the views of the folder. New session opens the dialog of screen 3. The Fleet is the first icon on the right of the footer.</p>
+<div class="viewport"><iframe loading="lazy" title="shell"></iframe></div>
+<p class="approval">Approval: <strong>approved</strong> 2026-12-02</p></article>
+<article class="screen" data-screen="fleet" data-states="default open arrived closed busy all oldest filter filter-on filtered hidden failed">
+<div class="bar"><h3>2 · Fleet <code>fleet</code></h3><div class="chips" data-role="viewports"></div><div class="chips" data-role="states"></div><a class="open" href="screens/fleet.html" target="_blank">open alone ↗</a></div>
+<p class="notes">One icon in the footer, no numbers. Its colour is the colour of the most urgent session: amber when one needs you, red when one failed, green when all of them work. The tooltip still says it in words. Click it to open the panel. When a session starts to need you, or fails, the panel opens by itself with that card on top. It never takes the keyboard, so you keep typing where you were. Close it and it stays closed until the next urgent card. After four working sessions the rest fold into one line. Order and filter are the ones the Fleet rail had: newest or oldest created first inside each state, and one switch per state. The filter only changes the list: the icon keeps the colour of the most urgent session, and if the filter hides an urgent card the panel says how many, with Show all. While it is open the panel never gets shorter, so the header stays under the mouse. In the mockup, click the session on the left to play the arrival.</p>
+<div class="viewport"><iframe loading="lazy" title="fleet"></iframe></div>
+<p class="approval">Approval: <strong>approved</strong> 2026-12-02</p></article>
+<article class="screen" data-screen="new-session" data-states="default codex advanced advanced-codex one-client">
+<div class="bar"><h3>3 · New session <code>new-session</code></h3><div class="chips" data-role="viewports"></div><div class="chips" data-role="states"></div><a class="open" href="screens/new-session.html" target="_blank">open alone ↗</a></div>
+<p class="notes">The dialog Harnu already has, with one new row: the client, with its own icon. It starts on the client you used last in this folder, so Enter still starts right away. Launch options change with the client. Only clients found on this machine are listed, and with a single one the row is not there: the dialog is the one you have today.</p>
+<div class="viewport"><iframe loading="lazy" title="new-session"></iframe></div>
+<p class="approval">Approval: <strong>approved</strong> 2026-12-02</p></article>
+</section>
+<section id="fluxos"><h2>Flows</h2>
+<article class="flow" data-flow="open-view"><h3>Open a view of the folder — <a href="screens/shell.html?state=default" target="_blank">walk ↗</a></h3><ol><li><a href="screens/shell.html?state=default" target="_blank">shell · default</a> <small>via "click the dots on the strip"</small></li><li><a href="screens/shell.html?state=views" target="_blank">shell · views</a> <small>via "pick Review this branch"</small></li><li><a href="screens/shell.html?state=default" target="_blank">shell · default</a></li></ol></article>
+<article class="flow" data-flow="fleet-open"><h3>Look at the Fleet when nothing is urgent — <a href="screens/fleet.html?state=default" target="_blank">walk ↗</a></h3><ol><li><a href="screens/fleet.html?state=default" target="_blank">fleet · default</a> <small>via "click the green icon"</small></li><li><a href="screens/fleet.html?state=open" target="_blank">fleet · open</a> <small>via "click it again"</small></li><li><a href="screens/fleet.html?state=default" target="_blank">fleet · default</a></li></ol></article>
+<article class="flow" data-flow="fleet-arrives"><h3>An urgent card arrives — <a href="screens/fleet.html?state=default" target="_blank">walk ↗</a></h3><ol><li><a href="screens/fleet.html?state=default" target="_blank">fleet · default</a> <small>via "a session asks for permission (click the session to play it)"</small></li><li><a href="screens/fleet.html?state=arrived" target="_blank">fleet · arrived</a> <small>via "Allow"</small></li><li><a href="screens/fleet.html?state=default" target="_blank">fleet · default</a></li></ol></article>
+<article class="flow" data-flow="fleet-dismiss"><h3>Close it and come back later — <a href="screens/fleet.html?state=arrived" target="_blank">walk ↗</a></h3><ol><li><a href="screens/fleet.html?state=arrived" target="_blank">fleet · arrived</a> <small>via "close the panel"</small></li><li><a href="screens/fleet.html?state=closed" target="_blank">fleet · closed</a> <small>via "click the amber icon"</small></li><li><a href="screens/fleet.html?state=arrived" target="_blank">fleet · arrived</a></li></ol></article>
+<article class="flow" data-flow="fleet-all"><h3>See every session — <a href="screens/fleet.html?state=busy" target="_blank">walk ↗</a></h3><ol><li><a href="screens/fleet.html?state=busy" target="_blank">fleet · busy</a> <small>via "click "4 more working""</small></li><li><a href="screens/fleet.html?state=all" target="_blank">fleet · all</a> <small>via "Show less"</small></li><li><a href="screens/fleet.html?state=busy" target="_blank">fleet · busy</a></li></ol></article>
+<article class="flow" data-flow="fleet-order"><h3>Turn the order around — <a href="screens/fleet.html?state=busy" target="_blank">walk ↗</a></h3><ol><li><a href="screens/fleet.html?state=busy" target="_blank">fleet · busy</a> <small>via "click the order button"</small></li><li><a href="screens/fleet.html?state=oldest" target="_blank">fleet · oldest</a> <small>via "click it again"</small></li><li><a href="screens/fleet.html?state=busy" target="_blank">fleet · busy</a></li></ol></article>
+<article class="flow" data-flow="fleet-filter"><h3>Hide what is working — <a href="screens/fleet.html?state=busy" target="_blank">walk ↗</a></h3><ol><li><a href="screens/fleet.html?state=busy" target="_blank">fleet · busy</a> <small>via "click the filter button"</small></li><li><a href="screens/fleet.html?state=filter" target="_blank">fleet · filter</a> <small>via "switch Working off"</small></li><li><a href="screens/fleet.html?state=filter-on" target="_blank">fleet · filter-on</a> <small>via "close the filter"</small></li><li><a href="screens/fleet.html?state=filtered" target="_blank">fleet · filtered</a> <small>via "open it again"</small></li><li><a href="screens/fleet.html?state=filter-on" target="_blank">fleet · filter-on</a> <small>via "Show all"</small></li><li><a href="screens/fleet.html?state=filter" target="_blank">fleet · filter</a></li></ol></article>
+<article class="flow" data-flow="fleet-hidden"><h3>The filter hides something urgent — <a href="screens/fleet.html?state=filter" target="_blank">walk ↗</a></h3><ol><li><a href="screens/fleet.html?state=filter" target="_blank">fleet · filter</a> <small>via "switch Needs input off"</small></li><li><a href="screens/fleet.html?state=hidden" target="_blank">fleet · hidden</a> <small>via "Show all"</small></li><li><a href="screens/fleet.html?state=busy" target="_blank">fleet · busy</a></li></ol></article>
+<article class="flow" data-flow="pick-client"><h3>Start a session with another client — <a href="screens/new-session.html?state=default" target="_blank">walk ↗</a></h3><ol><li><a href="screens/new-session.html?state=default" target="_blank">new-session · default</a> <small>via "pick Codex"</small></li><li><a href="screens/new-session.html?state=codex" target="_blank">new-session · codex</a> <small>via "open Advanced"</small></li><li><a href="screens/new-session.html?state=advanced-codex" target="_blank">new-session · advanced-codex</a> <small>via "pick Claude Code"</small></li><li><a href="screens/new-session.html?state=advanced" target="_blank">new-session · advanced</a></li></ol></article>
+<article class="flow" data-flow="start"><h3>Start from the + of a tab group — <a href="screens/shell.html?state=plus" target="_blank">walk ↗</a></h3><ol><li><a href="screens/shell.html?state=plus" target="_blank">shell · plus</a> <small>via "pick New session"</small></li><li><a href="screens/new-session.html?state=default" target="_blank">new-session · default</a> <small>via "Start session"</small></li><li><a href="screens/shell.html?state=default" target="_blank">shell · default</a></li></ol></article>
+</section>
+</main>
+<script>
+/* index runtime: sizes each frame to the chosen viewport, swaps ?state=, listens for
+   mockup:size from the screens. Do not add behaviour here; screens own their behaviour. */
+(() => {
+  const VIEWPORTS = [1280, 1600]; // MUST mirror mockup.json "viewports"
+  const frames = new Map(); // iframe -> {w, h}
+  const fit = (card) => {
+    const vp = card.querySelector('.viewport'), ifr = vp.querySelector('iframe'), f = frames.get(ifr);
+    const s = Math.min(1, vp.parentElement.clientWidth / f.w);
+    ifr.style.width = f.w + 'px'; ifr.style.height = f.h + 'px'; ifr.style.transform = `scale(${s})`;
+    vp.style.height = Math.ceil(f.h * s) + 'px'; vp.style.width = Math.ceil(f.w * s) + 'px';
+  };
+  const load = (card) => {
+    const ifr = card.querySelector('iframe');
+    const state = card.querySelector('[data-role="states"] [aria-pressed="true"]')?.dataset.state || card.dataset.states.split(/\s+/)[0];
+    ifr.src = `screens/${card.dataset.screen}.html?state=${encodeURIComponent(state)}`;
+  };
+  document.querySelectorAll('.screen').forEach((card) => {
+    const ifr = card.querySelector('iframe');
+    frames.set(ifr, { w: VIEWPORTS[0], h: 600 });
+    const vps = card.querySelector('[data-role="viewports"]');
+    VIEWPORTS.forEach((w, i) => {
+      const b = document.createElement('button'); b.textContent = w + 'px'; b.dataset.w = w; b.setAttribute('aria-pressed', String(i === 0));
+      b.onclick = () => { vps.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); frames.get(ifr).w = w; fit(card); };
+      vps.append(b);
+    });
+    const sts = card.querySelector('[data-role="states"]');
+    card.dataset.states.split(/\s+/).filter(Boolean).forEach((st, i) => {
+      const b = document.createElement('button'); b.textContent = st; b.dataset.state = st; b.setAttribute('aria-pressed', String(i === 0));
+      b.onclick = () => { sts.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); load(card); };
+      sts.append(b);
+    });
+    new IntersectionObserver((es, io) => es.forEach((e) => { if (e.isIntersecting) { io.disconnect(); load(card); } }), { rootMargin: '600px' }).observe(card);
+    fit(card);
+  });
+  addEventListener('message', (e) => {
+    const m = e.data; if (!m || m.type !== 'mockup:size') return;
+    for (const [ifr, f] of frames) if (ifr.contentWindow === e.source) { f.h = Math.max(320, m.height); fit(ifr.closest('.screen')); }
+  });
+  addEventListener('resize', () => document.querySelectorAll('.screen').forEach(fit));
+})();
+</script>
+</body>
+</html>

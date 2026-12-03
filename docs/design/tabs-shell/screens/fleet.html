@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>screen: fleet</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../mockup.css">
+<style>
+  /* no token: positions, widths and row heights of this concept */
+  .play { display: flex; flex: 1; min-height: 0; flex-direction: column; }
+  /* the panel never gets shorter while it is open: the height it had before the filter */
+  mk-fleet[hide] .fp { min-height: 493.9375px; }
+  [data-dsqa="fleet"]:not([data-state="default"]) .on-default, [data-dsqa="fleet"][data-state="default"] .off-default { display: none !important; }
+  [data-dsqa="fleet"]:not([data-state="open"]) .on-open, [data-dsqa="fleet"][data-state="open"] .off-open { display: none !important; }
+  [data-dsqa="fleet"]:not([data-state="arrived"]) .on-arrived, [data-dsqa="fleet"][data-state="arrived"] .off-arrived { display: none !important; }
+  [data-dsqa="fleet"]:not([data-state="closed"]) .on-closed, [data-dsqa="fleet"][data-state="closed"] .off-closed { display: none !important; }
+  [data-dsqa="fleet"]:not([data-state="busy"]) .on-busy, [data-dsqa="fleet"][data-state="busy"] .off-busy { display: none !important; }
+  [data-dsqa="fleet"]:not([data-state="all"]) .on-all, [data-dsqa="fleet"][data-state="all"] .off-all { display: none !important; }
+  [data-dsqa="fleet"]:not([data-state="oldest"]) .on-oldest, [data-dsqa="fleet"][data-state="oldest"] .off-oldest { display: none !important; }
+  [data-dsqa="fleet"]:not([data-state="filter"]) .on-filter, [data-dsqa="fleet"][data-state="filter"] .off-filter { display: none !important; }
+  [data-dsqa="fleet"]:not([data-state="filter-on"]) .on-filter-on, [data-dsqa="fleet"][data-state="filter-on"] .off-filter-on { display: none !important; }
+  [data-dsqa="fleet"]:not([data-state="filtered"]) .on-filtered, [data-dsqa="fleet"][data-state="filtered"] .off-filtered { display: none !important; }
+  [data-dsqa="fleet"]:not([data-state="hidden"]) .on-hidden, [data-dsqa="fleet"][data-state="hidden"] .off-hidden { display: none !important; }
+  [data-dsqa="fleet"]:not([data-state="failed"]) .on-failed, [data-dsqa="fleet"][data-state="failed"] .off-failed { display: none !important; }
+</style>
+</head>
+<body data-states="default open arrived closed busy all oldest filter filter-on filtered hidden failed">
+<div data-dsqa="fleet" data-state="default">
+<div class="app">
+  <div class="frame"><mk-side class="off-arrived off-closed off-busy off-all off-oldest off-filter off-filter-on off-filtered off-hidden off-failed" level="quiet"></mk-side><mk-side class="off-default off-open off-busy off-all off-oldest off-filter off-filter-on off-filtered off-hidden off-failed" level="one"></mk-side><mk-side class="off-default off-open off-arrived off-closed off-failed" level="busy"></mk-side><mk-side class="off-default off-open off-arrived off-closed off-busy off-all off-oldest off-filter off-filter-on off-filtered off-hidden" level="failed"></mk-side>
+    <main class="main" data-dsqa-part="main"><div class="panes"><section class="pg w3" data-dsqa-part="tab-group"><mk-strip tabs="s1* s2 zsh" ></mk-strip><div class="play" data-goto="fleet?state=arrived"><mk-claude></mk-claude></div></section><section class="pg w2" data-dsqa-part="tab-group"><mk-strip tabs="spec* web" ></mk-strip><mk-doc></mk-doc></section></div>
+    <mk-fleet class="off-default off-arrived off-closed off-busy off-all off-oldest off-filter off-filter-on off-filtered off-hidden off-failed" level="quiet" pick-data-goto="fleet" close-data-goto="fleet"></mk-fleet>
+    <mk-fleet class="off-default off-open off-closed off-busy off-all off-oldest off-filter off-filter-on off-filtered off-hidden off-failed" level="one" pick-data-goto="fleet" close-data-goto="fleet?state=closed"></mk-fleet>
+    <mk-fleet class="off-default off-open off-arrived off-closed off-all off-oldest off-filter off-filter-on off-filtered off-hidden off-failed" level="busy" pick-data-goto="fleet" close-data-goto="fleet?state=closed" more-data-goto="fleet?state=all" order-data-goto="fleet?state=oldest" filter-data-goto="fleet?state=filter"></mk-fleet>
+    <mk-fleet class="off-default off-open off-arrived off-closed off-busy off-all off-filter off-filter-on off-filtered off-hidden off-failed" level="busy" oldest pick-data-goto="fleet" close-data-goto="fleet?state=closed" order-data-goto="fleet?state=busy"></mk-fleet>
+    <mk-fleet class="off-default off-open off-arrived off-closed off-busy off-all off-oldest off-filter-on off-filtered off-hidden off-failed" level="busy" filter pick-data-goto="fleet" close-data-goto="fleet?state=closed" filter-data-goto="fleet?state=busy" toggle-working-data-goto="fleet?state=filter-on" toggle-needs-data-goto="fleet?state=hidden"></mk-fleet>
+    <mk-fleet class="off-default off-open off-arrived off-closed off-busy off-all off-oldest off-filter off-filtered off-hidden off-failed" level="busy" filter hide="working" pick-data-goto="fleet" close-data-goto="fleet?state=closed" filter-data-goto="fleet?state=filtered" toggle-working-data-goto="fleet?state=filter" show-all-data-goto="fleet?state=filter"></mk-fleet>
+    <mk-fleet class="off-default off-open off-arrived off-closed off-busy off-all off-oldest off-filter off-filter-on off-hidden off-failed" level="busy" hide="working" pick-data-goto="fleet" close-data-goto="fleet?state=closed" filter-data-goto="fleet?state=filter-on"></mk-fleet>
+    <mk-fleet class="off-default off-open off-arrived off-closed off-busy off-all off-oldest off-filter off-filter-on off-filtered off-failed" level="busy" hide="needs" pick-data-goto="fleet" close-data-goto="fleet?state=closed" show-all-data-goto="fleet?state=busy"></mk-fleet>
+    <mk-fleet class="off-default off-open off-arrived off-closed off-busy off-oldest off-filter off-filter-on off-filtered off-hidden off-failed" level="busy" all pick-data-goto="fleet" close-data-goto="fleet?state=closed" more-data-goto="fleet?state=busy"></mk-fleet>
+    <mk-fleet class="off-default off-open off-arrived off-closed off-busy off-all off-oldest off-filter off-filter-on off-filtered off-hidden" level="failed" pick-data-goto="fleet" close-data-goto="fleet"></mk-fleet></main>
+  </div>
+  <mk-ft class="off-open off-arrived off-closed off-busy off-all off-oldest off-filter off-filter-on off-filtered off-hidden off-failed" level="quiet" fleet-data-goto="fleet?state=open"></mk-ft><mk-ft class="off-default off-arrived off-closed off-busy off-all off-oldest off-filter off-filter-on off-filtered off-hidden off-failed" level="quiet" fleet-on fleet-data-goto="fleet"></mk-ft>
+    <mk-ft class="off-default off-open off-closed off-busy off-all off-oldest off-filter off-filter-on off-filtered off-hidden off-failed" level="one" fleet-on fleet-data-goto="fleet?state=closed"></mk-ft><mk-ft class="off-default off-open off-arrived off-busy off-all off-oldest off-filter off-filter-on off-filtered off-hidden off-failed" level="one" fleet-data-goto="fleet?state=arrived"></mk-ft>
+    <mk-ft class="off-default off-open off-arrived off-closed off-failed" level="busy" fleet-on fleet-data-goto="fleet?state=closed"></mk-ft><mk-ft class="off-default off-open off-arrived off-closed off-busy off-all off-oldest off-filter off-filter-on off-filtered off-hidden" level="failed" fleet-on fleet-data-goto="fleet"></mk-ft>
+</div>
+</div>
+<script src="../parts/icons.js"></script>
+<script src="../parts/icons-more.js"></script>
+<script src="../parts/toolbar.js"></script>
+<script src="../parts/attention.js"></script>
+<script src="../parts/tree.js"></script>
+<script src="../parts/dock.js"></script>
+<script src="../parts/fleet-data.js"></script>
+<script src="../parts/shell.js"></script>
+<script src="../parts/fleet.js"></script>
+<script src="../parts/new-session.js"></script>
+<script src="../mockup.js"></script>
+</body>
+</html>

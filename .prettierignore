@@ -28,3 +28,8 @@ resources/your-move/gate-v1.md
 # Missions v4 compatibility fixtures (T705 S-1): files exactly as the v3 builders wrote them.
 # Their sha256 is pinned in tests/mission-v4-fixtures.test.ts, so prettier must never reflow them.
 tests/fixtures/missions-v4-compat
+
+# Approved tabs shell spec bundle (spec, review, ADR, mockup), landed verbatim: they keep their original bytes.
+docs/design/tabs-shell
+docs/specs/2026-12-02-tabs-shell
+docs/adr/0027-tab-layout-per-folder.md

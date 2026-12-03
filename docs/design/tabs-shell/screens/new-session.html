@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>screen: new-session</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../mockup.css">
+<style>
+  /* no token: positions, widths and row heights of this concept */
+  .ctr { position: absolute; z-index: 20; inset: 0; display: grid; place-items: center; pointer-events: none; }
+  .ctr > * { pointer-events: auto; }
+  [data-dsqa="new-session"]:not([data-state="default"]) .on-default, [data-dsqa="new-session"][data-state="default"] .off-default { display: none !important; }
+  [data-dsqa="new-session"]:not([data-state="codex"]) .on-codex, [data-dsqa="new-session"][data-state="codex"] .off-codex { display: none !important; }
+  [data-dsqa="new-session"]:not([data-state="advanced"]) .on-advanced, [data-dsqa="new-session"][data-state="advanced"] .off-advanced { display: none !important; }
+  [data-dsqa="new-session"]:not([data-state="advanced-codex"]) .on-advanced-codex, [data-dsqa="new-session"][data-state="advanced-codex"] .off-advanced-codex { display: none !important; }
+  [data-dsqa="new-session"]:not([data-state="one-client"]) .on-one-client, [data-dsqa="new-session"][data-state="one-client"] .off-one-client { display: none !important; }
+</style>
+</head>
+<body data-states="default codex advanced advanced-codex one-client">
+<div data-dsqa="new-session" data-state="default">
+<div class="app">
+  <div class="frame"><mk-side></mk-side>
+    <main class="main" data-dsqa-part="main"><div class="panes"><section class="pg w3" data-dsqa-part="tab-group"><mk-strip tabs="s1* s2 zsh" ></mk-strip><mk-claude></mk-claude></section><section class="pg w2" data-dsqa-part="tab-group"><mk-strip tabs="spec* web" ></mk-strip><mk-doc></mk-doc></section></div></main><div class="scrim" data-goto="shell"></div><div class="ctr">
+    <mk-new class="on-default" close-data-goto="shell" codex-data-goto="new-session?state=codex" advanced-data-goto="new-session?state=advanced"></mk-new>
+    <mk-new class="on-codex" client="codex" close-data-goto="shell" claude-code-data-goto="new-session" advanced-data-goto="new-session?state=advanced-codex"></mk-new>
+    <mk-new class="on-advanced" advanced close-data-goto="shell" codex-data-goto="new-session?state=advanced-codex" advanced-data-goto="new-session"></mk-new>
+    <mk-new class="on-advanced-codex" advanced client="codex" close-data-goto="shell" claude-code-data-goto="new-session?state=advanced" advanced-data-goto="new-session?state=codex"></mk-new>
+    <mk-new class="on-one-client" only close-data-goto="shell"></mk-new></div>
+  </div>
+  <mk-ft ></mk-ft>
+</div>
+</div>
+<script src="../parts/icons.js"></script>
+<script src="../parts/icons-more.js"></script>
+<script src="../parts/toolbar.js"></script>
+<script src="../parts/attention.js"></script>
+<script src="../parts/tree.js"></script>
+<script src="../parts/dock.js"></script>
+<script src="../parts/fleet-data.js"></script>
+<script src="../parts/shell.js"></script>
+<script src="../parts/fleet.js"></script>
+<script src="../parts/new-session.js"></script>
+<script src="../mockup.js"></script>
+</body>
+</html>
