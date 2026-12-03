@@ -70,6 +70,16 @@ watch(
 )
 
 const age = computed(() => formatClock(now.value - props.oldestAt))
+
+/**
+ * Enter and Space press the head; on the window they would also reach `sidebar.cursor.activate`
+ * and act on the tree's cursor. Only those two keys stop here, unmodified and left to the button
+ * itself; every other key and every chord still reaches the app.
+ */
+function onHeadKey(e: KeyboardEvent): void {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return
+  if (e.key === 'Enter' || e.key === ' ') e.stopPropagation()
+}
 </script>
 
 <template>
@@ -92,6 +102,7 @@ const age = computed(() => formatClock(now.value - props.oldestAt))
       :title="headTitle"
       :aria-label="headTitle ? `${label}, ${headTitle}` : undefined"
       @click="$emit('toggle')"
+      @keydown="onHeadKey"
     >
       <!-- One flex item, so the line centres in the head while its parts share a baseline. -->
       <span class="flex min-w-0 items-baseline" style="gap: 6px" :data-testid="lineTestid">
