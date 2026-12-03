@@ -522,4 +522,76 @@ describe('races', () => {
     expect(openIds(store)).toEqual(['judge-new', 'mission-old'])
     expect(await applySavedCutoff(store, prefs, CUT + 9_500)).toBe(0)
   })
+
+  /** A store whose write fails whenever it would close a card: the disk gives out mid-way. */
+  const failingClose = (store: YourMoveStore): YourMoveStore => ({
+    ...store,
+    state: () => store.state(),
+    onChange: (cb) => store.onChange(cb),
+    transact: (decide) =>
+      store.transact((s) => {
+        const out = decide(s)
+        if (out.next.cards.some((c) => c.closedBy === 'fresh-start')) {
+          throw new Error('disk full')
+        }
+        return out
+      })
+  })
+
+  it('switching on drops every cursor even when closing the old cards fails', async () => {
+    const prefsPath = path.join(dir, 'your-move-prefs.json')
+    const store = await openYourMoveStore(path.join(dir, 'your-move.json'))
+    await store.transact((s) => ({
+      next: {
+        ...s,
+        cards: [card('judge-old')],
+        cursors: { s1: { offset: 10, lastInspectedAt: T0 } }
+      },
+      result: null
+    }))
+    const deps = { prefsPath, store: failingClose(store), now: () => CUT, publish: () => undefined }
+    await expect(setPrefs(deps, { mode: 'live' })).rejects.toThrow('disk full')
+    // the cutoff is saved, so the next start closes the cards; the days spent Off are never read
+    expect((await readYourMovePrefs(prefsPath)).activeSince).toBe(CUT)
+    expect(store.state().cursors).toEqual({})
+    expect(await applySavedCutoff(store, await readYourMovePrefs(prefsPath), CUT + 1)).toBe(1)
+  })
+
+  it('Start fresh that cannot close the cards leaves the cutoff where it was', async () => {
+    const prefsPath = path.join(dir, 'your-move-prefs.json')
+    const store = await openYourMoveStore(path.join(dir, 'your-move.json'))
+    await writeYourMovePrefs(prefsPath, { mode: 'live', activeSince: T0 })
+    await seed(store, [card('judge-old', { openedAt: T0 + 1 })])
+    const published: (number | undefined)[] = []
+    await expect(
+      startFresh({
+        prefsPath,
+        store: failingClose(store),
+        now: () => CUT,
+        publish: (p) => published.push(p.activeSince)
+      })
+    ).rejects.toThrow('disk full')
+    // "Not saved" is what the pane says: nothing moved
+    expect((await readYourMovePrefs(prefsPath)).activeSince).toBe(T0)
+    expect(published.at(-1)).toBe(T0)
+    expect(openIds(store)).toEqual(['judge-old'])
+  })
+
+  it('Start fresh that cannot close the cards on an install with no cutoff leaves none', async () => {
+    const prefsPath = path.join(dir, 'your-move-prefs.json')
+    const store = await openYourMoveStore(path.join(dir, 'your-move.json'))
+    await writeYourMovePrefs(prefsPath, { mode: 'live' })
+    await seed(store, [card('judge-old')])
+    const published: (number | undefined)[] = []
+    await expect(
+      startFresh({
+        prefsPath,
+        store: failingClose(store),
+        now: () => CUT,
+        publish: (p) => published.push(p.activeSince)
+      })
+    ).rejects.toThrow('disk full')
+    expect((await readYourMovePrefs(prefsPath)).activeSince).toBeUndefined()
+    expect(published.at(-1)).toBeUndefined()
+  })
 })
