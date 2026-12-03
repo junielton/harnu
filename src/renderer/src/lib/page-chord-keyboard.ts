@@ -4,9 +4,10 @@ import { useKeyboardReturn } from '../composables/useKeyboardReturn'
  * Tabs shell S-11 delta 2, item 2: a shortcut pressed in a browser page runs in the app (main forwards the chord), but
  * the page keeps the keyboard: a field the command focuses draws its caret while every key still goes to the page. One
  * rule for every command, bound or rebound: when the focus moves to something that takes typing (the jump palette, the
- * command palette, a rename, a dialog's field) while the command runs or just after, the app takes the keyboard from
- * the page. Esc that closes what took it gives the keyboard back to the page, through the shared `useKeyboardReturn`.
- * A command that focuses nothing to type in (reload, zoom, back) leaves the page its keyboard.
+ * command palette, a rename) or into a layer (Settings, the Mission dropdown, any dialog or menu: delta 3, item 1)
+ * while the command runs or just after, the app takes the keyboard from the page. Esc that closes what took it gives
+ * the keyboard back to the page, through the shared `useKeyboardReturn`. A command that focuses nothing (reload, zoom,
+ * back) leaves the page its keyboard.
  */
 
 /** How long after the chord a field that takes the focus counts as what the chord opened (a dialog mounts late). */
@@ -40,6 +41,14 @@ export function takesTyping(el: unknown): el is HTMLElement {
 const LAYER =
   '[role="dialog"], [role="listbox"], [role="combobox"], [role="menu"], [data-keyboard-layer]'
 
+/** The outermost layer around `el` (a dialog, not the list inside it), or `null`. */
+function layerOf(el: Element): HTMLElement | null {
+  let found: HTMLElement | null = null
+  for (let n: Element | null = el; n; n = n.parentElement)
+    if (n instanceof HTMLElement && n.matches(LAYER)) found = n
+  return found
+}
+
 /** The watch of the last page chord; a new chord ends it. */
 let endWatch: (() => void) | null = null
 
@@ -63,7 +72,7 @@ export function runPageChord(paneId: string, run: () => void): void {
   }
 
   const claim = (field: HTMLElement): void => {
-    layer = field.closest<HTMLElement>(LAYER) ?? field
+    layer = layerOf(field) ?? field
     for (const t of timers) clearTimeout(t)
     document.removeEventListener('focusin', onFocusIn, true)
     keyboard.take(false, { paneId })
@@ -74,7 +83,8 @@ export function runPageChord(paneId: string, run: () => void): void {
   const look = (target: unknown): void => {
     if (layer || ended) return
     if (Date.now() - startedAt > CLAIM_MS) return end()
-    if (target !== before && takesTyping(target)) claim(target)
+    if (target === before || !(target instanceof HTMLElement)) return
+    if (takesTyping(target) || layerOf(target)) claim(target)
   }
 
   function onFocusIn(e: FocusEvent): void {
