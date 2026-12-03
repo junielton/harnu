@@ -12,6 +12,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-03
 
+### Added
+
+- **The Fleet opens by itself when a session stops.** When a session you cannot see starts to need you, fails or gets stuck, the Fleet panel opens above the footer within about two seconds, wherever you are in Harnu, even over Cleanup, the Scheduler or a browser page. It never moves your keyboard: typing in a terminal, an editor or a dialog carries on. Sessions already waiting when Harnu starts only colour the icon, a session that flickers opens it once, and once you close it, it stays closed until another session stops. Over a browser page, click the page to close the panel and keep typing in it.
+
 ### Changed
 
 - **A session opened to the side is a real session.** A session you open next to the one you are on (**Open in new tab**) now runs as that session itself, not as a separate copy: it can be parked and woken like any other, it comes back with its scrollback after a window reload, agents can message it, and selecting it in the sidebar moves the same running terminal into the main pane instead of starting it a second time. Closing its pane only stops showing it; the session keeps running and stays in the sidebar, where you close it as usual. When it ends, the pane shows `[session ended]` like the main pane instead of closing itself.
