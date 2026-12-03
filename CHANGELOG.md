@@ -43,6 +43,8 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Fixed
 
+- **A window too small for your tab groups scrolls with Harnu's own scrollbar.** It used the system bar, a light track in the dark themes; it is now the thin bar the rest of the app uses, shown when you point at the area, in every theme.
+- **Settings and messages no longer talk about helper panes.** The **Expand hides** hint says what it does now (expanding a group hides the sidebar, or leaves it where it is), a terminal that cannot start says "Terminal failed to start", and a tab whose session is gone offers **Close tab**.
 - **Floating panels: each tab group is its own island.** With Settings → Appearance → Floating panels on, every tab group now has its own border and rounded corners, with the same even gap between groups as around the rest of the window, instead of one box around all the groups with thin lines inside. The gap is the handle: hover it for the grip, drag it, or double-click to reset. With the setting off nothing changes.
 - **No tooltip during a drag.** A tooltip closes when you start dragging a tab, and none opens while you hold a mouse button or a drag runs.
 - **Browser pages stay still while anything moves.** A page shown as a still picture during a divider drag, a layout animation or a tab drag no longer comes back live while another of them is still running, and after a tab drop it comes back only at its new place.
