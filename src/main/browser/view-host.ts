@@ -1610,10 +1610,14 @@ export class BrowserViewHost implements BrowserReadHost {
     e.rectCss = rect
     e.visibleReported = visible
     if (!visible) {
-      // Hidden: a freeze no longer applies, and a painted view keeps its bounds (`placeView` hides it).
+      // Hidden: a freeze no longer applies, and a painted view keeps its bounds (`placeView` hides it). A picture the
+      // renderer already drew goes with it: nothing else would take it down once the freeze is forgotten here.
       if (!e.parked) {
+        const wasFrozen = e.frozen
         e.gen.bump()
         e.frozen = false
+        e.paintedWaiter?.()
+        if (wasFrozen) this.send('browser:unfreeze', { paneId: e.paneId })
       }
     }
     this.place(e)
