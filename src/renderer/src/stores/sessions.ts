@@ -6387,11 +6387,38 @@ export const useSessionsStore = defineStore('sessions', () => {
     // T92: PID session-registry overlay (`~/.claude/sessions/`). A cheap task-state
     // for EXTERNAL sessions Harnu never injected hooks into; applied BELOW hook
     // `taskState` by the fleet classifier. `taskState: null` clears the override.
+    // Main sends its boot seed before this page exists (and a reloaded page heard none of it), so after
+    // subscribing the store reads the current statuses once (stp-6 delta 1). A push seen before that read
+    // answers is kept by `updatedAt` (a clear, which has none, counts as newest): a pulled status no newer
+    // than it is skipped.
+    const registryPushedAt = new Map<string, number>()
+    let registryPulled = false
     cleanupFns.push(
       window.api.onSessionRegistry(({ sessionId, taskState, updatedAt }) => {
+        if (!registryPulled) {
+          const at = updatedAt ?? Number.POSITIVE_INFINITY
+          registryPushedAt.set(sessionId, Math.max(registryPushedAt.get(sessionId) ?? at, at))
+        }
         setRegistryState(sessionId, taskState, updatedAt)
       })
     )
+    if (typeof window.api.sessionRegistryList === 'function') {
+      void window.api
+        .sessionRegistryList()
+        .then((list) => {
+          for (const e of Array.isArray(list) ? list : []) {
+            const pushedAt = registryPushedAt.get(e.sessionId)
+            if (pushedAt !== undefined && pushedAt >= (e.updatedAt ?? Number.NEGATIVE_INFINITY))
+              continue
+            setRegistryState(e.sessionId, e.taskState, e.updatedAt)
+          }
+        })
+        .catch((err: unknown) => console.warn('[sessions] sessionRegistryList failed:', err))
+        .finally(() => {
+          registryPulled = true
+          registryPushedAt.clear()
+        })
+    }
 
     // Screen detection (A2): main streams a screen-derived dot for folder
     // terminals running a recognized agent (codex/aider/…). Same task-state, same
