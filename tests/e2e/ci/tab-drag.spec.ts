@@ -33,6 +33,8 @@ const CONSOLE = [1].map((n) => id(6, n))
 const ADMIN = [1, 2].map((n) => id(7, n))
 /** Delta 1's folder: a session the keyboard comes back to after its page is closed. */
 const SHOP = [1].map((n) => id(8, n))
+/** Delta 1 item 7's folder: a page the strip menu gives the keyboard back to. */
+const STORE = [1].map((n) => id(9, n))
 
 const PROBE = 'PASTE-PROBE-7f3a'
 
@@ -71,7 +73,8 @@ function seed(): void {
     'docs-site': DOCS,
     'web-console': CONSOLE,
     'admin-panel': ADMIN,
-    'web-shop': SHOP
+    'web-shop': SHOP,
+    'web-store': STORE
   }
   const projects = Object.entries(sessions).map(([name, ids]) => {
     const path = folder(name)
@@ -643,5 +646,47 @@ test.describe('tabs move by mouse (tabs shell S-11)', () => {
     xdo('type', '--delay', '30', 'after-page-key')
     xdo('key', 'Return')
     await expect.poll(() => typedLog(SHOP[0]!)).toContain('after-page-key')
+  })
+  // S-11 delta 1 item 7, with a real click and real keys: a strip menu opened while a page has the keyboard gives it
+  // back to that page when Esc or the menu's own button closes it. Chromium moves the keyboard to the app before the
+  // click is seen, so only the page's own focus and blur can say which page had it.
+  test('a strip menu gives the keyboard back to the page that had it', async () => {
+    test.setTimeout(120_000)
+    await openSession(STORE[0]!)
+    await openBrowser('web-store', '/keys')
+    const group = page
+      .locator(`[data-tab-layout][data-folder="${folder('web-store')}"] [data-group-id]`)
+      .first()
+    const realClick = async (x: number, y: number): Promise<void> => {
+      const [sx, sy] = await screenPoint(x, y)
+      xdo('mousemove', String(sx), String(sy))
+      xdo('click', '1')
+      await page.waitForTimeout(300)
+    }
+    const inPage = await bodyPoint(group, 0.5, 0.6)
+    await realClick(inPage.x, inPage.y)
+    xdo('type', '--delay', '30', 'k1')
+    await expect.poll(() => pageKeys.join('')).toContain('k1')
+
+    const trigger = group.locator('[data-strip-menu-trigger]').first()
+    const menu = page.locator('[data-strip-menu]')
+    const at = await centre(trigger)
+    // Esc closes the menu: the next letters reach the page.
+    await realClick(at.x, at.y)
+    await expect(menu).toHaveCount(1)
+    xdo('key', 'Escape')
+    await expect(menu).toHaveCount(0)
+    await page.waitForTimeout(300)
+    xdo('type', '--delay', '30', 'esc')
+    await expect.poll(() => pageKeys.join('')).toContain('esc')
+
+    // The menu's own button closes it: the same.
+    await realClick(at.x, at.y)
+    await expect(menu).toHaveCount(1)
+    await realClick(at.x, at.y)
+    await expect(menu).toHaveCount(0)
+    await page.waitForTimeout(300)
+    xdo('type', '--delay', '30', 'btn')
+    await expect.poll(() => pageKeys.join('')).toContain('btn')
   })
 })
