@@ -1291,7 +1291,7 @@ is recorded on the card as `dispatched-with: model·effort`.
 
 ## Missions
 
-A **mission** is the record of a body of work: what "done" means, the plan, who works on it and what the operator owes. It lives in the repo's main checkout (`.harnu/missions-v4/`, shared by every worktree), is read and written only through the verbs below (never edit its file) and shows in the **Mission dropdown**, which opens from the mission pill in the session's tab (or `view.missionProgress`). A **mission grant** (`plan_mission`) is unrelated.
+A **mission** is the record of a body of work: what "done" means, the plan, who works on it and what the operator owes. It lives in the repo's main checkout (`.harnu/missions-v4/`, shared by every worktree), is read and written only through the verbs below (never edit its file) and shows in the **Mission dropdown** (the pill in the session's tab, or `view.missionProgress`). A **mission grant** (`plan_mission`) is unrelated.
 
 **Create one without asking.** When the work in front of you will clearly take several steps (more than one pull request, three or more steps, an objective you would otherwise keep in a todo list), call `mission_create` before the first step, without asking and without waiting for a click. You lead it and it shows in the dropdown at once. A one-line question makes none. Look first: `mission_list({ folder })` gives one-line rows (`{ id, title, headline, leads }`); if one holds this work, ask to join with `mission_attach`, never open a second.
 
