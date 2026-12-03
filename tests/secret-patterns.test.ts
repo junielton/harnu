@@ -91,7 +91,12 @@ describe('ordinary text is left alone (AC-R4)', () => {
     ['the URL credentials placeholder', 'a `scheme://user:password@host` URL'],
     ['a token placeholder in a clone URL', 'clone with https://user:token@host/org/repo.git'],
     ['an angle-bracket placeholder', 'https://me:<your-password>@example.com'],
-    ['a masked password', 'https://me:***@example.com and https://me:xxx@example.com']
+    ['a masked password', 'https://me:***@example.com and https://me:xxx@example.com'],
+    // Delta 2, D-8: code that reads a secret is not one.
+    ['an environment accessor', 'const user_password: process.env.X'],
+    ['a dotted config path', 'admin_secret: config.secretValue'],
+    ['a request header path', 'const x_access_token = request.headers.authorization'],
+    ['a call', 'const session_secret = crypto.randomBytes(32)']
   ]
 
   it.each(negatives)('%s', (_label, text) => {
