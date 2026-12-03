@@ -309,6 +309,14 @@ const showActiveView = computed(
 const tabsForeground = computed(
   () => !!tabsFolder.value && !showActiveView.value && !showFolder.value
 )
+/** The window strip shows (no tab strip on screen, tabs shell S-10): kept in step with its `v-if` in the template. */
+const windowStrip = computed(
+  () => folderStrip.value || (!tabsForeground.value && (isMac || layout.sidebarCollapsed))
+)
+/** One of the covers over the tab groups is drawn: a full-area view, onboarding, the Folder View or the empty state. */
+const coverShown = computed(
+  () => showActiveView.value || showOnboarding.value || showFolder.value || showEmpty.value
+)
 /**
  * BUG-103 companion fix: since the groups do not unmount when a takeover/folder covers them, a focused xterm helper
  * textarea would otherwise keep DOM focus (and keep receiving keystrokes) after its layer goes invisible. The
@@ -1721,12 +1729,6 @@ onUnmounted(() => {
         <div class="h-full w-px bg-border-2 transition-colors group-hover:bg-accent-line" />
       </div>
       <main class="flex min-w-0 flex-1 flex-col" data-main>
-        <!-- No tab strip on screen: this strip keeps the window's duties (tabs shell S-10, AC-38), and above the
-             Folder View it carries the folder's + and dots menus (G-3). -->
-        <TabWindowStrip
-          v-if="folderStrip || (!tabsForeground && (isMac || layout.sidebarCollapsed))"
-          :folder="folderStrip ? (tabsFolder ?? undefined) : undefined"
-        />
         <div class="relative flex min-h-0 flex-1">
           <!--
             Main-content view. Wrapped in a sizing div (rather than each view
@@ -1774,17 +1776,30 @@ onUnmounted(() => {
                 :covered="!tabsForeground || !!sessions.shelvedRestoringLabel"
               />
             </div>
-            <div v-if="showActiveView" class="absolute inset-0 bg-bg">
-              <TakeoverHost />
-            </div>
-            <div v-else-if="showOnboarding" class="absolute inset-0 bg-bg">
-              <Onboarding />
-            </div>
-            <div v-else-if="showFolder" class="absolute inset-0 bg-bg">
-              <FolderView />
-            </div>
-            <div v-else-if="showEmpty" class="absolute inset-0 bg-bg">
-              <EmptyState />
+            <!--
+              The covers. With no tab strip on screen, the window strip on top keeps the window's duties (tabs shell
+              S-10, AC-38), and above the Folder View it carries the folder's + and dots menus (G-3). It lives here,
+              over the groups' host, never in its flow: the covered terminals keep their size when it comes and goes.
+            -->
+            <div v-if="windowStrip || coverShown" class="absolute inset-0 flex flex-col">
+              <TabWindowStrip
+                v-if="folderStrip || (!tabsForeground && (isMac || layout.sidebarCollapsed))"
+                :folder="folderStrip ? (tabsFolder ?? undefined) : undefined"
+              />
+              <div class="relative min-h-0 flex-1">
+                <div v-if="showActiveView" class="absolute inset-0 bg-bg">
+                  <TakeoverHost />
+                </div>
+                <div v-else-if="showOnboarding" class="absolute inset-0 bg-bg">
+                  <Onboarding />
+                </div>
+                <div v-else-if="showFolder" class="absolute inset-0 bg-bg">
+                  <FolderView />
+                </div>
+                <div v-else-if="showEmpty" class="absolute inset-0 bg-bg">
+                  <EmptyState />
+                </div>
+              </div>
             </div>
             <!-- U2.3b: a session of a shelved worktree was clicked; its folder is being restored.
                  Nothing starts in the missing folder, so the pane says what it waits for

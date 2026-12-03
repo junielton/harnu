@@ -8,7 +8,8 @@ import { readFileSync } from 'node:fs'
  * It lives in the cover layer instead, inside the session island (so the floating layout frames it too), over the
  * groups' host, which never changes size. jsdom has no layout, so this reads the order off the template.
  */
-const app = readFileSync('src/renderer/src/App.vue', 'utf8')
+const source = readFileSync('src/renderer/src/App.vue', 'utf8')
+const app = source.slice(source.indexOf('\n<template>'))
 const at = (needle: string): number => {
   const i = app.indexOf(needle)
   expect(i, needle).toBeGreaterThanOrEqual(0)

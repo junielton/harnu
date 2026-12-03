@@ -4267,7 +4267,9 @@ The Topbar is gone (spec "Where the Topbar goes", approved screen `shell` states
 - **Window strip** (`TabWindowStrip.vue`): when no strip is on screen (no folder, the Folder View, a full-area
   view, the first start), a 30px strip (`--sidebar`, 1px `--border` bottom) at the top of the main area keeps the
   window usable: the show-sidebar button while the sidebar is hidden, and on macOS the room and a drag area. On
-  macOS it always shows; elsewhere only while the sidebar is hidden.
+  macOS it always shows; elsewhere only while the sidebar is hidden. It belongs to the cover layer, inside the
+  session island and over the tab groups (which stay mounted under every cover), never in their flow: the covered
+  terminals keep their size when it comes and goes, and the floating layout frames it with the session island.
 - **Above the Folder View** (G-3: no action of the Topbar is lost) the window strip always shows, with no tabs: the
   show-sidebar button while the sidebar is hidden, then **`+`**, the drag area, and the **dots** at the end — the
   same `TabStripMenu` triggers, rows and keys as a tab strip, acting on the folder on screen. A row runs on that
