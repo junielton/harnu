@@ -2555,7 +2555,9 @@ the folder the sidebar is focused on (R-3).
     `--warning`, `tabular-nums`) when it is more than 1. One card draws no count.
   - **Right lane** (28px, right aligned, `tabular-nums`): the age on line 1, the count on line 2.
     The count, and the age on an ask row, sit in a 14px line box on the 12px ask's baseline, so the
-    11px figures never grow the line; an empty count keeps its width and takes no height.
+    11px figures never grow the line. The count always holds its figure and is only **hidden**
+    (`visibility: hidden`, `aria-hidden`) at one or none: never an empty box, which would take its
+    baseline from its bottom edge and grow the line by 2px when a count drops from 2 to 1.
     The age shows the **largest unit only** (`8d`, `3h`, `47m`; `0m` in the first minute) in 11px
     `--text-3`; the full clock (`8d 03h 00m`) is the tooltip. On hover and keyboard focus the age
     gives its box to a chevron (down when closed, up when open, cropped to its ink so it ends on
@@ -2597,20 +2599,38 @@ me`, `Sent: {text}`, or `Closed: {reason}`). The counts drop at once. It leaves 
   its y while it goes.
   When the last open card goes, the section stays while it still holds a card: the head reads `0`
   with no age, and the section leaves with the held card.
+- **What arrives while held.** While the pointer or the keyboard focus is in the panel, a card that
+  arrives for an **open** session is **not drawn**: the session's count and the head's `title`
+  count it at once, so nothing is hidden, and the card joins at the end of its session when the
+  pointer and the focus have both left, the same moment held cards go. Drawn at once it would push
+  every row below it, under the pointer. A card for a closed session joins at once (a closed
+  session draws no card row), and a new session joins at the end of the list at once (nothing is
+  below it). A session whose drawn cards were all dealt with while one waits stays, with its count;
+  after the answer the focus stays on its row, and closing and opening it draws the waiting card
+  (opening may move the rows below, as any opening does). A card main closes while its row is drawn
+  keeps its place, like an answered one, until both have left.
 - **Height.** While open, the body has one **fixed** height, `min(380px, 45vh)` (no longer a
   maximum), so the dock head never moves as cards come and go. The scroller keeps a stable
   scrollbar gutter and does its own anchoring (`overflow-anchor: none`).
 - **Paging.** Sessions render **50** at a time and an open session **25** cards at a time (BUG-271:
   a real queue held 1,594 cards); a closed row renders no hidden card. A quiet text button ends
-  each list (`--text-3`, 11.5px, hover `--text`): `Show 50 more sessions · 250 not shown`
+  each list (`--text-3`, 11.5px, hover `--text`, the row focus bar on keyboard focus):
+  `Show 50 more sessions · 250 not shown`
   (`yourMove.queue.moreSessions`, `data-testid="your-move-more"`) and, inside a session,
   `Show 25 more · 35 not shown` (`yourMove.queue.more`, `data-testid="your-move-more-cards"`).
-- **Keyboard.** The panel is **one tab stop** (a roving `tabindex` over the session and ask rows;
-  the card buttons are `tabindex="-1"`). Up, Down, Home and End move between rows; Enter or Right
+- **Keyboard.** The panel is **one tab stop** (a roving `tabindex` over the session rows, the ask
+  rows and the two `Show N more` buttons; the card buttons are `tabindex="-1"`). Each `Show N more`
+  is a stop after the rows it follows, so End reaches the panel's last one; Enter on it shows the
+  next page and puts the focus on its first new row. Up, Down, Home and End move between stops
+  (from a card's buttons, Up goes back to its row); Enter or Right
   opens; Right on an open row enters its buttons, where Right and Left move between buttons and
   Left on the first one goes back to the row; Left or Esc on an open row closes it, on an ask row
   goes to its session. After an answer or an exit, focus goes to the session's next card, then
   the next session (then the one before), then the dock head. Mouse focus never scrolls a row.
+  The keys the panel uses (the arrows, Home, End, Esc where it acts, and Enter and Space on its
+  buttons) **stop there**: they never also drive the sidebar tree's cursor or its Enter. A key
+  with Ctrl, Cmd, Alt or Shift, and any key the panel ignores (Esc on a closed session row
+  included), goes on to the app's shortcuts.
 - **Clocks.** One store clock (1 s) re-renders only the ages; a row age changes at most once a
   minute (BUG-261, BUG-271). Naming a session reads the id index, never a folder scan (BUG-261).
 - **No new tokens**: `--surface`, `--border`, `--text`…`--text-4`, `--warning`, `--green`,

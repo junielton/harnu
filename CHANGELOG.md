@@ -19,8 +19,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
   waited and how many cards the session has. The heading counts sessions, and its tooltip says how
   many cards. Click a row to open its oldest card; the session's other cards are rows under it and
   open in place. While the section is open its order holds, and a card you deal with stays where it
-  is, dimmed, until the pointer and the focus leave, so nothing jumps under your pointer. The
-  keyboard walks it as one stop with the arrow keys. Modes Off and Observe are unchanged.
+  is, dimmed, until the pointer and the focus leave, so nothing jumps under your pointer. A card that
+  arrives for a session you have open is counted at once and shows up when the pointer and the
+  focus leave. The keyboard walks it as one stop with the arrow keys, **Show … more** included, and
+  those keys no longer also move the sidebar's cursor. Modes Off and Observe are unchanged.
 
 ## 2026-11-25
 
