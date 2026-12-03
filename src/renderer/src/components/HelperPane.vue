@@ -225,7 +225,7 @@ function paneClaudeSessionId(pane: AnyHelperPane): string | undefined {
  *
  * The JSON round-trip is not defensive tidiness: `ptyCreate` crosses Electron's
  * structured-clone IPC, which cannot clone a Proxy ("An object could not be
- * cloned"), and the failure surfaces as "Helper failed to start" with a blank
+ * cloned"), and the failure surfaces as "Terminal failed to start" with a blank
  * pane. Every other pane type is unaffected: this returns `undefined` for them,
  * and main composes no orientation without it.
  */

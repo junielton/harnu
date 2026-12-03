@@ -176,7 +176,7 @@
     "terminal": "Terminal"
   },
   "helperStack": {
-    "paneLabel": "Helper pane"
+    "paneLabel": "Terminal"
   },
   "agentTerminal": {
     "connectedTo": "Connected to {session}",
@@ -195,14 +195,14 @@
     "goToSession": "Go to session"
   },
   "helperPane": {
-    "close": "Close helper",
+    "close": "Close the comment box",
     "expand": "Expand to window",
     "exitExpand": "Exit expanded view",
-    "spawnFailed": "Helper failed to start",
+    "spawnFailed": "Terminal failed to start",
     "processExited": "Process exited",
     "staleSession": {
-      "title": "Helper session no longer exists",
-      "remove": "Remove helper"
+      "title": "The session in this tab no longer exists",
+      "remove": "Close tab"
     },
     "agentAlert": {
       "title": "{n} new panes",
@@ -1491,7 +1491,7 @@
       },
       "expandHides": {
         "label": "Expand hides",
-        "hint": "What gets out of the way when a helper pane is expanded to the window. Everything also hides the sidebar; Session only hides just the session.",
+        "hint": "What gets out of the way when you expand a group to the window. Everything also hides the sidebar; Session only leaves the sidebar where it is.",
         "everything": "Everything",
         "sessionOnly": "Session only"
       }
