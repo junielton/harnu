@@ -569,3 +569,33 @@ test('arrival waits', async () => {
   await expect(gift.locator('[data-ym-card]')).toHaveCount(2)
   await expect(gift.locator('[data-ym-card]').last()).toContainText('store credit')
 })
+
+test('dock head keys', async () => {
+  // The tree's keyboard cursor sits on a folder (delta 2, finding F): Enter on the dock head used
+  // to fold or unfold that folder as well as the panel.
+  await leavePanel()
+  await page.locator('body').focus()
+  await page.keyboard.press('ArrowDown')
+  await expect.poll(async () => (await sidebarState()).cursor).not.toBe('null')
+  const sidebar = await sidebarState()
+
+  const head = page.locator(HEAD)
+  await head.focus()
+  const was = await head.getAttribute('aria-expanded')
+  const flip = (v: string | null): string => (v === 'true' ? 'false' : 'true')
+  // Enter and Space press the head: the panel folds or opens, and nothing else moves.
+  await page.keyboard.press('Enter')
+  await expect(head).toHaveAttribute('aria-expanded', flip(was))
+  expect(await sidebarState()).toEqual(sidebar)
+  await page.keyboard.press('Space')
+  await expect(head).toHaveAttribute('aria-expanded', was ?? 'false')
+  expect(await sidebarState()).toEqual(sidebar)
+
+  // A chord still reaches the app from the head: Ctrl+Shift+F opens the jump palette.
+  await head.focus()
+  await page.keyboard.press('Control+Shift+F')
+  const jump = page.locator('[role="dialog"]').filter({ has: page.locator('input') })
+  await expect(jump).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(jump).toHaveCount(0)
+})
