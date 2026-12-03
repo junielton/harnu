@@ -126,3 +126,35 @@ describe('the window losing the focus during a drag', () => {
     }
   })
 })
+
+/*
+ * Tabs shell S-11 (AC-42): F6 into a page's group hands the page the keyboard (`focusPage`), only while the page is
+ * shown; and a real mouse-down in a page tells the renderer, so the page's group becomes the active one.
+ */
+describe('the keyboard and the pages', () => {
+  it('focuses a shown page, never a hidden one', () => {
+    const host = rig()
+    const wc = views.at(-1)!.webContents as unknown as { focus: ReturnType<typeof vi.fn> }
+    wc.focus.mockClear()
+    expect(host.focusPage('bp-1')).toBe(true)
+    expect(wc.focus).toHaveBeenCalledTimes(1)
+    host.applyBounds('bp-1', PAGE, false)
+    expect(host.focusPage('bp-1')).toBe(false)
+    expect(host.focusPage('bp-404')).toBe(false)
+    expect(wc.focus).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports a real mouse-down in a page, and nothing else', () => {
+    rig()
+    const wc = views.at(-1)!.webContents as unknown as {
+      emit: (ev: string, ...a: unknown[]) => void
+    }
+    const downs = (): unknown[] =>
+      sent.filter((m) => m.channel === 'browser:pagePointerDown').map((m) => m.payload)
+    wc.emit('before-mouse-event', {}, { type: 'mouseMove', x: 1, y: 1 })
+    wc.emit('before-mouse-event', {}, { type: 'mouseUp', x: 1, y: 1 })
+    expect(downs()).toEqual([])
+    wc.emit('before-mouse-event', {}, { type: 'mouseDown', x: 1, y: 1, button: 'left' })
+    expect(downs()).toEqual([{ paneId: 'bp-1' }])
+  })
+})
