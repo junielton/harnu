@@ -9,7 +9,10 @@
  * - a session first seen at its Stop has its recent tail judged (recall over noise);
  * - mid-turn inspection moves only `shadowOffset`, so a later Stop judges the same text;
  * - a judged Stop (or manual) turn the operator typed in supersedes the session's older judge
- *   cards; a turn made only of agent work closes nothing (BUG-308).
+ *   cards; a turn made only of agent work closes nothing (BUG-308);
+ * - with a cutoff (`activeSince`, T848) no entry timestamped before it reaches the judge, the
+ *   first-sight tail included; an entry with no readable timestamp is kept. A run that started
+ *   before the cutoff moved files nothing: only its cursor advances.
  *
  * The transcript text never leaves this module except to the judge calls: the inspection log
  * rows carry counts and outcomes only.
@@ -27,7 +30,7 @@ import {
   type YourMoveState
 } from './core'
 import type { JudgeRunner } from './judge'
-import { lastReplyIn } from './operator'
+import { entryTime, lastReplyIn } from './operator'
 import { judgeSegment } from './pipeline'
 import {
   buildSegment,
@@ -64,6 +67,8 @@ export interface InspectorDeps {
   isFolderOff(folder: string): boolean
   mode(): YourMoveMode
   midTurnLive(): boolean
+  /** The cutoff (epoch ms): entries before it are never judged. Undefined means none. */
+  activeSince?(): number | undefined
   classify(lines: readonly unknown[]): 'interactive' | 'programmatic' | null
   /**
    * Does the transcript hold an operator entry? A session the operator never typed in is never
@@ -145,6 +150,7 @@ export function createInspector(deps: InspectorDeps): {
   }
 
   async function inspect(req: InspectRequest): Promise<InspectOutcome> {
+    const startedAt = deps.now()
     const mode = deps.mode()
     if (
       mode === 'off' ||
@@ -229,7 +235,11 @@ export function createInspector(deps: InspectorDeps): {
       return 'first-sight'
     }
 
-    let entries = buildSegment(res.lines)
+    // Nothing written before the cutoff is judged (T848). An entry that says no time is kept.
+    const cutoff = deps.activeSince?.()
+    const lines = cutoff === undefined ? res.lines : res.lines.filter((l) => entryTime(l) >= cutoff)
+
+    let entries = buildSegment(lines)
     const hook = req.lastAssistantMessage?.trim()
     if (hook && !entries.some((e) => e.tag === 'ASSISTANT' && e.text.includes(hook))) {
       entries = [...entries, { tag: 'ASSISTANT', text: hook }]
@@ -284,7 +294,15 @@ export function createInspector(deps: InspectorDeps): {
     // One write: every part's verdict, then the cursor. Folded again on the state as it is
     // now, so a card the operator closed while the judge ran stays closed.
     const now = deps.now()
+    let stale = false
     const ok = await sync((s) => {
+      // The cutoff moved while the judge ran (Start fresh, or Your move switched on): what this
+      // run read is from before it, so it files and closes nothing. Its cursor still advances.
+      const moved = deps.activeSince?.()
+      stale = moved !== undefined && startedAt <= moved
+      if (stale) {
+        return { next: moveCursor(s, res.nextOffset, now), result: undefined }
+      }
       let next = s
       for (const f of folds) {
         next = applyVerdict(next, {
@@ -305,7 +323,7 @@ export function createInspector(deps: InspectorDeps): {
         // so (a first sight reads old turns; mid-turn cards are filed inside a turn), only the
         // cards older than the operator's last words close, and none when that time is unknown.
         const before =
-          from === null || deps.midTurnLive() ? (lastReplyIn(res.lines) ?? -Infinity) : undefined
+          from === null || deps.midTurnLive() ? (lastReplyIn(lines) ?? -Infinity) : undefined
         next = supersedeJudgeCards(next, req.sessionId, own, now, before)
       }
       return {
@@ -316,7 +334,8 @@ export function createInspector(deps: InspectorDeps): {
     if (!ok) return 'failed'
     log(req, 'judged', {
       parts: parts.length,
-      filed,
+      filed: stale ? 0 : filed,
+      ...(stale ? { reason: 'cutoff-moved' } : {}),
       costUsd: cost,
       detectorFailures,
       enrichFallbacks: fallbacks
