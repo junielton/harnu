@@ -2784,7 +2784,7 @@ peek are different things and keep their own names.
 
 ### Session name
 
-Every surface that names a session — sidebar row, top bar, Needs attention row, triage
+Every surface that names a session — sidebar row, session tab, Needs attention row, triage
 and `RETURN HERE` rows, Approval Inbox, jump palette, `⌘K` palette, footer,
 folder view, cloud panel, mission dropdown, notifications — resolves it
 through **one** function, `sessionTitle()` (`lib/session-label.ts`, BUG-78), so
@@ -2804,13 +2804,13 @@ Nothing left → empty, and each surface appends **its own** fallback:
 
 | Surface                                                | Fallback                       |
 | ------------------------------------------------------ | ------------------------------ |
-| Sidebar row, Needs attention row                       | `session.unnamed` ("Untitled") |
+| Sidebar row, session tab, Needs attention row          | `session.unnamed` ("Untitled") |
 | Triage queue, `RETURN HERE` row, footer                | `session.newPlaceholder`       |
 | Jump palette, `⌘K` palette, folder view, OS/toast body | the session id                 |
-| Top bar, Approval Inbox, cloud panel, recents          | none (empty)                   |
+| Approval Inbox, cloud panel, recents                   | none (empty)                   |
 | Spoken notification                                    | none — **never** the id        |
 
-The top bar's and sidebar's **folder-terminal** label ("Terminal") is decided
+The session tab's and sidebar's **folder-terminal** label ("Terminal") is decided
 before the session name — a terminal is not a Claude session. The sidebar
 filter matches a session by this name too, so every label you see is
 searchable.
@@ -4338,6 +4338,16 @@ and unsaved edits come along.
   they leave it; the operator's click in a page makes its group the active one. An agent's click in a page never
   does (it arrives as the same mouse event, so it is told apart by the agent input run it belongs to): the keyboard
   stays where the operator is typing.
+- **A page that goes:** when the page that holds the keyboard is closed (its `x`, a key, middle click, its menu,
+  `Ctrl+W` inside the page) or hidden (another tab in front, another folder), the keyboard goes to what the layout
+  now shows in front, a session's terminal, a file or another page, and to the app's window when nothing is shown.
+  A page that did not hold the keyboard takes nothing from anyone when it goes, so an agent closing its own page
+  moves no focus.
+- **Menus give the keyboard back:** Esc on a strip menu, on a tab or sidebar session menu, or on the Mission dropdown
+  (and a strip menu's own button) gives the keyboard back to what had it when it opened: an element of the app, a
+  terminal, or the page a click or a forwarded key took it from (`composables/useKeyboardReturn.ts`; main knows which
+  page had it from the page's own focus and blur, never from the click). A right click on a tab or a session row does
+  not take the focus first. Choosing an entry goes where the entry says.
 - **Scroll:** a pane or view keeps its scroll (the board's sideways scroll, Review's list) across a split, a move,
   a resize and a maximize (`lib/keep-scroll.ts`); a terminal keeps its own scrollback.
 
