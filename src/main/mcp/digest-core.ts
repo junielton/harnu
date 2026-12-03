@@ -385,6 +385,7 @@ function sanitizeHotInput(input: HotProposalInput): HotProposalInput {
   return {
     ...input,
     title: sanitizeQuoted(input.title),
+    ...(input.branch !== undefined ? { branch: sanitizeQuoted(input.branch) } : {}),
     commits: sanitizeCommits(input.commits),
     ...(input.lastPrompt !== undefined ? { lastPrompt: sanitizeQuoted(input.lastPrompt) } : {}),
     ...(input.openQuestions !== undefined
@@ -403,8 +404,12 @@ export function mergeHotPlan(args: {
   next: HotProposalInput
   nextKey: string
 }): { hot: string; kept: boolean } {
-  const { current, currentKey, nextKey } = args
+  const { current } = args
   const next = sanitizeHotInput(args.next)
+  // The keys are printed (a Parallel line) and stamped, so they are compared sanitized: the same
+  // branch always gives the same key, a secret in it never reaches the file (delta 1, D-5).
+  const currentKey = args.currentKey === null ? null : sanitizeQuoted(args.currentKey)
+  const nextKey = sanitizeQuoted(args.nextKey)
   if (current === null || currentKey === null) return { hot: hotSnapshot(next), kept: false }
   const key = nextKey.replace(/`/g, "'")
 
@@ -644,6 +649,7 @@ function sanitizeRenderInput(input: DigestRenderInput): DigestRenderInput {
   return {
     ...input,
     title: sanitizeQuoted(input.title),
+    branch: sanitizeOptional(input.branch),
     awaySummary: sanitizeOptional(input.awaySummary),
     taskSummary: sanitizeOptional(input.taskSummary),
     lastPrompt: sanitizeOptional(input.lastPrompt),

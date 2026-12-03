@@ -396,10 +396,12 @@ export function createDigestEngine(
       nextKey: hotBranch ?? session.folder
     })
     // The write path stamps the file with a branch, so the stamp names the snapshot the body is.
+    // Sanitized like the key mergeHotPlan compares, so the next digest reads the same key back.
+    const stampBranch = merged.kept ? (currentKey ?? undefined) : hotBranch
     await deps.writeHot(
       session.folder,
       id,
-      merged.kept ? (currentKey ?? undefined) : hotBranch,
+      stampBranch === undefined ? undefined : sanitizeQuoted(stampBranch),
       title,
       merged.hot
     )
