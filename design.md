@@ -2593,6 +2593,8 @@ the folder the sidebar is focused on (R-3).
 me`, `Sent: {text}`, or `Closed: {reason}`). The counts drop at once. It leaves **200ms after both
   the pointer and the keyboard focus are out** of the panel, and the first row still on screen keeps
   its y while it goes.
+  When the last open card goes, the section stays while it still holds a card: the head reads `0`
+  with no age, and the section leaves with the held card.
 - **Height.** While open, the body has one **fixed** height, `min(380px, 45vh)` (no longer a
   maximum), so the dock head never moves as cards come and go. The scroller keeps a stable
   scrollbar gutter and does its own anchoring (`overflow-anchor: none`).
