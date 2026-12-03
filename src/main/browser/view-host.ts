@@ -157,6 +157,8 @@ function isFocused(wc: WebContents): boolean {
 
 /** Give the renderer this long to paint the frozen image before the view is hidden anyway. */
 const FREEZE_PAINT_TIMEOUT_MS = 150
+/** How long after a page lost the keyboard an app mouse-down still counts as the click that took it from the page. */
+const CLICK_TOOK_KEYBOARD_MS = 500
 /** How long after an agent input run a mouse-down in its page is still taken for the agent's (CDP events trail). */
 const AGENT_CLICK_TAIL_MS = 250
 /** Tabs shell S-11: how long a page waits for its new place after a tab drop before it comes back live anyway. */
@@ -353,6 +355,12 @@ export class BrowserViewHost implements BrowserReadHost {
   private readonly entries = new Map<string, ViewEntry>()
   /** The page that held the keyboard when the mouse last went down in the app (S-10 delta 1), or `null`. */
   private keyboardAtMouseDown: { paneId: string; tabId: string } | null = null
+  /**
+   * The page that has, or last had, the keyboard, from its own focus and blur (S-11 delta 1, item 7): `lostAt` is when
+   * it lost it, `null` while it holds it. Read at an app mouse-down, where `isFocused()` already says no: Chromium
+   * moved the keyboard to the app before the click event runs.
+   */
+  private keyboardHolder: { tabId: string; lostAt: number | null } | null = null
   /** webContents id → tab id. */
   private readonly byWebContentsId = new Map<number, string>()
   /** Per pane: the one network capture all its tabs share (a tab's `readers.capture` is this). */
@@ -1826,11 +1834,13 @@ export class BrowserViewHost implements BrowserReadHost {
     return true
   }
 
-  private focusedPage(): { paneId: string; tabId: string } | null {
-    for (const e of this.entries.values()) {
-      if (!e.wc.isDestroyed() && isFocused(e.wc)) return { paneId: e.paneId, tabId: e.tabId }
-    }
-    return null
+  private pageThatHadKeyboard(): { paneId: string; tabId: string } | null {
+    const h = this.keyboardHolder
+    // A tab that moved to another pane since keeps its page: name the pane it is in now.
+    const e = h ? this.entries.get(h.tabId) : undefined
+    if (!h || !e) return null
+    if (h.lostAt !== null && this.deps.now() - h.lostAt > CLICK_TOOK_KEYBOARD_MS) return null
+    return { paneId: e.paneId, tabId: h.tabId }
   }
 
   /** The renderer needs the keyboard (focus the address field): move the OS focus to the app's webContents. */
@@ -2392,8 +2402,9 @@ export class BrowserViewHost implements BrowserReadHost {
     // A click on a frozen page's picture asks for that page's keyboard once it thaws (tabs shell S-4).
     win.webContents?.on?.('before-mouse-event', (_event, mouse) => {
       if (mouse.type !== 'mouseDown') return
-      // Before the app takes the keyboard from the click: a menu it opens gives it back to this page (S-10).
-      this.keyboardAtMouseDown = this.focusedPage()
+      // The page the click took the keyboard from: a menu it opens gives it back to that page (S-10). The page's own
+      // blur came first, so it is the page that still holds the keyboard or lost it a moment ago.
+      this.keyboardAtMouseDown = this.pageThatHadKeyboard()
       if (mouse.button === 'left') this.onAppMouseDown(mouse.x, mouse.y)
     })
     // While a clicked page waits for its thaw, the keys typed belong to it: the app gets none.
@@ -2768,7 +2779,14 @@ export class BrowserViewHost implements BrowserReadHost {
       this.send('browser:chord', { paneId: e.paneId, chord: decision.chord })
     })
     // Focus in the page makes this pane the operator's last used one (the `+` menu's Browser adds its tab there).
-    wc.on('focus', () => this.markFocused(e.paneId))
+    wc.on('focus', () => {
+      this.markFocused(e.paneId)
+      this.keyboardHolder = { tabId: e.tabId, lostAt: null }
+    })
+    wc.on('blur', () => {
+      const h = this.keyboardHolder
+      if (h && h.tabId === e.tabId && h.lostAt === null) h.lostAt = this.deps.now()
+    })
     wc.on('before-mouse-event', (_event, mouse) => {
       if (mouse.type !== 'mouseDown') return
       this.noteGesture(e)
