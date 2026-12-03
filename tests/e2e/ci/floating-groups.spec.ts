@@ -422,4 +422,56 @@ test.describe('floating tab groups (tabs shell S-12)', () => {
     await page.waitForTimeout(300)
     expect((await layoutNow()).root).toEqual(before)
   })
+
+  test('a window too small for the groups scrolls with the app scrollbar', async () => {
+    // S-12 delta 1: the layout area used the system scrollbar, a light track in the dark themes. It takes the app's
+    // own look in every theme, with the setting on and off: thin, nothing drawn at rest, a --border-2 thumb on hover.
+    const layoutArea = page.locator('[data-tab-layout]')
+    await app.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()[0]?.setContentSize(800, 600)
+    })
+    await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(800)
+    await page.waitForTimeout(300)
+    // `transparent` as the browser writes a computed colour.
+    const transparent = 'rgba(0, 0, 0, 0)'
+    for (const theme of ['default-dark', 'github-light']) {
+      await call('theme', 'set', theme)
+      for (const floating of [true, false]) {
+        await call('settings', 'setFloatingPanels', floating)
+        await page.waitForTimeout(300)
+        const scroll = await layoutArea.evaluate((el) => ({
+          scrolls: el.scrollWidth > el.clientWidth
+        }))
+        expect(scroll.scrolls, `${theme}, floating ${floating}: the layout scrolls`).toBe(true)
+
+        // The pointer leaves the layout area (to the footer); hover settles a frame later, so poll.
+        await page.mouse.move(2, 590)
+        expect(
+          await layoutArea.evaluate((el) => getComputedStyle(el).scrollbarWidth),
+          `${theme}, floating ${floating}: a thin scrollbar`
+        ).toBe('thin')
+        await expect
+          .poll(() => layoutArea.evaluate((el) => getComputedStyle(el).scrollbarColor), {
+            message: `${theme}, floating ${floating}: nothing drawn at rest`
+          })
+          .toBe(`${transparent} ${transparent}`)
+
+        const area = await box(layoutArea)
+        await page.mouse.move(area.x + area.width / 2, area.y + area.height / 2)
+        const thumb = await colourOf('--color-border-2')
+        await expect
+          .poll(() => layoutArea.evaluate((el) => getComputedStyle(el).scrollbarColor), {
+            message: `${theme}, floating ${floating}: the thumb shows on hover`
+          })
+          .toBe(`${thumb} ${transparent}`)
+        await capture(`delta1-scrollbar-${theme}-${floating ? 'floating' : 'flat'}-800`)
+      }
+    }
+    await call('theme', 'set', 'default-dark')
+    await call('settings', 'setFloatingPanels', true)
+    await app.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()[0]?.setContentSize(1280, 800)
+    })
+    await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(1280)
+  })
 })
