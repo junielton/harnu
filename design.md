@@ -4264,8 +4264,9 @@ The Topbar is gone (spec "Where the Topbar goes", approved screen `shell` states
   below) and that room drag the window (`.app-drag`, `-webkit-app-region: drag`); the strip's controls never do.
   The filler keeps at least **24px**, so a strip full of tabs still drags. A covered strip (under a maximized
   group or a full-area view) drags nothing, so the strip drawn over it keeps its clicks. An expand to window that
-  hides the sidebar keeps the 78px room on its strip (with no show-sidebar button: Esc or the expand button leaves
-  it). Linux and Windows keep the system title bar: no room, no drag area (`lib/tab-groups.ts` `stripChrome`). The sidebar toolbar starts with the
+  hides the sidebar keeps the 78px room on its strip, with no show-sidebar button (Esc outside a terminal, or the
+  maximize shortcut, leaves it). Linux and Windows keep the system title bar: no room, no drag area
+  (`lib/tab-groups.ts` `stripChrome`). The sidebar toolbar starts with the
   **hide-sidebar** button (26px, `panel-left-close` 14px, `--text-4`, hover `--surface`).
 - **Window strip** (`TabWindowStrip.vue`): when no strip is on screen (no folder, the Folder View, a full-area
   view, the first start), a 30px strip (`--sidebar`, 1px `--border` bottom) at the top of the main area keeps the
