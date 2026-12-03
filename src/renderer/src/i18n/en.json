@@ -218,6 +218,27 @@
       "body": "{folder} — opened by the agent"
     }
   },
+  "codeEditor": {
+    "search": {
+      "find": "Find",
+      "replace": "Replace",
+      "next": "Next",
+      "previous": "Previous",
+      "all": "All",
+      "matchCase": "Match case",
+      "byWord": "Whole word",
+      "regexp": "Regex",
+      "replaceOne": "Replace",
+      "replaceAll": "Replace all",
+      "close": "Close",
+      "currentMatch": "Current match",
+      "onLine": "On line",
+      "replacedMatchOnLine": "Replaced match on line $",
+      "replacedMatches": "Replaced $ matches",
+      "goToLine": "Go to line",
+      "go": "Go"
+    }
+  },
   "markdownPane": {
     "label": "Markdown pane",
     "reload": "Reload file",

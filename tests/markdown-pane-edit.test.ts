@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import { nextTick } from 'vue'
+import { EditorView } from '@codemirror/view'
 import MarkdownPane, {
   __resetMarkdownDraftCacheForTests
 } from '../src/renderer/src/components/MarkdownPane.vue'
@@ -14,6 +15,15 @@ import {
   closeRegion,
   resetFocusRegionsForTests
 } from '../src/renderer/src/composables/useTerminalFocus'
+
+// jsdom has no layout engine: CodeMirror's measure pass reads Range rects, so give it empty ones.
+Range.prototype.getClientRects = (): DOMRectList =>
+  ({
+    length: 0,
+    item: () => null,
+    [Symbol.iterator]: [][Symbol.iterator]
+  }) as unknown as DOMRectList
+Range.prototype.getBoundingClientRect = (): DOMRect => new DOMRect()
 
 /**
  * Edit-mode contract for the T74 markdown pane (phase 2): the pane toggles
@@ -68,6 +78,24 @@ function mountPane() {
   })
 }
 
+/** The CodeMirror view mounted in the pane's edit mode (replaces the old `<textarea>`). */
+function cmView(w: { get: (sel: string) => { element: Element } }): EditorView {
+  const view = EditorView.findFromDOM(w.get('.cm-editor').element as HTMLElement)
+  if (!view) throw new Error('no CodeMirror view in the pane')
+  return view
+}
+/** Replace the whole buffer the way a keystroke would: one user transaction. */
+function setDoc(w: Parameters<typeof cmView>[0], text: string): void {
+  const view = cmView(w)
+  view.dispatch({
+    changes: { from: 0, to: view.state.doc.length, insert: text },
+    userEvent: 'input.type'
+  })
+}
+function docText(w: Parameters<typeof cmView>[0]): string {
+  return cmView(w).state.doc.toString()
+}
+
 async function settle(): Promise<void> {
   for (let i = 0; i < 4; i++) {
     await flushPromises()
@@ -76,20 +104,35 @@ async function settle(): Promise<void> {
 }
 
 describe('MarkdownPane — view/edit toggle', () => {
-  it('opens an existing file in VIEW mode (prose, no textarea)', async () => {
+  it('opens an existing file in VIEW mode (prose, no editor)', async () => {
     const w = mountPane()
     await settle()
-    expect(w.find('textarea').exists()).toBe(false)
+    expect(w.find('.cm-editor').exists()).toBe(false)
     expect(w.find('.md-prose').exists()).toBe(true)
   })
 
-  it('toggling to edit shows the textarea seeded with the file content', async () => {
+  it('toggling to edit shows the editor seeded with the file content', async () => {
     const w = mountPane()
     await settle()
     await w.get('button[aria-label="Edit"]').trigger('click')
-    const ta = w.find('textarea')
-    expect(ta.exists()).toBe(true)
-    expect((ta.element as HTMLTextAreaElement).value).toBe('hello')
+    expect(w.find('.cm-editor').exists()).toBe(true)
+    expect(docText(w)).toBe('hello')
+  })
+
+  it('edit mode mounts the code editor', async () => {
+    // AC-1 (code-editor S-1): every text file, not only `.md`, edits in CodeMirror 6 — no textarea.
+    for (const filePath of ['/wt/doc.md', '/wt/main.ts', '/wt/notes.txt', '/wt/Makefile']) {
+      __resetMarkdownDraftCacheForTests()
+      const w = mount(MarkdownPane, {
+        props: { pane: { ...PANE, filePath }, worktreePath: '/wt' },
+        global: { plugins: [i18n] }
+      })
+      await settle()
+      await w.get('button[aria-label="Edit"]').trigger('click')
+      expect(w.find('.cm-editor').exists(), filePath).toBe(true)
+      expect(w.find('textarea').exists(), filePath).toBe(false)
+      w.unmount()
+    }
   })
 
   it('puts the caret at the end of the file when entering edit mode', async () => {
@@ -99,14 +142,11 @@ describe('MarkdownPane — view/edit toggle', () => {
       global: { plugins: [i18n] }
     })
     await settle()
-    // jsdom already parks the caret at the end after a value set, so assert the explicit call.
-    const spy = vi.spyOn(HTMLTextAreaElement.prototype, 'setSelectionRange')
     await w.get('button[aria-label="Edit"]').trigger('click')
     await settle()
-    const ta = w.get('textarea').element as HTMLTextAreaElement
-    expect(document.activeElement).toBe(ta)
-    expect(spy).toHaveBeenCalledWith('hello'.length, 'hello'.length)
-    spy.mockRestore()
+    const view = cmView(w)
+    expect(view.hasFocus).toBe(true)
+    expect(view.state.selection.main.head).toBe('hello'.length)
     w.unmount()
   })
 
@@ -117,7 +157,7 @@ describe('MarkdownPane — view/edit toggle', () => {
     // Clean: no dirty dot, Save disabled.
     expect(w.get('button[aria-label="Save (⌘S)"]').attributes('disabled')).toBeDefined()
 
-    await w.get('textarea').setValue('hello world')
+    setDoc(w, 'hello world')
     await nextTick()
     // Dirty: Save enabled.
     expect(w.get('button[aria-label="Save (⌘S)"]').attributes('disabled')).toBeUndefined()
@@ -127,7 +167,7 @@ describe('MarkdownPane — view/edit toggle', () => {
     const w = mountPane()
     await settle()
     await w.get('button[aria-label="Edit"]').trigger('click')
-    await w.get('textarea').setValue('edited body')
+    setDoc(w, 'edited body')
     await nextTick()
 
     await w.get('button[aria-label="Save (⌘S)"]').trigger('click')
@@ -142,7 +182,25 @@ describe('MarkdownPane — view/edit toggle', () => {
     markdownRead.mockImplementation(async (p: string) => ({ ok: true, path: p, content: '' }))
     const w = mountPane()
     await settle()
-    expect(w.find('textarea').exists()).toBe(true)
+    expect(w.find('.cm-editor').exists()).toBe(true)
+  })
+
+  it('Ctrl+S inside the editor saves through the pane (the editor does not swallow it)', async () => {
+    const w = mountPane()
+    await settle()
+    await w.get('button[aria-label="Edit"]').trigger('click')
+    setDoc(w, 'edited via ctrl+s')
+    await nextTick()
+    const ev = new KeyboardEvent('keydown', {
+      key: 's',
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true
+    })
+    cmView(w).contentDOM.dispatchEvent(ev)
+    await flushPromises()
+    expect(ev.defaultPrevented).toBe(true)
+    expect(markdownWrite).toHaveBeenCalledWith('/wt/doc.md', 'edited via ctrl+s')
   })
 
   it('does not write when there are no edits (Save is a no-op while clean)', async () => {
@@ -163,7 +221,7 @@ describe('MarkdownPane — unsaved-draft registry and save() result', () => {
     await settle()
     expect(isDraftDirty('h-md')).toBe(false)
     await w.get('button[aria-label="Edit"]').trigger('click')
-    await w.get('textarea').setValue('edited body')
+    setDoc(w, 'edited body')
     await nextTick()
     expect(isDraftDirty('h-md')).toBe(true)
 
@@ -176,7 +234,7 @@ describe('MarkdownPane — unsaved-draft registry and save() result', () => {
     const w = mountPane()
     await settle()
     await w.get('button[aria-label="Edit"]').trigger('click')
-    await w.get('textarea').setValue('edited body')
+    setDoc(w, 'edited body')
     await nextTick()
     await expect((w.vm as unknown as PaneVm).save()).resolves.toBe(true)
   })
@@ -190,7 +248,7 @@ describe('MarkdownPane — unsaved-draft registry and save() result', () => {
     const w = mountPane()
     await settle()
     await w.get('button[aria-label="Edit"]').trigger('click')
-    await w.get('textarea').setValue('edited body')
+    setDoc(w, 'edited body')
     await nextTick()
     await expect((w.vm as unknown as PaneVm).save()).resolves.toBe(false)
     expect(isDraftDirty('h-md')).toBe(true)
@@ -201,7 +259,7 @@ describe('MarkdownPane — unsaved-draft registry and save() result', () => {
     const w = mountPane()
     await settle()
     await w.get('button[aria-label="Edit"]').trigger('click')
-    await w.get('textarea').setValue('edited body')
+    setDoc(w, 'edited body')
     await nextTick()
     await expect((w.vm as unknown as PaneVm).save()).resolves.toBe(false)
     expect(isDraftDirty('h-md')).toBe(true)
@@ -211,7 +269,7 @@ describe('MarkdownPane — unsaved-draft registry and save() result', () => {
     const w = mountPane()
     await settle()
     await w.get('button[aria-label="Edit"]').trigger('click')
-    await w.get('textarea').setValue('edited body')
+    setDoc(w, 'edited body')
     await nextTick()
     w.unmount()
     expect(isDraftDirty('h-md')).toBe(true)
@@ -233,7 +291,7 @@ describe('MarkdownPane — unsaved-changes dialog on operator close', () => {
     wrapper = mountPane()
     await settle()
     await wrapper.get('button[aria-label="Edit"]').trigger('click')
-    await wrapper.get('textarea').setValue('edited body')
+    setDoc(wrapper, 'edited body')
     await nextTick()
     return wrapper
   }
@@ -269,7 +327,7 @@ describe('MarkdownPane — unsaved-changes dialog on operator close', () => {
     expect(dialog()).toBeNull()
     expect(remove).not.toHaveBeenCalled()
     expect(isDraftDirty('h-md')).toBe(true)
-    expect((w.get('textarea').element as HTMLTextAreaElement).value).toBe('edited body')
+    expect(docText(w)).toBe('edited body')
   })
 
   it('Esc is Cancel', async () => {
@@ -325,7 +383,7 @@ describe('MarkdownPane — unsaved-changes dialog on operator close', () => {
 
     expect(remove).not.toHaveBeenCalled()
     expect(isDraftDirty('h-md')).toBe(true)
-    expect((w.get('textarea').element as HTMLTextAreaElement).value).toBe('edited body')
+    expect(docText(w)).toBe('edited body')
     expect(ui.toasts.some((t) => t.kind === 'danger')).toBe(true)
     expect(dialog()).toBeNull()
   })
@@ -346,14 +404,13 @@ describe('MarkdownPane — unsaved-changes dialog on operator close', () => {
     dialogButton('Save').click()
     await nextTick()
     // The write is in flight; a keystroke lands before it resolves.
-    ;(w.get('textarea').element as HTMLTextAreaElement).value = 'edited body!'
-    await w.get('textarea').trigger('input')
+    setDoc(w, 'edited body!')
     release({ ok: true, path: '/wt/doc.md', bytes: 11 })
     await settle()
 
     expect(remove).not.toHaveBeenCalled()
     expect(isDraftDirty('h-md')).toBe(true)
-    expect((w.get('textarea').element as HTMLTextAreaElement).value).toBe('edited body!')
+    expect(docText(w)).toBe('edited body!')
   })
 
   it('the pane.close focus-region path shows the same dialog', async () => {
@@ -410,7 +467,7 @@ describe('MarkdownPane — image preview (binary-guard image fast-path)', () => 
     expect(img.attributes('alt')).toBe('harnu-hero.png')
     // No refusal message, no prose, no editor.
     expect(w.find('.md-prose').exists()).toBe(false)
-    expect(w.find('textarea').exists()).toBe(false)
+    expect(w.find('.cm-editor').exists()).toBe(false)
   })
 
   it('hides the view⇄edit toggle for an image (not editable)', async () => {
@@ -441,7 +498,7 @@ describe('MarkdownPane — "copy file" toolbar action (T121)', () => {
     const w = mountPane()
     await settle()
     await w.get('button[aria-label="Edit"]').trigger('click')
-    await w.get('textarea').setValue('edited body, not yet saved')
+    setDoc(w, 'edited body, not yet saved')
     await nextTick()
 
     await w.get('button[aria-label="Copy file"]').trigger('click')
@@ -525,7 +582,7 @@ describe('MarkdownPane — stale-on-disk banner (T171)', () => {
     const wrapper = mountPane()
     await settle()
     await wrapper.get('button[aria-label="Edit"]').trigger('click')
-    await wrapper.get('textarea').setValue('unsaved change')
+    setDoc(wrapper, 'unsaved change')
     await nextTick()
     markdownChangedCb?.({ path: '/wt/doc.md' })
     await settle()
@@ -549,18 +606,16 @@ describe('MarkdownPane — edit request from a repeated note open (dedup hit)', 
       global: { plugins: [i18n] }
     })
     await settle()
-    expect(w.find('textarea').exists()).toBe(false)
-    const spy = vi.spyOn(HTMLTextAreaElement.prototype, 'setSelectionRange')
+    expect(w.find('.cm-editor').exists()).toBe(false)
 
     const helpers = useHelpersStore()
     helpers.requestMarkdownEdit('/wt', PANE.id)
     await settle()
 
-    const ta = w.get('textarea').element as HTMLTextAreaElement
-    expect(document.activeElement).toBe(ta)
-    expect(spy).toHaveBeenCalledWith('hello'.length, 'hello'.length)
+    const view = cmView(w)
+    expect(view.hasFocus).toBe(true)
+    expect(view.state.selection.main.head).toBe('hello'.length)
     expect(helpers.markdownEditRequest).toBeNull()
-    spy.mockRestore()
     w.unmount()
   })
 
@@ -572,16 +627,16 @@ describe('MarkdownPane — edit request from a repeated note open (dedup hit)', 
     })
     await settle()
     await w.get('button[aria-label="Edit"]').trigger('click')
-    await w.get('textarea').setValue('hello, unsaved')
+    setDoc(w, 'hello, unsaved')
+    await nextTick()
     ;(document.activeElement as HTMLElement | null)?.blur()
     expect(isDraftDirty(PANE.id)).toBe(true)
 
     useHelpersStore().requestMarkdownEdit('/wt', PANE.id)
     await settle()
 
-    const ta = w.get('textarea').element as HTMLTextAreaElement
-    expect(ta.value).toBe('hello, unsaved')
-    expect(document.activeElement).toBe(ta)
+    expect(docText(w)).toBe('hello, unsaved')
+    expect(cmView(w).hasFocus).toBe(true)
     expect(isDraftDirty(PANE.id)).toBe(true)
     expect(markdownRead).toHaveBeenCalledTimes(1)
     w.unmount()
@@ -593,7 +648,7 @@ describe('MarkdownPane — edit request from a repeated note open (dedup hit)', 
     const helpers = useHelpersStore()
     helpers.requestMarkdownEdit('/wt', 'h-other')
     await settle()
-    expect(w.find('textarea').exists()).toBe(false)
+    expect(w.find('.cm-editor').exists()).toBe(false)
     expect(helpers.markdownEditRequest).toBe('h-other')
   })
 
@@ -601,7 +656,7 @@ describe('MarkdownPane — edit request from a repeated note open (dedup hit)', 
     useHelpersStore().requestMarkdownEdit('/wt', PANE.id)
     const w = mountPane()
     await settle()
-    expect(w.find('textarea').exists()).toBe(true)
+    expect(w.find('.cm-editor').exists()).toBe(true)
     expect(useHelpersStore().markdownEditRequest).toBeNull()
   })
 })

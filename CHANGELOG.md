@@ -12,6 +12,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-01
 
+### Added
+
+- **Colored code in view mode.** Opening a code file with the **eye** icon in Browse files (or any file an agent hands over) now shows it with the same syntax colors, line numbers and folding as edit mode, instead of a plain gray block. It is read-only: you can still select, copy and search it (`Ctrl+F`), and the **Edit** button unlocks the same view, colors kept, with all the multi-cursor keys. A `.txt` file and Markdown stay as before (wrapped plain text and rendered prose).
+- **Syntax colors in the file editor.** Opening a `.vue`, `.php`, `.ts`, `.js`, `.json`, `.css`, `.scss`, `.html`, `.py`, `.sql`, `.yaml`, `.rs` or Markdown file in edit mode now colors the code, and a `.vue` or `.php` file colors each language inside it (template, script and style; HTML and PHP). Code files also get line numbers and code folding, and the languages above close brackets, quotes and tags for you; Markdown and `.txt` stay plain prose without a gutter. Each language loads the first time you open a file of that kind, so Harnu itself starts no slower. The colors follow your theme, with new `syntax` colors in every built-in theme; themes installed from an extension keep the default theme's syntax colors for now.
+- **Edit any file like in VS Code.** Edit mode of the file pane (notes, files opened from Browse files, files an agent hands over) is now a real code editor instead of a plain text box. You get several cursors (`Ctrl+Shift+↓/↑` or `Ctrl+Alt+↓/↑` add one on the next or previous line, `Alt+click` adds one anywhere, `Alt+drag` draws a rectangle, `Esc` goes back to one), `Ctrl+D` to select the next match and `Ctrl+Shift+L` for all of them, `Alt+↑/↓` to move a line, `Shift+Alt+↑/↓` to copy it, `Ctrl+Shift+K` to delete it, `Tab` / `Shift+Tab` to indent, and `Ctrl+F` for find and replace with a regex option. It follows your theme and switches colors with it. Saving, the unsaved-changes prompt and the stale-file banner work as before. Prose files (`.md`, `.txt`) wrap long lines; code files do not. Syntax colors for code files come in a later update.
+
 ### Changed
 
 - Faster startup with many project folders: on launch, Harnu now reads only the first 64 KB of old transcripts whose project folder no longer exists, instead of every transcript in full. Titles, folders and your recent sessions look the same; the details of those old sessions are filled in quietly in the background, and only while you are not typing.
