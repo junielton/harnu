@@ -8,10 +8,15 @@
  * questions. The fold is incremental — `scanTranscriptLines(B, scanTranscriptLines(A))`
  * deep-equals `scanTranscriptLines(A + B)` — so a reader can resume from a stored offset.
  *
+ * Every text kept from the transcript is sanitized ({@link sanitizeQuoted}: control characters
+ * out, each secret replaced by `[redacted:<kind>]`) before it is cut (memory S-1b).
+ *
  * No I/O and no clock (ADR-0001): the reader in `digest-io.ts` (S-2) feeds the lines, and
  * `gitWindows` takes `now` as an argument. Extraction is structural and model-free (D-2): nothing
  * here looks for keywords, so it works the same in any language.
  */
+
+import { sanitizeQuoted } from './secret-patterns'
 
 export interface TranscriptFacts {
   userTurns: number
@@ -208,7 +213,11 @@ function foldAssistant(f: TranscriptFacts, entry: Obj, ms: number | null, blocks
   if (sidechain) return
   const texts = blocks.filter((b) => b.type === 'text')
   if (texts.length === 0) return
-  const text = texts.map((b) => (typeof b.text === 'string' ? b.text : '')).join('\n\n')
+  // Sanitized before any cut (S-1b): a token the head cut or the tail cut would split is already
+  // a `[redacted:<kind>]` marker, and control characters never reach the digest.
+  const text = sanitizeQuoted(
+    texts.map((b) => (typeof b.text === 'string' ? b.text : '')).join('\n\n')
+  )
   const message = entry.message
   const rawId = isObj(message) ? message.id : undefined
   const id = typeof rawId === 'string' && rawId ? rawId : null
@@ -249,8 +258,9 @@ function foldUser(f: TranscriptFacts, entry: Obj, ms: number | null, blocks: Obj
     const answers = isObj(result) ? result.answers : undefined
     if (!isObj(answers)) continue
     for (const [key, value] of Object.entries(answers)) {
-      const question = key.trim()
-      const answer = answerText(value)?.trim()
+      const question = sanitizeQuoted(key).trim()
+      const rawAnswer = answerText(value)
+      const answer = rawAnswer === null ? undefined : sanitizeQuoted(rawAnswer).trim()
       if (!question || !answer) continue
       f.asked.push({ question: cutText(question, ITEM_MAX), answer: cutText(answer, ITEM_MAX) })
     }
