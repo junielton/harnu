@@ -382,7 +382,8 @@ function keepBoard(patch: Partial<BoardMemory>): void {
 watch(
   [searchQuery, activeKinds, groupMode, hideDone, worktreeScope],
   ([search, kinds, group, hide, scope]) =>
-    keepBoard({ search, kinds: [...kinds], group, hideDone: hide, scope })
+    keepBoard({ search, kinds: [...kinds], group, hideDone: hide, scope }),
+  { flush: 'sync' }
 )
 
 /** The columns' scroller; its scroll and each column's are put back once the cards are drawn again. */
