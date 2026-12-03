@@ -27,6 +27,7 @@ export interface GuestWebPreferences {
   spellcheck: false
   enableWebSQL: false
   disableDialogs: true
+  type: 'browserView'
 }
 
 /**
@@ -35,6 +36,14 @@ export interface GuestWebPreferences {
  * released the page's script but left Electron's own native dialog window up, modal over the app, until someone
  * clicked it. A hostile page must not be able to do that, so dialogs are switched off in the guest; the pane
  * still raises its "dialog dismissed" notice (`view-host.ts`).
+ *
+ * `type: 'browserView'` (tabs shell S-7, AC-27) keeps the keyboard where the operator put it. Electron 39 gives the
+ * keyboard to a top-level contents of the active window at every main-frame navigation
+ * (`WebContents::ReadyToCommitNavigation` → `SetInitialFocus()`), unless the contents is a `browserView`, the type
+ * Electron's own `BrowserView` creates its view with. Without it, every page an agent opens, navigates, redirects or
+ * reloads, in a pane on screen or not, took the operator's keys. Undocumented in `WebPreferences`, read by
+ * `WebContents::New` from the same object; a `browserView` page is transparent by default, so the host paints it
+ * white (`view-host.ts`).
  *
  * `preloadPath` is the absolute path of `out/preload/browser-guest.js`.
  */
@@ -56,6 +65,7 @@ export function guestWebPreferences(
     backgroundThrottling: true,
     spellcheck: false,
     enableWebSQL: false,
-    disableDialogs: true
+    disableDialogs: true,
+    type: 'browserView'
   }
 }

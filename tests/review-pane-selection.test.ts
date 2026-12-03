@@ -16,6 +16,7 @@ import {
   stubReviewApi
 } from './helpers/review-selection-fixture'
 import { mountCloseTakeover, pressEsc } from './helpers/close-takeover-harness'
+import { closeTakeoverBinding } from '../src/renderer/src/lib/takeover-esc'
 
 /**
  * T257 U1 — the diff's selection, driven through the real pane.
@@ -424,22 +425,26 @@ describe('T486 — Esc peels the Review selection before the takeover', () => {
   it('Esc with a line selection clears it; the next Esc leaves Review open (a tab, tabs shell S-8)', async () => {
     const harness = mountCloseTakeover()
     const ui = useUiStore()
-    const closed: string[] = []
+    const calls: string[] = []
     ui.registerViewTabs({
-      open: () => {},
-      close: (kind, host) => void closed.push(`${kind} ${host}`)
+      open: (kind, host) => void calls.push(`open ${kind} ${host}`),
+      close: (kind, host) => void calls.push(`close ${kind} ${host}`)
     })
+    // Review opened through its door, as a tab: the Esc binding that closes a full-area view is not armed.
+    ui.openReview('/repos/harnu', 'card-a')
+    expect(calls).toEqual(['open review /repos/harnu'])
+    expect(ui.activeView).toBeNull()
+    expect(closeTakeoverBinding(ui).enabled()).toBe(false)
     await press(gutters()[2])
     expect(selection().live).not.toBeNull()
     expect(document.activeElement).toBe(document.body)
 
     await pressEsc()
     expect(selection().live).toBeNull()
-    expect(ui.activeView).toBeNull()
 
-    // Review is a tab of its folder: Esc no longer closes it (AC-31).
+    // Review is a tab of its folder: Esc no longer closes it (AC-31), by any door.
     await pressEsc()
-    expect(closed).toEqual([])
+    expect(calls).toEqual(['open review /repos/harnu'])
     expect(wrapper.text().length).toBeGreaterThan(0)
     harness.unmount()
   })

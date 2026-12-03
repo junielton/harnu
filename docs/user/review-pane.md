@@ -15,6 +15,14 @@ tab's `x`. Each folder has its own Review, so opening another folder's never
 changes an open one. Opening it again for another card or PR points the same tab
 at it. Esc does not close it; Esc still clears a line selection inside it.
 
+Review comes back as you left it: after a trip to another folder, or after its tab
+was hidden behind another, it shows the same selected lines, folded files and
+scroll. If the branch moved meanwhile, it starts fresh on the new diff instead.
+A review or bounce note you were writing is kept for the branch you were
+reviewing: close Review, or point it at another card and back, and the comments
+are still there when it shows that branch again. Sending the review or **Cancel**
+clears them; reloading the window loses them.
+
 ## Three ways in
 
 All three open the same pane, and all three are anchored on a **branch**, not on

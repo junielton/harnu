@@ -26,6 +26,7 @@ import {
 import { useUiStore } from '../stores/ui'
 import { STANDALONE_VIEW_HEADER, VIEW_HEADER } from '../lib/view-tab-layout'
 import { usePrStackStore } from '../stores/pr-stack'
+import { useViewMemoryStore } from '../stores/view-memory'
 import { useGithubBudgetStore } from '../stores/github-budget'
 import { formatClock } from '../lib/github-budget-view'
 import { useReaperStore } from '../stores/reaper'
@@ -74,6 +75,39 @@ const repoPath = computed(() => props.folderPath ?? '')
 const repoLabel = computed(() => props.repoLabel || '')
 /** The folder whose layout holds this canvas's tab: a Review it asks for opens there, beside it. */
 const hostFolder = computed(() => props.hostFolder || repoPath.value)
+
+/**
+ * What this canvas showed (tabs shell S-8, AC-30): a trip to another folder unmounts it while its tab stays, and
+ * another folder's canvas uses the same store. Its zoom, pan, open card and tray are kept in the view memory as they
+ * change, and handed back to the store when it starts again. Closing the tab forgets them.
+ */
+const viewMemory = useViewMemoryStore()
+watch(
+  () =>
+    [
+      store.snapshot,
+      store.scale,
+      store.panX,
+      store.panY,
+      store.expandedId,
+      store.trayOpen
+    ] as const,
+  ([snap, scale, panX, panY, expandedId, trayOpen]) => {
+    // Only this canvas's own graph, and not while the view it is coming back to waits for it.
+    if (!snap || snap.repoPath !== repoPath.value || store.viewPending()) return
+    viewMemory.remember(hostFolder.value, 'pr-stack', {
+      repo: repoPath.value,
+      shape: snap.shape,
+      scale,
+      panX,
+      panY,
+      expandedId,
+      trayOpen
+    })
+  },
+  // In step with the store: a folder switch right after a zoom must not unmount the canvas before it is kept.
+  { flush: 'sync' }
+)
 
 /**
  * Worktrees come from the Reaper's snapshot, never from a second probe: its
@@ -406,7 +440,9 @@ function resume(): void {
     now.value = Date.now()
     clock = setInterval(() => (now.value = Date.now()), 30_000)
   }
-  if (repoPath.value) store.start(repoPath.value, worktrees.value)
+  if (repoPath.value) {
+    store.start(repoPath.value, worktrees.value, viewMemory.recall(hostFolder.value, 'pr-stack'))
+  }
 }
 
 function pause(): void {

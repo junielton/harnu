@@ -15,6 +15,7 @@ import { effectScope, watch, type EffectScope } from 'vue'
 import { useSessionsStore } from '../stores/sessions'
 import { useTabsStore } from '../stores/tabs'
 import { useUiStore } from '../stores/ui'
+import { useViewMemoryStore, type ViewMemoryKind } from '../stores/view-memory'
 import {
   closeTab,
   focusGroup,
@@ -26,6 +27,7 @@ import {
 } from './tab-layout'
 import { focusedSession, sessionShownBy, sessionTabOf } from './tab-groups'
 import { isPaneTab } from './pane-tabs'
+import { isViewTab } from './view-tab-layout'
 import { closePaneTab, placeAgentSessionTab } from './pane-tab-sync'
 
 type Sessions = ReturnType<typeof useSessionsStore>
@@ -150,6 +152,8 @@ export function closeTabOf(folder: string, tabId: string): void {
     return
   }
   tabs.update(folder, (l) => closeTab(l, tabId))
+  // What a view showed goes with its tab (tabs shell S-8, AC-30).
+  if (isViewTab(tab)) useViewMemoryStore().forget(folder, tab.kind as ViewMemoryKind)
   // A Review ends with its tab, and its companion with it (spec "Close another tab", tabs shell S-8).
   if (tab.kind === 'review') useUiStore().reviewClosed(folder)
   const sessions = useSessionsStore()

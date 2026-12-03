@@ -550,8 +550,12 @@ export class BrowserViewHost implements BrowserReadHost {
     this.hardenPartition(rec.partition)
 
     const view = new WebContentsView({
+      // `type: 'browserView'` inside: no navigation of this page ever takes the keyboard (guest-prefs.ts, AC-27).
       webPreferences: guestWebPreferences(rec.partition, this.deps.guestPreloadPath)
     })
+    // A browserView page is transparent where it paints nothing; a page with no background of its own is white, as in
+    // any browser.
+    view.setBackgroundColor('#ffffff')
     const wc = view.webContents
     const entry: ViewEntry = {
       paneId: rec.paneId,
@@ -1719,6 +1723,9 @@ export class BrowserViewHost implements BrowserReadHost {
     else if (target.action === 'forward') e.wc.navigationHistory.goForward()
     else if (target.action === 'reload') e.wc.reload()
     else e.wc.stop()
+    // The operator went somewhere in this page: it gets the keyboard, as in any browser. No other navigation moves the
+    // keyboard (a pane's view is a `browserView`, guest-prefs.ts); stop is not going anywhere.
+    if (!('action' in target) || target.action !== 'stop') e.wc.focus()
     this.publish(e)
     return { ok: true }
   }

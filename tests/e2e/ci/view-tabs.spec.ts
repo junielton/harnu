@@ -1,8 +1,9 @@
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { launchApp } from './fixtures/launch-app'
+import { quitApp, removeHome } from './fixtures/app-lifecycle'
 
 /**
  * Tabs shell S-8 (AC-29, AC-30, AC-31) in the built app: the Roadmap board opens as a focused tab of the folder it
@@ -47,6 +48,15 @@ function seed(): void {
         version: '2.1.0'
       }
       writeFileSync(join(dir, `${sessionId}.jsonl`), JSON.stringify(line) + '\n')
+      // Enough cards that the board scrolls both ways.
+      const roadmap = join(path, '.harnu', 'memory', 'roadmap')
+      mkdirSync(roadmap, { recursive: true })
+      for (let i = 1; i <= 24; i++) {
+        writeFileSync(
+          join(roadmap, `card-${i}.md`),
+          `---\nid: T${i}\ntitle: Card ${i} of ${name}\nstatus: backlog\nkind: bug\n---\nBody.\n`
+        )
+      }
       return { path, alias: name, addedAt: new Date().toISOString(), worktrees: [] }
     }
   )
@@ -125,12 +135,8 @@ test.describe('the folder views as tabs (tabs shell S-8)', () => {
   })
 
   test.afterAll(async () => {
-    if (app) {
-      const proc = app.process()
-      await Promise.race([app.close(), new Promise((resolve) => setTimeout(resolve, 10_000))])
-      if (proc.exitCode === null) proc.kill('SIGKILL')
-    }
-    if (home) rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+    await quitApp(app)
+    removeHome(home)
   })
 
   test('the board is a tab of its folder, focused by every door, kept by Esc', async () => {
@@ -173,5 +179,48 @@ test.describe('the folder views as tabs (tabs shell S-8)', () => {
     expect(await viewTabs(gateway)).toEqual([
       expect.objectContaining({ id: first!.id, kind: 'roadmap', folder: gateway })
     ])
+  })
+  test('the board comes back as it was: after a trip to another folder, and after its tab is hidden', async () => {
+    test.setTimeout(90_000)
+    const gateway = folder('api-gateway')
+    await selectFolder('api-gateway')
+    await call('ui', 'openRoadmap', gateway, 'api-gateway')
+    await expect(board()).toBeVisible({ timeout: 15_000 })
+    const search = board().locator('[data-view-toolbar="roadmap-filter"] input').first()
+    const columns = board().locator('.overflow-x-auto .overflow-y-auto').first()
+    const scroller = board().locator('.overflow-x-auto').first()
+    await expect(columns).toBeVisible({ timeout: 15_000 })
+
+    await search.fill('Card 1')
+    await scroller.evaluate((el) => (el.scrollLeft = 120))
+    await columns.evaluate((el) => (el.scrollTop = 90))
+    const where = async () => ({
+      text: await search.inputValue(),
+      x: await scroller.evaluate((el) => el.scrollLeft),
+      y: await columns.evaluate((el) => el.scrollTop)
+    })
+    const set = await where()
+    expect(set.text).toBe('Card 1')
+    expect(set.x).toBeGreaterThan(0)
+    expect(set.y).toBeGreaterThan(0)
+
+    // A trip to another folder and back.
+    await selectFolder('web-api')
+    // web-api's own board (the first test opened it), with nothing of api-gateway's filter.
+    await expect(board()).toContainText('of web-api', { timeout: 15_000 })
+    await expect(search).toHaveValue('')
+    await selectFolder('api-gateway')
+    await expect(board()).toBeVisible({ timeout: 15_000 })
+    await expect.poll(where, { timeout: 15_000 }).toEqual(set)
+
+    // Its tab hidden behind another tab of the group, then shown again.
+    const [roadmapTab] = await viewTabs(gateway)
+    const strip = page.locator(`[data-tab][data-tab-id="${roadmapTab!.id}"]`)
+    // The folder's session opens as another tab of the group, over the board.
+    await page.getByText('Task in api-gateway', { exact: true }).click()
+    await expect(board()).toBeHidden()
+    await strip.click()
+    await expect(board()).toBeVisible()
+    await expect.poll(where, { timeout: 15_000 }).toEqual(set)
   })
 })

@@ -9,7 +9,9 @@ Open it from a folder's context menu → **PR Stack**, or from the
 for the selected session's repo). It opens as a **tab** of that folder, next to
 your sessions, like the Roadmap board and Review: split it, move it or maximize it
 like any tab, and close it with its tab's `x`. Each folder has its own PR stack,
-so switching folders never changes an open one.
+so switching folders never changes an open one: coming back, it has the same
+filter, pan, zoom and open card. If the graph changed meanwhile (a PR merged or
+opened), it is fitted to the screen again instead.
 
 The topbar button is highlighted while the stack is the tab you are looking at;
 clicking it again brings the tab forward. Esc does not close it. While its tab is
