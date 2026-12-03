@@ -838,28 +838,51 @@ async function onSubmitReview(): Promise<void> {
 // ── Drafts (tabs shell S-8) ────────────────────────────────────────────────
 
 /**
- * A folder switch unmounts this pane while its tab stays in the folder's layout, so a half-written review or bounce
- * note is kept in the store as it is typed, and read back when the tab is mounted again. Closing the Review drops it.
+ * A half-written review or bounce note belongs to what is reviewed: the folder, the card or pull request, the branch
+ * and its base. It is kept in the store as it is typed and put back whenever that same target is on screen again:
+ * after a folder switch, after the Review closed and opened again, after a re-point and back. Sending it or Cancel
+ * drops it. The key needs the loaded diff (branch and base), so nothing is written while it loads.
  */
-const draftKey = computed(() =>
-  reviewDraftKey(hostFolder.value, folderPath.value, cardSlug.value, prNumber.value)
+const draftKey = computed(() => {
+  const snap = store.snapshot
+  if (!snap || store.loading) return null
+  return reviewDraftKey(
+    folderPath.value,
+    cardSlug.value,
+    prNumber.value,
+    snap.head?.ref ?? snap.branch ?? '',
+    snap.base ?? ''
+  )
+})
+/** The draft the composer writes to; `null` while the target is changing, so a re-point's reset writes nothing. */
+let draftOwner: string | null = null
+watch(
+  draftKey,
+  (key) => {
+    draftOwner = null
+    if (!key) return
+    const saved = store.draftOf(key)
+    if (saved) {
+      composing.value = saved.composing
+      reviewBody.value = saved.reviewBody
+      bouncing.value = saved.bouncing
+      bounceNote.value = saved.bounceNote
+    }
+    draftOwner = key
+  },
+  { flush: 'sync', immediate: true }
 )
-const savedDraft = store.draftOf(draftKey.value)
-if (savedDraft) {
-  composing.value = savedDraft.composing
-  reviewBody.value = savedDraft.reviewBody
-  bouncing.value = savedDraft.bouncing
-  bounceNote.value = savedDraft.bounceNote
-}
 watch(
   [composing, reviewBody, bouncing, bounceNote],
-  ([c, body, b, note]) =>
-    store.keepDraft(draftKey.value, {
+  ([c, body, b, note]) => {
+    if (!draftOwner) return
+    store.keepDraft(draftOwner, {
       composing: c,
       reviewBody: body,
       bouncing: b,
       bounceNote: note
-    }),
+    })
+  },
   { flush: 'sync' }
 )
 
@@ -946,8 +969,10 @@ onMounted(() => {
 })
 
 watch([folderPath, cardSlug, prNumber], ([path, slug]) => {
-  // A re-point shows another subject: what the old one showed is not put back on it.
+  // A re-point shows another subject: what the old one showed is not put back on it, and the composer it empties
+  // below is not written over the old target's draft.
   viewToRestore = null
+  draftOwner = null
   selection.clear('context')
   cancelBounce()
   cancelReview()

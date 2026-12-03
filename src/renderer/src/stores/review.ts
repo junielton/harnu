@@ -22,7 +22,6 @@ import type { ReviewSubmitResult } from '../../../main/review-ipc'
 import type { ReviewVerdict } from '../../../main/review-submit-core'
 import type { ViewedState } from '../../../main/review-viewed'
 import { autoExpanded, AUTO_EXPAND_ROW_BUDGET } from '../components/review-format'
-import { useUiStore } from './ui'
 
 /** What a Review had half written: the GitHub review composer and the bounce note (tabs shell S-8). */
 export interface ReviewDraft {
@@ -32,14 +31,19 @@ export interface ReviewDraft {
   bounceNote: string
 }
 
-/** The key of a Review's draft: the folder whose tab holds it, then what it reviews. */
+/**
+ * The key of a Review's draft: what it reviews. The folder, the card or pull request, the branch and its base; the
+ * folder whose tab shows it does not count, so a Review closed and opened again, or pointed elsewhere and back, finds
+ * its draft again.
+ */
 export function reviewDraftKey(
-  hostFolder: string,
   folderPath: string,
   cardSlug: string,
-  prNumber: number | null
+  prNumber: number | null,
+  branch: string,
+  base: string
 ): string {
-  return [hostFolder, folderPath, cardSlug, prNumber ?? ''].join('\n')
+  return [folderPath, cardSlug, prNumber ?? '', branch, base].join('\n')
 }
 
 export const useReviewStore = defineStore('review', () => {
@@ -79,8 +83,9 @@ export const useReviewStore = defineStore('review', () => {
 
   /**
    * Half-written drafts, by {@link reviewDraftKey} (tabs shell S-8). A folder switch unmounts the folder's Review
-   * while its tab stays, so what the operator was typing lives here, not in the pane, and comes back with the tab.
-   * Closing (or re-pointing) a folder's Review forgets that folder's drafts.
+   * while its tab stays, a close ends it, a re-point shows another target: what the operator was typing lives here,
+   * not in the pane, and comes back when the same target is reviewed again. Sending it or Cancel drops it; a window
+   * reload loses it (nothing is written to disk).
    */
   const drafts = new Map<string, ReviewDraft>()
 
@@ -93,12 +98,6 @@ export const useReviewStore = defineStore('review', () => {
     return drafts.get(key) ?? null
   }
 
-  function forgetDrafts(hostFolder: string): void {
-    const prefix = `${hostFolder}\n`
-    for (const key of [...drafts.keys()]) if (key.startsWith(prefix)) drafts.delete(key)
-  }
-
-  useUiStore().registerReviewClosedHandler(forgetDrafts)
   /**
    * Which load is the latest (tabs shell S-8). A folder switch unmounts one folder's Review and mounts another's on
    * this one store, so a diff of the folder left behind can come back after the new one's, or after the Review closed.
@@ -330,7 +329,6 @@ export const useReviewStore = defineStore('review', () => {
   return {
     keepDraft,
     draftOf,
-    forgetDrafts,
     snapshot,
     loading,
     refreshing,
