@@ -1,5 +1,6 @@
 import { test, expect, type ElectronApplication, type Locator, type Page } from '@playwright/test'
 import { launchApp } from './fixtures/launch-app'
+import { connectMcp, type McpClient } from './fixtures/mcp-client'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
@@ -103,94 +104,6 @@ const centre = (b: Box): { x: number; y: number } => ({
   x: b.x + b.width / 2,
   y: b.y + b.height / 2
 })
-
-// ── MCP over loopback HTTP ────────────────────────────────────────────────────
-
-interface McpClient {
-  call(name: string, args: Record<string, unknown>): Promise<Record<string, unknown>>
-  /** A call the server is expected to REFUSE: returns the refusal text (`CODE: message`). */
-  callRefused(name: string, args: Record<string, unknown>): Promise<string>
-}
-
-/** A streamable-HTTP response is either plain JSON or an SSE stream of `data:` lines. */
-function parseRpc(text: string): { result?: unknown; error?: unknown } {
-  const trimmed = text.trim()
-  if (trimmed.startsWith('{')) return JSON.parse(trimmed)
-  const data = trimmed
-    .split('\n')
-    .filter((l) => l.startsWith('data:'))
-    .map((l) => l.slice(5).trim())
-    .filter(Boolean)
-  return JSON.parse(data[data.length - 1] ?? '{}')
-}
-
-async function connectMcp(port: number, token: string): Promise<McpClient> {
-  const url = `http://127.0.0.1:${port}/mcp`
-  const base = {
-    'content-type': 'application/json',
-    accept: 'application/json, text/event-stream',
-    authorization: `Bearer ${token}`
-  }
-  const init = await fetch(url, {
-    method: 'POST',
-    headers: base,
-    body: JSON.stringify({
-      jsonrpc: '2.0',
-      id: 1,
-      method: 'initialize',
-      params: {
-        protocolVersion: '2024-11-05',
-        capabilities: {},
-        clientInfo: { name: 'e2e-canvas-tools', version: '0' }
-      }
-    })
-  })
-  expect(init.ok, `MCP initialize answered ${init.status}`).toBe(true)
-  await init.text()
-  const sid = init.headers.get('mcp-session-id')
-  const headers: Record<string, string> = sid ? { ...base, 'mcp-session-id': sid } : base
-  await fetch(url, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })
-  }).then((r) => r.text())
-
-  let id = 1
-  const send = async (
-    name: string,
-    args: Record<string, unknown>
-  ): Promise<{ isError: boolean; text: string }> => {
-    id += 1
-    const res = await fetch(url, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        id,
-        method: 'tools/call',
-        params: { name, arguments: args }
-      })
-    })
-    const rpc = parseRpc(await res.text()) as {
-      result?: { isError?: boolean; content?: { type: string; text: string }[] }
-      error?: unknown
-    }
-    expect(rpc.error, `${name} RPC error`).toBeUndefined()
-    return { isError: !!rpc.result?.isError, text: rpc.result?.content?.[0]?.text ?? '' }
-  }
-  return {
-    async call(name, args) {
-      const { isError, text } = await send(name, args)
-      expect(isError, `${name} refused: ${text}`).toBe(false)
-      return JSON.parse(text) as Record<string, unknown>
-    },
-    async callRefused(name, args) {
-      const { isError, text } = await send(name, args)
-      expect(isError, `${name} was expected to be refused, answered: ${text}`).toBe(true)
-      return text
-    }
-  }
-}
 
 // ── The spec ──────────────────────────────────────────────────────────────────
 
