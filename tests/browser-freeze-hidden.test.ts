@@ -84,3 +84,45 @@ describe('a page hidden during a freeze', () => {
     expect(pictureShown()).toBe(false)
   })
 })
+
+describe('the window losing the focus during a drag', () => {
+  it('tells the renderer to end the drag, even with no page open', () => {
+    const listeners = new Map<string, Array<() => void>>()
+    const realOn = win.on
+    win.on = ((ev: string, fn: () => void) => {
+      listeners.set(ev, [...(listeners.get(ev) ?? []), fn])
+      return win
+    }) as never
+    try {
+      const host = new BrowserViewHost({
+        getWindow: () => win as never,
+        guestPreloadPath: '/x/browser-guest.js',
+        registry: createBrowserRegistry(() => 0),
+        access: createBrowserAccess(() => 0),
+        now: () => 0,
+        harnuPorts: () => [],
+        trustedHosts: () => [],
+        readOptIn: () => false,
+        leaseActive: () => false,
+        scrub: (t: string) => t,
+        openPopupPane: vi.fn(),
+        prefs: { zoomFor: () => 1, setZoom: vi.fn() }
+      } as never)
+      const blur = (): void => {
+        for (const fn of listeners.get('blur') ?? []) fn()
+      }
+      const cancels = (): number => sent.filter((m) => m.channel === 'browser:dragCancel').length
+      // No drag: a blur is nothing to the drag.
+      blur()
+      expect(cancels()).toBe(0)
+      host.setDragActive(true)
+      blur()
+      expect(cancels()).toBe(1)
+      host.setDragActive(false)
+      blur()
+      expect(cancels()).toBe(1)
+    } finally {
+      win.on = realOn
+    }
+  })
+})
