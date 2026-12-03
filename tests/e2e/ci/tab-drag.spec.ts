@@ -1,0 +1,458 @@
+import { test, expect, type ElectronApplication, type Locator, type Page } from '@playwright/test'
+import { createServer, type Server } from 'node:http'
+import { execFileSync } from 'node:child_process'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { AddressInfo } from 'node:net'
+import { launchApp } from './fixtures/launch-app'
+import { TEST_SHELL_ENV, quitApp, removeHome } from './fixtures/app-lifecycle'
+
+/**
+ * Tabs shell S-11 (spec "Tabs", AC-39, AC-40, AC-43). A tab drags to another place in its strip, to another group
+ * and to an edge of a group to split it, with the landing place drawn before the drop, also over a terminal, over a
+ * browser page and in a scrolled strip. A drag that ends by Esc, outside the window or by losing the window focus
+ * changes nothing and leaves nothing drawn. A middle click closes a tab and pastes nothing anywhere.
+ *
+ * Built app, throwaway `HOME`, neutral folders, a stand-in `claude` that keeps what is typed into it. The pointer is
+ * the REAL OS pointer (`xdotool` on the xvfb display): a browser page is a native view that CDP input on the app
+ * never reaches. Requires `npm run build` first.
+ */
+
+const id = (folder: number, n: number): string =>
+  `dddddd${folder}${n.toString(16)}-0000-4000-8000-000000000011`
+const GATEWAY = [1, 2, 3].map((n) => id(1, n))
+const WEB = [1].map((n) => id(2, n))
+/** Twelve sessions, enough to overflow one strip. */
+const PORTAL = Array.from({ length: 12 }, (_, n) => id(3, n))
+const EXAMPLE = [1, 2].map((n) => id(4, n))
+const DOCS = [1, 2, 3].map((n) => id(5, n))
+
+const PROBE = 'PASTE-PROBE-7f3a'
+
+interface PiniaHost {
+  __vue_app__: {
+    config: { globalProperties: { $pinia: { _s: Map<string, Record<string, unknown>> } } }
+  }
+}
+
+interface LayoutJson {
+  root: unknown
+  activeGroupId: string
+  groups: Record<string, { tabOrder: string[]; activeTabId: string | null }>
+  tabs: Record<string, { kind: string; target?: string }>
+}
+
+let home = ''
+let bin = ''
+let app: ElectronApplication
+let page: Page
+let server: Server
+let base = ''
+const hits = new Map<string, number>()
+const folder = (name: string): string => join(home, 'Workspace', 'org', name)
+
+function seed(): void {
+  home = mkdtempSync(join(tmpdir(), 'harnu-tab-drag-'))
+  bin = join(home, 'bin')
+  mkdirSync(bin, { recursive: true })
+  const sessions: Record<string, string[]> = {
+    'api-gateway': GATEWAY,
+    'web-api': WEB,
+    portal: PORTAL,
+    'example-web': EXAMPLE,
+    'docs-site': DOCS
+  }
+  const projects = Object.entries(sessions).map(([name, ids]) => {
+    const path = folder(name)
+    mkdirSync(path, { recursive: true })
+    const dir = join(home, '.claude', 'projects', path.replace(/[^a-zA-Z0-9]/g, '-'))
+    mkdirSync(dir, { recursive: true })
+    ids.forEach((sessionId, i) => {
+      const line = {
+        type: 'user',
+        message: { role: 'user', content: `Task ${i + 1} in ${name}` },
+        cwd: path,
+        sessionId,
+        timestamp: new Date(Date.now() - (ids.length - i) * 60_000).toISOString(),
+        uuid: `${sessionId.slice(0, 8)}-0000-4000-8000-0000000000f6`,
+        version: '2.1.0'
+      }
+      writeFileSync(join(dir, `${sessionId}.jsonl`), JSON.stringify(line) + '\n')
+    })
+    return { path, alias: name, addedAt: new Date().toISOString(), worktrees: [] }
+  })
+  writeFileSync(
+    join(home, 'projects.json'),
+    JSON.stringify({ version: 1, projects, hiddenPaths: [] })
+  )
+  // A stand-in `claude`: it records how it was started, then keeps every line typed into it in `typed-<session>.log`.
+  writeFileSync(
+    join(bin, 'claude'),
+    [
+      '#!/bin/sh',
+      'echo "$*" >> "$HOME/claude-calls.log"',
+      'sid=$(echo "$*" | grep -o "[0-9a-f]\\{8\\}-0000-4000-8000-[0-9a-f]\\{12\\}" | head -n 1)',
+      'if [ -t 0 ]; then exec cat >> "$HOME/typed-$sid.log"; fi',
+      'exit 0',
+      ''
+    ].join('\n')
+  )
+  chmodSync(join(bin, 'claude'), 0o755)
+  writeFileSync(join(bin, 'docker'), '#!/bin/sh\nexit 1\n')
+  chmodSync(join(bin, 'docker'), 0o755)
+}
+
+const typedLog = (sessionId: string): string => {
+  const p = join(home, `typed-${sessionId}.log`)
+  return existsSync(p) ? readFileSync(p, 'utf8') : ''
+}
+const starts = (sessionId: string): number => {
+  const p = join(home, 'claude-calls.log')
+  return existsSync(p) ? readFileSync(p, 'utf8').split(sessionId).length - 1 : 0
+}
+
+function call(store: string, action: string, ...args: unknown[]): Promise<unknown> {
+  return page.evaluate(
+    ([store, action, args]) => {
+      const vue = (document.querySelector('#app') as unknown as PiniaHost).__vue_app__
+      const s = vue.config.globalProperties.$pinia._s.get(store)!
+      return (s[action] as (...a: unknown[]) => unknown)(...args)
+    },
+    [store, action, args] as const
+  )
+}
+
+function storeValue<T>(store: string, key: string): Promise<T> {
+  return page.evaluate(
+    ([store, key]) => {
+      const vue = (document.querySelector('#app') as unknown as PiniaHost).__vue_app__
+      const s = vue.config.globalProperties.$pinia._s.get(store)!
+      return JSON.parse(JSON.stringify(s[key])) as unknown
+    },
+    [store, key] as const
+  ) as Promise<T>
+}
+
+const layoutOf = async (name: string): Promise<LayoutJson> =>
+  (await storeValue<Record<string, LayoutJson>>('tabs', 'layouts'))[folder(name)]!
+
+const loaded = (sessionId: string): Promise<boolean> =>
+  page.evaluate((sessionId) => {
+    const vue = (document.querySelector('#app') as unknown as PiniaHost).__vue_app__
+    const s = vue.config.globalProperties.$pinia._s.get('sessions')!
+    return !s.foldersLoading && !!(s.findSessionById as (id: string) => unknown)(sessionId)
+  }, sessionId)
+
+const tabOf = (sessionId: string): Locator =>
+  page.locator(`[data-tab][data-session-id="${sessionId}"]`)
+const groups = (): Locator => page.locator('[data-tab-layout] [data-group-id]')
+const drop = (): Locator => page.locator('[data-tab-drop]')
+/** The session ids of a group's strip, in order. */
+const stripOf = (group: Locator): Promise<string[]> =>
+  group
+    .locator('[data-tab]')
+    .evaluateAll((els) =>
+      els.map(
+        (el) => (el as HTMLElement).dataset.sessionId ?? (el as HTMLElement).dataset.tabId ?? ''
+      )
+    )
+
+async function openSession(sessionId: string): Promise<void> {
+  await call('sessions', 'select', sessionId)
+  await expect(tabOf(sessionId)).toHaveAttribute('aria-selected', 'true')
+}
+
+/** Real OS input on the xvfb display. */
+const xdo = (...args: string[]): void => {
+  execFileSync('xdotool', args, { env: process.env })
+}
+
+async function screenPoint(x: number, y: number): Promise<[number, number]> {
+  const b = await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]!.getContentBounds()
+  )
+  return [Math.round(b.x + x), Math.round(b.y + y)]
+}
+
+async function centre(l: Locator): Promise<{ x: number; y: number }> {
+  const b = (await l.boundingBox())!
+  return { x: b.x + b.width / 2, y: b.y + b.height / 2 }
+}
+
+/** Move the OS pointer in small steps, so the app sees a path and not a jump. */
+async function glide(
+  from: { x: number; y: number },
+  to: { x: number; y: number },
+  steps = 12
+): Promise<void> {
+  for (let i = 1; i <= steps; i++) {
+    const [x, y] = await screenPoint(
+      from.x + ((to.x - from.x) * i) / steps,
+      from.y + ((to.y - from.y) * i) / steps
+    )
+    xdo('mousemove', String(x), String(y))
+    await page.waitForTimeout(16)
+  }
+}
+
+/**
+ * Press on `from`, glide to `to`, and hand back before the release: the caller checks what is drawn, then calls the
+ * returned function to release.
+ */
+async function press(
+  from: { x: number; y: number },
+  to: { x: number; y: number }
+): Promise<() => Promise<void>> {
+  const [x, y] = await screenPoint(from.x, from.y)
+  xdo('mousemove', String(x), String(y))
+  await page.waitForTimeout(50)
+  xdo('mousedown', '1')
+  await glide(from, to)
+  return async () => {
+    xdo('mouseup', '1')
+    await page.waitForTimeout(150)
+  }
+}
+
+async function dragTo(
+  from: { x: number; y: number },
+  to: { x: number; y: number },
+  expectDrawn: Record<string, string>
+): Promise<void> {
+  const release = await press(from, to)
+  await expect(drop()).toBeVisible()
+  for (const [k, v] of Object.entries(expectDrawn)) await expect(drop()).toHaveAttribute(k, v)
+  await release()
+  await expect(drop()).toHaveCount(0)
+}
+
+/** A point inside a body, as a share of its width and height. */
+async function bodyPoint(
+  group: Locator,
+  fx: number,
+  fy: number
+): Promise<{ x: number; y: number }> {
+  const b = (await group.locator('[data-tab-body]').boundingBox())!
+  return { x: b.x + b.width * fx, y: b.y + b.height * fy }
+}
+
+async function openBrowser(name: string, path: string): Promise<string> {
+  const opened = (await page.evaluate(
+    (args) =>
+      (window as unknown as { api: { browserOpen: (p: unknown) => unknown } }).api.browserOpen(
+        args
+      ),
+    { folder: folder(name), url: `${base}${path}` }
+  )) as { ok: boolean; paneId: string }
+  expect(opened.ok).toBe(true)
+  await call('helpers', 'addBrowserHelper', folder(name), {
+    paneId: opened.paneId,
+    name: '',
+    url: `${base}${path}`,
+    openedBy: 'operator',
+    partition: 'operator',
+    ownerSessionId: null
+  })
+  await expect(page.locator(`[data-tab][data-tab-id="${opened.paneId}"]`)).toHaveAttribute(
+    'aria-selected',
+    'true'
+  )
+  await expect.poll(() => hits.get(path) ?? 0, { timeout: 20_000 }).toBeGreaterThan(0)
+  return opened.paneId
+}
+
+test.describe('tabs move by mouse (tabs shell S-11)', () => {
+  test.beforeAll(async () => {
+    server = createServer((req, res) => {
+      const path = (req.url ?? '/').split('?')[0]!
+      hits.set(path, (hits.get(path) ?? 0) + 1)
+      res.setHeader('Content-Type', 'text/html')
+      res.end(
+        `<title>Page ${path}</title><body style="margin:0;background:#cde"><h1>${path}</h1></body>`
+      )
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+    seed()
+    app = await launchApp({
+      userData: home,
+      env: { PATH: `${bin}:${process.env.PATH ?? ''}`, ...TEST_SHELL_ENV }
+    })
+    page = await app.firstWindow()
+    // Room on the screen right of and under the window, for a release outside it.
+    await app.evaluate(({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows()[0]!
+      w.setPosition(0, 0)
+      w.setContentSize(1100, 760)
+    })
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await expect(page.locator('[data-folder-head]').first()).toBeVisible({ timeout: 20_000 })
+    await expect.poll(() => loaded(PORTAL[11]!), { timeout: 20_000 }).toBe(true)
+    const dismiss = page.getByRole('button', { name: 'Dismiss', exact: true })
+    while ((await dismiss.count()) > 0) await dismiss.first().click()
+  })
+
+  test.afterAll(async () => {
+    if (app) await quitApp(app)
+    await new Promise<void>((resolve) => server?.close(() => resolve()))
+    removeHome(home)
+  })
+
+  test('drag reorders, moves and splits', async () => {
+    test.setTimeout(180_000)
+    for (const s of GATEWAY) await openSession(s)
+    await expect(groups()).toHaveCount(1)
+    const g1 = groups().first()
+    expect(await stripOf(g1)).toEqual(GATEWAY)
+
+    // Inside its strip: the first tab after the last one.
+    const last = (await tabOf(GATEWAY[2]!).boundingBox())!
+    await dragTo(
+      await centre(tabOf(GATEWAY[0]!)),
+      { x: last.x + last.width - 6, y: last.y + last.height / 2 },
+      { 'data-kind': 'strip' }
+    )
+    expect(await stripOf(g1)).toEqual([GATEWAY[1], GATEWAY[2], GATEWAY[0]])
+
+    // To the right edge of the group, over the terminal it shows: a new group on the right.
+    await dragTo(await centre(tabOf(GATEWAY[1]!)), await bodyPoint(g1, 0.95, 0.5), {
+      'data-kind': 'edge',
+      'data-edge': 'right'
+    })
+    await expect(groups()).toHaveCount(2)
+    expect(await stripOf(groups().nth(1))).toEqual([GATEWAY[1]])
+
+    // Into another group's strip.
+    const strip2 = (await groups().nth(1).locator('[data-tab-list]').boundingBox())!
+    await dragTo(
+      await centre(tabOf(GATEWAY[0]!)),
+      { x: strip2.x + strip2.width - 4, y: strip2.y + strip2.height / 2 },
+      { 'data-kind': 'strip' }
+    )
+    expect(await stripOf(groups().nth(1))).toEqual([GATEWAY[1], GATEWAY[0]])
+
+    // To the bottom edge of the right group: it splits down.
+    await dragTo(await centre(tabOf(GATEWAY[0]!)), await bodyPoint(groups().nth(1), 0.5, 0.95), {
+      'data-kind': 'edge',
+      'data-edge': 'bottom'
+    })
+    await expect(groups()).toHaveCount(3)
+    const tree = (await layoutOf('api-gateway')).root as {
+      direction: string
+      second: { direction: string }
+    }
+    expect(tree.direction).toBe('row')
+    expect(tree.second.direction).toBe('column')
+
+    // Every session that moved is the same session: started once, and it still takes what is typed.
+    for (const s of GATEWAY) expect(starts(s)).toBe(1)
+    await tabOf(GATEWAY[0]!).click()
+    await page.keyboard.type('moved-ok\n')
+    await expect.poll(() => typedLog(GATEWAY[0]!)).toContain('moved-ok')
+
+    // Over a browser page: the page is a still picture for the drag and the landing place is drawn over it.
+    await openSession(WEB[0]!)
+    const paneId = await openBrowser('web-api', '/drag-page')
+    const loads = hits.get('/drag-page')
+    const webGroup = groups().first()
+    const release = await press(await centre(tabOf(WEB[0]!)), await bodyPoint(webGroup, 0.95, 0.5))
+    await expect(page.getByTestId('browser-frozen')).toBeVisible()
+    await expect(drop()).toHaveAttribute('data-kind', 'edge')
+    await expect(drop()).toHaveAttribute('data-edge', 'right')
+    await release()
+    await expect(drop()).toHaveCount(0)
+    await expect(groups()).toHaveCount(2)
+    await expect(page.getByTestId('browser-frozen')).toHaveCount(0)
+    expect(await stripOf(groups().nth(1))).toEqual([WEB[0]])
+    // The browser stayed where it was and did not load again.
+    expect(await stripOf(groups().first())).toEqual([paneId])
+    expect(hits.get('/drag-page')).toBe(loads)
+
+    // In a scrolled strip: the last tab lands before the first tab that shows.
+    for (const s of PORTAL) await openSession(s)
+    const list = groups().first().locator('[data-tab-list]')
+    expect(await list.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0)
+    const firstShown = await list.evaluate((el) => {
+      const box = el.getBoundingClientRect()
+      const tab = [...el.querySelectorAll<HTMLElement>('[data-tab]')].find(
+        (t) => t.getBoundingClientRect().left >= box.left - 1
+      )!
+      return tab.dataset.sessionId!
+    })
+    const shown = (await tabOf(firstShown).boundingBox())!
+    await dragTo(
+      await centre(tabOf(PORTAL[11]!)),
+      { x: shown.x + 6, y: shown.y + shown.height / 2 },
+      { 'data-kind': 'strip' }
+    )
+    const order = await stripOf(groups().first())
+    expect(order.indexOf(PORTAL[11]!)).toBe(order.indexOf(firstShown) - 1)
+  })
+
+  test('an interrupted drag changes nothing', async () => {
+    test.setTimeout(120_000)
+    for (const s of EXAMPLE) await openSession(s)
+    await openBrowser('example-web', '/interrupt-page')
+    const before = JSON.stringify(await layoutOf('example-web'))
+    const g = groups().first()
+    const ends: Array<[string, () => Promise<void>]> = [
+      ['Esc', async () => xdo('key', 'Escape')],
+      [
+        'release outside the window',
+        async () => {
+          await glide(await bodyPoint(g, 0.95, 0.5), { x: 1160, y: 400 }, 6)
+        }
+      ],
+      [
+        'window blur',
+        async () => {
+          await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.blur())
+        }
+      ]
+    ]
+    for (const [label, end] of ends) {
+      const release = await press(await centre(tabOf(EXAMPLE[0]!)), await bodyPoint(g, 0.95, 0.5))
+      await expect(drop(), label).toBeVisible()
+      await end()
+      await release()
+      await expect(drop(), label).toHaveCount(0)
+      await expect(page.getByTestId('browser-frozen'), label).toHaveCount(0)
+      expect(JSON.stringify(await layoutOf('example-web')), label).toBe(before)
+      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.focus())
+    }
+  })
+
+  test('middle click closes and pastes nothing', async () => {
+    test.setTimeout(120_000)
+    for (const s of DOCS) await openSession(s)
+    // The keyboard is in a session's terminal, and the X selection holds text a middle click would paste.
+    await tabOf(DOCS[0]!).click()
+    await page.keyboard.type('ready\n')
+    await expect.poll(() => typedLog(DOCS[0]!)).toContain('ready')
+    await app.evaluate(({ clipboard }, probe) => clipboard.writeText(probe, 'selection'), PROBE)
+
+    // Middle click on the second tab: it closes, and the third one slides under the pointer.
+    const at = await centre(tabOf(DOCS[1]!))
+    const [x, y] = await screenPoint(at.x, at.y)
+    xdo('mousemove', String(x), String(y))
+    await page.waitForTimeout(50)
+    xdo('click', '2')
+    await expect(tabOf(DOCS[1]!)).toHaveCount(0)
+    // Again on the tab now under the pointer.
+    xdo('click', '2')
+    await expect(tabOf(DOCS[2]!)).toHaveCount(0)
+    await expect(tabOf(DOCS[0]!)).toHaveCount(1)
+
+    await page.waitForTimeout(500)
+    for (const s of DOCS) expect(typedLog(s)).not.toContain(PROBE)
+    const fields = await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')]
+        .map((el) => el.value)
+        .join('\n')
+    )
+    expect(fields).not.toContain(PROBE)
+    // The closed sessions keep running: closing a tab never ends a session.
+    for (const s of DOCS.slice(1)) expect(await loaded(s)).toBe(true)
+  })
+})
