@@ -120,7 +120,9 @@ const h = vi.hoisted(() => {
     getVisible(): boolean {
       return this.visible
     }
-    setBackgroundColor(): void {}
+    setBackgroundColor(): void {
+      // the background is not under test here
+    }
   }
 
   const win = {
