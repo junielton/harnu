@@ -49,19 +49,17 @@ describe('AC-3: App.vue renders every takeover through one TakeoverHost, not a v
     expect(app).toContain('<TakeoverHost')
   })
 
-  it('TakeoverHost is the only place the six takeover components are wired to a registry', () => {
+  it('TakeoverHost wires the full-area views; the folder views are tabs drawn by TabPaneLayer (tabs shell S-8)', () => {
     const host = codeOnly(read('src/renderer/src/components/TakeoverHost.vue'))
-    for (const component of [
-      'RoadmapBoard',
-      'PrStackCanvas',
-      'CleanupView',
-      'UsageDashboard',
-      'SystemMonitor',
-      'ReviewPane'
-    ]) {
+    for (const component of ['CleanupView', 'UsageDashboard', 'SystemMonitor']) {
       expect(host, `TakeoverHost is missing ${component}`).toContain(component)
     }
     expect(host).toContain('activeView')
+    const layer = codeOnly(read('src/renderer/src/components/TabPaneLayer.vue'))
+    for (const component of ['RoadmapBoard', 'PrStackCanvas', 'ReviewPane']) {
+      expect(host, `TakeoverHost still wires ${component}`).not.toContain(component)
+      expect(layer, `TabPaneLayer is missing ${component}`).toContain(component)
+    }
   })
 })
 
@@ -102,52 +100,68 @@ describe('AC-1/AC-2: activeView is the one takeover ref, closeAllTakeovers is on
   })
 })
 
-// ── AC-5 — fireReviewClosed via the registry's onClose, on the close edge only ──
+// ── AC-5 — the companion disposal hook fires on the close edge only (tabs shell S-8: per folder) ──
 
-describe('AC-5: the review companion disposal hook fires on the close edge only, via the registry', () => {
+describe('AC-5: the review companion disposal hook fires on the close edge only, for its folder', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
   })
 
-  it('open review -> open another view: fires exactly once', () => {
+  /** A stand-in for `lib/view-tabs.ts`: records what the store asks of the tabs. */
+  function driver() {
     const ui = useUiStore()
+    const calls: string[] = []
+    ui.registerViewTabs({
+      open: (kind, host) => void calls.push(`open ${kind} ${host}`),
+      close: (kind, host) => {
+        calls.push(`close ${kind} ${host}`)
+        if (kind === 'review') ui.reviewClosed(host)
+      }
+    })
+    return calls
+  }
+
+  it('open review -> open another view: never fires (the Review is a tab and stays)', () => {
+    const ui = useUiStore()
+    const calls = driver()
     const onClosed = vi.fn()
     ui.registerReviewClosedHandler(onClosed)
 
     ui.openReview('/repos/alpha', 'card-a')
-    expect(onClosed).not.toHaveBeenCalled()
-
     ui.openRoadmap('/repos/alpha', 'alpha')
-    expect(onClosed).toHaveBeenCalledTimes(1)
+    expect(onClosed).not.toHaveBeenCalled()
+    expect(calls).toEqual(['open review /repos/alpha', 'open roadmap /repos/alpha'])
   })
 
-  it('open review -> open review again (same or different folder): fires exactly once, not zero', () => {
+  it('open review -> open review in another folder: never fires (each folder has its own)', () => {
     const ui = useUiStore()
+    driver()
     const onClosed = vi.fn()
     ui.registerReviewClosedHandler(onClosed)
 
     ui.openReview('/repos/alpha', 'card-a')
     ui.openReview('/repos/beta', 'card-b')
-
-    // Re-opening the review IS a close of the previous one — the companion for
-    // '/repos/alpha' must be disposed even though the newly active view is
-    // also 'review'.
-    expect(onClosed).toHaveBeenCalledTimes(1)
+    ui.openReview('/repos/alpha', 'card-c')
+    expect(onClosed).not.toHaveBeenCalled()
   })
 
-  it('open review -> close it (X / Esc): fires exactly once', () => {
+  it('open review -> close it: fires exactly once, for that folder', () => {
     const ui = useUiStore()
+    const calls = driver()
     const onClosed = vi.fn()
     ui.registerReviewClosedHandler(onClosed)
 
     ui.openReview('/repos/alpha', 'card-a')
-    ui.closeReview()
+    ui.closeReview('/repos/alpha')
 
     expect(onClosed).toHaveBeenCalledTimes(1)
+    expect(onClosed).toHaveBeenCalledWith('/repos/alpha')
+    expect(calls.at(-1)).toBe('close review /repos/alpha')
   })
 
   it('opening a non-review view never fires it', () => {
     const ui = useUiStore()
+    driver()
     const onClosed = vi.fn()
     ui.registerReviewClosedHandler(onClosed)
 

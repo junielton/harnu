@@ -85,10 +85,13 @@ afterEach(() => {
 })
 
 describe('AC-20 — PR Stack filter', () => {
-  it('Esc on the canvas clears the filter first; the next Esc closes the PR Stack', async () => {
+  it('Esc on the canvas clears the filter; the next Esc leaves the PR Stack open (a tab, tabs shell S-8)', async () => {
     const ui = useUiStore()
-    ui.openPrStack('/repos/harnu', 'harnu')
-    const w = mount(PrStackCanvas, { global: { plugins: [i18n] }, attachTo: document.body })
+    const w = mount(PrStackCanvas, {
+      props: { folderPath: '/repos/harnu', repoLabel: 'harnu' },
+      global: { plugins: [i18n] },
+      attachTo: document.body
+    })
     await flushPromises()
     const store = usePrStackStore()
     store.setFilterQuery('is:draft')
@@ -99,10 +102,11 @@ describe('AC-20 — PR Stack filter', () => {
     canvas.focus()
     await pressEsc(canvas)
     expect(store.filterActive).toBe(false)
-    expect(ui.activeView?.id).toBe('prStack')
-
-    await pressEsc(canvas)
     expect(ui.activeView).toBeNull()
+
+    // The PR stack is a tab of its folder: Esc no longer closes it (AC-31); it stays mounted.
+    await pressEsc(canvas)
+    expect(document.querySelector('.pr-stack-canvas')).not.toBeNull()
     w.unmount()
   })
 })

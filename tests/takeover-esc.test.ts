@@ -45,28 +45,16 @@ afterEach(() => {
 /** Opens `id` through its public opener. */
 function open(ui: ReturnType<typeof useUiStore>, id: ViewId): void {
   const openers: Record<ViewId, () => void> = {
-    roadmap: () => ui.openRoadmap('/repos/alpha', 'alpha'),
-    prStack: () => ui.openPrStack('/repos/alpha', 'alpha'),
     cleanup: () => ui.openCleanup(),
     usageDashboard: () => ui.openUsageDashboard(),
     systemMonitor: () => ui.openSystemMonitor(),
     scheduler: () => ui.openScheduler(),
-    containers: () => ui.openContainers(),
-    review: () => ui.openReview('/repos/alpha', null)
+    containers: () => ui.openContainers()
   }
   openers[id]()
 }
 
-const VIEWS: ViewId[] = [
-  'roadmap',
-  'prStack',
-  'cleanup',
-  'usageDashboard',
-  'systemMonitor',
-  'scheduler',
-  'containers',
-  'review'
-]
+const VIEWS: ViewId[] = ['cleanup', 'usageDashboard', 'systemMonitor', 'scheduler', 'containers']
 
 describe('the view.closeTakeover row', () => {
   it('ships Esc, not menu-backed, in the Takeovers group', () => {
@@ -105,15 +93,20 @@ describe('AC-16 — Esc closes the open takeover like the X', () => {
     })
   }
 
-  it('disposes the Review companion pane, as the X does', async () => {
+  it('never closes a folder view: the Review is a tab and its companion keeps running (tabs shell S-8, AC-31)', async () => {
     const ui = useUiStore()
     const helpers = useHelpersStore()
+    const calls: string[] = []
+    ui.registerViewTabs({
+      open: (kind, host) => void calls.push(`open ${kind} ${host}`),
+      close: (kind, host) => void calls.push(`close ${kind} ${host}`)
+    })
     ui.openReview('/repos/harnu', null)
     helpers.addReviewCompanionHelper('/repos/harnu', '/repos/harnu')
     expect(helpers.byWorktree.get('/repos/harnu')!.panes).toHaveLength(1)
     await pressEsc(document.body)
-    expect(ui.review.open).toBe(false)
-    expect(helpers.byWorktree.get('/repos/harnu')!.panes).toHaveLength(0)
+    expect(calls).toEqual(['open review /repos/harnu'])
+    expect(helpers.byWorktree.get('/repos/harnu')!.panes).toHaveLength(1)
   })
 
   it('does nothing with no takeover open', async () => {
@@ -203,14 +196,14 @@ describe('AC-19 — Esc in a text field inside a takeover never closes it', () =
 
   it('a field that blurs itself on Esc (the Topbar title rename) still keeps it', async () => {
     const ui = useUiStore()
-    open(ui, 'roadmap')
+    open(ui, 'cleanup')
     const el = field('input')
     el.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') el.blur()
     })
     await pressEsc(el)
     expect(document.activeElement).toBe(document.body)
-    expect(ui.activeView?.id).toBe('roadmap')
+    expect(ui.activeView?.id).toBe('cleanup')
     // The next Esc, pressed outside any field, closes it.
     await pressEsc(document.body)
     expect(ui.activeView).toBeNull()
