@@ -577,6 +577,34 @@ describe('races', () => {
     expect(openIds(store)).toEqual(['judge-old'])
   })
 
+  it('undoing a Start fresh never writes defaults over prefs it cannot read', async () => {
+    const prefsPath = path.join(dir, 'your-move-prefs.json')
+    const store = await openYourMoveStore(path.join(dir, 'your-move.json'))
+    await writeYourMovePrefs(prefsPath, {
+      mode: 'live',
+      disabledFolders: ['/org/www'],
+      activeSince: T0
+    })
+    await seed(store, [card('judge-old', { openedAt: T0 + 1 })])
+    const broken: YourMoveStore = {
+      ...store,
+      state: () => store.state(),
+      onChange: (cb) => store.onChange(cb),
+      // the close fails, and the prefs file reads back as garbage at that moment
+      transact: async () => {
+        await writeFile(prefsPath, '{ not json')
+        throw new Error('disk full')
+      }
+    }
+    await expect(
+      startFresh({ prefsPath, store: broken, now: () => CUT, publish: () => undefined })
+    ).rejects.toThrow('disk full')
+    const after = await readYourMovePrefs(prefsPath)
+    expect(after.mode).toBe('live')
+    expect(after.disabledFolders).toEqual(['/org/www'])
+    expect(after.activeSince).toBe(T0)
+  })
+
   it('Start fresh that cannot close the cards on an install with no cutoff leaves none', async () => {
     const prefsPath = path.join(dir, 'your-move-prefs.json')
     const store = await openYourMoveStore(path.join(dir, 'your-move.json'))
