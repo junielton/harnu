@@ -11,11 +11,12 @@ import { useTabsStore } from '../src/renderer/src/stores/tabs'
 import { useUsageStore } from '../src/renderer/src/stores/usage'
 import {
   createLayout,
+  focusTab,
   openTab,
   openTabInNewGroup,
   type TabLayout
 } from '../src/renderer/src/lib/tab-layout'
-import { focusTabOf } from '../src/renderer/src/lib/tab-sync'
+import { closeTabOf, focusGroupOf, focusTabOf } from '../src/renderer/src/lib/tab-sync'
 import type { SessionTelemetry } from '../src/main/statusline-parse'
 
 /**
@@ -172,6 +173,31 @@ describe('the footer and the focused session', () => {
     focusTabOf(FOLDER, tabId(layout, 'session', S2))
     await flushPromises()
     expect(wrapper.find('[data-footer-badge="orchestrator"]').exists()).toBe(false)
+
+    // Making the group that shows session 1 the active one (its strip, a menu, F6) is not focusing session 1.
+    focusGroupOf(FOLDER, 'g-1')
+    await flushPromises()
+    expect(sessions.selectedId).toBe(S2)
+    expect(model()).toBe('Model Sonnet 5.5')
+    // A tab of that group closes while session 1 stays in front of it: the footer stays on session 2.
+    tabs.update(FOLDER, (l) =>
+      openTab(l, { kind: 'file', target: `${FOLDER}/notes.md`, openedBy: 'operator' })
+    )
+    tabs.update(FOLDER, (l) => focusTab(l, tabId(l, 'session', S1)))
+    const notes = Object.values(tabs.layoutOf(FOLDER).tabs).find(
+      (t) => t.target === `${FOLDER}/notes.md`
+    )!
+    closeTabOf(FOLDER, notes.id)
+    await flushPromises()
+    expect(sessions.selectedId).toBe(S2)
+    expect(model()).toBe('Model Sonnet 5.5')
+    // A click or a key inside session 1's terminal focuses it.
+    focusGroupOf(FOLDER, 'g-1', true)
+    await flushPromises()
+    expect(sessions.selectedId).toBe(S1)
+    expect(model()).toBe('Model Opus 5.5')
+    focusTabOf(FOLDER, tabId(layout, 'session', S2))
+    await flushPromises()
 
     // The right side: icons with tooltips in the spec's order, the Activity bell in the corner.
     const items = wrapper.findAll('[data-footer-item]')

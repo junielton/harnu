@@ -168,6 +168,8 @@ function onShow(): void {
  */
 function onGroupEvent(e: Event): void {
   const target = e.target as Node | null
+  // A tab's X closes it and nothing else: the group the operator is on and the keyboard stay where they were (S-9).
+  if (target instanceof Element && target.closest('[data-tab-close]')) return
   const inTerminal = !!shownId.value && !!target && !!bodyEl.value?.contains(target)
   focusGroupOf(props.folder, props.groupId, inTerminal)
 }
