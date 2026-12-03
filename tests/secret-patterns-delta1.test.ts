@@ -39,7 +39,12 @@ describe('D-1: every pattern runs in linear time', () => {
     '1xoxb-',
     '1pypi-a',
     'a@',
-    '\u200Ca'
+    '\u200Ca',
+    // Delta 2, D-8: the code-reference exemption's worst cases.
+    'x_secret=a.b',
+    '1password=process.env.',
+    '_password: config.value',
+    '_secret=crypto.randomBytes'
   ]
 
   it.each(units)('%j repeated to 500 KB', (unit) => {
