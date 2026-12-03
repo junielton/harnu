@@ -70,12 +70,46 @@ export function markTabSeen(tabId: string): void {
   markUnseen(tabId, false)
 }
 
-/** What each mounted group shows with nothing over it, by host id: the tabs the operator sees. */
+/** What each mounted group shows with nothing over it, by host id: the tabs the operator sees while the window looks. */
 const seenByGroup = new Map<string, string>()
 
 /**
+ * Whether the operator can see the window: it has the focus and is not hidden (spec "The focused session": seen only
+ * "while the window has the focus"). Kept by the window's own focus, blur and visibility events, so a window that never
+ * reported a blur counts as looked at. A page of a browser tab taking the keyboard blurs the window too: the marks then
+ * wait until the operator is back in Harnu's own chrome, which errs on the side of a mark.
+ */
+let windowFocused = true
+
+function windowLooks(): boolean {
+  if (!windowFocused) return false
+  return typeof document === 'undefined' || document.visibilityState !== 'hidden'
+}
+
+/** The window came back: every tab a group shows uncovered is seen now. */
+function windowBack(): void {
+  if (!windowLooks()) return
+  for (const id of seenByGroup.values()) markTabSeen(id)
+}
+
+let windowWatched = false
+
+function watchWindow(): void {
+  if (windowWatched || typeof window === 'undefined' || typeof document === 'undefined') return
+  windowWatched = true
+  window.addEventListener('focus', () => {
+    windowFocused = true
+    windowBack()
+  })
+  window.addEventListener('blur', () => {
+    windowFocused = false
+  })
+  document.addEventListener('visibilitychange', windowBack)
+}
+
+/**
  * A group of the folder on screen reports the tab it shows uncovered (`null`: it is covered, or gone). That tab is
- * seen: its mark goes.
+ * seen, and its mark goes, when the window looks; otherwise when the window comes back.
  */
 export function reportShownTab(folder: string, groupId: string, tabId: string | null): void {
   const key = hostIdFor(folder, groupId)
@@ -84,11 +118,12 @@ export function reportShownTab(folder: string, groupId: string, tabId: string | 
     return
   }
   seenByGroup.set(key, tabId)
-  markTabSeen(tabId)
+  if (windowLooks()) markTabSeen(tabId)
 }
 
-/** Whether a group shows `tabId` uncovered right now. */
+/** Whether a group shows `tabId` uncovered right now, in a window the operator can see. */
 export function isTabSeen(tabId: string): boolean {
+  if (!windowLooks()) return false
   for (const id of seenByGroup.values()) if (id === tabId) return true
   return false
 }
@@ -341,6 +376,7 @@ export function installPaneTabSync(): void {
   installedFor = helpers
   ready.clear()
   helpers.setPaneListener(listener)
+  watchWindow()
   // What an agent writes to a tab marks it (spec "Opened by an agent"): a terminal it typed in, a page it drove.
   window.api?.onTerminalActivity?.((e) => {
     if (e.kind === 'write') markAgentWrite(e.terminalId)
