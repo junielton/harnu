@@ -112,6 +112,34 @@ function onTabPick(tabId: string): void {
   emit('show')
 }
 
+/** Enter on a tab opens it; on its close button the button's own click runs (it closes the tab). */
+function onTabEnter(ev: KeyboardEvent, tabId: string): void {
+  if ((ev.target as Element | null)?.closest('[data-tab-close]')) return
+  ev.preventDefault()
+  onTabPick(tabId)
+}
+
+/**
+ * The keys a focused control of the strip (a tab, its close button, the split button) takes for itself never reach
+ * the window's shortcuts, so they never also drive the sidebar's keyboard cursor (`sidebar.cursor.*`): the arrows,
+ * Home, End, Enter and Space, without a modifier. Like a focused terminal (`lib/terminalKeymap.ts`), the strip stops
+ * them where they are used. Every other key, and any key with a modifier, goes on to the app's shortcuts.
+ */
+const OWN_KEYS = new Set([
+  'ArrowLeft',
+  'ArrowRight',
+  'ArrowUp',
+  'ArrowDown',
+  'Home',
+  'End',
+  'Enter',
+  ' '
+])
+function keepOwnKeys(ev: KeyboardEvent): void {
+  if (ev.ctrlKey || ev.metaKey || ev.altKey) return
+  if (OWN_KEYS.has(ev.key)) ev.stopPropagation()
+}
+
 function onTabKey(ev: KeyboardEvent, tabId: string): void {
   if ((ev.target as Element | null)?.closest('[data-tab-close]')) return
   const order = props.group.tabOrder
@@ -170,6 +198,7 @@ const splitTitle = computed(() => t('tabs.split'))
     class="flex h-[30px] shrink-0 items-center gap-0.5 border-b border-border bg-sidebar pr-1 text-[12px]"
     data-dsqa-part="tab-strip"
     @dblclick="onDblClick"
+    @keydown="keepOwnKeys"
   >
     <div
       ref="listEl"
@@ -197,7 +226,7 @@ const splitTitle = computed(() => t('tabs.split'))
         :data-session-id="tab.sessionId ?? undefined"
         :data-active-group="tab.on && active ? '' : undefined"
         @mousedown.left.prevent="onTabPick(tab.id)"
-        @keydown.enter.prevent="onTabPick(tab.id)"
+        @keydown.enter="onTabEnter($event, tab.id)"
         @keydown="onTabKey($event, tab.id)"
       >
         <span

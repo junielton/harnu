@@ -36,6 +36,8 @@ const EXAMPLE = [1, 2].map((n) => id(4, n))
 const DOCS = [1, 2, 3].map((n) => id(5, n))
 /** Three sessions of their own, so the hover test runs alone too. */
 const STATUS = [1, 2, 3].map((n) => id(6, n))
+/** Two sessions of their own, for the keys of a focused tab. */
+const HELP = [1, 2].map((n) => id(7, n))
 
 interface PiniaHost {
   __vue_app__: {
@@ -60,7 +62,8 @@ function seed(): void {
     portal: PORTAL,
     'example-web': EXAMPLE,
     'docs-site': DOCS,
-    'status-page': STATUS
+    'status-page': STATUS,
+    'help-center': HELP
   }
   const projects = Object.entries(sessions).map(([name, ids]) => {
     const path = folder(name)
@@ -448,6 +451,49 @@ test.describe('tab groups (tabs shell S-5)', () => {
     await page.keyboard.type('probe-after-close\n')
     await expect.poll(() => typed(task2)).toContain('probe-after-close')
     expect(typed(task1)).not.toContain('probe-after-close')
+  })
+
+  test('the keys of a focused tab stay in the strip, and Enter types into its session', async () => {
+    test.setTimeout(90_000)
+    const [first, second] = HELP as [string, string]
+    const typed = (sessionId: string): string => {
+      const file = join(home, `typed-${sessionId}.log`)
+      return existsSync(file) ? readFileSync(file, 'utf8') : ''
+    }
+    await open(first)
+    await open(second)
+    const onScreen = (): Promise<unknown> =>
+      page.evaluate(() => {
+        const vue = (document.querySelector('#app') as unknown as PiniaHost).__vue_app__
+        const s = vue.config.globalProperties.$pinia._s.get('sessions')!
+        // The folder on screen: the selected session's, or the folder selected on its own.
+        const id = s.selectedId as string | null
+        const session = id
+          ? (s.findSessionById as (id: string) => { projectPath: string } | null)(id)
+          : null
+        return session?.projectPath ?? s.selectedFolderPath
+      })
+    expect(await onScreen()).toBe(folder('help-center'))
+
+    // A keyboard user on the strip: the arrows walk the tabs, Enter hands the keys to the session shown.
+    await page.locator(`[data-tab][data-session-id="${second}"]`).focus()
+    await page.keyboard.press('ArrowLeft')
+    await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('ArrowLeft')
+    await expect(page.locator(`[data-tab][data-session-id="${first}"]`)).toHaveAttribute(
+      'aria-selected',
+      'true'
+    )
+    await expect
+      .poll(() => (existsSync(callLog()) ? readFileSync(callLog(), 'utf8') : ''))
+      .toContain(first)
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('word-from-the-strip\n')
+
+    // The word reached the session of that tab, and the sidebar did not move the folder on screen.
+    await expect.poll(() => typed(first)).toContain('word-from-the-strip')
+    expect(typed(second)).not.toContain('word-from-the-strip')
+    expect(await onScreen()).toBe(folder('help-center'))
   })
 
   test('a full strip scrolls', async () => {
