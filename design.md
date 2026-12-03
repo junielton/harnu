@@ -506,7 +506,7 @@ fleet-wide like the sidebar itself.
 | `align-center`                           | Canvas properties panel → Align center (T536 U3)                                                                                                                                                                                       |
 | `align-right`                            | Canvas properties panel → Align right (T536 U3)                                                                                                                                                                                        |
 | `globe`                                  | Browser pane header / address bar (T564 U1, §6 "Browser pane") · the Topbar's Browser button (T630, §6 "Topbar per-repo view buttons")                                                                                                 |
-| `columns-2` / `rows-2`                   | The Topbar's split-layout toggle (T627, §6 "Split orientation"): side by side / stacked                                                                                                                                                |
+| `square-split-horizontal`                | The split button at the right end of a tab strip (tabs shell S-5, §6 "Tab groups")                                                                                                                                                     |
 | `arrow-left` / `arrow-right`             | Browser pane → back / forward (address bar)                                                                                                                                                                                            |
 | `rotate-cw`                              | Browser pane → reload (swaps to `x` — stop — while a load is in flight)                                                                                                                                                                |
 | `play`                                   | Browser pane → Resume the agent after "Pause agent for 10 min" (chip)                                                                                                                                                                  |
@@ -726,7 +726,7 @@ the older / archived peeks and
 the repo-group menu (rename, reset name, Clean up), the Cleanup, Scheduler, System
 Monitor and Containers takeovers, and every Settings tab ("Open Settings: General", …)
 have a keybindings id and can be given a chord in Settings → Keyboard Shortcuts (so do
-`layout.cycleSplitOrientation` and `pane.expandToWindow`); none
+`pane.expandToWindow`); none
 ships with one except Rename folder (`F2`), closing the open takeover (`Esc`) and the
 Keyboard Shortcuts tab (`⌘⌥S`). Session actions act on the **selected** session and are available only
 when the Session menu would show that item for it; folder actions act on the
@@ -4124,63 +4124,57 @@ helper-stack** (split).
   tracks the pointer 1:1 during the drag, **no** easing animation (an animated drag
   feels laggy). Respects `prefers-reduced-motion` via §7's global reset.
 - **A11y:** `role="separator"`, `aria-orientation="vertical"`.
-- **Horizontal variant (T627).** When the helper stack sits below the session area (see "Split
-  orientation" below) the helper-stack divider turns 90°: the hit area is `h-1.5 w-full
-shrink-0 cursor-row-resize`, the visible line is `h-px w-full`, flush against the helper
-  stack's top edge (`items-end`, the same "one edge at rest" rule as `justify-end` above), and
-  it carries `aria-orientation="horizontal"`. Drag computes the ratio on Y, double-click resets
-  the **stacked** ratio. Colors, hover and motion are unchanged.
 
-#### Split orientation (T627)
+#### Tab groups (tabs shell S-5)
 
-The session area and the helper stack sit **side by side** (today's layout) or **stacked**
-(session area on top, helper stack below). One setting, one Topbar control, one shortcut.
+The main area shows the **tab groups** of the folder on screen (spec
+`docs/specs/2026-12-02-tabs-shell/spec.md`, approved screen `shell` of `docs/design/tabs-shell/`, parts
+`tab-strip` and `tab-group`). A group is one strip and the body under it; the layout of a folder is its groups
+and how they are split (`lib/tab-layout.ts`, one layout per folder in `tab-layouts.json`). The helper stack keeps
+its place on the right, beside the groups, until S-6 turns side panes into tabs.
 
-- **Setting.** Settings → Appearance → **Split layout**, a three-way segmented control:
-  `auto` (default), `side-by-side`, `stacked`. Persisted in `settings.json` as `splitLayout`
-  (absent = `auto`), like the other settings-store values; an unknown value reads as `auto`.
-- **`auto` rule.** Measured on the **main area** (the box that holds the session area and the
-  helper stack, i.e. the window minus the sidebar), as the ratio
-  `height / width`. It resolves to **stacked** once the area is **taller than wide by 5%**
-  (`height / width > 1.05`) and back to **side by side** once it is **wider than tall by 5%**
-  (`height / width < 0.95`). Between the two (0.95 … 1.05) the previous result holds, so a
-  near-square window never flickers while it is resized across the diagonal; before any
-  measurement the result is side by side. The resolver is a pure function in
-  `lib/split-orientation.ts`; `layout.splitOrientation` is the resolved value every consumer
-  reads. An explicit `side-by-side` or `stacked` ignores the measurement.
-- **Stacked anatomy.** The row becomes a column: session area on top (`flex: ratio 1 0`),
-  horizontal divider, helper stack below (`flex: (1 - ratio) 1 0`). The helper stack lays its
-  panes out **left to right** (`flex-row`); each pane keeps its 24px header, now on top of its own
-  column. Between two panes sits a **width splitter**: `role="separator"
-aria-orientation="vertical"`, a 6px `cursor-col-resize` hit area with a 1px `--border-2` line
-  (→ `--accent-line` on hover), the same anatomy as the vertical divider above. A pane header
-  is still the resize handle: dragging pane[idx]'s header moves the boundary on its **left**, the
-  header shows `cursor: col-resize`, and the first pane's header is inert. The pane ratios are the
-  same `ratio` values, now read as widths.
-- **Maximize and close** work as before. A maximized pane fills the stack; every other pane
-  collapses to a **24px-wide** strip (the counterpart of the 24px header-only strip in the
-  vertical stack) — still mounted, still alive. Drag handles are disabled while a pane is
-  maximized.
-- **One ratio per orientation.** The session-area share is stored **per worktree and per
-  orientation**: side by side keeps `splitRatio` in `helpers.json` (default 0.65, clamped to
-  [0.4, 0.8]); stacked keeps its own (default 0.65, same clamp) in `localStorage`
-  (`om2tab.stackedSplitRatios`, keyed by worktree path). Dragging or resetting in one
-  orientation never touches the other's value. Pane ratios inside the stack are shared by both
-  orientations.
-- **Topbar control.** A 26×26 toggle button in the right cluster, right after **Browser** and
-  before the panel toggle: `[terminal] [browser] [split-layout] [panel-right]`. Glyph =
-  the **resolved** orientation: `columns-2` for side by side, `rows-2` for stacked. Standard
-  anatomy (`--text-3` → `--text`, `--surface` hover); while the setting is an explicit
-  `side-by-side` / `stacked` the ink is `--accent` (an override is on), under `auto` it is the
-  idle `--text-3`. One click **cycles the setting** `auto → side-by-side → stacked → auto`
-  (the same action as the shortcut). `title` = `topbar.splitLayout` + the current mode, with
-  the chord when bound; `aria-label` the same text; `data-test="topbar-split-layout"`. Shown
-  only when the worktree has helper panes (nothing to orient otherwise), like the panel
-  toggle.
-- **Shortcut.** `layout.cycleSplitOrientation` (group Views, **unbound** by default, in the
-  command palette) cycles the setting exactly as the Topbar button does. Label key
-  `keybindings.actions.layout_cycleSplitOrientation`.
-- **Motion.** Switching orientation animates (§7 "Layout motion", T628). Divider drags never animate.
+- **Group** (`TabGroup.vue`, `data-dsqa-part="tab-group"`): a `bg-bg` column, the 30px strip on top and the body
+  under it. The body is one session host (`TerminalPane`, S-2): the terminal is drawn out of the flow
+  (`absolute inset-0`), so a terminal still at its old pixel size never sizes the group. A cloud session draws its
+  panel in the body instead. A click or the focus anywhere in the group makes it the **active group**.
+- **Strip** (`TabStrip.vue`, `data-dsqa-part="tab-strip"`): `h-[30px]`, `--sidebar` fill, a 1px `--border`
+  bottom edge, `gap: 2px`, 4px right padding, text 12px (the mockup's own size; line height from the body,
+  1.45). Left: the tab list; then an empty flex filler; then the **split button** at the right end.
+- **Tab:** `align-self: stretch`, a 1px `--border` right edge, padding `0 5px 0 10px`, `gap: 6px`. Inside, left
+  to right: a 12px glyph slot (a 6px state dot in the Session status colours, a check for done, the
+  `terminal` icon for a shell), the title (`truncate`) and the close button. Inactive: `--text-3`, hover
+  `--text`, no fill. Active: `--bg` fill, `--text` ink, and a **2px `--accent` bar** along its top edge
+  (`::before`). The active tab and titles under 10 characters keep their natural width; the others shrink.
+  **Width:** at least **96px**, at most **240px**: the minimum the spec's "Tabs shrink to a minimum width" asks
+  for, which the mockup leaves free.
+- **Close button:** a 16px square, `--radius-xs`, an 11px `x`, `--text-3`; hover `--border-2` fill and `--text`.
+  It keeps its 16px **at rest** and only fades in (`opacity`, `--dur-fast` / `--ease`) on the tab's hover, on
+  keyboard focus, and always on the active tab, so the pointer reaching a tab moves nothing. `title` "Close tab",
+  `aria-label` "Close {name}".
+- **Split button:** 22px square, `--radius-sm`, `square-split-horizontal` 13px, `--text-3`; hover `--surface-2`
+  and `--text`. A click splits the group to the right and moves the active tab to the new group; with **Shift**
+  it splits below. With one tab the new group opens empty. A split that would leave a group under **280px by
+  160px** is refused with an info toast ("Not enough room to split this group"). The button sits outside the
+  scrolling list, so it never moves.
+- **Too many tabs:** past the minimum width the list scrolls sideways (no visible scrollbar: a bar would cover
+  a 30px strip; a vertical wheel scrolls it too) and keeps the active tab in view. The list carries the strip's
+  `-1px` bottom margin so the active tab covers the bottom edge and joins its body even while it scrolls (the
+  mockup puts that margin on the active tab, where a scrolling list would clip it).
+- **Maximize:** a double click on the empty part of a strip, or `pane.toggleMaximize`, draws the group over the
+  whole layout (`absolute inset-0`, above the others); the groups under it stay mounted at their size, covered.
+  The same again brings them back. In memory only.
+- **Group divider** (`TabLayout.vue`, `data-split-divider`): a 1px `--border` line between two groups,
+  `--accent-line` on hover (`--dur` / `--ease`, colour only), `role="separator"` with `aria-orientation`
+  `vertical` for a side-by-side split and `horizontal` for a split below. The hit area is **6px** across the
+  line, above both neighbours, and stops **3px** short of each end, so where it meets the divider of an outer
+  split (a T junction) the outer one is grabbed. It drags 1:1 with the pointer, clamped so no group gets under
+  280×160, and writes the ratio once, on release; a double click puts it back at half and half, or as near as
+  both minimums allow. The split sides never animate their size (`transition: none`; a drag follows the hand).
+- **Floating panels** draw the same: the group dividers keep their 1px line (they are not floating islands'
+  gaps), and the floating separator rules skip `[data-split-divider]`.
+- **Gone with this slice:** the split orientation setting and its Topbar toggle (T627), the stacked helper
+  stack, and tucking the session away (T790). Free splits replace them; the helper stack always sits on the
+  right.
 
 #### Floating panels layout (T626)
 
@@ -4190,7 +4184,7 @@ and no visible divider line at rest. **Off by default.** With it off, the app re
 it does without this section: the setting adds no pixel to the default layout.
 
 - **Setting and attribute.** Settings → Appearance → **Floating panels** (a switch). Persisted in
-  `settings.json` as `floatingPanels` (boolean, absent = `false`), like `splitLayout`, and applied as
+  `settings.json` as `floatingPanels` (boolean, absent = `false`), and applied as
   the attribute `data-floating="on"` on `<html>`, the same mechanism as `data-theme`. When off the
   attribute is **absent** (not `"off"`). **Every** floating rule is scoped to
   `:root[data-floating]`; nothing outside that scope changes.
@@ -4202,7 +4196,7 @@ it does without this section: the setting adds no pixel to the default layout.
   AND between an island and the window edge (top, left, right, and the bottom edge above the
   footer). The row of columns carries `padding: var(--float-gap)`. **One token moves every gap**:
   the frame padding, the gaps in the sidebar stack, the Topbar margin, the
-  column dividers and the helper-pane gap (flex gap side by side, width splitter when stacked)
+  column dividers and the helper-pane gap
   all read `--float-gap`. Nothing hardcodes a pixel value.
 - **Radius.** Every island is rounded with `--float-radius` (4px), a token of its own that sits next
   to `--float-gap`. The global `--radius` stays 7px, so buttons, inputs, popovers and every surface
@@ -4229,7 +4223,7 @@ middle column is the Topbar over a row holding the session area and the helper s
 | Column  | Island, top to bottom (`data-island`)                                                                                       |
 | ------- | --------------------------------------------------------------------------------------------------------------------------- |
 | Sidebar | `sidebar-list` (toolbar head + Needs attention + folder list) · [`sidebar-needs-you`] · [`sidebar-return`] · `sidebar-dock` |
-| Middle  | `topbar` · then `session` and each helper pane (`helper-pane`), side by side or stacked                                     |
+| Middle  | `topbar` · then `session` (the tab groups) and each helper pane (`helper-pane`)                                             |
 
 - **Top band.** `sidebar-toolbar` and `topbar` are the **band**: two islands of
   `--float-band` (42px) on one line, sharing top and bottom (y = gap … gap + 42). They are marked
@@ -4242,7 +4236,7 @@ middle column is the Topbar over a row holding the session area and the helper s
   `--float-gap` wide (4px; the column dividers carry `data-float-divider`, and the floating
   rule sets their width/height from the token), so the divider **is** the gap and the drag handle at
   once. With the layout off they keep the 6px `w-1.5` / `h-1.5` hit area. Between two helper panes the gap is `--float-gap` as well
-  (a flex gap in side-by-side; the width splitter itself, `--float-gap` wide, when stacked).
+  (a flex gap). The dividers between tab groups are not columns: they keep their 1px line (§6 "Tab groups").
 - **Main is not one box.** The Topbar, the session area and each helper pane float on their own.
   The Topbar is separated from the row below by `--float-gap`.
 - **Bottom edge.** The lowest island of every column ends `--float-gap` above the footer.
@@ -4252,8 +4246,7 @@ middle column is the Topbar over a row holding the session area and the helper s
 - **At rest** no line is drawn. The `--float-gap` hit column stays (`cursor-col-resize` / `row-resize`,
   drag, double-click reset all unchanged); it sits **in the gap**.
 - **On hover** a short **grip** appears centered in the gap: **2px × 36px**, fully rounded
-  (`999px`), `--accent-line`, with the `--dur-fast` / `--ease` color transition. The stacked
-  (horizontal) divider shows the same grip rotated: **36px × 2px**.
+  (`999px`), `--accent-line`, with the `--dur-fast` / `--ease` color transition.
 - A helper pane's header keeps acting as the resize handle between panes (unchanged); its
   top-edge hover line is not drawn between floating islands (the gap and the grip carry it).
 
@@ -4412,104 +4405,11 @@ hides is the **Expand hides** setting.
   expand returns to whatever maximize or split ratio was there before.
 - **Focus.** The F6 ring holds only the expanded pane (the main terminal and the other panes are
   not reachable while hidden). Entering expand focuses the pane; exiting returns focus to it.
-- **Both layouts, both orientations.** With Floating panels on, the Topbar island, the expanded
+- **Both layouts.** With Floating panels on, the Topbar island, the expanded
   pane's island and the footer keep the `--float-gap` gap and the canvas frame; with it off, the pane meets
-  the footer as today. Side by side and stacked expand the same way (the collapsed session area
-  gives up its share along the split axis).
+  the footer as today (the collapsed session area gives up its share).
 - **Browser panes.** A native view cannot follow the animation, so it is swapped for the JPEG
   stand-in below for the whole motion (see §7 "Layout motion").
-
-#### Tucking the session away (T790)
-
-The split is clamped to [0.4, 0.8] for a normal drag (above). **Tucking** is the stage beyond the
-floor: the operator gives the whole main area to the helper stack (a guided walk next to a browser
-pane on a CMS) and a thin **edge strip** keeps the session one gesture away. The approved mockup is
-`docs/design/T790-session-tuck/` (screens `split-side`, `split-stacked`).
-
-- **Resistance, then arm.** Dragging the divider toward the session stops at the 0.4 floor. Pulling
-  **80px** further (`SESSION_TUCK_ARM_PX`, measured on the drag axis: X side by side, Y stacked) **arms**
-  the tuck. Armed: the divider turns `--accent` and widens from 1px to **2px**, drawn **2px into** the 6px
-  hit area (not flush against the helper stack), with an `--accent-soft` halo **6px beyond each side** of
-  that hit area (18px in all). The divider is lifted above its neighbours while armed, so the halo shows
-  over both the helper pane and the session scrim; the session area dims under a `--scrim` layer carrying a centred hint chip
-  (`--surface-2`, `--accent-line` border, `--radius`, `--shadow-pop`, a chevron in `--accent`):
-  "Release to tuck the session away"; a **dashed `--accent-line` marker** with a small `--accent` tag
-  ("40% · session floor") shows where the floor is. Releasing while armed tucks the session;
-  releasing earlier (or pulling back under 80px) leaves the ratio at the floor, 0.4. The 80px is a
-  constant in `lib/session-tuck.ts`; the [0.4, 0.8] clamp of a normal drag is unchanged.
-- **No reflow while pulling.** Past the floor the session area is only **drawn** narrower (up to the arm
-  threshold, clipped). The main terminal's host is pinned at the size it has at the **floor** from the
-  moment the pull crosses it, so the PTY keeps the same cols and rows from arm to tuck to a strip restore at
-  0.4. A pull that comes back inside the floor, or a release short of the threshold, lets the pin go.
-- **Tucked.** The session area collapses to zero along the split axis (the T628 `.lm-collapse`
-  mechanism, §7 "Layout motion") and the helper stack takes the whole main area. Nothing is unmounted:
-  the main terminal keeps its PTY and its scrollback, and its host keeps the pixel size it had (the
-  T628 `pinnedTerminal` pin, now also held while tucked: the floor size after a drag, the size at the moment
-  of the chord otherwise) so Claude Code never reflows to two columns.
-  Restoring shows the scrollback intact.
-- **Helper layout while tucked (D-1).** The helper panes lay out **side by side** (a row), in either
-  orientation; side by side is the new case, stacked already lays its panes out in a row. Restoring
-  the session brings the normal arrangement back.
-- **The edge strip.** Where the session was, a strip stays (`role="button"`, `tabindex="0"`,
-  `data-test="session-tuck-strip"`, `aria-label` = "Show session {name}"). Side by side it is a
-  vertical strip on the left edge of the main row; stacked it is a horizontal strip along the top.
-  - **Rest:** **14px** thick, `--sidebar` fill, a 1px `--border` edge toward the helper stack, the
-    session's **state dot** (6px, the Session status table colours) at the top/start, three 2px
-    `--text-disabled` grip dots centred. Cursor `col-resize` (side by side) / `row-resize` (stacked).
-  - **Hover and keyboard focus:** widens to **20px** (`--dur`, `--ease`; `background` too), fill
-    `--surface-2`, edge `--accent-line`; the grip gives way to a chevron (`--text-2`, 12px, pointing at
-    the area it opens) and a **chip** appears beside the strip: `--surface-2`, `--border-2`, `--radius`,
-    `--shadow-pop`, 8px 10px padding, at most 280px wide, offset 8px from the strip. The chip shows the
-    session name (12px, 500), its state in plain words (11px, `--text-3`), the hint "Click or drag to
-    bring it back" (11px, `--text-2`) and the chord as `<kbd>` caps (10px mono).
-  - **Needs you** (the session is `needs-input`): fill `--warning-soft`, edge `--warning-line`, held at
-    20px; the dot is `--warning` and blinks with the existing `anim-attention-dot` (`attention-blink`
-    1.2s); the grip is replaced by a vertical "Needs you" tag (10px, 600, uppercase, 0.06em, `--warning`;
-    horizontal on the stacked strip) so it reads from across the room. The chip's dot turns `--warning`
-    and its state reads "Waiting for your approval". Under `prefers-reduced-motion` the dot stays still.
-  - **Gestures.** A click, Enter or Space **restores at exactly 0.4** and the helper stack adapts.
-    Pressing and dragging the strip restores as soon as the pointer moves 4px and then follows the
-    pointer, the ratio clamped to [0.4, 0.8] and no more tucking until the next mousedown on the divider.
-- **Floating panels mode (T790 delta 2, `:root[data-floating='on']` only).** The classic strip above stays
-  exactly as approved; with Floating panels on (§6 "Floating panels layout") the strip is **its own island**
-  between the sidebar and the helper stack instead of a flush 14px column:
-  - **Island.** A bar with `data-island="tuck-strip"`: **4px** wide (4px tall when stacked), `--float-radius`
-    corners, no border (a 1px border would leave 2px of colour), full height of the row so it has the same
-    gap to the canvas edge top and bottom as the other islands. Next to the helper stack it keeps
-    `--float-gap`: the strip's layout box is `bar + --float-gap` (8px at the default tokens), so the gap is
-    the strip's own and no divider is needed (the main divider is collapsed while tucked).
-  - **Hit area.** Unchanged: at least **14px** across the axis (`--tuck-hit`), the whole row long. The extra
-    reach is invisible: a transparent `::before` on the strip extends the box toward the helper stack, so
-    the bar and the gaps are exactly the island's and the target is no smaller than in classic mode.
-  - **State on the bar.** The 6px dot does not fit, so the **bar is the dot**: `--color-text-4` idle,
-    `--color-green` working, `--color-red` failed or stuck, and **needs-you turns the whole bar
-    `--color-warning` with `anim-attention-dot`** (`attention-blink`, still under reduced motion). The grip,
-    the dot and the vertical "Needs you" tag are not drawn: a tag does not fit a 4px island without breaking
-    the gaps, so the colour, the blink and the hover chip carry it.
-  - **Hover and focus.** The bar widens to **10px** (`--tuck-bar-w-hover`; the box grows with it, the gaps
-    stay) over `--dur` / `--ease`, shows the chevron (`--color-bg`, 12px) and the same chip (name, state,
-    hint, chord).
-  - **Tokens and sizes.** Colours and radius are tokens; the three sizes (`--tuck-bar-w: 4px`,
-    `--tuck-bar-w-hover: 10px`, `--tuck-hit: 14px`) are declared once in the floating block of `main.css`
-    and nowhere else. Every rule starts with `:root[data-floating='on']`, so with the layout off no pixel
-    changes.
-- **No auto-restore on attention.** A permission request never opens the session: the strip's dot,
-  its tag and the Approval Inbox carry it.
-- **Other ways back.** `session.toggleTuck` (group Views, `Ctrl+Shift+J` / `⌘⇧J`, in the command
-  palette as "Show or tuck the session") toggles the state with the keyboard. Closing the last helper
-  pane restores the session at once: an empty main area is never left on screen. While a pane is
-  expanded to the window (T628) the chord, like `⌘⇧M`, leaves the expanded view first and does nothing
-  else.
-- **State.** Per worktree, in memory, never written to `helpers.json`: switching session or worktree
-  never carries it elsewhere, and a restart starts with the session shown. It is independent of
-  maximize (a maximized pane stays maximized inside the tucked stack) and of expand to window: while a
-  pane is expanded the strip collapses with the rest of the session area and comes back, still tucked,
-  when the expanded view ends. A tuck needs a visible helper stack: with no pane (or a takeover that
-  does not host the stack) the area is simply shown.
-- **Motion.** Tucking and restoring are layout state changes, so they raise the layout-motion flag
-  (§7 "Layout motion"): the session area eases to zero and back over `--dur-slow` with `--ease`; the
-  strip's own widening uses `--dur`. The drag itself never animates, and `prefers-reduced-motion`
-  snaps it all.
 
 #### Pane focus (T486 U5b)
 
@@ -5884,8 +5784,7 @@ already looking at that repo's session.
   `aria-pressed` — the button is a toggle (see "Takeover dismissal" above), and a
   pressed-looking button is what makes the second click discoverable.
 - **Order:** `[bell] [board] [pr-stack] │ [folder] [editor] [github-pulls] [explorer]
-[notes] [terminal] [browser] [split-layout] [panel-right]` (the split-layout toggle is T627, §6 "Split
-  orientation"). The two view buttons sit **before** the external-tool openers:
+[notes] [terminal] [browser] [panel-right]`. The two view buttons sit **before** the external-tool openers:
   they act _inside_ Harnu, the ones after them leave for the OS or another app.
 - **GitHub pull requests** (`github` — lucide's brand glyph, so it reads as "leaves for GitHub" and not as the PR Stack Canvas button; deprecated upstream as a brand icon, so a future lucide major may drop it and break the import at build time; `topbar.githubPulls`): opens
 - **Notes** (Quick notes, `notebook-pen`, `topbar.notes`, `data-test="topbar-notes"`): sits right after Browse files.
@@ -5934,35 +5833,34 @@ what it does: the menu runs the same handler as the button.
 
 - **What can overflow.** Every action button of the right cluster: `new-session` (folder view only),
   `roadmap`, `pr-stack`, `review`, `walks`, `open-folder`, `editor`, `github-pulls`, `explorer`,
-  `notes`, `terminal`, `browser`, `split-layout`, `panel-right`. These never overflow: the left sidebar toggle (the
+  `notes`, `terminal`, `browser`, `panel-right`. These never overflow: the left sidebar toggle (the
   collapsed sidebar must always be reopenable) and the Activity bell (a badge and a popover of its
   own, and it is reachable with nothing selected).
 - **Priority, declared once.** The order is one list in code (`TOPBAR_OVERFLOW_ORDER` in
   `lib/topbar-overflow.ts`), written **hide first → hide last**. Nothing else decides who leaves.
 
-  | # (leaves…) | Action         | Why it sits there                                                      |
-  | ----------- | -------------- | ---------------------------------------------------------------------- |
-  | 1st         | `github-pulls` | Leaves Harnu for the browser; also hidden when `origin` is not GitHub  |
-  | 2nd         | `open-folder`  | Leaves Harnu for the file manager                                      |
-  | 3rd         | `editor`       | Leaves Harnu for an editor (or a shell pane)                           |
-  | 4th         | `explorer`     | Opens a pane; the file tree is also reachable with its shortcut        |
-  | 5th         | `split-layout` | A rare preference toggle; also reachable from Settings and its command |
-  | 6th         | `notes`        | Opens a pane; also its two shortcuts, the folder menu and the palette  |
-  | 7th         | `browser`      | Opens a pane, right next to Terminal                                   |
-  | 8th         | `terminal`     | Opens a pane; reachable with its shortcut                              |
-  | 9th         | `walks`        | Opens a pane: the repo's saved walks (also in the folder menu)         |
-  | 10th        | `review`       | A per-repo takeover that acts inside Harnu                             |
-  | 11th        | `pr-stack`     | A per-repo takeover that acts inside Harnu                             |
-  | 12th        | `roadmap`      | The per-repo board: the view operators open most                       |
-  | 13th        | `panel-right`  | The only way to reopen a collapsed helper panel without the keyboard   |
-  | 14th (last) | `new-session`  | The primary action of a folder with no session                         |
+  | # (leaves…) | Action         | Why it sits there                                                     |
+  | ----------- | -------------- | --------------------------------------------------------------------- |
+  | 1st         | `github-pulls` | Leaves Harnu for the browser; also hidden when `origin` is not GitHub |
+  | 2nd         | `open-folder`  | Leaves Harnu for the file manager                                     |
+  | 3rd         | `editor`       | Leaves Harnu for an editor (or a shell pane)                          |
+  | 4th         | `explorer`     | Opens a pane; the file tree is also reachable with its shortcut       |
+  | 5th         | `notes`        | Opens a pane; also its two shortcuts, the folder menu and the palette |
+  | 6th         | `browser`      | Opens a pane, right next to Terminal                                  |
+  | 7th         | `terminal`     | Opens a pane; reachable with its shortcut                             |
+  | 8th         | `walks`        | Opens a pane: the repo's saved walks (also in the folder menu)        |
+  | 9th         | `review`       | A per-repo takeover that acts inside Harnu                            |
+  | 10th        | `pr-stack`     | A per-repo takeover that acts inside Harnu                            |
+  | 11th        | `roadmap`      | The per-repo board: the view operators open most                      |
+  | 12th        | `panel-right`  | The only way to reopen a collapsed helper panel without the keyboard  |
+  | 13th (last) | `new-session`  | The primary action of a folder with no session                        |
 
   An action that is not present right now (no `origin`, no helper panes, a session instead of a
   folder) is not in the list that frame, so it neither takes room nor leaves a gap.
 
 - **Order in the bar and in the menu.** Both keep the cluster order `[new-session] [roadmap]
 [pr-stack] [review] [walks] [open-folder] [editor] [github-pulls] [explorer] [notes] [terminal]
-[browser] [split-layout] [panel-right] […]`, whatever the priority order is. The `…` button is last; it is
+[browser] [panel-right] […]`, whatever the priority order is. The `…` button is last; it is
   drawn only while at least one action is hidden.
 - **Minimum title width: 96px.** The title (the session name, or the folder name in the folder
   view) is a truncating span with `min-width: 96px` (its border box, padding and border included, so the room it takes in the bar is 10px less and the budget errs on the safe side): it ends in an ellipsis as the bar narrows, and
@@ -5991,8 +5889,7 @@ what it does: the menu runs the same handler as the button.
   edge on the button's (the Activity bell convention), 200px minimum width, and registered as a native
   overlay so a browser pane under it freezes. Each row is one hidden action: the **same icon**, the
   **same label** (the button's `aria-label`), the **same chord hint**, the **same handler**. An
-  **active** action (Roadmap, PR Stack and Review while their view is open; split-layout while the
-  setting is an explicit override) keeps its look in the row: the three view toggles (Roadmap, PR Stack, Review) keep `--accent-soft` + `--accent` and are exposed as a checked `menuitemcheckbox` (`aria-checked`), split-layout keeps `--accent` ink only; a disabled one is dimmed to `--text-disabled` and skipped by the
+  **active** action (Roadmap, PR Stack and Review while their view is open) keeps its look in the row: the three view toggles (Roadmap, PR Stack, Review) keep `--accent-soft` + `--accent` and are exposed as a checked `menuitemcheckbox` (`aria-checked`); a disabled one is dimmed to `--text-disabled` and skipped by the
   arrows. Rows are in the bar's order, with no separators and no header.
 - **Keyboard.** `Enter`, `Space` or `ArrowDown` on the `…` button opens the menu with the first row
   focused (`ArrowUp` opens it on the last). Inside: `ArrowDown` / `ArrowUp` move (wrapping),
@@ -14436,13 +14333,11 @@ it ran too long.**
 | Pane maximize / restore    | `--dur-slow`           | `--ease`    | The maximized pane grows and the others shrink to their 24px strip by `flex`; one pass (T628). Reduced motion: snaps                                                                                      |
 | Expand to window / restore | `--dur-slow`           | `--ease`    | The collapsed columns and panes go to 0 (`.lm-collapse`: size, opacity, margin, border) while the expanded pane grows; no remount (T628). Reduced motion: snaps                                           |
 | Sidebar collapse / expand  | `--dur-slow`           | `--ease`    | The sidebar and its divider animate `width` to 0 and back, with `opacity` (T628). Reduced motion: snaps                                                                                                   |
-| Split orientation switch   | `--dur-slow`           | `--ease`    | The session area and the helper stack slide and scale from their old box to the new one (FLIP, one pass) (T628). Reduced motion: snaps                                                                    |
 
 ### Layout motion (T628)
 
 Size changes of the big layout containers animate briefly instead of snapping: pane maximize and
-restore, expand to window and back, sidebar collapse and expand, and
-the split orientation switch. All use `--dur-slow` and `--ease` (never a new duration or curve).
+restore, expand to window and back, and sidebar collapse and expand. All use `--dur-slow` and `--ease` (never a new duration or curve).
 
 - **Transient, never ambient.** The transitions exist only while `[data-app-shell][data-layout-motion]`
   is set. The layout store sets it for one `--dur-slow` (plus a short slack) around a state change that

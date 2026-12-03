@@ -88,6 +88,18 @@ Harnu caps how many `claude` processes it keeps alive at once (each one holds re
 
 A session that is on screen is never hibernated: the one in the main pane and every session in a side pane, even one collapsed under a maximized neighbour.
 
+### Tab groups
+
+The main area shows your sessions as **tabs**. Each folder has its own layout of **tab groups**: a group is a row of tabs (the strip) with the session of its active tab under it. Opening a session from the sidebar focuses its tab, or adds one to the group you used last. Each folder keeps its own layout, and Harnu brings it back after a restart (a session resumes only when you first show it).
+
+- **Tabs.** Click a tab to show its session. The small `x` closes the tab: the session **keeps running**, and its row in the sidebar opens it again (`Cmd/Ctrl+W` does the same for the selected session). The `x` is always there on the active tab and appears on the others when you point at them; nothing in the strip moves when you do.
+- **Split.** The split button at the right end of a strip opens a new group **to the right** and moves the active tab there; hold **Shift** to open it **below**. With a single tab the new group opens empty. A group never gets smaller than 280 by 160 pixels: a split that would break that is refused with a short notice.
+- **Resize.** Drag the line between two groups; double-click it to share the space half and half again.
+- **Maximize.** Double-click the empty part of a strip, or press `Cmd/Ctrl+Shift+M`, to let that group fill the main area. Do it again to bring the others back.
+- **Many tabs.** Tabs shrink to a minimum width, then the strip scrolls sideways (the mouse wheel scrolls it too) and keeps the active tab in view. The split button never scrolls away.
+
+The panes of the split (shell, browser, files, memory) still sit on the right of the groups for now. The **Split layout** setting (side by side or stacked) and **tucking the session away** are gone: free splits replace them.
+
 ### Sessions you can see
 
 While Harnu's window has the focus, a session you can see (the main pane's, or one in a side pane, with nothing over it) counts as one you are looking at: it is marked as seen, it sends no notification (not even a toast), it is not read aloud and it is not listed in **Return here**. As soon as something covers it (a takeover such as Cleanup, a maximized or expanded pane) or you switch away from Harnu, it notifies again like any other session.
@@ -193,16 +205,6 @@ The area to the right of your main terminal can hold a vertical stack of extra p
 - A folder's **Project memory** pane (from the folder's right-click menu)
 - Another session, resumed as its own pane (a session's **Open in new tab** action). It is the session itself, not a copy: it is parked, woken and messaged like any other, it is re-attached with its scrollback after a window reload, and selecting it in the sidebar moves the same running terminal into the main pane (the side pane stays empty until you select another session). Closing the pane only stops showing it; the session keeps running in the sidebar.
 
-### Side by side or stacked
-
-By default the split sits to the right of your main terminal (**side by side**). In a tall window you can put it **under** the terminal instead (**stacked**): the session is on top, the divider between them is horizontal, and the panes in the split sit left to right with a thin splitter between each pair.
-
-- **Choose it** in Settings → Appearance → **Split layout**: **Auto** (the default), **Side by side** or **Stacked**.
-- **Auto** stacks the split once the area is clearly taller than wide (about 5% taller) and goes back to side by side once it is clearly wider than tall. In between it keeps whatever it was doing, so a nearly square window does not flicker.
-- **Switch quickly** with the layout button in the Topbar, right after the Browser button (it only shows while the folder has panes in the split). Each click cycles **Auto → Side by side → Stacked**. The icon shows the layout in use; it turns accent-coloured when you have pinned one instead of Auto. You can also bind **Cycle the split layout** to a shortcut in Settings → Keyboard Shortcuts (it has no default key).
-- **Each layout keeps its own size** for each folder. Drag the divider in one layout and the other one is untouched; double-click the divider to reset the layout you are in.
-- Maximize, close and dragging a pane's header work in both layouts. Stacked, a maximized pane takes the whole width and the others shrink to a thin strip.
-
 Drag a pane's header to resize it. Split panes follow the same rule as the main terminal — a shell running in a split (say, `npm run dev`) keeps running in the background even if you switch to a different worktree or session. Every pane's header also has a maximize button: click it to grow that pane to fill the split while the others collapse to a thin header strip (still running in the background); click it again, or a different pane's maximize button, to restore or switch.
 
 ### Expanding a pane to the window
@@ -213,18 +215,7 @@ Maximize works inside the split. **Expand to window** goes one step further: the
 - **Nothing restarts.** The pane is not moved or reloaded: a shell keeps its scrollback and its process, and a browser page stays loaded. The session terminal keeps its size while it is hidden, so it does not redraw when you come back.
 - **It is not remembered.** Expanded is per folder, and switching to another folder or restarting puts the layout back to normal. Closing the expanded pane also leaves the expanded view. `F6` visits only the expanded pane.
 - **The shortcut.** Bind **Expand the focused pane to the window** in Settings → Keyboard Shortcuts to toggle it from the keyboard for any focused pane; it has no default key, because `Cmd/Ctrl+Shift+M` stays maximize (and exits the expanded view).
-- **Motion.** Maximize, expand, collapsing the sidebar and switching the split layout now animate for about a fifth of a second instead of snapping; dragging a divider never does. A browser pane shows a still picture of its page while the layout moves and goes live again right after. With **Reduce motion** on in your operating system, everything snaps as before.
-
-### Tucking the session away
-
-Want the whole window for the split, say a guided walk next to a browser pane on a CMS? Drag the divider between the session and the split **past its 40% limit** and the session tucks away.
-
-- **Pull, and it resists.** The divider stops at the 40% limit. Keep pulling about 80 pixels further and it **arms**: the divider turns accent-coloured, the session dims, and a hint says **Release to tuck the session away**, with a dashed line marking where the limit is. Let go while it is armed and the session tucks away; let go earlier and it springs back to the limit. It works the same side by side (you drag left) and stacked (you drag up).
-- **The split takes the whole area.** The session keeps running underneath, its terminal is not resized or redrawn, and its scrollback is intact when you bring it back. While the session is tucked the panes of the split sit **side by side**, whichever layout you use; they go back to their usual arrangement when the session returns.
-- **A thin strip stays behind.** Where the session was, a narrow strip (on the left edge, or along the top when stacked) shows the session's state dot. Point at it and it widens a little and tells you the session's name, what it is doing and **Click or drag to bring it back**, plus the shortcut. When the session **needs you** (an approval, a question) the strip turns amber, the dot blinks and a **Needs you** tag appears. Harnu never opens the session by itself for that: the strip and **Needs you** carry the message.
-- **With Floating panels on** (Settings → Appearance), the strip is its own small panel: a thin 4px rounded bar that keeps the same gap to the sidebar and to the split as every other panel. The bar's colour is the session's state (grey when idle, green while it works, red when it failed) and turns amber and blinks when the session needs you; the **Needs you** tag is left out because it would not fit, so rely on the colour and on the hover note. The bar widens a little when you point at it, and the area you can click is as wide as the classic strip's.
-- **Bring it back.** Click the strip, or focus it with `Tab` and press `Enter` or `Space`: the session returns at exactly its 40% size. Or press the strip and drag it out: the session returns and follows your pointer (between 40% and 80%). `Cmd/Ctrl+Shift+J` and **Tuck the session away or bring it back** in the command palette (rebind it in Settings → Keyboard Shortcuts) tuck the session and bring it back from the keyboard. Closing the last pane of the split also brings the session back, so you are never left with an empty window.
-- **Per folder, not remembered.** Tucked belongs to the folder you tucked it in: switching to another folder shows that folder's session as usual, and a restart starts with the session shown. It does not get in the way of maximize or expand to window: while a pane is expanded the strip hides with the session, and when you leave the expanded view the session is still tucked. While a pane is expanded the shortcut only leaves the expanded view, like `Cmd/Ctrl+Shift+M`.
+- **Motion.** Maximize, expand and collapsing the sidebar now animate for about a fifth of a second instead of snapping; dragging a divider never does. A browser pane shows a still picture of its page while the layout moves and goes live again right after. With **Reduce motion** on in your operating system, everything snaps as before.
 
 ### Moving between panes from the keyboard
 
@@ -284,7 +275,7 @@ a binding written as `Cmd+K` is `⌘K` on a Mac and `Ctrl+K` elsewhere.
 | `Esc`              | Close the open view (Roadmap, PR Stack, Cleanup, …) — one layer at a time       |
 | `Cmd/Ctrl+R`       | Rename the selected session                                                     |
 | `Cmd/Ctrl+Shift+R` | Resume your most-recently-modified session                                      |
-| `Cmd/Ctrl+W`       | Close/deselect the current session tab                                          |
+| `Cmd/Ctrl+W`       | Close the selected session's tab (the session keeps running)                    |
 | `Cmd/Ctrl+B`       | Toggle the left sidebar                                                         |
 | `Cmd/Ctrl+Alt+B`   | Toggle the right split panel                                                    |
 | `Cmd/Ctrl+Shift+A` | Open the sidebar's Needs you section; again to fold it                          |
@@ -295,10 +286,8 @@ a binding written as `Cmd+K` is `⌘K` on a Mac and `Ctrl+K` elsewhere.
 | `Shift+F10`        | Open the right-click menu for the cursor row (`Fn+Shift+F10` on a Mac)          |
 | `F2`               | Rename the cursor folder row, or the active folder (`Fn+F2` on a Mac)           |
 | `F6` / `Shift+F6`  | Focus the next / previous pane, even from a terminal (`Fn+F6` on a Mac)         |
-| `Cmd/Ctrl+Shift+M` | Maximize or restore the focused split pane (leaves an expanded pane)            |
+| `Cmd/Ctrl+Shift+M` | Maximize or restore the focused tab group or split pane                         |
 | _(unbound)_        | Expand the focused split pane to the window (bind it in Keyboard Shortcuts)     |
-| _(unbound)_        | Cycle the split layout (bind **Cycle the split layout** in Keyboard Shortcuts)  |
-| `Cmd/Ctrl+Shift+J` | Tuck the session away, or bring it back                                         |
 | `Alt+←` / `Cmd+[`  | Back to the previous session you viewed                                         |
 | `Alt+→` / `Cmd+]`  | Forward again after going back                                                  |
 | Arrow keys / Enter | Move and activate the keyboard cursor in the sidebar                            |
