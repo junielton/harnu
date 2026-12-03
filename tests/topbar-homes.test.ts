@@ -361,7 +361,7 @@ describe('the mission dropdown (AC-36)', () => {
     expect(dialog, 'the dropdown opens for a session with no mission').not.toBeNull()
     expect(dialog!.style.top).toBe('36px')
     expect(dialog!.style.left).toBe('300px')
-    expect(dialog!.style.width).toBe('600px')
+    expect(dialog!.className).toContain('w-[min(clamp(420px,45vw,760px),calc(100vw-16px))]')
     e.ui.closePopover('missionProgress')
     await settle()
 
@@ -395,7 +395,8 @@ describe('the mission dropdown (AC-36)', () => {
     dialog = document.querySelector<HTMLElement>('[data-test="mission-dropdown"]')!
     const left = parseFloat(dialog.style.left)
     expect(left).toBeGreaterThanOrEqual(8)
-    expect(left + 600).toBeLessThanOrEqual(1280 - 8)
+    // The approved width at 1280px: 45% of the window, 576px.
+    expect(left + 576).toBeLessThanOrEqual(1280 - 8)
     e.ui.closePopover('missionProgress')
     await settle()
 

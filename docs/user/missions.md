@@ -24,7 +24,7 @@ Click the pill, or press Enter or Space while it has the focus, to open the **Mi
 
 Two other places open it on the mission they name: a row of the **Activity** list and **Open mission** on a **Your move** card (see "Elsewhere in Harnu"). The dropdown is not part of the helper stack, so it takes no room from the other panes.
 
-It is 600 pixels wide and always 8 pixels clear of the window's edges, from a tab in any group: near the right edge it hangs from the pill's right side instead (on a window narrower than that it is the width of the window). It grows as tall as the window allows. When a mission is longer than that, only the tree scrolls: the title, the progress bar, the next step and the **Close mission…** line at the foot stay in view. In a window shorter than 420 pixels everything scrolls together. Nothing scrolls sideways.
+It sizes itself from your window: 45% of its width, never under 420 pixels or over 760, and always 8 pixels clear of the window's edges, from a tab in any group: near the right edge it hangs from the pill's right side instead (on a window narrower than that it is the width of the window). It grows as tall as the window allows. When a mission is longer than that, only the tree scrolls: the title, the progress bar, the next step and the **Close mission…** line at the foot stay in view. In a window shorter than 420 pixels everything scrolls together. Nothing scrolls sideways.
 
 ### What the dropdown shows
 

@@ -6,7 +6,7 @@
  * A teleported, non-modal `role="dialog"` layer, mounted once by `App.vue`, that hangs under the focused
  * session's tab (tabs shell S-10): its mission pill when it has one, else the tab itself. `position: fixed` on
  * `--z-dialog`, 6px under the anchor's bottom edge, its left edge on the anchor's (flipped to the right edge
- * near the window's), 8px clear of every window edge, 600px wide (`lib/mission-dropdown-position.ts`). It is a column: the **body** (a size container) and the **footer** pinned under it. With a tree
+ * near the window's), 8px clear of every window edge (`lib/mission-dropdown-position.ts`); both sizes follow the window. It is a column: the **body** (a size container) and the **footer** pinned under it. With a tree
  * on screen the head and the next card are pinned too and only the **tree** scrolls; every other state scrolls
  * the whole body. Under 420px of window height nothing is pinned: the footer and the head scroll with the body.
  *
@@ -411,12 +411,11 @@ function onClickOutside(e: MouseEvent): void {
       :inert="closeOpen ? true : undefined"
       data-test="mission-dropdown"
       data-dsqa="mission-dropdown"
-      class="anim-fade-in-scale fixed z-(--z-dialog) flex origin-top-left flex-col rounded-lg border border-border-2 bg-surface text-text shadow-pop outline-none [-webkit-app-region:no-drag]"
+      class="anim-fade-in-scale fixed z-(--z-dialog) flex max-h-[calc(100vh-62px)] w-[min(clamp(420px,45vw,760px),calc(100vw-16px))] origin-top-left flex-col rounded-lg border border-border-2 bg-surface text-text shadow-pop outline-none [-webkit-app-region:no-drag]"
       :class="closeOpen ? 'saturate-[0.7]' : ''"
       :style="{
         top: `${placement.top}px`,
         left: `${placement.left}px`,
-        width: `${placement.width}px`,
         maxHeight: `${placement.maxHeight}px`
       }"
     >

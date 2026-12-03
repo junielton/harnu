@@ -7699,8 +7699,11 @@ doors" below).
   the window's), so it stays inside the window from any tab of any group. It is a `position: fixed` layer on
   `--z-dialog`, teleported to `body` (`no-drag`), `bg-surface`, `border border-border-2`, `rounded-lg`,
   `shadow-pop`, entering with `.anim-fade-in-scale` (origin top-left; none under reduced motion).
-- **Width.** **600px**, never wider than the window less its 8px margins.
-- **Height and scroll.** From the window: down to 16px above its bottom edge, with no fixed ceiling. A
+- **Width.** From the window: `min(clamp(420px, 45vw, 760px), 100vw - 16px)` — 45% of the window, never
+  under 420px nor over 760px (about 576px on a 1280px window, 760px from 1690px up), and never wider than
+  the window less its 8px margins.
+- **Height and scroll.** From the window too: `max-height: calc(100vh - 62px)`, with no fixed ceiling; hanging
+  from a lower group's tab it still stops 16px above the window's bottom edge. A
   column: the **body** and the **footer** (Close mission…) pinned under it. When a tree is on screen, the
   **head** (title, progress) and the **next card** are pinned as well and **only the tree scrolls** (thin
   scrollbar); the body keeps its own scroll only for a next card taller than the dropdown, and the tree
