@@ -67,7 +67,9 @@ describe('every operation leaves a valid tree', () => {
   })
 
   it('a new tab goes right of the active tab and takes the focus', () => {
-    let { l, id: a } = open(createLayout(), 'terminal')
+    const first = open(createLayout(), 'terminal')
+    const a = first.id
+    let l = first.l
     const b = open(l, 'terminal')
     l = b.l
     l = focusTab(l, a)

@@ -443,3 +443,155 @@ export function resizeSplit(layout: TabLayout, splitId: string, ratio: number): 
 export function resetSplit(layout: TabLayout, splitId: string): TabLayout {
   return setRatio(layout, splitId, DEFAULT_RATIO)
 }
+
+/* ---- Repair ---------------------------------------------------------------------------------------- */
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v)
+
+const MAX_ID_CHARS = 200
+const MAX_TARGET_CHARS = 4096
+
+const isId = (v: unknown): v is string =>
+  typeof v === 'string' && v !== '' && v.length <= MAX_ID_CHARS
+
+function parseTab(raw: unknown): Tab | null {
+  if (!isRecord(raw) || !isId(raw.id)) return null
+  if (!TAB_KINDS.includes(raw.kind as TabKind)) return null
+  const tab: Tab = { id: raw.id, kind: raw.kind as TabKind }
+  if (
+    typeof raw.target === 'string' &&
+    raw.target !== '' &&
+    raw.target.length <= MAX_TARGET_CHARS
+  ) {
+    tab.target = raw.target
+  }
+  if (isRecord(raw.payload)) tab.payload = JSON.parse(JSON.stringify(raw.payload))
+  if (raw.openedBy === 'operator' || raw.openedBy === 'agent') tab.openedBy = raw.openedBy
+  return tab
+}
+
+/**
+ * A layout read from disk, made valid (spec "Saved layout", AC-2). It never throws and never drops a valid tab:
+ * - what is not a tab (no id, an unknown kind) is dropped, and a second tab for a target merges into the first;
+ * - a tree leaf naming an unknown group, or a group already placed, is dropped and its split collapses;
+ * - a tab listed twice stays where the tree meets it first; tabs outside the tree (in no group, or in a group the tree
+ *   does not reach) are adopted by the active group, else the first one;
+ * - a bad ratio becomes half and half, a bad direction `row`; the active tab, the recent list and the active group are
+ *   fixed; a group left empty that is not alone (and was not opened empty) goes away.
+ */
+export function repairLayout(raw: unknown): TabLayout {
+  if (!isRecord(raw)) return createLayout()
+
+  // Tabs, and the duplicates that merge into an earlier tab of the same target.
+  const tabs: Record<string, Tab> = {}
+  const alias = new Map<string, string>()
+  const byKey = new Map<string, string>()
+  for (const value of Object.values(isRecord(raw.tabs) ? raw.tabs : {})) {
+    const tab = parseTab(value)
+    if (!tab || tab.id in tabs || alias.has(tab.id)) continue
+    const key = targetKey(tab)
+    const owner = key === null ? undefined : byKey.get(key)
+    if (owner !== undefined) {
+      alias.set(tab.id, owner)
+      continue
+    }
+    if (key !== null) byKey.set(key, tab.id)
+    tabs[tab.id] = tab
+  }
+
+  // The tree: known groups only, each once.
+  const rawGroups = isRecord(raw.groups) ? raw.groups : {}
+  const placed = new Set<string>()
+  const splitTaken = new Set<string>()
+  const parseNode = (node: unknown, depth: number): LayoutNode | null => {
+    if (!isRecord(node) || depth > 64) return null
+    if (node.type === 'group') {
+      const id = node.groupId
+      if (!isId(id) || !isRecord(rawGroups[id]) || placed.has(id)) return null
+      placed.add(id)
+      return { type: 'group', groupId: id }
+    }
+    if (node.type !== 'split') return null
+    const first = parseNode(node.first, depth + 1)
+    const second = parseNode(node.second, depth + 1)
+    if (!first || !second) return first ?? second
+    const id = isId(node.id) && !splitTaken.has(node.id) ? node.id : ''
+    if (id !== '') splitTaken.add(id)
+    const ratio =
+      typeof node.ratio === 'number' && Number.isFinite(node.ratio)
+        ? clampRatio(node.ratio)
+        : DEFAULT_RATIO
+    const direction: SplitDirection = node.direction === 'column' ? 'column' : 'row'
+    return { type: 'split', id, direction, ratio, first, second }
+  }
+  let root = parseNode(raw.root, 0)
+  if (!root) root = { type: 'group', groupId: 'g-1' }
+  const fixSplitIds = (node: LayoutNode): void => {
+    if (node.type === 'group') return
+    if (node.id === '') {
+      node.id = mint('s', (x) => splitTaken.has(x))
+      splitTaken.add(node.id)
+    }
+    fixSplitIds(node.first)
+    fixSplitIds(node.second)
+  }
+  fixSplitIds(root)
+
+  // The groups, in tree order: their own tabs, each tab once.
+  const groups: Record<string, TabGroup> = {}
+  const assigned = new Set<string>()
+  for (const id of leaves(root)) {
+    const g = isRecord(rawGroups[id]) ? rawGroups[id] : {}
+    const order: string[] = []
+    for (const entry of Array.isArray(g.tabOrder) ? g.tabOrder : []) {
+      if (typeof entry !== 'string') continue
+      const tabId = alias.get(entry) ?? entry
+      if (!(tabId in tabs) || assigned.has(tabId)) continue
+      assigned.add(tabId)
+      order.push(tabId)
+    }
+    const recent: string[] = []
+    for (const entry of Array.isArray(g.recentTabIds) ? g.recentTabIds : []) {
+      if (typeof entry === 'string' && order.includes(entry) && !recent.includes(entry)) {
+        recent.push(entry)
+      }
+    }
+    const active =
+      typeof g.activeTabId === 'string' && order.includes(g.activeTabId)
+        ? g.activeTabId
+        : (recent[0] ?? order[0] ?? null)
+    const group: TabGroup = { id, tabOrder: order, activeTabId: active, recentTabIds: recent }
+    if (active !== null && recent[0] !== active) touch(group, active)
+    if (g.openedEmpty === true && order.length === 0) group.openedEmpty = true
+    groups[id] = group
+  }
+
+  const layout: TabLayout = {
+    version: 1,
+    root,
+    groups,
+    tabs,
+    activeGroupId:
+      typeof raw.activeGroupId === 'string' && raw.activeGroupId in groups
+        ? raw.activeGroupId
+        : leaves(root)[0]!
+  }
+  if (raw.importedHelpers === true) layout.importedHelpers = true
+
+  // Adopt the tabs the tree does not reach.
+  const adopter = groups[layout.activeGroupId]!
+  for (const tabId of Object.keys(tabs)) {
+    if (assigned.has(tabId)) continue
+    adopter.tabOrder.push(tabId)
+    delete adopter.openedEmpty
+    if (adopter.activeTabId === null) touch(adopter, tabId)
+  }
+
+  // An empty group that is not alone and was not opened empty goes away.
+  for (const id of leaves(layout.root)) {
+    const g = layout.groups[id]!
+    if (g.tabOrder.length === 0 && !g.openedEmpty) dropIfEmpty(layout, id)
+  }
+  return layout
+}
