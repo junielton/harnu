@@ -2285,7 +2285,9 @@ icon's centre) over its full height, so a checkout's sessions join into one line
   saved on disk counts before the folder is opened (the sidebar reads it; reading changes nothing), less the saved
   tabs that do not come back after a restart (an agent's terminal, an unfinished new session, a Review companion),
   which the folder drops when it opens: the count is what the folder will show. The row's
-  height is fixed and the label truncates, so the count only narrows the label: no other item moves.
+  height is fixed and the label truncates, so the count only narrows the label: no other item moves. The count has
+  no padding, margin or height of its own. An **idle worktree** row (under "n idle worktrees") shows the same count
+  in the same place; its layout is read once its row is drawn, so a closed idle list reads nothing.
   A **non-git folder** has no checkout row, so its [folder header](#folder-header) carries the same count, as the
   first of its signals: inside the name's button, after the name, never under the Focus button nor in the value
   slot (whose number stays the folded session count). A repo's header never shows it.

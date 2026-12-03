@@ -43,6 +43,21 @@ watch(
   },
   { immediate: true }
 )
+// An idle worktree's row shows its count too, so its layout is read once its row is drawn: a closed idle list reads
+// nothing (`tabs.load` reads a folder once).
+watch(
+  () => (sessions.isIdleWorktreesOpen(props.tree.key) ? props.tree.idle.map((f) => f.path) : []),
+  (paths) => {
+    for (const path of paths) {
+      try {
+        tabs.load(path).catch(() => {})
+      } catch {
+        // No layout reader: no count.
+      }
+    }
+  },
+  { immediate: true }
+)
 
 const metrics = computed(() => densityMetrics(sessions.sidebarDensity))
 const idleOpen = computed(() => sessions.isIdleWorktreesOpen(props.tree.key))
@@ -207,6 +222,25 @@ function preview(event: MouseEvent, path: string): void {
                   <span class="min-w-0 flex-1 truncate font-mono text-[11.5px] leading-[14px]">{{
                     checkoutLabel(folder)
                   }}</span>
+                  <!-- Tabs shell S-9: the same count as a checkout row, in the same place. -->
+                  <span
+                    v-if="tabs.tabCountOf(folder.path) > 0"
+                    data-tab-count
+                    data-dsqa-part="tab-count"
+                    class="flex flex-none items-center gap-0.75 text-eyebrow leading-none text-text-4 tabular-nums"
+                    :title="
+                      $t('sidebar.tree.tabCount', tabs.tabCountOf(folder.path), {
+                        named: { n: tabs.tabCountOf(folder.path) }
+                      })
+                    "
+                  >
+                    <Columns2
+                      :size="11"
+                      :stroke-width="1.6"
+                      class="shrink-0"
+                      aria-hidden="true"
+                    />{{ tabs.tabCountOf(folder.path) }}</span
+                  >
                   <SidebarValueSlot />
                 </button>
               </div>
