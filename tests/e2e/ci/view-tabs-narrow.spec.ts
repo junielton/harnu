@@ -225,6 +225,27 @@ function misaligned(kind: string): Promise<string[]> {
   }, kind)
 }
 
+/** How far the popover `selector` reaches past the visible `kind` view, on each side (0 when it fits). */
+function overflowOf(
+  kind: string,
+  selector: string
+): Promise<{ left: number; right: number } | string> {
+  return page.evaluate(
+    ([kind, selector]) => {
+      const view = [...document.querySelectorAll<HTMLElement>(`[data-view-tab="${kind}"]`)].find(
+        (v) => v.offsetParent !== null
+      )
+      const pop = view?.querySelector<HTMLElement>(selector)
+      if (!view || !pop) return `no ${selector} in the ${kind} view`
+      const v = view.getBoundingClientRect()
+      const r = pop.getBoundingClientRect()
+      const round = (n: number): number => Math.max(0, Math.round(n * 10) / 10)
+      return { left: round(v.left - r.left), right: round(r.right - v.right) }
+    },
+    [kind, selector] as const
+  )
+}
+
 test.describe('the folder views in a narrow group (tabs shell S-8)', () => {
   test.beforeAll(async () => {
     seed()
@@ -323,6 +344,72 @@ test.describe('the folder views in a narrow group (tabs shell S-8)', () => {
         await button.hover()
         expect(await boxes(), kind).toBe(before)
       }
+    }
+  })
+
+  test('a popover of a view stays inside a 280px group', async () => {
+    test.setTimeout(120_000)
+    const path = gateway()
+    const fits = { left: 0, right: 0 }
+
+    await sizeGroup(0, 280)
+    await page.locator('[data-view-tab="roadmap"] [data-testid="wip-chip"]').click()
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => r(null))))
+    expect(await overflowOf('roadmap', '[data-testid="wip-panel"]')).toEqual(fits)
+    await page.keyboard.press('Escape')
+
+    await sizeGroup(1, 280)
+    await page.locator('[data-tab][data-tab-kind="pr-stack"]').click()
+    const stack = page.locator('[data-view-tab="pr-stack"]')
+    await expect(stack).toBeVisible()
+    // The filter bar shows over a canvas with PRs; `gh` is stubbed out here, so the canvas gets one PR to show.
+    await page.evaluate((path) => {
+      const vue = (document.querySelector('#app') as unknown as PiniaHost).__vue_app__
+      const s = vue.config.globalProperties.$pinia._s.get('prStack')!
+      const pr = {
+        number: 251,
+        title: 'Rate limiter',
+        branch: 'feat/limiter',
+        base: 'main',
+        state: 'open',
+        isDraft: false,
+        mergeable: true,
+        reviewDecision: null,
+        ci: 'passing',
+        checks: [],
+        url: 'https://github.com/org/api-gateway/pull/251',
+        author: 'qa',
+        updatedAt: null,
+        headOid: null
+      }
+      const node = { pr, parent: null, children: [], baseKind: 'default', depth: 0 }
+      s.refreshFailure = null
+      s.snapshot = {
+        repoPath: path,
+        defaultBranch: 'main',
+        graph: { defaultBranch: 'main', nodes: [node], chains: [[251]] },
+        placements: [{ id: '251', x: 0, y: 0 }],
+        edges: [],
+        worktrees: [],
+        kpis: { open: 1, chains: 1, readyToMerge: 0, needsRetarget: 0, stagingTips: 1 },
+        world: { width: 400, height: 400 },
+        shape: 'narrow',
+        fetchedAt: Date.now(),
+        ghAvailable: true,
+        ghFailure: null,
+        behind: {}
+      }
+    }, path)
+    await stack.getByRole('textbox', { name: 'Filter pull requests' }).focus()
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => r(null))))
+    expect(await overflowOf('pr-stack', '[data-dsqa="pr-stack-filter-suggest"]')).toEqual(fits)
+    await page.keyboard.press('Escape')
+    for (const facet of await stack.locator('button[aria-haspopup="menu"]').all()) {
+      await facet.click()
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => r(null))))
+      const name = (await facet.textContent())?.trim()
+      expect(await overflowOf('pr-stack', '[data-dsqa="pr-stack-filter-menu"]'), name).toEqual(fits)
+      await facet.click()
     }
   })
 })

@@ -4294,6 +4294,14 @@ System Monitor, Cleanup, Usage, Scheduler and Containers stay full-area views ("
   a centred 11px monospace label sits 1px higher than the sans text beside it. Toolbars inside the views wrap the same way (the board's filter bar, the PR stack's filter bar,
   Review's evidence head). The board's columns keep scrolling sideways, but a column is at most 80% of the board's
   width (`max-w-[80%]`), so the next column always shows at the edge as the sign that there is more.
+  **Popovers** a view anchors to a control (the board's WIP panel, the PR stack's suggestions, facet menus and
+  stale-age help) stay inside the tab: `v-keep-inside` (`lib/keep-inside.ts`) caps their width at the tab's less
+  8px on each side and moves them sideways just enough to sit 8px in from the edge. Review's narrow intent rail
+  is `max-w-full`.
+- **Per-folder state.** One folder's tabs are mounted at a time, so a view's store serves whichever folder is on
+  screen: only its latest load writes (a late answer of the folder left behind is dropped), and Review keeps a
+  half-written review or bounce note in its store by folder and subject, so it comes back with the tab and is
+  dropped when that Review closes.
 - **Keys.** Esc no longer closes a view; a dialog, menu or filter inside it keeps its own Esc. A view's own shortcuts
   act only while the keyboard is inside it. The shell is the tab's focus region (F6, `pane.close`).
 - **Review closes its companion.** Closing the Review tab (its close button, `pane.close`, or a door that ends the

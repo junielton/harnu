@@ -7,6 +7,7 @@
  * Fifth main-pane takeover; same shell as UsageDashboard / SystemMonitor /
  * CleanupView. design.md §6 "PR Stack Canvas".
  */
+import { vKeepInside } from '../lib/keep-inside'
 import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -546,6 +547,7 @@ onBeforeUnmount(() => {
           <!-- Why the age is amber, shown on hover/focus like a tooltip. -->
           <div
             v-if="staleFailure && failureKeys"
+            v-keep-inside
             role="tooltip"
             class="pointer-events-none absolute left-0 top-[calc(100%+6px)] z-10 hidden w-[250px] rounded border border-border bg-surface px-2.5 py-2 text-[11px] leading-[1.45] text-text-2 shadow-pop group-focus-within:block group-hover:block"
           >

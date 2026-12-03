@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { vKeepInside } from '../lib/keep-inside'
 import { useI18n } from 'vue-i18n'
 import { Minus, Pause, Plus } from 'lucide-vue-next'
 import { useRoadmapStore, WIP_LIMIT_BOUNDS } from '../stores/roadmap'
@@ -108,6 +109,7 @@ const holderTitle = (slug: string): string =>
       v-if="open"
       role="dialog"
       :aria-label="$t('roadmap.wipChip.title')"
+      v-keep-inside
       class="anim-fade-in-scale absolute right-0 top-full z-50 mt-1 w-72 rounded-lg border border-border bg-surface p-3 text-[12px] shadow-pop"
       data-testid="wip-panel"
     >

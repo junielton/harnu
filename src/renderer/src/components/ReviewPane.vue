@@ -1533,7 +1533,7 @@ onBeforeUnmount(() => {
           class="overflow-hidden rounded border border-border bg-surface"
           :class="
             narrow
-              ? 'absolute right-0 top-0 z-[3] w-[320px] shadow-pop'
+              ? 'absolute right-0 top-0 z-[3] w-[320px] max-w-full shadow-pop'
               : 'sticky top-3 w-[320px] flex-none'
           "
         >
