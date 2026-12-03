@@ -77,7 +77,7 @@ export async function startFresh(
     // The cards stay open, so the cutoff goes back. If that write fails too, the cutoff stays
     // saved and the next start closes the cards.
     try {
-      deps.publish(await restoreActiveSince(deps.prefsPath, prev.activeSince))
+      deps.publish(await restoreActiveSince(deps.prefsPath, prefs, prev.activeSince))
     } catch (undo) {
       console.error(`[your-move] start fresh not undone: ${(undo as Error).message}`)
     }
