@@ -38,14 +38,14 @@ test.beforeAll(async () => {
     cards:
       i === 0
         ? Array.from({ length: 30 }, (_, j) => ({
-            id: `deep-${j + 1}`,
+            id: `deep_${j + 1}`,
             age: 90 * DAY - j * HOUR,
             kind: 'check',
             ask: `Check step ${j + 1} of the Acme import`
           }))
         : [
             {
-              id: `one-${i + 1}`,
+              id: `one_${i + 1}`,
               age: (60 - i) * DAY,
               kind: 'check',
               ask: `Check PROJ-231 part ${i + 1}`
@@ -127,7 +127,7 @@ test('show more by keyboard', async () => {
   await page.keyboard.press('ArrowUp')
   expect(await active()).toBe('your-move-more-cards')
   await page.keyboard.press('Enter')
-  await expect.poll(active).toBe('deep-26')
+  await expect.poll(active).toBe('deep_26')
   expect(await tabStops()).toBe(1)
   await page.keyboard.press('End')
   expect(await active()).toBe(sid(60))
