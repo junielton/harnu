@@ -321,6 +321,14 @@ const listener: PaneListener = {
   onScreen: (folder, paneId) => isShown(folder, paneId)
 }
 
+/**
+ * Place the tab of a session an agent started (`create_session` taking an empty selection, tabs shell S-7) where an
+ * agent's tab goes: never the focus, never over what a group or the Folder View shows; marked.
+ */
+export function placeAgentSessionTab(folder: string, sessionId: string): void {
+  listener.openSession(folder, sessionId, { focus: false, beside: false })
+}
+
 /* ---- Closing a pane tab ------------------------------------------------------------------------------------- */
 
 let unsavedToastId: string | null = null

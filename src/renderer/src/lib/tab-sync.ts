@@ -25,7 +25,7 @@ import {
 } from './tab-layout'
 import { focusedSession, sessionShownBy, sessionTabOf } from './tab-groups'
 import { isPaneTab } from './pane-tabs'
-import { closePaneTab } from './pane-tab-sync'
+import { closePaneTab, placeAgentSessionTab } from './pane-tab-sync'
 
 type Sessions = ReturnType<typeof useSessionsStore>
 
@@ -66,6 +66,12 @@ async function syncFromSelection(id: string | null, folderPath: string | null): 
     if (sessions.selectedId !== id) return // the selection moved on while the layout was read
     const layout = tabs.layoutOf(folder)
     if (sessionShownBy(layout, layout.activeGroupId) === id) return
+    // A folder still selected beside the session: an agent's spawn took the empty selection in the background
+    // (`selectInBackground`). Its tab is an agent's tab: it never covers the Folder View or what a group shows (S-7).
+    if (sessions.selectedFolderPath !== null) {
+      placeAgentSessionTab(folder, id)
+      return
+    }
     tabs.update(folder, (l) => openTab(l, { kind: 'session', target: id, openedBy: 'operator' }))
     return
   }
