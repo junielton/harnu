@@ -3,6 +3,13 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { launchApp } from './fixtures/launch-app'
+import {
+  connectControlServer,
+  moved,
+  startFrames,
+  stopFrames,
+  type CallVerb
+} from './fixtures/your-move-world'
 
 /**
  * Return here by session (spec docs/specs/2026-12-02-your-move-by-session, AC-14 and AC-16): in
@@ -20,7 +27,14 @@ const S = {
   webhook: '00000000-0000-4000-8000-0000000000b1',
   tax: '00000000-0000-4000-8000-0000000000b2',
   audit: '00000000-0000-4000-8000-0000000000b3',
-  menu: '00000000-0000-4000-8000-0000000000b4'
+  menu: '00000000-0000-4000-8000-0000000000b4',
+  // No card at boot: cards arrive for them through the control server (delta 1 A and B).
+  refund: '00000000-0000-4000-8000-0000000000c1',
+  phone: '00000000-0000-4000-8000-0000000000c2',
+  exportLog: '00000000-0000-4000-8000-0000000000c3',
+  dash: '00000000-0000-4000-8000-0000000000c4',
+  gift: '00000000-0000-4000-8000-0000000000c5',
+  after: '00000000-0000-4000-8000-0000000000c6'
 }
 
 interface World {
@@ -85,6 +99,12 @@ function seedWorld(): World {
   transcript(web, S.tax, 'Checkout tax rounding')
   transcript(gateway, S.audit, 'Audit log retention')
   transcript(portal, S.menu, 'Menu keyboard navigation')
+  transcript(web, S.refund, 'Refund rounding')
+  transcript(portal, S.phone, 'Menu on small screens')
+  transcript(gateway, S.exportLog, 'Audit export')
+  transcript(gateway, S.dash, 'Retry dashboard')
+  transcript(web, S.gift, 'Gift card rounding')
+  transcript(portal, S.after, 'Footer links')
 
   let n = 0
   const card = (
@@ -155,6 +175,32 @@ let page: Page
 
 const PANEL = '[data-dock="return-here"]'
 const HEAD = `${PANEL} [data-dock-head]`
+const folderOf = (alias: string): string => join(world.root, 'Workspace', 'org', alias)
+
+/**
+ * What the panel's keys must never touch (delta 1 C): the sidebar tree's keyboard cursor, its
+ * expanded rows, the selected session, and the terminal focus.
+ */
+function sidebarState(): Promise<Record<string, unknown>> {
+  return page.evaluate(() => {
+    const host = document.querySelector('#app') as unknown as {
+      __vue_app__: { config: { globalProperties: { $pinia: { _s: Map<string, unknown> } } } }
+    }
+    const s = host.__vue_app__.config.globalProperties.$pinia._s.get('sessions') as {
+      keyboardCursor: unknown
+      selectedId: string | null
+    }
+    const expanded = [...document.querySelectorAll('[aria-expanded="true"]')]
+      .filter((e) => !e.closest('[data-dock]'))
+      .map((e) => e.getAttribute('aria-label') ?? e.textContent?.trim() ?? '')
+    return {
+      cursor: JSON.stringify(s.keyboardCursor ?? null),
+      selected: s.selectedId ?? null,
+      expanded,
+      terminal: !!document.activeElement?.closest('.xterm')
+    }
+  })
+}
 
 test.beforeAll(async () => {
   world = seedWorld()
@@ -299,6 +345,7 @@ test('keyboard', async () => {
     if ((await row(k).getAttribute('aria-expanded')) === 'true') await row(k).click()
   }
   await leavePanel()
+  const sidebar = await sidebarState()
 
   // One tab stop: exactly one focusable element in the panel body, and Tab from the head lands on it.
   const tabbable = (): Promise<number> =>
@@ -325,6 +372,16 @@ test('keyboard', async () => {
   expect(await active()).toBe(order[0])
   await page.keyboard.press('ArrowUp')
   expect(await active()).toBe(order[0])
+  // The arrows walked the panel only (delta 1 C).
+  expect(await sidebarState()).toEqual(sidebar)
+
+  // An app shortcut still works from inside the panel: Ctrl+Shift+F opens the jump palette.
+  await page.keyboard.press('Control+Shift+F')
+  const jump = page.locator('[role="dialog"]').filter({ has: page.locator('input') })
+  await expect(jump).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(jump).toHaveCount(0)
+  await row(order[0]).focus()
 
   // Enter opens; Right enters the buttons; Left goes back; Esc closes.
   await page.keyboard.press('Enter')
@@ -375,4 +432,132 @@ test('keyboard', async () => {
     await page.waitForTimeout(50)
   }
   await expect.poll(active).toBe('head')
+  // Enter on rows and on card buttons, Esc, Left and Right: none reached the sidebar (delta 1 C).
+  expect(await sidebarState()).toEqual(sidebar)
+})
+
+/** File a card the real way, through the control server's `your_move` verb. */
+let verb: CallVerb | null = null
+async function file(sessionId: string, folder: string, ask: string): Promise<void> {
+  verb ??= await connectControlServer(page, world)
+  await verb('your_move', { folder: folderOf(folder), sessionId, kind: 'check', ask })
+}
+const cardIdOf = (ask: string): Promise<string> =>
+  page.evaluate(async (text) => {
+    const api = (
+      window as unknown as {
+        api: { yourMoveList(): Promise<{ id: string; ask: string; closedAt?: number }[]> }
+      }
+    ).api
+    return (await api.yourMoveList()).find((c) => c.ask === text && c.closedAt === undefined)!.id
+  }, ask)
+const exitByMain = (cardId: string): Promise<unknown> =>
+  page.evaluate(
+    (id) =>
+      (
+        window as unknown as {
+          api: { yourMoveExit(a: { cardId: string; label: string }): Promise<unknown> }
+        }
+      ).api.yourMoveExit({ cardId: id, label: 'already-handled' }),
+    cardId
+  )
+const countOf = (sessionId: string) =>
+  page.locator(`${PANEL} [data-ym-session="${sessionId}"] [data-ym-count]`)
+
+/** The keys of `sessions` (and their card rows) among the panel's keys, in order. */
+const only = (all: string[], sessions: string[]): string[] =>
+  all.filter((k) => sessions.includes(k))
+const cardsInTitle = async (): Promise<number> =>
+  Number(/(\d+) cards/.exec((await page.locator(HEAD).getAttribute('title')) ?? '')?.[1] ?? NaN)
+
+test('count drop', async () => {
+  // Three sessions get cards while the panel is closed: two of them two cards each.
+  await leavePanel()
+  await file(S.refund, 'example-web', 'Check the rounding on a refund')
+  await file(S.refund, 'example-web', 'Check the rounding on a discount')
+  await file(S.phone, 'portal', 'Check the menu on a phone')
+  await file(S.phone, 'portal', 'Check the menu with high contrast')
+  await file(S.exportLog, 'api-gateway', 'Check the audit export')
+  await openPanel()
+  const mine = [S.refund, S.phone, S.exportLog]
+  await expect.poll(async () => only(await keys(), mine)).toEqual(mine)
+  await row(S.refund).click()
+  await expect(row(S.refund)).toHaveAttribute('aria-expanded', 'true')
+  await expect(countOf(S.refund)).toHaveText('2')
+  await expect(countOf(S.refund)).toBeVisible()
+
+  // The count drops from 2 to 1 as a card is answered with the pointer on it: no row moves, in
+  // any frame (the verifier saw every row below jump 2px for one frame).
+  const handled = page
+    .locator(`${PANEL} [data-ym-session="${S.refund}"] > [data-testid="your-move-card"]`)
+    .getByRole('button', { name: 'Already handled' })
+  await handled.scrollIntoViewIfNeeded()
+  await handled.hover()
+  const all = await keys()
+  await startFrames(page)
+  await handled.click()
+  await page.waitForTimeout(500)
+  let rec = await stopFrames(page)
+  expect(rec.frames).toBeGreaterThan(5)
+  expect(moved(rec, [...all, '__head'])).toEqual([])
+  await expect(countOf(S.refund)).toBeHidden()
+
+  // Main closes the other card of that open session while the pointer is still in: its row
+  // keeps its place, and no row moves in any frame.
+  const second = await cardIdOf('Check the rounding on a discount')
+  expect(all).toContain(second)
+  await startFrames(page)
+  await exitByMain(second)
+  await page.waitForTimeout(500)
+  rec = await stopFrames(page)
+  expect(moved(rec, [...all, '__head'])).toEqual([])
+  expect(await keys()).toEqual(all)
+
+  // Main closes a card of a CLOSED session (2 to 1) under a pointer resting on a row below it.
+  const below = (await row(S.exportLog).boundingBox())!
+  await page.mouse.move(below.x + below.width / 2, below.y + below.height / 2)
+  await startFrames(page)
+  await exitByMain(await cardIdOf('Check the menu on a phone'))
+  await page.waitForTimeout(500)
+  rec = await stopFrames(page)
+  expect(moved(rec, [...all, '__head'])).toEqual([])
+  await expect(countOf(S.phone)).toBeHidden()
+})
+
+test('arrival waits', async () => {
+  // A session with one card, and one below it; the panel opened afresh, the first one open.
+  await leavePanel()
+  await file(S.gift, 'example-web', 'Check the rounding on a gift card')
+  await file(S.after, 'portal', 'Check the footer links')
+  const head = page.locator(HEAD)
+  if ((await head.getAttribute('aria-expanded')) === 'true') await head.click()
+  await openPanel()
+  await expect.poll(async () => only(await keys(), [S.gift, S.after])).toEqual([S.gift, S.after])
+  if ((await row(S.gift).getAttribute('aria-expanded')) !== 'true') await row(S.gift).click()
+  await expect(row(S.gift)).toHaveAttribute('aria-expanded', 'true')
+  await row(S.gift).hover()
+  const all = await keys()
+  const cards = await cardsInTitle()
+
+  // Two cards arrive for the open session, and one for a session the panel does not show yet.
+  await startFrames(page)
+  await file(S.gift, 'example-web', 'Check the rounding on a voucher')
+  await file(S.gift, 'example-web', 'Check the rounding on a store credit')
+  await file(S.dash, 'api-gateway', 'Check the retry dashboard again')
+  // The count and the dock's tooltip change at once...
+  await expect(countOf(S.gift)).toHaveText('3')
+  await expect.poll(cardsInTitle).toBe(cards + 3)
+  // ...a new session joins at the end...
+  await expect.poll(keys).toEqual([...all, S.dash])
+  await page.waitForTimeout(300)
+  const rec = await stopFrames(page)
+  // ...and no row that was there moved: the cards for the open session are not drawn yet.
+  expect(moved(rec, [...all, '__head'])).toEqual([])
+  const gift = page.locator(`${PANEL} [data-ym-session="${S.gift}"]`)
+  await expect(gift.locator('[data-ym-card]')).toHaveCount(0)
+
+  // The pointer and the focus leave: they join at the end of their session.
+  await leavePanel()
+  await expect(gift.locator('[data-ym-card]')).toHaveCount(2)
+  await expect(gift.locator('[data-ym-card]').last()).toContainText('store credit')
 })

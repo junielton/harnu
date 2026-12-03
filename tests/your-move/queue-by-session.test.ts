@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
+import { readFileSync } from 'node:fs'
 import { i18n } from '@renderer/i18n'
 import type { CardView } from '../../src/main/your-move/core'
 import SidebarReturnZone from '../../src/renderer/src/components/SidebarReturnZone.vue'
@@ -21,8 +22,10 @@ import {
   formatAge,
   groupBySession,
   inHeldOrder,
+  nextFocusAfter,
   orderOf,
-  queueCards
+  queueCards,
+  shownSessions
 } from '../../src/renderer/src/lib/your-move-view'
 import { useLayoutStore } from '../../src/renderer/src/stores/layout'
 import { useYourMoveStore } from '../../src/renderer/src/stores/your-move'
@@ -225,8 +228,10 @@ describe('grouping', () => {
     expect(a.get('[data-ym-count]').text()).toBe('2')
     const c = sessionEl(w, 'sess-c')
     expect(c.get('[data-ym-age]').text()).toBe('47m')
-    // One card: no count is drawn.
-    expect(c.get('[data-ym-count]').text()).toBe('')
+    // One card: no count is drawn, but its box stays (delta 1 A: no :empty toggle).
+    expect(c.get('[data-ym-count]').classes()).toContain('ym-cnt-off')
+    expect(c.get('[data-ym-count]').attributes('aria-hidden')).toBe('true')
+    expect(a.get('[data-ym-count]').classes()).not.toContain('ym-cnt-off')
     // The full clock is in the tooltip, and the row is named for assistive tech.
     const row = headRow(w, 'sess-a')
     expect(row.attributes('title')).toContain('8d 03h 00m')
@@ -528,5 +533,220 @@ describe('bounded', () => {
     // Ages are whole minutes plus 0 s: one second later no row's largest unit changed; the dock
     // head's own clock (minutes) did not change either.
     expect(writes).toBe(0)
+  })
+})
+
+// ---- delta 1 (verifier findings A to D on PR #423) ----
+
+const press = (el: Element, key: string, opts: KeyboardEventInit = {}): void => {
+  el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...opts }))
+}
+const tabStops = (w: VueWrapper): number =>
+  [...w.get('[data-dock-body]').element.querySelectorAll<HTMLElement>('button, [tabindex]')].filter(
+    (el) => el.tabIndex >= 0
+  ).length
+
+describe('count box (delta 1 A)', () => {
+  it('the count keeps one text node and its box when it drops to one', async () => {
+    const w = await mountZone([
+      card('sess-a', 5 * DAY, { id: 'a1' }),
+      card('sess-a', 4 * DAY, { id: 'a2' }),
+      card('sess-b', DAY, { id: 'b1' })
+    ])
+    const el = sessionEl(w, 'sess-a').get('[data-ym-count]').element
+    const node = el.firstChild
+    expect(node?.nodeType).toBe(Node.TEXT_NODE)
+    expect(el.classList.contains('ym-cnt-off')).toBe(false)
+    await relist([card('sess-a', 4 * DAY, { id: 'a2' }), card('sess-b', DAY, { id: 'b1' })])
+    // The same element and the same text node, patched: nothing is removed or re-inserted.
+    expect(sessionEl(w, 'sess-a').get('[data-ym-count]').element).toBe(el)
+    expect(el.childNodes).toHaveLength(1)
+    expect(el.firstChild).toBe(node)
+    expect(el.classList.contains('ym-cnt-off')).toBe(true)
+  })
+
+  it('no stylesheet rule restyles an empty count', () => {
+    const css = readFileSync('src/renderer/src/styles/main.css', 'utf8')
+    expect(css).not.toMatch(/\.ym-cnt:empty/)
+    expect(css).toMatch(/\.ym-cnt-off\s*\{[^}]*visibility:\s*hidden/)
+  })
+})
+
+describe('arrivals wait (delta 1 B)', () => {
+  const g = (sessionId: string, ids: string[]) => ({
+    sessionId,
+    cards: ids.map((id) => card(sessionId, HOUR, { id }))
+  })
+
+  it('while held, a card for an open session is counted at once and drawn when both leave', () => {
+    const prev = shownSessions([g('sess-a', ['a1', 'a2']), g('sess-b', ['b1'])], [], false)
+    const live = [g('sess-a', ['a1', 'a2', 'a3']), g('sess-b', ['b1', 'b2']), g('sess-c', ['c1'])]
+    const held = shownSessions(live, prev, true, new Set(['sess-a']))
+    expect(held.map((s) => s.sessionId)).toEqual(['sess-a', 'sess-b', 'sess-c'])
+    // The open session draws no new row, but its count has the card.
+    expect(held[0].cards.map((c) => c.card.id)).toEqual(['a1', 'a2'])
+    expect(held[0].waiting).toBe(1)
+    expect(held[0].left).toBe(3)
+    // A closed session draws no card row at all: the card joins at once.
+    expect(held[1].cards.map((c) => c.card.id)).toEqual(['b1', 'b2'])
+    expect(held[1].waiting).toBe(0)
+    // A new session joins at the end at once: nothing is below it.
+    expect(held[2].cards.map((c) => c.card.id)).toEqual(['c1'])
+    // Both left: it joins at the end of its session.
+    const out = shownSessions(live, held, false, new Set(['sess-a']))
+    expect(out[0].cards.map((c) => c.card.id)).toEqual(['a1', 'a2', 'a3'])
+    expect(out[0].waiting).toBe(0)
+  })
+
+  it('a session whose drawn cards are all dealt with stays, and focus stays on it while one waits', () => {
+    const prev = shownSessions([g('sess-a', ['a1']), g('sess-b', ['b1'])], [], false)
+    const held = shownSessions(
+      [g('sess-a', ['a9']), g('sess-b', ['b1'])],
+      prev,
+      true,
+      new Set(['sess-a'])
+    )
+    expect(held[0].cards).toEqual([expect.objectContaining({ gone: true })])
+    expect(held[0].waiting).toBe(1)
+    expect(held[0].left).toBe(1)
+    expect(nextFocusAfter(held, 'a1')).toEqual({ row: 'sess-a' })
+  })
+
+  it('in the panel: the count and the head change at once, the row comes when both leave', async () => {
+    const base = [
+      card('sess-a', 5 * DAY, { id: 'a1' }),
+      card('sess-a', 4 * DAY, { id: 'a2' }),
+      card('sess-b', DAY, { id: 'b1' })
+    ]
+    const w = await mountZone(base)
+    await headRow(w, 'sess-a').trigger('click')
+    const section = w.get('[data-dock="return-here"]').element
+    section.dispatchEvent(new Event('pointerenter'))
+    await relist([...base, card('sess-a', MIN, { id: 'a3' })])
+    const rows = (): string[] =>
+      sessionEl(w, 'sess-a')
+        .findAll('[data-ym-card]')
+        .map((r) => r.attributes('data-ym-card')!)
+    expect(rows()).toEqual(['a2'])
+    expect(sessionEl(w, 'sess-a').get('[data-ym-count]').text()).toBe('3')
+    expect(w.get('[data-dock-head]').attributes('title')).toContain('4 cards')
+    section.dispatchEvent(new Event('pointerleave'))
+    await new Promise((r) => setTimeout(r, 260))
+    await flushPromises()
+    expect(rows()).toEqual(['a2', 'a3'])
+  })
+
+  it('closing and opening the session while held draws the waiting card', async () => {
+    const base = [card('sess-a', 5 * DAY, { id: 'a1' }), card('sess-b', DAY, { id: 'b1' })]
+    const w = await mountZone(base)
+    await headRow(w, 'sess-a').trigger('click')
+    w.get('[data-dock="return-here"]').element.dispatchEvent(new Event('pointerenter'))
+    await relist([...base, card('sess-a', MIN, { id: 'a3' })])
+    expect(sessionEl(w, 'sess-a').findAll('[data-ym-card]')).toHaveLength(0)
+    await headRow(w, 'sess-a').trigger('click')
+    await headRow(w, 'sess-a').trigger('click')
+    expect(
+      sessionEl(w, 'sess-a')
+        .findAll('[data-ym-card]')
+        .map((r) => r.attributes('data-ym-card'))
+    ).toEqual(['a3'])
+  })
+})
+
+describe('panel keys stay in the panel (delta 1 C)', () => {
+  let seen: string[] = []
+  const spy = (e: KeyboardEvent): void => {
+    seen.push(`${e.ctrlKey ? 'Ctrl+' : ''}${e.shiftKey ? 'Shift+' : ''}${e.key}`)
+  }
+  beforeEach(() => {
+    seen = []
+    window.addEventListener('keydown', spy)
+  })
+  afterEach(() => window.removeEventListener('keydown', spy))
+
+  it('the keys the panel uses never reach the window; chords and other keys do', async () => {
+    const w = await mountZone([
+      card('sess-a', 5 * DAY, { id: 'a1' }),
+      card('sess-a', 4 * DAY, { id: 'a2' }),
+      card('sess-b', DAY, { id: 'b1' })
+    ])
+    const row = headRow(w, 'sess-a').element as HTMLElement
+    row.focus()
+    for (const k of ['ArrowDown', 'ArrowUp', 'Home', 'End', 'Enter', ' ']) {
+      press(document.activeElement!, k)
+    }
+    row.focus()
+    press(row, 'ArrowRight')
+    await flushPromises()
+    expect(headRow(w, 'sess-a').attributes('aria-expanded')).toBe('true')
+    // The open card's buttons: Enter and Space press them, the arrows walk them.
+    const action = sessionEl(w, 'sess-a').get('[data-ym-action]').element
+    for (const k of ['Enter', ' ', 'ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp', 'Escape']) {
+      press(action, k)
+    }
+    await flushPromises()
+    press(row, 'Escape')
+    await flushPromises()
+    expect(headRow(w, 'sess-a').attributes('aria-expanded')).toBe('false')
+    expect(seen).toEqual([])
+    // What the panel does not use goes on to the app.
+    press(row, 'Escape')
+    press(row, 'ArrowDown', { ctrlKey: true })
+    press(row, 'F', { ctrlKey: true, shiftKey: true })
+    press(row, 'a')
+    press(row, 'Tab')
+    press(row, 'F2')
+    expect(seen).toEqual(['Escape', 'Ctrl+ArrowDown', 'Ctrl+Shift+F', 'a', 'Tab', 'F2'])
+    // A chord moves nothing in the panel.
+    expect(document.activeElement).toBe(row)
+  })
+})
+
+describe('show more by keyboard (delta 1 D)', () => {
+  it('"Show N more" sessions is the last stop of the arrow walk; it shows them and focuses the first new row', async () => {
+    const w = await mountZone(
+      Array.from({ length: 60 }, (_, i) => card(`sess-${i}`, (100 - i) * HOUR, { id: `s-${i}` }))
+    )
+    const first = headRow(w, 'sess-0').element as HTMLElement
+    first.focus()
+    press(first, 'End')
+    const more = w.get('[data-testid="your-move-more"]').element as HTMLElement
+    expect(document.activeElement).toBe(more)
+    expect(tabStops(w)).toBe(1)
+    press(more, 'ArrowUp')
+    expect(document.activeElement).toBe(headRow(w, 'sess-49').element)
+    press(document.activeElement!, 'ArrowDown')
+    expect(document.activeElement).toBe(more)
+    more.click()
+    await flushPromises()
+    await nextTick()
+    expect(sessionEls(w)).toHaveLength(60)
+    expect(document.activeElement).toBe(headRow(w, 'sess-50').element)
+    expect(tabStops(w)).toBe(1)
+  })
+
+  it('the cards "Show N more" of an open session follows its last card row; it focuses the first new card', async () => {
+    const w = await mountZone(
+      Array.from({ length: 30 }, (_, i) =>
+        card('sess-a', (100 - i) * HOUR, { id: `a-${i}` })
+      ).concat([card('sess-b', HOUR, { id: 'b1' })])
+    )
+    await headRow(w, 'sess-a').trigger('click')
+    const row = headRow(w, 'sess-a').element as HTMLElement
+    row.focus()
+    for (let i = 0; i < QUEUE_PAGE; i++) press(document.activeElement!, 'ArrowDown')
+    const more = w.get('[data-testid="your-move-more-cards"]').element as HTMLElement
+    expect(document.activeElement).toBe(more)
+    press(more, 'ArrowDown')
+    expect(document.activeElement).toBe(headRow(w, 'sess-b').element)
+    press(document.activeElement!, 'ArrowUp')
+    expect(document.activeElement).toBe(more)
+    more.click()
+    await flushPromises()
+    await nextTick()
+    expect(document.activeElement).toBe(
+      sessionEl(w, 'sess-a').get('[data-ym-card="a-25"] [data-ym-row]').element
+    )
+    expect(tabStops(w)).toBe(1)
   })
 })
