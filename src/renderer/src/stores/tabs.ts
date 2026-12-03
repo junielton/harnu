@@ -138,7 +138,15 @@ export const useTabsStore = defineStore('tabs', () => {
     return () => goneListeners.delete(listener)
   }
 
-  function update(folder: string, op: (layout: TabLayout) => TabLayout): TabLayout {
+  /**
+   * `restore`: a change that only puts the saved layout back as it can be after a restart (the tabs that do not come
+   * back), not a tab the operator or a process closed: the tabs-gone listeners are not told.
+   */
+  function update(
+    folder: string,
+    op: (layout: TabLayout) => TabLayout,
+    opts: { restore?: boolean } = {}
+  ): TabLayout {
     if (!layouts.value[folder]) {
       throw new Error(`tabs: load the layout of ${folder} before changing it`)
     }
@@ -165,7 +173,7 @@ export const useTabsStore = defineStore('tabs', () => {
     }
     window.api.tabLayoutsSet(folder, JSON.parse(JSON.stringify(plain)))
     const removed = Object.keys(current.tabs).filter((id) => !plain.tabs[id])
-    if (removed.length > 0) {
+    if (removed.length > 0 && !opts.restore) {
       for (const listener of [...goneListeners])
         listener(folder, current, layouts.value[folder]!, removed)
     }

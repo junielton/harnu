@@ -155,7 +155,7 @@ async function loadPanes(folder: string): Promise<boolean> {
   } catch {
     /* not imported this time; the folder stays unmarked */
   }
-  tabs.update(folder, dropTransientTabs)
+  tabs.update(folder, dropTransientTabs, { restore: true })
   const layout = tabs.layoutOf(folder)
   const panes = Object.values(layout.tabs)
     .filter(isPaneTab)
