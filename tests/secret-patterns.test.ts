@@ -86,7 +86,12 @@ describe('ordinary text is left alone (AC-R4)', () => {
     ['a URL with a port and no credentials', 'connect to postgres://localhost:5432/db first'],
     ['a plain https URL', 'docs at https://harnu.dev/docs/memory#digest'],
     ['an sk- word in prose', 'the sk-learn style of naming'],
-    ['ordinary prose', 'We decided to use grep for v1; embeddings deferred to S5.']
+    ['ordinary prose', 'We decided to use grep for v1; embeddings deferred to S5.'],
+    // Delta 1, D-6: documentation placeholders for URL credentials.
+    ['the URL credentials placeholder', 'a `scheme://user:password@host` URL'],
+    ['a token placeholder in a clone URL', 'clone with https://user:token@host/org/repo.git'],
+    ['an angle-bracket placeholder', 'https://me:<your-password>@example.com'],
+    ['a masked password', 'https://me:***@example.com and https://me:xxx@example.com']
   ]
 
   it.each(negatives)('%s', (_label, text) => {

@@ -49,11 +49,21 @@ interface GitFields {
 }
 
 /** Runs the real engine over a transcript on disk, writing through the real memory store. */
+interface SessionOpts {
+  /** The session's branch (default `main`). */
+  branch?: string
+  /** The session id (default {@link SID}); a second session in the same folder needs its own. */
+  sid?: string
+}
+
 async function digestSession(
   fields: SecretTranscriptFields,
-  git: GitFields = {}
-): Promise<{ page: string; hot: string; refusals: string[] }> {
-  const transcriptPath = join(tmp, `${SID}.jsonl`)
+  git: GitFields = {},
+  opts: SessionOpts = {}
+): Promise<{ page: string; hot: string; refusals: string[]; state: string }> {
+  const sid = opts.sid ?? SID
+  const branch = opts.branch ?? 'main'
+  const transcriptPath = join(tmp, `${sid}.jsonl`)
   await fs.writeFile(transcriptPath, secretTranscriptLines(fields).join('\n') + '\n')
   const head = '1'.repeat(40)
   const evidence: GitEvidence = {
@@ -71,9 +81,10 @@ async function digestSession(
     dirtyCount: 0
   }
   const refusals: string[] = []
+  let state = ''
   const memoryDir = memoryDirFor(folder)
   const engine = createDigestEngine({
-    resolveSession: async () => ({ transcriptPath, folder, branch: 'main' }),
+    resolveSession: async () => ({ transcriptPath, folder, branch }),
     readFacts: readTranscriptFacts,
     readTruth: readTranscriptTruth,
     gatherGit: async () => evidence,
@@ -83,7 +94,6 @@ async function digestSession(
         page,
         entry,
         author: 'agent',
-        branch: 'main',
         sessionId,
         now: NOW
       })
@@ -107,19 +117,22 @@ async function digestSession(
       return existsSync(p) ? fs.readFile(p, 'utf8') : null
     },
     memoryCheckout: async (f) => f,
+    saveState: (s) => {
+      state = JSON.stringify(s)
+    },
     now: () => NOW,
     setTimer: () => undefined,
     clearTimer: () => undefined
   })
-  await engine.digestNow(SID, 'ended')
+  await engine.digestNow(sid, 'ended')
   engine.close()
   const sessions = join(memoryDir, 'sessions')
   const names = existsSync(sessions) ? await fs.readdir(sessions) : []
-  const name = names.find((n) => n.endsWith(`-${SID.slice(0, 8)}.md`))
+  const name = names.find((n) => n.endsWith(`-${sid.slice(0, 8)}.md`))
   const page = name ? await fs.readFile(join(sessions, name), 'utf8') : ''
   const hotPath = join(memoryDir, 'hot.md')
   const hot = existsSync(hotPath) ? await fs.readFile(hotPath, 'utf8') : ''
-  return { page, hot, refusals }
+  return { page, hot, refusals, state }
 }
 
 describe('a secret in a digested field is redacted, not fatal (AC-R1)', () => {
@@ -323,6 +336,98 @@ describe('redaction runs before every cut (AC-R2)', () => {
       nextKey: 'feature'
     })
     expect(parallel).not.toContain(prefixOf(t))
+  })
+})
+
+describe('delta 1 · D-3: a private-key block split across text blocks of one message', () => {
+  const pem = fixture('private-key-block')
+  const cut = pem.indexOf('\n', pem.indexOf('\n') + 1) // after the BEGIN line and one body line
+  const first = `Here is the key:\n${pem.slice(0, cut)}`
+  const second = `${pem.slice(cut + 1)}\nThat was all.`
+  const bodyLines = pem.split('\n').slice(1, -1)
+  const line = (text: string): string =>
+    JSON.stringify({
+      type: 'assistant',
+      message: { id: 'm1', role: 'assistant', content: [{ type: 'text', text }] }
+    })
+
+  it('the scan masks both halves, and the text after the END line stays', () => {
+    const f = scanTranscriptLines([line(first), line(second)])
+    for (const body of bodyLines) {
+      expect(f.lastAssistantText).not.toContain(body)
+      expect(f.lastAssistantTail).not.toContain(body)
+    }
+    expect(f.lastAssistantTail).not.toContain('PRIVATE KEY')
+    expect(f.lastAssistantTail).toContain('[redacted:private-key-block]')
+    expect(f.lastAssistantTail).toContain('That was all.')
+    // Incremental: the scan resumed between the two halves gives the same facts.
+    expect(scanTranscriptLines([line(second)], scanTranscriptLines([line(first)]))).toEqual(f)
+  })
+
+  it('a block still open after three parts masks the middle part whole', () => {
+    const mid = bodyLines[1]
+    const f = scanTranscriptLines([
+      line(first),
+      line(mid),
+      line(`${pem.split('\n').slice(-1)[0]}\nend.`)
+    ])
+    expect(f.lastAssistantTail).not.toContain(mid)
+    expect(f.lastAssistantTail).toContain('end.')
+  })
+
+  it('a new message closes an open block: its text is kept', () => {
+    const f = scanTranscriptLines([
+      line(first),
+      JSON.stringify({
+        type: 'assistant',
+        message: { id: 'm2', role: 'assistant', content: [{ type: 'text', text: 'fresh start' }] }
+      })
+    ])
+    expect(f.lastAssistantText).toBe('fresh start')
+  })
+
+  it('through the engine: the page and the persisted state hold neither half', async () => {
+    const { page, state, refusals } = await digestSession({ lastTexts: [first, second] })
+    expect(refusals).toEqual([])
+    expect(page).toContain('[redacted:private-key-block]')
+    expect(page).toContain('That was all.')
+    expect(state).not.toBe('')
+    for (const body of bodyLines) {
+      expect(page).not.toContain(body)
+      expect(state).not.toContain(body)
+    }
+    expect(page).not.toContain('PRIVATE KEY')
+    expect(state).not.toContain('PRIVATE KEY')
+  })
+})
+
+describe('delta 1 · D-5: a secret in the branch name', () => {
+  const branch = `fix/${ghToken()}`
+
+  it('is redacted where the digest and hot.md print it, and the digest is written', async () => {
+    const { page, hot, refusals } = await digestSession({}, {}, { branch })
+    expect(refusals).toEqual([])
+    expect(page).not.toBe('')
+    expect(page).toContain('branch `fix/[redacted:github-token]`')
+    expect(page).not.toContain(ghToken())
+    expect(hot).not.toBe('')
+    expect(hot).toContain('[redacted:github-token]')
+    expect(hot).not.toContain(ghToken())
+    expect(await readTree(memoryDirFor(folder))).not.toContain(ghToken())
+  })
+
+  it('keys hot.md the same way twice: a second session on that branch replaces the snapshot', async () => {
+    await digestSession({ title: 'First pass' }, {}, { branch })
+    const second = '5ec2e7a2-0000-4000-8000-000000000000'
+    const { hot, refusals } = await digestSession(
+      { title: 'Second pass' },
+      {},
+      { branch, sid: second }
+    )
+    expect(refusals).toEqual([])
+    expect(hot).toContain('Second pass')
+    expect(hot).not.toContain('First pass')
+    expect(hot).not.toContain('**Parallel:**')
   })
 })
 
