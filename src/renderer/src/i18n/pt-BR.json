@@ -2917,7 +2917,18 @@
       "failed": "Não foi possível salvar. O cartão continua aqui; tente de novo."
     },
     "queue": {
-      "more": "Mostrar mais {n} · {left} ocultos"
+      "more": "Mostrar mais {n} · {left} ocultos",
+      "moreSessions": "Mostrar mais {n} sessões · {left} ocultas",
+      "sessions": "{n} sessão | {n} sessões",
+      "cards": "{n} card | {n} cards",
+      "waiting": "{sessions}, {cards} esperando",
+      "rowTitle": "{name} · {folder}\n{cards} esperando, o mais antigo há {clock}",
+      "rowLabel": "{name}, {folder}, {cards} esperando, o mais antigo há {clock}. {ask}"
+    },
+    "receipt": {
+      "sent": "Enviado: {text}",
+      "closed": "Fechado: {reason}",
+      "gone": "Fechado"
     },
     "card": {
       "blocks": "Bloqueia: {what}",

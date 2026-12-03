@@ -1,80 +1,54 @@
 <script setup lang="ts">
 /**
- * One Your move card in the Return here zone (design.md §6 "RETURN HERE in Your move mode Live").
+ * The body of one open Your move card in Return here (design.md §6 "RETURN HERE in Your move mode
+ * Live"): the context, one meta line (kind · what it blocks), the buttons and the two exits. The
+ * row above it (the session row or the card's ask row) belongs to `YourMoveSession.vue`.
  *
- * Collapsed it is a single header row (kind, `folder · session`, running clock) over a two-line
- * ask; expanded it adds the context, what it blocks, the buttons and the two exits.
- *
- * Everything the judge or a session wrote (`ask`, `context`, `blocks`, option labels) is shown with
- * text interpolation only, never `v-html`. There is deliberately no × here: a card leaves when the
+ * Everything the judge or a session wrote (`context`, `blocks`, option labels) is shown with text
+ * interpolation only, never `v-html`. There is deliberately no × here: a card leaves when the
  * operator deals with it (a button, Not for me, Already handled) or when its source resolves, and
  * opening the session leaves it where it is.
+ *
+ * `gone`: the card already left the queue while the panel holds it in place (spec AC-14). It keeps
+ * the exact `height` it had, dims its text and shows `receipt` where its buttons were.
+ *
+ * The buttons are `tabindex="-1"`: the panel is one tab stop and the arrows reach them
+ * (`SidebarReturnZone.vue`).
  */
-import { computed, defineComponent, h, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { Check } from 'lucide-vue-next'
 import type { CardView } from '../../../main/your-move/core'
-import {
-  buttonsFor,
-  formatClock,
-  safeHttpUrl,
-  type CardAction,
-  type CardButton
-} from '../lib/your-move-view'
-import { sessionTitle } from '../lib/session-label'
+import { buttonsFor, safeHttpUrl, type CardAction, type CardButton } from '../lib/your-move-view'
 import { useMissionsStore } from '../stores/missions'
 import { useSessionsStore } from '../stores/sessions'
 import { useYourMoveStore } from '../stores/your-move'
 
-const props = defineProps<{ card: CardView; expanded: boolean }>()
-const emit = defineEmits<{ toggle: [] }>()
+const props = defineProps<{
+  card: CardView
+  gone?: boolean
+  receipt?: string
+  /** The body's exact height when it went: unrounded, so a held card never grows a fraction. */
+  height?: number
+}>()
+const emit = defineEmits<{ dealt: [hadFocus: boolean] }>()
 
-const { t, te } = useI18n()
+const { t } = useI18n()
 const sessions = useSessionsStore()
 const yourMove = useYourMoveStore()
+const root = ref<HTMLElement | null>(null)
 
-// One lookup by id into the store's index: naming a card never scans the folders (BUG-261).
-const known = computed(() => sessions.sessionIndex.get(props.card.sessionId))
-
-const folderLabel = computed(
-  () =>
-    known.value?.folderAlias ||
-    props.card.folder.split('/').filter(Boolean).pop() ||
-    props.card.folder
-)
-
-const sessionLabel = computed(() => {
-  const s = known.value?.session
-  return (s && sessionTitle(s, sessions.allSessions, t)) || props.card.sessionId.slice(0, 8)
-})
-
-/** A system card renders its own key; the English `ask` stays the fallback for an unknown one. */
-const askText = computed(() => {
-  const k = props.card.askKey
-  return k && te(k.key) ? t(k.key, k.params) : props.card.ask
-})
-
-/**
- * The running clock is its own component: the queue's 1 s timer re-renders this span and nothing
- * else, so a card whose content did not change is not rendered again (BUG-261).
- */
-const CardClock = defineComponent({
-  props: { openedAt: { type: Number, required: true } },
-  setup(p) {
-    const clock = computed(() => formatClock(yourMove.now - p.openedAt))
-    return () =>
-      h(
-        'span',
-        {
-          class: 'shrink-0 text-text-4 tabular-nums',
-          style: 'font-size: 10.5px',
-          title: t('yourMove.card.clock', { time: clock.value }),
-          'data-testid': 'your-move-clock'
-        },
-        clock.value
-      )
-  }
-})
 const buttons = computed(() => buttonsFor(props.card))
+
+/** `Decide · Blocks: the retry worker`: the kind moved here from the old badge. */
+const meta = computed(() =>
+  [
+    t(`yourMove.kind.${props.card.kind}`),
+    props.card.blocks ? t('yourMove.card.blocks', { what: props.card.blocks }) : ''
+  ]
+    .filter(Boolean)
+    .join(' · ')
+)
 
 const deliveryFailure = computed(() => {
   const d = props.card.delivery
@@ -93,10 +67,13 @@ const exitFailed = ref(false)
 const exiting = ref(false)
 async function leave(label: 'not-for-me' | 'already-handled'): Promise<void> {
   if (exiting.value) return
+  const hadFocus = root.value?.contains(document.activeElement) ?? false
   exiting.value = true
   exitFailed.value = false
   try {
-    exitFailed.value = !(await yourMove.exit(props.card.id, label))
+    const saved = await yourMove.exit(props.card.id, label)
+    exitFailed.value = !saved
+    if (saved) emit('dealt', hadFocus)
   } finally {
     exiting.value = false
   }
@@ -133,106 +110,56 @@ async function run(action: CardAction): Promise<void> {
 
 <template>
   <div
-    class="border border-warning-line bg-warning-soft"
-    style="border-radius: var(--radius); margin: 0 8px 6px 8px"
+    ref="root"
+    class="ym-body"
+    :class="gone && 'ym-done'"
+    :style="gone && height !== undefined ? { height: `${height}px` } : undefined"
+    :data-card-id="card.id"
     data-testid="your-move-card"
   >
-    <button
-      type="button"
-      class="flex w-full cursor-pointer flex-col text-left"
-      style="padding: 8px 10px; gap: 4px; border-radius: var(--radius)"
-      :aria-expanded="expanded"
-      data-testid="your-move-card-toggle"
-      @click="emit('toggle')"
-    >
-      <span class="flex w-full items-center" style="gap: 6px">
-        <span
-          class="shrink-0 bg-surface text-warning"
-          style="font-size: 10.5px; border-radius: var(--radius-sm); padding: 1px 6px"
-        >
-          {{ $t(`yourMove.kind.${card.kind}`) }}
-        </span>
-        <span class="min-w-0 flex-1 truncate text-text-3" style="font-size: 11.5px">
-          {{ folderLabel }} · {{ sessionLabel }}
-        </span>
-        <CardClock :opened-at="card.openedAt" />
-      </span>
-      <span
-        class="w-full text-text"
-        :class="expanded ? 'break-words' : 'line-clamp-2'"
-        style="font-size: 12.5px; line-height: 1.4"
-        data-testid="your-move-ask"
-      >
-        {{ askText }}
-      </span>
-    </button>
+    <p v-if="card.context" class="ym-cx" data-testid="your-move-context">{{ card.context }}</p>
+    <p class="ym-mt">{{ meta }}</p>
 
-    <div v-if="expanded" class="flex flex-col" style="padding: 0 10px 8px 10px; gap: 8px">
-      <p
-        v-if="card.context"
-        class="text-text-2"
-        style="font-size: 12px; line-height: 1.45; white-space: pre-wrap"
-        data-testid="your-move-context"
-      >
-        {{ card.context }}
-      </p>
-      <p v-if="card.blocks" class="text-text-3" style="font-size: 11.5px; line-height: 1.4">
-        {{ $t('yourMove.card.blocks', { what: card.blocks }) }}
-      </p>
-
-      <div class="flex flex-wrap" style="gap: 6px">
+    <div class="ym-bt">
+      <span v-if="gone" class="ym-rcpt" role="status">
+        <Check :size="12" :stroke-width="1.8" class="shrink-0 text-green" aria-hidden="true" />
+        <span class="min-w-0 truncate">{{ receipt }}</span>
+      </span>
+      <template v-else>
         <button
           v-for="b in buttons"
           :key="b.id"
           type="button"
-          class="cursor-pointer border bg-surface text-left text-text-2 transition hover:bg-surface-2 hover:text-text"
-          :class="b.recommended ? 'border-accent' : 'border-border'"
-          style="font-size: 11.5px; border-radius: var(--radius-sm); padding: 3px 8px"
+          tabindex="-1"
+          data-ym-action
+          class="ym-btn"
+          :class="b.recommended && 'ym-rec'"
           @click="run(b.action)"
         >
-          {{ buttonLabel(b) }}
-          <span v-if="b.recommended" class="text-accent" style="font-size: 10.5px">
-            · {{ $t('yourMove.buttons.recommended') }}
-          </span>
+          {{ buttonLabel(b)
+          }}<span v-if="b.recommended" class="ym-rc">
+            · {{ $t('yourMove.buttons.recommended') }}</span
+          >
         </button>
-      </div>
+      </template>
+    </div>
 
-      <p
-        v-if="deliveryFailure"
-        class="text-red"
-        style="font-size: 11.5px; line-height: 1.4"
-        data-testid="your-move-delivery"
-      >
-        {{ deliveryFailure }}
-      </p>
+    <p v-if="deliveryFailure && !gone" class="ym-err" data-testid="your-move-delivery">
+      {{ deliveryFailure }}
+    </p>
 
-      <div class="flex" style="gap: 12px">
-        <button
-          type="button"
-          class="cursor-pointer text-text-3 transition hover:text-text"
-          style="font-size: 11px"
-          @click="leave('not-for-me')"
-        >
+    <div class="ym-ex">
+      <template v-if="!gone">
+        <button type="button" tabindex="-1" data-ym-action @click="leave('not-for-me')">
           {{ $t('yourMove.exits.notForMe') }}
         </button>
-        <button
-          type="button"
-          class="cursor-pointer text-text-3 transition hover:text-text"
-          style="font-size: 11px"
-          @click="leave('already-handled')"
-        >
+        <button type="button" tabindex="-1" data-ym-action @click="leave('already-handled')">
           {{ $t('yourMove.exits.alreadyHandled') }}
         </button>
-      </div>
-      <p
-        v-if="exitFailed"
-        class="text-red"
-        style="font-size: 11.5px; line-height: 1.4"
-        role="alert"
-        data-testid="your-move-exit-error"
-      >
-        {{ $t('yourMove.exits.failed') }}
-      </p>
+      </template>
     </div>
+    <p v-if="exitFailed && !gone" class="ym-err" role="alert" data-testid="your-move-exit-error">
+      {{ $t('yourMove.exits.failed') }}
+    </p>
   </div>
 </template>

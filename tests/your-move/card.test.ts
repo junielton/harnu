@@ -75,14 +75,19 @@ async function mountZone(list: unknown[], prefsMode = 'live'): Promise<VueWrappe
   return wrapper
 }
 
-const cardEls = (w: VueWrapper) => w.findAll('[data-testid="your-move-card"]')
-async function expand(w: VueWrapper, at = 0): Promise<void> {
-  await cardEls(w)[at].get('[data-testid="your-move-card-toggle"]').trigger('click')
+/** A card's open body (context, meta, buttons, exits), by card id. */
+const body = (w: VueWrapper, id: string) =>
+  w.get(`[data-testid="your-move-card"][data-card-id="${id}"]`)
+const bodies = (w: VueWrapper) => w.findAll('[data-testid="your-move-card"]')
+/** Open a card that is not its session's first: a click on its ask row. */
+async function openRow(w: VueWrapper, id: string): Promise<void> {
+  await w.get(`[data-ym-card="${id}"] [data-ym-row]`).trigger('click')
 }
-const buttonTexts = (w: VueWrapper, at = 0): string[] =>
-  cardEls(w)
-    [at].findAll('button')
+const buttonTexts = (w: VueWrapper, id: string): string[] =>
+  body(w, id)
+    .findAll('button')
     .map((b) => b.text())
+const sessionRow = (w: VueWrapper) => w.get('[data-ym-session] > [data-ym-row]')
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
@@ -100,30 +105,28 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-describe('YourMoveCard in the Return here zone', () => {
-  it('shows kind, folder and session, clock and ask; expanded shows context and buttons', async () => {
+describe('YourMoveCard in the Return here zone (one row per session)', () => {
+  it('shows folder and session, age and ask on the row; open shows context, kind and buttons', async () => {
     const w = await mountZone([card()])
-    const el = cardEls(w)[0]
-    expect(el.text()).toContain('Decide')
-    expect(el.text()).toContain('www')
-    expect(el.text()).toContain('Ship PROJ-231')
-    expect(el.text()).toContain('02m')
-    expect(el.text()).toContain('Merge PROJ-231 now?')
-    // collapsed: no context, no buttons
-    expect(el.text()).not.toContain('CI is green')
-    expect(el.findAll('button').map((b) => b.text())).toEqual([
-      expect.stringContaining('Merge PROJ-231 now?')
-    ])
-
-    await expand(w)
-    expect(el.text()).toContain('CI is green on api-gateway')
-    expect(el.text()).toContain('the release of web-api')
+    const ses = w.get('[data-ym-session]')
+    expect(ses.get('[data-ym-name]').text()).toBe('Ship PROJ-231')
+    expect(ses.get('[data-ym-folder]').text()).toBe('www')
+    expect(ses.get('[data-ym-age]').text()).toBe('2m')
+    expect(ses.get('[data-ym-ask]').text()).toBe('Merge PROJ-231 now?')
+    // A lone session starts open: its card's body is there.
+    expect(body(w, 'c1').text()).toContain('CI is green on api-gateway')
+    expect(body(w, 'c1').text()).toContain('Decide · Blocks: the release of web-api')
     // recommended first and marked, then the other option, then Open session, then the exits
-    const texts = buttonTexts(w).slice(1)
+    const texts = buttonTexts(w, 'c1')
     expect(texts[0]).toContain('Wait for CI')
     expect(texts[0]).toContain('Recommended')
     expect(texts[1]).toBe('Merge now')
     expect(texts.slice(2)).toEqual(['Open session', 'Not for me', 'Already handled'])
+    // closed: no context, no buttons, only the row
+    await sessionRow(w).trigger('click')
+    expect(bodies(w)).toHaveLength(0)
+    expect(w.text()).not.toContain('CI is green')
+    expect(w.findAll('[data-ym-session] button')).toHaveLength(1)
   })
 
   it('markup in ask, context and options renders as literal text', async () => {
@@ -138,8 +141,7 @@ describe('YourMoveCard in the Return here zone', () => {
         recommended: undefined
       })
     ])
-    await expand(w)
-    const el = cardEls(w)[0]
+    const el = w.get('[data-ym-session]')
     expect(el.text()).toContain(ask)
     expect(el.text()).toContain(context)
     expect(el.text()).toContain('<u>release</u>')
@@ -150,29 +152,32 @@ describe('YourMoveCard in the Return here zone', () => {
   })
 
   it('every card has Not for me and Already handled; neither sends anything to the session', async () => {
-    const w = await mountZone([card({ id: 'c1' }), card({ id: 'c2', ask: 'Second?' })])
-    await expand(w, 0)
-    const exits = cardEls(w)[0].findAll('button').slice(-2)
-    expect(exits.map((b) => b.text())).toEqual(['Not for me', 'Already handled'])
-    await exits[0].trigger('click')
+    const w = await mountZone([
+      card({ id: 'c1' }),
+      card({ id: 'c2', ask: 'Second?', openedAt: NOW - 1_000 })
+    ])
+    expect(buttonTexts(w, 'c1').slice(-2)).toEqual(['Not for me', 'Already handled'])
+    await body(w, 'c1').findAll('button')[buttonTexts(w, 'c1').length - 2].trigger('click')
     await flushPromises()
     expect(exitCard).toHaveBeenLastCalledWith({ cardId: 'c1', label: 'not-for-me' })
 
-    // the second card, expanded, has both exits as well
-    await expand(w, 0)
-    expect(buttonTexts(w, 0).slice(-2)).toEqual(['Not for me', 'Already handled'])
-    await cardEls(w)[0].findAll('button').at(-1)!.trigger('click')
+    // the second card is now the row's oldest, open, with both exits as well
+    expect(buttonTexts(w, 'c2').slice(-2)).toEqual(['Not for me', 'Already handled'])
+    await body(w, 'c2').findAll('button').at(-1)!.trigger('click')
     await flushPromises()
     expect(exitCard).toHaveBeenLastCalledWith({ cardId: 'c2', label: 'already-handled' })
-    expect(cardEls(w)).toHaveLength(0)
+    expect(w.findAll('[data-ym-session]')).toHaveLength(0)
     // an exit never reaches the session: it is not opened, answered or written to
     expect(sessionsFake.activateSession).not.toHaveBeenCalled()
   })
 
   it('renders no × and no dismiss control', async () => {
-    const w = await mountZone([card(), card({ id: 'c2', kind: 'provide', options: undefined })])
-    await expand(w, 0)
-    await expand(w, 1)
+    const w = await mountZone([
+      card(),
+      card({ id: 'c2', kind: 'provide', options: undefined, openedAt: NOW - 1_000 })
+    ])
+    await openRow(w, 'c2')
+    expect(bodies(w)).toHaveLength(2)
     const zone = w.html()
     expect(zone).not.toContain('×')
     expect(zone).not.toContain('✕')
@@ -186,20 +191,20 @@ describe('YourMoveCard in the Return here zone', () => {
     expect(w.get('[data-dock-head]').text()).toContain('Return here')
   })
 
-  it('the eyebrow shows the count and the oldest clock', async () => {
+  it('the eyebrow shows the session count and the oldest clock', async () => {
     const w = await mountZone([
       card({ id: 'young', openedAt: NOW - 123_000 }),
       card({ id: 'old', openedAt: NOW - 3_723_000, ask: 'Old one' })
     ])
     const eyebrow = w.get('[data-testid="your-move-eyebrow"]')
     expect(eyebrow.text()).toContain('Return here')
-    expect(eyebrow.text()).toContain('2')
-    expect(eyebrow.text()).toContain('1h 02m')
-    // oldest first
-    expect(cardEls(w)[0].text()).toContain('Old one')
+    // two cards of one session: one row, so the head says 1
+    expect(eyebrow.text()).toMatch(/^Return here\s+1\s+1h 02m$/)
+    // oldest first: the row holds the ask that has waited longest
+    expect(w.get('[data-ym-ask]').text()).toBe('Old one')
   })
 
-  it('in mode live the zone lists cards; in off and observe it keeps the legacy rows', async () => {
+  it('in mode live the zone lists sessions; in off and observe it keeps the legacy rows', async () => {
     sessionsFake.forgottenSessions = [{ sessionId: 'sess-9', summary: 'Legacy waiting session' }]
     const live = await mountZone([card()], 'live')
     expect(live.text()).toContain('Merge PROJ-231 now?')
@@ -213,6 +218,7 @@ describe('YourMoveCard in the Return here zone', () => {
       expect(w.text()).toContain('Legacy waiting session')
       expect(w.text()).not.toContain('Merge PROJ-231 now?')
       expect(w.find('[data-testid="your-move-card"]').exists()).toBe(false)
+      expect(w.find('[data-ym-session]').exists()).toBe(false)
       w.unmount()
       wrapper = null
     }
@@ -220,28 +226,26 @@ describe('YourMoveCard in the Return here zone', () => {
 
   it('opening the session leaves the card in the queue', async () => {
     const w = await mountZone([card()])
-    await expand(w)
-    const open = cardEls(w)[0]
+    const open = body(w, 'c1')
       .findAll('button')
       .find((b) => b.text() === 'Open session')!
     await open.trigger('click')
     await flushPromises()
     expect(sessionsFake.activateSession).toHaveBeenCalledWith('sess-0001')
     expect(exitCard).not.toHaveBeenCalled()
-    expect(cardEls(w)).toHaveLength(1)
-    expect(cardEls(w)[0].text()).toContain('Merge PROJ-231 now?')
+    expect(bodies(w)).toHaveLength(1)
+    expect(w.get('[data-ym-ask]').text()).toBe('Merge PROJ-231 now?')
   })
 
   it('until the answering unit an answer button opens the session and keeps the card', async () => {
     const w = await mountZone([card()])
-    await expand(w)
-    await cardEls(w)[0]
+    await body(w, 'c1')
       .findAll('button')
       .find((b) => b.text() === 'Merge now')!
       .trigger('click')
     await flushPromises()
     expect(sessionsFake.activateSession).toHaveBeenCalledWith('sess-0001')
-    expect(cardEls(w)).toHaveLength(1)
+    expect(bodies(w)).toHaveLength(1)
   })
 
   it('renders a system card from its askKey, and the English ask when the key is unknown', async () => {
@@ -264,12 +268,13 @@ describe('YourMoveCard in the Return here zone', () => {
         askKey: { key: 'yourMove.system.nope', params: {} }
       })
     ])
-    expect(cardEls(w)[0].text()).toContain('Session stopped: rate limit')
-    expect(cardEls(w)[0].text()).not.toContain('English fallback')
-    expect(cardEls(w)[1].text()).toContain('Could not check this session: fallback text')
-    await expand(w, 0)
+    expect(w.get('[data-ym-ask]').text()).toBe('Session stopped: rate limit')
+    expect(w.text()).not.toContain('English fallback')
+    expect(w.get('[data-ym-card="s2"]').text()).toContain(
+      'Could not check this session: fallback text'
+    )
     // a system card has Open session only, besides the exits
-    expect(buttonTexts(w, 0).slice(1)).toEqual(['Open session', 'Not for me', 'Already handled'])
+    expect(buttonTexts(w, 's1')).toEqual(['Open session', 'Not for me', 'Already handled'])
   })
 
   it('follows a link only when it is http(s), and a mission card opens its mission', async () => {
@@ -291,24 +296,23 @@ describe('YourMoveCard in the Return here zone', () => {
         mission: { missionId: 'mnt-1', root: '/org/proj/www', item: { kind: 'close' } }
       })
     ])
-    await expand(w, 0)
-    await cardEls(w)[0]
+    await body(w, 'd1')
       .findAll('button')
       .find((b) => b.text() === 'Open link')!
       .trigger('click')
     expect(openExternal).toHaveBeenCalledWith('https://example.com/pull/231')
 
-    await expand(w, 1)
-    expect(buttonTexts(w, 1)).not.toContain('Open link')
+    await openRow(w, 'd2')
+    expect(buttonTexts(w, 'd2')).not.toContain('Open link')
 
-    await expand(w, 2)
-    expect(buttonTexts(w, 2).slice(1)).toEqual([
+    await openRow(w, 'm1')
+    expect(buttonTexts(w, 'm1')).toEqual([
       'Open session',
       'Open mission',
       'Not for me',
       'Already handled'
     ])
-    await cardEls(w)[2]
+    await body(w, 'm1')
       .findAll('button')
       .find((b) => b.text() === 'Open mission')!
       .trigger('click')
@@ -321,8 +325,7 @@ describe('YourMoveCard in the Return here zone', () => {
     const w = await mountZone([
       card({ id: 'c4', source: 'mission', mission: { missionId: 'mnt-1' } })
     ])
-    await expand(w, 0)
-    await cardEls(w)[0]
+    await body(w, 'c4')
       .findAll('button')
       .find((b) => b.text() === 'Open mission')!
       .trigger('click')
@@ -336,8 +339,7 @@ describe('YourMoveCard in the Return here zone', () => {
     const w = await mountZone([
       card({ delivery: { state: 'failed', failure: 'wake-timeout', text: 'Merge now', at: NOW } })
     ])
-    await expand(w)
-    expect(cardEls(w)[0].get('[data-testid="your-move-delivery"]').text()).toContain(
+    expect(body(w, 'c1').get('[data-testid="your-move-delivery"]').text()).toContain(
       'did not wake up'
     )
   })
@@ -351,34 +353,32 @@ describe('YourMoveCard in the Return here zone', () => {
 
   it('a failed exit write shows an error and leaves the card open', async () => {
     const w = await mountZone([card()])
-    await expand(w)
     const exitButton = (): ReturnType<VueWrapper['get']> =>
-      cardEls(w)[0]
+      body(w, 'c1')
         .findAll('button')
         .find((b) => b.text() === 'Not for me')!
     exitCard.mockResolvedValueOnce({ ok: false, reason: 'write failed' })
     await exitButton().trigger('click')
     await flushPromises()
-    const err = cardEls(w)[0].get('[data-testid="your-move-exit-error"]')
+    const err = body(w, 'c1').get('[data-testid="your-move-exit-error"]')
     expect(err.text()).toContain('still here')
-    expect(cardEls(w)).toHaveLength(1)
+    expect(bodies(w)).toHaveLength(1)
     // an IPC rejection reads as a failure too, and the exits keep working
     exitCard.mockRejectedValueOnce(new Error('ipc closed'))
     await exitButton().trigger('click')
     await flushPromises()
-    expect(cardEls(w)[0].find('[data-testid="your-move-exit-error"]').exists()).toBe(true)
+    expect(body(w, 'c1').find('[data-testid="your-move-exit-error"]').exists()).toBe(true)
     // the retry goes through: the card leaves and no error stays behind
     await exitButton().trigger('click')
     await flushPromises()
     expect(exitCard).toHaveBeenCalledTimes(3)
-    expect(cardEls(w)).toHaveLength(0)
+    expect(bodies(w)).toHaveLength(0)
   })
 
   it('an exit for a card that is already gone shows no error', async () => {
     const w = await mountZone([card()])
-    await expand(w)
     exitCard.mockResolvedValueOnce({ ok: false, reason: 'not found' })
-    await cardEls(w)[0]
+    await body(w, 'c1')
       .findAll('button')
       .find((b) => b.text() === 'Already handled')!
       .trigger('click')

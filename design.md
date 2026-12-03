@@ -355,14 +355,18 @@ any other surface. Everything outside the sidebar (topbar, buttons, inputs, menu
 is density-independent. The redesigned tree (§6 "Sidebar tree") was approved at
 Comfortable; its Compact column is derived from the values Compact already used.
 
-| Component                     | Comfortable | Compact |
-| ----------------------------- | ----------- | ------- |
-| Sidebar — folder header       | 30px        | 26px    |
-| Sidebar — checkout / idle row | 26px        | 23px    |
-| Sidebar — session row         | 26px        | 23px    |
-| Sidebar — terminal row        | 26px        | 23px    |
-| Sidebar — agent/teammate row  | 24px        | 22px    |
-| Sidebar — Needs attention row | 28px        | 28px    |
+| Component                     | Comfortable              | Compact |
+| ----------------------------- | ------------------------ | ------- |
+| Sidebar — folder header       | 30px                     | 26px    |
+| Sidebar — checkout / idle row | 26px                     | 23px    |
+| Sidebar — session row         | 26px                     | 23px    |
+| Sidebar — terminal row        | 26px                     | 23px    |
+| Sidebar — agent/teammate row  | 24px                     | 22px    |
+| Sidebar — Needs attention row | 28px                     | 28px    |
+| Return here — session row     | 46px                     | 46px    |
+| Return here — ask row         | 28px                     | 28px    |
+| Return here — right lane      | 28px wide                | 28px    |
+| Return here — open body       | `min(380px, 45vh)` fixed | same    |
 
 | Topbar | 42px | — |
 | Default button | 28px | — |
@@ -2432,7 +2436,9 @@ own under Floating panels).
   open. Hover `--surface-2`. **Folded by default**: label, count and age are the whole signal.
   The age reads as the Your move clock (`11m`, `1h 02m`); an item starts when the approval or
   confirm was parked, the card was filed, or the forgotten session last wrote. A section that
-  empties folds again, so it never comes back already open.
+  empties folds again, so it never comes back already open. **Enter** and **Space** press the head
+  and nothing else: they never also reach the sidebar tree's keyboard cursor. Any other key and every
+  chord still reach the app.
 - **A section with nothing in it is not rendered at all.**
 - **Open body:** content-sized, at most `min(380px, 45vh)`, scrolls inside; the head stays put. The
   folder list keeps at least `min(160px, 40vh)`.
@@ -2525,62 +2531,113 @@ owning folder
   flips and the row leaves). Height, scrolling and the top rule are the dock section's
   ([bottom dock](#bottom-dock)). **No new tokens.**
 
-##### `RETURN HERE` in Your move mode Live (the queue of cards)
+##### `RETURN HERE` in Your move mode Live (one row per session)
 
 When the Your move setting is **Live**, the zone stops listing forgotten sessions and lists the
-**cards** of the global Your move queue instead. In Off and Observe it keeps the rows above
-unchanged; the legacy `needs-input` rows retire in the answering unit. The island, its
-`data-island="sidebar-return"` attribute and the position are the same in both
-layouts. The zone is global: it never filters by the folder the sidebar is focused on, so a card
-from another project shows while the list is focused (R-3).
+global Your move queue **grouped by session**: one row per session that has an open card of the
+`live` lane, with the ask that has waited longest on the row (approved: variation A,
+`docs/design/your-move-by-session/`, spec `docs/specs/2026-12-02-your-move-by-session/`). In Off
+and Observe it keeps the rows above unchanged. The island, its `data-island="sidebar-return"`
+attribute and the position are the same in both layouts. The zone is global: it never filters by
+the folder the sidebar is focused on (R-3).
 
-- **Head.** The dock head: `Return here`, the count and the oldest card's running clock.
-- **Order.** Oldest first (`openedAt` ascending). Only open cards of the `live` lane. The selected
-  session's cards are listed too.
-- **Page.** The zone renders the first **25** cards of that order and nothing else, however many
-  are open: its cost does not grow with the queue (BUG-271; a real queue held 1,594 cards). The
-  eyebrow count is still the total. When more are open, one quiet text button closes the list
-  (`data-testid="your-move-more"`, `--text-3`, `11.5px`, `--radius-sm`, hover `--text`, same side
-  padding as a card, `margin: 0 8px 6px 8px`): `Show 25 more · 1,569 not shown`
-  (`yourMove.queue.more`; the first number is the next page, the second what stays hidden; the
-  last page offers only what is left). Each click renders the next page after the ones already
-  shown, in the same order; nothing re-sorts and a card never moves. The button is absent when the
-  queue fits one page.
-- **Card.** A `<div>` (never a `<button>`: it holds buttons), `bg-warning-soft`,
-  `border border-warning-line`, `--radius`, `padding: 8px 10px`, `gap 6px` between cards, `margin: 0
-8px`. Top line: **kind badge** (`yourMove.kind.*`, `bg-surface` + `text-warning`, `10.5px`,
-  `--radius-sm`), `folder alias · session name` (`--text-3`,
-  `11.5px`, `truncate`), and the **running clock** (`--text-4`, `10.5px`, `tabular-nums`, right
-  aligned). The clock counts seconds only in the first minute (`00m 05s`); from a minute on it
-  shows minutes (`02m`, `1h 02m`, `2d 03h 04m`) and changes once a minute, so a queue of old
-  cards writes nothing to the page on most seconds (BUG-271). The eyebrow's clock follows the same
-  rule. Below it, the **ask** in `--text`, `12.5px`, two lines max
-  (`line-clamp-2`) when collapsed, in full when expanded. A system card (death, could not check,
-  plan ready) renders its `askKey` through `$t`, the English `ask` otherwise.
-- **Expanded** (click the header; one card open at a time): the `context`, then "Blocks: …" when the
-  card says what it blocks (`--text-3`, `11.5px`), then the **buttons** row, then the two exits.
-  Every piece of model-written text (`ask`, `context`, `blocks`, option labels) is text
-  interpolation only, never `v-html`; a `link` becomes a button only for `http:` or `https:`.
+- **Head.** The dock head: `Return here`, the number of **sessions** (it matches the rows) and the
+  oldest card's running clock. The head's `title` and accessible name also say how many cards:
+  `3 sessions, 5 cards waiting` (`yourMove.queue.waiting`).
+- **Order.** Oldest first, for sessions (by their oldest card) and inside a session (`openedAt`
+  ascending). **The order is held while the panel is open:** a session or a card that arrives joins
+  at the end, and nothing re-sorts until the panel is folded and opened again.
+- **Session row, closed** (one `<button>` covering both lines, 46px): padding `0 12px`, right
+  padding `12px` minus the scrollbar gutter so the right lane ends on the dock chevron's x.
+  - Name line (24px, `padding-top: 6px`, `gap 8px`, one baseline): the session name (12.5px / 18px,
+    500, `--text`, truncate) and the folder alias (11px `--text-3`, at most 34%, truncate, hidden
+    under 240px of panel width), then the **right lane**.
+  - Ask line (22px, `padding-bottom: 6px`): the oldest ask (12px / 16px, `--text-2`, one line,
+    ellipsis; `--text` when open or lit) and, in the lane, the **count** of open cards (11px, 600,
+    `--warning`, `tabular-nums`) when it is more than 1. One card draws no count.
+  - **Right lane** (28px, right aligned, `tabular-nums`): the age on line 1, the count on line 2.
+    The count, and the age on an ask row, sit in a 14px line box on the 12px ask's baseline, so the
+    11px figures never grow the line. The count always holds its figure and is only **hidden**
+    (`visibility: hidden`, `aria-hidden`) at one or none: never an empty box, which would take its
+    baseline from its bottom edge and grow the line by 2px when a count drops from 2 to 1.
+    The age shows the **largest unit only** (`8d`, `3h`, `47m`; `0m` in the first minute) in 11px
+    `--text-3`; the full clock (`8d 03h 00m`) is the tooltip. On hover and keyboard focus the age
+    gives its box to a chevron (down when closed, up when open, cropped to its ink so it ends on
+    the digits' x); the swap is opacity only.
+  - The row's `title` is `name · folder` and `{n} cards waiting, oldest {clock}`; its
+    `aria-label` adds the ask. Model-written text is text interpolation only.
+- **Row states** are the sidebar's ([Row states](#row-states)): a left bar at x = 0, inset 2px,
+  2px `--text-2` on hover, 3px `--text` on keyboard focus, and the ask lights to `--text`. No fill,
+  no box; under `forced-colors: active` an inset `Highlight` outline.
+- **Opening.** One click on a session row opens its oldest card in place, with its buttons; the
+  session's other cards are **ask rows** below it (28px, `padding: 6px 12px`, 12px / 16px
+  `--text-2`, ellipsis, the age in the right lane). A click on an ask row opens that card in place
+  **without closing any other**; a second click closes it. A session row clicked again closes the
+  session. When the panel holds a single session, it starts open.
+- **Open session**: one `--surface` block with `--border` hairlines above and below **painted**
+  (`box-shadow`, never laid out), stacked above its neighbours' sticky name lines so neither line is
+  covered; the name line is sticky at the top of the scroller. The card
+  body has no box of its own: `padding: 2px 12px 10px`, `gap 8px`; the `context` (12px, `--text-2`),
+  then one meta line `Decide · Blocks: the retry worker` (11.5px `--text-3`; the kind moves here
+  from the old badge), then the buttons, then the two exits. The other cards sit under a 1px
+  `--border` rule, `padding: 4px 0`.
 - **Buttons.** `Open session` is always present and always last. `decide`: one button per option,
   the recommended one first with `border-accent` and a "Recommended" tag; `go_no_go`: Go, No-go;
   `do`: Open link (when the card has an http(s) link), Done; `check`: Looks right, Something's
   wrong; `provide`: Open session only (a secret never passes through a card). A mission card offers
   Open session and Open mission only; death, judge-failure and human-gate cards offer Open session
-  only. Buttons use the ghost button style (`11.5px`, `--radius-sm`); until the answering unit, the
-  answer buttons open the session.
-- **Exits.** Two quiet text buttons at the end of the expanded card: **Not for me** and **Already
-  handled**. Neither tells the session anything; they close the card and log separate labels. A
-  card has **no ×** and no other dismiss control, and opening the session leaves it in the queue.
-- **Delivery failure.** A card whose answer could not be delivered keeps its place and shows one
-  `--color-red` line under the buttons saying why (`yourMove.delivery.*`).
-- **Exit failure.** When Not for me or Already handled could not be saved (the store file cannot be
-  written), the card stays open and shows one `--color-red` line (`11.5px`, `yourMove.exits.failed`)
-  right under the two exits; both exits keep working, and the next click retries and clears the line.
-  A card that was already gone shows nothing: the list just refreshes.
-- **Height.** The dock section's: content-sized, `max-height: min(380px, 45vh)`, the cards
-  scroll inside and the head does not. That leaves the folder list usable on a short window.
-- **No new tokens**: `--color-warning`, `--color-warning-soft`, `--color-warning-line`,
-  `--color-accent`, `--color-red` already exist.
+  only. Ghost button style (11.5px, `--radius-sm`); until the answering unit, the answer buttons
+  open the session. A `link` becomes a button only for `http:` or `https:`.
+- **Exits.** Two quiet text buttons at the end of the open card: **Not for me** and **Already
+  handled**. They close the card and log separate labels; neither tells the session anything. No ×.
+- **Delivery failure** and **exit failure** keep their `--color-red` lines (`yourMove.delivery.*`,
+  `yourMove.exits.failed`) under the buttons and under the exits; a failed exit keeps the card.
+- **No jump.** Hover, focus, opening and answering move no row above the one the operator clicked;
+  opening pushes the rows below it down, as any expansion does. A card that is answered, exited or
+  closed at its source while the pointer or the keyboard focus is in the panel stays where it is
+  with its **exact height** (the unrounded box height, never a rounded `offsetHeight`), its text in
+  `--text-4` and a receipt in place of its buttons (a `--green` check: `Already handled`, `Not for
+me`, `Sent: {text}`, or `Closed: {reason}`). The counts drop at once. It leaves **200ms after both
+  the pointer and the keyboard focus are out** of the panel, and the first row still on screen keeps
+  its y while it goes.
+  When the last open card goes, the section stays while it still holds a card: the head reads `0`
+  with no age, and the section leaves with the held card.
+- **What arrives while held.** While the pointer or the keyboard focus is in the panel, a card that
+  arrives for an **open** session is **not drawn**: the session's count and the head's `title`
+  count it at once, so nothing is hidden, and the card joins at the end of its session when the
+  pointer and the focus have both left, the same moment held cards go. Drawn at once it would push
+  every row below it, under the pointer. A card for a closed session joins at once (a closed
+  session draws no card row), and a new session joins at the end of the list at once (nothing is
+  below it). A session whose drawn cards were all dealt with while one waits stays, with its count;
+  after the answer the focus stays on its row, and closing and opening it draws the waiting card
+  (opening may move the rows below, as any opening does). A card main closes while its row is drawn
+  keeps its place, like an answered one, until both have left.
+- **Height.** While open, the body has one **fixed** height, `min(380px, 45vh)` (no longer a
+  maximum), so the dock head never moves as cards come and go. The scroller keeps a stable
+  scrollbar gutter and does its own anchoring (`overflow-anchor: none`).
+- **Paging.** Sessions render **50** at a time and an open session **25** cards at a time (BUG-271:
+  a real queue held 1,594 cards); a closed row renders no hidden card. A quiet text button ends
+  each list (`--text-3`, 11.5px, hover `--text`, the row focus bar on keyboard focus):
+  `Show 50 more sessions · 250 not shown`
+  (`yourMove.queue.moreSessions`, `data-testid="your-move-more"`) and, inside a session,
+  `Show 25 more · 35 not shown` (`yourMove.queue.more`, `data-testid="your-move-more-cards"`).
+- **Keyboard.** The panel is **one tab stop** (a roving `tabindex` over the session rows, the ask
+  rows and the two `Show N more` buttons; the card buttons are `tabindex="-1"`). Each `Show N more`
+  is a stop after the rows it follows, so End reaches the panel's last one; Enter on it shows the
+  next page and puts the focus on its first new row. Up, Down, Home and End move between stops
+  (from a card's buttons, Up goes back to its row); Enter or Right
+  opens; Right on an open row enters its buttons, where Right and Left move between buttons and
+  Left on the first one goes back to the row; Left or Esc on an open row closes it, on an ask row
+  goes to its session. After an answer or an exit, focus goes to the session's next card, then
+  the next session (then the one before), then the dock head. Mouse focus never scrolls a row.
+  The keys the panel uses (the arrows, Home, End, Esc where it acts, and Enter and Space on its
+  buttons) **stop there**: they never also drive the sidebar tree's cursor or its Enter. A key
+  with Ctrl, Cmd, Alt or Shift, and any key the panel ignores (Esc on a closed session row
+  included), goes on to the app's shortcuts.
+- **Clocks.** One store clock (1 s) re-renders only the ages; a row age changes at most once a
+  minute (BUG-261, BUG-271). Naming a session reads the id index, never a folder scan (BUG-261).
+- **No new tokens**: `--surface`, `--border`, `--text`…`--text-4`, `--warning`, `--green`,
+  `--accent`, `--red` already exist.
 
 **Empty state (no folders):** when `sessions.folders.length === 0`, the tree
 area shows static centered text, `--text-3` 11.5px, `padding: 14px 12px`,
