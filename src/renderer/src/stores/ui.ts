@@ -1194,6 +1194,19 @@ export const useUiStore = defineStore('ui', () => {
     if (idx >= 0) toasts.value.splice(idx, 1)
   }
 
+  /**
+   * Tabs shell S-4: withdraw the "needs your input" / "failed" toasts of these sessions. The Fleet panel
+   * that just opened for them says the same, and a toast left over a browser page would keep it frozen
+   * after the operator closed the panel. The Activity row stays.
+   */
+  function dismissSessionToasts(sessionIds: readonly string[]): void {
+    const ids = new Set(sessionIds)
+    const urgent = new Set(['needs-input', 'failed'])
+    toasts.value = toasts.value.filter(
+      (t) => !(t.sessionId && ids.has(t.sessionId) && urgent.has(t.notificationType ?? ''))
+    )
+  }
+
   return {
     dialog,
     settingsTab,
@@ -1294,6 +1307,7 @@ export const useUiStore = defineStore('ui', () => {
     openNavigableView,
     pushToast,
     dismissToast,
+    dismissSessionToasts,
     triggerRenameFocus
   }
 })

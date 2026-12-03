@@ -146,6 +146,8 @@ export interface ArrivalPanel {
   readonly fleetPanelOpenedByArrival: boolean
   openFleetPanel(by?: 'operator' | 'arrival'): void
   closeFleetPanel(): void
+  /** The panel now says what these sessions' toasts said: withdraw those toasts. */
+  dismissSessionToasts(sessionIds: readonly string[]): void
 }
 
 /**
@@ -178,8 +180,10 @@ export function startFleetArrival(
       baseline
     })
     memory = step.memory
-    if (step.announced.length > 0) panel.openFleetPanel('arrival')
-    else if (panel.fleetPanelOpen && panel.fleetPanelOpenedByArrival && urgent.size === 0) {
+    if (step.announced.length > 0) {
+      panel.openFleetPanel('arrival')
+      panel.dismissSessionToasts(step.announced)
+    } else if (panel.fleetPanelOpen && panel.fleetPanelOpenedByArrival && urgent.size === 0) {
       panel.closeFleetPanel()
     }
     if (step.wakeAt !== null) timer = setTimeout(run, Math.max(0, step.wakeAt - now))

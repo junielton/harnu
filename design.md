@@ -9969,7 +9969,9 @@ text-accent-ink`) and **Deny** (bordered `border-border-2 text-text-2`) sit unde
   under 1 s, or twice for one urgency: the same request, failure or silence coming back within 5
   minutes with nothing new is the same one. An answer (Allow or Deny from anywhere, or the session
   moving on) ends it, and so does seeing the session calm (visible in a focused window): the next
-  request, failure or silence opens the panel again, however soon. Opening by itself never
+  request, failure or silence opens the panel again, however soon. When it opens for a stop, that
+  stop's "Needs your input" or "Failed" toast leaves (the panel says the same; its Activity row stays),
+  so no toast keeps a browser page under it frozen. Opening by itself never
   takes the focus. Its `x`, the icon, Esc while the focus is inside it (the filter first), a click on a
   card or row and a click on a browser page it covers close it; a click elsewhere does not. Closed, it
   stays closed until another urgency arrives; one that opened by itself also closes when nothing urgent
