@@ -173,6 +173,10 @@ interface MenuItem {
   badge?: { icon: typeof EyeOff; title: string }
   /** Absent when the row only opens a flyout (`children`). */
   onSelect?: (projectPath: string) => void | Promise<void>
+  /** A row that is always drawn but cannot run yet (or here): dimmed, no hover, `aria-disabled`. */
+  disabled?: boolean
+  /** The row's tooltip, e.g. why it is disabled. */
+  title?: string
 }
 
 /**
@@ -524,8 +528,8 @@ const entries = computed<MenuItem[]>(() => [
     icon: FolderCog,
     onSelect: folderActions.run.memoryLocation
   },
-  // Tabs shell S-10: the Topbar's ways out of Harnu live here, on this menu's folder. Pull requests on GitHub only
-  // for a folder with a GitHub origin (read when the menu opens, kept once read).
+  // Tabs shell S-10: the Topbar's ways out of Harnu live here, on this menu's folder. Pull requests on GitHub runs
+  // only for a folder with a GitHub origin (read when the menu opens, kept once read).
   {
     id: 'open-in-editor',
     separatorBefore: true,
@@ -539,16 +543,20 @@ const entries = computed<MenuItem[]>(() => [
     icon: FolderOpen,
     onSelect: (projectPath: string): void => outside.openInFileManager(projectPath)
   },
-  ...(menuState.value.projectPath && githubPullsUrlOf(menuState.value.projectPath)
-    ? [
-        {
-          id: 'github-pulls',
-          label: t('folderMenu.githubPulls'),
-          icon: ExternalLink,
-          onSelect: (projectPath: string): Promise<void> => outside.openGithubPulls(projectPath)
-        } satisfies MenuItem
-      ]
-    : []),
+  // Always drawn, so a late answer moves no row: disabled until the origin is read, and for good when the
+  // folder's origin is not on GitHub.
+  (() => {
+    const projectPath = menuState.value.projectPath
+    const url = projectPath ? githubPullsUrlOf(projectPath) : undefined
+    return {
+      id: 'github-pulls',
+      label: t('folderMenu.githubPulls'),
+      icon: ExternalLink,
+      disabled: !url,
+      title: url === null ? t('folderMenu.githubPullsNone') : undefined,
+      onSelect: (path: string): Promise<void> => outside.openGithubPulls(path)
+    } satisfies MenuItem
+  })(),
   // Quick notes: a daily scratch note per repo. Both act on THIS menu's folder (it is selected
   // first), and each row shows the CURRENT binding of its command.
   {
@@ -940,7 +948,7 @@ function closeFlyout(): void {
 }
 
 function activate(item: MenuItem, projectPath: string): void {
-  if (!item.onSelect) return
+  if (!item.onSelect || item.disabled) return
   void item.onSelect(projectPath)
   ui.closeFolderMenu()
 }
@@ -1104,11 +1112,15 @@ onBeforeUnmount(() => {
           tabindex="-1"
           :data-menu-index="idx"
           :data-menu-item="entry.id"
+          :aria-disabled="entry.disabled ? 'true' : undefined"
+          :title="entry.title"
           class="flex w-full items-center text-left transition focus:outline-none"
           :class="
-            entry.destructive
-              ? 'text-red hover:bg-red-soft hover:text-red focus:bg-red-soft focus:text-red'
-              : 'text-text-2 hover:bg-surface-2 hover:text-text focus:bg-surface-2 focus:text-text'
+            entry.disabled
+              ? 'cursor-default text-text-disabled focus:bg-surface-2'
+              : entry.destructive
+                ? 'text-red hover:bg-red-soft hover:text-red focus:bg-red-soft focus:text-red'
+                : 'text-text-2 hover:bg-surface-2 hover:text-text focus:bg-surface-2 focus:text-text'
           "
           style="gap: 9px; padding: 6px 8px; font-size: 12px; border-radius: 4px; outline: none"
           @click="menuState.projectPath && activate(entry, menuState.projectPath)"

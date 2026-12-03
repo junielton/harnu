@@ -805,7 +805,8 @@
     "walks": "Walks",
     "openInEditor": "Open in {editor}",
     "openFolder": "Open folder",
-    "githubPulls": "Pull requests on GitHub"
+    "githubPulls": "Pull requests on GitHub",
+    "githubPullsNone": "This folder's origin is not on GitHub"
   },
   "memoryLocation": {
     "intro": "Choose where Harnu stores your project memory — inside each repo, or in one central place outside it (a Google Drive folder, an Obsidian vault, an external disk). Overrides live only in Harnu's config, never in your repos.",

@@ -805,7 +805,8 @@
     "walks": "Caminhadas",
     "openInEditor": "Abrir no {editor}",
     "openFolder": "Abrir pasta",
-    "githubPulls": "Pull requests no GitHub"
+    "githubPulls": "Pull requests no GitHub",
+    "githubPullsNone": "O origin desta pasta não está no GitHub"
   },
   "memoryLocation": {
     "intro": "Escolha onde o Harnu guarda a memória de projeto — dentro de cada repo, ou num lugar central fora dele (uma pasta do Google Drive, um vault do Obsidian, um HD externo). Os overrides ficam só na config do Harnu, nunca nos seus repos.",

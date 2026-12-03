@@ -453,7 +453,7 @@ fleet-wide like the sidebar itself.
 | `pencil-line`                            | Rename folder alias (FolderMenu → "Rename…" / `RenameFolderDialog`)                                                                                                                                                                                                    |
 | `tag`                                    | Auto-alias from branch (FolderMenu → "Use branch as name" toggle)                                                                                                                                                                                                      |
 | `copy`                                   | Duplicate / per-code-block copy button (Markdown viewer, hover-revealed) / "Copy file" toolbar action (Markdown pane) · copy a path in an open step's Links (Mission dropdown)                                                                                         |
-| `external-link`                          | Open in new tab · folder menu → Pull requests on GitHub (only with a GitHub `origin`)                                                                                                                                                                                  |
+| `external-link`                          | Open in new tab · folder menu → Pull requests on GitHub (disabled without a GitHub `origin`)                                                                                                                                                                           |
 | `file-text`                              | Markdown pane header / file row in the Explorer pane / "Copy transcript path" (§6)                                                                                                                                                                                     |
 | `notebook-text`                          | Memory pane header / "Project memory" item (FolderMenu)                                                                                                                                                                                                                |
 | `notebook-pen`                           | Today's note in the dots of a tab strip · "New note for today" and the Notes ▸ flyout (FolderMenu, §6 "Notes picker")                                                                                                                                                  |
@@ -6001,9 +6001,12 @@ goes"). Each action has one home, drawn in "Tab strip menus, rename, mission pil
 
 In the folder menu, **Open in {editor}** (`code-2`; the label names the editor chosen in Settings → General →
 Editor; a GUI editor starts detached, a terminal editor opens a shell tab; failure is a danger toast), **Open
-folder** (`folder-open`) and **Pull requests on GitHub** (`external-link`, shown only when the folder's `origin` is
-on github.com; read when the menu opens and kept, `lib/github-pulls.ts`) sit together in their own block, above
-Notes.
+folder** (`folder-open`) and **Pull requests on GitHub** (`external-link`; the `origin` is read when the menu opens and kept,
+`lib/github-pulls.ts`) sit together in their own block, above Notes. The GitHub row is **always drawn**, so a late
+answer never moves the menu: it is **disabled** until the answer comes, and stays disabled when the `origin` is not on
+github.com, with the tooltip "This folder's origin is not on GitHub". A disabled folder-menu row is
+`text-text-disabled`, `cursor-default`, has no hover fill, carries `aria-disabled="true"`, is reached by the arrows
+(the focus fill shows where the keyboard is) and does nothing on a click or `Enter`.
 
 #### Memory pane (project memory viewer, non-PTY)
 
