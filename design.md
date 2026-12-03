@@ -2282,7 +2282,9 @@ icon's centre) over its full height, so a checkout's sessions join into one line
 - **Tab count (tabs shell S-9, R-8).** Between the branch label and the value slot, a checkout row shows how
   many tabs its folder's layout holds: `columns-2` 11px + the number, `gap: 3px`, `--text-4`, eyebrow size,
   `line-height: 1`, tabular, `flex: none`, with the tooltip "5 tabs open here". **Nothing at zero.** A layout
-  saved on disk counts before the folder is opened (the sidebar reads it; reading changes nothing). The row's
+  saved on disk counts before the folder is opened (the sidebar reads it; reading changes nothing), less the saved
+  tabs that do not come back after a restart (an agent's terminal, an unfinished new session, a Review companion),
+  which the folder drops when it opens: the count is what the folder will show. The row's
   height is fixed and the label truncates, so the count only narrows the label: no other item moves.
   A **non-git folder** has no checkout row, so its [folder header](#folder-header) carries the same count, as the
   first of its signals: inside the name's button, after the name, never under the Focus button nor in the value
