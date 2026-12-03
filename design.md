@@ -4178,6 +4178,10 @@ its place on the right, beside the groups, until S-6 turns side panes into tabs.
   split (a T junction) the outer one is grabbed. It drags 1:1 with the pointer, clamped so no group gets under
   280×160, and writes the ratio once, on release; a double click puts it back at half and half, or as near as
   both minimums allow. The split sides never animate their size (`transition: none`; a drag follows the hand).
+  Each side of a split has a `min-width`/`min-height` equal to the smallest box its own groups fit in, at any
+  depth, so an outer divider or a smaller window shrinks a nested split only down to its groups' minimums,
+  whatever its saved ratio. When the main area is smaller than every minimum together (the 800×500 window with
+  three groups stacked), every group keeps its 280×160 and the layout area scrolls (`overflow: auto`).
 - **Floating panels** draw the same: the group dividers keep their 1px line (they are not floating islands'
   gaps), and the floating separator rules skip `[data-split-divider]`.
 - **Gone with this slice:** the split orientation setting and its Topbar toggle (T627), the stacked helper

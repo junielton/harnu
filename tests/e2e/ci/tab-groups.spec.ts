@@ -32,6 +32,8 @@ const PORTAL = Array.from(
 )
 /** Two sessions of their own, for the close that reshapes the groups. */
 const EXAMPLE = [1, 2].map((n) => id(4, n))
+/** Three sessions of their own, for groups nested three deep. */
+const DOCS = [1, 2, 3].map((n) => id(5, n))
 
 interface PiniaHost {
   __vue_app__: {
@@ -54,7 +56,8 @@ function seed(): void {
     'api-gateway': GATEWAY,
     'web-api': WEB,
     portal: PORTAL,
-    'example-web': EXAMPLE
+    'example-web': EXAMPLE,
+    'docs-site': DOCS
   }
   const projects = Object.entries(sessions).map(([name, ids]) => {
     const path = folder(name)
@@ -242,6 +245,47 @@ test.describe('tab groups (tabs shell S-5)', () => {
     await expect(page.getByText('Not enough room to split this group')).toBeVisible()
     await expect(groups()).toHaveCount(3)
     expectMinimum(await boxes())
+  })
+
+  test('a nested group keeps its minimum when an outer divider or the window squeezes it', async () => {
+    test.setTimeout(90_000)
+    for (const s of DOCS) await open(s)
+    // Shift+split twice: the third session goes below, then the second below the first, inside the top half.
+    await groups()
+      .first()
+      .locator('[data-tab-split]')
+      .click({ modifiers: ['Shift'] })
+    await expect(groups()).toHaveCount(2)
+    await groups()
+      .first()
+      .locator('[data-tab-split]')
+      .click({ modifiers: ['Shift'] })
+    await expect(groups()).toHaveCount(3)
+    const outer = page.locator('[data-tab-layout] > [data-split-id] > [data-split-divider]')
+    // DOM order: the inner split (inside the outer one's first side) draws its divider first.
+    const inner = page.locator('[data-split-divider][aria-orientation="horizontal"]').first()
+    await expect(outer).toHaveCount(1)
+    // The inner divider as high as it goes, then the outer one too: the top group keeps 160px.
+    await drag(inner, 900, 0)
+    expectMinimum(await boxes())
+    await drag(outer, 900, 0)
+    expectMinimum(await boxes())
+
+    // The smallest window (500px tall) has no room for three groups of 160px: each keeps its size, and the area
+    // scrolls to reach them.
+    await app.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()[0]?.setContentSize(1280, 500)
+    })
+    const area = page.locator('[data-tab-layout]')
+    await expect
+      .poll(() => area.evaluate((el) => el.clientHeight), { timeout: 5_000 })
+      .toBeLessThan(483)
+    expectMinimum(await boxes())
+    expect(await area.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true)
+    await app.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()[0]?.setContentSize(1280, 800)
+    })
+    await expect.poll(() => area.evaluate((el) => el.clientHeight)).toBeGreaterThan(600)
   })
 
   test('each folder gets its layout back', async () => {
