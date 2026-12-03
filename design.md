@@ -4290,7 +4290,7 @@ System Monitor, Cleanup, Usage, Scheduler and Containers stay full-area views ("
   Review's branch) truncates first: `min-w-0 flex-[1_1_4rem] truncate`, so it keeps at least 64px and gives the
   rest to the controls. Review keeps its two actions together (one `ml-auto` group). The PR stack's KPI line wraps
   between items, never inside one. **Baselines:** text in a controls row shares one baseline (within 0.5px). The
-  PR stack's KPI line aligns by baseline (`items-baseline`), and Review's monospace subject takes `pt-0.5`, since
+  PR stack's KPI line aligns by baseline (`items-baseline`), the board's repo label and counts sit in one `items-baseline` group (`min-w-min`, so the counts never clip), and Review's monospace subject takes `pt-0.5`, since
   a centred 11px monospace label sits 1px higher than the sans text beside it. Toolbars inside the views wrap the same way (the board's filter bar, the PR stack's filter bar,
   Review's evidence head). The board's columns keep scrolling sideways, but a column is at most 80% of the board's
   width (`max-w-[80%]`), so the next column always shows at the edge as the sign that there is more.
