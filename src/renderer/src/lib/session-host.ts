@@ -964,7 +964,12 @@ function reconcile(): void {
   const moves: Array<[LiveTerminal, Host]> = []
   for (const live of liveTerminals.values()) {
     const winner = winnerFor(live.sessionId)
-    if (live.hostId === (winner?.id ?? null)) continue
+    // Compare the element too: a host remounted under the same id has a new one, and a
+    // terminal created into the old one must still move.
+    const inPlace = winner
+      ? live.hostId === winner.id && live.term.element?.parentNode === winner.el
+      : live.hostId === null
+    if (inPlace) continue
     if (live.hostId) detachLiveTerminal(live)
     if (winner) moves.push([live, winner])
   }
