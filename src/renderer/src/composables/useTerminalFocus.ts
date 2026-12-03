@@ -125,12 +125,12 @@ export function focusRegion(id: string): boolean {
   return true
 }
 
-/** Run region `id`'s own close. False when it is unknown or has no close path. */
 /** Whether region `id` is registered with a close of its own (a mounted pane). */
 export function hasFocusRegionClose(id: string): boolean {
   return !!regions.get(id)?.close
 }
 
+/** Run region `id`'s own close. False when it is unknown or has no close path. */
 export function closeRegion(id: string): boolean {
   const r = regions.get(id)
   if (!r?.close) return false
