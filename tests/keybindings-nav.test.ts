@@ -48,12 +48,16 @@ describe('nav.back / nav.forward rows (§10, AC-44)', () => {
     }
   )
 
-  it('the shielded rows are nav.*, pane focus and terminal.toggle (§7.4)', () => {
+  it('the shielded rows are nav.*, pane focus, the tab keys (tabs shell S-11) and terminal.toggle (§7.4)', () => {
     expect(KEYBINDINGS.filter((d) => d.shield).map((d) => d.id)).toEqual([
       'nav.back',
       'nav.forward',
       'pane.focusNext',
       'pane.focusPrev',
+      'tab.next',
+      'tab.prev',
+      'tab.close',
+      'tab.reopen',
       'terminal.toggle'
     ])
   })

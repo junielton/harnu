@@ -144,6 +144,14 @@ export type ShortcutActionId =
   // T628: expand the focused helper pane to the window (unbound; ⌘⇧M stays maximize and exits it).
   | 'pane.expandToWindow'
   | 'pane.close'
+  // Tabs shell S-11 (spec "Keyboard"): the tabs of the active group. Shielded, so they work from a terminal too.
+  | 'tab.next'
+  | 'tab.prev'
+  | 'tab.close'
+  | 'tab.reopen'
+  | 'tab.splitRight'
+  | 'tab.splitDown'
+  | 'tab.newMenu'
   | 'terminal.toggle'
   // T564 U1 (spec §2.5): the browser pane's own actions, scoped to a focused browser pane.
   | 'browser.overlay.toggle'
@@ -454,6 +462,13 @@ export const KEYBINDINGS: readonly KeyBindingDescriptor[] = [
   def('pane.toggleMaximize', 'panes', 'Cmd+Shift+M', { palette: false }),
   def('pane.expandToWindow', 'panes', null, { palette: false }),
   def('pane.close', 'panes', null, { palette: false }),
+  def('tab.next', 'panes', 'Ctrl+PageDown', { shield: true }),
+  def('tab.prev', 'panes', 'Ctrl+PageUp', { shield: true }),
+  def('tab.close', 'panes', 'Cmd+Shift+W', { shield: true }),
+  def('tab.reopen', 'panes', 'Cmd+Shift+T', { shield: true }),
+  def('tab.splitRight', 'panes', null),
+  def('tab.splitDown', 'panes', null),
+  def('tab.newMenu', 'panes', null),
   def('terminal.toggle', 'panes', null, { shield: true }),
   // Reserved — un-rebindable. Handled entirely in the main process, so none of
   // them has a renderer handler the palette could run.
