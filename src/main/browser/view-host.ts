@@ -347,6 +347,8 @@ export class BrowserViewHost implements BrowserReadHost {
    * record in the registry says what comes back. `ViewEntry.paneId` names the pane that holds the tab now.
    */
   private readonly entries = new Map<string, ViewEntry>()
+  /** The page that held the keyboard when the mouse last went down in the app (S-10 delta 1), or `null`. */
+  private keyboardAtMouseDown: { paneId: string; tabId: string } | null = null
   /** webContents id → tab id. */
   private readonly byWebContentsId = new Map<number, string>()
   /** Per pane: the one network capture all its tabs share (a tab's `readers.capture` is this). */
@@ -1744,6 +1746,33 @@ export class BrowserViewHost implements BrowserReadHost {
     this.publish(e)
   }
 
+  /**
+   * The page that held the keyboard when the mouse last went down in the app, or `null` when the app (or nothing) held
+   * it. A strip menu opened by that click asks, so its Esc can give the keyboard back to the page (tabs shell S-10).
+   */
+  keyboardAtLastClick(): { paneId: string; tabId: string } | null {
+    return this.keyboardAtMouseDown ? { ...this.keyboardAtMouseDown } : null
+  }
+
+  /**
+   * Give a page the keyboard again: now, or at its thaw when an overlay (the closing menu) still covers it. `false`
+   * for a page that is gone, discarded, behind another tab or parked.
+   */
+  focusPage(paneId: string, tabId: string): boolean {
+    const e = this.entry(paneId, tabId)
+    if (!e || e.wc.isDestroyed() || !e.attached || e.parked) return false
+    if (e.frozen) e.focusOnThaw = true
+    else e.wc.focus()
+    return true
+  }
+
+  private focusedPage(): { paneId: string; tabId: string } | null {
+    for (const e of this.entries.values()) {
+      if (!e.wc.isDestroyed() && isFocused(e.wc)) return { paneId: e.paneId, tabId: e.tabId }
+    }
+    return null
+  }
+
   /** The renderer needs the keyboard (focus the address field): move the OS focus to the app's webContents. */
   focusApp(): void {
     this.deps.getWindow()?.webContents.focus()
@@ -2297,8 +2326,10 @@ export class BrowserViewHost implements BrowserReadHost {
     })
     // A click on a frozen page's picture asks for that page's keyboard once it thaws (tabs shell S-4).
     win.webContents?.on?.('before-mouse-event', (_event, mouse) => {
-      if (mouse.type === 'mouseDown' && mouse.button === 'left')
-        this.onAppMouseDown(mouse.x, mouse.y)
+      if (mouse.type !== 'mouseDown') return
+      // Before the app takes the keyboard from the click: a menu it opens gives it back to this page (S-10).
+      this.keyboardAtMouseDown = this.focusedPage()
+      if (mouse.button === 'left') this.onAppMouseDown(mouse.x, mouse.y)
     })
     // While a clicked page waits for its thaw, the keys typed belong to it: the app gets none.
     win.webContents?.on?.('before-input-event', (event) => {

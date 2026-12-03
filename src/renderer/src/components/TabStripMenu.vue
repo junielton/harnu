@@ -49,6 +49,13 @@ const focusedIndex = ref(0)
 const place = ref<{ top: number; left: number } | null>(null)
 /** The element that had the keyboard before the menu opened: it gets it back when the menu closes. */
 let returnTo: HTMLElement | null = null
+type HeldPage = { paneId: string; tabId: string }
+/**
+ * A browser page is no element of this document: when one held the keyboard at the click that opened the menu, main
+ * says which, and Esc or the menu's own button gives it back to that page. `undefined` while main has not answered.
+ */
+let pageLookup: Promise<HeldPage | null> | null = null
+let pageHeld: HeldPage | null | undefined = null
 
 useNativeOverlay(`strip-menu-${props.kind}-${useId()}`, menuRef)
 onClickOutside(menuRef, () => close(false), { ignore: [triggerRef] })
@@ -81,6 +88,16 @@ function measure(): void {
 async function openMenu(focusFirst: boolean): Promise<void> {
   const active = document.activeElement
   returnTo = active instanceof HTMLElement && active !== document.body ? active : null
+  pageLookup = null
+  pageHeld = null
+  if (!focusFirst) {
+    // Opened with the mouse: the click may have taken the keyboard from a page.
+    pageHeld = undefined
+    const lookup = (pageLookup = window.api.browserKeyboardAtClick().catch(() => null))
+    void lookup.then((page) => {
+      if (pageLookup === lookup) pageHeld = page ?? null
+    })
+  }
   open.value = true
   focusedIndex.value = 0
   await nextTick()
@@ -88,13 +105,30 @@ async function openMenu(focusFirst: boolean): Promise<void> {
   if (focusFirst) itemRefs.value[0]?.focus()
 }
 
-/** Close; the keyboard goes back where it was when the menu took it (never when it stayed outside the menu). */
-function close(restore: boolean): void {
+/**
+ * Close; the keyboard goes back where it was when the menu took it (never when it stayed outside the menu). `toPage`
+ * (Esc, the menu's own button): a page that had the keyboard at the click gets it back. Any other close leaves a page
+ * alone, and never hands the keyboard to the app element that kept `activeElement` while the page had it.
+ */
+function close(restore: boolean, toPage = false): void {
   if (!open.value) return
   const inside = !!menuRef.value?.contains(document.activeElement)
   open.value = false
-  if ((restore || inside) && returnTo?.isConnected) returnTo.focus({ preventScroll: true })
+  const el = returnTo
+  const lookup = pageLookup
+  const held = pageHeld
   returnTo = null
+  pageLookup = null
+  pageHeld = null
+  const giveBack = (page: HeldPage | null): void => {
+    if (page) {
+      if (toPage) void window.api.browserFocusPage(page.paneId, page.tabId)
+      return
+    }
+    if ((restore || inside) && el?.isConnected) el.focus({ preventScroll: true })
+  }
+  if (held === undefined && lookup) void lookup.then((page) => giveBack(page ?? null))
+  else giveBack(held ?? null)
 }
 
 function select(index: number, shift: boolean): void {
@@ -114,7 +148,7 @@ function onTriggerKey(e: KeyboardEvent): void {
   if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
     e.preventDefault()
     e.stopPropagation()
-    if (open.value) close(true)
+    if (open.value) close(true, true)
     else void openMenu(true)
   }
 }
@@ -150,7 +184,7 @@ function onMenuKey(e: KeyboardEvent): void {
       break
     case 'Escape':
       consume()
-      close(true)
+      close(true, true)
       break
     case 'Tab':
       close(true)
@@ -175,7 +209,7 @@ function onWindowKey(e: KeyboardEvent): void {
   e.preventDefault()
   e.stopPropagation()
   if (e.key === 'Escape' || e.key === 'Tab') {
-    close(false)
+    close(false, e.key === 'Escape')
     return
   }
   const last = e.key === 'ArrowUp' || e.key === 'End'
@@ -214,7 +248,7 @@ onBeforeUnmount(() => listen(false))
     :aria-expanded="open"
     :data-strip-menu-trigger="kind"
     @mousedown.prevent
-    @click="open ? close(false) : openMenu(false)"
+    @click="open ? close(false, true) : openMenu(false)"
     @keydown="onTriggerKey"
   >
     <component :is="icon" :size="13" :stroke-width="1.75" />

@@ -225,6 +225,13 @@ export function registerBrowserIpc(getWindow: () => BrowserWindow | null): void 
     host().focusApp()
     return true
   })
+  // A strip menu opened with the mouse asks which page had the keyboard, and gives it back on Esc (tabs shell S-10).
+  handleApp('browser:keyboardAtClick', () => host().keyboardAtLastClick())
+  handleApp('browser:focusPage', (payload: unknown) =>
+    isRecord(payload) && isPaneId(payload.paneId) && isTabId(payload.tabId)
+      ? host().focusPage(payload.paneId, payload.tabId)
+      : false
+  )
   handleApp('browser:devtools', (paneId: unknown) => {
     if (isPaneId(paneId)) host().openDevTools(paneId)
     return true

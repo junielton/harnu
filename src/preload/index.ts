@@ -2764,6 +2764,12 @@ const api = {
     ipcRenderer.invoke('browser:devtools', paneId),
   /** Move the OS keyboard focus from a guest page back to the app (a chord that needs the address bar). */
   browserFocusApp: (): Promise<boolean> => ipcRenderer.invoke('browser:focusApp'),
+  /** The page that held the keyboard when the mouse last went down in the app, or `null` (tabs shell S-10). */
+  browserKeyboardAtClick: (): Promise<{ paneId: string; tabId: string } | null> =>
+    ipcRenderer.invoke('browser:keyboardAtClick'),
+  /** Give that page the keyboard again (now, or when the closing overlay stops covering it). */
+  browserFocusPage: (paneId: string, tabId: string): Promise<boolean> =>
+    ipcRenderer.invoke('browser:focusPage', { paneId, tabId }),
   browserDismissFlag: (paneId: string): Promise<boolean> =>
     ipcRenderer.invoke('browser:dismissFlag', paneId),
   browserDismissNotice: (paneId: string): Promise<boolean> =>
