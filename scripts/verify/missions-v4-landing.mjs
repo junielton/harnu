@@ -19,7 +19,7 @@
  * What it asserts (every assertion lands in `landing-results.json`; any failure exits 1):
  *   NG-8   sha256 of every original, and of every copy, is identical before and after the reads and after
  *          every v4 write path; reads create no `.harnu/missions-v4/`.
- *   pane   each open record opens in the Mission dropdown (title, count), the Topbar pill's count equals the
+ *   pane   each open record opens in the Mission dropdown (title, count), the tab's mission pill count equals the
  *          dropdown's, in en and pt-BR; the converted campaign shows its milestones in order and the next step.
  *   owed   what the operator owed BEFORE (the release's own `youItems`, or the v3 file's own facts) is still
  *          owed AFTER (the dropdown's waiting list), by kind, through the documented mapping. Nothing vanishes.
