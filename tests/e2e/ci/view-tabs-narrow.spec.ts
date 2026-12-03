@@ -173,6 +173,58 @@ function unreachable(kind: string): Promise<string[]> {
   }, kind)
 }
 
+/**
+ * The visible `kind` view's controls row, on one line: the text baselines that differ from the first by more than
+ * 0.5px, and the controls (buttons, icons) whose centre is more than 0.75px off the row's centre. A text baseline is
+ * read from its font's own metrics, so a monospace label and a sans label compare truly.
+ */
+function misaligned(kind: string): Promise<string[]> {
+  return page.evaluate((kind) => {
+    const view = [...document.querySelectorAll<HTMLElement>(`[data-view-tab="${kind}"]`)].find(
+      (v) => v.offsetParent !== null
+    )
+    const row = view?.querySelector<HTMLElement>('[data-view-tab-header]')
+    if (!row) return [`no visible ${kind} header`]
+    const rr = row.getBoundingClientRect()
+    const mid = rr.top + (rr.height - 1) / 2
+    const problems: string[] = []
+    const baselines: Array<[string, number]> = []
+    for (const el of row.querySelectorAll<HTMLElement>('*')) {
+      const r = el.getBoundingClientRect()
+      if (r.width === 0 || r.height === 0) continue
+      if (el.matches('button, svg') && !el.parentElement?.closest('button')) {
+        const off = r.top + r.height / 2 - mid
+        if (Math.abs(off) > 0.75) problems.push(`centre ${el.tagName} ${off.toFixed(2)}`)
+      }
+      const text = [...el.childNodes].find((n) => n.nodeType === 3 && n.textContent!.trim() !== '')
+      if (!text) continue
+      const range = document.createRange()
+      range.selectNodeContents(text)
+      const box = range.getClientRects()[0]
+      if (!box) continue
+      const cs = getComputedStyle(el)
+      const probe = document.createElement('div')
+      probe.style.cssText = `position:absolute;left:-9999px;top:0;white-space:nowrap;line-height:normal;font-family:${cs.fontFamily};font-size:${cs.fontSize};font-weight:${cs.fontWeight}`
+      probe.innerHTML = '<span>Xg</span><span style="display:inline-block;width:0;height:0"></span>'
+      document.body.appendChild(probe)
+      const sample = document.createRange()
+      sample.selectNodeContents(probe.firstChild!.firstChild!)
+      const ascent =
+        (probe.lastChild as HTMLElement).getBoundingClientRect().bottom -
+        sample.getClientRects()[0]!.top
+      probe.remove()
+      baselines.push([text.textContent!.trim().slice(0, 20), box.top + ascent])
+    }
+    const first = baselines[0]
+    for (const [name, y] of baselines.slice(1)) {
+      if (first && Math.abs(y - first[1]) > 0.5) {
+        problems.push(`baseline ${name} ${(y - first[1]).toFixed(2)} from ${first[0]}`)
+      }
+    }
+    return problems
+  }, kind)
+}
+
 test.describe('the folder views in a narrow group (tabs shell S-8)', () => {
   test.beforeAll(async () => {
     seed()
@@ -242,5 +294,35 @@ test.describe('the folder views in a narrow group (tabs shell S-8)', () => {
     await page.locator('[data-tab][data-tab-kind="pr-stack"]').click()
     await expect(page.locator('[data-view-tab="pr-stack"]')).toBeVisible()
     expect(await unreachable('pr-stack')).toEqual([])
+  })
+
+  test('each controls row on one line: equal baselines, centred controls, nothing moves on hover', async () => {
+    test.setTimeout(120_000)
+    await sizeGroup(0, 660)
+    await sizeGroup(1, 660)
+    for (const kind of ['roadmap', 'pr-stack', 'review']) {
+      if (kind !== 'roadmap') await page.locator(`[data-tab][data-tab-kind="${kind}"]`).click()
+      const header = page.locator(`[data-view-tab="${kind}"] [data-view-tab-header]`)
+      await expect(header).toBeVisible()
+      await page.mouse.move(2, 450)
+      expect(await header.evaluate((el) => el.getBoundingClientRect().height)).toBe(40)
+      expect(await misaligned(kind), kind).toEqual([])
+
+      const boxes = (): Promise<string> =>
+        header.evaluate((el) =>
+          JSON.stringify(
+            [...el.querySelectorAll('button, span, svg')].map((e) => {
+              const r = e.getBoundingClientRect()
+              return [r.x, r.y, r.width, r.height].map((v) => Math.round(v * 10) / 10)
+            })
+          )
+        )
+      const before = await boxes()
+      for (const button of await header.locator('button').all()) {
+        if (!(await button.isVisible())) continue
+        await button.hover()
+        expect(await boxes(), kind).toBe(before)
+      }
+    }
   })
 })

@@ -1642,7 +1642,7 @@ onBeforeUnmount(() => {
     <CheckSquare :size="15" class="text-accent" />
   </Teleport>
   <Teleport :to="header.actions" defer>
-    <span class="min-w-0 flex-[1_1_4rem] truncate font-mono text-[11px] text-text-4">{{
+    <span class="min-w-0 flex-[1_1_4rem] truncate pt-0.5 font-mono text-[11px] text-text-4">{{
       subject
     }}</span>
     <!-- The two actions wrap together, under the subject, in a narrow group. -->

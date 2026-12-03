@@ -4289,7 +4289,9 @@ System Monitor, Cleanup, Usage, Scheduler and Containers stay full-area views ("
   breaks inside itself (`whitespace-nowrap`). A long label that only names the view's subject (the board's repo, the
   Review's branch) truncates first: `min-w-0 flex-[1_1_4rem] truncate`, so it keeps at least 64px and gives the
   rest to the controls. Review keeps its two actions together (one `ml-auto` group). The PR stack's KPI line wraps
-  between items, never inside one. Toolbars inside the views wrap the same way (the board's filter bar, the PR stack's filter bar,
+  between items, never inside one. **Baselines:** text in a controls row shares one baseline (within 0.5px). The
+  PR stack's KPI line aligns by baseline (`items-baseline`), and Review's monospace subject takes `pt-0.5`, since
+  a centred 11px monospace label sits 1px higher than the sans text beside it. Toolbars inside the views wrap the same way (the board's filter bar, the PR stack's filter bar,
   Review's evidence head). The board's columns keep scrolling sideways, but a column is at most 80% of the board's
   width (`max-w-[80%]`), so the next column always shows at the edge as the sign that there is more.
 - **Keys.** Esc no longer closes a view; a dialog, menu or filter inside it keeps its own Esc. A view's own shortcuts
