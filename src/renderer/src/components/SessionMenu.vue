@@ -238,6 +238,15 @@ const ACTION_OF: Record<string, SessionAction> = {
 const NEEDS_TRANSCRIPT = new Set(['remote-control', 'orchestrator', 'sep-copy', 'sep-1'])
 
 /**
+ * Session entries a session's TAB menu leaves out (design.md §6 "Tab menu"): the session is in a tab already, and the
+ * Roadmap board is in the strip's dots menu. The sidebar's session menu keeps them.
+ */
+const NOT_IN_TAB = new Set(['open-in-new-tab', 'roadmap'])
+
+/** In a tab's menu a toggle's long explanation is its row's tooltip, so the menu stays short; the sidebar wraps it. */
+const hintAsTooltip = computed(() => menuState.value.tab != null)
+
+/**
  * The entries of a tab's own menu (tabs shell S-11, design.md §6 "Tab menu"): Close, Close others when the group has
  * other tabs, Split right, Split down, and Expand to window, the old helper-pane entry, with its words and its
  * setting (`settings.expandHides`).
@@ -411,7 +420,9 @@ const sessionEntries = computed<MenuEntry[]>(() => {
       : item('archive', t('actions.archive'), Archive),
     item('delete', t('actions.delete'), Trash2, { destructive: true })
   ]
+  const inTab = menuState.value.tab != null
   return all.filter((e) => {
+    if (inTab && NOT_IN_TAB.has(e.id)) return false
     const action = ACTION_OF[e.id]
     if (action) return actions.visible(action, id)
     if (e.id === 'sep-boot') return actions.visible('retryBoot', id)
@@ -452,6 +463,11 @@ const clamped = computed<{ left: number; top: number }>(() => {
   if (top + measuredSize.value.height > vh - margin) {
     top = Math.max(margin, y - measuredSize.value.height)
   }
+  // Never past the bottom either: the menu is capped to the window (`maxHeight`) and scrolls inside.
+  top = Math.max(
+    margin,
+    Math.min(top, vh - margin - Math.min(measuredSize.value.height, vh - 2 * margin))
+  )
   return { left, top }
 })
 
@@ -504,8 +520,18 @@ function onWindowKeydown(e: KeyboardEvent): void {
  * Any wheel event dismisses the menu — both inside and outside, matching
  * native macOS context menu behavior (see finding 08 §5 / §10).
  */
-function onWindowWheel(): void {
-  if (menuState.value.open) ui.closeMenu()
+function onWindowWheel(e: WheelEvent): void {
+  if (!menuState.value.open) return
+  // A menu taller than the window scrolls inside itself: a wheel over it scrolls it.
+  if (rootRef.value && e.target instanceof Node && rootRef.value.contains(e.target)) return
+  ui.closeMenu()
+}
+
+/** The tallest the menu may be: the window less its margins. Past it, it scrolls inside itself. */
+const maxHeight = ref(0)
+function onWindowResize(): void {
+  maxHeight.value = window.innerHeight - 16
+  void measureAndClamp()
 }
 
 function focusItem(): void {
@@ -539,12 +565,15 @@ watch(
     if (open) {
       focusedIndex.value = 0
       measuredSize.value = null
+      maxHeight.value = window.innerHeight - 16
+      window.addEventListener('resize', onWindowResize)
       window.addEventListener('mousedown', onWindowMousedown, true)
       window.addEventListener('keydown', onWindowKeydown, true)
       window.addEventListener('wheel', onWindowWheel, { passive: true })
       await measureAndClamp()
       focusItem()
     } else {
+      window.removeEventListener('resize', onWindowResize)
       window.removeEventListener('mousedown', onWindowMousedown, true)
       window.removeEventListener('keydown', onWindowKeydown, true)
       window.removeEventListener('wheel', onWindowWheel)
@@ -553,6 +582,7 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  window.removeEventListener('resize', onWindowResize)
   window.removeEventListener('mousedown', onWindowMousedown, true)
   window.removeEventListener('keydown', onWindowKeydown, true)
   window.removeEventListener('wheel', onWindowWheel)
@@ -573,7 +603,12 @@ onBeforeUnmount(() => {
         z-index: 50;
         transform-origin: top left;
       "
-      :style="{ left: clamped.left + 'px', top: clamped.top + 'px' }"
+      :style="{
+        left: clamped.left + 'px',
+        top: clamped.top + 'px',
+        maxHeight: maxHeight + 'px',
+        overflowY: 'auto'
+      }"
       role="menu"
       :aria-label="t('sessionMenu.label')"
     >
@@ -624,7 +659,8 @@ onBeforeUnmount(() => {
           :data-menu-index="interactiveItems.indexOf(entry)"
           :data-menu-id="entry.id"
           class="flex w-full text-left text-text-2 transition hover:bg-surface-2 hover:text-text focus:bg-surface-2 focus:text-text focus:outline-none"
-          :class="entry.hintWrap ? 'items-start' : 'items-center'"
+          :title="entry.hintWrap && hintAsTooltip ? entry.hint : undefined"
+          :class="entry.hintWrap && !hintAsTooltip ? 'items-start' : 'items-center'"
           style="gap: 9px; padding: 6px 8px; font-size: 12px; border-radius: 4px; outline: none"
           @click="menuState.sessionId && activate(entry, menuState.sessionId)"
         >
@@ -633,7 +669,7 @@ onBeforeUnmount(() => {
             :size="13"
             :stroke-width="1.6"
             class="shrink-0"
-            :style="entry.hintWrap ? 'margin-top: 1.5px' : undefined"
+            :style="entry.hintWrap && !hintAsTooltip ? 'margin-top: 1.5px' : undefined"
           />
           <span class="flex min-w-0 flex-1 flex-col" style="gap: 2px">
             <span class="flex min-w-0 items-baseline" style="gap: 6px">
@@ -650,7 +686,7 @@ onBeforeUnmount(() => {
               visible before the user enables the toggle (design.md §6).
             -->
             <span
-              v-if="entry.hint && entry.hintWrap"
+              v-if="entry.hint && entry.hintWrap && !hintAsTooltip"
               class="text-text-3"
               style="font-size: 10.5px; line-height: 1.45; max-width: 240px"
               >{{ entry.hint }}</span
@@ -661,7 +697,7 @@ onBeforeUnmount(() => {
             :size="13"
             :stroke-width="1.8"
             class="shrink-0 text-accent"
-            :style="entry.hintWrap ? 'margin-top: 1.5px' : undefined"
+            :style="entry.hintWrap && !hintAsTooltip ? 'margin-top: 1.5px' : undefined"
           />
           <span v-else aria-hidden="true" class="shrink-0" style="width: 13px; height: 13px" />
         </button>

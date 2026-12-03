@@ -4304,8 +4304,10 @@ and unsaved edits come along.
   **Close others** (only when the group has other tabs), a separator, **Split right**, **Split down**, **Expand to
   window** (or **Exit expand**: the old side pane entry, same words and setting). Rows show their chord when bound;
   the chord sits on the label's baseline (`align-self: baseline`), every context menu row alike.
-  A session's tab adds its session's entries after a separator. Split from the menu moves the tab right-clicked
-  into the new group.
+  A session's tab adds its session's entries after a separator, less **Open in new tab** (it is in a tab already)
+  and **Roadmap board** (the strip's dots menu has it); **Remote control** and **Promote to orchestrator** show their
+  long explanation as the row's tooltip (`title`) instead of a wrapped block under the label. The session's menu in
+  the sidebar keeps all three as they were. Split from the menu moves the tab right-clicked into the new group.
 - **Tab keys** (`composables/useTabShortcuts.ts`, `lib/tab-keys.ts`, shielded so a terminal and a page hand them on):
   **Next tab** `Ctrl+PageDown`, **Previous tab** `Ctrl+PageUp` (wrap within the active group, and the tab reached
   takes the keyboard), **Close tab** `Cmd/Ctrl+Shift+W`, **Reopen closed tab** `Cmd/Ctrl+Shift+T`; **Split right**,
@@ -6699,6 +6701,9 @@ of a node reads as "not yet a node".
 - Shadow: `0 12px 32px rgba(0,0,0,0.45), 0 2px 8px rgba(0,0,0,0.3)`
 - Minimum width: 200px (240px if it contains long items)
 - Optional header (label + target name) with border-bottom
+- Always fits the window: at most the window's height less 8px each side (`max-height`), kept 8px from the top
+  and the bottom; a longer menu scrolls inside itself (`overflow-y: auto`) with its first row on screen. A wheel
+  over the menu scrolls it; a wheel anywhere else closes it.
 
 Each item:
 

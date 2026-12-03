@@ -8,6 +8,7 @@ import en from '../src/renderer/src/i18n/en.json'
 import SessionMenu from '../src/renderer/src/components/SessionMenu.vue'
 import { useTabsStore } from '../src/renderer/src/stores/tabs'
 import { useUiStore } from '../src/renderer/src/stores/ui'
+import { useSessionsStore } from '../src/renderer/src/stores/sessions'
 import { createLayout, openTab, type TabLayout } from '../src/renderer/src/lib/tab-layout'
 
 /**
@@ -127,5 +128,100 @@ describe('the tab menu', () => {
     })
     await openOn('f-1')
     expect(items()).not.toContain('tab-close-others')
+  })
+})
+
+/**
+ * A session's tab menu stays short (design.md §6 "Tab menu"): it leaves out Open in new tab (the session is in a tab
+ * already) and Roadmap board (the dots menu has it), and the two long explanations are the tooltips of their rows. The
+ * session's menu in the sidebar keeps all of it. The menu always fits the window and scrolls inside itself.
+ */
+describe('the tab menu of a session', () => {
+  function seedSession(): void {
+    useSessionsStore().folders.push({
+      path: FOLDER,
+      alias: 'example-web',
+      expanded: true,
+      sessions: [
+        {
+          sessionId: 's1',
+          projectPath: FOLDER,
+          summary: 'one',
+          firstPrompt: '',
+          modified: '2026-10-01T00:00:00Z',
+          resumable: true
+        }
+      ]
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    } as any)
+  }
+  const row = (id: string): HTMLElement | null =>
+    document.querySelector<HTMLElement>(`[role="menu"] [data-menu-id="${id}"]`)
+
+  it('leaves out Open in new tab and Roadmap board; the sidebar menu keeps them', async () => {
+    seedSession()
+    await openOn('f-1', 's1')
+    expect(items()).toContain('fork')
+    expect(items()).not.toContain('open-in-new-tab')
+    expect(items()).not.toContain('roadmap')
+    useUiStore().closeMenu()
+    await nextTick()
+    useUiStore().openMenu({ sessionId: 's1', x: 10, y: 10 })
+    await nextTick()
+    await nextTick()
+    expect(items()).toContain('open-in-new-tab')
+    expect(items()).toContain('roadmap')
+  })
+
+  it('shows the Remote control and Promote explanations as tooltips, not text under the rows', async () => {
+    seedSession()
+    await openOn('f-1', 's1')
+    for (const [id, text] of [
+      ['remote-control', en.remoteControl.disclosure],
+      ['orchestrator', en.orchestrator.disclosure]
+    ] as const) {
+      const el = row(id)!
+      expect(el.getAttribute('title')).toBe(text)
+      expect(el.textContent).not.toContain(text)
+    }
+    useUiStore().closeMenu()
+    await nextTick()
+    useUiStore().openMenu({ sessionId: 's1', x: 10, y: 10 })
+    await nextTick()
+    await nextTick()
+    expect(row('remote-control')!.textContent).toContain(en.remoteControl.disclosure)
+    expect(row('remote-control')!.hasAttribute('title')).toBe(false)
+  })
+
+  it('fits a short window: capped to it, scrolling inside, its first row on screen', async () => {
+    seedSession()
+    const h = window.innerHeight
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 600 })
+    const real = Element.prototype.getBoundingClientRect
+    // The menu measures 700px tall: more than the window has.
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element
+    ) {
+      if (this.getAttribute('role') === 'menu')
+        return { left: 10, top: 500, right: 250, bottom: 1200, width: 240, height: 700 } as DOMRect
+      return real.call(this)
+    })
+    try {
+      await openOn('f-1', 's1')
+      const menu = document.querySelector<HTMLElement>('[role="menu"]')!
+      expect(menu.style.maxHeight).toBe('584px')
+      expect(menu.style.overflowY).toBe('auto')
+      expect(menu.style.top).toBe('8px')
+      // A wheel inside the menu scrolls it; it does not close it.
+      menu.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: 40 }))
+      await nextTick()
+      expect(useUiStore().menu.open).toBe(true)
+      document.body.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: 40 }))
+      await nextTick()
+      expect(useUiStore().menu.open).toBe(false)
+    } finally {
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: h })
+      vi.restoreAllMocks()
+    }
   })
 })
