@@ -7737,7 +7737,9 @@ doors" below).
   dropdown). **Initial focus:** the next step's button (or Approve / Allow when that card is a staged
   Done when or a request to join); when nothing is owed, the dropdown itself (`tabindex="-1"`).
 - **Focus trap:** Tab and Shift+Tab cycle inside the dropdown (a `role="dialog"`, not modal: the page
-  behind stays visible and is not dimmed). Esc closes it and **returns focus to the pill**.
+  behind stays visible and is not dimmed). Esc closes it and **returns focus where it was** when it opened (the
+  pill, a terminal, a file, a page); only when nothing had the focus does it go to the pill. The pill sits in a tab
+  strip, so focusing it from elsewhere would make its group the active one.
 - **Dialogs** (close) are teleported after the dropdown, so at the same `--z-dialog` layer they sit above it; the dropdown becomes `inert` and dimmed; Esc closes the
   dialog first and returns focus to the button that opened it. Initial focus in a dialog: Cancel.
 - **The tree** is `role="tree"`: Up / Down move between visible rows, Right / Left open / close a milestone

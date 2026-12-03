@@ -335,13 +335,20 @@ useFocusTrap({
   suspended: closeOpen
 })
 
-/** Set by Esc: when the layer has gone, focus goes back to the pill. */
+/**
+ * Set by Esc when nothing had the keyboard before the dropdown opened: when the layer has gone, focus goes to the
+ * pill. Otherwise the trap gives it back where it was (a terminal, a file, a page, the pill): the pill sits in a tab
+ * strip now, and focusing it from elsewhere would make its group the active one.
+ */
 let returnFocusToPill = false
+/** What had the keyboard when the dropdown opened. */
+let opener: Element | null = null
 
 watch(
   open,
   async (isOpen) => {
     if (isOpen) {
+      opener = document.activeElement
       measure()
       await nextTick()
       document.addEventListener('click', onClickOutside, true)
@@ -353,7 +360,7 @@ watch(
   },
   { immediate: true }
 )
-// After the trap has given focus back to whatever held it, Esc puts it on the pill.
+// After the trap has given focus back, Esc puts it on the pill when nothing held it before.
 watch(
   open,
   (isOpen) => {
@@ -379,7 +386,7 @@ function dialogOnTop(): boolean {
 function onKeydown(e: KeyboardEvent): void {
   if (e.key !== 'Escape' || e.defaultPrevented || !open.value) return
   if (dialogOnTop()) return
-  returnFocusToPill = true
+  returnFocusToPill = !opener || opener === document.body || !opener.isConnected
   close()
 }
 
