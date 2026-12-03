@@ -10,6 +10,13 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-03
+
+### Changed
+
+- **A session opened to the side is a real session.** A session you open next to the one you are on (**Open in new tab**) now runs as that session itself, not as a separate copy: it can be parked and woken like any other, it comes back with its scrollback after a window reload, agents can message it, and selecting it in the sidebar moves the same running terminal into the main pane instead of starting it a second time. Closing its pane only stops showing it; the session keeps running and stays in the sidebar, where you close it as usual. When it ends, the pane shows `[session ended]` like the main pane instead of closing itself.
+- **Every session on screen counts as one you are looking at.** Harnu no longer parks a session that is on screen, in the main pane or in a side pane, even under a maximized neighbour. While Harnu's window has the focus, a session you can see (shown with nothing over it) is marked as seen, sends no notification at all (the silent toast it used to get is gone), is not read aloud and is not listed in **Return here**. A session behind a takeover, under a maximized or expanded pane, or not shown still does all of that.
+
 ## 2026-12-02
 
 ### Added
