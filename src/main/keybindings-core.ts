@@ -1068,6 +1068,17 @@ export const LEGACY_COMMAND_ALIASES: Readonly<Record<string, ShortcutActionId>> 
 }
 
 /**
+ * Command ids of actions that were removed with nothing taking their place (tabs shell: the Topbar's split
+ * orientation, right panel toggle and session tuck, gone with free splits). A user's binding of one is ignored
+ * without a warning: the action is gone, the saved line is not a mistake. Never remove an entry.
+ */
+export const RETIRED_COMMAND_IDS: ReadonlySet<string> = new Set([
+  'layout.cycleSplitOrientation',
+  'view.toggleHelper',
+  'session.toggleTuck'
+])
+
+/**
  * Merge `raw` (the parsed `keybindings.json` array) over the defaults.
  *
  * - `raw == null` → defaults only (still runs conflict detection).
@@ -1121,6 +1132,7 @@ export function resolveKeybindings(
         // A command id renamed in a later release: a binding saved under the old
         // id keeps working (T581: `folder.openInVSCode` → `folder.openInEditor`).
         command = LEGACY_COMMAND_ALIASES[command] ?? command
+        if (RETIRED_COMMAND_IDS.has(command)) continue
         const descriptor = DESCRIPTOR_BY_ID[command as ShortcutActionId]
         if (!descriptor) {
           warnings.push({ code: 'unknown-command', command })
