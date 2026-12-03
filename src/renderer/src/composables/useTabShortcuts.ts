@@ -12,6 +12,11 @@ import type { ShortcutActionId } from '../../../main/keybindings-core'
 export interface TabKeyActions {
   next: () => void
   prev: () => void
+  /**
+   * Whether next and previous have another tab to go to. When they have not, the shield leaves the key to the
+   * terminal (vim, less), since taking it would do nothing.
+   */
+  canStep?: () => boolean
   close: () => void
   reopen: () => void
   splitRight: () => void
@@ -24,15 +29,20 @@ export function tabShortcutBindings(
   kb: (id: ShortcutActionId) => string | undefined,
   run: TabKeyActions
 ): ShortcutBinding[] {
-  const row = (id: ShortcutActionId, handler: () => void): ShortcutBinding => ({
+  const row = (
+    id: ShortcutActionId,
+    handler: () => void,
+    enabled?: () => boolean
+  ): ShortcutBinding => ({
     id,
     scope: 'global',
     keys: kb(id),
-    handler
+    handler,
+    ...(enabled ? { enabled } : {})
   })
   return [
-    row('tab.next', run.next),
-    row('tab.prev', run.prev),
+    row('tab.next', run.next, run.canStep),
+    row('tab.prev', run.prev, run.canStep),
     row('tab.close', run.close),
     row('tab.reopen', run.reopen),
     row('tab.splitRight', run.splitRight),

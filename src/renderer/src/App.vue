@@ -35,6 +35,7 @@ import {
   openNewTabMenuOf,
   reopenTabOf,
   splitActiveGroupOf,
+  stepTab,
   stepTabOf
 } from './lib/tab-keys'
 import { tabShortcutBindings } from './composables/useTabShortcuts'
@@ -685,6 +686,10 @@ useShortcuts(
     ...tabShortcutBindings(kb, {
       next: onTabsFolder((f) => stepTabOf(f, 1)),
       prev: onTabsFolder((f) => stepTabOf(f, -1)),
+      canStep: () => {
+        const f = tabsFolder.value
+        return !!f && !!tabs.layouts[f] && stepTab(tabs.layoutOf(f), 1) !== null
+      },
       close: onTabsFolder(closeActiveTabOf),
       reopen: onTabsFolder((f) => void reopenTabOf(f)),
       splitRight: onTabsFolder((f) => splitActiveGroupOf(f, 'row')),
