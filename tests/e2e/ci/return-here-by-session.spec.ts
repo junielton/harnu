@@ -337,8 +337,10 @@ test('keyboard', async () => {
   // Fresh order: fold and open again, everything closed.
   await leavePanel()
   const head = page.locator(HEAD)
-  await head.click()
-  await expect(head).toHaveAttribute('aria-expanded', 'false')
+  if ((await head.getAttribute('aria-expanded')) === 'true') {
+    await head.click()
+    await expect(head).toHaveAttribute('aria-expanded', 'false')
+  }
   await head.click()
   await openPanel()
   for (const k of await keys()) {
@@ -422,8 +424,13 @@ test('keyboard', async () => {
   // Answering moves focus to the session's next card...
   await answerFocused()
   await expect.poll(active).toBe(second)
-  // ...then, when the session has no card left, to the next session...
-  await answerFocused()
+  // ...then, when the session has no card left, to the next session (run alone, the first test
+  // has not answered one of this session's cards: answer what is left of it first)...
+  for (let i = 0; i < 5; i++) {
+    await answerFocused()
+    await expect.poll(active).not.toBe('Already handled')
+    if (!(await active()).startsWith('card-')) break
+  }
   await expect.poll(active).toBe(order[1])
   // ...and after the last card of the last session, to the dock head.
   const sessionsLeft = (await keys()).filter((k) => !k.startsWith('card-')).length
