@@ -8,9 +8,9 @@
  */
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Check, SquareSplitHorizontal, Terminal, X } from 'lucide-vue-next'
+import { Check, Cloud, Moon, SquareSplitHorizontal, Terminal, X } from 'lucide-vue-next'
 import { useSessionsStore, type Session } from '../stores/sessions'
-import { dotFor, type Dot } from './session-dot'
+import { rowGlyph, type RowGlyph } from './session-dot'
 import { sessionTitle } from '../lib/session-label'
 import type { Tab, TabGroup } from '../lib/tab-layout'
 
@@ -38,7 +38,8 @@ interface TabView {
   sessionId: string | null
   title: string
   terminal: boolean
-  dot: Dot | null
+  /** The same glyph as the session's sidebar row. */
+  dot: RowGlyph | null
   on: boolean
 }
 
@@ -63,9 +64,7 @@ const views = computed<TabView[]>(() =>
       const title = n >= 0 ? t('sidebar.terminalLabel', { n: n + 1 }) : t('topbar.terminal')
       return { id, sessionId, title, terminal: true, dot: null, on }
     }
-    const dot = sessions.isArchived(s.sessionId)
-      ? 'archived'
-      : dotFor(s.taskState, s.status, sessions.activityOf(s, sessions.nowTick), s.transcriptState)
+    const dot = rowGlyph(s, sessions)
     const title = sessionTitle(s, sessions.allSessions, t) || t('session.unnamed')
     return { id, sessionId, title, terminal: false, dot, on }
   })
@@ -201,8 +200,25 @@ const splitTitle = computed(() => t('tabs.split'))
         @keydown.enter.prevent="onTabPick(tab.id)"
         @keydown="onTabKey($event, tab.id)"
       >
-        <span class="grid size-3 shrink-0 place-items-center" data-tab-glyph aria-hidden="true">
+        <span
+          class="grid size-3 shrink-0 place-items-center"
+          data-tab-glyph
+          :data-state="tab.dot ?? undefined"
+          aria-hidden="true"
+        >
           <Terminal v-if="tab.terminal" :size="12" :stroke-width="1.75" />
+          <Cloud
+            v-else-if="tab.dot === 'cloud'"
+            :size="11"
+            :stroke-width="1.6"
+            class="text-text-4"
+          />
+          <Moon
+            v-else-if="tab.dot === 'parked'"
+            :size="11"
+            :stroke-width="1.6"
+            class="text-text-4"
+          />
           <Check
             v-else-if="tab.dot === 'completed'"
             :size="11"

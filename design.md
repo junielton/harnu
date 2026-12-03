@@ -4142,7 +4142,8 @@ its place on the right, beside the groups, until S-6 turns side panes into tabs.
   1.45). Left: the tab list; then an empty flex filler; then the **split button** at the right end.
 - **Tab:** `align-self: stretch`, a 1px `--border` right edge, padding `0 5px 0 10px`, `gap: 6px`. Inside, left
   to right: a 12px glyph slot (a 6px state dot in the Session status colours, a check for done, the
-  `terminal` icon for a shell), the title (`truncate`) and the close button. Inactive: `--text-3`, hover
+  `terminal` icon for a shell, the `cloud` for a session with no local transcript, the `moon` for a parked one;
+  the same glyph as the session's sidebar row, from the same decision, `rowGlyph`), the title (`truncate`) and the close button. Inactive: `--text-3`, hover
   `--text`, no fill. Active: `--bg` fill, `--text` ink. The **2px `--accent` bar** along its top edge
   (`::before`) marks the **active group**: only the active group's active tab carries it. The active tab of
   any other group keeps its `--bg` fill and its `--text` ink but has no bar (the approved `shell` screen draws

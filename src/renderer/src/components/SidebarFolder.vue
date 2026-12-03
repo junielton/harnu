@@ -10,7 +10,7 @@ import { useContextMenu } from '../composables/useContextMenu'
 import { useMissionsStore, type ChipModel } from '../stores/missions'
 import SidebarMissionDetail from './SidebarMissionDetail.vue'
 import { relativeTime } from '../composables/useRelativeTime'
-import { dotFor, type Dot } from './session-dot'
+import { rowGlyph, type RowGlyph } from './session-dot'
 import { failureBadge, type FailureBadge } from './failure-badge'
 import { humanizeDuration } from './usage-format'
 import { shouldConfirmTeammateSelect } from './teammate-grouping'
@@ -56,14 +56,13 @@ function labelFor(s: Session): string {
   return sessionTitle(s, sessions.allSessions, t) || t('session.unnamed')
 }
 
-function statusDot(s: Session): Dot {
-  // Archive is an explicit user state that overrides the activity/hook heuristic.
-  if (sessions.isArchived(s.sessionId)) return 'archived'
-  // `activityOf` resolves working/stuck/idle from the canonical `resolveActivity`
-  // (reading `sessions.nowTick` so the dot ages into `stuck` on the clock tick) —
-  // the SAME source the Fleet board reads, so dot and board agree by construction.
-  const activity = sessions.activityOf(s, sessions.nowTick)
-  return dotFor(s.taskState, s.status, activity, s.transcriptState)
+/**
+ * The row's glyph, from the same decision its tab reads (`rowGlyph`). `activityOf` resolves working/stuck/idle from
+ * the canonical `resolveActivity` (reading `sessions.nowTick` so the dot ages into `stuck` on the clock tick), the
+ * SAME source the Fleet board reads, so dot and board agree by construction.
+ */
+function statusDot(s: Session): RowGlyph {
+  return rowGlyph(s, sessions)
 }
 
 function isArchived(s: Session): boolean {
@@ -254,7 +253,7 @@ function onSelectTeammate(session: Session): void {
       >
         <span class="flex size-3 shrink-0 items-center justify-center">
           <Cloud
-            v-if="!s.resumable"
+            v-if="statusDot(s) === 'cloud'"
             :size="11"
             :stroke-width="1.6"
             class="shrink-0 text-text-4"
@@ -264,7 +263,7 @@ function onSelectTeammate(session: Session): void {
                a parked session has no task-state, because nothing is running. Muted, never
                red: the operator did nothing wrong and nothing was lost. -->
           <Moon
-            v-else-if="s.hibernated"
+            v-else-if="statusDot(s) === 'parked'"
             :size="11"
             :stroke-width="1.6"
             class="shrink-0 text-text-4"

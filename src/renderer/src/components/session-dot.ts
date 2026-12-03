@@ -1,5 +1,5 @@
 import type { TaskState, TranscriptState } from '../../../preload'
-import type { SessionStatus } from '../stores/sessions'
+import type { Session, SessionStatus } from '../stores/sessions'
 import { isNeedsInput, type FleetActivity } from '../stores/fleet-state'
 
 /**
@@ -15,6 +15,29 @@ import { isNeedsInput, type FleetActivity } from '../stores/fleet-state'
  * `needs-input` is the headline — sticky, never auto-relaxed.
  */
 export type Dot = 'working' | 'stuck' | 'needs-input' | 'failed' | 'completed' | 'archived' | 'idle'
+
+/** What a session's row shows in its glyph slot: a cloud, a moon (parked), or its dot. */
+export type RowGlyph = Dot | 'cloud' | 'parked'
+
+/** The slice of the sessions store {@link rowGlyph} reads. */
+export interface RowGlyphSource {
+  isArchived(sessionId: string): boolean
+  activityOf(s: Session, nowMs: number): FleetActivity
+  nowTick: number
+}
+
+/**
+ * The one decision behind a session's glyph, read by its sidebar row and by its tab so the two never disagree. A
+ * session with no local transcript shows the cloud and a parked one the moon, before any dot: a parked session runs
+ * nothing, whatever task state it had when it was parked. Then archive, then {@link dotFor}.
+ */
+export function rowGlyph(s: Session, store: RowGlyphSource): RowGlyph {
+  if (!s.resumable) return 'cloud'
+  if (s.hibernated) return 'parked'
+  // Archive is an explicit user state that overrides the activity/hook heuristic.
+  if (store.isArchived(s.sessionId)) return 'archived'
+  return dotFor(s.taskState, s.status, store.activityOf(s, store.nowTick), s.transcriptState)
+}
 
 /**
  * Project the (taskState, transcriptState, status, resolved activity) tuple onto
