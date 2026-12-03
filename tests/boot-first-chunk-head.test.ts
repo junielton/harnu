@@ -365,8 +365,15 @@ describe('S-3 a short first chunk (spec 2026-12-01-fast-cold-boot)', () => {
     const { fx } = await mixedBatch()
     // 22 slugs in all: the two oldest are slow, so the scan is provably still running after the first slugs.
     const slow: string[] = []
+    // Older than every fixture of the mixed batch (the oldest of which is 30 days old), so the two slow
+    // ones rank last, outside the first batch.
     for (let i = 0; i < 15; i++) {
-      const w = await write({ sid: sid(100 + i), cwd: goneCwd(`pad${i}`), rankAgeSec: 100 + i })
+      const w = await write({
+        sid: sid(100 + i),
+        cwd: goneCwd(`pad${i}`),
+        ageDays: 60,
+        rankAgeSec: 100 + i
+      })
       if (i >= 13) slow.push(w.slug)
     }
     let open!: () => void
