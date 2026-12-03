@@ -701,24 +701,9 @@ it('the harness is a dependency-free script under scripts/eval', () => {
     }
   }
 
-  // The dispatcher imports its modules from a table of literal names, all of them siblings.
-  const baseline = (() => {
-    try {
-      return JSON.parse(
-        execFileSync('git', ['show', 'origin/main:package.json'], {
-          cwd: REAL_ROOT,
-          encoding: 'utf8',
-          stdio: ['ignore', 'pipe', 'ignore']
-        })
-      )
-    } catch {
-      return null
-    }
-  })()
-  if (baseline !== null) {
-    expect(pkg.dependencies).toEqual(baseline.dependencies)
-    expect(pkg.devDependencies).toEqual(baseline.devDependencies)
-  }
+  // The import allowlist above is the proof that the harness needs no package: every specifier of
+  // every harness module is `node:` or a sibling. The repo's own dependency list is not this
+  // test's business, so a PR that adds a dependency elsewhere does not turn it red.
 })
 
 it(

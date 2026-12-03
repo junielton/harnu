@@ -6,7 +6,7 @@
  * Terminal ANSI palette (`--term-ansi-*`) is NOT a Tailwind namespace — it is
  * read at runtime by `lib/terminalTheme.ts` (`themeFromCss`) and pushed into
  * xterm's 16-colour theme. Documented in design.md §9 "Terminal ANSI (xterm)".
- * Every theme block below MUST define the full token set (20 UI colours + 16
+ * Every theme block below MUST define the full token set (20 UI colours + 9 syntax + 16
  * ANSI + 2 diff-word) — no theme-specific tokens, no gaps.
  */
 @theme {
@@ -117,6 +117,19 @@
   --float-radius: 4px;
   --float-band: 42px;
 
+  /* Syntax colours (design.md §9 "Syntax colours (code editor)"), read by
+   * lib/code-editor/highlight.ts. Kept out of @theme like the ANSI palette: Tailwind drops an
+   * @theme variable no utility class uses, and these are read only through var() in the editor. */
+  --color-syntax-comment: #8e867e;
+  --color-syntax-keyword: #a384a5;
+  --color-syntax-string: #7a9455;
+  --color-syntax-constant: #cf8e6a;
+  --color-syntax-function: #8090b4;
+  --color-syntax-type: #639c9f;
+  --color-syntax-property: #b7bfd6;
+  --color-syntax-tag: #d1717c;
+  --color-syntax-attribute: #ebb368;
+
   --term-ansi-black: #302a25;
   --term-ansi-red: #c6675a;
   --term-ansi-green: #7a9455;
@@ -169,6 +182,17 @@
   --color-red-line: rgba(220, 38, 38, 0.3);
   --color-warning-soft: rgba(202, 138, 4, 0.1);
   --color-warning-line: rgba(202, 138, 4, 0.3);
+
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #71717a;
+  --color-syntax-keyword: #9333ea;
+  --color-syntax-string: #15803d;
+  --color-syntax-constant: #c2410c;
+  --color-syntax-function: #2563eb;
+  --color-syntax-type: #0e7490;
+  --color-syntax-property: #0369a1;
+  --color-syntax-tag: #dc2626;
+  --color-syntax-attribute: #a16207;
 
   /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
    * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
@@ -224,6 +248,17 @@
   --color-warning-soft: rgba(224, 175, 104, 0.1);
   --color-warning-line: rgba(224, 175, 104, 0.3);
 
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #7a83ac;
+  --color-syntax-keyword: #bb9af7;
+  --color-syntax-string: #9ece6a;
+  --color-syntax-constant: #ff9e64;
+  --color-syntax-function: #7aa2f7;
+  --color-syntax-type: #2ac3de;
+  --color-syntax-property: #73daca;
+  --color-syntax-tag: #f7768e;
+  --color-syntax-attribute: #e0af68;
+
   /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
    * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
    * only the word marks need their own weight, since anything soft enough
@@ -278,6 +313,17 @@
   --color-warning-soft: rgba(241, 250, 140, 0.1);
   --color-warning-line: rgba(241, 250, 140, 0.3);
 
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #8791c0;
+  --color-syntax-keyword: #ff79c6;
+  --color-syntax-string: #f1fa8c;
+  --color-syntax-constant: #bd93f9;
+  --color-syntax-function: #50fa7b;
+  --color-syntax-type: #8be9fd;
+  --color-syntax-property: #d6acff;
+  --color-syntax-tag: #ff6e6e;
+  --color-syntax-attribute: #ffb86c;
+
   /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
    * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
    * only the word marks need their own weight, since anything soft enough
@@ -331,6 +377,17 @@
   --color-red-line: rgba(243, 139, 168, 0.3);
   --color-warning-soft: rgba(249, 226, 175, 0.1);
   --color-warning-line: rgba(249, 226, 175, 0.3);
+
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #8a8fa8;
+  --color-syntax-keyword: #cba6f7;
+  --color-syntax-string: #a6e3a1;
+  --color-syntax-constant: #fab387;
+  --color-syntax-function: #89b4fa;
+  --color-syntax-type: #f9e2af;
+  --color-syntax-property: #94e2d5;
+  --color-syntax-tag: #f38ba8;
+  --color-syntax-attribute: #f5c2e7;
 
   /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
    * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
@@ -387,6 +444,17 @@
   --color-warning-soft: rgba(223, 142, 29, 0.1);
   --color-warning-line: rgba(223, 142, 29, 0.3);
 
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #646779;
+  --color-syntax-keyword: #8839ef;
+  --color-syntax-string: #2f7a1f;
+  --color-syntax-constant: #b5470a;
+  --color-syntax-function: #1858d6;
+  --color-syntax-type: #8f5806;
+  --color-syntax-property: #0b7279;
+  --color-syntax-tag: #d20f39;
+  --color-syntax-attribute: #b0407f;
+
   /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
    * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
    * only the word marks need their own weight, since anything soft enough
@@ -441,6 +509,17 @@
   --color-warning-soft: rgba(229, 192, 123, 0.1);
   --color-warning-line: rgba(229, 192, 123, 0.3);
 
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #9097a4;
+  --color-syntax-keyword: #c678dd;
+  --color-syntax-string: #98c379;
+  --color-syntax-constant: #d19a66;
+  --color-syntax-function: #61afef;
+  --color-syntax-type: #e5c07b;
+  --color-syntax-property: #56b6c2;
+  --color-syntax-tag: #e8737d;
+  --color-syntax-attribute: #d19a66;
+
   /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
    * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
    * only the word marks need their own weight, since anything soft enough
@@ -494,6 +573,17 @@
   --color-red-line: rgba(248, 81, 73, 0.3);
   --color-warning-soft: rgba(210, 153, 34, 0.1);
   --color-warning-line: rgba(210, 153, 34, 0.3);
+
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #8b949e;
+  --color-syntax-keyword: #ff7b72;
+  --color-syntax-string: #a5d6ff;
+  --color-syntax-constant: #79c0ff;
+  --color-syntax-function: #d2a8ff;
+  --color-syntax-type: #ffa657;
+  --color-syntax-property: #79c0ff;
+  --color-syntax-tag: #7ee787;
+  --color-syntax-attribute: #ffa657;
 
   /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
    * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
@@ -550,6 +640,17 @@
   --color-warning-soft: rgba(154, 103, 0, 0.1);
   --color-warning-line: rgba(154, 103, 0, 0.3);
 
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #6e7781;
+  --color-syntax-keyword: #cf222e;
+  --color-syntax-string: #0a3069;
+  --color-syntax-constant: #0550ae;
+  --color-syntax-function: #8250df;
+  --color-syntax-type: #953800;
+  --color-syntax-property: #0550ae;
+  --color-syntax-tag: #116329;
+  --color-syntax-attribute: #953800;
+
   /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
    * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
    * only the word marks need their own weight, since anything soft enough
@@ -603,6 +704,17 @@
   --color-red-line: rgba(251, 73, 52, 0.3);
   --color-warning-soft: rgba(250, 189, 47, 0.1);
   --color-warning-line: rgba(250, 189, 47, 0.3);
+
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #a89984;
+  --color-syntax-keyword: #ff6a56;
+  --color-syntax-string: #b8bb26;
+  --color-syntax-constant: #d3869b;
+  --color-syntax-function: #8ec07c;
+  --color-syntax-type: #fabd2f;
+  --color-syntax-property: #83a598;
+  --color-syntax-tag: #ff6a56;
+  --color-syntax-attribute: #fe8019;
 
   /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
    * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
@@ -659,6 +771,17 @@
   --color-warning-soft: rgba(181, 118, 20, 0.1);
   --color-warning-line: rgba(181, 118, 20, 0.3);
 
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #6b5f55;
+  --color-syntax-keyword: #9d0006;
+  --color-syntax-string: #6a650a;
+  --color-syntax-constant: #8f3f71;
+  --color-syntax-function: #386a4c;
+  --color-syntax-type: #8f5a0c;
+  --color-syntax-property: #076678;
+  --color-syntax-tag: #9d0006;
+  --color-syntax-attribute: #af3a03;
+
   /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
    * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
    * only the word marks need their own weight, since anything soft enough
@@ -713,6 +836,17 @@
   --color-warning-soft: rgba(235, 203, 139, 0.1);
   --color-warning-line: rgba(235, 203, 139, 0.3);
 
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #929cb2;
+  --color-syntax-keyword: #81a1c1;
+  --color-syntax-string: #a3be8c;
+  --color-syntax-constant: #bf98b8;
+  --color-syntax-function: #88c0d0;
+  --color-syntax-type: #8fbcbb;
+  --color-syntax-property: #d8dee9;
+  --color-syntax-tag: #81a1c1;
+  --color-syntax-attribute: #dc9680;
+
   /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
    * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
    * only the word marks need their own weight, since anything soft enough
@@ -766,6 +900,17 @@
   --color-red-line: rgba(192, 143, 143, 0.3);
   --color-warning-soft: rgba(192, 180, 143, 0.1);
   --color-warning-line: rgba(192, 180, 143, 0.3);
+
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #7a7a7a;
+  --color-syntax-keyword: #b4b4b4;
+  --color-syntax-string: #8faf8f;
+  --color-syntax-constant: #bcb18f;
+  --color-syntax-function: #a0b2c8;
+  --color-syntax-type: #8fb0b0;
+  --color-syntax-property: #d0d0d0;
+  --color-syntax-tag: #b08a8a;
+  --color-syntax-attribute: #a89aae;
 
   /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
    * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;

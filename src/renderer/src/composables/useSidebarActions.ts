@@ -36,6 +36,9 @@ export function useSidebarActions(): SidebarActions {
    * watcher gap. A failure toasts its message.
    */
   async function rescan(): Promise<void> {
+    // While folders stream in the header icon is the loading signal, not an action: a second scan
+    // would only restart the one already running (S-2). Covers the button and the keyboard binding.
+    if (sessions.foldersStreaming) return
     rescanning.value = true
     try {
       await sessions.rescan()

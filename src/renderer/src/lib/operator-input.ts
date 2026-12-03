@@ -5,30 +5,14 @@
  * If the operator typed into the SAME terminal within the last 1500 ms, the paste would interleave with their
  * own keystrokes, so the paste waits until they have been quiet that long — capped, so a terminal the operator
  * leans on forever still gets the message.
+ *
+ * The predicate and the window live in `src/shared/operator-input.ts` (one copy, shared with main); they are
+ * re-exported here so every renderer import keeps working.
  */
-export const OPERATOR_TYPING_WINDOW_MS = 1500
-export const OPERATOR_QUIET_CAP_MS = 20_000
+import { OPERATOR_TYPING_WINDOW_MS, isOperatorKeystroke } from '../../../shared/operator-input'
 
-/**
- * Whether bytes `xterm` handed to `onData` are the operator's keystrokes. The terminal also answers the
- * program's queries through the same callback (focus reports, cursor-position and device-attribute replies),
- * and those are not the operator typing.
- */
-export function isOperatorKeystroke(data: string): boolean {
-  if (data === '') return false
-  /* eslint-disable no-control-regex */
-  // Focus in/out reports, cursor position reports, device attributes / status replies, OSC replies.
-  if (/^\x1b\[(?:[IO]|\d+;\d+R|[?>=][\d;]*c|\d+(?:;\d+)*c|[?]?\d+(?:;\d+)*n)$/.test(data))
-    return false
-  if (/^\x1b\](?:.|\n)*?(?:\x07|\x1b\\)$/.test(data)) return false
-  if (/^\x1bP(?:.|\n)*?\x1b\\$/.test(data)) return false
-  // Mouse reports (xterm mouse tracking): SGR `ESC [ < b ; x ; y M|m` and the legacy `ESC [ M b x y`. Moving or
-  // scrolling the pointer over a terminal that asked for them is not typing.
-  if (/^(?:\x1b\[<\d+;\d+;\d+[Mm])+$/.test(data)) return false
-  if (/^(?:\x1b\[M[\s\S]{3})+$/.test(data)) return false
-  /* eslint-enable no-control-regex */
-  return true
-}
+export { OPERATOR_TYPING_WINDOW_MS, isOperatorKeystroke }
+export const OPERATOR_QUIET_CAP_MS = 20_000
 
 /** How long to wait before pasting: `0` when the operator has been quiet for the whole window. */
 export function quietDelayMs(

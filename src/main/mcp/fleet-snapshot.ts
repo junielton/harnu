@@ -82,6 +82,8 @@ export interface FleetSessionInput {
   hibernated?: boolean
   /** T215: the resolved cross-session peer address, when one answers. */
   peer?: PeerAddress
+  /** `'head'` while only the transcript's head was read (spec 2026-12-01-fast-cold-boot C-2). */
+  derivation?: 'head'
 }
 
 /**
@@ -169,6 +171,13 @@ export interface FleetSessionSnapshot {
    * `orchestrator-idle-not-stalled` failure.
    */
   hibernated?: boolean
+  /**
+   * `'head'` when only the first 64 KB of this session's transcript has been read so far. Its identity (id,
+   * folder, `modified`) is complete, but nothing derived from the transcript is known yet, so the absence of
+   * a `taskState` or of recent activity here is NO evidence that the session is idle. Present only when so;
+   * it disappears once the session is finished in the background or the moment it turns live.
+   */
+  derivation?: 'head'
 }
 
 /** The full redacted fleet projection. */
@@ -314,6 +323,7 @@ export function buildFleetSnapshot(
     if (fr !== undefined) out.failureReason = fr
     if (s.orchestrator === true) out.orchestrator = true
     if (s.hibernated === true) out.hibernated = true
+    if (s.derivation === 'head') out.derivation = 'head'
     // T215: the peer address, scrubbed through the same redactor the transcript
     // preview uses — the socket path is absolute, and on a machine where
     // `CLAUDE_CODE_TMPDIR` (or macOS's `$TMPDIR`) sits under the home dir it
