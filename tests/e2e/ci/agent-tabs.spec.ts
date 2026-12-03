@@ -1,7 +1,7 @@
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
 import { createServer, type Server } from 'node:http'
 import { execFile, execFileSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AddressInfo } from 'node:net'
@@ -78,7 +78,12 @@ function seed(): void {
     join(home, 'projects.json'),
     JSON.stringify({ version: 1, projects, hiddenPaths: [] })
   )
-  writeFileSync(join(bin, 'claude'), `#!/bin/sh\nif [ -t 0 ]; then exec sleep 600; fi\nexit 0\n`)
+  // A session says it is up (`session-started` in its folder), then writes what its terminal received, line by line,
+  // to `session-keys.txt`.
+  writeFileSync(
+    join(bin, 'claude'),
+    `#!/bin/sh\nif [ -t 0 ]; then : > session-started; exec cat > session-keys.txt; fi\nexit 0\n`
+  )
   chmodSync(join(bin, 'claude'), 0o755)
   writeFileSync(join(bin, 'docker'), '#!/bin/sh\nexit 1\n')
   chmodSync(join(bin, 'docker'), 0o755)
@@ -231,13 +236,24 @@ async function agentDrivesBrowsers(dir: string): Promise<void> {
     await mcp.call('browser_navigate', { paneId: first, action: 'reload', waitUntil: 'load' })
     // The pane the agent just drove: still read without taking the keyboard.
     await mcp.call('browser_snapshot', { paneId: first })
+    const shot = await mcp.send('browser_screenshot', { paneId: first })
+    expect(shot.isError, `browser_screenshot refused: ${shot.text}`).toBe(false)
     await mcp.call('browser_eval', { paneId: first, expression: 'window.focus(); 1' })
   } finally {
     for (const paneId of panes) await mcp.send('browser_close', { paneId })
   }
 }
 
-/** What `target` shows, whitespace removed: a terminal and an editor wrap long lines. */
+/** A file's text, or '' while it does not exist yet. */
+function readText(path: string): string {
+  try {
+    return readFileSync(path, 'utf8')
+  } catch {
+    return ''
+  }
+}
+
+/** What `target` shows, whitespace removed: an editor wraps long lines. */
 const flat = async (target: ReturnType<Page['locator']>): Promise<string> =>
   (await target.innerText()).replace(/\s/g, '')
 
@@ -401,13 +417,16 @@ test.describe('agent tabs never take the keyboard (tabs shell S-7)', () => {
       test.setTimeout(120_000)
       await selectFolder('portal')
       await call('sessions', 'select', PORTAL)
+      // From then on the session's terminal holds every key typed, even before it reads them.
+      await expect
+        .poll(() => existsSync(join(dir(), 'session-started')), { timeout: 20_000 })
+        .toBe(true)
       const xterm = page.locator('.xterm:visible').first()
       await expect(xterm).toBeVisible()
       await realClick(xterm)
       const typed = await typeWhile(() => agentDrivesBrowsers(dir()))
-      await expect
-        .poll(() => flat(xterm.locator('.xterm-rows')), { timeout: 10_000 })
-        .toContain(typed)
+      xdo('key', 'Return')
+      await expect.poll(() => readText(join(dir(), 'session-keys.txt'))).toBe(`${typed}\n`)
     })
 
     test('a terminal being typed in', async () => {
@@ -418,10 +437,11 @@ test.describe('agent tabs never take the keyboard (tabs shell S-7)', () => {
       const xterm = page.locator('.xterm:visible').first()
       await waitForPrompt(xterm)
       await realClick(xterm)
+      xdo('type', 'echo ')
       const typed = await typeWhile(() => agentDrivesBrowsers(dir()))
-      await expect
-        .poll(() => flat(xterm.locator('.xterm-rows')), { timeout: 10_000 })
-        .toContain(typed)
+      xdo('type', ' > keys.txt')
+      xdo('key', 'Return')
+      await expect.poll(() => readText(join(dir(), 'keys.txt'))).toBe(`${typed}\n`)
     })
 
     test('another browser page being typed in', async () => {
