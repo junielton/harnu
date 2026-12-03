@@ -547,21 +547,30 @@ const tabStops = (w: VueWrapper): number =>
   ).length
 
 describe('count box (delta 1 A)', () => {
-  it('the count keeps one text node and its box when it drops to one', async () => {
+  it('the count never goes empty when it drops to one: its figure is replaced, then hidden', async () => {
     const w = await mountZone([
       card('sess-a', 5 * DAY, { id: 'a1' }),
       card('sess-a', 4 * DAY, { id: 'a2' }),
       card('sess-b', DAY, { id: 'b1' })
     ])
     const el = sessionEl(w, 'sess-a').get('[data-ym-count]').element
-    const node = el.firstChild
-    expect(node?.nodeType).toBe(Node.TEXT_NODE)
+    expect(el.textContent).toBe('2')
     expect(el.classList.contains('ym-cnt-off')).toBe(false)
+    const records: MutationRecord[] = []
+    const observer = new MutationObserver((r) => records.push(...r))
+    observer.observe(el, { childList: true, characterData: true, subtree: true })
     await relist([card('sess-a', 4 * DAY, { id: 'a2' }), card('sess-b', DAY, { id: 'b1' })])
-    // The same element and the same text node, patched: nothing is removed or re-inserted.
+    records.push(...observer.takeRecords())
+    observer.disconnect()
+    // The same element; every change that removed its text put a text in its place.
     expect(sessionEl(w, 'sess-a').get('[data-ym-count]').element).toBe(el)
-    expect(el.childNodes).toHaveLength(1)
-    expect(el.firstChild).toBe(node)
+    expect(records.length).toBeGreaterThan(0)
+    for (const r of records) {
+      if (r.type === 'childList' && r.removedNodes.length > 0) {
+        expect([...r.addedNodes].some((n) => n.nodeType === Node.TEXT_NODE)).toBe(true)
+      }
+    }
+    expect(el.textContent).toBe('1')
     expect(el.classList.contains('ym-cnt-off')).toBe(true)
   })
 

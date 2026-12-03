@@ -14,7 +14,13 @@
 import { computed, defineComponent, h, type VNode } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { CardView } from '../../../main/your-move/core'
-import { QUEUE_PAGE, formatAge, formatClock, type ShownSession } from '../lib/your-move-view'
+import {
+  QUEUE_PAGE,
+  formatAge,
+  formatClock,
+  moreKeyOf,
+  type ShownSession
+} from '../lib/your-move-view'
 import { sessionTitle } from '../lib/session-label'
 import { useSessionsStore } from '../stores/sessions'
 import { useYourMoveStore } from '../stores/your-move'
@@ -178,8 +184,13 @@ const rowTip = (c: CardView, open: boolean): string => {
       <span class="ym-q" :title="open ? undefined : askOf(first.card)" data-ym-ask>{{
         askOf(first.card)
       }}</span>
-      <span class="ym-cnt" data-ym-count
-        ><template v-if="session.left > 1">{{ session.left }}</template></span
+      <!-- The figure is always there, hidden at one: an empty box would change the line for a frame. -->
+      <span
+        class="ym-cnt"
+        :class="{ 'ym-cnt-off': session.left < 2 }"
+        :aria-hidden="session.left > 1 ? undefined : 'true'"
+        data-ym-count
+        >{{ session.left }}</span
       >
     </div>
 
@@ -219,9 +230,11 @@ const rowTip = (c: CardView, open: boolean): string => {
         <button
           v-if="hidden > 0"
           type="button"
-          tabindex="-1"
+          :tabindex="tabIndexOf(moreKeyOf(session.sessionId))"
           class="ym-more"
           data-testid="your-move-more-cards"
+          data-ym-row
+          :data-ym-key="moreKeyOf(session.sessionId)"
           @click="emit('more')"
         >
           {{ $t('yourMove.queue.more', { n: $n(Math.min(QUEUE_PAGE, hidden)), left: $n(hidden) }) }}
