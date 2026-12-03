@@ -37,6 +37,7 @@ import AgentConnectionChip from './AgentConnectionChip.vue'
 import MissionPill from './MissionPill.vue'
 import TabStripMenu from './TabStripMenu.vue'
 import { useStripMenus } from '../composables/useStripMenus'
+import { startTabPress, tabDrag } from '../composables/useTabDrag'
 import { useMissionsStore } from '../stores/missions'
 import { useUiStore } from '../stores/ui'
 import { useLayoutStore } from '../stores/layout'
@@ -302,6 +303,34 @@ function onTabPick(tabId: string): void {
   emit('show')
 }
 
+/**
+ * A left press on a tab arms a drag (tabs shell S-11); the mouse press that follows shows the tab, as a click always
+ * did. The drag starts only once the pointer travels, so a click stays a click.
+ */
+function onTabPress(ev: PointerEvent, tabId: string): void {
+  // The pointer goes down before the mouse does: the press is armed before the click shows the tab.
+  if (ev.pointerType === 'mouse' && props.folder) {
+    startTabPress(ev, props.folder, props.groupId ?? props.group.id, tabId)
+  }
+}
+
+/**
+ * A middle click closes the tab (tabs shell S-11, AC-43). The press and the release are taken from the page, so the
+ * X selection is pasted nowhere and no autoscroll starts.
+ */
+function onTabAux(ev: MouseEvent, tabId: string): void {
+  if (ev.button !== 1) return
+  ev.preventDefault()
+  emit('close', tabId)
+}
+
+/** The tab being dragged out of this strip: drawn at half strength while it travels. */
+const dragged = computed(() =>
+  tabDrag.value && tabDrag.value.fromGroupId === (props.groupId ?? props.group.id)
+    ? tabDrag.value.tabId
+    : null
+)
+
 /** Enter on a tab opens it; on its close button the button's own click runs (it closes the tab). */
 function onTabEnter(ev: KeyboardEvent, tabId: string): void {
   // Only the tab itself: a control inside it (the close button, the agent chip's Disconnect) keeps its own Enter.
@@ -526,7 +555,12 @@ const showSidebarTitle = computed(() =>
         :data-tab-kind="tab.kind"
         :data-tab-unseen="tab.unseen ? '' : undefined"
         :data-active-group="tab.on && active ? '' : undefined"
+        :data-dragging="dragged === tab.id ? '' : undefined"
+        @pointerdown.left="onTabPress($event, tab.id)"
         @mousedown.left.prevent="onTabPick(tab.id)"
+        @mousedown.middle.prevent
+        @mouseup.middle.prevent
+        @auxclick="onTabAux($event, tab.id)"
         @keydown.enter="onTabEnter($event, tab.id)"
         @keydown="onTabKey($event, tab.id)"
       >
@@ -676,5 +710,9 @@ const showSidebarTitle = computed(() =>
   inset: 0 0 auto;
   height: 2px;
   background: var(--color-accent);
+}
+/* The tab being dragged stays in its place at half strength until it lands (design.md §6 "Tab drag"). */
+[data-dragging] {
+  opacity: 0.5;
 }
 </style>

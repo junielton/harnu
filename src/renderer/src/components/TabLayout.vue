@@ -12,6 +12,7 @@ import { resizeSplit, type LayoutNode } from '../lib/tab-layout'
 import { clampDividerRatio, minSizeOf } from '../lib/tab-groups'
 import TabGroup from './TabGroup.vue'
 import TabPaneLayer from './TabPaneLayer.vue'
+import TabDropOverlay from './TabDropOverlay.vue'
 
 const props = defineProps<{
   folder: string
@@ -135,9 +136,11 @@ function onDividerReset(): void {
     :class="{ 'invisible pointer-events-none': covered }"
     :inert="covered || undefined"
     data-tab-layout
+    :data-folder="folder"
   >
     <TabLayout :folder="folder" :node="current" :covered="covered" />
     <TabPaneLayer :folder="folder" :covered="covered" />
+    <TabDropOverlay :folder="folder" />
   </div>
   <TabGroup
     v-else-if="current.type === 'group'"

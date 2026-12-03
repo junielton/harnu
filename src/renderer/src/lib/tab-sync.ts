@@ -30,6 +30,7 @@ import { focusedSession, sessionShownBy, sessionTabOf } from './tab-groups'
 import { isPaneTab } from './pane-tabs'
 import { isViewTab } from './view-tab-layout'
 import { closePaneTab, placeAgentSessionTab } from './pane-tab-sync'
+import { applyDrop, type DropTarget } from './tab-drop'
 
 type Sessions = ReturnType<typeof useSessionsStore>
 
@@ -223,4 +224,32 @@ export function splitGroupOf(
   if (after === before) return 'nothing'
   if (sessionShownBy(after, after.activeGroupId)) followLayout(folder)
   return 'split'
+}
+
+/**
+ * Put back the layout `layout` of `folder` (a tab drag that ended without a drop, AC-40), and the focused session with
+ * it. Only a layout of the same tabs comes back: one that lost or gained a tab meanwhile is left as it is.
+ */
+export function restoreLayoutOf(folder: string, layout: TabLayout): void {
+  const tabs = useTabsStore()
+  if (!tabs.layouts[folder]) return
+  const now = tabs.layoutOf(folder)
+  const same = (a: TabLayout, b: TabLayout): boolean =>
+    Object.keys(a.tabs).sort().join() === Object.keys(b.tabs).sort().join()
+  if (!same(now, layout)) return
+  tabs.update(folder, () => layout)
+  followLayout(folder)
+}
+
+/**
+ * Drop a dragged tab (tabs shell S-11, AC-39): between two tabs of a strip, into a group, or on an edge of a group,
+ * which splits it. The tab is the same tab wherever it lands: its shell, page and unsaved edits stay. A drop that
+ * changes nothing saves nothing. A session the drop shows in the active group becomes the focused one.
+ */
+export function dropTabOf(folder: string, tabId: string, target: DropTarget): void {
+  const tabs = useTabsStore()
+  if (!tabs.layouts[folder]?.tabs[tabId]) return
+  const before = tabs.layoutOf(folder)
+  const after = tabs.update(folder, (l) => applyDrop(l, tabId, target))
+  if (after !== before && sessionShownBy(after, after.activeGroupId)) followLayout(folder)
 }

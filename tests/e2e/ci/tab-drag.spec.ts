@@ -354,12 +354,17 @@ test.describe('tabs move by mouse (tabs shell S-11)', () => {
     // Over a browser page: the page is a still picture for the drag and the landing place is drawn over it.
     await openSession(WEB[0]!)
     const paneId = await openBrowser('web-api', '/drag-page')
+    // A press shows the tab it presses, so the page goes to a group of its own first (the split button), and the
+    // session's tab drags from the other group over it, to the bottom edge of the page's group.
+    await groups().first().locator('[data-tab-split]').click()
+    await expect(groups()).toHaveCount(2)
+    await expect.poll(() => stripOf(groups().nth(1))).toEqual([paneId])
     const loads = hits.get('/drag-page')
-    const webGroup = groups().first()
-    const release = await press(await centre(tabOf(WEB[0]!)), await bodyPoint(webGroup, 0.95, 0.5))
+    const webGroup = groups().nth(1)
+    const release = await press(await centre(tabOf(WEB[0]!)), await bodyPoint(webGroup, 0.5, 0.95))
     await expect(page.getByTestId('browser-frozen')).toBeVisible()
     await expect(drop()).toHaveAttribute('data-kind', 'edge')
-    await expect(drop()).toHaveAttribute('data-edge', 'right')
+    await expect(drop()).toHaveAttribute('data-edge', 'bottom')
     await release()
     await expect(drop()).toHaveCount(0)
     await expect(groups()).toHaveCount(2)
