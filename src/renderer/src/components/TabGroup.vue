@@ -17,7 +17,7 @@ import { isCloudStub } from '../lib/cloud-session'
 import { hostIdFor, sessionShownBy } from '../lib/tab-groups'
 import { focusHost } from '../lib/session-host'
 import { closeTabOf, focusGroupOf, focusTabOf, splitGroupOf } from '../lib/tab-sync'
-import { markTabSeen, registerTabBody } from '../lib/pane-tab-sync'
+import { registerTabBody, reportShownTab } from '../lib/pane-tab-sync'
 import { isPaneTab } from '../lib/pane-tabs'
 import { focusRegion } from '../composables/useTerminalFocus'
 
@@ -68,14 +68,27 @@ onBeforeUnmount(() => {
   unregister = null
 })
 
-/** Showing a tab an agent opened clears its "new" mark. */
+/**
+ * The tab this group shows with nothing over it is seen (tabs shell S-7): its "new" mark goes, and an agent writing to
+ * it does not mark it. A covered group (a takeover, a maximized neighbour, the Folder View) reports nothing.
+ */
 watch(
-  () => group.value?.activeTabId,
-  (id) => {
-    if (id) markTabSeen(id)
+  [
+    () => group.value?.activeTabId ?? null,
+    () => props.covered,
+    () => props.folder,
+    () => props.groupId
+  ],
+  ([id, covered, folder, groupId], before) => {
+    const [, , wasFolder, wasGroup] = before ?? []
+    if (wasFolder && wasGroup && (wasFolder !== folder || wasGroup !== groupId)) {
+      reportShownTab(wasFolder, wasGroup, null)
+    }
+    reportShownTab(folder, groupId, covered ? null : id)
   },
   { immediate: true }
 )
+onBeforeUnmount(() => reportShownTab(props.folder, props.groupId, null))
 
 /**
  * The keyboard leaves the strip for the session the group shows. The focus is taken off the strip first, so a terminal

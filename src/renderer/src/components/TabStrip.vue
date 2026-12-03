@@ -383,7 +383,7 @@ const splitTitle = computed(() => t('tabs.split'))
           :exited="tab.chip.exited"
           @mousedown.stop
         />
-        <!-- Opened by an agent and not shown yet (until S-7 owns agent tabs). -->
+        <!-- Opened or written to by an agent and not seen since (tabs shell S-7). -->
         <span
           v-if="tab.unseen"
           class="size-1.5 shrink-0 rounded-full bg-accent"

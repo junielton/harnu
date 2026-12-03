@@ -54,8 +54,15 @@ export interface AddHelperOpts {
  */
 /** What the tab layout hears from the pane store (tabs shell S-6, installed by `lib/pane-tab-sync.ts`). */
 export interface PaneListener {
-  /** A pane was added, or a dedup hit asked for one already there. */
-  opened(folder: string, pane: AnyHelperPane, how: { focus: boolean; beside: boolean }): void
+  /**
+   * A pane was added, or a dedup hit asked for one already there. `mark`: an agent asked for it now (a verb, not a
+   * reload re-announcing a terminal), so its tab gets the "new" mark until it is seen (tabs shell S-7).
+   */
+  opened(
+    folder: string,
+    pane: AnyHelperPane,
+    how: { focus: boolean; beside: boolean; mark?: boolean }
+  ): void
   /** A pane is gone (closed, recycled, its process ended). */
   removed(folder: string, paneId: string): void
   /** A pane's saved state changed (a browser's address or pages, a walk's run). */
@@ -363,7 +370,8 @@ export const useHelpersStore = defineStore('helpers', () => {
     const agent = opts?.origin === 'agent' || (pane as { origin?: unknown }).origin === 'agent'
     paneListener?.opened(worktreePath, pane, {
       focus: !agent,
-      beside: !agent && pane.type === 'review-companion'
+      beside: !agent && pane.type === 'review-companion',
+      mark: opts?.origin === 'agent'
     })
   }
 

@@ -50,9 +50,9 @@ export function tabBodyOf(folder: string, groupId: string): HTMLElement | null {
   return bodies.get(hostIdFor(folder, groupId)) ?? null
 }
 
-/* ---- Agent tabs not seen yet (the mark until S-7 owns it) ----------------------------------------------------- */
+/* ---- The "new" mark of agent tabs (tabs shell S-7, spec "Opened by an agent") ------------------------------- */
 
-/** Tabs an agent opened that the operator has not shown yet. */
+/** Tabs an agent opened or wrote to that the operator has not seen since. */
 export const unseenAgentTabs = ref<ReadonlySet<string>>(new Set())
 
 function markUnseen(id: string, on: boolean): void {
@@ -67,6 +67,41 @@ function markUnseen(id: string, on: boolean): void {
 /** The operator showed `tabId`: its mark goes. */
 export function markTabSeen(tabId: string): void {
   markUnseen(tabId, false)
+}
+
+/** What each mounted group shows with nothing over it, by host id: the tabs the operator sees. */
+const seenByGroup = new Map<string, string>()
+
+/**
+ * A group of the folder on screen reports the tab it shows uncovered (`null`: it is covered, or gone). That tab is
+ * seen: its mark goes.
+ */
+export function reportShownTab(folder: string, groupId: string, tabId: string | null): void {
+  const key = hostIdFor(folder, groupId)
+  if (tabId === null) {
+    seenByGroup.delete(key)
+    return
+  }
+  seenByGroup.set(key, tabId)
+  markTabSeen(tabId)
+}
+
+/** Whether a group shows `tabId` uncovered right now. */
+export function isTabSeen(tabId: string): boolean {
+  for (const id of seenByGroup.values()) if (id === tabId) return true
+  return false
+}
+
+/** Mark `tabId` unless the operator sees it now. */
+function markUnlessSeen(tabId: string): void {
+  if (!isTabSeen(tabId)) markUnseen(tabId, true)
+}
+
+/** An agent wrote to `tabId` (typed in a terminal, drove a browser): marked unless seen. Unknown ids are ignored. */
+export function markAgentWrite(tabId: string): void {
+  const layouts = useTabsStore().layouts
+  if (!Object.values(layouts).some((l) => !!l.tabs[tabId])) return
+  markUnlessSeen(tabId)
 }
 
 /* ---- Loading a folder's panes ------------------------------------------------------------------------------- */
@@ -189,12 +224,14 @@ const listener: PaneListener = {
       if (!input) return
       const layout = tabs.layoutOf(folder)
       if (layout.tabs[pane.id]) {
+        // A target that already has a tab: the operator's open shows it, an agent's only marks it.
         if (how.focus) tabs.update(folder, (l) => focusTab(l, pane.id))
+        else if (how.mark) markUnlessSeen(pane.id)
         return
       }
       if (!how.focus) {
         placeForAgent(folder, input)
-        if (tabs.layoutOf(folder).tabs[pane.id]) markUnseen(pane.id, true)
+        if (how.mark && tabs.layoutOf(folder).tabs[pane.id]) markUnlessSeen(pane.id)
         return
       }
       tabs.update(folder, (l) => (how.beside ? openBeside(l, input) : openTab(l, input)))
@@ -220,7 +257,7 @@ const listener: PaneListener = {
         const tab = Object.values(tabs.layoutOf(folder).tabs).find(
           (t) => t.kind === 'session' && t.target === sessionId
         )
-        if (tab) markUnseen(tab.id, true)
+        if (tab) markUnlessSeen(tab.id)
         return
       }
       tabs.update(folder, (l) => (how.beside ? openBeside(l, input) : openTab(l, input)))
@@ -288,6 +325,13 @@ export function installPaneTabSync(): void {
   installedFor = helpers
   ready.clear()
   helpers.setPaneListener(listener)
+  // What an agent writes to a tab marks it (spec "Opened by an agent"): a terminal it typed in, a page it drove.
+  window.api?.onTerminalActivity?.((e) => {
+    if (e.kind === 'write') markAgentWrite(e.terminalId)
+  })
+  window.api?.onBrowserActivity?.((e) => {
+    if (e.word === 'driving' || e.tabWord === 'driving') markAgentWrite(e.paneId)
+  })
   useSessionsStore().registerMigrateHandler((fromId, toId) => {
     const tabs = useTabsStore()
     for (const folder of Object.keys(tabs.layouts)) {
