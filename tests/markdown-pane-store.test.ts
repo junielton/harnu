@@ -8,7 +8,6 @@ import {
   paneTabRecordApi,
   settlePaneTabs
 } from './helpers/pane-tab-record'
-import type { WorktreeHelperState } from '../src/main/helpers-store'
 import {
   __resetUnsavedDraftsForTests,
   isDraftDirty,
