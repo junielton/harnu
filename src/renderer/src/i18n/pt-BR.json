@@ -3031,6 +3031,20 @@
       },
       "cost": "Cada checagem usa a sua própria cota do Claude: cerca de US$ 0,002 e vários segundos."
     },
+    "fresh": {
+      "button": "Recomeçar a partir de agora",
+      "wouldClose": "{n} cartão seria fechado | {n} cartões seriam fechados",
+      "cancel": "Cancelar",
+      "confirm": "Fechar {n} cartão | Fechar {n} cartões",
+      "fromSessions": "de {n} sessão | de {n} sessões",
+      "done": "{n} cartão fechado. {keep} ainda abertos. | {n} cartões fechados. {keep} ainda abertos.",
+      "failed": "Não foi salvo: {reason}",
+      "hint": "Fecha todos os cartões criados antes de agora.",
+      "hintKeep": "Cartões de missão e de aprovação continuam abertos. | O cartão de missão ou de aprovação continua aberto. | Os {n} cartões de missão e de aprovação continuam abertos.",
+      "hintAfter": "Os cartões fechados ficam na lista abaixo por 7 dias, e uma sessão que perguntar de novo ganha um cartão novo.",
+      "doneHint": "Mostrando cartões criados desde {since}. Os fechados ficam na lista abaixo até {until}.",
+      "off": "Escolha Observar ou Ao vivo primeiro: no modo Desligado nada é criado."
+    },
     "inspect": {
       "label": "Inspecionar agora",
       "button": "Inspecionar a sessão selecionada",
@@ -3109,7 +3123,8 @@
       "superseded": "substituído após sua resposta",
       "expired": "expirado",
       "archived": "sessão arquivada",
-      "folder-removed": "pasta removida"
+      "folder-removed": "pasta removida",
+      "fresh-start": "recomeçado do zero"
     }
   },
   "cleanup": {

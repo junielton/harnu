@@ -19,6 +19,7 @@ import type { SessionSortMode } from './session-sort'
 import type { FolderSortMode } from './folder-sort'
 import type { SidebarDensity } from './sidebar-density'
 import type { ResponderMode, UserProject } from '../../../preload'
+import { DEFAULT_ESC_IGNORE } from '../composables/useDialogStack'
 import { useFocusTrap } from '../composables/useFocusTrap'
 import ChangelogPane from './ChangelogPane.vue'
 import KeybindingsPane from './KeybindingsPane.vue'
@@ -1082,6 +1083,9 @@ function onKeydown(e: KeyboardEvent): void {
   // (both window capture, registered first), and Esc must cancel only the
   // recording — the pane's own handler does that (T486 §4).
   if (keybindings.recordingId !== null) return
+  // A control inside a pane that owns its own Esc (Your move's Start fresh confirm, T848)
+  // cancels only itself: the same `[data-esc-owner]` convention the dialog stack honours.
+  if (e.target instanceof Element && e.target.closest(DEFAULT_ESC_IGNORE)) return
   if (e.key === 'Escape') {
     e.stopPropagation()
     close()

@@ -10945,6 +10945,20 @@ the judge spends the operator's own Claude quota, about US$ 0.002 per check (two
 through at once (`yourMoveSetPrefs`) and re-syncs from the response, so the control always shows
 what was persisted. U1 ships with **Off**.
 
+**Block 1b — Start fresh from now** (T848, mockup `docs/design/your-move-by-session/`, screen
+`settings-start-fresh`). A row under the mode: a ghost `Button` ("Start fresh from now") and, beside
+it in `--text-3` 11.5px, how many cards it would close ("12 cards would close"). The click is a
+confirm in place, never a dialog: the row becomes a ghost **Cancel** in the first button's spot,
+with `min-width` set to that button's measured width so the second click of a double click lands on
+Cancel, then a `primary` **Close N cards** (the number again) and "from N sessions". Focus moves to
+Cancel, and back to the first button on cancel. While confirming the pane root carries
+`data-esc-owner`, so Esc cancels the confirm only and the Settings dialog stays open. After the
+close the row says "Closed N cards. K still open." (`role="status"`) and the button stays disabled
+until something new could close. Disabled in mode Off. A `SettingHint` under the row says what it
+does (every card filed before now closes, mission and approval cards stay open, closed cards stay in
+the list for 7 days), after a close the cutoff and the day the closed cards leave the list, and in
+Off that the mode comes first. A failure is one `--red` status line; nothing closes.
+
 **Block 2 — Inspect now.** A row with a ghost `Button` ("Inspect selected session") and a one-line
 result beside it (the outcome word, `--text-3`). Disabled, with its reason in the hint, while no
 session is selected. It is the manual trigger the debug list is verified with.
@@ -10962,7 +10976,8 @@ at the ends) around a `--text-3` 11.5px range ("26–50 of 7,432"). A row is
   the age in `--text-4`;
 - second line: the ask in `--text-2`, 12px, wrapping, **rendered with text interpolation only**:
   it is model output and never markup;
-- closed rows drop to `--text-4` and add `closed · <reason>` after the age.
+- closed rows drop to `--text-4` and add `closed · <reason>` after the age (`started fresh` for a
+  card closed by the cutoff).
 
 With nothing stored the list shows one muted line, never an empty box. The list is a debug view:
 it has no buttons that act on a card, because no card is answerable in U1.
