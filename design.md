@@ -4229,7 +4229,7 @@ section of this file says "the helper stack", read "a tab of the folder's active
   already has a tab is not moved: it only gets the mark. The mark is a **6px `--accent` dot** (`size-1.5`,
   `rounded-full`) before the close button, `role="img"` with `aria-label`/`title` from `tabs.pane.agentNew`. It stays
   until the tab is **seen** (the tab its group shows, with nothing over it) and comes back when an agent types into
-  that terminal or drives that page while it is not seen. It is born with the tab, so it never pushes a tab that is
+  that terminal, drives that page or writes to that panel (`browser_set_data`, `browser_patch`) while it is not seen. It is born with the tab, so it never pushes a tab that is
   already there. Reaching a pane limit recycles the oldest pane that is neither on screen nor holding unsaved
   changes; when none qualifies, the new tab opens anyway.
 - **Close.** The tab's close is the pane's own close (`pane.close`), so every guard stays: a file or a canvas

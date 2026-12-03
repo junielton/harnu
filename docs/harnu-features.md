@@ -165,7 +165,8 @@ It never takes the focus, never changes the group the operator works in and neve
 goes to the group they used last that is not the active one, behind the tab that group shows; with a single group,
 a second group opens on the right and shows it (behind the shown tab instead when the group is too narrow
 to split). Your tab carries a "new" dot until the operator sees it; one you
-type into (`send_terminal`) or drive (`browser_navigate`) gets the dot again while it is out of sight. Opening a
+type into (`send_terminal`), drive (`browser_navigate`, the acting verbs) or write to (`browser_set_data`,
+`browser_patch`) gets the dot again while it is out of sight. Opening a
 file or board that is already open only marks its tab. The answers are unchanged: `paneId` is the tab's id. Tell
 the operator "it is in a tab beside your work", never that it is on screen in front of them.
 

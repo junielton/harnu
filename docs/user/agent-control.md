@@ -68,7 +68,7 @@ Everything a session puts on screen — a file, a canvas, a terminal, a browser,
 - With **two or more groups**, the tab goes to the group you used last that is not the one you are in, behind the tab that group shows.
 - A file or board that is **already open** is not opened twice: its tab only gets the mark.
 
-The **mark** is a small accent dot on the tab. It stays until you see the tab — it is the one its group shows, with nothing over it — and comes back when a session types into that terminal or drives that page while you can't see it. In a folder you are not looking at, the folder's sidebar badge and the notification work as before. Tabs a session opened don't come back after a restart.
+The **mark** is a small accent dot on the tab. It stays until you see the tab — it is the one its group shows, with nothing over it — and comes back when a session types into that terminal, drives that page or updates that live panel while you can't see it. In a folder you are not looking at, the folder's sidebar badge and the notification work as before. Tabs a session opened don't come back after a restart.
 
 Limits stay the same: four files and four canvases per folder, and four terminals and four browsers a session opened. Past four files or canvases, the oldest one that has nothing unsaved and is not on screen makes room; when every one is unsaved or on screen, the new one opens anyway.
 
