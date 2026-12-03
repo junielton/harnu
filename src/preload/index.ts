@@ -2353,6 +2353,10 @@ const api = {
   // for external sessions. The store applies it BELOW hook `taskState`.
   onSessionRegistry: (cb: (ev: SessionRegistryEvent) => void): (() => void) =>
     subscribe('claude:sessionRegistry', cb),
+  // stp-6: the current registry statuses, for a page that was not up when main sent its boot seed
+  // (or was reloaded since). Subscribe to `onSessionRegistry` first, then call this once.
+  sessionRegistryList: (): Promise<SessionRegistryEvent[]> =>
+    ipcRenderer.invoke('claude:sessionRegistry:list'),
   // BUG-64 C: push the renderer's own "this session's pre-prompt was never
   // delivered" verdict to main, so `get_session`/`get_fleet` stop reporting a
   // stuck session as `active` (`sessions.ts`'s `markPromptUndelivered`).

@@ -804,6 +804,9 @@ app.whenReady().then(async () => {
   // third fleet signal for EXTERNAL sessions Harnu never injected hooks into;
   // fail-open + feature-gated (skips silently if the dir/status field is absent).
   sessionRegistryWatcher = registerSessionRegistryWatcher(() => mainWindow)
+  // stp-6: the seed above is sent before the renderer page exists (and a reloaded page heard none of
+  // it), so the page subscribes, then reads the current statuses once.
+  ipcMain.handle('claude:sessionRegistry:list', () => sessionRegistryWatcher?.snapshot() ?? [])
   // T79 S2: auto-digest engine. Subscribes to the in-main hook task-state edge
   // (via `hook-bridge.addTaskEventObserver`, wired just above) so a session that
   // ENDS or goes long-idle after committing real work gets an evidence-linked
