@@ -61,4 +61,62 @@ describe('a strip menu opened with the mouse', () => {
     )
     expect(seen).toEqual(['Escape'])
   })
+  it('takes the menu keys too: arrows walk into the menu, Enter picks, and the terminal sees none of them', async () => {
+    const terminal = document.createElement('textarea')
+    document.body.appendChild(terminal)
+    const seen: string[] = []
+    terminal.addEventListener('keydown', (e) => seen.push(e.key))
+    terminal.focus()
+
+    wrapper = mount(TabStripMenu, {
+      props: { kind: 'new', label: 'New tab', icon: 'span', icons: {} },
+      global: { plugins: [i18n] },
+      attachTo: document.body
+    })
+    const trigger = wrapper.get('[data-strip-menu-trigger]')
+    await trigger.trigger('mousedown')
+    await trigger.trigger('click')
+    await flushPromises()
+    const key = (k: string): void => {
+      const target = document.activeElement ?? document.body
+      target.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }))
+    }
+
+    key('ArrowDown')
+    await flushPromises()
+    const rows = [...document.querySelectorAll<HTMLElement>('[data-strip-menu] [role="menuitem"]')]
+    expect(document.activeElement).toBe(rows[0])
+    key('ArrowDown')
+    await flushPromises()
+    expect(document.activeElement).toBe(rows[1])
+    key('Enter')
+    await flushPromises()
+    expect(document.querySelector('[data-strip-menu]')).toBeNull()
+    expect(wrapper.emitted('select')?.[0]?.[0]).toBe(rows[1]!.dataset.menuItem)
+    expect(document.activeElement).toBe(terminal)
+    expect(seen).toEqual([])
+  })
+
+  for (const k of ['ArrowUp', 'Enter', ' ', 'Home', 'End', 'Tab']) {
+    it(`never lets ${JSON.stringify(k)} reach the terminal while it is open`, async () => {
+      const terminal = document.createElement('textarea')
+      document.body.appendChild(terminal)
+      const seen: string[] = []
+      terminal.addEventListener('keydown', (e) => seen.push(e.key))
+      terminal.focus()
+      wrapper = mount(TabStripMenu, {
+        props: { kind: 'views', label: 'Views', icon: 'span', icons: {} },
+        global: { plugins: [i18n] },
+        attachTo: document.body
+      })
+      const trigger = wrapper.get('[data-strip-menu-trigger]')
+      await trigger.trigger('mousedown')
+      await trigger.trigger('click')
+      await flushPromises()
+      terminal.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }))
+      await flushPromises()
+      expect(seen).toEqual([])
+      expect(wrapper.emitted('select')).toBeUndefined()
+    })
+  }
 })
