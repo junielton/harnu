@@ -9,6 +9,8 @@
  * Main treats a layout as an opaque object: the renderer repairs it on load (`lib/tab-layout.ts`, `repairLayout`). At
  * the IPC boundary only the envelope is checked (an absolute folder path, a plain object of bounded size). A file that
  * a newer build wrote (a higher `version`) is read but never written, so going back to this build does not erase it.
+ * A file that is there but cannot be read is never written this run; one that cannot be parsed is copied to
+ * `tab-layouts.json.unreadable` before the first write replaces it.
  */
 import { app, ipcMain } from 'electron'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
@@ -27,6 +29,8 @@ export interface TabLayoutsIo {
   /** The file's text, or `null` when there is none. */
   read(): string | null
   write(text: string): void
+  /** Keep a copy of a file that cannot be parsed before it is written over. Optional: tests may leave it out. */
+  keepUnreadable?(text: string): void
 }
 
 export interface TabLayoutsStoreOptions {
@@ -68,6 +72,8 @@ export function isLayoutFolder(folder: unknown): folder is string {
 function parseFile(text: string | null): {
   byFolder: Map<string, Record<string, unknown>>
   readOnly: boolean
+  /** The bytes of a file that could not be parsed: copied aside before the first write replaces them. */
+  unreadable?: string
 } {
   const byFolder = new Map<string, Record<string, unknown>>()
   if (text === null) return { byFolder, readOnly: false }
@@ -75,10 +81,10 @@ function parseFile(text: string | null): {
   try {
     parsed = JSON.parse(text)
   } catch (err) {
-    console.warn('[tab-layouts] unreadable file; starting empty:', err)
-    return { byFolder, readOnly: false }
+    console.warn('[tab-layouts] unreadable file; starting empty, a copy is kept:', err)
+    return { byFolder, readOnly: false, unreadable: text }
   }
-  if (!isRecord(parsed)) return { byFolder, readOnly: false }
+  if (!isRecord(parsed)) return { byFolder, readOnly: false, unreadable: text }
   const version = parsed.version
   const readOnly = typeof version === 'number' && version > TAB_LAYOUTS_VERSION
   if (readOnly) {
@@ -103,13 +109,13 @@ export function createTabLayoutsStore(options: TabLayoutsStoreOptions): TabLayou
 
   const state = (): ReturnType<typeof parseFile> => {
     if (!loaded) {
-      let text: string | null = null
       try {
-        text = io.read()
+        loaded = parseFile(io.read())
       } catch (err) {
-        console.warn('[tab-layouts] read failed; starting empty:', err)
+        // A file that is there but cannot be read is never written over: this run keeps its layouts in memory only.
+        console.warn('[tab-layouts] read failed; layouts will not be saved this run:', err)
+        loaded = { byFolder: new Map(), readOnly: true }
       }
-      loaded = parseFile(text)
     }
     return loaded
   }
@@ -123,6 +129,10 @@ export function createTabLayoutsStore(options: TabLayoutsStoreOptions): TabLayou
     if (!dirty || s.readOnly) return
     const file = { version: TAB_LAYOUTS_VERSION, byFolder: Object.fromEntries(s.byFolder) }
     try {
+      if (s.unreadable !== undefined) {
+        io.keepUnreadable?.(s.unreadable)
+        s.unreadable = undefined
+      }
       io.write(JSON.stringify(file, null, 2) + '\n')
       dirty = false
     } catch (err) {
@@ -201,6 +211,10 @@ function fileIo(): TabLayoutsIo {
       const tmp = `${target}.${process.pid}.tmp`
       writeFileSync(tmp, text, 'utf8')
       renameSync(tmp, target)
+    },
+    // A damaged file's bytes, beside it, before the first write replaces them: one copy, the latest damaged one.
+    keepUnreadable: (text) => {
+      writeFileSync(`${file()}.unreadable`, text, 'utf8')
     }
   }
 }
