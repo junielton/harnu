@@ -175,10 +175,20 @@ function keepFocus(change: () => void): void {
 }
 
 /** Put an agent's tab where `agent-tabs.ts` says, in `folder`'s layout (loaded). */
+/** The size of a group on screen, or `undefined` when it is not mounted (its folder is not on screen). */
+function roomOf(folder: string, groupId: string): { width: number; height: number } | undefined {
+  const group = tabBodyOf(folder, groupId)?.closest<HTMLElement>('[data-group-id]')
+  if (!group) return undefined
+  const box = group.getBoundingClientRect()
+  return box.width > 0 ? { width: box.width, height: box.height } : undefined
+}
+
 function placeForAgent(folder: string, input: TabInput): void {
   const tabs = useTabsStore()
   keepFocus(() => {
-    tabs.update(folder, (l) => placeAgentTab(l, input, tabs.recentGroupsOf(folder)))
+    tabs.update(folder, (l) =>
+      placeAgentTab(l, input, tabs.recentGroupsOf(folder), roomOf(folder, l.activeGroupId))
+    )
   })
 }
 

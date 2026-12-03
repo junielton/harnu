@@ -64,7 +64,7 @@ A session can also archive or delete a card. Archiving is treated the same as ev
 
 Everything a session puts on screen — a file, a canvas, a terminal, a browser, a guided walk, a session opened beside it — opens as a **tab** in that folder's tab groups. It never takes your keyboard, never changes the group you are working in and never covers what a group shows:
 
-- With **one group**, a second group opens on the right and shows the new tab there. Your group keeps its tab and your cursor: what you are typing in a terminal or a page arrives whole.
+- With **one group**, a second group opens on the right and shows the new tab there. Your group keeps its tab and your cursor: what you are typing in a terminal or a page arrives whole. When the window is too narrow for two groups, the tab goes behind the one your group shows instead.
 - With **two or more groups**, the tab goes to the group you used last that is not the one you are in, behind the tab that group shows.
 - A file or board that is **already open** is not opened twice: its tab only gets the mark.
 
