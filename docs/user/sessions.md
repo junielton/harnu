@@ -119,7 +119,8 @@ There is no bar above the tabs any more: every strip carries its folder's action
 - `Ctrl+W` closes the active tab, whatever it shows: a session, a file (which asks first when it has unsaved changes) or a view. A terminal keeps the key for the program running in it, and in a browser page it closes the page. It never closes Harnu's window; use the window's own button or Quit for that.
 - `F6` and `Shift+F6` move the keyboard between groups, into a browser page and back out of it. Clicking in a page makes its group the one you are working in.
 - When the web page you were typing in closes or is hidden, your keys go to the tab that comes up in front (a session, a terminal, a file, a view or another web page), however the page was closed, so you can keep typing without a click. `Esc` on a tab's menu, a session's menu in the sidebar or the Mission dropdown, or a click on the mission pill that closes the dropdown, puts your keyboard back where it was, a web page included.
-- A shortcut works from a web page too. When it opens something you type in, such as the jump palette (`Cmd/Ctrl+Shift+F`), the command palette, a rename or a dialog, your keys go there, and `Esc` gives them back to the page.
+- A shortcut works from a web page too. When it opens something you type in or a dialog or menu, such as the jump palette (`Cmd/Ctrl+Shift+F`), the command palette, Settings (`Cmd/Ctrl+,`) or the Mission dropdown, your keys go there, and `Esc` gives them back to the page.
+- A tooltip never takes your keys: while you type in a web page, a tooltip that reaches over it draws under the page. A page opened while a menu or dialog is open waits behind it and shows when it closes.
 
 Side panes are tabs too (next section). The **Split layout** setting (side by side or stacked) and **tucking the session away** are gone: free splits replace them.
 

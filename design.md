@@ -4346,10 +4346,13 @@ and unsaved edits come along.
   that did not hold the keyboard takes nothing from anyone when it goes, so an agent closing its own page moves no
   focus.
 - **A shortcut pressed in a page:** main forwards every chord the app binds, so any command runs from a page. When the
-  command moves the app's focus to something that takes typing (the jump palette, the command palette, a rename, a
-  dialog's field), the app takes the keyboard from the page; Esc that closes that layer gives it back to the page
-  (`lib/page-chord-keyboard.ts`, through `useKeyboardReturn`). A command that focuses nothing to type in (reload,
-  zoom, back) leaves the page its keyboard.
+  command moves the app's focus to something that takes typing (the jump palette, the command palette, a rename) or
+  into a layer (Settings, the Mission dropdown, any dialog, menu or listbox), the app takes the keyboard from the page;
+  Esc that closes that layer (the outermost one) gives it back to the page (`lib/page-chord-keyboard.ts`, through
+  `useKeyboardReturn`). A command that focuses nothing (reload, zoom, back) leaves the page its keyboard.
+- **The next page after a key close:** the renderer asks the page now in front for the keyboard a frame before it
+  reports that page's place; main keeps that ask (for 500 ms, withdrawn when the app takes the keyboard) and focuses
+  the page the moment it is shown, so letters typed at once after `Ctrl+W` reach it. Nothing replays keys.
 - **Menus give the keyboard back:** Esc on a strip menu, on a tab or sidebar session menu, or on the Mission dropdown
   (and a strip menu's own button, or the mission pill) gives the keyboard back to what had it when it opened: an
   element of the app, a terminal, or the page a click or a forwarded key took it from (`composables/useKeyboardReturn.ts`; main knows which
@@ -5070,6 +5073,17 @@ No new colour or motion: the swap is instant (no fade, so a menu opening never f
 overlap a pane registers with the native-overlay composable: context menus, dialogs, popovers, palettes, toasts,
 and the pane's own ⋯ menu. A **parked** view (spec §2.3, a 1×1 view in the window's
 bottom-right corner) registers the same way and is hidden while an overlay intersects that corner.
+
+**A page with no picture yet** (tabs shell S-11 delta 3). A page that comes on screen while a layer already
+covers it, or that is still loading when a layer opens over it, has nothing to show: main hides it at once and
+the host shows the group's own background (`bg-bg`) in its place, then its picture when the capture gives one.
+It comes back live when the layer closes. A live page a layer opens over keeps its place until its picture is
+painted, so it never blinks.
+
+**Tooltips are passive layers** (tabs shell S-11 delta 3). A layer with `role="tooltip"` at the body (the app
+tooltip, the session and folder hover previews, a mission dot's label) never takes the keyboard: a page that holds
+the keyboard is not frozen for one, and the tooltip draws under that page where they overlap. Over a page nobody
+types in it freezes the page as any layer does, so it shows whole.
 
 **The keyboard under a frozen frame** (tabs shell S-4, measured 2026-12-03). A hidden view cannot hold the
 keyboard: while a page is frozen no webContents has the focus, so keys typed then are **dropped**, never
@@ -7833,7 +7847,9 @@ doors" below).
   behind stays visible and is not dimmed). Esc, or the pill closing it, **returns focus where it was** when it
   opened (a terminal, a file, a page, or the pill when the keyboard opened it from there); only when nothing had the
   focus does it go to the pill. A click on the pill does not take the focus on mousedown, as a strip menu's trigger
-  does not: the pill sits in a tab strip, so focusing it from elsewhere would make its group the active one.
+  does not: the pill sits in a tab strip, so focusing it from elsewhere would make its group the active one. A click
+  outside on nothing that takes the focus also gives the keyboard back, a page included; a click on something that
+  takes the focus leaves it there.
 - **Dialogs** (close) are teleported after the dropdown, so at the same `--z-dialog` layer they sit above it; the dropdown becomes `inert` and dimmed; Esc closes the
   dialog first and returns focus to the button that opened it. Initial focus in a dialog: Cancel.
 - **The tree** is `role="tree"`: Up / Down move between visible rows, Right / Left open / close a milestone
