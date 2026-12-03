@@ -12232,8 +12232,9 @@ the hero is disabled "Nothing to clean"; Docker shows zeros.
 #### Footer pill — one pill
 
 > **Tabs shell S-9:** the pill is the footer's **Cleanup** icon (`recycle` 13px, 24×20), always there: no text;
-> `text-accent` while cleaning, `text-warning` when items need review; the size, the progress or the count are in
-> the tooltip ("Open Cleanup — nothing to reclaim" when there is none). The live region below stays. (supersedes "Cleanup footer pill" and "Containers footer pill")
+> `text-accent` with the pill's 6px accent dot over its top-right corner (absolute, so nothing moves) while cleaning,
+> `text-warning` when items need review, `--text` (full ink) when something can be reclaimed, `--text-3` when quiet;
+> the size, the progress or the count are in the tooltip ("Open Cleanup — nothing to reclaim" when there is none). The live region below stays. (supersedes "Cleanup footer pill" and "Containers footer pill")
 
 One `Recycle` pill (12px, stroke 1.6) in the footer's right cluster, before the fleet pill, 20px high,
 `padding: 0 8px`, `gap: 6px`, 11px, radius `--radius-sm`. It replaces both old pills. Click **toggles the

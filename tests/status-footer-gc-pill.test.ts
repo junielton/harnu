@@ -232,10 +232,12 @@ describe('the single Cleanup footer pill', () => {
 describe('the Cleanup icon keeps the signals of the pill (tabs shell S-9, delta 1)', () => {
   it('ready: something to reclaim is set apart from quiet without hovering', async () => {
     const ready = await mountFooter()
+    setActivePinia(createPinia())
     const quiet = await mountFooter(snap([wt('a1', 'in-use', 900 * MIB)]))
     const on = pill(ready.wrapper)
     const off = pill(quiet.wrapper)
     expect(on.attributes('data-state')).toBe('idle')
+    expect(off.attributes('data-state')).toBe('quiet')
     expect(on.text()).toBe('')
     expect(on.classes()).toContain('text-text')
     expect(off.classes()).not.toContain('text-text')

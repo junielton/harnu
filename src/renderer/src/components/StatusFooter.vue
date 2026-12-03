@@ -192,6 +192,8 @@ const cleanupToneClass = computed(() => {
   const kind = cleanupPill.value?.kind
   if (kind === 'running') return 'text-accent'
   if (kind === 'attention') return 'text-warning'
+  // Something to reclaim: full ink, so it reads apart from a quiet icon without hovering (the pill showed its size).
+  if (kind === 'idle') return 'text-text'
   return 'text-text-3 hover:text-text'
 })
 const schedulerLabel = computed(() =>
@@ -848,7 +850,7 @@ function openFullDashboard(): void {
         data-dsqa="cleanup-footer-pill"
         data-footer-item="cleanup"
         :data-state="cleanupPill?.kind ?? 'quiet'"
-        class="grid h-5 w-6 shrink-0 place-items-center rounded-sm transition-colors hover:bg-surface-2"
+        class="relative grid h-5 w-6 shrink-0 place-items-center rounded-sm transition-colors hover:bg-surface-2"
         :class="cleanupToneClass"
         :aria-label="cleanupLabel"
         :title="keybindings.withChord(cleanupLabel, 'view.cleanup')"
@@ -856,6 +858,14 @@ function openFullDashboard(): void {
         @click="ui.toggleCleanup()"
       >
         <Recycle :size="13" :stroke-width="1.7" />
+        <!-- While cleaning, the pill's accent dot, over the icon's corner: it takes no room, so nothing moves. -->
+        <span
+          v-if="cleanupPill?.kind === 'running'"
+          data-cleanup-dot
+          class="absolute top-0.5 right-0.5 h-1.5 w-1.5 rounded-full bg-accent"
+          style="box-shadow: 0 0 0 1.5px var(--color-bg)"
+          aria-hidden="true"
+        />
       </button>
       <span class="sr-only" aria-live="polite" data-testid="cleanup-footer-live">{{
         cleanupAnnouncement
