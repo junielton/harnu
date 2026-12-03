@@ -721,6 +721,16 @@ function onToggleMaximize(): void {
   helpers.toggleMaximizePane(props.worktreePath, props.pane.id)
 }
 
+/**
+ * Another pane of this stack is maximized or expanded over this one: its session stays on
+ * screen (never parked) but is not visible (tabs shell S-2).
+ */
+const coveredByNeighbour = computed<boolean>(() => {
+  const maximized = helpers.maximizedPaneId(props.worktreePath)
+  const expanded = helpers.expandedPaneId(props.worktreePath)
+  return (!!maximized && maximized !== props.pane.id) || (!!expanded && expanded !== props.pane.id)
+})
+
 /** T628: whether THIS pane is expanded to the window; its button toggles that. */
 const isExpanded = computed(() => helpers.expandedPaneId(props.worktreePath) === props.pane.id)
 function onToggleExpand(): void {
@@ -907,6 +917,7 @@ function onPromote(): void {
         :session-id="sessionKey"
         :register-focus="false"
         :padded="false"
+        :covered="coveredByNeighbour"
       />
     </div>
     <!-- Drop affordance (file-explorer Cluster B): ring + centered hint, mirroring

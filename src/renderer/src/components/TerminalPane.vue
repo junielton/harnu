@@ -19,6 +19,7 @@ import {
   focusHost,
   installSessionHost,
   registerHost,
+  setHostCovered,
   showInHost,
   unregisterHost
 } from '../lib/session-host'
@@ -33,8 +34,16 @@ const props = withDefaults(
     registerFocus?: boolean
     /** The main pane's inset around the grid; a side pane has its own header and none. */
     padded?: boolean
+    /** Another view sits over this host: its session stays on screen but is not visible. */
+    covered?: boolean
   }>(),
-  { hostId: MAIN_PANE_ID, sessionId: undefined, registerFocus: true, padded: true }
+  {
+    hostId: MAIN_PANE_ID,
+    sessionId: undefined,
+    registerFocus: true,
+    padded: true,
+    covered: false
+  }
 )
 
 const sessions = useSessionsStore()
@@ -109,10 +118,16 @@ onMounted(() => {
   if (termEl.value) {
     registerHost(props.hostId, termEl.value, {
       focusRegionId: props.hostId,
-      primary: props.hostId === MAIN_PANE_ID
+      primary: props.hostId === MAIN_PANE_ID,
+      covered: props.covered
     })
   }
 })
+
+watch(
+  () => props.covered,
+  (covered) => setHostCovered(props.hostId, covered)
+)
 
 watch(
   shownId,

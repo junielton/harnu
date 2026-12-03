@@ -57,6 +57,7 @@ import { injectionLedger } from '../stores/injection-ledger'
 import { registerFileLinkProvider } from './terminal-file-links'
 import { useHelpersStore } from '../stores/helpers'
 import { i18n } from '../i18n'
+import { hostViews, sessionsOnScreen } from './visible-sessions'
 
 /**
  * Per-session live state. The Terminal, its PTY and its IPC cleanups stay alive even when the
@@ -107,6 +108,8 @@ export interface HostOptions {
   focusRegionId: string
   /** The host background boots and re-adoption open into (the main terminal pane). */
   primary?: boolean
+  /** Whether another view sits over it right now (see {@link setHostCovered}). */
+  covered?: boolean
 }
 
 /**
@@ -122,6 +125,8 @@ interface Host {
   want: string | null
   /** When it asked (a counter, not a clock): the latest asker of a session wins it. */
   askedAt: number
+  /** Another view sits over it: its session is on screen but not visible. */
+  covered: boolean
 }
 
 /** Every live terminal, keyed by session id. */
@@ -908,6 +913,33 @@ function rekeyInjectionWatchdog(fromId: string, toId: string): void {
 
 // ---- Showing sessions in hosts ----
 
+/** The on-screen set main last heard, joined, so an unchanged set is not sent again. */
+let lastOnScreen: string | null = null
+
+/**
+ * Report a host's view to the visible set, then tell main which sessions are on screen
+ * (tabs shell S-2). Synchronous, so it reaches main before any create the change leads to.
+ */
+function publishView(host: Host | null, removedId?: string): void {
+  if (host) {
+    hostViews.set(host.id, { hostId: host.id, sessionId: host.want, covered: host.covered })
+  }
+  if (removedId) hostViews.delete(removedId)
+  const keys = sessionsOnScreen(hostViews.values())
+  const joined = keys.join('\n')
+  if (joined === lastOnScreen) return
+  lastOnScreen = joined
+  window.api.ptySetOnScreen?.(keys)
+}
+
+/** Mark host `hostId` as covered by another view (or uncovered). Its session stays on screen. */
+export function setHostCovered(hostId: string, covered: boolean): void {
+  const host = hosts.get(hostId)
+  if (!host || host.covered === covered) return
+  host.covered = covered
+  publishView(host)
+}
+
 /** The host a terminal nobody asked for opens into: the primary one, else any. */
 function openingHost(): Host | null {
   for (const host of hosts.values()) if (host.primary) return host
@@ -949,6 +981,7 @@ export async function showInHost(hostId: string, sessionId: string | null): Prom
   if (!host) return
   host.want = sessionId
   host.askedAt = ++askCounter
+  publishView(host)
   if (!sessionId) {
     reconcile()
     return
@@ -1007,14 +1040,17 @@ export function registerHost(hostId: string, el: HTMLElement, opts: HostOptions)
   if (prev && prev.el !== el) {
     for (const live of liveTerminals.values()) if (live.hostId === hostId) detachLiveTerminal(live)
   }
-  hosts.set(hostId, {
+  const host: Host = {
     id: hostId,
     el,
     focusRegionId: opts.focusRegionId,
     primary: opts.primary === true,
     want: prev?.want ?? null,
-    askedAt: prev?.askedAt ?? 0
-  })
+    askedAt: prev?.askedAt ?? 0,
+    covered: opts.covered === true
+  }
+  hosts.set(hostId, host)
+  publishView(host)
   reconcile()
   void drainBgBoot()
 }
@@ -1025,6 +1061,7 @@ export function registerHost(hostId: string, el: HTMLElement, opts: HostOptions)
  */
 export function unregisterHost(hostId: string): void {
   if (!hosts.delete(hostId)) return
+  publishView(null, hostId)
   reconcile()
 }
 
@@ -1135,8 +1172,12 @@ export function installSessionHost(): void {
     rekeyInjectionWatchdog(fromId, toId)
     unregisterWriter(fromId)
     registerWriter(toId, (data) => window.api.ptyWrite(live.ptyId, data))
-    for (const host of hosts.values()) if (host.want === fromId) host.want = toId
     window.api.ptyRekey(fromId, toId)
+    for (const host of hosts.values()) {
+      if (host.want !== fromId) continue
+      host.want = toId
+      publishView(host)
+    }
   })
 
   const mcp = getMcpApi()
