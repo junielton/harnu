@@ -17,7 +17,7 @@ export interface RestoreProject {
 }
 
 export interface RestoreDeps {
-  /** Every stack in `helpers.json`: the worktree path and its saved panes. */
+  /** Every folder's saved panes: `helpers.json`, or the tab layout once imported ({@link pickRestoreStacks}). */
   readStacks(): Promise<
     Array<{
       worktreePath: string
@@ -33,6 +33,28 @@ export interface RestoreDeps {
   now(): number
   /** Register one restored pane (record, access state, pins, host placeholder). */
   apply(restored: RestoredPane): void
+}
+
+/** One folder's saved panes, as `helpers.json` or a tab layout gives them to the restore. */
+export interface RestoreStack {
+  worktreePath: string
+  panes: ReadonlyArray<{ id: unknown; type: unknown; payload?: unknown }>
+}
+
+/**
+ * Which file a folder's browsers come back from (tabs shell S-1, ADR 0027): its tab layout once its side panes were
+ * imported (`imported`), `helpers.json` before that. A folder is never restored from both.
+ */
+export function pickRestoreStacks(
+  helperStacks: readonly RestoreStack[],
+  layoutStacks: ReadonlyArray<RestoreStack & { imported: boolean }>
+): RestoreStack[] {
+  const imported = layoutStacks.filter((s) => s.imported)
+  const fromLayout = new Set(imported.map((s) => s.worktreePath))
+  return [
+    ...helperStacks.filter((s) => !fromLayout.has(s.worktreePath)),
+    ...imported.map(({ worktreePath, panes }) => ({ worktreePath, panes }))
+  ]
 }
 
 export async function runRestore(deps: RestoreDeps): Promise<number> {
