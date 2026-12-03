@@ -158,4 +158,21 @@ describe('a chip of the footer is shown whole or not at all', () => {
     await resize(w, 900)
     expect(shown(w)).toEqual(['model', 'context', 'effort', 'cost', 'lines'])
   })
+
+  it('a chip that grew while hidden comes back only if it still fits, never cut', async () => {
+    const w = await mountFooter()
+    expect(shown(w)).not.toContain('lines')
+    // Its value grows while it is hidden.
+    WIDTH.lines = 60
+    useUsageStore().telemetryBySession = new Map([
+      [S1, { ...tele(), linesAdded: 1200, linesRemoved: 340 }]
+    ])
+    await flushPromises()
+    // Room for the old width (26px) but not for the new one (60px).
+    await resize(w, 500)
+    await flushPromises()
+    const on = shown(w)
+    expect(used(on)).toBeLessThanOrEqual(room)
+    WIDTH.lines = 26
+  })
 })
