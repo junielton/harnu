@@ -218,7 +218,7 @@ test.describe('floating tab groups (tabs shell S-12)', () => {
     const radius = await token('--float-radius')
     expect(gap).toBeGreaterThan(0)
     const border = await colourOf('--color-border')
-    await capture('ac44-four-groups-1280')
+    await capture('ac44-four-groups-w1280')
 
     // Every group: its own 1px border in --border on all four sides, and the island's rounded corners.
     const looks = await groups().evaluateAll((els) =>
@@ -302,7 +302,7 @@ test.describe('floating tab groups (tabs shell S-12)', () => {
       .poll(async () => Math.max(...(await boxes()).map((b) => b.right)))
       .toBeCloseTo(1600 - gap, 1)
     for (const p of neighbours(await boxes())) expect(p.space).toBeCloseTo(gap, 1)
-    await capture('ac44-four-groups-1600')
+    await capture('ac44-four-groups-w1600')
     await app.evaluate(({ BrowserWindow }) => {
       BrowserWindow.getAllWindows()[0]?.setContentSize(1280, 800)
     })
