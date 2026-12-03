@@ -8,7 +8,7 @@ You draw on it, and so does the agent. A session can put a diagram, a screenshot
 
 A canvas is any file named `<something>.harnucanvas.json`. There are two ways in:
 
-- **You open it.** Open the **Browse files** pane from the Topbar and click the **eye** icon on that row — the same gesture that opens any other file, routed to the canvas pane instead of the text viewer.
+- **You open it.** Open the **Explorer** from the dots (`…`) menu at the right end of a tab strip and click the **eye** icon on that row — the same gesture that opens any other file, routed to the canvas pane instead of the text viewer.
 - **The agent opens it for you.** When an agent hands you a file with `open_file`, a `*.harnucanvas.json` lands in the canvas pane rather than the text viewer. It opens **in the background**, exactly like any other file an agent opens: the pane appears in the folder that asked for it and is badged as unseen — it never yanks you away from what you were looking at.
 
 The name is what decides this, and it has to be the whole `.harnucanvas.json` ending. An ordinary `.json` file — `package.json`, `tsconfig.json`, a file that merely happens to be called `harnucanvas.json` — keeps opening as plain text, from either route. Boards saved under the old name, `<something>.capycanvas.json`, still open and save exactly as before; only new boards get the `.harnucanvas.json` name.

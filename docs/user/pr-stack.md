@@ -4,15 +4,14 @@
 canvas, so you can see which PR merges into which without opening a single PR
 page on GitHub.
 
-Open it from a folder's context menu → **PR Stack**, or from the
-**pull-request icon** in the topbar's right-hand button row (it opens the stack
-for the selected session's repo). It opens as a **tab** of that folder, next to
+Open it from a folder's context menu → **PR Stack**, or from **PR stack** in
+the dots (`…`) menu at the right end of a tab strip (it opens the stack for that
+group's folder). It opens as a **tab** of that folder, next to
 your sessions, like the Roadmap board and Review: split it, move it or maximize it
 like any tab, and close it with its tab's `x`. Each folder has its own PR stack,
 so switching folders never changes an open one.
 
-The topbar button is highlighted while the stack is the tab you are looking at;
-clicking it again brings the tab forward. Esc does not close it. While its tab is
+Opening it again brings its tab forward. Esc does not close it. While its tab is
 hidden (another tab is shown in its group, or a group is maximized over it) the
 stack stops refreshing and makes no GitHub calls; showing it again refreshes it
 if its data is old.

@@ -2,7 +2,7 @@
 
 Settings is organized into tabs. Most are covered in depth on their own pages — this page is the map, plus the tabs that don't have a home elsewhere.
 
-- **General** — app-wide preferences that don't fit a more specific tab, including the [editor](#editor) the Topbar's open button launches.
+- **General** — app-wide preferences that don't fit a more specific tab, including the [editor](#editor) that **Open in {editor}** launches.
 - **Keyboard Shortcuts** — covered below.
 - **Appearance** — pick a theme and turn Floating panels on or off. Harnu ships 13 themes: nine dark (including Tokyo Night, Dracula, Catppuccin Mocha, One Dark, GitHub Dark, Gruvbox Dark, Nord) and four light (Light, Catppuccin Latte, GitHub Light, Gruvbox Light), plus a Monospace theme. Your choice is remembered across restarts. A theme installed via an [extension](extensions.md) shows up in the same grid, marked with a small puzzle-piece badge. Under **Layout**, **Split layout** decides whether your helper panes sit beside the session or under it: **Auto** (the default), **Side by side** or **Stacked**. The choice is saved in `settings.json`. Right below it, **Floating panels** is an opt-in look for the whole window: see [Floating panels](#floating-panels).
 - **Startup** — your global [Claude Boot](claude-boot.md) defaults (model, effort, flags) applied to every session unless a folder or session overrides them.
@@ -45,7 +45,7 @@ Opening the **Close mission** dialog plays nothing: you just opened it yourself.
 
 With it on:
 
-- The sidebar toolbar and the Topbar line up as one row of bars; everything below them starts at the same height.
+- The sidebar toolbar heads the sidebar as one bar at the top of the window.
 - The sidebar is a stack of islands: the folder list with its toolbar (and **Needs attention**) joined on top as one box, then **Needs you** and **Return here** (each its own island, only while something is waiting), and a **dock** at the bottom with Add folder and Settings.
 - Every helper pane is its own island, and the session area is one too.
 - Pane dividers draw no line at rest. The gap itself is the drag handle: hover it and a short grip appears, then drag to resize or double-click to reset, exactly as before.
@@ -69,9 +69,9 @@ The per-session state is in the hover preview and in the [System Monitor](system
 
 ## Editor
 
-The Topbar has an **Open in {editor}** button (and the folder's page has the same action) that opens the selected folder in your editor. By default it launches VS Code with the `code` command. **Settings → General → Editor** changes that:
+A folder's right-click menu in the sidebar has **Open in {editor}** (and the folder's page has the same action in its **…** menu), which opens that folder in your editor. By default it launches VS Code with the `code` command. **Settings → General → Editor** changes that:
 
-- **Presets** — VS Code, Cursor, Zed, Sublime Text, JetBrains (IntelliJ IDEA or WebStorm, whichever launcher Harnu finds), Neovim and Helix. The button shows that editor's own icon, and its tooltip reads "Open in Cursor", "Open in Neovim" and so on. The row's hint names the command a preset runs (`cursor`, `nvim`, …).
+- **Presets** — VS Code, Cursor, Zed, Sublime Text, JetBrains (IntelliJ IDEA or WebStorm, whichever launcher Harnu finds), Neovim and Helix. The entry reads "Open in Cursor", "Open in Neovim" and so on, and on the folder's page it shows that editor's own icon. The row's hint names the command a preset runs (`cursor`, `nvim`, …).
 - **GUI editors** (VS Code, Cursor, Zed, Sublime Text, JetBrains) start as a separate process, so they keep running when you close Harnu.
 - **Terminal editors** (Neovim, Helix) open inside Harnu: a terminal pane in the selected session's split, running the editor in that folder. With only a folder selected and no session, it opens as a terminal for that folder instead. Quit the editor as you normally would; the pane stays open until you close it.
 - **Custom…** — type a command with a `{path}` placeholder, for example `nvim {path}` or `code --reuse-window {path}`. Harnu splits it into arguments itself, with no shell involved: quotes group words, `{path}` becomes the folder as exactly one argument (so spaces or symbols in a folder name are safe), and a command without `{path}` gets the folder added at the end. `|`, `;`, `&&` and `$VARIABLE` have no special meaning. Switch on **Runs in a terminal** for a terminal editor; leave it off for a GUI one. A custom editor uses the generic `<>` icon and reads "Open in editor".
@@ -84,7 +84,7 @@ The choice is saved in `settings.json` and applies on the next click, no restart
 
 **Settings → Keyboard Shortcuts** is a point-and-click editor for the same `keybindings.json` covered in [Sessions → Customizing shortcuts](sessions.md#customizing-shortcuts) — you never have to open the file by hand. Open it straight on this tab with `Cmd/Ctrl+Alt+S` or **View → Keyboard Shortcuts…** (on macOS, **Harnu → Keyboard Shortcuts…**, right after Settings…).
 
-- One row per rebindable action, showing its current chord. The Topbar's folder actions (roadmap board, PR Stack, open in file manager, open in VS Code, pull requests on GitHub, Browse files, open a terminal) are listed too, along with the usage overview; they ship with no chord and read **Set a shortcut…** until you give them one. The two [Quick notes](notes.md) actions ship with chords: **New note for today** with `Cmd/Ctrl+Shift+N` and **All notes…** with `Cmd/Ctrl+Alt+N`. Settings itself opens with `Cmd/Ctrl+,`, which you can rebind here too. **Click the chord, then press the keys you want.** `Esc` cancels the recording (Settings stays open), `Backspace` unbinds the action.
+- One row per rebindable action, showing its current chord. The folder actions (roadmap board, PR Stack, open in file manager, open in VS Code, pull requests on GitHub, Browse files, open a terminal) are listed too, along with the usage overview; they ship with no chord and read **Set a shortcut…** until you give them one. The two [Quick notes](notes.md) actions ship with chords: **New note for today** with `Cmd/Ctrl+Shift+N` and **All notes…** with `Cmd/Ctrl+Alt+N`. Settings itself opens with `Cmd/Ctrl+,`, which you can rebind here too. **Click the chord, then press the keys you want.** `Esc` cancels the recording (Settings stays open), `Backspace` unbinds the action.
 - **Find a shortcut fast.** The search box at the top takes either words or a key combo. Words match an action's name (in your app language), its chord or its id: `session`, `palette`, `sidebar`. A combo — anything with a `+` or a modifier, an F-key, `Esc`, or a Mac symbol like `⌘K` — lists exactly the actions on that chord, so `Ctrl+K` answers "what is on Ctrl+K?" (on Linux and Windows `Ctrl` and `Cmd` count as the same key). A single key name such as `delete` or `left` does both: it lists actions on that key _and_ actions whose name contains the word.
 - Rows are grouped under **Sessions, Sidebar, Folders, Views, Panes, Takeovers** and **App**; a group with nothing to show is hidden.
 - The **Unbound**, **Conflicts** and **Customized** chips under the search narrow the list to actions with no chord, actions sharing a chord with another one, or actions you changed. Each chip shows how many such actions exist in total; turn on several and they combine with each other and with the search. When nothing matches you'll see **No shortcut matches.**

@@ -685,7 +685,7 @@
     },
     "close": {
       "title": "Fechar esta missão?",
-      "body": "{title} sai da Topbar e não pode ser reaberta. O arquivo da missão continua no disco como registro.",
+      "body": "{title} sai da aba da sessão e não pode ser reaberta. O arquivo da missão continua no disco como registro.",
       "how": "Como fechar",
       "confirm": "Fechar missão",
       "doneWhen": "Fechar como entregue confirma este Pronto quando: “{text}”",
@@ -5050,7 +5050,7 @@
     },
     "end": {
       "title": "Encerrar esta missão?",
-      "body": "{title} sai da Topbar e da sidebar e não pode ser reaberta. O arquivo da missão continua no disco como registro.",
+      "body": "{title} sai da aba da sessão e da sidebar e não pode ser reaberta. O arquivo da missão continua no disco como registro.",
       "choice": "Como encerrar",
       "asDelivered": "Fechar como entregue",
       "asDeliveredHint": "O trabalho está feito.",

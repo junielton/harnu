@@ -8,7 +8,7 @@ Harnu's main process once ran out of memory with zero warning: nothing in the pr
 
 ## Opening it
 
-The System Monitor takes over the main pane, the same way the Roadmap board and the Usage Dashboard do — sidebar and topbar stay put, the transcript area swaps for the monitor.
+The System Monitor takes over the main pane, the same way the Roadmap board and the Usage Dashboard do — the sidebar and the footer stay put, the transcript area swaps for the monitor.
 
 Click the **memory** icon in the footer (third from the left on the right side, after the Claude status dot) to jump straight in. It is always there; hover it for the heap percentage. It's your early-warning signal even when the monitor itself isn't open (see below). Clicking it a second time closes the monitor again; so do Esc and clicking any session in the sidebar.
 

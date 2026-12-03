@@ -685,7 +685,7 @@
     },
     "close": {
       "title": "Close this mission?",
-      "body": "{title} leaves the Topbar and cannot be reopened. The mission file stays on disk as the record.",
+      "body": "{title} leaves the session’s tab and cannot be reopened. The mission file stays on disk as the record.",
       "how": "How to close it",
       "confirm": "Close mission",
       "doneWhen": "Closing as delivered confirms this Done when: “{text}”",
@@ -5050,7 +5050,7 @@
     },
     "end": {
       "title": "End this mission?",
-      "body": "{title} leaves the Topbar and the sidebar and can’t be reopened. The mission file stays on disk as the record.",
+      "body": "{title} leaves the session’s tab and the sidebar and can’t be reopened. The mission file stays on disk as the record.",
       "choice": "How to end it",
       "asDelivered": "Close as delivered",
       "asDeliveredHint": "The work is done.",
