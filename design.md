@@ -4858,7 +4858,9 @@ bottom-right corner) registers the same way and is hidden while an overlay inter
 keyboard: while a page is frozen no webContents has the focus, so keys typed then are **dropped**, never
 delivered to the app. At the thaw main gives the page the keyboard back when it held it at the freeze and
 nothing (the app, another page) took it since, or when the operator clicked its still picture (the click
-closes the Fleet panel that covered it, then the next key belongs to the page).
+closes the Fleet panel that covered it, then the next key belongs to the page). That ask lasts until the
+thaw, however late another layer (a toast) makes it, and meanwhile the app drops every key, so none
+reaches a terminal or a dialog; a click anywhere else withdraws it.
 
 **Open from the Topbar.** The Topbar's **Browser** button (`globe`, next to the Terminal button) opens an operator
 pane at `about:blank` and focuses the address field. An operator pane uses the operator partition and an agent pane the
