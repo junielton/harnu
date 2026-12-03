@@ -103,6 +103,24 @@ describe('the keyboard back from a page that went', () => {
     await vi.waitFor(() => expect(api.browserFocusPage).toHaveBeenCalledWith('bp-2'))
   })
 
+  it('the folder on screen now, not the one the page was in: a folder change hid the page', async () => {
+    seed([['browser', 'bp-1']])
+    let l = createLayout()
+    l = openTab(l, { id: 'bp-9', kind: 'browser', target: 'bp-9' })
+    useTabsStore().layouts['/work/api-gateway'] = l
+    useSessionsStore().selectedFolderPath = '/work/api-gateway'
+    await keyboardBackFromPage()
+    await vi.waitFor(() => expect(api.browserFocusPage).toHaveBeenCalledWith('bp-9'))
+    expect(api.browserFocusPage).not.toHaveBeenCalledWith('bp-1')
+  })
+
+  it('a folder with nothing left shown: the keyboard stays on the window, no page is asked', async () => {
+    useTabsStore().layouts[FOLDER] = createLayout()
+    useSessionsStore().selectedFolderPath = FOLDER
+    await keyboardBackFromPage()
+    expect(api.browserFocusPage).not.toHaveBeenCalled()
+  })
+
   it('does nothing with no folder on screen', async () => {
     seed([['browser', 'bp-1']])
     await keyboardBackFromPage()

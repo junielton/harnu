@@ -646,6 +646,50 @@ test.describe('tabs move by mouse (tabs shell S-11)', () => {
     xdo('type', '--delay', '30', 'after-page-key')
     xdo('key', 'Return')
     await expect.poll(() => typedLog(SHOP[0]!)).toContain('after-page-key')
+
+    // Closed by its x, by a middle click and from its menu: the keys typed next arrive the same.
+    const closers: Array<[string, (tabId: string) => Promise<void>]> = [
+      [
+        'after-x',
+        async (tabId) => {
+          const x = await centre(
+            page.locator(`[data-tab][data-tab-id="${tabId}"] [data-tab-close]`)
+          )
+          const [sx, sy] = await screenPoint(x.x, x.y)
+          xdo('mousemove', String(sx), String(sy))
+          xdo('click', '1')
+        }
+      ],
+      [
+        'after-middle',
+        async (tabId) => {
+          const at = await centre(page.locator(`[data-tab][data-tab-id="${tabId}"]`))
+          const [sx, sy] = await screenPoint(at.x, at.y)
+          xdo('mousemove', String(sx), String(sy))
+          xdo('click', '2')
+        }
+      ],
+      [
+        'after-menu',
+        async (tabId) => {
+          const at = await centre(page.locator(`[data-tab][data-tab-id="${tabId}"]`))
+          const [sx, sy] = await screenPoint(at.x, at.y)
+          xdo('mousemove', String(sx), String(sy))
+          xdo('click', '3')
+          await page.locator('[role="menu"] [data-menu-id="tab-close"]').click()
+        }
+      ]
+    ]
+    for (const [word, closeIt] of closers) {
+      const paneId = await openBrowser('web-shop', '/keys')
+      await inPage()
+      await closeIt(paneId)
+      await expect(page.locator(`[data-tab][data-tab-id="${paneId}"]`)).toHaveCount(0)
+      await page.waitForTimeout(300)
+      xdo('type', '--delay', '30', word)
+      xdo('key', 'Return')
+      await expect.poll(() => typedLog(SHOP[0]!)).toContain(word)
+    }
   })
   // S-11 delta 1 item 7, with a real click and real keys: a strip menu opened while a page has the keyboard gives it
   // back to that page when Esc or the menu's own button closes it. Chromium moves the keyboard to the app before the
