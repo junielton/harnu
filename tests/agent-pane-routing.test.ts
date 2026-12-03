@@ -423,8 +423,16 @@ describe('agent-pane-routing — tabs shell S-7', () => {
     return Object.values(tabs.layoutOf(folder).groups).find((g) => g.tabOrder.includes(id))!.id
   }
 
-  it('agent tabs never cover or take the focus', async () => {
+  /** The pane-tab fakes, plus main's answer for an agent terminal: it is running. */
+  function withAgentPanes(): ReturnType<typeof useTabsStore> {
     const tabs = withPaneTabs()
+    const api = (window as unknown as { api: Record<string, unknown> }).api
+    api.terminalStatus = async () => ({ known: true, state: 'running' })
+    return tabs
+  }
+
+  it('agent tabs never cover or take the focus', async () => {
+    const tabs = withAgentPanes()
     onScreen()
     const helpers = useHelpersStore()
     const actions = buildDispatchActions()

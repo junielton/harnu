@@ -2,14 +2,14 @@
  * The side panes and the tab layouts, kept in step (tabs shell S-6, spec "Tabs" and "Saved layout", ADR 0027).
  *
  * - The helpers store keeps the panes; every pane is a tab of its folder's layout with the pane's id. A pane opened
- *   by the operator gets the focus in the active group (a Review companion beside it); one opened by an agent lands
- *   in the active group without the focus, marked (`openedBy: 'agent'`), until S-7 places it.
+ *   by the operator gets the focus in the active group (a Review companion beside it). One opened by an agent is
+ *   placed by `agent-tabs.ts` (S-7): never the focus, never the active group, never over what a group shows; marked.
  * - A folder's panes come from its layout: the first load imports the old `helpers.json` panes once (only when that
  *   file was read), drops what never comes back after a restart, and rebuilds the panes from the tabs.
  * - Closing a pane tab is closing the pane: its own close runs (a dirty file asks first), then the tab goes.
  * - A session tab follows its session from a synthetic id to the real one.
  */
-import { ref, shallowReactive } from 'vue'
+import { nextTick, ref, shallowReactive } from 'vue'
 import { i18n } from '../i18n'
 import { useHelpersStore, type AnyHelperPane, type PaneListener } from '../stores/helpers'
 import { useSessionsStore } from '../stores/sessions'
@@ -18,8 +18,9 @@ import { useUiStore } from '../stores/ui'
 import { useBrowserStore } from '../stores/browser'
 import { closeRegion, hasFocusRegionClose } from '../composables/useTerminalFocus'
 import { isDraftDirty } from './unsaved-drafts'
-import { closeTab, focusTab, openTab, type TabLayout } from './tab-layout'
+import { closeTab, focusTab, openTab, type TabInput, type TabLayout } from './tab-layout'
 import { hostIdFor } from './tab-groups'
+import { placeAgentTab } from './agent-tabs'
 import {
   dropTransientTabs,
   isPaneTab,
@@ -113,6 +114,39 @@ function whenReady(folder: string, op: () => void): void {
   })
 }
 
+/* ---- Placing an agent's tab -------------------------------------------------------------------------------- */
+
+/**
+ * Run `change` and give the keyboard back to the element that had it, when the change took it away (tabs shell S-7):
+ * an agent's tab that splits the only group re-renders the group the operator types in, which moves its terminal or
+ * pane in the DOM. Vue patches in microtasks and a key arrives in a task of its own, so no key falls between the two.
+ */
+function keepFocus(change: () => void): void {
+  const doc = typeof document === 'undefined' ? null : document
+  const had = doc?.activeElement as HTMLElement | null | undefined
+  change()
+  if (!doc || !had || had === doc.body) return
+  const giveBack = (): void => {
+    const now = doc.activeElement
+    if (now !== had && (now === null || now === doc.body) && had.isConnected) {
+      had.focus({ preventScroll: true })
+    }
+  }
+  void nextTick(giveBack)
+    .then(() => nextTick(giveBack))
+    .then(() => {
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(giveBack)
+    })
+}
+
+/** Put an agent's tab where `agent-tabs.ts` says, in `folder`'s layout (loaded). */
+function placeForAgent(folder: string, input: TabInput): void {
+  const tabs = useTabsStore()
+  keepFocus(() => {
+    tabs.update(folder, (l) => placeAgentTab(l, input, tabs.recentGroupsOf(folder)))
+  })
+}
+
 /* ---- The listener ------------------------------------------------------------------------------------------- */
 
 function setPayload(layout: TabLayout, pane: AnyHelperPane): TabLayout {
@@ -158,14 +192,12 @@ const listener: PaneListener = {
         if (how.focus) tabs.update(folder, (l) => focusTab(l, pane.id))
         return
       }
-      tabs.update(folder, (l) =>
-        how.beside ? openBeside(l, input) : openTab(l, input, { focus: how.focus })
-      )
-      const now = tabs.layoutOf(folder)
-      if (!how.focus && now.tabs[pane.id]) {
-        const shown = Object.values(now.groups).some((g) => g.activeTabId === pane.id)
-        if (!shown) markUnseen(pane.id, true)
+      if (!how.focus) {
+        placeForAgent(folder, input)
+        if (tabs.layoutOf(folder).tabs[pane.id]) markUnseen(pane.id, true)
+        return
       }
+      tabs.update(folder, (l) => (how.beside ? openBeside(l, input) : openTab(l, input)))
     })
   },
   removed(folder, paneId) {
@@ -184,7 +216,11 @@ const listener: PaneListener = {
       const tabs = useTabsStore()
       const input = { kind: 'session' as const, target: sessionId, openedBy: 'operator' as const }
       if (!how.focus) {
-        tabs.update(folder, (l) => openTab(l, { ...input, openedBy: 'agent' }, { focus: false }))
+        placeForAgent(folder, { ...input, openedBy: 'agent' })
+        const tab = Object.values(tabs.layoutOf(folder).tabs).find(
+          (t) => t.kind === 'session' && t.target === sessionId
+        )
+        if (tab) markUnseen(tab.id, true)
         return
       }
       tabs.update(folder, (l) => (how.beside ? openBeside(l, input) : openTab(l, input)))
