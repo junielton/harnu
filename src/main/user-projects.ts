@@ -3,6 +3,8 @@ import { promises as fs, existsSync } from 'node:fs'
 import * as path from 'node:path'
 import * as os from 'node:os'
 import { removeHelpersForWorktree } from './helpers-store'
+import { removeTabLayouts } from './tab-layouts-store'
+import { SHELVED_FILE, isShelvedFolder, readShelvedForUpdate } from './gc/shelve-store'
 import type { MemoryLocationConfig } from './mcp/memory-core'
 import { canonicalWorktreeParentRepo } from './worktree-core'
 import { WIP_LIMIT, clampWipLimit } from './roadmap-core'
@@ -1554,7 +1556,10 @@ export async function unhideUserProject(targetPath: string): Promise<UserProject
  * Remove a project by `path`. Idempotent — no-op (and no write) if the
  * normalized path is not present. Returns the new (or unchanged) file.
  */
-export async function removeUserProject(targetPath: string): Promise<UserProjectsFile> {
+export async function removeUserProject(
+  targetPath: string,
+  opts: { keepTabLayouts?: boolean } = {}
+): Promise<UserProjectsFile> {
   const { next, removedProject } = await withFileLock(userProjectsPath(), async () => {
     const file = await readUserProjects()
     const normalizedPath = await normalizePath(targetPath)
@@ -1608,8 +1613,32 @@ export async function removeUserProject(targetPath: string): Promise<UserProject
       console.warn(`[user-projects] cascade helpers cleanup failed for ${p}:`, err)
     }
   }
+  // Tabs shell S-1: the tab layouts of the folder and its worktrees go too (ADR 0027).
+  if (!opts.keepTabLayouts) dropTabLayouts(pathsToScrub)
 
   return next
+}
+
+/** Best-effort: a failure is logged and never rolls a removal back. */
+function dropTabLayouts(paths: readonly string[]): void {
+  try {
+    removeTabLayouts(paths)
+  } catch (err) {
+    console.warn('[user-projects] cascade tab layouts cleanup failed:', err)
+  }
+}
+
+/**
+ * Whether a missing folder is a shelved worktree (or inside one): gone on purpose and restored on demand, so its
+ * tab layout stays. A shelved list that cannot be read answers yes, so a damaged file never costs a layout.
+ */
+async function isShelvedOnPurpose(folder: string): Promise<boolean> {
+  try {
+    const file = await readShelvedForUpdate(path.join(app.getPath('userData'), SHELVED_FILE))
+    return isShelvedFolder(file, folder)
+  } catch {
+    return true
+  }
 }
 
 /** Success shape returned by {@link removeGhostFolder}. */
@@ -1674,8 +1703,11 @@ async function reconcileGhost(
     return { ok: false, error: 'FOLDER_UNKNOWN' }
   }
 
-  if (wasPinned) await removeUserProject(normalizedPath)
+  // Tabs shell S-1: a gone folder's tab layout goes with it, unless it is a shelved worktree.
+  const keepTabLayouts = await isShelvedOnPurpose(normalizedPath)
+  if (wasPinned) await removeUserProject(normalizedPath, { keepTabLayouts })
   if (wasHidden) await unhideUserProject(normalizedPath)
+  if (!keepTabLayouts) dropTabLayouts([normalizedPath])
 
   announceFolderRemoved(normalizedPath)
 
