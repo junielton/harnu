@@ -157,9 +157,9 @@ function isFocused(wc: WebContents): boolean {
 
 /** Give the renderer this long to paint the frozen image before the view is hidden anyway. */
 const FREEZE_PAINT_TIMEOUT_MS = 150
-/** Tabs shell S-11: how long a page waits for its new place after a tab drop before it comes back live anyway. */
 /** How long after an agent input run a mouse-down in its page is still taken for the agent's (CDP events trail). */
 const AGENT_CLICK_TAIL_MS = 250
+/** Tabs shell S-11: how long a page waits for its new place after a tab drop before it comes back live anyway. */
 const SETTLE_TIMEOUT_MS = 200
 
 export interface ViewHostDeps {
