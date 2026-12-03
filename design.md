@@ -4315,7 +4315,9 @@ and unsaved edits come along.
   A session's tab adds its session's entries after a separator, less **Open in new tab** (it is in a tab already)
   and **Roadmap board** (the strip's dots menu has it); **Remote control** and **Promote to orchestrator** show their
   long explanation as the row's tooltip (`title`) instead of a wrapped block under the label. The session's menu in
-  the sidebar keeps all three as they were. Split from the menu moves the tab right-clicked into the new group.
+  the sidebar keeps all three as they were. Split from the menu moves the tab right-clicked into the new group. A tab
+  whose session no longer exists shows only the tab's entries. A context menu never starts or ends with a separator,
+  nor shows two in a row: an entry left out takes its divider with it.
 - **Tab keys** (`composables/useTabShortcuts.ts`, `lib/tab-keys.ts`, shielded so a terminal and a page hand them on):
   **Next tab** `Ctrl+PageDown`, **Previous tab** `Ctrl+PageUp` (wrap within the active group, and the tab reached
   takes the keyboard, also when the key came from a page: the app takes it back from the page first, and a page

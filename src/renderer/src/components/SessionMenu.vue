@@ -320,19 +320,34 @@ const tabEntries = computed<MenuEntry[]>(() => {
   return list
 })
 
+/** No separator at either end of a menu, and never two in a row: an entry left out takes its divider with it. */
+function tidySeparators(list: MenuEntry[]): MenuEntry[] {
+  const out: MenuEntry[] = []
+  for (const e of list) {
+    if (e.kind === 'separator' && (out.length === 0 || out.at(-1)!.kind === 'separator')) continue
+    out.push(e)
+  }
+  while (out.at(-1)?.kind === 'separator') out.pop()
+  return out
+}
+
 const entries = computed<MenuEntry[]>(() => {
   const own = tabEntries.value
   const id = menuState.value.sessionId
-  if (!id) return own
+  if (!id) return tidySeparators(own)
   const session = sessionEntries.value
-  return own.length && session.length
-    ? [...own, { id: 'sep-tab', kind: 'separator' }, ...session]
-    : [...own, ...session]
+  return tidySeparators(
+    own.length && session.length
+      ? [...own, { id: 'sep-tab', kind: 'separator' }, ...session]
+      : [...own, ...session]
+  )
 })
 
 const sessionEntries = computed<MenuEntry[]>(() => {
   const id = menuState.value.sessionId
   if (!id) return []
+  // A tab whose session no longer exists ("Session not found") has nothing to act on but the tab itself.
+  if (menuState.value.tab != null && !sessions.findSessionById(id)) return []
   const isSynthetic = sessions.allSessions.find((s) => s.sessionId === id)?.synthetic === true
   const item = (
     itemId: string,

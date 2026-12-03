@@ -193,6 +193,31 @@ describe('the tab menu of a session', () => {
     expect(row('remote-control')!.hasAttribute('title')).toBe(false)
   })
 
+  /** The rows of the open menu in order, a separator as `|`. */
+  const rows = (): string[] =>
+    [...document.querySelectorAll<HTMLElement>('[role="menu"] > *')].map((el) =>
+      el.getAttribute('aria-hidden') === 'true' ? '|' : (el.dataset.menuId ?? '?')
+    )
+  const separatorsWellPlaced = (r: string[]): boolean =>
+    r[0] !== '|' && r.at(-1) !== '|' && !r.some((v, i) => v === '|' && r[i + 1] === '|')
+
+  it('a tab whose session is gone offers only the tab entries, with no stray separator', async () => {
+    await openOn('f-1', 'gone-session')
+    const r = rows()
+    for (const id of ['rename', 'remote-control', 'orchestrator', 'archive', 'delete']) {
+      expect(r).not.toContain(id)
+    }
+    expect(r).toContain('tab-close')
+    expect(separatorsWellPlaced(r), r.join(' ')).toBe(true)
+  })
+
+  it('a session tab never shows two separators in a row or one at an end', async () => {
+    seedSession()
+    await openOn('f-1', 's1')
+    const r = rows()
+    expect(separatorsWellPlaced(r), r.join(' ')).toBe(true)
+  })
+
   it('fits a short window: capped to it, scrolling inside, its first row on screen', async () => {
     seedSession()
     const h = window.innerHeight
