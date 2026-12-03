@@ -348,9 +348,9 @@ describe('MissionDropdown shell', () => {
     expect(ui.popovers.missionProgress).toBe(true)
   })
 
-  it('Esc puts focus on the pill even when the chord opened it from somewhere else', async () => {
+  it('Esc gives the keyboard back where the chord opened it from (a file, a page): the pill would move the group', async () => {
     const ui = useUiStore()
-    const pill = addPill()
+    addPill()
     const elsewhere = document.createElement('button')
     document.body.appendChild(elsewhere)
     extra.push(elsewhere)
@@ -358,6 +358,20 @@ describe('MissionDropdown shell', () => {
     elsewhere.focus()
     await open(ui)
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await nextTick()
+    await nextTick()
+    expect(dialog()).toBeNull()
+    expect(document.activeElement).toBe(elsewhere)
+  })
+
+  it('Esc puts focus on the pill when nothing had the keyboard before', async () => {
+    const ui = useUiStore()
+    const pill = addPill()
+    mountDropdown()
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    await open(ui)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await nextTick()
     await nextTick()
     expect(dialog()).toBeNull()
     expect(document.activeElement).toBe(pill)
