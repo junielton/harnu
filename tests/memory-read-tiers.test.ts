@@ -149,6 +149,22 @@ describe('memory_read tiers (U2 S-1)', () => {
     expect(Object.keys(m.more).sort()).toEqual(['cards', 'page', 'sessions'])
   })
 
+  it('default read stays under the byte cap when hot is full of characters JSON escapes', async () => {
+    // Backslashes and quotes take two bytes each once serialized: a hot cut by its raw size
+    // alone would double past the cap with every card row already dropped.
+    const line = '\\"'.repeat(50)
+    const hot = ['# Where we left off', '', ...Array.from({ length: 200 }, () => line)].join('\n')
+    const folder = await makeFolder('escapes', LARGE, hot)
+    const { text, json } = await read(folder)
+    const m = json.memory!
+    const bytes = Buffer.byteLength(text, 'utf8')
+    expect(bytes).toBeLessThanOrEqual(MEMORY_READ_MAX_BYTES)
+    expect(m.bytes).toBe(bytes)
+    expect(m.truncated).toBe(true)
+    expect(m.hot.length).toBeGreaterThan(0)
+    expect(hot.startsWith(m.hot)).toBe(true)
+  })
+
   it('cards view paginates every card once', async () => {
     const walk = async (
       extra: Record<string, unknown>
