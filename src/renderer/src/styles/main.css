@@ -1470,6 +1470,17 @@ textarea,
   font-variant-numeric: tabular-nums;
   color: var(--color-warning);
 }
+/* The 11px figures share the 12px ask's baseline; a shorter line box keeps them from growing the
+   line at any dpr. An empty count keeps its width, not its height (it would hang below the baseline). */
+.ym-ask1 .ym-cnt,
+.ym-row .ym-lane {
+  line-height: 14px;
+  height: 14px;
+}
+.ym-ask1 .ym-cnt:empty {
+  height: 0;
+  line-height: 0;
+}
 /* Row states are the sidebar's own (design.md "Row states"): a left bar and lit text, no fill, no box. */
 .ym-l1::before,
 .ym-row::before {
