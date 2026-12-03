@@ -199,7 +199,6 @@ describe('PR Stack canvas — the review button is actually wired', () => {
   })
 
   it('opens the review on the PR’s own head when no worktree holds it', async () => {
-    const ui = useUiStore()
     const store = usePrStackStore()
     ;(window as unknown as { api: Record<string, unknown> }).api = {
       prStackLoad: async () => ({ ...canvasSnapshot(), worktrees: [] }),
@@ -227,7 +226,6 @@ describe('PR Stack canvas — the review button is actually wired', () => {
   })
 
   it('opens the review tab on the PR’s own worktree, beside the PR stack it came from', async () => {
-    const ui = useUiStore()
     const store = usePrStackStore()
 
     const wrapper = mount(PrStackCanvas, {

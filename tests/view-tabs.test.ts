@@ -84,7 +84,14 @@ async function viewStub(kind: string) {
   return {
     default: defineComponent({
       name: `Stub-${kind}`,
-      props: ['folderPath', 'repoLabel', 'cardSlug', 'prNumber', 'concealed', 'hostFolder'],
+      props: {
+        folderPath: String,
+        repoLabel: String,
+        cardSlug: String,
+        prNumber: Number,
+        concealed: Boolean,
+        hostFolder: String
+      },
       setup(props) {
         const made = ((globalThis as Record<string, unknown>).__viewsMade ??= {}) as Record<
           string,

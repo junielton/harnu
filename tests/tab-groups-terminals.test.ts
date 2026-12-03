@@ -97,7 +97,14 @@ async function viewStub(kind: string) {
   return {
     default: defineComponent({
       name: `Stub-${kind}`,
-      props: ['folderPath', 'repoLabel', 'cardSlug', 'prNumber', 'concealed', 'hostFolder'],
+      props: {
+        folderPath: String,
+        repoLabel: String,
+        cardSlug: String,
+        prNumber: Number,
+        concealed: Boolean,
+        hostFolder: String
+      },
       setup(props) {
         return () =>
           h('div', {
