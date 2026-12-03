@@ -4143,8 +4143,12 @@ its place on the right, beside the groups, until S-6 turns side panes into tabs.
 - **Tab:** `align-self: stretch`, a 1px `--border` right edge, padding `0 5px 0 10px`, `gap: 6px`. Inside, left
   to right: a 12px glyph slot (a 6px state dot in the Session status colours, a check for done, the
   `terminal` icon for a shell), the title (`truncate`) and the close button. Inactive: `--text-3`, hover
-  `--text`, no fill. Active: `--bg` fill, `--text` ink, and a **2px `--accent` bar** along its top edge
-  (`::before`). The active tab and titles under 10 characters keep their natural width; the others shrink.
+  `--text`, no fill. Active: `--bg` fill, `--text` ink. The **2px `--accent` bar** along its top edge
+  (`::before`) marks the **active group**: only the active group's active tab carries it. The active tab of
+  any other group keeps its `--bg` fill and its `--text` ink but has no bar (the approved `shell` screen draws
+  both groups the same; with two groups that leaves no way to tell where the keys go). The bar is drawn out of
+  the flow, so moving the focus between groups moves no pixel. The active tab and titles under 10 characters
+  keep their natural width; the others shrink.
   **Width:** at least **96px**, at most **240px**: the minimum the spec's "Tabs shrink to a minimum width" asks
   for, which the mockup leaves free.
 - **Close button:** a 16px square, `--radius-xs`, an 11px `x`, `--text-3`; hover `--border-2` fill and `--text`.

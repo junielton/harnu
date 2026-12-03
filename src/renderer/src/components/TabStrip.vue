@@ -132,7 +132,8 @@ const splitTitle = computed(() => t('tabs.split'))
         :key="tab.id"
         class="group/tab relative flex min-w-[96px] max-w-[240px] cursor-pointer items-center gap-1.5 self-stretch border-r border-border pl-2.5 pr-[5px]"
         :class="[
-          tab.on ? 'tab-on shrink-0 bg-bg text-text' : 'text-text-3 hover:text-text',
+          tab.on ? 'shrink-0 bg-bg text-text' : 'text-text-3 hover:text-text',
+          tab.on && active ? 'tab-bar' : '',
           isShort(tab.title) ? 'shrink-0' : ''
         ]"
         role="tab"
@@ -204,8 +205,9 @@ const splitTitle = computed(() => t('tabs.split'))
 .tab-list::-webkit-scrollbar {
   display: none;
 }
-/* The active tab's accent bar along its top edge (mockup `.tab.on::before`). */
-.tab-on::before {
+/* The accent bar along the top edge of the active group's active tab (mockup `.tab.on::before`). The active tab of
+ * another group keeps its fill and has no bar. Drawn out of the flow, so turning it on or off moves no pixel. */
+.tab-bar::before {
   content: '';
   position: absolute;
   inset: 0 0 auto;
