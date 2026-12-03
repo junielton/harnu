@@ -190,6 +190,26 @@ async function clickUntilTerminalHasKeyboard(xterm: ReturnType<Page['locator']>)
   }).toPass({ timeout: 15_000 })
 }
 
+/** Whether the browser page at a url ending in `suffix` holds the keyboard. */
+function pageHasKeyboard(suffix: string): Promise<boolean> {
+  return app.evaluate(({ webContents }, suffix) => {
+    const wc = webContents.getAllWebContents().find((w) => w.getURL().endsWith(suffix))
+    return !!wc && wc.isFocused()
+  }, suffix)
+}
+
+/** A real click in the page, again until it holds the keyboard: as for a terminal, keys typed before then are lost. */
+async function clickUntilPageHasKeyboard(
+  host: ReturnType<Page['locator']>,
+  suffix: string
+): Promise<void> {
+  await expect(async () => {
+    if (await pageHasKeyboard(suffix)) return
+    await realClick(host)
+    expect(await pageHasKeyboard(suffix)).toBe(true)
+  }).toPass({ timeout: 15_000 })
+}
+
 /**
  * Real OS keys, typed with no pause between them, for as long as `work` runs; returns what was typed. Letters only, so
  * a target that wraps lines can be read back with its whitespace removed.
@@ -514,7 +534,7 @@ test.describe('agent tabs never take the keyboard (tabs shell S-7)', () => {
           return wc ? wc.executeJavaScript('window.__keys') : '<none>'
         })
       await expect.poll(keys, { timeout: 20_000 }).toBe('')
-      await realClick(page.getByTestId('browser-host').last())
+      await clickUntilPageHasKeyboard(page.getByTestId('browser-host').last(), '/op')
       const typed = await typeWhile(() => agentDrivesBrowsers(dir()))
       await expect.poll(keys, { timeout: 10_000 }).toBe(typed)
     })
