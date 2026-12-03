@@ -4166,7 +4166,8 @@ its place on the right, beside the groups, until S-6 turns side panes into tabs.
   mockup puts that margin on the active tab, where a scrolling list would clip it).
 - **Maximize:** a double click on the empty part of a strip, or `pane.toggleMaximize`, draws the group over the
   whole layout (`absolute inset-0`, above the others); the groups under it stay mounted at their size, covered.
-  The same again brings them back. In memory only.
+  The same again brings them back, and so does another group becoming the active one (a session picked in the
+  sidebar or the palette whose tab lives there), so the keyboard never goes to a covered group. In memory only.
 - **Group divider** (`TabLayout.vue`, `data-split-divider`): a 1px `--border` line between two groups,
   `--accent-line` on hover (`--dur` / `--ease`, colour only), `role="separator"` with `aria-orientation`
   `vertical` for a side-by-side split and `horizontal` for a split below. The hit area is **6px** across the

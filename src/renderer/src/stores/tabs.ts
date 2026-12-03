@@ -20,6 +20,12 @@ export const useTabsStore = defineStore('tabs', () => {
   const layouts = ref<Record<string, TabLayout>>({})
   const pending = new Map<string, Promise<TabLayout>>()
 
+  /**
+   * The group of each folder that fills the main area (spec "Maximize"), in memory only: a restart shows every group
+   * again. A group that is gone, or no longer the active one, is never maximized.
+   */
+  const maximized = ref<Record<string, string>>({})
+
   /** A folder's layout as last known; an empty one when the folder has none yet (not stored until it changes). */
   function layoutOf(folder: string): TabLayout {
     return layouts.value[folder] ?? createLayout()
@@ -63,6 +69,11 @@ export const useTabsStore = defineStore('tabs', () => {
     if (next === current) return current
     const plain = JSON.parse(JSON.stringify(next)) as TabLayout
     layouts.value[folder] = plain
+    // Another group became the active one (a session picked in the sidebar, a tab focused): the maximized group gives
+    // the area back, so the keyboard never goes to a group hidden under it.
+    if (maximized.value[folder] && maximized.value[folder] !== plain.activeGroupId) {
+      delete maximized.value[folder]
+    }
     window.api.tabLayoutsSet(folder, JSON.parse(JSON.stringify(plain)))
     return layouts.value[folder]!
   }
@@ -90,12 +101,6 @@ export const useTabsStore = defineStore('tabs', () => {
     const before = layoutOf(folder)
     return update(folder, (l) => importPanes(l, state)) !== before
   }
-
-  /**
-   * The group of each folder that fills the main area (spec "Maximize"), in memory only: a restart shows every group
-   * again. A group that is gone is never maximized.
-   */
-  const maximized = ref<Record<string, string>>({})
 
   /** The maximized group of `folder`, or null. */
   function maximizedGroupOf(folder: string): string | null {
