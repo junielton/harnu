@@ -1,10 +1,11 @@
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { launchApp } from './fixtures/launch-app'
+import { TEST_SHELL_ENV, quitApp, removeHome } from './fixtures/app-lifecycle'
 
 /**
  * Tabs shell S-6 (spec "Tabs", "Saved layout"; AC-25, AC-26). Every side pane is a tab: a browser is one tab of the
@@ -105,7 +106,7 @@ function seed(): void {
 async function launch(): Promise<void> {
   app = await launchApp({
     userData: home,
-    env: { PATH: `${bin}:${process.env.PATH ?? ''}`, SHELL: '/bin/sh' }
+    env: { PATH: `${bin}:${process.env.PATH ?? ''}`, ...TEST_SHELL_ENV }
   })
   page = await app.firstWindow()
   await app.evaluate(({ BrowserWindow }) => {
@@ -119,10 +120,7 @@ async function launch(): Promise<void> {
 }
 
 async function quit(): Promise<void> {
-  if (!app) return
-  const proc = app.process()
-  await Promise.race([app.close(), new Promise((resolve) => setTimeout(resolve, 10_000))])
-  if (proc.exitCode === null) proc.kill('SIGKILL')
+  await quitApp(app)
 }
 
 function call(store: string, action: string, ...args: unknown[]): Promise<unknown> {
@@ -180,7 +178,7 @@ test.describe('side panes as tabs (tabs shell S-6)', () => {
   test.afterAll(async () => {
     await quit()
     server?.close()
-    if (home) rmSync(home, { recursive: true, force: true })
+    removeHome(home)
   })
 
   test('old side panes are tabs after the update', async () => {

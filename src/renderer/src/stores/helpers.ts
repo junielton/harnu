@@ -18,6 +18,8 @@ import type { PersistedPayloadFields } from '../lib/browser-persist'
 import type { BrowserTabPayloadFields } from '../../../shared/browser-tabs'
 import type { AgentTerminalSplit } from './command-router'
 import { forgetDraft, isDraftDirty } from '../lib/unsaved-drafts'
+import { folderViewOnScreen } from '../lib/folder-view-hold'
+import { useTabsStore } from './tabs'
 import { UNKNOWN_CORRECTIVE, type ReviewCorrective } from '../../../main/review-corrective'
 
 /** An exit sooner than this after spawn means the helper never really started (stale session). */
@@ -54,8 +56,15 @@ export interface AddHelperOpts {
  */
 /** What the tab layout hears from the pane store (tabs shell S-6, installed by `lib/pane-tab-sync.ts`). */
 export interface PaneListener {
-  /** A pane was added, or a dedup hit asked for one already there. */
-  opened(folder: string, pane: AnyHelperPane, how: { focus: boolean; beside: boolean }): void
+  /**
+   * A pane was added, or a dedup hit asked for one already there. `mark`: an agent asked for it now (a verb, not a
+   * reload re-announcing a terminal), so its tab gets the "new" mark until it is seen (tabs shell S-7).
+   */
+  opened(
+    folder: string,
+    pane: AnyHelperPane,
+    how: { focus: boolean; beside: boolean; mark?: boolean }
+  ): void
   /** A pane is gone (closed, recycled, its process ended). */
   removed(folder: string, paneId: string): void
   /** A pane's saved state changed (a browser's address or pages, a walk's run). */
@@ -363,7 +372,8 @@ export const useHelpersStore = defineStore('helpers', () => {
     const agent = opts?.origin === 'agent' || (pane as { origin?: unknown }).origin === 'agent'
     paneListener?.opened(worktreePath, pane, {
       focus: !agent,
-      beside: !agent && pane.type === 'review-companion'
+      beside: !agent && pane.type === 'review-companion',
+      mark: opts?.origin === 'agent'
     })
   }
 
@@ -573,15 +583,27 @@ export const useHelpersStore = defineStore('helpers', () => {
   // which session inside it got selected. `flush: 'sync'` so both land in the
   // SAME tick as the selection — neither should visibly linger a frame after
   // the operator clicked.
+  // Tabs shell S-7: a folder whose Folder View an agent's tab left on screen is not looked at yet: its badge stays
+  // until the operator asks for the tabs (the hold ends).
+  const tabsStore = useTabsStore()
   watch(
-    currentWorktreePath,
-    (path) => {
-      if (!path) return
+    () =>
+      [
+        currentWorktreePath.value,
+        !!currentWorktreePath.value && tabsStore.isFolderViewHeld(currentWorktreePath.value)
+      ] as const,
+    ([path, held]) => {
+      if (!path || held) return
       clearUnseenAgentPanes(path)
       cancelPendingPaneAlert(path)
     },
     { flush: 'sync' }
   )
+
+  /** Whether the operator looks at `worktreePath`'s tabs: its folder is on screen and not behind its Folder View. */
+  function tabsOnScreen(worktreePath: string): boolean {
+    return worktreePath === currentWorktreePath.value && !tabsStore.isFolderViewHeld(worktreePath)
+  }
 
   /**
    * Fire the coalesced native OS notification (design §Alert): reused end to
@@ -597,7 +619,7 @@ export const useHelpersStore = defineStore('helpers', () => {
   function fireAgentPaneAlert(worktreePath: string): void {
     const count = drainPaneAlert(paneAlertQueue, worktreePath)
     if (count === 0) return
-    if (worktreePath === currentWorktreePath.value) return
+    if (tabsOnScreen(worktreePath)) return
     const folder = sessions.findFolderByPath(worktreePath)
     const target = mostRecentlyActive(folder?.sessions ?? [])
     if (!folder || !target) return
@@ -751,8 +773,10 @@ export const useHelpersStore = defineStore('helpers', () => {
     // the one the operator is currently looking at.
     // The visible folder reveals the panel (any origin, BUG-186); an off-screen
     // agent pane takes the badge + alert path instead.
+    // Read before the tab is placed: the first agent tab behind a Folder View on screen is not seen either (S-7).
+    const offScreen = worktreePath !== currentWorktreePath.value || folderViewOnScreen(worktreePath)
     emitOpened(worktreePath, pane, opts)
-    if (worktreePath !== currentWorktreePath.value && opts?.origin === 'agent') {
+    if (offScreen && opts?.origin === 'agent') {
       notifyAgentPaneAdded(worktreePath)
     }
     return pane.id

@@ -27,6 +27,44 @@ export const useTabsStore = defineStore('tabs', () => {
   const maximized = ref<Record<string, string>>({})
   /** The group expanded to the window per folder (see `toggleExpand`). */
   const expanded = ref<Record<string, string>>({})
+  /**
+   * Folders whose Folder View stays on screen although their layout has tabs (tabs shell S-7): an agent opened the
+   * first tab while the operator looked at the Folder View. In memory only; `releaseFolderView` ends it.
+   */
+  const heldFolderViews = ref<Record<string, true>>({})
+
+  function holdFolderView(folder: string): void {
+    heldFolderViews.value[folder] = true
+  }
+
+  /** The operator asked for the tabs (clicked a folder, a session or the notice, opened a tab): every hold ends. */
+  function releaseFolderView(folder?: string): void {
+    if (folder === undefined) {
+      if (Object.keys(heldFolderViews.value).length > 0) heldFolderViews.value = {}
+    } else delete heldFolderViews.value[folder]
+  }
+
+  function isFolderViewHeld(folder: string): boolean {
+    return heldFolderViews.value[folder] === true
+  }
+  /**
+   * The groups of each folder, most recently active first (tabs shell S-7: an agent's tab goes to the group used last
+   * that is not the active one). In memory: after a restart it starts again from the active group.
+   */
+  const recentGroups: Record<string, string[]> = {}
+
+  function noteActive(folder: string, groupId: string): void {
+    const list = recentGroups[folder] ?? []
+    if (list[0] === groupId) return
+    recentGroups[folder] = [groupId, ...list.filter((id) => id !== groupId)]
+  }
+
+  /** The groups of `folder` most recently active first; ids of groups gone since may remain (callers check). */
+  function recentGroupsOf(folder: string): string[] {
+    const active = layouts.value[folder]?.activeGroupId
+    if (active) noteActive(folder, active)
+    return [...(recentGroups[folder] ?? [])]
+  }
 
   /** A folder's layout as last known; an empty one when the folder has none yet (not stored until it changes). */
   function layoutOf(folder: string): TabLayout {
@@ -70,7 +108,9 @@ export const useTabsStore = defineStore('tabs', () => {
     const next = op(current)
     if (next === current) return current
     const plain = JSON.parse(JSON.stringify(next)) as TabLayout
+    noteActive(folder, current.activeGroupId)
     layouts.value[folder] = plain
+    noteActive(folder, plain.activeGroupId)
     // Another group became the active one (a session picked in the sidebar, a tab focused): the maximized group gives
     // the area back, so the keyboard never goes to a group hidden under it.
     if (maximized.value[folder] && maximized.value[folder] !== plain.activeGroupId) {
@@ -151,14 +191,18 @@ export const useTabsStore = defineStore('tabs', () => {
     delete expanded.value[folder]
     delete layouts.value[folder]
     delete maximized.value[folder]
+    delete heldFolderViews.value[folder]
+    delete recentGroups[folder]
     pending.delete(folder)
   }
 
   // Main dropped these folders' layouts from the file (they left Harnu; a shelved worktree keeps its layout and is
   // never sent): forget them, or the next change of one would write it back.
-  window.api?.onTabLayoutsRemoved?.((folders) => {
-    for (const folder of folders) forget(folder)
-  })
+  // `typeof window`: the sessions store reaches this store from `select()`, also where no window exists (node tests).
+  if (typeof window !== 'undefined')
+    window.api?.onTabLayoutsRemoved?.((folders) => {
+      for (const folder of folders) forget(folder)
+    })
 
   return {
     layouts,
@@ -167,6 +211,10 @@ export const useTabsStore = defineStore('tabs', () => {
     update,
     importHelperPanes,
     forget,
+    recentGroupsOf,
+    holdFolderView,
+    releaseFolderView,
+    isFolderViewHeld,
     maximizedGroupOf,
     toggleMaximize,
     expandedGroupOf,

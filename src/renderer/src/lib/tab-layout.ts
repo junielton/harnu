@@ -182,6 +182,20 @@ function clampRatio(ratio: number): number {
   return Math.min(MAX_RATIO, Math.max(MIN_RATIO, ratio))
 }
 
+/** Add `input` to `l.tabs` (in no group yet), keeping its id when it is free; returns the id. */
+function addTab(l: TabLayout, input: TabInput): string {
+  const id =
+    typeof input.id === 'string' && input.id !== '' && !l.tabs[input.id]
+      ? input.id
+      : mint('t', (x) => x in l.tabs)
+  const tab: Tab = { id, kind: input.kind }
+  if (input.target !== undefined) tab.target = input.target
+  if (input.payload !== undefined) tab.payload = JSON.parse(JSON.stringify(input.payload))
+  if (input.openedBy !== undefined) tab.openedBy = input.openedBy
+  l.tabs[id] = tab
+  return id
+}
+
 /* ---- Queries -------------------------------------------------------------------------------------- */
 
 /**
@@ -304,15 +318,7 @@ export function openTab(
   const l = clone(layout)
   const groupId = opts.groupId && l.groups[opts.groupId] ? opts.groupId : l.activeGroupId
   const g = l.groups[groupId]!
-  const id =
-    typeof input.id === 'string' && input.id !== '' && !l.tabs[input.id]
-      ? input.id
-      : mint('t', (x) => x in l.tabs)
-  const tab: Tab = { id, kind: input.kind }
-  if (input.target !== undefined) tab.target = input.target
-  if (input.payload !== undefined) tab.payload = JSON.parse(JSON.stringify(input.payload))
-  if (input.openedBy !== undefined) tab.openedBy = input.openedBy
-  l.tabs[id] = tab
+  const id = addTab(l, input)
   const at = g.activeTabId === null ? g.tabOrder.length : g.tabOrder.indexOf(g.activeTabId) + 1
   g.tabOrder.splice(at, 0, id)
   delete g.openedEmpty
@@ -324,6 +330,37 @@ export function openTab(
   } else {
     g.recentTabIds.push(id)
   }
+  return l
+}
+
+/**
+ * Open a tab in a new group right of `besideGroupId`, shown there (tabs shell S-7, D-2: an agent's tab in a folder with
+ * a single group). The active group stays the one it was, unless `focus` is true. A target that already has a tab, or
+ * a group that does not exist, leaves the layout as it is.
+ */
+export function openTabInNewGroup(
+  layout: TabLayout,
+  input: TabInput,
+  besideGroupId: string,
+  opts: { focus?: boolean } = {}
+): TabLayout {
+  if (!layout.groups[besideGroupId] || findTabByTarget(layout, input)) return layout
+  const l = clone(layout)
+  const id = addTab(l, input)
+  const groupId = mint('g', (x) => x in l.groups)
+  const group: TabGroup = { id: groupId, tabOrder: [id], activeTabId: null, recentTabIds: [] }
+  touch(group, id)
+  l.groups[groupId] = group
+  const taken = new Set(splitIds(l.root))
+  l.root = replaceLeaf(l.root, besideGroupId, {
+    type: 'split',
+    id: mint('s', (x) => taken.has(x)),
+    direction: 'row',
+    ratio: DEFAULT_RATIO,
+    first: { type: 'group', groupId: besideGroupId },
+    second: { type: 'group', groupId }
+  })
+  if (opts.focus === true) l.activeGroupId = groupId
   return l
 }
 

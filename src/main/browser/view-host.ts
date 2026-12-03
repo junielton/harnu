@@ -550,8 +550,12 @@ export class BrowserViewHost implements BrowserReadHost {
     this.hardenPartition(rec.partition)
 
     const view = new WebContentsView({
+      // `type: 'browserView'` inside: no navigation of this page ever takes the keyboard (guest-prefs.ts, AC-27).
       webPreferences: guestWebPreferences(rec.partition, this.deps.guestPreloadPath)
     })
+    // A browserView page is transparent where it paints nothing; a page with no background of its own is white, as in
+    // any browser.
+    view.setBackgroundColor('#ffffff')
     const wc = view.webContents
     const entry: ViewEntry = {
       paneId: rec.paneId,
@@ -1100,6 +1104,17 @@ export class BrowserViewHost implements BrowserReadHost {
   drive(paneId: string, on: boolean, tabId?: string): void {
     const e = this.entry(paneId, tabId)
     if (e) this.setActivity(e, on ? 'driving' : null)
+  }
+
+  /**
+   * An agent wrote to the pane without driving it (`browser_set_data`, `browser_patch`): the tab's word flashes
+   * `driving` and goes back, which is what marks the tab in the renderer (tabs shell S-7, AC-28). Works on a discarded
+   * pane too (no view entry): the pane's word is left as it is.
+   */
+  wrote(paneId: string): void {
+    const word = this.liveEntriesOf(paneId).some((t) => t.activity !== null) ? 'driving' : null
+    this.send('browser:activity', { paneId, word, tabWord: 'driving' })
+    this.send('browser:activity', { paneId, word, tabWord: null })
   }
 
   /**
@@ -1708,6 +1723,9 @@ export class BrowserViewHost implements BrowserReadHost {
     else if (target.action === 'forward') e.wc.navigationHistory.goForward()
     else if (target.action === 'reload') e.wc.reload()
     else e.wc.stop()
+    // The operator went somewhere in this page: it gets the keyboard, as in any browser. No other navigation moves the
+    // keyboard (a pane's view is a `browserView`, guest-prefs.ts); stop is not going anywhere.
+    if (!('action' in target) || target.action !== 'stop') e.wc.focus()
     this.publish(e)
     return { ok: true }
   }

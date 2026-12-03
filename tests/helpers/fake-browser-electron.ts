@@ -42,6 +42,7 @@ export class FakeWebContents {
     this.windowOpenHandler = fn
   }
   executeJavaScript = async () => ({ x: 0, y: 0 })
+  focus = vi.fn()
   reload = vi.fn()
   close = () => void (this.destroyed = true)
   loadURL = vi.fn(async (url: string) => {
@@ -82,9 +83,11 @@ export class FakeView {
   webContents = new FakeWebContents()
   bounds = { x: 0, y: 0, width: 0, height: 0 }
   visible = true
-  /** The constructor options the host passed (`webPreferences.partition` ...). */
-  opts: { webPreferences?: { partition?: string } } | undefined
-  constructor(opts?: { webPreferences?: { partition?: string } }) {
+  /** The last `setBackgroundColor`, or null when the host never set one. */
+  background: string | null = null
+  /** The constructor options the host passed (`webPreferences.partition`, `webPreferences.type` ...). */
+  opts: { webPreferences?: { partition?: string; type?: string } } | undefined
+  constructor(opts?: { webPreferences?: { partition?: string; type?: string } }) {
     this.opts = opts
     views.push(this)
   }
@@ -99,6 +102,9 @@ export class FakeView {
   }
   getVisible(): boolean {
     return this.visible
+  }
+  setBackgroundColor(c: string): void {
+    this.background = c
   }
 }
 

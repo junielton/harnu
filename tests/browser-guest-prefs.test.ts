@@ -26,6 +26,12 @@ describe('guestWebPreferences', () => {
     })
   })
 
+  it('is a browserView, the contents Electron never focuses at a navigation (tabs shell S-7, AC-27)', () => {
+    // Electron 39 `WebContents::ReadyToCommitNavigation` gives the keyboard to a top-level `window` contents of the
+    // active window at every main-frame navigation; it skips `browserView`, what Electron's own BrowserView uses.
+    expect(prefs.type).toBe('browserView')
+  })
+
   it('loads the guest preload, never the app preload', () => {
     expect(prefs.preload).toBe('/app/out/preload/browser-guest.js')
     expect(prefs.preload.endsWith('/index.js')).toBe(false)

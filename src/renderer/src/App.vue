@@ -239,13 +239,14 @@ const tabsHaveTabs = computed(
 // (see `tabsForeground`'s priority, BUG-103), so opening the Roadmap
 // board from a folder shows the board, and closing it returns here — the
 // folder selection was never lost. Tabs shell S-5 (D-3): a folder whose layout has tabs shows them instead; the
-// Folder View fills only an empty layout, once it is read.
+// Folder View fills only an empty layout, once it is read. S-7: it also stays while an agent's first tab is held
+// behind it, until the operator asks for the tabs.
 const showFolder = computed(
   () =>
     !showOnboarding.value &&
     !!sessions.selectedFolderPath &&
     tabsLayoutLoaded.value &&
-    !tabsHaveTabs.value
+    (!tabsHaveTabs.value || tabs.isFolderViewHeld(tabsFolder.value!))
 )
 const showEmpty = computed(
   () => !showOnboarding.value && !sessions.selectedId && !sessions.selectedFolderPath

@@ -625,3 +625,48 @@ describe('the Scheduler observe allowlist (AC-11)', () => {
     })
   })
 })
+
+describe('a panel the agent wrote to tells the tab (tabs shell S-7, AC-28)', () => {
+  it('set_data and patch report the write to the host once, only when something was written', async () => {
+    const r = rig()
+    const wrote = vi.fn()
+    r.host.wrote = wrote
+    const paneId = await openBoard(r)
+
+    await setDataVerb({ paneId, data: { n: 1 } }, r.deps)
+    expect(wrote).toHaveBeenCalledTimes(1)
+    expect(wrote).toHaveBeenLastCalledWith(paneId)
+    // Persisted for the next load is still a write: the panel will show it.
+    r.deps.pages.pushData = () => 0
+    await setDataVerb({ paneId, data: { n: 2 } }, r.deps)
+    expect(wrote).toHaveBeenCalledTimes(2)
+    // Refused: nothing written, nothing reported.
+    await setDataVerb({ paneId, data: 3, expectRev: 0 }, r.deps)
+    await setDataVerb({ paneId }, r.deps)
+    expect(wrote).toHaveBeenCalledTimes(2)
+
+    await patchVerb({ paneId, selector: '#n', mode: 'inner', html: '<b>4</b>' }, r.deps)
+    expect(wrote).toHaveBeenCalledTimes(3)
+    expect(wrote).toHaveBeenLastCalledWith(paneId)
+    r.patchResult.current = { matched: 0, applied: 0 }
+    await patchVerb({ paneId, selector: '.none', mode: 'remove' }, r.deps)
+    r.patchResult.current = null
+    await patchVerb({ paneId, selector: '#a', mode: 'remove' }, r.deps)
+    expect(wrote).toHaveBeenCalledTimes(3)
+  })
+
+  it('no answer changes shape', async () => {
+    const plain = rig()
+    const told = rig()
+    told.host.wrote = vi.fn()
+    const a = await openBoard(plain)
+    const b = await openBoard(told)
+    const keys = (o: Record<string, unknown>): string[] => Object.keys(o).sort()
+    expect(keys(await setDataVerb({ paneId: b, data: 1 }, told.deps))).toEqual(
+      keys(await setDataVerb({ paneId: a, data: 1 }, plain.deps))
+    )
+    expect(keys(await patchVerb({ paneId: b, selector: '#n', mode: 'remove' }, told.deps))).toEqual(
+      keys(await patchVerb({ paneId: a, selector: '#n', mode: 'remove' }, plain.deps))
+    )
+  })
+})

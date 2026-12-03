@@ -1,16 +1,9 @@
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync
-} from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { launchApp } from './fixtures/launch-app'
+import { TEST_SHELL_ENV, quitApp, removeHome } from './fixtures/app-lifecycle'
 
 /**
  * Tabs shell S-5 (spec "Tabs", "Splits and sizes", "Saved layout"; AC-19, AC-20, AC-22, AC-23). The main area
@@ -109,7 +102,7 @@ function seed(): void {
 async function launch(): Promise<void> {
   app = await launchApp({
     userData: home,
-    env: { PATH: `${bin}:${process.env.PATH ?? ''}`, SHELL: '/bin/sh' }
+    env: { PATH: `${bin}:${process.env.PATH ?? ''}`, ...TEST_SHELL_ENV }
   })
   page = await app.firstWindow()
   await app.evaluate(({ BrowserWindow }) => {
@@ -123,11 +116,7 @@ async function launch(): Promise<void> {
 }
 
 async function quit(): Promise<void> {
-  if (!app) return
-  // A live session keeps the app asking before it quits: stop waiting after a while.
-  const proc = app.process()
-  await Promise.race([app.close(), new Promise((resolve) => setTimeout(resolve, 10_000))])
-  if (proc.exitCode === null) proc.kill('SIGKILL')
+  await quitApp(app)
 }
 
 function call(store: string, action: string, ...args: unknown[]): Promise<unknown> {
@@ -199,7 +188,7 @@ test.describe('tab groups (tabs shell S-5)', () => {
 
   test.afterAll(async () => {
     await quit()
-    if (home) rmSync(home, { recursive: true, force: true })
+    removeHome(home)
   })
 
   test('splits both ways and keeps the minimum size', async () => {
@@ -353,6 +342,7 @@ test.describe('tab groups (tabs shell S-5)', () => {
         existsSync(callLog()) ? readFileSync(callLog(), 'utf8').slice(logBefore.length) : ''
       )
       .toContain(WEB[2])
+    // A wait that proves nothing happens: the session not shown must not resume in this time.
     await page.waitForTimeout(1500)
     const resumed = readFileSync(callLog(), 'utf8').slice(logBefore.length)
     expect(resumed).toContain(WEB[1])

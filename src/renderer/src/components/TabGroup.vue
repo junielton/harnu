@@ -17,7 +17,7 @@ import { isCloudStub } from '../lib/cloud-session'
 import { hostIdFor, sessionShownBy } from '../lib/tab-groups'
 import { focusHost } from '../lib/session-host'
 import { closeTabOf, focusGroupOf, focusTabOf, splitGroupOf } from '../lib/tab-sync'
-import { markTabSeen, registerTabBody } from '../lib/pane-tab-sync'
+import { registerTabBody, reportShownTab } from '../lib/pane-tab-sync'
 import { isPaneTab } from '../lib/pane-tabs'
 import { focusRegion } from '../composables/useTerminalFocus'
 
@@ -68,14 +68,51 @@ onBeforeUnmount(() => {
   unregister = null
 })
 
-/** Showing a tab an agent opened clears its "new" mark. */
+/**
+ * The tab this group shows with nothing over it is seen (tabs shell S-7): its "new" mark goes, and an agent writing to
+ * it does not mark it. A covered group (a takeover, a maximized neighbour, the Folder View) reports nothing.
+ *
+ * A tab counts as shown only once a frame was painted with it: a tab that is the shown one for a moment nobody can see
+ * (the Folder View gives way to a session the operator clicked, whose tab goes on top in the same tick) keeps its
+ * mark. Hiding is reported at once, so an agent's write right after never counts as seen.
+ */
+let pendingShow: number | null = null
+function cancelPendingShow(): void {
+  if (pendingShow !== null) cancelAnimationFrame(pendingShow)
+  pendingShow = null
+}
+function reportAfterPaint(folder: string, groupId: string, id: string): void {
+  cancelPendingShow()
+  // The first frame draws the change; the callback of the second runs once it was painted.
+  pendingShow = requestAnimationFrame(() => {
+    pendingShow = requestAnimationFrame(() => {
+      pendingShow = null
+      reportShownTab(folder, groupId, id)
+    })
+  })
+}
 watch(
-  () => group.value?.activeTabId,
-  (id) => {
-    if (id) markTabSeen(id)
+  [
+    () => group.value?.activeTabId ?? null,
+    () => props.covered,
+    () => props.folder,
+    () => props.groupId
+  ],
+  ([id, covered, folder, groupId], before) => {
+    const [, , wasFolder, wasGroup] = before ?? []
+    if (wasFolder && wasGroup && (wasFolder !== folder || wasGroup !== groupId)) {
+      reportShownTab(wasFolder, wasGroup, null)
+    }
+    cancelPendingShow()
+    reportShownTab(folder, groupId, null)
+    if (!covered && id) reportAfterPaint(folder, groupId, id)
   },
   { immediate: true }
 )
+onBeforeUnmount(() => {
+  cancelPendingShow()
+  reportShownTab(props.folder, props.groupId, null)
+})
 
 /**
  * The keyboard leaves the strip for the session the group shows. The focus is taken off the strip first, so a terminal

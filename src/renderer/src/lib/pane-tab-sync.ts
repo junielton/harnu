@@ -2,14 +2,14 @@
  * The side panes and the tab layouts, kept in step (tabs shell S-6, spec "Tabs" and "Saved layout", ADR 0027).
  *
  * - The helpers store keeps the panes; every pane is a tab of its folder's layout with the pane's id. A pane opened
- *   by the operator gets the focus in the active group (a Review companion beside it); one opened by an agent lands
- *   in the active group without the focus, marked (`openedBy: 'agent'`), until S-7 places it.
+ *   by the operator gets the focus in the active group (a Review companion beside it). One opened by an agent is
+ *   placed by `agent-tabs.ts` (S-7): never the focus, never the active group, never over what a group shows; marked.
  * - A folder's panes come from its layout: the first load imports the old `helpers.json` panes once (only when that
  *   file was read), drops what never comes back after a restart, and rebuilds the panes from the tabs.
  * - Closing a pane tab is closing the pane: its own close runs (a dirty file asks first), then the tab goes.
  * - A session tab follows its session from a synthetic id to the real one.
  */
-import { ref, shallowReactive } from 'vue'
+import { nextTick, ref, shallowReactive } from 'vue'
 import { i18n } from '../i18n'
 import { useHelpersStore, type AnyHelperPane, type PaneListener } from '../stores/helpers'
 import { useSessionsStore } from '../stores/sessions'
@@ -18,8 +18,10 @@ import { useUiStore } from '../stores/ui'
 import { useBrowserStore } from '../stores/browser'
 import { closeRegion, hasFocusRegionClose } from '../composables/useTerminalFocus'
 import { isDraftDirty } from './unsaved-drafts'
-import { closeTab, focusTab, openTab, type TabLayout } from './tab-layout'
+import { closeTab, focusTab, openTab, type TabInput, type TabLayout } from './tab-layout'
 import { hostIdFor } from './tab-groups'
+import { placeAgentTab } from './agent-tabs'
+import { folderViewOnScreen } from './folder-view-hold'
 import {
   dropTransientTabs,
   isPaneTab,
@@ -49,9 +51,9 @@ export function tabBodyOf(folder: string, groupId: string): HTMLElement | null {
   return bodies.get(hostIdFor(folder, groupId)) ?? null
 }
 
-/* ---- Agent tabs not seen yet (the mark until S-7 owns it) ----------------------------------------------------- */
+/* ---- The "new" mark of agent tabs (tabs shell S-7, spec "Opened by an agent") ------------------------------- */
 
-/** Tabs an agent opened that the operator has not shown yet. */
+/** Tabs an agent opened or wrote to that the operator has not seen since. */
 export const unseenAgentTabs = ref<ReadonlySet<string>>(new Set())
 
 function markUnseen(id: string, on: boolean): void {
@@ -66,6 +68,76 @@ function markUnseen(id: string, on: boolean): void {
 /** The operator showed `tabId`: its mark goes. */
 export function markTabSeen(tabId: string): void {
   markUnseen(tabId, false)
+}
+
+/** What each mounted group shows with nothing over it, by host id: the tabs the operator sees while the window looks. */
+const seenByGroup = new Map<string, string>()
+
+/**
+ * Whether the operator can see the window: it has the focus and is not hidden (spec "The focused session": seen only
+ * "while the window has the focus"). Kept by the window's own focus, blur and visibility events, so a window that never
+ * reported a blur counts as looked at. A page of a browser tab taking the keyboard blurs the window too: the marks then
+ * wait until the operator is back in Harnu's own chrome, which errs on the side of a mark.
+ */
+let windowFocused = true
+
+function windowLooks(): boolean {
+  if (!windowFocused) return false
+  return typeof document === 'undefined' || document.visibilityState !== 'hidden'
+}
+
+/** The window came back: every tab a group shows uncovered is seen now. */
+function windowBack(): void {
+  if (!windowLooks()) return
+  for (const id of seenByGroup.values()) markTabSeen(id)
+}
+
+let windowWatched = false
+
+function watchWindow(): void {
+  if (windowWatched || typeof window === 'undefined' || typeof document === 'undefined') return
+  windowWatched = true
+  window.addEventListener('focus', () => {
+    windowFocused = true
+    windowBack()
+  })
+  window.addEventListener('blur', () => {
+    windowFocused = false
+  })
+  document.addEventListener('visibilitychange', windowBack)
+}
+
+/**
+ * A group of the folder on screen reports the tab it shows uncovered (`null`: it is covered, or gone). That tab is
+ * seen, and its mark goes, when the window looks; otherwise when the window comes back.
+ */
+export function reportShownTab(folder: string, groupId: string, tabId: string | null): void {
+  const key = hostIdFor(folder, groupId)
+  if (tabId === null) {
+    seenByGroup.delete(key)
+    return
+  }
+  seenByGroup.set(key, tabId)
+  if (windowLooks()) markTabSeen(tabId)
+}
+
+/** Whether a group shows `tabId` uncovered right now, in a window the operator can see. */
+export function isTabSeen(tabId: string): boolean {
+  if (!windowLooks()) return false
+  for (const id of seenByGroup.values()) if (id === tabId) return true
+  return false
+}
+
+/** Mark `tabId` unless the operator sees it now. */
+function markUnlessSeen(tabId: string): void {
+  if (!isTabSeen(tabId)) markUnseen(tabId, true)
+}
+
+/** An agent wrote to `tabId` (typed in a terminal, drove a browser): marked unless seen. Unknown ids are ignored. */
+export function markAgentWrite(tabId: string): void {
+  const layouts = useTabsStore().layouts
+  if (!Object.values(layouts).some((l) => !!l.tabs[tabId])) return
+  markUnlessSeen(tabId)
 }
 
 /* ---- Loading a folder's panes ------------------------------------------------------------------------------- */
@@ -113,6 +185,51 @@ function whenReady(folder: string, op: () => void): void {
   })
 }
 
+/* ---- Placing an agent's tab -------------------------------------------------------------------------------- */
+
+/**
+ * Run `change` and give the keyboard back to the element that had it, when the change took it away (tabs shell S-7):
+ * an agent's tab that splits the only group re-renders the group the operator types in, which moves its terminal or
+ * pane in the DOM. Vue patches in microtasks and a key arrives in a task of its own, so no key falls between the two.
+ */
+function keepFocus(change: () => void): void {
+  const doc = typeof document === 'undefined' ? null : document
+  const had = doc?.activeElement as HTMLElement | null | undefined
+  change()
+  if (!doc || !had || had === doc.body) return
+  const giveBack = (): void => {
+    const now = doc.activeElement
+    if (now !== had && (now === null || now === doc.body) && had.isConnected) {
+      had.focus({ preventScroll: true })
+    }
+  }
+  void nextTick(giveBack)
+    .then(() => nextTick(giveBack))
+    .then(() => {
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(giveBack)
+    })
+}
+
+/** Put an agent's tab where `agent-tabs.ts` says, in `folder`'s layout (loaded). */
+/** The size of a group on screen, or `undefined` when it is not mounted (its folder is not on screen). */
+function roomOf(folder: string, groupId: string): { width: number; height: number } | undefined {
+  const group = tabBodyOf(folder, groupId)?.closest<HTMLElement>('[data-group-id]')
+  if (!group) return undefined
+  const box = group.getBoundingClientRect()
+  return box.width > 0 ? { width: box.width, height: box.height } : undefined
+}
+
+function placeForAgent(folder: string, input: TabInput): void {
+  const tabs = useTabsStore()
+  // The Folder View on screen stays there: the tab joins the layout behind it (the operator's next click shows it).
+  if (folderViewOnScreen(folder)) tabs.holdFolderView(folder)
+  keepFocus(() => {
+    tabs.update(folder, (l) =>
+      placeAgentTab(l, input, tabs.recentGroupsOf(folder), roomOf(folder, l.activeGroupId))
+    )
+  })
+}
+
 /* ---- The listener ------------------------------------------------------------------------------------------- */
 
 function setPayload(layout: TabLayout, pane: AnyHelperPane): TabLayout {
@@ -143,6 +260,8 @@ function isShown(folder: string, paneId: string): boolean {
 
 const listener: PaneListener = {
   opened(folder, opened, how) {
+    // The operator opened a tab: a Folder View an agent's tab left on screen gives way to the tabs.
+    if (how.focus) useTabsStore().releaseFolderView(folder)
     whenReady(folder, () => {
       const tabs = useTabsStore()
       // The pane as it is now: a change that landed while the layout loaded (a page's zoom, its address) is kept.
@@ -155,17 +274,17 @@ const listener: PaneListener = {
       if (!input) return
       const layout = tabs.layoutOf(folder)
       if (layout.tabs[pane.id]) {
+        // A target that already has a tab: the operator's open shows it, an agent's only marks it.
         if (how.focus) tabs.update(folder, (l) => focusTab(l, pane.id))
+        else if (how.mark) markUnlessSeen(pane.id)
         return
       }
-      tabs.update(folder, (l) =>
-        how.beside ? openBeside(l, input) : openTab(l, input, { focus: how.focus })
-      )
-      const now = tabs.layoutOf(folder)
-      if (!how.focus && now.tabs[pane.id]) {
-        const shown = Object.values(now.groups).some((g) => g.activeTabId === pane.id)
-        if (!shown) markUnseen(pane.id, true)
+      if (!how.focus) {
+        placeForAgent(folder, input)
+        if (how.mark && tabs.layoutOf(folder).tabs[pane.id]) markUnlessSeen(pane.id)
+        return
       }
+      tabs.update(folder, (l) => (how.beside ? openBeside(l, input) : openTab(l, input)))
     })
   },
   removed(folder, paneId) {
@@ -180,11 +299,16 @@ const listener: PaneListener = {
     tabs.update(folder, (l) => setPayload(l, pane))
   },
   openSession(folder, sessionId, how) {
+    if (how.focus) useTabsStore().releaseFolderView(folder)
     whenReady(folder, () => {
       const tabs = useTabsStore()
       const input = { kind: 'session' as const, target: sessionId, openedBy: 'operator' as const }
       if (!how.focus) {
-        tabs.update(folder, (l) => openTab(l, { ...input, openedBy: 'agent' }, { focus: false }))
+        placeForAgent(folder, { ...input, openedBy: 'agent' })
+        const tab = Object.values(tabs.layoutOf(folder).tabs).find(
+          (t) => t.kind === 'session' && t.target === sessionId
+        )
+        if (tab) markUnlessSeen(tab.id)
         return
       }
       tabs.update(folder, (l) => (how.beside ? openBeside(l, input) : openTab(l, input)))
@@ -195,6 +319,14 @@ const listener: PaneListener = {
     await ensurePanes(folder)
   },
   onScreen: (folder, paneId) => isShown(folder, paneId)
+}
+
+/**
+ * Place the tab of a session an agent started (`create_session` taking an empty selection, tabs shell S-7) where an
+ * agent's tab goes: never the focus, never over what a group or the Folder View shows; marked.
+ */
+export function placeAgentSessionTab(folder: string, sessionId: string): void {
+  listener.openSession(folder, sessionId, { focus: false, beside: false })
 }
 
 /* ---- Closing a pane tab ------------------------------------------------------------------------------------- */
@@ -252,6 +384,14 @@ export function installPaneTabSync(): void {
   installedFor = helpers
   ready.clear()
   helpers.setPaneListener(listener)
+  watchWindow()
+  // What an agent writes to a tab marks it (spec "Opened by an agent"): a terminal it typed in, a page it drove.
+  window.api?.onTerminalActivity?.((e) => {
+    if (e.kind === 'write') markAgentWrite(e.terminalId)
+  })
+  window.api?.onBrowserActivity?.((e) => {
+    if (e.word === 'driving' || e.tabWord === 'driving') markAgentWrite(e.paneId)
+  })
   useSessionsStore().registerMigrateHandler((fromId, toId) => {
     const tabs = useTabsStore()
     for (const folder of Object.keys(tabs.layouts)) {

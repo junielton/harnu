@@ -4221,10 +4221,19 @@ section of this file says "the helper stack", read "a tab of the folder's active
   Its tip is placed `fixed` under the icon there, so the strip (which clips its overflow) never cuts it off. A key
   pressed on a control inside a tab (the chip's Disconnect, the close button) is that control's: Enter and the arrows
   pick or walk tabs only from the tab itself.
-- **Agent tabs (until S-7).** A pane an agent opens lands in the **active group**, **unfocused**: the tab the
-  operator is looking at stays shown. The new tab carries a **6px `--accent` dot** (`size-1.5`, `rounded-full`)
-  before its close button, `role="img"` with `aria-label`/`title` from `tabs.pane.agentNew`; showing the tab
-  clears it. It is born with the tab, so it never pushes a tab that is already there.
+- **Agent tabs (S-7).** A tab an agent opens never takes the focus, never changes the active group and never covers
+  what a group shows. It goes to the **group used last that is not the active one** (else the next group in tree
+  order, else the one before), **behind** the tab that group shows. With a **single group** that shows something, a
+  **second group** opens on the right (`row` split, default ratio) and shows the new tab there (D-2), unless a half would be
+  narrower than 280px: then it goes behind the tab that group shows. A single empty group takes it. When the folder's **Folder View** is on screen (an empty layout), it stays: the tab
+  joins the layout behind it, marked, the folder's sidebar row gets the unseen badge as for a folder not on screen,
+  and the tabs show at the operator's next click on the folder, a session or the notice, or a tab they open. The element that had the keyboard keeps it, also when the split remounts the group. A target that
+  already has a tab is not moved: it only gets the mark. The mark is a **6px `--accent` dot** (`size-1.5`,
+  `rounded-full`) before the close button, `role="img"` with `aria-label`/`title` from `tabs.pane.agentNew`. It stays
+  until the tab is **seen** (the tab its group shows, with nothing over it, while the window has the focus and is not hidden) and comes back when an agent types into
+  that terminal, drives that page or writes to that panel (`browser_set_data`, `browser_patch`) while it is not seen. It is born with the tab, so it never pushes a tab that is
+  already there. Reaching a pane limit recycles the oldest pane that is neither on screen nor holding unsaved
+  changes; when none qualifies, the new tab opens anyway.
 - **Close.** The tab's close is the pane's own close (`pane.close`), so every guard stays: a file or a canvas
   with unsaved changes asks first; a terminal ends its shell. The close button's tooltip carries `pane.close`'s
   chord on a pane tab and `session.close`'s on a session tab.

@@ -84,6 +84,7 @@ export async function setDataVerb(
   }
   // `delivered: false` means no loaded page took it; the value is applied at next load from the sidecar.
   const reached = deps.pages.pushData(target.folder, target.relPath, result.state)
+  deps.host.wrote?.(rec.paneId)
   // A pane the agent may not read (an operator pane without the folder opt-in) gets back only what the write itself
   // produced: not its address, its state, whether a page took the data, or whether the operator was using it.
   const readable =
@@ -159,6 +160,7 @@ export async function patchVerb(
   if (outcome.badSelector !== undefined || outcome.matched === 0) {
     return refuse('SELECTOR_NOT_FOUND', { folder: rec.folder, selector })
   }
+  deps.host.wrote?.(rec.paneId)
   return {
     ...ackBase(rec, g.live, g.origin ?? 'page'),
     matched: outcome.matched,

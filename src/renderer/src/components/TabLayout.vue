@@ -6,7 +6,7 @@
  * click. A maximized group is drawn over the whole area while the others stay mounted under it, covered, so their
  * sessions stay on screen and keep their size.
  */
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useTabsStore } from '../stores/tabs'
 import { resizeSplit, type LayoutNode } from '../lib/tab-layout'
 import { clampDividerRatio, minSizeOf } from '../lib/tab-groups'
@@ -27,6 +27,39 @@ const layout = computed(() => tabs.layoutOf(props.folder))
 const isRoot = computed(() => props.node === undefined)
 const current = computed<LayoutNode>(() => props.node ?? layout.value.root)
 const maximizedId = computed(() => tabs.maximizedGroupOf(props.folder))
+
+/**
+ * Tabs shell S-7, AC-27: a layout that changes shape (an agent's last tab closed folds two groups back into one) draws
+ * the groups that stay again in their new place, and an element moved in the page drops the keyboard: the keys the
+ * operator types next would go nowhere. The element that held the keyboard inside the layout gets it back once the
+ * layout is drawn again, unless something else took the keyboard meanwhile (a click, a key that moved it).
+ */
+const rootEl = ref<HTMLElement | null>(null)
+
+function shapeOf(node: LayoutNode): string {
+  return node.type === 'group'
+    ? node.groupId
+    : `${node.id}(${shapeOf(node.first)},${shapeOf(node.second)})`
+}
+
+/** Give `el` the keyboard back if it fell to the page body; a terminal re-attached late gets a few frames. */
+function keepKeyboard(el: HTMLElement, framesLeft = 10): void {
+  const now = document.activeElement
+  if (now && now !== document.body) return
+  if (el.isConnected) el.focus({ preventScroll: true })
+  else if (framesLeft > 0) requestAnimationFrame(() => keepKeyboard(el, framesLeft - 1))
+}
+
+watch(
+  () => (isRoot.value ? shapeOf(current.value) : ''),
+  () => {
+    const el = document.activeElement
+    if (!(el instanceof HTMLElement) || !rootEl.value?.contains(el)) return
+    void nextTick(() => keepKeyboard(el))
+  },
+  // Before the layout is drawn again: afterwards the element that held the keyboard no longer does.
+  { flush: 'pre' }
+)
 
 /** While a divider is dragged its ratio is drawn here; the layout is written once, on release. */
 const dragRatio = ref<number | null>(null)
@@ -97,6 +130,7 @@ function onDividerReset(): void {
   <!-- A split never animates its sizes: a divider follows the pointer 1:1 (design.md §6 "Resizable divider"). -->
   <div
     v-if="isRoot"
+    ref="rootEl"
     class="relative flex min-h-0 min-w-0 flex-1 overflow-auto"
     :class="{ 'invisible pointer-events-none': covered }"
     :inert="covered || undefined"
