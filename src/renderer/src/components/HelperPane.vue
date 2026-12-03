@@ -93,6 +93,7 @@ import { useThemeStore } from '../stores/theme'
 import { REFLOW_DELAY_MS, createReflowGate, useLayoutStore } from '../stores/layout'
 import { ensureTerminalFontLoaded, measureCells, measureXtermCells } from '../lib/terminalMetrics'
 import { terminalInsetStyle } from '../lib/terminal-inset'
+import { AGENT_TERMINAL_SIZE } from '../../../main/terminal-registry'
 import { themeFromCss } from '../lib/terminalTheme'
 import { installTerminalKeymap } from '../lib/terminalKeymap'
 import { composeReviewCorrective, type ReviewCorrective } from '../../../main/review-corrective'
@@ -309,10 +310,13 @@ function attachLiveHelper(live: LiveHelper, host: HTMLElement, paneId: string): 
   // pane, so the option may be stale. Measure against the same size.
   const fs = settings.terminalFontSize
   if (live.term.options.fontSize !== fs) live.term.options.fontSize = fs
-  const next = measureXtermCells(host, fs) ?? measureCells(host, undefined, fs)
-  if (next.cols !== live.term.cols || next.rows !== live.term.rows) {
-    live.term.resize(next.cols, next.rows)
-    window.api.ptyResize(live.ptyId, next.cols, next.rows)
+  // A tab its group does not show has no size: keep the grid it has; it refits once shown.
+  if (!isHiddenTab(host)) {
+    const next = measureXtermCells(host, fs) ?? measureCells(host, undefined, fs)
+    if (next.cols !== live.term.cols || next.rows !== live.term.rows) {
+      live.term.resize(next.cols, next.rows)
+      window.api.ptyResize(live.ptyId, next.cols, next.rows)
+    }
   }
   attachResizeObserver(live, host)
   if (live.focusCleanup) {
@@ -441,8 +445,11 @@ async function createLiveHelper(
   await ensureTerminalFontLoaded()
 
   // First pass: span-based estimate so PTY spawns at a sane size.
+  // A tab mounted hidden (its group shows another tab, or it waits parked) has no size to measure:
+  // it starts at the size main gives an agent terminal and refits the first time it is shown.
   const fs = settings.terminalFontSize
-  const initial = measureCells(host, undefined, fs)
+  const hidden = isHiddenTab(host)
+  const initial = hidden ? AGENT_TERMINAL_SIZE : measureCells(host, undefined, fs)
   term.resize(initial.cols, initial.rows)
   await nextTick()
 
@@ -452,7 +459,7 @@ async function createLiveHelper(
   // without this correction the bottom of the helper grid overflows the
   // host's `overflow: hidden` wrapper — clipping Claude TUI's status line,
   // the input row, and the lower portion of xterm's scrollbar.
-  const real = measureXtermCells(host, fs)
+  const real = hidden ? null : measureXtermCells(host, fs)
   if (real && (real.cols !== term.cols || real.rows !== term.rows)) {
     term.resize(real.cols, real.rows)
   }
@@ -544,8 +551,9 @@ async function createLiveHelper(
     // wires the pane's input and keeps its xterm's query replies out of the PTY while the
     // replay parses (main's screen model already answered those, spec §5.4).
     live.ioDisposers.push(await adoptTerminal(window.api, ptyId, term))
-    // Main spawned it at 120x30; tell it the size this pane really has.
-    window.api.ptyResize(ptyId, term.cols, term.rows)
+    // Main spawned it at 120x30; tell it the size this pane really has (a hidden tab has none yet:
+    // it keeps main's size until it is shown and refits).
+    if (!hidden) window.api.ptyResize(ptyId, term.cols, term.rows)
   } else {
     live.ioDisposers.push(
       window.api.onPtyData(ptyId, (data) => {
