@@ -92,4 +92,15 @@ describe('placeAgentTab', () => {
     expect(empty.groups['g-1']!.activeTabId).toBe('t-1')
     expect(placeAgentTab(empty, file('a'), [])).toBe(empty)
   })
+
+  it('a single group too narrow to split takes the tab behind the one it shows (no group under 280px)', () => {
+    const one = openTab(createLayout(), { kind: 'terminal' })
+    const narrow = placeAgentTab(one, file('a'), ['g-1'], { width: 559, height: 600 })
+    expect(checkLayout(narrow)).toEqual([])
+    expect(Object.keys(narrow.groups)).toEqual(['g-1'])
+    expect(narrow.groups['g-1']!.activeTabId).toBe('t-1')
+    expect(narrow.groups['g-1']!.tabOrder).toEqual(['t-1', 't-2'])
+    const wide = placeAgentTab(one, file('a'), ['g-1'], { width: 560, height: 600 })
+    expect(Object.keys(wide.groups)).toEqual(['g-1', 'g-2'])
+  })
 })
