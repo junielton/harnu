@@ -39,6 +39,8 @@ const STORE = [1].map((n) => id(9, n))
 const MALL = [1].map((n) => id(0xa, n))
 /** Delta 2 item 2's folder: a shortcut pressed in a page opens something to type in. */
 const PLAZA = [1].map((n) => id(0xb, n))
+/** Delta 3 item 4's folder: a tooltip shows over a page being typed in. */
+const ARCADE = [1].map((n) => id(0xc, n))
 
 const PROBE = 'PASTE-PROBE-7f3a'
 
@@ -83,7 +85,8 @@ function seed(): void {
     'web-shop': SHOP,
     'web-store': STORE,
     'web-mall': MALL,
-    'web-plaza': PLAZA
+    'web-plaza': PLAZA,
+    'web-arcade': ARCADE
   }
   const projects = Object.entries(sessions).map(([name, ids]) => {
     const path = folder(name)
@@ -870,5 +873,40 @@ test.describe('tabs move by mouse (tabs shell S-11)', () => {
     xdo('type', '--delay', '30', 'again')
     await expect.poll(() => keysOf('/keys/jump')).toContain('again')
     expect(keysOf('/keys/jump')).not.toContain('Escape')
+  })
+
+  // S-11 delta 3, item 4: the pointer rests on a tab while the operator types in a page. Its tooltip shows over the
+  // page; the page keeps the keyboard, and every letter typed while the tooltip shows reaches it.
+  test('a tooltip over a page being typed in takes no keys', async () => {
+    test.setTimeout(120_000)
+    await openSession(ARCADE[0]!)
+    // A long address: its tab's tooltip wraps onto three lines and reaches down over the page, as a terminal's path does.
+    const other = await openBrowser(
+      'web-arcade',
+      `/keys/tipother/${'a-long-path-segment/'.repeat(6)}end`
+    )
+    await openBrowser('web-arcade', '/keys/tip')
+    const group = page
+      .locator(`[data-tab-layout][data-folder="${folder('web-arcade')}"] [data-group-id]`)
+      .first()
+    const at = await bodyPoint(group, 0.5, 0.6)
+    const [sx, sy] = await screenPoint(at.x, at.y)
+    xdo('mousemove', String(sx), String(sy), 'click', '1')
+    await page.waitForTimeout(300)
+    xdo('type', '--delay', '30', 'p0')
+    await expect.poll(() => keysOf('/keys/tip')).toContain('p0')
+    // The pointer comes to rest on the other page's tab: its tooltip shows over the page.
+    const tab = await centre(page.locator(`[data-tab][data-tab-id="${other}"]`))
+    const [tx, ty] = await screenPoint(tab.x, tab.y)
+    xdo('mousemove', String(tx), String(ty))
+    const tip = page.getByTestId('app-tooltip')
+    await expect(tip).toBeVisible()
+    // It covers the page.
+    const tipBox = (await tip.boundingBox())!
+    const hostBox = (await page.getByTestId('browser-host').last().boundingBox())!
+    expect(tipBox.y + tipBox.height).toBeGreaterThan(hostBox.y)
+    xdo('type', '--delay', '30', 'tooltip')
+    await expect(page.getByTestId('app-tooltip')).toBeVisible()
+    await expect.poll(() => keysOf('/keys/tip')).toContain('tooltip')
   })
 })
