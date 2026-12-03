@@ -108,16 +108,27 @@ export function installTabSync(): void {
   })
 }
 
-/** After the layout changed, select the session it now focuses, or the folder when it shows none. */
+/**
+ * After the layout changed, select the session it now focuses, or the folder when it shows none (spec "The focused
+ * session": the session tab focused last in the folder on screen, also while a file or a browser has the focus).
+ *
+ * 1. The session the active group shows.
+ * 2. Else the selected session, while it still has a tab here: a file, a terminal, a browser or a view took the focus,
+ *    and the session tab focused last stays the focused session even when another group shows a session (S-9).
+ * 3. Else the first group in tree order that shows one; else the folder.
+ */
 function followLayout(folder: string): void {
   const sessions = useSessionsStore()
-  const shown = focusedSession(useTabsStore().layoutOf(folder), exists(sessions))
   const layout = useTabsStore().layoutOf(folder)
+  const active = sessionShownBy(layout, layout.activeGroupId)
+  if (active && exists(sessions)(active)) {
+    if (sessions.selectedId !== active) sessions.selectShown(active)
+    return
+  }
+  if (sessions.selectedId && sessionTabOf(layout, sessions.selectedId)) return
+  const shown = focusedSession(layout, exists(sessions))
   if (shown) {
     if (sessions.selectedId !== shown) sessions.selectShown(shown)
-  } else if (sessions.selectedId && sessionTabOf(layout, sessions.selectedId)) {
-    // A file, a terminal or a browser has the focus: the focused session stays the session tab focused last
-    // (spec "The focused session").
   } else if (sessions.selectedFolderPath !== folder || sessions.selectedId) {
     sessions.selectFolder(folder)
   }
