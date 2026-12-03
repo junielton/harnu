@@ -169,6 +169,17 @@ describe('the Fleet opens by itself (AC-14)', () => {
     expect(w.ui.fleetPanelOpenedByArrival).toBe(true)
   })
 
+  it('withdraws the toast of the stop it opens for', async () => {
+    // A real stop raises the "Needs your input" toast and then opens the panel, which says the same. The
+    // toast would keep a browser page under it frozen after the operator closed the panel: it leaves.
+    const w = await boot([session('a1'), session('b1')])
+    w.sessions.applyTaskState('b1', 'needs-input')
+    expect(w.ui.toasts.some((t) => t.sessionId === 'b1')).toBe(true)
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(w.ui.fleetPanelOpen).toBe(true)
+    expect(w.ui.toasts.some((t) => t.sessionId === 'b1')).toBe(false)
+  })
+
   it('opens again for a session the operator answered that stops again', async () => {
     const w = await boot([session('a1'), session('b1')])
     // b1 stops while hidden: the panel opens, the operator closes it.
