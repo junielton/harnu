@@ -12,6 +12,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-02
 
+### Added
+
+- **The Fleet in the footer.** A Fleet icon at the right of the footer replaces the session count. It has no number: its colour says the most urgent thing happening (amber when a session needs you, red when one failed or is stuck, green while agents work), and hovering it says the counts in words ("Fleet: 2 need you, 1 failed, 8 working"). A click opens the Fleet panel above the footer: sessions that need you, failed or are stuck are cards with what they wait on (the whole pending command, the question or the failure) and their folder, with **Allow** and **Deny** while Harnu holds the request; the others are one line each, folded after four. Click a card or line to open the session. The order button turns the order around inside each state, and the filter hides states from the list only (the icon and the counts still see everything; a hidden urgent session shows "1 hidden by the filter" with **Show all**). Both keep the choices you made in the old Fleet rail. The panel closes with its `x`, the icon or `Esc`, never by itself.
+
 ### Changed
 
 - A folder you had focused on stays focused while the sidebar fills in at launch: it shows as soon as it arrives, and the focus is only dropped when the scan ends without it, never after a scan that could not read your project folders.

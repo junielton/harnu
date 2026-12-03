@@ -563,7 +563,9 @@ describe('T298 AC-1: the exported open* view functions match the canonical regis
     // T486 U4a — the anchored popovers' flags and the image lightbox.
     'openPopover',
     'openImageLightbox',
-    'openNavigableView'
+    'openNavigableView',
+    // Tabs shell S-3 — the floating Fleet panel above the footer, not a main-pane view.
+    'openFleetPanel'
   ])
 
   it('has exactly seven main-pane view openers, and they are the ones TAKEOVERS tracks', () => {

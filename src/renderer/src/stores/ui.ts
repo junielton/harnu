@@ -422,6 +422,20 @@ export const useUiStore = defineStore('ui', () => {
     () => POPOVER_IDS.some((id) => popovers.value[id]) || imageLightboxIndex.value !== null
   )
 
+  // The Fleet panel (design.md §6 "Fleet icon and panel"). Outside both mutexes on purpose: no
+  // dialog, palette, menu or footer popover closes it, and a click elsewhere does not either. Only its
+  // own close, its footer icon, Esc inside it and a click on a session close it.
+  const fleetPanelOpen = ref(false)
+  function openFleetPanel(): void {
+    fleetPanelOpen.value = true
+  }
+  function closeFleetPanel(): void {
+    fleetPanelOpen.value = false
+  }
+  function toggleFleetPanel(): void {
+    fleetPanelOpen.value = !fleetPanelOpen.value
+  }
+
   // NOTE: pending approvals are NOT a floating surface. They sit in the sidebar's bottom dock
   // (design.md §6 "Bottom dock"), whose open state is layout (`stores/layout.ts`), so no
   // dialog, palette or menu open ever hides or closes the queue.
@@ -1190,6 +1204,10 @@ export const useUiStore = defineStore('ui', () => {
     popoverAnchors,
     imageLightboxIndex,
     anyPopoverOpen,
+    fleetPanelOpen,
+    openFleetPanel,
+    closeFleetPanel,
+    toggleFleetPanel,
     activeView,
     activeViewTitleKey,
     roadmap,

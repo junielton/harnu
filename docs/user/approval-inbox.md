@@ -18,7 +18,7 @@ With the sidebar collapsed there is nothing new on the screen besides the Activi
 
 ## What else tells you about the fleet
 
-There is no separate status column. The sidebar tree says it: a ring on each folder, a dot on each session and a coloured bar beside a working checkout (see [Folders and worktrees](folders-and-worktrees.md)). Sessions that need your input or have failed are also gathered in **Needs attention**, pinned above the folder list (see [Sessions](sessions.md#needs-attention)).
+There is no separate status column. The sidebar tree says it: a ring on each folder, a dot on each session and a coloured bar beside a working checkout (see [Folders and worktrees](folders-and-worktrees.md)). Sessions that need your input or have failed are also gathered in **Needs attention**, pinned above the folder list (see [Sessions](sessions.md#needs-attention)). The **Fleet** icon in the footer opens a panel with every running session; a session whose request Harnu holds gets **Allow** and **Deny** there too, the same decision as in Needs you (see [Sessions](sessions.md#the-fleet)).
 
 ## Reviewing a pending item
 

@@ -9890,15 +9890,70 @@ window. Clickable → **popover** (z-50, `anim-fade-in-scale`, `shadow-pop`,
 **Consolidation:** `UsagePanel` leaves the sidebar and now lives only in this popover
 — usage / limit / cost under one roof.
 
-**Supervision-load counter (T67 §3):** in the right cluster (left of the
-Claude service status dot), a **discreet number** `● {n}` — 7px `--green` dot +
-count — of how many live sessions are in `working` **or** `needs-you` right now
-(derived from the SAME `classifyFleetState` the dot/board consume, via
-`sessions.supervisionLoad`). **Hide-when-zero** (disappears when n === 0). It's just
-the number: **no alarm, no cap/limit in v1**. The tooltip cites the comfortable
-supervision ceiling (~4–5 agents, from the supervisor-cognition
-study). `stuck` and `return-here` **don't** enter this count by
-definition — they're their own signals (dot/board).
+**Fleet icon (tabs shell S-3):** the first item of the right cluster, left of the Claude service
+status dot. It replaces the supervision-load count. A 24×20 button (`h-5 w-6`, `rounded-sm`, hover
+`bg-surface-2`, the same while the panel is open) holding lucide `Layers` at 13px / 1.7 stroke and
+**no number**. Its colour is the first state of the fixed order **needs input → errored → stuck →
+working → done** that has a session: `text-warning`, `text-red`, `text-red`, `text-green`; done
+alone, or nothing, is the neutral `text-text-3`. The `title` and `aria-label` say the counts in
+words, only the states that have one (`Fleet: 2 need you, 1 failed, 8 working`; `Fleet: nothing
+running`). Icon and words always read the whole Fleet: the panel's filter never changes them. A
+click toggles the Fleet panel (`aria-expanded`).
+
+#### Fleet panel
+
+`FleetPanel.vue`, mounted by the footer while `ui.fleetPanelOpen`. It floats above the footer's
+right end (`fixed`, `right: 8px`, `bottom: 32px`, `width: 300px`, `z-40`, `anim-fade-in-scale`) and
+takes no room from the panes. Shell: `rounded-lg`, `border-border-2`, `bg-sidebar`, `shadow-pop`,
+`max-height: 640px`. It registers a native overlay (`useNativeOverlay('fleet-panel')`), so a browser
+pane under it freezes into a still picture.
+
+- **What it lists:** every session that needs input, failed, is stuck (3 min without a sign of
+  life), is working or is done, from every folder; never an archived or idle one, and the sidebar's
+  text filter does not change it. Needs input is judged with the liveness inputs (a live process,
+  the registry, a held approval), so a transcript of a process that ended before a restart is not
+  urgent.
+- **Order:** by state in the fixed order above, then by creation inside each state. The order
+  button (lucide `ArrowDownWideNarrow` / `ArrowUpNarrowWide`, "Newest first — click for oldest
+  first") turns the order inside each state only, never across states. Stored under the old rail's
+  key `om2tab.inboxRailOrder`, so a choice made there still applies.
+- **Header:** 30px, `border-b border-border`, 12px `text-text-2`: `Layers` 12px, **Fleet**
+  (`font-medium`), a spacer, then three 22×22 icon buttons (`rounded-sm`, `text-text-3`, hover
+  `bg-surface-2 text-text`): order, filter (lucide `ListFilter`; `text-accent` plus a 6px accent dot
+  at top 2 / right 2 while a state is hidden) and close (`X`, "Close the Fleet").
+- **Cards (needs input, errored, stuck):** `rounded`, `bg-surface`, 1px `border-warning-line` for
+  needs input, `border-red-line` for errored and stuck. One button (padding 7px 10px, gap 3px)
+  holds: the state ring (`.fleet-ring--<state>`, 16px) + the title (`text-ui text-text`, truncated,
+  underlined on hover) + the age (`text-caption text-text-4`, tabular, right, min-width 24px); then,
+  indented 24px, what it waits on in `font-mono text-caption text-text-2` (the whole held command,
+  wrapping, never cut; else the question, the failure or "No sign of life for 4m"); then the folder
+  (`text-caption text-text-4`). While Harnu holds the session's request, **Allow** (`bg-accent
+text-accent-ink`) and **Deny** (bordered `border-border-2 text-text-2`) sit under it (22px tall,
+  11.5px, padding 0 10px, row padding 2px 10px 9px 34px); with no held request there are no buttons.
+- **Rows (working, done):** 26px, `rounded-sm`, padding 0 10px, gap 8px, 12px `text-text-2`, hover
+  `bg-surface text-text`: the ring (working) or a 12px `Check` in `text-text-4` (done), the title,
+  the age. The `title` is `folder: what it is doing`. After four rows the rest fold into one 26px
+  line indented 34px, `text-caption text-text-4`: "2 more working · 1 done"; open, it reads "Show
+  less".
+- **Age** is the time in the current state ("now" under a minute, then `57m`, `1h`, `4d`); a held
+  approval dates a needs-input card.
+- **Filter:** a 220px popover (`top: 34px`, `right: 28px`, `rounded-sm`, `bg-surface`,
+  `border-border-2`, `shadow-pop`) with a 32px header ("Filter states", 11.5px 500, and **Show all**
+  while something is hidden) and one row per state (gap 8, padding 6px 10px, 11.5px): a 6px state dot
+  (needs input `bg-warning` breathing, errored `bg-red`, stuck a `border-red` ring, working
+  `bg-green`, done a `Check`), the label, the **unfiltered** count (`text-text-4`, 10.5px, tabular)
+  and a `ToggleSwitch` ("Show or hide Working cards"). It hides states from the list only. Stored
+  under the old rail's key `om2tab.inboxRailHiddenStates`. Closes on a click outside it or Esc.
+- **A hidden urgent session is never silent:** a line under the header (padding 7px 12px,
+  `border-b`, 11px `text-warning`, `TriangleAlert`) says "1 hidden by the filter" with an underlined
+  **Show all** (10.5px) that clears the filter. With every listed state hidden the body says "Every
+  state is hidden by the filter · Show all".
+- **Opening and closing:** only the footer icon opens it; nothing opens it by itself. Its `x`, the
+  icon, Esc while the focus is inside it (the filter first) and a click on a card or row close it; a
+  click elsewhere does not. The other footer popovers draw above it (`z-50`) and do not close it.
+  A click on a card or row opens the session.
+- **It never gets shorter while open:** it keeps the tallest height it reached, so the control under
+  the pointer does not move when a session leaves the list.
 
 ---
 

@@ -54,7 +54,8 @@ import {
   ExternalLink,
   Recycle,
   Clock,
-  RotateCw
+  RotateCw,
+  Layers
 } from 'lucide-vue-next'
 import { useUsageStore } from '../stores/usage'
 import { useSessionsStore } from '../stores/sessions'
@@ -76,6 +77,13 @@ import FooterLinksPopover from './FooterLinksPopover.vue'
 import ImageLightbox from './ImageLightbox.vue'
 import HeapGauge from './HeapGauge.vue'
 import GithubBudgetPill from './GithubBudgetPill.vue'
+import FleetPanel from './FleetPanel.vue'
+import {
+  FLEET_LIST_STATES,
+  fleetCounts,
+  fleetIconState,
+  type FleetListState
+} from '../lib/fleet-list'
 import { severityDotClass, severityLabelKey } from './claude-status-format'
 import {
   footerSessionChips,
@@ -336,6 +344,35 @@ const fleetRef = ref<HTMLElement | null>(null)
 onClickOutside(fleetRef, () => ui.closePopover('usagePanel'))
 onKeyStroke('Escape', () => ui.closePopover('usagePanel'))
 watch(fleetVisible, (v) => ui.setPopoverAnchor('usagePanel', v), { immediate: true })
+
+// ── Fleet icon (design.md §6 "Fleet icon and panel") ─────────────────────────
+// No number: the colour of the first state of the fixed order that has a session, and the counts in
+// words in the tooltip. Both read the unfiltered list; the panel's filter never changes them.
+const FLEET_ICON_CLASS: Record<FleetListState, string> = {
+  'needs-input': 'text-warning',
+  errored: 'text-red',
+  stuck: 'text-red',
+  working: 'text-green',
+  done: 'text-text-3 hover:text-text'
+}
+const FLEET_COUNT_KEY: Record<FleetListState, string> = {
+  'needs-input': 'fleet.count.needsInput',
+  errored: 'fleet.count.errored',
+  stuck: 'fleet.count.stuck',
+  working: 'fleet.count.working',
+  done: 'fleet.count.done'
+}
+const fleetIconClass = computed(() => {
+  const state = fleetIconState(sessions.fleetEntries)
+  return state ? FLEET_ICON_CLASS[state] : 'text-text-3 hover:text-text'
+})
+const fleetIconLabel = computed(() => {
+  const counts = fleetCounts(sessions.fleetEntries)
+  const words = FLEET_LIST_STATES.filter((s) => counts[s] > 0).map((s) =>
+    t(FLEET_COUNT_KEY[s], counts[s], { named: { n: counts[s] } })
+  )
+  return words.length ? t('fleet.icon.label', { counts: words.join(', ') }) : t('fleet.icon.quiet')
+})
 
 // ── Claude service status (issue #17) ───────────────────────────────────────
 // Always-visible health dot left of the fleet block; click → the status panel
@@ -655,19 +692,21 @@ function openFullDashboard(): void {
 
     <!-- Right cluster: service-status dot + fleet summary -->
     <div class="ml-auto flex items-center gap-3">
-      <!-- Supervision load (T67 §3) — how many live sessions are working or need
-           you right now. A discreet number, no alarm/ceiling in v1; the tooltip
-           cites the ~4–5 comfortable-supervision ceiling from the study. -->
-      <div
-        v-if="sessions.supervisionLoad > 0"
-        class="flex items-center gap-1.5 whitespace-nowrap text-text-2"
-        :title="t('footer.supervisionLoadHint', { count: sessions.supervisionLoad })"
+      <!-- Fleet icon — opens the floating Fleet panel; the session count it replaced is gone -->
+      <button
+        type="button"
+        data-fleet-icon
+        data-dsqa-part="fleet-entry"
+        class="grid h-5 w-6 shrink-0 place-items-center rounded-sm transition-colors hover:bg-surface-2"
+        :class="[fleetIconClass, ui.fleetPanelOpen ? 'bg-surface-2' : '']"
+        :title="fleetIconLabel"
+        :aria-label="fleetIconLabel"
+        :aria-expanded="ui.fleetPanelOpen"
+        @click="ui.toggleFleetPanel()"
       >
-        <span class="shrink-0 rounded-full bg-green" style="width: 7px; height: 7px" />
-        <span class="tabular-nums">{{
-          t('footer.supervisionLoad', { count: sessions.supervisionLoad })
-        }}</span>
-      </div>
+        <Layers :size="13" :stroke-width="1.7" />
+      </button>
+      <FleetPanel v-if="ui.fleetPanelOpen" />
 
       <!-- Claude service status — always visible health dot + panel popover -->
       <div ref="statusRef" class="relative">

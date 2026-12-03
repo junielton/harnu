@@ -82,6 +82,7 @@ import { isForkSyntheticLike, sessionTitle } from '../lib/session-label'
 import { injectionLedger } from './injection-ledger'
 import { createNavHistory } from '../lib/nav-history'
 import { createKeyedComputeds } from '../lib/keyed-computeds'
+import { classifyFleetListState, type FleetEntry, type FleetListState } from '../lib/fleet-list'
 import {
   claimedAway,
   claimFor,
@@ -2913,11 +2914,93 @@ export const useSessionsStore = defineStore('sessions', () => {
     return found.map(({ sessionId, state }) => ({ sessionId, state }))
   })
 
+  /**
+   * One Fleet entry per session, cached per session (BUG-265): `null` for an idle or archived-status
+   * session. Needs input is judged with the liveness inputs (`isLive`, the registry, a held approval),
+   * so a transcript tail of a process that ended before a restart never reads as waiting on the
+   * operator (design.md §6 "Fleet icon and panel").
+   */
+  const fleetEntryOf = createKeyedComputeds<FleetEntry | null>((id) => {
+    const s = sessionById(id)
+    if (!s || s.status === 'archived') return null
+    const state = classifyFleetListState({
+      taskState: s.taskState,
+      transcriptState: s.transcriptState,
+      registryState: registryStates.value.get(id),
+      hasParkedApproval: hasParkedFor.get(id),
+      isLive: isLiveSignal(id),
+      activity: activityVerdicts.get(id)
+    })
+    if (!state) return null
+    const created = Date.parse(creationAnchors.get(id) ?? s.created)
+    return { sessionId: id, state, created: Number.isFinite(created) ? created : null }
+  })
+
+  /**
+   * The Fleet (tabs shell spec "The Fleet"): every session that needs input, failed, is stuck, is
+   * working or is done, from every folder, never an archived one. The sidebar's text filter does not
+   * change it. Unordered: the panel orders it with `layout.fleetOrder`.
+   */
+  const fleetEntries = computed<FleetEntry[]>(() => {
+    const archived = toRaw(archivedIds.value)
+    const out: FleetEntry[] = []
+    for (const id of fleetSessionIds.value) {
+      if (archived.has(id)) continue
+      const entry = fleetEntryOf.get(id)
+      if (entry) out.push(entry)
+    }
+    return out
+  })
+
+  /**
+   * When each listed session entered its current Fleet state, for the age a card and a row show.
+   * Stamped when the state changes; a session first seen in a state counts from its last transcript
+   * write, the best guess for a state that started before Harnu looked. Stuck always counts from the
+   * last sign of life (the anchor the stuck verdict reads), since the verdict fires only after three
+   * quiet minutes and "No sign of life for <1m" would understate the silence by all of them.
+   */
+  const fleetSince = shallowReactive(new Map<string, { state: FleetListState; at: number }>())
+  watch(
+    fleetEntries,
+    (entries) => {
+      const seen = new Set<string>()
+      for (const e of entries) {
+        seen.add(e.sessionId)
+        const prev = fleetSince.get(e.sessionId)
+        if (prev?.state === e.state) continue
+        const modified = Date.parse(sessionById(e.sessionId)?.modified ?? '')
+        const lastSign = Math.max(
+          Number.isFinite(modified) ? modified : -Infinity,
+          lastEventMs.value.get(e.sessionId) ?? -Infinity
+        )
+        const at =
+          e.state === 'stuck' && Number.isFinite(lastSign)
+            ? lastSign
+            : prev
+              ? Date.now()
+              : Number.isFinite(modified)
+                ? modified
+                : Date.now()
+        fleetSince.set(e.sessionId, { state: e.state, at })
+      }
+      for (const id of [...fleetSince.keys()]) if (!seen.has(id)) fleetSince.delete(id)
+    },
+    { immediate: true }
+  )
+
+  /** Epoch ms the session entered its Fleet state; a held approval dates a needs-input one. */
+  function fleetStateSince(sessionId: string): number | null {
+    const held = pendingApprovalList.value.find((a) => a.sessionId === sessionId)
+    if (held && Number.isFinite(held.createdAtMs)) return held.createdAtMs
+    return fleetSince.get(sessionId)?.at ?? null
+  }
+
   // The per-session caches hold one computed per id: drop the ids that left the model.
   watch(sessionIndex, (index) => {
     fleetStateVerdicts.prune(index)
     activityVerdicts.prune(index)
     attentionOf.prune(index)
+    fleetEntryOf.prune(index)
     hasParkedFor.prune(index)
     isViewingFor.prune(index)
   })
@@ -6657,6 +6740,8 @@ export const useSessionsStore = defineStore('sessions', () => {
     toggleIdleWorktrees,
     revealCheckout,
     attentionSessions,
+    fleetEntries,
+    fleetStateSince,
     triageQueue,
     dismissedFolders,
     manuallyHiddenPaths,
