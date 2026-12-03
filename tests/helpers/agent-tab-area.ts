@@ -14,7 +14,6 @@ const fakes = vi.hoisted(() => {
     rows = 24
     options: Record<string, unknown>
     refresh = vi.fn()
-    focus = vi.fn()
     buffer = { active: { length: 0, baseY: 0, getLine: () => undefined } }
     constructor(opts: Record<string, unknown>) {
       this.options = { ...opts }
@@ -25,7 +24,14 @@ const fakes = vi.hoisted(() => {
     open(el: HTMLElement): void {
       this.element = document.createElement('div')
       this.element.className = 'xterm'
+      // The keyboard of a terminal lives in its helper textarea, as in xterm.
+      const input = document.createElement('textarea')
+      input.className = 'xterm-helper-textarea'
+      this.element.appendChild(input)
       el.appendChild(this.element)
+    }
+    focus(): void {
+      this.element?.querySelector('textarea')?.focus()
     }
     write(_data: string, cb?: () => void): void {
       cb?.()
@@ -138,6 +144,7 @@ export async function bootTabArea() {
   const paneSync = await import('../../src/renderer/src/lib/pane-tab-sync')
   const hold = await import('../../src/renderer/src/lib/folder-view-hold')
   const { buildDispatchActions } = await import('../../src/renderer/src/stores/command-dispatch')
+  const { useHelpersStore } = await import('../../src/renderer/src/stores/helpers')
   const TabLayout = (await import('../../src/renderer/src/components/TabLayout.vue')).default
   const sessions = useSessionsStore()
   sessions.folders.push({
@@ -190,6 +197,10 @@ export async function bootTabArea() {
     tabs,
     hold,
     unseen: paneSync.unseenAgentTabs,
-    agentOpensFile: () => buildDispatchActions().addMarkdownHelper(A, `${A}/report.md`, A)
+    agentOpensFile: () => buildDispatchActions().addMarkdownHelper(A, `${A}/report.md`, A),
+    /** The operator opens a terminal tab in the folder. */
+    openTerminal: () => useHelpersStore().addShellHelper(A, A),
+    /** The pane goes, as when an agent closes it (`browser_close`) or main drops it. */
+    closePane: (paneId: string) => useHelpersStore().removeHelper(A, paneId)
   }
 }
