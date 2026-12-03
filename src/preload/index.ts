@@ -2832,6 +2832,8 @@ const api = {
     subscribe('browser:freeze', cb),
   onBrowserUnfreeze: (cb: (p: { paneId: string }) => void): (() => void) =>
     subscribe('browser:unfreeze', cb),
+  /** Tabs shell S-11: the window lost the focus during a drag; end it without a drop. */
+  onBrowserDragCancel: (cb: () => void): (() => void) => subscribe('browser:dragCancel', cb),
   onBrowserChord: (cb: (p: { paneId: string; chord: string }) => void): (() => void) =>
     subscribe('browser:chord', cb),
   onBrowserActivity: (

@@ -1688,6 +1688,9 @@ export class BrowserViewHost implements BrowserReadHost {
 
   setDragActive(active: boolean): void {
     this.dragActive = active
+    // A drag watches the window's focus even before any page exists (tabs shell S-11, AC-40).
+    const win = active ? this.deps.getWindow() : null
+    if (win) this.hookWindow(win)
     this.reconcileFreeze()
   }
 
@@ -2291,6 +2294,11 @@ export class BrowserViewHost implements BrowserReadHost {
       this.reconcileFreeze()
     }
     win.on('resize', repark)
+    // The window lost the focus during a drag (tabs shell S-11, AC-40): the renderer ends it without a drop. Its own
+    // `blur` does not always come (a display with no window manager), so main says it.
+    win.on('blur', () => {
+      if (this.dragActive) this.send('browser:dragCancel', {})
+    })
     win.on('maximize', repark)
     win.on('unmaximize', repark)
     win.on('enter-full-screen', repark)

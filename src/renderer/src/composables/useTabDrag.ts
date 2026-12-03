@@ -235,7 +235,9 @@ export function startTabPress(
   window.addEventListener('blur', cancel)
   document.addEventListener('mouseleave', onLeave)
   document.addEventListener('visibilitychange', onHidden)
+  const offCancel = window.api?.onBrowserDragCancel?.(cancel)
   detach = () => {
+    offCancel?.()
     window.removeEventListener('mousemove', onMove, true)
     window.removeEventListener('mouseup', onUp, true)
     window.removeEventListener('pointerup', onUp, true)

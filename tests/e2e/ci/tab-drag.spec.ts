@@ -412,7 +412,14 @@ test.describe('tabs move by mouse (tabs shell S-11)', () => {
       [
         'window blur',
         async () => {
-          await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.blur())
+          // Another window takes the focus. `BrowserWindow.blur()` alone does nothing on a display with no window
+          // manager (xvfb), so the focus has to go somewhere for real.
+          await app.evaluate(({ BrowserWindow }) => {
+            const other = new BrowserWindow({ x: 1110, y: 0, width: 160, height: 160, show: true })
+            ;(globalThis as { __other?: unknown }).__other = other
+            other.focus()
+          })
+          await page.waitForTimeout(300)
         }
       ]
     ]
@@ -424,7 +431,12 @@ test.describe('tabs move by mouse (tabs shell S-11)', () => {
       await expect(drop(), label).toHaveCount(0)
       await expect(page.getByTestId('browser-frozen'), label).toHaveCount(0)
       expect(JSON.stringify(await layoutOf('example-web')), label).toBe(before)
-      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.focus())
+      await app.evaluate(({ BrowserWindow }) => {
+        const g = globalThis as { __other?: InstanceType<typeof BrowserWindow> }
+        g.__other?.destroy()
+        delete g.__other
+        BrowserWindow.getAllWindows()[0]!.focus()
+      })
     }
   })
 
