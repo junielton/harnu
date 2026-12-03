@@ -96,7 +96,7 @@ The main area shows your sessions as **tabs**. Each folder has its own layout of
 - **Split.** The split button at the right end of a strip opens a new group **to the right** and moves the active tab there; hold **Shift** to open it **below**. With a single tab the new group opens empty. A group never gets smaller than 280 by 160 pixels: a split that would break that is refused with a short notice, a divider stops there, and a window too small for all your groups scrolls instead of squeezing one of them.
 - **Resize.** Drag the line between two groups; double-click it to share the space half and half again.
 - **Maximize.** Double-click the empty part of a strip, or press `Cmd/Ctrl+Shift+M`, to let that group fill the main area. Do it again to bring the others back; opening a session whose tab is in another group brings them back too.
-- **Many tabs.** Tabs shrink to a minimum width, then the strip scrolls sideways (the mouse wheel scrolls it too) and keeps the active tab in view. `+`, the split button and the dots never scroll away.
+- **Many tabs.** Tabs shrink to a minimum width, then the strip scrolls sideways (the mouse wheel scrolls it too) and brings the active tab into view when you pick it, when its group gets narrower and when Harnu starts again; if you scroll the strip by hand, it stays where you put it until then. `+`, the split button and the dots never scroll away.
 - **Rename.** Double-click a session tab's title to rename the session in place: type, then press `Enter` (or click elsewhere) to keep it, or `Esc` to put the old name back. **Rename** in the session's right-click menu in the sidebar and the `session.rename` shortcut do the same on the tab. A terminal's title can't be renamed.
 
 #### `+` and the dots

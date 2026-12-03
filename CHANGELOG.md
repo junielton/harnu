@@ -40,6 +40,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Fixed
 
+- **The tab you work in no longer hides at the end of a crowded strip.** It comes into view when you pick it, when its group gets narrower and after Harnu starts again; a strip you scrolled by hand stays where you put it until one of those happens.
 - **A browser page no longer takes your keyboard.** When a session opened a page, sent it to another address, reloaded it, or the page redirected itself or asked for the focus, the page took the keyboard, even out of sight, and most of what you were typing in a terminal, an editor or another page was lost. Keys now go where you type. A page you send somewhere yourself, from its address bar or its back, forward and reload buttons, gets the keyboard as before.
 - Closing the last tab a session opened beside yours no longer drops the keyboard from the terminal you were typing in.
 - A tab's dot stays until the tab was really drawn on screen: clicking a session while the Folder View held a file a session had opened cleared the file's dot without you ever seeing it.

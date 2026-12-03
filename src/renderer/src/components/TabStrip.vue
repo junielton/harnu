@@ -8,7 +8,7 @@
  * tab's title it renames the session. The corner strip shows a hidden sidebar back and, on macOS, clears the window
  * buttons; the empty part of a top strip drags the window there.
  */
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   Check,
@@ -253,11 +253,38 @@ function revealActive(): void {
   else if (right > list.scrollLeft + list.clientWidth) list.scrollLeft = right - list.clientWidth
 }
 
+/*
+ * When the active tab is brought into view (tabs shell S-10): when it becomes active, when the group gets narrower and
+ * after a reload (the list's first real width). Nothing else moves the list, so a scroll the operator did by hand stays:
+ * a tab opened behind the active one, or a group that gets wider, leaves it where it is.
+ */
 watch(
-  () => [props.group.activeTabId, props.group.tabOrder.length] as const,
+  () => props.group.activeTabId,
   () => void nextTick(revealActive),
   { immediate: true }
 )
+
+/** The list's width the last time it had one; 0 until it is first laid out. */
+let listWidth = 0
+let listObserver: ResizeObserver | null = null
+onMounted(() => {
+  const list = listEl.value
+  if (!list || typeof ResizeObserver === 'undefined') return
+  listWidth = list.clientWidth
+  listObserver = new ResizeObserver(() => {
+    const now = list.clientWidth
+    // A hidden strip (width 0) keeps the width it had, so coming back shown moves nothing.
+    if (now === 0) return
+    const reveal = now < listWidth || listWidth === 0
+    listWidth = now
+    if (reveal) revealActive()
+  })
+  listObserver.observe(list)
+})
+onBeforeUnmount(() => {
+  listObserver?.disconnect()
+  listObserver = null
+})
 
 /** Set by an arrow key: the tab it shows takes the keyboard focus once the strip draws it active. */
 const focusOnShow = ref<string | null>(null)

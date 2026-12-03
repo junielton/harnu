@@ -4188,7 +4188,9 @@ pane is a tab of a group too (next section); the helper stack is gone.
   160px** is refused with an info toast ("Not enough room to split this group"). The button sits outside the
   scrolling list, so it never moves.
 - **Too many tabs:** past the minimum width the list scrolls sideways (no visible scrollbar: a bar would cover
-  a 30px strip; a vertical wheel scrolls it too) and keeps the active tab in view. The list carries the strip's
+  a 30px strip; a vertical wheel scrolls it too) and keeps the active tab in view: it is scrolled into view when it
+  becomes active, when the group gets narrower and after a reload (the list's first width, a `ResizeObserver`).
+  Nothing else moves the list, so a scroll the operator did by hand stays (a tab opened behind, a wider group). The list carries the strip's
   `-1px` bottom margin so the active tab covers the bottom edge and joins its body even while it scrolls (the
   mockup puts that margin on the active tab, where a scrolling list would clip it).
 - **Maximize:** a double click on the empty part of a strip, or `pane.toggleMaximize`, draws the group over the
