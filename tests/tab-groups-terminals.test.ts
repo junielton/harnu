@@ -178,6 +178,11 @@ function fakeApi() {
   return { api, ptyOf }
 }
 
+// Each random walk takes 1-5 s alone (the first case also pays the components' cold import, ~2.5 s), so under the
+// full suite the 5 s default cut them off. Shortening them would mean fewer steps or shorter settles, which changes
+// what they check; the time limit moves instead.
+vi.setConfig({ testTimeout: 30_000 })
+
 const settle = (ms = 5): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
 async function boot() {
