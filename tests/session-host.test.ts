@@ -327,3 +327,71 @@ describe('session host (AC-5)', () => {
     expect(elA.querySelectorAll('.xterm')).toHaveLength(0)
   })
 })
+
+describe('a session opened to the side (AC-6)', () => {
+  /** Mount a side `claude` pane for `sessionId`, the way `HelperStack` does. */
+  async function mountSidePane(sessionId: string) {
+    const { mount } = await import('@vue/test-utils')
+    const { i18n } = await import('../src/renderer/src/i18n')
+    const HelperPane = (await import('../src/renderer/src/components/HelperPane.vue')).default
+    const pane = { id: 'h-side', type: 'claude' as const, cwd: '/work/acme', ratio: 0, sessionId }
+    const wrapper = mount(HelperPane, {
+      props: { pane, worktreePath: '/work/acme' },
+      global: { plugins: [i18n] },
+      attachTo: document.body
+    })
+    await settle(20)
+    return wrapper
+  }
+
+  it('side session has its session key', async () => {
+    const { host, sessions } = await load()
+    const { livePtyIdOf } = await import('../src/renderer/src/lib/live-pty-resolver')
+    const main = hostEl(100, 30)
+    host.registerHost('main', main, { focusRegionId: 'main', primary: true })
+    await host.showInHost('main', 's1')
+
+    const wrapper = await mountSidePane('s2')
+
+    // It is spawned as the session itself: resumed, under its own session key.
+    expect(env.api.ptyCreate).toHaveBeenCalledTimes(2)
+    const spec = env.api.ptyCreate.mock.calls[1][0] as Record<string, unknown>
+    expect(spec).toMatchObject({ kind: 'claude-resume', claudeSessionId: 's2', sessionKey: 's2' })
+    const side = termOf('pty-2')
+    expect(wrapper.element.contains(side.element!)).toBe(true)
+
+    // Messaged like any other: the delivery path finds its PTY by session key.
+    expect(host.livePtyIdFor('s2')).toBe('pty-2')
+    expect(livePtyIdOf('s2')).toBe('pty-2')
+
+    // Never resumed twice: asking for it in the main pane reuses the same process.
+    await host.showInHost('main', 's2')
+    expect(env.api.ptyCreate).toHaveBeenCalledTimes(2)
+    await host.showInHost('main', 's1')
+    expect(wrapper.element.contains(side.element!)).toBe(true)
+
+    // Parked like any other: main parks it, its terminal goes, the row says so.
+    env.park('s2')
+    expect(env.api.ptyDestroy).toHaveBeenCalledWith('pty-2')
+    expect(host.livePtyIdFor('s2')).toBeNull()
+    expect(sessions.findSessionById('s2')?.hibernated).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('a side session is re-adopted after a reload, not resumed again', async () => {
+    env.api.ptyListLive.mockResolvedValue([
+      { sessionKey: 's2', ptyId: 'pty-7', cols: 60, rows: 20 }
+    ])
+    env.api.ptyReplay.mockResolvedValue({ data: 'earlier output', seq: 3 })
+    const { host } = await load()
+
+    const wrapper = await mountSidePane('s2')
+
+    expect(env.api.ptyCreate).not.toHaveBeenCalled()
+    expect(env.api.ptyReplay).toHaveBeenCalledWith('pty-7')
+    expect(host.livePtyIdFor('s2')).toBe('pty-7')
+    const adopted = fakes.FakeTerminal.all.find((t) => t.written.includes('earlier output'))
+    expect(adopted && wrapper.element.contains(adopted.element!)).toBe(true)
+    wrapper.unmount()
+  })
+})
