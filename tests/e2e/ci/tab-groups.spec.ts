@@ -34,6 +34,8 @@ const PORTAL = Array.from(
 const EXAMPLE = [1, 2].map((n) => id(4, n))
 /** Three sessions of their own, for groups nested three deep. */
 const DOCS = [1, 2, 3].map((n) => id(5, n))
+/** Three sessions of their own, so the hover test runs alone too. */
+const STATUS = [1, 2, 3].map((n) => id(6, n))
 
 interface PiniaHost {
   __vue_app__: {
@@ -57,7 +59,8 @@ function seed(): void {
     'web-api': WEB,
     portal: PORTAL,
     'example-web': EXAMPLE,
-    'docs-site': DOCS
+    'docs-site': DOCS,
+    'status-page': STATUS
   }
   const projects = Object.entries(sessions).map(([name, ids]) => {
     const path = folder(name)
@@ -356,7 +359,9 @@ test.describe('tab groups (tabs shell S-5)', () => {
 
   test('hover moves nothing in the strip', async () => {
     test.setTimeout(60_000)
-    await selectFolder('web-api')
+    // Two groups of its own: the first keeps two tabs, the third session goes right.
+    for (const s of STATUS) await open(s)
+    await groups().first().locator('[data-tab-split]').click()
     await expect(groups()).toHaveCount(2)
     const strip = groups().first().locator('[data-dsqa-part="tab-strip"]')
     const measure = (): Promise<
