@@ -4210,6 +4210,9 @@ section of this file says "the helper stack", read "a tab of the folder's active
   more than one (numbered in group then strip order); a browser shows its page title, else its address's
   host, else its name, else "New tab"; a file or canvas its file name; memory, explorer, walk and walks a fixed label; the companion its own
   title. **Tooltip** (`title`): the full path, a browser's address, a terminal's folder.
+- **Terminal inset.** A terminal tab pads its grid like a session tab: `14px 24px 0` (`lib/terminal-inset.ts`),
+  on the element the grid is measured from, so a prompt never touches the divider on its left and the column count
+  leaves room for it. The review companion keeps a 24px top for its header, with the same 24px sides.
 - **Agent connection chip on the tab.** A terminal tab carries the `AgentConnectionChip` (below) between its title
   and its close button, the same chip the pane header had; it renders nothing for an operator shell nobody reads.
 - **Agent tabs (until S-7).** A pane an agent opens lands in the **active group**, **unfocused**: the tab the

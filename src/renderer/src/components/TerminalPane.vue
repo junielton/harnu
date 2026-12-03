@@ -14,6 +14,7 @@ import { useSessionsStore } from '../stores/sessions'
 import { useUiStore } from '../stores/ui'
 import { useFocusRegion, MAIN_PANE_ID } from '../composables/useTerminalFocus'
 import { isSpawnRefused } from '../lib/cloud-session'
+import { terminalInsetStyle } from '../lib/terminal-inset'
 import {
   ensureReadopted,
   focusHost,
@@ -205,7 +206,7 @@ onBeforeUnmount(() => {
     @dragleave="onDragLeave"
     @drop="onDrop"
   >
-    <div ref="termEl" class="h-full w-full bg-bg" :style="padded ? 'padding: 14px 24px 0' : ''" />
+    <div ref="termEl" class="h-full w-full bg-bg" :style="padded ? terminalInsetStyle() : ''" />
     <!-- Drop affordance (file-explorer Cluster B): ring + centered hint so the
          drag-a-file-onto-a-session capability is discoverable. `pointer-events-none`
          keeps the overlay out of the drag hit-testing so it never triggers a

@@ -92,6 +92,7 @@ import { paneRegistry, type HelperPtyKind } from '../lib/pane-registry'
 import { useThemeStore } from '../stores/theme'
 import { REFLOW_DELAY_MS, createReflowGate, useLayoutStore } from '../stores/layout'
 import { ensureTerminalFontLoaded, measureCells, measureXtermCells } from '../lib/terminalMetrics'
+import { terminalInsetStyle } from '../lib/terminal-inset'
 import { themeFromCss } from '../lib/terminalTheme'
 import { installTerminalKeymap } from '../lib/terminalKeymap'
 import { composeReviewCorrective, type ReviewCorrective } from '../../../main/review-corrective'
@@ -786,6 +787,13 @@ const paneIcon = computed<LucideIcon>(() => {
  */
 
 const isReviewCompanion = computed<boolean>(() => props.pane.type === 'review-companion')
+// The inset a session has (`lib/terminal-inset.ts`), so a terminal tab's prompt never touches the
+// divider on its left. The review companion's top keeps the room its 24px header needs. A side
+// session (`sessionKey`) gets the same inset from its own TerminalPane host.
+const hostInset = computed<string | undefined>(() => {
+  if (sessionKey.value) return undefined
+  return isReviewCompanion.value ? terminalInsetStyle(24) : terminalInsetStyle()
+})
 
 /**
  * Whether there is a conversation to promote yet. `--session-id` reserves the
@@ -860,7 +868,7 @@ function onPromote(): void {
     <div
       ref="host"
       class="h-full w-full"
-      :style="isReviewCompanion ? 'padding-top: 24px' : undefined"
+      :style="hostInset"
       :aria-label="$t('helperStack.paneLabel')"
     >
       <TerminalPane
@@ -868,7 +876,6 @@ function onPromote(): void {
         :host-id="pane.id"
         :session-id="sessionKey"
         :register-focus="false"
-        :padded="false"
         :covered="!!concealed"
       />
     </div>
