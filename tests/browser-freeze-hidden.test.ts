@@ -140,7 +140,7 @@ describe('the keyboard and the pages', () => {
     expect(wc.focus).toHaveBeenCalledTimes(1)
     host.applyBounds('bp-1', PAGE, false)
     expect(host.focusPage('bp-1')).toBe(false)
-    expect(host.focusPage('bp-404')).toBe(false)
+    expect(host.focusPage('bp-gone')).toBe(false)
     expect(wc.focus).toHaveBeenCalledTimes(1)
   })
 

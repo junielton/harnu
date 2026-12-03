@@ -308,7 +308,7 @@ describe('focus', () => {
     l = { ...l, activeGroupId: 'g-1' }
     const tabs = useTabsStore()
     tabs.layouts['/work/example-web'] = l
-    followPagePointer('bp-404')
+    followPagePointer('bp-gone')
     expect(tabs.layoutOf('/work/example-web').activeGroupId).toBe('g-1')
     followPagePointer('bp-1')
     expect(tabs.layoutOf('/work/example-web').activeGroupId).toBe('g-2')
