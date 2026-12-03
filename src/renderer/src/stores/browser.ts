@@ -104,11 +104,25 @@ export const useBrowserStore = defineStore('browser', () => {
     destinations.value = restDest
   }
 
+  /**
+   * Tabs shell S-11 (AC-42): the page a chord is being forwarded from, during that chord's dispatch only. It holds
+   * the keyboard, whatever `document.hasFocus()` says (measured: the app's document keeps saying it has the focus).
+   */
+  let forwarding: string | null = null
+  function forwardingFrom(): string | null {
+    return forwarding
+  }
+
   function onChord(paneId: string, chord: string): void {
     const hit = actionForChord(keybindings.resolved.list, chord, isMac)
     if (!hit) return
     chordPaneId.value = paneId
-    dispatchForwardedChord(hit.id)
+    forwarding = paneId
+    try {
+      dispatchForwardedChord(hit.id)
+    } finally {
+      forwarding = null
+    }
   }
 
   function start(): void {
@@ -513,6 +527,8 @@ export const useBrowserStore = defineStore('browser', () => {
     submitComments,
     frozen,
     chordPaneId,
+    forwardingFrom,
+    onChord,
     chromeFocusPaneId,
     focusAddressNonce,
     clock,

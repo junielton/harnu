@@ -476,7 +476,7 @@ onUnmounted(installKeyOrigin())
  */
 const pageFocus: PageFocusDeps = {
   hasFocus: () => document.hasFocus(),
-  pageWithKeyboard: () => browser.chordPaneId,
+  pageWithKeyboard: () => browser.forwardingFrom(),
   isPage: (id) => {
     const folder = tabsFolder.value
     return !!folder && tabs.layoutOf(folder).tabs[id]?.kind === 'browser'
