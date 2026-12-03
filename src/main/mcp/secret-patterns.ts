@@ -152,19 +152,28 @@ function isCodeReference(value: string, next: string | undefined): boolean {
  * the anchor (a keyword after `_` or a digit, as in `db_password`), which also caught code that
  * merely reads a secret. A keyword found only through that wider anchor (a word character before
  * it, where the old word boundary failed) is skipped when its value is unquoted code: an
- * environment accessor, a dotted path with no digit, or a call (delta 2, D-8). Every match the old
- * boundary allowed is kept, so nothing refused before is accepted now. Linear: one regex pass
- * plus anchored checks on each value.
+ * environment accessor, a dotted path with no digit, or a call (delta 2, D-8), and the scan resumes
+ * inside it (D-9). Every match the old boundary allowed is kept, so nothing refused before is
+ * accepted now. Linear: one regex pass plus anchored checks on each value.
  */
 const credentialAssignment: SecretPattern = {
   kind: 'credential-assignment',
   *find(text) {
-    for (const m of text.matchAll(CREDENTIAL_ASSIGNMENT)) {
-      const at = m.index ?? 0
-      const value = m[3]
+    const re = new RegExp(CREDENTIAL_ASSIGNMENT.source, CREDENTIAL_ASSIGNMENT.flags)
+    let m: RegExpExecArray | null
+    while ((m = re.exec(text)) !== null) {
+      const at = m.index
+      const valueAt = at + m[1].length
       const widened = at > 0 && /[A-Za-z0-9_]/.test(text[at - 1])
-      if (widened && m[2] === '' && isCodeReference(value, text[at + m[0].length])) continue
-      yield { start: at + m[1].length, end: at + m[0].length }
+      if (widened && m[2] === '' && isCodeReference(m[3], text[at + m[0].length])) {
+        // The skipped reference can hold a keyword of its own (`config.password = "…"`, delta 3,
+        // D-9): the scan goes on from the start of the value, not past it. A reference holds no
+        // `:`, `=` or space, so a match found inside it takes its value from after it: each
+        // skipped value is scanned at most twice, which keeps the scan linear.
+        re.lastIndex = valueAt
+        continue
+      }
+      yield { start: valueAt, end: at + m[0].length }
     }
   }
 }
