@@ -9,6 +9,25 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { runPageChord } from '../src/renderer/src/lib/page-chord-keyboard'
 
+/** Every `take` the rule makes, so a test sees the page it named (S-11 delta 3: the verifier's G4). */
+const takes = vi.hoisted(() => [] as unknown[][])
+vi.mock('../src/renderer/src/composables/useKeyboardReturn', async (importOriginal) => {
+  const real =
+    await importOriginal<typeof import('../src/renderer/src/composables/useKeyboardReturn')>()
+  return {
+    useKeyboardReturn: () => {
+      const k = real.useKeyboardReturn()
+      return {
+        ...k,
+        take: (...a: Parameters<typeof k.take>) => {
+          takes.push(a)
+          k.take(...a)
+        }
+      }
+    }
+  }
+})
+
 const api = {
   browserFocusApp: vi.fn(async () => true),
   browserFocusPage: vi.fn(async (_p: string, _t?: string) => true)
@@ -18,6 +37,7 @@ beforeEach(() => {
   ;(window as unknown as { api: unknown }).api = api
   api.browserFocusApp.mockClear()
   api.browserFocusPage.mockClear()
+  takes.length = 0
   document.body.innerHTML = ''
 })
 
@@ -56,6 +76,39 @@ describe('a shortcut pressed in a page', () => {
     await tick()
     expect(document.activeElement).toBe(opened!.input)
     expect(api.browserFocusApp).toHaveBeenCalledTimes(1)
+    // It records the page it took the keyboard from, so Esc can give it back.
+    expect(takes).toEqual([[false, { paneId: 'bp-1' }]])
+  })
+
+  // S-11 delta 3, item 1: Settings focuses a button, not a field. Any layer a shortcut opens holds the keyboard, so its
+  // Esc reaches it, and gives the keyboard back to the page.
+  it('that opens a layer focused on a button takes the keyboard, and Esc gives it back', async () => {
+    const root = document.createElement('div')
+    root.setAttribute('role', 'dialog')
+    const list = document.createElement('div')
+    list.setAttribute('role', 'listbox')
+    const button = document.createElement('button')
+    list.appendChild(button)
+    root.appendChild(list)
+    const onEsc = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape') return
+      root.remove()
+      window.removeEventListener('keydown', onEsc)
+    }
+    runPageChord('bp-7', () => {
+      document.body.appendChild(root)
+      window.addEventListener('keydown', onEsc)
+      setTimeout(() => button.focus(), 0)
+    })
+    await tick()
+    await tick()
+    expect(api.browserFocusApp).toHaveBeenCalledTimes(1)
+    expect(takes).toEqual([[false, { paneId: 'bp-7' }]])
+    // An Esc inside its inner list does not end the watch: the dialog is the layer.
+    press(button, 'ArrowDown')
+    press(button, 'Escape')
+    await tick()
+    await vi.waitFor(() => expect(api.browserFocusPage).toHaveBeenCalledWith('bp-7', undefined))
   })
 
   it('gives the page its keyboard back when Esc closes what it opened', async () => {

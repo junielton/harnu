@@ -122,4 +122,42 @@ describe('the Mission dropdown gives a page its keyboard back on Esc', () => {
     expect(ui.popovers.missionProgress).toBe(false)
     await vi.waitFor(() => expect(api.browserFocusPage).toHaveBeenCalledWith('bp-3', 'tab-3'))
   })
+
+  // S-11 delta 3, item 2: a click outside that lands on nothing that takes the focus (the sidebar's empty space, the
+  // footer) closes the dropdown; the keyboard goes back to the page that had it, as on Esc.
+  it('a click outside on nothing that takes the focus gives the page its keyboard back', async () => {
+    api.browserKeyboardAtClick.mockImplementation(async () => ({ paneId: 'bp-4', tabId: 'tab-4' }))
+    const ui = useUiStore()
+    const blank = document.createElement('div')
+    document.body.appendChild(blank)
+    openPopover()
+    await nextTick()
+    await nextTick()
+    await Promise.resolve()
+    // A mouse-down on a blank area drops the focus to the body, then the click lands.
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    blank.click()
+    await nextTick()
+    await nextTick()
+    expect(ui.popovers.missionProgress).toBe(false)
+    await vi.waitFor(() => expect(api.browserFocusPage).toHaveBeenCalledWith('bp-4', 'tab-4'))
+  })
+
+  it('a click outside on something that takes the focus leaves the keyboard there', async () => {
+    api.browserKeyboardAtClick.mockImplementation(async () => ({ paneId: 'bp-5', tabId: 'tab-5' }))
+    const ui = useUiStore()
+    const field = document.createElement('input')
+    document.body.appendChild(field)
+    openPopover()
+    await nextTick()
+    await nextTick()
+    await Promise.resolve()
+    field.focus()
+    field.click()
+    await nextTick()
+    await nextTick()
+    await new Promise((r) => setTimeout(r, 20))
+    expect(ui.popovers.missionProgress).toBe(false)
+    expect(api.browserFocusPage).not.toHaveBeenCalled()
+  })
 })

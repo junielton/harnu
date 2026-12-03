@@ -857,5 +857,18 @@ test.describe('tabs move by mouse (tabs shell S-11)', () => {
     xdo('type', '--delay', '30', 'back')
     await expect.poll(() => keysOf('/keys/jump')).toContain('back')
     expect(keysOf('/keys/jump')).not.toContain('Escape')
+
+    // S-11 delta 3, item 1: Settings focuses a button, not a field. It still holds the keyboard: Esc closes it, and
+    // the page gets the keyboard back.
+    const settings = page.locator('[role="dialog"][aria-labelledby="settings-dialog-title"]')
+    xdo('key', 'ctrl+comma')
+    await expect(settings).toHaveCount(1)
+    await page.waitForTimeout(300)
+    xdo('key', 'Escape')
+    await expect(settings).toHaveCount(0)
+    await page.waitForTimeout(300)
+    xdo('type', '--delay', '30', 'again')
+    await expect.poll(() => keysOf('/keys/jump')).toContain('again')
+    expect(keysOf('/keys/jump')).not.toContain('Escape')
   })
 })
