@@ -62,11 +62,11 @@ const DAY = 24 * HOUR
 
 let seq = 0
 const card = (sessionId: string, age: number, over: Partial<CardView> = {}): CardView => ({
-  id: over.id ?? `card-${++seq}`,
+  id: over.id ?? `card-${seq + 1}`,
   sessionId,
   folder: `/org/proj/${FOLDERS[sessionId] ?? 'www'}`,
   kind: 'go_no_go',
-  ask: `Ask ${seq} of ${sessionId}`,
+  ask: `Ask ${++seq} of ${sessionId}`,
   source: 'judge',
   lane: 'live',
   openedAt: NOW - age,
@@ -115,9 +115,10 @@ async function mountZone(cards: CardView[], open = true): Promise<VueWrapper> {
     yourMoveExit: exitCard,
     shellOpenExternal: vi.fn(async () => undefined)
   }
-  useLayoutStore().returnHereOpen = open
   wrapper = mount(SidebarReturnZone, { attachTo: document.body, global: { plugins: [i18n] } })
   await flushPromises()
+  // An empty dock section folds itself: the operator opens it once there is something in it.
+  useLayoutStore().returnHereOpen = open
   await nextTick()
   return wrapper
 }
@@ -326,6 +327,33 @@ describe('opening', () => {
   })
 })
 
+describe('held at zero', () => {
+  it('the last card answered with the pointer in stays in place, and goes once the pointer leaves', async () => {
+    const w = await mountZone([card('sess-a', 3 * HOUR, { id: 'only' })])
+    const section = w.get('[data-dock="return-here"]')
+    section.element.dispatchEvent(new Event('pointerenter'))
+    const body = w.get('[data-testid="your-move-card"][data-card-id="only"]')
+    await body
+      .findAll('button')
+      .find((b) => b.text() === 'Not for me')!
+      .trigger('click')
+    await flushPromises()
+    // No card is open any more, yet the section, its head and the held card are still there.
+    expect(useYourMoveStore().sessionCount).toBe(0)
+    expect(w.find('[data-dock="return-here"]').exists()).toBe(true)
+    expect(w.get('[data-dock-head]').attributes('aria-expanded')).toBe('true')
+    const held = w.get('[data-testid="your-move-card"][data-card-id="only"]')
+    expect(held.classes()).toContain('ym-done')
+    expect(held.text()).toContain('Not for me')
+    expect(held.findAll('button')).toHaveLength(0)
+
+    section.element.dispatchEvent(new Event('pointerleave'))
+    await new Promise((r) => setTimeout(r, 260))
+    await flushPromises()
+    expect(w.find('[data-dock="return-here"]').exists()).toBe(false)
+  })
+})
+
 describe('dock count', () => {
   it('the dock head counts sessions, and its tooltip and accessible name count cards', async () => {
     const w = await mountZone([
@@ -376,13 +404,14 @@ describe('stable order', () => {
         card('sess-a', 6 * DAY, { id: 'a0' })
       ])
     )
-    expect(after.map((g) => g.sessionId)).toEqual(['sess-c', 'sess-a', 'sess-b'])
+    // Natural order: sess-a (a0, 6d), sess-c (3d), sess-b (2d).
+    expect(after.map((g) => g.sessionId)).toEqual(['sess-a', 'sess-c', 'sess-b'])
     const shown = inHeldOrder(after, held)
     expect(shown.map((g) => g.sessionId)).toEqual(['sess-a', 'sess-b', 'sess-c'])
     // Inside a session too: the new card joins at the end, even when it is older.
     expect(shown[0].cards.map((c) => c.id)).toEqual(['a2', 'a0'])
     // Without a held order it is the natural order.
-    expect(inHeldOrder(after, null).map((g) => g.sessionId)).toEqual(['sess-c', 'sess-a', 'sess-b'])
+    expect(inHeldOrder(after, null).map((g) => g.sessionId)).toEqual(['sess-a', 'sess-c', 'sess-b'])
   })
 
   it('a card that arrives while the panel is open joins at the end; reopening re-sorts', async () => {

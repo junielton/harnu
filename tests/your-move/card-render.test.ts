@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
- * BUG-261 (renderer half): a Your move card must not cost a scan of every folder and session to
- * name itself, and the queue's 1 s clock must not re-render a card whose content did not change.
+ * BUG-261 (renderer half): a Return here row must not cost a scan of every folder and session to
+ * name its session, and the queue's 1 s clock must not re-render a row whose content did not change.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
@@ -9,7 +9,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
 import { i18n } from '@renderer/i18n'
 import type { CardView } from '../../src/main/your-move/core'
-import YourMoveCard from '../../src/renderer/src/components/YourMoveCard.vue'
+import YourMoveSession from '../../src/renderer/src/components/YourMoveSession.vue'
 import { useSessionsStore } from '../../src/renderer/src/stores/sessions'
 import { useYourMoveStore } from '../../src/renderer/src/stores/your-move'
 
@@ -54,14 +54,24 @@ function seed(): { reads: () => number } {
 
 const mounted: VueWrapper[] = []
 const mountCard = (c: CardView, onRender?: () => void): VueWrapper => {
-  const w = mount(YourMoveCard, {
-    props: { card: c, expanded: false },
+  const w = mount(YourMoveSession, {
+    props: {
+      session: { sessionId: c.sessionId, cards: [{ card: c, gone: false }], left: 1 },
+      open: false,
+      openCards: new Set<string>(),
+      page: 25,
+      tabKey: null,
+      heights: new Map<string, number>(),
+      receipts: new Map<string, string>()
+    },
     global: {
       plugins: [i18n],
       mixins: [
         {
-          renderTriggered(this: { $options: { __name?: string } }) {
-            if (this.$options.__name === 'YourMoveCard') onRender?.()
+          // A real render, not a dirty notice: a computed that settles on the same value (an age
+          // inside its minute) notifies, but the row is not rendered again.
+          beforeUpdate(this: { $options: { __name?: string } }) {
+            if (this.$options.__name === 'YourMoveSession') onRender?.()
           }
         }
       ]
@@ -78,7 +88,7 @@ afterEach(() => {
   while (mounted.length) mounted.pop()?.unmount()
 })
 
-describe('Your move card rendering', () => {
+describe('Return here row rendering', () => {
   it('names the folder and the session without scanning every folder per card (AC-8)', () => {
     const { reads } = seed()
     const wrappers = Array.from({ length: CARDS }, (_, i) =>
@@ -92,19 +102,40 @@ describe('Your move card rendering', () => {
     expect(reads()).toBeLessThanOrEqual(4 * FOLDERS)
   })
 
-  it('the 1 s clock re-renders the clock, not the card (AC-8)', async () => {
+  it('the 1 s clock does not re-render the row inside a minute (AC-8)', async () => {
     seed()
     let renders = 0
     const yourMove = useYourMoveStore()
-    // Opened 10 s ago: still in its first minute, so the clock shows seconds and changes on every tick.
-    const w = mountCard({ ...card('sess-3-3'), openedAt: yourMove.now - 10_000 }, () => renders++)
+    // Mid-minute on both clocks: five ticks change neither the age nor the row's minute tooltip.
+    yourMove.now = Math.floor(yourMove.now / 60_000) * 60_000 + 20_000
+    const w = mountCard(
+      { ...card('sess-3-3'), openedAt: yourMove.now - 3 * 60_000 },
+      () => renders++
+    )
     await nextTick()
-    const before = w.get('[data-testid="your-move-clock"]').text()
-    yourMove.now += 1_000
-    await nextTick()
-    yourMove.now += 1_000
-    await nextTick()
-    expect(w.get('[data-testid="your-move-clock"]').text()).not.toBe(before)
+    for (let i = 0; i < 5; i++) {
+      yourMove.now += 1_000
+      await nextTick()
+    }
+    expect(w.get('[data-ym-age]').text()).toBe('3m')
     expect(renders).toBe(0)
+  })
+
+  it('a minute boundary re-renders the age, and the row at most once (AC-8)', async () => {
+    seed()
+    let renders = 0
+    const yourMove = useYourMoveStore()
+    yourMove.now = Math.floor(yourMove.now / 60_000) * 60_000 + 59_500
+    // Opened 59.5 s ago: the age reads 0m, and one tick later it crosses into 1m.
+    const w = mountCard({ ...card('sess-3-3'), openedAt: yourMove.now - 59_500 }, () => renders++)
+    await nextTick()
+    expect(w.get('[data-ym-age]').text()).toBe('0m')
+    yourMove.now += 1_000
+    await nextTick()
+    yourMove.now += 1_000
+    await nextTick()
+    expect(w.get('[data-ym-age]').text()).toBe('1m')
+    // The row's tooltip names the minute, so the row itself re-renders once, not per second.
+    expect(renders).toBeLessThanOrEqual(1)
   })
 })

@@ -62,7 +62,13 @@ function seedWorld(): World {
     mkdirSync(dir, { recursive: true })
     const base = { sessionId: id, cwd, gitBranch: '', entrypoint: 'cli', timestamp: addedAt }
     const lines = [
-      { ...base, type: 'user', message: { role: 'user', content: title } },
+      // An operator entry: boot closes the judge cards of sessions nobody typed in (BUG-300).
+      {
+        ...base,
+        type: 'user',
+        origin: { kind: 'human' },
+        message: { role: 'user', content: title }
+      },
       {
         ...base,
         type: 'assistant',
@@ -252,10 +258,13 @@ test('no shift', async () => {
 
   // Answer a card with the pointer in the panel: nothing moves and the card keeps its height.
   const body = page.locator(`${PANEL} [data-testid="your-move-card"][data-card-id="card-2"]`)
+  const handled = body.getByRole('button', { name: 'Already handled' })
+  // Playwright scrolls a target into view before it clicks: do it first, so only the app can move rows.
+  await handled.scrollIntoViewIfNeeded()
   const h = await body.evaluate((el) => el.getBoundingClientRect().height)
   const beforeAnswer = await tops()
   const sessionsBefore = await page.locator(`${PANEL} [data-ym-session]`).count()
-  await body.getByRole('button', { name: 'Already handled' }).click()
+  await handled.click()
   await expect(body).toContainText('Already handled')
   await expect(body.getByRole('button', { name: 'Already handled' })).toHaveCount(0)
   expect(await tops()).toEqual(beforeAnswer)
@@ -266,7 +275,10 @@ test('no shift', async () => {
   expect(await page.locator(`${PANEL} [data-ym-session]`).count()).toBe(sessionsBefore)
 
   // Hover and keyboard focus over the held card still move nothing.
-  await row(S.menu).hover()
+  // (A row already on screen: Playwright would scroll one below the fold into view first.)
+  await row(S.webhook).hover()
+  expect(await tops()).toEqual(beforeAnswer)
+  await row(S.webhook).focus()
   expect(await tops()).toEqual(beforeAnswer)
 
   // Pointer and focus both leave: the answered card goes, what stays does not jump.

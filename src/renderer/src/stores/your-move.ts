@@ -3,7 +3,7 @@
  * mode Live").
  *
  * A thin cache over the main-process store: `yourMoveList` hands over every open card (plus the
- * newest closed ones), `onYourMoveChanged` says "re-list". The mode is read from the same place
+ * newest closed ones, which name what closed a card the panel still holds in place), `onYourMoveChanged` says "re-list". The mode is read from the same place
  * the Settings pane writes it, so switching to Live shows the queue at once. The store owns the
  * one clock the cards and the eyebrow read, ticking only while there is something to time.
  *
@@ -12,7 +12,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref, toRaw, watch } from 'vue'
 import type { CardView, YourMoveMode } from '../../../main/your-move/core'
-import { queueCards, type AnswerRequest } from '../lib/your-move-view'
+import { groupBySession, queueCards, type AnswerRequest } from '../lib/your-move-view'
 import { useSessionsStore } from './sessions'
 
 export type CardExitLabel = 'not-for-me' | 'already-handled'
@@ -39,6 +39,9 @@ export const useYourMoveStore = defineStore('yourMove', () => {
 
   const queue = computed(() => (mode.value === 'live' ? queueCards(cards.value) : []))
   const count = computed(() => queue.value.length)
+  /** The queue by session, oldest waiting first: the rows of Return here in mode Live. */
+  const groups = computed(() => groupBySession(queue.value))
+  const sessionCount = computed(() => groups.value.length)
   const oldestAt = computed<number | null>(() => queue.value[0]?.openedAt ?? null)
 
   async function refresh(): Promise<void> {
@@ -107,5 +110,18 @@ export const useYourMoveStore = defineStore('yourMove', () => {
     return Promise.resolve()
   }
 
-  return { cards, mode, now, queue, count, oldestAt, init, refresh, exit, answer }
+  return {
+    cards,
+    mode,
+    now,
+    queue,
+    count,
+    groups,
+    sessionCount,
+    oldestAt,
+    init,
+    refresh,
+    exit,
+    answer
+  }
 })
