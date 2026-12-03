@@ -426,6 +426,40 @@ describe('AC-10 — Bounce back', () => {
     expect(closeCard).not.toHaveBeenCalled()
   })
 
+  /**
+   * Tabs shell S-8: Review is a tab of its folder, and a folder switch unmounts it (one folder's tabs are mounted at
+   * a time) while its tab stays. Coming back must find the note as it was left; closing the Review drops it.
+   */
+  it('keeps a half-written note through a folder switch, and drops it when the Review closes', async () => {
+    const wrapper = await mountPane()
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === 'Bounce back')!
+      .trigger('click')
+    await flushPromises()
+    await wrapper.find('textarea#review-bounce-note').setValue('Half of what is missing')
+    wrapper.unmount()
+
+    const back = mount(ReviewPane, {
+      props: { folderPath: '/repos/harnu', cardSlug: CARD.slug },
+      global: { plugins: [i18n] }
+    })
+    await flushPromises()
+    const note = back.find<HTMLTextAreaElement>('textarea#review-bounce-note')
+    expect(note.exists()).toBe(true)
+    expect(note.element.value).toBe('Half of what is missing')
+    back.unmount()
+
+    useUiStore().reviewClosed('/repos/harnu')
+    const reopened = mount(ReviewPane, {
+      props: { folderPath: '/repos/harnu', cardSlug: CARD.slug },
+      global: { plugins: [i18n] }
+    })
+    await flushPromises()
+    expect(reopened.find('textarea#review-bounce-note').exists()).toBe(false)
+    reopened.unmount()
+  })
+
   it('does NOT move the card when the note could not be written', async () => {
     appendBody = vi.fn(async () => {
       calls.push('append')
@@ -1253,5 +1287,45 @@ describe('T244 AC-8 — a failure is told, and never renders as submitted', () =
     expect(String(toasts[0].title)).toContain('#244')
     expect(wrapper.find('textarea#review-verdict-body').exists()).toBe(false)
     wrapper.unmount()
+  })
+})
+
+describe('tabs shell S-8 — a half-written review outlives a folder switch', () => {
+  /**
+   * A folder switch unmounts the folder's Review (its tab stays in the layout). The composer and what was typed in it
+   * come back with the tab; another Review, of another folder or once this one closed, starts empty.
+   */
+  it('restores the composer of its own Review only, and forgets it when the Review closes', async () => {
+    const wrapper = await mountWithPr()
+    await openComposer(wrapper)
+    await wrapper.find('textarea#review-verdict-body').setValue('Two notes so far')
+    wrapper.unmount()
+
+    const elsewhere = mount(ReviewPane, {
+      props: { hostFolder: '/repos/other', folderPath: '/repos/other', cardSlug: null },
+      global: { plugins: [i18n], stubs: { Teleport: true } }
+    })
+    await flushPromises()
+    expect(elsewhere.find('textarea#review-verdict-body').exists()).toBe(false)
+    elsewhere.unmount()
+
+    const back = mount(ReviewPane, {
+      props: { folderPath: '/repos/harnu', cardSlug: null },
+      global: { plugins: [i18n], stubs: { Teleport: true } }
+    })
+    await flushPromises()
+    const body = back.find<HTMLTextAreaElement>('textarea#review-verdict-body')
+    expect(body.exists()).toBe(true)
+    expect(body.element.value).toBe('Two notes so far')
+    back.unmount()
+
+    useUiStore().reviewClosed('/repos/harnu')
+    const reopened = mount(ReviewPane, {
+      props: { folderPath: '/repos/harnu', cardSlug: null },
+      global: { plugins: [i18n], stubs: { Teleport: true } }
+    })
+    await flushPromises()
+    expect(reopened.find('textarea#review-verdict-body').exists()).toBe(false)
+    reopened.unmount()
   })
 })

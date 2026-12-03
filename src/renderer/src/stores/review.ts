@@ -22,6 +22,25 @@ import type { ReviewSubmitResult } from '../../../main/review-ipc'
 import type { ReviewVerdict } from '../../../main/review-submit-core'
 import type { ViewedState } from '../../../main/review-viewed'
 import { autoExpanded, AUTO_EXPAND_ROW_BUDGET } from '../components/review-format'
+import { useUiStore } from './ui'
+
+/** What a Review had half written: the GitHub review composer and the bounce note (tabs shell S-8). */
+export interface ReviewDraft {
+  composing: boolean
+  reviewBody: string
+  bouncing: boolean
+  bounceNote: string
+}
+
+/** The key of a Review's draft: the folder whose tab holds it, then what it reviews. */
+export function reviewDraftKey(
+  hostFolder: string,
+  folderPath: string,
+  cardSlug: string,
+  prNumber: number | null
+): string {
+  return [hostFolder, folderPath, cardSlug, prNumber ?? ''].join('\n')
+}
 
 export const useReviewStore = defineStore('review', () => {
   /** `shallowRef`: a branch-wide diff is a large, wholly-replaced payload. */
@@ -57,6 +76,29 @@ export const useReviewStore = defineStore('review', () => {
   const railOpen = ref(false)
 
   let subscribed: (() => void) | null = null
+
+  /**
+   * Half-written drafts, by {@link reviewDraftKey} (tabs shell S-8). A folder switch unmounts the folder's Review
+   * while its tab stays, so what the operator was typing lives here, not in the pane, and comes back with the tab.
+   * Closing (or re-pointing) a folder's Review forgets that folder's drafts.
+   */
+  const drafts = new Map<string, ReviewDraft>()
+
+  function keepDraft(key: string, draft: ReviewDraft): void {
+    if (draft.composing || draft.bouncing) drafts.set(key, { ...draft })
+    else drafts.delete(key)
+  }
+
+  function draftOf(key: string): ReviewDraft | null {
+    return drafts.get(key) ?? null
+  }
+
+  function forgetDrafts(hostFolder: string): void {
+    const prefix = `${hostFolder}\n`
+    for (const key of [...drafts.keys()]) if (key.startsWith(prefix)) drafts.delete(key)
+  }
+
+  useUiStore().registerReviewClosedHandler(forgetDrafts)
   /**
    * Which load is the latest (tabs shell S-8). A folder switch unmounts one folder's Review and mounts another's on
    * this one store, so a diff of the folder left behind can come back after the new one's, or after the Review closed.
@@ -286,6 +328,9 @@ export const useReviewStore = defineStore('review', () => {
   }
 
   return {
+    keepDraft,
+    draftOf,
+    forgetDrafts,
     snapshot,
     loading,
     refreshing,

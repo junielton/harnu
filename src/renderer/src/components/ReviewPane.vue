@@ -40,7 +40,7 @@ import {
 import { REVIEW_VERDICTS, type ReviewVerdict } from '../../../main/review-submit-core'
 import { useUiStore } from '../stores/ui'
 import { useHelpersStore } from '../stores/helpers'
-import { useReviewStore } from '../stores/review'
+import { reviewDraftKey, useReviewStore } from '../stores/review'
 import { useReviewSelectionStore } from '../stores/review-selection'
 import { useRoadmapStore } from '../stores/roadmap'
 import { useSessionsStore } from '../stores/sessions'
@@ -833,6 +833,34 @@ async function onSubmitReview(): Promise<void> {
     submitting.value = false
   }
 }
+
+// ── Drafts (tabs shell S-8) ────────────────────────────────────────────────
+
+/**
+ * A folder switch unmounts this pane while its tab stays in the folder's layout, so a half-written review or bounce
+ * note is kept in the store as it is typed, and read back when the tab is mounted again. Closing the Review drops it.
+ */
+const draftKey = computed(() =>
+  reviewDraftKey(hostFolder.value, folderPath.value, cardSlug.value, prNumber.value)
+)
+const savedDraft = store.draftOf(draftKey.value)
+if (savedDraft) {
+  composing.value = savedDraft.composing
+  reviewBody.value = savedDraft.reviewBody
+  bouncing.value = savedDraft.bouncing
+  bounceNote.value = savedDraft.bounceNote
+}
+watch(
+  [composing, reviewBody, bouncing, bounceNote],
+  ([c, body, b, note]) =>
+    store.keepDraft(draftKey.value, {
+      composing: c,
+      reviewBody: body,
+      bouncing: b,
+      bounceNote: note
+    }),
+  { flush: 'sync' }
+)
 
 // ── Lifecycle ──────────────────────────────────────────────────────────────
 
