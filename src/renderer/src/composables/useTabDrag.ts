@@ -71,7 +71,11 @@ function layoutRoot(folder: string): Element | null {
   )
 }
 
-/** The groups a tab can land in: every group of the layout, or only the maximized one while one fills the area. */
+/**
+ * The groups a tab can land in: every group of the layout, or only the maximized (or expanded) one while one fills the
+ * area. A group drawn over the others offers no edge: a split there would give it back its own, smaller slot (and an
+ * expand its sidebar), so the area it shows says nothing about the room a split would have.
+ */
 function measure(folder: string): { geometry: DropGeometry; sizes: Map<string, Rect> } {
   const root = layoutRoot(folder)
   const sizes = new Map<string, Rect>()
@@ -86,7 +90,7 @@ function measure(folder: string): { geometry: DropGeometry; sizes: Map<string, R
     const list = section.querySelector('[data-tab-list]')
     const body = section.querySelector('[data-tab-body]')
     if (!strip || !list || !body) continue
-    sizes.set(groupId, rectOf(section))
+    if (max.length === 0) sizes.set(groupId, rectOf(section))
     geometry.groups.push({
       groupId,
       strip: rectOf(strip),

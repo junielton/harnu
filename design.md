@@ -4294,7 +4294,8 @@ and unsaved edits come along.
     only the tabs it shows);
   - **an edge of a group's body** (the outer **20%** of its width or height): `--accent-soft` fill and a 1px
     `--accent-line` border, `--radius-sm`, over the half the new group takes; an edge whose split would leave a group
-    under 280×160 is not offered;
+    under 280×160 is not offered, nor an edge of a maximized or expanded group (the area it shows is not the room a
+    split would have);
   - **the centre of a body:** the same box over the whole body; the tab joins that group last.
     Release drops it. **Esc**, a release outside the window, the window losing the focus, the dragged tab closing
     (a key, an agent) and the layout going away or being covered (another folder, a takeover, the Folder View) end the

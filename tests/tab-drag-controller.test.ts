@@ -259,4 +259,51 @@ describe('the tab drag controller', () => {
     expect(drawn()).toBeNull()
     expect(thaws()).toEqual([false])
   })
+
+  it('a group drawn over the others offers no edge: its real slot is smaller', async () => {
+    // g-2 is maximized: drawn over the whole 1200x600 area, though its slot is 600 wide.
+    const g2 = document.querySelector('[data-group-id="g-2"]') as HTMLElement
+    g2.setAttribute('data-maximized', '')
+    const full = { left: 0, top: 0, width: 1200, height: 600 }
+    const rectOf = (b: typeof full): DOMRect =>
+      ({
+        ...b,
+        x: b.left,
+        y: b.top,
+        right: b.left + b.width,
+        bottom: b.top + b.height,
+        toJSON: () => ({})
+      }) as DOMRect
+    g2.getBoundingClientRect = () => rectOf(full)
+    ;(g2.querySelector('[data-tab-body]') as HTMLElement).getBoundingClientRect = () =>
+      rectOf({ left: 0, top: 30, width: 1200, height: 570 })
+    ;(g2.querySelector('[data-dsqa-part="tab-strip"]') as HTMLElement).getBoundingClientRect = () =>
+      rectOf({ left: 0, top: 0, width: 1200, height: 30 })
+    ;(g2.querySelector('[data-tab-list]') as HTMLElement).getBoundingClientRect = () =>
+      rectOf({ left: 0, top: 0, width: 400, height: 30 })
+    ;(g2.querySelector('[data-tab-id="d"]') as HTMLElement).getBoundingClientRect = () =>
+      rectOf({ left: 0, top: 0, width: 100, height: 30 })
+    el(
+      'div',
+      { 'data-tab': '', 'data-tab-id': 'e' },
+      { left: 100, top: 0, width: 100, height: 30 },
+      g2.querySelector('[data-tab-list]')!
+    )
+    const tabs = useTabsStore()
+    tabs.toggleMaximize(FOLDER, 'g-2')
+    tabs.update(FOLDER, (l) => ({
+      ...l,
+      tabs: { ...l.tabs, e: { id: 'e', kind: 'file', target: '/f/e' } },
+      groups: { ...l.groups, 'g-2': { ...l.groups['g-2']!, tabOrder: ['d', 'e'] } }
+    }))
+    pressAt('e', 'g-2', 150, 15)
+    mouse('mousemove', 1190, 300)
+    await nextTick()
+    expect(tabDrag.value?.tabId).toBe('e')
+    expect(tabDrag.value?.target).toBeNull()
+    mouse('mousemove', 20, 15)
+    await nextTick()
+    expect(tabDrag.value?.target).toMatchObject({ kind: 'strip', groupId: 'g-2', index: 0 })
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  })
 })
