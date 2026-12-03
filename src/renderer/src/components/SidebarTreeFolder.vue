@@ -27,10 +27,11 @@ const tabs = useTabsStore()
 const hoverPreview = useHoverPreview()
 
 // Tabs shell S-9 (R-8): each checkout row shows how many tabs its folder has open, also before the folder is opened,
-// so the layout of every listed checkout is read once. Reading changes nothing; a read that fails leaves the count at
-// zero, which shows nothing.
+// so the layout of every listed checkout is read once. A folder with no git has no checkout row: its header shows the
+// count, so its own layout is read. Reading changes nothing; a read that fails leaves the count at zero, which shows
+// nothing.
 watch(
-  () => props.tree.checkouts.map((f) => f.path),
+  () => (props.tree.git ? props.tree.checkouts : [props.tree.primary]).map((f) => f.path),
   (paths) => {
     for (const path of paths) {
       try {

@@ -2264,6 +2264,7 @@ icon's centre) over its full height, so a checkout's sessions join into one line
   agent-panes pill (Accent badge, `PanelRight` 11px + count), the agent-blocked `bot-off` (11px,
   `--text-4`) and the orchestrator-default `crown` (11px, `--accent`). A signal of **any** checkout of
   the folder shows on the header, with the checkout named in the tooltip.
+  A non-git folder adds its tab count first (see "Tab count" under Checkout rows).
 - **Focus button:** `target` 13px in a 16 × 16px box, invisible at rest, shown on header hover or
   its own keyboard focus. See [Focus](#focus-one-folder). Absent while focused.
 - Context menu: the main checkout's `FolderMenu`; for a repo, also **Rename repo** / **Reset name**.
@@ -2283,6 +2284,9 @@ icon's centre) over its full height, so a checkout's sessions join into one line
   `line-height: 1`, tabular, `flex: none`, with the tooltip "5 tabs open here". **Nothing at zero.** A layout
   saved on disk counts before the folder is opened (the sidebar reads it; reading changes nothing). The row's
   height is fixed and the label truncates, so the count only narrows the label: no other item moves.
+  A **non-git folder** has no checkout row, so its [folder header](#folder-header) carries the same count, as the
+  first of its signals: inside the name's button, after the name, never under the Focus button nor in the value
+  slot (whose number stays the folded session count). A repo's header never shows it.
 
 **Idle worktrees.** Worktrees with **no listed session** (after the age filter and archive) fold into
 **one** quiet row per folder, `n idle worktrees` (`opacity .85`), after the checkouts that have
