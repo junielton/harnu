@@ -4302,7 +4302,8 @@ and unsaved edits come along.
   pasted and no autoscroll starts.
 - **Tab menu** (right click on a tab, `SessionMenu.vue` `tabEntries`, the §6 Context menu): **Close**,
   **Close others** (only when the group has other tabs), a separator, **Split right**, **Split down**, **Expand to
-  window** (or **Exit expand**: the old side pane entry, same words and setting). Rows show their chord when bound.
+  window** (or **Exit expand**: the old side pane entry, same words and setting). Rows show their chord when bound;
+  the chord sits on the label's baseline (`align-self: baseline`), every context menu row alike.
   A session's tab adds its session's entries after a separator. Split from the menu moves the tab right-clicked
   into the new group.
 - **Tab keys** (`composables/useTabShortcuts.ts`, `lib/tab-keys.ts`, shielded so a terminal and a page hand them on):

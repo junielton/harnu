@@ -599,11 +599,12 @@ onBeforeUnmount(() => {
           @click="activate(entry, menuState.sessionId ?? '')"
         >
           <component :is="entry.icon" :size="13" :stroke-width="1.6" class="shrink-0" />
-          <span class="flex-1 truncate">{{ entry.label }}</span>
+          <span class="flex-1 truncate self-baseline">{{ entry.label }}</span>
+          <!-- On the label's baseline (tabs shell S-11 QA): a 10.5px chord centred on a 12px label sat 0.9px off it. -->
           <span
             v-if="entry.shortcut"
             data-menu-shortcut
-            class="font-mono text-text-4 tabular-nums"
+            class="self-baseline font-mono text-text-4 tabular-nums"
             style="font-size: 10.5px; letter-spacing: 0.02em"
             >{{ entry.shortcut }}</span
           >
