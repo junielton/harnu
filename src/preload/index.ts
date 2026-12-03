@@ -34,7 +34,13 @@ import type {
 } from '../main/browser/state-types'
 import type { TerminalChipState } from '../main/terminal-registry'
 import type { CardView } from '../main/your-move/core'
-import type { InspectNowResult, YourMoveExitResult, YourMovePrefsView } from '../main/your-move/ipc'
+import type {
+  InspectNowResult,
+  YourMoveExitResult,
+  YourMoveFreshPreview,
+  YourMoveFreshResult,
+  YourMovePrefsView
+} from '../main/your-move/ipc'
 import type { YourMovePrefs } from '../main/your-move/prefs'
 import type { CommentPaneState, CommentSubmitResult, OverlayTheme } from '../shared/browser-comment'
 import type {
@@ -3496,6 +3502,11 @@ const api = {
     ipcRenderer.invoke('yourMove:page', args),
   yourMoveInspectNow: (args: { sessionId: string; folder: string }): Promise<InspectNowResult> =>
     ipcRenderer.invoke('yourMove:inspectNow', args),
+  // Start fresh from now (T848): what it would close, then the act itself. Main picks the moment.
+  yourMoveFreshPreview: (): Promise<YourMoveFreshPreview> =>
+    ipcRenderer.invoke('yourMove:fresh:preview'),
+  yourMoveStartFresh: (): Promise<YourMoveFreshResult> =>
+    ipcRenderer.invoke('yourMove:fresh:start'),
   onYourMoveChanged: (cb: () => void): (() => void) => subscribe('yourMove:changed', cb),
   // The operator's two exits from a card (U4): close it and log the label. Nothing is sent to
   // the session. `ok:false` means there was nothing to close (unknown, already closed, store down).

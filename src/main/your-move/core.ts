@@ -30,6 +30,8 @@ export type CloseReason =
   | 'expired'
   | 'archived'
   | 'folder-removed'
+  /** Opened before the moment Your move was switched on or started fresh (T848). */
+  | 'fresh-start'
 export type DeliveryFailure = 'wake-timeout' | 'process-gone' | 'not-confirmed' | 'refused'
 
 export interface CardDelivery {
@@ -361,6 +363,43 @@ export function closeCards(
   now: number
 ): YourMoveState {
   return closeWhere(s, (c) => ids.has(c.id), reason, now)
+}
+
+/**
+ * The sources a cutoff closes. A mission or human-gate card states something owed right now and
+ * comes back from its source if it closed, so it is never cut.
+ */
+const CUT_SOURCES: ReadonlySet<CardSource> = new Set(['judge', 'verb', 'death', 'judge-failure'])
+
+const isCut = (c: YourMoveCard, since: number): boolean =>
+  isOpen(c) && CUT_SOURCES.has(c.source) && c.openedAt <= since
+
+/**
+ * Close, in every lane, the open cards of the cut sources opened before `since` (T848). The
+ * millisecond of the cutoff itself counts as before: a judge run takes seconds, so a card filed in
+ * that millisecond comes from a run that started before it.
+ */
+export function closeBeforeCutoff(s: YourMoveState, since: number, now: number): YourMoveState {
+  return closeWhere(s, (c) => isCut(c, since), 'fresh-start', now)
+}
+
+/** What a cutoff at `since` would close, the sessions those cards come from, and what stays. */
+export function freshCounts(
+  s: YourMoveState,
+  since: number
+): { close: number; sessions: number; keep: number } {
+  let close = 0
+  let keep = 0
+  const sessions = new Set<string>()
+  for (const c of s.cards) {
+    if (isCut(c, since)) {
+      close++
+      sessions.add(c.sessionId)
+    } else if (isOpen(c) && !CUT_SOURCES.has(c.source)) {
+      keep++
+    }
+  }
+  return { close, sessions: sessions.size, keep }
 }
 
 function closeWhere(

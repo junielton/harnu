@@ -240,7 +240,17 @@ Closed cards stay in the list for 7 days with the reason. The same rules run onc
 
 Archiving a session closes its cards, and so does removing its folder from the sidebar: only the cards of that exact folder, not those of a folder nested under it. Hiding a folder does not, and switching a folder off for Your move leaves its mission cards where they are. Harnu's own background runs (the auto-namer, the usage poller) are never checked, and with the mode **Off** nothing is read at all.
 
-When you switch from Off to Observe or Live, Harnu forgets where it had read up to in every session, so the days spent Off are never judged. The first stop after that reads the most recent part of the transcript, up to 256 KiB.
+### Starting from the moment you switch it on
+
+When you switch from Off to Observe or Live, Your move starts from that moment:
+
+- Nothing written in a session before it is checked. The first stop of a session reads the most recent part of its transcript (up to 256 KiB), but leaves out every entry from before the moment you switched it on. An entry that says no time is kept, so nothing is lost on a guess.
+- A session you last typed in before that moment is not checked at all, until you type in it again. From that message on it is checked as usual.
+- The cards filed before that moment close, with the reason **started fresh**: a session's questions, the cards an agent filed with `your_move`, **Session stopped** and **Could not check this session**. Mission cards and questions parked in a session stay open, because they say what is owed right now and come back from their source anyway.
+
+Going from Observe to Live or back does not move that moment. If Your move was already on when this shipped, it has no such moment and nothing was closed: use **Start fresh from now**.
+
+**Start fresh from now** sits under the mode and moves the moment to now, with the same effect. It says how many cards it will close before you click. The click turns it into **Cancel** (in the same place, so a double click closes nothing) beside **Close N cards**, which says the number again; Esc cancels only this, not the whole Settings window. It is off while the mode is **Off**. The closed cards stay in the list below for 7 days with the reason **started fresh**, and a session that asks again gets a new card. If Harnu quits between saving the moment and closing the cards, it closes them the next time it starts.
 
 ## Hibernation policy
 

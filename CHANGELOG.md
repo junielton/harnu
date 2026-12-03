@@ -10,6 +10,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-02
+
+### Added
+
+- **Your move starts from the moment you switch it on.** Switching **Settings → Your move** from Off to Observe or Live now ignores everything written before that moment: the first check of a session leaves out older entries, a session you last typed in before it is not checked until you type in it again, and the cards filed before it close with the reason "started fresh" (mission cards and questions parked in a session stay open). Going from Observe to Live and back keeps the moment. **Start fresh from now**, under the mode, moves it to now: it says how many cards it will close, asks once in place (Cancel takes the button's spot, so a double click closes nothing), and the closed cards stay in the list for 7 days. If Your move was already on, nothing closes until you press it.
+
 ## 2026-12-01
 
 ### Added
