@@ -186,15 +186,13 @@ const anchorStyle = computed<Record<string, string>>(() => {
         · {{ formatLines(tele.linesAdded, tele.linesRemoved) }}
       </div>
       <div
-        v-if="tele && (tele.thinkingEnabled || tele.effortLevel || tele.exceeds200k)"
+        v-if="tele && (tele.thinkingEnabled || tele.effortLevel || (ctxPct ?? 0) >= 90)"
         class="flex flex-wrap text-text-4"
         style="font-size: 10.5px; gap: 8px; margin-bottom: 8px"
       >
         <span v-if="tele.thinkingEnabled">{{ $t('usage.thinkingOn') }}</span>
         <span v-if="tele.effortLevel">{{ $t('usage.effort', { level: tele.effortLevel }) }}</span>
-        <span v-if="tele.exceeds200k || (ctxPct ?? 0) >= 90" class="text-accent">{{
-          $t('usage.nearCompact')
-        }}</span>
+        <span v-if="(ctxPct ?? 0) >= 90" class="text-accent">{{ $t('usage.nearCompact') }}</span>
       </div>
 
       <!-- Away recap (T91 §4): the CLI's "while you were away" summary, verbatim. -->

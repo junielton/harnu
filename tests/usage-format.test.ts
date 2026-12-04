@@ -4,6 +4,7 @@ import {
   barClass,
   contextIsSignal,
   contextTextClass,
+  footerContextClass,
   footerPctClass,
   humanizeDuration,
   resetDisplay,
@@ -274,5 +275,16 @@ describe('mergeRateWindows (freshest source per window)', () => {
     })
     const m = mergeRateWindows(f, null, NOW)
     expect(m.fiveHour?.usedPercent).toBe(20)
+  })
+})
+
+describe('footerContextClass', () => {
+  it('is the HUD tone below 80, yellow from 80 and red from 95', () => {
+    expect(footerContextClass(0)).toBe('text-text-2')
+    expect(footerContextClass(79)).toBe('text-text-2')
+    expect(footerContextClass(80)).toBe('text-warning')
+    expect(footerContextClass(94)).toBe('text-warning')
+    expect(footerContextClass(95)).toBe('text-red')
+    expect(footerContextClass(100)).toBe('text-red')
   })
 })

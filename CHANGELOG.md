@@ -20,6 +20,17 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - **Needs you is the one place you answer a waiting session.** The Fleet panel no longer has Allow and Deny on its cards. A card that needs you keeps its place at the top with an **Open in Needs you** link, which opens Needs you (expanding the sidebar if needed), scrolls to that session's row, flashes it and puts the keyboard there.
 - **The Fleet opens by itself only when a session fails or gets stuck.** A session that needs you (a tool call or a question) no longer pops the panel open: you hear of it through Needs you, its sound and system notification, and `Cmd/Ctrl+Shift+A`. The Fleet icon still turns amber, and its "Needs your input" toast stays. A panel that opened by itself closes once nothing has failed or is stuck.
+- **The context % in the footer is the context warning.** The percentage next to the model name now turns yellow from 80% and red from 95%, and the separate "near /compact" and ">200k tokens" chips are gone. The percentage counts against the session's real context window, so a 1M-token model (Claude 5 and later, or a `[1m]` model) no longer reads as full at 200k tokens.
+- **Hover the Usage icon to see your plan usage.** The bar-chart icon in the footer now opens its panel (the 5h and 7d meters, reset times and cost) when you rest the mouse on it, and closes it when you move away, instead of showing a one-line tooltip. Clicking still opens it, and keeps it open until you click elsewhere or press Esc.
+- **Closing a session's tab tells you it is still running.** The first time you close the tab of a session that is still running, a short note says the session keeps running in the background, that its row in the sidebar opens it again, and that "Close terminal" in its menu ends it. It waits while a browser page is on screen, and a note a page took down shows again on a later close. Once read, it never shows again.
+
+### Fixed
+
+- **New session always shows you a session.** When the folder already had a New session you had not typed into yet, pressing New session could do nothing, for example when that session's tab sat in another group. It now brings that session's tab forward, or opens a tab for it if you had closed it.
+- **The `+` sits right after the last tab.** A tab with a long, truncated title no longer leaves an empty gap before the strip's `+`. In a narrow group the active tab still fits and shows its icon.
+- **The Fleet panel fits its content.** It still keeps its height while your pointer is over it, so nothing jumps under the pointer, but once the pointer leaves it shrinks to the cards it lists instead of keeping a tall, empty space.
+- **The footer names Mythos sessions.** A Claude Mythos session now shows as "Mythos 5.2" next to the context %, instead of its raw model id.
+- **`Cmd+W` closes what you are working in on macOS, a terminal included.** It used to do nothing while a session or terminal had the keyboard, which is most of the time. Now it closes that tab; a session keeps running in the background. On Linux and Windows a terminal keeps `Ctrl+W` for deleting a word, and `Ctrl+Shift+W` closes the tab from there.
 
 ## 2026-12-03
 

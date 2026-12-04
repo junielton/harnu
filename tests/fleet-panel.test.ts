@@ -250,3 +250,23 @@ describe('the Fleet panel', () => {
     expect(sessions.fleetEntries.map((e) => e.sessionId).sort()).toEqual(['s1', 'w1'])
   })
 })
+
+describe('the Fleet panel height', () => {
+  it('holds its height only while the pointer is over it', async () => {
+    seed([session('s1', 'needs-input')])
+    const w = await mountPanel()
+    const panel = w.get('[data-dsqa-part="fleet-panel"]')
+    Object.defineProperty(panel.element, 'offsetHeight', { configurable: true, value: 420 })
+
+    // At rest nothing pins the height: the panel fits its content.
+    expect((panel.element as HTMLElement).style.minHeight).toBe('')
+
+    // Under the pointer the height it has is kept, so a row leaving does not move the control there.
+    await panel.trigger('pointerenter')
+    expect((panel.element as HTMLElement).style.minHeight).toBe('420px')
+
+    // The pointer leaves: the panel fits its content again (2026-12-04 tester notes).
+    await panel.trigger('pointerleave')
+    expect((panel.element as HTMLElement).style.minHeight).toBe('')
+  })
+})

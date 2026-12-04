@@ -214,7 +214,12 @@ describe('the footer and the focused session', () => {
     for (const item of items) {
       const button = item.element.tagName === 'BUTTON' ? item : item.get('button')
       const title = button.attributes('title') ?? ''
-      expect(title, item.attributes('data-footer-item')).not.toBe('')
+      if (item.attributes('data-footer-item') === 'usage') {
+        // Usage has no tooltip: hovering it opens its popover instead (design.md §6 Footer).
+        expect(button.attributes('data-tooltip')).toBe('off')
+      } else {
+        expect(title, item.attributes('data-footer-item')).not.toBe('')
+      }
       expect(button.attributes('aria-label'), item.attributes('data-footer-item')).toBeTruthy()
       // An icon, never a number or a word.
       expect(button.text(), item.attributes('data-footer-item')).toBe('')

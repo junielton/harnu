@@ -1,9 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import {
-  footerSessionChips,
-  nearCompact,
-  nearCompactReason
-} from '../src/renderer/src/components/footer-format'
+import { footerSessionChips } from '../src/renderer/src/components/footer-format'
 
 /**
  * The footer's left cluster is additive: each chip renders only when its datum
@@ -45,36 +41,5 @@ describe('footerSessionChips', () => {
 
   it('returns no chips when telemetry is null', () => {
     expect(footerSessionChips(null, { gitBranch: 'main' } as never)).toEqual([])
-  })
-})
-
-describe('nearCompact', () => {
-  it('is true on exceeds200k or context >= 95, false otherwise', () => {
-    expect(nearCompact({ exceeds200k: true, contextPercent: 10 } as never)).toBe(true)
-    expect(nearCompact({ exceeds200k: false, contextPercent: 96 } as never)).toBe(true)
-    expect(nearCompact({ exceeds200k: false, contextPercent: 80 } as never)).toBe(false)
-    expect(nearCompact(null)).toBe(false)
-  })
-})
-
-describe('nearCompactReason', () => {
-  it("returns 'pct' when context >= 95 (the genuine near-ceiling case)", () => {
-    expect(nearCompactReason({ exceeds200k: false, contextPercent: 95 } as never)).toBe('pct')
-    expect(nearCompactReason({ exceeds200k: false, contextPercent: 96 } as never)).toBe('pct')
-  })
-
-  it("returns 'over200k' when exceeds200k fires below the 95% mark (e.g. 53%)", () => {
-    expect(nearCompactReason({ exceeds200k: true, contextPercent: 53 } as never)).toBe('over200k')
-    expect(nearCompactReason({ exceeds200k: true, contextPercent: null } as never)).toBe('over200k')
-  })
-
-  it("prefers 'pct' over 'over200k' when both conditions are true", () => {
-    expect(nearCompactReason({ exceeds200k: true, contextPercent: 97 } as never)).toBe('pct')
-  })
-
-  it('returns null when neither condition fires, and for null telemetry', () => {
-    expect(nearCompactReason({ exceeds200k: false, contextPercent: 80 } as never)).toBeNull()
-    expect(nearCompactReason({ exceeds200k: false, contextPercent: null } as never)).toBeNull()
-    expect(nearCompactReason(null)).toBeNull()
   })
 })

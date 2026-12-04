@@ -157,9 +157,9 @@ describe('footer last-known state (AC-1)', () => {
     expect(model.classes()).toContain('text-text-2')
     expect(model.classes()).not.toContain('text-text-4')
     expect(reason(w).exists()).toBe(false)
-    // context 97% still raises the red signal and the near-/compact chip while live
+    // context 97% raises the red signal on the % itself while live; no separate warning chip
     expect(w.find('[aria-label="97% context used"]').classes()).toContain('text-red')
-    expect(w.text()).toContain('near /compact')
+    expect(w.text()).not.toContain('near /compact')
     w.unmount()
   })
 

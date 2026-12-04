@@ -141,6 +141,8 @@
     "unsavedDiscard": "Descartar e fechar",
     "reopenNewShell": "Um novo shell tomou o lugar do que fechou",
     "reopenNewShellBody": "Um shell que fechou não volta: este começa do zero na mesma pasta.",
+    "closedRunningTitle": "Ainda rodando em segundo plano",
+    "closedRunningBody": "Fechar a aba de uma sessão só a esconde. Clique na linha dela na barra lateral para abri-la de novo, ou use \"Fechar terminal\" no menu dela para encerrá-la.",
     "menu": {
       "close": "Fechar",
       "closeOthers": "Fechar as outras",
@@ -2164,23 +2166,17 @@
     }
   },
   "footer": {
+    "usageLabel": "Uso do plano",
     "noSession": "Nenhuma sessão",
     "fiveHour": "5h",
     "sevenDay": "7d",
     "windowCountdown": "·{time}",
-    "a11yWindow": "janela {window} · {pct}% usado · reinicia em {time}",
-    "a11yWindowNoReset": "janela {window} · {pct}% usado",
     "a11yModel": "Modelo {model}",
     "a11yContext": "{pct}% de contexto usado",
     "a11yBranch": "No branch {branch}",
     "a11yEffort": "Effort {level}",
     "a11yCost": "Custo da sessão {cost}",
     "a11yLines": "+{added} −{removed} linhas",
-    "nearCompact": "perto do /compact",
-    "over200k": ">200k tokens",
-    "a11yNearCompactPct": "Contexto ≥95% — perto do /compact",
-    "a11yNearCompactOver200k": "Contexto acima de 200k tokens — faixa de preço estendida",
-    "a11yFleet": "Uso do plano — clique pra detalhes",
     "openFullDashboard": "Abrir dashboard completo",
     "a11yHeapGauge": "Heap {pct}% — clique para abrir o System Monitor",
     "lastSeen": "visto há {age}",
@@ -2198,7 +2194,6 @@
     "cleanupQuiet": "Abrir Limpeza — nada a recuperar",
     "githubUnavailable": "Orçamento da API do GitHub: ainda desconhecido (gh ausente ou sem login)",
     "heapWaiting": "Memória: aguardando a primeira leitura — clique para abrir o System Monitor",
-    "usageIcon": "Uso do plano: {detail} — clique para detalhes",
     "githubExhausted": "Limite da API do GitHub atingido: {n} chamadas restantes, renova em {countdown}"
   },
   "fleet": {
