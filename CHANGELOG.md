@@ -23,6 +23,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **The `+` sits right after the last tab.** A tab with a long, truncated title no longer leaves an empty gap before the strip's `+`. In a narrow group the active tab still fits and shows its icon.
 - **The Fleet panel fits its content.** It still keeps its height while your pointer is over it, so nothing jumps under the pointer, but once the pointer leaves it shrinks to the cards it lists instead of keeping a tall, empty space.
 - **The footer names Mythos sessions.** A Claude Mythos session now shows as "Mythos 5.2" next to the context %, instead of its raw model id.
+- **`Cmd+W` closes what you are working in on macOS, a terminal included.** It used to do nothing while a session or terminal had the keyboard, which is most of the time. Now it closes that tab; a session keeps running in the background. On Linux and Windows a terminal keeps `Ctrl+W` for deleting a word, and `Ctrl+Shift+W` closes the tab from there.
 
 ## 2026-12-03
 

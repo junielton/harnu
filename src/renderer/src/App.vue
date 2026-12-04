@@ -199,9 +199,9 @@ watch(
 /**
  * Shared `terminalFocused` flag — flipped by `TerminalPane.vue` on the
  * xterm-managed element's `focusin`/`focusout` DOM events. Read here by the
- * `session.close` binding's `enabled` precondition so that ⌘W is forwarded
- * to xterm/PTY (where it becomes the editor-level "delete word back"
- * action) instead of clearing the selected session.
+ * `session.close` binding's `enabled` precondition so that, on Linux and
+ * Windows, Ctrl+W reaches xterm/PTY (where it deletes the word before the
+ * cursor) instead of closing the tab. On macOS ⌘W closes the tab regardless.
  *
  * See `findings/07-shortcuts-palette.md` §2 (matrix row "⌘W") and §8 (xterm
  * focus gotcha) for the rationale; `useTerminalFocus.ts` documents the
@@ -1043,17 +1043,15 @@ useShortcuts(
       id: 'session.close',
       scope: 'global',
       keys: kb('session.close'),
-      // T-4.5: suppress when the xterm pane currently owns focus so the
-      // keystroke falls through to xterm.js, which sends `\u0017` (Ctrl+W)
-      // to the PTY. Programs like `nano` listen for that to delete the word
-      // before the cursor — overriding it at the app level would break
-      // muscle memory inside the terminal. When the sidebar or a tab strip owns
-      // focus, this binding does fire and the selection is cleared.
+      // T-4.5: on Linux and Windows the chord is Ctrl+W, which a focused terminal keeps: the shell, `nano` and the
+      // Claude prompt delete the word before the cursor with it (there `tab.close`, Ctrl+Shift+W, closes the tab
+      // from a terminal). On macOS ⌘W means nothing to a terminal, so it closes whatever has the focus, a session
+      // or terminal included.
       // browser-tabs S-4: while a browser pane's header or address bar has the focus, the chord is the pane's
       // close-tab (macOS routes ⌘W here through the menu before the pane's own key handler sees it).
       enabled: () =>
         !!browser.chromeFocusPaneId ||
-        (!terminalFocused.value &&
+        ((isMac || !terminalFocused.value) &&
           (!!sessions.selectedId || !!focusedPaneTab() || activeTabOnScreen())),
       // Closes the selected session's tab (tabs shell S-5). We do NOT delete
       // or stop the session — the JSONL on disk, the sessions store model
