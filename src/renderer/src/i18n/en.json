@@ -2164,12 +2164,11 @@
     }
   },
   "footer": {
+    "usageLabel": "Plan usage",
     "noSession": "No session",
     "fiveHour": "5h",
     "sevenDay": "7d",
     "windowCountdown": "·{time}",
-    "a11yWindow": "{window} window · {pct}% used · resets in {time}",
-    "a11yWindowNoReset": "{window} window · {pct}% used",
     "a11yModel": "Model {model}",
     "a11yContext": "{pct}% context used",
     "a11yBranch": "On branch {branch}",
@@ -2180,7 +2179,6 @@
     "over200k": ">200k tokens",
     "a11yNearCompactPct": "Context ≥95% — near /compact",
     "a11yNearCompactOver200k": "Context over 200k tokens — extended pricing tier",
-    "a11yFleet": "Plan usage — click for details",
     "openFullDashboard": "Open full dashboard",
     "a11yHeapGauge": "Heap {pct}% — click to open System Monitor",
     "lastSeen": "last seen {age} ago",
@@ -2198,7 +2196,6 @@
     "cleanupQuiet": "Open Cleanup — nothing to reclaim",
     "githubUnavailable": "GitHub API budget: not known yet (gh missing or not signed in)",
     "heapWaiting": "Memory: waiting for the first reading — click to open System Monitor",
-    "usageIcon": "Plan usage: {detail} — click for details",
     "githubExhausted": "GitHub API limit reached: {n} calls left, resets in {countdown}"
   },
   "fleet": {

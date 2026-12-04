@@ -2164,12 +2164,11 @@
     }
   },
   "footer": {
+    "usageLabel": "Uso do plano",
     "noSession": "Nenhuma sessão",
     "fiveHour": "5h",
     "sevenDay": "7d",
     "windowCountdown": "·{time}",
-    "a11yWindow": "janela {window} · {pct}% usado · reinicia em {time}",
-    "a11yWindowNoReset": "janela {window} · {pct}% usado",
     "a11yModel": "Modelo {model}",
     "a11yContext": "{pct}% de contexto usado",
     "a11yBranch": "No branch {branch}",
@@ -2180,7 +2179,6 @@
     "over200k": ">200k tokens",
     "a11yNearCompactPct": "Contexto ≥95% — perto do /compact",
     "a11yNearCompactOver200k": "Contexto acima de 200k tokens — faixa de preço estendida",
-    "a11yFleet": "Uso do plano — clique pra detalhes",
     "openFullDashboard": "Abrir dashboard completo",
     "a11yHeapGauge": "Heap {pct}% — clique para abrir o System Monitor",
     "lastSeen": "visto há {age}",
@@ -2198,7 +2196,6 @@
     "cleanupQuiet": "Abrir Limpeza — nada a recuperar",
     "githubUnavailable": "Orçamento da API do GitHub: ainda desconhecido (gh ausente ou sem login)",
     "heapWaiting": "Memória: aguardando a primeira leitura — clique para abrir o System Monitor",
-    "usageIcon": "Uso do plano: {detail} — clique para detalhes",
     "githubExhausted": "Limite da API do GitHub atingido: {n} chamadas restantes, renova em {countdown}"
   },
   "fleet": {
