@@ -354,6 +354,32 @@ describe('closing a session tab (AC-21)', () => {
     expect(hints()).toHaveLength(1)
     expect(localStorage.getItem(CLOSED_SESSION_HINT_KEY)).toBe('1')
   })
+
+  it('a hint the operator closed stays used up when a page shows later', async () => {
+    localStorage.clear()
+    await load()
+    const { ref } = await import('vue')
+    const { useUiStore } = await import('../src/renderer/src/stores/ui')
+    const mod = await import('../src/renderer/src/lib/closed-session-hint')
+    mod.resetClosedSessionHintForTests()
+    const ui = useUiStore()
+    const hints = () => ui.toasts.filter((t) => t.title === 'Still running in the background')
+    const page = ref(false)
+
+    mod.maybeShowClosedSessionHint(true, () => page.value)
+    expect(hints()).toHaveLength(1)
+
+    // The operator reads it and closes it with its X, then a page comes on screen within the 10 s.
+    ui.dismissToast(hints()[0]!.id)
+    page.value = true
+    await settle(10)
+
+    // They read it, so it is used up: the flag stays and a later close shows nothing.
+    expect(localStorage.getItem(mod.CLOSED_SESSION_HINT_KEY)).toBe('1')
+    page.value = false
+    mod.maybeShowClosedSessionHint(true, () => page.value)
+    expect(hints()).toHaveLength(0)
+  })
 })
 
 /**

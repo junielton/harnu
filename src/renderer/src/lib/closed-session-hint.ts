@@ -65,6 +65,11 @@ export function maybeShowClosedSessionHint(
   })
   const stop = watch(pageOnScreen, (page) => {
     if (!page) return
+    // Closed with its X already: the operator read it, so it stays used up.
+    if (!ui.toasts.some((t) => t.id === id)) {
+      stop()
+      return
+    }
     ui.dismissToast(id)
     stop()
     shownThisRun = false
