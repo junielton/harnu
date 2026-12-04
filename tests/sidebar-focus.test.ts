@@ -424,23 +424,17 @@ describe('AC-21 the folder menu is the other way in', () => {
       )
     })
 
-  it('offers Focus for another folder and not for the focused one', async () => {
+  it('leaves Focus to the folder header (T4): the menu has no Focus row, the header its hover button', async () => {
     const store = await boot()
     const menu = mount(FolderMenu, { global: { plugins: [pinia, i18n] }, attachTo: document.body })
 
     await openMenu(WT)
-    expect(item(), menuReport(store)).toBeDefined()
-    item()!.click()
-    await flushPromises()
-    // A checkout's menu focuses its whole folder.
-    expect(store.sidebarFocus).toBe(APP)
-    expect(trees()).toEqual([`${APP} + ${WT}`])
-
-    await openMenu(WT)
-    expect(item()).toBeUndefined()
+    expect(document.body.querySelector('[data-menu-item]'), menuReport(store)).not.toBeNull()
+    expect(item(), menuReport(store)).toBeUndefined()
+    expect(document.body.querySelector('[data-menu-item="focus-folder"]')).toBeNull()
     useUiStore(pinia).closeFolderMenu()
     await openMenu(WEB)
-    expect(item()).toBeDefined()
+    expect(item()).toBeUndefined()
     menu.unmount()
   })
 })

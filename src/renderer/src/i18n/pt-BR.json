@@ -10,9 +10,7 @@
     "addFolder": "Adicionar pasta",
     "newSession": "Nova sessão",
     "showOlder": "Mostrar {n} sessões mais antigas",
-    "hideOlder": "Ocultar sessões antigas",
     "showArchived": "Mostrar {n} arquivadas",
-    "hideArchived": "Ocultar arquivadas",
     "shelved": {
       "label": "Guardadas",
       "tooltip": "{n} worktree guardada — branch e sessões mantidas | {n} worktrees guardadas — branches e sessões mantidas",
@@ -164,7 +162,8 @@
       "newSession": "Nova sessão",
       "terminal": "Terminal",
       "browser": "Navegador",
-      "file": "Arquivo…"
+      "file": "Arquivo…",
+      "todayNote": "Nota de hoje"
     },
     "viewsMenu": {
       "label": "Visões desta pasta",
@@ -173,7 +172,9 @@
       "review": "Revisar esta branch",
       "walks": "Caminhadas",
       "explorer": "Explorador",
-      "todayNote": "Nota de hoje"
+      "openInEditor": "Abrir no editor",
+      "githubPulls": "Pull requests no GitHub",
+      "githubPullsNone": "O origin desta pasta não está no GitHub"
     },
     "terminal": "Terminal"
   },
@@ -757,11 +758,9 @@
     "searchTruncated": "Mostrando os primeiros 500 resultados — refine a busca."
   },
   "folderMenu": {
-    "focus": "Focar nesta pasta",
-    "showOlder": "Mostrar antigas ({n})",
-    "showArchived": "Mostrar arquivadas ({n})",
+    "showHidden": "Mostrar sessões ocultas ({n})",
+    "hideHidden": "Ocultar de novo",
     "label": "Ações da pasta",
-    "newTerminal": "Novo terminal",
     "bootOptions": "Opções de inicialização…",
     "projectMemory": "Memória do projeto…",
     "memoryLocation": "Guardar memória em…",
@@ -788,17 +787,18 @@
     "newWorktree": "Nova worktree…",
     "removeWorktree": "Remover worktree",
     "createWorktreeMd": "Criar WORKTREE.md",
-    "openWorktreeMd": "Abrir WORKTREE.md",
     "askAgentWorktreeMd": "Pedir a um agente para escrever o WORKTREE.md",
     "worktreeMdFailed": "Não foi possível criar o WORKTREE.md",
     "worktreeMdAgentPrompt": "Estude este repositório e proponha um WORKTREE.md — o manifest versionado que o resolver do create_worktree do Harnu lê para que worktrees novas nasçam usáveis (deps instaladas, .env semeado, branch base certa). Detecte a stack pelos lockfiles, .env/.env.example, docker/compose, scripts do package e toolchain, e escreva o manifest usando só o vocabulário de 7 chaves: dir, from, seed, setup, create, remove, boot. Mantenha o setup curto e auditável; deixe passos que exigem julgamento no corpo markdown. Não rode nada destrutivo — deixe o WORKTREE.md para eu revisar e commitar. Se houver uma skill /worktree-manifest, use-a.",
     "roadmapBoard": "Board do roadmap",
+    "subfolder": "Subpasta",
+    "worktree": "Worktree",
+    "agentAccess": "Acesso de agentes",
+    "folderSettings": "Configurações da pasta",
     "setParentFolder": "Definir pasta-mãe",
     "clearParentFolder": "Remover pasta-mãe",
     "setParentFolderFailed": "Não foi possível atualizar a pasta-mãe",
     "notes": {
-      "label": "Notas",
-      "today": "Nova nota de hoje",
       "all": "Todas as notas…"
     },
     "modes": {
@@ -808,11 +808,7 @@
     },
     "blockAgent": "Bloquear controle do agente",
     "unblockAgent": "Desbloquear controle do agente",
-    "prStack": "PR Stack",
-    "walks": "Caminhadas",
-    "openFolder": "Abrir pasta",
-    "githubPulls": "Pull requests no GitHub",
-    "githubPullsNone": "O origin desta pasta não está no GitHub"
+    "openFolder": "Abrir pasta"
   },
   "memoryLocation": {
     "intro": "Escolha onde o Harnu guarda a memória de projeto — dentro de cada repo, ou num lugar central fora dele (uma pasta do Google Drive, um vault do Obsidian, um HD externo). Os overrides ficam só na config do Harnu, nunca nos seus repos.",
@@ -1248,7 +1244,6 @@
     "deleteNoPath": "Sem transcrição em disco pra excluir.",
     "forkFailed": "Falha ao fazer fork da sessão",
     "forkFailedRace": "A sessão de origem não está mais disponível. Pode ter sido excluída entre o right-click e o click.",
-    "noFlickerRestartHint": "(aplica no próximo launch)",
     "restarted": "Sessão reiniciada",
     "bootRetried": "Tentando iniciar de novo…",
     "promptRetried": "Tentando entregar o prompt de novo…",
@@ -1257,7 +1252,6 @@
     "copiedTranscriptPath": "Caminho do transcript copiado",
     "copiedResumeCommand": "Comando --resume copiado",
     "copiedContextDigest": "Digest de contexto copiado",
-    "roadmapBoard": "Board do roadmap",
     "orchestrator": "Promover a orquestrador"
   },
   "terminalPane": {
@@ -2555,11 +2549,11 @@
     "toggle": "Controle remoto",
     "enable": "Ativar",
     "disable": "Desativar",
-    "disclosure": "O controle remoto deixa o app do Claude no celular puxar o chat e os resultados de tool desta sessão para fora deste dispositivo. Mutações ainda passam pelo confirm aqui na sua mesa — ele nunca chega ao celular, então um confirm sem resposta nega.",
     "status": "Controle remoto ligado"
   },
   "orchestrator": {
-    "disclosure": "Esta sessão vira a coordenadora do repo — ela planeja, delega e revisa. Um guard estrutural bloqueia edições diretas no código do produto ou commit/push direto; esse trabalho é delegado a executores."
+    "disclosure": "Esta sessão vira a coordenadora do repo — ela planeja, delega e revisa. Um guard estrutural bloqueia edições diretas no código do produto ou commit/push direto; esse trabalho é delegado a executores.",
+    "disclosureShort": "Planeja e delega; nunca edita código"
   },
   "toast": {
     "dismiss": "Dispensar",

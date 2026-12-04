@@ -1,7 +1,9 @@
 <script setup lang="ts">
 /**
  * One menu of a tab strip (tabs shell S-10, design.md §6 "Tab strip menus", mockup parts `menu-new` and `menu-views`):
- * `+` makes new things, the dots hold the views of the folder. A 22px trigger and a `role="menu"` list teleported to
+ * `+` makes new things, the dots hold the views of the folder and the ways out of Harnu (design.md §6 "Four menus,
+ * one job each"): Open in {editor} is named after the configured editor, and Pull requests on GitHub is disabled until
+ * the folder's origin is read, and for good when it is not on GitHub. A 22px trigger and a `role="menu"` list teleported to
  * `<body>`, placed under the trigger and held inside the window (`lib/strip-menus.ts`). The trigger never takes the
  * focus on a click, so the keyboard stays where the operator was typing; a menu walked with the keyboard gives it back
  * where it was when it closes. A browser page under the list freezes instead of painting over it.
@@ -12,11 +14,14 @@ import { onClickOutside } from '@vueuse/core'
 import { useNativeOverlay } from '../composables/useNativeOverlay'
 import { useKeyboardReturn } from '../composables/useKeyboardReturn'
 import { useKeybindingsStore } from '../stores/keybindings'
+import { useEditorButton } from '../composables/useEditorButton'
+import { githubPullsUrlOf, probeGithubPulls } from '../lib/github-pulls'
 import {
   placeStripMenu,
   stripMenuItems,
   STRIP_MENU_CHORD,
   STRIP_MENU_LABEL,
+  STRIP_MENU_SEPARATOR_BEFORE,
   type StripMenuItemId,
   type StripMenuKind
 } from '../lib/strip-menus'
@@ -36,11 +41,14 @@ const props = defineProps<{
   icons: Record<string, Component>
   /** The strip is covered (a takeover, a maximized neighbour): an open menu closes rather than float over it. */
   covered?: boolean
+  /** The folder the rows act on: Pull requests on GitHub reads its origin. */
+  folder?: string
 }>()
 const emit = defineEmits<{ select: [id: StripMenuItemId, shift: boolean] }>()
 
 const { t } = useI18n()
 const keybindings = useKeybindingsStore()
+const editorButton = useEditorButton()
 
 const triggerRef = ref<HTMLButtonElement | null>(null)
 const menuRef = ref<HTMLElement | null>(null)
@@ -57,11 +65,18 @@ onClickOutside(menuRef, () => close(false), { ignore: [triggerRef] })
 const rows = computed(() =>
   stripMenuItems(props.kind).map((id) => {
     const chord = STRIP_MENU_CHORD[id]
+    // Pull requests on GitHub runs only for a folder whose origin is on GitHub: drawn always, so a late answer moves
+    // no row, disabled until it is read and for good when it is not on GitHub (with the reason as its tooltip).
+    const pulls = id === 'github-pulls' && props.folder ? githubPullsUrlOf(props.folder) : undefined
+    const disabled = id === 'github-pulls' && !pulls
     return {
       id,
-      label: t(STRIP_MENU_LABEL[id]),
+      label: id === 'open-in-editor' ? editorButton.label.value : t(STRIP_MENU_LABEL[id]),
       hint: chord ? keybindings.chordLabel(chord) : '',
-      icon: props.icons[id]
+      icon: props.icons[id],
+      separatorBefore: STRIP_MENU_SEPARATOR_BEFORE.has(id),
+      disabled,
+      title: disabled && pulls === null ? t('tabs.viewsMenu.githubPullsNone') : undefined
     }
   })
 )
@@ -82,6 +97,7 @@ function measure(): void {
 async function openMenu(focusFirst: boolean): Promise<void> {
   // Opened with the mouse: the click may have taken the keyboard from a page.
   keyboard.take(!focusFirst)
+  if (props.kind === 'views' && props.folder) void probeGithubPulls(props.folder)
   open.value = true
   focusedIndex.value = 0
   await nextTick()
@@ -103,7 +119,8 @@ function close(restore: boolean, toPage = false): void {
 
 function select(index: number, shift: boolean): void {
   const row = rows.value[index]
-  if (!row) return
+  // A disabled row is never run, and the menu stays open.
+  if (!row || row.disabled) return
   close(true)
   emit('select', row.id, shift)
 }
@@ -234,27 +251,42 @@ onBeforeUnmount(() => listen(false))
       :data-strip-menu="kind"
       @keydown="onMenuKey"
     >
-      <button
-        v-for="(row, i) in rows"
-        :key="row.id"
-        :ref="(el) => (itemRefs[i] = el as HTMLElement | null)"
-        type="button"
-        role="menuitem"
-        :tabindex="i === focusedIndex ? 0 : -1"
-        class="group/mi flex h-[26px] w-full items-center gap-2 whitespace-nowrap rounded-sm px-2 text-left text-[12px] text-text-2 outline-none hover:bg-surface-2 hover:text-text focus-visible:bg-surface-2 focus-visible:text-text"
-        :data-menu-item="row.id"
-        @focus="focusedIndex = i"
-        @click="select(i, $event.shiftKey)"
-      >
-        <component
-          :is="row.icon"
-          :size="13"
-          :stroke-width="1.6"
-          class="shrink-0 text-text-3 group-hover/mi:text-text"
+      <template v-for="(row, i) in rows" :key="row.id">
+        <div
+          v-if="row.separatorBefore"
+          role="separator"
+          class="border-t border-border"
+          style="margin: 4px 2px"
+          data-strip-menu-separator
         />
-        <span class="min-w-0 flex-1 truncate">{{ row.label }}</span>
-        <span v-if="row.hint" class="ml-3 shrink-0 text-eyebrow text-text-4">{{ row.hint }}</span>
-      </button>
+        <button
+          :ref="(el) => (itemRefs[i] = el as HTMLElement | null)"
+          type="button"
+          role="menuitem"
+          :tabindex="i === focusedIndex ? 0 : -1"
+          :aria-disabled="row.disabled ? 'true' : undefined"
+          :title="row.title"
+          class="group/mi flex h-[26px] w-full items-center gap-2 whitespace-nowrap rounded-sm px-2 text-left text-[12px] outline-none focus-visible:bg-surface-2"
+          :class="
+            row.disabled
+              ? 'cursor-default text-text-disabled'
+              : 'text-text-2 hover:bg-surface-2 hover:text-text focus-visible:text-text'
+          "
+          :data-menu-item="row.id"
+          @focus="focusedIndex = i"
+          @click="select(i, $event.shiftKey)"
+        >
+          <component
+            :is="row.icon"
+            :size="13"
+            :stroke-width="1.6"
+            class="shrink-0"
+            :class="row.disabled ? '' : 'text-text-3 group-hover/mi:text-text'"
+          />
+          <span class="min-w-0 flex-1 truncate">{{ row.label }}</span>
+          <span v-if="row.hint" class="ml-3 shrink-0 text-eyebrow text-text-4">{{ row.hint }}</span>
+        </button>
+      </template>
     </div>
   </Teleport>
 </template>

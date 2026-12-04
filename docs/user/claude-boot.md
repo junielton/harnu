@@ -3,7 +3,7 @@
 "Claude Boot" is Harnu's name for the launch options that control how a `claude` process actually gets started — which model, how much effort, which permission mode, which flags. The same form is reused at three levels that layer on top of each other, most specific wins:
 
 - **Global** (Settings → Startup) — your defaults for every session.
-- **Folder** (right-click a folder → **Startup options…**) — overrides for everything launched in that folder.
+- **Folder** (right-click a folder → **Folder settings ▸ Startup options…**) — overrides for everything launched in that folder.
 - **Session** (the New Session dialog's **Advanced** section) — a one-shot override for just the session you're about to start; it's never saved anywhere, it only applies to that launch.
 
 ## What you can configure

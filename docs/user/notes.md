@@ -42,8 +42,7 @@ Code files (everything except Markdown and `.txt`) also show line numbers and a 
 
 Press `Cmd+Shift+N` (`Ctrl+Shift+N` on Linux and Windows) to open today's note for the folder you have selected. You can also:
 
-- choose **Today's note** in the dots (`…`) menu at the right end of a tab strip;
-- right-click a folder in the sidebar and choose **Notes → New note for today**;
+- choose **Today's note** in the `+` menu of a tab strip;
 - pick **New note for today** from the command palette, or **New Note for Today** from the **Folder** menu.
 
 The shortcut works even while a terminal has focus.
@@ -70,7 +69,7 @@ Harnu adds its data folder to the repo's `.git/info/exclude`, so notes do not sh
 
 ## All notes
 
-Press `Cmd+Alt+N` (`Ctrl+Alt+N`) to open the notes picker. It is also in the folder right-click menu as **Notes → All notes…**, in the **Folder** menu as **All Notes…** and in the command palette as **All notes…**.
+Press `Cmd+Alt+N` (`Ctrl+Alt+N`) to open the notes picker. It is also in the folder right-click menu as **All notes…**, in the **Folder** menu as **All Notes…** and in the command palette as **All notes…**.
 
 - The list shows every note of the repo, newest first. **Today** is always the first row, even before its file exists; choosing it creates it, exactly like the shortcut above.
 - The search box is focused when the picker opens. Typing filters by date: `11-2`, `2026-11` and `24` all work. It does not search inside notes.

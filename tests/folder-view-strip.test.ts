@@ -147,7 +147,8 @@ describe('the window strip above the Folder View (G-3)', () => {
       'new-session',
       'terminal',
       'browser',
-      'file'
+      'file',
+      'today-note'
     ])
     document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     await settle()
@@ -157,7 +158,8 @@ describe('the window strip above the Folder View (G-3)', () => {
       'review',
       'walks',
       'explorer',
-      'today-note'
+      'open-in-editor',
+      'github-pulls'
     ])
   })
 
