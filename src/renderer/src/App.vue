@@ -87,6 +87,7 @@ import {
 } from './composables/useShortcuts'
 import { closeTakeoverBinding, installKeyOrigin } from './lib/takeover-esc'
 import { isMac } from './lib/platform'
+import { sessionCloseEnabled } from './lib/session-close-guard'
 import { useKeybindingsStore } from './stores/keybindings'
 import { useBrowserStore } from './stores/browser'
 import { useFolderActions } from './composables/useFolderActions'
@@ -1043,16 +1044,16 @@ useShortcuts(
       id: 'session.close',
       scope: 'global',
       keys: kb('session.close'),
-      // T-4.5: on Linux and Windows the chord is Ctrl+W, which a focused terminal keeps: the shell, `nano` and the
-      // Claude prompt delete the word before the cursor with it (there `tab.close`, Ctrl+Shift+W, closes the tab
-      // from a terminal). On macOS ⌘W means nothing to a terminal, so it closes whatever has the focus, a session
-      // or terminal included.
-      // browser-tabs S-4: while a browser pane's header or address bar has the focus, the chord is the pane's
-      // close-tab (macOS routes ⌘W here through the menu before the pane's own key handler sees it).
+      // T-4.5: off macOS a focused terminal keeps Ctrl+W; on macOS ⌘W closes the tab from a terminal too.
+      // browser-tabs S-4: a focused browser pane chrome takes the chord (macOS routes ⌘W here through the menu
+      // before the pane's own key handler sees it). The rules live in `lib/session-close-guard.ts`.
       enabled: () =>
-        !!browser.chromeFocusPaneId ||
-        ((isMac || !terminalFocused.value) &&
-          (!!sessions.selectedId || !!focusedPaneTab() || activeTabOnScreen())),
+        sessionCloseEnabled({
+          isMac,
+          browserChromeFocused: !!browser.chromeFocusPaneId,
+          terminalFocused: terminalFocused.value,
+          hasTarget: !!sessions.selectedId || !!focusedPaneTab() || activeTabOnScreen()
+        }),
       // Closes the selected session's tab (tabs shell S-5). We do NOT delete
       // or stop the session — the JSONL on disk, the sessions store model
       // entry and the live terminal stay intact; ⌘W is "close current tab".
