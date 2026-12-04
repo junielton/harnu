@@ -921,10 +921,8 @@ test.describe('tabs move by mouse (tabs shell S-11)', () => {
     xdo('mousemove', String(tx), String(ty))
     const tip = page.getByTestId('app-tooltip')
     await expect(tip).toBeVisible()
-    // It covers the page.
-    const tipBox = (await tip.boundingBox())!
-    const hostBox = (await page.getByTestId('browser-host').last().boundingBox())!
-    expect(tipBox.y + tipBox.height).toBeGreaterThan(hostBox.y)
+    // Since delta 4 it opens beside the page that holds the keyboard, never over it (the test below): what is
+    // proven here is that a tooltip showing takes no key from that page.
     xdo('type', '--delay', '30', 'tooltip')
     await expect(page.getByTestId('app-tooltip')).toBeVisible()
     await expect.poll(() => keysOf('/keys/tip')).toContain('tooltip')
@@ -1078,7 +1076,10 @@ test.describe('tabs move by mouse (tabs shell S-11)', () => {
         }).toPass({ timeout: 15_000 })
         for (const name of buttons)
           await hoverAndRead(
-            group.getByRole('button', { name, exact: true }),
+            // The reset button's name is its visible percent; its tooltip is the title.
+            name === 'Reset zoom to 100%'
+              ? group.getByTestId('browser-zoom-percent').filter({ visible: true })
+              : group.getByRole('button', { name, exact: true }),
             group,
             `${label}: ${name}`
           )
