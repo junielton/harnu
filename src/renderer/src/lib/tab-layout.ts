@@ -425,6 +425,33 @@ export function openPreviewTab(
   return l
 }
 
+/**
+ * Open an Explorer single click's preview (T3). When the active group shows the Explorer, the preview goes to the most
+ * recently used other group (`recentGroupIds`, most recent first; then any other group, such as the one the last
+ * preview opened), or to a new group right of the Explorer when there is none, and the Explorer's group stays the active one: the Explorer stays on screen, so the next click, and the
+ * second click of a double click, reach the tree. Otherwise it is {@link openPreviewTab} in the active group.
+ */
+export function openExplorerPreview(
+  layout: TabLayout,
+  input: TabInput,
+  recentGroupIds: readonly string[]
+): TabLayout {
+  const here = layout.activeGroupId
+  const shown = layout.groups[here]?.activeTabId
+  if (!shown || layout.tabs[shown]?.kind !== 'explorer') return openPreviewTab(layout, input)
+  if (findTabByTarget(layout, input)) return openPreviewTab(layout, input)
+  const others = [...recentGroupIds, ...Object.keys(layout.groups)]
+  const other = others.find((g) => g !== here && layout.groups[g])
+  if (other === undefined) {
+    const preview = PREVIEW_KINDS.includes(input.kind)
+      ? { ...input, preview: true as const }
+      : input
+    return openTabInNewGroup(layout, preview, here)
+  }
+  const l = openPreviewTab(layout, input, { groupId: other })
+  return l.activeGroupId === here ? l : { ...l, activeGroupId: here }
+}
+
 /** Pin `tabId`: a preview tab becomes a normal tab (T3). Any other tab leaves the layout as it is. */
 export function pinTab(layout: TabLayout, tabId: string): TabLayout {
   if (!layout.tabs[tabId]?.preview) return layout

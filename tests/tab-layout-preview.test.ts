@@ -9,6 +9,7 @@ import {
   createLayout,
   moveTab,
   moveTabToEdge,
+  openExplorerPreview,
   openPreviewTab,
   openTab,
   pinTab,
@@ -72,6 +73,46 @@ describe('openPreviewTab', () => {
   it('opens a kind that cannot be a preview as a normal tab', () => {
     const l = openPreviewTab(createLayout(), { kind: 'memory', target: '/r' })
     expect(l.tabs[active(l)]!.preview).toBeUndefined()
+  })
+})
+
+describe('openExplorerPreview', () => {
+  const explorer = { kind: 'explorer' as const, target: '/r' }
+  const shown = (l: TabLayout, g: string): string | undefined => {
+    const id = l.groups[g]!.activeTabId
+    return id ? l.tabs[id]!.target : undefined
+  }
+
+  it('opens in a new group beside the Explorer when it is the only group, and keeps the Explorer on screen', () => {
+    const base = openTab(createLayout(), explorer)
+    const l = openExplorerPreview(base, file('/r/a.md'), [])
+    expect(l.activeGroupId).toBe('g-1')
+    expect(shown(l, 'g-1')).toBe('/r')
+    const other = Object.keys(l.groups).find((g) => g !== 'g-1')!
+    expect(l.tabs[previewTabOf(l, other)!]).toMatchObject({ target: '/r/a.md', preview: true })
+    expect(checkLayout(l)).toEqual([])
+  })
+
+  it('replaces the preview of the most recent other group, and the next click reuses it', () => {
+    let l = openTab(createLayout(), file('/r/x.md'))
+    l = splitGroup(l, 'g-1', 'row')
+    l = openTab(l, explorer, { groupId: 'g-2' })
+    l = { ...l, activeGroupId: 'g-2' }
+    l = openExplorerPreview(l, file('/r/a.md'), ['g-2', 'g-1'])
+    l = openExplorerPreview(l, file('/r/b.md'), ['g-2', 'g-1'])
+    expect(l.activeGroupId).toBe('g-2')
+    expect(shown(l, 'g-2')).toBe('/r')
+    expect(shown(l, 'g-1')).toBe('/r/b.md')
+    expect(previewTabOf(l, 'g-2')).toBeUndefined()
+    expect(Object.values(l.tabs).some((t) => t.target === '/r/a.md')).toBe(false)
+    expect(checkLayout(l)).toEqual([])
+  })
+
+  it('opens in the active group when it does not show the Explorer', () => {
+    const base = openTab(createLayout(), file('/r/x.md'))
+    expect(openExplorerPreview(base, file('/r/a.md'), [])).toEqual(
+      openPreviewTab(base, file('/r/a.md'))
+    )
   })
 })
 

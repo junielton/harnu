@@ -21,10 +21,9 @@ import { isDraftDirty, onDraftDirty } from './unsaved-drafts'
 import {
   closeTab,
   focusTab,
-  openPreviewTab,
+  openExplorerPreview,
   openTab,
   pinTab,
-  previewTabOf,
   type TabInput,
   type TabLayout
 } from './tab-layout'
@@ -241,16 +240,22 @@ function placeForAgent(folder: string, input: TabInput): void {
 /* ---- Preview tabs (T3) ------------------------------------------------------------------------------------- */
 
 /**
- * Open `input` as the preview tab of the active group. The file the preview showed goes with its pane; one holding an
- * unsaved edit (an edit pins it, so only in a race) is pinned first and stays.
+ * Open `input` as a preview tab: in the active group, or beside the Explorer when the active group shows it
+ * ({@link openExplorerPreview}). The file the replaced preview showed goes with its pane; one holding an unsaved edit
+ * (an edit pins it, so only in a race) is pinned first and stays.
  */
 function openPreview(folder: string, input: TabInput): void {
   const tabs = useTabsStore()
+  const recent = tabs.recentGroupsOf(folder)
   const before = tabs.layoutOf(folder)
-  const old = previewTabOf(before, before.activeGroupId)
-  if (old !== undefined && isDraftDirty(old)) tabs.update(folder, (l) => pinTab(l, old))
-  const after = tabs.update(folder, (l) => openPreviewTab(l, input))
-  if (old !== undefined && !after.tabs[old]) useHelpersStore().removeHelper(folder, old)
+  const trial = openExplorerPreview(before, input, recent)
+  const gone = Object.keys(before.tabs).filter((id) => before.tabs[id]!.preview && !trial.tabs[id])
+  for (const id of gone) if (isDraftDirty(id)) tabs.update(folder, (l) => pinTab(l, id))
+  let after = before
+  keepFocus(() => {
+    after = tabs.update(folder, (l) => openExplorerPreview(l, input, recent))
+  })
+  for (const id of gone) if (!after.tabs[id]) useHelpersStore().removeHelper(folder, id)
 }
 
 /** Pin `tabId` wherever it is (a double click on the tab, an edit). Unknown ids and pinned tabs are left alone. */

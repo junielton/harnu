@@ -104,4 +104,22 @@ describe('preview tabs', () => {
       .filter(Boolean)
     expect(preview.map((id) => layout.tabs[id!]!.target)).toEqual([`${WT}/a.md`])
   })
+
+  it('a click in the Explorer previews beside it, so the Explorer stays on screen', async () => {
+    const helpers = await ready()
+    helpers.addExplorerHelper(WT, WT)
+    await settle()
+    const explorerGroup = useTabsStore().layoutOf(WT).activeGroupId
+    helpers.addMarkdownHelper(WT, `${WT}/a.md`, WT, { preview: true })
+    await settle()
+    helpers.addMarkdownHelper(WT, `${WT}/b.md`, WT, { preview: true })
+    await settle()
+    const layout = useTabsStore().layoutOf(WT)
+    expect(layout.activeGroupId).toBe(explorerGroup)
+    const shown = layout.groups[explorerGroup]!.activeTabId!
+    expect(layout.tabs[shown]!.kind).toBe('explorer')
+    expect(fileTabs()).toHaveLength(1)
+    expect(fileTabs()[0]).toMatchObject({ target: `${WT}/b.md`, preview: true })
+    expect(paneFiles().filter(Boolean)).toEqual([`${WT}/b.md`])
+  })
 })

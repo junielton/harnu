@@ -4471,7 +4471,9 @@ single click replaces, so browsing a folder file by file never fills the strip. 
   Explorer with its search focused), a path revealed from a transcript, a link, a note, the new-file input, and an
   agent's `open_file` (so an agent's report never replaces what the operator is previewing).
 - **One per group.** A group holds at most one preview tab. It opens where a file tab opens (right of the active tab
-  of the active group, focused). The next preview in that group **replaces it in place**: the new file takes its slot
+  of the active group, focused), except when the active group shows the **Explorer**: then it opens in the most
+  recently used other group, or in a new group right of the Explorer, and the Explorer's group stays active, so the
+  tree stays on screen and the next click (or the second click of a double click) reaches it. The next preview in that group **replaces it in place**: the new file takes its slot
   in the strip and the old file's pane closes. A file that already has a tab, preview or not, is only shown.
 - **Look.** The same tab as any file tab; only the **title is italic** (`italic`, §3), the one italic in the app.
   The tooltip adds `tabs.previewHint` after the path: "Preview: the next file you click replaces it. Double-click to
