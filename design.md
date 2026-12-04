@@ -10187,8 +10187,10 @@ text-accent-ink`) and **Deny** (bordered `border-border-2 text-text-2`) sit unde
   stays closed until another urgency arrives; one that opened by itself also closes when nothing urgent
   is left. The other footer popovers draw above it (`z-50`) and do not close it. A click on a card or
   row opens the session.
-- **It never gets shorter while open:** it keeps the tallest height it reached, so the control under
-  the pointer does not move when a session leaves the list.
+- **It never gets shorter under the pointer:** while the pointer is over it, it keeps the tallest height
+  it reached, so the control under the pointer does not move when a session leaves the list. When the
+  pointer leaves, it fits its content again (up to `max-height`), so a panel left open never holds an
+  empty height over one card.
 
 ---
 
