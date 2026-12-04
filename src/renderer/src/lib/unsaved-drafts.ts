@@ -19,6 +19,14 @@ export interface UnsavedDraft {
 const drafts = reactive(new Map<string, UnsavedDraft>())
 let pushScheduled = false
 
+/** Told when a pane goes from clean to dirty (T3: an edit pins a preview tab). */
+const dirtyListeners = new Set<(entry: UnsavedDraft) => void>()
+
+export function onDraftDirty(listener: (entry: UnsavedDraft) => void): () => void {
+  dirtyListeners.add(listener)
+  return () => dirtyListeners.delete(listener)
+}
+
 /** Cross-platform basename — the renderer has no node `path`. */
 function basename(p: string): string {
   return (
@@ -60,6 +68,14 @@ export function setDraftDirty(entry: UnsavedDraft, dirty: boolean): void {
   if (prev && prev.filePath === entry.filePath && prev.worktreePath === entry.worktreePath) return
   drafts.set(entry.paneId, { ...entry })
   schedulePush()
+  if (prev) return
+  for (const listener of [...dirtyListeners]) {
+    try {
+      listener({ ...entry })
+    } catch {
+      /* a failing listener must not block the others */
+    }
+  }
 }
 
 export function isDraftDirty(paneId: string): boolean {

@@ -15,6 +15,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 ### Added
 
 - **Questions are in Needs you.** A session that asks you something now has a row in the sidebar's **Needs you** section, under the agent confirms and tool calls: the question, its folder and session. Click it to open the session and answer. The section's count and age include these rows, and a session never shows twice: while Harnu holds a tool call for it, only that row shows.
+- **Preview tabs for files, like VS Code.** A single click on a file in the Explorer now opens it in a preview tab, its name in italics; the next file you click replaces it, so browsing a folder no longer fills the strip with tabs. Double-click the file or its tab, or start editing it, to keep it open. Each group has one preview tab. When the Explorer is the tab on screen, the preview opens in the group beside it (or a new one), so the Explorer stays in view and you can keep clicking through files. Files from the Explorer's search (File…), transcript links and an agent's `open_file` still open normal tabs, so they never replace what you are previewing.
 
 ### Changed
 
@@ -26,6 +27,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **Tidier menus, one job each.** A tab strip's `+` now also holds **Today's note**, and its dots menu adds **Open in your editor** and **Pull requests on GitHub** (greyed out, with the reason on hover, when the folder isn't on GitHub) under a divider after the views.
 - **A shorter folder menu.** Right-clicking a folder now opens with Open in your editor, Open folder, Rename and one **Show hidden sessions** row that shows the older and the archived sessions together. The agent switches moved into **Agent access ▸**, the worktree items into **Worktree ▸** (which can open its own **Set parent folder ▸**), Startup options and memory into **Folder settings ▸**, and New subfolder / Open subfolder into **Subfolder ▸**. New session, New terminal, Today's note, PR Stack, Walks and Pull requests on GitHub left the menu for the strip's `+` and dots, Focus is the button on the folder header, and "Open WORKTREE.md" is gone (open it from the Explorer).
 - **A shorter session menu.** The session menu no longer has Roadmap board (use the folder menu or the strip's dots) or No flicker mode (still a command you can give a shortcut). Remote control shows no explanation under it, and Promote to orchestrator shows a one-line hint with the full explanation on hover.
+- **Clicking a file's name in the Explorer opens it.** Before, only the eye icon did; the eye still works and opens the same preview tab.
 
 ### Fixed
 

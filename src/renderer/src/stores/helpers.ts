@@ -45,6 +45,11 @@ export interface AddHelperOpts {
    * persisted and a restored pane starts the same editor on the same folder.
    */
   command?: { cmd: string; args: string[] }
+  /**
+   * T3: a file the operator single-clicked in the Explorer opens as the group's preview tab, replacing the file the
+   * preview showed. Without it, a file opens as a normal tab (and pins the preview tab of a file already open).
+   */
+  preview?: boolean
 }
 
 /**
@@ -63,7 +68,7 @@ export interface PaneListener {
   opened(
     folder: string,
     pane: AnyHelperPane,
-    how: { focus: boolean; beside: boolean; mark?: boolean }
+    how: { focus: boolean; beside: boolean; mark?: boolean; preview?: boolean }
   ): void
   /** A pane is gone (closed, recycled, its process ended). */
   removed(folder: string, paneId: string): void
@@ -373,7 +378,9 @@ export const useHelpersStore = defineStore('helpers', () => {
     paneListener?.opened(worktreePath, pane, {
       focus: !agent,
       beside: !agent && pane.type === 'review-companion',
-      mark: opts?.origin === 'agent'
+      mark: opts?.origin === 'agent',
+      // An agent's file never takes the operator's preview (T3): it opens as a normal tab.
+      preview: !agent && opts?.preview === true
     })
   }
 

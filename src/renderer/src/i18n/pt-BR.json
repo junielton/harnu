@@ -131,6 +131,7 @@
     "list": "Abas deste grupo",
     "close": "Fechar aba",
     "closeNamed": "Fechar {name}",
+    "previewHint": "Prévia: o próximo arquivo que você clicar a substitui. Clique duas vezes para mantê-la aberta.",
     "missing": "Sessão não encontrada",
     "split": "Dividir este grupo (Shift: dividir para baixo)",
     "splitTooSmall": "Não há espaço para dividir este grupo",

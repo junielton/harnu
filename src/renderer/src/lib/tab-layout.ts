@@ -50,7 +50,16 @@ export interface Tab {
   /** State the tab's body keeps (a browser's address and pages, a walk's ids). Not read by the tree. */
   payload?: Record<string, unknown>
   openedBy?: 'operator' | 'agent'
+  /**
+   * A preview tab (T3, design.md §6 "Preview tabs"): a file the operator single-clicked in the Explorer. A group holds
+   * at most one; the next single click replaces its file, and it is pinned (this field goes) by a double click, an edit
+   * or a move to another group. Only {@link PREVIEW_KINDS} carry it.
+   */
+  preview?: true
 }
+
+/** The kinds a preview tab can be: the file-backed ones. */
+export const PREVIEW_KINDS: readonly TabKind[] = ['file', 'canvas']
 
 export type TabInput = Omit<Tab, 'id'> & { id?: string }
 
@@ -192,6 +201,7 @@ function addTab(l: TabLayout, input: TabInput): string {
   if (input.target !== undefined) tab.target = input.target
   if (input.payload !== undefined) tab.payload = JSON.parse(JSON.stringify(input.payload))
   if (input.openedBy !== undefined) tab.openedBy = input.openedBy
+  if (input.preview === true && PREVIEW_KINDS.includes(input.kind)) tab.preview = true
   l.tabs[id] = tab
   return id
 }
@@ -277,11 +287,17 @@ export function checkLayout(l: TabLayout): string[] {
     if (g.recentTabIds.some((id) => !g.tabOrder.includes(id))) {
       problems.push(`group ${g.id} remembers a tab it does not have`)
     }
+    if (g.tabOrder.filter((id) => l.tabs[id]?.preview).length > 1) {
+      problems.push(`group ${g.id} has more than one preview tab`)
+    }
   }
   const keys = new Set<string>()
   for (const tab of Object.values(l.tabs)) {
     if (!seen.has(tab.id)) problems.push(`tab ${tab.id} is in no group`)
     if (!TAB_KINDS.includes(tab.kind)) problems.push(`tab ${tab.id} has kind ${String(tab.kind)}`)
+    if (tab.preview && !PREVIEW_KINDS.includes(tab.kind)) {
+      problems.push(`tab ${tab.id} of kind ${tab.kind} is a preview`)
+    }
     const key = targetKey(tab)
     if (key !== null) {
       if (keys.has(key)) problems.push(`two tabs show ${key}`)
@@ -376,6 +392,74 @@ export function focusTab(layout: TabLayout, tabId: string): TabLayout {
   return l
 }
 
+/** The preview tab of `groupId`, if it has one. */
+export function previewTabOf(l: TabLayout, groupId: string): string | undefined {
+  return l.groups[groupId]?.tabOrder.find((id) => l.tabs[id]?.preview === true)
+}
+
+/**
+ * Open `input` as the preview tab of `groupId` (default: the active group), focused (T3, an Explorer single click).
+ * The group's preview tab, when it has one, is replaced in place: the new tab takes its slot and the old one is gone.
+ * Without one, the tab opens as {@link openTab} opens it, marked preview. A target that already has a tab is only
+ * focused, preview or pinned as it was. A kind that cannot be a preview opens as a normal tab.
+ */
+export function openPreviewTab(
+  layout: TabLayout,
+  input: TabInput,
+  opts: { groupId?: string } = {}
+): TabLayout {
+  if (!PREVIEW_KINDS.includes(input.kind)) return openTab(layout, input, opts)
+  const existing = findTabByTarget(layout, input)
+  if (existing) return focusTab(layout, existing.id)
+  const groupId = opts.groupId && layout.groups[opts.groupId] ? opts.groupId : layout.activeGroupId
+  const old = previewTabOf(layout, groupId)
+  if (old === undefined) return openTab(layout, { ...input, preview: true }, { groupId })
+  const l = clone(layout)
+  const g = l.groups[groupId]!
+  delete l.tabs[old]
+  const id = addTab(l, { ...input, preview: true })
+  g.tabOrder[g.tabOrder.indexOf(old)] = id
+  g.recentTabIds = g.recentTabIds.filter((x) => x !== old)
+  touch(g, id)
+  l.activeGroupId = groupId
+  return l
+}
+
+/**
+ * Open an Explorer single click's preview (T3). When the active group shows the Explorer, the preview goes to the most
+ * recently used other group (`recentGroupIds`, most recent first; then any other group, such as the one the last
+ * preview opened), or to a new group right of the Explorer when there is none, and the Explorer's group stays the active one: the Explorer stays on screen, so the next click, and the
+ * second click of a double click, reach the tree. Otherwise it is {@link openPreviewTab} in the active group.
+ */
+export function openExplorerPreview(
+  layout: TabLayout,
+  input: TabInput,
+  recentGroupIds: readonly string[]
+): TabLayout {
+  const here = layout.activeGroupId
+  const shown = layout.groups[here]?.activeTabId
+  if (!shown || layout.tabs[shown]?.kind !== 'explorer') return openPreviewTab(layout, input)
+  if (findTabByTarget(layout, input)) return openPreviewTab(layout, input)
+  const others = [...recentGroupIds, ...Object.keys(layout.groups)]
+  const other = others.find((g) => g !== here && layout.groups[g])
+  if (other === undefined) {
+    const preview = PREVIEW_KINDS.includes(input.kind)
+      ? { ...input, preview: true as const }
+      : input
+    return openTabInNewGroup(layout, preview, here)
+  }
+  const l = openPreviewTab(layout, input, { groupId: other })
+  return l.activeGroupId === here ? l : { ...l, activeGroupId: here }
+}
+
+/** Pin `tabId`: a preview tab becomes a normal tab (T3). Any other tab leaves the layout as it is. */
+export function pinTab(layout: TabLayout, tabId: string): TabLayout {
+  if (!layout.tabs[tabId]?.preview) return layout
+  const l = clone(layout)
+  delete l.tabs[tabId]!.preview
+  return l
+}
+
 /** Make `groupId` the active group (a click in its body), keeping the tab it shows. */
 export function focusGroup(layout: TabLayout, groupId: string): TabLayout {
   if (!layout.groups[groupId] || layout.activeGroupId === groupId) return layout
@@ -413,6 +497,8 @@ export function moveTab(
     from.tabOrder.splice(from.tabOrder.indexOf(tabId), 1)
   } else {
     detach(from, tabId)
+    // A preview tab that leaves its group is kept (T3): a group never holds two previews.
+    delete l.tabs[tabId]!.preview
   }
   const at = Math.max(0, Math.min(index ?? to.tabOrder.length, to.tabOrder.length))
   to.tabOrder.splice(at, 0, tabId)
@@ -448,6 +534,7 @@ export function splitGroup(
   } else {
     const moving = opts.tabId ?? g.activeTabId!
     detach(g, moving)
+    delete l.tabs[moving]!.preview
     fresh.tabOrder = [moving]
     touch(fresh, moving)
   }
@@ -485,6 +572,7 @@ export function moveTabToEdge(
   if (from.id === targetGroupId && from.tabOrder.length === 1) return layout
   const l = clone(layout)
   detach(groupOf(l, tabId)!, tabId)
+  delete l.tabs[tabId]!.preview
   const newId = mint('g', (x) => x in l.groups)
   const fresh: TabGroup = { id: newId, tabOrder: [tabId], activeTabId: null, recentTabIds: [] }
   touch(fresh, tabId)
@@ -555,6 +643,7 @@ function parseTab(raw: unknown): Tab | null {
   }
   if (isRecord(raw.payload)) tab.payload = JSON.parse(JSON.stringify(raw.payload))
   if (raw.openedBy === 'operator' || raw.openedBy === 'agent') tab.openedBy = raw.openedBy
+  if (raw.preview === true && PREVIEW_KINDS.includes(tab.kind)) tab.preview = true
   return tab
 }
 
@@ -673,6 +762,17 @@ export function repairLayout(raw: unknown): TabLayout {
     adopter.tabOrder.push(tabId)
     delete adopter.openedEmpty
     if (adopter.activeTabId === null) touch(adopter, tabId)
+  }
+
+  // A group keeps one preview tab, the first in its strip; the others are pinned (T3).
+  for (const g of Object.values(layout.groups)) {
+    let seen = false
+    for (const tabId of g.tabOrder) {
+      const tab = layout.tabs[tabId]!
+      if (!tab.preview) continue
+      if (seen) delete tab.preview
+      seen = true
+    }
   }
 
   // An empty group that is not alone and was not opened empty goes away.

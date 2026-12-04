@@ -286,6 +286,7 @@ documented exception in the component's own §6 section.
   below).
 - **Negative letter-spacing** on anything above 18px to feel tighter
 - **Tabular numerics** (`font-variant-numeric: tabular-nums`) on timestamps and metrics
+- **Italic** has one use: the title of a **preview tab** (§6 "Preview tabs"). Nothing else in the app is italic.
 - **Tokenized eyebrow:** the Eyebrow scale is implemented by the `.eyebrow` utility
   class (in `main.css`) — `10.5/14`, weight 500, `UPPERCASE`, `+0.07em`
   (**typography only**; color is applied per context). Section labels and group
@@ -4459,6 +4460,31 @@ section of this file says "the helper stack", read "a tab of the folder's active
   not the one shown, its group is under a maximized or expanded group, or a takeover covers the groups, so it is
   never left painted over something else.
 
+#### Preview tabs (T3)
+
+A file the operator **single-clicks in the Explorer tree** opens as its group's **preview tab**: a tab that the next
+single click replaces, so browsing a folder file by file never fills the strip. As in VS Code. Spec
+`docs/specs/2026-12-04-preview-tabs/spec.md`.
+
+- **Who previews.** Only a single click on a **file row of the Explorer tree** (its body or its `eye`), for a file
+  or canvas tab. Everything else opens a **normal tab**: a double click in the tree, a search result (File… is the
+  Explorer with its search focused), a path revealed from a transcript, a link, a note, the new-file input, and an
+  agent's `open_file` (so an agent's report never replaces what the operator is previewing).
+- **One per group.** A group holds at most one preview tab. It opens where a file tab opens (right of the active tab
+  of the active group, focused), except when the active group shows the **Explorer**: then it opens in the most
+  recently used other group, or in a new group right of the Explorer, and the Explorer's group stays active, so the
+  tree stays on screen and the next click (or the second click of a double click) reaches it. The next preview in that group **replaces it in place**: the new file takes its slot
+  in the strip and the old file's pane closes. A file that already has a tab, preview or not, is only shown.
+- **Look.** The same tab as any file tab; only the **title is italic** (`italic`, §3), the one italic in the app.
+  The tooltip adds `tabs.previewHint` after the path: "Preview: the next file you click replaces it. Double-click to
+  keep it open." The tab carries `data-tab-preview`.
+- **Pinning** (the tab becomes a normal tab, its title upright): a **double click on the tab** (title or anywhere
+  on it; a session tab's title double click still renames), a **double click on the file in the Explorer**, a
+  normal open of the same file (File…, a link), its **first unsaved edit** (a file or canvas pane turning dirty), or
+  **moving it to another group** (a drag, an edge drop, a split), so no group ever holds two.
+- **Saved.** The mark is saved with the layout and comes back after a restart; a saved layout with two previews in a
+  group keeps the first.
+
 #### Views as tabs (tabs shell S-8)
 
 The **Roadmap board**, the **PR stack** and **Review** are tabs of their folder, no longer takeovers over the groups.
@@ -6313,15 +6339,16 @@ root)` (Cluster C — confined, gitignored entries flagged, cap of 1000). Each r
 - the **name** (basename, 12px `--text-2`, truncated; native `title` = full path);
 - a **"view file" button** (`eye`, 18×18, `--text-4` → `--text`, FILE rows only —
   Cluster G) revealed on **row hover**, to the left of "add to chat" (reading order:
-  view before acting); `title`/`aria-label` = `explorerPane.viewFile`;
+  view before acting); `title`/`aria-label` = `explorerPane.viewFile`; it opens the file as a row click does;
 - an **"add to chat" button** (`plus`, 18×18, `--text-4` → `--text`) revealed on **row
   hover** (`opacity-0` → `group-hover:opacity-100`, also on `focus-visible` for keyboard).
 
 **Interactions.** Clicking a **folder's** body toggles expand — on the first expand,
 `explorerListDir(root, folderPath)` and **caches** the children (collapsing keeps the
-cache). Clicking a **file's body/name is inert** (Cluster G — reverses the T74/Cluster E
-behavior): the ONLY way to open a file now is the **`eye`** icon, which emits
-`openFile(entry)`; `HelperStack` wires this to `addMarkdownHelper` for ANY text file
+cache). A **single click on a file** (its body/name or its **`eye`** icon) opens it as the
+group's **preview tab**, and a **double click** keeps it as a normal tab (T3, §6 "Preview
+tabs"); in search mode a click on a file result (or its `eye`) opens a normal tab. Both
+emit `openFile(entry, 'preview' | 'pin')`; `TabPaneLayer` wires this to `addMarkdownHelper` for ANY text file
 (not just markdown), confined by `markdown:read` — a binary/too-large/outside-root file
 refuses with a toast instead of opening the pane. The **add to chat** button injects the
 absolute path (via `injectPathIntoSession` on the selected session — Cluster A;
@@ -6355,9 +6382,9 @@ Each result row (24px) reuses the tree rows' idiom, `eye` icon included: `folder
 `file-text` icon (12px, `--text-3`), the **path relative to root** with a **dimmed
 directory prefix** (`--text-4`) and the **file name** in `--text-2`, the **view
 file** button (`eye`, file rows) and the **add to chat** button (`plus`) revealed on
-hover (`injectPathIntoSession` — Cluster A; file OR folder). The **row's body/name is
-inert** (Cluster G, same rule as the tree) — the `eye` icon is the only way to open a
-file result; **folder** results don't expand in flat mode — "add to chat" is the path.
+hover (`injectPathIntoSession` — Cluster A; file OR folder). A click on a **file**
+result's body/name or its `eye` opens it as a **normal tab**, never a preview (T3: File…
+is a picker); **folder** results don't expand in flat mode — "add to chat" is the path.
 
 **Search states.** `searching` (spinning `loader-2` + `explorerPane.searching`, while
 the first batch hasn't returned), **empty** (`explorerPane.noMatches`, centered
