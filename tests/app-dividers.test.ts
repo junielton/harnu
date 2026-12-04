@@ -12,8 +12,9 @@ import { useHelpersStore } from '../src/renderer/src/stores/helpers'
  * BUG-247 (floating layout S-2) — the vertical pane dividers.
  *
  *  - AC-3: the hit area stays 6px wide (`w-1.5`) with `cursor-col-resize`, drag
- *    resizes, double-click resets (sidebar, helper stack), hover lights
- *    `--accent-line`.
+ *    resizes, double-click resets (the sidebar), hover lights `--accent-line`.
+ *    Tabs shell S-6: the helper stack and its divider went; a side pane is a tab, so it adds no divider (the
+ *    group splits keep their own, tested with the tab layout).
  *  - AC-2 (structural half): the visible 1px line sits FLUSH against the side
  *    panel's edge instead of floating in the middle of the transparent hit
  *    column, so no strip of `--bg` separates the panel from the line (that strip
@@ -51,7 +52,7 @@ const STUBS = Object.fromEntries(
     'CloudSessionPanel',
     'Onboarding',
     'TakeoverHost',
-    'HelperStack',
+    'TabPaneLayer',
     'TerminalPane',
     'SessionPreview',
     'FolderPreview',
@@ -78,8 +79,8 @@ const STUBS = Object.fromEntries(
 const FOLDER = '/repo/alpha'
 let wrapper: VueWrapper | null = null
 
-/** A session is selected and the folder's helper stack holds one pane. */
-async function mountWithHelperStack(): Promise<VueWrapper> {
+/** A session is selected and the folder holds one side pane (a tab since S-6). */
+async function mountWithPane(): Promise<VueWrapper> {
   const sessions = useSessionsStore()
   sessions.folders.push({
     path: FOLDER,
@@ -126,10 +127,10 @@ afterEach(() => {
 })
 
 describe('divider hit area and reset', () => {
-  it('renders the sidebar and helper-stack dividers with a 6px col-resize hit area', async () => {
-    const w = await mountWithHelperStack()
+  it('renders the sidebar divider with a 6px col-resize hit area; a side pane adds none', async () => {
+    const w = await mountWithPane()
     const seps = separators(w)
-    expect(seps).toHaveLength(2)
+    expect(seps).toHaveLength(1)
     for (const sep of seps) {
       expect(sep.classes()).toContain('w-1.5')
       expect(sep.classes()).toContain('cursor-col-resize')
@@ -138,7 +139,7 @@ describe('divider hit area and reset', () => {
   })
 
   it('lights --accent-line on hover through the hit area (group-hover)', async () => {
-    const w = await mountWithHelperStack()
+    const w = await mountWithPane()
     for (const sep of separators(w)) {
       expect(sep.classes()).toContain('group')
       const line = sep.get('div')
@@ -149,7 +150,7 @@ describe('divider hit area and reset', () => {
   })
 
   it('sidebar: drag resizes, double-click resets', async () => {
-    const w = await mountWithHelperStack()
+    const w = await mountWithPane()
     const layout = useLayoutStore()
     const [sidebar] = separators(w)
     const start = layout.sidebarWidth
@@ -159,37 +160,20 @@ describe('divider hit area and reset', () => {
     expect(layout.sidebarWidth).toBe(SIDEBAR_WIDTH_DEFAULT)
   })
 
-  it('helper stack: drag resizes, double-click resets the split', async () => {
-    const w = await mountWithHelperStack()
-    const helpers = useHelpersStore()
-    const seps = separators(w)
-    const helper = seps[1]
-    const start = helpers.splitRatioForCurrentWorktree
-    drag(helper.element, 900, 800)
-    expect(helpers.splitRatioForCurrentWorktree).toBeLessThan(start)
-    await helper.trigger('dblclick')
-    expect(helpers.splitRatioForCurrentWorktree).toBe(0.65)
-  })
-
   it('a collapsed sidebar renders no divider (AC-4, structural)', async () => {
-    const w = await mountWithHelperStack()
+    const w = await mountWithPane()
     useLayoutStore().setSidebarCollapsed(true)
     await flushPromises()
-    // Only the helper-stack divider is left.
-    expect(separators(w)).toHaveLength(1)
+    expect(separators(w)).toHaveLength(0)
   })
 })
 
 describe('single edge at rest (AC-2, structural)', () => {
   it('puts the visible line flush against the side panel, never centered in the hit column', async () => {
-    const w = await mountWithHelperStack()
-    const [sidebar, helper] = separators(w)
+    const w = await mountWithPane()
+    const [sidebar] = separators(w)
     // Sidebar is LEFT of its divider → the line hugs the divider's left edge.
     expect(sidebar.classes()).toContain('justify-start')
-    // Helper stack is RIGHT of its own → the line hugs the right edge.
-    expect(helper.classes()).toContain('justify-end')
-    for (const sep of [sidebar, helper]) {
-      expect(sep.classes()).not.toContain('justify-center')
-    }
+    expect(sidebar.classes()).not.toContain('justify-center')
   })
 })

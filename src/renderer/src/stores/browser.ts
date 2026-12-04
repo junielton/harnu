@@ -1,9 +1,12 @@
 import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
 import { isMac } from '../lib/platform'
+import { holdPageFreeze } from '../lib/page-freeze'
 import { actionForChord, boundChordsFrom } from '../lib/browser-chords'
 import { startNativeOverlayWatcher } from '../lib/native-overlay'
 import { dispatchForwardedChord } from '../composables/useShortcuts'
+import { runPageChord } from '../lib/page-chord-keyboard'
+import { appFocusRelease } from '../lib/page-keyboard'
 import { i18n } from '../i18n'
 import { useUiStore } from './ui'
 import { browserPayload, useHelpersStore } from './helpers'
@@ -104,16 +107,33 @@ export const useBrowserStore = defineStore('browser', () => {
     destinations.value = restDest
   }
 
+  /**
+   * Tabs shell S-11 (AC-42): the page a chord is being forwarded from, during that chord's dispatch only. It holds
+   * the keyboard, whatever `document.hasFocus()` says (measured: the app's document keeps saying it has the focus).
+   */
+  let forwarding: string | null = null
+  /** The page whose pane holds the keyboard now, as main says from the page's own focus and blur; else null. */
+  const keyboardPane = ref<string | null>(null)
+  function forwardingFrom(): string | null {
+    return forwarding
+  }
+
   function onChord(paneId: string, chord: string): void {
     const hit = actionForChord(keybindings.resolved.list, chord, isMac)
     if (!hit) return
     chordPaneId.value = paneId
-    dispatchForwardedChord(hit.id)
+    forwarding = paneId
+    try {
+      runPageChord(paneId, () => dispatchForwardedChord(hit.id))
+    } finally {
+      forwarding = null
+    }
   }
 
   function start(): void {
     if (started || typeof window === 'undefined' || !window.api?.onBrowserState) return
     started = true
+    const focusRelease = appFocusRelease(window)
     disposers.push(
       window.api.onBrowserState(applyState),
       window.api.onBrowserActivity(({ paneId, word }) => {
@@ -129,6 +149,12 @@ export const useBrowserStore = defineStore('browser', () => {
           frozen.value = rest
         })
       }),
+      window.api.onBrowserKeyboard(({ paneId }) => {
+        keyboardPane.value = paneId
+        // The app lets go of the element it had, so the keyboard can never come back there by itself.
+        focusRelease.onKeyboard(paneId)
+      }),
+      focusRelease.dispose,
       window.api.onBrowserChord(({ paneId, chord }) => onChord(paneId, chord)),
       window.api.onBrowserPersist((event) =>
         helpers.patchBrowserPayload(event.paneId, (saved) => payloadPatchFromPersist(saved, event))
@@ -162,19 +188,18 @@ export const useBrowserStore = defineStore('browser', () => {
     // Splitter, pane-resize and sidebar drags freeze every visible view (spec §2.4): once the pointer enters a
     // native view the renderer stops receiving `pointermove` and the drag would die. Every drag handle in the
     // app announces itself with a resize cursor, so one capture listener covers them all, present and future.
-    let dragFrozen = false
+    let releaseDragPages: (() => void) | null = null
     const onPointerDown = (ev: MouseEvent): void => {
       const target = ev.target
       if (!(target instanceof Element)) return
       const cursor = getComputedStyle(target).cursor
       if (cursor !== 'col-resize' && cursor !== 'row-resize') return
-      dragFrozen = true
-      window.api.browserDrag(true)
+      releaseDragPages?.()
+      releaseDragPages = holdPageFreeze('splitter')
     }
     const onPointerUp = (): void => {
-      if (!dragFrozen) return
-      dragFrozen = false
-      window.api.browserDrag(false)
+      releaseDragPages?.()
+      releaseDragPages = null
     }
     window.addEventListener('mousedown', onPointerDown, true)
     window.addEventListener('mouseup', onPointerUp, true)
@@ -229,7 +254,7 @@ export const useBrowserStore = defineStore('browser', () => {
   }
   /**
    * A new tab with no address (the start page) right of `afterTabId`, and the cursor in its address field: what `+`,
-   * "New tab to the right", Ctrl+T and the Topbar's Browser button all do (spec D-1, AC-38).
+   * "New tab to the right", Ctrl+T and Browser in a strip's `+` menu all do (spec D-1, AC-38).
    */
   async function tabNewStart(paneId: string, afterTabId?: string): Promise<BrowserTabResult> {
     const res = await tabNew(paneId, {
@@ -317,8 +342,8 @@ export const useBrowserStore = defineStore('browser', () => {
     void window.api.browserPaneFocused(paneId)
   }
 
-  /** The folder's browser panes, as the Topbar's choice sees them (creation order = stack order). */
-  function topbarCandidates(folder: string): TabPaneCandidate[] {
+  /** The folder's browser panes, as the `+` menu's choice sees them (creation order = stack order). */
+  function newMenuCandidates(folder: string): TabPaneCandidate[] {
     const panes = helpers.byWorktree.get(folder)?.panes ?? []
     const out: TabPaneCandidate[] = []
     panes.forEach((pane, order) => {
@@ -343,22 +368,22 @@ export const useBrowserStore = defineStore('browser', () => {
   }
 
   /**
-   * The Topbar Browser button (spec D-1): a start tab in the folder's last-used operator pane with the cursor in its
+   * Browser in a strip's `+` menu (spec D-1, tabs shell S-10): a start tab in the folder's last-used operator pane with the cursor in its
    * address field; `openPane` (a new pane, as before) when the folder has none, that pane is at the tab limit, or the
    * operator Shift+clicked. @returns what happened.
    */
-  async function openFromTopbar(
+  async function openFromNewMenu(
     folder: string,
     opts: { shift: boolean },
     openPane: () => Promise<void>
   ): Promise<'tab' | 'pane'> {
-    const target = chooseBrowserTarget(topbarCandidates(folder), opts.shift)
+    const target = chooseBrowserTarget(newMenuCandidates(folder), opts.shift)
     if (target.kind === 'tab') {
       // A refusal (`TAB_LIMIT`, a pane main no longer knows) or a failed call falls back to a pane, as with no pane.
       const res = await tabNewStart(target.paneId, target.afterTabId).catch(() => null)
       if (res?.ok) {
-        // The pane may be in a collapsed helper panel: ask the app to show it.
-        if (folder === helpers.currentWorktreePath) helpers.paneRevealTick++
+        // The browser may not be the tab its group shows: show it.
+        helpers.revealPane(folder, target.paneId)
         return 'tab'
       }
     }
@@ -513,6 +538,9 @@ export const useBrowserStore = defineStore('browser', () => {
     submitComments,
     frozen,
     chordPaneId,
+    forwardingFrom,
+    keyboardPane,
+    onChord,
     chromeFocusPaneId,
     focusAddressNonce,
     clock,
@@ -538,7 +566,7 @@ export const useBrowserStore = defineStore('browser', () => {
     tabNewActive,
     agentPaneAtCap,
     paneFocused,
-    openFromTopbar,
+    openFromNewMenu,
     pause,
     resume,
     disconnect,

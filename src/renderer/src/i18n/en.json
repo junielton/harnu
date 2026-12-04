@@ -125,58 +125,58 @@
       "railWorking": "{branch}, agent working",
       "railFailed": "{branch}, failed",
       "railNeedsInput": "{branch}, needs you",
-      "railCount": "{label}, {count} session | {label}, {count} sessions"
+      "railCount": "{label}, {count} session | {label}, {count} sessions",
+      "tabCount": "{n} tab open here | {n} tabs open here"
     }
   },
-  "topbar": {
-    "noSelection": "No session selected",
-    "newSessionHere": "New session in this folder",
-    "terminal": "Terminal",
-    "split": "Split horizontal",
-    "browser": "Browser",
-    "moreActions": "More actions",
-    "splitLayout": "Split layout: {mode}",
-    "splitLayoutAuto": "Auto ({layout})",
-    "openFolder": "Open folder",
-    "openInEditor": "Open in {editor}",
-    "editorGeneric": "editor",
-    "openInEditorFailed": "Couldn't open {editor}",
-    "openInEditorNotFound": "`{command}` not found on PATH. Check Settings → General → Editor.",
-    "openInEditorVSCodeHint": "Couldn't launch the VS Code CLI (`code`). In VS Code, open the Command Palette and run \"Shell Command: Install 'code' command in PATH\", then try again.",
-    "openInEditorBadCommand": "The custom editor command is empty or malformed. Check Settings → General → Editor.",
-    "openExplorer": "Browse files",
-    "notes": "New note for today",
-    "notesAll": "Right-click: all notes…",
-    "githubPulls": "Pull requests on GitHub",
-    "roadmapBoard": "Roadmap board",
-    "prStack": "PR Stack",
-    "providerBadgeTitle": "Running on {name} (custom endpoint), not the Anthropic API",
-    "orchestratorBadge": "Orchestrator",
-    "orchestratorBadgeTitle": "Orchestrator — this session coordinates work on this repo",
-    "review": "Review this branch",
-    "walks": "Walks"
+  "tabs": {
+    "list": "Tabs of this group",
+    "close": "Close tab",
+    "closeNamed": "Close {name}",
+    "missing": "Session not found",
+    "split": "Split this group (Shift: split down)",
+    "splitTooSmall": "Not enough room to split this group",
+    "splitTooSmallBody": "Each group needs at least 280 by 160 pixels. Make the window or this group larger first.",
+    "unsavedClose": "This file has unsaved changes",
+    "unsavedDiscard": "Discard and close",
+    "reopenNewShell": "A new shell took the closed one's place",
+    "reopenNewShellBody": "A shell that closed does not come back: this one starts fresh in the same folder.",
+    "menu": {
+      "close": "Close",
+      "closeOthers": "Close others",
+      "splitRight": "Split right",
+      "splitDown": "Split down"
+    },
+    "pane": {
+      "terminal": "Terminal",
+      "terminalN": "Terminal {n}",
+      "file": "File",
+      "memory": "Memory",
+      "explorer": "Files",
+      "walk": "Walk",
+      "walks": "Walks",
+      "agentNew": "Opened by an agent, not seen yet"
+    },
+    "newMenu": {
+      "label": "New tab",
+      "newSession": "New session",
+      "terminal": "Terminal",
+      "browser": "Browser",
+      "file": "File…"
+    },
+    "viewsMenu": {
+      "label": "Views of this folder",
+      "roadmap": "Roadmap board",
+      "prStack": "PR stack",
+      "review": "Review this branch",
+      "walks": "Walks",
+      "explorer": "Explorer",
+      "todayNote": "Today's note"
+    },
+    "terminal": "Terminal"
   },
   "helperStack": {
-    "label": "Helper panes",
-    "paneLabel": "Helper pane",
-    "hide": "Hide panel",
-    "show": "Show panel"
-  },
-  "sessionTuck": {
-    "strip": "Show session {name}",
-    "needsYou": "Needs you",
-    "hint": "Click or drag to bring it back",
-    "armedHint": "Release to tuck the session away",
-    "floor": "40% · session floor",
-    "state": {
-      "working": "Working",
-      "idle": "Idle",
-      "needsInput": "Waiting for your approval",
-      "stuck": "Stuck",
-      "failed": "Failed",
-      "completed": "Finished",
-      "archived": "Archived"
-    }
+    "paneLabel": "Terminal"
   },
   "agentTerminal": {
     "connectedTo": "Connected to {session}",
@@ -195,21 +195,15 @@
     "goToSession": "Go to session"
   },
   "helperPane": {
-    "close": "Close helper",
-    "maximize": "Maximize",
-    "restore": "Restore",
+    "close": "Close the comment box",
     "expand": "Expand to window",
     "exitExpand": "Exit expanded view",
-    "shellTitle": "Shell",
-    "claudeTitle": "Claude",
-    "forkTitle": "Claude (fork)",
-    "spawnFailed": "Helper failed to start",
+    "spawnFailed": "Terminal failed to start",
     "processExited": "Process exited",
     "staleSession": {
-      "title": "Helper session no longer exists",
-      "remove": "Remove helper"
+      "title": "The session in this tab no longer exists",
+      "remove": "Close tab"
     },
-    "forkAbandoned": "Fork didn't complete",
     "agentAlert": {
       "title": "{n} new panes",
       "body": "{folder} — opened by the agent"
@@ -408,9 +402,6 @@
     "copied": "Copied"
   },
   "missionDropdown": {
-    "pill": {
-      "none": "No mission"
-    },
     "shell": {
       "label": "Mission"
     },
@@ -699,7 +690,7 @@
     },
     "close": {
       "title": "Close this mission?",
-      "body": "{title} leaves the Topbar and cannot be reopened. The mission file stays on disk as the record.",
+      "body": "{title} leaves the session’s tab and cannot be reopened. The mission file stays on disk as the record.",
       "how": "How to close it",
       "confirm": "Close mission",
       "doneWhen": "Closing as delivered confirms this Done when: “{text}”",
@@ -816,7 +807,10 @@
     "blockAgent": "Block agent control",
     "unblockAgent": "Unblock agent control",
     "prStack": "PR Stack",
-    "walks": "Walks"
+    "walks": "Walks",
+    "openFolder": "Open folder",
+    "githubPulls": "Pull requests on GitHub",
+    "githubPullsNone": "This folder's origin is not on GitHub"
   },
   "memoryLocation": {
     "intro": "Choose where Harnu stores your project memory — inside each repo, or in one central place outside it (a Google Drive folder, an Obsidian vault, an external disk). Overrides live only in Harnu's config, never in your repos.",
@@ -1491,20 +1485,13 @@
       "eyebrow": "Appearance",
       "extensionBadge": "Installed by {name}",
       "layoutEyebrow": "Layout",
-      "splitLayout": {
-        "label": "Split layout",
-        "hint": "How the session area and the helper panes share the window. Auto stacks them when the window is taller than wide.",
-        "auto": "Auto",
-        "sideBySide": "Side by side",
-        "stacked": "Stacked"
-      },
       "floatingPanels": {
         "label": "Floating panels",
         "hint": "Shows each pane as its own rounded island on a darker background, with an even gap between them. Off keeps the classic edge-to-edge layout."
       },
       "expandHides": {
         "label": "Expand hides",
-        "hint": "What gets out of the way when a helper pane is expanded to the window. Everything also hides the sidebar; Session only hides just the session.",
+        "hint": "What gets out of the way when you expand a group to the window. Everything also hides the sidebar; Session only leaves the sidebar where it is.",
         "everything": "Everything",
         "sessionOnly": "Session only"
       }
@@ -1689,7 +1676,6 @@
       "app_search": "Open command palette",
       "inbox_toggle": "Open or fold Needs you",
       "view_toggleSidebar": "Toggle the left sidebar",
-      "view_toggleHelper": "Toggle the right split panel",
       "project_switch": "Switch project",
       "folder_add": "Add folder",
       "notes_openToday": "New note for today",
@@ -1792,9 +1778,14 @@
       "pane_toggleMaximize": "Maximize or restore the focused pane",
       "pane_expandToWindow": "Expand the focused pane to the window",
       "pane_close": "Close the focused pane",
+      "tab_next": "Next tab",
+      "tab_prev": "Previous tab",
+      "tab_close": "Close tab",
+      "tab_reopen": "Reopen closed tab",
+      "tab_splitRight": "Split right",
+      "tab_splitDown": "Split down",
+      "tab_newMenu": "New tab menu",
       "terminal_toggle": "Toggle the terminal pane",
-      "layout_cycleSplitOrientation": "Cycle the split layout (auto, side by side, stacked)",
-      "session_toggleTuck": "Tuck the session away or bring it back",
       "app_reload": "Reload the window",
       "app_devtools": "Toggle DevTools",
       "app_quit": "Quit Harnu",
@@ -2190,8 +2181,6 @@
     "a11yNearCompactPct": "Context ≥95% — near /compact",
     "a11yNearCompactOver200k": "Context over 200k tokens — extended pricing tier",
     "a11yFleet": "Plan usage — click for details",
-    "supervisionLoad": "{count} active",
-    "supervisionLoadHint": "{count} sessions working or awaiting you. Comfortable supervision tops out around 4–5.",
     "openFullDashboard": "Open full dashboard",
     "a11yHeapGauge": "Heap {pct}% — click to open System Monitor",
     "lastSeen": "last seen {age} ago",
@@ -2201,7 +2190,66 @@
     "a11yReasonNone": "This session has not reported telemetry — showing what its transcript holds",
     "a11yReasonEmpty": "No telemetry has arrived for this session yet",
     "silentHint": "Not reporting — restart session",
-    "a11ySilentHint": "This session answered but sent no statusLine telemetry. Click to restart it; the conversation is kept."
+    "a11ySilentHint": "This session answered but sent no statusLine telemetry. Click to restart it; the conversation is kept.",
+    "providerBadgeTitle": "Running on {name} (custom endpoint), not the Anthropic API",
+    "orchestratorBadge": "Orchestrator",
+    "orchestratorBadgeTitle": "Orchestrator — this session coordinates work on this repo",
+    "schedulerRunning": "Scheduler: {n} running",
+    "cleanupQuiet": "Open Cleanup — nothing to reclaim",
+    "githubUnavailable": "GitHub API budget: not known yet (gh missing or not signed in)",
+    "heapWaiting": "Memory: waiting for the first reading — click to open System Monitor",
+    "usageIcon": "Plan usage: {detail} — click for details",
+    "githubExhausted": "GitHub API limit reached: {n} calls left, resets in {countdown}"
+  },
+  "fleet": {
+    "title": "Fleet",
+    "icon": {
+      "label": "Fleet: {counts}",
+      "quiet": "Fleet: nothing running"
+    },
+    "count": {
+      "needsInput": "{n} needs you | {n} need you",
+      "errored": "{n} failed",
+      "stuck": "{n} stuck",
+      "working": "{n} working",
+      "done": "{n} done"
+    },
+    "state": {
+      "needsInput": "Needs input",
+      "errored": "Errored",
+      "stuck": "Stuck",
+      "working": "Working",
+      "done": "Done"
+    },
+    "order": {
+      "newestFirst": "Newest first — click for oldest first",
+      "oldestFirst": "Oldest first — click for newest first"
+    },
+    "filter": {
+      "title": "Filter states",
+      "showAll": "Show all",
+      "toggleAria": "Show or hide {state} cards",
+      "hiddenUrgent": "{n} hidden by the filter",
+      "allHidden": "Every state is hidden by the filter"
+    },
+    "more": {
+      "working": "{n} more working",
+      "done": "{n} done"
+    },
+    "showLess": "Show less",
+    "close": "Close the Fleet",
+    "open": "Open the session",
+    "now": "now",
+    "empty": "Nothing is running",
+    "line": {
+      "needsInput": "Waiting for your answer",
+      "failed": "Failed",
+      "stuck": "No sign of life for {time}"
+    },
+    "allow": "Allow",
+    "deny": "Deny",
+    "allowAria": "Allow {tool}",
+    "denyAria": "Deny {tool}"
   },
   "statuslineHeal": {
     "title": "Claude Code's statusLine setting was removed — re-installed",
@@ -5014,7 +5062,7 @@
     },
     "end": {
       "title": "End this mission?",
-      "body": "{title} leaves the Topbar and the sidebar and can’t be reopened. The mission file stays on disk as the record.",
+      "body": "{title} leaves the session’s tab and the sidebar and can’t be reopened. The mission file stays on disk as the record.",
       "choice": "How to end it",
       "asDelivered": "Close as delivered",
       "asDeliveredHint": "The work is done.",
@@ -5833,5 +5881,13 @@
       "failed": "The walk could not be exported."
     },
     "rerunFailed": "The walk could not be re-run."
+  },
+  "editorLaunch": {
+    "label": "Open in {editor}",
+    "generic": "editor",
+    "failed": "Couldn't open {editor}",
+    "notFound": "`{command}` not found on PATH. Check Settings → General → Editor.",
+    "vscodeHint": "Couldn't launch the VS Code CLI (`code`). In VS Code, open the Command Palette and run \"Shell Command: Install 'code' command in PATH\", then try again.",
+    "badCommand": "The custom editor command is empty or malformed. Check Settings → General → Editor."
   }
 }

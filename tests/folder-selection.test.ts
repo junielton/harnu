@@ -227,16 +227,6 @@ describe('folder selection from the keyboard cursor', () => {
 type UiStore = ReturnType<typeof useUiStore>
 
 const TAKEOVERS: { name: string; openerName: keyof UiStore; open: (ui: UiStore) => void }[] = [
-  {
-    name: 'roadmap board',
-    openerName: 'openRoadmap',
-    open: (ui) => ui.openRoadmap('/repo/alpha', 'alpha')
-  },
-  {
-    name: 'PR Stack canvas',
-    openerName: 'openPrStack',
-    open: (ui) => ui.openPrStack('/repo/alpha', 'alpha')
-  },
   { name: 'cleanup', openerName: 'openCleanup', open: (ui) => ui.openCleanup() },
   {
     name: 'usage dashboard',
@@ -248,10 +238,16 @@ const TAKEOVERS: { name: string; openerName: keyof UiStore; open: (ui: UiStore) 
     openerName: 'openSystemMonitor',
     open: (ui) => ui.openSystemMonitor()
   },
-  { name: 'review', openerName: 'openReview', open: (ui) => ui.openReview('/repo/alpha') },
   { name: 'scheduler', openerName: 'openScheduler', open: (ui) => ui.openScheduler() },
   { name: 'containers', openerName: 'openContainers', open: (ui) => ui.openContainers() }
 ]
+
+/**
+ * Tabs shell S-8: the Roadmap board, the PR stack and Review are no longer takeovers but tabs of their folder
+ * (`lib/view-tabs.ts`). Their openers stay on the ui store and open or focus the tab; nothing above applies to them
+ * (a session focused beside a view tab never closes it).
+ */
+const VIEW_TAB_OPENERS: (keyof UiStore)[] = ['openRoadmap', 'openPrStack', 'openReview']
 
 describe('minting a session closes every open takeover (BUG-102 AC-3)', () => {
   beforeEach(() => {
@@ -272,6 +268,51 @@ describe('minting a session closes every open takeover (BUG-102 AC-3)', () => {
   })
 })
 
+describe('a session focused beside a view tab never closes it (tabs shell S-8)', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  /** The tabs the view openers drive, recorded: an open or a close of a view tab shows here. */
+  function recordViewTabs(ui: ReturnType<typeof useUiStore>): string[] {
+    const calls: string[] = []
+    ui.registerViewTabs({
+      open: (kind, host) => void calls.push(`open ${kind} ${host}`),
+      close: (kind, host) => void calls.push(`close ${kind} ${host}`)
+    })
+    return calls
+  }
+
+  const MINTS: { name: string; run: (store: ReturnType<typeof useSessionsStore>) => unknown }[] = [
+    { name: 'a fresh session', run: (store) => store.createNewSession('/repo/alpha') },
+    { name: 'a fork', run: (store) => store.createForkedSession('s1') },
+    { name: 'a folder terminal', run: (store) => store.createFolderTerminal('/repo/alpha') },
+    {
+      name: 'a manual card dispatch',
+      run: (store) => store.dispatchCardSession('/repo/alpha', 'do the thing')
+    }
+  ]
+
+  it.each(MINTS)('$name leaves the board, the PR stack and Review open', ({ run }) => {
+    const store = useSessionsStore()
+    const ui = useUiStore()
+    seedFolder(store)
+    const calls = recordViewTabs(ui)
+    ui.openRoadmap('/repo/alpha', 'alpha')
+    ui.openPrStack('/repo/alpha', 'alpha')
+    ui.openReview('/repo/alpha', 'card-a')
+
+    expect(run(store)).toBeTruthy()
+
+    expect(calls).toEqual([
+      'open roadmap /repo/alpha',
+      'open pr-stack /repo/alpha',
+      'open review /repo/alpha'
+    ])
+    expect(ui.anyTakeoverOpen).toBe(false)
+  })
+})
+
 describe('forking / folder terminal / dedupe / dispatch also close takeovers (BUG-102 AC-4, AC-5)', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
@@ -281,7 +322,7 @@ describe('forking / folder terminal / dedupe / dispatch also close takeovers (BU
     const store = useSessionsStore()
     const ui = useUiStore()
     seedFolder(store)
-    ui.openRoadmap('/repo/alpha', 'alpha')
+    ui.openScheduler()
 
     const forkId = store.createForkedSession('s1')
 
@@ -295,7 +336,7 @@ describe('forking / folder terminal / dedupe / dispatch also close takeovers (BU
     const ui = useUiStore()
     seedFolder(store)
     store.selectFolder('/repo/alpha')
-    ui.openRoadmap('/repo/alpha', 'alpha')
+    ui.openScheduler()
 
     const termId = store.createFolderTerminal('/repo/alpha')
 
@@ -314,7 +355,7 @@ describe('forking / folder terminal / dedupe / dispatch also close takeovers (BU
     // Re-open a takeover and re-select the folder to simulate the operator
     // having navigated away, then click "+ New session" again.
     store.selectFolder('/repo/alpha')
-    ui.openRoadmap('/repo/alpha', 'alpha')
+    ui.openScheduler()
     expect(ui.anyTakeoverOpen).toBe(true)
 
     const again = store.createNewSession('/repo/alpha')
@@ -329,7 +370,7 @@ describe('forking / folder terminal / dedupe / dispatch also close takeovers (BU
     const store = useSessionsStore()
     const ui = useUiStore()
     seedFolder(store)
-    ui.openRoadmap('/repo/alpha', 'alpha')
+    ui.openScheduler()
 
     const result = store.dispatchCardSession('/repo/alpha', 'do the thing')
 
@@ -343,7 +384,7 @@ describe('forking / folder terminal / dedupe / dispatch also close takeovers (BU
     const ui = useUiStore()
     seedFolder(store)
     store.select('s1')
-    ui.openRoadmap('/repo/alpha', 'alpha')
+    ui.openScheduler()
 
     const result = store.dispatchCardSession('/repo/alpha', 'do the thing', undefined, {
       select: false
@@ -352,7 +393,7 @@ describe('forking / folder terminal / dedupe / dispatch also close takeovers (BU
     expect(result.ok).toBe(true)
     expect(store.selectedId).toBe('s1')
     expect(store.selectedFolderPath).toBeNull()
-    expect(ui.roadmap.open).toBe(true)
+    expect(ui.schedulerOpen).toBe(true)
     expect(ui.anyTakeoverOpen).toBe(true)
   })
 })
@@ -367,7 +408,7 @@ describe('background/agent selection paths never steal focus or close a takeover
     const ui = useUiStore()
     seedFolder(store)
     store.select('s1')
-    ui.openRoadmap('/repo/alpha', 'alpha')
+    ui.openScheduler()
 
     store.insertAgentSession({
       syntheticId: 'synthetic-agent-1',
@@ -376,7 +417,7 @@ describe('background/agent selection paths never steal focus or close a takeover
     })
 
     expect(store.selectedId).toBe('s1')
-    expect(ui.roadmap.open).toBe(true)
+    expect(ui.schedulerOpen).toBe(true)
   })
 
   it('retrySyntheticBoot leaves an already-selected session and an open takeover untouched', () => {
@@ -397,12 +438,12 @@ describe('background/agent selection paths never steal focus or close a takeover
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } as any)
     store.select('s1')
-    ui.openRoadmap('/repo/alpha', 'alpha')
+    ui.openScheduler()
 
     store.retrySyntheticBoot('synthetic-retry-1')
 
     expect(store.selectedId).toBe('s1')
-    expect(ui.roadmap.open).toBe(true)
+    expect(ui.schedulerOpen).toBe(true)
   })
 
   /**
@@ -430,7 +471,7 @@ describe('background/agent selection paths never steal focus or close a takeover
       failureReason: 'prompt_undelivered'
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } as any)
-    ui.openRoadmap('/repo/alpha', 'alpha')
+    ui.openScheduler()
     expect(store.selectedId).toBeNull()
 
     store.retrySyntheticBoot('synthetic-retry-1')
@@ -540,6 +581,8 @@ describe('T298 AC-1: the exported open* view functions match the canonical regis
    */
   const KNOWN_NON_VIEW_OPENERS = new Set<string>([
     'openDialog',
+    // Tabs shell S-11: a tab's right-click menu.
+    'openTabMenu',
     'openSettings',
     'openClaudeBoot',
     'openNewSession',
@@ -563,12 +606,14 @@ describe('T298 AC-1: the exported open* view functions match the canonical regis
     // T486 U4a — the anchored popovers' flags and the image lightbox.
     'openPopover',
     'openImageLightbox',
-    'openNavigableView'
+    'openNavigableView',
+    // Tabs shell S-3 — the floating Fleet panel above the footer, not a main-pane view.
+    'openFleetPanel'
   ])
 
-  it('has exactly seven main-pane view openers, and they are the ones TAKEOVERS tracks', () => {
+  it('has exactly the main-pane view openers TAKEOVERS and VIEW_TAB_OPENERS track', () => {
     const ui = useUiStore()
-    const expected = TAKEOVERS.map((t) => t.openerName).sort()
+    const expected = [...TAKEOVERS.map((t) => t.openerName), ...VIEW_TAB_OPENERS].sort()
 
     const actual = Object.keys(ui)
       .filter((key) => /^open[A-Z]/.test(key))

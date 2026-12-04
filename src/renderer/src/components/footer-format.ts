@@ -71,3 +71,42 @@ export function nearCompactReason(tele: SessionTelemetry | null): NearCompactRea
 export function nearCompact(tele: SessionTelemetry | null): boolean {
   return nearCompactReason(tele) !== null
 }
+
+/**
+ * The order in which the footer's left side lets its items go when it runs out of room (tabs shell S-9): the least
+ * useful first, the model last. An item is shown whole or not at all, never cut.
+ */
+export const FOOTER_DROP_ORDER = [
+  'lines',
+  'branch',
+  'effort',
+  'cost',
+  'reason',
+  'context',
+  'provider',
+  'orchestrator',
+  'warn',
+  'model'
+] as const
+
+/**
+ * The keys to hide so the rest fits in `room` px. `items` are in screen order with their widths; `gap` sits between
+ * two shown items. Items go in `order`; an item not named there is never hidden.
+ */
+export function fitFooterChips(
+  items: { key: string; width: number }[],
+  room: number,
+  gap: number,
+  order: readonly string[] = FOOTER_DROP_ORDER
+): Set<string> {
+  const hidden = new Set<string>()
+  const used = (): number => {
+    const shown = items.filter((i) => !hidden.has(i.key))
+    return shown.reduce((sum, i) => sum + i.width, 0) + gap * Math.max(0, shown.length - 1)
+  }
+  for (const key of order) {
+    if (used() <= room) break
+    if (items.some((i) => i.key === key)) hidden.add(key)
+  }
+  return hidden
+}

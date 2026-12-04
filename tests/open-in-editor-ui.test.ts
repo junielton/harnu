@@ -2,7 +2,8 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
-import Topbar from '../src/renderer/src/components/Topbar.vue'
+import FolderMenu from '../src/renderer/src/components/FolderMenu.vue'
+import EditorIcon from '../src/renderer/src/components/EditorIcon.vue'
 import { useSessionsStore } from '../src/renderer/src/stores/sessions'
 import { useSettingsStore } from '../src/renderer/src/stores/settings'
 import { useUiStore } from '../src/renderer/src/stores/ui'
@@ -11,9 +12,11 @@ import { resolveSpawnSpec } from '../src/renderer/src/components/spawn-spec'
 import { i18n } from '@renderer/i18n'
 
 /**
- * T581 — the Topbar "Open in {editor}" button: its icon, tooltip and aria label
- * follow the configured editor (AC-1, AC-2), a missing binary is a toast (AC-5)
- * and a terminal editor lands in a shell pane running the command (AC-3).
+ * T581 — "Open in {editor}": its label follows the configured editor and each
+ * preset has its own mark (AC-1, AC-2), a missing binary is a toast (AC-5) and a
+ * terminal editor lands in a shell pane running the command (AC-3). Tabs shell
+ * S-10 moved the action from the Topbar to the folder's right-click menu; the
+ * mark still draws on the Folder View's editor action (`EditorIcon.vue`).
  */
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -27,11 +30,33 @@ const folder: any = {
 
 const openInEditor = vi.fn()
 
-function mountTopbar() {
-  return mount(Topbar, { global: { plugins: [i18n] } })
+/** The folder menu, open on the folder; its "Open in {editor}" row is `editorRow()`. */
+async function mountMenu() {
+  const wrapper = mount(FolderMenu, { attachTo: document.body, global: { plugins: [i18n] } })
+  useUiStore().openFolderMenu({ projectPath: '/repo/alpha', x: 10, y: 10 })
+  await flushPromises()
+  return wrapper
 }
 
+function editorRow(): HTMLElement {
+  const row = [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) =>
+    /^Open in /.test(b.textContent?.trim() ?? '')
+  )
+  if (!row) throw new Error('no "Open in …" row in the folder menu')
+  return row
+}
+
+async function clickEditor(): Promise<void> {
+  await mountMenu()
+  editorRow().click()
+  await flushPromises()
+}
+
+const mark = (editorId: string) =>
+  mount(EditorIcon, { props: { editorId }, global: { plugins: [i18n] } })
+
 beforeEach(() => {
+  document.body.innerHTML = ''
   setActivePinia(createPinia())
   useSessionsStore().folders.splice(0, 1e6, folder)
   folder.sessions = []
@@ -46,49 +71,43 @@ beforeEach(() => {
   useSessionsStore().selectFolder('/repo/alpha')
 })
 
-describe('editor button', () => {
-  it('defaults to VS Code: its mark, "Open in VS Code" tooltip and label (AC-1)', () => {
-    const btn = mountTopbar().get('[data-test="topbar-editor"]')
-    expect(btn.attributes('aria-label')).toBe('Open in VS Code')
-    expect(btn.attributes('title')).toContain('Open in VS Code')
-    expect(btn.get('[data-test="editor-mark"]').attributes('data-editor')).toBe('vscode')
-    expect(btn.get('path').attributes('d')?.length).toBeGreaterThan(20)
+describe('editor action', () => {
+  it('defaults to VS Code: its mark and the "Open in VS Code" label (AC-1)', async () => {
+    await mountMenu()
+    expect(editorRow().textContent?.trim()).toBe('Open in VS Code')
+    const icon = mark('vscode')
+    expect(icon.get('[data-test="editor-mark"]').attributes('data-editor')).toBe('vscode')
+    expect(icon.get('path').attributes('d')?.length).toBeGreaterThan(20)
   })
 
-  it('a different preset changes the mark, tooltip and label (AC-2)', async () => {
-    const wrapper = mountTopbar()
+  it('a different preset changes the label (AC-2)', async () => {
+    await mountMenu()
     useSettingsStore().setEditor({ id: 'cursor' })
     await flushPromises()
-    const btn = wrapper.get('[data-test="topbar-editor"]')
-    expect(btn.attributes('aria-label')).toBe('Open in Cursor')
-    expect(btn.get('[data-test="editor-mark"]').attributes('data-editor')).toBe('cursor')
+    expect(editorRow().textContent?.trim()).toBe('Open in Cursor')
   })
 
-  it('every preset renders its own mark', async () => {
-    const wrapper = mountTopbar()
+  it('every preset renders its own mark', () => {
     const seen = new Set<string>()
     for (const id of ['vscode', 'cursor', 'zed', 'sublime', 'jetbrains', 'neovim', 'helix']) {
-      useSettingsStore().setEditor({ id })
-      await flushPromises()
-      const path = wrapper.get('[data-test="topbar-editor"] [data-test="editor-mark"] path')
-      seen.add(path.attributes('d') ?? '')
+      seen.add(mark(id).get('[data-test="editor-mark"] path').attributes('d') ?? '')
     }
     expect(seen.size).toBe(7)
   })
 
   it('a custom editor keeps the generic <> icon and reads "Open in editor"', async () => {
-    const wrapper = mountTopbar()
+    await mountMenu()
     useSettingsStore().setEditor({ id: 'custom', customCommand: 'foo {path}' })
     await flushPromises()
-    const btn = wrapper.get('[data-test="topbar-editor"]')
-    expect(btn.attributes('aria-label')).toBe('Open in editor')
-    expect(btn.find('[data-test="editor-mark"]').exists()).toBe(false)
-    expect(btn.find('[data-test="editor-mark-generic"]').exists()).toBe(true)
+    expect(editorRow().textContent?.trim()).toBe('Open in editor')
+    const icon = mark('custom')
+    expect(icon.find('[data-test="editor-mark"]').exists()).toBe(false)
+    expect(icon.find('[data-test="editor-mark-generic"]').exists()).toBe(true)
   })
 
-  it('clicking launches the active folder through the editor channel', async () => {
+  it('clicking launches the folder through the editor channel', async () => {
     openInEditor.mockResolvedValue({ ok: true, mode: 'gui' })
-    await mountTopbar().get('[data-test="topbar-editor"]').trigger('click')
+    await clickEditor()
     expect(openInEditor).toHaveBeenCalledWith('/repo/alpha')
   })
 })
@@ -103,8 +122,7 @@ describe('failures and terminal mode', () => {
       command: 'cursor',
       error: 'x'
     })
-    await mountTopbar().get('[data-test="topbar-editor"]').trigger('click')
-    await flushPromises()
+    await clickEditor()
     const toast = useUiStore().toasts[0]
     expect(toast.kind).toBe('danger')
     expect(toast.title).toBe("Couldn't open Cursor")
@@ -121,8 +139,7 @@ describe('failures and terminal mode', () => {
       command: 'code',
       error: 'x'
     })
-    await mountTopbar().get('[data-test="topbar-editor"]').trigger('click')
-    await flushPromises()
+    await clickEditor()
     expect(useUiStore().toasts[0].description).toContain("Install 'code' command in PATH")
   })
 
@@ -145,8 +162,7 @@ describe('failures and terminal mode', () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     sessions.folders[0].sessions = [entry as any]
     sessions.select('s1')
-    await mountTopbar().get('[data-test="topbar-editor"]').trigger('click')
-    await flushPromises()
+    await clickEditor()
     const panes = useHelpersStore().byWorktree.get('/repo/alpha')?.panes ?? []
     expect(panes).toHaveLength(1)
     expect(panes[0]).toMatchObject({
@@ -164,8 +180,7 @@ describe('failures and terminal mode', () => {
       cmd: 'hx',
       args: ['/repo/alpha']
     })
-    await mountTopbar().get('[data-test="topbar-editor"]').trigger('click')
-    await flushPromises()
+    await clickEditor()
     const term = folder.sessions.find((s: { isShellTerminal?: boolean }) => s.isShellTerminal)
     expect(term?.shellCommand).toEqual({ cmd: 'hx', args: ['/repo/alpha'] })
     expect(resolveSpawnSpec(term, term.sessionId)).toEqual({

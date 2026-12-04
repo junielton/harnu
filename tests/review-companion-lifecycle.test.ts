@@ -151,6 +151,14 @@ describe('T245 — the companion PTY, from spawn to dispose', () => {
   it('spawns fresh + read-only, says nothing, and dies with the review', async () => {
     const ui = useUiStore()
     const helpers = useHelpersStore()
+    // Tabs shell S-8: the Review is a tab; closing it reaches `reviewClosed(folder)` (pinned end to end in
+    // tests/review-companion.test.ts AC-6). The driver here stands in for `lib/view-tabs.ts`.
+    ui.registerViewTabs({
+      open: () => {},
+      close: (kind, host) => {
+        if (kind === 'review') ui.reviewClosed(host)
+      }
+    })
     ui.openReview(WT, null)
     const paneId = helpers.addReviewCompanionHelper(WT, WT)
     const pane = helpers.byWorktree.get(WT)!.panes.find((p) => p.id === paneId)!
@@ -187,7 +195,7 @@ describe('T245 — the companion PTY, from spawn to dispose', () => {
     )
     // A plain object, not the Pinia reactive Proxy: `ptyCreate` crosses
     // structured-clone IPC, which cannot clone a Proxy, and the failure presents
-    // as "Helper failed to start" with a blank pane.
+    // as "Terminal failed to start" with a blank pane.
     expect(Object.getPrototypeOf(spawn.reviewCorrective as object)).toBe(Object.prototype)
     // And Harnu still never speaks first: no user turn, in either channel.
     expect(ptyWrite).not.toHaveBeenCalled()
@@ -198,7 +206,7 @@ describe('T245 — the companion PTY, from spawn to dispose', () => {
     expect(term.element && document.body.contains(term.element)).toBe(true)
     expect(ptyDestroy).not.toHaveBeenCalled()
 
-    ui.closeReview()
+    ui.closeReview(WT)
     await settle()
 
     expect(ptyDestroy).toHaveBeenCalledTimes(1)

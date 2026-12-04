@@ -52,6 +52,10 @@ import { i18n } from '@renderer/i18n'
 import { installJsdomSvgShim, svgHost } from './helpers/jsdom-svg'
 import { useUiStore } from '../src/renderer/src/stores/ui'
 import { mountCloseTakeover, pressEsc } from './helpers/close-takeover-harness'
+import { closeRegion } from '../src/renderer/src/composables/useTerminalFocus'
+
+/** Tabs shell S-6: the pane's Close is its tab's close, which runs the pane's own close (`pane.close`). */
+const closeFromTab = (paneId: string): boolean => closeRegion(paneId)
 
 installJsdomSvgShim()
 
@@ -1042,7 +1046,7 @@ describe('DiagramPane — the edit loop (U3-1, U3-3, U3-8)', () => {
     await w.find('[data-testid="diagram-rename-input"]').trigger('keydown', { key: 'Enter' })
     await settle()
 
-    await w.find('button[aria-label="Close helper"]').trigger('click')
+    closeFromTab('h-canvas')
     await settle()
     expect(removed).not.toHaveBeenCalled()
 
@@ -1087,9 +1091,9 @@ describe('DiagramPane — the edit loop (U3-1, U3-3, U3-8)', () => {
     await settle()
 
     const ui = (await import('../src/renderer/src/stores/ui')).useUiStore()
-    await w.find('button[aria-label="Close helper"]').trigger('click')
-    await w.find('button[aria-label="Close helper"]').trigger('click')
-    await w.find('button[aria-label="Close helper"]').trigger('click')
+    closeFromTab('h-canvas')
+    closeFromTab('h-canvas')
+    closeFromTab('h-canvas')
     await settle()
     // The toast never auto-dismisses, so stacking it would leave three
     // identical permanent warnings on screen — seen in the real app.
@@ -1107,7 +1111,7 @@ describe('DiagramPane — the edit loop (U3-1, U3-3, U3-8)', () => {
     await settle()
     const helpers = (await import('../src/renderer/src/stores/helpers')).useHelpersStore()
     const removed = vi.spyOn(helpers, 'removeHelper')
-    await w.find('button[aria-label="Close helper"]').trigger('click')
+    closeFromTab('h-canvas')
     await settle()
     expect(removed).toHaveBeenCalledWith('/wt', 'h-canvas')
     w.unmount()
@@ -1178,14 +1182,15 @@ describe('DiagramPane — the edit loop (U3-1, U3-3, U3-8)', () => {
   })
 })
 
-// T486 AC-20 — a Diagram pane beside Roadmap or Review: Esc clears its
+// T486 AC-20 — a Diagram pane under a full-area view (the Scheduler here; the board, the PR stack and Review are
+// tabs since tabs shell S-8 and Esc never closes them): Esc clears its
 // selection first (document capture, stopped), and only the next Esc reaches
 // `view.closeTakeover`.
 describe('DiagramPane — Esc peels the selection before the takeover', () => {
-  it('first Esc clears the selection, the second closes the Roadmap', async () => {
+  it('first Esc clears the selection, the second closes the Scheduler', async () => {
     const harness = mountCloseTakeover()
     const ui = useUiStore()
-    ui.openRoadmap('/wt', 'wt')
+    ui.openScheduler()
     const w = mountPane()
     await settle()
     const body = w.find('[data-testid="diagram-canvas-host"]').element.parentElement as HTMLElement
@@ -1196,7 +1201,7 @@ describe('DiagramPane — Esc peels the selection before the takeover', () => {
 
     await pressEsc(body)
     await settle()
-    expect(ui.activeView?.id).toBe('roadmap')
+    expect(ui.activeView?.id).toBe('scheduler')
     // Selection empty now: Delete has nothing to remove, so Save stays absent.
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }))
     await settle()
@@ -1211,7 +1216,7 @@ describe('DiagramPane — Esc peels the selection before the takeover', () => {
   it('with nothing selected the first Esc closes the takeover', async () => {
     const harness = mountCloseTakeover()
     const ui = useUiStore()
-    ui.openReview('/wt', null)
+    ui.openScheduler()
     const w = mountPane()
     await settle()
     const body = w.find('[data-testid="diagram-canvas-host"]').element.parentElement as HTMLElement
@@ -1227,7 +1232,7 @@ describe('DiagramPane — Esc peels the selection before the takeover', () => {
   it('a drawing tool is peeled back to Select before the takeover closes', async () => {
     const harness = mountCloseTakeover()
     const ui = useUiStore()
-    ui.openRoadmap('/wt', 'wt')
+    ui.openScheduler()
     const w = mountPane()
     await settle()
     const body = w.find('[data-testid="diagram-canvas-host"]').element.parentElement as HTMLElement
@@ -1244,7 +1249,7 @@ describe('DiagramPane — Esc peels the selection before the takeover', () => {
     await pressEsc(body)
     await settle()
     expect(pressed()).toEqual(['select'])
-    expect(ui.activeView?.id).toBe('roadmap')
+    expect(ui.activeView?.id).toBe('scheduler')
 
     await pressEsc(body)
     expect(ui.activeView).toBeNull()

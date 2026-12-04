@@ -33,6 +33,7 @@ interface World {
   root: string
   home: string
   bin: string
+  repo: string
 }
 
 function seedWorld(): World {
@@ -139,7 +140,7 @@ function seedWorld(): World {
   shim('claude', 'if [ -t 0 ]; then exec sleep 600; fi\nexit 0')
   shim('docker', 'exit 1')
 
-  return { root, home, bin }
+  return { root, home, bin, repo }
 }
 
 let world: World
@@ -243,6 +244,15 @@ async function keyboardFocus(row: Locator): Promise<void> {
 async function blur(): Promise<void> {
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
   await page.mouse.move(900, 500)
+}
+
+/**
+ * Tabs shell S-5 (spec D-3): a click on a folder whose layout has tabs shows them and selects the session they
+ * show, so its header is current only while the layout is empty. Close the tabs a session-row click opened.
+ */
+async function closeOpenTabs(): Promise<void> {
+  const close = page.locator('[data-tab-close]')
+  while ((await close.count()) > 0) await close.first().click()
 }
 
 /** Arrow down (from wherever the cursor is) until `row` holds it. */
@@ -362,15 +372,26 @@ test('no row moves between states', async () => {
   await session.click()
   await expect(session).toHaveAttribute('data-selected', 'true')
   await blur()
-  expect(await measure(), 'selected session').toEqual(rest)
+  // The click opened the session's tab, and its checkout row now counts it (tabs shell S-9): content, not a state.
+  // Only that row's items change; no row moves or resizes, and every other row is as at rest.
+  const selected = await measure()
+  const checkout = `folder:${world.repo}`
+  const rowsOnly = (m: Record<string, unknown>): unknown =>
+    Object.fromEntries(Object.entries(m).map(([k, v]) => [k, (v as { row: unknown }).row]))
+  const others = (m: Record<string, unknown>): unknown =>
+    Object.fromEntries(Object.entries(m).filter(([k]) => k !== checkout))
+  expect(selected[checkout], 'the checkout row is measured').toBeTruthy()
+  expect(rowsOnly(selected), 'selected session: no row moves').toEqual(rowsOnly(rest))
+  expect(others(selected), 'selected session: the other rows').toEqual(others(rest))
   await session.hover()
-  expect(await measure(), 'selected session + hover').toEqual(rest)
+  expect(await measure(), 'selected session + hover').toEqual(selected)
   await keyboardFocus(session)
-  expect(await measure(), 'selected session + focus').toEqual(rest)
+  expect(await measure(), 'selected session + focus').toEqual(selected)
   await blur()
 
   // Current folder header, then focus on top of current.
   const header = targets()['folder header (repo)']
+  await closeOpenTabs()
   await header.locator(NAME_BUTTON).click()
   await expect(header).toHaveAttribute('data-current', 'true')
   await blur()
@@ -400,7 +421,10 @@ test('the selected session and the current header paint the selected bar and no 
     [
       'folder header',
       targets()['folder header (repo)'],
-      () => targets()['folder header (repo)'].locator(NAME_BUTTON).click(),
+      async () => {
+        await closeOpenTabs()
+        await targets()['folder header (repo)'].locator(NAME_BUTTON).click()
+      },
       'data-current',
       '0'
     ]

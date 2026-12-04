@@ -15,7 +15,10 @@ import type { SpeechSource } from './speech-backend'
 /** Where the operator's attention is, for the "only speak what you cannot see" rule. */
 export interface SpeechFocus {
   windowFocused: boolean
-  /** Is the utterance's session the one currently selected? */
+  /**
+   * Is the utterance's session visible (a host shows it and nothing covers it)? Named for the
+   * single selected session it used to mean (tabs shell S-2).
+   */
   isSelected: boolean
 }
 

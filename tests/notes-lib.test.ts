@@ -14,6 +14,10 @@ import {
 import { useSessionsStore } from '../src/renderer/src/stores/sessions'
 import { useHelpersStore } from '../src/renderer/src/stores/helpers'
 import { useUiStore } from '../src/renderer/src/stores/ui'
+import { useTabsStore } from '../src/renderer/src/stores/tabs'
+import { installPaneTabSync } from '../src/renderer/src/lib/pane-tab-sync'
+import { splitGroup } from '../src/renderer/src/lib/tab-layout'
+import { paneTabRecordApi, settlePaneTabs } from './helpers/pane-tab-record'
 import { i18n } from '@renderer/i18n'
 
 const note = (date: string): { date: string; filePath: string } => ({
@@ -155,29 +159,56 @@ describe('openNoteInStack', () => {
     expect(helpers.markdownEditRequest).toBe(first)
   })
 
-  it('un-maximizes and leaves the expanded view of another pane that hides the note', async () => {
-    notesOpen.mockResolvedValue({ ok: true, filePath: '/repo/.harnu/notes/x.md', created: false })
+  // Tabs shell S-6: a note is a tab, and maximize / expand belong to its group. Showing the note focuses its tab,
+  // which makes its group the active one: a maximized or expanded OTHER group gives the area back.
+  async function noteBesideAnotherGroup(): Promise<{ note: string; other: string }> {
+    ;(window as unknown as { api: unknown }).api = new Proxy(
+      { ...paneTabRecordApi().api, notesOpen },
+      { get: (t: Record<string, unknown>, k: string) => (k in t ? t[k] : () => () => {}) }
+    )
+    installPaneTabSync()
     const helpers = useHelpersStore()
+    const tabs = useTabsStore()
     await openNoteInStack('/repo')
     const note = helpers.byWorktree.get('/repo')!.panes[0].id
-    helpers.toggleMaximizePane('/repo', 'h-other')
-    helpers.toggleExpandPane('/repo', 'h-other')
+    const other = helpers.addShellHelper('/repo', '/repo')
+    await settlePaneTabs()
+    const group = tabs.layoutOf('/repo').activeGroupId
+    tabs.update('/repo', (l) => splitGroup(l, group, 'right', { tabId: other }))
+    const otherGroup = Object.values(tabs.layoutOf('/repo').groups).find((g) =>
+      g.tabOrder.includes(other)
+    )!.id
+    return { note, other: otherGroup }
+  }
+
+  it('un-maximizes and leaves the expanded view of another group that hides the note', async () => {
+    notesOpen.mockResolvedValue({ ok: true, filePath: '/repo/.harnu/notes/x.md', created: false })
+    const { note, other } = await noteBesideAnotherGroup()
+    const tabs = useTabsStore()
+    tabs.toggleMaximize('/repo', other)
+    tabs.toggleExpand('/repo', other)
+    expect(tabs.maximizedGroupOf('/repo')).toBe(other)
 
     await openNoteInStack('/repo')
-    expect(helpers.maximizedPaneId('/repo')).toBeNull()
-    expect(helpers.expandedPaneId('/repo')).toBeNull()
-    expect(helpers.markdownEditRequest).toBe(note)
+    await settlePaneTabs()
+    expect(tabs.maximizedGroupOf('/repo')).toBeNull()
+    expect(tabs.expandedGroupOf('/repo')).toBeNull()
+    expect(useHelpersStore().markdownEditRequest).toBe(note)
   })
 
-  it('leaves the note maximized when it is the maximized pane itself', async () => {
+  it("leaves the note's group maximized when it is the maximized group itself", async () => {
     notesOpen.mockResolvedValue({ ok: true, filePath: '/repo/.harnu/notes/x.md', created: false })
-    const helpers = useHelpersStore()
-    await openNoteInStack('/repo')
-    const note = helpers.byWorktree.get('/repo')!.panes[0].id
-    helpers.toggleMaximizePane('/repo', note)
+    const { note } = await noteBesideAnotherGroup()
+    const tabs = useTabsStore()
+    const noteGroup = Object.values(tabs.layoutOf('/repo').groups).find((g) =>
+      g.tabOrder.includes(note)
+    )!.id
+    tabs.update('/repo', (l) => ({ ...l, activeGroupId: noteGroup }))
+    tabs.toggleMaximize('/repo', noteGroup)
 
     await openNoteInStack('/repo')
-    expect(helpers.maximizedPaneId('/repo')).toBe(note)
+    await settlePaneTabs()
+    expect(tabs.maximizedGroupOf('/repo')).toBe(noteGroup)
   })
 
   it('treats a rejected IPC call as a failure too', async () => {

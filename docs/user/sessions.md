@@ -86,6 +86,48 @@ The shelf is **read-only and derived**: Harnu reads the session's transcript eac
 
 Harnu caps how many `claude` processes it keeps alive at once (each one holds real memory). When a session has been idle for a while and you're over that cap, Harnu quietly kills its process to free memory — this is called **hibernating** a session. Nothing is lost: the conversation is intact on disk, and clicking the session's row respawns it exactly like a normal resume. A hibernated session just briefly shows no live status until you reopen it.
 
+A session that is on screen is never hibernated: the one in the main pane and every session in a side pane, even one collapsed under a maximized neighbour.
+
+### Tab groups
+
+The main area shows your sessions as **tabs**. Each folder has its own layout of **tab groups**: a group is a row of tabs (the strip) with the session of its active tab under it. Opening a session from the sidebar focuses its tab, or adds one to the group you used last. Each folder keeps its own layout, and Harnu brings it back after a restart (a session resumes only when you first show it). Removing a folder from Harnu forgets its layout; a worktree that Cleanup shelved keeps it for when it comes back.
+
+- **Tabs.** Click a tab to show its session. The group you are working in marks its active tab with a thin accent line along the top; the active tab of every other group keeps its lighter background without the line, so you can tell at a glance where your keys go. From the keyboard, `Tab` reaches the active tab of a strip, the left and right arrow keys move to the other tabs, and `Home` and `End` jump to the first and the last; the keys stay on the strip until you press `Enter`, which sends them to the session, and they never also move the sidebar's keyboard cursor. A click on a tab sends your keys straight to its session, so you can type at once. The small `x` closes the tab: the session **keeps running**, and its row in the sidebar opens it again (`Cmd/Ctrl+W` closes the active tab the same way). The `x` is always there on the active tab and appears on the others when you point at them; nothing in the strip moves when you do.
+- **Split.** The split button at the right end of a strip opens a new group **to the right** and moves the active tab there; hold **Shift** to open it **below**. With a single tab the new group opens empty. A group never gets smaller than 280 by 160 pixels: a split that would break that is refused with a short notice, a divider stops there, and a window too small for all your groups scrolls instead of squeezing one of them.
+- **Resize.** Drag the line between two groups (with [Floating panels](settings.md#floating-panels) on, the gap between them); double-click it to share the space half and half again.
+- **Maximize.** Double-click the empty part of a strip, or press `Cmd/Ctrl+Shift+M`, to let that group fill the main area (on macOS the empty part of a top strip is the window's title bar, so there use the shortcut; see below). Do it again to bring the others back; opening a session whose tab is in another group brings them back too.
+- **Many tabs.** Tabs shrink to a minimum width, then the strip scrolls sideways (the mouse wheel scrolls it too) and brings the active tab into view when you pick it, when its group gets narrower and when Harnu starts again; if you scroll the strip by hand, it stays where you put it until then. `+`, the split button and the dots never scroll away.
+- **Rename.** Double-click a session tab's title to rename the session in place: type, then press `Enter` (or click elsewhere) to keep it, or `Esc` to put the old name back. **Rename** in the session's right-click menu in the sidebar and the `session.rename` shortcut do the same on the tab. A terminal's title can't be renamed.
+
+#### `+` and the dots
+
+There is no bar above the tabs any more: every strip carries its folder's actions, and each acts on **the group whose strip you used**, even when another group was the one you were working in.
+
+- **`+`**, right after the last tab, makes something new: **New session** (the usual New session dialog), **Terminal**, **Browser** (adds a page to the browser you used last; **Shift**+click always opens a new browser) and **File…** (opens the file browser with its search field ready; the file you pick opens as a tab, or the tab that already shows it comes forward).
+- **The dots** (`…`), at the right end of the strip, open the folder's views: **Roadmap board**, **PR stack**, **Review this branch**, **Walks**, **Explorer** and **Today's note**.
+- **From the keyboard.** Press `Enter`, `Space` or the down arrow on `+` or the dots to open the menu; move with the arrow keys, `Enter` picks, `Esc` closes it and gives your keys back where they were. A row with a shortcut shows it at its right edge.
+- **Elsewhere.** **Open in your editor**, **Open folder**, **Pull requests on GitHub** (greyed out for a folder that is not on GitHub) and **All notes** are in the folder's right-click menu in the sidebar.
+- **The mission pill.** When the session you are working in leads a [mission](missions.md), its tab shows a small pill after the title, such as `4/21 ⚠ 3`: steps done, steps in all, and how many things wait for you (a check when it is ready to close). Point at it for the full label; click it to open the Mission dropdown under it. The tab keeps one width so the pill never pushes the close button; a long title is shortened instead.
+- **Hiding the sidebar.** The button at the left end of the sidebar toolbar hides the sidebar (`Cmd/Ctrl+B` too). While it is hidden, the top-left strip starts with the button that shows it again. On macOS that strip leaves room for the window buttons, and the empty part of the top strips moves the window when you drag it. It acts as the window's title bar: a double click there does what your Mac does for a title bar (zoom or minimize, as set in System Settings → Desktop & Dock), not a maximize of the group. A strip full of tabs keeps a little empty space for this. When no strip is on screen (no folder open, the folder page, a full-screen view such as Cleanup), a thin strip at the top keeps both.
+
+#### Moving tabs and tab keys
+
+- **Drag a tab** to move it: drop it between two tabs of any strip, on the middle of a group to add it there, or near an edge of a group to split that group and give the tab the new half. A line or a shaded box shows where it will land, over terminals and browser pages too. Press **Esc**, release it outside the window or switch to another window to cancel: nothing changes. A moved tab keeps everything: its shell, its page, its scroll and its unsaved edits.
+- **Middle-click** a tab to close it (nothing gets pasted).
+- **Right-click** a tab for **Close**, **Close others**, **Split right**, **Split down** and **Expand to window**. On a session's tab the session's own actions follow, except **Open in new tab** (it is in a tab already) and **Roadmap board** (it is in the strip's `…` menu); point at **Remote control** or **Promote to orchestrator** to read what it does. The menu always fits the window and scrolls inside itself when the window is short.
+- **Keys**, from anywhere (a terminal and a browser page included): `Ctrl+PageDown` / `Ctrl+PageUp` show the next / previous tab of the group you are in, `Cmd/Ctrl+Shift+W` closes the tab in front, and `Cmd/Ctrl+Shift+T` reopens the last tab you closed in this folder, in its group and place. A session is never started twice: if its tab is already open, it is shown. A closed shell comes back as a new shell in the same folder, and Harnu tells you so. **Split right**, **Split down** and **New tab menu** have no keys by default; set them in Settings → Keyboard Shortcuts.
+- `Ctrl+W` closes the active tab, whatever it shows: a session, a file (which asks first when it has unsaved changes) or a view. A terminal keeps the key for the program running in it, and in a browser page it closes the page. It never closes Harnu's window; use the window's own button or Quit for that.
+- `F6` and `Shift+F6` move the keyboard between groups, into a browser page and back out of it. Clicking in a page makes its group the one you are working in.
+- When the web page you were typing in closes or is hidden, your keys go to the tab that comes up in front (a session, a terminal, a file, a view or another web page), however the page was closed, so you can keep typing without a click. `Esc` on a tab's menu, a session's menu in the sidebar or the Mission dropdown, or a click on the mission pill that closes the dropdown, puts your keyboard back where it was, a web page included.
+- A shortcut works from a web page too. When it opens something you type in or a dialog or menu, such as the jump palette (`Cmd/Ctrl+Shift+F`), the command palette, Settings (`Cmd/Ctrl+,`) or the Mission dropdown, your keys go there, and `Esc` gives them back to the page.
+- A tooltip never takes your keys: while you type in a web page, a tooltip that reaches over it draws under the page. A page opened while a menu or dialog is open waits behind it and shows when it closes.
+
+Side panes are tabs too (next section). The **Split layout** setting (side by side or stacked) and **tucking the session away** are gone: free splits replace them.
+
+### Sessions you can see
+
+While Harnu's window has the focus, a session you can see (the main pane's, or one in a side pane, with nothing over it) counts as one you are looking at: it is marked as seen, it sends no notification (not even a toast), it is not read aloud and it is not listed in **Return here**. As soon as something covers it (a takeover such as Cleanup, a maximized or expanded pane) or you switch away from Harnu, it notifies again like any other session.
+
 ### Cloud sessions and "Resume anyway"
 
 Some sessions have no conversation on your disk to resume — their transcript lives on claude.ai (a Remote Control / cloud session). Selecting one shows a quiet **"This session lives in the cloud"** panel instead of a terminal, because running `claude --resume` on it would only print "No conversation found".
@@ -101,6 +143,31 @@ When a session needs your input or has failed, it is listed in **Needs attention
 Each row is one line: a state ring, the session's name and its folder. Hover it to see why it is there (the pending command, what it was doing, or what failed). Click it to jump to the session; its folder and checkout open. The list shows up to six rows and scrolls beyond that. Click the heading to fold it; Harnu remembers. When nothing needs you the whole block is gone.
 
 A session that is merely stuck (working but quiet) is not listed; its dot in the tree says so.
+
+## The footer
+
+The bar at the bottom of the window follows the **focused session**: the session tab you focused last in the folder on screen. It keeps following it while you work in a file, a terminal, a browser or a view of the same folder, even when another group shows a different session. Its left side shows that session's model, context, branch, effort, cost and lines, then your pasted images and links, and the restart notice when a session stopped reporting. An **Orchestrator** badge and the name of a custom provider sit right after the model, only when they apply (they used to be in the top bar).
+
+Its right side is a row of icons, in this order: **Fleet**, **Claude status** (the coloured dot), **memory**, **Scheduler**, **Cleanup**, **GitHub**, **Usage**, and the **Activity** bell in the corner. None of them shows a number or a word: the colour says the state (amber or red when something needs a look) and the tooltip says the rest, such as the reclaimable size, the calls left or the plan windows. Every icon is always there, so nothing appears later and pushes the others; one with nothing to report stays grey and says so in its tooltip.
+
+## The Fleet
+
+The **Fleet** icon (a stack of layers) at the right of the footer shows the state of every session you have running, from every folder. It has no number. Its colour is the most urgent thing happening: **amber** when a session needs you, **red** when one failed or has gone quiet for three minutes ("stuck"), **green** while agents work, gray when only finished sessions or nothing is left. Hover it for the counts in words, for example "Fleet: 2 need you, 1 failed, 8 working".
+
+Click the icon to open the Fleet panel above the footer. It floats over the right end of the window and takes no room from your panes.
+
+- Sessions that **need you**, **failed** or are **stuck** are cards: the name, how long it has been in that state, what it waits on (the whole pending command, the question, or the failure) and its folder. While Harnu holds the session's approval request, **Allow** and **Deny** sit on the card; once the request is answered (here, in the terminal or in Needs you) or times out, the buttons go away.
+- **Working** and **done** sessions are one line each. After four lines the rest fold into one line such as "4 more working · 2 done"; click it to see them all.
+- Archived and idle sessions are not listed, and the sidebar's filter does not change the list.
+- Click a card or a line to open that session; the panel closes.
+
+The arrow button in the panel's header turns the order around (newest first or oldest first), inside each state only: sessions that need you always come first and finished ones last. The filter button lets you hide whole states from the list, with each state's count beside its switch. The filter changes the list only: the icon's colour and its counts still see everything, and if it hides a session that needs you, failed or is stuck, the panel says "1 hidden by the filter" with **Show all**. Harnu remembers the order and the filter, including the choices you made in the old Fleet rail.
+
+The panel also **opens by itself** when a session you cannot see stops: it starts to need you, fails or gets stuck. "Cannot see" means its tab is not on screen, something covers it (Cleanup, the Scheduler or another full-area view), or the Harnu window is not focused. It opens within about two seconds, wherever you are in Harnu, even if the filter hides that state. It does not open for sessions that were already waiting when Harnu started (the icon's colour shows them), and a session that flickers between states opens it only once. A new question, request or failure always opens it, even from a session you just answered and even in the first seconds after Harnu starts. When it opens for a stop, that stop's "Needs your input" or "Failed" toast goes away; the Activity bell keeps the row. Opening by itself never moves your keyboard: what you are typing in a terminal, an editor or a dialog keeps going there.
+
+Over a browser page, the page turns into a still picture while the panel covers it, and keys you type meanwhile are dropped: they never land anywhere else. Click the page to close the panel: the page gets your keyboard back as soon as it is live again, and until then your keys are dropped too. Click anywhere else instead and the keyboard goes where you clicked.
+
+The panel closes with its `x`, with the Fleet icon, with `Esc` while you are in it, when you open a session, or when you click a browser page it covers. A click elsewhere does not close it, and other footer popovers open on top of it. Once you close it, it stays closed until a session stops again; if it opened by itself, it also closes when nothing needs you anymore. While it is open it never gets shorter, so what is under your pointer does not move.
 
 ## Return here: sessions waiting on you
 
@@ -129,7 +196,7 @@ can jump straight to it. Hold **Option** (**Alt** on Windows and Linux) or
 **Ctrl** and the paths under your pointer become clickable; click one and Harnu
 opens the **Browse files** pane, expands the folders down to that file,
 highlights it, and opens it in a viewer pane. Clicking a folder this way reveals
-and expands it instead. It works the same in the helper-pane terminals next to a
+and expands it instead. It works the same in a terminal tab next to a
 session. (On a Mac, Ctrl+click is the system right-click, so use Option there.)
 
 Nothing underlines until you hold the modifier, so it stays out of your way while
@@ -156,67 +223,49 @@ From the keyboard, `Shift+F10` opens the same menu for the row under the sidebar
 
 ### Promoting a session to Orchestrator
 
-Any session can be promoted to **Orchestrator** from this menu. Promoting arms a guard that blocks the session from editing files directly outside its own memory/scratch area, and gives it a coordinator-focused system prompt — the idea being it plans and delegates work to other sessions or subagents instead of touching your code itself. A promoted session is marked with a badge on its row and a pill in the topbar. You always have to promote it manually from this menu to get the coordinator system prompt — but the guard half can also be armed live, mid-conversation, by a session Harnu spawned for agent work (on itself or on another such session); a session you opened by hand can't arm it on itself.
+Any session can be promoted to **Orchestrator** from this menu. Promoting arms a guard that blocks the session from editing files directly outside its own memory/scratch area, and gives it a coordinator-focused system prompt — the idea being it plans and delegates work to other sessions or subagents instead of touching your code itself. A promoted session is marked with a badge on its row and a badge in the footer. You always have to promote it manually from this menu to get the coordinator system prompt — but the guard half can also be armed live, mid-conversation, by a session Harnu spawned for agent work (on itself or on another such session); a session you opened by hand can't arm it on itself.
 
-## Splits
+## Side panes as tabs
 
-The area to the right of your main terminal can hold a vertical stack of extra panes — a "split" — so you can keep a file, a shell, or another session visible alongside the one you're focused on. Panes you can open:
+A shell, a browser, a file, a canvas, a folder's memory, the file browser and a guided walk each open as a **tab** in the group you are working in, next to your sessions. There is no separate panel on the right any more: split, move, resize and maximize them like any other tab.
 
-- A plain **shell** (Topbar's Terminal button)
-- A **browser** (Topbar's Browser button, next to the Terminal button) — see [Browser pane](browser-pane.md)
-- A **file browser** (Topbar's browse-files button), and clicking a file in it opens that file in a **Markdown viewer** pane. Every code block in that viewer has a hover-revealed copy button, and the pane's toolbar has a "Copy file" button that copies the whole raw file — no more hand-selecting text out of the pane
-- A folder's **Project memory** pane (from the folder's right-click menu)
-- Another session, resumed as its own pane (a session's **Open in new tab** action)
+- **Opening.** Terminal, Browser and File… in a strip's `+`, Explorer in its dots, and a note, open their tab in the active group and show it. A file or a browser page that is already open is shown again, not opened twice. **Open in new tab** on a session, a fork and the review companion open beside the group you are in, as a new group on the right. A session opened this way is the session itself, not a copy, and closing its tab leaves it running in the sidebar.
+- **What the tab shows.** An icon for the kind of pane and a title: "Terminal" (numbered once a folder has more than one), the page title of a browser, the name of a file. Point at a tab to see the full path or address. A terminal an agent can reach shows the agent connection chip on its tab, with its Disconnect button.
+- **Moving is safe.** A tab can be moved to another group, split or maximized without restarting what is in it: a shell keeps its scrollback and its process, a browser keeps its page and its own page tabs, a file keeps your unsaved edit.
+- **Closing.** A pane tab's `x` closes the pane, as its old close button did: a file or a canvas with unsaved changes asks first, and a shell ends.
+- **From an agent.** A pane an agent opens lands in the group you are in **without taking the screen**: the tab you are looking at stays shown, and the new tab carries a small accent dot until you open it.
+- **After the update.** The first time Harnu starts with tabs, the side panes each folder had open come back as tabs of its active group, in the same order. Harnu only reads its old record of them and never deletes it. Terminals an agent opened are not brought back after a restart.
+- **The Review's companion.** **Ask a fresh session** in a Review opens its companion as a tab beside the Review's group; closing the Review closes it.
 
-### Side by side or stacked
+### The board, the PR stack and Review as tabs
 
-By default the split sits to the right of your main terminal (**side by side**). In a tall window you can put it **under** the terminal instead (**stacked**): the session is on top, the divider between them is horizontal, and the panes in the split sit left to right with a thin splitter between each pair.
+The [Roadmap board](roadmap-board.md), the [PR stack](pr-stack.md) and the [Review](review-pane.md) also open as tabs of the folder you open them from, focused in the group you are in. Each folder has one of each: opening one again (from a strip's dots, a menu, a link or a notification) brings its tab forward instead of opening a second, and switching folders never changes what an open one shows. Close one with its tab's `x`; `Esc` no longer closes them. A view whose tab is hidden stops refreshing and makes no GitHub calls until you show it again. System Monitor, Cleanup, Usage, the Scheduler and Containers still take the whole working area, and `Esc` still closes them.
 
-- **Choose it** in Settings → Appearance → **Split layout**: **Auto** (the default), **Side by side** or **Stacked**.
-- **Auto** stacks the split once the area is clearly taller than wide (about 5% taller) and goes back to side by side once it is clearly wider than tall. In between it keeps whatever it was doing, so a nearly square window does not flicker.
-- **Switch quickly** with the layout button in the Topbar, right after the Browser button (it only shows while the folder has panes in the split). Each click cycles **Auto → Side by side → Stacked**. The icon shows the layout in use; it turns accent-coloured when you have pinned one instead of Auto. You can also bind **Cycle the split layout** to a shortcut in Settings → Keyboard Shortcuts (it has no default key).
-- **Each layout keeps its own size** for each folder. Drag the divider in one layout and the other one is untouched; double-click the divider to reset the layout you are in.
-- Maximize, close and dragging a pane's header work in both layouts. Stacked, a maximized pane takes the whole width and the others shrink to a thin strip.
+### Expanding a group to the window
 
-Drag a pane's header to resize it. Split panes follow the same rule as the main terminal — a shell running in a split (say, `npm run dev`) keeps running in the background even if you switch to a different worktree or session. Every pane's header also has a maximize button: click it to grow that pane to fill the split while the others collapse to a thin header strip (still running in the background); click it again, or a different pane's maximize button, to restore or switch.
+**Expand to window** gives the group you are in the whole working area, with only the footer left around it. Bind **Expand the focused pane to the window** in Settings → Keyboard Shortcuts (it has no default key). To leave, press it again, press `Esc`, or press `Cmd/Ctrl+Shift+M`. Inside a terminal `Esc` still belongs to the program running there (Claude Code cancels with it), so from a terminal use the shortcut.
 
-### Expanding a pane to the window
-
-Maximize works inside the split. **Expand to window** goes one step further: the pane takes the whole working area, with only the Topbar and the footer left around it. Click the expand button in any pane's header (right before maximize). To leave, click the same button again, press `Esc`, or press `Cmd/Ctrl+Shift+M`. Inside a terminal `Esc` still belongs to the program running there (Claude Code cancels with it), so from a terminal use the button or `Cmd/Ctrl+Shift+M`.
-
-- **What gets out of the way** is **Settings → Appearance → Layout → Expand hides**. **Everything** (the default) collapses the sidebar and the session. **Session only** collapses just the session and leaves the sidebar where it is. The other panes in the split collapse to nothing while one is expanded. The choice is remembered across restarts (it is saved in `settings.json` as `expandHides`).
-- **Nothing restarts.** The pane is not moved or reloaded: a shell keeps its scrollback and its process, and a browser page stays loaded. The session terminal keeps its size while it is hidden, so it does not redraw when you come back.
-- **It is not remembered.** Expanded is per folder, and switching to another folder or restarting puts the layout back to normal. Closing the expanded pane also leaves the expanded view. `F6` visits only the expanded pane.
-- **The shortcut.** Bind **Expand the focused pane to the window** in Settings → Keyboard Shortcuts to toggle it from the keyboard for any focused pane; it has no default key, because `Cmd/Ctrl+Shift+M` stays maximize (and exits the expanded view).
-- **Motion.** Maximize, expand, collapsing the sidebar and switching the split layout now animate for about a fifth of a second instead of snapping; dragging a divider never does. A browser pane shows a still picture of its page while the layout moves and goes live again right after. With **Reduce motion** on in your operating system, everything snaps as before.
-
-### Tucking the session away
-
-Want the whole window for the split, say a guided walk next to a browser pane on a CMS? Drag the divider between the session and the split **past its 40% limit** and the session tucks away.
-
-- **Pull, and it resists.** The divider stops at the 40% limit. Keep pulling about 80 pixels further and it **arms**: the divider turns accent-coloured, the session dims, and a hint says **Release to tuck the session away**, with a dashed line marking where the limit is. Let go while it is armed and the session tucks away; let go earlier and it springs back to the limit. It works the same side by side (you drag left) and stacked (you drag up).
-- **The split takes the whole area.** The session keeps running underneath, its terminal is not resized or redrawn, and its scrollback is intact when you bring it back. While the session is tucked the panes of the split sit **side by side**, whichever layout you use; they go back to their usual arrangement when the session returns.
-- **A thin strip stays behind.** Where the session was, a narrow strip (on the left edge, or along the top when stacked) shows the session's state dot. Point at it and it widens a little and tells you the session's name, what it is doing and **Click or drag to bring it back**, plus the shortcut. When the session **needs you** (an approval, a question) the strip turns amber, the dot blinks and a **Needs you** tag appears. Harnu never opens the session by itself for that: the strip and **Needs you** carry the message.
-- **With Floating panels on** (Settings → Appearance), the strip is its own small panel: a thin 4px rounded bar that keeps the same gap to the sidebar and to the split as every other panel. The bar's colour is the session's state (grey when idle, green while it works, red when it failed) and turns amber and blinks when the session needs you; the **Needs you** tag is left out because it would not fit, so rely on the colour and on the hover note. The bar widens a little when you point at it, and the area you can click is as wide as the classic strip's.
-- **Bring it back.** Click the strip, or focus it with `Tab` and press `Enter` or `Space`: the session returns at exactly its 40% size. Or press the strip and drag it out: the session returns and follows your pointer (between 40% and 80%). `Cmd/Ctrl+Shift+J` and **Tuck the session away or bring it back** in the command palette (rebind it in Settings → Keyboard Shortcuts) tuck the session and bring it back from the keyboard. Closing the last pane of the split also brings the session back, so you are never left with an empty window.
-- **Per folder, not remembered.** Tucked belongs to the folder you tucked it in: switching to another folder shows that folder's session as usual, and a restart starts with the session shown. It does not get in the way of maximize or expand to window: while a pane is expanded the strip hides with the session, and when you leave the expanded view the session is still tucked. While a pane is expanded the shortcut only leaves the expanded view, like `Cmd/Ctrl+Shift+M`.
+- **What gets out of the way** is **Settings → Appearance → Layout → Expand hides**. **Everything** (the default) also hides the sidebar; **Session only** leaves the sidebar where it is. The choice is remembered across restarts (it is saved in `settings.json` as `expandHides`).
+- **Nothing restarts.** The other groups stay where they are, covered; a shell keeps its process and a browser page stays loaded.
+- **It is not remembered.** Expanded is per folder: leaving the folder or restarting puts the layout back to normal, and so does closing the last tab of the expanded group. `F6` visits only the expanded group.
+- **Motion.** Maximize, expand and collapsing the sidebar animate for about a fifth of a second; dragging a divider never does. A browser page shows a still picture of itself while the layout moves. With **Reduce motion** on in your operating system, everything snaps.
 
 ### Moving between panes from the keyboard
 
-- `F6` moves focus to the next pane: the main terminal, then each split pane from top to bottom, then back to the main terminal. `Shift+F6` goes the other way. Both work while a terminal has focus, so the program running there no longer receives `F6`. A collapsed split, and the panes hidden behind a maximized one, are skipped; when a view such as the Roadmap covers the main terminal, only the split panes are visited. With a dialog, the command palette or a menu open, they do nothing. On most Mac keyboards press `Fn+F6` and `Fn+Shift+F6`.
+- `F6` moves focus to the next group, in the order they sit on screen, and into what its active tab shows (a session or a pane). `Shift+F6` goes the other way. Both work while a terminal has focus, so the program running there no longer receives `F6`. While a group is maximized or expanded, only that group is visited. With a dialog, the command palette or a menu open, they do nothing. On most Mac keyboards press `Fn+F6` and `Fn+Shift+F6`.
 - A Markdown, Memory, file-browser or canvas pane brightens its header text while it has focus. Terminal panes don't: their cursor already tells you.
-- `Cmd/Ctrl+Shift+M` maximizes the focused split pane, or restores it if it's already maximized. With no split pane focused, it restores whichever pane is maximized.
-- **Close the focused pane** has no shortcut out of the box (command id `pane.close`). Once you bind one, it closes the pane that has focus exactly like its header's close button: a Markdown or canvas pane with unsaved changes still asks before discarding them. Focus then moves to the next pane.
+- `Cmd/Ctrl+Shift+M` maximizes the group holding the focused pane, or restores it if it's already maximized.
+- **Close the focused pane** has no shortcut out of the box (command id `pane.close`). Once you bind one, it closes the pane that has focus exactly like its tab's `x`: a Markdown or canvas pane with unsaved changes still asks before discarding them. Focus then moves to the next pane.
 
 ### The terminal toggle
 
 **Toggle the terminal pane** (command id `terminal.toggle`) has no shortcut out of the box. Once you bind one, each press does one of three things in the current folder:
 
-1. No shell pane in the split → it opens one.
-2. A shell pane exists but doesn't have focus → it shows the split (if you had collapsed it), restores a maximized pane so the shell is visible, and focuses the shell. If a view such as Cleanup or the usage overview covers the screen, it closes that view first; the Roadmap and Review stay open, since the split sits beside them.
-3. The shell pane already has focus → it collapses the whole split panel and puts focus back on the main terminal.
+1. No terminal tab in the folder → it opens one.
+2. A terminal tab exists but doesn't have focus → it shows that tab, restores a maximized group so the terminal is visible, and focuses it. If a view such as Cleanup or the usage overview covers the screen, it closes that view first.
+3. The terminal already has focus → it goes back to the tab you were on before in that group.
 
-It always reuses the first shell pane in the split. Split → **New shell** still adds another shell every time. A terminal an agent opened is never taken by the toggle (you can still reach it with F6): if the only shells in the split belong to agents, the toggle opens a new one for you.
+It always reuses your first terminal tab; Terminal in a strip's `+` still adds another one every time. A terminal an agent opened is never taken by the toggle: if the only terminals belong to agents, the toggle opens a new one for you.
 
 The toggle's chord is taken from every terminal before the program sees it, so it works from inside the shell pane (that's how the third press collapses it). That also means the chord never reaches any program running in a terminal. **Pick a chord no terminal program needs:**
 
@@ -259,9 +308,8 @@ a binding written as `Cmd+K` is `⌘K` on a Mac and `Ctrl+K` elsewhere.
 | `Esc`              | Close the open view (Roadmap, PR Stack, Cleanup, …) — one layer at a time       |
 | `Cmd/Ctrl+R`       | Rename the selected session                                                     |
 | `Cmd/Ctrl+Shift+R` | Resume your most-recently-modified session                                      |
-| `Cmd/Ctrl+W`       | Close/deselect the current session tab                                          |
+| `Cmd/Ctrl+W`       | Close the active tab; a terminal keeps the key, a browser page closes the page  |
 | `Cmd/Ctrl+B`       | Toggle the left sidebar                                                         |
-| `Cmd/Ctrl+Alt+B`   | Toggle the right split panel                                                    |
 | `Cmd/Ctrl+Shift+A` | Open the sidebar's Needs you section; again to fold it                          |
 | `Cmd/Ctrl+Shift+D` | Review the active folder's branch                                               |
 | `Cmd/Ctrl+Shift+P` | Switch project (currently opens the command palette)                            |
@@ -270,16 +318,14 @@ a binding written as `Cmd+K` is `⌘K` on a Mac and `Ctrl+K` elsewhere.
 | `Shift+F10`        | Open the right-click menu for the cursor row (`Fn+Shift+F10` on a Mac)          |
 | `F2`               | Rename the cursor folder row, or the active folder (`Fn+F2` on a Mac)           |
 | `F6` / `Shift+F6`  | Focus the next / previous pane, even from a terminal (`Fn+F6` on a Mac)         |
-| `Cmd/Ctrl+Shift+M` | Maximize or restore the focused split pane (leaves an expanded pane)            |
-| _(unbound)_        | Expand the focused split pane to the window (bind it in Keyboard Shortcuts)     |
-| _(unbound)_        | Cycle the split layout (bind **Cycle the split layout** in Keyboard Shortcuts)  |
-| `Cmd/Ctrl+Shift+J` | Tuck the session away, or bring it back                                         |
+| `Cmd/Ctrl+Shift+M` | Maximize or restore the focused tab group                                       |
+| _(unbound)_        | Expand the focused tab group to the window (bind it in Keyboard Shortcuts)      |
 | `Alt+←` / `Cmd+[`  | Back to the previous session you viewed                                         |
 | `Alt+→` / `Cmd+]`  | Forward again after going back                                                  |
 | Arrow keys / Enter | Move and activate the keyboard cursor in the sidebar                            |
 
-The Topbar's folder actions — roadmap board, PR Stack, open in file manager,
-open in your [editor](settings.md#editor), pull requests on GitHub, Browse files, and open a terminal —
+The folder actions — roadmap board, PR Stack, open in file manager,
+open in your [editor](settings.md#editor), pull requests on GitHub, the file browser, and open a terminal —
 have no shortcut out of the box, and neither does the usage overview, but you
 can give each one a chord (see
 [Customizing shortcuts](#customizing-shortcuts)). They're also in the native
@@ -317,11 +363,11 @@ folder belongs to. Blocking agents, letting agents read terminals, **Modes** and
 parent-folder pick stay click-only: the first two change what agents may do, the
 others need you to pick from a list.
 
-**Open approvals** and the popovers in the Topbar and the footer can be given a
+**Open approvals**, the footer's popovers and the Mission dropdown can be given a
 shortcut as well, again with none out of the box: `inbox.open` (Open approvals —
 opens Needs you, expanding the sidebar if it is collapsed), `view.activity` (the
-Activity bell), `view.missionProgress` (the mission pill, such as "4/21 · 3 for
-you"), `view.pastedImages` (the pasted-images pill), `view.claudeStatus` (the
+Activity bell), `view.missionProgress` (the Mission dropdown, which opens under the tab of the
+session you are working in, with or without a mission pill, also while its terminal has the keyboard), `view.pastedImages` (the pasted-images pill), `view.claudeStatus` (the
 Claude service status dot) and `view.usagePanel` (the plan-usage meters).
 Pressing a popover's shortcut again closes it, and `Esc` closes it exactly as
 when you opened it with a click. These shortcuts only work while their button is
@@ -347,8 +393,8 @@ footer button.
 `Esc` closes whatever covers the session — the Roadmap board, PR Stack, Review,
 Cleanup, the Scheduler, the System Monitor, Containers or the usage overview —
 exactly like its **X**, including the review's side pane. It peels **one layer
-per press**: a dialog, the command palette, a right-click menu or a footer /
-Topbar popover open over the view closes first; then the view's own state —
+per press**: a dialog, the command palette, a right-click menu, a footer popover or
+the Mission dropdown open over the view closes first; then the view's own state —
 Cleanup's selection, then its side panel, a PR Stack filter, the Roadmap's
 dispatch confirm, a line selection in Review, or a selection on a canvas pane
 beside the view; only the next
@@ -404,7 +450,7 @@ It's a VS Code-shaped array, one entry per action, merged over the defaults:
 ]
 ```
 
-The Topbar's folder actions have no default chord. Their command ids are
+The folder actions have no default chord. Their command ids are
 `view.roadmap`, `view.prStack`, `folder.openInFileManager`,
 `folder.openInEditor`, `folder.openGithubPulls`, `folder.browseFiles`, and
 `folder.newTerminal`. (`folder.openInEditor` used to be called `folder.openInVSCode`; a

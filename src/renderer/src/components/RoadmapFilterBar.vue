@@ -65,12 +65,15 @@ function onGroupChange(v: string | number | boolean | undefined): void {
 </script>
 
 <template>
+  <!-- In a narrow group (a tab can be 280px wide) the bar wraps onto more lines rather than clipping or scrolling:
+       every control stays in sight. Each separator travels with the control after it. -->
   <div
-    class="scrollable flex h-[38px] shrink-0 items-center gap-2 overflow-x-auto border-b border-border bg-bg px-3"
+    class="flex min-h-[38px] shrink-0 flex-wrap content-center items-center gap-x-2 gap-y-1.5 border-b border-border bg-bg px-3 py-[5px]"
+    data-view-toolbar="roadmap-filter"
   >
     <!-- Search -->
     <div
-      class="flex h-[26px] w-[200px] shrink-0 items-center gap-1.5 rounded-sm border border-border-2 bg-surface px-2 text-text-3 focus-within:border-accent-line"
+      class="flex h-[26px] w-[200px] max-w-full shrink-0 items-center gap-1.5 rounded-sm border border-border-2 bg-surface px-2 text-text-3 focus-within:border-accent-line"
     >
       <Search :size="13" :stroke-width="1.8" class="shrink-0" />
       <input
@@ -85,7 +88,7 @@ function onGroupChange(v: string | number | boolean | undefined): void {
 
     <!-- Kind chips -->
     <div
-      class="flex items-center gap-1"
+      class="flex flex-wrap items-center gap-1"
       role="group"
       :aria-label="t('roadmap.filterBar.kindsLabel')"
     >
@@ -93,7 +96,7 @@ function onGroupChange(v: string | number | boolean | undefined): void {
         v-for="kind in KIND_FILTERS"
         :key="kind"
         type="button"
-        class="rounded-full border px-2 py-0.5 text-[11px] transition-opacity"
+        class="whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] transition-opacity"
         :class="
           isKindOn(kind)
             ? 'border-accent-line bg-accent-soft text-text-2'
@@ -106,36 +109,43 @@ function onGroupChange(v: string | number | boolean | undefined): void {
       </button>
     </div>
 
-    <span class="h-[18px] w-px shrink-0 bg-border" />
-
-    <div class="flex shrink-0 items-center gap-1.5">
-      <span class="text-[11px] text-text-4">{{ t('roadmap.filterBar.group') }}</span>
-      <SegmentedControl
-        :model-value="group"
-        :options="GROUP_OPTIONS"
-        size="sm"
-        :aria-label="t('roadmap.filterBar.groupAriaLabel')"
-        @update:model-value="onGroupChange"
-      />
+    <div class="flex shrink-0 items-center gap-2">
+      <span class="h-[18px] w-px shrink-0 bg-border" />
+      <div class="flex shrink-0 items-center gap-1.5">
+        <span class="whitespace-nowrap text-[11px] text-text-4">{{
+          t('roadmap.filterBar.group')
+        }}</span>
+        <SegmentedControl
+          :model-value="group"
+          :options="GROUP_OPTIONS"
+          size="sm"
+          :aria-label="t('roadmap.filterBar.groupAriaLabel')"
+          @update:model-value="onGroupChange"
+        />
+      </div>
     </div>
 
-    <span class="h-[18px] w-px shrink-0 bg-border" />
-
-    <label class="flex cursor-pointer items-center gap-1.5 text-[11px] text-text-3">
-      <ToggleSwitch
-        :model-value="hideDone"
-        :aria-label="t('roadmap.filterBar.hideDone')"
-        @update:model-value="(v: boolean) => emit('update:hideDone', v)"
-      />
-      {{ t('roadmap.filterBar.hideDone') }}
-    </label>
-
-    <template v-if="worktreeOptions.length > 0">
+    <div class="flex shrink-0 items-center gap-2">
       <span class="h-[18px] w-px shrink-0 bg-border" />
+      <label
+        class="flex cursor-pointer items-center gap-1.5 whitespace-nowrap text-[11px] text-text-3"
+      >
+        <ToggleSwitch
+          :model-value="hideDone"
+          :aria-label="t('roadmap.filterBar.hideDone')"
+          @update:model-value="(v: boolean) => emit('update:hideDone', v)"
+        />
+        {{ t('roadmap.filterBar.hideDone') }}
+      </label>
+    </div>
 
-      <span class="text-[11px] text-text-4">{{ t('roadmap.filterBar.worktree.label') }}</span>
+    <div v-if="worktreeOptions.length > 0" class="flex min-w-0 max-w-full items-center gap-2">
+      <span class="h-[18px] w-px shrink-0 bg-border" />
+      <span class="shrink-0 whitespace-nowrap text-[11px] text-text-4">{{
+        t('roadmap.filterBar.worktree.label')
+      }}</span>
       <select
-        class="h-[24px] shrink-0 rounded-sm border border-border-2 bg-surface px-1.5 text-[11px] text-text-2 outline-none focus:border-accent-line"
+        class="h-[24px] min-w-0 max-w-full rounded-sm border border-border-2 bg-surface px-1.5 text-[11px] text-text-2 outline-none focus:border-accent-line"
         :aria-label="t('roadmap.filterBar.worktree.label')"
         :value="worktreeScope ?? ''"
         @change="onWorktreeChange"
@@ -145,12 +155,10 @@ function onGroupChange(v: string | number | boolean | undefined): void {
           {{ branch }}
         </option>
       </select>
-    </template>
+    </div>
 
-    <span class="flex-1" />
-
-    <!-- + New card (T80 S2 PR3, B8) -->
-    <Button variant="primary" class="shrink-0" @click="emit('newCard')">
+    <!-- + New card (T80 S2 PR3, B8): right-aligned on whatever line it lands on -->
+    <Button variant="primary" class="ml-auto shrink-0 whitespace-nowrap" @click="emit('newCard')">
       + {{ t('roadmap.filterBar.newCard') }}
     </Button>
   </div>

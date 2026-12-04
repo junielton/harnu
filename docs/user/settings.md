@@ -2,9 +2,9 @@
 
 Settings is organized into tabs. Most are covered in depth on their own pages — this page is the map, plus the tabs that don't have a home elsewhere.
 
-- **General** — app-wide preferences that don't fit a more specific tab, including the [editor](#editor) the Topbar's open button launches.
+- **General** — app-wide preferences that don't fit a more specific tab, including the [editor](#editor) that **Open in {editor}** launches.
 - **Keyboard Shortcuts** — covered below.
-- **Appearance** — pick a theme and the [split layout](sessions.md#splits). Harnu ships 13 themes: nine dark (including Tokyo Night, Dracula, Catppuccin Mocha, One Dark, GitHub Dark, Gruvbox Dark, Nord) and four light (Light, Catppuccin Latte, GitHub Light, Gruvbox Light), plus a Monospace theme. Your choice is remembered across restarts. A theme installed via an [extension](extensions.md) shows up in the same grid, marked with a small puzzle-piece badge. Under **Layout**, **Split layout** decides whether your helper panes sit beside the session or under it: **Auto** (the default), **Side by side** or **Stacked**. The choice is saved in `settings.json`. Right below it, **Floating panels** is an opt-in look for the whole window: see [Floating panels](#floating-panels).
+- **Appearance** — pick a theme and turn Floating panels on or off. Harnu ships 13 themes: nine dark (including Tokyo Night, Dracula, Catppuccin Mocha, One Dark, GitHub Dark, Gruvbox Dark, Nord) and four light (Light, Catppuccin Latte, GitHub Light, Gruvbox Light), plus a Monospace theme. Your choice is remembered across restarts. A theme installed via an [extension](extensions.md) shows up in the same grid, marked with a small puzzle-piece badge. Under **Layout**, **Floating panels** is an opt-in look for the whole window (see [Floating panels](#floating-panels)), and **Expand hides** decides what gets out of the way when you [expand a group to the window](sessions.md#expanding-a-group-to-the-window). Both are saved in `settings.json`. Where your sessions and panes sit is up to you: split and drag [tab groups](sessions.md#tab-groups) instead.
 - **Startup** — your global [Claude Boot](claude-boot.md) defaults (model, effort, flags) applied to every session unless a folder or session overrides them.
 - **Claude config** — a focused editor for your global `~/.claude/settings.json`: the handful of settings Harnu understands (model, cleanup period, permission defaults, and a few others) get real form controls with Set/Default indicators; anything else already in the file is still shown, just read-only, so an unfamiliar or newer setting is never silently dropped or overwritten.
 - **Endpoints** — the registry of custom Claude-compatible endpoints, covered in [Claude Boot](claude-boot.md#custom-endpoints).
@@ -45,12 +45,14 @@ Opening the **Close mission** dialog plays nothing: you just opened it yourself.
 
 With it on:
 
-- The sidebar toolbar and the Topbar line up as one row of bars; everything below them starts at the same height.
+- The sidebar toolbar heads the sidebar as one bar at the top of the window.
 - The sidebar is a stack of islands: the folder list with its toolbar (and **Needs attention**) joined on top as one box, then **Needs you** and **Return here** (each its own island, only while something is waiting), and a **dock** at the bottom with Add folder and Settings.
-- Every helper pane is its own island, and the session area is one too.
-- Pane dividers draw no line at rest. The gap itself is the drag handle: hover it and a short grip appears, then drag to resize or double-click to reset, exactly as before.
+- Every tab group is its own island, with the same gap between two groups, side by side or one above the other, as between the sidebar and the groups. A tab strip is the top of its group's island.
+- The Folder View, a full-area view such as Cleanup, and a group you maximized are one island across the whole area.
+- A browser page stops just above the rounded bottom corners of its group, so the corners stay visible.
+- Dividers draw no line at rest, between tab groups too. The gap itself is the drag handle: hover it and a short grip appears, then drag to resize or double-click to reset, exactly as before. No group gets smaller than it does without the setting, and turning the setting on or off keeps the sizes you set.
 - The footer at the bottom stays a flat full-width bar; it is not an island.
-- Collapsing the sidebar or closing the helper stack never closes the gap.
+- Collapsing the sidebar never closes the gap.
 
 The switch takes effect immediately and is remembered across restarts; the setting is saved in `settings.json` as `floatingPanels`. Every theme has a darker background to float on; on the light themes it is a soft grey picked by hand, not a heavy dark slab.
 
@@ -69,9 +71,9 @@ The per-session state is in the hover preview and in the [System Monitor](system
 
 ## Editor
 
-The Topbar has an **Open in {editor}** button (and the folder's page has the same action) that opens the selected folder in your editor. By default it launches VS Code with the `code` command. **Settings → General → Editor** changes that:
+A folder's right-click menu in the sidebar has **Open in {editor}** (and the folder's page has the same action in its **…** menu), which opens that folder in your editor. By default it launches VS Code with the `code` command. **Settings → General → Editor** changes that:
 
-- **Presets** — VS Code, Cursor, Zed, Sublime Text, JetBrains (IntelliJ IDEA or WebStorm, whichever launcher Harnu finds), Neovim and Helix. The button shows that editor's own icon, and its tooltip reads "Open in Cursor", "Open in Neovim" and so on. The row's hint names the command a preset runs (`cursor`, `nvim`, …).
+- **Presets** — VS Code, Cursor, Zed, Sublime Text, JetBrains (IntelliJ IDEA or WebStorm, whichever launcher Harnu finds), Neovim and Helix. The entry reads "Open in Cursor", "Open in Neovim" and so on, and on the folder's page it shows that editor's own icon. The row's hint names the command a preset runs (`cursor`, `nvim`, …).
 - **GUI editors** (VS Code, Cursor, Zed, Sublime Text, JetBrains) start as a separate process, so they keep running when you close Harnu.
 - **Terminal editors** (Neovim, Helix) open inside Harnu: a terminal pane in the selected session's split, running the editor in that folder. With only a folder selected and no session, it opens as a terminal for that folder instead. Quit the editor as you normally would; the pane stays open until you close it.
 - **Custom…** — type a command with a `{path}` placeholder, for example `nvim {path}` or `code --reuse-window {path}`. Harnu splits it into arguments itself, with no shell involved: quotes group words, `{path}` becomes the folder as exactly one argument (so spaces or symbols in a folder name are safe), and a command without `{path}` gets the folder added at the end. `|`, `;`, `&&` and `$VARIABLE` have no special meaning. Switch on **Runs in a terminal** for a terminal editor; leave it off for a GUI one. A custom editor uses the generic `<>` icon and reads "Open in editor".
@@ -84,7 +86,7 @@ The choice is saved in `settings.json` and applies on the next click, no restart
 
 **Settings → Keyboard Shortcuts** is a point-and-click editor for the same `keybindings.json` covered in [Sessions → Customizing shortcuts](sessions.md#customizing-shortcuts) — you never have to open the file by hand. Open it straight on this tab with `Cmd/Ctrl+Alt+S` or **View → Keyboard Shortcuts…** (on macOS, **Harnu → Keyboard Shortcuts…**, right after Settings…).
 
-- One row per rebindable action, showing its current chord. The Topbar's folder actions (roadmap board, PR Stack, open in file manager, open in VS Code, pull requests on GitHub, Browse files, open a terminal) are listed too, along with the usage overview; they ship with no chord and read **Set a shortcut…** until you give them one. The two [Quick notes](notes.md) actions ship with chords: **New note for today** with `Cmd/Ctrl+Shift+N` and **All notes…** with `Cmd/Ctrl+Alt+N`. Settings itself opens with `Cmd/Ctrl+,`, which you can rebind here too. **Click the chord, then press the keys you want.** `Esc` cancels the recording (Settings stays open), `Backspace` unbinds the action.
+- One row per rebindable action, showing its current chord. The folder actions (roadmap board, PR Stack, open in file manager, open in VS Code, pull requests on GitHub, Browse files, open a terminal) are listed too, along with the usage overview; they ship with no chord and read **Set a shortcut…** until you give them one. The two [Quick notes](notes.md) actions ship with chords: **New note for today** with `Cmd/Ctrl+Shift+N` and **All notes…** with `Cmd/Ctrl+Alt+N`. Settings itself opens with `Cmd/Ctrl+,`, which you can rebind here too. **Click the chord, then press the keys you want.** `Esc` cancels the recording (Settings stays open), `Backspace` unbinds the action.
 - **Find a shortcut fast.** The search box at the top takes either words or a key combo. Words match an action's name (in your app language), its chord or its id: `session`, `palette`, `sidebar`. A combo — anything with a `+` or a modifier, an F-key, `Esc`, or a Mac symbol like `⌘K` — lists exactly the actions on that chord, so `Ctrl+K` answers "what is on Ctrl+K?" (on Linux and Windows `Ctrl` and `Cmd` count as the same key). A single key name such as `delete` or `left` does both: it lists actions on that key _and_ actions whose name contains the word.
 - Rows are grouped under **Sessions, Sidebar, Folders, Views, Panes, Takeovers** and **App**; a group with nothing to show is hidden.
 - The **Unbound**, **Conflicts** and **Customized** chips under the search narrow the list to actions with no chord, actions sharing a chord with another one, or actions you changed. Each chip shows how many such actions exist in total; turn on several and they combine with each other and with the search. When nothing matches you'll see **No shortcut matches.**
@@ -132,11 +134,11 @@ Harnu asks GitHub (through your `gh` login) about pull requests, CI and reviews,
 - **Your own actions are never held back.** Posting a review, merging, and marking a file viewed always go through.
 - **Delivered missions are not checked on GitHub.** A mission that has been delivered keeps the pull-request and CI state it last had. A `Check delivered missions` switch (off by default) turns the checking back on.
 
-### The footer pill
+### The footer icon
 
-A **GitHub** pill sits in the footer, left of the Cleanup pill, and shows how many calls are left in the tighter bucket (`4,112 left`). It turns amber while Harnu is slowing down (`640 left`) and red once the limit is spent (`0 left · 12m`, with the time to the reset). It is hidden while the budget is unavailable — `gh` missing, not signed in, or no answer yet.
+A **GitHub** icon sits in the footer, right of the Cleanup icon. Its tooltip says how many calls are left in the tighter bucket ("GitHub API budget: 4,112 calls left"). It turns amber while Harnu is slowing down and red once the limit is spent (the tooltip then says when it resets). While the budget is unavailable — `gh` missing, not signed in, or no answer yet — it stays grey, says so, and a click opens this pane.
 
-Click it for the popover: the **REST** and **GraphQL** meters (they turn accent from 80 % used and red from 95 %, like the Plan usage meters), and **Who spent it · this hour** — a split bar of Harnu against everything outside Harnu, and one row per Harnu feature. While Harnu is slowing down the Missions row says _slowed_; once the limit is spent every Harnu row says _paused_, and a note explains what Harnu changed and when it resumes. **Details ↗** opens the Settings pane. When GitHub itself slows Harnu down while your buckets still have calls (its secondary limit), the note says _GitHub is slowing requests. Harnu resumes at 14:00._ and the pill keeps the real number of calls left — it is not the same as running out. Esc or a click outside closes the popover.
+Click it for the popover: the **REST** and **GraphQL** meters (they turn accent from 80 % used and red from 95 %, like the Plan usage meters), and **Who spent it · this hour** — a split bar of Harnu against everything outside Harnu, and one row per Harnu feature. While Harnu is slowing down the Missions row says _slowed_; once the limit is spent every Harnu row says _paused_, and a note explains what Harnu changed and when it resumes. **Details ↗** opens the Settings pane. When GitHub itself slows Harnu down while your buckets still have calls (its secondary limit), the note says _GitHub is slowing requests. Harnu resumes at 14:00._ and the icon's tooltip keeps the real number of calls left — it is not the same as running out. Esc or a click outside closes the popover.
 
 ### Settings → GitHub API
 

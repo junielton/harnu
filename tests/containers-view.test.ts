@@ -496,7 +496,8 @@ describe('AC-1: registration', () => {
     expect(read('src/renderer/src/components/TakeoverHost.vue')).toContain(
       'containers: ContainersView'
     )
-    expect(read('src/renderer/src/App.vue')).toMatch(/showContainers\.value \|\|/)
+    // Tabs shell S-8: the last full-area gate in App.vue's `showActiveView` (the folder views left it).
+    expect(read('src/renderer/src/App.vue')).toMatch(/showContainers\.value(\s*\|\||\s*\))/)
     // T443: the Containers footer pill is gone; the single Cleanup pill replaced it (and the old
     // Cleanup pill), and the inspector stays reachable from the entry points that open it.
     const footer = read('src/renderer/src/components/StatusFooter.vue')

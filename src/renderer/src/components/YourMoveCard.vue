@@ -121,7 +121,7 @@ async function run(action: CardAction): Promise<void> {
     }
     case 'open-mission': {
       sessions.activateSession(props.card.sessionId)
-      // Every record lives in the dropdown under its leader's Topbar pill (Mission dropdown S-7): open the
+      // Every record lives in the dropdown under its leader's session tab (Mission dropdown S-7): open the
       // session, then the dropdown, on the mission the card names (a leader of several would otherwise land on
       // its default one).
       useMissionsStore().openMissionDropdown(action.missionId)

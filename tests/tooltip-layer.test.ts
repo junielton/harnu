@@ -8,6 +8,8 @@ import { mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import TooltipLayer from '../src/renderer/src/components/TooltipLayer.vue'
 import { OPEN_DELAY_MS, STASH_ATTR } from '../src/renderer/src/lib/tooltip'
+import { createPinia, setActivePinia } from 'pinia'
+import { cancelTabDrag, startTabPress, tabDrag } from '../src/renderer/src/composables/useTabDrag'
 
 let wrapper: VueWrapper | null = null
 
@@ -26,9 +28,12 @@ beforeEach(() => {
     toJSON: () => ({})
   } as DOMRect)
   document.body.innerHTML = '<div id="host"></div>'
+  // The layer reads the browser store (which page holds the keyboard, S-11 delta 4).
+  setActivePinia(createPinia())
   wrapper = mount(TooltipLayer, { attachTo: '#host' })
 })
 afterEach(() => {
+  cancelTabDrag()
   wrapper?.unmount()
   wrapper = null
   vi.useRealTimers()
@@ -106,5 +111,53 @@ describe('TooltipLayer', () => {
     await nextTick()
     expect(tip()).toBeNull()
     expect(btn.getAttribute('title')).toBe('Go')
+  })
+
+  it('opens none while a button is held: a press that may become a drag', async () => {
+    const tab = document.createElement('button')
+    tab.title = 'Tab'
+    const label = document.createElement('span')
+    label.textContent = 'x'
+    const other = document.createElement('button')
+    other.title = 'Other'
+    document.body.append(tab, other)
+    tab.appendChild(label)
+    tab.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, buttons: 1 }))
+    for (const el of [label, other]) {
+      el.dispatchEvent(
+        new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse', buttons: 1 })
+      )
+      await settle(OPEN_DELAY_MS)
+      expect(tip()).toBeNull()
+    }
+    expect(other.getAttribute('title')).toBe('Other')
+  })
+
+  it('closes when a tab drag starts and opens none while it runs', async () => {
+    const tab = document.createElement('button')
+    tab.title = 'Tab'
+    const other = document.createElement('button')
+    other.title = 'Other'
+    document.body.append(tab, other)
+    // Open on a tab the press never reached the document from (a handler stopped it): only the drag can close it.
+    over(tab)
+    await settle(OPEN_DELAY_MS)
+    expect(tip()?.textContent?.trim()).toBe('Tab')
+    startTabPress(
+      new MouseEvent('mousedown', { button: 0, clientX: 10, clientY: 10 }),
+      '/f',
+      'g-1',
+      't-1'
+    )
+    window.dispatchEvent(new MouseEvent('mousemove', { buttons: 1, clientX: 40, clientY: 10 }))
+    expect(tabDrag.value).not.toBeNull()
+    await nextTick()
+    expect(tip()).toBeNull()
+    // Hovering another anchor mid-drag, even with no button reported (a captured pointer), opens nothing.
+    over(other)
+    await settle(OPEN_DELAY_MS * 4)
+    expect(tip()).toBeNull()
+    cancelTabDrag()
+    expect(tabDrag.value).toBeNull()
   })
 })

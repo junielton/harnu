@@ -26,7 +26,6 @@ const fakeSessions = reactive({
   } as Record<string, unknown> | null,
   allSessions: [] as unknown[],
   selectedPath: null,
-  supervisionLoad: 0,
   live: true,
   reloaded: [] as string[]
 })
@@ -45,9 +44,10 @@ vi.mock('../src/renderer/src/stores/sessions', () => ({
     get selectedPath() {
       return fakeSessions.selectedPath
     },
-    get supervisionLoad() {
-      return fakeSessions.supervisionLoad
-    },
+    // The footer's Fleet icon reads the Fleet list; this suite has none.
+    fleetEntries: [],
+    // Tabs shell S-9: the orchestrator badge beside the model; no session here is one.
+    isSessionOrchestratorOn: () => false,
     isSessionLive: () => fakeSessions.live,
     reloadSession: (id: string) => void fakeSessions.reloaded.push(id)
   })

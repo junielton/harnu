@@ -42,7 +42,7 @@ Code files (everything except Markdown and `.txt`) also show line numbers and a 
 
 Press `Cmd+Shift+N` (`Ctrl+Shift+N` on Linux and Windows) to open today's note for the folder you have selected. You can also:
 
-- click the **notebook** button in the Topbar, next to **Browse files**;
+- choose **Today's note** in the dots (`…`) menu at the right end of a tab strip;
 - right-click a folder in the sidebar and choose **Notes → New note for today**;
 - pick **New note for today** from the command palette, or **New Note for Today** from the **Folder** menu.
 
@@ -70,20 +70,20 @@ Harnu adds its data folder to the repo's `.git/info/exclude`, so notes do not sh
 
 ## All notes
 
-Press `Cmd+Alt+N` (`Ctrl+Alt+N`) to open the notes picker. It is also on the Topbar notebook button (**right-click** it), in the folder right-click menu as **Notes → All notes…**, in the **Folder** menu as **All Notes…** and in the command palette as **All notes…**.
+Press `Cmd+Alt+N` (`Ctrl+Alt+N`) to open the notes picker. It is also in the folder right-click menu as **Notes → All notes…**, in the **Folder** menu as **All Notes…** and in the command palette as **All notes…**.
 
 - The list shows every note of the repo, newest first. **Today** is always the first row, even before its file exists; choosing it creates it, exactly like the shortcut above.
 - The search box is focused when the picker opens. Typing filters by date: `11-2`, `2026-11` and `24` all work. It does not search inside notes.
 - `Up` and `Down` move the selection, `Enter` or a click opens the note, and `Esc` closes the picker.
-- Opening a note puts it in the current folder's split stack, in edit mode. Picking a note that is already open switches it to edit mode and focuses it instead of opening a second copy.
+- Opening a note opens it as a tab in the group you are working in, in edit mode. Picking a note that is already open switches it to edit mode and focuses it instead of opening a second copy.
 
 ## Changing the shortcuts
 
-Both actions appear in **Settings → Keyboard Shortcuts** as **New note for today** and **All notes…**, so you can rebind or unbind them like any other action (see [Settings](settings.md#keyboard-shortcuts)). The Topbar tooltips and the menus always show your current binding.
+Both actions appear in **Settings → Keyboard Shortcuts** as **New note for today** and **All notes…**, so you can rebind or unbind them like any other action (see [Settings](settings.md#keyboard-shortcuts)). The menus always show your current binding.
 
-## Browse files cannot reach your notes from a worktree
+## Explorer cannot reach your notes from a worktree
 
-**Browse files** only shows the folder you are in. From a linked worktree, it cannot reach the main checkout's `.harnu/notes/`. Use the picker instead: it finds the notes of the whole repo from any worktree.
+The **Explorer** only shows the folder you are in. From a linked worktree, it cannot reach the main checkout's `.harnu/notes/`. Use the picker instead: it finds the notes of the whole repo from any worktree.
 
 ## Unsaved changes are never dropped silently
 
@@ -91,7 +91,7 @@ Saving is explicit: `Cmd/Ctrl+S`. There is no autosave. To make sure nothing is 
 
 - **Closing a Markdown pane with unsaved edits** asks first. This applies to every Markdown pane, not only notes. The dialog offers **Save**, **Don't save** and **Cancel**. If the save fails, the pane stays open with your text. Reloading the file or following a link inside it keeps its existing non-blocking toast instead of a dialog.
 - **Quitting Harnu** while any Markdown pane in any folder has unsaved edits shows a native prompt that names the files. Its buttons are **Cancel** and **Quit without saving**. It appears even if you turned off the confirm-on-quit setting, and it has no "Don't ask again" checkbox, because losing work is not a preference. If agents are also working, the same prompt lists them below the files, even with confirm-on-quit off, because quitting interrupts them too. See [Quitting Harnu](sessions.md#quitting-harnu).
-- **Opening a fifth Markdown pane** recycles the oldest pane that has no unsaved edits. A pane with unsaved edits is never recycled; the stack grows instead.
+- **Opening a fifth Markdown pane** recycles the oldest pane that has no unsaved edits. A pane with unsaved edits is never recycled; a new tab opens instead.
 
 ## What is not there yet
 

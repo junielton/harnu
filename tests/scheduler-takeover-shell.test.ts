@@ -232,8 +232,6 @@ describe('AC-4: the teleports are deferred and last', () => {
 
 describe('AC-5: the Scheduler participates in the takeover mutex', () => {
   const OTHERS = [
-    ['roadmap', (ui: ReturnType<typeof useUiStore>) => ui.openRoadmap('/repo/alpha', 'alpha')],
-    ['prStack', (ui: ReturnType<typeof useUiStore>) => ui.openPrStack('/repo/alpha', 'alpha')],
     ['usageDashboard', (ui: ReturnType<typeof useUiStore>) => ui.toggleUsageDashboard()],
     ['systemMonitor', (ui: ReturnType<typeof useUiStore>) => ui.toggleSystemMonitor()],
     ['cleanup', (ui: ReturnType<typeof useUiStore>) => ui.toggleCleanup()]
@@ -248,6 +246,23 @@ describe('AC-5: the Scheduler participates in the takeover mutex', () => {
     expect(ui.activeView?.id).toBe('scheduler')
     expect(ui.schedulerOpen).toBe(true)
   })
+
+  it.each([
+    ['roadmap', (ui: ReturnType<typeof useUiStore>) => ui.openRoadmap('/repo/alpha', 'alpha')],
+    ['prStack', (ui: ReturnType<typeof useUiStore>) => ui.openPrStack('/repo/alpha', 'alpha')],
+    ['review', (ui: ReturnType<typeof useUiStore>) => ui.openReview('/repo/alpha', null)]
+  ] as const)(
+    'opening the %s tab closes the Scheduler over the groups (tabs shell S-8)',
+    (_id, open) => {
+      const ui = useUiStore()
+      ui.openScheduler()
+      expect(ui.schedulerOpen).toBe(true)
+
+      open(ui)
+      expect(ui.schedulerOpen).toBe(false)
+      expect(ui.activeView).toBeNull()
+    }
+  )
 
   it.each(OTHERS)('opening %s closes the Scheduler', (id, open) => {
     const ui = useUiStore()

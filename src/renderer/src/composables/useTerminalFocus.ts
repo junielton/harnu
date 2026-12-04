@@ -106,7 +106,7 @@ export function registerFocusRegion(region: FocusRegion): () => void {
 
 /**
  * The registered region holding `active` (default `document.activeElement`), or
- * `null` — focus in the sidebar, the Topbar, a takeover body or `<body>`.
+ * `null` — focus in the sidebar, a tab strip, a takeover body or `<body>`.
  */
 export function focusedRegionId(
   active: Element | null = typeof document === 'undefined' ? null : document.activeElement
@@ -123,6 +123,11 @@ export function focusRegion(id: string): boolean {
   if (!r) return false
   r.focus()
   return true
+}
+
+/** Whether region `id` is registered with a close of its own (a mounted pane). */
+export function hasFocusRegionClose(id: string): boolean {
+  return !!regions.get(id)?.close
 }
 
 /** Run region `id`'s own close. False when it is unknown or has no close path. */

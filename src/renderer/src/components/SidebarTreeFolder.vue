@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { EyeOff, GitBranch, Home } from 'lucide-vue-next'
+import { Columns2, EyeOff, GitBranch, Home } from 'lucide-vue-next'
 import { useHoverPreview } from '../composables/useHoverPreview'
 import { checkoutLabel, railState, type RailState, type TreeFolder } from '../lib/sidebar-tree'
 import { useSessionsStore, type Folder } from '../stores/sessions'
 import { useUiStore } from '../stores/ui'
+import { useTabsStore } from '../stores/tabs'
 import { densityMetrics } from './sidebar-density'
 import RepoGroupHeader from './RepoGroupHeader.vue'
 import SidebarFolder from './SidebarFolder.vue'
@@ -22,7 +23,41 @@ const props = defineProps<{ tree: TreeFolder }>()
 const { t } = useI18n()
 const sessions = useSessionsStore()
 const ui = useUiStore()
+const tabs = useTabsStore()
 const hoverPreview = useHoverPreview()
+
+// Tabs shell S-9 (R-8): each checkout row shows how many tabs its folder has open, also before the folder is opened,
+// so the layout of every listed checkout is read once. A folder with no git has no checkout row: its header shows the
+// count, so its own layout is read. Reading changes nothing; a read that fails leaves the count at zero, which shows
+// nothing.
+watch(
+  () => (props.tree.git ? props.tree.checkouts : [props.tree.primary]).map((f) => f.path),
+  (paths) => {
+    for (const path of paths) {
+      try {
+        tabs.load(path).catch(() => {})
+      } catch {
+        // No layout reader (a test, a preload without it): no count.
+      }
+    }
+  },
+  { immediate: true }
+)
+// An idle worktree's row shows its count too, so its layout is read once its row is drawn: a closed idle list reads
+// nothing (`tabs.load` reads a folder once).
+watch(
+  () => (sessions.isIdleWorktreesOpen(props.tree.key) ? props.tree.idle.map((f) => f.path) : []),
+  (paths) => {
+    for (const path of paths) {
+      try {
+        tabs.load(path).catch(() => {})
+      } catch {
+        // No layout reader: no count.
+      }
+    }
+  },
+  { immediate: true }
+)
 
 const metrics = computed(() => densityMetrics(sessions.sidebarDensity))
 const idleOpen = computed(() => sessions.isIdleWorktreesOpen(props.tree.key))
@@ -34,6 +69,7 @@ const listed = computed(() =>
       hasRows: count > 0 || sessions.terminalsForFolder(folder).length > 0,
       folded: sessions.isCheckoutFolded(folder.path),
       count,
+      tabCount: tabs.tabCountOf(folder.path),
       rail: railState(sessions.folderRingLevel(folder.path))
     }
   })
@@ -83,7 +119,7 @@ function preview(event: MouseEvent, path: string): void {
           <!-- The group rail (design.md "Group rail") is painted on this box: the
                checkout row and its sessions. -->
           <div
-            v-for="{ folder, hasRows, folded, count, rail } in listed"
+            v-for="{ folder, hasRows, folded, count, tabCount, rail } in listed"
             :key="folder.path"
             :data-folder-path="folder.path"
             data-checkout-group
@@ -118,6 +154,19 @@ function preview(event: MouseEvent, path: string): void {
               <span class="min-w-0 flex-1 truncate font-mono text-[11.5px] leading-[14px]">{{
                 checkoutLabel(folder)
               }}</span>
+              <!-- Tabs shell S-9: the folder's open tabs, nothing at zero. Between the label and the value slot, so
+                   only the label's room changes; the row's height is fixed. -->
+              <span
+                v-if="tabCount > 0"
+                data-tab-count
+                data-dsqa-part="tab-count"
+                class="flex flex-none items-center gap-0.75 text-eyebrow leading-none text-text-4 tabular-nums"
+                :title="$t('sidebar.tree.tabCount', tabCount, { named: { n: tabCount } })"
+              >
+                <Columns2 :size="11" :stroke-width="1.6" class="shrink-0" aria-hidden="true" />{{
+                  tabCount
+                }}</span
+              >
               <SidebarValueSlot
                 :count="folded && count ? count : undefined"
                 :open="hasRows ? !folded : undefined"
@@ -173,6 +222,25 @@ function preview(event: MouseEvent, path: string): void {
                   <span class="min-w-0 flex-1 truncate font-mono text-[11.5px] leading-[14px]">{{
                     checkoutLabel(folder)
                   }}</span>
+                  <!-- Tabs shell S-9: the same count as a checkout row, in the same place. -->
+                  <span
+                    v-if="tabs.tabCountOf(folder.path) > 0"
+                    data-tab-count
+                    data-dsqa-part="tab-count"
+                    class="flex flex-none items-center gap-0.75 text-eyebrow leading-none text-text-4 tabular-nums"
+                    :title="
+                      $t('sidebar.tree.tabCount', tabs.tabCountOf(folder.path), {
+                        named: { n: tabs.tabCountOf(folder.path) }
+                      })
+                    "
+                  >
+                    <Columns2
+                      :size="11"
+                      :stroke-width="1.6"
+                      class="shrink-0"
+                      aria-hidden="true"
+                    />{{ tabs.tabCountOf(folder.path) }}</span
+                  >
                   <SidebarValueSlot />
                 </button>
               </div>

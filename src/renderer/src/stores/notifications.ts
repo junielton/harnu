@@ -20,7 +20,7 @@ export const NOTICE_COALESCE_WINDOW_MS = 10 * 60 * 1000
  * Governs grouping/filter/icon (T83 S3). `'agent'` (T116) is distinct from
  * `'session'` — the latter is a Harnu-authored notice ABOUT a session (e.g. a
  * hook edge); `'agent'` is a notice a session's own MCP `notify` call AUTHORED
- * itself, rendered as "Session says" in the Activity bell (Topbar).
+ * itself, rendered as "Session says" in the Activity bell (footer).
  */
 export type NotificationSource =
   'session' | 'status' | 'changelog' | 'approval' | 'push' | 'app' | 'agent'

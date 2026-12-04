@@ -8,6 +8,7 @@
  * `stores/pr-stack.ts` (per repo, session-only) and the facet checkboxes are a
  * second view of that same string, so a box and its token can never disagree.
  */
+import { vKeepInside } from '../lib/keep-inside'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Check, ChevronDown, Search, X } from 'lucide-vue-next'
@@ -285,7 +286,7 @@ const MODES = ['dim', 'hide'] as const
   <div
     ref="root"
     data-dsqa="pr-stack-filterbar"
-    class="pointer-events-auto relative inline-flex min-w-0 max-w-full items-center gap-0.5 rounded border border-border bg-surface p-1 shadow-pop"
+    class="pointer-events-auto relative inline-flex min-w-0 max-w-full flex-wrap items-center gap-0.5 rounded border border-border bg-surface p-1 shadow-pop"
     @pointerdown.stop
   >
     <!-- Query field: complete terms are chips, the term being typed is the input. -->
@@ -345,6 +346,7 @@ const MODES = ['dim', 'hide'] as const
       <!-- Qualifier suggestions. `mousedown.prevent` keeps the field focused. -->
       <div
         v-if="suggestions.length > 0"
+        v-keep-inside
         data-dsqa="pr-stack-filter-suggest"
         class="absolute left-0 top-[calc(100%+6px)] z-30 w-[300px] rounded border border-border bg-surface p-1 shadow-pop"
       >
@@ -401,6 +403,7 @@ const MODES = ['dim', 'hide'] as const
 
       <div
         v-if="openMenu === id"
+        v-keep-inside
         data-dsqa="pr-stack-filter-menu"
         role="menu"
         class="absolute left-0 top-[calc(100%+6px)] z-30 w-[230px] rounded border border-border bg-surface p-1 shadow-pop"

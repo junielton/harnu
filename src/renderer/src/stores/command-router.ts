@@ -244,7 +244,8 @@ export interface CommandRouterActions {
     enabled: boolean
     muted: boolean
     windowFocused: boolean
-    selectedId: string | null
+    /** The sessions visible on screen (tabs shell S-2). */
+    visibleIds: readonly string[]
   }
   /**
    * T238 `speech.say`: hand a GATED utterance to the engine. Fire-and-forget —
@@ -683,7 +684,7 @@ function handleSpeechSay(actions: CommandRouterActions, payload: unknown): Dispa
     windowFocused: ctx.windowFocused,
     // No sessionId means the caller did not identify itself, so it can never BE
     // the selected session — the focus rule cannot suppress what it cannot match.
-    isSelected: sessionId !== undefined && ctx.selectedId === sessionId
+    isSelected: sessionId !== undefined && ctx.visibleIds.includes(sessionId)
   }
   if (!shouldSpeak({ source: 'agent', enabled: ctx.enabled, muted: ctx.muted, ...focus })) {
     return {

@@ -8,7 +8,7 @@ Parallel work in worktrees leaves docker stacks behind. One measured repo had 40
 
 ## Opening it
 
-Containers takes over the main pane, like Cleanup and the System Monitor; the sidebar and topbar stay put. It opens from the **Inspect stacks** link in the Docker card on the Cleanup screen, and from the notification Harnu posts when a stack becomes a zombie (see [Settings](#settings)). It no longer has a footer pill: the single recycle pill opens [Cleanup](cleanup.md#opening-it), where stacks are cleaned.
+Containers takes over the main pane, like Cleanup and the System Monitor; the sidebar and the footer stay put. It opens from the **Inspect stacks** link in the Docker card on the Cleanup screen, and from the notification Harnu posts when a stack becomes a zombie (see [Settings](#settings)). It no longer has a footer pill: the single recycle pill opens [Cleanup](cleanup.md#opening-it), where stacks are cleaned.
 
 Harnu scans docker about a minute after start-up and then every hour (you can change that in [Settings](#settings)), even while the view is closed. Opening the view scans right away if no background scan has run yet.
 
@@ -97,7 +97,7 @@ If docker is not on your PATH, or its daemon isn't running, the view says so, sh
 - **Scan in the background** — on by default. Turn it off and Harnu scans only when you open the view or click **Scan now**, so new zombies are only noticed then.
 - **Scan every** — 30 minutes, 1 hour (the default), 6 hours, or daily. This is the inspector's own timer; Cleanup has its own.
 - **Zombie after** — how many days a stack that Cleanup has not judged (one that does not run from a worktree) must go unused before it counts as a zombie: 2 by default, at least 1. Harnu rescans as soon as you change it, so rows move between **Needs you** and **Leave alone** right away. For example, raise it from 2 to 4 and a stack unused for 3 days goes back from "zombie" to "zombie in 1d". Stacks that run from a worktree ignore this number.
-- **Notify me about new zombies** — on by default. The first time a stack becomes a zombie, Harnu adds one entry to the [Activity bell](approval-inbox.md#activity-bell) in the topbar (no toast, no sound), naming the stacks. Clicking it opens Containers.
+- **Notify me about new zombies** — on by default. The first time a stack becomes a zombie, Harnu adds one entry to the [Activity bell](approval-inbox.md#activity-bell) in the footer (no toast, no sound), naming the stacks. Clicking it opens Containers.
 
 Each stack is announced **once**. It is not announced again on later scans, after a restart, or if it stops being a zombie and later becomes one again. A stack that turns zombie while the notification is off is not announced when you turn it back on. Only a stack you remove and recreate counts as new. The first scan after you update Harnu announces the zombies that are already there, once.
 

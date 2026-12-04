@@ -1116,10 +1116,8 @@ export type { EditorSetting, OpenInEditorResult }
 export interface SettingsData {
   terminalFontSize: number
   uiZoom: number
-  /** T581: which editor the Topbar "Open in {editor}" button launches. Absent = VS Code. */
+  /** T581: which editor the folder menu's "Open in {editor}" launches. Absent = VS Code. */
   editor?: EditorSetting
-  /** T627: session area / helper stack orientation — `auto` (default), `side-by-side` or `stacked`. */
-  splitLayout?: 'auto' | 'side-by-side' | 'stacked'
   /** T626: the opt-in "Floating panels" layout. Absent means off. */
   floatingPanels?: boolean
   /** T628: what expanding a helper pane to the window hides — `everything` (default) or `session-only`. */
@@ -1356,6 +1354,9 @@ const api = {
    * focus axis and marks the one session the policy may never park.
    */
   ptyTouchFocus: (sessionKey: string): void => ipcRenderer.send('pty:touchFocus', sessionKey),
+  /** Tell main every session on screen (tabs shell S-2): it never parks one of them. */
+  ptySetOnScreen: (sessionKeys: string[]): void =>
+    ipcRenderer.send('pty:setOnScreen', [...sessionKeys]),
   /** Enumerate the live Claude PTYs so the renderer can re-adopt them on mount (I4). */
   ptyListLive: (): Promise<LivePty[]> => ipcRenderer.invoke('pty:list'),
   /** Drain + snapshot a PTY's scrollback ring buffer for re-adoption replay (I4). */
@@ -1430,7 +1431,7 @@ const api = {
       if (s.size === 0) ptyExitListeners.delete(id)
     }
   },
-  /** Toggle the main window's fullscreen state (B-3 — topbar Maximize button). */
+  /** Toggle the main window's fullscreen state (B-3). No app control calls it since the Topbar went (tabs shell S-10). */
   windowToggleFullscreen: (): Promise<void> => ipcRenderer.invoke('window:toggleFullscreen'),
   /**
    * Open a URL in the OS default browser via `shell.openExternal`, bypassing
@@ -1448,7 +1449,7 @@ const api = {
   dialogOpenDirectory: (): Promise<{ path: string | null }> =>
     ipcRenderer.invoke('dialog:openDirectory'),
 
-  // ---- Open in external app (Topbar buttons) -------------------------------
+  // ---- Open in external app (folder menu) ----------------------------------
   // `openPath` reveals a folder in the OS file manager (resolves with '' on
   // success, or an error message string). `openInEditor` (T581) launches the editor
   // configured in Settings: a GUI editor is spawned detached, a terminal editor is
@@ -1576,7 +1577,7 @@ const api = {
   openInEditor: (path: string): Promise<OpenInEditorResult> =>
     ipcRenderer.invoke('external:openInEditor', path),
   // The folder's `origin` as its github.com `/pulls` URL, or `null` when there
-  // is no GitHub origin (the Topbar hides its button then). Never rejects.
+  // is no GitHub origin (the folder menu disables its row then). Never rejects.
   githubPullsUrl: (path: string): Promise<string | null> =>
     ipcRenderer.invoke('external:githubPullsUrl', path),
 
@@ -1738,6 +1739,17 @@ const api = {
 
   helpersRemoveWorktree: (args: { worktreePath: string }): Promise<void> =>
     ipcRenderer.invoke('helpers:removeWorktree', args),
+
+  // ---- Tab layouts (tabs shell S-1, ADR 0027) ---------------------------------
+  // One layout per folder in `<userData>/tab-layouts.json` (`src/main/tab-layouts-store.ts`). The renderer owns it:
+  // it reads a folder's layout once and repairs it (`lib/tab-layout.ts`), then sends every new layout at once (fire
+  // and forget); main batches the disk writes and flushes at quit.
+  tabLayoutsGet: (folder: string): Promise<unknown> => ipcRenderer.invoke('tabLayouts:get', folder),
+  tabLayoutsSet: (folder: string, layout: unknown): void =>
+    ipcRenderer.send('tabLayouts:set', { folder, layout }),
+  // The folders whose layout main dropped (they left Harnu): the renderer forgets them too.
+  onTabLayoutsRemoved: (cb: (folders: string[]) => void): (() => void) =>
+    subscribe('tabLayouts:removed', cb),
 
   // ---- Session archive (T655) -----------------------------------------------
   // The archived-session set lives in the main process (`<userData>/archived-sessions.json`),
@@ -2722,7 +2734,7 @@ const api = {
     ipcRenderer.invoke('mcp:agentBrowserWrites:set', enabled),
 
   // ---- T564 U1: the browser pane. The renderer owns geometry and chrome, main owns the native view. ----
-  /** The operator opened a pane (Topbar Browser button): main creates the guest view and returns its pane id. */
+  /** The operator opened a pane (the strip `+` menu's Browser): main creates the guest view and returns its pane id. */
   browserOpen: (payload: {
     folder: string
     url?: string
@@ -2734,8 +2746,12 @@ const api = {
   /** Every app layer that can overlap a pane (menus, dialogs, toasts, ...): rects or 'fullscreen'. */
   browserOverlays: (overlays: BrowserOverlayRect[]): void =>
     ipcRenderer.send('browser:overlays', overlays),
-  /** A splitter, pane or sidebar drag started or ended: freeze every visible view meanwhile. */
-  browserDrag: (active: boolean): void => ipcRenderer.send('browser:drag', active),
+  /**
+   * A splitter, pane or sidebar drag started or ended: freeze every visible view meanwhile. `settle` on the end (a tab
+   * drop moved pages): each page stays a picture until its new place is reported.
+   */
+  browserDrag: (active: boolean, settle = false): void =>
+    ipcRenderer.send('browser:drag', active, settle),
   /** The frozen image is on screen; main may hide the native view now. */
   browserFreezePainted: (paneId: string): void => ipcRenderer.send('browser:freezePainted', paneId),
   /** The canonical chords the renderer binds in the global and browser scopes. */
@@ -2756,6 +2772,15 @@ const api = {
     ipcRenderer.invoke('browser:devtools', paneId),
   /** Move the OS keyboard focus from a guest page back to the app (a chord that needs the address bar). */
   browserFocusApp: (): Promise<boolean> => ipcRenderer.invoke('browser:focusApp'),
+  /** The page that held the keyboard when the mouse last went down in the app, or `null` (tabs shell S-10). */
+  browserKeyboardAtClick: (): Promise<{ paneId: string; tabId: string } | null> =>
+    ipcRenderer.invoke('browser:keyboardAtClick'),
+  /**
+   * Give a page the keyboard: F6 into its group (tabs shell S-11), or back after a menu closes (S-10). Without `tabId`,
+   * the pane's active tab. Now, or when the closing overlay stops covering it.
+   */
+  browserFocusPage: (paneId: string, tabId?: string): Promise<boolean> =>
+    ipcRenderer.invoke('browser:focusPage', { paneId, tabId }),
   browserDismissFlag: (paneId: string): Promise<boolean> =>
     ipcRenderer.invoke('browser:dismissFlag', paneId),
   browserDismissNotice: (paneId: string): Promise<boolean> =>
@@ -2824,6 +2849,18 @@ const api = {
     subscribe('browser:freeze', cb),
   onBrowserUnfreeze: (cb: (p: { paneId: string }) => void): (() => void) =>
     subscribe('browser:unfreeze', cb),
+  /** Tabs shell S-11: the page that holds the keyboard now, from its own focus and blur (`null`: none). */
+  onBrowserKeyboard: (
+    cb: (p: { paneId: string | null; tabId: string | null }) => void
+  ): (() => void) => subscribe('browser:keyboard', cb),
+  /** Tabs shell S-11: the window lost the focus during a drag; end it without a drop. */
+  onBrowserDragCancel: (cb: () => void): (() => void) => subscribe('browser:dragCancel', cb),
+  /** Tabs shell S-11: the operator pressed the mouse in a page (never an agent's click). */
+  onBrowserPagePointerDown: (cb: (p: { paneId: string }) => void): (() => void) =>
+    subscribe('browser:pagePointerDown', cb),
+  /** S-11 delta 1: the page that held the keyboard went away, and the app's window took it back. */
+  onBrowserKeyboardBack: (cb: (p: { paneId: string }) => void): (() => void) =>
+    subscribe('browser:keyboardBack', cb),
   onBrowserChord: (cb: (p: { paneId: string; chord: string }) => void): (() => void) =>
     subscribe('browser:chord', cb),
   onBrowserActivity: (

@@ -222,7 +222,7 @@ describe('App onboarding while folders load (BUG-257)', () => {
       'CloudSessionPanel',
       'Onboarding',
       'TakeoverHost',
-      'HelperStack',
+      'TabPaneLayer',
       'TerminalPane',
       'SessionPreview',
       'FolderPreview',

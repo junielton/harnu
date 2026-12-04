@@ -34,7 +34,10 @@ import {
   Tag,
   Trash2,
   Unlink,
-  GitPullRequest
+  GitPullRequest,
+  Code2,
+  FolderOpen,
+  ExternalLink
 } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import { useUiStore } from '../stores/ui'
@@ -44,6 +47,9 @@ import { useModesStore } from '../stores/modes'
 import { useKeybindingsStore } from '../stores/keybindings'
 import type { ShortcutActionId } from '../../../main/keybindings-core'
 import { useFolderMenuActions, type FolderAction } from '../composables/useFolderMenuActions'
+import { useFolderActions } from '../composables/useFolderActions'
+import { useEditorButton } from '../composables/useEditorButton'
+import { githubPullsUrlOf, probeGithubPulls } from '../lib/github-pulls'
 
 /**
  * Lucide glyph by icon name (T138: the documented subset an extension's
@@ -82,6 +88,9 @@ const modes = useModesStore()
 const { t } = useI18n()
 // T486 §3.4: the items' functions, shared with their keybindings (AC-37).
 const folderActions = useFolderMenuActions()
+// Tabs shell S-10: the Topbar's Open in editor, Open folder and Pull requests on GitHub act on this menu's folder.
+const outside = useFolderActions()
+const editorButton = useEditorButton()
 
 /**
  * WORKTREE.md creator (T87). Probed when the menu opens so the item reads
@@ -164,6 +173,10 @@ interface MenuItem {
   badge?: { icon: typeof EyeOff; title: string }
   /** Absent when the row only opens a flyout (`children`). */
   onSelect?: (projectPath: string) => void | Promise<void>
+  /** A row that is always drawn but cannot run yet (or here): dimmed, no hover, `aria-disabled`. */
+  disabled?: boolean
+  /** The row's tooltip, e.g. why it is disabled. */
+  title?: string
 }
 
 /**
@@ -185,6 +198,9 @@ const SHORTCUT_OF: Record<string, ShortcutActionId> = {
   'project-memory': 'folder.projectMemory',
   'notes-today': 'notes.openToday',
   'notes-all': 'notes.open',
+  'open-in-editor': 'folder.openInEditor',
+  'open-folder': 'folder.openInFileManager',
+  'github-pulls': 'folder.openGithubPulls',
   'memory-location': 'folder.memoryLocation',
   'new-folder': 'folder.newSubfolder',
   'open-subfolder': 'folder.openSubfolder',
@@ -512,6 +528,35 @@ const entries = computed<MenuItem[]>(() => [
     icon: FolderCog,
     onSelect: folderActions.run.memoryLocation
   },
+  // Tabs shell S-10: the Topbar's ways out of Harnu live here, on this menu's folder. Pull requests on GitHub runs
+  // only for a folder with a GitHub origin (read when the menu opens, kept once read).
+  {
+    id: 'open-in-editor',
+    separatorBefore: true,
+    label: editorButton.label.value,
+    icon: Code2,
+    onSelect: (projectPath: string): Promise<void> => outside.openInEditor(projectPath)
+  },
+  {
+    id: 'open-folder',
+    label: t('folderMenu.openFolder'),
+    icon: FolderOpen,
+    onSelect: (projectPath: string): void => outside.openInFileManager(projectPath)
+  },
+  // Always drawn, so a late answer moves no row: disabled until the origin is read, and for good when the
+  // folder's origin is not on GitHub.
+  (() => {
+    const projectPath = menuState.value.projectPath
+    const url = projectPath ? githubPullsUrlOf(projectPath) : undefined
+    return {
+      id: 'github-pulls',
+      label: t('folderMenu.githubPulls'),
+      icon: ExternalLink,
+      disabled: !url,
+      title: url === null ? t('folderMenu.githubPullsNone') : undefined,
+      onSelect: (path: string): Promise<void> => outside.openGithubPulls(path)
+    } satisfies MenuItem
+  })(),
   // Quick notes: a daily scratch note per repo. Both act on THIS menu's folder (it is selected
   // first), and each row shows the CURRENT binding of its command.
   {
@@ -903,7 +948,7 @@ function closeFlyout(): void {
 }
 
 function activate(item: MenuItem, projectPath: string): void {
-  if (!item.onSelect) return
+  if (!item.onSelect || item.disabled) return
   void item.onSelect(projectPath)
   ui.closeFolderMenu()
 }
@@ -938,6 +983,7 @@ watch(
       // T87: probe for an existing WORKTREE.md so the item reads Create vs Open.
       // Git-only; harmless if it resolves after the menu closes (guarded inside).
       const gitPath = menuState.value.projectPath
+      if (gitPath) void probeGithubPulls(gitPath)
       if (isGitFolder.value && gitPath) void probeWorktreeMd(gitPath)
       else worktreeMdState.value = null
       // T191: candidate mothers for "Set parent folder" — git-only, same gate.
@@ -991,6 +1037,7 @@ onBeforeUnmount(() => {
         <div
           v-if="entry.children"
           class="relative"
+          :data-menu-item="entry.id"
           @mouseenter="openFlyout = entry.id"
           @mouseleave="openFlyout = null"
         >
@@ -1033,6 +1080,7 @@ onBeforeUnmount(() => {
               role="menuitem"
               tabindex="-1"
               :data-flyout-index="cidx"
+              :data-menu-item="child.id"
               class="flex w-full items-center text-left text-text-2 transition hover:bg-surface-2 hover:text-text focus:bg-surface-2 focus:text-text focus:outline-none"
               style="gap: 9px; padding: 6px 8px; font-size: 12px; border-radius: 4px"
               @click="menuState.projectPath && activate(child, menuState.projectPath)"
@@ -1063,11 +1111,16 @@ onBeforeUnmount(() => {
           role="menuitem"
           tabindex="-1"
           :data-menu-index="idx"
+          :data-menu-item="entry.id"
+          :aria-disabled="entry.disabled ? 'true' : undefined"
+          :title="entry.title"
           class="flex w-full items-center text-left transition focus:outline-none"
           :class="
-            entry.destructive
-              ? 'text-red hover:bg-red-soft hover:text-red focus:bg-red-soft focus:text-red'
-              : 'text-text-2 hover:bg-surface-2 hover:text-text focus:bg-surface-2 focus:text-text'
+            entry.disabled
+              ? 'cursor-default text-text-disabled focus:bg-surface-2'
+              : entry.destructive
+                ? 'text-red hover:bg-red-soft hover:text-red focus:bg-red-soft focus:text-red'
+                : 'text-text-2 hover:bg-surface-2 hover:text-text focus:bg-surface-2 focus:text-text'
           "
           style="gap: 9px; padding: 6px 8px; font-size: 12px; border-radius: 4px; outline: none"
           @click="menuState.projectPath && activate(entry, menuState.projectPath)"

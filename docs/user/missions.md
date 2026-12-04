@@ -1,6 +1,6 @@
 # Missions
 
-A **mission** is one body of work that an agent keeps track of for you across sessions: what it is for, how far it has got and what is waiting on you. This page covers how you see and steer one: the **Mission dropdown** that opens from the pill in the top bar, the acceptance criteria that say when a step is done, and what happens to the missions an earlier version of Harnu wrote.
+A **mission** is one body of work that an agent keeps track of for you across sessions: what it is for, how far it has got and what is waiting on you. This page covers how you see and steer one: the **Mission dropdown** that opens from the pill in the session's tab, the acceptance criteria that say when a step is done, and what happens to the missions an earlier version of Harnu wrote.
 
 Every mission, old or new, opens in the dropdown. An agent starts a mission by itself when its work will take several steps, so you do not have to ask for one.
 
@@ -8,23 +8,23 @@ Every mission, old or new, opens in the dropdown. An agent starts a mission by i
 
 ### The pill
 
-A pill sits in the top bar, after the session's name. When the session you have selected belongs to a mission it reads:
+A small pill sits in the tab of the session you are working in, after its title, when that session belongs to a mission:
 
-- **4/21 · 3 for you** — 4 of 21 steps are done and 3 things are waiting on you. If the mission has milestones, the count is milestones instead (**1/10 · 5 for you**).
+- **4/21 ⚠ 3** — 4 of 21 steps are done and 3 things are waiting on you. If the mission has milestones, the count is milestones instead (**1/10 ⚠ 5**).
 - **4/21** — nothing is waiting on you right now.
-- **21/21 · ready to close** — everything is done.
+- **21/21 ✓** — everything is done and the mission is ready to close.
 
-The numbers come straight from Harnu's count of the mission; the pill never works them out itself. An amber pill means something waits on you, a blue one means nothing does and a green one means the mission is ready to close. A small arrow at its right edge says it opens something, and it turns over while the dropdown is open.
+Hold the pointer over it for the full line, such as **4/21 · 3 for you** or **21/21 · ready to close**. The numbers come straight from Harnu's count of the mission; the pill never works them out itself. The tab keeps one width while it shows the pill, so the pill never pushes the tab's close button: a long title is shortened instead.
 
-A session with **no mission** shows a quiet pill: a small target and the arrow, no text. Hold the pointer over it and it says **No mission**. It opens the same dropdown, on the "no mission" view (see "A session with no mission"). A mission an earlier version wrote shows the same pill: see [Records from earlier versions](#records-from-earlier-versions).
+A session with **no mission** shows no pill. The shortcut for "Open mission progress" still opens the dropdown under its tab, on the "no mission" view (see "A session with no mission"). A mission an earlier version wrote shows the same pill: see [Records from earlier versions](#records-from-earlier-versions).
 
 ### Opening the dropdown
 
-Click the pill, or press Enter or Space while it has the focus, to open the **Mission dropdown** right under it. The keyboard shortcut for "Open mission progress" does the same, and it works whenever the pill is on screen. Esc, a click anywhere outside the dropdown, or the pill again closes it, and Esc puts the focus back on the pill. A dialog opened from the dropdown (the close question) sits above it and dims it; Esc closes the dialog first.
+Click the pill, or press Enter or Space while it has the focus, to open the **Mission dropdown** right under it. The keyboard shortcut for "Open mission progress" does the same for the session you are working in, with or without a pill, also while a file or another pane has the focus. Esc, a click anywhere outside the dropdown, or the pill again closes it, and Esc puts the focus back on the pill (or where it was, when there is no pill). A dialog opened from the dropdown (the close question) sits above it and dims it; Esc closes the dialog first.
 
-Two other places open it on the mission they name: a row of the **Activity** list and **Open mission** on a **Your move** card (see "Elsewhere in Harnu"). The dropdown is not part of the helper stack, so it takes no room from the other panes.
+Two other places open it on the mission they name: a row of the **Activity** list and **Open mission** on a **Your move** card (see "Elsewhere in Harnu"). The dropdown floats over the window and is not a tab, so it takes no room from your tab groups.
 
-It sizes itself from your window: 45% of its width, never under 420 pixels or over 760, and always 8 pixels clear of the window's edges (on a window narrower than that it is the width of the window). It grows as tall as the window allows. When a mission is longer than that, only the tree scrolls: the title, the progress bar, the next step and the **Close mission…** line at the foot stay in view. In a window shorter than 420 pixels everything scrolls together. Nothing scrolls sideways.
+It sizes itself from your window: 45% of its width, never under 420 pixels or over 760, and always 8 pixels clear of the window's edges, from a tab in any group: near the right edge it hangs from the pill's right side instead (on a window narrower than that it is the width of the window). It grows as tall as the window allows. When a mission is longer than that, only the tree scrolls: the title, the progress bar, the next step and the **Close mission…** line at the foot stay in view. In a window shorter than 420 pixels everything scrolls together. Nothing scrolls sideways.
 
 ### What the dropdown shows
 
@@ -149,7 +149,7 @@ walk never settles a criterion: you still tick it yourself with **Mark done**.
 
 You close a mission from the dropdown. **Close mission…** is at its foot for any open mission, ready or not (when the card already says **Close mission…**, the foot does not repeat it). Either one only **opens a question**: nothing changes until you confirm.
 
-The question says the mission **leaves the Topbar and cannot be reopened** (the mission's file stays on disk as the record) and offers two ends under **How to close it**:
+The question says the mission **leaves the session's tab and cannot be reopened** (the mission's file stays on disk as the record) and offers two ends under **How to close it**:
 
 - **Close as delivered**: the work is done. It also confirms the mission's **Done when**, and the question shows the text it confirms. The button reads **Close mission**.
 - **Discard**: drop it because it is dead, duplicated or abandoned. A discard confirms nothing, and the button reads **Discard**.
@@ -158,7 +158,7 @@ It opens on **Close as delivered** only when every step is done; otherwise it op
 
 If something is still open, the question lists it under **Before you end it**: how many steps are not done, how many blockers are still open, a new Done when waiting for your approval, and sessions waiting to join. These are **warnings only**. They never stop you and never turn the button off. If Harnu cannot save the close (the mission changed at the same moment, or it was already closed), the question stays open and says what to do; press the button again after reading it.
 
-A closed mission **leaves the dropdown**, and the dropdown closes with it. The session then shows the quiet "No mission" pill; open it and it says "This session has no mission" with the list of the folder's open missions. The mission's file stays on disk as the record, and it cannot be reopened.
+A closed mission **leaves the dropdown**, and the dropdown closes with it. The session's tab then shows no pill; open the dropdown with its shortcut and it says "This session has no mission" with the list of the folder's open missions. The mission's file stays on disk as the record, and it cannot be reopened.
 
 ### A small task
 
@@ -226,4 +226,4 @@ The same waiting list shows up outside the dropdown:
 ## Related
 
 - [Agent control](agent-control.md) — what a session can do with missions today, through its Harnu commands.
-- [Sessions](sessions.md) — the helper stack and its panes.
+- [Sessions](sessions.md) — tab groups and side panes as tabs.

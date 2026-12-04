@@ -60,7 +60,7 @@ function makeRouter(knownFolders: string[] = [], over: Partial<CommandRouterActi
       enabled: true,
       muted: false,
       windowFocused: false,
-      selectedId: null as string | null
+      visibleIds: [] as string[]
     })),
     speakUtterance: vi.fn(),
     wakeSession: vi.fn(() => true),
@@ -449,7 +449,7 @@ describe('makeCommandRouter — speech.say (T238 speak)', () => {
         enabled: ctx.enabled ?? true,
         muted: ctx.muted ?? false,
         windowFocused: ctx.windowFocused ?? false,
-        selectedId: ctx.selectedId ?? null
+        visibleIds: ctx.selectedId ? [ctx.selectedId] : []
       }))
     })
 

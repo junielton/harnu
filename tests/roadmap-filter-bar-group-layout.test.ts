@@ -41,7 +41,7 @@ describe('RoadmapFilterBar — Group control layout (BUG-109)', () => {
     // The outer bar row itself also carries `shrink-0` (pre-existing, unrelated to this
     // fix) — `closest('.shrink-0')` would match it too and pass even without the fix, so
     // the guard must reject that coincidence explicitly, not just check non-null.
-    const bar = radiogroup.element.closest('.h-\\[38px\\]')
+    const bar = radiogroup.element.closest('[data-view-toolbar="roadmap-filter"]')
     const groupContainer = radiogroup.element.closest('.shrink-0')
     expect(groupContainer).not.toBeNull()
     expect(groupContainer).not.toBe(bar)
@@ -55,14 +55,41 @@ describe('RoadmapFilterBar — Group control layout (BUG-109)', () => {
     expect(buttons.map((b) => b.text())).toEqual(['epic', 'kind', 'none'])
   })
 
-  it('the filter bar itself allows horizontal overflow instead of squeezing children, using the app-themed scrollbar', () => {
+  it('wraps onto more lines in a narrow tab instead of scrolling: no control is ever out of sight', () => {
+    // Tabs shell S-8: the board lives in a tab group as narrow as 280px. The bar used to scroll sideways with a
+    // scrollbar shown only on hover, so the Group switch, Hide done and + New card sat out of sight with no sign of
+    // them, and the hidden scrollbar took 8px off the bottom (the search field sat 1px under the top line, 10px
+    // over the bottom one).
     const wrapper = mountBar()
-    const bar = wrapper.find('[role="radiogroup"]').element.closest('.h-\\[38px\\]')
-    expect(bar).not.toBeNull()
-    expect(bar?.className).toContain('overflow-x-auto')
-    // Matches the sibling RoadmapBoard.vue columns row: `scrollable` (main.css) swaps the
-    // native OS scrollbar for the app's thin, hover-revealed one — without it this row
-    // would be the only horizontally-scrollable surface in the app with a bare browser bar.
-    expect(bar?.className).toContain('scrollable')
+    const bar = wrapper.find('[data-view-toolbar="roadmap-filter"]').element
+    expect(bar.className).toContain('flex-wrap')
+    expect(bar.className).not.toContain('overflow-x-auto')
+    expect(bar.className).not.toMatch(/(^|\s)h-\[38px\]/)
+    expect(bar.className).toContain('min-h-[38px]')
+  })
+
+  it('never breaks a label inside itself when it wraps', () => {
+    const wrapper = mount(RoadmapFilterBar, {
+      global: { plugins: [i18n] },
+      props: {
+        search: '',
+        activeKinds: [],
+        group: 'epic',
+        hideDone: true,
+        worktreeOptions: ['feat/limiter'],
+        worktreeScope: null
+      }
+    })
+    const bar = wrapper.find('[data-view-toolbar="roadmap-filter"]').element
+    const labelled = [...bar.querySelectorAll('button, label, span')].filter((el) =>
+      [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim() !== '')
+    )
+    expect(labelled.length).toBeGreaterThan(5)
+    for (const el of labelled) {
+      expect(
+        el.closest('.whitespace-nowrap, [role="radiogroup"]'),
+        el.textContent ?? ''
+      ).not.toBeNull()
+    }
   })
 })

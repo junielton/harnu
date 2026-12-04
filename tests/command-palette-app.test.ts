@@ -53,7 +53,7 @@ const STUBS = Object.fromEntries(
     'CloudSessionPanel',
     'Onboarding',
     'TakeoverHost',
-    'HelperStack',
+    'TabPaneLayer',
     'TerminalPane',
     'SessionPreview',
     'FolderPreview',

@@ -13,7 +13,8 @@ import type {
   FleetChangedEvent,
   TrackedRepoWire,
   TrackedWorktreeWire,
-  WorktreesChangedEvent
+  WorktreesChangedEvent,
+  PendingApprovalWire
 } from '../../../preload'
 import {
   classifyFolder,
@@ -83,6 +84,12 @@ import { injectionLedger } from './injection-ledger'
 import { createNavHistory } from '../lib/nav-history'
 import { createKeyedComputeds } from '../lib/keyed-computeds'
 import {
+  classifyFleetListState,
+  FLEET_URGENT_STATES,
+  type FleetEntry,
+  type FleetListState
+} from '../lib/fleet-list'
+import {
   claimedAway,
   claimFor,
   claimOfKey,
@@ -106,6 +113,7 @@ import {
   type NotifyKind
 } from './session-notify'
 import { useUiStore } from './ui'
+import { useTabsStore } from './tabs'
 import { useRoadmapDrainStore } from './roadmap-drain'
 import { useLayoutStore } from './layout'
 import { dispatchNotification } from './notify-dispatch'
@@ -113,6 +121,8 @@ import { noticeUnitFor } from '../lib/notice-unit'
 import { useMissionsStore } from './missions'
 import { useRoadmapStore } from './roadmap'
 import { speech } from '../lib/speech'
+import { hostViews, quietSessions, visibleSessions } from '../lib/visible-sessions'
+import { urgentFleetIds, type FleetUrgency } from '../lib/fleet-arrival'
 import { playNotificationSound } from '../lib/notification-sound'
 import {
   renderVoicePhrase,
@@ -428,7 +438,7 @@ export interface Session {
  * Type guard for fork synthetics — narrows `Session` to the shape consumers
  * actually use (synthetic + non-undefined `forkSourceId`). Without this, the
  * three callsites (`TerminalPane`'s kind-detection branch, `SidebarFolder`'s
- * `labelFor`, `Topbar`'s `displayTitle`) duplicate the truthiness check
+ * `labelFor`, the old Topbar's `displayTitle`) duplicated the truthiness check
  * `s.synthetic === true && s.forkSourceId` and burn TypeScript's narrowing
  * on each property access. The guard centralizes the invariant in a function
  * name — adding a 4th synth flavor later means updating one predicate, not
@@ -1052,6 +1062,23 @@ export const useSessionsStore = defineStore('sessions', () => {
   const windowFocused = ref<boolean>(initialWindowFocus())
 
   /**
+   * Tabs shell S-2: the sessions a host shows with nothing over them, and those of them the
+   * operator can see right now (window focused). The quiet ones are seen, send no notification,
+   * are not spoken and are not in Return here.
+   */
+  const visibleIds = computed<Set<string>>(() => visibleSessions(hostViews.values()))
+  const quietIds = computed<Set<string>>(() =>
+    quietSessions(hostViews.values(), windowFocused.value)
+  )
+
+  // T37 closure axis, "seen": a session is stamped as viewed when it becomes quiet and again
+  // when it stops being quiet, so the stamp is the last moment the operator could see it.
+  watch(quietIds, (now, before) => {
+    for (const id of now) if (!before.has(id)) stampViewed(id)
+    for (const id of before) if (!now.has(id)) stampViewed(id)
+  })
+
+  /**
    * `resetsAtMs` of the 5h usage window we last notified for (usage-reset-
    * notify spec). In-memory only — not persisted, so a window that rolls
    * over during app startup can notify once more after a relaunch; that's
@@ -1143,15 +1170,40 @@ export const useSessionsStore = defineStore('sessions', () => {
     pendingApprovals,
     pendingApprovalList,
     pendingApprovalCount,
-    addPendingApproval,
-    removePendingApproval,
-    removeApprovalsForSession,
-    resolveApproval
+    addPendingApproval: queueAddApproval,
+    removePendingApproval: queueRemoveApproval,
+    removeApprovalsForSession: queueRemoveSessionApprovals,
+    resolveApproval: queueResolveApproval
   } = useApprovalQueue({
     folderAliasOf,
     findSessionById,
     allSessions: () => allSessions.value
   })
+
+  // Tabs shell S-4: every way a held request comes or goes also marks the session's urgency episode
+  // (`markUrgencyEntered` / `markUrgencyAnswered`), so the Fleet arrival can tell a new request from the
+  // one it already announced, and a request held since before the start from one that just arrived.
+  function addPendingApproval(wire: PendingApprovalWire): void {
+    if (pendingApprovals.value.has(wire.requestId)) return queueAddApproval(wire)
+    const before = isFleetUrgent(wire.sessionId)
+    queueAddApproval(wire)
+    markUrgencyEntered(wire.sessionId, wire.createdAtMs, before)
+  }
+  function removePendingApproval(requestId: string): void {
+    const held = pendingApprovals.value.get(requestId)
+    queueRemoveApproval(requestId)
+    if (held) markUrgencyAnswered(held.sessionId)
+  }
+  function removeApprovalsForSession(sessionId: string): void {
+    const had = [...pendingApprovals.value.values()].some((w) => w.sessionId === sessionId)
+    queueRemoveSessionApprovals(sessionId)
+    if (had) markUrgencyAnswered(sessionId)
+  }
+  function resolveApproval(requestId: string, decision: 'allow' | 'deny'): Promise<void> {
+    const held = pendingApprovals.value.get(requestId)
+    if (held) markUrgencyAnswered(held.sessionId)
+    return queueResolveApproval(requestId, decision)
+  }
 
   // ---- Parked MCP confirms (T44 S4c) ----
   // The async sibling of the hook approval queue: agent-action confirms that
@@ -1391,7 +1443,7 @@ export const useSessionsStore = defineStore('sessions', () => {
    * `reloadModel()` (so a restart doesn't visually demote a still-armed
    * session) and mutated locally by `toggleOrchestrator` alongside the
    * `arm`/`disarm` IPC call. Drives the SessionMenu toggle state, the
-   * Sidebar badge, and the Topbar pill.
+   * Sidebar badge, and the footer's orchestrator badge.
    */
   const orchestratorSessionIds = ref<Set<string>>(new Set())
 
@@ -2055,9 +2107,12 @@ export const useSessionsStore = defineStore('sessions', () => {
     taskState: TaskState | null,
     updatedAt?: number
   ): void {
+    const prev = registryStates.value.get(sessionId) ?? null
+    const before = isFleetUrgent(sessionId)
     if (taskState === null) registryStates.value.delete(sessionId)
     else registryStates.value.set(sessionId, taskState)
     bumpLastEvent(sessionId, updatedAt ?? Date.now())
+    markUrgencyEdge(sessionId, prev, taskState, updatedAt ?? Date.now(), before)
   }
 
   /**
@@ -2186,7 +2241,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     selectForgotten(allSessions.value, {
       nowMs: closureNow.value,
       thresholdMs: FORGOTTEN_THRESHOLD_MS,
-      selectedId: selectedId.value,
+      viewing: quietIds.value,
       lastViewedAt,
       isArchived: (id) => archivedIds.value.has(id)
     })
@@ -2948,11 +3003,167 @@ export const useSessionsStore = defineStore('sessions', () => {
     return found.map(({ sessionId, state }) => ({ sessionId, state }))
   })
 
+  /**
+   * One Fleet entry per session, cached per session (BUG-265): `null` for an idle or archived-status
+   * session. Needs input is judged with the liveness inputs (`isLive`, the registry, a held approval),
+   * so a transcript tail of a process that ended before a restart never reads as waiting on the
+   * operator (design.md §6 "Fleet icon and panel").
+   */
+  const fleetEntryOf = createKeyedComputeds<FleetEntry | null>((id) => {
+    const s = sessionById(id)
+    if (!s || s.status === 'archived') return null
+    const state = classifyFleetListState({
+      taskState: s.taskState,
+      transcriptState: s.transcriptState,
+      registryState: registryStates.value.get(id),
+      hasParkedApproval: hasParkedFor.get(id),
+      isLive: isLiveSignal(id),
+      activity: activityVerdicts.get(id)
+    })
+    if (!state) return null
+    const created = Date.parse(creationAnchors.get(id) ?? s.created)
+    return { sessionId: id, state, created: Number.isFinite(created) ? created : null }
+  })
+
+  /**
+   * The Fleet (tabs shell spec "The Fleet"): every session that needs input, failed, is stuck, is
+   * working or is done, from every folder, never an archived one. The sidebar's text filter does not
+   * change it. Unordered: the panel orders it with `layout.fleetOrder`.
+   */
+  const fleetEntries = computed<FleetEntry[]>(() => {
+    const archived = toRaw(archivedIds.value)
+    const out: FleetEntry[] = []
+    for (const id of fleetSessionIds.value) {
+      if (archived.has(id)) continue
+      const entry = fleetEntryOf.get(id)
+      if (entry) out.push(entry)
+    }
+    return out
+  })
+
+  /** The urgent sessions of the Fleet (needs input, errored, stuck), unfiltered: the arrival reads it. */
+  const fleetUrgentIds = computed<Set<string>>(() => urgentFleetIds(fleetEntries.value))
+
+  /**
+   * Tabs shell S-4: what tells one urgency of a session from the next, and a restored one from a live one.
+   * An episode begins when a live input makes the session urgent (a hook, the session registry, a held
+   * request, a terminal exit) while it was not, or after it was answered; an answer (Allow or Deny from
+   * anywhere, or a live input that moves it on) ends it. Restored state (a reload, a rehydrated request
+   * with its old age) never begins one by itself. Not reactive on purpose for the guards that read it
+   * before a mutation; `fleetUrgency` reads it reactively.
+   */
+  const urgencyMarks = shallowReactive(new Map<string, { episodeAt: number; answered: boolean }>())
+  const URGENT_TASK_STATES: ReadonlySet<TaskState> = new Set(['needs-input', 'failed'])
+
+  /** The session is urgent in the Fleet right now (needs input, errored or stuck). */
+  function isFleetUrgent(sessionId: string): boolean {
+    const e = fleetEntryOf.get(sessionId)
+    return !!e && FLEET_URGENT_STATES.has(e.state)
+  }
+
+  /** A live input made the session urgent at `at` (epoch ms); `before` = it was urgent just before. */
+  function markUrgencyEntered(sessionId: string, at: number, before: boolean): void {
+    const m = urgencyMarks.get(sessionId)
+    if (before && m && !m.answered) return // the same request, still unanswered
+    urgencyMarks.set(sessionId, { episodeAt: at, answered: false })
+  }
+
+  /** The operator answered, or a live input moved the session on: the next urgency is a new one. */
+  function markUrgencyAnswered(sessionId: string): void {
+    const m = urgencyMarks.get(sessionId)
+    if (m?.answered) return
+    urgencyMarks.set(sessionId, { episodeAt: m?.episodeAt ?? -Infinity, answered: true })
+  }
+
+  /** One live task-state edge (`prev` → `next`) at `at`, judged before the mutation (`before`). */
+  function markUrgencyEdge(
+    sessionId: string,
+    prev: TaskState | null,
+    next: TaskState | null,
+    at: number,
+    before: boolean
+  ): void {
+    if (prev === next) return
+    if (prev !== null && URGENT_TASK_STATES.has(prev)) markUrgencyAnswered(sessionId)
+    if (next !== null && URGENT_TASK_STATES.has(next)) {
+      markUrgencyEntered(sessionId, at, before && !URGENT_TASK_STATES.has(prev as TaskState))
+    }
+  }
+
+  /**
+   * Each urgent session's episode for the Fleet arrival (`lib/fleet-arrival.ts`): a key that changes only
+   * with a new request, a new failure or a new silence, and when the episode began (`null`: no live input
+   * dates it, as for a stuck verdict or restored state).
+   */
+  const fleetUrgency = computed<Map<string, FleetUrgency>>(() => {
+    const out = new Map<string, FleetUrgency>()
+    for (const e of fleetEntries.value) {
+      if (!FLEET_URGENT_STATES.has(e.state)) continue
+      if (e.state === 'stuck') {
+        const modified = Date.parse(sessionById(e.sessionId)?.modified ?? '')
+        const lastSign = Math.max(
+          Number.isFinite(modified) ? modified : -Infinity,
+          lastEventMs.value.get(e.sessionId) ?? -Infinity
+        )
+        out.set(e.sessionId, { key: `stuck#${lastSign}`, beganAt: null })
+        continue
+      }
+      const m = urgencyMarks.get(e.sessionId)
+      const began = m && Number.isFinite(m.episodeAt) ? m.episodeAt : null
+      out.set(e.sessionId, { key: `${e.state}#${began ?? '-'}`, beganAt: began })
+    }
+    return out
+  })
+
+  /**
+   * When each listed session entered its current Fleet state, for the age a card and a row show.
+   * Stamped when the state changes; a session first seen in a state counts from its last transcript
+   * write, the best guess for a state that started before Harnu looked. Stuck always counts from the
+   * last sign of life (the anchor the stuck verdict reads), since the verdict fires only after three
+   * quiet minutes and "No sign of life for <1m" would understate the silence by all of them.
+   */
+  const fleetSince = shallowReactive(new Map<string, { state: FleetListState; at: number }>())
+  watch(
+    fleetEntries,
+    (entries) => {
+      const seen = new Set<string>()
+      for (const e of entries) {
+        seen.add(e.sessionId)
+        const prev = fleetSince.get(e.sessionId)
+        if (prev?.state === e.state) continue
+        const modified = Date.parse(sessionById(e.sessionId)?.modified ?? '')
+        const lastSign = Math.max(
+          Number.isFinite(modified) ? modified : -Infinity,
+          lastEventMs.value.get(e.sessionId) ?? -Infinity
+        )
+        const at =
+          e.state === 'stuck' && Number.isFinite(lastSign)
+            ? lastSign
+            : prev
+              ? Date.now()
+              : Number.isFinite(modified)
+                ? modified
+                : Date.now()
+        fleetSince.set(e.sessionId, { state: e.state, at })
+      }
+      for (const id of [...fleetSince.keys()]) if (!seen.has(id)) fleetSince.delete(id)
+    },
+    { immediate: true }
+  )
+
+  /** Epoch ms the session entered its Fleet state; a held approval dates a needs-input one. */
+  function fleetStateSince(sessionId: string): number | null {
+    const held = pendingApprovalList.value.find((a) => a.sessionId === sessionId)
+    if (held && Number.isFinite(held.createdAtMs)) return held.createdAtMs
+    return fleetSince.get(sessionId)?.at ?? null
+  }
+
   // The per-session caches hold one computed per id: drop the ids that left the model.
   watch(sessionIndex, (index) => {
     fleetStateVerdicts.prune(index)
     activityVerdicts.prune(index)
     attentionOf.prune(index)
+    fleetEntryOf.prune(index)
     hasParkedFor.prune(index)
     isViewingFor.prune(index)
   })
@@ -3082,6 +3293,8 @@ export const useSessionsStore = defineStore('sessions', () => {
    */
   function select(id: string): void {
     useUiStore().closeAllTakeovers()
+    // Tabs shell S-7: the operator asked for a session, so a Folder View an agent's tab left on screen gives way.
+    useTabsStore().releaseFolderView()
     const folder = findFolderBySessionId(id)
     if (folder) leaveFocusOutside(folder.path)
     selectedId.value = id
@@ -3104,8 +3317,19 @@ export const useSessionsStore = defineStore('sessions', () => {
     }
   }
 
+  /**
+   * Tabs shell S-5 — the session a tab shows becomes the selection: a tab clicked, a folder whose layout has tabs
+   * (D-3), the tab shown after a close. Unlike `select`, an open takeover stays: the operator acted on the tabs.
+   */
+  function selectShown(id: string): void {
+    selectedId.value = id
+    selectedFolderPath.value = null
+  }
+
   /** T212 — select a FOLDER, which opens its `FolderView` in the main pane. */
   function selectFolder(path: string): void {
+    // Tabs shell S-7: clicking a folder shows its tabs, also the ones an agent opened behind its Folder View.
+    useTabsStore().releaseFolderView()
     selectedFolderPath.value = path
     selectedId.value = null
   }
@@ -4715,7 +4939,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     const outcome = await speech.speak(phrase, {
       source: 'agent',
       sessionId,
-      focus: { windowFocused: windowFocused.value, isSelected: selectedId.value === sessionId }
+      focus: { windowFocused: windowFocused.value, isSelected: visibleIds.value.has(sessionId) }
     })
     if (needsChimeFallback(outcome, chimeAlreadyPlayed)) {
       try {
@@ -4756,7 +4980,7 @@ export const useSessionsStore = defineStore('sessions', () => {
   function maybeNotify(s: Session, prev: TaskState, next: TaskState): void {
     const decision = decideNotification(prev, next, {
       prefs: notifyPrefs.value,
-      isSelected: selectedId.value === s.sessionId,
+      isVisible: visibleIds.value.has(s.sessionId),
       windowFocused: windowFocused.value
     })
     if (!decision) return
@@ -4824,7 +5048,9 @@ export const useSessionsStore = defineStore('sessions', () => {
     // set a task-state dot or fire a "task completed/failed" OS notification.
     if (s.isShellTerminal) return
     const prev: TaskState = s.taskState ?? 'idle'
+    const before = isFleetUrgent(sessionId)
     s.taskState = next
+    markUrgencyEdge(sessionId, prev, next, Date.now(), before)
     // Left needs-input by another path (terminal answer, Stop, …) → drop its
     // parked approvals so the inbox doesn't show a row Claude already moved past.
     if (next !== 'needs-input') removeApprovalsForSession(sessionId)
@@ -4858,11 +5084,14 @@ export const useSessionsStore = defineStore('sessions', () => {
     const s = findSessionById(sessionId)
     if (!s || !s.isShellTerminal) return
     const prev: TaskState = s.taskState ?? 'idle'
+    const before = isFleetUrgent(sessionId)
     if (next === null) {
       s.taskState = undefined
+      markUrgencyEdge(sessionId, prev, null, Date.now(), before)
       return
     }
     s.taskState = next
+    markUrgencyEdge(sessionId, prev, next, Date.now(), before)
     maybeNotify(s, prev, next)
   }
 
@@ -6719,8 +6948,9 @@ export const useSessionsStore = defineStore('sessions', () => {
     }
 
     // T37 closure axis: stamp last-viewed on EVERY selection (one hook covers
-    // select/create/fork/migrate), prune stale ids once, and tick the closure
-    // clock so a needs-input session ages into "forgotten" after the threshold.
+    // select/create/fork/migrate) — a selection is a deliberate look; the quiet-set watch
+    // (tabs shell S-2) stamps every session the operator can see. Prune stale ids once, and
+    // tick the closure clock so a needs-input session ages into "forgotten" after the threshold.
     cleanupFns.push(
       watch(selectedId, (id) => {
         if (id) stampViewed(id)
@@ -6801,6 +7031,10 @@ export const useSessionsStore = defineStore('sessions', () => {
     toggleIdleWorktrees,
     revealCheckout,
     attentionSessions,
+    fleetEntries,
+    fleetUrgentIds,
+    fleetUrgency,
+    fleetStateSince,
     triageQueue,
     dismissedFolders,
     manuallyHiddenPaths,
@@ -6834,10 +7068,12 @@ export const useSessionsStore = defineStore('sessions', () => {
     sessionWindowMs,
     notifyPrefs,
     windowFocused,
+    quietIds,
     init,
     reloadModel,
     rescan,
     select,
+    selectShown,
     selectFolder,
     clearSelection,
     revealFolderPath,
@@ -6946,6 +7182,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     nowTick: closureNow,
     activityOf,
     forgottenSessions,
+    lastViewedAt,
     markSessionSeen,
     sessionsForDisplay,
     teammateLeadCandidates,

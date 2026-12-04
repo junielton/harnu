@@ -326,9 +326,9 @@ describe('chips (AC-7)', () => {
     const unbound = list().filter((b) => b.keys === null).length
     const conflicts = list().filter((b) => b.conflictsWith.length > 0).length
     const customized = list().filter((b) => b.source !== 'default').length
-    expect([unbound, conflicts, customized]).toEqual([79, 2, 3])
+    expect([unbound, conflicts, customized]).toEqual([81, 2, 3])
     await searchFor(w, 'zzz')
-    expect(chip(w, 'unbound').text()).toBe('Unbound 79')
+    expect(chip(w, 'unbound').text()).toBe('Unbound 81')
     expect(chip(w, 'conflicts').text()).toBe('Conflicts 2')
     expect(chip(w, 'customized').text()).toBe('Customized 3')
   })
@@ -518,7 +518,16 @@ describe('shield hint (AC-9)', () => {
       .findAll('[data-kb-shield-hint]')
       .map((h) => h.element.closest('[data-kb-row]')?.getAttribute('data-kb-row'))
     // `terminal.toggle` is shielded too, but unbound: no chord, no hint.
-    expect(shielded.sort()).toEqual(['nav.back', 'nav.forward', 'pane.focusNext', 'pane.focusPrev'])
+    expect(shielded.sort()).toEqual([
+      'nav.back',
+      'nav.forward',
+      'pane.focusNext',
+      'pane.focusPrev',
+      'tab.close',
+      'tab.next',
+      'tab.prev',
+      'tab.reopen'
+    ])
   })
 
   it('reads the pt-BR copy in pt-BR', async () => {

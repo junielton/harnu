@@ -74,7 +74,7 @@ A card says the walk is saved in Walks, on this machine, in the repo's `.harnu/w
 
 ## The Walks library
 
-Every walk is kept, with all its runs, until you delete it. The **Walks** pane lists the repo's walks, newest run first. Open it from the library icon in a walk pane's header, from **Walks** in the folder's menu (right-click a folder), or from the **Walks** button in the top bar (it moves into the `…` menu when the bar is narrow). It shares one pane per worktree, so opening it twice shows the same one.
+Every walk is kept, with all its runs, until you delete it. The **Walks** pane lists the repo's walks, newest run first. Open it from the library icon in a walk pane's header, from **Walks** in the folder's menu (right-click a folder), or from **Walks** in the dots (`…`) menu at the right end of a tab strip. It shares one pane per worktree, so opening it twice shows the same one.
 
 Each row has the walk's source icon, its title, where it comes from (`Mission`, `PR #48 · alex`, `Feature`, `Branch …`, `Card · …`), the date of its last run and how it ended: `4 of 6 passed` (with a `!` when anything did not pass), `in progress, check 4 of 9` for a run you have not finished, or `not walked yet`. There is no search and no filter.
 

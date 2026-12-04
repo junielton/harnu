@@ -125,58 +125,58 @@
       "railWorking": "{branch}, agente trabalhando",
       "railFailed": "{branch}, falhou",
       "railNeedsInput": "{branch}, precisa de você",
-      "railCount": "{label}, {count} sessão | {label}, {count} sessões"
+      "railCount": "{label}, {count} sessão | {label}, {count} sessões",
+      "tabCount": "{n} aba aberta aqui | {n} abas abertas aqui"
     }
   },
-  "topbar": {
-    "noSelection": "Nenhuma sessão selecionada",
-    "newSessionHere": "Nova sessão nesta pasta",
-    "terminal": "Terminal",
-    "split": "Dividir horizontal",
-    "browser": "Navegador",
-    "moreActions": "Mais ações",
-    "splitLayout": "Divisão: {mode}",
-    "splitLayoutAuto": "Auto ({layout})",
-    "openFolder": "Abrir pasta",
-    "openInEditor": "Abrir no {editor}",
-    "editorGeneric": "editor",
-    "openInEditorFailed": "Não foi possível abrir o {editor}",
-    "openInEditorNotFound": "`{command}` não encontrado no PATH. Confira Configurações → Geral → Editor.",
-    "openInEditorVSCodeHint": "Não foi possível iniciar a CLI do VS Code (`code`). No VS Code, abra a Paleta de Comandos e execute \"Shell Command: Install 'code' command in PATH\", depois tente de novo.",
-    "openInEditorBadCommand": "O comando do editor personalizado está vazio ou malformado. Confira Configurações → Geral → Editor.",
-    "openExplorer": "Navegar arquivos",
-    "notes": "Nova nota de hoje",
-    "notesAll": "Clique direito: todas as notas…",
-    "githubPulls": "Pull requests no GitHub",
-    "roadmapBoard": "Board do roadmap",
-    "prStack": "PR Stack",
-    "providerBadgeTitle": "Rodando em {name} (endpoint custom), não na API da Anthropic",
-    "orchestratorBadge": "Orquestrador",
-    "orchestratorBadgeTitle": "Orquestrador — esta sessão coordena o trabalho neste repo",
-    "review": "Revisar esta branch",
-    "walks": "Caminhadas"
+  "tabs": {
+    "list": "Abas deste grupo",
+    "close": "Fechar aba",
+    "closeNamed": "Fechar {name}",
+    "missing": "Sessão não encontrada",
+    "split": "Dividir este grupo (Shift: dividir para baixo)",
+    "splitTooSmall": "Não há espaço para dividir este grupo",
+    "splitTooSmallBody": "Cada grupo precisa de pelo menos 280 por 160 pixels. Aumente a janela ou este grupo antes.",
+    "unsavedClose": "Este arquivo tem alterações não salvas",
+    "unsavedDiscard": "Descartar e fechar",
+    "reopenNewShell": "Um novo shell tomou o lugar do que fechou",
+    "reopenNewShellBody": "Um shell que fechou não volta: este começa do zero na mesma pasta.",
+    "menu": {
+      "close": "Fechar",
+      "closeOthers": "Fechar as outras",
+      "splitRight": "Dividir à direita",
+      "splitDown": "Dividir para baixo"
+    },
+    "pane": {
+      "terminal": "Terminal",
+      "terminalN": "Terminal {n}",
+      "file": "Arquivo",
+      "memory": "Memória",
+      "explorer": "Arquivos",
+      "walk": "Caminhada",
+      "walks": "Caminhadas",
+      "agentNew": "Aberta por um agente, ainda não vista"
+    },
+    "newMenu": {
+      "label": "Nova aba",
+      "newSession": "Nova sessão",
+      "terminal": "Terminal",
+      "browser": "Navegador",
+      "file": "Arquivo…"
+    },
+    "viewsMenu": {
+      "label": "Visões desta pasta",
+      "roadmap": "Board do roadmap",
+      "prStack": "PR stack",
+      "review": "Revisar esta branch",
+      "walks": "Caminhadas",
+      "explorer": "Explorador",
+      "todayNote": "Nota de hoje"
+    },
+    "terminal": "Terminal"
   },
   "helperStack": {
-    "label": "Painéis auxiliares",
-    "paneLabel": "Painel auxiliar",
-    "hide": "Ocultar painel",
-    "show": "Mostrar painel"
-  },
-  "sessionTuck": {
-    "strip": "Mostrar a sessão {name}",
-    "needsYou": "Precisa de você",
-    "hint": "Clique ou arraste para trazer de volta",
-    "armedHint": "Solte para recolher a sessão",
-    "floor": "40% · limite da sessão",
-    "state": {
-      "working": "Trabalhando",
-      "idle": "Ociosa",
-      "needsInput": "Aguardando sua aprovação",
-      "stuck": "Travada",
-      "failed": "Falhou",
-      "completed": "Concluída",
-      "archived": "Arquivada"
-    }
+    "paneLabel": "Terminal"
   },
   "agentTerminal": {
     "connectedTo": "Conectado a {session}",
@@ -195,21 +195,15 @@
     "goToSession": "Ir para a sessão"
   },
   "helperPane": {
-    "close": "Fechar painel",
-    "maximize": "Maximizar",
-    "restore": "Restaurar",
+    "close": "Fechar a caixa de comentário",
     "expand": "Expandir para a janela",
     "exitExpand": "Sair da visão expandida",
-    "shellTitle": "Shell",
-    "claudeTitle": "Claude",
-    "forkTitle": "Claude (fork)",
-    "spawnFailed": "Falha ao iniciar painel",
+    "spawnFailed": "Falha ao iniciar o terminal",
     "processExited": "Processo encerrado",
     "staleSession": {
-      "title": "Sessão do painel não existe mais",
-      "remove": "Remover painel"
+      "title": "A sessão desta aba não existe mais",
+      "remove": "Fechar aba"
     },
-    "forkAbandoned": "Fork não foi concluído",
     "agentAlert": {
       "title": "{n} painéis novos",
       "body": "{folder} — aberto pelo agente"
@@ -408,9 +402,6 @@
     "copied": "Copiado"
   },
   "missionDropdown": {
-    "pill": {
-      "none": "Sem missão"
-    },
     "shell": {
       "label": "Missão"
     },
@@ -699,7 +690,7 @@
     },
     "close": {
       "title": "Fechar esta missão?",
-      "body": "{title} sai da Topbar e não pode ser reaberta. O arquivo da missão continua no disco como registro.",
+      "body": "{title} sai da aba da sessão e não pode ser reaberta. O arquivo da missão continua no disco como registro.",
       "how": "Como fechar",
       "confirm": "Fechar missão",
       "doneWhen": "Fechar como entregue confirma este Pronto quando: “{text}”",
@@ -816,7 +807,10 @@
     "blockAgent": "Bloquear controle do agente",
     "unblockAgent": "Desbloquear controle do agente",
     "prStack": "PR Stack",
-    "walks": "Caminhadas"
+    "walks": "Caminhadas",
+    "openFolder": "Abrir pasta",
+    "githubPulls": "Pull requests no GitHub",
+    "githubPullsNone": "O origin desta pasta não está no GitHub"
   },
   "memoryLocation": {
     "intro": "Escolha onde o Harnu guarda a memória de projeto — dentro de cada repo, ou num lugar central fora dele (uma pasta do Google Drive, um vault do Obsidian, um HD externo). Os overrides ficam só na config do Harnu, nunca nos seus repos.",
@@ -1491,20 +1485,13 @@
       "eyebrow": "Aparência",
       "extensionBadge": "Instalado por {name}",
       "layoutEyebrow": "Layout",
-      "splitLayout": {
-        "label": "Divisão da tela",
-        "hint": "Como a área da sessão e os painéis auxiliares dividem a janela. No modo automático, eles empilham quando a janela é mais alta que larga.",
-        "auto": "Automático",
-        "sideBySide": "Lado a lado",
-        "stacked": "Empilhado"
-      },
       "floatingPanels": {
         "label": "Painéis flutuantes",
         "hint": "Mostra cada painel como uma ilha arredondada própria sobre um fundo mais escuro, com um espaço uniforme entre eles. Desligado mantém o layout clássico, de ponta a ponta."
       },
       "expandHides": {
         "label": "Expandir esconde",
-        "hint": "O que sai da frente quando um painel auxiliar é expandido para a janela. Tudo também esconde a barra lateral; Só a sessão esconde apenas a sessão.",
+        "hint": "O que sai da frente quando você expande um grupo para a janela. Tudo também esconde a barra lateral; Só a sessão deixa a barra lateral onde está.",
         "everything": "Tudo",
         "sessionOnly": "Só a sessão"
       }
@@ -1689,7 +1676,6 @@
       "app_search": "Abrir a paleta de comandos",
       "inbox_toggle": "Abrir ou recolher Precisa de você",
       "view_toggleSidebar": "Alternar a barra lateral esquerda",
-      "view_toggleHelper": "Alternar o painel dividido à direita",
       "project_switch": "Trocar de projeto",
       "folder_add": "Adicionar pasta",
       "notes_openToday": "Nova nota de hoje",
@@ -1792,9 +1778,14 @@
       "pane_toggleMaximize": "Maximizar ou restaurar o painel focado",
       "pane_expandToWindow": "Expandir o painel focado para a janela",
       "pane_close": "Fechar o painel focado",
+      "tab_next": "Próxima aba",
+      "tab_prev": "Aba anterior",
+      "tab_close": "Fechar aba",
+      "tab_reopen": "Reabrir aba fechada",
+      "tab_splitRight": "Dividir à direita",
+      "tab_splitDown": "Dividir para baixo",
+      "tab_newMenu": "Menu de nova aba",
       "terminal_toggle": "Alternar o painel do terminal",
-      "layout_cycleSplitOrientation": "Alternar a divisão da tela (automático, lado a lado, empilhado)",
-      "session_toggleTuck": "Recolher a sessão ou trazê-la de volta",
       "app_reload": "Recarregar a janela",
       "app_devtools": "Alternar o DevTools",
       "app_quit": "Sair do Harnu",
@@ -2190,8 +2181,6 @@
     "a11yNearCompactPct": "Contexto ≥95% — perto do /compact",
     "a11yNearCompactOver200k": "Contexto acima de 200k tokens — faixa de preço estendida",
     "a11yFleet": "Uso do plano — clique pra detalhes",
-    "supervisionLoad": "{count} ativas",
-    "supervisionLoadHint": "{count} sessões trabalhando ou te esperando. A supervisão confortável fica em torno de 4–5.",
     "openFullDashboard": "Abrir dashboard completo",
     "a11yHeapGauge": "Heap {pct}% — clique para abrir o System Monitor",
     "lastSeen": "visto há {age}",
@@ -2201,7 +2190,66 @@
     "a11yReasonNone": "Esta sessão não enviou telemetria — mostrando o que o transcript guarda",
     "a11yReasonEmpty": "Ainda não chegou telemetria desta sessão",
     "silentHint": "Sem reportar — reinicie a sessão",
-    "a11ySilentHint": "Esta sessão respondeu, mas não enviou telemetria do statusLine. Clique para reiniciá-la; a conversa é mantida."
+    "a11ySilentHint": "Esta sessão respondeu, mas não enviou telemetria do statusLine. Clique para reiniciá-la; a conversa é mantida.",
+    "providerBadgeTitle": "Rodando em {name} (endpoint custom), não na API da Anthropic",
+    "orchestratorBadge": "Orquestrador",
+    "orchestratorBadgeTitle": "Orquestrador — esta sessão coordena o trabalho neste repo",
+    "schedulerRunning": "Agendador: {n} rodando",
+    "cleanupQuiet": "Abrir Limpeza — nada a recuperar",
+    "githubUnavailable": "Orçamento da API do GitHub: ainda desconhecido (gh ausente ou sem login)",
+    "heapWaiting": "Memória: aguardando a primeira leitura — clique para abrir o System Monitor",
+    "usageIcon": "Uso do plano: {detail} — clique para detalhes",
+    "githubExhausted": "Limite da API do GitHub atingido: {n} chamadas restantes, renova em {countdown}"
+  },
+  "fleet": {
+    "title": "Frota",
+    "icon": {
+      "label": "Frota: {counts}",
+      "quiet": "Frota: nada rodando"
+    },
+    "count": {
+      "needsInput": "{n} precisa de você | {n} precisam de você",
+      "errored": "{n} com falha",
+      "stuck": "{n} travada | {n} travadas",
+      "working": "{n} trabalhando",
+      "done": "{n} concluída | {n} concluídas"
+    },
+    "state": {
+      "needsInput": "Precisa de você",
+      "errored": "Com falha",
+      "stuck": "Travada",
+      "working": "Trabalhando",
+      "done": "Concluída"
+    },
+    "order": {
+      "newestFirst": "Mais novas primeiro — clique para as mais antigas primeiro",
+      "oldestFirst": "Mais antigas primeiro — clique para as mais novas primeiro"
+    },
+    "filter": {
+      "title": "Filtrar estados",
+      "showAll": "Mostrar tudo",
+      "toggleAria": "Mostrar ou ocultar cartões {state}",
+      "hiddenUrgent": "{n} oculta pelo filtro | {n} ocultas pelo filtro",
+      "allHidden": "Todos os estados estão ocultos pelo filtro"
+    },
+    "more": {
+      "working": "mais {n} trabalhando",
+      "done": "{n} concluída | {n} concluídas"
+    },
+    "showLess": "Mostrar menos",
+    "close": "Fechar a Frota",
+    "open": "Abrir a sessão",
+    "now": "agora",
+    "empty": "Nada rodando",
+    "line": {
+      "needsInput": "Esperando sua resposta",
+      "failed": "Falhou",
+      "stuck": "Sem sinal de vida há {time}"
+    },
+    "allow": "Permitir",
+    "deny": "Negar",
+    "allowAria": "Permitir {tool}",
+    "denyAria": "Negar {tool}"
   },
   "statuslineHeal": {
     "title": "A configuração statusLine do Claude Code foi removida — reinstalada",
@@ -5014,7 +5062,7 @@
     },
     "end": {
       "title": "Encerrar esta missão?",
-      "body": "{title} sai da Topbar e da sidebar e não pode ser reaberta. O arquivo da missão continua no disco como registro.",
+      "body": "{title} sai da aba da sessão e da sidebar e não pode ser reaberta. O arquivo da missão continua no disco como registro.",
       "choice": "Como encerrar",
       "asDelivered": "Fechar como entregue",
       "asDeliveredHint": "O trabalho está feito.",
@@ -5833,5 +5881,13 @@
       "failed": "Não foi possível exportar a caminhada."
     },
     "rerunFailed": "Não foi possível repetir a caminhada."
+  },
+  "editorLaunch": {
+    "label": "Abrir no {editor}",
+    "generic": "editor",
+    "failed": "Não foi possível abrir o {editor}",
+    "notFound": "`{command}` não encontrado no PATH. Confira Configurações → Geral → Editor.",
+    "vscodeHint": "Não foi possível iniciar a CLI do VS Code (`code`). No VS Code, abra a Paleta de Comandos e execute \"Shell Command: Install 'code' command in PATH\", depois tente de novo.",
+    "badCommand": "O comando do editor personalizado está vazio ou malformado. Confira Configurações → Geral → Editor."
   }
 }

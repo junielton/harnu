@@ -1,0 +1,1283 @@
+/**
+ * The live session terminals, shared by every `TerminalPane` host (tabs shell S-2).
+ *
+ * Everything here used to be module state of `TerminalPane.vue`: the cache of live terminals, the
+ * create dedup, the background boot queue (BUG-23), the wake queue (T215), re-adoption after a
+ * reload (I4/I5), the agent pre-prompt injection gate and its watchdog, and the close / reload /
+ * park / migrate handlers. It lives in a plain module so it no longer depends on one component
+ * instance being mounted (BUG-103), and so more than one host can show sessions from the same set.
+ *
+ * Detach-not-dispose: switching what a host shows moves `term.element` between hosts; the
+ * Terminal and its PTY keep running. Full teardown happens only on an explicit close, a reload of
+ * the session, a park, or app quit (main's `killAllPtys`).
+ *
+ * Nothing here touches `window.api` or a store at import time: `installSessionHost()` wires the
+ * subscriptions once, lazily, from the first host's setup.
+ */
+import { effectScope, nextTick, watch } from 'vue'
+import { Terminal } from '@xterm/xterm'
+import { WebLinksAddon } from '@xterm/addon-web-links'
+import { ImageAddon } from '@xterm/addon-image'
+import { liveTerminalPtyId, registerLivePtyResolver } from './live-pty-resolver'
+import { operatorInput } from './operator-input'
+import { resizeWhenShown, trackShown } from './terminal-shown'
+import {
+  acquireGpuRenderer,
+  releaseGpuRenderer,
+  type GpuRendererState
+} from './terminal-gpu-renderer'
+import { useSessionsStore } from '../stores/sessions'
+import { getMcpApi } from '../stores/command-dispatch'
+import { resolveSpawnSpec } from '../components/spawn-spec'
+import { useThemeStore } from '../stores/theme'
+import { useUiStore } from '../stores/ui'
+import { usePrStackStore } from '../stores/pr-stack'
+import { parseGithubPrUrl } from '../../../main/github-remote'
+import { displayAlias } from '../components/folder-alias'
+import { DEFAULT_TERMINAL_FONT_SIZE, useSettingsStore } from '../stores/settings'
+import { registerFocusedPane, unregisterFocusedPane } from '../composables/useTerminalFocus'
+import {
+  ensureTerminalFontLoaded,
+  measureCells,
+  measureXtermCells,
+  type CellDims
+} from './terminalMetrics'
+import { themeFromCss } from './terminalTheme'
+import { dedupeAfterSeq } from './adoptDedupe'
+import { installTerminalKeymap } from './terminalKeymap'
+import { registerWriter, unregisterWriter } from './terminal-bus'
+import { pasteAndSubmit } from '../components/prompt-inject'
+import { isSpawnRefused } from './cloud-session'
+import {
+  acquireInjectionTargetWithRetry,
+  createInjectGate,
+  isComposerReadyHook
+} from '../components/prompt-inject-gate'
+import { injectionVerdict } from '../stores/injection-watchdog'
+import { injectionLedger } from '../stores/injection-ledger'
+import { registerFileLinkProvider } from './terminal-file-links'
+import { useHelpersStore } from '../stores/helpers'
+import { i18n } from '../i18n'
+import { hostViews, sessionsOnScreen } from './visible-sessions'
+
+/**
+ * Per-session live state. The Terminal, its PTY and its IPC cleanups stay alive even when the
+ * session is not in the DOM. The ResizeObserver watches the host the terminal is attached to;
+ * a detached terminal observes nothing and re-measures when it is attached again.
+ */
+interface LiveTerminal {
+  /** Logical session key this terminal is registered under. Updated on migrate. */
+  sessionId: string
+  term: Terminal
+  ptyId: string
+  cleanups: Array<() => void>
+  resizeObserver: ResizeObserver | null
+  resizeTimer: ReturnType<typeof setTimeout> | null
+  /**
+   * Renderer-side backpressure (T-3.6): bytes handed to `term.write(data, cb)` whose parser
+   * callback has not fired yet. Over `HIGH_WATERMARK` main pauses the PTY; under
+   * `LOW_WATERMARK` it resumes.
+   */
+  pendingBytes: number
+  paused: boolean
+  /** Disposer of the focus listeners; `null` while detached (T-4.5). */
+  focusCleanup: (() => void) | null
+  /** While non-null (adoption, I4) live chunks queue here so the replayed scrollback lands first. */
+  adoptQueue: { data: string; seq: number }[] | null
+  /** Screen detection (A2): only a folder terminal snapshots its screen. */
+  screenMode: boolean
+  /** Latest OSC title seen — the classifier's title signal. */
+  lastTitle: string | null
+  /** Debounce handle for the bottom-buffer snapshot. */
+  snapshotTimer: ReturnType<typeof setTimeout> | null
+  /**
+   * Set when the process exits on its own (BUG-24). The entry stays cached so its scrollback
+   * stays viewable; a respawn attempt disposes it instead of re-attaching it.
+   */
+  dead: boolean
+  /** WebGL renderer slot (BUG-267): held only while attached. */
+  gpu: GpuRendererState['gpu']
+  /** The host this terminal's element is in, or null while detached. */
+  hostId: string | null
+  /** The pane-focus id its focus listeners report (the host's region). */
+  focusRegionId: string
+}
+
+/** How a host takes part in the shared set. */
+export interface HostOptions {
+  /** The pane-focus region id its terminals report when they own DOM focus. */
+  focusRegionId: string
+  /** The host background boots and re-adoption open into (the main terminal pane). */
+  primary?: boolean
+  /** Whether another view sits over it right now (see {@link setHostCovered}). */
+  covered?: boolean
+}
+
+/**
+ * A place a session terminal can be shown. A host wants at most one session; a session is
+ * attached in at most one host, the one that asked for it last.
+ */
+interface Host {
+  id: string
+  el: HTMLElement
+  focusRegionId: string
+  primary: boolean
+  /** The session this host asks to show, or null. */
+  want: string | null
+  /** When it asked (a counter, not a clock): the latest asker of a session wins it. */
+  askedAt: number
+  /** Another view sits over it: its session is on screen but not visible. */
+  covered: boolean
+}
+
+/** Every live terminal, keyed by session id. */
+const liveTerminals = new Map<string, LiveTerminal>()
+
+/** In-flight creates, keyed by session id, so two shows of one id never spawn two PTYs (I1). */
+const creatingTerminals = new Map<string, Promise<LiveTerminal | undefined>>()
+
+/** Every registered host, by id. */
+const hosts = new Map<string, Host>()
+let askCounter = 0
+
+/** One-shot re-adoption guard (I4/I5): only a real renderer reload runs `doReadopt` for real. */
+let readoptPromise: Promise<void> | null = null
+
+/**
+ * Background boot queue (BUG-23): ids that must boot a PTY regardless of selection. Drained
+ * SERIALLY by `drainBgBoot`, so concurrent creates never race on the host.
+ */
+const bgBootQueue: string[] = []
+let bgBootRunning = false
+
+/**
+ * T215: ids in {@link bgBootQueue} that came from `session.wake`. The drain lets them past the
+ * synthetic guard (a parked session is a real one) and stamps the spawn `wakeGesture:
+ * 'peer-message'`, so the park ledger records that an agent woke it.
+ */
+const wakeIds = new Set<string>()
+
+let installed = false
+
+/**
+ * The PTY id of a session's live terminal, or null when it has none (never opened, closed, or
+ * exited on its own). Lets a non-PTY pane address a session's terminal without the cache.
+ */
+export function livePtyIdFor(sessionKey: string): string | null {
+  return liveTerminalPtyId(liveTerminals.get(sessionKey))
+}
+// Stores that deliver text to a session ask for the PTY through this registration.
+registerLivePtyResolver(livePtyIdFor)
+
+/**
+ * A park is a resource decision, not a lifecycle outcome (BUG-70 §3.3): only a natural exit
+ * paints `[session ended]` and flips the task-state dot. An absent reason still means natural.
+ */
+export function shouldMarkExited(reason?: 'natural' | 'park'): boolean {
+  return reason !== 'park'
+}
+
+/** Bottom rows of the live screen to snapshot for screen detection (A2). */
+const SCREEN_SNAPSHOT_LINES = 30
+/** Debounce after output settles before snapshotting. */
+const SCREEN_SNAPSHOT_DEBOUNCE_MS = 200
+
+/** Renderer backpressure watermarks (T-3.6, findings/04 §6). */
+const HIGH_WATERMARK = 1024 * 1024
+const LOW_WATERMARK = 256 * 1024
+
+const utf8Encoder = new TextEncoder()
+function byteLength(s: string): number {
+  return utf8Encoder.encode(s).length
+}
+
+function clearResizeTimer(live: LiveTerminal): void {
+  if (live.resizeTimer) {
+    clearTimeout(live.resizeTimer)
+    live.resizeTimer = null
+  }
+}
+
+// WebLinksAddon's default handler calls `window.open()` with no URL, which Electron's
+// `setWindowOpenHandler` denies; route through the main process instead.
+function openTerminalLink(event: MouseEvent, uri: string): void {
+  // Option+click on a PR link may route to the PR Stack canvas; a plain click opens the browser.
+  if (event.altKey) {
+    void openPrLinkOrExternal(uri)
+    return
+  }
+  void window.api.shellOpenExternal(uri)
+}
+
+/**
+ * Option+click on a link to an OPEN pull request of this session's repo shows that card on the
+ * PR Stack canvas (opt-in). Anything else falls back to the browser, so the click is never lost.
+ */
+async function openPrLinkOrExternal(uri: string): Promise<void> {
+  try {
+    const sessions = useSessionsStore()
+    const prStack = usePrStackStore()
+    const folderPath = sessions.activeFolderPath
+    if (folderPath && parseGithubPrUrl(uri)) {
+      const prefs = await prStack.ensurePrefs()
+      if (prefs?.openPrLinksInCanvas === true) {
+        const pr = parseGithubPrUrl(uri)!
+        const known = prStack.holdsOpenPr(folderPath, pr.number)
+        const resolved = known
+          ? { prNumber: pr.number }
+          : await window.api.prStackResolveLink(folderPath, uri)
+        if (resolved) {
+          const folder = sessions.findFolderByPath(folderPath)
+          const label = folder
+            ? displayAlias(folder, sessions.aliasFromBranchPaths.has(folder.path))
+            : (folderPath.split('/').filter(Boolean).pop() ?? folderPath)
+          prStack.focusPr(resolved.prNumber, folderPath)
+          useUiStore().openPrStack(folderPath, label)
+          return
+        }
+      }
+    }
+  } catch {
+    /* fall through to the browser */
+  }
+  void window.api.shellOpenExternal(uri)
+}
+
+/**
+ * Option+click a path printed in the transcript reveals it in the Explorer pane of the active
+ * folder, which is both the confinement root and the cwd relative paths resolve against.
+ */
+function fileLinkContext(): Parameters<typeof registerFileLinkProvider>[1] {
+  const sessions = useSessionsStore()
+  return {
+    root: () => sessions.activeFolderPath ?? '',
+    cwd: () => sessions.activeFolderPath ?? '',
+    resolve: (root, cwd, candidates) => window.api.explorerResolve(root, cwd, candidates),
+    onReveal: (path) => {
+      const wt = sessions.activeFolderPath
+      if (!wt) return
+      useHelpersStore().revealInExplorer(wt, wt, path)
+    }
+  }
+}
+
+/** The xterm options every session terminal is built with. */
+function newTerminal(): Terminal {
+  const settings = useSettingsStore()
+  const t = new Terminal({
+    fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim(),
+    fontSize: settings.terminalFontSize,
+    lineHeight: 1.55,
+    cursorBlink: true,
+    allowTransparency: false,
+    // Option+click is Harnu's "reveal this path" gesture; xterm's default would also move the
+    // cursor with escape sequences that land in Claude's composer.
+    altClickMovesCursor: false,
+    // ...and a mouse-tracking TUI would also receive the click and open the URL a second time.
+    macOptionClickForcesSelection: true,
+    // OSC 8 hyperlinks bypass WebLinksAddon; xterm's default handler is denied by Electron.
+    linkHandler: { activate: openTerminalLink },
+    scrollback: 10000,
+    theme: themeFromCss()
+  })
+  t.loadAddon(new WebLinksAddon(openTerminalLink))
+  t.loadAddon(new ImageAddon())
+  return t
+}
+
+/**
+ * The bottom `n` rows of a terminal's LIVE screen (scroll-independent), the input to the
+ * main-side screen detector (A2).
+ */
+function readBottomLines(t: Terminal, n: number): string[] {
+  const buf = t.buffer.active
+  const end = Math.min(buf.length - 1, buf.baseY + t.rows - 1)
+  if (end < 0) return []
+  const start = Math.max(0, end - n + 1)
+  const out: string[] = []
+  for (let i = start; i <= end; i++) {
+    const line = buf.getLine(i)
+    out.push(line ? line.translateToString(true) : '')
+  }
+  return out
+}
+
+/** Debounced bottom-buffer snapshot for a screen-mode terminal; runs attached or not. */
+function scheduleScreenSnapshot(live: LiveTerminal): void {
+  if (live.snapshotTimer) clearTimeout(live.snapshotTimer)
+  live.snapshotTimer = setTimeout(() => {
+    live.snapshotTimer = null
+    try {
+      window.api.paneScreenSnapshot({
+        sessionId: live.sessionId,
+        lines: readBottomLines(live.term, SCREEN_SNAPSHOT_LINES),
+        title: live.lastTitle
+      })
+    } catch {
+      /* IPC gone / terminal disposed mid-debounce — drop this snapshot */
+    }
+  }, SCREEN_SNAPSHOT_DEBOUNCE_MS)
+}
+
+/**
+ * Bind `focusin` / `focusout` on the xterm element so the shared `terminalFocused` set says
+ * whether a terminal owns DOM focus (⌘W backs off while it does, T-4.5). They bubble from
+ * xterm's hidden textarea. Returns the disposer.
+ */
+function installFocusListeners(live: LiveTerminal): (() => void) | null {
+  const el = live.term.element
+  if (!el) return null
+  const region = live.focusRegionId
+  const onFocusIn = (): void => registerFocusedPane(region)
+  const onFocusOut = (): void => unregisterFocusedPane(region)
+  el.addEventListener('focusin', onFocusIn)
+  el.addEventListener('focusout', onFocusOut)
+  return () => {
+    el.removeEventListener('focusin', onFocusIn)
+    el.removeEventListener('focusout', onFocusOut)
+  }
+}
+
+/** Keep the grid sized to `host`, with the trailing 150 ms debounce of T-3.3. */
+function attachResizeObserver(live: LiveTerminal, host: HTMLElement): void {
+  if (live.resizeObserver) {
+    live.resizeObserver.disconnect()
+    live.resizeObserver = null
+  }
+  clearResizeTimer(live)
+  live.resizeObserver = new ResizeObserver(() => {
+    clearResizeTimer(live)
+    live.resizeTimer = setTimeout(() => {
+      live.resizeTimer = null
+      refitToRenderer(live, host)
+    }, 150)
+  })
+  live.resizeObserver.observe(host)
+}
+
+/**
+ * Create a brand-new live terminal for `sessionId`, opened into `host`: measure, spawn the PTY,
+ * wire data / exit / input / resize. `term.open()` is one-shot per Terminal; later attaches
+ * move `term.element`.
+ */
+async function createLiveTerminal(
+  sessionId: string,
+  into: Host,
+  wakeGesture?: 'select' | 'peer-message'
+): Promise<LiveTerminal | undefined> {
+  const sessions = useSessionsStore()
+  const settings = useSettingsStore()
+  const host = into.el
+  const t = newTerminal()
+  t.open(host)
+  await nextTick()
+
+  // Measure only once the bundled Nerd Font is loaded, or the cell width is the fallback's.
+  await ensureTerminalFontLoaded()
+
+  // First pass: span estimate so the PTY spawns at a sane size; second pass: xterm's real metrics.
+  const fs = settings.terminalFontSize
+  const initial = measureCells(host, undefined, fs)
+  t.resize(initial.cols, initial.rows)
+  await nextTick()
+  const real = measureXtermCells(host, fs)
+  if (real && (real.cols !== t.cols || real.rows !== t.rows)) {
+    t.resize(real.cols, real.rows)
+  }
+
+  const prefs = sessions.getPrefs(sessionId)
+  const sessionEntry = sessions.allSessions.find((s) => s.sessionId === sessionId)
+
+  // A cloud/bridge stub with no local transcript cannot be resumed (BUG-198 G4).
+  if (isSpawnRefused(sessionEntry)) {
+    t.dispose()
+    return undefined
+  }
+
+  // Pure spawn decision (kind + claudeSessionId + one-shot bootOverride), see `spawn-spec.ts`.
+  const spec = resolveSpawnSpec(sessionEntry, sessionId)
+  const cwd = sessionEntry?.projectPath
+
+  // BUG-59: start the agent correlation window at the moment the PTY spawns, not at enqueue.
+  sessions.armAgentCorrelationForBoot(sessionId)
+
+  let ptyId: string
+  try {
+    ptyId = await window.api.ptyCreate({
+      cols: t.cols,
+      rows: t.rows,
+      kind: spec.kind,
+      claudeSessionId: spec.claudeSessionId,
+      ...(spec.cmd ? { cmd: spec.cmd, args: spec.args ?? [] } : {}),
+      cwd,
+      noFlicker: prefs.noFlicker === true,
+      sessionKey: sessionId,
+      bootOverride: spec.bootOverride,
+      // Agent-created sessions spawn with --mcp-config withheld (BLOCKER-1).
+      agentControlled: spec.agentControlled,
+      // T123: the mode this session was born in.
+      mode: spec.mode,
+      // T215: who caused this spawn. The entry's own origin wins; else the gesture decides.
+      spawnedBy: spec.spawnedBy ?? (wakeGesture === 'peer-message' ? 'agent' : 'operator'),
+      // BUG-70 §4: stamp the park ledger with the real gesture.
+      ...(wakeGesture ? { wakeGesture } : {})
+    })
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e)
+    useUiStore().pushToast({
+      kind: 'danger',
+      title: i18n.global.t('terminalPane.spawnFailed'),
+      description: message
+    })
+    t.dispose()
+    return undefined
+  }
+
+  const live = wireLiveTerminal(sessionId, t, ptyId, into)
+  live.cleanups.push(registerFileLinkProvider(t, fileLinkContext()))
+  return live
+}
+
+/**
+ * Build the `LiveTerminal` record for an open xterm `t` and a spawned (or adopted) `ptyId`: wire
+ * data / exit / input / resize with backpressure, register it, observe `host` and its focus.
+ */
+function wireLiveTerminal(sessionId: string, t: Terminal, ptyId: string, into: Host): LiveTerminal {
+  const host = into.el
+  const sessions = useSessionsStore()
+  const settings = useSettingsStore()
+  const cleanups: Array<() => void> = []
+  const screenMode =
+    sessions.allSessions.find((s) => s.sessionId === sessionId)?.isShellTerminal === true
+  // Every later fit waits until xterm draws the terminal (S-12 delta 3, `terminal-shown.ts`).
+  cleanups.push(trackShown(t))
+  const live: LiveTerminal = {
+    sessionId,
+    term: t,
+    ptyId,
+    cleanups,
+    resizeObserver: null,
+    resizeTimer: null,
+    pendingBytes: 0,
+    paused: false,
+    focusCleanup: null,
+    adoptQueue: null,
+    screenMode,
+    lastTitle: null,
+    snapshotTimer: null,
+    dead: false,
+    gpu: null,
+    hostId: into.id,
+    focusRegionId: into.focusRegionId
+  }
+
+  if (screenMode) {
+    const titleSub = t.onTitleChange((title) => {
+      live.lastTitle = title
+    })
+    cleanups.push(() => titleSub.dispose())
+  }
+
+  cleanups.push(
+    window.api.onPtyData(ptyId, (data, seq) => {
+      // During adoption, hold live chunks until the replayed scrollback is written (I4).
+      if (live.adoptQueue) {
+        live.adoptQueue.push({ data, seq })
+        return
+      }
+      const n = byteLength(data)
+      live.pendingBytes += n
+      if (!live.paused && live.pendingBytes >= HIGH_WATERMARK) {
+        live.paused = true
+        window.api.ptyPauseFlow(live.ptyId)
+      }
+      t.write(data, () => {
+        live.pendingBytes -= n
+        if (live.pendingBytes < 0) live.pendingBytes = 0
+        if (live.paused && live.pendingBytes <= LOW_WATERMARK) {
+          live.paused = false
+          window.api.ptyResumeFlow(live.ptyId)
+        }
+      })
+      if (live.screenMode) scheduleScreenSnapshot(live)
+    }),
+    window.api.onPtyExit(ptyId, (evt) => {
+      // BUG-70 §3.3: a park paints nothing and leaves the task-state dot alone.
+      if (shouldMarkExited(evt.reason)) {
+        t.write('\r\n\x1b[2m[session ended]\x1b[0m\r\n')
+      }
+      // The entry stays cached (scrollback stays viewable); a respawn attempt disposes it.
+      live.dead = true
+      sessions.unregisterLiveSession(live.sessionId)
+      unregisterWriter(live.sessionId)
+      if (shouldMarkExited(evt.reason)) {
+        sessions.markSessionExited(sessionId, evt.exitCode)
+      }
+    })
+  )
+
+  t.onData((data) => {
+    // The operator's own typing, for the "do not interleave a delivered user turn" deferral (T573).
+    operatorInput.note(ptyId, data)
+    window.api.ptyWrite(ptyId, data)
+  })
+  t.onResize(({ cols, rows }) => window.api.ptyResize(ptyId, cols, rows))
+
+  installTerminalKeymap(t, {
+    write: (data) => window.api.ptyWrite(ptyId, data),
+    fontStep: (delta) => settings.setFontSize(settings.terminalFontSize + delta),
+    fontReset: () => settings.setFontSize(DEFAULT_TERMINAL_FONT_SIZE)
+  })
+
+  liveTerminals.set(sessionId, live)
+  registerWriter(sessionId, (data) => window.api.ptyWrite(ptyId, data))
+  sessions.registerLiveSession(sessionId)
+  armInjectionWatchdog(sessionId)
+  attachResizeObserver(live, host)
+  live.focusCleanup = installFocusListeners(live)
+  // BUG-267: paint through WebGL instead of the DOM renderer (falls back itself).
+  acquireGpuRenderer(live.term, live, undefined, () => refitToRenderer(live, host))
+  refitToRenderer(live, host)
+  return live
+}
+
+/**
+ * Re-adopt an already-running PTY after a renderer reload (I4/I5): a fresh xterm at the PTY's
+ * size, the main-side ring buffer replayed, then live, deduped by `seq`. Never calls `ptyCreate`.
+ */
+async function adoptLiveTerminal(
+  livePty: { sessionKey: string; ptyId: string; cols: number; rows: number },
+  into: Host
+): Promise<LiveTerminal | undefined> {
+  const host = into.el
+  const t = newTerminal()
+  t.open(host)
+  await nextTick()
+  await ensureTerminalFontLoaded()
+
+  t.resize(livePty.cols, livePty.rows)
+  await nextTick()
+  const fs = useSettingsStore().terminalFontSize
+  const real = measureXtermCells(host, fs) ?? measureCells(host, undefined, fs)
+  if (real.cols !== t.cols || real.rows !== t.rows) {
+    t.resize(real.cols, real.rows)
+    window.api.ptyResize(livePty.ptyId, real.cols, real.rows)
+  }
+
+  const live = wireLiveTerminal(livePty.sessionKey, t, livePty.ptyId, into)
+  live.cleanups.push(registerFileLinkProvider(t, fileLinkContext()))
+  live.adoptQueue = []
+
+  // A failing replay must never leave the gate engaged: default to an empty replay.
+  let replay: { data: string; seq: number } = { data: '', seq: 0 }
+  try {
+    replay = await window.api.ptyReplay(livePty.ptyId)
+  } catch {
+    // No history available — proceed with whatever live data we queued.
+  }
+  if (replay.data) t.write(replay.data)
+  const queued = live.adoptQueue ?? []
+  live.adoptQueue = null
+  for (const chunk of dedupeAfterSeq(queued, replay.seq)) {
+    t.write(chunk.data)
+  }
+  return live
+}
+
+/**
+ * One-shot re-adoption of every live Claude PTY (I4/I5), with scrollback, each left detached;
+ * the hosts then attach the ones they show. Re-entrant via the cached promise.
+ */
+export function ensureReadopted(): Promise<void> {
+  // Without a host there is nothing to open into yet; do not spend the one-shot.
+  if (!openingHost()) return Promise.resolve()
+  if (!readoptPromise) readoptPromise = doReadopt()
+  return readoptPromise
+}
+async function doReadopt(): Promise<void> {
+  const sessions = useSessionsStore()
+  let live: Awaited<ReturnType<typeof window.api.ptyListLive>>
+  try {
+    live = await window.api.ptyListLive()
+  } catch {
+    return // main not ready / no live PTYs — the normal create path handles it
+  }
+  for (const p of live) {
+    if (liveTerminals.has(p.sessionKey)) continue
+    // Only adopt PTYs the store surfaces as a session; a vanished synthetic would leak forever.
+    if (!sessions.allSessions.some((s) => s.sessionId === p.sessionKey)) continue
+    const host = openingHost()
+    if (!host) return
+    try {
+      const adopted = await adoptLiveTerminal(p, host)
+      if (adopted) detachLiveTerminal(adopted)
+    } catch {
+      // One PTY failing must not poison the rest; the create path resumes it instead.
+    }
+  }
+  reconcile()
+}
+
+/** Grid size for `live` in `host`, from the WebGL cell size when active (BUG-267). */
+function measureLive(live: LiveTerminal, host: HTMLElement, fs: number): CellDims {
+  return (
+    measureXtermCells(host, fs, undefined, live.gpu ? live.term : undefined) ??
+    measureCells(host, undefined, fs)
+  )
+}
+
+/**
+ * Resize xterm + PTY when the grid no longer matches `host` at the current renderer: at once while xterm draws the
+ * terminal, otherwise once it does (a terminal put back on the page; see `terminal-shown.ts`).
+ */
+function refitToRenderer(live: LiveTerminal, host: HTMLElement): void {
+  resizeWhenShown(
+    live.term,
+    () => measureLive(live, host, useSettingsStore().terminalFontSize),
+    (next) => {
+      live.term.resize(next.cols, next.rows)
+      window.api.ptyResize(live.ptyId, next.cols, next.rows)
+    }
+  )
+}
+
+/**
+ * Re-attach a live terminal to `host`: move its element in, take a WebGL context, refit,
+ * observe, focus, and force a full repaint (a moved element does not repaint by itself).
+ */
+function attachLiveTerminal(live: LiveTerminal, into: Host): void {
+  if (!live.term.element) return
+  const host = into.el
+  host.appendChild(live.term.element)
+  live.hostId = into.id
+  live.focusRegionId = into.focusRegionId
+  acquireGpuRenderer(live.term, live, undefined, () => refitToRenderer(live, host))
+  refitToRenderer(live, host)
+  attachResizeObserver(live, host)
+  if (live.focusCleanup) {
+    live.focusCleanup()
+    live.focusCleanup = null
+  }
+  live.focusCleanup = installFocusListeners(live)
+  requestAnimationFrame(() => {
+    try {
+      // Reapply the theme too (BUG-7 / T60): a switch made while detached is healed here.
+      live.term.options.theme = themeFromCss()
+      live.term.refresh(0, live.term.rows - 1)
+    } catch {
+      // ignore — detached or disposed between attach and the next frame
+    }
+  })
+}
+
+/**
+ * Detach `live` from the DOM without disposing: stop observing, drop focus listeners and the
+ * WebGL context. The Terminal + PTY keep running.
+ */
+function detachLiveTerminal(live: LiveTerminal): void {
+  if (live.resizeObserver) {
+    live.resizeObserver.disconnect()
+    live.resizeObserver = null
+  }
+  clearResizeTimer(live)
+  if (live.focusCleanup) {
+    live.focusCleanup()
+    live.focusCleanup = null
+  }
+  unregisterFocusedPane(live.focusRegionId)
+  releaseGpuRenderer(live)
+  if (live.term.element && live.term.element.parentNode) {
+    live.term.element.parentNode.removeChild(live.term.element)
+  }
+  live.hostId = null
+}
+
+/** Dispose `live` entirely: kill the PTY, drop the subscriptions, dispose the Terminal. */
+function disposeLiveTerminal(live: LiveTerminal): void {
+  const sessions = useSessionsStore()
+  detachLiveTerminal(live)
+  if (live.snapshotTimer) {
+    clearTimeout(live.snapshotTimer)
+    live.snapshotTimer = null
+  }
+  if (live.screenMode) {
+    try {
+      window.api.paneScreenDetach(live.sessionId)
+    } catch {
+      /* main gone — nothing to clean up */
+    }
+  }
+  sessions.unregisterLiveSession(live.sessionId)
+  unregisterWriter(live.sessionId)
+  disarmInjectionWatchdog(live.sessionId)
+  for (const fn of live.cleanups) {
+    try {
+      fn()
+    } catch {
+      /* swallow */
+    }
+  }
+  live.cleanups = []
+  try {
+    window.api.ptyDestroy(live.ptyId)
+  } catch {
+    /* already dead */
+  }
+  try {
+    live.term.dispose()
+  } catch {
+    /* already disposed */
+  }
+  live.pendingBytes = 0
+  live.paused = false
+}
+
+// ---- Agent pre-prompt injection (T25 / T75 / BUG-17 / BUG-64 / BUG-85) ----
+
+/** Wait for ~500 ms of output silence after the banner before pasting, capped at 2.5 s. */
+const INJECT_BANNER_QUIET_MS = 500
+const INJECT_READY_CAP_MS = 2500
+/**
+ * BUG-85: with `requireComposerReadyHook` the cap is how long Harnu waits for a composer-ready
+ * hook before giving the prompt back; a cold `claude` takes far longer than 2.5 s.
+ */
+const INJECT_HOOK_WAIT_MS = 30_000
+
+/** BUG-85: session ids with an inject gate armed and waiting; the watchdog reads it. */
+const armedInjectGates = new Set<string>()
+
+// A failed target resolve is almost always a transient MCP reconnect.
+const INJECT_TARGET_RETRY_MS = 400
+const INJECT_TARGET_MAX_ATTEMPTS = 5
+
+/**
+ * BUG-64: whether per-session hook injection is wired (read once, lazily). A failed call
+ * degrades to `false`, so a broken IPC call can never make the gate hang.
+ */
+let hooksInjectPerSessionEnabled: Promise<boolean> | null = null
+function hooksInjectPerSession(): Promise<boolean> {
+  if (!hooksInjectPerSessionEnabled) {
+    hooksInjectPerSessionEnabled = Promise.resolve()
+      .then(() => window.api.hooksStatus())
+      .then((s) => s.injectPerSession)
+      .catch(() => false)
+  }
+  return hooksInjectPerSessionEnabled
+}
+
+/**
+ * Inject an agent session's queued pre-prompt, gated on composer readiness: a composer-ready
+ * hook, else output quiescence, else a hard cap (see `createInjectGate`). The target is
+ * resolved BEFORE the one-shot prompt is consumed, so a session that cannot be reached yet
+ * keeps its prompt queued.
+ */
+async function armInjectGate(sessionKey: string): Promise<void> {
+  const sessions = useSessionsStore()
+  const mcp = getMcpApi()
+  const target = await acquireInjectionTargetWithRetry(
+    {
+      hasPrompt: () => sessions.hasAgentPrompt(sessionKey),
+      resolvePtyId: async () =>
+        liveTerminals.get(sessionKey)?.ptyId ?? (await mcp.ptyIdForSession?.(sessionKey)) ?? null,
+      takePrompt: () => sessions.takeAgentPrompt(sessionKey),
+      setTimer: (cb, ms) => setTimeout(cb, ms),
+      record: (event) => injectionLedger.record(sessionKey, event)
+    },
+    { retryMs: INJECT_TARGET_RETRY_MS, maxAttempts: INJECT_TARGET_MAX_ATTEMPTS }
+  )
+  if (!target) return
+  const { ptyId: resolvedPtyId, prompt } = target
+
+  // The session id whose composer-ready hooks count; follows the synth→real migration.
+  let watchedId = sessionKey
+  const disposers: Array<() => void> = []
+  const teardown = (): void => {
+    for (const dispose of disposers.splice(0)) {
+      try {
+        dispose()
+      } catch {
+        /* a dead subscription must never break the gate teardown */
+      }
+    }
+  }
+
+  const requireComposerReadyHook = await hooksInjectPerSession()
+
+  armedInjectGates.add(sessionKey)
+  const gate = createInjectGate({
+    inject: () =>
+      pasteAndSubmit(resolvedPtyId, prompt, (event) => injectionLedger.record(watchedId, event)),
+    requeue: () => sessions.requeueAgentPrompt(watchedId, prompt),
+    onSettled: () => {
+      // Delete by the CURRENT id: after a migration the entry lives under the real uuid.
+      armedInjectGates.delete(watchedId)
+      teardown()
+    },
+    quietMs: INJECT_BANNER_QUIET_MS,
+    capMs: requireComposerReadyHook ? INJECT_HOOK_WAIT_MS : INJECT_READY_CAP_MS,
+    setTimer: (cb, ms) => setTimeout(cb, ms),
+    clearTimer: (h) => clearTimeout(h),
+    record: (event) => injectionLedger.record(watchedId, event),
+    requireComposerReadyHook
+  })
+
+  const offHook = window.api.onHook?.(({ sessionId, taskState, event }) => {
+    if (sessionId === watchedId && isComposerReadyHook(event, taskState)) gate.signalReady()
+  })
+  if (offHook) disposers.push(offHook)
+  disposers.push(
+    sessions.registerMigrateHandler((fromId, toId) => {
+      if (fromId !== watchedId) return
+      // Re-key the armed entry before `watchedId`, or the watchdog escalates a waiting gate.
+      armedInjectGates.delete(fromId)
+      armedInjectGates.add(toId)
+      watchedId = toId
+      // BUG-64: a hook for the real uuid that fired before this migrate was dropped above.
+      if (requireComposerReadyHook) {
+        void window.api
+          .hooksStateFor?.(toId)
+          ?.then((st) => {
+            if (st === 'idle') gate.signalReady()
+          })
+          .catch(() => {})
+      }
+    })
+  )
+  disposers.push(window.api.onPtyData(resolvedPtyId, () => gate.onData()))
+  disposers.push(window.api.onPtyExit(resolvedPtyId, () => gate.cancel()))
+}
+
+/**
+ * Injection watchdog (docs/specs/2026-07-15-preprompt-injection-watchdog.md): re-arms
+ * `armInjectGate` on a backoff and escalates to `markPromptUndelivered` when the budget is spent.
+ */
+const INJECTION_WATCHDOG_TICK_MS = 250
+const INJECTION_WATCHDOG_RETRY_MS = 750
+const INJECTION_WATCHDOG_MAX_ATTEMPTS = 4
+
+interface InjectionWatchdogEntry {
+  timer: ReturnType<typeof setInterval>
+  armedAt: number
+  attempts: number
+}
+const injectionWatchdogs = new Map<string, InjectionWatchdogEntry>()
+
+function disarmInjectionWatchdog(sessionId: string): void {
+  const w = injectionWatchdogs.get(sessionId)
+  if (!w) return
+  clearInterval(w.timer)
+  injectionWatchdogs.delete(sessionId)
+}
+
+function tickInjectionWatchdog(sessionId: string): void {
+  const w = injectionWatchdogs.get(sessionId)
+  if (!w) return
+  const sessions = useSessionsStore()
+  const live = liveTerminals.get(sessionId)
+  const verdict = injectionVerdict({
+    promptQueued: sessions.hasAgentPrompt(sessionId),
+    injected: injectionLedger.wasInjected(sessionId),
+    gateArmed: armedInjectGates.has(sessionId),
+    ptyLive: !!live && !live.dead,
+    elapsedMs: Date.now() - w.armedAt,
+    attempts: w.attempts,
+    retryEveryMs: INJECTION_WATCHDOG_RETRY_MS,
+    maxAttempts: INJECTION_WATCHDOG_MAX_ATTEMPTS
+  })
+  if (verdict === 'delivered') {
+    disarmInjectionWatchdog(sessionId)
+    return
+  }
+  if (verdict === 'undelivered') {
+    disarmInjectionWatchdog(sessionId)
+    sessions.markPromptUndelivered(sessionId)
+    return
+  }
+  if (verdict === 'retry') {
+    w.attempts++
+    void armInjectGate(sessionId)
+  }
+}
+
+/** Arm the watchdog for a session whose PTY just went live; no-op when nothing is queued. */
+function armInjectionWatchdog(sessionId: string): void {
+  if (injectionWatchdogs.has(sessionId)) return
+  if (!useSessionsStore().hasAgentPrompt(sessionId)) return
+  injectionWatchdogs.set(sessionId, {
+    timer: setInterval(() => tickInjectionWatchdog(sessionId), INJECTION_WATCHDOG_TICK_MS),
+    armedAt: Date.now(),
+    attempts: 0
+  })
+}
+
+/** Carry an armed watchdog across the synth→real migration, preserving its budget. */
+function rekeyInjectionWatchdog(fromId: string, toId: string): void {
+  const w = injectionWatchdogs.get(fromId)
+  if (!w) return
+  injectionWatchdogs.delete(fromId)
+  injectionWatchdogs.set(toId, w)
+}
+
+// ---- Showing sessions in hosts ----
+
+/** The on-screen set main last heard, joined, so an unchanged set is not sent again. */
+let lastOnScreen: string | null = null
+
+/**
+ * Report a host's view to the visible set, then tell main which sessions are on screen
+ * (tabs shell S-2). Synchronous, so it reaches main before any create the change leads to.
+ */
+function publishView(host: Host | null, removedId?: string): void {
+  if (host) {
+    hostViews.set(host.id, { hostId: host.id, sessionId: host.want, covered: host.covered })
+  }
+  if (removedId) hostViews.delete(removedId)
+  const keys = sessionsOnScreen(hostViews.values())
+  const joined = keys.join('\n')
+  if (joined === lastOnScreen) return
+  lastOnScreen = joined
+  window.api.ptySetOnScreen?.(keys)
+}
+
+/** Mark host `hostId` as covered by another view (or uncovered). Its session stays on screen. */
+export function setHostCovered(hostId: string, covered: boolean): void {
+  const host = hosts.get(hostId)
+  if (!host || host.covered === covered) return
+  host.covered = covered
+  publishView(host)
+}
+
+/**
+ * Make host `hostId` the primary one, or not (tabs shell S-5: the active tab group). Background boots open into the
+ * primary host, and a session shown there takes the keyboard.
+ */
+export function setHostPrimary(hostId: string, primary: boolean): void {
+  const host = hosts.get(hostId)
+  if (!host || host.primary === primary) return
+  host.primary = primary
+  if (primary) void drainBgBoot()
+}
+
+/** The host a terminal nobody asked for opens into: the primary one, else any. */
+function openingHost(): Host | null {
+  for (const host of hosts.values()) if (host.primary) return host
+  return hosts.values().next().value ?? null
+}
+
+/** Of the hosts that ask for `sessionId`, the one that asked last, or null. */
+function winnerFor(sessionId: string): Host | null {
+  let best: Host | null = null
+  for (const host of hosts.values()) {
+    if (host.want === sessionId && (!best || host.askedAt > best.askedAt)) best = host
+  }
+  return best
+}
+
+/**
+ * Put every live terminal where it belongs. Terminals whose host no longer wins them are
+ * detached first, so a host never holds two; then each goes to the host that wins it, if any.
+ * Moving a terminal never restarts it: its element changes parent and it repaints.
+ */
+function reconcile(): void {
+  const moves: Array<[LiveTerminal, Host]> = []
+  for (const live of liveTerminals.values()) {
+    const winner = winnerFor(live.sessionId)
+    // Compare the element too: a host remounted under the same id has a new one, and a
+    // terminal created into the old one must still move.
+    const inPlace = winner
+      ? live.hostId === winner.id && live.term.element?.parentNode === winner.el
+      : live.hostId === null
+    if (inPlace) continue
+    if (live.hostId) detachLiveTerminal(live)
+    if (winner) moves.push([live, winner])
+  }
+  for (const [live, host] of moves) attachLiveTerminal(live, host)
+}
+
+/**
+ * Ask host `hostId` to show `sessionId` (null: show nothing). The terminal is reused when it
+ * is live, created on first request otherwise; if another host showed it, it moves here. What
+ * this host showed before is detached, never disposed, or goes back to a host still asking.
+ */
+export async function showInHost(hostId: string, sessionId: string | null): Promise<void> {
+  const host = hosts.get(hostId)
+  if (!host) return
+  host.want = sessionId
+  host.askedAt = ++askCounter
+  publishView(host)
+  if (!sessionId) {
+    reconcile()
+    return
+  }
+  const sessions = useSessionsStore()
+
+  // T119: tell main what the operator is looking at BEFORE the create below, so a session can
+  // never be parked by the cap check its own spawn triggers.
+  window.api.ptyTouchFocus(sessionId)
+
+  let live = liveTerminals.get(sessionId)
+  // Zombie-synthetic fix: a dead synthetic has nothing to resume; respawn it fresh.
+  if (live?.dead && sessions.findSessionById(sessionId)?.synthetic === true) {
+    disposeLiveTerminal(live)
+    liveTerminals.delete(sessionId)
+    live = undefined
+  }
+  // Clear the host (or move the terminal in) before a create opens into it.
+  reconcile()
+  if (!live) {
+    let pending = creatingTerminals.get(sessionId)
+    if (!pending) {
+      // BUG-70 §4: a selection IS the operator's wake gesture.
+      pending = createLiveTerminal(sessionId, host, 'select')
+      creatingTerminals.set(sessionId, pending)
+      void pending.finally(() => creatingTerminals.delete(sessionId))
+    }
+    live = await pending
+    if (!live) return
+    // Staleness guard (T17): whoever asks for it now gets it; a host that moved on does not.
+    reconcile()
+  }
+  // A keyboard user walking a tab strip with the arrows keeps the focus there until Enter.
+  const onStrip = (document.activeElement as Element | null)?.closest?.('[role="tablist"]')
+  if (live.hostId === hostId && host.primary && !onStrip) live.term.focus()
+  // T119: it has a live PTY again, so it is no longer parked.
+  sessions.clearHibernated(sessionId)
+}
+
+/** The session whose terminal is in host `hostId` right now, or null. */
+export function sessionInHost(hostId: string): string | null {
+  for (const live of liveTerminals.values()) if (live.hostId === hostId) return live.sessionId
+  return null
+}
+
+/** Focus the terminal shown in host `hostId` (the F6 ring's focus action). */
+export function focusHost(hostId: string): void {
+  const id = sessionInHost(hostId)
+  if (id) liveTerminals.get(id)?.term.focus()
+}
+
+/**
+ * Register a host element. Re-registering an id (a remount) keeps what it asked for. Drains a
+ * boot that waited for a host.
+ */
+export function registerHost(hostId: string, el: HTMLElement, opts: HostOptions): void {
+  const prev = hosts.get(hostId)
+  if (prev && prev.el !== el) {
+    for (const live of liveTerminals.values()) if (live.hostId === hostId) detachLiveTerminal(live)
+  }
+  const host: Host = {
+    id: hostId,
+    el,
+    focusRegionId: opts.focusRegionId,
+    primary: opts.primary === true,
+    want: prev?.want ?? null,
+    askedAt: prev?.askedAt ?? 0,
+    covered: opts.covered === true
+  }
+  hosts.set(hostId, host)
+  publishView(host)
+  reconcile()
+  void drainBgBoot()
+}
+
+/**
+ * Forget a host. What it showed is detached, never disposed, or goes to another host that
+ * still asks for it.
+ */
+export function unregisterHost(hostId: string): void {
+  if (!hosts.delete(hostId)) return
+  publishView(null, hostId)
+  reconcile()
+}
+
+/**
+ * Boot the queued background sessions (BUG-23) one at a time, so two boots never race on a
+ * host. Each opens into the primary host and lands detached unless a host asks for it.
+ */
+async function drainBgBoot(): Promise<void> {
+  if (bgBootRunning) return
+  bgBootRunning = true
+  const sessions = useSessionsStore()
+  try {
+    while (bgBootQueue.length > 0) {
+      const id = bgBootQueue.shift()
+      if (!id) continue
+      // T215: claim the wake tag up front and clear it on every exit path (the requeue restores it).
+      const viaWake = wakeIds.delete(id)
+      const stale = liveTerminals.get(id)
+      if (stale) {
+        // A dead entry means a prior PTY exited (or was parked): dispose and spawn fresh.
+        if (stale.dead) {
+          disposeLiveTerminal(stale)
+          liveTerminals.delete(id)
+        } else {
+          continue // already booted (a host asked / prior drain)
+        }
+      }
+      const entry = sessions.allSessions.find((s) => s.sessionId === id)
+      if (!entry) continue
+      // T215: a wake resumes a REAL session, so it is exempt from the synthetic guard.
+      if (entry.synthetic !== true && !viaWake) continue
+      const host = openingHost()
+      if (!host) {
+        // No host to open into yet; requeue and stop — registering a host drains again.
+        bgBootQueue.unshift(id)
+        if (viaWake) wakeIds.add(id)
+        break
+      }
+      let pending = creatingTerminals.get(id)
+      if (!pending) {
+        pending = createLiveTerminal(id, host, viaWake ? 'peer-message' : undefined)
+        creatingTerminals.set(id, pending)
+        void pending.finally(() => creatingTerminals.delete(id))
+      }
+      const live = await pending
+      if (!live) continue // spawn failed (toasted) — the reaper surfaces it as FAILED
+      reconcile()
+    }
+  } finally {
+    bgBootRunning = false
+  }
+}
+
+/**
+ * Wire the store handlers, the boot and wake queues and the theme / font broadcast, once.
+ * Called from the first host's setup; the watchers run in a detached effect scope so they
+ * outlive that component.
+ */
+export function installSessionHost(): void {
+  if (installed) return
+  installed = true
+  const sessions = useSessionsStore()
+  const theme = useThemeStore()
+  const settings = useSettingsStore()
+
+  // Close: dispose the session's terminal (⌘W selection close does not come here).
+  sessions.registerCloseHandler((sessionId: string) => {
+    const live = liveTerminals.get(sessionId)
+    if (!live) return
+    disposeLiveTerminal(live)
+    liveTerminals.delete(sessionId)
+  })
+
+  /**
+   * Restart a session's `claude` (`reloadSession`): dispose, and respawn right away when it is
+   * the attached, selected one; otherwise the next show respawns it.
+   */
+  sessions.registerReloadHandler(async (sessionId: string) => {
+    const live = liveTerminals.get(sessionId)
+    const shownIn = live?.hostId ?? null
+    if (live) {
+      disposeLiveTerminal(live)
+      liveTerminals.delete(sessionId)
+    }
+    if (shownIn && hosts.get(shownIn)?.want === sessionId) {
+      await showInHost(shownIn, sessionId)
+    }
+  })
+
+  // Main parked this session (T119): drop its terminal; the next show resumes it.
+  window.api.onPtyHibernated(({ sessionKey }) => {
+    const live = liveTerminals.get(sessionKey)
+    if (!live) return
+    disposeLiveTerminal(live)
+    liveTerminals.delete(sessionKey)
+    sessions.markHibernated(sessionKey)
+  })
+
+  // A synthetic got its real uuid (U-1.6): move the same live terminal under the new key.
+  sessions.registerMigrateHandler((fromId: string, toId: string) => {
+    const live = liveTerminals.get(fromId)
+    if (!live) return
+    liveTerminals.delete(fromId)
+    liveTerminals.set(toId, live)
+    live.sessionId = toId
+    sessions.unregisterLiveSession(fromId)
+    sessions.registerLiveSession(toId)
+    rekeyInjectionWatchdog(fromId, toId)
+    unregisterWriter(fromId)
+    registerWriter(toId, (data) => window.api.ptyWrite(live.ptyId, data))
+    window.api.ptyRekey(fromId, toId)
+    for (const host of hosts.values()) {
+      if (host.want !== fromId) continue
+      host.want = toId
+      publishView(host)
+    }
+  })
+
+  const mcp = getMcpApi()
+  if (typeof mcp.onSessionReady === 'function') {
+    mcp.onSessionReady(({ sessionKey }) => void armInjectGate(sessionKey))
+  }
+
+  // Retry an undelivered pre-prompt (spec §5.5) with a fresh watchdog budget.
+  sessions.registerPromptRetryHandler((sessionId: string) => {
+    disarmInjectionWatchdog(sessionId)
+    armInjectionWatchdog(sessionId)
+    void armInjectGate(sessionId)
+  })
+
+  effectScope(true).run(() => {
+    // Claim the store's pending background boots into the serial runner.
+    watch(
+      () => sessions.agentBootQueue.length,
+      () => {
+        const ids = sessions.takeAgentBoots()
+        for (const id of ids) if (!bgBootQueue.includes(id)) bgBootQueue.push(id)
+        void drainBgBoot()
+      },
+      { immediate: true }
+    )
+    // T215: claim the pending wakes into the same runner, tagged as agent-driven.
+    watch(
+      () => sessions.sessionWakeQueue.length,
+      () => {
+        const ids = sessions.takeSessionWakes()
+        for (const id of ids) {
+          wakeIds.add(id)
+          if (!bgBootQueue.includes(id)) bgBootQueue.push(id)
+        }
+        void drainBgBoot()
+      },
+      { immediate: true }
+    )
+    // Theme reapply (T-3.5): every live terminal, attached or not, then a full repaint.
+    watch(
+      () => theme.current,
+      async () => {
+        await nextTick()
+        const next = themeFromCss()
+        for (const live of liveTerminals.values()) {
+          live.term.options.theme = next
+          try {
+            live.term.refresh(0, live.term.rows - 1)
+          } catch {
+            // ignore — detached or already disposed
+          }
+        }
+      }
+    )
+    // Font size broadcast: every live terminal takes the size; the attached ones refit now.
+    watch(
+      () => settings.terminalFontSize,
+      async (size) => {
+        await nextTick()
+        for (const live of liveTerminals.values()) {
+          live.term.options.fontSize = size
+        }
+        // One frame for xterm to repaint at the new size before measuring.
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+        for (const live of liveTerminals.values()) {
+          const host = live.hostId ? hosts.get(live.hostId) : undefined
+          if (!host) continue
+          refitToRenderer(live, host.el)
+        }
+      }
+    )
+  })
+
+  // On reload the PTYs keep running in main and are re-adopted (I4): only detach here.
+  window.addEventListener('beforeunload', () => {
+    for (const live of liveTerminals.values()) detachLiveTerminal(live)
+  })
+}

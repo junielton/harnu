@@ -1,5 +1,5 @@
 /**
- * Monochrome editor marks for the Topbar "Open in {editor}" button (T581).
+ * Monochrome editor marks for the "Open in {editor}" buttons (T581).
  *
  * Each path is copied verbatim from [Simple Icons](https://simpleicons.org)
  * (CC0 1.0 — public domain), 24×24 viewBox, single path. They are inlined here

@@ -37,7 +37,7 @@ import { normalizePath as normalizeFolderPath } from '../user-projects'
 import { buildLocalServers, type LocalServerRow, type LocalServerStack } from './local-servers'
 import { listenersFor, realProcIo, realRunCommand } from './local-servers-shell'
 import { createRecentStore, topRecent, type RecentStore } from './recent-sites'
-import { runRestore } from './restore-run'
+import { pickRestoreStacks, runRestore } from './restore-run'
 import { findTab, moveTabToNewPane } from './tabs'
 import type {
   BrowserTabCloseResult,
@@ -46,6 +46,7 @@ import type {
   BrowserTabResult
 } from '../../shared/browser-tabs'
 import { readHelpers } from '../helpers-store'
+import { tabLayoutsStore } from '../tab-layouts-store'
 import { isFolderDenied } from '../mcp/permission-core'
 import { createPageService, type PageService } from './page-service'
 import { createOverlayBridge, type OverlayBridge } from './overlay-bridge'
@@ -323,7 +324,7 @@ export function bindBrowserWindow(getWindow: () => BrowserWindow | null): void {
 }
 
 /**
- * Create a pane the OPERATOR opened (the Topbar Browser button). Operator panes use the operator partition and are
+ * Create a pane the OPERATOR opened (the strip `+` menu's Browser). Operator panes use the operator partition and are
  * never capped (spec §10.1). A page's new window is a tab of its opener's pane, not a pane (browser-tabs D-2).
  */
 export function openOperatorPane(opts: {
@@ -360,18 +361,23 @@ export function openOperatorPane(opts: {
 }
 
 /**
- * Reopen the browser panes `helpers.json` kept, DISCARDED (T574, spec §10.3): the registry knows them again, so
+ * Reopen the browser panes `helpers.json` (or, once imported, `tab-layouts.json`) kept, DISCARDED (T574, spec §10.3): the registry knows them again, so
  * `browser_list` and the verbs see them, but no webContents exists until a pane is shown or driven. Run once at boot,
  * before the renderer hydrates its stacks. A pane that is already known is left alone.
  */
 export async function restoreBrowserPanes(): Promise<number> {
   const home = os.homedir()
   return runRestore({
+    // A folder whose side panes were imported into its tab layout restores its browsers from `tab-layouts.json`;
+    // every other folder from `helpers.json`, as before (tabs shell S-1).
     readStacks: async () =>
-      Object.entries((await readHelpers()).byWorktree).map(([worktreePath, state]) => ({
-        worktreePath,
-        panes: state.panes ?? []
-      })),
+      pickRestoreStacks(
+        Object.entries((await readHelpers()).byWorktree).map(([worktreePath, state]) => ({
+          worktreePath,
+          panes: state.panes ?? []
+        })),
+        tabLayoutsStore().browserStacks()
+      ),
     readProjects: async () => (await readUserProjects()).projects,
     isDirectory: (p) => {
       try {

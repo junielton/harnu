@@ -1,5 +1,5 @@
 /**
- * Missions v4 · S-17 — what the Mission dropdown and the Topbar pill read out of the view channel
+ * Missions v4 · S-17 — what the Mission dropdown and the mission pill read out of the view channel
  * (design.md §6 "Mission dropdown"). Pure: no store, no `window.api`.
  *
  * The channel answers `{ state: 'mission' | 'none' | 'refused' }` (`mission:v4View`). This module
@@ -95,23 +95,6 @@ export function missionPillTone(detail: MissionV4Reply['detail']): V4PillTone {
   const n = missionNumbers(detail)
   if (n.readyToClose) return 'success'
   return n.forYou > 0 ? 'warning' : 'accent'
-}
-
-/**
- * The pill's classes per tone (design.md §6 "Mission dropdown" → The Topbar pill): the mockup's tinted
- * look — the tone's `-line` border, its `-soft` background and its text — and the `ring-2` of a pressed
- * pill (the pane is open).
- */
-export const V4_PILL_TONE_CLASS: Record<V4PillTone, string> = {
-  accent: 'border-accent-line bg-accent-soft text-accent',
-  warning: 'border-warning-line bg-warning-soft text-warning',
-  success: 'border-green-line bg-green-soft text-green'
-}
-
-export const V4_PILL_RING_CLASS: Record<V4PillTone, string> = {
-  accent: 'ring-2 ring-accent-line',
-  warning: 'ring-2 ring-warning-line',
-  success: 'ring-2 ring-green-line'
 }
 
 // ---- Missions v4 · S-18 — the glance: the bar, the next step and the tree ---------------------------

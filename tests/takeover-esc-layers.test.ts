@@ -11,6 +11,7 @@ import { usePrStackStore } from '../src/renderer/src/stores/pr-stack'
 import type { PrNode, PrStackSnapshot } from '../src/main/pr-stack-core'
 import { stubTakeoverShellTargets } from './helpers/takeover-shell-stub'
 import { mountCloseTakeover, pressEsc } from './helpers/close-takeover-harness'
+import { closeTakeoverBinding } from '../src/renderer/src/lib/takeover-esc'
 
 /**
  * T486 AC-20 — Esc consumed by a takeover's own state peels that layer only;
@@ -85,10 +86,24 @@ afterEach(() => {
 })
 
 describe('AC-20 — PR Stack filter', () => {
-  it('Esc on the canvas clears the filter first; the next Esc closes the PR Stack', async () => {
+  it('Esc on the canvas clears the filter; the next Esc leaves the PR Stack open (a tab, tabs shell S-8)', async () => {
     const ui = useUiStore()
+    // The PR stack opened through its door, as a tab: the door records what it asked of the tabs.
+    const calls: string[] = []
+    ui.registerViewTabs({
+      open: (kind, host) => void calls.push(`open ${kind} ${host}`),
+      close: (kind, host) => void calls.push(`close ${kind} ${host}`)
+    })
     ui.openPrStack('/repos/harnu', 'harnu')
-    const w = mount(PrStackCanvas, { global: { plugins: [i18n] }, attachTo: document.body })
+    expect(calls).toEqual(['open pr-stack /repos/harnu'])
+    // A tab, not a full-area view: the Esc binding that closes one is not armed.
+    expect(ui.activeView).toBeNull()
+    expect(closeTakeoverBinding(ui).enabled()).toBe(false)
+    const w = mount(PrStackCanvas, {
+      props: { folderPath: '/repos/harnu', repoLabel: 'harnu' },
+      global: { plugins: [i18n] },
+      attachTo: document.body
+    })
     await flushPromises()
     const store = usePrStackStore()
     store.setFilterQuery('is:draft')
@@ -99,10 +114,12 @@ describe('AC-20 — PR Stack filter', () => {
     canvas.focus()
     await pressEsc(canvas)
     expect(store.filterActive).toBe(false)
-    expect(ui.activeView?.id).toBe('prStack')
 
+    // The PR stack is a tab of its folder: Esc no longer closes it (AC-31), by any door.
     await pressEsc(canvas)
-    expect(ui.activeView).toBeNull()
+    await pressEsc(document.body)
+    expect(calls).toEqual(['open pr-stack /repos/harnu'])
+    expect(document.querySelector('.pr-stack-canvas')).not.toBeNull()
     w.unmount()
   })
 })

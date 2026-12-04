@@ -3,18 +3,14 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   Bookmark,
-  Expand,
   GitBranch,
   GitPullRequest,
   Library,
   Lightbulb,
-  Maximize2,
   MoreHorizontal,
-  Minimize2,
   RefreshCw,
   Target,
-  Trash2,
-  X
+  Trash2
 } from 'lucide-vue-next'
 import type { LibraryEntry } from '../../../preload'
 import { useFocusRegion } from '../composables/useTerminalFocus'
@@ -25,7 +21,6 @@ import {
   type LibraryRowView
 } from '../lib/walk-library'
 import { useHelpersStore, type AnyHelperPane } from '../stores/helpers'
-import { useKeybindingsStore } from '../stores/keybindings'
 import { useSettingsStore } from '../stores/settings'
 import { useUiStore } from '../stores/ui'
 import { useWalkStore } from '../stores/walk'
@@ -43,15 +38,11 @@ import WalkTextSize from './WalkTextSize.vue'
 interface Props {
   pane: AnyHelperPane
   worktreePath: string
-  /** Whether this pane's header doubles as the resize handle (false for pane 0). */
-  resizable?: boolean
 }
 const props = defineProps<Props>()
-const emit = defineEmits<{ headerMouseDown: [ev: MouseEvent] }>()
 
 const { t, locale } = useI18n()
 const helpers = useHelpersStore()
-const keybindings = useKeybindingsStore()
 const ui = useUiStore()
 const settings = useSettingsStore()
 const walk = useWalkStore()
@@ -101,11 +92,6 @@ const view = computed(() =>
 
 // ---- header -----------------------------------------------------------------------------------------
 
-function onHeaderMouseDown(ev: MouseEvent): void {
-  if (props.resizable) emit('headerMouseDown', ev)
-}
-const isMaximized = computed(() => helpers.maximizedPaneId(props.worktreePath) === props.pane.id)
-const isExpanded = computed(() => helpers.expandedPaneId(props.worktreePath) === props.pane.id)
 const rootEl = ref<HTMLDivElement | null>(null)
 function close(): void {
   helpers.removeHelper(props.worktreePath, props.pane.id)
@@ -211,62 +197,13 @@ function onKeydown(ev: KeyboardEvent): void {
   >
     <header
       class="flex h-6 shrink-0 items-center gap-1.5 border-b border-border bg-surface px-2 text-[11px] text-text-2 transition-colors group-focus-within/pane:text-text"
-      :class="
-        resizable ? 'cursor-row-resize border-t border-t-border-2 hover:border-t-accent-line' : ''
-      "
       data-dsqa-part="pane-header"
-      @mousedown="onHeaderMouseDown"
     >
       <Library :size="12" :stroke-width="1.6" class="shrink-0 text-text-3" />
       <span class="min-w-0 flex-1 truncate">
         <b class="font-medium text-text">{{ $t('walksLibrary.title') }}</b>
       </span>
       <WalkTextSize />
-      <button
-        class="flex shrink-0 items-center justify-center rounded transition hover:bg-surface-2 hover:text-text"
-        :class="isExpanded ? 'text-accent' : 'text-text-3'"
-        style="width: 18px; height: 18px"
-        :title="
-          keybindings.withChord(
-            isExpanded ? $t('helperPane.exitExpand') : $t('helperPane.expand'),
-            'pane.expandToWindow'
-          )
-        "
-        :aria-label="isExpanded ? $t('helperPane.exitExpand') : $t('helperPane.expand')"
-        :aria-pressed="isExpanded"
-        data-test="pane-expand"
-        @mousedown.stop
-        @click="helpers.toggleExpandPane(worktreePath, pane.id)"
-      >
-        <Expand :size="12" :stroke-width="1.5" />
-      </button>
-      <button
-        class="flex shrink-0 items-center justify-center rounded text-text-3 transition hover:bg-surface-2 hover:text-text"
-        style="width: 18px; height: 18px"
-        :title="
-          keybindings.withChord(
-            isMaximized ? $t('helperPane.restore') : $t('helperPane.maximize'),
-            'pane.toggleMaximize'
-          )
-        "
-        :aria-label="isMaximized ? $t('helperPane.restore') : $t('helperPane.maximize')"
-        @mousedown.stop
-        @click="helpers.toggleMaximizePane(worktreePath, pane.id)"
-      >
-        <Minimize2 v-if="isMaximized" :size="12" :stroke-width="1.5" />
-        <Maximize2 v-else :size="12" :stroke-width="1.5" />
-      </button>
-      <button
-        class="-mr-1 flex shrink-0 items-center justify-center rounded text-text-3 transition hover:bg-surface-2 hover:text-text"
-        style="width: 18px; height: 18px"
-        :title="keybindings.withChord($t('helperPane.close'), 'pane.close')"
-        :aria-label="$t('helperPane.close')"
-        data-test="walks-close"
-        @mousedown.stop
-        @click="close"
-      >
-        <X :size="12" :stroke-width="1.5" />
-      </button>
     </header>
 
     <div class="wk-body select-text" tabindex="-1" data-test="walks-body">

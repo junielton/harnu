@@ -1,12 +1,11 @@
 <script setup lang="ts">
 /**
- * Topbar Activity bell (T152) — the notification history (design.md §6
- * "Activity bell"). Global: lives in
- * `Topbar.vue`'s right cluster, OUTSIDE the `v-if="sessions.selectedSession"`
- * guard, so it's reachable with no session selected. Badge = the raw record
- * count (`notifications.list.length`) — there's no read/unread state
- * anymore, so the badge simply says "this many things are still in the
- * list."
+ * Activity bell (T152) — the notification history (design.md §6 "Activity
+ * bell"). Global: since tabs shell S-9 it is the right corner of the footer
+ * (`StatusFooter.vue`), reachable with no session selected, and its popover
+ * opens upward. The icon has no number: a dot says the list has rows, the
+ * tooltip says how many (`notifications.list.length`; there is no read/unread
+ * state, so it simply says "this many things are still in the list").
  *
  * Row anatomy reuses the approved BUG-36/BUG-42 contract (inner 2px
  * `kind-bar`, "Session says" eyebrow for `source: 'agent'`) from the
@@ -61,6 +60,12 @@ useNativeOverlay('activity-popover', popoverRef)
 // the App's Esc binding can see it. The bell is always rendered, so its anchor is
 // present for as long as this component is mounted.
 const popoverOpen = computed(() => ui.popovers.activity)
+/** The bell's tooltip: the count in words, since the icon carries no number. */
+const bellLabel = computed(() =>
+  notifications.list.length > 0
+    ? t('activityBell.bellAria', { count: notifications.list.length })
+    : t('activityBell.title')
+)
 ui.setPopoverAnchor('activity', true)
 onBeforeUnmount(() => ui.setPopoverAnchor('activity', false))
 
@@ -90,7 +95,7 @@ function kindBarClass(kind: NotificationKind): string {
 
 // Rows the operator expanded past the 2-line clamp — reset on close (below),
 // so a stale expansion never survives a close/reopen. The popover's own DOM
-// is `v-if`-gated, but this component itself (mounted once by `Topbar.vue`)
+// is `v-if`-gated, but this component itself (mounted once by `StatusFooter.vue`)
 // is not, so its state would otherwise persist across toggles.
 const expandedIds = ref<Set<string>>(new Set())
 watch(popoverOpen, (open) => {
@@ -204,53 +209,35 @@ function actionLabel(n: NotificationRecord): string {
 
 <template>
   <div ref="bellRef" class="relative">
+    <!-- The footer's corner icon (tabs shell S-9): no number, a 6px dot while the list has rows; the count is in the
+         tooltip. Same 24×20 box as every icon of the footer's right side. -->
     <button
       type="button"
-      class="relative flex items-center justify-center rounded text-text-3 transition hover:bg-surface hover:text-text"
-      style="width: 26px; height: 26px"
-      data-dsqa="topbar-bell"
-      :aria-label="
-        notifications.list.length > 0
-          ? $t('activityBell.bellAria', { count: notifications.list.length })
-          : $t('activityBell.title')
-      "
-      :title="
-        keybindings.withChord(
-          notifications.list.length > 0
-            ? $t('activityBell.bellAria', { count: notifications.list.length })
-            : $t('activityBell.title'),
-          'view.activity'
-        )
-      "
+      class="relative grid h-5 w-6 shrink-0 place-items-center rounded-sm transition-colors hover:bg-surface-2 hover:text-text"
+      :class="popoverOpen ? 'bg-surface-2 text-text' : 'text-text-3'"
+      data-dsqa="activity-bell"
+      data-footer-item="activity"
+      :aria-label="bellLabel"
+      :title="keybindings.withChord(bellLabel, 'view.activity')"
       :aria-expanded="popoverOpen"
       @click="ui.togglePopover('activity')"
     >
-      <Bell :size="14" :stroke-width="1.5" />
+      <Bell :size="13" :stroke-width="1.7" />
       <span
         v-if="notifications.list.length > 0"
-        class="absolute bg-accent text-accent-ink tabular-nums"
-        style="
-          top: -1px;
-          right: -1px;
-          min-width: 13px;
-          height: 13px;
-          padding: 0 3px;
-          border-radius: 999px;
-          font-size: 8.5px;
-          font-weight: 700;
-          line-height: 13px;
-          text-align: center;
-        "
-        >{{ notifications.list.length }}</span
-      >
+        data-bell-dot
+        class="absolute rounded-full bg-warning"
+        style="top: 2px; right: 5px; width: 6px; height: 6px"
+        aria-hidden="true"
+      />
     </button>
 
     <!-- Anchored popover (FolderPreview convention: bg-surface, border-2, radius, shadow-pop) -->
     <div
       v-if="popoverOpen"
       ref="popoverRef"
-      class="anim-fade-in-scale absolute right-0 top-full z-50 mt-1.5 flex flex-col overflow-hidden rounded border border-border-2 bg-surface shadow-pop"
-      style="width: 340px; max-height: 520px"
+      class="anim-fade-in-scale absolute bottom-full right-0 z-50 mb-1.5 flex flex-col overflow-hidden rounded border border-border-2 bg-surface shadow-pop"
+      style="width: 340px; max-height: min(520px, calc(100vh - 80px))"
       data-dsqa="activity-popover"
     >
       <div

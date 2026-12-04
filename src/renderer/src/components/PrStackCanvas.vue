@@ -7,7 +7,8 @@
  * Fifth main-pane takeover; same shell as UsageDashboard / SystemMonitor /
  * CleanupView. design.md §6 "PR Stack Canvas".
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { vKeepInside } from '../lib/keep-inside'
+import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   GitPullRequest,
@@ -23,7 +24,9 @@ import {
   ChevronDown
 } from 'lucide-vue-next'
 import { useUiStore } from '../stores/ui'
+import { STANDALONE_VIEW_HEADER, VIEW_HEADER } from '../lib/view-tab-layout'
 import { usePrStackStore } from '../stores/pr-stack'
+import { useViewMemoryStore } from '../stores/view-memory'
 import { useGithubBudgetStore } from '../stores/github-budget'
 import { formatClock } from '../lib/github-budget-view'
 import { useReaperStore } from '../stores/reaper'
@@ -37,6 +40,22 @@ import { GHOST_HEIGHT, GHOST_WIDTH, presetActive, type KpiPreset } from './pr-st
 import { CARD_WIDTH, type WorktreeNode } from '../../../main/pr-stack-core'
 
 const { t, locale } = useI18n()
+/**
+ * Tabs shell S-8: the PR stack is a tab of its folder and reads its repo from that tab. `concealed`: the tab is not
+ * on screen, so its clock and its `gh` poll stop; shown again, it starts them (and reads only when stale).
+ */
+const props = withDefaults(
+  defineProps<{
+    folderPath: string
+    repoLabel?: string
+    hostFolder?: string | null
+    concealed?: boolean
+  }>(),
+  { repoLabel: '', hostFolder: null, concealed: false }
+)
+/** Where the header controls go: the tab's own row, or the takeover's when the view is mounted alone (tests). */
+const header = inject(VIEW_HEADER, STANDALONE_VIEW_HEADER)
+
 const ui = useUiStore()
 const store = usePrStackStore()
 const githubBudget = useGithubBudgetStore()
@@ -52,8 +71,43 @@ const host = ref<HTMLElement | null>(null)
 const now = ref(Date.now())
 let clock: ReturnType<typeof setInterval> | null = null
 
-const repoPath = computed(() => ui.prStack.folderPath ?? '')
-const repoLabel = computed(() => ui.prStack.repoLabel ?? '')
+const repoPath = computed(() => props.folderPath ?? '')
+const repoLabel = computed(() => props.repoLabel || '')
+/** The folder whose layout holds this canvas's tab: a Review it asks for opens there, beside it. */
+const hostFolder = computed(() => props.hostFolder || repoPath.value)
+
+/**
+ * What this canvas showed (tabs shell S-8, AC-30): a trip to another folder unmounts it while its tab stays, and
+ * another folder's canvas uses the same store. Its zoom, pan, open card and tray are kept in the view memory as they
+ * change, and handed back to the store when it starts again. Closing the tab forgets them.
+ */
+const viewMemory = useViewMemoryStore()
+watch(
+  () =>
+    [
+      store.snapshot,
+      store.scale,
+      store.panX,
+      store.panY,
+      store.expandedId,
+      store.trayOpen
+    ] as const,
+  ([snap, scale, panX, panY, expandedId, trayOpen]) => {
+    // Only this canvas's own graph, and not while the view it is coming back to waits for it.
+    if (!snap || snap.repoPath !== repoPath.value || store.viewPending()) return
+    viewMemory.remember(hostFolder.value, 'pr-stack', {
+      repo: repoPath.value,
+      shape: snap.shape,
+      scale,
+      panX,
+      panY,
+      expandedId,
+      trayOpen
+    })
+  },
+  // In step with the store: a folder switch right after a zoom must not unmount the canvas before it is kept.
+  { flush: 'sync' }
+)
 
 /**
  * Worktrees come from the Reaper's snapshot, never from a second probe: its
@@ -311,8 +365,8 @@ function openWorktree(path: string): void {
   // Reveal it in the sidebar rather than force-selecting a session: the
   // operator asked to SEE the worktree, not to have their current session
   // swapped out from under them.
+  // Tabs shell S-8: the canvas stays a tab of its folder.
   sessions.revealFolder(path)
-  ui.closePrStack()
 }
 
 /**
@@ -320,8 +374,9 @@ function openWorktree(path: string): void {
  *
  * `openReview`, not `toggleReview`: this is a card asking for a specific
  * branch, the way `openWorktree` above is — the toggle semantics belong to a
- * persistent affordance that has to close what it opened (the Topbar button).
- * `openReview` closes this canvas itself via the takeover mutex.
+ * persistent affordance that has to close what it opened.
+ * Tabs shell S-8: the Review opens as a tab of this canvas's own folder (`from`), beside it, showing the PR's
+ * worktree; the canvas stays.
  *
  * No `cardSlug`: the canvas is a read model of GitHub PRs and knows nothing
  * about the board. The pane resolves its own bound card from the folder.
@@ -333,7 +388,7 @@ function openWorktree(path: string): void {
  */
 function openReview(target: { folder: string; prNumber: number | null }): void {
   if (!target?.folder) return
-  ui.openReview(target.folder, null, target.prNumber)
+  ui.openReview(target.folder, null, target.prNumber, { from: hostFolder.value })
 }
 
 function copyRetarget(command: string): void {
@@ -378,24 +433,43 @@ function measure(): void {
 
 let ro: ResizeObserver | null = null
 
+/** The clock and the poll run only while the canvas is on screen (tabs shell S-8). */
+function resume(): void {
+  if (props.concealed) return
+  if (clock === null) {
+    now.value = Date.now()
+    clock = setInterval(() => (now.value = Date.now()), 30_000)
+  }
+  if (repoPath.value) {
+    store.start(repoPath.value, worktrees.value, viewMemory.recall(hostFolder.value, 'pr-stack'))
+  }
+}
+
+function pause(): void {
+  if (clock !== null) clearInterval(clock)
+  clock = null
+  store.stop()
+}
+
 onMounted(() => {
-  clock = setInterval(() => (now.value = Date.now()), 30_000)
   measure()
   if (host.value) {
     ro = new ResizeObserver(measure)
     ro.observe(host.value)
   }
-  if (repoPath.value) store.start(repoPath.value, worktrees.value)
+  resume()
 })
 
-watch(repoPath, (path) => {
-  if (path) store.start(path, worktrees.value)
-})
+watch(repoPath, () => resume())
+
+watch(
+  () => props.concealed,
+  (hidden) => (hidden ? pause() : resume())
+)
 
 onBeforeUnmount(() => {
-  if (clock !== null) clearInterval(clock)
   ro?.disconnect()
-  store.stop()
+  pause()
 })
 </script>
 
@@ -509,6 +583,7 @@ onBeforeUnmount(() => {
           <!-- Why the age is amber, shown on hover/focus like a tooltip. -->
           <div
             v-if="staleFailure && failureKeys"
+            v-keep-inside
             role="tooltip"
             class="pointer-events-none absolute left-0 top-[calc(100%+6px)] z-10 hidden w-[250px] rounded border border-border bg-surface px-2.5 py-2 text-[11px] leading-[1.45] text-text-2 shadow-pop group-focus-within:block group-hover:block"
           >
@@ -657,17 +732,17 @@ onBeforeUnmount(() => {
        real body content (not first) so this stays a component whose first root
        node is a real element — Vue Test Utils resolves `wrapper.element` off the
        first root, and a Teleport placeholder there breaks every `find`/`get`. -->
-  <Teleport to="#takeover-shell-icon" defer>
+  <Teleport :to="header.icon" defer>
     <GitPullRequest :size="16" class="text-accent" />
   </Teleport>
-  <Teleport to="#takeover-shell-actions" defer>
+  <Teleport :to="header.actions" defer>
     <div
       data-dsqa="pr-stack-kpis"
       role="group"
       :aria-label="kpiLine"
-      class="inline-flex items-center gap-0.5 text-[11px] text-text-3"
+      class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-0.5 gap-y-1 whitespace-nowrap text-[11px] text-text-3"
     >
-      <span class="mr-2 font-mono text-text-4">{{ repoLabel }}</span>
+      <span class="mr-2 min-w-0 truncate font-mono text-text-4">{{ repoLabel }}</span>
       <template v-for="(item, i) in kpiItems" :key="item.id">
         <span v-if="i > 0" class="text-text-4">·</span>
         <button

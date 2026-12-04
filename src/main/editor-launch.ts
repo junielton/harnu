@@ -1,5 +1,5 @@
 /**
- * Pure editor-launch logic for the Topbar "Open in {editor}" button (T581).
+ * Pure editor-launch logic for the folder menu's "Open in {editor}" (T581).
  *
  * No Electron, no fs, no child_process: everything here is data in, data out so
  * it is unit-testable (`tests/editor-launch.test.ts`) and importable from the

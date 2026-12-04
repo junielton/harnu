@@ -278,9 +278,16 @@ export const useRoadmapStore = defineStore('roadmap', () => {
     window.api.onRoadmapCardRemoved(({ repoKey: k, slug }) => removeCard(k, slug))
   }
 
+  /**
+   * Which open is the latest (tabs shell S-8): a folder switch mounts another folder's board on this one store, so a
+   * scan of the folder left behind can come back after the new one's. Only the latest open writes.
+   */
+  let openSeq = 0
+
   /** Open (or re-open) the board for a folder: load the scan + arm live updates. */
   async function open(path: string): Promise<void> {
     ensureSubscribed()
+    const seq = ++openSeq
     folderPath.value = path
     loading.value = true
     error.value = null
@@ -290,14 +297,16 @@ export const useRoadmapStore = defineStore('roadmap', () => {
     wip.value = null
     try {
       const res = await window.api.roadmapLoad(path)
+      if (seq !== openSeq) return
       repoKey.value = res.repoKey
       cards.value = res.cards
       void refreshWip()
     } catch (e) {
+      if (seq !== openSeq) return
       error.value = e instanceof Error ? e.message : String(e)
       cards.value = []
     } finally {
-      loading.value = false
+      if (seq === openSeq) loading.value = false
     }
   }
 

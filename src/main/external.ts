@@ -30,7 +30,7 @@ export type OpenInEditorResult =
     }
 
 /**
- * Open-in-external-app channels (Topbar "Open folder" / "Open in {editor}").
+ * Open-in-external-app channels (the folder menu's "Open folder" / "Open in {editor}").
  *
  * - `external:openPath` reveals/opens a path with the OS-default handler via
  *   `shell.openPath`. For a directory this opens the system file manager.
@@ -82,9 +82,9 @@ export function registerExternal(): void {
     return ''
   })
 
-  // Topbar "Pull requests on GitHub": the folder's `origin` mapped to its
+  // The folder menu's "Pull requests on GitHub": the folder's `origin` mapped to its
   // github.com `/pulls` page, or `null` (no git, no origin, not GitHub) — the
-  // renderer hides the button on `null`. Never rejects. Opening goes through
+  // renderer disables the row on `null`. Never rejects. Opening goes through
   // the existing `shell:openExternal` allowlist.
   ipcMain.handle('external:githubPullsUrl', async (_e, p: string): Promise<string | null> => {
     if (typeof p !== 'string' || p.length === 0 || !isAbsolute(p)) return null

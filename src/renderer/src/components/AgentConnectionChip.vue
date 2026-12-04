@@ -116,9 +116,22 @@ const tipEl = ref<HTMLElement | null>(null)
 const iconEl = ref<HTMLElement | null>(null)
 /** Inline placement of the open tip: never wider than its pane, never starting left of it. */
 const tipStyle = ref<Record<string, string>>({})
+/**
+ * Tabs shell S-6: on a terminal tab the chip sits in the tab strip, which clips what overflows it; there the tip is
+ * placed `fixed` under the icon so the strip never cuts it off. In a pane header it keeps its absolute place.
+ */
+const inHeader = ref(true)
+onMounted(() => {
+  inHeader.value = !!iconEl.value?.closest('header')
+})
 watch(tipOpen, async (open) => {
   if (!open) {
     tipStyle.value = {}
+    return
+  }
+  if (!inHeader.value) {
+    const r = iconEl.value?.getBoundingClientRect()
+    if (r) tipStyle.value = { top: `${r.bottom + 5}px`, right: `${window.innerWidth - r.right}px` }
     return
   }
   await nextTick()
@@ -172,7 +185,8 @@ function onDisconnect(): void {
         v-if="tipOpen"
         ref="tipEl"
         role="tooltip"
-        class="absolute top-full right-0 z-30 mt-[5px] border border-border-2 bg-surface text-[11px] w-max text-text-2"
+        class="z-30 border border-border-2 bg-surface text-[11px] w-max text-text-2"
+        :class="inHeader ? 'absolute top-full right-0 mt-[5px]' : 'fixed'"
         :style="tipStyle"
         style="
           padding: 6px 9px;

@@ -82,7 +82,11 @@ async function mountPane(): Promise<ReturnType<typeof mount>> {
   // box renders no rows to assert against.
   review.expanded = { 'src/main/reaper/scan-core.ts': true, '.github/workflows/ci.yml': true }
   ui.openReview('/repos/harnu', null)
-  const wrapper = mount(ReviewPane, { global: { plugins: [i18n] }, attachTo: document.body })
+  const wrapper = mount(ReviewPane, {
+    props: { folderPath: '/repos/harnu', cardSlug: null },
+    global: { plugins: [i18n] },
+    attachTo: document.body
+  })
   await flushPromises()
   return wrapper
 }

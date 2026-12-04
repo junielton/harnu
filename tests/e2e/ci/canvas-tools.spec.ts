@@ -1,5 +1,6 @@
 import { test, expect, type ElectronApplication, type Locator, type Page } from '@playwright/test'
 import { launchApp } from './fixtures/launch-app'
+import { connectMcp, type McpClient } from './fixtures/mcp-client'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
@@ -103,94 +104,6 @@ const centre = (b: Box): { x: number; y: number } => ({
   x: b.x + b.width / 2,
   y: b.y + b.height / 2
 })
-
-// ── MCP over loopback HTTP ────────────────────────────────────────────────────
-
-interface McpClient {
-  call(name: string, args: Record<string, unknown>): Promise<Record<string, unknown>>
-  /** A call the server is expected to REFUSE: returns the refusal text (`CODE: message`). */
-  callRefused(name: string, args: Record<string, unknown>): Promise<string>
-}
-
-/** A streamable-HTTP response is either plain JSON or an SSE stream of `data:` lines. */
-function parseRpc(text: string): { result?: unknown; error?: unknown } {
-  const trimmed = text.trim()
-  if (trimmed.startsWith('{')) return JSON.parse(trimmed)
-  const data = trimmed
-    .split('\n')
-    .filter((l) => l.startsWith('data:'))
-    .map((l) => l.slice(5).trim())
-    .filter(Boolean)
-  return JSON.parse(data[data.length - 1] ?? '{}')
-}
-
-async function connectMcp(port: number, token: string): Promise<McpClient> {
-  const url = `http://127.0.0.1:${port}/mcp`
-  const base = {
-    'content-type': 'application/json',
-    accept: 'application/json, text/event-stream',
-    authorization: `Bearer ${token}`
-  }
-  const init = await fetch(url, {
-    method: 'POST',
-    headers: base,
-    body: JSON.stringify({
-      jsonrpc: '2.0',
-      id: 1,
-      method: 'initialize',
-      params: {
-        protocolVersion: '2024-11-05',
-        capabilities: {},
-        clientInfo: { name: 'e2e-canvas-tools', version: '0' }
-      }
-    })
-  })
-  expect(init.ok, `MCP initialize answered ${init.status}`).toBe(true)
-  await init.text()
-  const sid = init.headers.get('mcp-session-id')
-  const headers: Record<string, string> = sid ? { ...base, 'mcp-session-id': sid } : base
-  await fetch(url, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })
-  }).then((r) => r.text())
-
-  let id = 1
-  const send = async (
-    name: string,
-    args: Record<string, unknown>
-  ): Promise<{ isError: boolean; text: string }> => {
-    id += 1
-    const res = await fetch(url, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        id,
-        method: 'tools/call',
-        params: { name, arguments: args }
-      })
-    })
-    const rpc = parseRpc(await res.text()) as {
-      result?: { isError?: boolean; content?: { type: string; text: string }[] }
-      error?: unknown
-    }
-    expect(rpc.error, `${name} RPC error`).toBeUndefined()
-    return { isError: !!rpc.result?.isError, text: rpc.result?.content?.[0]?.text ?? '' }
-  }
-  return {
-    async call(name, args) {
-      const { isError, text } = await send(name, args)
-      expect(isError, `${name} refused: ${text}`).toBe(false)
-      return JSON.parse(text) as Record<string, unknown>
-    },
-    async callRefused(name, args) {
-      const { isError, text } = await send(name, args)
-      expect(isError, `${name} was expected to be refused, answered: ${text}`).toBe(true)
-      return text
-    }
-  }
-}
 
 // ── The spec ──────────────────────────────────────────────────────────────────
 
@@ -578,7 +491,8 @@ test.describe('canvas tools in the built app (T536 U1 + U2 + U3 + U4, spec §9.3
         // left a diamond selected and the panel may be re-laying the pane out, so aim at A
         // only once its box has stopped moving.
         await expectStableGeometry(idOf.A)
-        await page.mouse.click(...xy(centre(await nodeBox(idOf.A))))
+        // Aim at a part of A that is A: a node an earlier step placed, or the panel, can cover its centre.
+        await page.mouse.click(...xy(await ownPoint(idOf.A)))
         await handlesFor(idOf.A, 'A selected, before any pick')
         const handleCount = await transformHandles.count()
         // The body's own size, not the stroke attribute: a repaint that dropped the shape's
@@ -655,9 +569,15 @@ test.describe('canvas tools in the built app (T536 U1 + U2 + U3 + U4, spec §9.3
 
         // Close the pane and reopen the board (as `open_file` does for an agent): the
         // reopened pane loads the file and draws A's outline in the new tone.
-        await page.getByRole('button', { name: 'Close helper', exact: true }).click()
+        // Tabs shell S-6: a pane closes from its tab's X.
+        const canvasTab = page.locator('[data-tab][data-tab-kind="canvas"]')
+        await canvasTab.hover()
+        await canvasTab.locator('[data-tab-close]').click()
         await expect(pane).toHaveCount(0)
         await mcp.call('open_file', { folder, path: boardPath })
+        // Tabs shell S-7: closing the last tab brought the Folder View back, and an agent's tab
+        // never covers it. The tab waits behind it; clicking the folder shows it, as for the operator.
+        await page.getByText(basename(folder), { exact: true }).first().click()
         await expect(pane).toBeVisible({ timeout: STARTUP_TIMEOUT })
         await expect(nodes).not.toHaveCount(0, { timeout: STARTUP_TIMEOUT })
         await expectStableGeometry(idOf.A)
@@ -694,7 +614,7 @@ test.describe('canvas tools in the built app (T536 U1 + U2 + U3 + U4, spec §9.3
         // A mixed selection offers only the groups every selected node takes.
         const text = doc.nodes.find((n) => n.shape === 'text')
         expect(text, 'the text node from step 4').toBeDefined()
-        await page.mouse.click(...xy(centre(await nodeBox(idOf.A))))
+        await page.mouse.click(...xy(await ownPoint(idOf.A)))
         await expect(selected).toHaveCount(1)
         const textAt = centre(await nodeBox((text as SavedNode).id))
         await page.keyboard.down('Shift')
@@ -1125,7 +1045,7 @@ test.describe('canvas tools in the built app (T536 U1 + U2 + U3 + U4, spec §9.3
         // A mixed selection (the arrow and box A) offers only what both take: tone and
         // stroke, plus Layers.
         await clickEdge(edgeId)
-        const a = centre(await nodeBox(idOf.A))
+        const a = await ownPoint(idOf.A)
         await page.keyboard.down('Shift')
         await page.mouse.click(a.x, a.y)
         await page.keyboard.up('Shift')
@@ -1183,11 +1103,12 @@ async function openSeededBoard(): Promise<void> {
     })
     .toEqual([WIDTH, HEIGHT])
   // The gestures below are fractions of the pane, written for the pane this window left beside
-  // the 300px Fleet rail and its 6px divider. The rail is gone, so the window gives those
-  // pixels back and the canvas pane keeps the size the spec was written for.
+  // the 300px Fleet rail and its 6px divider, under the 42px Topbar. The rail and the Topbar are
+  // gone (tabs shell S-10), so the window gives those pixels back and the canvas pane keeps the
+  // size the spec was written for.
   await app.evaluate(
     ({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setContentSize(w, h),
-    [WIDTH - 306, HEIGHT]
+    [WIDTH - 306, HEIGHT - 42]
   )
   await expect
     .poll(() => page.evaluate(() => window.innerWidth), { timeout: STARTUP_TIMEOUT })
@@ -1402,6 +1323,29 @@ async function saveAndRead(): Promise<SavedDoc> {
   await page.keyboard.press('Control+s')
   await expect(pane.getByTestId('diagram-dirty-dot')).toHaveCount(0)
   return JSON.parse(readFileSync(boardPath, 'utf8')) as SavedDoc
+}
+
+/**
+ * A point of node `id` that is the node itself on screen: no other cell, panel or toolbar over it. Scanned on a lattice
+ * of its box, so a node an earlier step placed (or the properties panel) over the centre is aimed around, not hit.
+ */
+async function ownPoint(id: string): Promise<{ x: number; y: number }> {
+  const box = await nodeBox(id)
+  const point = await page.evaluate(
+    ({ id, box }) => {
+      for (const fy of [0.5, 0.3, 0.7, 0.15, 0.85])
+        for (const fx of [0.5, 0.7, 0.85, 0.3, 0.15]) {
+          const x = box.x + box.width * fx
+          const y = box.y + box.height * fy
+          const cell = document.elementFromPoint(x, y)?.closest('g.x6-cell')
+          if (cell?.getAttribute('data-cell-id') === id) return { x, y }
+        }
+      return null
+    },
+    { id, box }
+  )
+  expect(point, `a point of node ${id} that nothing covers`).not.toBeNull()
+  return point as { x: number; y: number }
 }
 
 /** A point as spread-able `[x, y]` arguments for `page.mouse`. */

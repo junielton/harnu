@@ -72,24 +72,62 @@ export interface Placement {
   x: number
   y: number
   side: 'bottom' | 'top'
+  /**
+   * Set only when the tooltip fits whole on neither side of the anchor without meeting a box to avoid: the height of
+   * the larger room, where it is placed. The layer widens it, then ends it in an ellipsis inside that room.
+   */
+  room?: number
 }
 
 /**
- * Place a `tip`-sized tooltip for `anchor`: centered below it, flipped above when it would leave the
- * window at the bottom, and clamped to {@link EDGE_PX} from either side.
+ * Place a `tip`-sized tooltip for `anchor`: centered below it, flipped above when it would leave the window at the
+ * bottom, and clamped to {@link EDGE_PX} from either side.
+ *
+ * `avoid` holds the boxes the tooltip must not open over: the page that holds the keyboard, whose native view draws
+ * over the tooltip there (tabs shell S-11 delta 4). When the usual place meets one, the tooltip takes the other side;
+ * when neither side has room for it whole, it takes the larger room and says how tall it is. With nothing to avoid
+ * in the way, the place is the usual one.
  */
 export function placeTooltip(
   anchor: Rect,
   tip: { width: number; height: number },
-  viewport: { width: number; height: number }
+  viewport: { width: number; height: number },
+  avoid: Rect[] = []
 ): Placement {
   const below = anchor.top + anchor.height + GAP_PX
   const above = anchor.top - GAP_PX - tip.height
   const fitsBelow = below + tip.height <= viewport.height - EDGE_PX
-  const side: Placement['side'] = fitsBelow || above < EDGE_PX ? 'bottom' : 'top'
+  const fitsAbove = above >= EDGE_PX
+  const usual: Placement['side'] = fitsBelow || !fitsAbove ? 'bottom' : 'top'
   const rawX = anchor.left + anchor.width / 2 - tip.width / 2
   const maxX = Math.max(EDGE_PX, viewport.width - EDGE_PX - tip.width)
-  const x = Math.min(Math.max(rawX, EDGE_PX), maxX)
-  const y = side === 'bottom' ? Math.min(below, viewport.height - EDGE_PX - tip.height) : above
-  return { x: Math.round(x), y: Math.round(Math.max(y, EDGE_PX)), side }
+  const x = Math.round(Math.min(Math.max(rawX, EDGE_PX), maxX))
+  const at = (side: Placement['side']): Placement => {
+    const y = side === 'bottom' ? Math.min(below, viewport.height - EDGE_PX - tip.height) : above
+    return { x, y: Math.round(Math.max(y, EDGE_PX)), side }
+  }
+  const inColumn = avoid.filter((r) => x < r.left + r.width && r.left < x + tip.width)
+  const meets = (y: number, height: number): boolean =>
+    inColumn.some((r) => y < r.top + r.height && r.top < y + height)
+  const first = at(usual)
+  if (!meets(first.y, tip.height)) return first
+  const otherSide: Placement['side'] = usual === 'bottom' ? 'top' : 'bottom'
+  const second = at(otherSide)
+  const secondFits = otherSide === 'bottom' ? fitsBelow : fitsAbove
+  if (secondFits && !meets(second.y, tip.height)) return second
+  // Whole on neither side: the larger room between the anchor and the nearest box (or the window's edge).
+  const floor = Math.min(
+    viewport.height - EDGE_PX,
+    ...inColumn.filter((r) => r.top + r.height > below).map((r) => Math.max(r.top, below))
+  )
+  const top = anchor.top - GAP_PX
+  const ceiling = Math.max(
+    EDGE_PX,
+    ...inColumn.filter((r) => r.top < top).map((r) => Math.min(r.top + r.height, top))
+  )
+  const roomBelow = Math.max(0, floor - below)
+  const roomAbove = Math.max(0, top - ceiling)
+  if (roomBelow >= roomAbove)
+    return { x, y: Math.round(below), side: 'bottom', room: Math.floor(roomBelow) }
+  return { x, y: Math.round(ceiling), side: 'top', room: Math.floor(roomAbove) }
 }

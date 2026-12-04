@@ -12,7 +12,7 @@ import WalksPane from '../components/WalksPane.vue'
 /**
  * T121 — the Vue component that renders each pane type. Kept apart from the
  * data-only `pane-registry.ts` (see its header comment) because it imports
- * Vue SFCs; only `HelperStack.vue` (a leaf — nothing imports it) needs this
+ * Vue SFCs; only `TabPaneLayer.vue` (a leaf — nothing imports it) needs this
  * map, so importing it doesn't risk a store↔component cycle.
  *
  * Non-PTY viewers (markdown/memory/explorer/canvas) get a dedicated component;

@@ -3,10 +3,10 @@
  * Mission dropdown — the shell (Missions v4; design.md §6 "Mission dropdown" → "Anchoring, size, scroll"
  * and "Keyboard and focus"; mockup `docs/design/mission-dropdown/`).
  *
- * A teleported, non-modal `role="dialog"` layer that hangs under the Topbar pill: `position: fixed` on
- * `--z-dialog`, 6px under the Topbar's bottom edge, its left edge on the pill's (flipped to the right edge
- * near the window's), 8px clear of every window edge (`lib/mission-dropdown-position.ts`); both sizes follow
- * the window. It is a column: the **body** (a size container) and the **footer** pinned under it. With a tree
+ * A teleported, non-modal `role="dialog"` layer, mounted once by `App.vue`, that hangs under the focused
+ * session's tab (tabs shell S-10): its mission pill when it has one, else the tab itself. `position: fixed` on
+ * `--z-dialog`, 6px under the anchor's bottom edge, its left edge on the anchor's (flipped to the right edge
+ * near the window's), 8px clear of every window edge (`lib/mission-dropdown-position.ts`); both sizes follow the window. It is a column: the **body** (a size container) and the **footer** pinned under it. With a tree
  * on screen the head and the next card are pinned too and only the **tree** scrolls; every other state scrolls
  * the whole body. Under 420px of window height nothing is pinned: the footer and the head scroll with the body.
  *
@@ -19,8 +19,8 @@
  * S-2 draws the top of the body: the head (the title, one progress row and, when the session leads several
  * missions, the one-line switch) and the one card that holds what the operator owes next. S-3 draws the tree
  * under them: milestone, step, criteria, with the state glyphs' labels and Ask. It reads the same view the pane
- * does (the sample while one shows, else the session's own reply), and the Topbar pill, which is always mounted,
- * is what keeps the store polling. S-4 drew the open step. S-5 draws what is not a mission (the loading line, a
+ * does (the sample while one shows, else the session's own reply); `lib/mission-anchor.ts` keeps the store
+ * polling. S-4 drew the open step. S-5 draws what is not a mission (the loading line, a
  * refused read and the empty state with its picker and its "See a sample mission" link: `MissionDropdownEmpty`),
  * the strip over a shown sample, the footer ("Close mission…", pinned) and the close dialog the dropdown opens: a
  * dialog makes the dropdown `inert` and dimmed, takes initial focus on Cancel and gives focus back to its opener
@@ -29,12 +29,13 @@
  * mission" for a mission that is ready to close) and the seam they call, `lib/walk-entry.ts`: a control is drawn
  * only when `walkEntryAvailable(source)` says yes, a click calls `startWalk(source)` and then this component
  * closes the dropdown; opening the walk's pane is the provider's job. The shipped provider says no.
- * The Topbar pill opens it (S-7), and the Mission pane it replaced is gone (S-8).
+ * The pill and `view.missionProgress` open it (S-7, tabs shell S-10), and the Mission pane it replaced is gone (S-8).
  */
 import { computed, customRef, nextTick, onBeforeUnmount, ref, useSlots, watch, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Flag, ListChecks } from 'lucide-vue-next'
 import { useFocusTrap } from '../composables/useFocusTrap'
+import { useKeyboardReturn } from '../composables/useKeyboardReturn'
 import {
   DROPDOWN_SHORT_WINDOW,
   placeMissionDropdown,
@@ -55,6 +56,7 @@ import {
 } from '../lib/mission-pane-view'
 import { SAMPLE_STATES, type SampleState } from '../lib/mission-sample'
 import { startWalk, walkEntryAvailable, type WalkSource } from '../lib/walk-entry'
+import { useBrowserStore } from '../stores/browser'
 import { useMissionsStore } from '../stores/missions'
 import { useSessionsStore } from '../stores/sessions'
 import { useUiStore } from '../stores/ui'
@@ -66,8 +68,9 @@ import MissionDropdownTree from './MissionDropdownTree.vue'
 
 const props = defineProps<{
   /**
-   * The pill's rectangle, when the caller knows it. Without it the dropdown reads the Topbar pill from
-   * the page (`PILL_SELECTOR`), and with no pill at all it sits on the left margin.
+   * The anchor's rectangle, when the caller knows it. Without it the dropdown reads the focused session's
+   * mission pill from the page, else that session's tab (`anchorEl`), and with neither it sits on the left
+   * margin.
    */
   anchorRect?: DropdownAnchor | null
 }>()
@@ -226,8 +229,20 @@ watch(
   }
 )
 
-/** The Topbar pill (`MissionPill.vue` draws `data-dsqa="topbar-pill--<tone>"`). */
-const PILL_SELECTOR = '[data-dsqa^="topbar-pill--"]'
+/**
+ * What the dropdown hangs from (tabs shell S-10): the mission pill in the focused session's tab (`MissionPill.vue`
+ * draws `data-mission-pill`), else that session's tab, so it opens from a session in no mission and while a file
+ * has the focus.
+ */
+function anchorEl(): HTMLElement | null {
+  const id = sessions.selectedId
+  if (!id) return null
+  const quoted = id.replace(/["\\]/g, '\\$&')
+  const tab = document.querySelector<HTMLElement>(`[data-tab][data-session-id="${quoted}"]`)
+  // A tab nobody sees (its group under a maximized one, the layout under a full-area view) is no anchor.
+  if (!tab || tab.closest('[inert]')) return null
+  return tab.querySelector<HTMLElement>('[data-mission-pill]') ?? tab
+}
 
 const open = computed(() => ui.popovers.missionProgress)
 const root = ref<HTMLElement | null>(null)
@@ -265,23 +280,51 @@ watch(
 
 /** The window's size, kept current while the layer is up. */
 const viewport = ref({ width: window.innerWidth, height: window.innerHeight })
-/** The pill's rectangle, read when the layer opens and when the window resizes. */
+/** The anchor's rectangle, read when the layer opens and when the window resizes. */
 const pillRect = ref<DropdownAnchor | null>(null)
 
+/** The pill to give the keyboard back to on Esc, when there is one. */
 function pill(): HTMLElement | null {
-  return document.querySelector<HTMLElement>(PILL_SELECTOR)
+  const el = anchorEl()
+  return el?.matches('[data-mission-pill]') ? el : null
 }
+
+/** Watches the anchor's strip: it changes size when the sidebar or a divider moves the tab. */
+let anchorObserver: ResizeObserver | null = null
+let observed: Element | null = null
 
 function measure(): void {
   viewport.value = { width: window.innerWidth, height: window.innerHeight }
-  const el = pill()
+  const el = anchorEl()
   if (el) {
     const r = el.getBoundingClientRect()
-    pillRect.value = { left: r.left, right: r.right }
+    pillRect.value = { left: r.left, right: r.right, bottom: r.bottom }
   } else {
     pillRect.value = null
   }
+  observeAnchor(el)
 }
+
+function observeAnchor(el: HTMLElement | null): void {
+  const target = el ? (el.closest('[data-dsqa-part="tab-strip"]') ?? el) : null
+  if (target === observed) return
+  anchorObserver?.disconnect()
+  observed = target
+  if (!target || !open.value || typeof ResizeObserver === 'undefined') return
+  anchorObserver ??= new ResizeObserver(() => {
+    if (open.value) measure()
+  })
+  anchorObserver.observe(target)
+}
+
+// The tab it hangs from is drawn after the session is picked: follow it when another one is, while it is open.
+watch(
+  () => sessions.selectedId,
+  () => {
+    if (open.value) measure()
+  },
+  { flush: 'post' }
+)
 
 const placement = computed(() =>
   placeMissionDropdown({
@@ -322,15 +365,40 @@ useFocusTrap({
   suspended: closeOpen
 })
 
-/** Set by Esc: when the layer has gone, focus goes back to the pill. */
+/**
+ * Set by Esc when nothing had the keyboard before the dropdown opened: when the layer has gone, focus goes to the
+ * pill. Otherwise the trap gives it back where it was (a terminal, a file, a page, the pill): the pill sits in a tab
+ * strip now, and focusing it from elsewhere would make its group the active one.
+ */
 let returnFocusToPill = false
+/** What had the keyboard when the dropdown opened. */
+let opener: Element | null = null
+/**
+ * A browser page that had the keyboard when the dropdown opened gets it back on Esc (S-11 delta 1, item 6): the page
+ * its key was forwarded from, or the one a click on the pill took it from. Read as it opens (`sync`): the page a key
+ * came from is known only while that key is being handled.
+ */
+const keyboard = useKeyboardReturn()
+const browser = useBrowserStore()
+watch(
+  open,
+  (isOpen) => {
+    if (!isOpen) return
+    const from = browser.forwardingFrom()
+    keyboard.take(true, from ? { paneId: from } : null)
+  },
+  { flush: 'sync' }
+)
 
 watch(
   open,
   async (isOpen) => {
     if (isOpen) {
+      opener = document.activeElement
       measure()
       await nextTick()
+      // Again once the page has drawn: a door that picks a session and opens this in one tick draws its tab now.
+      measure()
       document.addEventListener('click', onClickOutside, true)
       window.addEventListener('keydown', onKeydown)
       window.addEventListener('resize', measure)
@@ -340,7 +408,17 @@ watch(
   },
   { immediate: true }
 )
-// After the trap has given focus back to whatever held it, Esc puts it on the pill.
+/** Set when a click on the pill is about to close the dropdown: a page that had the keyboard gets it back. */
+let closedByPill = false
+watch(open, (isOpen) => {
+  if (isOpen || !closedByPill) {
+    closedByPill = false
+    return
+  }
+  closedByPill = false
+  keyboard.giveBack({ restore: false, inside: false, toPage: true })
+})
+// After the trap has given focus back, Esc puts it on the pill when nothing held it before.
 watch(
   open,
   (isOpen) => {
@@ -352,6 +430,8 @@ watch(
 )
 
 function detach(): void {
+  anchorObserver?.disconnect()
+  observed = null
   document.removeEventListener('click', onClickOutside, true)
   window.removeEventListener('keydown', onKeydown)
   window.removeEventListener('resize', measure)
@@ -366,8 +446,11 @@ function dialogOnTop(): boolean {
 function onKeydown(e: KeyboardEvent): void {
   if (e.key !== 'Escape' || e.defaultPrevented || !open.value) return
   if (dialogOnTop()) return
-  returnFocusToPill = true
+  // A page that had the keyboard gets it back; the pill would only take it from the page and move its group.
+  const toPage = !!keyboard.page()
+  returnFocusToPill = !toPage && (!opener || opener === document.body || !opener.isConnected)
   close()
+  keyboard.giveBack({ restore: false, inside: false, toPage: true })
 }
 
 function onClickOutside(e: MouseEvent): void {
@@ -375,12 +458,22 @@ function onClickOutside(e: MouseEvent): void {
   const target = e.target
   if (!(target instanceof Node)) return
   if (root.value?.contains(target)) return
-  // The pill toggles the flag itself; closing here too would reopen it on the same click.
-  if (pill()?.contains(target)) return
-  // A click that lands on a dialog (the close confirm opened from here) does not close it.
+  // A mission pill toggles the flag itself; closing here too would reopen it on the same click. It is the
+  // dropdown's own button: the keyboard goes back as on Esc (S-11 delta 2).
   const el = target instanceof Element ? target : target.parentElement
+  if (el?.closest('[data-mission-pill]')) {
+    closedByPill = true
+    return
+  }
+  // A click that lands on a dialog (the close confirm opened from here) does not close it.
   if (el?.closest('[role="dialog"]')) return
+  // A click on nothing that takes the focus (the mouse-down dropped it to the body, or left it in here) sends the
+  // keyboard nowhere: it goes back to what had it, a page included, as on Esc (S-11 delta 3, item 2). A click on
+  // something that took the focus leaves it there.
+  const active = document.activeElement
+  const nowhere = !active || active === document.body || !!root.value?.contains(active)
   close()
+  if (nowhere) keyboard.giveBack({ restore: false, inside: false, toPage: true })
 }
 </script>
 
@@ -400,7 +493,11 @@ function onClickOutside(e: MouseEvent): void {
       data-dsqa="mission-dropdown"
       class="anim-fade-in-scale fixed z-(--z-dialog) flex max-h-[calc(100vh-62px)] w-[min(clamp(420px,45vw,760px),calc(100vw-16px))] origin-top-left flex-col rounded-lg border border-border-2 bg-surface text-text shadow-pop outline-none [-webkit-app-region:no-drag]"
       :class="closeOpen ? 'saturate-[0.7]' : ''"
-      :style="{ top: `${placement.top}px`, left: `${placement.left}px` }"
+      :style="{
+        top: `${placement.top}px`,
+        left: `${placement.left}px`,
+        maxHeight: `${placement.maxHeight}px`
+      }"
     >
       <div
         class="scrollable @container min-h-0 flex-1 overflow-y-auto overflow-x-hidden"

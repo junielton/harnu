@@ -1,13 +1,22 @@
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
-import { persistedRef } from './persisted'
-import { useSettingsStore } from './settings'
-import { resolveSplitOrientation, type SplitOrientation } from '../lib/split-orientation'
+import { ref } from 'vue'
+import { persistedRef, persistedSet } from './persisted'
+import { holdPageFreeze } from '../lib/page-freeze'
+import {
+  DEFAULT_FLEET_ORDER,
+  isFleetListState,
+  isFleetOrder,
+  type FleetListState,
+  type FleetOrder
+} from '../lib/fleet-list'
 
 const STORAGE_KEY = 'om2tab.sidebarWidth'
 const SIDEBAR_COLLAPSED_KEY = 'om2tab.sidebarCollapsed'
-const HELPER_COLLAPSED_KEY = 'om2tab.helperCollapsed'
 const ATTENTION_OPEN_KEY = 'om2tab.attentionOpen'
+// The Fleet panel's order and state filter keep the keys of the removed Fleet rail, so the choice the
+// operator made there still applies (tabs shell spec, "The Fleet").
+const FLEET_ORDER_KEY = 'om2tab.inboxRailOrder'
+const FLEET_HIDDEN_STATES_KEY = 'om2tab.inboxRailHiddenStates'
 
 // Sidebar drag-resize bounds (design.md §4 — Layout dimensions). The width is
 // clamped to [MIN, MAX]; a missing/invalid persisted value falls back to DEFAULT.
@@ -23,20 +32,6 @@ function clampWidth(w: number): number {
 // literal string `'true'` deserializes back to `true` (anything else is false).
 // Mirrors the number codec's explicit `serialize:String` to dodge JSON quirks.
 const BOOL_CODEC = { serialize: String, deserialize: (raw: string): boolean => raw === 'true' }
-
-/**
- * Whether the right-hand helper panel (HelperStack) should actually render.
- *
- * Two gates compose (design.md §6 — Collapsing sidebars): the panel auto-shows
- * only when the current worktree HAS panes, AND a manual `helperCollapsed`
- * override can hide it even while panes exist ("full screen for the terminal").
- * Pure so the collapse-hides-even-with-panes rule is unit-testable without a
- * DOM. `App.vue` feeds it `helpers.hasHelpersForCurrentWorktree` +
- * `layout.helperCollapsed`.
- */
-export function helperPanelVisible(hasHelpers: boolean, collapsed: boolean): boolean {
-  return hasHelpers && !collapsed
-}
 
 /* ---------------------------------------------------------------------------------------------- */
 /* Layout motion (T628, design.md §7 "Layout motion")                                              */
@@ -184,12 +179,9 @@ export const useLayoutStore = defineStore('layout', () => {
     validate: Number.isFinite
   })
 
-  // Collapse state (design.md §6 — Colapsar sidebars). Both default OFF and
-  // persist globally, alongside `sidebarWidth`. `sidebarCollapsed` hides the
-  // left folder/session sidebar; `helperCollapsed` hides the right helper panel
-  // even when the worktree has panes (composed via `helperPanelVisible`).
+  // Collapse state (design.md §6 — Colapsar sidebars). Defaults OFF and persists globally, alongside
+  // `sidebarWidth`: hides the left folder/session sidebar.
   const sidebarCollapsed = persistedRef<boolean>(SIDEBAR_COLLAPSED_KEY, false, BOOL_CODEC)
-  const helperCollapsed = persistedRef<boolean>(HELPER_COLLAPSED_KEY, false, BOOL_CODEC)
 
   // The bottom dock (design.md §6 "Bottom dock"). Both sections start folded and are never
   // opened by the app: only the operator's own gestures set these, and an emptied section folds
@@ -202,27 +194,27 @@ export const useLayoutStore = defineStore('layout', () => {
   // expand-to-window for it, which hides the sidebar without collapsing it.
   const sidebarRevealRequest = ref(0)
 
-  // Split orientation (T627). The operator's choice lives in the settings store;
-  // `auto` needs the main area's size (the box holding the session area and the
-  // helper stack, measured by App.vue) and remembers its last result so the
-  // hysteresis band holds it. Until something measures, the layout is side by side.
-  const autoOrientation = ref<SplitOrientation>('side-by-side')
-  const mainAreaSize = ref<{ width: number; height: number }>({ width: 0, height: 0 })
+  // The Fleet panel (design.md §6 "Fleet icon and panel"): creation order inside each state, and
+  // the states the list hides. An unknown stored value falls back to the default or is dropped, so
+  // a bad value can only ever show more, never hide everything.
+  const fleetOrder = persistedRef<FleetOrder>(FLEET_ORDER_KEY, DEFAULT_FLEET_ORDER, {
+    validate: isFleetOrder
+  })
+  const fleetHidden = persistedSet<FleetListState>(FLEET_HIDDEN_STATES_KEY, {
+    validate: isFleetListState
+  })
 
-  function setMainAreaSize(width: number, height: number): void {
-    mainAreaSize.value = { width, height }
-    autoOrientation.value = resolveSplitOrientation(
-      'auto',
-      mainAreaSize.value,
-      autoOrientation.value
-    )
+  function toggleFleetOrder(): void {
+    fleetOrder.value = fleetOrder.value === 'newest-first' ? 'oldest-first' : 'newest-first'
   }
 
-  /** The layout actually in force: the pinned choice, or the `auto` result. */
-  const splitOrientation = computed<SplitOrientation>(() => {
-    const setting = useSettingsStore().splitLayout
-    return setting === 'auto' ? autoOrientation.value : setting
-  })
+  function toggleFleetState(state: FleetListState): void {
+    fleetHidden.toggle(state)
+  }
+
+  function showAllFleetStates(): void {
+    fleetHidden.clear()
+  }
 
   function setSidebarWidth(w: number): void {
     sidebarWidth.value = clampWidth(w)
@@ -238,14 +230,6 @@ export const useLayoutStore = defineStore('layout', () => {
 
   function setSidebarCollapsed(v: boolean): void {
     sidebarCollapsed.value = v
-  }
-
-  function toggleHelper(): void {
-    helperCollapsed.value = !helperCollapsed.value
-  }
-
-  function setHelperCollapsed(v: boolean): void {
-    helperCollapsed.value = v
   }
 
   /**
@@ -269,6 +253,7 @@ export const useLayoutStore = defineStore('layout', () => {
   // T628: the transient layout-motion flag. Raised around a layout state change that is not a drag.
   const layoutMotion = ref(false)
   let transitionsRunning = 0
+  let releaseMotionPages: (() => void) | null = null
   const motion = createLayoutMotion({
     busy: () => transitionsRunning > 0,
     durationMs: slowDurationMs,
@@ -276,8 +261,11 @@ export const useLayoutStore = defineStore('layout', () => {
     onChange: (on) => {
       layoutMotion.value = on
     },
-    // The same stand-in a splitter or sidebar drag uses (browser store, spec §2.4).
-    freeze: (on) => window.api?.browserDrag?.(on),
+    // The same stand-in a splitter or sidebar drag uses (browser store, spec §2.4), counted with the other holders.
+    freeze: (on) => {
+      releaseMotionPages?.()
+      releaseMotionPages = on ? holdPageFreeze('motion') : null
+    },
     setTimer: (cb, ms) => setTimeout(cb, ms),
     clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>)
   })
@@ -316,22 +304,21 @@ export const useLayoutStore = defineStore('layout', () => {
     sidebarWidth,
     layoutMotion,
     beginLayoutMotion,
-    splitOrientation,
-    mainAreaSize,
-    setMainAreaSize,
     setSidebarWidth,
     resetSidebarWidth,
     sidebarCollapsed,
-    helperCollapsed,
     toggleSidebar,
     setSidebarCollapsed,
-    toggleHelper,
-    setHelperCollapsed,
     needsYouOpen,
     returnHereOpen,
     attentionOpen,
     sidebarRevealRequest,
     openNeedsYou,
-    toggleNeedsYou
+    toggleNeedsYou,
+    fleetOrder,
+    fleetHiddenStates: fleetHidden.set,
+    toggleFleetOrder,
+    toggleFleetState,
+    showAllFleetStates
   }
 })

@@ -349,7 +349,10 @@ describe('AC-10 — Bounce back', () => {
     roadmap.folderPath = '/repos/harnu'
     review.snapshot = snapshot() as never
     ui.openReview('/repos/harnu', CARD.slug)
-    const wrapper = mount(ReviewPane, { global: { plugins: [i18n] } })
+    const wrapper = mount(ReviewPane, {
+      props: { folderPath: '/repos/harnu', cardSlug: CARD.slug },
+      global: { plugins: [i18n] }
+    })
     await flushPromises()
     return wrapper
   }
@@ -421,6 +424,55 @@ describe('AC-10 — Bounce back', () => {
     expect(appendBody.mock.calls[0][1]).toContain('The AC about the extra gh call is not met.')
     expect(setStatus.mock.calls[0][1]).toBe('ready')
     expect(closeCard).not.toHaveBeenCalled()
+  })
+
+  /**
+   * Tabs shell S-8: Review is a tab of its folder, and a folder switch unmounts it (one folder's tabs are mounted at
+   * a time) while its tab stays. Coming back must find the note as it was left, and so must a Review closed and opened
+   * again on the same card; only Cancel drops it.
+   */
+  it('keeps a half-written note through a folder switch and a close; Cancel drops it', async () => {
+    const wrapper = await mountPane()
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === 'Bounce back')!
+      .trigger('click')
+    await flushPromises()
+    await wrapper.find('textarea#review-bounce-note').setValue('Half of what is missing')
+    wrapper.unmount()
+
+    const back = mount(ReviewPane, {
+      props: { folderPath: '/repos/harnu', cardSlug: CARD.slug },
+      global: { plugins: [i18n] }
+    })
+    await flushPromises()
+    const note = back.find<HTMLTextAreaElement>('textarea#review-bounce-note')
+    expect(note.exists()).toBe(true)
+    expect(note.element.value).toBe('Half of what is missing')
+    back.unmount()
+
+    useUiStore().reviewClosed('/repos/harnu')
+    const reopened = mount(ReviewPane, {
+      props: { folderPath: '/repos/harnu', cardSlug: CARD.slug },
+      global: { plugins: [i18n] }
+    })
+    await flushPromises()
+    const kept = reopened.find<HTMLTextAreaElement>('textarea#review-bounce-note')
+    expect(kept.exists()).toBe(true)
+    expect(kept.element.value).toBe('Half of what is missing')
+    await reopened
+      .findAll('button')
+      .find((b) => b.text() === 'Cancel')!
+      .trigger('click')
+    reopened.unmount()
+
+    const afterCancel = mount(ReviewPane, {
+      props: { folderPath: '/repos/harnu', cardSlug: CARD.slug },
+      global: { plugins: [i18n] }
+    })
+    await flushPromises()
+    expect(afterCancel.find('textarea#review-bounce-note').exists()).toBe(false)
+    afterCancel.unmount()
   })
 
   it('does NOT move the card when the note could not be written', async () => {
@@ -684,7 +736,10 @@ describe('T243 AC-8 — no aggregate "all viewed" state exists, at any data comb
       disconnect = vi.fn()
     } as never
     useUiStore().openReview('/repos/harnu', '')
-    const wrapper = mount(ReviewPane, { global: { plugins: [i18n] } })
+    const wrapper = mount(ReviewPane, {
+      props: { folderPath: '/repos/harnu', cardSlug: null },
+      global: { plugins: [i18n] }
+    })
     await flushPromises()
     const root = wrapper.element.cloneNode(true) as HTMLElement
     // Every per-file statement lives inside its own `<article>`; an AGGREGATE
@@ -734,7 +789,10 @@ describe('T243 AC-8 — no aggregate "all viewed" state exists, at any data comb
         disconnect = vi.fn()
       } as never
       useUiStore().openReview('/repos/harnu', '')
-      const wrapper = mount(ReviewPane, { global: { plugins: [i18n] } })
+      const wrapper = mount(ReviewPane, {
+        props: { folderPath: '/repos/harnu', cardSlug: null },
+        global: { plugins: [i18n] }
+      })
       await flushPromises()
       expect(wrapper.text()).not.toMatch(/\b\d+\s*\/\s*\d+\b/)
       wrapper.unmount()
@@ -915,7 +973,10 @@ async function mountWithPr(
   setActivePinia(createPinia())
   stubApi(snap, submit, calls)
   useUiStore().openReview('/repos/harnu', '')
-  const wrapper = mount(ReviewPane, { global: { plugins: [i18n], stubs: { Teleport: true } } })
+  const wrapper = mount(ReviewPane, {
+    props: { folderPath: '/repos/harnu', cardSlug: null },
+    global: { plugins: [i18n], stubs: { Teleport: true } }
+  })
   await flushPromises()
   return wrapper
 }
@@ -1241,5 +1302,93 @@ describe('T244 AC-8 — a failure is told, and never renders as submitted', () =
     expect(String(toasts[0].title)).toContain('#244')
     expect(wrapper.find('textarea#review-verdict-body').exists()).toBe(false)
     wrapper.unmount()
+  })
+})
+
+describe('tabs shell S-8 — a half-written review outlives a folder switch, a close and a re-point', () => {
+  /**
+   * The draft belongs to what is reviewed: the folder, the branch and its base. A folder switch unmounts the Review
+   * (its tab stays), a close ends it, a re-point shows another target: coming back to the same target finds the
+   * composer as it was left, with no question asked. Another target starts empty. Only sending or Cancel drops it.
+   */
+  const composerOf = (w: ReturnType<typeof mount>) =>
+    w.find<HTMLTextAreaElement>('textarea#review-verdict-body')
+  const remount = async (folderPath = '/repos/harnu') => {
+    const w = mount(ReviewPane, {
+      props: { folderPath, cardSlug: null },
+      global: { plugins: [i18n], stubs: { Teleport: true } }
+    })
+    await flushPromises()
+    return w
+  }
+
+  it('comes back after a folder switch and after a close, for its own target only', async () => {
+    const wrapper = await mountWithPr()
+    await openComposer(wrapper)
+    await composerOf(wrapper).setValue('Two notes so far')
+    wrapper.unmount()
+
+    const elsewhere = await remount('/repos/other')
+    expect(composerOf(elsewhere).exists()).toBe(false)
+    elsewhere.unmount()
+
+    const back = await remount()
+    expect(composerOf(back).element.value).toBe('Two notes so far')
+    back.unmount()
+
+    // The Review closes, and opens again on the same target.
+    useUiStore().reviewClosed('/repos/harnu')
+    const reopened = await remount()
+    expect(composerOf(reopened).exists()).toBe(true)
+    expect(composerOf(reopened).element.value).toBe('Two notes so far')
+
+    // Cancel is a discard: it is gone for good.
+    await reopened
+      .findAll('button')
+      .find((b) => b.text() === 'Cancel')!
+      .trigger('click')
+    reopened.unmount()
+    const afterCancel = await remount()
+    expect(composerOf(afterCancel).exists()).toBe(false)
+    afterCancel.unmount()
+  })
+
+  it('a Review pointed elsewhere and back shows its comments again', async () => {
+    const wrapper = await mountWithPr()
+    await openComposer(wrapper)
+    await composerOf(wrapper).setValue('Half a review')
+
+    await wrapper.setProps({ folderPath: '/repos/other' })
+    await flushPromises()
+    expect(composerOf(wrapper).exists()).toBe(false)
+
+    await wrapper.setProps({ folderPath: '/repos/harnu' })
+    await flushPromises()
+    expect(composerOf(wrapper).exists()).toBe(true)
+    expect(composerOf(wrapper).element.value).toBe('Half a review')
+    wrapper.unmount()
+  })
+
+  it('a review that was sent does not come back', async () => {
+    const wrapper = await mountWithPr()
+    await openComposer(wrapper)
+    await composerOf(wrapper).setValue('Looks right')
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === 'Comment')!
+      .trigger('click')
+    await flushPromises()
+    await wrapper
+      .find('[role="dialog"]')
+      .findAll('button')
+      .find((b) => b.text().startsWith('Submit'))!
+      .trigger('click')
+    await flushPromises()
+    expect(composerOf(wrapper).exists()).toBe(false)
+    wrapper.unmount()
+
+    const again = await remount()
+    expect(composerOf(again).exists()).toBe(false)
+    again.unmount()
   })
 })

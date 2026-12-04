@@ -149,6 +149,7 @@ import { registerMemoryReadHandlers } from './memory-ipc'
 import { registerMemoryLocationHandlers } from './memory-location-ipc'
 import { registerRoadmapHandlers, closeRoadmapWatcher } from './roadmap-ipc'
 import { registerHelpersHandlers } from './helpers-ipc'
+import { flushTabLayouts, registerTabLayoutsHandlers } from './tab-layouts-store'
 import { registerSessionArchive } from './session-archive-ipc'
 import { registerYourMove, closeYourMove } from './your-move/ipc'
 import { registerSettingsHandlers, closeSettingsWatcher } from './settings'
@@ -633,7 +634,7 @@ app.whenReady().then(async () => {
   // T52: hover-triggered per-folder git status (dirty count + ahead/behind) for
   // the FolderPreview card. Throttled + cached, outside the folder-scan hot path.
   registerFolderGitStatusHandlers()
-  // Open-in-external-app channels (Topbar "Open folder" / "Open in {editor}").
+  // Open-in-external-app channels (the folder menu's "Open folder" / "Open in {editor}").
   // `external:openPath` reveals a folder in the OS file manager; `external:openInEditor`
   // launches the configured editor and never crashes if its binary is absent from PATH.
   registerExternal()
@@ -709,6 +710,7 @@ app.whenReady().then(async () => {
   // "agent never moves a card" invariant (T80 §0) mechanically true.
   registerRoadmapHandlers(() => mainWindow)
   registerHelpersHandlers()
+  registerTabLayoutsHandlers()
   // T655: the main-owned session archive (sidebar Archive + the `archive_session` verb).
   registerSessionArchive(() => mainWindow)
   // Your move (U1): the judge, the card store and the Settings pane's IPC. Off until chosen.
@@ -1019,10 +1021,10 @@ app.whenReady().then(async () => {
   // .deb does not — that asymmetry is documented in README + CLAUDE.md.
   registerUpdater(() => mainWindow)
 
-  // Topbar Maximize button (B-3) — IPC because the renderer can't reach
-  // `BrowserWindow#setFullScreen` directly. The application menu also has F11
-  // wired to the same action; this handler is the click-path alongside the
-  // accelerator.
+  // Fullscreen over IPC (B-3), because the renderer can't reach
+  // `BrowserWindow#setFullScreen` directly. The application menu has F11 wired
+  // to the same action. Its click path was the Topbar's Maximize button; no app
+  // control calls it since the Topbar went (tabs shell S-10).
   ipcMain.handle('window:toggleFullscreen', () => {
     if (!mainWindow) return
     mainWindow.setFullScreen(!mainWindow.isFullScreen())
@@ -1370,6 +1372,8 @@ app.on('before-quit', async (event) => {
   // T579: ask first when agents are mid-turn. Cancel keeps everything alive (nothing below runs).
   guardQuit(event, () => mainWindow)
   if (event.defaultPrevented) return
+  // Tabs shell S-1: a layout changed just before quitting is written now, not after the save delay.
+  flushTabLayouts()
   // We always synchronously kill PTYs; the watcher close is async but
   // best-effort. Defer Electron's actual quit until the watcher is closed
   // so chokidar's file descriptors are released cleanly.

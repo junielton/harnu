@@ -119,12 +119,18 @@ describe('FolderView', () => {
     const wrapper = mountView()
     await flushPromises()
 
+    const { useUiStore } = await import('../src/renderer/src/stores/ui')
+    const opened: string[] = []
+    useUiStore().registerViewTabs({
+      open: (kind, host, params) => void opened.push(`${kind} ${host} ${JSON.stringify(params)}`),
+      close: () => {}
+    })
+
     await wrapper.get('[data-test="folder-view-open-roadmap"]').trigger('click')
 
-    const { useUiStore } = await import('../src/renderer/src/stores/ui')
-    const ui = useUiStore()
-    expect(ui.roadmap.open).toBe(true)
-    expect(ui.roadmap.folderPath).toBe('/repo/alpha')
+    // Tabs shell S-8: the board opens as a tab of the folder.
+    expect(opened).toHaveLength(1)
+    expect(opened[0]).toMatch(/^roadmap \/repo\/alpha \{"folderPath":"\/repo\/alpha"/)
   })
 
   it('shows no roadmap line and no board button without a board', async () => {

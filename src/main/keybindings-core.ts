@@ -36,7 +36,6 @@ export type ShortcutActionId =
   | 'app.search'
   | 'inbox.toggle'
   | 'view.toggleSidebar'
-  | 'view.toggleHelper'
   | 'project.switch'
   | 'folder.add'
   | 'notes.openToday'
@@ -145,11 +144,15 @@ export type ShortcutActionId =
   // T628: expand the focused helper pane to the window (unbound; ⌘⇧M stays maximize and exits it).
   | 'pane.expandToWindow'
   | 'pane.close'
+  // Tabs shell S-11 (spec "Keyboard"): the tabs of the active group. Shielded, so they work from a terminal too.
+  | 'tab.next'
+  | 'tab.prev'
+  | 'tab.close'
+  | 'tab.reopen'
+  | 'tab.splitRight'
+  | 'tab.splitDown'
+  | 'tab.newMenu'
   | 'terminal.toggle'
-  // T627: cycle the session area / helper stack orientation (auto → side-by-side → stacked).
-  | 'layout.cycleSplitOrientation'
-  // T790: tuck the session area away (the helper stack takes the main area), or bring it back.
-  | 'session.toggleTuck'
   // T564 U1 (spec §2.5): the browser pane's own actions, scoped to a focused browser pane.
   | 'browser.overlay.toggle'
   | 'browser.zoom.in'
@@ -312,7 +315,6 @@ export const KEYBINDINGS: readonly KeyBindingDescriptor[] = [
   def('app.search', 'app', 'Cmd+K', { ...MENU, palette: false }),
   def('inbox.toggle', 'views', 'Cmd+Shift+A', { paletteFeatured: true }),
   def('view.toggleSidebar', 'views', 'Cmd+B', MENU),
-  def('view.toggleHelper', 'views', 'Cmd+Alt+B', MENU),
   def('project.switch', 'app', 'Cmd+Shift+P', { ...MENU, palette: false }),
   def('folder.add', 'folders', 'Cmd+O', { ...MENU, paletteFeatured: true }),
   // Quick notes: today's note, and the picker of every note of the repo. Both act on the
@@ -322,7 +324,7 @@ export const KEYBINDINGS: readonly KeyBindingDescriptor[] = [
   def('notes.openToday', 'folders', 'Cmd+Shift+N', { ...MENU, paletteFeatured: true }),
   def('notes.open', 'folders', 'Cmd+Alt+N', MENU),
   def('view.review', 'takeovers', 'Cmd+Shift+D'),
-  // The Topbar's per-folder actions. No default chord — they ship unbound and
+  // The per-folder actions (the strip menus, the folder menu). No default chord — they ship unbound and
   // are listed so the user can give them one. `menu: true` (the `&Folder` menu
   // in `menu.ts`) so a chord the user binds still fires over the terminal pane.
   def('view.roadmap', 'takeovers', null, MENU),
@@ -398,12 +400,14 @@ export const KEYBINDINGS: readonly KeyBindingDescriptor[] = [
   def('repoGroup.rename', 'folders', null),
   def('repoGroup.resetName', 'folders', null),
   def('repoGroup.cleanup', 'folders', null),
-  // T486 §3.5 — "Open approvals" (the dock's Needs you) and the Topbar / footer
-  // popovers (their open flags live in `stores/ui.ts`). All unbound.
+  // T486 §3.5 — "Open approvals" (the dock's Needs you) and the footer popovers
+  // and the Mission dropdown (their open flags live in `stores/ui.ts`). All unbound.
   // "Open approvals" stays in the empty palette, as it was before T486.
   def('inbox.open', 'views', null, { paletteFeatured: true }),
   def('view.activity', 'views', null),
-  def('view.missionProgress', 'views', null),
+  // Shielded (tabs shell S-10): the dropdown hangs under the focused session's tab, so its chord must work while
+  // that session's terminal has the keyboard, and never reach the program there.
+  def('view.missionProgress', 'views', null, { shield: true }),
   def('view.pastedImages', 'views', null),
   def('view.claudeStatus', 'views', null),
   def('view.usagePanel', 'views', null),
@@ -460,13 +464,14 @@ export const KEYBINDINGS: readonly KeyBindingDescriptor[] = [
   def('pane.toggleMaximize', 'panes', 'Cmd+Shift+M', { palette: false }),
   def('pane.expandToWindow', 'panes', null, { palette: false }),
   def('pane.close', 'panes', null, { palette: false }),
+  def('tab.next', 'panes', 'Ctrl+PageDown', { shield: true }),
+  def('tab.prev', 'panes', 'Ctrl+PageUp', { shield: true }),
+  def('tab.close', 'panes', 'Cmd+Shift+W', { shield: true }),
+  def('tab.reopen', 'panes', 'Cmd+Shift+T', { shield: true }),
+  def('tab.splitRight', 'panes', null),
+  def('tab.splitDown', 'panes', null),
+  def('tab.newMenu', 'panes', null),
   def('terminal.toggle', 'panes', null, { shield: true }),
-  // T627 — the Topbar split-layout button's twin: auto → side-by-side → stacked → auto. Unbound,
-  // renderer-only (no menu item), and listed in the palette like the other layout toggles.
-  def('layout.cycleSplitOrientation', 'views', null),
-  // T790 — Ctrl+Shift+J / ⌘⇧J: tuck the session away or bring it back. Renderer-only (no menu item);
-  // a Ctrl/⌘+Shift+letter chord bubbles out of xterm, so it needs no shield (same as ⌘⇧M).
-  def('session.toggleTuck', 'views', 'Cmd+Shift+J'),
   // Reserved — un-rebindable. Handled entirely in the main process, so none of
   // them has a renderer handler the palette could run.
   def('app.reload', 'app', 'F5', { ...MENU, reserved: true, palette: false }),
@@ -1080,6 +1085,17 @@ export const LEGACY_COMMAND_ALIASES: Readonly<Record<string, ShortcutActionId>> 
 }
 
 /**
+ * Command ids of actions that were removed with nothing taking their place (tabs shell: the Topbar's split
+ * orientation, right panel toggle and session tuck, gone with free splits). A user's binding of one is ignored
+ * without a warning: the action is gone, the saved line is not a mistake. Never remove an entry.
+ */
+export const RETIRED_COMMAND_IDS: ReadonlySet<string> = new Set([
+  'layout.cycleSplitOrientation',
+  'view.toggleHelper',
+  'session.toggleTuck'
+])
+
+/**
  * Merge `raw` (the parsed `keybindings.json` array) over the defaults.
  *
  * - `raw == null` → defaults only (still runs conflict detection).
@@ -1133,6 +1149,7 @@ export function resolveKeybindings(
         // A command id renamed in a later release: a binding saved under the old
         // id keeps working (T581: `folder.openInVSCode` → `folder.openInEditor`).
         command = LEGACY_COMMAND_ALIASES[command] ?? command
+        if (RETIRED_COMMAND_IDS.has(command)) continue
         const descriptor = DESCRIPTOR_BY_ID[command as ShortcutActionId]
         if (!descriptor) {
           warnings.push({ code: 'unknown-command', command })

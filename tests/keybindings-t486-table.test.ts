@@ -96,7 +96,8 @@ const SPEC_ROWS: Record<string, SpecRow> = {
   // §3.5 Views — "Open approvals" and the popover ids U4a adds. All unbound.
   'inbox.open': unbound('views'),
   'view.activity': unbound('views'),
-  'view.missionProgress': unbound('views'),
+  // Shielded since tabs shell S-10 (delta 1): it opens under the focused session's tab, often from its terminal.
+  'view.missionProgress': { ...unbound('views'), shield: true },
   'view.pastedImages': unbound('views'),
   'view.claudeStatus': unbound('views'),
   'view.usagePanel': unbound('views'),
@@ -225,6 +226,16 @@ function appRegistrations(): Array<{ id: string; scope: string | null }> {
     const scope = /\bscope: '([a-z]+)'/.exec(gen[0])?.[1] ?? null
     for (const tab of SETTINGS_TAB_IDS) generated.push({ id: `view.settings.${tab}`, scope })
     block = block.replace(gen[0], '')
+  }
+  // Tabs shell S-11: the tab keys are one spread of `tabShortcutBindings` (`composables/useTabShortcuts.ts`), one
+  // `row('tab.…', …)` per id, every row in the scope that file declares.
+  if (block.includes('...tabShortcutBindings(kb,')) {
+    const tabSrc = readFileSync(
+      resolve(__dirname, '../src/renderer/src/composables/useTabShortcuts.ts'),
+      'utf8'
+    )
+    const scope = /\bscope: '([a-z]+)'/.exec(tabSrc)?.[1] ?? null
+    for (const m of tabSrc.matchAll(/\brow\('([a-zA-Z.]+)'/g)) generated.push({ id: m[1]!, scope })
   }
 
   const chunks = block.split(/\bid: '/).slice(1)

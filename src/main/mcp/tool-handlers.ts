@@ -1905,7 +1905,10 @@ const openFileHandler: Handler = async (args, ctx) => {
   if (!ctx.bridge) return errorResult('NO_BRIDGE')
   const rawPath = strField(args, 'path')
   if (!rawPath) return errorResult('BAD_ARGS: path is required')
-  const gate = checkMarkdownReadAllowed(path.resolve(rawPath), await markdownKnownRoots())
+  // One file, one tab: `<folder>/./e.md` and `<folder>/e.md` are the same file, so the renderer's dedup must see
+  // the same name (tabs shell S-7).
+  const filePath = path.resolve(rawPath)
+  const gate = checkMarkdownReadAllowed(filePath, await markdownKnownRoots())
   if (!gate.ok) {
     return steerError('MARKDOWN_OUTSIDE_ROOTS', rawPath)
   }
@@ -1924,7 +1927,7 @@ const openFileHandler: Handler = async (args, ctx) => {
   // cap live in `addMarkdownHelper`, so grant×budget N never stacks N panes.
   const result = await ctx.bridge.dispatch('pane.openMarkdown', {
     worktreePath: targetFolder,
-    filePath: rawPath
+    filePath
   })
   return textResult({ ok: true, op: 'open_file', path: rawPath, result })
 }

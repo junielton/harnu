@@ -1,13 +1,12 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import * as os from 'node:os'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import { i18n } from '@renderer/i18n'
 import Sidebar from '../src/renderer/src/components/Sidebar.vue'
-import Topbar from '../src/renderer/src/components/Topbar.vue'
 import { useSettingsStore } from '../src/renderer/src/stores/settings'
 
 /**
@@ -220,14 +219,14 @@ describe('grid alignment', () => {
     const band = declsFor(rules, "[data-floating='on'] [data-island-band]")
     expect(band.height).toBe('var(--float-band)')
     expect(band['box-sizing']).toBe('border-box')
-    // The two side columns stack their islands with the gap; the Topbar island is followed by it.
+    // The two side columns stack their islands with the gap. The Topbar island is gone (tabs shell S-10).
     expect(declsFor(rules, 'aside[data-column]').gap).toBe('var(--float-gap)')
-    expect(declsFor(rules, "[data-island='topbar']")['margin-bottom']).toBe('var(--float-gap)')
+    expect(declsFor(rules, "[data-island='topbar']")['margin-bottom']).toBeUndefined()
     // The row of columns carries the same gap to the window edge on every side.
     expect(declsFor(rules, '[data-columns]').padding).toBe('var(--float-gap)')
   })
 
-  it('marks the sidebar toolbar and the Topbar as the two band heads', async () => {
+  it('marks the sidebar toolbar as the band head (tabs shell S-10: the Topbar is gone)', async () => {
     wrapper = mount(Sidebar, { global: { plugins: [i18n] } })
     await flushPromises()
     const sidebarBand = wrapper.findAll('[data-island-band]')
@@ -241,13 +240,6 @@ describe('grid alignment', () => {
     const islands = wrapper.findAll('[data-island]').map((n) => n.attributes('data-island'))
     expect(islands[0]).toBe('sidebar-list')
     expect(islands[islands.length - 1]).toBe('sidebar-dock')
-    wrapper.unmount()
-
-    wrapper = mount(Topbar, { global: { plugins: [i18n] } })
-    await flushPromises()
-    const topbarBand = wrapper.findAll('[data-island-band]')
-    expect(topbarBand).toHaveLength(1)
-    expect(topbarBand[0].attributes('data-island')).toBe('topbar')
     wrapper.unmount()
   })
 })
@@ -265,15 +257,14 @@ describe('T658 gap, radius and joined heads', () => {
     expect(declsFor(rules, "[data-float-divider][aria-orientation='vertical']").width).toBe(
       'var(--float-gap)'
     )
-    expect(declsFor(rules, "[data-float-divider][aria-orientation='horizontal']").height).toBe(
-      'var(--float-gap)'
-    )
+    // Tabs shell S-5: the stacked split orientation is gone, and with it the horizontal column divider (App.vue)
+    // and the helper stack's width splitter. S-6: the helper stack and its divider went too (side panes are tabs).
+    // The sidebar divider remains.
     const app = read('src/renderer/src/App.vue')
-    const stack = read('src/renderer/src/components/HelperStack.vue')
-    expect(app.match(/data-float-divider/g)).toHaveLength(3)
-    expect(stack.match(/data-float-divider/g)).toHaveLength(1)
-    // Off, the dividers keep their Tailwind hit area (the floating rules do not apply).
-    expect(app.match(/shrink-0 cursor-(col|row)-resize[^"]*"/g)?.length).toBeGreaterThanOrEqual(3)
+    expect(app.match(/data-float-divider/g)).toHaveLength(1)
+    expect(existsSync(resolve(ROOT, 'src/renderer/src/components/HelperStack.vue'))).toBe(false)
+    // Off, the divider keeps its Tailwind hit area (the floating rules do not apply).
+    expect(app.match(/shrink-0 cursor-(col|row)-resize[^"]*"/g)?.length).toBeGreaterThanOrEqual(1)
     expect(app).not.toMatch(/class="group flex w-1 shrink-0/)
   })
 

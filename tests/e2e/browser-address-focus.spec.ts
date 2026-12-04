@@ -11,7 +11,7 @@ import { seedDialogWorld, seedLaunchEnv, type DialogSeed } from './ci/fixtures/d
  * a second box around the first. `.no-default-ring` opts the field out.
  *
  * This spec launches the BUILT app on a throwaway `userData` (the `ci` fixtures, so it never touches
- * the operator's running Harnu), opens a browser pane from the Topbar, moves focus to the address
+ * the operator's running Harnu), opens a browser pane from a strip's `+` menu, moves focus to the address
  * field with the keyboard, and reads the computed style. Requires `npm run build` first.
  *
  * Run: `npx playwright test --project=smoke tests/e2e/browser-address-focus.spec.ts`
@@ -41,7 +41,8 @@ test.describe('browser address field focus (browser-tabs S-1)', () => {
     await page
       .locator(`[data-tree-folder]:has([data-folder-path="${seed.repo}"]) [data-folder-head]`)
       .click()
-    await page.getByRole('button', { name: 'Browser', exact: true }).first().click()
+    await page.locator('[data-strip-menu-trigger="new"]').first().click()
+    await page.getByRole('menuitem', { name: 'Browser' }).click()
 
     const address = page.getByTestId('browser-address')
     await expect(address).toBeVisible()

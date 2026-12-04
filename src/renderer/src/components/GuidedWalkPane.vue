@@ -5,15 +5,12 @@ import {
   ArrowUpRight,
   Bookmark,
   Copy,
-  Expand,
   GitBranch,
   GitPullRequest,
   Library,
   Lightbulb,
   List,
   ListChecks,
-  Maximize2,
-  Minimize2,
   Plus,
   RefreshCw,
   Send,
@@ -40,7 +37,6 @@ import {
   type WalkData
 } from '../lib/walk-view'
 import { useHelpersStore, type AnyHelperPane } from '../stores/helpers'
-import { useKeybindingsStore } from '../stores/keybindings'
 import { useMissionsStore } from '../stores/missions'
 import { useSessionsStore } from '../stores/sessions'
 import { useSettingsStore } from '../stores/settings'
@@ -69,15 +65,11 @@ import WalkTextSize from './WalkTextSize.vue'
 interface Props {
   pane: AnyHelperPane
   worktreePath: string
-  /** Whether this pane's header doubles as the resize handle (false for pane 0). */
-  resizable?: boolean
 }
 const props = defineProps<Props>()
-const emit = defineEmits<{ headerMouseDown: [ev: MouseEvent] }>()
 
 const { t, locale } = useI18n()
 const helpers = useHelpersStore()
-const keybindings = useKeybindingsStore()
 const sessions = useSessionsStore()
 const ui = useUiStore()
 const settings = useSettingsStore()
@@ -167,12 +159,6 @@ watch(
 
 // ---- header -----------------------------------------------------------------------------------------
 
-function onHeaderMouseDown(ev: MouseEvent): void {
-  if (props.resizable) emit('headerMouseDown', ev)
-}
-const isMaximized = computed(() => helpers.maximizedPaneId(props.worktreePath) === props.pane.id)
-const isExpanded = computed(() => helpers.expandedPaneId(props.worktreePath) === props.pane.id)
-
 /** V-11: the X asks once, when at least one check is closed, whether to end the walk and read the close-out. */
 const endAsk = ref(false)
 const closedCount = computed(() => {
@@ -246,7 +232,7 @@ async function onSourceLink(): Promise<void> {
   else if (src.kind === 'mission') openMission()
 }
 
-/** The mission the walk is about shows in the dropdown under the Topbar pill (the Mission pane is gone). */
+/** The mission the walk is about shows in the dropdown under the session's tab (the Mission pane is gone). */
 function openMission(): void {
   const src = state.value?.data?.script.source
   useMissionsStore().openMissionDropdown(src?.kind === 'mission' ? src.missionId : undefined)
@@ -636,11 +622,7 @@ const hasFoot = computed(
     <!-- the 24px header of §6 "Pane header": non-PTY, so no xterm padding -->
     <header
       class="flex h-6 shrink-0 items-center gap-1.5 border-b border-border bg-surface px-2 text-[11px] text-text-2 transition-colors group-focus-within/pane:text-text"
-      :class="
-        resizable ? 'cursor-row-resize border-t border-t-border-2 hover:border-t-accent-line' : ''
-      "
       data-dsqa-part="pane-header"
-      @mousedown="onHeaderMouseDown"
     >
       <ListChecks :size="12" :stroke-width="1.6" class="shrink-0 text-text-3" />
       <span class="min-w-0 flex-1 truncate">
@@ -658,51 +640,6 @@ const hasFoot = computed(
         @click="onOpenLibrary"
       >
         <Library :size="12" :stroke-width="1.5" />
-      </button>
-      <button
-        class="flex shrink-0 items-center justify-center rounded transition hover:bg-surface-2 hover:text-text"
-        :class="isExpanded ? 'text-accent' : 'text-text-3'"
-        style="width: 18px; height: 18px"
-        :title="
-          keybindings.withChord(
-            isExpanded ? $t('helperPane.exitExpand') : $t('helperPane.expand'),
-            'pane.expandToWindow'
-          )
-        "
-        :aria-label="isExpanded ? $t('helperPane.exitExpand') : $t('helperPane.expand')"
-        :aria-pressed="isExpanded"
-        data-test="pane-expand"
-        @mousedown.stop
-        @click="helpers.toggleExpandPane(worktreePath, pane.id)"
-      >
-        <Expand :size="12" :stroke-width="1.5" />
-      </button>
-      <button
-        class="flex shrink-0 items-center justify-center rounded text-text-3 transition hover:bg-surface-2 hover:text-text"
-        style="width: 18px; height: 18px"
-        :title="
-          keybindings.withChord(
-            isMaximized ? $t('helperPane.restore') : $t('helperPane.maximize'),
-            'pane.toggleMaximize'
-          )
-        "
-        :aria-label="isMaximized ? $t('helperPane.restore') : $t('helperPane.maximize')"
-        @mousedown.stop
-        @click="helpers.toggleMaximizePane(worktreePath, pane.id)"
-      >
-        <Minimize2 v-if="isMaximized" :size="12" :stroke-width="1.5" />
-        <Maximize2 v-else :size="12" :stroke-width="1.5" />
-      </button>
-      <button
-        class="-mr-1 flex shrink-0 items-center justify-center rounded text-text-3 transition hover:bg-surface-2 hover:text-text"
-        style="width: 18px; height: 18px"
-        :title="keybindings.withChord($t('helperPane.close'), 'pane.close')"
-        :aria-label="$t('helperPane.close')"
-        data-test="walk-close"
-        @mousedown.stop
-        @click="onClose"
-      >
-        <X :size="12" :stroke-width="1.5" />
       </button>
     </header>
 

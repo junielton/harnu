@@ -38,6 +38,7 @@ const binding = (id: string): CapturedBinding => {
 }
 
 import { i18n } from '@renderer/i18n'
+import { useTabsStore } from '../src/renderer/src/stores/tabs'
 import App from '../src/renderer/src/App.vue'
 import Sidebar from '../src/renderer/src/components/Sidebar.vue'
 import { useSessionsStore, type Session } from '../src/renderer/src/stores/sessions'
@@ -154,7 +155,7 @@ const STUBS = Object.fromEntries(
     'CloudSessionPanel',
     'Onboarding',
     'TakeoverHost',
-    'HelperStack',
+    'TabPaneLayer',
     'TerminalPane',
     'SessionPreview',
     'FolderPreview',
@@ -458,15 +459,19 @@ describe('reaching Needs you', () => {
     // jsdom has no scrollIntoView; selecting a session reveals its row with it.
     HTMLElement.prototype.scrollIntoView = vi.fn()
     useSessionsStore().select('s1')
-    const pane = helpers.addShellHelper(FOLDER, FOLDER)
+    helpers.addShellHelper(FOLDER, FOLDER)
     await head(w, 'needs-you').trigger('click')
-    helpers.toggleExpandPane(FOLDER, pane)
     await flushPromises()
-    expect(helpers.expandedPaneIdForCurrentWorktree).toBe(pane)
+    // Tabs shell S-6: the pane is a tab, and expand to window belongs to its group.
+    const tabs = useTabsStore()
+    const group = tabs.layoutOf(FOLDER).activeGroupId
+    tabs.toggleExpand(FOLDER, group)
+    await flushPromises()
+    expect(tabs.expandedGroupOf(FOLDER)).toBe(group)
 
     binding('inbox.toggle').handler()
     await flushPromises()
-    expect(helpers.expandedPaneIdForCurrentWorktree).toBeNull()
+    expect(tabs.expandedGroupOf(FOLDER)).toBeNull()
     expect(isOpen(w, 'needs-you')).toBe(true)
   })
 })

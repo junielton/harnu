@@ -34,6 +34,7 @@ import { speech } from '../lib/speech'
 import { livePtyIdOf } from '../lib/live-pty-resolver'
 import { pasteAndSubmit } from '../components/prompt-inject'
 import { operatorInput, pasteWhenOperatorQuiet } from '../lib/operator-input'
+import { hostViews, visibleSessions } from '../lib/visible-sessions'
 
 /**
  * A correlated command pushed from main over `onRendererCommand`. Mirrors
@@ -133,8 +134,8 @@ export function buildDispatchActions(): CommandRouterActions {
     insertAgentSession: (session, prePrompt, bootOverride) =>
       sessions.insertAgentSession(session, prePrompt, bootOverride),
     // Every action below is the AGENT path — the only way a pane reaches the
-    // store without a human click (Topbar "Browse files", FolderMenu,
-    // HelperStack drag-drop all call the store directly). `origin: 'agent'`
+    // store without a human click (the strip menus' Explorer, FolderMenu,
+    // TabPaneLayer drag-drop all call the store directly). `origin: 'agent'`
     // is free to stamp here (2026-07-13 agent-pane-routing design §Origin);
     // the store uses it to drive the unseen-panes badge + coalesced alert.
     addShellHelper: (worktreePath, cwd, terminal) =>
@@ -280,7 +281,7 @@ export function buildDispatchActions(): CommandRouterActions {
       enabled: speech.state.enabled,
       muted: speech.state.muted,
       windowFocused: sessions.windowFocused,
-      selectedId: sessions.selectedId
+      visibleIds: [...visibleSessions(hostViews.values())]
     }),
     speakUtterance: ({ text, sessionId, focus }) => {
       // Fire-and-forget: `speak` resolves when the AUDIO finishes, which can be

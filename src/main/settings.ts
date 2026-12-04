@@ -30,22 +30,19 @@ import { effectiveEditorSetting, sanitizeEditorSetting, type EditorSetting } fro
  * - `uiZoom` — whole-UI zoom factor applied via `webFrame.setZoomFactor`
  *   (T54): scales typography *and* icons across the app. Distinct from
  *   `terminalFontSize`, which only tunes the terminal relative to that zoom.
- * - `editor` — which editor the Topbar "Open in {editor}" button launches
+ * - `editor` — which editor the folder menu's "Open in {editor}" launches
  *   (T581). Absent means the default (VS Code); main reads it at launch time
  *   via {@link readEditorSetting}, so the renderer never names the command.
- * - `splitLayout` — session area / helper stack orientation (T627). Absent = `auto`.
  * - `floatingPanels` — the opt-in floating-islands layout (T626). Absent = off.
  * - `expandHides` — what expanding a helper pane to the window hides (T628). Absent = `everything`.
+ *
+ * `splitLayout` (T627, the split orientation) was removed with the tab groups (tabs shell S-5). An older file may
+ * still hold it: it is read and written back untouched like any unknown key, and a patch can no longer set it.
  */
 export interface SettingsData {
   terminalFontSize: number
   uiZoom: number
   editor?: EditorSetting
-  /**
-   * T627: how the session area and the helper stack are laid out — `auto`
-   * (follow the window's shape), `side-by-side` or `stacked`. Absent means `auto`.
-   */
-  splitLayout?: 'auto' | 'side-by-side' | 'stacked'
   /** T626: the opt-in "Floating panels" layout. Absent means off. */
   floatingPanels?: boolean
   /** T628: what expanding a helper pane to the window hides. Absent means `everything`. */
@@ -73,8 +70,6 @@ const MAX_UI_ZOOM = 2
 /** The walk text size: the renderer snaps to its four steps (0.9–1.3); main only keeps it in a sane range. */
 const MIN_WALK_TEXT_SCALE = 0.75
 const MAX_WALK_TEXT_SCALE = 1.5
-/** Mirrors `SPLIT_LAYOUTS` in `renderer/src/lib/split-orientation.ts` (main never imports the renderer). */
-const SPLIT_LAYOUTS: readonly string[] = ['auto', 'side-by-side', 'stacked']
 /** Mirrors `EXPAND_HIDES` in `renderer/src/stores/settings.ts`. */
 const EXPAND_HIDES: readonly string[] = ['everything', 'session-only']
 
@@ -112,13 +107,6 @@ export function sanitizePatch(patch: Record<string, unknown>): Partial<SettingsD
     // previously stored value — or the default — keeps applying.
     const editor = sanitizeEditorSetting(patch.editor)
     if (editor) out.editor = editor
-  }
-  if (patch && typeof patch === 'object' && 'splitLayout' in patch) {
-    // An unknown value is dropped, so the stored one (or `auto`) keeps applying.
-    const v = patch.splitLayout
-    if (typeof v === 'string' && SPLIT_LAYOUTS.includes(v)) {
-      out.splitLayout = v as NonNullable<SettingsData['splitLayout']>
-    }
   }
   if (patch && typeof patch === 'object' && 'floatingPanels' in patch) {
     // Only a real boolean is stored; anything else is dropped, so the stored value (or off) applies.
@@ -253,7 +241,7 @@ function resolveAllowedPath(path: string): string {
 }
 
 /**
- * The editor the Topbar button should launch, read from the app's current
+ * The editor "Open in {editor}" should launch, read from the app's current
  * settings.json on every call (a hand edit or a Settings change applies on the
  * next click, no restart). Never rejects: a missing, unreadable or invalid file
  * yields the default (VS Code).

@@ -126,8 +126,8 @@ export function soundAllowed(prefs: NotifyPrefs, family: SoundFamily): boolean {
 /** Everything `decideNotification` needs beyond the transition itself. */
 export interface NotifyDecisionCtx {
   prefs: NotifyPrefs
-  /** Is the transitioning session the currently-selected one? */
-  isSelected: boolean
+  /** Is the transitioning session visible (a host shows it, nothing covers it)? */
+  isVisible: boolean
   /** Is the app window currently focused? */
   windowFocused: boolean
 }
@@ -146,11 +146,10 @@ function isNotifyKind(s: TaskState): s is NotifyKind {
  *      sidebar dot / attentionCount / badge stay unchanged); every other edge keeps
  *      its own target state as the kind. Non-notify targets ⇒ `null`,
  *   3. master + per-state prefs,
- *   4. route by focus: focused → in-app `toast`, not focused → native `os`
- *      notification. We no longer *suppress* the selected session (it still gets
- *      a toast so you know its turn ended) — but we skip the CHIME when you're
- *      focused AND it's the selected session, so the thing in front of you
- *      doesn't beep on every turn. Background sessions still chime.
+ *   4. a session you can see (visible, window focused) sends nothing at all
+ *      (tabs shell S-2, AC-8): it is in front of you,
+ *   5. route by focus: focused → in-app `toast`, not focused → native `os`
+ *      notification. Either chimes, per the sound prefs.
  */
 export function decideNotification(
   prev: TaskState,
@@ -163,12 +162,13 @@ export function decideNotification(
   if (!kind) return null
   if (!ctx.prefs.enabled) return null
   if (!ctx.prefs[PREF_KEY[kind]]) return null
+  // Tabs shell S-2: a session the operator can see in a focused window sends nothing.
+  if (ctx.windowFocused && ctx.isVisible) return null
   const channel: NotifyChannel = ctx.windowFocused ? 'toast' : 'os'
-  const staringAtIt = ctx.windowFocused && ctx.isSelected
   return {
     kind,
     channel,
-    sound: soundAllowed(ctx.prefs, NOTIFY_KIND_FAMILY[kind]) && !staringAtIt
+    sound: soundAllowed(ctx.prefs, NOTIFY_KIND_FAMILY[kind])
   }
 }
 

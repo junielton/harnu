@@ -1,6 +1,6 @@
 /**
  * The browser pane's tab strip, pure (browser-tabs spec S-4, design.md §6 "Browser pane"): how many tabs fit and at
- * what width, which tabs go behind `+N`, what the tab menu offers and does, and which pane the Topbar's Browser
+ * what width, which tabs go behind `+N`, what the tab menu offers and does, and which pane the `+` menu's Browser
  * button adds its tab to. No Vue, no electron: the components and the store feed these functions plain values.
  */
 import {
@@ -183,9 +183,9 @@ export async function runTabMenuAction(
   }
 }
 
-/* ---- Which pane the Topbar's Browser button targets (design.md "Topbar Browser button") ------------------ */
+/* ---- Which pane Browser in the `+` menu targets (design.md "Browser in the + menu") ----------------------- */
 
-/** A browser pane of the folder, as the Topbar's choice sees it. */
+/** A browser pane of the folder, as the `+` menu's choice sees it. */
 export interface TabPaneCandidate {
   paneId: string
   openedBy: 'agent' | 'operator'
@@ -216,7 +216,7 @@ export function lastUsedOperatorPane(panes: readonly TabPaneCandidate[]): TabPan
 export type BrowserTarget = { kind: 'tab'; paneId: string; afterTabId: string } | { kind: 'pane' }
 
 /**
- * What the Topbar Browser button does (spec D-1): a `start` tab right of the active tab of the last-used operator
+ * What Browser in the `+` menu does (spec D-1): a `start` tab right of the active tab of the last-used operator
  * pane; a new pane when the folder has none, when that pane is at the tab limit, or on Shift+click.
  */
 export function chooseBrowserTarget(
