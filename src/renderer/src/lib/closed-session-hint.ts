@@ -4,6 +4,7 @@
  * operator closes the tab of a session that is still running, a one-time info toast says so and where to find it.
  * After that, nothing: the cue teaches the rule once and never nags.
  */
+import { watch } from 'vue'
 import { i18n } from '../i18n'
 import { useUiStore } from '../stores/ui'
 
@@ -28,21 +29,36 @@ function markSeen(): void {
 
 let shownThisRun = false
 
+const HINT_TIMEOUT_MS = 10000
+
 /**
  * Show the one-time "still running" hint after a session tab closed, when that session still owns a running
  * process. A session with nothing running (a cold transcript, a parked one) does not use up the hint.
+ *
+ * A browser page is a native view the app freezes while a toast overlaps it, so the hint never stands over one:
+ * a close that leaves a page on screen waits for a later close, and a page that comes on screen while the hint is up
+ * (`pageOnScreen` turns true) takes it down at once.
  */
-export function maybeShowClosedSessionHint(sessionLive: boolean): void {
-  if (!sessionLive || shownThisRun || seen()) return
+export function maybeShowClosedSessionHint(
+  sessionLive: boolean,
+  pageOnScreen: () => boolean = () => false
+): void {
+  if (!sessionLive || shownThisRun || seen() || pageOnScreen()) return
   shownThisRun = true
   markSeen()
-  useUiStore().pushToast({
+  const ui = useUiStore()
+  const id = ui.pushToast({
     kind: 'info',
     title: i18n.global.t('tabs.closedRunningTitle'),
     description: i18n.global.t('tabs.closedRunningBody'),
-    timeoutMs: 10000,
+    timeoutMs: HINT_TIMEOUT_MS,
     persist: false
   })
+  const stop = watch(pageOnScreen, (page) => {
+    if (page) ui.dismissToast(id)
+  })
+  // The watcher lives only as long as the toast can be on screen.
+  setTimeout(stop, HINT_TIMEOUT_MS)
 }
 
 /** Tests only: forget the in-memory "shown" flag. */

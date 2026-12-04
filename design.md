@@ -4195,7 +4195,10 @@ pane is a tab of a group too (next section); the helper stack is gone.
   background", whose body says the row in the sidebar opens it again and "Close terminal" ends it. No action, a
   10s timeout, not kept in the Activity history (`persist: false`). It shows **once per machine**
   (`localStorage['om2tab.tabs.closedSessionHintSeen']`); closing a session with nothing running (a transcript, a
-  parked one) shows nothing and does not use it up. No sidebar marker for "running without a tab": the row's status
+  parked one) shows nothing and does not use it up, and so does a close after which any group of the folder shows a
+  browser page: a page is a native view frozen while a toast overlaps it (`native-overlay.ts`), so the hint would
+  leave it dead to clicks and keys for 10s. The hint waits for a later close with no page on screen, and a page that
+  comes on screen while the hint is up (a browser tab opened or shown) dismisses it at once. No sidebar marker for "running without a tab": the row's status
   dot already shows a working session, and a second marker on every row would be noise. Revisit only if the
   one-time cue proves not enough. Files: `lib/closed-session-hint.ts`, called from `closeTabOf` in `lib/tab-sync.ts`.
 - **Split button:** 22px square, `--radius-sm`, `square-split-horizontal` 13px, `--text-3`; hover `--surface-2`

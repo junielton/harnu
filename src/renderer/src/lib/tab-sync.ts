@@ -175,8 +175,22 @@ export function closeTabOf(folder: string, tabId: string): void {
   if (tab.kind === 'review') useUiStore().reviewClosed(folder)
   // T2: the session behind a closed tab keeps running; say so the first time (design.md §6 "Tab strip").
   if (tab.kind === 'session' && tab.target) {
-    maybeShowClosedSessionHint(useSessionsStore().isSessionLive(tab.target))
+    maybeShowClosedSessionHint(useSessionsStore().isSessionLive(tab.target), browserPageOnScreen)
   }
+}
+
+/**
+ * Whether a group of the folder on screen shows a browser page (reactive). A page is a native view the app freezes
+ * while a toast overlaps it, so the one-time hint never stands over one (T2).
+ */
+export function browserPageOnScreen(): boolean {
+  const folder = folderOnScreen(useSessionsStore())
+  const tabs = useTabsStore()
+  if (!folder || !tabs.layouts[folder]) return false
+  const layout = tabs.layoutOf(folder)
+  return Object.values(layout.groups).some(
+    (g) => !!g.activeTabId && layout.tabs[g.activeTabId]?.kind === 'browser'
+  )
 }
 
 /**

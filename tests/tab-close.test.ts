@@ -299,6 +299,53 @@ describe('closing a session tab (AC-21)', () => {
     mod.maybeShowClosedSessionHint(true)
     expect(hints()).toHaveLength(1)
   })
+
+  it('the hint never stands over a browser page', async () => {
+    localStorage.clear()
+    const { host, groups, sync, sessions, tabs } = await load()
+    const { useUiStore } = await import('../src/renderer/src/stores/ui')
+    const { useHelpersStore } = await import('../src/renderer/src/stores/helpers')
+    const { installPaneTabSync, ensurePanes } =
+      await import('../src/renderer/src/lib/pane-tab-sync')
+    const { CLOSED_SESSION_HINT_KEY } = await import('../src/renderer/src/lib/closed-session-hint')
+    installPaneTabSync()
+    await ensurePanes(FOLDER)
+    const ui = useUiStore()
+    const helpers = useHelpersStore()
+    const hints = () => ui.toasts.filter((t) => t.title === 'Still running in the background')
+    const runInFront = async (id: string): Promise<void> => {
+      sessions.select(id)
+      await settle(10)
+      const l = tabs.layoutOf(FOLDER)
+      const hostId = groups.hostIdFor(FOLDER, l.activeGroupId)
+      host.registerHost(hostId, hostEl(100, 30), { focusRegionId: hostId, primary: true })
+      await host.showInHost(hostId, id)
+      expect(sessions.isSessionLive(id)).toBe(true)
+    }
+
+    // A close that leaves a page on screen shows nothing and keeps the hint for later.
+    await runInFront('s1')
+    const page = helpers.addBrowserHelper(FOLDER, { paneId: 'b-1', url: 'http://localhost:5173/' })
+    await settle(10)
+    expect(tabs.layoutOf(FOLDER).tabs[page]?.kind).toBe('browser')
+    sync.closeTabOf(FOLDER, groups.sessionTabOf(tabs.layoutOf(FOLDER), 's1')!.id)
+    await settle(10)
+    expect(hints()).toHaveLength(0)
+    expect(localStorage.getItem(CLOSED_SESSION_HINT_KEY)).toBeNull()
+
+    // With no page in front (s2 comes up after the close, not the page), the next close shows it.
+    sessions.select('s2')
+    await settle(10)
+    await runInFront('s1')
+    sync.closeTabOf(FOLDER, groups.sessionTabOf(tabs.layoutOf(FOLDER), 's1')!.id)
+    await settle(10)
+    expect(hints()).toHaveLength(1)
+
+    // A page that comes on screen while the hint is up takes it down at once.
+    sync.focusTabOf(FOLDER, page)
+    await settle(10)
+    expect(hints()).toHaveLength(0)
+  })
 })
 
 /**
