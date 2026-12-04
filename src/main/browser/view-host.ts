@@ -1882,8 +1882,12 @@ export class BrowserViewHost implements BrowserReadHost {
       return false
     }
     this.focusOnShow = null
-    if (e.frozen) e.focusOnThaw = true
-    else e.wc.focus()
+    if (!e.frozen) e.wc.focus()
+    else {
+      e.focusOnThaw = true
+      // Frozen only under tooltips, it thaws now and takes the keyboard.
+      this.reconcileFreeze()
+    }
     return true
   }
 
@@ -2488,7 +2492,9 @@ export class BrowserViewHost implements BrowserReadHost {
     const py = y / zoom
     const inside = (r: Rect): boolean =>
       px >= r.x && px < r.x + r.width && py >= r.y && py < r.y + r.height
-    const underOverlay = this.overlays.some((o) => o === 'fullscreen' || inside(o))
+    // A tooltip takes no click: a click through one lands on the picture under it.
+    const underOverlay = this.overlays.some((o) => o === 'fullscreen' || (!o.passive && inside(o)))
+    let asked = false
     for (const e of this.entries.values()) {
       const onPicture =
         !underOverlay &&
@@ -2498,7 +2504,10 @@ export class BrowserViewHost implements BrowserReadHost {
         e.rectCss !== null &&
         inside(e.rectCss)
       e.focusOnThaw = onPicture
+      asked ||= onPicture
     }
+    // A page frozen only under tooltips thaws now: a tooltip never takes the keyboard (S-11 delta 3, item 4).
+    if (asked) this.reconcileFreeze()
   }
 
   /** Freeze every visible view that an overlay (or a drag) would otherwise sit under; thaw the rest. */
@@ -2513,7 +2522,8 @@ export class BrowserViewHost implements BrowserReadHost {
     for (const e of this.entries.values()) {
       // Only an attached view is on screen: a background tab has nothing to freeze.
       if (e.wc.isDestroyed() || !e.attached) continue
-      const typing = e.frozen ? e.focusedAtFreeze : isFocused(e.wc)
+      // A page asked for the keyboard (a click on its picture, a focus) types too: its thaw gives it the keyboard.
+      const typing = e.frozen ? e.focusedAtFreeze || e.focusOnThaw : isFocused(e.wc)
       const action = decideFreeze(e, typing ? { ...ctx, overlays: active } : ctx)
       if (action === 'freeze') void this.freeze(e)
       else if (action === 'thaw' && !this.settling?.has(e.paneId)) this.thaw(e)

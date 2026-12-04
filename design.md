@@ -5083,7 +5083,8 @@ painted, so it never blinks.
 **Tooltips are passive layers** (tabs shell S-11 delta 3). A layer with `role="tooltip"` at the body (the app
 tooltip, the session and folder hover previews, a mission dot's label) never takes the keyboard: a page that holds
 the keyboard is not frozen for one, and the tooltip draws under that page where they overlap. Over a page nobody
-types in it freezes the page as any layer does, so it shows whole.
+types in it freezes the page as any layer does, so it shows whole; a click on that page's picture, or anything that
+gives the page the keyboard, thaws it at once instead of waiting for the tooltip to close.
 
 **The keyboard under a frozen frame** (tabs shell S-4, measured 2026-12-03). A hidden view cannot hold the
 keyboard: while a page is frozen no webContents has the focus, so keys typed then are **dropped**, never
