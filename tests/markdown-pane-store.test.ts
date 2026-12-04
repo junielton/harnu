@@ -2,7 +2,17 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { useHelpersStore } from '../src/renderer/src/stores/helpers'
-import type { WorktreeHelperState } from '../src/main/helpers-store'
+import {
+  installPaneTabs,
+  lastSavedLayout,
+  paneTabRecordApi,
+  settlePaneTabs
+} from './helpers/pane-tab-record'
+import {
+  __resetUnsavedDraftsForTests,
+  isDraftDirty,
+  setDraftDirty
+} from '../src/renderer/src/lib/unsaved-drafts'
 
 /**
  * Store contract for the T74 markdown pane: dedup by filePath, a per-worktree
@@ -13,6 +23,7 @@ import type { WorktreeHelperState } from '../src/main/helpers-store'
 const helpersSet = vi.fn(async () => {})
 
 beforeEach(() => {
+  __resetUnsavedDraftsForTests()
   helpersSet.mockClear()
   const api = {
     helpersGet: vi.fn(async () => null),
@@ -75,21 +86,26 @@ describe('addMarkdownHelper', () => {
     expect(helpers.byWorktree.get(WT)?.panes).toHaveLength(6)
   })
 
-  it('persists markdown panes through toPersistShape (reopen on boot)', async () => {
+  it('persists markdown panes as tabs of the folder layout (reopen on boot)', async () => {
+    // Tabs shell S-6: the pane is saved as a tab of the folder's layout (tab-layouts.json), not in helpers.json.
+    const rec = paneTabRecordApi()
+    ;(window as unknown as { api: unknown }).api = new Proxy(rec.api, {
+      get(t: Record<string, unknown>, p: string) {
+        return p in t ? t[p] : () => () => {}
+      }
+    })
+    installPaneTabs()
     const helpers = useHelpersStore()
     helpers.addShellHelper(WT, WT)
-    helpers.addMarkdownHelper(WT, `${WT}/hot.md`, WT)
+    const id = helpers.addMarkdownHelper(WT, `${WT}/hot.md`, WT)
+    await settlePaneTabs()
 
-    await helpers.flushNow()
-
-    expect(helpersSet).toHaveBeenCalled()
-    const call = helpersSet.mock.calls.find(
-      (c) => (c[0] as { worktreePath: string }).worktreePath === WT
-    ) as [{ worktreePath: string; state: WorktreeHelperState }] | undefined
-    const persisted = call?.[0].state.panes ?? []
-    const md = persisted.filter((p) => p.type === 'markdown')
-    expect(md).toHaveLength(1)
-    expect(md[0].filePath).toBe(`${WT}/hot.md`)
+    const layout = lastSavedLayout(rec.tabLayoutsSet, WT)
+    const tabs = Object.values(layout?.tabs ?? {}).filter((t) => t.kind === 'file')
+    expect(tabs).toHaveLength(1)
+    expect(tabs[0]!.id).toBe(id)
+    expect(tabs[0]!.target).toBe(`${WT}/hot.md`)
+    expect(rec.helpersSet).not.toHaveBeenCalled()
   })
 })
 
@@ -148,5 +164,82 @@ describe('closeHelperById', () => {
   it('returns false when the pane id does not exist', () => {
     const helpers = useHelpersStore()
     expect(helpers.closeHelperById(WT, 'h-does-not-exist')).toBe(false)
+  })
+})
+
+/** Mark a markdown pane dirty the way a mounted `MarkdownPane` does. */
+function markDirty(paneId: string, filePath: string): void {
+  setDraftDirty({ paneId, filePath, worktreePath: WT }, true)
+}
+
+describe('unsaved drafts — silent-close protection', () => {
+  const files = (helpers: ReturnType<typeof useHelpersStore>): (string | undefined)[] =>
+    (helpers.byWorktree.get(WT)?.panes ?? []).map((p) => (p as { filePath?: string }).filePath)
+
+  it('recycles the oldest CLEAN markdown pane when the oldest is dirty', () => {
+    const helpers = useHelpersStore()
+    const ids = ['a', 'b', 'c', 'd'].map((f) => helpers.addMarkdownHelper(WT, `${WT}/${f}.md`, WT))
+    markDirty(ids[0], `${WT}/a.md`)
+
+    helpers.addMarkdownHelper(WT, `${WT}/e.md`, WT)
+
+    expect(files(helpers)).toEqual([`${WT}/a.md`, `${WT}/c.md`, `${WT}/d.md`, `${WT}/e.md`])
+  })
+
+  it('recycles nothing when every markdown pane is dirty (the stack grows)', () => {
+    const helpers = useHelpersStore()
+    for (const f of ['a', 'b', 'c', 'd']) {
+      markDirty(helpers.addMarkdownHelper(WT, `${WT}/${f}.md`, WT), `${WT}/${f}.md`)
+    }
+
+    helpers.addMarkdownHelper(WT, `${WT}/e.md`, WT)
+
+    expect(helpers.byWorktree.get(WT)?.panes).toHaveLength(5)
+    expect(files(helpers)).toContain(`${WT}/a.md`)
+  })
+
+  it('a cap recycle runs the remove handlers for the recycled pane', () => {
+    const helpers = useHelpersStore()
+    const removed: string[] = []
+    const off = helpers.registerRemoveHandler((id) => removed.push(id))
+    const ids = ['a', 'b', 'c', 'd'].map((f) => helpers.addMarkdownHelper(WT, `${WT}/${f}.md`, WT))
+
+    helpers.addMarkdownHelper(WT, `${WT}/e.md`, WT) // 5th → recycles the oldest (a.md)
+
+    expect(removed).toEqual([ids[0]])
+    off()
+  })
+
+  it('removeHelper of a dirty pane clears its registry entry', () => {
+    const helpers = useHelpersStore()
+    const id = helpers.addMarkdownHelper(WT, `${WT}/a.md`, WT)
+    markDirty(id, `${WT}/a.md`)
+    expect(isDraftDirty(id)).toBe(true)
+
+    helpers.removeHelper(WT, id)
+
+    expect(isDraftDirty(id)).toBe(false)
+  })
+
+  it('a worktree-removal cascade discards dirty panes and clears the registry', () => {
+    const helpers = useHelpersStore()
+    const id = helpers.addMarkdownHelper(WT, `${WT}/a.md`, WT)
+    markDirty(id, `${WT}/a.md`)
+
+    helpers.dropWorktreeFromMemory(WT)
+
+    expect(isDraftDirty(id)).toBe(false)
+    expect(helpers.byWorktree.get(WT)).toBeUndefined()
+  })
+
+  it('isPaneUnsaved resolves a pane by id or by file path', () => {
+    const helpers = useHelpersStore()
+    const id = helpers.addMarkdownHelper(WT, `${WT}/a.md`, WT)
+    expect(helpers.isPaneUnsaved(WT, { paneId: id })).toBe(false)
+    markDirty(id, `${WT}/a.md`)
+    expect(helpers.isPaneUnsaved(WT, { paneId: id })).toBe(true)
+    expect(helpers.isPaneUnsaved(WT, { path: `${WT}/a.md` })).toBe(true)
+    expect(helpers.isPaneUnsaved(WT, { path: `${WT}/other.md` })).toBe(false)
+    expect(helpers.isPaneUnsaved(WT, { paneId: 'h-gone' })).toBe(false)
   })
 })

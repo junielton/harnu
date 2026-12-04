@@ -1,45 +1,62 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { useUiStore } from '../src/renderer/src/stores/ui'
+import { closeTakeoverBinding } from '../src/renderer/src/lib/takeover-esc'
 import { useSessionsStore } from '../src/renderer/src/stores/sessions'
 
 /**
  * Takeover dismissal contract (design.md §6 — "Takeover dismissal"):
  * entry-point buttons toggle, selecting a session dismisses, Esc dismisses.
  */
+/** A stand-in for `lib/view-tabs.ts` (tabs shell S-8): records the folder views the store opens as tabs. */
+function viewTabs() {
+  const ui = useUiStore()
+  const calls: string[] = []
+  ui.registerViewTabs({
+    open: (kind, host, params) => void calls.push(`open ${kind} ${host} ${JSON.stringify(params)}`),
+    close: (kind, host) => void calls.push(`close ${kind} ${host}`)
+  })
+  return calls
+}
+
 describe('takeover toggles', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
   })
 
-  it('toggleRoadmap opens, then closes on a second click for the same folder', () => {
+  it('toggleRoadmap opens or focuses the board tab of the folder, and never closes it (tabs shell S-8, AC-31)', () => {
     const ui = useUiStore()
+    const calls = viewTabs()
     ui.toggleRoadmap('/repos/alpha', 'alpha')
-    expect(ui.roadmap.open).toBe(true)
-    expect(ui.roadmap.folderPath).toBe('/repos/alpha')
-
     ui.toggleRoadmap('/repos/alpha', 'alpha')
-    expect(ui.roadmap.open).toBe(false)
-    expect(ui.roadmap.folderPath).toBeNull()
+    expect(calls).toEqual([
+      'open roadmap /repos/alpha {"folderPath":"/repos/alpha","repoLabel":"alpha"}',
+      'open roadmap /repos/alpha {"folderPath":"/repos/alpha","repoLabel":"alpha"}'
+    ])
+    expect(ui.anyTakeoverOpen).toBe(false)
   })
 
-  it('toggleRoadmap switches repos instead of closing when another folder is open', () => {
+  it("toggleRoadmap for another folder opens that folder's tab", () => {
     const ui = useUiStore()
+    const calls = viewTabs()
     ui.toggleRoadmap('/repos/alpha', 'alpha')
     ui.toggleRoadmap('/repos/beta', 'beta')
-    expect(ui.roadmap.open).toBe(true)
-    expect(ui.roadmap.folderPath).toBe('/repos/beta')
-    expect(ui.roadmap.repoLabel).toBe('beta')
+    expect(calls[1]).toBe(
+      'open roadmap /repos/beta {"folderPath":"/repos/beta","repoLabel":"beta"}'
+    )
   })
 
-  it('togglePrStack follows the same open/close/switch rules', () => {
+  it('togglePrStack follows the same open-or-focus rule', () => {
     const ui = useUiStore()
+    const calls = viewTabs()
     ui.togglePrStack('/repos/alpha', 'alpha')
-    expect(ui.prStack.open).toBe(true)
     ui.togglePrStack('/repos/beta', 'beta')
-    expect(ui.prStack.folderPath).toBe('/repos/beta')
     ui.togglePrStack('/repos/beta', 'beta')
-    expect(ui.prStack.open).toBe(false)
+    expect(calls.map((c) => c.split(' ').slice(0, 3).join(' '))).toEqual([
+      'open pr-stack /repos/alpha',
+      'open pr-stack /repos/beta',
+      'open pr-stack /repos/beta'
+    ])
   })
 
   it('toggleCleanup / toggleSystemMonitor / toggleUsageDashboard flip their flag', () => {
@@ -60,80 +77,56 @@ describe('takeover toggles', () => {
     expect(ui.usageDashboardOpen).toBe(false)
   })
 
-  it('toggleReview follows the same open/close/switch rules (T164)', () => {
+  it('toggleReview opens or focuses the Review tab of the folder (T164, tabs shell S-8)', () => {
     const ui = useUiStore()
+    const calls = viewTabs()
     ui.toggleReview('/repos/alpha', 'card-a')
-    expect(ui.review.open).toBe(true)
-    expect(ui.review.cardSlug).toBe('card-a')
-
-    // A different folder switches instead of closing.
     ui.toggleReview('/repos/beta')
-    expect(ui.review.open).toBe(true)
-    expect(ui.review.folderPath).toBe('/repos/beta')
-    expect(ui.review.cardSlug).toBeNull()
-
     ui.toggleReview('/repos/beta')
-    expect(ui.review.open).toBe(false)
-    expect(ui.review.folderPath).toBeNull()
+    expect(calls).toEqual([
+      'open review /repos/alpha {"folderPath":"/repos/alpha","cardSlug":"card-a","prNumber":null}',
+      'open review /repos/beta {"folderPath":"/repos/beta","cardSlug":null,"prNumber":null}',
+      'open review /repos/beta {"folderPath":"/repos/beta","cardSlug":null,"prNumber":null}'
+    ])
   })
 
-  it('opening one takeover from a toggle still closes the others (mutex holds)', () => {
+  it('opening a full-area view from a toggle still closes the others (mutex holds)', () => {
     const ui = useUiStore()
-    ui.toggleRoadmap('/repos/alpha', 'alpha')
-    ui.togglePrStack('/repos/alpha', 'alpha')
-    expect(ui.roadmap.open).toBe(false)
-    expect(ui.prStack.open).toBe(true)
-
+    ui.toggleSystemMonitor()
     ui.toggleCleanup()
-    expect(ui.prStack.open).toBe(false)
+    expect(ui.systemMonitorOpen).toBe(false)
     expect(ui.cleanupOpen).toBe(true)
     expect(ui.anyTakeoverOpen).toBe(true)
   })
 
-  it('closeAll (Esc) dismisses every takeover, including the PR Stack', () => {
+  it('opening a folder view tab closes a full-area view over the groups, so the tab is on screen', () => {
     const ui = useUiStore()
-    ui.openPrStack('/repos/alpha', 'alpha')
-    ui.closeAll()
-    expect(ui.prStack.open).toBe(false)
+    viewTabs()
+    ui.toggleCleanup()
+    ui.togglePrStack('/repos/alpha', 'alpha')
+    expect(ui.cleanupOpen).toBe(false)
     expect(ui.anyTakeoverOpen).toBe(false)
   })
 
-  it('the Review takeover joins the mutex, Esc and session-select rules (T164 AC-1)', () => {
+  it('Esc (view.closeTakeover) dismisses a full-area view; a folder view tab is not one', () => {
     const ui = useUiStore()
-    const sessions = useSessionsStore()
-
-    // Opening it closes whatever else was covering the transcript…
-    ui.openRoadmap('/repos/alpha', 'alpha')
-    ui.openReview('/repos/alpha', 'card-a')
-    expect(ui.roadmap.open).toBe(false)
-    expect(ui.review.open).toBe(true)
-    expect(ui.anyTakeoverOpen).toBe(true)
-
-    // …and opening another closes IT, in the other direction.
+    viewTabs()
     ui.openPrStack('/repos/alpha', 'alpha')
-    expect(ui.review.open).toBe(false)
-
-    // Esc.
-    ui.openReview('/repos/alpha', 'card-a')
-    ui.closeAll()
-    expect(ui.review.open).toBe(false)
+    expect(closeTakeoverBinding(ui).enabled()).toBe(false)
+    ui.openCleanup()
+    closeTakeoverBinding(ui).handler()
+    expect(ui.cleanupOpen).toBe(false)
     expect(ui.anyTakeoverOpen).toBe(false)
-
-    // Selecting a session.
-    ui.openReview('/repos/alpha', 'card-a')
-    sessions.select('session-abc')
-    expect(ui.review.open).toBe(false)
-    expect(ui.review.folderPath).toBeNull()
   })
 
-  it('selecting a session dismisses the open takeover', () => {
+  it('selecting a session dismisses the open full-area view', () => {
     const ui = useUiStore()
     const sessions = useSessionsStore()
-    ui.openRoadmap('/repos/alpha', 'alpha')
-    expect(ui.roadmap.open).toBe(true)
+    ui.openSystemMonitor()
+    expect(ui.systemMonitorOpen).toBe(true)
 
     sessions.select('session-abc')
-    expect(ui.roadmap.open).toBe(false)
+    expect(ui.systemMonitorOpen).toBe(false)
     expect(ui.anyTakeoverOpen).toBe(false)
     expect(sessions.selectedId).toBe('session-abc')
   })

@@ -1,4 +1,5 @@
-import { app, shell, BrowserWindow, ipcMain, session, dialog } from 'electron'
+import { app, shell, BrowserWindow, ipcMain, session, dialog, utilityProcess } from 'electron'
+import { homedir } from 'node:os'
 import { join } from 'path'
 import { pathToFileURL } from 'url'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
@@ -55,14 +56,34 @@ import {
   setHookSettingsProvider,
   setBundledSkillsArgsProvider,
   setCompanionSpawnProvider,
-  dropOperatorScreenModels
+  dropOperatorScreenModels,
+  livePtyDescriptors,
+  waitForSessionReady
 } from './pty'
+import { registerBrowserIpc, closeBrowserIpc } from './browser/browser-ipc'
+import {
+  bindBrowserBridge,
+  refreshBrowserTrustedHosts,
+  restoreBrowserPanes
+} from './browser/browser-service'
+import {
+  isFromAppWindow,
+  parseBrowserReadPayload,
+  parseTrustedHostsPayload
+} from './browser/folder-flag-ipc'
+import { pageSchemeEntry } from './browser/page-service'
 import { registerMonitorHandlers, stopHeartbeat, stopFullSamplerForced } from './monitor/sampler'
+import { isStallMonitorDisabled, startStallMonitor } from './monitor/stall-monitor'
+import { fromUtilityProcess, startSpawnRunner } from './spawn-runner'
+import { getStallMonitor, setStallMonitor } from './monitor/stall-registry'
+import type { IpcMainLike } from './monitor/stall-owner'
 import { registerHarnuFeaturesHandlers, harnuPreamble } from './harnu-features'
 import {
   registerBundledSkillsHandlers,
   injectBundledSkillArgs,
-  cleanStaleLegacyStaging
+  cleanStaleLegacyStaging,
+  pruneStagedSkillsLive,
+  setDocReaderEndpointProvider
 } from './bundled-skills'
 import { registerModsAuditHandlers } from './mods-audit'
 import { registerAppLocaleHandlers } from './app-locale'
@@ -72,6 +93,9 @@ import {
   notifySlugChanged,
   notifyWatcherDegraded,
   notifyWatcherReady,
+  openFoldersStream,
+  lastScanOk,
+  setPinnedPathsProvider,
   onFleetChanged,
   requestFullRescan
 } from './fleet-model'
@@ -89,15 +113,20 @@ import {
   readUserProjects,
   hideUserProject,
   unhideUserProject,
+  onHiddenPathsChanged,
   setUserProjectAgentDenied,
   setUserProjectInterceptActive,
   setUserProjectAlias,
   setUserProjectAliasFromBranch,
   getUserProjectAutoOrganize,
   setUserProjectAutoOrganize,
+  getUserProjectWipLimit,
+  setUserProjectWipLimit,
   getUserProjectOrchestratorDefault,
   setUserProjectOrchestratorDefault,
   setUserProjectTerminalRead,
+  setUserProjectBrowserRead,
+  setUserProjectBrowserTrustedHosts,
   interceptActivePaths,
   setUserProjectBornFrom,
   listBornFromCandidates,
@@ -108,6 +137,8 @@ import { setInterceptFolders } from './responder-registry'
 import { registerSessionOpHandlers } from './session-ops'
 import { registerMarkdownReadHandlers } from './markdown-read'
 import { registerMarkdownWriteHandlers } from './markdown-write'
+import { registerNotesHandlers } from './notes'
+import { registerUnsavedDraftsIpc, watchRendererReset } from './unsaved-drafts'
 import { registerMarkdownWatchHandlers, closeAllMarkdownWatchers } from './markdown-watch'
 import { registerCanvasAssetHandlers } from './canvas-assets'
 import { registerCanvasReadHandlers } from './canvas-read'
@@ -118,6 +149,9 @@ import { registerMemoryReadHandlers } from './memory-ipc'
 import { registerMemoryLocationHandlers } from './memory-location-ipc'
 import { registerRoadmapHandlers, closeRoadmapWatcher } from './roadmap-ipc'
 import { registerHelpersHandlers } from './helpers-ipc'
+import { flushTabLayouts, registerTabLayoutsHandlers } from './tab-layouts-store'
+import { registerSessionArchive } from './session-archive-ipc'
+import { registerYourMove, closeYourMove } from './your-move/ipc'
 import { registerSettingsHandlers, closeSettingsWatcher } from './settings'
 import { registerClaudeConfigHandlers } from './claude-config'
 import { registerPushHandlers } from './push'
@@ -127,7 +161,9 @@ import {
   registerHookBridge,
   closeHookBridge,
   hookSettingsBlobJson,
-  getTaskStates
+  getHookBridgeEndpoint,
+  getTaskStates,
+  setMissionSummaryHandler
 } from './hook-bridge'
 import { registerCompanionHost, closeCompanionHost } from './companion/host'
 import {
@@ -141,7 +177,8 @@ import {
   registerSessionRegistryWatcher,
   type SessionRegistryWatcherHandle
 } from './session-registry-watch'
-import { registerDigestEngine, closeDigestEngine } from './memory-digest'
+import { registerDigestEngine, closeDigestEngine, setDigestNoticeBridge } from './memory-digest'
+import { bypassQuitConfirm, guardQuit, registerQuitConfirm } from './quit-confirm'
 import {
   registerOrchestratorGuard,
   arm as armOrchestrator,
@@ -178,22 +215,41 @@ import { registerExternal } from './external'
 // server composes; `worktree-ipc` owns git worktree add + auto-adopt; `mcp/server`
 // is the loopback HTTP MCP surface itself. Registration order matters — see below.
 import { registerCommandBridge, closeCommandBridge } from './command-bridge-ipc'
+import { configureWalkRuntime, createBridgeRuntime, walkServiceFor } from './walk/walk-service'
+import { walksDir } from './walk/walk-store'
+import { registerWalkIpc } from './walk/walk-ipc'
+import { makeWalkEnv, openWalkFromApp } from './mcp/tool-handlers'
+import { walkExtend, walkReport } from './mcp/walk-handlers'
+import { markdownKnownRoots } from './markdown-read'
 import { registerTerminalIpc } from './terminal-ipc'
 import { registerManifestDrain } from './manifest-drain-shell'
+import { pokeManifestDrain } from './manifest-drain'
 import { registerMcpConfirm, closeMcpConfirm } from './mcp/confirm-resolver'
 import { registerWorktreeHandlers, adoptExistingFolder } from './worktree-ipc'
 import { registerReaperHandlers } from './reaper/reaper-ipc'
 import { registerContainersHandlers } from './containers/containers-ipc'
 import { registerGcHandlers } from './gc/gc-ipc'
-import { registerScheduler, setSchedulerCompanionProvider } from './scheduler-shell'
+import {
+  registerScheduler,
+  retireStewardsOnBoot,
+  setSchedulerCompanionProvider
+} from './scheduler-shell'
 import { companionSpawnProvider } from './companion/spawn-inject'
 import { gcStagedDirs } from './companion/staging'
 import { registerPrStack } from './pr-stack'
-import { registerMissionIpc } from './mission-ipc'
+import { registerGithubBudget, stopGithubBudget } from './github-budget'
+import {
+  answerMissionSummaryHook,
+  registerMissionIpc,
+  setMissionHandoffStarter,
+  startMissionObserver
+} from './mission-ipc'
+import { bridgeStarter } from './missions/handoff'
 import { registerReviewHandlers } from './review-ipc'
 import { resolveCliFolderArg } from './cli-folder-arg'
 import { registerMcpServer, closeMcpServer } from './mcp/server'
 import { registerImageCache } from './image-cache'
+import { registerSessionLinks } from './session-links'
 import { setDataDirAppVersion } from './data-dir'
 import { migrateUserData } from './migrate-userdata'
 import {
@@ -223,6 +279,20 @@ function getRendererUrl(): string {
     return process.env['ELECTRON_RENDERER_URL'] ?? 'http://localhost:5174'
   }
   return pathToFileURL(join(__dirname, '../renderer/index.html')).toString()
+}
+
+/**
+ * Offer every `[harnu-walk]` turn still waiting in a walk outbox again (spec S-2): the repos Harnu knows,
+ * each once (worktrees of one repo share a walks directory).
+ */
+async function replayWalkTurns(): Promise<void> {
+  const seen = new Set<string>()
+  for (const folder of await markdownKnownRoots()) {
+    const dir = walksDir(folder)
+    if (seen.has(dir)) continue
+    seen.add(dir)
+    await walkServiceFor(folder).replay()
+  }
 }
 
 /**
@@ -260,6 +330,8 @@ function isAllowedExternalProtocol(url: string): boolean {
 }
 
 let mainWindow: BrowserWindow | null = null
+/** Stops the mission observer's cadence (Missions v4 S-3); `null` until it starts. */
+let stopMissionObserver: (() => void) | null = null
 
 /**
  * Singleton watcher handle, lazily started on the first `folders:load` call.
@@ -330,6 +402,14 @@ function createWindow(): void {
   })
 
   mainWindow.on('ready-to-show', () => mainWindow?.show())
+
+  // T579: the X button. `before-quit` carries the same guard for Ctrl+Q / the app menu; once
+  // the operator picks "Quit anyway" both pass, so a quit attempt asks once.
+  mainWindow.on('close', (event) => guardQuit(event, () => mainWindow))
+  // A reloaded / crashed renderer lost its unsaved-drafts registry; drop main's stale copy.
+  watchRendererReset(mainWindow.webContents)
+  // Windows logoff / shutdown: never hold the session hostage.
+  mainWindow.on('session-end', () => bypassQuitConfirm('system-shutdown'))
 
   mainWindow.on('closed', () => {
     mainWindow = null
@@ -435,7 +515,9 @@ migrateUserData({
 // privileged-scheme table once at startup, and the mirrored ES modules need
 // `standard` (root-relative imports) + `secure` (module/WASM loading) + CORS
 // (the page itself is on file://). The handler is installed in `whenReady`.
-registerKokoroScheme()
+// T564 U2: the `harnu-page://` scheme is privileged in the SAME call (a second call would strip `secure` from
+// the voice scheme), at the same point (before ready).
+registerKokoroScheme([pageSchemeEntry()])
 
 /**
  * Last-resort crash handlers. The whole point of Harnu is to keep many live
@@ -449,6 +531,16 @@ registerKokoroScheme()
  * error object is reliable; unhandled rejections are logged silently to avoid
  * spamming dialogs for benign promise races.
  */
+// When launched from a terminal or launcher that later goes away, stdout/stderr
+// become broken pipes and every `console.*` (ours or a dependency's, e.g.
+// electron-updater's logger) emits EPIPE as an unhandled stream error. Logging
+// is best-effort, so swallow EPIPE on the std streams instead of surfacing it.
+for (const stream of [process.stdout, process.stderr]) {
+  stream.on('error', (err: NodeJS.ErrnoException) => {
+    if (err.code !== 'EPIPE') throw err
+  })
+}
+
 process.on('uncaughtException', (err) => {
   console.error('[main:uncaughtException]', err)
   if (app.isReady()) {
@@ -469,6 +561,31 @@ process.on('unhandledRejection', (reason) => {
 
 app.whenReady().then(async () => {
   electronApp.setAppUserModelId('dev.harnu.app')
+
+  // T697: the stall monitor starts first so every IPC handler and interval registered after this
+  // line names itself when it holds the main thread. `HARNU_STALL_MONITOR=off` switches it off.
+  if (!isStallMonitorDisabled()) {
+    setStallMonitor(
+      startStallMonitor({
+        logDir: app.getPath('userData'),
+        ipcMain: ipcMain as unknown as IpcMainLike
+      })
+    )
+  }
+
+  // BUG-266: from here on, child processes are forked by a small helper process, never by this one (a
+  // fork of the main process holds the thread that carries keystrokes for 10-370 ms). Started now, while
+  // this process is still small. `HARNU_SPAWN_INLINE=1` keeps the old in-process behaviour as an escape hatch.
+  if (process.env.HARNU_SPAWN_INLINE !== '1') {
+    startSpawnRunner(() =>
+      fromUtilityProcess(
+        utilityProcess.fork(join(__dirname, 'spawn-helper.js'), [], {
+          serviceName: 'harnu-spawn-helper',
+          stdio: 'ignore'
+        })
+      )
+    )
+  }
 
   // Per-repo data dir copy (legacy `.capy/` → `.harnu/`), AFTER the userData migration
   // above and BEFORE any memory/roadmap/mission watcher below binds. Capped by a time
@@ -496,6 +613,8 @@ app.whenReady().then(async () => {
   })
 
   registerPtyHandlers(() => mainWindow)
+  // T564 U1: the browser pane's view host + IPC (bounds, freeze, navigate, Disconnect/Pause).
+  registerBrowserIpc(() => mainWindow)
   // T127: System Monitor main core. `monitor:heap` heartbeat starts immediately
   // (always-on, negligible cost); `monitor:sample` only runs between a
   // `monitor:start`/`monitor:stop` pair (refcounted, driven by the takeover pane).
@@ -515,13 +634,15 @@ app.whenReady().then(async () => {
   // T52: hover-triggered per-folder git status (dirty count + ahead/behind) for
   // the FolderPreview card. Throttled + cached, outside the folder-scan hot path.
   registerFolderGitStatusHandlers()
-  // Open-in-external-app channels (Topbar "Open folder" / "Open in VS Code").
-  // `external:openPath` reveals a folder in the OS file manager; `external:openInVSCode`
-  // spawns the `code` CLI detached and never crashes if it's absent from PATH.
+  // Open-in-external-app channels (the folder menu's "Open folder" / "Open in {editor}").
+  // `external:openPath` reveals a folder in the OS file manager; `external:openInEditor`
+  // launches the configured editor and never crashes if its binary is absent from PATH.
   registerExternal()
   // Pasted-images gallery: read-only list/read/copy over ~/.claude/image-cache.
   // Stateless (no watcher, no teardown); every handler validates uuid + name.
   registerImageCache()
+  // T617: Links shelf — read-only links of a session/folder, derived from the transcript. Stateless.
+  registerSessionLinks()
   registerSessionOpHandlers()
   // T74: confined markdown reader for the viewer pane. Reads `.md`/`.markdown`/
   // `.txt` UTF-8 (size-capped) only from the known Harnu folders (pinned +
@@ -531,6 +652,11 @@ app.whenReady().then(async () => {
   // Same known-folder containment + extension allowlist + size cap as the reader
   // (atomic tmp+rename); never writes outside the known roots.
   registerMarkdownWriteHandlers()
+  // Quick notes: one scratch markdown note per repo per day, resolved (and created on
+  // first open) in the repo's main checkout; the renderer opens the file as a markdown pane.
+  registerNotesHandlers()
+  // Unsaved markdown drafts the renderer reports, so a quit guard can name them.
+  registerUnsavedDraftsIpc()
   // T171: ref-counted live-reload watcher for markdown panes. Only watches
   // files a mounted MarkdownPane has registered; broadcasts a path-only
   // `markdown:changed` signal the renderer re-reads via `markdown:read`.
@@ -562,8 +688,13 @@ app.whenReady().then(async () => {
   // than recomputed, so the canvas and the Cleanup view can never disagree
   // about whether a worktree is done with.
   registerPrStack()
+  // T611: the GitHub API budget — `gh api rate_limit` poller, throttle state and its IPC.
+  registerGithubBudget()
   // T370 (T358 S9): mission progress read + the operator doors.
   registerMissionIpc()
+  // Missions v4 S-3: reading a mission writes nothing. This is what records what the missions' links
+  // show (ledger rows, remembered progress): a pass on a cadence, and one after a linked session ends.
+  stopMissionObserver = startMissionObserver()
   // T164 U2: branch-vs-base diff + the evidence header's receipts, plus the
   // per-repo blast-radius list (operator-owned, never reachable from an MCP verb).
   registerReviewHandlers(() => mainWindow)
@@ -579,7 +710,14 @@ app.whenReady().then(async () => {
   // "agent never moves a card" invariant (T80 §0) mechanically true.
   registerRoadmapHandlers(() => mainWindow)
   registerHelpersHandlers()
+  registerTabLayoutsHandlers()
+  // T655: the main-owned session archive (sidebar Archive + the `archive_session` verb).
+  registerSessionArchive(() => mainWindow)
+  // Your move (U1): the judge, the card store and the Settings pane's IPC. Off until chosen.
+  registerYourMove(() => mainWindow)
   registerSettingsHandlers(() => mainWindow)
+  // T579: confirm before quitting while agents are working (prefs IPC + OS-shutdown bypass).
+  registerQuitConfirm()
   // T1: the `keybindings.json` override layer. Sits next to settings.json and
   // follows its relocation. The renderer store calls `keybindings:load` at boot;
   // a hand-edit re-resolves and pushes `keybindings:changed`. P3: the resolved
@@ -617,9 +755,13 @@ app.whenReady().then(async () => {
   // receives Claude Code hook events → real per-session task-state. Opt-out
   // (installs observer hooks into ~/.claude/settings.json unless disabled);
   // async + best-effort, degrades to the activity heuristic if it can't install.
-  void registerHookBridge(() => mainWindow).catch((err) =>
-    console.error('[hook-bridge] register failed', err)
-  )
+  void registerHookBridge(() => mainWindow)
+    .then(async () => {
+      // Missions v4 S-16b: the summary a `SessionStart` (compact) hook in every spawned session fetches
+      // after a compaction. It prints something only for the open leader of an open v4 mission.
+      setMissionSummaryHandler(answerMissionSummaryHook)
+    })
+    .catch((err) => console.error('[hook-bridge] register failed', err))
   // Harnu mod host (T389). Dark by default: it only listens when the developer mode file asks for
   // it, so a default install opens no socket and creates no directory.
   void registerCompanionHost(() => mainWindow).catch((err) =>
@@ -641,10 +783,16 @@ app.whenReady().then(async () => {
   // appends `--plugin-dir <staged>`. Nothing is enabled on a fresh install, so the
   // provider is a pass-through until the operator turns a skill on in the panel.
   registerBundledSkillsHandlers()
+  // T2: the doc-reader feature stages an http hook to the live Hook Bridge (same port and
+  // per-boot token as the steward hooks); with the bridge down it stages nothing.
+  setDocReaderEndpointProvider(() => getHookBridgeEndpoint())
   // T389 P4W1: Settings → Mods. Read-only; spawns nothing until the tab is opened.
   registerModsAuditHandlers()
   // Drop the dead pre-rename `<hash>/capy/` staging dirs the userData migration carried over.
   void cleanStaleLegacyStaging().catch(() => {})
+  // T616: drop the staged skill dirs of folders that are gone (and what piled up before this
+  // existed). Never fails boot; the Cleanup cycle repeats it.
+  void pruneStagedSkillsLive().catch(() => {})
   setBundledSkillsArgsProvider((args, cwd) => injectBundledSkillArgs(args, cwd))
   // T389: the companion mod — the second, unconditional `--plugin-dir` plus a spawn token. The
   // provider answers null (spawn exactly as before) unless the mode is on, the CLI version is
@@ -658,6 +806,9 @@ app.whenReady().then(async () => {
   // third fleet signal for EXTERNAL sessions Harnu never injected hooks into;
   // fail-open + feature-gated (skips silently if the dir/status field is absent).
   sessionRegistryWatcher = registerSessionRegistryWatcher(() => mainWindow)
+  // stp-6: the seed above is sent before the renderer page exists (and a reloaded page heard none of
+  // it), so the page subscribes, then reads the current statuses once.
+  ipcMain.handle('claude:sessionRegistry:list', () => sessionRegistryWatcher?.snapshot() ?? [])
   // T79 S2: auto-digest engine. Subscribes to the in-main hook task-state edge
   // (via `hook-bridge.addTaskEventObserver`, wired just above) so a session that
   // ENDS or goes long-idle after committing real work gets an evidence-linked
@@ -693,6 +844,11 @@ app.whenReady().then(async () => {
   // it overrides pty's `--mcp-config` provider, so it must run AFTER
   // `registerPtyHandlers` set the default (order satisfied above).
   const cmdBridge = registerCommandBridge(() => mainWindow)
+  // Missions v4 S-16b: the hand-off door starts its session the way the operator's own dispatch does
+  // (`session.dispatchCard` over this bridge, never the agent-controlled `session.create`).
+  setMissionHandoffStarter(bridgeStarter(cmdBridge.bridge))
+  // The digest engine (registered above) posts its "Memory digest failed" notice over this bridge.
+  setDigestNoticeBridge(cmdBridge.bridge)
   // T474: terminal lifecycle IPC. After the bridge, so its `renderer:ready` listener runs once
   // the bridge's own has opened the dispatch gate.
   registerTerminalIpc(cmdBridge.bridge, isRendererUrl)
@@ -721,6 +877,12 @@ app.whenReady().then(async () => {
   // so a worker's own self-disable notice (streak or vanished folder) goes
   // through the ordinary notify.push path — no new transport.
   registerScheduler(() => mainWindow, cmdBridge.bridge)
+  // Missions v4 S-27: no mission has a steward any more. Once the Scheduler has loaded, delete the
+  // workers and hooks an older Harnu left behind and raise ONE Activity notice naming the missions.
+  // Never touches a mission file.
+  void retireStewardsOnBoot({ dispatch: (c, p) => cmdBridge.bridge.dispatch(c, p) }).catch((err) =>
+    console.error('[steward] retirement failed', err)
+  )
 
   // T45: the renderer pulls the launch folder (`harnu .`) once it's mounted and
   // subscribed to `folders:adopted`, so the pin lands instead of racing startup.
@@ -735,6 +897,53 @@ app.whenReady().then(async () => {
       /* not a real directory — ignore the CLI arg */
     }
   })
+  // T564 U2: page events ride the command bridge to a session as a user turn.
+  bindBrowserBridge(cmdBridge.bridge)
+  // Guided walks (S-2): a `[harnu-walk]` turn rides the user-turn route (the `walk` source) and wakes a parked
+  // session; one no session could take waits in the run's outbox on disk and is offered again here, a little
+  // after the renderer announces itself, so a restart does not lose it.
+  // S-3: the pane exists now, so `walk_open` asks the renderer for it directly (and learns whether it answered).
+  const walkBridgeRuntime = createBridgeRuntime(cmdBridge.bridge, waitForSessionReady)
+  // S-7: "Test it" in the Mission dropdown delivers its request the same way and starts a session the way the
+  // hand-off does (the operator's own dispatch, never the agent-controlled `session.create`).
+  const walkIpc = registerWalkIpc(() => mainWindow, {
+    deliver: (turn) => walkBridgeRuntime.deliver(turn),
+    startSession: bridgeStarter(cmdBridge.bridge)
+  })
+  configureWalkRuntime({
+    ...walkBridgeRuntime,
+    openPane: (a) => walkIpc.openPane(a)
+  })
+  ipcMain.on('renderer:ready', () => {
+    setTimeout(() => {
+      void replayWalkTurns().catch((err) => console.warn('[walk] replay failed', err))
+    }, 3000)
+  })
+  // Dev only: a door so a capture or a smoke case can open a walk without an agent. Not registered in a packaged build, and answers only to the app's own renderer.
+  if (!app.isPackaged || IS_DEV) {
+    ipcMain.handle(
+      'walk:dev-open',
+      async (e, args: { folder: string; script: unknown; sessionId?: string }) => {
+        if (!isRendererUrl(e.senderFrame?.url ?? ''))
+          return { ok: false, error: 'NOT_THE_RENDERER' }
+        return openWalkFromApp(args.folder, args.script, await markdownKnownRoots(), args.sessionId)
+      }
+    )
+    // The agent's two writes (`walk_report`, `walk_extend`) from the app itself, so a capture or a smoke case can play
+    // the session's part without an MCP client. Same dev-only, renderer-only door as above.
+    ipcMain.handle(
+      'walk:dev-call',
+      async (
+        e,
+        args: { folder: string; verb: 'report' | 'extend'; args: Record<string, unknown> }
+      ) => {
+        if (!isRendererUrl(e.senderFrame?.url ?? ''))
+          return { ok: false, error: 'NOT_THE_RENDERER' }
+        const env = makeWalkEnv(args.folder, await markdownKnownRoots())
+        return args.verb === 'report' ? walkReport(args.args, env) : walkExtend(args.args, env)
+      }
+    )
+  }
   void registerMcpServer(() => mainWindow, {
     bridge: cmdBridge.bridge,
     confirm: mcpConfirm.confirm
@@ -743,9 +952,14 @@ app.whenReady().then(async () => {
   // statusLine command into ~/.claude/settings.json that dumps per-turn JSON to
   // <userData>/statusline/inbox/; we tail it for zero-token per-tab cost/context/
   // rate-limit telemetry. Opt-out, async, best-effort (degrades to the /usage poll).
-  void registerStatusLineHandlers(() => mainWindow).catch((err) =>
-    console.error('[statusline] register failed', err)
-  )
+  void registerStatusLineHandlers(() => mainWindow, {
+    liveProcs: () =>
+      livePtyDescriptors().map((d) => ({
+        sessionKey: d.sessionKey,
+        pid: d.pid,
+        startedAtMs: d.startedAt
+      }))
+  }).catch((err) => console.error('[statusline] register failed', err))
   // Usage-history + BI (issue #19). Persists the per-turn statusLine telemetry
   // (otherwise discarded) to daily-rotated JSONL; serves rollups, a deterministic
   // plan-fit projection, and an on-demand chat over the aggregated data. Capture
@@ -807,10 +1021,10 @@ app.whenReady().then(async () => {
   // .deb does not — that asymmetry is documented in README + CLAUDE.md.
   registerUpdater(() => mainWindow)
 
-  // Topbar Maximize button (B-3) — IPC because the renderer can't reach
-  // `BrowserWindow#setFullScreen` directly. The application menu also has F11
-  // wired to the same action; this handler is the click-path alongside the
-  // accelerator.
+  // Fullscreen over IPC (B-3), because the renderer can't reach
+  // `BrowserWindow#setFullScreen` directly. The application menu has F11 wired
+  // to the same action. Its click path was the Topbar's Maximize button; no app
+  // control calls it since the Topbar went (tabs shell S-10).
   ipcMain.handle('window:toggleFullscreen', () => {
     if (!mainWindow) return
     mainWindow.setFullScreen(!mainWindow.isFullScreen())
@@ -834,8 +1048,15 @@ app.whenReady().then(async () => {
   // renderer hot reload) reuse the same watcher and just return a fresh scan —
   // chokidar keeps its inotify registration. Returns the per-cwd `FolderEntry[]`
   // the sidebar consumes; live diffs flow via the `claude:*` subscriptions.
-  ipcMain.handle('folders:load', async () => {
-    const folders = await scanFolders()
+  // Cold boot streams (fast-cold-boot S-2): while the first scan runs, each batch of folders goes to the
+  // renderer as a `folders:chunk` event (a renderer-only view; main's model stays sealed until the scan
+  // ends), and this handler still resolves with the complete list, preceded by `folders:done`.
+  setPinnedPathsProvider(async () => (await readUserProjects()).projects.map((p) => p.path))
+  ipcMain.handle('folders:load', async (e) => {
+    const { folders, ok } = await openFoldersStream((chunk) => {
+      if (!e.sender.isDestroyed()) e.sender.send('folders:chunk', chunk)
+    })
+    if (!e.sender.isDestroyed()) e.sender.send('folders:done', { ok })
     if (!watcherHandle) {
       // T123 §5.1 W1: feed the watcher's typed per-slug events into the
       // central fleet model so it can incrementally refresh (AC3) instead of
@@ -868,7 +1089,12 @@ app.whenReady().then(async () => {
   // app restart. Runs ONE full rescan of the shared fleet model (spec §4.D
   // SW-1) and returns the refreshed folders, so the sidebar and MCP
   // `get_fleet` read the same fresh state.
-  ipcMain.handle('claude:rescan', async () => requestFullRescan())
+  ipcMain.handle('claude:rescan', async (e) => {
+    const folders = await requestFullRescan()
+    // The same closing signal as a load: a retry after a failed scan learns here whether it read the root.
+    if (!e.sender.isDestroyed()) e.sender.send('folders:done', { ok: lastScanOk() })
+    return folders
+  })
 
   // Probe additive git metadata (branch / repoId / isMainWorktree) for a batch
   // of folder paths, reusing the same bounded, 60 s-cached probe as the folder
@@ -921,6 +1147,15 @@ app.whenReady().then(async () => {
   ipcMain.handle('userProjects:unhide', async (_e, targetPath: string) => {
     return toUserProjectsPayload(await unhideUserProject(targetPath))
   })
+  // T661: the `hide_folder` MCP verb writes `hiddenPaths` outside the renderer's own calls, so
+  // main pushes the FULL new list after each write that changed it. The menu actions above do not
+  // emit: the renderer already mirrors their IPC response.
+  onHiddenPathsChanged(({ hiddenPaths }) => {
+    const win = mainWindow
+    if (win && !win.isDestroyed()) {
+      win.webContents.send('userProjects:hiddenChanged', { hiddenPaths })
+    }
+  })
   // Per-folder agent-control OPT-OUT (MCP). Agents may act in every folder by
   // default; this blocks them in one (and everything under it) — see
   // `mcp/policy-assemble.ts`. Toggled from the folder context menu or Settings →
@@ -965,6 +1200,21 @@ app.whenReady().then(async () => {
   ipcMain.handle('userProjects:getAutoOrganize', async (_e, targetPath: string) => {
     return getUserProjectAutoOrganize(targetPath)
   })
+  // BUG-197: the per-repo In Progress WIP ceiling (ADR-0021). `get` resolves the
+  // effective value (own, else the parent repo's for a canonical worktree, else 5);
+  // `set` clamps to 1…10, writes the repo's record and pokes the drain — raising the
+  // limit can free slots a paused pass was waiting on. Returns the effective value.
+  ipcMain.handle('userProjects:getWipLimit', async (_e, targetPath: string) => {
+    return getUserProjectWipLimit(targetPath)
+  })
+  ipcMain.handle(
+    'userProjects:setWipLimit',
+    async (_e, { targetPath, limit }: { targetPath: string; limit: number }) => {
+      await setUserProjectWipLimit(targetPath, Number(limit))
+      pokeManifestDrain(targetPath)
+      return getUserProjectWipLimit(targetPath)
+    }
+  )
   // T191: the folder menu's "Set parent folder" / "Clear parent folder" — the
   // manual override for the `bornFrom` lineage edge (write-time guards apply
   // only to the birth-time path; this is an explicit human choice).
@@ -1016,6 +1266,49 @@ app.whenReady().then(async () => {
     }
   )
 
+  // T571: the browser pane's two operator-only folder settings. They widen what an agent may do, so (a) only the
+  // app window's own webContents may call them and (b) the payload must be exactly what the editor sends: a folder
+  // Harnu tracks, a boolean, and hosts that each pass `parseTrustedHost` (`browser/folder-flag-ipc.ts`).
+  const knownFoldersForBrowserFlags = async (): Promise<string[]> => {
+    const projects = (await readUserProjects()).projects
+    return [
+      ...projects.map((p) => p.path),
+      ...projects.flatMap((p) => p.worktrees.map((w) => w.path)),
+      ...(await scanFolders()).map((f) => f.path)
+    ]
+  }
+  const browserFlagCaller = (e: Electron.IpcMainInvokeEvent, channel: string): void => {
+    if (!isFromAppWindow(e.sender, mainWindow)) {
+      throw new Error(`${channel}: refused, not sent by the app window`)
+    }
+  }
+
+  // "Let agents read browser panes I open": per-folder opt-in (FolderMenu toggle), EXACT-PATH ONLY. Turning it off
+  // ends the folder's browser leases (done inside the setter).
+  ipcMain.handle('userProjects:setBrowserRead', async (e, raw: unknown) => {
+    browserFlagCaller(e, 'userProjects:setBrowserRead')
+    const parsed = parseBrowserReadPayload(raw, await knownFoldersForBrowserFlags(), homedir())
+    if (!parsed.ok) throw new Error(`userProjects:setBrowserRead: ${parsed.error}`)
+    const payload = toUserProjectsPayload(
+      await setUserProjectBrowserRead(parsed.targetPath, parsed.enabled)
+    )
+    await refreshBrowserTrustedHosts()
+    return payload
+  })
+
+  // The folder's trusted dev hosts (Trusted dev hosts dialog). The operator is the only writer; the edited list is
+  // re-applied to the open panes.
+  ipcMain.handle('userProjects:setBrowserTrustedHosts', async (e, raw: unknown) => {
+    browserFlagCaller(e, 'userProjects:setBrowserTrustedHosts')
+    const parsed = parseTrustedHostsPayload(raw, await knownFoldersForBrowserFlags(), homedir())
+    if (!parsed.ok) throw new Error(`userProjects:setBrowserTrustedHosts: ${parsed.error}`)
+    const payload = toUserProjectsPayload(
+      await setUserProjectBrowserTrustedHosts(parsed.targetPath, parsed.hosts)
+    )
+    await refreshBrowserTrustedHosts()
+    return payload
+  })
+
   // T98: the orchestrator role toggle (SessionMenu "Promote to orchestrator").
   // `arm`/`disarm` delegate straight to `orchestrator-guard.ts` (T109's guard +
   // hook registration); `list` hydrates the renderer's `orchestratorSessionIds`
@@ -1060,6 +1353,13 @@ app.whenReady().then(async () => {
     if (typeof sessionId === 'string' && sessionId) clearInjectionEscalation(sessionId)
   })
 
+  // T574: the browser panes `helpers.json` kept come back DISCARDED before the renderer hydrates its stacks, so the
+  // registry (and `browser_list`) knows them and their pins are ready when a pane mounts. A failure here must never
+  // keep the app from opening.
+  await restoreBrowserPanes().catch((err) =>
+    console.warn('[browser] restoring panes failed — they open empty', err)
+  )
+
   createWindow()
 
   app.on('activate', () => {
@@ -1068,10 +1368,19 @@ app.whenReady().then(async () => {
 })
 
 app.on('before-quit', async (event) => {
+  stopGithubBudget()
+  // T579: ask first when agents are mid-turn. Cancel keeps everything alive (nothing below runs).
+  guardQuit(event, () => mainWindow)
+  if (event.defaultPrevented) return
+  // Tabs shell S-1: a layout changed just before quitting is written now, not after the save delay.
+  flushTabLayouts()
   // We always synchronously kill PTYs; the watcher close is async but
   // best-effort. Defer Electron's actual quit until the watcher is closed
   // so chokidar's file descriptors are released cleanly.
   stopHibernationSweep()
+  // Below the guard: a cancelled quit keeps every service alive, and the observer is never restarted.
+  stopMissionObserver?.()
+  closeYourMove()
   killAllPtys()
   killAllSpeech()
   cancelKokoroInstall()
@@ -1090,12 +1399,15 @@ app.on('before-quit', async (event) => {
   }
   stopHeartbeat()
   stopFullSamplerForced()
+  void getStallMonitor()?.stop()
   // MCP teardown (fail-closed): deny every parked agent confirm + reject every
   // in-flight CommandBridge dispatch synchronously, so nothing actuates during
   // shutdown. The server's async close (stop listener + SSE connections + delete
   // harnu.mcp.json) is awaited in the watcher branch below.
   closeMcpConfirm()
   closeCommandBridge()
+  // Quitting destroys every browser pane (T579: here, below the guard — not a listener of its own).
+  closeBrowserIpc()
   await closeAllMarkdownWatchers()
   await closeAllCanvasWatchers()
   closeUsagePoller()

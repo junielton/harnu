@@ -7,9 +7,7 @@
  *   CardCreateModal             CardCreateModal.vue               folder menu → Roadmap board → "New card"
  *   CardDetailModal             CardDetailModal.vue               Roadmap board → click a card
  *   RoadmapBoard.dispatch       RoadmapBoard.vue                  Roadmap board → an AGENT-authored card's "Dispatch"
- *   MissionsReviewDialog        MissionsReviewDialog.vue          Activity bell → a mission row (owner session absent)
- *   MissionBulkCloseConfirmDialog  MissionBulkCloseConfirmDialog.vue   …→ Review → "Close selected" (stacked over the review)
- *   MissionCloseConfirmDialog   MissionCloseConfirmDialog.vue     owner session selected → Topbar mission pill → End mission…
+ *   MissionCloseConfirmDialog   MissionCloseConfirmDialog.vue     owner session selected → the mission pill in its tab → Mission dropdown → Close mission…
  *
  * A route is `{ id, file, reach, note?, open({ page, app, seed }), close?({ page }) }`. `open`
  * drives the UI like a user (role / aria-label / data-testid / data-dsqa / data-test selectors,
@@ -24,7 +22,7 @@
  *      runs immediately under agent autonomy (it spawns a real `claude` session and shows no
  *      dialog), so the dispatch-confirm overlay is only reachable for `provenance.author: agent`.
  *   2. a transcript for the session that owns the seeded active mission, so the session appears in
- *      the sidebar and its Topbar mission pill can be clicked.
+ *      the sidebar and the mission pill in its tab can be clicked.
  *   3. two fresh finished missions written AFTER the first mission poll, because the app seeds its
  *      "already heard" memory silently on the first poll and only CUES (a bell entry) on a mission
  *      that appears later. The review dialog has no other entry point.
@@ -32,13 +30,11 @@
  * Dropping a card onto Ready (the other way to reach the dispatch overlay) is deliberately NOT
  * used: it rewrites the card file's status, so it would not be repeatable.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 /** The session that owns the seeded missions (tests/e2e/ci/fixtures/dialog-seed.ts). */
 const MISSION_OWNER_SESSION = '00000000-0000-4000-8000-000000000001'
-/** A session id that no transcript backs, so a mission it owns is "owner missing" in the bell. */
-const ABSENT_OWNER_SESSION = '00000000-0000-4000-8000-000000000099'
 
 const FADE_MS = 400
 
@@ -90,28 +86,21 @@ async function tidy(page) {
   await page.mouse.move(640, 450)
 }
 
-/** Clear stray dialogs, a stray bell popover and a stray mission popover. */
+/** Clear stray dialogs and a stray bell popover (the Mission dropdown keeps its open state between routes). */
 async function reset(page) {
   await closeAllDialogs(page)
-  if (
-    await page
-      .locator('[data-test="mission-count"]')
-      .isVisible()
-      .catch(() => false)
-  ) {
-    await page.keyboard.press('Escape')
-    await page.waitForTimeout(200)
-  }
-  const bell = page.locator('[data-dsqa="topbar-bell"]')
+  const bell = page.locator('[data-dsqa="activity-bell"]')
   if ((await bell.getAttribute('aria-expanded').catch(() => 'false')) === 'true') await bell.click()
   await tidy(page)
 }
 
-/** The sidebar row of the seeded repo's main checkout, expanding its repo group when collapsed. */
+/** The sidebar row of the seeded repo's main checkout, opening its folder when collapsed. */
 async function repoRow(page, seed) {
   const row = page.locator(`[data-folder-path="${seed.repo}"] button.sidebar-row`).first()
-  if (!(await row.isVisible().catch(() => false))) {
-    await page.locator('button.sidebar-row').first().click()
+  const folder = page.locator(`[data-tree-folder]:has([data-folder-path="${seed.repo}"])`).first()
+  await row.waitFor({ state: 'attached', timeout: 15000 })
+  if ((await folder.locator('[data-folder-content]').getAttribute('data-open')) === 'false') {
+    await folder.locator('[data-folder-chevron]').click()
     await row.waitFor({ state: 'visible', timeout: 5000 })
     await page.waitForTimeout(500)
   }
@@ -197,10 +186,10 @@ function ensureOwnerTranscript(seed) {
   return true
 }
 
-/** The Topbar mission pill of the selected session, or `null` when none is showing. */
-const pill = (page) => page.locator('[data-dsqa^="topbar-pill--"]').first()
+/** The mission pill in the selected session's tab (tabs shell S-10), or `null` when none is showing. */
+const pill = (page) => page.locator('[data-mission-pill]').first()
 
-/** Selects the seeded owner session so its mission pill renders in the Topbar. */
+/** Selects the seeded owner session so its mission pill renders in its tab. */
 async function selectOwnerSession({ page, seed }) {
   if (
     await pill(page)
@@ -211,84 +200,14 @@ async function selectOwnerSession({ page, seed }) {
   ensureOwnerTranscript(seed)
   const row = await repoRow(page, seed)
   const session = page.locator(`button[data-session-id="${MISSION_OWNER_SESSION}"]`)
-  // The session rows sit in the folder's collapsible child list. A collapsed list is still
-  // "visible" to Playwright (zero height, overflow shown), so ask the browser whether the row is
-  // actually the topmost thing at its own centre; expand the folder when it is not.
+  // The session rows sit under the checkout row, which folds them: unfold it when it is folded.
   await session.waitFor({ state: 'attached', timeout: 15000 })
-  const reachable = () =>
-    session.evaluate((el) => {
-      const r = el.getBoundingClientRect()
-      const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
-      return r.height > 0 && !!top && el.contains(top)
-    })
-  if (!(await reachable())) {
+  if ((await row.getAttribute('aria-expanded')) === 'false') {
     await row.click()
     await page.waitForTimeout(800)
   }
   await session.click()
   await pill(page).waitFor({ state: 'visible', timeout: 15000 })
-}
-
-/**
- * Two finished missions with an ABSENT owner, written once per world. They copy the seed's
- * "finished with warnings" file, so they have the same shape the seed documents.
- */
-function ensureCueMissions(seed) {
-  const dir = join(seed.repo, '.harnu', 'missions')
-  const src = readdirSync(dir).find((f) => f.startsWith(`${seed.missions.finishedWithWarnings}-`))
-  if (!src) throw new Error('the seeded "finished with warnings" mission file is missing')
-  const raw = readFileSync(join(dir, src), 'utf8')
-  let wrote = false
-  for (const n of ['b1', 'b2']) {
-    const id = `mnt-${String(n).padStart(8, '0')}`
-    const file = join(dir, `${id}-seed-cue-mission-${n}.md`)
-    if (existsSync(file)) continue
-    writeFileSync(
-      file,
-      raw
-        .replaceAll(seed.missions.finishedWithWarnings, id)
-        .replaceAll('seed-finished-with-warnings', `seed-cue-mission-${n}`)
-        .replaceAll(MISSION_OWNER_SESSION, ABSENT_OWNER_SESSION)
-    )
-    wrote = true
-  }
-  return wrote
-}
-
-const cueItem = (page) =>
-  page.locator('[data-dsqa="activity-item"][data-owner-missing="true"]').first()
-
-/** Opens the bell and waits for the cue row of a mission whose owner session is not open here. */
-async function openBellOnMissionCue({ page, seed }) {
-  const bell = page.locator('[data-dsqa="topbar-bell"]')
-  if (ensureCueMissions(seed)) {
-    // The app's first mission poll only records what already exists; a mission that shows up
-    // afterwards is the one that cues. The poll runs every 20s.
-    await page.waitForTimeout(1500)
-  }
-  const deadline = Date.now() + 70_000
-  for (;;) {
-    if ((await bell.getAttribute('aria-expanded')) !== 'true') await bell.click()
-    if (
-      await cueItem(page)
-        .isVisible()
-        .catch(() => false)
-    )
-      return
-    if (Date.now() > deadline)
-      throw new Error('no mission cue appeared in the Activity bell within 70s')
-    await bell.click()
-    await page.waitForTimeout(3000)
-  }
-}
-
-async function openReview(ctx) {
-  const { page } = ctx
-  await reset(page)
-  await openBellOnMissionCue(ctx)
-  await cueItem(page).click()
-  await page.locator('[data-test="missions-review"]').waitFor({ state: 'visible', timeout: 8000 })
-  await dialogReady(page)
 }
 
 // ---- the routes -------------------------------------------------------------------------------
@@ -337,59 +256,31 @@ export const ROUTES_BOARD_MISSIONS = [
     close: async ({ page }) => closeAllDialogs(page)
   },
   {
-    id: 'MissionsReviewDialog',
-    file: 'MissionsReviewDialog.vue',
-    reach: 'seed',
-    note:
-      'Reached through a bell cue, which only fires for a mission that appears after the first poll — ' +
-      'the route writes two on first use and waits up to ~70s (one poll is 20s).',
-    open: openReview,
-    close: async ({ page }) => closeAllDialogs(page)
-  },
-  {
-    id: 'MissionBulkCloseConfirmDialog',
-    file: 'MissionBulkCloseConfirmDialog.vue',
-    reach: 'seed',
-    note: 'Stacked over MissionsReviewDialog; close() dismisses the child first, then the parent.',
-    open: async (ctx) => {
-      await openReview(ctx)
-      await ctx.page.locator('[data-test="review-close-selected"]').click()
-      await ctx.page
-        .locator('[data-test="bulk-close-confirm"]')
-        .waitFor({ state: 'visible', timeout: 8000 })
-      await dialogReady(ctx.page)
-    },
-    close: async ({ page }) => closeAllDialogs(page)
-  },
-  {
     id: 'MissionCloseConfirmDialog',
     file: 'MissionCloseConfirmDialog.vue',
     reach: 'seed',
     note:
       'Needs the mission OWNER session in the sidebar: the route writes a transcript for it (the seed does not) and selects it. ' +
-      'Selecting a session starts a `claude --resume` PTY; the pill and popover do not depend on that process.',
+      "The seeded mission is a v3 file: since the cut-over its pill opens the Mission dropdown like any record, and the dropdown's " +
+      '"Close mission…" opens the dialog. The dropdown keeps its open state between runs in one app, so it is opened only when it is closed. ' +
+      'Selecting a session starts a `claude --resume` PTY; the pill and the dropdown do not depend on that process.',
     open: async (ctx) => {
       const { page } = ctx
       await reset(page)
       await selectOwnerSession(ctx)
       await tidy(page)
-      await pill(page).click()
-      await page.locator('[data-test="mission-end-open"]').click()
+      const dropdown = page.locator('[data-test="mission-dropdown"]')
+      if (!(await dropdown.isVisible().catch(() => false))) await pill(page).click()
+      // A mission that is ready to close owns the close on its Next card; any other has it in the footer.
+      const footerClose = page.locator('[data-test="footer-close"]')
+      const closeButton =
+        (await footerClose.count()) > 0 ? footerClose : page.locator('[data-test="next-button"]')
+      await closeButton.first().click()
       await page
         .locator('[data-test="mission-close-confirm"]')
         .waitFor({ state: 'visible', timeout: 8000 })
       await dialogReady(page)
     },
-    close: async ({ page }) => {
-      await closeAllDialogs(page)
-      if (
-        await page
-          .locator('[data-test="mission-count"]')
-          .isVisible()
-          .catch(() => false)
-      ) {
-        await pill(page).click()
-      }
-    }
+    close: async ({ page }) => closeAllDialogs(page)
   }
 ]

@@ -19,6 +19,13 @@
  * only reachable in the opt-in guarded (`ask`) mode now (`permission-core.ts`).
  */
 
+import {
+  BROWSER_DETAIL_CODES,
+  isBrowserDenialCode,
+  shapeBrowserDenial,
+  type BrowserDenialCode
+} from '../browser/browser-hints'
+
 /** One concrete way for the agent to progress (a verb to call, or a human ask). */
 export interface NextAction {
   /** What to do — an MCP verb to call, or an operator action to request. */
@@ -48,6 +55,61 @@ export function shapeDenial(
   ctx: { folder?: string; syntheticId?: string } = {}
 ): SteerableDenial | null {
   const at = ctx.folder ? ` (${ctx.folder})` : ''
+  // T564 U1: the browser verbs' refusals carry their own hints.
+  if (isBrowserDenialCode(result)) return shapeBrowserDenial(result, { folder: ctx.folder })
+  // T571: an operator pane must not be reloaded by the agent, so its hint says to ask.
+  if (result === 'PANE_INPUT_NOT_READY: operator-pane') {
+    return shapeBrowserDenial('PANE_INPUT_NOT_READY', { folder: ctx.folder, openedBy: 'operator' })
+  }
+  // browser-tabs S-6: the reload hint names the tab the refused call was judged on.
+  const inputNotReady = /^PANE_INPUT_NOT_READY: (tab-[0-9a-f]{8})$/.exec(result)
+  if (inputNotReady) {
+    return shapeBrowserDenial('PANE_INPUT_NOT_READY', {
+      folder: ctx.folder,
+      openedBy: 'agent',
+      tabId: inputNotReady[1]!
+    })
+  }
+  // T571: a refused key press names the offending key in its detail.
+  const browserDetail = new RegExp(`^(${BROWSER_DETAIL_CODES.join('|')}): ([\\s\\S]*)$`).exec(
+    result
+  )
+  if (browserDetail)
+    return shapeBrowserDenial(browserDetail[1] as BrowserDenialCode, {
+      folder: ctx.folder,
+      detail: browserDetail[2]!
+    })
+  // U2.3a: a shelved worktree could not be restored before a session or terminal opened in it.
+  // The code carries the engine's reason and message so the agent can tell the operator why.
+  const shelved = /^SHELVED_RESTORE_FAILED: ([a-z-]+): ([\s\S]*)$/.exec(result)
+  if (shelved) {
+    return {
+      error: 'SHELVED_RESTORE_FAILED',
+      message: `The shelved worktree${at} could not be restored (${shelved[1]}): ${shelved[2]}`,
+      nextActions: [
+        {
+          do: 'Nothing was lost: the work is archived. Ask the operator to open Cleanup, find the worktree in the Shelved card and press Restore, then retry. If the reason is repo-busy, simply retry in a moment.',
+          why: 'A session or terminal never starts in a missing or wrong folder, so the call stopped instead of opening one.'
+        }
+      ]
+    }
+  }
+  // T574: the plan-level pane cap names the panes to reuse.
+  const paneLimit = /^PANE_LIMIT: ([A-Za-z0-9_,-]*)$/.exec(result)
+  if (paneLimit) {
+    return shapeBrowserDenial('PANE_LIMIT', {
+      folder: ctx.folder,
+      reusablePaneIds: paneLimit[1] ? paneLimit[1].split(',') : []
+    })
+  }
+  // T569 F6: a plan-level path refusal names which jail rule it hit.
+  const pathRefusal = /^PATH_NOT_ALLOWED: ([a-z-]*)$/.exec(result)
+  if (pathRefusal) {
+    return shapeBrowserDenial('PATH_NOT_ALLOWED', {
+      folder: ctx.folder,
+      ...(pathRefusal[1] ? { jailReason: pathRefusal[1] } : {})
+    })
+  }
   // T482 B5: a refused send names the offending key or line in its detail.
   const content = /^(KEY_UNKNOWN|INPUT_TOO_LARGE|WAIT_PATTERN_INVALID): ([\s\S]*)$/.exec(result)
   if (content) {

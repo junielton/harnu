@@ -1,15 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { useFocusRegion } from '../composables/useTerminalFocus'
 import { useI18n } from 'vue-i18n'
-import {
-  ArrowUpRight,
-  GitBranch,
-  Maximize2,
-  Minimize2,
-  NotebookText,
-  RotateCcw,
-  X
-} from 'lucide-vue-next'
+import { ArrowUpRight, GitBranch, NotebookText, RotateCcw } from 'lucide-vue-next'
 import { useHelpersStore, type AnyHelperPane } from '../stores/helpers'
 import { useMemoryStore } from '../stores/memory'
 import { useSessionsStore } from '../stores/sessions'
@@ -28,14 +21,11 @@ import type { HelperPane, MemoryPaneData, DigestMeta } from '../../../preload'
  * in the sidebar, degrading gracefully when no matching session is loaded.
  */
 interface Props {
-  /** The shared pane union (HelperStack routes only `type:'memory'` here). */
+  /** The shared pane union (TabPaneLayer routes only `type:'memory'` here). */
   pane: AnyHelperPane
   worktreePath: string
-  /** Whether this pane's header doubles as the resize handle (false for pane 0). */
-  resizable?: boolean
 }
 const props = defineProps<Props>()
-const emit = defineEmits<{ headerMouseDown: [ev: MouseEvent] }>()
 
 const { t } = useI18n()
 const helpers = useHelpersStore()
@@ -43,7 +33,7 @@ const memory = useMemoryStore()
 const sessions = useSessionsStore()
 const ui = useUiStore()
 
-/** The repo folder this pane shows memory for (HelperStack guarantees `memory`). */
+/** The repo folder this pane shows memory for (TabPaneLayer guarantees `memory`). */
 const paneFolder = computed<string>(() => (props.pane as HelperPane).folder ?? '')
 
 /** Cross-platform basename — the renderer has no node `path`. */
@@ -126,6 +116,25 @@ function hasSessionRef(d: DigestMeta): boolean {
 }
 
 /**
+ * The evidence badge of a timeline row (memory U1 S-8): the digest's header token as a chip.
+ * A commit-backed digest, and one written before the token existed, has none.
+ */
+function evidenceBadge(
+  d: DigestMeta
+): { key: 'noCommits' | 'noGit' | 'orphan'; tone: string } | null {
+  switch (d.evidence) {
+    case 'no-commits':
+      return { key: 'noCommits', tone: 'border-border bg-surface text-text-3' }
+    case 'no-git':
+      return { key: 'noGit', tone: 'border-border bg-surface text-text-3' }
+    case 'orphan':
+      return { key: 'orphan', tone: 'border-accent-line bg-accent-soft text-accent' }
+    default:
+      return null
+  }
+}
+
+/**
  * Click a timeline digest → reveal + select its originating session in the
  * sidebar. Degrades gracefully: a digest whose session isn't loaded (deleted,
  * or from another machine) steers with a toast instead of navigating nowhere.
@@ -150,31 +159,29 @@ function onClose(): void {
   helpers.removeHelper(props.worktreePath, props.pane.id)
 }
 
-/** Begin an inter-pane resize drag when the header (not a button) is pressed. */
-function onHeaderMouseDown(ev: MouseEvent): void {
-  if (props.resizable) emit('headerMouseDown', ev)
-}
-
-/** Whether THIS pane is the one currently maximized in its worktree's stack. */
-const isMaximized = computed(() => helpers.maximizedPaneId(props.worktreePath) === props.pane.id)
-function onToggleMaximize(): void {
-  helpers.toggleMaximizePane(props.worktreePath, props.pane.id)
-}
+// T486 U5b — a region of the pane focus ring: F6 focuses its scroll body (focusing
+// the overflow-hidden root would leave PageDown / arrows with no scroller to drive),
+// `pane.close` runs the header X's close. The root draws the design.md §6
+// "Pane focus" outline while focus is inside.
+const rootEl = ref<HTMLDivElement | null>(null)
+const bodyEl = ref<HTMLDivElement | null>(null)
+useFocusRegion(props.pane.id, rootEl, {
+  focus: () => bodyEl.value?.focus(),
+  close: onClose
+})
 </script>
 
 <template>
   <!-- Mirrors MarkdownPane's shell: a 24px header, a tab strip, then a padded
        scroll body. Non-PTY, so no xterm padding-top hack. -->
   <div
-    class="flex h-full w-full flex-col overflow-hidden bg-bg"
+    ref="rootEl"
+    class="flex h-full w-full flex-col overflow-hidden bg-bg group/pane no-default-ring"
+    :data-focus-region="pane.id"
     :aria-label="$t('memoryPane.label')"
   >
     <header
-      class="flex h-6 shrink-0 items-center gap-1.5 border-b border-border bg-surface px-2 text-[11px] text-text-2 transition-colors"
-      :class="
-        resizable ? 'cursor-row-resize border-t border-t-border-2 hover:border-t-accent-line' : ''
-      "
-      @mousedown="onHeaderMouseDown"
+      class="flex h-6 shrink-0 items-center gap-1.5 border-b border-border bg-surface px-2 text-[11px] text-text-2 transition-colors group-focus-within/pane:text-text"
     >
       <NotebookText :size="12" :stroke-width="1.6" class="shrink-0 text-text-3" />
       <span class="min-w-0 flex-1 truncate" :title="paneFolder">{{ folderName }}</span>
@@ -187,27 +194,6 @@ function onToggleMaximize(): void {
         @click="reload"
       >
         <RotateCcw :size="12" :stroke-width="1.5" />
-      </button>
-      <button
-        class="flex shrink-0 items-center justify-center rounded text-text-3 transition hover:bg-surface-2 hover:text-text"
-        style="width: 18px; height: 18px"
-        :title="isMaximized ? $t('helperPane.restore') : $t('helperPane.maximize')"
-        :aria-label="isMaximized ? $t('helperPane.restore') : $t('helperPane.maximize')"
-        @mousedown.stop
-        @click="onToggleMaximize"
-      >
-        <Minimize2 v-if="isMaximized" :size="12" :stroke-width="1.5" />
-        <Maximize2 v-else :size="12" :stroke-width="1.5" />
-      </button>
-      <button
-        class="-mr-1 flex shrink-0 items-center justify-center rounded text-text-3 transition hover:bg-surface-2 hover:text-text"
-        style="width: 18px; height: 18px"
-        :title="$t('helperPane.close')"
-        :aria-label="$t('helperPane.close')"
-        @mousedown.stop
-        @click="onClose"
-      >
-        <X :size="12" :stroke-width="1.5" />
       </button>
     </header>
 
@@ -232,7 +218,12 @@ function onToggleMaximize(): void {
       </button>
     </div>
 
-    <div class="scrollable min-h-0 flex-1 overflow-y-auto" style="padding: 14px 16px">
+    <div
+      ref="bodyEl"
+      class="scrollable no-default-ring min-h-0 flex-1 overflow-y-auto outline-none"
+      tabindex="-1"
+      style="padding: 14px 16px"
+    >
       <!-- Loading / error / empty-memory states -->
       <div v-if="state.status === 'loading'" class="text-text-3" style="font-size: 12px">
         {{ $t('memoryPane.loading') }}
@@ -298,7 +289,7 @@ function onToggleMaximize(): void {
               </div>
               <!-- Provenance (author / branch) — visible per §7 (injection mitigation) -->
               <div
-                v-if="d.author || d.branch"
+                v-if="d.author || d.branch || evidenceBadge(d)"
                 class="flex items-center text-text-4"
                 style="gap: 8px; margin-top: 3px; font-size: 10.5px"
               >
@@ -307,6 +298,15 @@ function onToggleMaximize(): void {
                   <GitBranch :size="10" :stroke-width="1.6" class="shrink-0" />
                   <span class="truncate font-mono">{{ d.branch }}</span>
                 </span>
+                <span
+                  v-if="evidenceBadge(d)"
+                  class="shrink-0 rounded-xs border px-1.5 py-px text-eyebrow"
+                  :class="evidenceBadge(d)!.tone"
+                  :title="$t(`memoryPane.evidence.${evidenceBadge(d)!.key}Hint`)"
+                  :data-evidence="d.evidence"
+                  data-testid="memory-evidence-badge"
+                  >{{ $t(`memoryPane.evidence.${evidenceBadge(d)!.key}`) }}</span
+                >
               </div>
             </component>
           </li>

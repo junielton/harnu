@@ -7,6 +7,9 @@ import { createPinia, setActivePinia } from 'pinia'
 import { i18n } from '@renderer/i18n'
 import ReviewPane from '../src/renderer/src/components/ReviewPane.vue'
 import { useUiStore } from '../src/renderer/src/stores/ui'
+import { closeTakeoverBinding } from '../src/renderer/src/lib/takeover-esc'
+import { installViewTabs } from '../src/renderer/src/lib/view-tabs'
+import { closeTabOf } from '../src/renderer/src/lib/tab-sync'
 import { useHelpersStore } from '../src/renderer/src/stores/helpers'
 import { useReviewStore } from '../src/renderer/src/stores/review'
 import { useRoadmapStore } from '../src/renderer/src/stores/roadmap'
@@ -42,7 +45,22 @@ import ptBR from '../src/renderer/src/i18n/pt-BR.json'
  * `review-companion-lifecycle.test.ts`, which mounts the real `HelperPane`.
  */
 
+import { useTabsStore } from '../src/renderer/src/stores/tabs'
+import { installPaneTabSync } from '../src/renderer/src/lib/pane-tab-sync'
+
 const REPO = join(import.meta.dirname, '..')
+
+/** Tabs shell S-6: the companion and the session a promotion opens are tabs of the folder's layout. */
+function wirePaneTabs(api: Record<string, unknown>): void {
+  api.tabLayoutsGet = async () => null
+  api.tabLayoutsSet = () => {}
+  installPaneTabSync()
+}
+
+/** Let the folder's layout load and the queued tab writes run. */
+async function settleTabs(): Promise<void> {
+  for (let i = 0; i < 20; i++) await Promise.resolve()
+}
 const read = (rel: string): string => readFileSync(join(REPO, rel), 'utf8')
 
 /**
@@ -183,7 +201,12 @@ describe('AC-2b — read-only, with promotion as the only door out', () => {
     expect(body).not.toContain('orderMcpArgs')
   })
 
-  it('promotion replaces the read-only PTY with a resume of the same transcript', () => {
+  it('promotion replaces the read-only PTY with a resume of the same transcript', async () => {
+    const api: Record<string, unknown> = {}
+    ;(window as unknown as { api: unknown }).api = new Proxy(api, {
+      get: (t, p: string) => (p in t ? t[p] : () => () => {})
+    })
+    wirePaneTabs(api)
     const helpers = useHelpersStore()
     const paneId = helpers.addReviewCompanionHelper('/repos/harnu', '/repos/harnu')
     const before = helpers.byWorktree.get('/repos/harnu')!.panes[0] as {
@@ -193,18 +216,19 @@ describe('AC-2b — read-only, with promotion as the only door out', () => {
     seedTranscript(before.sessionId)
 
     const newId = helpers.promoteReviewCompanion('/repos/harnu', paneId)
+    await settleTabs()
 
-    const after = helpers.byWorktree.get('/repos/harnu')!.panes
-    expect(after).toHaveLength(1)
-    expect(after[0].id).toBe(newId)
     // A REPLACEMENT, not a mutation: `--permission-mode plan` is argv, fixed for
     // the life of a process, so read-only can only be left by respawning.
-    expect(after[0].id).not.toBe(paneId)
-    expect(after[0].type).toBe('claude')
+    // Tabs shell S-6: the respawn is the folder's session tab of the same transcript (a `claude --resume`
+    // session host, as any session the operator opens), not a Claude pane.
+    expect(helpers.byWorktree.get('/repos/harnu')!.panes).toHaveLength(0)
+    expect(newId).not.toBe(paneId)
     // Same transcript — the conversation survives the change of posture.
-    expect((after[0] as { sessionId: string }).sessionId).toBe(before.sessionId)
-    expect(paneRegistry[after[0].type].readOnly).toBeUndefined()
-    expect(paneRegistry[after[0].type].ptyKind).toBe('claude-resume')
+    expect(newId).toBe(before.sessionId)
+    const tabs = Object.values(useTabsStore().layoutOf('/repos/harnu').tabs)
+    expect(tabs.map((t) => [t.kind, t.target])).toEqual([['session', before.sessionId]])
+    expect(paneRegistry['review-companion'].readOnly).toBe(true)
   })
 
   it('refuses to promote a session nobody has spoken to yet', () => {
@@ -240,13 +264,13 @@ describe('AC-2b — read-only, with promotion as the only door out', () => {
     // reviewer that edits IS the author; keeping the diff on screen while its
     // reader gains a pen is the collapse the fresh-session decision prevents.
     expect(pane).toMatch(
-      /function onPromote\(\)[\s\S]{0,400}promoteReviewCompanion\([\s\S]{0,160}ui\.closeReview\(\)/
+      /function onPromote\(\)[\s\S]{0,400}promoteReviewCompanion\([\s\S]{0,160}ui\.closeReview\(props\.worktreePath\)/
     )
     // `promoteReviewCompanion` has exactly one caller in the renderer.
     const callers = [
       'src/renderer/src/App.vue',
       'src/renderer/src/components/ReviewPane.vue',
-      'src/renderer/src/components/HelperStack.vue',
+      'src/renderer/src/components/TabPaneLayer.vue',
       'src/renderer/src/components/FolderView.vue'
     ].filter((rel) => codeOnly(read(rel)).includes('promoteReviewCompanion'))
     expect(callers).toEqual([])
@@ -324,6 +348,7 @@ describe('AC-3 — nothing the session emits renders inside the review pane', ()
     for (const forbidden of [
       'HelperPane',
       'HelperStack',
+      'TabPaneLayer',
       'pane-components',
       'panesForCurrentWorktree',
       'liveHelpers',
@@ -331,11 +356,11 @@ describe('AC-3 — nothing the session emits renders inside the review pane', ()
     ]) {
       expect(code, `ReviewPane reaches for ${forbidden}`).not.toContain(forbidden)
     }
-    // Its ONLY business with the helper stack is opening the companion and
+    // Its ONLY business with the helper store is opening the companion and
     // bringing it into focus once open (BUG-94 AC-1) — never reading pane
-    // content or state.
+    // content or state. (Tabs shell S-6: focusing is `revealPane`, it was `maximizePane`.)
     const helperCalls = [...code.matchAll(/helpers\.(\w+)/g)].map((m) => m[1])
-    expect(new Set(helperCalls)).toEqual(new Set(['addReviewCompanionHelper', 'maximizePane']))
+    expect(new Set(helperCalls)).toEqual(new Set(['addReviewCompanionHelper', 'revealPane']))
   })
 
   it('a live companion changes nothing on the evidence header, strip or diff', async () => {
@@ -345,13 +370,19 @@ describe('AC-3 — nothing the session emits renders inside the review pane', ()
     useRoadmapStore().folderPath = '/repos/harnu'
     ui.openReview('/repos/harnu', null)
 
-    const before = mount(ReviewPane, { global: { plugins: [i18n] } })
+    const before = mount(ReviewPane, {
+      props: { folderPath: '/repos/harnu', cardSlug: null },
+      global: { plugins: [i18n] }
+    })
     await flushPromises()
     const withoutCompanion = before.html()
     before.unmount()
 
     helpers.addReviewCompanionHelper('/repos/harnu', '/repos/harnu')
-    const after = mount(ReviewPane, { global: { plugins: [i18n] } })
+    const after = mount(ReviewPane, {
+      props: { folderPath: '/repos/harnu', cardSlug: null },
+      global: { plugins: [i18n] }
+    })
     await flushPromises()
 
     expect(after.html()).toBe(withoutCompanion)
@@ -457,84 +488,113 @@ describe('AC-4 (amended by T247) — Harnu never sends an initial message, and m
 
 // ── AC-6 ────────────────────────────────────────────────────────────────────
 
-describe('AC-6 — closing the review disposes the companion', () => {
+describe('AC-6 — closing the review disposes the companion (tabs shell S-8: the Review is a tab of its folder)', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     stubTakeoverShellTargets()
-    ;(window as unknown as { api: Record<string, unknown> }).api = new Proxy(
+    const api = new Proxy(
       { helpersGet: async () => null, helpersSet: async () => {} } as Record<string, unknown>,
       { get: (t, p: string) => (p in t ? t[p] : () => () => {}) }
     )
+    ;(window as unknown as { api: Record<string, unknown> }).api = api
+    wirePaneTabs(api)
+    installViewTabs()
   })
 
-  it('every close edge reaches the helper store — X, Esc, and a sibling takeover', () => {
+  /** The folder's Review tab, if it has one. */
+  function reviewTab(folder: string) {
+    return Object.values(useTabsStore().layoutOf(folder).tabs).find((t) => t.kind === 'review')
+  }
+
+  async function openReviewWithCompanion(folder: string): Promise<void> {
+    useUiStore().openReview(folder, null)
+    await settleTabs()
+    useHelpersStore().addReviewCompanionHelper(folder, folder)
+    await settleTabs()
+    expect(useHelpersStore().byWorktree.get(folder)!.panes).toHaveLength(1)
+  }
+
+  it('every close edge reaches the helper store — the store door and the tab closed', async () => {
     for (const close of [
-      (ui: ReturnType<typeof useUiStore>) => ui.closeReview(),
-      (ui: ReturnType<typeof useUiStore>) => ui.closeAllTakeovers(),
-      (ui: ReturnType<typeof useUiStore>) => ui.closeAll(),
-      (ui: ReturnType<typeof useUiStore>) => ui.openRoadmap('/repos/harnu', 'harnu')
+      () => useUiStore().closeReview('/repos/harnu'),
+      () => closeTabOf('/repos/harnu', reviewTab('/repos/harnu')!.id)
     ]) {
-      setActivePinia(createPinia())
-      const ui = useUiStore()
-      const helpers = useHelpersStore()
-      ui.openReview('/repos/harnu', null)
-      helpers.addReviewCompanionHelper('/repos/harnu', '/repos/harnu')
-      expect(helpers.byWorktree.get('/repos/harnu')!.panes).toHaveLength(1)
-
-      close(ui)
-
-      expect(helpers.byWorktree.get('/repos/harnu')!.panes).toHaveLength(0)
+      await openReviewWithCompanion('/repos/harnu')
+      close()
+      await settleTabs()
+      expect(reviewTab('/repos/harnu')).toBeUndefined()
+      expect(useHelpersStore().byWorktree.get('/repos/harnu')!.panes).toHaveLength(0)
     }
   })
 
-  it('leaves every other pane in the stack alone', () => {
+  it('what no longer closes the Review keeps its companion: Esc, closing all takeovers, another view', async () => {
+    for (const notAClose of [
+      (ui: ReturnType<typeof useUiStore>) => ui.closeAllTakeovers(),
+      (ui: ReturnType<typeof useUiStore>) => closeTakeoverBinding(ui).handler(),
+      (ui: ReturnType<typeof useUiStore>) => ui.openRoadmap('/repos/harnu', 'harnu')
+    ]) {
+      setActivePinia(createPinia())
+      wirePaneTabs((window as unknown as { api: Record<string, unknown> }).api)
+      installViewTabs()
+      await openReviewWithCompanion('/repos/harnu')
+      notAClose(useUiStore())
+      await settleTabs()
+      expect(reviewTab('/repos/harnu')).toBeDefined()
+      expect(useHelpersStore().byWorktree.get('/repos/harnu')!.panes).toHaveLength(1)
+    }
+  })
+
+  it('leaves every other pane in the stack alone', async () => {
     const ui = useUiStore()
     const helpers = useHelpersStore()
     ui.openReview('/repos/harnu', null)
+    await settleTabs()
     const shell = helpers.addShellHelper('/repos/harnu', '/repos/harnu')
     helpers.addReviewCompanionHelper('/repos/harnu', '/repos/harnu')
+    await settleTabs()
 
-    ui.closeReview()
+    ui.closeReview('/repos/harnu')
+    await settleTabs()
 
     const left = helpers.byWorktree.get('/repos/harnu')!.panes
     expect(left.map((p) => p.id)).toEqual([shell])
   })
 
-  it('sweeps companions in worktrees the operator has since navigated away from', () => {
-    const ui = useUiStore()
-    const helpers = useHelpersStore()
-    ui.openReview('/repos/a', null)
-    helpers.addReviewCompanionHelper('/repos/a', '/repos/a')
-    // The operator wandered off to another folder before closing the review.
-    helpers.addShellHelper('/repos/b', '/repos/b')
+  it("closing one folder's Review ends that folder's companion only", async () => {
+    await openReviewWithCompanion('/repos/a')
+    await openReviewWithCompanion('/repos/b')
 
-    ui.closeReview()
+    useUiStore().closeReview('/repos/a')
+    await settleTabs()
 
-    expect(helpers.byWorktree.get('/repos/a')!.panes).toHaveLength(0)
-    expect(helpers.byWorktree.get('/repos/b')!.panes).toHaveLength(1)
+    expect(useHelpersStore().byWorktree.get('/repos/a')!.panes).toHaveLength(0)
+    expect(useHelpersStore().byWorktree.get('/repos/b')!.panes).toHaveLength(1)
+    expect(reviewTab('/repos/b')).toBeDefined()
   })
 
-  it('opening the review does not dispose the pane it is about to host', () => {
+  it('re-pointing the Review at another card ends the companion; focusing it again does not', async () => {
     const ui = useUiStore()
     const helpers = useHelpersStore()
+    await openReviewWithCompanion('/repos/harnu')
+    // The same Review asked for again (a door focusing its tab) keeps the companion.
     ui.openReview('/repos/harnu', null)
-    helpers.addReviewCompanionHelper('/repos/harnu', '/repos/harnu')
-    // Re-pointing the review at a different card routes through
-    // `closeAllTakeovers` — the close edge must be the REVIEW ending, not any
-    // pass through that helper.
+    await settleTabs()
+    expect(helpers.byWorktree.get('/repos/harnu')!.panes).toHaveLength(1)
+    // Re-pointed at a different card: the companion read the previous diff, so it goes.
     ui.openReview('/repos/harnu', 'bug-57')
+    await settleTabs()
     expect(helpers.byWorktree.get('/repos/harnu')!.panes).toHaveLength(0)
-    // (A re-open IS a close of the previous review, so the companion goes. What
-    //  must not happen is the reverse: a companion opened AFTER, disposed by the
-    //  same call.)
+    expect(reviewTab('/repos/harnu')?.payload).toMatchObject({ cardSlug: 'bug-57' })
+    // What must not happen is the reverse: a companion opened AFTER, disposed by the same call.
     helpers.addReviewCompanionHelper('/repos/harnu', '/repos/harnu')
     expect(helpers.byWorktree.get('/repos/harnu')!.panes).toHaveLength(1)
   })
 
-  it('a promoted pane survives the close — it is no longer a companion', () => {
+  it('a promoted pane survives the close — it is no longer a companion', async () => {
     const ui = useUiStore()
     const helpers = useHelpersStore()
     ui.openReview('/repos/harnu', null)
+    await settleTabs()
     const paneId = helpers.addReviewCompanionHelper('/repos/harnu', '/repos/harnu')
     seedTranscript(
       (helpers.byWorktree.get('/repos/harnu')!.panes[0] as unknown as { sessionId: string })
@@ -542,19 +602,22 @@ describe('AC-6 — closing the review disposes the companion', () => {
     )
 
     const promoted = helpers.promoteReviewCompanion('/repos/harnu', paneId)
-    ui.closeReview()
+    await settleTabs()
+    ui.closeReview('/repos/harnu')
+    await settleTabs()
 
-    const left = helpers.byWorktree.get('/repos/harnu')!.panes
-    expect(left.map((p) => p.id)).toEqual([promoted])
+    // Tabs shell S-6: the promoted session is a session tab, which the review's close never touches.
+    expect(helpers.byWorktree.get('/repos/harnu')!.panes).toEqual([])
+    const tabs = Object.values(useTabsStore().layoutOf('/repos/harnu').tabs)
+    expect(tabs.map((t) => [t.kind, t.target])).toEqual([['session', promoted]])
   })
 
-  it('the helper stack renders beside the review — or the pane would be invisible', () => {
-    const app = read('src/renderer/src/App.vue')
-    const decl = app.slice(app.indexOf('const showHelperStack'))
-    const expr = decl.slice(0, decl.indexOf('\n)'))
-    for (const term of ['showRoadmap', 'showTerminal', 'showFolder', 'showReview']) {
-      expect(expr, `showHelperStack is missing ${term}`).toContain(term)
-    }
+  it('the companion opens as a tab beside the Review — the companion slot is gone', () => {
+    // Tabs shell S-8: the Review is a tab, so its companion joins the Review's group (`besideOf`).
+    const sync = read('src/renderer/src/lib/pane-tab-sync.ts')
+    expect(sync).toMatch(/pane\.type === 'review-companion' \? besideOf\(l\)/)
+    expect(read('src/renderer/src/App.vue')).not.toContain('REVIEW_SLOT')
+    expect(read('src/renderer/src/components/TabPaneLayer.vue')).not.toContain('REVIEW_SLOT')
   })
 })
 
@@ -681,11 +744,15 @@ describe('AC-1 (BUG-94) — a second activation reveals/focuses the running comp
   })
 
   it('a second click on "Ask a fresh session" focuses the companion instead of doing nothing', async () => {
+    wirePaneTabs((window as unknown as { api: Record<string, unknown> }).api)
     const ui = useUiStore()
     const helpers = useHelpersStore()
     ui.openReview('/repos/harnu', null)
 
-    mount(ReviewPane, { global: { plugins: [i18n] } })
+    mount(ReviewPane, {
+      props: { folderPath: '/repos/harnu', cardSlug: null },
+      global: { plugins: [i18n] }
+    })
     await flushPromises()
 
     const button = takeoverShellActions().get('button[aria-label="Ask a fresh session"]')
@@ -696,22 +763,30 @@ describe('AC-1 (BUG-94) — a second activation reveals/focuses the running comp
     expect(panes).toHaveLength(1)
     const companionId = panes[0].id
 
-    // A second, unrelated pane grabs the maximize slot — simulating the
-    // operator having since focused something else in the stack.
+    // A second, unrelated pane takes the companion's place — simulating the operator having since shown
+    // something else. Tabs shell S-6: the companion is a tab; "focused" is the active tab of the active group.
+    const tabs = useTabsStore()
+    const active = (): string | null => {
+      const l = tabs.layoutOf('/repos/harnu')
+      return l.groups[l.activeGroupId]?.activeTabId ?? null
+    }
+    await settleTabs()
+    expect(active()).toBe(companionId)
     const shellId = helpers.addShellHelper('/repos/harnu', '/repos/harnu')
-    helpers.toggleMaximizePane('/repos/harnu', shellId)
-    expect(helpers.maximizedPaneId('/repos/harnu')).toBe(shellId)
+    await settleTabs()
+    expect(active()).toBe(shellId)
 
     await button.trigger('click')
     await flushPromises()
+    await settleTabs()
 
     // Still exactly one companion — the dedup guard did its job.
     expect(
       helpers.byWorktree.get('/repos/harnu')!.panes.filter((p) => p.type === 'review-companion')
     ).toHaveLength(1)
     // And the return value was actually consumed: the companion is now the
-    // pane holding focus, not silently ignored.
-    expect(helpers.maximizedPaneId('/repos/harnu')).toBe(companionId)
+    // tab holding focus, not silently ignored.
+    expect(active()).toBe(companionId)
   })
 })
 
@@ -741,7 +816,10 @@ describe('AC-2/AC-3 (BUG-94) — no companion can be opened with no snapshot loa
     const helpers = useHelpersStore()
     ui.openReview('/repos/harnu', null)
 
-    mount(ReviewPane, { global: { plugins: [i18n] } })
+    mount(ReviewPane, {
+      props: { folderPath: '/repos/harnu', cardSlug: null },
+      global: { plugins: [i18n] }
+    })
     await flushPromises()
 
     const button = takeoverShellActions().get('button[aria-label="Ask a fresh session"]')
@@ -768,7 +846,10 @@ describe('AC-2/AC-3 (BUG-94) — no companion can be opened with no snapshot loa
     const ui = useUiStore()
     ui.openReview('/repos/harnu', null)
 
-    mount(ReviewPane, { global: { plugins: [i18n] } })
+    mount(ReviewPane, {
+      props: { folderPath: '/repos/harnu', cardSlug: null },
+      global: { plugins: [i18n] }
+    })
     await flushPromises()
 
     const button = takeoverShellActions().get('button[aria-label="Ask a fresh session"]')

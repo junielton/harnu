@@ -2,8 +2,9 @@ import { spawn, IPty } from 'node-pty'
 import { randomUUID } from 'crypto'
 import { ipcMain, BrowserWindow } from 'electron'
 import os from 'os'
-import { existsSync } from 'fs'
-import { dirname } from 'path'
+import { existsSync, rmSync } from 'fs'
+import { mkdir, writeFile } from 'fs/promises'
+import { dirname, join } from 'path'
 import { resolveClaudePath } from './claude-cli'
 import {
   applyCompanionArgv,
@@ -29,6 +30,7 @@ import {
   buildClaudeArgs,
   forceReadOnlyPermission,
   mergeBootConfig,
+  spillOversizedPromptArgs,
   withOptionArgs,
   type ClaudeBootConfig
 } from './claude-args'
@@ -40,6 +42,8 @@ import {
 import { injectHookSettings } from './hook-settings-blob'
 import { forceDowngradePermission } from './mcp/agent-boot'
 import { orderMcpArgs } from './mcp/config-file'
+import { scopedSpawnLine, takePendingSpawn, type PendingSpawn, type Scope } from './mcp/scope'
+import { noteSessionRekey, noteSpawnedSessionId } from './mcp/session-boot'
 import type { SpawnOwner } from './companion/session-table'
 import { PtySessionIndex } from './pty-session-index'
 import {
@@ -49,10 +53,13 @@ import {
   setCompanionSpawnKindResolver
 } from './companion/host'
 import { pruneTaskState } from './hook-bridge'
+import { getTaskState } from './detect/task-state-hub'
+import type { TaskState } from './hook-state'
 import { RingBuffer } from './pty-ring-buffer'
 import { foregroundProcessName } from './detect/foreground-process'
 import { sanitizeSpawnEnv, mergeLoginPath, loginPathOnce } from './appimage-env'
 import { arm, isArmed, shouldArmAtSpawn } from './orchestrator-guard'
+import { ensureShelvedRestored, type ShelvedRestoreFailure } from './gc/shelve-restore-shell'
 import { HARNU_ORCHESTRATOR_DOC } from './harnu-orchestrator'
 import { resolveModeContract } from './extensions/extensions-loader'
 import {
@@ -76,12 +83,15 @@ import {
 import { harnuOwnsSession, type SpawnOrigin } from './messaging-socket'
 import {
   evaluateFleet,
+  OnScreenSessions,
   type LiveSession,
   type Trigger,
   type FleetKind,
   type FleetTaskState
 } from './fleet-policy'
 import { getTaskStates } from './hook-bridge'
+import { markSessionLive } from './claude-reader'
+import { operatorTyping } from '../shared/operator-input'
 import { getPolicy } from './monitor/policy-store'
 import {
   AGENT_TERMINAL_SIZE,
@@ -199,6 +209,82 @@ function buildMissingDirNotice(cwd: string): { command: string; args: string[] }
 }
 
 /**
+ * A session or terminal was about to start in a shelved worktree and the restore failed (U2.3a,
+ * design C3). Thrown for a plain terminal, which must never fall back to an ancestor or home: that
+ * is the BUG-144 shape. A Claude session shows {@link buildRestoreFailedNotice} instead.
+ */
+export class ShelvedRestoreError extends Error {
+  constructor(
+    readonly reason: ShelvedRestoreFailure,
+    message: string,
+    readonly folder: string
+  ) {
+    super(`Could not restore the shelved worktree ${folder}: ${message}`)
+    this.name = 'ShelvedRestoreError'
+  }
+}
+
+/**
+ * The POSIX notice for a shelved worktree that could not be restored. Same injection guard as
+ * {@link buildPosixMissingDirNotice}: the (untrusted) cwd and the failure message reach printf
+ * only as the positional arguments `$1` and `$2`, never inside the `-c` script.
+ *
+ * Exported for unit testing of the injection guard.
+ */
+export function buildPosixRestoreFailedNotice(
+  cwd: string,
+  message: string
+): { command: string; args: string[] } {
+  const format = [
+    '\\033[33mThis session\\047s worktree was shelved and could not be restored:\\033[0m',
+    '  \\033[2m%s\\033[0m',
+    '',
+    '%s',
+    '',
+    'Nothing was lost: the work is archived. Open Cleanup (Shelved), press Restore and try again,',
+    'or run `git worktree add` on the same path by hand. The session log is preserved at',
+    '\\033[2m~/.claude/projects/\\033[0m.',
+    ''
+  ].join('\\n')
+  return { command: '/bin/sh', args: ['-c', `printf '${format}' "$1" "$2"`, 'sh', cwd, message] }
+}
+
+/**
+ * The PowerShell notice for a shelved worktree that could not be restored. PowerShell ends a
+ * single-quoted string at U+2018, U+2019, U+201A and U+201B as well as at an ASCII apostrophe, and
+ * the cwd and the failure message are untrusted, so all four are doubled.
+ *
+ * Exported for unit testing of the quoting.
+ */
+export function buildPowerShellRestoreFailedNotice(
+  cwd: string,
+  message: string
+): { command: string; args: string[] } {
+  const lines = [
+    "This session's worktree was shelved and could not be restored:",
+    `  ${cwd}`,
+    '',
+    message,
+    '',
+    'Nothing was lost: the work is archived. Open Cleanup (Shelved), press Restore and try again,',
+    'or run `git worktree add` on the same path by hand.',
+    ''
+  ]
+  const body = lines
+    .map((l) => `Write-Host '${l.replace(/['\u2018\u2019\u201A\u201B]/g, (q) => q + q)}'`)
+    .join('; ')
+  return { command: 'powershell.exe', args: ['-NoProfile', '-Command', body] }
+}
+
+function buildRestoreFailedNotice(
+  cwd: string,
+  message: string
+): { command: string; args: string[] } {
+  if (process.platform === 'win32') return buildPowerShellRestoreFailedNotice(cwd, message)
+  return buildPosixRestoreFailedNotice(cwd, message)
+}
+
+/**
  * A v4-style session uuid (the JSONL filename `claude --resume` looks up). We
  * validate `claudeSessionId` against this before appending it to the `claude`
  * argv (defense-in-depth): the value originates from disk/renderer state, and
@@ -223,6 +309,31 @@ export type PtyKind = 'shell' | 'claude-new' | 'claude-resume' | 'claude-fork'
  * means `'natural'` (back-compat with a stale preload/renderer pair).
  */
 export type PtyExitReason = 'natural' | 'park'
+
+/**
+ * What an in-main observer learns when a session's PTY ends, read before the session's hook
+ * state is dropped (Your move: a process that died mid-turn is a card).
+ */
+export interface PtyExitFact {
+  sessionKey: string
+  reason: PtyExitReason
+  /** Harnu already removed the record: its own quit, the operator's close, a park. */
+  removedFirst: boolean
+  /** The folded hook state at the moment of exit. */
+  taskState?: TaskState
+  /** Epoch ms of the last Ctrl+C written to this PTY. */
+  lastCtrlCAt?: number
+  /** The directory the PTY ran in. */
+  cwd?: string
+  now: number
+}
+
+let ptyExitObserver: ((x: PtyExitFact) => void) | null = null
+
+/** One observer of session PTY exits; `null` removes it. It never blocks or breaks an exit. */
+export function setPtyExitObserver(fn: ((x: PtyExitFact) => void) | null): void {
+  ptyExitObserver = fn
+}
 
 export interface CreateOpts {
   cwd?: string
@@ -410,6 +521,19 @@ interface PtyRec {
   /** T363: the directory the PTY runs in — locates the repo whose missions it may own. */
   cwd: string
   /**
+   * T616: the folder exactly as the skills stager keyed it (`opts.cwd`, which differs from `cwd`
+   * when the folder is gone and the PTY fell back to an ancestor). Names the staged dir this
+   * process uses as `--plugin-dir`, so the prune never removes it.
+   */
+  stageFolder: string
+  /** Epoch ms of the last `\x03` the operator wrote: a Ctrl+C that ends a session is not a death. */
+  lastCtrlCAt?: number
+  /**
+   * T257: the `--session-id` a `claude-new` spawn was handed, which is the sid its mod binding
+   * reports. Lets the review selection find the PTY of a companion that has no binding yet.
+   */
+  claudeSessionId?: string
+  /**
    * T480: why the PTY is paused. It runs while neither is set, so a renderer that drained its
    * queue cannot un-pause a PTY whose screen model is still behind, and vice versa (spec §5.5).
    */
@@ -481,6 +605,20 @@ export function setMcpArgsProvider(fn: () => string[]): void {
 }
 
 /**
+ * Missions v4 S-25 (BUG-253): the argv that gives ONE agent-spawned session the scoped verbs of its role
+ * (`--mcp-config <0600 file holding its own credential>` + the `--allowedTools` of that role). The server
+ * mints the credential and writes the file; this module only receives the argv, so the bearer is never
+ * in a string the model, the argv or a log could carry. `[]` (the default, and the server being off)
+ * means the session is spawned without a Harnu server, exactly as an agent-controlled spawn always was.
+ */
+let scopedMcpArgsProvider: (scope: Scope) => Promise<string[]> = async () => []
+
+/** Wire the scoped-credential argv provider (called once by the MCP server's registration). */
+export function setScopedMcpArgsProvider(fn: (scope: Scope) => Promise<string[]>): void {
+  scopedMcpArgsProvider = fn
+}
+
+/**
  * Injected provider for the "Harnu self-awareness" preamble (T55): the environment
  * doc prepended to a `claude-*` session's `--append-system-prompt` when the feature
  * is enabled, or `''` when off. Defaults to `() => ''` (feature contributes nothing)
@@ -489,6 +627,26 @@ export function setMcpArgsProvider(fn: () => string[]): void {
  * (new/resume/fork, agent AND non-agent branches); NEVER to `shell`.
  */
 let harnuPreambleProvider: () => string = () => ''
+
+/**
+ * Prompt files written for a pty's oversized `--*-system-prompt` values (see
+ * `spillOversizedPromptArgs`), removed when that pty exits.
+ */
+const spilledPromptFiles = new Map<string, string[]>()
+
+async function spillPromptFile(ptyId: string, flag: string, text: string): Promise<string> {
+  const dir = join(os.tmpdir(), 'harnu-prompts')
+  await mkdir(dir, { recursive: true, mode: 0o700 })
+  const file = join(dir, `${ptyId}${flag.replace(/^-+/, '-')}.md`)
+  await writeFile(file, text, { encoding: 'utf8', mode: 0o600 })
+  spilledPromptFiles.set(ptyId, [...(spilledPromptFiles.get(ptyId) ?? []), file])
+  return file
+}
+
+function removeSpilledPromptFiles(ptyId: string): void {
+  for (const file of spilledPromptFiles.get(ptyId) ?? []) rmSync(file, { force: true })
+  spilledPromptFiles.delete(ptyId)
+}
 
 /** Wire the Harnu self-awareness preamble provider (called once by the integrator). */
 export function setHarnuPreambleProvider(fn: () => string): void {
@@ -581,8 +739,11 @@ const sessionSpawnOrigins = new Map<string, SpawnOrigin>()
  */
 const lastFocusedAt = new Map<string, number>()
 
-/** The session the operator currently has open. Never a hibernation victim. */
-let selectedSessionKey: string | null = null
+/**
+ * The sessions on screen in the renderer (tabs shell S-2), pushed over `pty:setOnScreen`.
+ * Never hibernation victims.
+ */
+const onScreen = new OnScreenSessions()
 
 const SWEEP_INTERVAL_MS = 60_000
 let sweepTimer: ReturnType<typeof setInterval> | null = null
@@ -633,7 +794,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
   /**
    * Project the live PTY table into the pure policy's input shape (T119).
    *
-   * `isSelected` comes from the tracked `selectedSessionKey` rather than a global reach —
+   * `isSelected` comes from the tracked on-screen set (`onScreen`) rather than a global reach —
    * keeping `evaluateFleet` honest about everything it depends on. Sessions with no
    * `sessionKey` (plain split-terminal shells) are omitted: they have no transcript, so
    * there is nothing to resume them from.
@@ -649,7 +810,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
         taskState: states.get(rec.sessionKey) ?? null,
         lastFocusedAt: lastFocusedAt.get(rec.sessionKey) ?? rec.startedAt,
         lastActivityAt: rec.lastActivityAt,
-        isSelected: rec.sessionKey === selectedSessionKey,
+        isSelected: onScreen.has(rec.sessionKey),
         // The Approval Inbox lives outside pty.ts. A session blocked on a confirm is
         // `needs-input` in the hook FSM, which is NOT in the immunity list — parking it
         // is safe (the confirm is re-raised on resume). Wired as `false` deliberately,
@@ -696,7 +857,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     sessionIndex.removeByPtyId(ptyId)
     pruneTaskState(sessionKey)
     lastFocusedAt.delete(sessionKey)
-    markHibernated(sessionKey)
+    markHibernated(sessionKey, rec.stageFolder)
     recordPark(sessionKey, Date.now())
     getWindow()?.webContents.send('pty:hibernated', { sessionKey })
   }
@@ -765,6 +926,10 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // T474: a registered terminal remembers when the operator last typed. Every other PTY
     // pays one Map lookup and nothing else.
     if (terminalRegistry.hasPty(id)) terminalRegistry.noteOperatorWrite(id, data)
+    // Spec 2026-12-01-fast-cold-boot D-2: the background completion of head-only sessions runs only while the
+    // operator is not typing in ANY PTY, so every PTY stamps the one main-side signal.
+    operatorTyping.note(data)
+    if (data.includes('\x03')) rec.lastCtrlCAt = Date.now()
     rec.pty.write(data)
   })
 
@@ -827,6 +992,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // binding — after that call `fromKey` no longer resolves to anything.
     const ptyId = sessionIndex.getPtyId(fromKey)
     sessionIndex.rekey(fromKey, toKey)
+    markSessionLive(toKey) // a synthetic session just got its real transcript id
     // Carry the focus stamp across the synth→real migration, or the freshly-migrated
     // session would look like it had never been focused and become an instant victim.
     const focused = lastFocusedAt.get(fromKey)
@@ -834,7 +1000,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       lastFocusedAt.delete(fromKey)
       lastFocusedAt.set(toKey, focused)
     }
-    if (selectedSessionKey === fromKey) selectedSessionKey = toKey
+    onScreen.rekey(fromKey, toKey)
     // T215: carry the ownership marker across the migration too. The renderer
     // preserves it on the session entry, but this ledger is keyed by session
     // key — leaving it behind on the dead synthetic id would make an
@@ -852,19 +1018,27 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // recognizes) — and the System Monitor keeps showing `synthetic-<uuid>` forever.
     const rec = ptyId ? ptys.get(ptyId) : undefined
     if (rec) applyRekeyToRecord(rec, toKey)
+    // BUG-296: the transcript of this synthetic row exists now. A card the drain or the board
+    // dispatched has no other report of it (only agent-controlled rows are reported materialized).
+    if (ptyId) noteSessionRekey(fromKey, toKey, rec?.stageFolder ?? '')
     // T474: a terminal that named the synthetic session as its owner now names the real one.
     terminalRegistry.rekeyOwner(fromKey, toKey)
     // T389 P1W3: the binding of this PTY now reads the new key; a claim for it is satisfied.
     if (ptyId) companionHost.notifySessionKeyChange({ kind: 'pty', ptyId })
   })
 
-  /**
-   * The operator selected this session (T119). Feeds the LRU's focus axis and identifies
-   * the one session the policy may never park.
-   */
+  /** The operator showed this session (T119). Feeds the LRU's focus axis. */
   ipcMain.on('pty:touchFocus', (_e, sessionKey: string) => {
     lastFocusedAt.set(sessionKey, Date.now())
-    selectedSessionKey = sessionKey
+  })
+
+  /**
+   * The sessions on screen (tabs shell S-2): every one a session host shows. The policy never
+   * parks them. Sent whole, before any create the change leads to.
+   */
+  ipcMain.on('pty:setOnScreen', (_e, keys: unknown) => {
+    if (!Array.isArray(keys)) return
+    onScreen.set(keys.filter((k): k is string => typeof k === 'string'))
   })
 
   // Enumerate live PTYs that carry a logical session key, so a freshly-mounted
@@ -968,6 +1142,15 @@ export function liveSessionKeys(): ReadonlySet<string> {
 }
 
 /**
+ * The current session key for a possibly re-keyed one (BUG-197): a roadmap card can still hold a
+ * `synthetic-…` id (its transcript never landed, or the app restarted before it was moved to the real
+ * one), so the WIP liveness check follows the alias to the real key. Identity when never re-keyed.
+ */
+export function resolveSessionAlias(sessionKey: string): string {
+  return sessionIndex.resolveAlias(sessionKey)
+}
+
+/**
  * The parking transaction `registerPtyHandlers` owns (`hibernateSession`), reachable from the Cleanup
  * guided "Close session and remove". Parking keeps the conversation on disk; only the process goes.
  * `false` when handlers are not registered yet or Harnu holds no live process for the key.
@@ -977,6 +1160,16 @@ export function parkSessionByKey(sessionKey: string): boolean {
   if (!parkSessionImpl || !sessionIndex.has(sessionKey)) return false
   parkSessionImpl(sessionKey)
   return true
+}
+
+/**
+ * T257: the PTY id of the live `claude-new` spawn that was handed this `--session-id`, or `null`.
+ * The review companion is addressed by that id (it has no session key), and a refused send needs
+ * its PTY to read why the Harnu mod never joined.
+ */
+export function ptyIdForClaudeSession(sid: string): string | null {
+  for (const [id, rec] of ptys) if (rec.claudeSessionId === sid) return id
+  return null
 }
 
 /**
@@ -1088,7 +1281,7 @@ export interface LivePtyDescriptor {
   lastActivityAt: number
   /** Epoch ms the operator last selected this session. Falls back to `startedAt`. */
   lastFocusedAt: number
-  /** Whether this is the ONE session currently open in the renderer. */
+  /** Whether a session host in the renderer shows it (on screen, tabs shell S-2). */
   isSelected: boolean
   /** The hook FSM's live claim, or `null` when no hook has reported yet. */
   taskState: FleetTaskState
@@ -1099,7 +1292,7 @@ export interface LivePtyDescriptor {
  * System Monitor's Sessions group, joined by the caller with `hibernatedKeys()` for
  * the parked rows — per the feature's hard rule (spec §2), this reads only the
  * in-memory `ptys` map + the same in-memory state `fleetSnapshot()` already reads
- * (`lastFocusedAt`, `selectedSessionKey`, the hook-bridge task states), never disk.
+ * (`lastFocusedAt`, `onScreen`, the hook-bridge task states), never disk.
  *
  * Mirrors `pty:list`'s sessionKey filter: a plain shell (split terminal) carries no
  * `sessionKey` and is omitted — the monitor is Chrome-task-manager style over the
@@ -1118,11 +1311,24 @@ export function livePtyDescriptors(): LivePtyDescriptor[] {
       startedAt: rec.startedAt,
       lastActivityAt: rec.lastActivityAt,
       lastFocusedAt: lastFocusedAt.get(rec.sessionKey) ?? rec.startedAt,
-      isSelected: rec.sessionKey === selectedSessionKey,
+      isSelected: onScreen.has(rec.sessionKey),
       taskState: states.get(rec.sessionKey) ?? null
     })
   }
   return out
+}
+
+/**
+ * T616: every folder a running PTY's staged skills dir is keyed on (the folder as handed to the
+ * stager, plus the directory it actually runs in). The staged-skills prune never removes these.
+ */
+export function livePtyFolders(): string[] {
+  const out = new Set<string>()
+  for (const rec of ptys.values()) {
+    out.add(rec.stageFolder)
+    out.add(rec.cwd)
+  }
+  return [...out]
 }
 
 /**
@@ -1369,6 +1575,20 @@ export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<
     const existing = sessionIndex.getPtyId(opts.sessionKey)
     if (existing && ptys.has(existing)) return existing
   }
+  // U2.3a (design C3): a session or terminal starting in a shelved worktree brings it back first.
+  // Every spawn funnels through here (resume, new session, terminal, MCP `spawn_terminal`), so this
+  // is the one place. A failed restore must never start anything in another folder (BUG-144 shape):
+  // a plain terminal rejects, a Claude session shows a notice below instead of `claude`.
+  let restoreFailure: { reason: ShelvedRestoreFailure; message: string } | null = null
+  if (opts.cwd) {
+    const restored = await ensureShelvedRestored(opts.cwd)
+    if (restored.status === 'failed') {
+      if ((opts.kind ?? 'shell') === 'shell') {
+        throw new ShelvedRestoreError(restored.reason, restored.message, opts.cwd)
+      }
+      restoreFailure = { reason: restored.reason, message: restored.message }
+    }
+  }
   // T119 cap: the fleet is about to grow, so park the coldest eligible session(s) to stay
   // at/under maxLive. Runs AFTER the dedup guard (a reused PTY isn't growth). Yields —
   // parks nobody and lets the spawn through — when nothing is eligible (spec §3.5).
@@ -1410,6 +1630,25 @@ export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<
     // `--session-id` argv and the `isArmed` check downstream both see the
     // SAME id.
     let effectiveClaudeSessionId = opts.claudeSessionId
+    // Missions v4 S-25: a `create_session` for one step of a mission left a note for this spawn (the
+    // folder is the key: one create_session is in flight per folder). Only an agent-controlled
+    // `claude-new` takes it, once; its session id is minted HERE so the credential can carry it.
+    let scopedSpawn: PendingSpawn | undefined
+    if (kind === 'claude-new') {
+      // A card a manifest drain or the board dispatches for a step is `spawnedBy: 'agent'` without being
+      // `agentControlled`: it takes the note too (Missions v4 S-26), so it holds its step's verbs only.
+      if ((opts.agentControlled || opts.spawnedBy === 'agent') && !opts.readOnly) {
+        scopedSpawn = takePendingSpawn(opts.cwd ?? '', Date.now(), {
+          agentControlled: !!opts.agentControlled,
+          prompt: opts.bootOverride?.prePrompt
+        })
+      }
+      if (scopedSpawn) {
+        effectiveClaudeSessionId = effectiveClaudeSessionId ?? randomUUID()
+        // BUG-296: main knows the real id from here on, whatever row the renderer later binds it to.
+        if (opts.sessionKey) noteSpawnedSessionId(opts.sessionKey, effectiveClaudeSessionId)
+      }
+    }
     if (kind === 'claude-new') {
       // A caller-minted uuid (T245) is emitted as `--session-id`; without one
       // this stays a bare `claude` and the CLI mints its own.
@@ -1486,7 +1725,8 @@ export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<
       harnuPreambleBase,
       orchestratorArmed ? HARNU_ORCHESTRATOR_DOC : '',
       modeDoc,
-      autoOrganizeAwareness
+      autoOrganizeAwareness,
+      scopedSpawn ? scopedSpawnLine(scopedSpawn) : ''
     ]
       .filter(Boolean)
       .join('\n\n')
@@ -1514,6 +1754,18 @@ export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<
           : readOnlyCfg,
         harnuPreamble
       )
+    } else if (scopedSpawn && !opts.agentControlled) {
+      // Missions v4 S-26: a card the drain or the board dispatches for a step. It is the operator's own
+      // dispatch, so its boot config stands as it is, but it holds the scoped verbs of its step and not
+      // the whole server: the app-managed --mcp-config is replaced by the credential of its role.
+      const scopedArgs = effectiveClaudeSessionId
+        ? await scopedMcpArgsProvider({
+            ...scopedSpawn,
+            sessionId: effectiveClaudeSessionId,
+            folder: opts.cwd ?? ''
+          })
+        : []
+      args = orderMcpArgs(scopedArgs, spawnCfg.args)
     } else if (opts.agentControlled) {
       // MCP-spawned agent: untrusted. Re-resolve the merged boot cfg
       // (global ⊕ folder ⊕ override) and strip any permission-bypass flag the
@@ -1522,7 +1774,21 @@ export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<
       // the app-managed --mcp-config so the agent gets NO Harnu MCP server.
       const baseCfg = await getResolvedConfig(opts.cwd)
       const merged = opts.bootOverride ? mergeBootConfig(baseCfg, opts.bootOverride) : baseCfg
-      args = buildClaudeArgs(base, forceDowngradePermission(merged), harnuPreamble)
+      // Missions v4 S-25 (BUG-253): a session started for one step of a mission is the exception to
+      // the withholding. It gets a config of its OWN (the scoped credential of its role, in a 0600 file;
+      // argv carries the path only) and never the full server, so there is still no recursive Conductor.
+      const scopedArgs =
+        scopedSpawn && effectiveClaudeSessionId
+          ? await scopedMcpArgsProvider({
+              ...scopedSpawn,
+              sessionId: effectiveClaudeSessionId,
+              folder: opts.cwd ?? ''
+            })
+          : []
+      args = orderMcpArgs(
+        scopedArgs,
+        buildClaudeArgs(base, forceDowngradePermission(merged), harnuPreamble)
+      )
     } else {
       // Prepend Harnu's app-managed --mcp-config (when the MCP server is enabled)
       // BEFORE the user's resolved Boot args so a user --mcp-config can't bury it.
@@ -1564,6 +1830,9 @@ export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<
       // A machine that blocks sideloaded plugins gets neither Harnu flag (§7.8).
       if (!isSideloadBlocked()) out = await bundledSkillsArgsProvider(out, opts.cwd ?? '')
       injectedDirs = injectedPluginDirs(before, out)
+      // A prompt value too large for one argv string (Linux MAX_ARG_STRLEN —
+      // E2BIG, "Argument list too long") goes through `<flag>-file` instead.
+      out = await spillOversizedPromptArgs(out, (flag, text) => spillPromptFile(id, flag, text))
       return out
     })
   } else {
@@ -1607,8 +1876,11 @@ export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<
     (kind === 'claude-resume' || kind === 'claude-new' || kind === 'claude-fork') &&
     !!opts.cwd &&
     !existsSync(opts.cwd)
-  if (wantedDirMissing) {
-    const notice = buildMissingDirNotice(opts.cwd ?? '')
+  const noClaude = wantedDirMissing || restoreFailure !== null
+  if (noClaude) {
+    const notice = restoreFailure
+      ? buildRestoreFailedNotice(opts.cwd ?? '', restoreFailure.message)
+      : buildMissingDirNotice(opts.cwd ?? '')
     runCommand = notice.command
     runArgs = notice.args
     runCwd = os.homedir()
@@ -1620,11 +1892,11 @@ export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<
   applyCompanionEnv(env, {
     plan: companionPlan,
     owner: companionOwner,
-    dirMissing: wantedDirMissing
+    dirMissing: noClaude
   })
   // The retry below only ever applies to a spawn that carried the COMPANION's plugin dir.
   const companionInjected =
-    !!companionPlan && !wantedDirMissing && injectedDirs.includes(companionPlan.pluginDir)
+    !!companionPlan && !noClaude && injectedDirs.includes(companionPlan.pluginDir)
   const spawnOpts = {
     name: 'xterm-256color',
     cwd: runCwd,
@@ -1649,7 +1921,11 @@ export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<
     lastActivityAt: spawnedAt,
     // T215: fail closed — an unstamped spawn is treated as the operator's.
     spawnedBy: opts.spawnedBy === 'agent' ? 'agent' : 'operator',
-    cwd: runCwd
+    cwd: runCwd,
+    stageFolder: opts.cwd ?? '',
+    ...(kind === 'claude-new' && opts.claudeSessionId
+      ? { claudeSessionId: opts.claudeSessionId }
+      : {})
   }
   ptys.set(id, rec)
   // T474: a terminal PTY is a plain shell the registry knows about. No `sessionKey`.
@@ -1662,6 +1938,7 @@ export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<
       origin: opts.terminal.origin,
       ownerSessionId: opts.terminal.ownerSessionId ?? null,
       ...(opts.terminal.disconnected ? { disconnected: true } : {}),
+      shellPid: rec.pty.pid,
       size: { cols: opts.cols, rows: opts.rows }
     })
     // T480: an agent terminal is exact from byte 0, so its screen model is born with it. An
@@ -1685,6 +1962,8 @@ export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<
     // Seed focus so a just-spawned session is never instantly the coldest victim.
     lastFocusedAt.set(opts.sessionKey, spawnedAt)
     sessionIndex.register(opts.sessionKey, id)
+    // Known live from this moment: the model finishes its row if only the head was read (C-5, AC-7).
+    markSessionLive(opts.sessionKey)
     sessionSpawnOrigins.set(opts.sessionKey, rec.spawnedBy ?? 'operator')
     // Announce session readiness on a single channel (payload carries the
     // sessionKey) so the renderer can blanket-subscribe (`onSessionReady`)
@@ -1772,6 +2051,8 @@ export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<
       }
 
       releaseCompanionSpawn(companionOwner, 'pty-exit')
+      // After the sideload retry above, which respawns from the same argv.
+      removeSpilledPromptFiles(id)
       // BUG-70 §3.2: the fact travels WITH the event rather than suppressing it —
       // other `pty:exit` consumers (pre-prompt gate, prompt submitter, helper-pane
       // watch) still need the cancel signal on a park. `reason` absent on the wire
@@ -1800,7 +2081,25 @@ export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<
       // Prune the dead session's hook state (T13/BUG-1) before dropping the index
       // entry — resolve the key while the reverse lookup still holds it.
       const exitedKey = sessionIndex.getSessionKey(id)
-      if (exitedKey) pruneTaskState(exitedKey)
+      if (exitedKey) {
+        // Read the state BEFORE it is pruned: whether the process ended mid-turn is its only proof.
+        if (ptyExitObserver) {
+          try {
+            ptyExitObserver({
+              sessionKey: exitedKey,
+              reason,
+              removedFirst: r !== rec,
+              taskState: getTaskState(exitedKey),
+              lastCtrlCAt: rec.lastCtrlCAt,
+              cwd: rec.cwd,
+              now: Date.now()
+            })
+          } catch (err) {
+            console.error('[pty] exit observer threw', err)
+          }
+        }
+        pruneTaskState(exitedKey)
+      }
       sessionIndex.removeByPtyId(id)
     })
   }

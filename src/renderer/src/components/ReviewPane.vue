@@ -25,7 +25,7 @@
  *  - **R3 — sensitive paths force the human read.** A blast-radius file opens
  *    expanded and is exempt from the size-driven auto-collapse.
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   Check,
@@ -34,15 +34,19 @@ import {
   ChevronRight,
   GitBranch,
   MessageSquare,
-  RefreshCw
+  RefreshCw,
+  TextSelect
 } from 'lucide-vue-next'
 import { REVIEW_VERDICTS, type ReviewVerdict } from '../../../main/review-submit-core'
 import { useUiStore } from '../stores/ui'
 import { useHelpersStore } from '../stores/helpers'
-import { useReviewStore } from '../stores/review'
+import { reviewDraftKey, useReviewStore } from '../stores/review'
+import { useReviewSelectionStore } from '../stores/review-selection'
 import { useRoadmapStore } from '../stores/roadmap'
 import { useSessionsStore } from '../stores/sessions'
+import { useViewMemoryStore } from '../stores/view-memory'
 import MarkdownRenderer from './MarkdownRenderer.vue'
+import ReviewSelectionBar from './ReviewSelectionBar.vue'
 import Button from './ui/Button.vue'
 import {
   CONTRACT_LINE_SEVERITY,
@@ -60,18 +64,51 @@ import {
 } from './review-format'
 import type { DiffFile, DiffHunk, DiffRow } from '../../../main/review-core'
 import { correctiveFromSnapshot, UNKNOWN_CORRECTIVE } from '../../../main/review-corrective'
+import { gutterKeyAction, judgeSnapshot, stepRow, type RowPos } from '../lib/review-selection'
+import { keyNotFromTextEntry } from '../lib/takeover-esc'
+import type { CapturedSelection } from '../stores/review-selection'
+import {
+  STANDALONE_VIEW_HEADER,
+  VIEW_HEADER,
+  VIEW_SCOPE,
+  viewHasFocus
+} from '../lib/view-tab-layout'
+
+/**
+ * Tabs shell S-8: the Review is a tab of its folder and reads what it shows from that tab, never from a store of the
+ * whole app. `hostFolder` is the folder whose layout holds the tab (a PR stack card reviews another worktree from
+ * its own folder); it defaults to `folderPath`. `concealed`: the tab is not on screen, so nothing ticks.
+ */
+const props = withDefaults(
+  defineProps<{
+    folderPath: string
+    cardSlug?: string | null
+    prNumber?: number | null
+    hostFolder?: string | null
+    concealed?: boolean
+  }>(),
+  { cardSlug: null, prNumber: null, hostFolder: null, concealed: false }
+)
+
+/** Where the header controls go: the tab's own row, or the takeover's when the view is mounted alone (tests). */
+const header = inject(VIEW_HEADER, STANDALONE_VIEW_HEADER)
+/** The tab's element: the view's keys act only while the keyboard is inside it. Absent when mounted alone. */
+const scope = inject(VIEW_SCOPE, null)
 
 const { t } = useI18n()
 const ui = useUiStore()
 const store = useReviewStore()
+const selection = useReviewSelectionStore()
 const roadmap = useRoadmapStore()
 const sessions = useSessionsStore()
 const helpers = useHelpersStore()
 
-const folderPath = computed(() => ui.review.folderPath ?? '')
-const cardSlug = computed(() => ui.review.cardSlug ?? '')
+const folderPath = computed(() => props.folderPath ?? '')
+const cardSlug = computed(() => props.cardSlug ?? '')
 /** Set when a PR Stack card asked for a PR whose branch is nowhere on disk. */
-const prNumber = computed(() => ui.review.prNumber)
+const prNumber = computed(() => props.prNumber ?? null)
+/** The folder whose layout holds this Review's tab. */
+const hostFolder = computed(() => props.hostFolder || folderPath.value)
 
 const snapshot = computed(() => store.snapshot)
 const evidence = computed(() => snapshot.value?.evidence ?? null)
@@ -233,6 +270,197 @@ function gapFor(hunks: readonly DiffHunk[], index: number): number {
   return gapBefore(hunks, index)
 }
 
+// ── Selecting lines (T257 U1) ──────────────────────────────────────────────
+
+/**
+ * Every selection gesture lives on the row's GUTTER. The gutter already carries
+ * `select-none`, so a drag in the code column is still an ordinary browser text
+ * selection for copy-paste and never starts a diff selection — the two cannot
+ * fight, because only one of them has handlers.
+ *
+ * The `⋯ N unchanged lines` marker and the `@@` label are not rows: they carry
+ * no role and no handler, so they are never a target.
+ */
+function isRowSelected(path: string, hi: number, ri: number): boolean {
+  const sel = selection.live
+  return (
+    sel !== null &&
+    sel.subjectType === 'LINE' &&
+    sel.path === path &&
+    sel.hunkIndex === hi &&
+    ri >= (sel.rowFrom ?? 0) &&
+    ri <= (sel.rowTo ?? -1)
+  )
+}
+
+/**
+ * The file's one `tabindex="0"` gutter. A diff has thousands of rows, so the
+ * gutters are a roving-tabindex group per file rather than a tab stop each.
+ */
+const focusPos = ref<Record<string, RowPos>>({})
+
+function tabStopOf(file: DiffFile): RowPos | null {
+  const at = focusPos.value[file.path]
+  if (at && file.hunks[at.hunk]?.rows[at.row]) return at
+  const sel = selection.live
+  if (sel && sel.path === file.path && sel.hunkIndex !== null && sel.rowFrom !== null) {
+    return { hunk: sel.hunkIndex, row: sel.rowFrom }
+  }
+  const first = file.hunks.findIndex((h) => h.rows.length > 0)
+  return first < 0 ? null : { hunk: first, row: 0 }
+}
+
+const tabStops = computed<Record<string, RowPos | null>>(() => {
+  const out: Record<string, RowPos | null> = {}
+  for (const f of files.value) out[f.path] = tabStopOf(f)
+  return out
+})
+
+function isTabStop(path: string, hi: number, ri: number): boolean {
+  const at = tabStops.value[path]
+  return at !== null && at !== undefined && at.hunk === hi && at.row === ri
+}
+
+function onGutterFocus(path: string, hi: number, ri: number): void {
+  focusPos.value = { ...focusPos.value, [path]: { hunk: hi, row: ri } }
+}
+
+/** A press that has not been released yet. */
+let drag: {
+  previous: CapturedSelection
+  start: RowPos
+  path: string
+  moved: boolean
+  cancelled: boolean
+} | null = null
+
+function endDrag(): void {
+  const d = drag
+  drag = null
+  window.removeEventListener('mouseup', endDrag)
+  window.removeEventListener('keydown', onDragKey, true)
+  // A click on the only selected row, with no drag, toggles it off.
+  if (d && !d.cancelled && !d.moved && wasOnly(d)) selection.clear('toggle')
+}
+
+/** Was the press made on a row that was already the only selected one? */
+function wasOnly(d: NonNullable<typeof drag>): boolean {
+  const p = d.previous.sel
+  return (
+    !!p &&
+    p.subjectType === 'LINE' &&
+    p.path === d.path &&
+    p.hunkIndex === d.start.hunk &&
+    p.rowFrom === d.start.row &&
+    p.rowTo === d.start.row
+  )
+}
+
+/** `Esc` mid-drag cancels back to the selection the press started from. */
+function onDragKey(e: KeyboardEvent): void {
+  if (gutterKeyAction(e.key, false)?.kind !== 'clear' || !drag) return
+  e.stopPropagation()
+  e.preventDefault()
+  drag.cancelled = true
+  selection.restore(drag.previous)
+  endDrag()
+}
+
+function onGutterDown(e: MouseEvent, file: DiffFile, hi: number, ri: number): void {
+  if (e.button !== 0) return
+  const sel = selection.live
+  // Shift-click extends from the anchor — the same door a drag step uses.
+  if (e.shiftKey && sel && sel.subjectType === 'LINE') {
+    e.preventDefault()
+    selection.extend(file.path, hi, ri)
+    return
+  }
+  drag = {
+    previous: selection.capture(),
+    start: { hunk: hi, row: ri },
+    path: file.path,
+    moved: false,
+    cancelled: false
+  }
+  selection.select(file.path, hi, ri)
+  window.addEventListener('mouseup', endDrag)
+  window.addEventListener('keydown', onDragKey, true)
+}
+
+function onGutterEnter(file: DiffFile, hi: number, ri: number): void {
+  if (!drag || drag.cancelled) return
+  if (file.path === drag.path && hi === drag.start.hunk && ri === drag.start.row) return
+  drag.moved = true
+  selection.extend(file.path, hi, ri)
+}
+
+/** Move focus to a row of `article`'s file and make it the file's tab stop. */
+function focusRow(article: HTMLElement | null, file: DiffFile, to: RowPos): void {
+  focusPos.value = { ...focusPos.value, [file.path]: to }
+  let index = 0
+  for (let h = 0; h < to.hunk; h++) index += file.hunks[h].rows.length
+  index += to.row
+  void nextTick(() => {
+    const gutters = article?.querySelectorAll<HTMLElement>('[data-diff-select]')
+    gutters?.[index]?.focus()
+  })
+}
+
+function onGutterKey(e: KeyboardEvent, file: DiffFile, hi: number, ri: number): void {
+  const action = gutterKeyAction(e.key, e.shiftKey)
+  if (!action) return
+  if (action.kind === 'move') {
+    e.preventDefault()
+    const next = stepRow(file, { hunk: hi, row: ri }, action.delta)
+    if (!next) return
+    if (action.extend) {
+      const sel = selection.live
+      // Start the range at the focused row when nothing in this file anchors it.
+      if (!sel || sel.subjectType !== 'LINE' || sel.path !== file.path) {
+        selection.select(file.path, hi, ri)
+      }
+      selection.extend(file.path, next.hunk, next.row)
+    }
+    focusRow((e.currentTarget as HTMLElement).closest('article'), file, next)
+    return
+  }
+  if (action.kind === 'toggle') {
+    e.preventDefault()
+    selection.toggleRow(file.path, hi, ri)
+    return
+  }
+  // Only swallow Esc when it clears something, so it still closes the takeover
+  // for an operator with nothing selected. `onEscCapture` normally clears first.
+  if (selection.live) {
+    e.preventDefault()
+    e.stopPropagation()
+    selection.clear('esc')
+  }
+}
+
+/**
+ * Esc clears the line selection wherever focus sits in Review, not only on a
+ * gutter — in the document CAPTURE phase, stopped only when it cleared
+ * something, so the first Esc clears and the next reaches `view.closeTakeover`
+ * (T486 §6.1). Document, not window: a dialog, palette or menu over Review
+ * listens in window capture and keeps its Esc, and so does a drag in flight
+ * (`onDragKey`). A text field keeps its Esc (the bounce and verdict boxes
+ * cancel on it), and so does a pane beside Review — the companion's terminal
+ * gets Esc to interrupt Claude. A footer popover or the Mission dropdown owns it too.
+ */
+function onEscCapture(e: KeyboardEvent): void {
+  if (gutterKeyAction(e.key, false)?.kind !== 'clear') return
+  if (!selection.live || ui.anyPopoverOpen) return
+  if (!keyNotFromTextEntry()) return
+  // Tabs shell S-8: in a tab, only while the keyboard is inside this Review (a session beside it keeps its Esc).
+  if (scope) {
+    if (!viewHasFocus(scope)) return
+  } else if (document.activeElement?.closest('[data-focus-region]')) return
+  e.preventDefault()
+  e.stopPropagation()
+  selection.clear('esc')
+}
+
 // ── Intent rail + the ~1000px breakpoint (AC-8) ─────────────────────────────
 
 /**
@@ -250,6 +478,23 @@ function gapFor(hunks: readonly DiffHunk[], index: number): number {
  */
 const now = ref(Date.now())
 let clock: ReturnType<typeof setInterval> | null = null
+
+/** The clock ticks only while the Review is on screen (tabs shell S-8: a hidden tab costs nothing). */
+function startClock(): void {
+  if (clock !== null || props.concealed) return
+  now.value = Date.now()
+  clock = setInterval(() => (now.value = Date.now()), 30_000)
+}
+
+function stopClock(): void {
+  if (clock !== null) clearInterval(clock)
+  clock = null
+}
+
+watch(
+  () => props.concealed,
+  (hidden) => (hidden ? stopClock() : startClock())
+)
 
 const NARROW_PX = 1000
 const body = ref<HTMLElement | null>(null)
@@ -301,7 +546,8 @@ async function onClose(): Promise<void> {
       return
     }
     ui.pushToast({ kind: 'success', title: t('review.closed', { id: card.value?.id ?? slug }) })
-    ui.closeReview()
+    // The review ended: its tab closes, and its companion with it.
+    ui.closeReview(hostFolder.value)
   } finally {
     busy.value = false
   }
@@ -342,9 +588,10 @@ async function onBounce(): Promise<void> {
       return
     }
     ui.pushToast({ kind: 'success', title: t('review.bounced', { id: card.value?.id ?? slug }) })
+    // The review ended: its tab closes, and its companion with it.
     bouncing.value = false
     bounceNote.value = ''
-    ui.closeReview()
+    ui.closeReview(hostFolder.value)
   } finally {
     busy.value = false
   }
@@ -357,8 +604,8 @@ async function onBounce(): Promise<void> {
  */
 function openInTerminal(): void {
   if (!folderPath.value) return
+  // Tabs shell S-8: the Review stays a tab beside the terminal it opened.
   sessions.createFolderTerminal(folderPath.value)
-  ui.closeReview()
 }
 
 /**
@@ -422,15 +669,16 @@ const corrective = computed(() =>
  * `addReviewCompanionHelper`'s return value is always consumed (BUG-94 AC-1):
  * with the companion's `dedupKey` a constant, a second activation returns the
  * SAME pane's id rather than creating a new one, and that id is what
- * `maximizePane` uses to bring the running companion into focus — so a second
+ * `revealPane` uses to bring the running companion into focus — so a second
  * click reveals it instead of being a silent no-op.
  */
 function openCompanion(): void {
   const path = folderPath.value
   if (!path || companionDisabled.value) return
-  if (sessions.activeFolderPath !== path) sessions.selectFolder(path)
-  const id = helpers.addReviewCompanionHelper(path, path, corrective.value)
-  helpers.maximizePane(path, id)
+  // Tabs shell S-8: the companion is a tab of the Review's own layout, beside it; it runs in the folder under review.
+  const host = hostFolder.value
+  const id = helpers.addReviewCompanionHelper(host, path, corrective.value)
+  helpers.revealPane(host, id)
 }
 
 /**
@@ -587,6 +835,118 @@ async function onSubmitReview(): Promise<void> {
   }
 }
 
+// ── Drafts (tabs shell S-8) ────────────────────────────────────────────────
+
+/**
+ * A half-written review or bounce note belongs to what is reviewed: the folder, the card or pull request, the branch
+ * and its base. It is kept in the store as it is typed and put back whenever that same target is on screen again:
+ * after a folder switch, after the Review closed and opened again, after a re-point and back. Sending it or Cancel
+ * drops it. The key needs the loaded diff (branch and base), so nothing is written while it loads.
+ */
+const draftKey = computed(() => {
+  const snap = store.snapshot
+  if (!snap || store.loading) return null
+  return reviewDraftKey(
+    folderPath.value,
+    cardSlug.value,
+    prNumber.value,
+    snap.head?.ref ?? snap.branch ?? '',
+    snap.base ?? ''
+  )
+})
+/** The draft the composer writes to; `null` while the target is changing, so a re-point's reset writes nothing. */
+let draftOwner: string | null = null
+watch(
+  draftKey,
+  (key) => {
+    draftOwner = null
+    if (!key) return
+    const saved = store.draftOf(key)
+    if (saved) {
+      composing.value = saved.composing
+      reviewBody.value = saved.reviewBody
+      bouncing.value = saved.bouncing
+      bounceNote.value = saved.bounceNote
+    }
+    draftOwner = key
+  },
+  { flush: 'sync', immediate: true }
+)
+watch(
+  [composing, reviewBody, bouncing, bounceNote],
+  ([c, body, b, note]) => {
+    if (!draftOwner) return
+    store.keepDraft(draftOwner, {
+      composing: c,
+      reviewBody: body,
+      bouncing: b,
+      bounceNote: note
+    })
+  },
+  { flush: 'sync' }
+)
+
+// ── What Review showed (tabs shell S-8, AC-30) ─────────────────────────────
+
+/**
+ * A folder switch unmounts this pane while its tab stays, and another folder's Review uses the same stores. The
+ * folded files, the selected lines and the scroll are kept in the view memory as they change, for the diff they were
+ * set on (its folder, head and base), and put back when that same diff loads again. A diff that moved meanwhile starts
+ * fresh: nothing of the old one lands on a wrong line. Closing the tab forgets them.
+ */
+const viewMemory = useViewMemoryStore()
+const subjectOf = (snap: NonNullable<typeof store.snapshot>): string =>
+  `${snap.folder}\n${snap.head?.sha ?? ''}\n${snap.baseSha ?? ''}`
+/** What this pane comes back to, until its diff has loaded; `null` once put back or dropped. */
+let viewToRestore = viewMemory.recall(hostFolder.value, 'review')
+
+function keepView(): void {
+  const snap = store.snapshot
+  if (!snap || viewToRestore || store.loading) return
+  viewMemory.remember(hostFolder.value, 'review', {
+    subject: subjectOf(snap),
+    expanded: { ...store.expanded },
+    selection: selection.capture(),
+    scrollTop: body.value?.scrollTop ?? 0
+  })
+}
+const stopKeeping = watch([() => store.expanded, () => selection.live], keepView, {
+  flush: 'sync'
+})
+function onBodyScroll(): void {
+  keepView()
+}
+
+/** Put back what this pane showed, once its diff is on screen. */
+async function restoreView(): Promise<void> {
+  const view = viewToRestore
+  viewToRestore = null
+  const snap = store.snapshot
+  if (!view || !snap || view.subject !== subjectOf(snap)) return
+  // Only files this diff still has; the others keep the seed they got.
+  const paths = new Set(snap.files.map((f) => f.path))
+  store.expanded = {
+    ...store.expanded,
+    ...Object.fromEntries(Object.entries(view.expanded).filter(([path]) => paths.has(path)))
+  }
+  const saved = view.selection as CapturedSelection | null
+  const sel = saved?.sel
+  if (
+    sel &&
+    judgeSnapshot(
+      sel,
+      { baseSha: snap.baseSha, headSha: snap.head?.sha, paths },
+      store.isExpanded(sel.path)
+    ).keep
+  ) {
+    selection.restore(saved)
+  }
+  await nextTick()
+  // A diff that is shorter now clamps the scroll to its end: the nearest place that still exists.
+  if (body.value) body.value.scrollTop = view.scrollTop
+  keepView()
+}
+
 // ── Lifecycle ──────────────────────────────────────────────────────────────
 
 async function boot(path: string, slug: string): Promise<void> {
@@ -594,10 +954,12 @@ async function boot(path: string, slug: string): Promise<void> {
   if (slug && roadmap.folderPath !== path) await roadmap.open(path)
   // No `fetch` here, deliberately: opening a view must not cost a network call.
   await store.load(path, { prNumber: prNumber.value, session: sessionEndState.value })
+  await restoreView()
 }
 
 onMounted(() => {
-  clock = setInterval(() => (now.value = Date.now()), 30_000)
+  document.addEventListener('keydown', onEscCapture, true)
+  startClock()
   measure()
   if (body.value) {
     ro = new ResizeObserver(measure)
@@ -607,15 +969,26 @@ onMounted(() => {
 })
 
 watch([folderPath, cardSlug, prNumber], ([path, slug]) => {
+  // A re-point shows another subject: what the old one showed is not put back on it, and the composer it empties
+  // below is not written over the old target's draft.
+  viewToRestore = null
+  draftOwner = null
+  selection.clear('context')
   cancelBounce()
   cancelReview()
   void boot(path as string, slug as string)
 })
 
 onBeforeUnmount(() => {
-  if (clock !== null) clearInterval(clock)
+  stopClock()
   ro?.disconnect()
+  window.removeEventListener('mouseup', endDrag)
+  window.removeEventListener('keydown', onDragKey, true)
+  document.removeEventListener('keydown', onEscCapture, true)
+  // Kept as it was: the reset below must not be written over it.
+  stopKeeping()
   store.reset()
+  selection.reset()
 })
 </script>
 
@@ -631,6 +1004,7 @@ onBeforeUnmount(() => {
   <div
     ref="body"
     class="scrollable flex min-h-0 flex-1 flex-col gap-[14px] overflow-y-auto px-5 pb-7 [&>*:first-child]:mt-4"
+    @scroll="onBodyScroll"
   >
     <p v-if="store.loading" class="py-10 text-center text-[12.5px] text-text-3">
       {{ t('review.loading') }}
@@ -651,8 +1025,11 @@ onBeforeUnmount(() => {
              discrepancy strip are the first thing a short window squeezes away
              — which would silently hide the evidence the pane exists to show. -->
       <section class="flex-none overflow-clip rounded border border-border bg-surface">
-        <div class="flex items-center gap-2.5 px-3 py-2.5">
-          <span class="flex items-center gap-[7px] font-mono text-[12.5px] text-text">
+        <div
+          class="flex flex-wrap items-center gap-x-2.5 gap-y-2 px-3 py-2.5"
+          data-view-toolbar="review-evidence"
+        >
+          <span class="flex min-w-0 items-center gap-[7px] font-mono text-[12.5px] text-text">
             <GitBranch :size="13" class="text-text-3" />
             <span class="truncate">{{ evidence.branch }}</span>
             <span class="text-text-4">→</span>
@@ -994,7 +1371,10 @@ onBeforeUnmount(() => {
                    (design.md §6). -->
             <header
               class="group sticky top-0 z-[2] flex cursor-pointer select-none items-center gap-[9px] border-b border-border bg-surface-2 px-[11px] py-2"
-              :class="isSensitive(file.path) ? 'relative' : ''"
+              :class="[
+                isSensitive(file.path) ? 'relative' : '',
+                selection.isFileSelected(file.path) ? 'diff-file-selected' : ''
+              ]"
               :aria-expanded="store.isExpanded(file.path)"
               @click="store.toggleFile(file.path)"
             >
@@ -1055,6 +1435,26 @@ onBeforeUnmount(() => {
                 @click.stop="onToggleViewed(file)"
               >
                 <Check :size="11" :stroke-width="2.75" aria-hidden="true" />
+              </button>
+              <!-- Select the whole file (T257). A real button, and a sibling of
+                     the viewed mark with its own `@click.stop`: "I have read
+                     this", "show me this" and "this is what I am asking about"
+                     are three gestures and must not share a hit box. -->
+              <button
+                type="button"
+                data-select-file
+                class="inline-flex h-[18px] w-[18px] flex-none items-center justify-center rounded-sm border transition-colors"
+                :class="
+                  selection.isFileSelected(file.path)
+                    ? 'border-accent-line bg-accent-soft text-accent'
+                    : 'border-border-2 bg-surface text-text-4 hover:border-text-4 hover:text-text-2'
+                "
+                :title="t('review.selection.selectFileTitle')"
+                :aria-label="t('review.selection.selectFile', { path: file.path })"
+                :aria-pressed="selection.isFileSelected(file.path)"
+                @click.stop="selection.toggleFile(file.path)"
+              >
+                <TextSelect :size="11" :stroke-width="2" aria-hidden="true" />
               </button>
               <!-- The expand/collapse state, as the same lucide pair every other
                      collapsible in the repo uses (`SystemMonitorRow`), not a text
@@ -1142,6 +1542,7 @@ onBeforeUnmount(() => {
                     data-diff-row
                     class="flex items-start"
                     :class="{
+                      'diff-row-selected': isRowSelected(file.path, hi, ri),
                       'diff-line-add': row.kind === 'add',
                       'diff-line-del': row.kind === 'del',
                       'text-text': row.kind !== 'context',
@@ -1154,7 +1555,15 @@ onBeforeUnmount(() => {
                            the line numbers at any offset > 0. -->
                     <span
                       data-diff-gutter
-                      class="sticky left-0 z-[1] flex w-[92px] flex-none select-none border-r border-border bg-surface-2 text-[11px] text-text-4"
+                      data-diff-select
+                      role="button"
+                      :tabindex="isTabStop(file.path, hi, ri) ? 0 : -1"
+                      :aria-pressed="isRowSelected(file.path, hi, ri)"
+                      class="sticky left-0 z-[1] flex w-[92px] flex-none cursor-pointer select-none border-r border-border bg-surface-2 text-[11px] text-text-4 focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-accent"
+                      @mousedown="onGutterDown($event, file, hi, ri)"
+                      @mouseenter="onGutterEnter(file, hi, ri)"
+                      @keydown="onGutterKey($event, file, hi, ri)"
+                      @focus="onGutterFocus(file.path, hi, ri)"
                     >
                       <span class="w-[34px] pr-1.5 text-right">{{ row.oldLine ?? '' }}</span>
                       <span class="w-[34px] pr-1.5 text-right">{{ row.newLine ?? '' }}</span>
@@ -1217,7 +1626,7 @@ onBeforeUnmount(() => {
           class="overflow-hidden rounded border border-border bg-surface"
           :class="
             narrow
-              ? 'absolute right-0 top-0 z-[3] w-[320px] shadow-pop'
+              ? 'absolute right-0 top-0 z-[3] w-[320px] max-w-full shadow-pop'
               : 'sticky top-3 w-[320px] flex-none'
           "
         >
@@ -1276,6 +1685,12 @@ onBeforeUnmount(() => {
           </span>
         </button>
       </div>
+
+      <!-- The selection bar sits at the bottom of the body, OUTSIDE the evidence
+             header and the discrepancy strip: those are receipts. `-bottom-4`
+             because a sticky child pins inside the scroller's padding (28px),
+             so this leaves the bar 12px off the pane edge. -->
+      <ReviewSelectionBar :narrow="narrow" class="sticky -bottom-4 z-[4]" />
     </template>
   </div>
 
@@ -1344,30 +1759,35 @@ onBeforeUnmount(() => {
        real body content (not first) so this stays a component whose first root
        node is a real element — Vue Test Utils resolves `wrapper.element` off the
        first root, and a Teleport placeholder there breaks every `find`/`get`. -->
-  <Teleport to="#takeover-shell-icon" defer>
+  <Teleport :to="header.icon" defer>
     <CheckSquare :size="15" class="text-accent" />
   </Teleport>
-  <Teleport to="#takeover-shell-actions" defer>
-    <span class="truncate font-mono text-[11px] text-text-4">{{ subject }}</span>
-    <Button
-      variant="soft"
-      class="ml-auto"
-      :disabled="companionDisabled"
-      :title="companionDisabled ? t('review.companionDisabledHint') : t('review.companionHint')"
-      :aria-label="t('review.companion')"
-      @click="openCompanion"
-    >
-      <MessageSquare :size="12" />
-      {{ t('review.companion') }}
-    </Button>
-    <Button
-      variant="ghost"
-      size="icon"
-      :title="t('review.refresh')"
-      :aria-label="t('review.refresh')"
-      @click="refresh"
-    >
-      <RefreshCw :size="13" :class="store.refreshing ? 'animate-spin' : ''" />
-    </Button>
+  <Teleport :to="header.actions" defer>
+    <span class="min-w-0 flex-[1_1_4rem] truncate pt-0.5 font-mono text-[11px] text-text-4">{{
+      subject
+    }}</span>
+    <!-- The two actions wrap together, under the subject, in a narrow group. -->
+    <span class="ml-auto flex shrink-0 items-center gap-2">
+      <Button
+        variant="soft"
+        class="whitespace-nowrap"
+        :disabled="companionDisabled"
+        :title="companionDisabled ? t('review.companionDisabledHint') : t('review.companionHint')"
+        :aria-label="t('review.companion')"
+        @click="openCompanion"
+      >
+        <MessageSquare :size="12" />
+        {{ t('review.companion') }}
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon"
+        :title="t('review.refresh')"
+        :aria-label="t('review.refresh')"
+        @click="refresh"
+      >
+        <RefreshCw :size="13" :class="store.refreshing ? 'animate-spin' : ''" />
+      </Button>
+    </span>
   </Teleport>
 </template>

@@ -1,4 +1,11 @@
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  mkdtempSync,
+  mkdirSync,
+  promises as fsp,
+  readFileSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -6,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const state = vi.hoisted(() => ({
   userData: '',
   registered: [] as Array<{ scheme: string; privileges: Record<string, boolean> }>,
+  callCount: 0,
   handlers: new Map<string, (req: Request) => Promise<Response>>()
 }))
 
@@ -14,6 +22,7 @@ vi.mock('electron', () => ({
   ipcMain: { handle: vi.fn(), on: vi.fn() },
   protocol: {
     registerSchemesAsPrivileged: (list: typeof state.registered) => {
+      state.callCount++
       state.registered = list
     },
     handle: (scheme: string, fn: (req: Request) => Promise<Response>) => {
@@ -47,6 +56,7 @@ function entryFile(): string {
 beforeEach(() => {
   state.userData = mkdtempSync(path.join(os.tmpdir(), 'harnu-kokoro-legacy-'))
   state.registered = []
+  state.callCount = 0
   state.handlers.clear()
   mkdirSync(path.dirname(entryFile()), { recursive: true })
   writeFileSync(entryFile(), OLD_ENTRY, 'utf8')
@@ -75,6 +85,14 @@ describe('legacy capy-voice:// scheme (pre-rename installs)', () => {
     expect(byName.get(KOKORO_LEGACY_PROTOCOL)).toEqual(byName.get(KOKORO_PROTOCOL))
   })
 
+  it('registers extra schemes (harnu-page:) in the SAME call: a second call would strip `secure` from the first (T569)', () => {
+    registerKokoroScheme([{ scheme: 'harnu-page', privileges: { standard: true, secure: true } }])
+    expect(state.callCount).toBe(1)
+    expect(state.registered.map((r) => r.scheme).sort()).toEqual(
+      [KOKORO_LEGACY_PROTOCOL, KOKORO_PROTOCOL, 'harnu-page'].sort()
+    )
+  })
+
   it('serves an OLD install through the legacy scheme, and the new one', async () => {
     registerKokoroProtocol()
     await migrateInstalledMirror() // let the boot-time migration settle
@@ -94,6 +112,26 @@ describe('legacy capy-voice:// scheme (pre-rename installs)', () => {
     const onDisk = readFileSync(entryFile(), 'utf8')
     expect(onDisk).toContain(`${KOKORO_ORIGIN}/hf/`)
     expect(onDisk).not.toContain('capy-voice')
+  })
+
+  // Root cause of the "expected '' to contain '/hf/'" flake: `registerKokoroProtocol()` starts a
+  // fire-and-forget migration at boot, and a second call (the install path, or this test) used to
+  // run its own copy against the SAME staging file. Writer B's `open(O_TRUNC)` could land after
+  // writer A had renamed the staging inode onto the entry file, leaving it empty until B's write.
+  it('concurrent migrations share ONE rewrite, so the staging file has a single writer', async () => {
+    const stagedWrites: string[] = []
+    const realWriteFile = fsp.writeFile
+    const spy = vi.spyOn(fsp, 'writeFile').mockImplementation(async (...args) => {
+      stagedWrites.push(String(args[0]))
+      return realWriteFile(...(args as Parameters<typeof realWriteFile>))
+    })
+    try {
+      await Promise.all([migrateInstalledMirror(), migrateInstalledMirror()])
+    } finally {
+      spy.mockRestore()
+    }
+    expect(stagedWrites).toHaveLength(1)
+    expect(readFileSync(entryFile(), 'utf8')).toContain(`${KOKORO_ORIGIN}/hf/`)
   })
 
   it('does nothing when no voice is installed', async () => {

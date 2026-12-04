@@ -60,7 +60,10 @@ async function mountPane(): Promise<ReturnType<typeof mount>> {
   const review = useReviewStore()
   review.snapshot = snapshot() as never
   ui.openReview('/repos/harnu')
-  const wrapper = mount(ReviewPane, { global: { plugins: [i18n] } })
+  const wrapper = mount(ReviewPane, {
+    props: { folderPath: '/repos/harnu' },
+    global: { plugins: [i18n] }
+  })
   await flushPromises()
   return wrapper
 }

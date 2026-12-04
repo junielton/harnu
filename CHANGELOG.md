@@ -10,6 +10,1159 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-04
+
+### Changed
+
+- **The context % in the footer is the context warning.** The percentage next to the model name now turns yellow from 80% and red from 95%, and the separate "near /compact" and ">200k tokens" chips are gone. The percentage counts against the session's real context window, so a 1M-token model (Claude 5 and later, or a `[1m]` model) no longer reads as full at 200k tokens.
+- **Hover the Usage icon to see your plan usage.** The bar-chart icon in the footer now opens its panel (the 5h and 7d meters, reset times and cost) when you rest the mouse on it, and closes it when you move away, instead of showing a one-line tooltip. Clicking still opens it, and keeps it open until you click elsewhere or press Esc.
+- **Closing a session's tab tells you it is still running.** The first time you close the tab of a session that is still running, a short note says the session keeps running in the background, that its row in the sidebar opens it again, and that "Close terminal" in its menu ends it. It waits while a browser page is on screen, and a note a page took down shows again on a later close. Once read, it never shows again.
+
+### Fixed
+
+- **New session always shows you a session.** When the folder already had a New session you had not typed into yet, pressing New session could do nothing, for example when that session's tab sat in another group. It now brings that session's tab forward, or opens a tab for it if you had closed it.
+- **The `+` sits right after the last tab.** A tab with a long, truncated title no longer leaves an empty gap before the strip's `+`. In a narrow group the active tab still fits and shows its icon.
+- **The Fleet panel fits its content.** It still keeps its height while your pointer is over it, so nothing jumps under the pointer, but once the pointer leaves it shrinks to the cards it lists instead of keeping a tall, empty space.
+- **The footer names Mythos sessions.** A Claude Mythos session now shows as "Mythos 5.2" next to the context %, instead of its raw model id.
+- **`Cmd+W` closes what you are working in on macOS, a terminal included.** It used to do nothing while a session or terminal had the keyboard, which is most of the time. Now it closes that tab; a session keeps running in the background. On Linux and Windows a terminal keeps `Ctrl+W` for deleting a word, and `Ctrl+Shift+W` closes the tab from there.
+
+## 2026-12-03
+
+### Added
+
+- **Drag tabs where you want them.** Drag a tab between two tabs, onto another group, or to an edge of a group to split it; a line or shaded box shows where it will land, also over terminals and browser pages. Esc, releasing outside the window or switching windows cancels with nothing changed. A moved tab keeps its shell, page, scroll and unsaved edits.
+- **Tab menu, middle click and tab keys.** Right-click a tab for Close, Close others, Split right, Split down and Expand to window. A middle click closes a tab and pastes nothing. `Ctrl+PageDown` / `Ctrl+PageUp` switch tabs, `Cmd/Ctrl+Shift+W` closes one and `Cmd/Ctrl+Shift+T` reopens the last one you closed, from a terminal or a browser page too. A reopened session is shown, never started twice; a closed shell comes back as a new shell, and Harnu says so.
+- **Every tab strip has a `+` and a dots menu.** `+`, right after the last tab, makes something new: New session, Terminal, Browser and File… (the file browser opens with its search ready; the file you pick opens as a tab, or the tab that shows it comes forward). The dots at the right end open the folder's views: Roadmap board, PR stack, Review this branch, Walks, Explorer and Today's note. Both act on the group whose strip you used, stay in place when the tabs scroll, and work from the keyboard (arrows, Enter, Esc gives your keys back).
+- **A folder's view has the `+` and dots menus too.** With only a folder on screen there are no tabs, so the thin strip above its view now carries the same `+` and dots menus as a tab strip: Browser, File…, Walks, the file browser and Today's note are one click away, and what you open there appears as a tab of that folder.
+- **Rename a session from its tab.** Double-click the title of a session's tab to rename it in place: Enter keeps the name, Esc puts the old one back. The Rename menu entry and its shortcut do the same on the tab.
+- **Open in your editor, Open folder and Pull requests on GitHub are in the folder's right-click menu.** The GitHub row is always there, so the menu never jumps: it is greyed out until Harnu has read the folder's `origin`, and stays greyed out when that `origin` is not on github.com.
+- **The footer follows the session you work in, and its right side is a row of icons.** The bar at the bottom shows the session tab you focused last in the folder on screen, also while a file, a terminal or a browser has the focus. Its right side now holds icons only, each with a tooltip, in a fixed order: Fleet, Claude status, memory, Scheduler, Cleanup, GitHub, Usage, and the Activity bell in the corner (it moved there from the top bar, with a small dot instead of a count). The colour says the state and the tooltip says the rest; every icon is always there, so nothing appears later and pushes the others. The Orchestrator and custom-provider badges moved from the top bar to the footer, right after the model. In a narrow window a detail that does not fit is hidden whole, never cut, the least useful first and the model last. Clicking a file or the strip of another group keeps the footer on the session you were in; it moves only when you show a session's tab or click inside its terminal.
+- **A checkout row shows how many tabs its folder has open.** A small tab icon and the number sit at the right of the row ("3 tabs open here" on hover), nothing when there are none. The row keeps its height and nothing else on it moves. An idle worktree, listed under **n idle worktrees**, shows its count the same way.
+- **A folder with no git shows its tab count on its own row.** It has no checkout row, so the same icon and number sit right after the folder's name, clear of the Focus button and of the session count.
+- **A view comes back as you left it.** After a trip to another folder, or after its tab was hidden behind another, the Roadmap board shows the same filter text, kind chips, grouping and scroll, and a New card you were writing is still in the dialog when you open it again. The PR stack keeps its pan, zoom and open card, and Review its selected lines, folded files and scroll. Closing the tab forgets it. If what you left is gone (the diff moved, a card closed), the view starts from the nearest place that still exists instead of a wrong one.
+- **A half-written review survives a close.** The comments you were writing in Review come back when you open Review again on the same branch, after closing it or pointing it at another card and back. Sending the review or Cancel clears them.
+- **The Roadmap board, the PR stack and Review are tabs.** Each opens as a tab of the folder you asked from, next to your sessions, so you can split, move and maximize it like any tab, and keep a board beside the session that works on it. Each folder has its own board, PR stack and Review, and switching folders never changes what an open one shows. A Review's fresh-session companion opens beside it and closes with it. A view you are not looking at stops refreshing and makes no GitHub calls until you show it again. In a narrow group the views' headers and filter bars wrap onto another line and their menus and panels stay inside the tab, so nothing they offer is cut off; a review or bounce note you were writing is still there when you come back from another folder.
+- **What a session opens never gets in your way.** A file, canvas, terminal, browser, guided walk or session a session opens now goes to the tab group you used last, behind the tab it shows; with a single group, a second one opens on the right; the Folder View you are reading stays on screen, and the folder's badge tells you a tab is waiting. Your keyboard stays where you were typing, in a terminal or on a page, and no group switches what it shows. The tab keeps a small dot until you see it, and gets it back when a session types into that terminal, drives that page or updates that live panel out of your sight.
+- **Side panes are tabs.** A shell, a browser, a file, a canvas, a folder's memory, the file browser and a guided walk now open as tabs in the group you are working in, next to your sessions, so you can split, move, resize and maximize them like any session. Moving a tab never restarts what is in it: a shell keeps its process, a browser its page and its own page tabs, a file your unsaved edit. The side panes you had open come back as tabs after the update, and a pane an agent opens shows up as a tab with a small accent dot without taking the screen.
+- **Sessions as tabs, in groups you split freely.** The main area now shows the sessions of the folder on screen as tabs. The split button at the end of a strip opens a new group to the right (Shift: below) and moves the tab there; drag the line between two groups to resize them, double-click it to share the space again, and double-click the empty part of a strip (or press `Cmd/Ctrl+Shift+M`) to let one group fill the area. No group gets smaller than 280 by 160 pixels. Only the group you are in marks its active tab with the accent line. Each folder keeps its own layout, also after a restart. Closing a session's tab keeps the session running.
+- **The Fleet opens by itself when a session stops.** When a session you cannot see starts to need you, fails or gets stuck, the Fleet panel opens above the footer within about two seconds, wherever you are in Harnu, even over Cleanup, the Scheduler or a browser page. It never moves your keyboard: typing in a terminal, an editor or a dialog carries on. Sessions already waiting when Harnu starts only colour the icon, and a session that flickers opens it once. Every new question, request or failure opens it again, even from a session you just answered, even a second after Harnu starts. When it opens for a stop, that stop's toast goes away, since the panel says the same. Over a browser page, click the page: the panel closes and the page gets your keyboard back as soon as it is live again.
+
+### Changed
+
+- **A session tab's right-click menu is shorter.** It leaves out Open in new tab and Roadmap board (the dots menu has it), and the Remote control and Promote to orchestrator explanations are the tooltips of their rows. The menu always fits the window, and in a short one it scrolls inside itself. The session's menu in the sidebar is unchanged.
+- **The top bar is gone.** Its actions moved to the tab strips' `+` and dots menus, the folder's right-click menu, the footer and the sidebar: the button that hides the sidebar sits at the left of the sidebar toolbar, and while the sidebar is hidden the top-left strip starts with the button that shows it again (on macOS it leaves room for the window buttons, and the empty part of the top strips moves the window). The mission pill now sits in the tab of the session you work in, after its title, as `4/21 ⚠ 3`; the tab keeps one width so the pill never pushes the close button, and a session in no mission shows no pill. The Mission dropdown keeps its width and opens under that tab from the pill or its shortcut, with or without a mission, also while a file has the focus. A saved shortcut for an action that no longer exists is ignored quietly.
+- **Esc no longer closes the board, the PR stack or Review.** They are tabs now: close one with its tab's close button or `pane.close`. The menus open or focus the tab instead of toggling it; Esc still closes System Monitor, Cleanup, Usage, the Scheduler and Containers, and a dialog or filter inside a view still takes its own Esc. Opening a session from the board, or a worktree from the PR stack, now leaves the view open.
+- **The panel on the right is gone.** With side panes as tabs, the Topbar's panel button and its shortcut (`Cmd/Ctrl+Alt+B`) are removed. Expand to window now expands the group you are in, and leaving the folder ends it; `F6` moves between groups and stays inside a maximized or expanded one.
+- **The split layout setting and tucking the session away are gone.** Free splits between tab groups replace them: the side panes always sit on the right, Settings → Appearance no longer has **Split layout**, and the Topbar layout button and the tuck shortcut (`Cmd/Ctrl+Shift+J`) are removed.
+- **A session opened to the side is a real session.** A session you open next to the one you are on (**Open in new tab**) now runs as that session itself, not as a separate copy: it can be parked and woken like any other, it comes back with its scrollback after a window reload, agents can message it, and selecting it in the sidebar moves the same running terminal into the main pane instead of starting it a second time. Closing its pane only stops showing it; the session keeps running and stays in the sidebar, where you close it as usual. When it ends, the pane shows `[session ended]` like the main pane instead of closing itself.
+- **Every session on screen counts as one you are looking at.** Harnu no longer parks a session that is on screen, in the main pane or in a side pane, even under a maximized neighbour. While Harnu's window has the focus, a session you can see (shown with nothing over it) is marked as seen, sends no notification at all (the silent toast it used to get is gone), is not read aloud and is not listed in **Return here**. A session behind a takeover, under a maximized or expanded pane, or not shown still does all of that.
+
+### Fixed
+
+- **A terminal shown again comes back at its last line.** A session or terminal tab that was hidden while its group got shorter (a split, a smaller window, maximizing another group and back, another folder) came back scrolled up by the rows it lost, its last lines and prompt out of view until you pressed a key. It now comes back with its last line in view, resized once, without the old screen flashing first; a terminal you had scrolled up stays at the text you were reading, and full-screen programs such as `less` are unchanged.
+- **A window too small for your tab groups scrolls with Harnu's own scrollbar.** It used the system bar, a light track in the dark themes; it is now the thin bar the rest of the app uses, shown when you point at the area, in every theme.
+- **Settings and messages no longer talk about helper panes.** The **Expand hides** hint says what it does now (expanding a group hides the sidebar, or leaves it where it is), a terminal that cannot start says "Terminal failed to start", and a tab whose session is gone offers **Close tab**.
+- **Floating panels: each tab group is its own island.** With Settings → Appearance → Floating panels on, every tab group now has its own border and rounded corners, with the same even gap between groups as around the rest of the window, instead of one box around all the groups with thin lines inside. The gap is the handle: hover it for the grip, drag it, or double-click to reset. With the setting off nothing changes.
+- **Letters typed after closing a web page never go to a terminal in another group.** After you clicked a terminal, then typed in a page of another group, closing that page by its `x`, `Ctrl+W` or `Cmd/Ctrl+Shift+W` sent what you typed next to the terminal and made its group the active one. The keyboard now stays with the page's group: the next tab there gets it, and only a click, Tab or a key you press moves it elsewhere.
+- **The browser toolbar's tooltips show while you type in the page.** Back, Forward, Reload, Device mode and the zoom buttons opened their tooltip under the page you were typing in, where it could not be seen. A tooltip now opens on the side of its button where there is no page (above the toolbar), and a long tab's tooltip that has no room whole is widened, then ends in an ellipsis inside the room there is.
+- **No tooltip during a drag.** A tooltip closes when you start dragging a tab, and none opens while you hold a mouse button or a drag runs.
+- **Browser pages stay still while anything moves.** A page shown as a still picture during a divider drag, a layout animation or a tab drag no longer comes back live while another of them is still running, and after a tab drop it comes back only at its new place.
+- **`Ctrl+W` no longer quits Harnu on Linux and Windows.** With the keyboard outside a terminal it closed the session tab and then the whole window, because two menu items shared the key. It now closes the tab only, and no two menu items share a key, your own bindings included.
+- **F6 reaches browser pages.** `F6` and `Shift+F6` now move the keyboard into a browser page and back out of it, and clicking in a page makes its group the active one.
+- **Closing a web page no longer loses your keyboard.** When the page you were typing in closes (by its `x`, a key, a middle click, its menu or `Ctrl+W` inside it) or is hidden, the tab that comes up in front gets the keyboard, so `Ctrl+Shift+T` and typing work at once without a click.
+- **Letters typed right after closing a web page reach the next page.** With another page next, the first letters typed within about a tenth of a second of `Ctrl+W` or `Cmd/Ctrl+Shift+W` were lost; they now reach the page that comes up.
+- **Settings and the Mission dropdown opened from a web page take your keys.** Opened by their shortcut while you typed in a page, no window had your keyboard and Esc did nothing. Any dialog, menu or list a shortcut opens from a page now takes your keys, and Esc gives them back to the page. A click outside the Mission dropdown on an empty spot also gives the page its keys back.
+- **A tooltip no longer takes your keys from a web page.** With the pointer resting on a tab while you typed in a page, a tooltip that reached over the page made every key go nowhere until the pointer moved. The tooltip now draws under the page you are typing in.
+- **A web page is never drawn over a menu or dialog that is open.** A page opened while a popover, a toast or the Fleet panel covered its group showed over it for a moment, and a page still loading covered it in white until it had loaded. It now waits behind, with the group's background in its place, and shows when the layer closes.
+- **Closing a web page gives the next tab your keyboard, whatever comes next.** When the page you were typing in closed and another page came up in its place, your letters went nowhere unless you had used `Cmd/Ctrl+Shift+W`. Now the x, a middle click, the tab menu, `Ctrl+W` inside the page and a page closed by an agent all hand the keyboard to whatever comes up: a session, a terminal, a file, a view or another page.
+- **A shortcut pressed in a web page opens things you can type in.** `Cmd/Ctrl+Shift+F` from a page drew the jump palette's cursor but sent every key, Esc too, to the page. Anything a shortcut opens to type in (the jump palette, the command palette, a rename, a dialog) now takes your keys, and Esc gives them back to the page.
+- **The Mission dropdown gives your keyboard back to what had it.** Closed by Esc or by its pill, it left the keyboard on the pill. It now goes back to the terminal, file or page you were in, like every other menu; opened from the pill with the keyboard, it goes back to the pill.
+- **A web page no longer stays blank under a popover.** A page that opened just as a popover, the Fleet panel or a toast covered it could show an empty area until that closed. Its picture is now taken again once it has drawn. A page that is still loading when it gets covered stays empty until the layer closes.
+- **Esc on a tab's or a session's menu gives your keyboard back** to the terminal, file or web page that had it, instead of leaving it nowhere. The strip menus and the Mission dropdown now really give a web page its keyboard back too.
+- **The Roadmap board and Review keep their scroll** when their group splits, moves, resizes or is maximized.
+- Updates that arrive while the sidebar is still loading your folders are no longer lost. Worktrees listed by git (including ones with no session yet) and their repo groups now appear on launch instead of staying missing until the next change, and a session running outside Harnu shows its real status right away instead of looking idle. Sessions removed, renamed or updated, subagents, and folders added by an agent during that time are also applied once the list has loaded.
+- **A tab strip's menu keeps its keys.** With a `+` or dots menu opened by a click, the arrows, Enter, Space, Home, End and Tab now go to the menu, never to the Claude Code session typing behind it, and the menu closes if a full-screen view covers its strip. When a web page had the keyboard, Esc or the menu's own button gives it back to that page.
+- **The Mission dropdown stays with its tab.** It hangs from the right tab when a notice opens it on another session, follows that tab when you pick another session or move the sidebar or a divider, and opens under the top edge when that tab is hidden behind a maximized group or a full-screen view. Esc gives the keyboard back to the file, page or terminal you were in, instead of moving you to the pill's group. Its shortcut, once you bind one, also works while a terminal has the keyboard, and the key never reaches the terminal.
+- **Terminals keep their size when a full-screen view or the folder page comes and goes.** The thin strip shown at the top then no longer pushes the sessions underneath, so Claude Code is not redrawn each time.
+- **A narrow group shows the start of its active tab.** A tab is never wider than the group's strip, so the mission tab of a 280-pixel group keeps its icon and the start of its title.
+- **On macOS, the window buttons get their room in an expanded view,** a strip full of tabs still has a bit of space to drag the window, and a maximized group's tabs are no longer caught by the drag areas of the groups underneath.
+- **The tab you work in no longer hides at the end of a crowded strip.** It comes into view when you pick it, when its group gets narrower and after Harnu starts again; a strip you scrolled by hand stays where you put it until one of those happens.
+- **A browser page no longer takes your keyboard.** When a session opened a page, sent it to another address, reloaded it, or the page redirected itself or asked for the focus, the page took the keyboard, even out of sight, and most of what you were typing in a terminal, an editor or another page was lost. Keys now go where you type. A page you send somewhere yourself, from its address bar or its back, forward and reload buttons, gets the keyboard as before.
+- Closing the last tab a session opened beside yours no longer drops the keyboard from the terminal you were typing in.
+- A tab's dot stays until the tab was really drawn on screen: clicking a session while the Folder View held a file a session had opened cleared the file's dot without you ever seeing it.
+- A session opening a file it names in another way (`./report.md`, `docs/../report.md`) now goes to the tab already showing it instead of opening a second one.
+
+## 2026-12-02
+
+### Added
+
+- **The Fleet in the footer.** A Fleet icon at the right of the footer replaces the session count. It has no number: its colour says the most urgent thing happening (amber when a session needs you, red when one failed or is stuck, green while agents work), and hovering it says the counts in words ("Fleet: 2 need you, 1 failed, 8 working"). A click opens the Fleet panel above the footer: sessions that need you, failed or are stuck are cards with what they wait on (the whole pending command, the question or the failure) and their folder, with **Allow** and **Deny** while Harnu holds the request; the others are one line each, folded after four. Click a card or line to open the session. The order button turns the order around inside each state, and the filter hides states from the list only (the icon and the counts still see everything; a hidden urgent session shows "1 hidden by the filter" with **Show all**). Both keep the choices you made in the old Fleet rail. The panel closes with its `x`, the icon or `Esc`, never by itself.
+
+### Changed
+
+- A folder you had focused on stays focused while the sidebar fills in at launch: it shows as soon as it arrives, and the focus is only dropped when the scan ends without it, never after a scan that could not read your project folders.
+
+## 2026-12-01
+
+### Added
+
+- **Colored code in view mode.** Opening a code file with the **eye** icon in Browse files (or any file an agent hands over) now shows it with the same syntax colors, line numbers and folding as edit mode, instead of a plain gray block. It is read-only: you can still select, copy and search it (`Ctrl+F`), and the **Edit** button unlocks the same view, colors kept, with all the multi-cursor keys. A `.txt` file and Markdown stay as before (wrapped plain text and rendered prose).
+- **Syntax colors in the file editor.** Opening a `.vue`, `.php`, `.ts`, `.js`, `.json`, `.css`, `.scss`, `.html`, `.py`, `.sql`, `.yaml`, `.rs` or Markdown file in edit mode now colors the code, and a `.vue` or `.php` file colors each language inside it (template, script and style; HTML and PHP). Code files also get line numbers and code folding, and the languages above close brackets, quotes and tags for you; Markdown and `.txt` stay plain prose without a gutter. Each language loads the first time you open a file of that kind, so Harnu itself starts no slower. The colors follow your theme, with new `syntax` colors in every built-in theme; themes installed from an extension keep the default theme's syntax colors for now.
+- **Edit any file like in VS Code.** Edit mode of the file pane (notes, files opened from Browse files, files an agent hands over) is now a real code editor instead of a plain text box. You get several cursors (`Ctrl+Shift+↓/↑` or `Ctrl+Alt+↓/↑` add one on the next or previous line, `Alt+click` adds one anywhere, `Alt+drag` draws a rectangle, `Esc` goes back to one), `Ctrl+D` to select the next match and `Ctrl+Shift+L` for all of them, `Alt+↑/↓` to move a line, `Shift+Alt+↑/↓` to copy it, `Ctrl+Shift+K` to delete it, `Tab` / `Shift+Tab` to indent, and `Ctrl+F` for find and replace with a regex option. It follows your theme and switches colors with it. Saving, the unsaved-changes prompt and the stale-file banner work as before. Prose files (`.md`, `.txt`) wrap long lines; code files do not. Syntax colors for code files come in a later update.
+
+### Changed
+
+- The sidebar shows your folders while the rest load. On launch with hundreds of project folders, your pinned folders and the ones with the most recent session activity appear within seconds and the others fill in behind them, while the Rescan icon at the top spins (hover it for "Loading folders…"), instead of an empty sidebar until every transcript was read. Folders are added in growing steps, so the window keeps responding while hundreds of them load (no long freeze, even with many repos and worktrees). Nothing you already see moves while it fills in, a session you start meanwhile stays, and Harnu stays responsive while it scans. If Harnu cannot read your Claude projects folder, the folders already shown stay and the sidebar offers a Retry (it no longer shows the "Welcome" screen for that). The welcome screen only appears once the scan has ended with no folders.
+- Faster startup with many project folders: on launch, Harnu now reads only the first 64 KB of old transcripts whose project folder no longer exists, instead of every transcript in full. Titles, folders and your recent sessions look the same; the details of those old sessions are filled in quietly in the background, and only while you are not typing.
+- Faster startup with many project folders: Harnu no longer runs a `git` check on folders that were deleted from disk, and the remaining checks no longer wait for the slowest one in their group.
+
+## 2026-11-25
+
+### Added
+
+- **Focus on one folder.** A target button on a folder header (shown on hover or keyboard focus, also **Focus this folder** in the folder menu) narrows the sidebar to that folder. The **All folders** row pinned at the top brings the full list back and says how many other folders there are, how many need you and how many failed. Selecting a session of another folder leaves Focus, and the focused folder is remembered across restarts. On a narrow sidebar that row drops its less important words first, so the needs-you and failed counts stay readable; keyboard focus follows you in and out.
+- **Needs attention** at the top of the sidebar lists the sessions that need your input or have failed, from every folder, one line each: waiting ones first. Click a row to go to the session. It disappears when nothing needs you.
+- **Needs you** and **Return here** now sit at the bottom of the sidebar, above Add folder, folded to a line with the count and the age of the oldest item, and gone while empty. `Cmd/Ctrl+Shift+A`, the **Open approvals** command and a click on the system notification open Needs you (and expand a collapsed sidebar); it never opens by itself. A pending `Bash` approval shows the whole command on its own line, however long (other tools show a path, a first argument or their name), with Allow and Deny under it, at every sidebar width.
+- A checkout with something happening in it now has a thin coloured bar down its left edge, covering its row and its sessions: dim green while an agent works there, amber when a session needs you, red when one failed. Idle and finished checkouts show nothing, and neighbouring checkouts never share a bar.
+
+### Fixed
+
+- Worktrees with no session no longer disappear from the sidebar after the window reloads.
+- **Your move** no longer piles up hundreds of old cards. A newer turn of a session replaces the cards of its earlier turns once you have typed in it since they were filed (unanswered questions stay until you reply, however long the agent keeps working); a card nothing new happened to for 7 days closes as expired; a mission has one card (its next item), and none once its record has been untouched for 7 days; and a card whose folder or session transcript is gone closes (a stopped session's card only when its folder is gone; a worktree Cleanup shelved does not count as gone). Harnu applies this to the existing queue when it starts. Closed cards stay in **Settings → Your move** for 7 days with the reason.
+- Sessions an agent launched (dispatched executors, verifiers, shippers) no longer reach the **Your move** queue until you type in them: the prompt they were launched with was being counted as something you had written. Cards already filed for them close when Harnu starts, for sessions Harnu can still tell were launched by an agent.
+- **The bake-off author sandbox keeps skill references out of its working copy.** The mission v4 mockup files and tests that name the skill are excluded from the sandbox archive.
+- Opening the Usage Dashboard no longer freezes Harnu when the turn ledger is large. The ledger, which corrects the estimated cost with the totals Claude Code measured, is now read off the main process, so typing and terminal output keep flowing while the dashboard loads. In tests with a large ledger and measured costs in use, the app could previously stop responding for more than a minute. The numbers are the same as before.
+
+### Changed
+
+- **Tooltips now open almost at once.** Hovering a button, option or label with a tooltip shows it after a quarter of a second instead of the system's one-second wait, and moving along a toolbar shows the next one immediately. Every icon-only button now has a tooltip, including the close and navigation buttons that used to have none. Tooltips also appear when you reach a control with the keyboard.
+- **Light themes are easier to read in the sidebar.** The working bar of a checkout no longer fades into the guide line beside it; the selected-session bar is blue where the orange one looked like a failure (Light, Catppuccin Latte, Gruvbox Light); and branch names, folder names, counts and the amber needs-you text are darker. Across the whole app in these themes, small grey text is darker, and so is amber (GitHub Light keeps its amber). Dark themes look as before.
+- A folder with nothing to commit now reads **clean** in the Folder View and in the folder hover card (it read “no changes”).
+- **The Folder View is slimmer.** Clicking a folder header now shows its name, branch, git summary, path, its actions and, when the repo has a board, one roadmap line. The KPI tiles, the worktrees table, the sessions list, "Where we left off", the activity chart, the card the branch owns and the roadmap's card list are gone from it. PR Stack, Open in your editor and Open folder moved under the **…** button.
+- Drill-in is gone: the depth button in the sidebar header, its screens and the `sidebar.cycleDrillDepth` shortcut are replaced by **Focus on one folder**. A shortcut you had bound to it is now ignored.
+- The Fleet rail on the right is gone, with its minimized strip, divider, state filter, order toggle and mission-grants strip: fleet state is in the sidebar, and grants are listed and revoked in **Settings → MCP**. The `Cmd/Ctrl+Shift+B` shortcut and the commands that only drove the rail are removed. The interceptor still records its preview (shadow) log, but its **Would-have** list and the **Review shadow log** button are gone from the screen for now.
+- Hover, selection and keyboard focus in the sidebar now show a bar on the left and brighten the row label, without filling the row or moving its contents.
+- The sidebar is now a flat checkout tree. Each repository or folder has one header, with the main checkout first and its worktrees flat below it, and each checkout's sessions under it, joined by a thin guide line. Parent-directory groups and the indented worktree lineage are no longer drawn (**Set parent folder** is still in the menu).
+- Worktrees with no listed session fold into one **n idle worktrees** row. The main checkout always keeps its own row, and a worktree that gains a session comes out of the fold on its own.
+- A folder header shows a ring for the hottest session inside it, stays on screen while you scroll its checkouts, and opens the folder's view when clicked. Only its chevron collapses it. Clicking a checkout folds or unfolds its sessions.
+- Counts and chevrons share one slot at the right edge: you see the count at rest and the chevron on hover or keyboard focus, with nothing moving.
+- The mission chip on a session row is now just **⚠ n** (what the mission owes you); hover the row to see the mission's progress with it, as **2/5 · ⚠ 7**. The orchestrator crown has its own place at the right edge, and the subagent count is what opens and closes the subagent rows.
+- The collapse button in the sidebar toolbar now steps through three levels (everything open, sessions folded, folders folded), with dots under the icon showing the level. It works the same while a text filter is on, and a folder you close then stays closed until you change the filter.
+- **New session**, **Show older** and **Show archived** moved from the folder row's hover icons into the checkout's right-click menu. **Rename repo**, **Reset name** and **Clean up** are in the folder header's right-click menu.
+
+## 2026-11-24
+
+### Added
+
+- A session can now record what it checked on a mission criterion instead of asking you in chat to tick it. On a criterion of yours, or on one it built itself, `mission_settle_ac` stores a claim with the evidence, and the mission's waiting list says how many claims wait for your yes. Nothing is settled until you accept it. A session Harnu started to work on a step can record claims on that step too. The Accept button in the Mission dropdown is not there yet; for now **Mark done** still settles your own criterion.
+- **Quick notes.** Press `Cmd/Ctrl+Shift+N` to open today's scratch note for the selected folder, ready to type in the Markdown editor with the cursor at the end. Each day gets its own file, `.harnu/notes/YYYY-MM-DD.md`, in the repo's main checkout, so every worktree of a repo shares the same notes. The first note of a day starts with a `# YYYY-MM-DD Notes` header; opening it again reopens the same file untouched. If the note is already open, the shortcut switches it to edit mode and puts the cursor back in it, keeping any unsaved edits. A folder that is not a git repo keeps its notes in its own `.harnu/notes/`. Also in the Topbar (the notebook button next to Browse files), the folder right-click menu (**Notes → New note for today**), the Folder menu and the command palette. See [Quick notes](docs/user/notes.md).
+- **All notes picker.** `Cmd/Ctrl+Alt+N` (or right-click the Topbar notebook button, or **Notes → All notes…** on a folder) lists every note of the repo, newest first, with today always on top. Type to filter by date, use the arrow keys and `Enter` or a click to open a note, `Esc` to close.
+- Both note shortcuts show up in **Settings → Keyboard Shortcuts** and can be rebound there.
+
+### Changed
+
+- **The Mission dropdown is easier to read.** It now sizes itself from your window (45% of its width, from 420 up to 760 pixels, and as tall as the window allows), keeps the title, progress bar and next step in place while only the list scrolls, and draws the progress bar as one segment per milestone. A timeline joins milestones, steps and criteria (green where done), titles say when work started, finished or was blocked, and a step's links are folded behind **Links · N**.
+- Closing a Markdown pane with unsaved edits now asks **Save**, **Don't save** or **Cancel** instead of just showing a toast, for every Markdown pane and not only notes. If a save fails, the pane stays open. Reload and link navigation keep their toast.
+- Quitting Harnu while any Markdown pane has unsaved edits now asks first and names the files, even when confirm-on-quit is off. If agents are working, the same prompt lists them too. Choose **Cancel** to go back or **Quit without saving**; there is no "Don't ask again" for this one.
+- Opening a fifth Markdown pane now recycles the oldest pane without unsaved edits instead of dropping a draft.
+
+### Fixed
+
+- **A session dispatched for a mission step now joins the mission by itself.** Cards started by `submit_manifest` or the board's Dispatch button were never attached: the step stayed "to do", the session was refused with `NOT_ATTACHED`, and the card kept a `synthetic-…` session id that nothing could open. Now the session can use its mission tools from its first turn, the step shows it, the card carries the real session id, two cards drained into one folder no longer swap steps, and a board dispatch into a new worktree holds the tools of its step like the other paths. If a session cannot be attached, you get one Activity notice and one "surprise" line in the mission Log that name the card. The card's "dispatched with" note and its session id can no longer overwrite each other. Neither can editing the card's body, or moving it to Review, while its session boots.
+- **A verifier can no longer be dispatched as the builder by mistake.** `submit_manifest` accepted a `verifier` role and quietly started a builder. The manifest and the board's Dispatch now refuse it and point at `create_session`.
+- Reopening the Usage Dashboard is much faster while sessions are running. A transcript that grew since the last look is now read from where Harnu stopped, not from the beginning; the totals are the same as a full re-read. The first load after this update still reads everything once, to rebuild the saved cost cache.
+- Opening the full Usage Dashboard no longer freezes Harnu. Your session transcripts are now read in a background thread, so typing and terminal output keep working while the dashboard loads. The first load still takes as long as before.
+- Half-written copies of the usage cost cache, left behind when Harnu quit while saving it, are now deleted.
+- A Markdown pane that opened straight in edit mode (a new note, a new file from Browse files, a scaffolded `WORKTREE.md`, the keybindings file) now comes back in view mode after a restart, instead of opening in edit and taking focus from the session terminal.
+- **Your move no longer fills with questions from sessions you never typed in.** The queue is now judged only for sessions where you wrote at least one message. Sessions Claude or Harnu started to do work (dispatched executors, verifiers, scheduler and steward runs) get no judge card until you type in them, and the first message you type makes them count from then on. Stopped-session, mission and human-gate cards are unchanged. On the next start, Harnu also closes the open judge cards of sessions you never typed in, so the queue drops to your own sessions.
+- **Typing no longer freezes after days of uptime because of Your move.** The store behind Your move copied and re-serialized every card on each read and each write, so with several thousand cards a single hook event could block the app for half a second. Reads now share one read-only snapshot, a write that changes nothing does no work, and a one-card change rewrites the file in about a tenth of the old time (10,000 cards: read 12.6 → 0 ms, one-card write 71 → 10 ms, no-op 30 → 0.2 ms).
+- **Closed Your move cards are now kept for 7 days, not 30.** After that they are dropped, now also while the app stays open (hourly), so the stored list is bounded by the cards still open plus the last week's closed ones. Cards older than that are removed the first time you start this version.
+- **Settings → Your move no longer freezes while it renders every card.** The list now loads 25 cards at a time from the app, with Previous page / Next page and a range ("26–50 of 7,432"), instead of drawing the whole history at once.
+- **Missions no longer re-read every mission file on each poll.** The mission feed, the mission
+  list and the hibernation sweep used to read and parse every mission file of every repo (closed
+  ones too) each time they ran, which took about a fifth of the app's main thread. A mission file
+  is now parsed once and reused until it changes on disk, concurrent mission lists share one read,
+  and hibernation no longer reads mission files on the main thread at all (BUG-278).
+
+## 2026-11-23
+
+### Changed
+
+- **Guided walk: a spinner while the session works on your correction.** After you mark a check Failed, the "Waiting for my correction" line now leads with a spinning loader until the session sends its one correction, so you can tell it is working rather than stuck.
+
+## 2026-11-23
+
+### Changed
+
+- **The guided walk pane and the Walks library are easier to read.** The body text (the
+  check's steps, where to look, what you should see) is now 14px instead of 12.5px, the
+  quieter lines 13px, and the small uppercase labels are no longer under 11.5px. The
+  order of importance on screen is unchanged.
+
+### Added
+
+- **A- / A+ text size for guided walks.** The header of the walk pane and of the Walks
+  library has two buttons that step the text through four sizes. With the pane focused,
+  Ctrl/Cmd `=` makes it larger, Ctrl/Cmd `-` smaller and Ctrl/Cmd `0` goes back to the
+  default. The choice is remembered across restarts, is shared by both panes, and
+  combines with the Interface scale in Settings.
+
+## 2026-11-21
+
+### Changed
+
+- **Browse files now shows gitignored files.** Files and folders matched by
+  `.gitignore` (`node_modules`, build output, `.env` and the like) are now listed in the
+  tree, drawn faded so they stand apart from the files git tracks. Only `.git`
+  stays hidden. Option/Alt+clicking a gitignored path in a transcript now reveals it
+  too. The search box still skips gitignored folders, so a search stays fast.
+
+## 2026-11-20
+
+### Fixed
+
+- **Clicking a link Claude prints in a session opens it again.** Recent Claude Code versions print links as terminal hyperlinks, and clicking one showed a "Do you want to navigate to…? WARNING: This link could potentially be dangerous" prompt that opened nothing, even after OK. Those links now open straight in your browser, like any other link in the terminal, and Option+click on a pull request link still shows it on the PR Stack when that setting is on.
+
+## 2026-11-19
+
+### Changed
+
+- **The agent connection is now one small pulsing icon instead of a text pill, in browser panes and in terminal headers.** Point at it (or Tab to it) and a tip names the session and says what it is doing: "Driving this tab · localhost:8080", "Reading" or "Typing". The unplug button stays next to it, and **Paused** and **Disconnected** keep their text pills. In a pane with tabs, the tab the agent is driving shows an accent dot in place of its page icon, also when the tab is collapsed to its icon.
+- **The agent icon's tip now always stays inside its pane**, wrapping instead of being cut off at the left edge in a narrow terminal, and the icon sits 4px from the tab strip with its Disconnect button right beside it.
+- **Everything in a browser pane's header now sits on one centre line**, whether the pane has one tab, several, a `+N` overflow button or an agent connected, and its buttons use the same corner radius as the rest of the pane.
+
+### Added
+
+- **A session can now use tabs in the browser panes it opens.** `browser_open` with the id of a pane the session opened adds a tab to it (up to 8, in that pane's own cookie jar, never in a pane you opened or a live panel) and returns the tab's `tabId`; the tab loads in the background so the page you are watching does not jump. The verbs that read, navigate or act on a page take an optional `tabId` and otherwise use the active tab: reading and navigating work on a tab you are not looking at, while a screenshot or any input brings the tab to the front first and tells the session. `browser_list` shows each pane's tabs, and `browser_close` with a `tabId` closes just that tab. Your approval to drive a site belongs to one tab, so a session working in another tab asks again.
+- **A new browser tab, and a new browser pane, now open on a start page instead of an empty one.** With the address field ready for you to type in, it lists **Running in this folder** (the published ports of the folder's Docker containers and the ports that programs started in its Harnu terminals are listening on, each named and marked with where it comes from; a server reachable only on your network address shows as `address:port`) and **Recent** (the last 8 sites you opened in the folder's browser panes, newest first, with their title and address). Click a row or a tile and it opens in the same tab. A section with nothing to show is left out. Recent keeps up to 50 sites per folder in a file in Harnu's data folder, without the query or fragment, with long token-like pieces of an address hidden and sign-in or password-reset style addresses never kept; a session's own pane never adds to it. Finding what a terminal started works on Linux and macOS; on Windows only Docker servers show. Documented in `docs/user/browser-pane.md`.
+
+## 2026-11-18
+
+### Added
+
+- **A browser pane now has tabs.** A pane holds up to 8 tabs that share its logins: sign in once and the pane's other tabs are signed in too. With one tab the header looks as before, plus a **+** button; with two or more, a tab strip takes the place of the globe and the title, the tab you are in opens into the address bar with no coloured line, and **+** adds a tab and puts the cursor in its address field (at 8 tabs it is greyed out and says "Tab limit reached (8)"). When the tabs do not fit they shrink in steps, then show only their icons, and the ones that still do not fit move behind a **+4**-style button that lists every tab. **Right-click a tab** for New tab to the right, Reload, Duplicate, Move to a new pane (the tab becomes its own pane below), Close other tabs and Close tab. **Ctrl+T**, **Ctrl+W** (Cmd on macOS), **Ctrl+Tab** and **Ctrl+Shift+Tab** act on the focused browser pane's tabs, before the page sees them, and **Ctrl+W** closes the tab instead of the session while a browser pane is focused. Documented in `docs/user/browser-pane.md`.
+- **The Browser button in the Topbar adds a tab instead of one more pane.** With a browser pane already open in the folder it adds a tab to the one you used last and puts the cursor in its address field; with none, or at 8 tabs, it opens a pane as before, and **Shift+click** always opens a pane. A pane a session opened is never picked. "Used last" is the pane you last clicked into (its header, address bar or page).
+- **A browser pane that cannot load a page now says why, instead of showing a blank page.** When a page fails to load (a dev server that is not running, a mistyped address, no connection, a bad certificate) the pane shows a short title, one hint line, the error code and **Reload**. On your own machine (a `local` address) there is also **Reload when it is up**: Harnu checks the port every 2 seconds and reloads the page the moment something answers, so you can start the server and just wait; the button reads "Waiting for localhost:8000…" while it checks, and a second click cancels. It stops by itself after 10 minutes and whenever you navigate or close the tab. A page that was merely cancelled (for example by clicking another link) never shows the error. A session reading a pane that is showing this error gets the error code instead of an empty page.
+- **A tab with no address shows an empty page with the address field ready to type in.** The start page that fills it with your running servers and recent sites arrives in a later change. A session's browser pane never shows it.
+- **Drag the divider past its limit to tuck the session away, and bring it back from a thin edge strip.** Pull the divider between the session and the split about 80 pixels beyond its 40% floor and it arms (accent divider, dimmed session, a hint and a dashed marker at the floor); release and the whole window goes to the split, with its panes side by side, while the session keeps running with its size untouched. Released too early it springs back. A strip stays where the session was, with its state dot: it widens on hover to show the session's name and **Click or drag to bring it back**, and turns amber with a blinking dot and a **Needs you** tag when the session needs you (it never opens by itself). Click it, press `Enter`/`Space` on it, or drag it out to bring the session back; `Cmd/Ctrl+Shift+J` (or **Tuck the session away or bring it back** in the command palette) does it from the keyboard, and closing the last pane of the split brings it back too. It works side by side and stacked, is remembered per folder for the session and cooperates with maximize and expand to window. With **Floating panels** on, the strip is its own thin island: a 4px rounded bar with the same gap to its neighbours as every other panel, whose colour is the session's state (amber and blinking when it needs you), still as easy to grab as before. Documented in `docs/user/sessions.md`.
+- **"Test it" in the Mission dropdown now starts a guided walk.** The small **Test it** button appears where you owe a check by hand: on an open step with a criterion of yours still open, on a milestone with a step waiting on you, and, once the mission is ready to close, as **Test the whole mission** in the footer. Press it and the dropdown closes while Harnu asks the mission's leader to write the walk (waking it if it is parked, or starting a session with the mission summary when no leader can be reached); the walk then opens in the side stack. With a walk of that source already running, the button brings its pane back instead of asking again. The request tells the session what to read and the walk contract, so it works even with the `walk` skill switched off.
+- **The `walk` skill now ships on by default, so a plain sentence opens a guided walk in any session.** Say "walk me through what we just built" or "test PR #48 with me" in a session that never switched anything on, and it writes you a walk in the walk pane instead of a list in the chat. It is the one bundled skill that starts on; you can still switch it off in **Settings → Skills**, globally or per project, and your choice sticks across updates. It carries the same rules as `step-by-step` (never perform a step, never ask for a secret, never tick a criterion for you) and checks whether a walk already exists for the source before writing another. When a session finishes a feature it may also ask you once, in one line, whether you want a walk: **Walk me through it**, **Test it end to end** or **Not now**; it never starts one on its own and never asks for a trivial change.
+- **A mission now opens in a dropdown under the Mission pill in the top bar, not in a pane.** Click the pill (or press the same keyboard shortcut) and the dropdown shows the mission's title, how far it is, the one thing that waits on you, and the steps. It does not take a pane from your session any more. Esc, a click outside or the pill again closes it. The pill gains a small arrow that turns over while it is open. A session in no mission now shows a quiet "No mission" pill that opens the list of the folder's missions to attach to, so that list always has a door. A row in Activity and **Open mission** on a Your move card open the dropdown on the mission they name.
+- **A guided walk now opens as a pane beside your session.** When a session writes you a walk (say "walk me through what we just built" or "test PR #48 with me"), it opens in the background in the folder's split stack and takes you through the checks one at a time. It opens on a roadmap of every check with a **Start with 1** button; then you see one check at a time under **Check 3 of 9** and a thin strip with a cell per check. Each check says what to do (with every command ready to copy), where (links that open the PR, the file, the page or the folder), what you should see (with a picture you can enlarge), and what the session will check from its side. You answer with **Done** (`Enter`), **Failed** (`F`: one line, plus a screenshot you can paste, saved with the walk), **Back**, **Skip** or **Explain more**; **I didn't get this step** asks the session to say it more simply. After a failure the session gives one correction and you try the same check again, as often as you need. If the session's own check disagrees with your Done you see what it ran, expected and found, and can try again or follow anyway (unverified). At the end the close-out lists how every check was verified, what is still yours (a mission's criteria are shown with a link to the Mission, never ticked for you) and a summary you can copy. A walk survives closing the pane, a restart and a parked session; if no session can take your answers, the pane says your progress is saved and **Resume the session** sends them again. Documented in `docs/user/guided-test-walk.md`. The list of past walks, re-running one from it and exporting it are not built yet.
+- **The Walks library: every guided walk is kept and can be opened, re-run or exported.** Open **Walks** from the library icon in a walk pane, from a folder's menu or from the top bar. It lists the repo's walks, newest run first, with where each came from, the date of its last run and how it ended ("4 of 6 passed", "in progress, check 4 of 9", "not walked yet"). **Open** shows a finished run read-only as it was when it ended (what you wrote, your screenshots, the session's correction and its findings), with a selector for the walk's other runs; on a run in progress it continues it. **Re-run** starts the same checks again with a quiet "last time: passed / failed / skipped" on each one, never touching the earlier runs, and opens the run in progress instead when there is one. **Export markdown** writes the walk, its images and your screenshots into the walk's own folder and opens the file, never overwriting an earlier export. A row's menu has **Delete…**, which asks once and says when a run is in progress.
+
+### Changed
+
+- **A link or script that opens a new window now opens a tab, not a new pane.** The tab opens right of the page that opened it, in the same pane and with the same logins, and you go to it; Ctrl+click (Cmd+click on macOS) opens it in the background. As before it happens only if you clicked, and one click opens one tab. At 8 tabs the window is refused and the pane says "Tab limit reached (8). Close a tab to open more." In a session's pane the new tab belongs to that session's pane.
+- **Subagent rows in the sidebar now say what each subagent did, and finished ones fold away.** A session that ran dozens of subagents used to list dozens of identical "subagent / done" lines. Each row now reads the subagent's own description (falling back to a one-line summary of its task), the agent type shows as a small dimmed tag only when it is known, and every finished subagent collapses into a single **N done** row you can open. Running subagents stay listed above it, and the fold starts closed.
+- **Closing a guided walk now settles the mission criteria it verified, so you do not tick them twice.** When you finish a walk of a mission (or end it early), each criterion of yours that was checked by two signals, your **Done** and the session's own read-only check agreeing, is settled for you, with the walk, the run and the check named as the reason. Done alone still settles nothing, and neither does any key. A check that had nothing for the session to check from its side, a caveat, a skipped or failed check, a check that names no criterion, a criterion that a second session or another person settles, and one that a pull request or CI settles all stay open. The close-out now says it row by row ("criterion settled by this walk" or "criterion still open: ...") and the **Still yours** card lists only what is left, with the link to the Mission where you tick it. A closed or removed mission is left alone. The `walk` skill now asks the session to name the criterion on every check that answers one.
+- **Each kind of notification now has its own sound.** One blip for everything was impossible to trace by ear, so Harnu now plays four: a rising pair of notes when something **asks you** (a session needs input, an approval waits in the Inbox, a mission waits on you), a bright jump up when a session **finishes**, two low muffled thuds when something **breaks** (a session failed, `main` went red) and the soft chime you already know for **just so you know** (a review is waiting, usage reset, the daily budget, a new Claude Code version). A mission that owes you several things in one check plays only the most urgent. The **Sound** switch is now the master for every sound, including the Approval Inbox and mission cues, which used to ignore it, and under it **Settings → General** has one mute per kind. Opening the Close mission dialog no longer plays a chime: you just opened it yourself. Documented in `docs/user/settings.md`.
+- **Closing a mission now says it leaves the Topbar**, with the choice titled "How to close it" and the button reading "Close mission" (a discard still reads "Discard"). The optional reason stays.
+- The notice for a mission whose leader session is not open here now points you to the Mission pill, not the Mission pane.
+- **A session that opens a walk is now told whether the pane really opened.** `walk_open` answers `opened: true` once the app shows the pane (before, it was always false because the pane did not exist), so a session can say the walk is in front of you only when it is.
+- **The Mission pane is gone.** A mission now lives only in the dropdown under the Mission pill in the top bar, so nothing opens in the side stack any more, and there is no "Sessions" section or "Continue in a new session…" button to look for. A layout saved by an older version that had the Mission pane open opens without it, with nothing left blank. Sessions still work on a mission as before; they just are not listed for you.
+- Messages that used to send you to the Mission pane now name the Mission dropdown: the refusals an agent gets when it tries something that is yours to do, the guides and skills that tell you where to tick or approve something, and the notice for a mission whose session is not open.
+- **A walk waiting for a parked session now says "Waking the session…" instead of flashing an error.** The error state used to appear after 6 seconds, but a parked session can take about 40 seconds to wake. The pane now stays on the check with one quiet line and shows "The session is gone" only after about 45 seconds.
+
+### Fixed
+
+- **A state tooltip in the Mission dropdown no longer stays floating after the list scrolls.** Scrolling the list with the wheel used to leave the tooltip of a state dot ("Done") hanging over other rows until you moved the pointer, and a tooltip shown by keyboard focus stayed on screen after its row scrolled out of view. Any scroll now hides it at once, it comes back when you move the pointer onto a dot or move focus to another row with the arrow keys, and it is never drawn for a dot that is scrolled out of sight.
+- **A mission no longer keeps "Fix the main branch" after main went green again.** The warning used to look only at the CI of the merge commit of a finished step, so a red merge stayed red for good even when a later commit fixed the branch. Now it asks whether the branch is red right now: when the tip of the base branch (or any commit after the red merge) is green, the item disappears from the waiting list and its Your move card closes. While the branch really is red you get one item per branch, naming the first step merged since the last green commit instead of every merged step. Harnu reads the branch tip once per branch per refresh and respects the GitHub budget.
+- **You can now select and copy the text of a guided walk.** In the walk pane and in the Walks library, the check title, each step (a command or a URL to paste), "You should see", the failure hint, the undo line and the past runs' text can be selected with the mouse and copied with Ctrl+C; buttons, the progress strip and the header stay as they were. While text is selected, the single-key shortcuts (`F`, `B`, `S`, `E`, `L`) are paused so a letter never ticks an outcome by accident, and `Esc` clears the selection first. Dragging across a link, a copy button or Done no longer presses it.
+- **A guided walk now keeps commands and links out of the prose, so you can copy and click them.** A session writing a walk used to put a whole command, a local address or an undo command inside a sentence, where you had to select it by hand. Now a command to paste lives in its own block with a **Copy** button, an address is a link, and a command in an undo line (the one **Back** leads with) is a copy chip. A walk whose step text, expected result, failure line or undo contains an `http(s)://` address is refused, with a message saying where it belongs, so the session fixes it before you ever see the walk.
+- **A pull request waiting for your review no longer drops out of a mission's waiting list between refreshes.** About once a minute GitHub's pull request list was not ready in time, and a mission whose pull request Harnu had not yet recorded (an older mission, or a pull request found only through its worktree) briefly read as having none, so the "Look over the pull request" item vanished and came back on the next refresh, chiming each time. A read that returns nothing now repeats what the last read showed. A pull request with failing checks stays out of the list on every refresh as well, instead of reappearing when the read is missed.
+- **The mission chime no longer repeats every few seconds when nothing new waits for you.** A pull request waiting for review that dropped out of the list for a poll and came back used to sound the chime again each time. A waiting item that returns within five minutes is now treated as the same one; it still chimes if it is new or more of them wait.
+- **The Ask box in the Mission dropdown is one box, not a box inside a box.** The question field no longer draws its own border inside the box around it; it sits flush, and the box's border turns to the accent colour while you type.
+- **Guided walks: four gaps found by the new smoke test are closed.** A link whose file or folder was deleted after the walk was written is no longer drawn. The agent's correction now stays in a past run's notes after you press Try again. A screenshot in a past run's notes opens in the walk's own lightbox instead of the Markdown viewer. On a re-run, the rows the walk author had pre-closed now show their "last time" hint too. Separately, a message sent to a session whose `claude` process died on its own is no longer counted as delivered: it waits and is sent again when the session comes back.
+- **The Mission pill keeps its label in a narrow window.** The top bar now reserves room for the pill, so the session name shrinks first (to a short stub) and the buttons on the right move into the `…` menu, before the pill is squeezed. In the very narrowest layout (800 pixels wide with both side panels open) there is still not enough room for the whole label, so close the Fleet panel to see it; nothing spills over the panel next to it any more.
+- **The walk's close-out now reads properly for one or many.** Before, it said "1 skipped are listed above"; now it says "1 skipped check is listed above" or "2 skipped checks and 1 unverified check are listed above", in English and Portuguese.
+- **The browser pane's address field now shows one focus border, not two.** Reaching it with the keyboard used to draw the global focus ring around its own accent border; now only the accent border marks it.
+
+## 2026-11-17
+
+### Added
+
+- **A session can now write you a guided walk.** Say "walk me through what we just built" or "test PR #48 with me" in any session and it can save a list of checks for you — what to do, where, and what you should see — for a feature, a pull request, a branch, a board card or a mission, with four new always-available verbs (`walk_open`, `walk_extend`, `walk_report`, `walk_get`). A script that breaks a rule is refused whole, with every broken rule named. Your answers (Done, Failed with your own line, Explain more, and so on) come back to the session as short `[harnu-walk]` messages that wake a parked session, and one no session could take is kept with the walk on disk and sent again, even after a restart. The pane you walk it in is not built yet, so for now the walk is saved but not shown.
+
+### Fixed
+
+- An older campaign now reads right in the new Missions right after you upgrade. Before, a campaign with many chapters could show steps under the wrong chapter, vanish from the sidebar and Activity until something was written to it, forget which chapters were waiting on an earlier one, and count a chapter as done when its final check had never passed. Now an old step id (given with its chapter's mission) means the step it always meant, the campaign shows up in the sidebar and in Activity straight away, a chapter that needs something an earlier chapter has not delivered shows what it is waiting for, and each chapter's "Delivered and verified" step is visible and keeps the chapter from counting as done until the chapter is delivered, so the count matches what the old version showed. The first change you make to a campaign now keeps every detail of the old files (check ids and authors, who asked to close, step order); the old files are still never touched.
+- An old step id from an older campaign now means the same step in every place it is used, not only when an agent attaches or ends. Marking a criterion done, clearing a blocker, dispatching a step, and an agent's add-criterion, link, log and blocker calls all read the id together with the chapter's mission id, so they act on that chapter's step and never on another chapter's step that happens to have the same number.
+- **A mission from an older version no longer hides things it is waiting on you for.** Before, an unticked check or an unsigned human step could go unseen on a step that had not started, either because the pull request's status could not be read yet (offline, `gh` down, rate-limited) or because the step had no pull request, card or start time. Now they show in **Your next step**, on the pill and the chip, in **Your move** and in Activity, whatever state the step is in. An older chapter that was delivered with a close request, but still had unticked checks, keeps those checks open and now also asks you to close the chapter, instead of counting as done and staying silent. A mission you already closed as delivered is unchanged.
+- **Every open mission of a repo now gets its sidebar chip and its Activity row.** Before, only the first 20 missions of a repo were read, so a 21st mission got no chip and no alert even when it needed you.
+- **A chapter that waits on two or more chapters now says so in the Mission pane.** Before, "Waits for" showed nothing when a chapter needed more than one earlier chapter; now it names each of them (in English and Portuguese).
+- **An older campaign no longer asks you to mark a chapter "handed in as delivered" before it is.** Before, every chapter whose work was still going (locked or not) showed a "Mark done" item for a delivery that had not happened; now only what an active chapter really owes is shown, and a delivered chapter shows its own close request.
+- **A chapter that was delivered now counts as done in an older campaign's progress, as it did before.** Before, a delivered chapter that still had a close request or an unticked check to answer read "waiting for review", so a finished campaign could show 3 of 5 instead of 5 of 5. The close request and the unticked checks are still on your list.
+- **The Mission pill and the "Next step" line are now pinned to always show one thing that waits on you** (a pull request to look over, a check to tick, a close). A pane opened before the pull request's state was read can still show nothing for a moment; it fills in on the next poll.
+
+## 2026-11-16
+
+### Fixed
+
+- Approving or declining a re-scope on a mission from an older version no longer rewrites its old file; the change goes to its new copy.
+- A mission an earlier version wrote still tells you everything it was waiting for after the old mission view is gone. A new end an agent proposed and you have not answered still shows in the Mission pane with **Approve** and **Decline**, and now also counts on the pill and the chip, gets a card in **Your move** and a row in Activity, and keeps its place if the mission is copied to the new format before you answer. In **Your next step** that re-scope is one line with one **Review it** button (in English and Portuguese), never repeated and never in the agent's English wording. A mission imported from a goal file whose finish line nobody reviewed asks for that review as a blocker of yours. The other things it owed (a choice nobody made, checks, a human step) already came through as blockers and criteria; tests now pin each of them.
+
+- **In a very narrow Mission pane the opened "N more waiting on you" list is readable again.** At about 110 pixels its rows kept a button column and the text shrank until it stacked one letter per line. Now the button moves under the text.
+- **Your next step no longer says "Nothing for you right now" above a new Done when that waits for you.** An older mission with a re-scope waiting, or any mission with a proposed Done when, now says "Approve or decline the new Done when" with a **Review it** button that brings the Approve and Decline box into view.
+- An existing campaign shown in the Mission pane now counts its delivered chapters as done milestones. Before, every milestone read not started ("0 of 5 milestones done"), even a chapter whose mission was delivered. A chapter that was discarded no longer counts toward the total, and a side quest stays outside it. Nothing on disk changes: the campaign file and its chapter missions are only read.
+
+## 2026-11-15
+
+### Added
+
+- Agents can now create and work on version 4 missions. Six new commands are available beside the old ones — `mission_add_milestone`, `mission_add_ac`, `mission_link`, `mission_set_done_when`, `mission_settle_ac` and `mission_attach` — and `mission_create`, `mission_get`, `mission_list`, `mission_add_step` and the blocker, log and close-request commands accept both shapes. A mission is in one format at a time: the first version 4 command on a version 3 mission makes a version 4 copy and leaves the version 3 file exactly as it was, and an old command aimed at a mission that has a version 4 copy is refused with the new command to use. The Mission pane now has real missions to show, and the hand-off to a new session can be tried on one.
+
+- A session an agent starts for one step of a version 4 mission now gets **its own key and a small set of commands**, so it can report back. A **worker** can read its mission and, on its own step, link a pull request or a page, write to the log and set a blocker; a **verifier** can also settle a criterion of a step it did not build. Before, such a session held no Harnu commands at all. Which session it is comes from the key, not from what it says, so a verifier that built a step can no longer pass as someone else, and a worker can only write its own step: another step, another mission or another folder is refused, with the way out. It can never lead a mission, attach itself or change the plan. The Scheduler's **observe** workers now run on a folder-bound key too: a tick can read its own folder's missions without being attached, keeps every read command it had, can't touch another folder's missions, panes or terminals, and writes to no mission (it can still create and update cards, notify and update a live panel in its own folder). If Harnu can't write that key, including at startup before agent control is up, the tick gets no Harnu commands instead of your main key.
+
+- Handing a step of a version 4 mission to its own session now gives that step a **board card** and attaches the new session as a **worker**, with nothing for you to approve. When the leading agent starts a session for a step, the reply it reads now names the step's card (created in Backlog, or the one the step already had, marked with the mission, milestone and step and carrying the step's criteria) and the worker it attached; if the bookkeeping failed, the session still runs and the reply says why. A dispatch batch can name the step each card is the work of, and the session the board starts for it is attached once it has booted, holding only that step's commands. A step the leader does itself still gets no card, a verifier is attached but gets no card and is not linked to the step it checks, and a closed mission starts no session. The mission's Log now says `Harnu attached a worker to step "…"`, and the lines for what you do (attaching a session, allowing or denying a request) name the mission by its title instead of a session id. The board's own Dispatch button does the same for a card that is already the work of a step: the session is attached to the step once it has booted, and a card dispatched into its own folder gets only that step's commands (a card cut into a new worktree is attached but keeps the full set).
+
+- An agent that **leads no mission** and starts real work is now **reminded to start one**. When it starts its second session, cuts a worktree or sends a dispatch batch, the reply it reads carries one short sentence telling it to create a mission with its steps. It comes once per session, it never stops or delays what the agent asked for, and Harnu never creates a mission on its own: it is a nudge for the case where the agent forgot. An agent that already leads or works on a mission, and any session Harnu started for a step, never sees it. The three commands also accept an optional `sessionId`, so Harnu can tell who is asking.
+
+### Changed
+
+- **The agents' guide to Harnu now teaches missions in one short section.** What every session reads about itself used to spend about 9,700 words on missions, delivery plans and a background helper that no longer exist. It is now one section of under 2,000 words: the sixteen commands, how a plan is written, who settles a criterion, the commands a session Harnu started for a step is offered, how a dispatched step gets its card, and what you press in the pane. It says plainly that a session's id is only a claim, and that **only you decide a hand-off** to a new session: a session never switches itself, and nobody pastes a resume prompt. The skills text agrees, and nothing sends you to a **Mark verified** button any more: you mark a criterion done in the pane.
+
+- **The user guide describes missions on one page.** The Missions page now has four parts: **The pane**, **Acceptance criteria**, **Hand-off** and **Records from earlier versions**. The last one says what happens to a mission an earlier version wrote: it opens in the pane, the first change writes a copy and the old file is never touched. The agent-control page links to it and no longer carries a campaign, a steward or a popover section, and the roadmap board page now says a card can be a step.
+
+- **Every mission now opens in the Mission pane**, including the ones you started before this version. The pill at the top, the chip beside a session in the sidebar, a row in Activity and **Open mission** on a Your move card all open the pane for the session that leads it, and the old progress popover can no longer be reached. A version 3 mission's pill and chip now read like any other ("2/5 · 1 for you") instead of "Step 4 of 9". Nothing is lost on the way: your Your move cards keep their ids, nothing chimes because of the switch, a waiting item or a reminder is not dropped. Looking at an old mission writes nothing; the first time you use one of its controls (mark a criterion, clear a blocker, close it) Harnu makes a version 4 copy and leaves the old file exactly as it was. An old command aimed at a mission that has a copy is refused with the new command to use.
+
+- **Open mission** on a Your move card or an Activity row now opens the mission it names, even when the session leads several, and the sidebar chip, the Topbar pill and the pane all show the same one: the mission you picked in the pane, else the one that waits on you, else the one written most recently (a draft with nothing waiting no longer hides a mission that does). A mission its agent asked to close now lists "Close the mission" in the pane, as its Your move card already did. Your move no longer closes and re-files the cards of a version 4 mission each time Harnu starts, and a duplicate left by an earlier build closes down to one.
+
+- A session that leads **several missions** (every old leader that started more than one) no longer gets an error in the pane. It shows the mission written most recently and a small list above the title to switch to another. After a compaction, an old leader now gets its mission summary too.
+
+- A mission file Harnu can't read is no longer skipped silently: the Activity bell shows one notice that names the file, and nothing that depended on it is closed because it went missing.
+
+- **Missions no longer have a steward.** New missions get none, Harnu adds nothing to your folder's `.claude/settings.local.json` for one, and no `steward` line is written to a mission's Log. The first time you start Harnu after this change it removes every steward an older version left behind (its Scheduler worker and its three hook entries; your own hooks stay) and posts **one notice** in the Activity bell naming the missions affected. No mission file is touched. The Scheduler loses its **Stewards** block with them.
+
+- `rebase_stack` now answers the session that **leads** a version 4 mission, with no steward in between. It still rebases only the branch that belongs to the step, and it still never pushes: the local branch moves and you publish it yourself. A session that only worked a step, or one that isn't attached, is refused. `rebase_stack` also takes an optional `sessionId`, like the other version 4 commands.
+
+- Adding a step to a version 4 mission after the agent has asked you to close it takes the close request back, so you are not told the mission is ready when a new step is still open.
+
+- **The skills Harnu ships now speak version 4 missions.** `mission`, `status`, `report-back`, `orchestrate-delivery`, `delivery-verifier`, `delivery-watchdog`, `spec`, `one-by-one`, `grill-me`, `step-by-step`, `your-move` and `draft-to-prompt` were rewritten, and they are much shorter. A plan is milestones and steps, and every step carries criteria; a second session settles each criterion from evidence; there is no steward, so the session that leads a mission starts its own verifiers, nudges a stalled session and rebases a stack itself, and `delivery-watchdog` is only the read-only sweep. What is yours stays yours: you tick the criteria that only you can judge, answer a blocker with **Done, continue** in the Mission pane, and decide a hand-off to a fresh session (the leader never switches itself, and there is no prompt to paste). Skills are off until you switch them on in **Settings → Skills**, and the Skills user page says all of this in plain words. A new test now reads every skill Harnu ships and fails on a retired word or a verb Harnu no longer has.
+
+- **Activity and the missions that wait on you.** A row in the Activity entry that names a mission now always lands somewhere: it opens the session that leads the mission and its Mission pane, or, when that session is not open in this window, it shows a notice that names the mission and says why it cannot open from here. The entry lists every mission that is waiting on you, with no "Review all" row and no second list to open. A mission you had paused the steward of before this version no longer shows "The steward is paused" as something you owe, and its card in Your move closes by itself, because there is no steward left to resume; nothing else it was waiting on changes, no sound plays, and the mission's file is not touched.
+
+- A steward an older version left in the Scheduler's list never shows as one of your workers.
+
+- The companion's mission card now shows each step's **executors and pull request badges** for a version 4 mission, as it did for the older ones, and a mission file that the companion, the hibernation check or Your move can't read is named in the Activity bell instead of being skipped quietly.
+
+- **The Mission pane now reads at a glance in a small space.** The first screenful is the mission's title and progress bar, **Your next step**, and anything else that waits on you. **Steps and timeline**, **Sessions** and **N more waiting on you** are one click away, start closed, and stay as you left them, even after a restart. The closed **Steps and timeline** line says where the mission is, and **Open step** opens it for you. Nothing was removed.
+
+### Removed
+
+- **The old mission screens are gone.** The mission and campaign popovers, the step rail, the Missions review and bulk-close dialogs, the steward pause dialog and the **Stewards** block in the Scheduler are removed. Every mission, including the ones you started before this version, opens in the Mission pane, and nothing else lists your missions across a repo except the pane's own picker when a session has no mission.
+
+- **The mission steward is gone for good.** Harnu no longer contains the helper that used to wake on mission events, rebase a stack, start a verifier or nudge a session; the Scheduler keeps only your own **Observe** and **Act** workers. The first start after an upgrade still removes any steward an older version left (its Scheduler worker and its entries in the folder's `.claude/settings.local.json`, never your own hooks) and posts the one Activity notice. A session that was already open when you upgraded may still run the old steward hooks; they now answer with nothing. Closing a mission no longer looks for a steward to remove. The **Pause steward** and **Resume steward** actions are gone too. No mission or campaign file changes: a mission that was paused keeps that line in its file, and nothing reads it.
+
+- **The six campaign commands are gone.** Agents can no longer create, read, list, extend, close or hand over a campaign (`campaign_create`, `campaign_add_chapter`, `campaign_get`, `campaign_list`, `campaign_request_close`, `campaign_transfer_owner`), and `mission_create` refuses a call that names a campaign or a chapter, with a message that points to milestones; nothing is written. A large piece of work is now one mission with milestones. A campaign file an earlier version left in `.harnu/campaigns/` is kept and never changed: the Mission pane opens it as one mission with its chapters as milestones in order, and the chapter missions it names open as before.
+
+- **Six more old mission commands are gone, and the old mission code behind them.** Agents can no longer call `mission_link_child`, `mission_set_end`, `mission_verify_step`, `mission_add_check`, `mission_transfer_owner` or `mission_import_legacy`: a session that still does is told the tool is not found, and nothing changes. Each has a replacement (`mission_link`, `mission_set_done_when`, `mission_settle_ac`, `mission_add_ac`, the hand-off in the Mission pane, and nothing for the goal-file import). The mission commands that stay take only the version 4 shape: `mission_create` refuses an older argument (an end of the old kind, a steward, a chapter, a step's `verification`) and writes nothing. A mission an earlier version wrote still opens, every command reads it, and the first change converts it by copy while the old file stays as it was. `mission_update_step` stays in the list but is not built yet: it is refused and writes nothing, so a session adds to the plan instead.
+
+### Fixed
+
+- The "Return here" header no longer wraps onto two lines in a narrow sidebar: when space runs out the title shortens with an ellipsis while the count, the oldest clock and the collapse chevron stay whole.
+- An **older mission whose agent proposed a new end** (a re-scope) can be **approved or declined in the Mission pane** again. The popover that used to hold those buttons is gone, so the proposal was still counted on the mission's Your move card, in Activity and on the pill, with nowhere to answer it. The pane now shows it in the same box a version 4 mission uses for a new Done when, with the agent's reason; **Approve** applies it to the old file as before (same change, same line in the mission's Log), **Decline** drops it, and neither creates a version 4 copy.
+
+- A leader that did a step itself, with no other session linked to it, no longer settles that step's criteria as if it were a second session: its check is recorded as a self-check and the criterion stays open.
+
+- The Mission pane no longer clips anything when it is very narrow. It has no minimum width: below about 240 pixels it tightens its padding, wraps or shortens text (the full text is in a tooltip), wraps its buttons and never scrolls sideways, so a pane 110 pixels wide is still readable.
+
+- The progress bar's marker no longer cuts through the count. The count stays on one line (full text in a tooltip) and the marker is a thin line under it.
+
+- A link in an open step no longer breaks in the middle of a word: a long address wraps at its slashes, dots and dashes.
+
+- With Harnu in Portuguese, the next-step box, its list of more things waiting, the headings of the hand-off summary and the count line of the mission picker are now in Portuguese, not English.
+
+- The sample mission uses the pane's own words, and its strip no longer squeezes its note into a narrow column.
+
+- The session a hand-off starts is now named after the mission in the Sessions row, not after the instruction it received.
+
+- The chooser of the missions a session leads now sits under its label and takes the full width, so its text is no longer cut off at about 290 pixels.
+
+- An Activity row of a mission whose leading session is not open here shows a notice that names the mission, and the user guide now says so (it still said an older review opened).
+
+## 2026-11-14
+
+### Added
+
+- The **Mission pane** can now **close a mission**, shows the **small-task shape** and has a **sample mission**. **Close mission…** sits at the foot of the pane for any open mission, and as the button in **Your next step** when every step is done. It opens one dialog with **Close as delivered** and **Discard**, an optional reason, and a list of what is still open (steps not done, blockers, a Done when waiting for you, sessions waiting to join). Those are warnings: they never stop you or disable the button. Closing as delivered confirms the mission's Done when, and the dialog says which; discarding does not. If the door cannot save, the dialog stays open and tells you what to do. A closed mission leaves the pane, and the session shows "This session has no mission" with the list of open missions. A small task (a mission with no milestones) shows its steps directly on the timeline with the criteria taken from the task, and another person's sign-off shows as "Waiting for the designer" with a **Mark approved** button you press when they approve. Because an agent still cannot create a version 4 mission (those commands arrive in a later release), a session with no mission now ends with **See a sample mission**: it shows every state of the pane with made-up data and a **State** chooser, and nothing you press on it is saved.
+
+- The **Mission pane** now lets you **attach a session to a mission**, **answer a session that asks to join one**, and **ask a milestone a question**. A session with no mission shows the folder's open missions, each with **Attach** and who leads it. Attach asks you to confirm first ("Attach this session to “…”? It will be part of the mission, but it will not lead it."), and nothing is written until you do. **Start a new mission** writes nothing itself: it puts one line into that session's prompt asking it to start a mission, and you press Enter in the session to send it. When a session asks to join a mission, the pane shows **Allow** and **Deny**, both on the pane of the session that asked and on the pane of a session already in the mission; you alone decide, and a session that is allowed works on the mission but never leads it. On an open milestone, **Ask** puts your question into the prompt of the session that **leads** the mission, the way **Reference in session** does it (you press Enter there, and the answer shows in that session, not in the pane); if that session is not running, the pane says so and keeps your question. A pane that cannot read the mission now has a **Retry** button. A version 4 mission cannot be created by an agent yet, so these only have something to show when a version 4 mission already exists on disk. Two things are not here yet: Harnu's attention sound for a request to join (it comes with the readers' move to version 4), and Close mission…
+
+- The **Mission pane** now shows **who worked on the mission** and lets you **continue it in a new session**. At the bottom of the pane a **Sessions** line says how many sessions worked on the mission and which one leads ("4 · led by this session"). Open it to see every session: its name, whether it leads or worked, when it started and stopped, and, for one that stopped, the step it stopped at and what it was waiting for. **Continue in a new session…** shows the summary the new session starts from and asks you to confirm. When you confirm, Harnu starts a normal session in your usual permission mode with that summary, attaches it as the one that leads and releases the old one; the old session stays in the list and is not closed. Starting a session can take up to 90 seconds: the window says so and stays open, and if it fails it tells you what to do next and changes nothing. When the leading session's context is 80 percent full or more the pane offers the same hand-off. **Not now** keeps the offer quiet until the context grows by five more points, and does nothing else; with no context reading there is no offer. Harnu never changes who leads by itself. Agents cannot create a version 4 mission yet (the commands for that arrive in a later update), so the row and the hand-off have something to show only when a version 4 mission file already exists in your repo.
+- An **open step** in the Mission pane now shows what you need to act on it. A step opens to three parts: a **blocker**, the **acceptance criteria** and **Links from the session**. A step that is blocked shows what it is waiting for, the exact thing to do and how long it has waited; when the blocker is yours, **Done, continue** clears it. The criteria that are already verified fold into one line ("19 criteria verified") and only the open ones are listed, each saying who settles it: **Checked automatically**, **Checked by a second session**, **You** or **Waiting for {person}**. Your own criteria have **Mark done**, and a criterion that waits for another person has **Mark approved** for when they approve. The pull request number on a step is now a link, and an open step lists the links its session wrote (the pull request, the finished page, reports), taken from the links Harnu already collects for that session and from what the agent added to the mission. When a session proposes a new **Done when**, the pane shows it with **Approve** and **Decline**. If a button comes back refused (for instance because the mission changed under you), the pane says what to do instead of showing a code, and shows the latest. Agents still cannot create a version 4 mission (that arrives in a later update), so this appears only for a version 4 mission file that already exists in your repo.
+
+- The **Mission pane** now shows the mission at a glance. Under the title there is a **progress bar** with the count written inside it ("4 of 21 steps done", or "1 of 10 milestones done"), then **Your next step**: one box with what to do and why, and **N more waiting on you** to open the rest in place. Below it is the **tree** of the mission: milestones, then steps, then criteria, each behind a chevron, with a line joining the milestone dots like a timeline (green behind a finished milestone). Only the current milestone opens by itself. An open milestone says how many steps are running, waiting for review and blocked, lists the steps you owe something on first and then the running ones, and folds the rest behind "N more steps". A milestone that has to wait for one that is not the one just before it says **Waits for "…"**. The next-step button for now only opens the step in the tree; marking a criterion, closing the mission and the other actions arrive in later updates. Agents cannot create this kind of mission yet, so the pane only has something to show once a version 4 mission file already exists in your repo.
+
+- A new **Mission pane** in the helper stack, for the next kind of mission (version 4). The mission pill at the top now toggles it: click the pill to open the pane beside your session and again to close it. The pane follows the session you have selected and shows only that session's mission. For now it shows the mission's title, how many steps (or milestones) are done and whether it is ready to close; the rest of the pane arrives in the next updates. The pill reads like "4/21 · 3 for you" (done out of total, then how many things wait on you), and "21/21 · ready to close" when everything is done. Missions you already have keep their popover exactly as before. Agents cannot create the new kind of mission yet, so the pane only has something to show once one exists; until then it says "This session has no mission."
+
+### Changed
+
+- The **sidebar chip**, the **Activity** entry, **Your move** cards and the **companion mod** now read the same version 4 view of a mission as the pane. A **version 4 mission** shows what the pill shows on its leader's chip ("4/21 · 3 for you") and **Open mission** on its Your move card opens the Mission pane. A mission you already have (a **version 3** one) keeps its own chip and its popover exactly as before: the chip says what that mission's pill says, and **Open mission** opens the popover only: no Mission pane and no error beside it. A **request to join** now makes Harnu's attention sound and a reminder, like a blocker you own: the sound plays when it appears, repeats after 30 minutes, 1 hour, 2 hours and 4 hours, then stops; the same goes for a **mission that is ready to close**, a **red main** and a criterion only you can mark. Fewer things waiting never makes a sound, and removing one blocker never counts the others as new. **Updating Harnu makes no sound by itself:** what a mission already owed you before the update keeps the reminder it had. Your move cards and the Activity rows use one plain sentence per thing a mission waits for (shorter than the old two-part sentence, on the cards a mission already has too), and **a mission you already have keeps the Your move cards it had** (a re-scope, a paused steward, a decision, a mission waiting to be closed and the rest): updating Harnu closes none of them and files none again. A session that **leads an open mission is never put to sleep** to save memory, even when nothing runs under it, and the same holds while the mission is ready to close; a closed mission frees it. Version 4 missions cannot be created by an agent yet (those commands arrive in a later update), so these show a version 4 mission only when one already exists in your repo (a sample or an imported one).
+
+- A decision that waits on you now shows in the sidebar chip, in Activity and in Your move, not only in the mission popover, and it reminds you like the other things a mission is blocked on. It is listed once, as a decision, instead of also as a step to confirm. Activity and the Missions review word what a mission owes the same way the popover does.
+- A mission's history — the pull requests, CI results and finished sessions Harnu notices — and the progress a session reads when it lists missions or campaigns now update within about a minute of the event, rather than at the instant something opens the mission. Opening or listing a mission no longer wakes its steward; the steward wakes when Harnu notices the change itself.
+- Closing a mission now cites merge times and pull requests, in the outcome and in the memory drafts, from the history Harnu recorded for it, not only from what was written into the mission file.
+- The **Campaign map** is gone. The Campaign popover no longer has an **Open map** button; its footer keeps only **End campaign…**. The map's Steward block was never wired, and the Mission pane covers the same ground.
+
+### Removed
+
+- The **Merge {n} in order…** door is gone. Mission and Campaign popovers no longer offer to merge a
+  stack of PRs, a mission whose steps have open PRs with green CI shows nothing extra in its **You**
+  list, and the "Merge batch" row of the GitHub budget table is removed with it. Merging a stack in
+  order will come back as its own engine rather than as a button on the popovers. The steward still
+  rebases a branch onto its new base after you merge its parent.
+
+### Fixed
+
+- **Continue in a new session** now works end to end in the real app. Before, Harnu started the new session but never learned that it had begun: it waited 90 seconds, said "Nothing changed" and left the new session running with no mission. Harnu now recognizes the new session from its first message, attaches it as the one that leads and releases the old one. If it still does not take over in time, the window says what is true: the new session was started, the same session still leads, and **Open the new session** takes you to it. The session row for a new leader reads "Took over “…”" with the mission's title instead of the hand-off's opening sentence. Agents cannot create a version 4 mission yet, so this only matters for a version 4 mission file that already exists in your repo.
+- A step whose pull request is still a draft now reads "PR #7 · draft" (or "rascunho" in Portuguese) in the mission step rail, instead of printing the raw text `mission.pr.state.isDraft`.
+
+## 2026-11-13
+
+### Added
+
+- The **Return here** box at the bottom of the sidebar can now be resized and collapsed. Drag its top edge (the boundary with the folder list) to give either one more room, double-click the edge to reset it, and click the chevron in its heading to fold it down to the heading alone, with the title, count and clock still visible. The folder list always keeps a minimum height and the dock never moves. The size and the collapsed state are remembered, including when the box disappears because nothing is waiting. It is built as a reusable sidebar section, so future boxes stacked there get the same behavior.
+
+### Fixed
+
+- Holding a key in a session no longer stutters about once a second when a lot of Your move cards are open. The Return here list used to draw every open card (one real queue held 1,594) and rewrite about 800 running clocks every second, which made the browser re-lay-out the sidebar over and over. It now draws the first 25 cards and ends with a **Show 25 more** button that adds the next 25; the heading still counts every open card, and the order, buttons and exits are unchanged. A card's clock counts seconds only during its first minute, then minutes (`02m`, `1h 02m`), so an old queue writes nothing to the page on most seconds.
+- A long folder list no longer makes the whole window slower to lay out. The sidebar keeps every
+  session row in the page, including the rows of collapsed folders, and the Fleet rail one card per
+  live session, so a large workspace is about 15,000 elements, and any change on the page made the
+  browser re-walk all of them (100–240 ms a pass while a key was held in a terminal, which delayed
+  the keystrokes). Rows and cards that are off-screen are now skipped until they scroll into view,
+  and the sidebar is isolated from layout changes elsewhere in the window. Nothing looks or scrolls
+  differently: in an isolated instance with 2,400 sessions the screenshots are pixel-identical, and
+  the number of layout objects dropped from about 15,000 to about 3,700.
+- Harnu no longer leaves a copy of its skills behind for every removed worktree; existing leftovers are cleaned on the next launch. Each folder you open a session in gets its own small copy of the enabled skills, and nothing ever deleted it once the folder was gone, so the pile only grew (950 copies, 125 MB on one machine). Copies that no live or parked session uses are now removed at startup and on every Cleanup cycle; a copy made in the last day, or one a running session needs, is never touched, and the next session in that folder simply gets a fresh one.
+- Starting a git, GitHub, Docker or Claude helper process no longer freezes typing for 10 to 370 ms. Every one of those used to be started by the main window process itself, and starting a process copies that whole process first, so each start cost more the bigger Harnu had grown. They now go through one small helper process that does the starting, and the main process only sends it a request (about 0.1 ms). If the helper ever stops, the calls waiting on it fail right away instead of hanging, and it is restarted on the next request. `HARNU_SPAWN_INLINE=1` brings back the old behaviour as an escape hatch.
+- Typing into a session no longer waits behind the terminal redrawing itself while Claude streams
+  output. The visible terminal used to be drawn as thousands of page elements that the browser had
+  to re-lay-out on every burst of output, freezing the window for 100–175 ms at a time. It is now
+  drawn on the GPU (WebGL), and falls back to the old drawing automatically if the GPU is
+  unavailable or its context is lost. Background sessions keep running without holding a GPU
+  context, so a long list of open sessions is unaffected.
+
+- Typing into a session no longer waits on the interface redrawing the whole fleet. Every hook event
+  or transcript update from one session used to make the footer's supervision count and the fleet
+  rail recompute from every session you have (a profile of four live sessions showed over a hundred
+  stalls of 100 ms or more in 90 s). Each session now keeps its own cached status, so an event
+  recomputes only the session it came from. The rail's cards find their session directly, the board
+  sorts without re-parsing every date, and the command palette no longer re-sorts every session
+  while it is closed.
+- A performance check in the developer test suite no longer fails at random. It compared a job's cost
+  at two fleet sizes, and a run that took only a few milliseconds made a healthy job look many times
+  slower. The check now judges a job on the exact number of file and field accesses, which do not
+  vary between runs, and only falls back to time for a job with nothing to count.
+
+## 2026-11-12
+
+### Added
+
+- **The System Monitor now has a Responsiveness section that names whatever froze typing.** Everything you type crosses two threads, the Main process and the Renderer; for each of them the section shows how busy it is, how many tasks held it for over 50, 100 and 250 ms in the last hour, and the top offenders by name: an IPC channel, a periodic job, a store action, a component, or, when nothing was labelled, the function a sampled stack was standing in. A stall nobody can name is listed as `unattributed` rather than hidden. Each stall is also kept in a local, bounded log (`stalls.jsonl`, 1 MiB, last 24 hours) so a freeze can be named minutes later, not after an investigation. It costs well under 1% of a thread; `HARNU_STALL_MONITOR=off` turns it off.
+
+### Fixed
+
+- Typing into a session no longer stutters once a minute when Your move is on. Harnu used to
+  look for each session's transcript by trying every project folder in turn, for every session,
+  every minute; with a few hundred sessions that kept the app's main thread busy for seconds at a
+  time. It now lists the project folders once, remembers what it found (and what is missing), and
+  uses the transcript path Claude Code already reports. Sessions that have ended are no longer
+  checked for parked questions.
+- The Your move queue is lighter on the screen: a card finds its folder and session name with one
+  lookup instead of scanning every session, the running clock redraws only itself, and an
+  unchanged card is no longer redrawn when the queue refreshes.
+- Typing hitches that were left even with Your move off. Listing a repo's worktrees no longer starts
+  a `git status` for all of them at once (a repo with 56 worktrees froze the app for over a second);
+  `git` and `gh` now start a few at a time, with the app free to handle your keystrokes in between.
+  Finding which repo a folder belongs to is remembered instead of walking up to `/` on every call,
+  and the sidebar no longer re-sorts shelved worktrees on every clock tick or refresh — only when
+  the folders or the shelved list actually change.
+
+## 2026-11-09
+
+### Added
+
+- **With Your move on Live, the Return here box in the sidebar now lists a card for everything only you can unblock, with a clock that keeps running.** Each card shows what kind of thing it is (decide, go or no-go, provide, do, check), the project and session, how long it has been waiting, and what it asks; click it to see the context, what it blocks, and a button for each option (the one the session recommended first), plus Open session. Cards from other projects show while the sidebar is drilled into a different one, and the box works with Floating panels on. There is no ×: a card leaves when you pick **Not for me** (a false alarm) or **Already handled** (it was real but went moot), which Harnu records as separate labels, or when its source resolves; opening the session leaves it in the queue. For now the answer buttons open the session. Your move still ships **Off**, and Off and Observe keep the old Return here rows.
+- **A session can now hand you a card itself with the new `your_move` verb, and a new bundled skill teaches it when to.** A session that knows the ball is yours mid-turn, a decision, a go or no-go, something only you hold, a manual step or a check, files one card in your Your move list with an ask that makes sense on its own, what it blocks, and options with a recommendation. It can refresh a card it filed (the clock keeps running) but it can never close one, it is capped at 30 calls per session per hour (refreshes count) with the refusal recorded in the audit log, and a blank ask is refused, and it files nothing while Your move is Off, the default. It does not replace the checks Harnu already runs after every turn: those stay the guarantee. The new `harnu:your-move` skill (off until you switch it on in **Settings → Skills**) carries the end-of-turn test, the five kinds and how to write a self-contained card.
+- **Your move files a card when a session is parked on a question only you can answer, and closes cards when you archive a session or remove its folder.** A session waiting on an `AskUserQuestion` or an `ExitPlanMode` gets a card that opens the session (a selector cannot be answered by typing); a normal tool permission does not, it stays in the Approval Inbox. The card closes once the question is answered. Archiving a session closes its cards, and so does removing its folder, including a folder that was already gone; hiding a folder does not. Cards of sessions archived while Harnu was closed are closed on the next start.
+- **Your move turns what a mission owes you into cards.** Each blocker you own, a re-scope to approve, a close to confirm, a paused steward, due checks, a human step, an imported end to review, and a red main after a merge become a card pointing at the mission's owner session; the card closes by itself when the mission stops owing it (or ends), and it never touches the mission: you still act through the mission's own controls. A child session's approvals and waiting-for-input items file no card, because that child has its own. Cards of an archived session's mission stay closed, and nothing is closed on a guess while a mission file cannot be read.
+- **Your move files a card when a session dies on you, or when Harnu cannot check one.** A session that stops on an error (a rate limit, an overload, billing) or whose process ends while it was working or waiting gets one "Session stopped" card with a button to open it; Harnu's own quit, your Ctrl+C, closing the session yourself and parking it are not deaths. A later good turn closes that card. When the check itself fails for a session, one "Could not check this session" card is filed per run of failures, never one per attempt, and it closes when a check succeeds again. Nothing is retried in a loop: the next stop tries again.
+- **Your move now checks a session after every turn, not only when you press Inspect.** With the mode on Observe, Harnu waits two seconds after a session stops, reads what it wrote since the last check, and stores a card if something is waiting on you. It never delays the session: the stop hook is answered first. A session Harnu has never seen starts at the end of its transcript, so install judges no history, and Harnu's own background runs (the auto-namer, the usage poller) are never checked. With the mode Off nothing is read. A turn that runs for a long time without ever stopping is looked at too: after five minutes with no check, Harnu reads the new text and stores what it finds in a separate lane that stays hidden for now, and the real check still happens when the turn ends.
+- **A new Settings tab, Your move, lets Harnu check whether a session left something only you can unblock.** Choose **Off**, **Observe** or **Live**. It ships **Off**: nothing is read and nothing is spent until you pick a mode. With **Observe**, when a session stops Harnu can read what it wrote since the last check and ask two independent, isolated Claude calls (Haiku, no tools, no project files) whether a question, a decision or a manual step is waiting on you, and a third to write each card clearly; what it finds is stored as a card and listed in the tab, with no sidebar entry and no sound yet. **Live** is saved but behaves like Observe until the queue ships. Each check uses your own Claude quota, about US$ 0.002. **Inspect selected session** runs one check by hand. Switching from Off back to Observe never judges the days you spent Off.
+
+### Changed
+
+- **A session can no longer close one of your Your move cards by archiving a session or removing a folder.** `archive_session` refuses a session, and `remove_folder` refuses a folder, with the reason `OPEN_CARDS` while a card is open for it in your queue; they leave it and its cards where they are, and every other session in the same call is archived as before. Only you can close a card, and archiving or removing from the app's own menus still closes its cards. A card that was only checked in Observe mode shows in no queue, so it never blocks. Nothing changes while Your move is Off.
+- **A session's installed hooks now also report API errors, whatever the Your move mode.** The per-session hook set Harnu hands each session it starts now includes the error stop (`StopFailure`). An install that opted out of the global hooks therefore sees a session that stopped on a rate limit, an overload or a billing error marked as failed, with its badge and notification, even with Your move Off. Installs with the global hooks on already did.
+
+### Fixed
+
+- **Your move no longer loses a question to a long turn.** A session first seen in the middle of a long turn (for example right after you switch Your move on) keeps its first check for the stop at the end of the turn, which now reads the recent part of the transcript instead of nothing. A check that fails is not retried until five minutes have passed, and a stop moves the long-turn reader forward so it never re-reads turns already judged.
+- **A parked question keeps its card.** A card for an `AskUserQuestion` or `ExitPlanMode` no longer disappears when the session writes another entry after asking, when the transcript cannot be read, or when the question scrolls out of the part Harnu reads. It closes when you answer or the session next stops, and Harnu now looks for parked questions every minute in any session whose transcript grew, not only on a waiting-for-input signal.
+- **A session that shuts down mid-turn files a "Session stopped" card** even when Claude Code first reports it finished. A death with no known folder is logged instead of vanishing, and Harnu's own background runs that fail on an API error no longer file a card that nothing would close.
+- **Your move catches a graceful shutdown mid-turn even when it missed the prompt that started the turn.** A turn now counts as running from any event that shows the session working or waiting, tracked whatever the mode (in memory only, nothing is read or spent while Off), so switching Your move on during a turn, or a turn started by a background task, still files "Session stopped" if the session shuts down before it stops. An API-error stop in a session started from an IDE now files a card too (only Harnu's own background runs are skipped), and a compaction can no longer make Harnu skip the text a stop must check.
+- **Switching a folder off for Your move no longer closes its mission cards,** and removing a folder closes only that folder's cards, not those of a folder nested under it.
+
+## 2026-11-07
+
+### Added
+
+- **A new bundled skill, `spec`, sizes up every piece of work before it starts, and writes a spec only when the work needs one.** Switch it on in **Settings → Skills** (off by default, like every bundled skill). Its first answer is one message naming the door you came in by and how big the work is: most entries (a one-line bug, a PR comment, a red CI, a question) end right there as Small, with their first step and nothing written. Medium-and-up work gets a spec at `docs/specs/YYYY-MM-DD-<slug>/spec.md`: the skill looks up what the repo already knows, splits your request into numbered requirements and asks the decisions that remain one at a time (one you don't answer stays open with its default, never guessed). A Complex spec travels with its PRD, an ADR when it records an architectural decision, and a mockup folder when there is UI. As soon as the work leaves Small it opens a Harnu mission whose end is the delivery itself, with one step, "Approve spec", that only you can mark; its scope lists the spec, and for Complex work the PRD and, when it records an architectural decision, the ADR. Fresh reviewers then read the spec cold (two for Medium, three for Large, five for Complex): read-only personas, each on a different model from the author's when one is available and handed nothing but file paths, and every finding gets one written answer in `critics.md`. Once nothing outside the spec bundle has changed, it opens the spec in a pane beside the session and asks one question, "Approve this spec?". On a yes it marks the spec approved and you click the mission pill → **Mark verified** on the step, because the skill never ticks it for you; if nobody answers, it raises a blocker in your name so Harnu chimes and reminds you. Once a slice has a card, the spec is frozen and changes go only into its Amendments table. `/harnu:spec check` lints a spec, and the reviewers' answers in `critics.md`, in any repo; with `--cards` it also checks the board cards against the spec.
+
+### Changed
+
+- **`orchestrate-delivery` picks up the mission a spec started.** When the delivery comes from a spec written by the `spec` skill, the orchestrating session adopts that mission instead of opening a second one, adds one step per slice, makes the cards with the skill's own planner, and turns each open decision into a decision step that holds back only the slices it gates. The other slices are dispatched as usual. With the `spec` skill switched off it derives the cards by hand, as before, and says so.
+
+### Fixed
+
+- **Small gaps in the spec skill's guards and in `orchestrate-delivery`, found while verifying it.** The test that keeps the triage section free of delivery steps now rejects every memory verb except `memory_query` (it only caught `memory_append`), and the check that the changelog introduces the skill exactly once now counts a duplicate however it is worded. `orchestrate-delivery` now warns that editing a card that was already approved for dispatch voids that approval, so it needs a fresh manifest.
+
+- **A cold start now reads as "loading", not "empty", even on a remembered drill-in screen.** With drill-in on and a remembered folder or repo screen, the sidebar used to show only the Back row over a blank list while your folders were still loading, and the main pane showed "Welcome to Harnu" as if you had no folders. Now the "Loading folders…" spinner appears right under the Back row, so you keep your place, and the main pane stays on its ready screen until folders load; then your remembered screen comes back exactly as before. The "nothing yet" and "no matches" messages show under the Back row too, instead of a blank body. The welcome screen still appears when loading finishes with no folders.
+- **Session cards in the Fleet rail now sit centred.** The gap between a card and the rail's right border was wider than the gap on the left, because room for the scrollbar was always reserved on the right even when nothing scrolled. The same room is now reserved on the left too, so both gaps match with or without a visible scrollbar, and cards still don't change width when the scrollbar appears.
+
+- **The spec skill now works in a repo that has no spec template.** The skill used to expect `docs/specs/TEMPLATE.md` to exist in the repo, so writing a spec outside Harnu's own repo meant copying the template in by hand. The template now travels with the skill, and the skill uses the repo's own template when there is one and its own copy otherwise.
+
+## 2026-11-06
+
+### Added
+
+- **Agents can hide and show sidebar folders.** A new `hide_folder` verb does what a folder's **Hide** / **Unhide** menu action does, for 1 to 100 folders at a time (add `unhide: true` to show them again). Hidden folders move to the hidden-folders view; nothing is deleted or moved on disk, and the folder stays pinned. It runs without asking, is safe to repeat, updates an open sidebar live, and tells the agent what happened to each path (a blocked folder, a folder with a working session or a waiting approval, or a path Harnu has never seen is reported instead of hidden).
+
+### Changed
+
+- **Floating panels are tighter and more joined.** The gap between islands (and around the window edge) is now 4px instead of 6px, and island corners are 4px; buttons, inputs and popovers keep their usual rounding. Dragging the dividers works as before. The sidebar toolbar now sits on top of the folder list as one box, and the Fleet rail header does the same with the session list. **Return here** moved to the bottom of the sidebar, between the folder list and the Add folder / Settings dock, in both layouts. Its height is capped and it scrolls inside, so a long list never pushes the dock off-screen.
+
+### Fixed
+
+- **The Links popover no longer jumps in size when you move the pointer over it.** Hovering or tabbing to a row used to swap the time for the Open / Copy / Reference buttons and add the quoted sentence and the "Session isn't running" note, so the row grew taller and the whole popover resized under the pointer. Now every row keeps the same size at rest, on hover and on keyboard focus: the time and the buttons share one fixed slot and simply fade into each other, the quoted sentence is always shown, and the "can't reference" reason is printed once under the list instead of on each hovered row.
+- **`archive_session` now always reports what was really saved.** When an agent sent several calls on the same session at once (for example restore, restore, archive), each call was judged against the same out-of-date picture, so the answers could contradict each other and one of them could say `alreadyArchived` for a session that ended up restored. Every call is now decided inside the archive's own save queue, so simultaneous calls read as if they ran one after another (`restored`, then `alreadyActive`, then `archived`), and what the answer says is what the archive file holds. If the file cannot be written the verb answers `ARCHIVE_WRITE_FAILED` and changes nothing.
+
+### Changed
+
+- **No more accent outline around the focused pane.** Clicking or tabbing into a helper pane (Markdown, Memory, Explorer, Diagram, shell, browser) no longer draws an accent-coloured border around it. A focused document pane now shows it by brightening its header text; terminal panes keep their blinking cursor.
+
+## 2026-11-05
+
+### Added
+
+- **Cleanup now watches Docker's free network slots and acts the moment they run low.** Docker hands out a limited number of bridge-network address slots; a machine with many compose stacks can run out and every `compose up` then fails. A capacity watcher (native Linux engines) reads the free slots whenever a network is created or destroyed, and at least every 30 seconds. At **3 free slots or fewer** (the low-water mark) it acts at once instead of waiting for the hourly pass: first the empty networks and orphan stacks, then the longest-idle stacks, one at a time, re-reading the slots after each, until more than 3 are free. The same limits apply as for the hourly pass: the Docker switch, the first-report acknowledgement, the global pause, the per-pass cap, the three-failures kill switch, one Harnu at a time on Docker, and at most 6 pauses an hour. On Docker Desktop, rootless and remote engines the slots cannot be counted, so the watcher does nothing there and says why.
+
+- **You are told when Cleanup has nothing left to free.** When the free slots are at or below the mark and nothing is left that Cleanup may free, one Activity entry says so (and a remote push, when you have one set up); at zero free slots there is one more. Neither repeats until the free slots have been above the mark again, and a notice raised while Harnu is still starting is shown as soon as the window opens. While capacity stays at the mark with nothing to free, the watcher re-reads the free slots every 30 seconds but re-plans only when something changes (a network event, the free slots, a setting) or every 10 minutes. The heads-up also fires while the Docker switch is off or Pause all autonomous cleanup is on (Cleanup then does nothing, and the entry says automatic cleanup is off or paused, so nothing will be freed on its own).
+
+- **The first Docker report now lists what it would do.** Before you press **Acknowledge first report** in Settings → Cleanup → _Docker: pausing and garbage_, the section lists each network, orphan stack and idle stack the first pass would remove or pause, with the reason, instead of only a count.
+
+- **Agents can archive and restore sessions.** A new `archive_session` verb does what a session's **Archive** menu action does, for 1 to 100 sessions at a time (add `unarchive: true` to restore them). Archived sessions move under their folder's **Show N archived** row with their terminal closed; their conversations and worktrees are never touched. It runs without asking, is safe to repeat, and tells the agent what happened to each session. Sessions in a folder you blocked, sessions that are working right now and sessions waiting on an approval are refused and left alone.
+
+- **Expand a helper pane to the whole window.** Every pane has a new expand button in its header, right before maximize. Click it and the pane takes the whole working area, leaving only the Topbar and the footer; click it again, press `Esc` or press `Cmd/Ctrl+Shift+M` to come back. Nothing restarts: a shell keeps its scrollback and process, a browser keeps its page, and the session terminal keeps its size while hidden. **Settings → Appearance → Layout → Expand hides** picks what gets out of the way: **Everything** (the default: sidebar, session and Fleet rail) or **Session only**. A new **Expand the focused pane to the window** shortcut (no default key) works on any focused pane.
+
+- **Layout changes animate.** Maximizing or restoring a pane, expanding it to the window, minimizing or restoring the Fleet rail, collapsing or reopening the sidebar and switching the split layout now ease over about a fifth of a second instead of snapping. Dragging a divider still follows the pointer with no easing. Terminals refit once when the motion ends rather than on every frame, a browser pane shows a still picture of its page while the layout moves and is live again right after, and with **Reduce motion** on in your system everything snaps as before.
+
+- **Floating panels: an optional island layout.** Settings → Appearance has a new **Floating panels** switch (off by default). Turned on, every pane becomes its own rounded island on a darker background, with an even 6px gap between them and around the window edge. The sidebar toolbar, Topbar and Fleet rail header line up as one row; Return here, the folder list and a dock with Add folder and Settings are separate islands in the sidebar, and the Fleet rail's list, Needs you and Would-have are separate islands too. Dividers draw no line at rest, and show a short grip when you hover the gap between two islands. The footer stays flat and full width. The gap survives a minimized Fleet rail, a collapsed sidebar and a closed helper stack. With the switch off, nothing changes.
+
+- **A session can hand a mission or a campaign to a new owner session.** When the owner of a mission dies, the app is closed, or a successor session is started to resume the delivery, the new session used to be invisible to the topbar pill and the You line, and you couldn't tell which session to return to. The new `mission_transfer_owner` and `campaign_transfer_owner` actions move the owner (a campaign's chapter missions follow only when asked): the pill, the You line and the sidebar mark show on the new session within one refresh and leave the old one. Every transfer needs a reason and is recorded in the log and in the mission's ledger. The mission's steward can't use it.
+
+- **The helper panes can sit under the session instead of beside it.** Settings → Appearance has a new **Split layout** choice: **Auto** (the default), **Side by side** and **Stacked**. Stacked puts the session on top and the helper panes underneath, laid out left to right, which suits a tall window. Auto stacks them by itself once the window is clearly taller than wide, and goes back to side by side when it is clearly wider than tall; in between it keeps whatever it was doing, so a nearly square window does not flip back and forth. The new button next to Browser in the Topbar (only shown while the folder has helper panes) switches layouts with one click, cycling Auto, Side by side, Stacked, and its icon always shows the layout in use. There is also a **Cycle the split layout** shortcut you can bind in Settings → Keyboard Shortcuts. The two layouts remember their own split size for each folder, so changing layout never resizes the other one, and double-clicking the divider resets only the layout you are in.
+
+- **Cleanup can now shelve idle worktrees whose branch is not proven merged.** A worktree whose branch has no merge proof, with no session in it, nothing running from it, no Keep mark, and nothing touched (transcript, commit, or edited file) for 3 days used to sit in Needs review forever, holding its disk. Shelving saves everything git does not already hold (uncommitted and untracked files, stash entries, gitignored files outside the dependency folders the repo's own `WORKTREE.md` lists, at any depth), checks that it can bring the worktree back byte for byte, and only then deletes the folder to free the disk. The branch, every archive ref and the session list stay; a shelved worktree is not treated as removed, so its Claude transcripts are never offered as orphans. It has its own switch and its own report-only first cycle, independent of the autopilot: the first cycle lists what it would shelve and does nothing until acknowledged, a cycle shelves at most 3, and it switches itself off after 3 failures in a row. Each shelve writes a journal line and an Activity entry ("Shelved `feat/x` — idle 9 d, branch kept"). It never touches a worktree with a rebase, bisect or `git am` in progress, a lock, a nested checkout, a running stack, or a repo whose `WORKTREE.md` sets `create:`/`remove:`. `list_cleanup` now also lists `shelved` worktrees and the `shelving` state.
+
+- **A shelved worktree comes back by itself.** Resume a session that ran in it, open a new session or a terminal in it (from the app, or an agent's `create_session` / `spawn_terminal`), and Harnu restores the folder first: same path, same branch, your uncommitted, untracked and gitignored files back as they were, and the session opens there with its history. The Scheduler never restores one. If the restore fails (the repo is busy, the archive no longer checks out), a Claude session shows a clear notice and a terminal reports the reason, and nothing is ever started in another folder. A folder already standing at that path is moved aside to `<path>.leftover-<time>`, never deleted. Cleanup has a new **Shelved** card listing every shelved worktree with a one-click **Restore**; when a restore cannot work, the row says what to do next and can copy the command that makes a fresh worktree on the kept branch.
+
+- **Shelved worktrees live in a "Shelved" section of their repo group.** A worktree Cleanup shelved no longer shows as a folder row (or a ghost); it waits in a collapsed **Shelved · N** row at the end of its repo group ("Guardadas" in pt-BR), as one compact, dimmed line with its branch and how long ago it was shelved. Click one of its sessions and Harnu restores the worktree, then resumes the session in its own folder, showing **restoring…** meanwhile; **Restore worktree** and **Open in Cleanup** are in its right-click menu. A repo with one live worktree and a shelved one still gets its group header.
+
+- **Settings → Cleanup has a Shelving section.** A switch, and an **Acknowledge first report** button that lets shelving start for real after its report-only first pass.
+
+- **Cleanup gets a Docker switch of its own, and a "Pause all autonomous cleanup" button.** Settings → Cleanup has a new **Docker: pausing and garbage** section for what Cleanup will soon do to Docker by itself: **Pause** stacks that have sat idle (brought down, never deleted, volumes always kept; "Pausada" in pt-BR) and clear empty compose networks and the stacks of removed worktrees. It is on by default and, like shelving, **only records what it would do until you press Acknowledge first report**; it has its own acknowledgement, apart from the autopilot's and shelving's, and it switches itself off, saying why, after 3 failures in a row. **This release lays the foundation only: nothing in Docker is removed yet, and pausing idle stacks is described below.** The same section holds **Pause all autonomous cleanup**, which stops shelving, Docker cleanup and the autopilot's cleaning at once; cleaning by hand keeps working.
+
+- **Cleanup now clears Docker garbage on its own: empty compose networks and the stacks of folders that no longer exist.** Once you have acknowledged the first Docker report (Settings → Cleanup → _Docker: pausing and garbage_), a network that belongs to a compose project, has no container attached and is not declared `external` by any stack is removed (`compose up` recreates it), and so are the containers of a stack whose folder is gone (a running one is stopped normally first, never killed). A stack whose worktree was shelved is left alone, and if the list of shelved worktrees cannot be read nothing is removed. **No volume is ever removed**: the journal line for an orphan names the volumes it kept and says they belonged to a worktree that is gone. Each removal writes one Containers journal line with its reason, as `autopilot`, and re-checks the machine right before acting, skipping the item with "changed since decided" if anything moved. The report-only first cycle, the global pause, the per-cycle cap and the three-failures kill switch all apply.
+
+- **The Containers journal tells automatic actions apart.** An entry written by Cleanup on its own now carries the actor `autopilot`, next to `operator` and `agent`, in the journal and in the agent's `list_containers` `recent`.
+
+- **Cleanup can pause a Docker stack, and records exactly how to bring it back.** A paused stack is brought down with `docker compose down`: its containers and network go, and Cleanup never removes its volumes. Harnu records the host ports it held, the compose files, profiles and env file it ran with, and whether a service builds, and writes the command that brings it back: `docker compose -p … --project-directory … -f … up -d` (with `--build` when a service builds). Run it from any terminal and the stack returns on the same ports with its data. Before it pauses anything Harnu looks at the stack again and refuses with "changed since decided" if it is not exactly what it decided on, and a stack with an anonymous volume, or a database (Postgres, MySQL, MariaDB, MongoDB, Redis, Elasticsearch, OpenSearch, RabbitMQ) with no volume on its data path, is never paused on its own. A paused stack has no containers, so it is not a zombie or an orphan: Containers has a new **Paused** section ("Pausada" in pt-BR) with who paused it, when, the ports it held and the command, with a copy button. Pauses are remembered across restarts through the Containers journal, and the agent's `list_containers` gains a `paused` list with a `restoreCommand` for each.
+
+- **Cleanup now pauses idle Docker stacks by itself.** A compose stack that belongs to a worktree and has sat idle for 2 hours is brought down with `docker compose down` (volumes kept) and shows up under Paused in Containers. A stack is left running when any of these is true: a session in its worktree is working or waiting for you; the worktree has a Keep mark or is on your never-clean list (an open pull request does **not** protect a stack); its containers are busy (CPU or disk and network traffic above the idle floor, or a container restarted); one of your Harnu browser panes is open on one of its ports (`localhost:PORT`); something on this machine is connected to one of its published ports; it was started less than 30 minutes ago (so a stack you just brought back by hand is never paused again at once); or Harnu could not read one of these facts. Idle time counts from the newest of the last session activity in the folder and the last container start or stop. Cleanup pauses at most 6 stacks an hour (counted from the journal, so a restart does not reset it), longest idle first, and at most 5 in one pass. It follows the Docker switch: the first pass only lists what it would pause, with the reason, in a notification, and nothing is paused until you press **Acknowledge first report**; the global **Pause all autonomous cleanup** stops it too. Each pause sends one notification: "Paused `proj` — idle 3 h · bring back: `docker compose … up -d`", and the same sentence is stored as the `reason` of its journal entry (an agent's `list_containers` shows it under `recent`, with paths replaced by names). A worktree whose only stacks are Paused no longer counts as "has a stack running", so a later shelving pass can shelve it.
+
+### Changed
+
+- **The orchestrator shows you the whole plan and waits for your go before dispatching.** `orchestrate-delivery` now writes a delivery map first (chapters in order, the cards of the chapter that starts now with their dependencies, the points where you have to merge, build or decide, an estimate of how many sessions it will use, and which campaign each chapter belongs to) and opens it in the viewer. No card is dispatched until you answer with a clear go. An objective too large for one campaign is split into sequential campaigns, with the boundary marked on the map; each next campaign starts only when you start it. If the orchestrating session is lost, it leaves the mission current and raises a blocker for you saying ownership has to be moved through Harnu's owner transfer, instead of ever asking you to paste a prompt.
+
+- **Orchestrating sessions no longer outgrow their context or ask you to paste a resume prompt.** The `orchestrate-delivery` and `mission` skills now run every coordination tick, every verification and every child report in a fresh helper subagent that returns a short summary, so the owning session never reads the big mission dumps itself and its context stays flat for the whole delivery. The old "stand down around 400k tokens and hand the operator a prompt to paste into a new session" rule is gone: a new session was never the mission's owner, and an overnight run stalled at the first handoff. A wave that ends at a pause only you can resolve, like a merge, now raises a blocker for you instead of ending the session.
+
+- **The Scheduler's Stewards block now folds away.** With a dozen missions the block used to fill the whole worker list column and squeeze the workers down to two rows. It now has Up next's header: click **Stewards** to open or close it, and it starts closed and remembers your choice. The closed header shows a one-line summary such as `13 · 1 running · 10 awaiting close` (a part with nothing in it is left out). Open, the steward rows scroll inside a capped area so the worker list keeps the rest of the column. A steward whose mission is delivered now says **Awaiting close**, with a hint to close the mission to retire the steward.
+
+- **The "undo" command of a compose stack is now the full compose command.** After a stop or a removal, the Containers journal used to offer `docker start <ids>`, which fails once a stack has been brought down. A compose stack now gets `docker compose -p … --project-directory … up -d`, with the compose files, profiles, env file and `--build` it needs, never `docker start`; a standalone container you only stopped keeps `docker start`. A stack whose folder is gone has no command. An agent's `list_containers` shows these commands with every folder and file path replaced by its name.
+
+- **Archived sessions are now kept by Harnu itself, not the window.** The list used to live in the app window only, so nothing could archive a session while the window was closed. It is now saved in Harnu's own data folder, the sidebar behaves exactly as before, and it updates live when an agent archives or restores something. Sessions you had already archived are carried over once, automatically, and the old copy is left in place.
+
+- **Shelving is on by default, and still only reports first.** A settings file that never mentioned shelving now reads as on; one that explicitly turned it off stays off. Until you acknowledge the first report in Settings → Cleanup it removes nothing: it lists what it would shelve in Activity.
+
+- **The Archives card no longer lets you delete the archive of a shelved worktree.** That archive is what restores it. The row's Delete is disabled with "Shelved worktree — restore it first" and a **Restore first** button next to it; a stale screen that still sends the delete is refused by Harnu as well.
+
+- **Browser has its own button in the Topbar.** The globe button sits right next to Terminal and opens a browser pane in one click, where before it was hidden one step deeper in the small arrow beside the Split button. That arrow is gone, since Terminal was the only other thing in it.
+
+- **Cleanup shows which transcripts were digested.** A row in "Other leftovers" for the transcripts of a folder that is gone now has a green **Digested** chip when every session that counts has a digest in project memory, and an amber **N not digested** chip when some do not. The confirm lists how many sessions have no digest and where digests are kept, and **Move to trash** stays off until you tick **Trash without a digest**; Cancel keeps the folder. This is the way forward for the projects that Cleanup would otherwise refuse. If a project is still refused after you confirm (a session lost its digest meanwhile, or a folder turned out to be only missing), the notice now says why and what to do instead of a generic failure.
+
+- **Session digests no longer need a commit.** A session with at least three of your messages now leaves a digest in project memory even when it committed nothing, marked "none in this session" under Evidence. Each digest also quotes what the session asked you and what you answered, the questions its last message left open, and the last message itself. Your messages are counted over the whole transcript, so a long session's early turns count too.
+
+- **A session is digested when it compacts.** Harnu now listens for Claude Code's compaction hook, so a session that compacts leaves a digest before its context is summarized, alongside the existing digests on end and after 5 idle minutes. The hook is added to your Claude Code settings at the next launch.
+
+- **Folders outside git get session digests.** A session in a folder that isn't a git repository is now digested like any other, into that folder's `.harnu/memory/` (or your central memory folder when its settings say so), marked `evidence: no-git`. Harnu never writes a digest into your home folder, the root of the disk, or `~/.claude` and `~/.harnu`; a session started in one of those is skipped.
+
+- **A session digest lists only the commits that session made.** Two sessions on one checkout used to each claim the other's commits. A commit now counts as a session's only when it was made during one of that session's own `git` commands, its subagents' included; the other commits that landed on the checkout while it ran are counted on one line at the end of Evidence, and the files line covers the session's own commits only.
+
+- **Digests survive a restart, and sessions Harnu missed are caught up.** What each session's last digest saw is kept in `memory-digest-state.json` in Harnu's data folder, so restarting Harnu no longer writes the same digest again or rereads a transcript from its first line. A minute after Harnu starts, and every 30 minutes after that, it digests sessions from the last 7 days that no hook reached (they ran while Harnu was closed, after a crash, or with the hook bridge off), at most 10 at a time, marked `caught up`.
+
+- **Sessions of a removed worktree are digested before Cleanup can trash their transcripts.** When Cleanup lists the transcripts of folders that are gone, Harnu now writes a digest of each session with at least three of your messages into the memory of the repo the worktree belonged to (`sessions/`, marked `evidence: orphan`, at most 20 per scan, oldest first), unless it already has one. A project that still has sessions without a digest (no repo could be found, or a write failed) is not trashed by the ordinary confirm: it needs an explicit "Trash without a digest" choice, so nothing is lost without you choosing it.
+
+- **`hot.md` no longer loses another branch's snapshot.** The session that digested last used to replace `hot.md` whole, so two sessions on two branches overwrote each other. A digest now replaces the snapshot only when it is the same branch's (or there is none), and even then it keeps the other branches' **Parallel:** lines; otherwise the snapshot stays and the new session is added as a line of a **Parallel:** list at its end (newest first, at most 5, trimmed to keep `hot.md` under its 500 words). **Next** now lists the questions the session left open, and shows the last prompt only under a "Last prompt (verbatim):" label; whatever came from the transcript is quoted and never translated, and Harnu's own labels in `hot.md` are English.
+
+- **The Memory pane tells you how a digest was written.** In the Timeline tab, a digest written without a commit shows a **No commits** badge, one from a folder outside git shows **No git**, and one recovered from a removed worktree's transcript shows **Recovered**. A digest backed by commits, and any written before this, shows no badge.
+
+- **You are told when a session digest cannot be written.** If project memory refuses or fails a digest, the Activity bell shows one **Memory digest failed** notice with the folder and the reason, at most once an hour per folder. A session that is simply too short, or has nothing new, stays silent.
+
+### Fixed
+
+- **The first Docker report's notification says what Cleanup really does.** It used to say "stacks paused, never removed with their volumes"; it now says it would remove empty networks and orphan stacks and pause idle stacks, and that no volume is ever removed.
+
+- **The Docker cycle counts everything it did not get to.** When the three-failures kill switch stopped a Docker pass, the actions it had been going to run were missing from the cycle's record; they now count as deferred, so what was found always adds up.
+
+- **The pane dividers read as one edge again.** Between the sidebar and the session, and between the session and the Fleet rail, the resize handle drew its thin line in the middle of a 6px gap, which left a sliver of background on each side and made the boundary look like a double bar. The line now sits flush against the panel it belongs to. The grab area is just as wide as before. Double-clicking the divider between the session and the helper stack now resets the split, like the other two dividers already did.
+
+- **The drill-in "Back" row stays put while the list scrolls.** In the sidebar's drill-in mode the Back row used to scroll away with the list, so in a long worktree group you had to scroll all the way up to go back. It is now pinned above the list: it spans the full sidebar width, the scrollbar starts below it, and rows sliding under its edge fade out instead of showing half-cut.
+
+- **A narrow Topbar no longer draws the title over its buttons.** The title now shortens with an ellipsis (down to a minimum width), and when the buttons still do not fit they leave the bar one at a time, the least important first, into a new **More actions** (`…`) menu at the end of the bar. They come back as the bar gets wider. Nothing was removed: each action in the menu keeps its icon, name, keyboard shortcut and highlight, and the menu works from the keyboard (arrows, Enter, Esc). With enough room the Topbar looks exactly as before, with Floating panels on or off.
+
+- **A session digest never recreates a removed worktree's folder.** A digest for a session whose folder no longer exists (a worktree removed after the session ended, say) used to write into `<folder>/.harnu/memory/` and bring the folder back. Harnu now skips it; the digest of a removed worktree's sessions is written into its repo's memory instead, when Cleanup lists their transcripts.
+
+- **The memory benchmark's orphan loss ignores very short sessions.** `npm run memory:bench` counted a removed folder's one-message session as a lost orphan even though no digest is meant to exist for it. `orphan_loss` and `orphan_transcripts` now count only sessions with at least three of your messages, the same rule as capture coverage.
+
+- **The memory benchmark no longer counts a pasted image on its own as one of your messages.** `npm run memory:bench` counted an image-only message as an operator turn, which put sessions with two typed messages and one screenshot into the capture-coverage count.
+
+## 2026-11-04
+
+### Added
+
+- **`doc-reader`: let a small model read large docs for you (Settings → Skills, off by default).** Turn it on and a session that tries to read a whole documentation file (Markdown, text, specs) longer than the folder's threshold — 350 lines unless you change it — is told no, and asks a Haiku `doc-reader` agent its question instead, so only the answer lands in the main model's context. Reading just a section (`limit` at most the threshold) still works, a subagent's reads are never stopped, and code files are left alone. In our measurements it cut cost by 63% with no quality loss. The threshold is set per project under the project scope of the same panel. It needs Harnu running: in a session outside Harnu, or with Harnu closed, reads go ahead as before. Never added to a read-only Scheduler worker or a steward.
+- **Memory benchmark.** `npm run memory:bench -- --repo <folder>` scores how well a repo's project memory works, from the files on disk. It reports how many sessions left a digest, how many decisions are recorded per working day, whether a search finds the right note, how big the default `memory_read` answer is, how fresh `hot.md` is, and how many transcripts of deleted worktrees were never summarized. It works on plain folders as well as git repos. It only reads, and two runs on the same files print the same output. The first baseline for this repo is in `docs/reports/2026-11-04-memory-bench-baseline.md`.
+
+### Fixed
+
+- The offline voice no longer risks a silent first start after an update: the one-time rewrite of the installed voice files could run twice at once (at app start and during an install) and briefly leave the entry file empty. It now runs once at a time (BUG-239).
+- **Cleanup now recognizes a worktree as merged when its pull request was squash-merged after more commits were pushed from elsewhere.** A worktree whose latest commit is already inside the merged pull request, and whose changes reached the default branch (straight in, or through a merged base pull request), used to wait in Needs review as "merged, but the local tip differs from the PR head". It is now Ready to clean, and the automatic cleanup can take it. Nothing changes when the pull request's last commit is not in your clone (Harnu never downloads it for this), when the worktree has commits the pull request lacks, or when it has uncommitted changes: those still wait in Needs review.
+
+- **The footer's effort level and other live figures come back after a test or verify Harnu instance crashed.** When a second Harnu (a dev or verify copy with its own data folder) took over the `statusLine` setting and then died without cleaning up, the real Harnu left the setting pointing at a script that no longer existed, so the effort chip and the other statusLine-only figures stayed blank until you restarted it. Harnu now notices that the script is gone, takes the setting back within a minute, and posts the usual Activity notice that sessions started before the repair need a restart. A second Harnu that is still running, and any statusLine of your own, are left alone.
+
+## 2026-11-03
+
+### Added
+
+- **A Links shelf in the footer collects the links of a session.** A new `🔗 N` pill, right of the pasted-images pill, appears when the session you're looking at has links, and its count follows the conversation — paste a URL (or let the agent mention one) and it shows up within a few seconds. Click it for a list, newest first, of every link the operator or the agent wrote in the conversation: the task, the pull request the agent opened, the Figma frame, the doc. Each row is named from the URL alone — `owner/repo #183` for a GitHub PR or issue, `Task <id>` for ClickUp, the file name and node for Figma, `host/path` for anything else — with who said it (**you** or **agent**) and when; hover a row to see the sentence it came from. **Open** sends the link to your browser, **Copy** puts it on the clipboard, and **Reference** types it into the session's prompt without submitting it (greyed out, with the reason, when the session isn't running). The **Folder** toggle widens the list to every session in the folder, grouped by session. Nothing is saved and no page is ever fetched: the list is read from the transcript each time, and links that only appear in tool output (fetched pages, logs) are left out.
+
+### Fixed
+
+- **A browser pane showing a phone or tablet no longer spills past its device frame on macOS.** With a device picked, a blank area could be drawn to the right of and below the device frame, over the rest of the window, until you clicked the pane or resized it. Harnu now re-fits the view to the frame each time the device is applied.
+
+## 2026-11-02
+
+### Added
+
+- **Sessions can read the GitHub budget.** A new read-only `github_budget` verb returns the REST and GraphQL buckets (remaining, reset time, pace), which one is tighter, whether Harnu is slowing down, and how many of the calls in the window were Harnu's own per feature versus everything else on your login. Sessions are told to check it before polling `gh` in a loop, to back off when it reads `low`, and to wait out a GitHub secondary-limit pause when the answer carries `pausedUntil`; read-only Scheduler workers can call it too.
+- **A GitHub pill in the footer and a Settings → GitHub API tab show where your GitHub budget goes.**
+  The footer now has a **GitHub** pill, left of the Cleanup pill, that shows how many calls are left in
+  the tighter of the REST and GraphQL buckets, amber while Harnu is slowing down and red once the limit
+  is spent (with the time to the reset). Click it for the two meters and **Who spent it · this hour**:
+  Harnu against everything outside Harnu, and one row per feature (missions, PR Stack, Review,
+  Cleanup, the steward). **Settings → GitHub API** adds the pace over the last 10 minutes, the last hour
+  in 5-minute columns, how often each feature checks (with the old cadence struck through while Harnu
+  is slowing down), and the controls: check delivered missions, slow down below 10 / 15 / 25 %, pause
+  PR Stack auto-refresh, and **Tell me when it happens** — one toast when Harnu starts slowing down and
+  one system notification when the limit is reached, each at most once per GitHub window.
+
+- **Harnu now watches its own GitHub API budget and slows down near the limit.** Every `gh` call
+  Harnu makes spends the same personal GitHub quota your sessions and scripts use (5,000 REST
+  requests and 5,000 GraphQL points an hour), and on a busy day it could run dry with Harnu still
+  polling and showing nothing. Harnu now reads the budget once a minute (`gh api rate_limit`, which
+  is free), counts its own calls per feature (missions, PR Stack, Review, Cleanup, the steward, the
+  merge batch) so it can tell its share from everything else on your token, and follows whichever of
+  the two buckets is tighter. When that bucket drops to 15 % (10, 15 or 25 % in the prefs file) Harnu
+  stretches the mission PR and main-CI caches from 1 minute to 5 and pauses PR Stack's background
+  refresh; when it reaches zero it stops reading GitHub, shows the last values it knew, and resumes
+  by itself after the reset. A "rate limit exceeded" message from `gh` is no longer mistaken for a
+  network failure: Harnu checks the real budget right away, and if you still have calls left (GitHub's
+  secondary limit) it only pauses its reads for a minute, or for the wait GitHub names, instead of
+  stopping until the reset. Your own actions — a review, a merge, marking a file viewed — are never
+  held back. The footer pill and the Settings pane that show all of this arrive next.
+
+- **Closing a mission or campaign now drafts what to remember.** When a session asks you to close a
+  mission or campaign, Harnu reads the record (the steps, the Log, the ledger and the pull requests and
+  commits linked to them, never a session's transcript) and prepares two things: an **outcome**
+  (what was declared, what landed, what changed on the way, what was never independently verified) and
+  **memory drafts** — decisions, lessons and a refreshed "where we left off" that stays within its size
+  cap. Every draft cites the step, PR or commit it came from, a candidate with nothing to cite is
+  dropped, and a close with nothing worth keeping says "nothing notable" instead of padding. Nothing is
+  written to your project memory by this: the drafts wait for your tick (the "Also record" panel in the
+  end dialog is the next piece).
+- **The end dialog asks what to record.** When you close a mission as delivered, an **Also record**
+  panel lists the memory drafts Harnu prepared — each with its kind, its text, the step, PR or commit it
+  cites and, for a decision that replaces an older one, which one — all unticked. Closing writes only
+  the ones you ticked, through the same path as a session's `memory_append` (so the replaced decision is
+  marked as superseded), and logs which ones landed. A close with nothing worth keeping says "Nothing
+  notable to record." Discard writes nothing. If memory refuses a ticked draft the mission still
+  closes, a warning names the draft, and it stays in the mission file.
+- **A verifier now leaves its evidence.** The `delivery-verifier` skill re-runs the named checks at the
+  pull request's head in a clean worktree and stores the test output, screenshots and console under
+  `.harnu/evidence/<mission>/<step>/`, linked on the step.
+
+- **A new mission or campaign recalls what you already decided.** `mission_create` and `campaign_create`
+  now list, in their reply as `recall`, the decisions in project memory that watch the paths in the new
+  scope or the words in its title and chapter titles, and the steward's Mission Brief after a
+  compaction repeats them. A decision that has been replaced is never recalled; its replacement is.
+- **Decisions can replace each other.** `memory_append` on the `decisions` page gives every entry an id
+  and a start date, and accepts `supersedes` (the id of the entry it replaces), `watches` (the paths and
+  topics the entry is about) and `mission` (stamped into the entry's provenance). The old entry is
+  marked as superseded, and `memory_query` shows a match inside it together with the entry that
+  replaced it.
+- **Pause a mission's steward.** The mission popover now has a steward line (its last action, how long ago, and what wakes it next) with **Pause steward…** beside it. Pausing asks for a reason, writes a `steward` line in the mission Log and stops the steward waking — on events and on its 20-minute beat — until you press **Resume steward**. While it is paused the Topbar pill turns warning and the You list says "Steward paused 2h 0m: CI is flaky today". It is your door only: no agent verb can pause or resume a steward.
+- **Merge batch.** When two or more of a mission's PRs are open with green CI, the You list offers "Merge 3 in order…" (in the chapter popover and in the Campaign popover). Confirm and Harnu merges the first PR, lets the steward rebase the rest and re-check their gates, and only then merges the next. It stops on any red — failing checks, a PR that was closed, a merge GitHub refuses, checks that never settle — says why, and asks you again for the rest. Only the mission's own PRs can be merged this way, and it uses the merge method the repository allows (squash first). Nothing about it is available to agents.
+- **A "Stewards" section in the Scheduler.** Mission stewards no longer mix with your own workers: they are listed under their own heading at the bottom of the list, read-only (no switch, no delete, no prompt editing), each with its mission, when it last woke and what it last did. A paused steward says so, with the reason.
+- **`delivery-watchdog` is now the steward's tick.** Woken as a mission's steward, the skill reads the mission's gates and ledger, starts a verifier session for a PR that is ready, nudges a stalled child, rebases a stack after a merge and logs each action as `steward`. Without a steward it stays the read-only sweep it was.
+
+### Fixed
+
+- **Harnu no longer stutters while missions are open.** With many missions on the go, the progress
+  poll started hundreds of `git` and `gh` processes every 20 seconds, which froze scrolling, typing
+  and terminal output in bursts and made held keys repeat too slowly. A poll now reuses what it
+  already knows: a worktree's branch, head and commit count are read from the repository's own files
+  and refreshed the moment you commit, switch branch or fetch; links that point to a file or to a
+  folder that is not a repository cost nothing; and the CI result of a merged pull request is
+  re-checked at most every 10 minutes (every minute while it is still running) instead of every
+  minute forever. What a mission reports is unchanged.
+- **The GitHub popover tells GitHub's secondary limit apart from an empty budget.** When GitHub slows
+  requests while both buckets still have calls, the popover shows _GitHub is slowing requests. Harnu
+  resumes at 14:00._ in place of the low or limit-reached note, and the footer pill keeps the real
+  number of calls left, so "Limit reached" now only appears for a bucket that is really empty.
+- The GitHub budget store now retries its first read if the app was not ready for it, instead of staying
+  empty until the next restart.
+- **PR Stack no longer refreshes in the background while the GitHub budget is low.** Only the canvas's
+  timed refresh is skipped; opening the canvas and pressing Refresh always read GitHub. When GitHub's
+  limit is the reason a refresh failed, the canvas now says _GitHub API limit reached, resets at 14:00_
+  and keeps the last read, instead of calling it a network problem.
+- Decisions recorded at the same moment can no longer overwrite each other or lose a "replaced by"
+  mark, two identical decisions on the same day now get distinct ids, and a close-out draft is always
+  small enough to be written (an oversized Log entry is clipped, a Log line that imitates a provenance
+  stamp is escaped, and the "where we left off" note keeps a single heading).
+- **Merge batch is stricter about what it merges.** Each PR is re-read right before its own merge and merged only at the commit whose checks were read (a push in between makes GitHub refuse the merge instead of landing unchecked code). A PR with merge conflicts, or one that does not target the default branch, is no longer merged — a stacked PR must be retargeted first. The batch now also stops when the steward's turn between merges did not run (paused, absent or timed out), when the mission is closed or its steward paused mid-batch, and treats a PR whose checks have not reported yet as still pending instead of "not ready". Only one batch can run on a mission at a time, and the "Stopped at…" panel stays open while the mission popover refreshes.
+
+### Changed
+
+- **A new verifier sign-off reads "done" until its evidence is linked.** The verifier gate (the
+  fourth dot on a step) now needs the step's evidence bundle as well as the verdict, so a
+  verifier-level step verified from now on with no bundle linked, or whose folder is gone, shows an
+  amber dot and counts as done rather than verified. Steps verified before this change are not
+  affected and keep reading as they did.
+- **Delivered missions are no longer checked on GitHub.** Once a mission is delivered it keeps the
+  pull-request, CI and main-CI state it last had instead of being asked about on every poll. The
+  `Check delivered missions` preference (off by default, in `github-budget-prefs.json` until the
+  Settings pane lands) brings the old behaviour back.
+
+- `mission_request_close` and `campaign_request_close` now also report `consolidation` (how many drafts
+  were prepared, or that nothing was notable).
+
+## 2026-10-31
+
+### Added
+
+- **Every mission now has a steward.** A mission gets a Harnu-owned helper that wakes when something
+  happens on it (a PR opens or merges, CI changes, a child session goes idle, a blocker is cleared, or
+  every 20 minutes) and does the routine moves for you: rebase a stack after a parent lands, start a
+  verifier session when a PR is ready, nudge a stalled child. It can only do that: it never merges,
+  closes, chooses a decision or ticks a check, and it works on its own mission alone. It is created
+  with the mission and deleted when you end it, it cannot be edited or deleted on its own, and it stops
+  when agent control is off or its folder is blocked. Every action it takes is a `steward` line in the
+  mission Log. Pass `steward: false` to `mission_create` to opt out.
+- **`rebase_stack`.** A new verb that rebases a step's own branch onto a new base in its worktree. It
+  never pushes, aborts and leaves the tree untouched on a conflict, and flags the step with a blocker.
+- **Mission Brief after a compaction.** When a mission has a steward, Harnu adds three hooks to the
+  folder's `.claude/settings.local.json` (and removes them when the mission ends, leaving your own
+  hooks alone): after a context compaction the owner session gets a short brief of the mission, the
+  compaction is recorded in the mission ledger, and a child session stopping wakes the steward.
+- `mission_log` takes a `kind` (`note`, `decision`, `surprise`, `steward`), shown in the Log heading.
+- The steward only rebases a step's own branch: a worktree you opened yourself, or one that another
+  step or mission also uses, is refused (`NOT_STEP_WORKTREE`) and never rewritten. A pile of blockers
+  can no longer crowd the Mission Brief's step table out, and a steward is no longer missed at startup
+  when the hook bridge finishes booting before the Scheduler.
+
+- **Sessions can now keep a Campaign: an ordered list of chapters, each of them its own mission.** Five new actions (`campaign_create`, `campaign_add_chapter`, `campaign_get`, `campaign_list`, `campaign_request_close`) store it in your repo's main checkout under `.harnu/campaigns/`, shared by every worktree. A chapter that needs something no earlier chapter produces is refused before anything is written; a mission can now be created as a chapter (`campaignId` and `chapterId` on `mission_create`). Harnu counts chapters done, in review, running and locked from the missions themselves, so nobody can mark a chapter done by saying so. No session can end a campaign: `campaign_request_close` only asks you. The campaign screens come in a later release; today sessions read it through these actions.
+- **Specs get a template and a CI gate.** `docs/specs/TEMPLATE.md` fixes the shape of a spec (problem and request atoms, goals, slices with the files each may touch, an acceptance-criteria table with one typed proof per row, open decisions, and an append-only amendments and deviations section), with a `status: draft|approved` and `tier: medium|large|complex` header. A new spec gate, run by CI and by `/local-ci`, lints every approved spec: duplicate AC ids, a slice citing an AC that does not exist, an AC without proof, a `prd`/`adr`/`mockup` path that is not tracked, any gitignored `.harnu/out` path, and any section the tier does not allow. Drafts and older specs are skipped.
+- **The campaign now has a full-screen map.** In the campaign popover, **Open map** (no longer switched off) opens every chapter as a tile on a board, joined by arrows that follow what each chapter needs and produces (a chapter nothing depends on follows the plan's order), with the chapter you are on marked "▼ You are here", locked chapters dashed with a padlock, and each side quest hanging under the chapter it was found in. The strip above the board shows the campaign's finish line and, when a chapter repeats one template many times, how far along it is. The right column lists everything you owe with how long each has been waiting (its **Open** button jumps to that chapter), the Steward feed (it says "No steward yet" until the steward lands) and the side quests; click a tile to see that chapter's steps with their four gate dots, **Back** to return. Esc or the ✕ closes it. Every number is the one Harnu computed.
+- **The campaign pill now draws a margin rail and the radiant counter.** After "Ch. 9/12 · Step 2/4" a row of thin ticks shows every chapter at a glance (green done, paler green in review, the chapter you are on wider and in the accent colour — amber while something waits on you — and locked ones faint), and a campaign with a repeated-template chapter ends the pill with how far along it is, such as "48/88".
+- **A session that is part of a campaign now shows it in the top bar.** The pill reads "Ch. 2/3 · Step 8/9" (chapter, then step), adds "· 3 for you" in amber when something waits on you, and turns green with "Ch. 3/3 ✓" when the campaign is delivered; click it for the new campaign popover: Main quest, Side quests and Locked chapters on the left, the selected chapter's steps with their four gate dots on the right, and everything the campaign owes you underneath. Sessions that are not part of a campaign keep the pill they had. "End campaign…" and "Open map" are shown disabled for now.
+- **A mission's popover now lists what you owe as rows, with how long each has been waiting, and shows the last five things Harnu recorded for it.** The old "+N more" fold is gone: the first item stays in the box and every other item is its own row, with a risk dot and an age wherever the record holds a time. A decision waiting for you appears as a "Decide: …" row, and a **Ledger** section lists the last five recorded events (dispatches, pull requests, CI, verdicts), newest first. Opened from a campaign, the popover has a "‹ Campaign · Chapter N of M" link back.
+- **Three conversation skills now ship with Harnu and leave a record: `one-by-one`, `grill-me` and `step-by-step`.** Switch them on in **Settings → Skills** (off by default, like every bundled skill). `one-by-one` asks the open decisions of your spec one at a time and writes each answer into the spec's Open decisions table and the project memory; `grill-me` stress-tests a spec or plan and places everything you raise as an open decision, an amendment or a non-goal, then lists what it could not place; `step-by-step` walks you through manual actions and adds each one as a check on the Mission step it belongs to. None of them decides for you or ticks a check on your behalf — a Mission decision is still made with **Choose…**, and checks are still ticked by you.
+
+### Changed
+
+- **The delivery skills now plan and report in campaigns.** `orchestrate-delivery` declares one campaign for an objective with more than one chapter, spells out what each chapter produces and consumes, and details only the next chapter to steps; if Harnu refuses the order it re-orders the chapters instead of forcing the plan. A detour found on the way becomes a side step with a known origin. The `mission` tick now reads each step's gates and the ledger from the mission itself instead of asking GitHub, opens a side step when a gate turns red, and tells you about it with an age and the risk. `status` shows the campaign headline ("Ch. 2/5 · Step 2/4") and `report-back` reads the ledger and links the campaign. Switch the skills on in **Settings → Skills**; single-chapter work behaves as before.
+- **A step now reads "verified" only while the facts back it up.** A step a verifying session signed off shows as done, not verified, while its pull request is still open, its checks are running or failing, or `main` is red after the merge, and turns verified again on its own once those are green. Nothing stored is changed, and a step with no pull request is unaffected.
+- **Repeated "session completed" notices for the same piece of work now share one Activity row.** When a session working on a mission step or a roadmap card finishes (or asks for you) again within 10 minutes, the Activity bell keeps a single row — it moves to the newest time and reads "already reported · ×N" — instead of adding one row per transition. A different step or card, a different kind of notice, or a repeat after more than 10 minutes still gets its own row.
+- **Delivery packets copy their acceptance criteria from the spec instead of retyping them.** `orchestrate-delivery` now writes each AC with the spec's id verbatim plus a short content hash (`AC-3 #a1b2`), forbids inventing an id the spec lacks, and pastes the slice's `files-may-touch` as the scope boundary. Before dispatching it names the entry door and the sizing rule (small work gets card ACs only, no spec), refuses to start while the spec or mockup sits in `.harnu/out/`, and treats landing the spec bundle as a named first unit with an owner. A resolved open decision is recorded as one structured line in project memory. `delivery-verifier` now also appends a deviation row per AC to the spec and flags any edit to a test an AC names as proof as a visible "proof changed" finding.
+- **The orchestration skills now hand workers fixed role prompts instead of re-written ones.** `orchestrate-delivery` carries a boot template per role (executor, shipper, lander, reviewer) that cites the right skill by name (`ship`, `land-prs`, `review-peer`) rather than restating its steps, and no longer suggests a plain `gh pr create` when no ship pipeline exists. Every done condition it writes — and the `mission` skill's dispatch packets — must be checkable by the worker alone (commits pushed, tree clean, a report file written); "a message was delivered to another session" is now ruled out, after one worker was re-prompted 578 times by a Stop hook waiting on it.
+- **The orchestrator now closes a delivery that ends "on main" by dispatching a lander session**, sizes small fixes without a spec, names the Figma or mockup implementation and QA skills in a UI unit's packet, and hands a long delivery to a fresh owner session at each wave boundary (about 400k tokens of context, or a human merge-and-build pause) with a ready-made resume prompt.
+- **The `status` skill now also fires on Portuguese phrasings** such as "como estamos", "onde estamos", "qual o estado" and "tem PR?".
+
+### Fixed
+
+- **The mission ledger now dates a pull request by when it happened.** A "PR opened" or "PR merged" row carries the time GitHub reports for it, not the moment Harnu first noticed it, so the ledger reads in the order things actually occurred. When GitHub gives no time, the row falls back to when Harnu saw it and is marked "observed".
+- **A signed-off step's verifier dot no longer stays amber.** When an independent verifier signs a step off but leaves a human part, the verifier gate turns green and only the checks gate waits on the human; a self-verified or merely claimed step still waits on a verifier.
+- **A merged unit no longer reads as ten commits of unfinished work.** A worktree whose pull request merged now reports 0 commits in the step's links and pulse, however the PR was merged (squash included); open PRs and branches without a PR count as before.
+
+## 2026-10-30
+
+### Added
+
+- **A mission step is now proven by facts, with four dots to show it.** Each step in the Mission popover ends its label with four dots — PR merged, CI green on the PR, `main` green after the merge, and the verifier's verdict. Hover one for its name and state; the dots keep the last known values (and say so) when GitHub can't be reached. If `main` goes red after a merge, the step keeps its place and a "main is red after #N" line appears under **You**.
+- **Side steps, locked steps and decision nodes in the Mission popover.** A detour a session finds along the way can now be tracked as a _side step_ that keeps a known origin ("discovered from B") instead of moving the headline: it sits in a collapsible **Side steps** bucket under the rail, is never counted as left behind, and does not change "Step N of M". A step that depends on another unfinished step, or on an open decision, shows a lock and never takes the current-step marker. A decision node lists its options and what it blocks; you pick one and press **Choose…**, which records the choice in the mission's Log and unlocks the steps it held back. Sessions can declare all of this (`mission_add_step` / `mission_update_step`) but can never make the choice for you. Each main step also shows its rail letter (A, B, C…).
+- **Missions keep a ledger Harnu writes itself.** Dispatches, worktree cuts, pull requests opening and merging, CI changes, verifier verdicts, a linked session ending and compactions are recorded as they happen. Sessions can read the latest 20 rows with `mission_get` (and the row count in `mission_list`) but can't write them, so a coordinating session no longer has to re-derive what it already dispatched.
+
+### Fixed
+
+- **Hovering a Scheduler row no longer makes the list jump.** The row's state label and its Run now / Delete buttons now share a fixed-height line, so swapping them on hover or keyboard focus moves nothing.
+- **The Scheduler search field no longer shows a box inside a box when focused.** Only the field's own border lights up; the Collapse all button keeps its keyboard focus ring.
+- **Scheduler folder groups are now separated by a 1px line.** Collapsed folder headers no longer touch and read as one block; the line holds expanded too, and nothing is drawn under the last group.
+
+### Changed
+
+- **The System Monitor is redesigned.** A Harnu sidebar on the left shows the main-process heap (with its 70% and 85% marks), every Electron process with a bar, and the Harnu-plus-sessions total. A KPI strip on top of the right side gives total RAM (split between Harnu and sessions), CPU, and how many sessions are live and parked with the RAM that parking reclaimed. Sessions are now cards by default — each wearing its folder's colour, with a 60-second sparkline and a bar showing where its memory goes — or a table through the new Cards / Table toggle, which remembers your choice. Expanding a session still lists its own memory and its child processes, and Park now, Close and Test Harnu mod channel work as before. When the heap warns or goes critical, the sidebar gauge, its number and the header gauge turn amber or red with a warning icon.
+- **Scheduler folders and rows keep a steady order.** Folders stay alphabetical whatever is running or failing, and inside a folder the workers that are on sit above the ones that are off (pinned first within each), so nothing reshuffles under your pointer.
+
+## 2026-10-29
+
+### Added
+
+- **The Scheduler's worker list is grouped by folder.** Instead of one flat Pinned / Enabled / Off list, each folder gets a tinted header with its initial, worker count, git branch, how many workers are on and off, when the next run is due, **failing** / **running** pills and a small health bar — in a fixed alphabetical order that never reshuffles while workers run or fail. Click a header to fold a folder; a button next to the new search field folds or opens them all, and Harnu remembers what you folded. The search matches worker names, folders and prompts, and the **Running · Failing · Waiting · Off** chips show live counts (click the active chip to clear it). An **Up next** strip lists the next four runs across every folder and folds to a one-line summary.
+- **Each Scheduler row shows how the worker has been doing.** A row is two lines on one right edge: the worker's name and state, then `every 30m · haiku · observe` (an `act` worker in amber) with a tick for each of its last ten runs — green ok, red failed, amber timed out, pulsing green running. The history now loads for every worker, not only the selected one.
+
+### Changed
+
+- A pinned Scheduler worker now sorts first inside its folder's on or off group instead of living in a separate **Pinned** group; inside a folder, workers that are on are listed above workers that are off, and running, waiting or failing never moves a row, and the pin is one button in front of the worker's name (accent when pinned, dim otherwise; the hover actions are just **Run now** / **Stop** and **Delete**). The **Enabled** and **Off** groups are gone (use the **Off** chip), the old last-result line is not on the row, and the selected row is marked by its background alone — the thin accent line on its left edge is gone from this list.
+
+### Fixed
+
+- The terminal's right edge is no longer cut off. Harnu sized the terminal grid to the full pane width, so a box's right border and the last one or two characters of wrapped lines slid under the scrollbar; the grid now leaves the scrollbar's width free, in the main pane and in split panes alike. The old scrollbar styling rules that matched nothing in the current terminal were removed.
+- The terminal's last column no longer renders half-cut. The terminal drew every character slightly wider than the grid it was sized for (the gap grew with each resize or font-size change), so the final character of a full-width line was clipped at the edge, more so in wider panes. Harnu now stops the terminal's width measurement from feeding back on itself, sizes the grid by the width each character really takes, and keeps one character of margin at the right edge (so a tight fit gives up one column), in the main pane and in split panes alike.
+
+## 2026-10-28
+
+### Added
+
+- **Messages from agents take one line, and a loop tick becomes a live mission card.** In a session with the Harnu mod on, what you did not type no longer floods the transcript. A report from another session is one line: who sent it, the mission and step when it is a `Report for session … · mission … · step …` report, and its first sentence. A finished background task is one line too (`✓ bg task … · exit 0`), and a teammate's idle notice reads `◌ name idle 07:14 · «what they said»`. A `/loop` tick over a mission (its prompt starts with `/harnu:mission tick · <mission id>`) is drawn as a card: the mission's title, a progress bar with "Step 3 of 5 · 1 verified", what is running now and for how long, what it waits on, and what you owe. The card comes from the mission's real state, which Harnu sends to the session, not from the prompt text. A tick that finds nothing new is one dim line, "no change since #14"; one that finds something shows what changed ("stp-3 verified · PR #269 merged"). What you type is never touched, and Ctrl+O shows every row as written. Turn it off with **Draw agent messages compactly** in Settings → General → Harnu mod; sessions already running keep their setting until they restart.
+- **Status and report-back replies are drawn as a card.** When a session's reply contains a `status` glance card or a `report-back` final report, the Harnu mod draws it in the terminal as a card: a bordered box with the title, a progress bar and the ledger, a separate yellow box for what needs you, the checklist with aligned labels and coloured `✓ ! ✗ -` marks, and PR numbers and URLs as links. The card border and its progress bar are green when the front is finished (a full bar, "Step 5 of 5 ✓" or 100%, or every step succeeded and no bar is unfinished), red when one step failed, otherwise the accent colour. On a narrow terminal only a checklist row is cut short; what is owed to you and every link wrap. Anything that is not a complete report (a half-streamed block, a `tree` listing, a bare link) is shown exactly as before, and the message itself never changes: Ctrl+O shows it as written. It works in any language, because it reads the report's shape, not its labels. Turn it off with **Draw reports as cards** in Settings → General → Harnu mod; sessions already running keep their setting until they restart.
+
+### Changed
+
+- **Loop tick prompts name their mission on a fixed first line.** The `mission` and `orchestrate-delivery` skills now tell an orchestrator to start every `/loop` or wakeup prompt it arms with `/harnu:mission tick · <missionId>`, so Harnu can recognise which mission a tick belongs to.
+- **Orchestration reports use the same format as every other final report.** When an orchestrated delivery finishes, its wrap-up is now the `report-back` rail (`✓` / `-` / `!` / `✗` rows with topology, heartbeat, one row per unit with its PR and `ACs n/m met`, review findings and the delivery report) under the status card, with what you owe in the `you` line and links at the bottom. The emoji checklist (`✅` / `⚠️`) it used to print is gone.
+
+## 2026-10-27
+
+### Added
+
+- **Harnu asks before quitting while agents are mid-turn.** Closing the window (the X button) or quitting with Ctrl+Q or the app menu now shows a native prompt — "2 agents are still working" — listing the sessions by name (up to five, then "and N more") when any session is actively working. **Cancel** keeps the app, the window and every terminal alive; **Quit anyway** quits exactly as before. Idle, parked, finished and errored sessions never trigger it, and it never gets in the way of an update restart or a system shutdown. Tick **Don't ask again** to stop it, and turn it back on from Settings → General → Quitting.
+- **Choose which editor "Open in…" launches.** Settings → General → **Editor** now offers VS Code (the default), Cursor, Zed, Sublime Text, JetBrains (IntelliJ IDEA or WebStorm), Neovim and Helix, plus **Custom…** for any other command. The Topbar button (and the one on a folder's page) shows that editor's own mark and reads "Open in Cursor", "Open in Neovim" and so on; nothing changes until you pick something else.
+- **Terminal editors open in a Harnu terminal pane.** Neovim, Helix, or a custom command with **Runs in a terminal** switched on start inside a shell pane in the folder's split (or as a folder terminal when no session is selected), in that folder, instead of as a detached process.
+- **Custom editor commands.** Write the command with a `{path}` placeholder, for example `nvim {path}` or `code --reuse-window {path}`. It is split into arguments without a shell, and the folder is always passed as one argument, so spaces and odd characters in a path are safe; without `{path}`, the folder is added at the end.
+
+### Changed
+
+- **A missing editor now tells you what to do.** If the editor's command isn't found, the toast names the command and points at Settings → General → Editor; VS Code keeps its "Install 'code' command in PATH" hint.
+- The `folder.openInVSCode` shortcut is now `folder.openInEditor`. A chord you already saved in `keybindings.json` under the old name keeps working.
+- The Topbar's **Pull requests on GitHub** button now shows the GitHub logo instead of a pull-request arrow, so it no longer looks like the PR Stack Canvas button next to it and makes clear it opens GitHub in your browser.
+
+## 2026-10-26
+
+### Added
+
+- **Colour and dash the arrows on a canvas.** Select an arrow (or arrows together with shapes) and the Properties panel offers **Color** (default, green, amber, red, muted) and **Stroke** (solid, dashed, dotted). The arrowhead follows the line colour, one pick is one undo step, and colours follow the theme. Arrows have no Accent choice because accent is already how an arrow looks by default. Heads up: Harnu 0.3.46 and earlier drops all of an arrow's extra data (its colour and line style, and anything else stored on the arrow) whenever it writes the board, both when you press Save and when a session running in that version draws on it. Shapes, shape styles, text, labels, routes and ids survive; the first release with this feature keeps arrow styles.
+- **Sessions can style the arrows they draw.** `draw_canvas` accepts a `style` field (a colour and a line pattern) when adding or updating an arrow, merged into what is there: a session that changes an arrow's label or colour keeps the line pattern you set from the panel, and the other way round.
+
+### Changed
+
+- **Rename folder and Rename repo use the shared dialog shell.** Their corners are 1px rounder, and the card can grow to 84% of the window height (it was 80%) before its body scrolls; Esc, clicking outside and Tab behave as before.
+
+## 2026-10-20
+
+### Added
+
+- The mission popover now shows movement **inside** the current step — for example **21 commits · active 2m ago** — so a long step no longer looks like a stuck one. It counts the commits on the step's linked worktree beyond the branch it was cut from (its pull request's base, or your default branch) and the time of the newest sign of life (a commit, the helper session, or its subagents). After 15 minutes without any, the line turns amber: **no activity for 45m**. "Step N of M" is unchanged; the pill's tooltip repeats the line.
+- A step that links a pull request now lists it with its CI state in the popover: **PR #7 · open · CI running**.
+
+### Changed
+
+- A helper session that is idle only because its own subagents are still working now reads **working · helpers** instead of idle, and counts as working for the step and the stalled-mission check. A commit landing on a linked worktree also counts as activity for the stalled-mission check.
+- `mission_get` reports the new signals: `derived.steps[].pulse`, `commits` on worktree links, and `helperActivityAt` / `waitingOnHelpers` on children.
+
+### Fixed
+
+- **The daily budget is no longer wrong the day after a weekly reset.** When your weekly window reset during the previous day, "Today" in the Plan usage panel measured spending against the old week's peak, so it showed too small an allowance and 0% spent (for example 0% of 8% instead of 4% of 15%). It now starts from where the new week stood after the reset. A reset that happens while Harnu is open also refreshes the budget straight away instead of waiting until midnight.
+
+## 2026-10-23
+
+### Changed
+
+- **The footer keeps its live figures when the statusLine goes quiet.** Model, context %, cost and the plan-usage
+  windows now come from Harnu's companion mod in every session it is loaded in, with the statusLine as the fallback
+  (CLI older than 2.1.287, sessions started outside Harnu, the mod switched off, or a session the mod could not
+  join). Previously the companion only recorded these figures, so a session went silent as soon as Harnu's
+  statusLine entry was lost from `~/.claude/settings.json`.
+- **"Not reporting — restart session" appears only when neither source is reporting.** A session the companion keeps
+  updating no longer shows the hint just because the statusLine is missing.
+
+### Fixed
+
+- **The footer's model chip follows `/model` without a restart.** After switching the model the chip used to keep the
+  old name until the next turn finished (or forever, with the statusLine gone); it now updates within about ten
+  seconds.
+
+## 2026-10-22
+
+### Added
+
+- **Browser panes are paused when nobody looks at them, and come back after a restart.** A pane hidden for ten
+  minutes lets go of its page (a few hundred megabytes) and shows "Paused to save memory" with a **Click to reload**
+  button; a session that needs the page reloads it first and is told so. It is never paused while a session is
+  working in it, recording its network, or while a download or your own click is in progress. When you quit and
+  reopen Harnu the panes return in their folders, not loaded yet, at the same address, with their zoom, device, network
+  switch, scroll position and unsent comment drafts, and load as soon as you look at them. A session's permission to
+  drive a pane, a network recording and the "opened by agent" badge do not survive a restart.
+- **A session's fifth browser pane is refused up front.** The limit of four panes per folder a session may open is now
+  decided before any permission prompt, and the answer lists the panes to reuse; the panes you open yourself never
+  count. `browser_list` shows a paused pane as `discarded`, and `browser_snapshot` can now return a live panel's saved
+  data.
+- **Sessions can drive a browser page — with your permission where it matters.** Five new session verbs act on a
+  page: `browser_eval` (run a script and get the result back), `browser_click`, `browser_type`, `browser_fill`
+  (up to 20 fields at once) and `browser_press` (Enter, Tab, arrows, `Ctrl+A`…). They aim at elements by the
+  names a snapshot gives, wait up to five seconds for the element to be visible and not covered, and say what they
+  hit. On a dev server on your own machine a session drives freely. On any other site, and on any pane **you**
+  opened, the first attempt asks you: the prompt names the pane, who opened it, the site and the first thing it
+  would do. **Allow does nothing by itself** — it only lets the session drive that pane for the next ten idle
+  minutes, and the session is told to look at the page and try again. **Deny** blocks that pane for five minutes
+  without asking again. Closing the pane, **Disconnect**, blocking the folder or switching agent browser control
+  off ends it at once, and so does the pane moving to another site: an Allow given for `localhost:3000` never covers a bank or mail page it later opens. What a session types or runs there acts as you on that page, and the prompt says so.
+  Writes to one pane run one at a time (more than 60 a minute is refused), and every call is audited with the
+  script or text scrubbed and cut to 200 characters. A pane does not pass clicks or key presses to the first page
+  it loads, to a page it reached from a blank page or another site, or after a page redirects itself, so those are refused up front (`PANE_INPUT_NOT_READY`, "reload the pane once") instead of reporting a
+  success that did nothing; filling, plain typing and scripts are unaffected.
+- **Folder menu: let sessions read the browser panes you open, and name your dev hosts.** Right-click a folder and
+  choose **Let agents read browser panes I open** (off by default, this folder only — never its worktrees) so a
+  session can look at a page you opened; acting on it still asks you, once per pane. **Trusted dev hosts…** lists
+  the names that count as your own dev servers (`app.test`, `*.test`, a docker service name) so a session can
+  drive them without asking; only exact names and short wildcards like `*.test` are accepted, and only you can edit
+  the list. A pane you opened now shows "An agent can read here" or "An agent can drive here" in its header once a
+  session may do so.
+- **Zoom in the browser pane.** `−`, the percentage and `+` sit at the right of the address bar; click the percentage to go back to 100%. Cmd/Ctrl `+`, `−` and `0` work while the pane has focus. The zoom is remembered per site, so it is still there next time you open that site, and a session's `browser_emulate({ zoom })` sets the same remembered value.
+- **Device mode in the browser pane.** The new phone icon next to the zoom opens seven device classes (`phone-s`, `phone-m`, `phone-l`, `tablet`, `tablet-landscape`, `laptop`, `desktop`) and a custom size. The page really thinks it is on that device — its size, pixel ratio, touch events and, for phones and tablets, a mobile browser identity — and is drawn inside a device frame, scaled down to fit without the page ever seeing the scaling. A second row has Rotate, light/dark, reduced motion and Reset device. Zoom is off while a device is on.
+- **`browser_emulate`, `browser_upload` and `browser_download` for sessions.** A session can zoom a pane, show it as a device (the pane's picker shows the same setting), attach files from the folder to a page's file field (inside the folder only, never secrets, up to 10 files of 50 MB) and download a file into `.harnu/out/downloads/`. Free on a pane the session opened; a lease on one you opened, and for uploads on any site that is not your own machine. `browser_open` also takes a `device`.
+- **A prompt for downloads you click.** Clicking a download in a browser pane now asks "Save _name_ to `.harnu/out/downloads/`?" instead of silently cancelling. Nothing a download produces is ever opened or run, and downloads a page starts by itself are still cancelled.
+
+### Changed
+
+- **One check decides whether a session's input made a page event or a comment pick.** The page-event gate, the comment
+  pick and the registry check had three copies; they now share one. It follows the moment of your own click: a session's
+  click that overlapped it, or was still running, makes the event or pick ignored, and the pane now says so ("Ignored — a
+  session just acted on this page"). Your own click a moment after a session's goes through.
+- **`browser_patch` on a pane you opened needs the same permission as reading it.** It can run script and tells a session
+  what matched, so it now asks for **Let agents read browser panes I open** like every other verb; `browser_set_data`
+  stays free.
+- **Only folders Harnu knows and you have not blocked get their browser panes back after a restart**, an agent's pane
+  always keeps the agent's own cookie jar, and a pane's saved address no longer includes its query string.
+- **Point-and-comment, tightened.** A browser pane you paused still takes comments (pausing stops the session
+  driving the page, not you writing to it); one you disconnected the session from does not, and the comment
+  button and composer now say so up front instead of failing after you typed. A comment stays a draft until its
+  message has really gone into the terminal, so a session that closed while Harnu waited for you to stop typing
+  loses nothing, and moving the mouse over a terminal no longer counts as typing. Text a page hides in
+  invisible characters (the Unicode "tag" block, word joiners, soft hyphens) or fakes with look-alike dashes and
+  backticks is cleaned out of what the session reads. Pins sit at the top-right corner of their element, the
+  hint reads "Click an element to comment · Esc to exit", one Esc closes an empty composer and ends picking,
+  the bar shows just "N sent" when nothing waits, the Activity row names the session, and the button's tooltip
+  shows your current shortcut. The overlay can no longer be hidden or moved by the page's own CSS, ignores touch
+  input while picking, and no longer marks the page's element while it looks up its source file.
+- **Recording the network of another site now asks, instead of being refused.** `browser_network` on a page that isn't
+  on your own machine used to be unavailable; it now uses the same ask-once permission as driving a page, and
+  ending the recording is always allowed. A pane you opened is now refused until you let agents read browser panes
+  in its folder, instead of being unavailable to sessions altogether.
+- A hidden browser pane in device mode now screenshots the right element: the crop accounts for the device's own size instead of the pane's.
+- Browser panes that were never put in a device mode no longer lose their client hints (`Sec-CH-UA`): Harnu used to restore the browser's user agent on every page load, which dropped them. Resetting a device now puts the real hints back, and a pane opened in a device sends its first request as that device.
+- A session's `browser_download` by clicking an element now needs the same permission as clicking, on a site that is not your own machine: it was a way to click without asking.
+- Uploads refuse more secrets: anything in `.harnu`, `.env*`, `.git-credentials`, `.npmrc`, `.netrc` and `.pypirc` as well as keys, and a path that leaves the folder is refused before you are ever asked.
+- A download in a browser pane that a session gives up on (timeout, closed pane) is stopped and leaves nothing in your folder; denying a download you started shows "Download cancelled" instead of a failure; names are cut by bytes and cleaned of direction-changing characters; leftovers of an interrupted save are swept at the next start.
+- A session's clicks on a page that emulates touch are now taps, like a finger's: a mouse press never completes while touch is emulated, so the click used to hang.
+
+### Fixed
+
+- **No more "write EPIPE" error dialog when checking for updates.** If Harnu was started from a terminal or
+  launcher that has since closed, a routine log line from the update check could pop up an "unexpected error" box.
+  Those broken-pipe log writes are now ignored.
+- **New sessions start again on Linux.** Every new or resumed Claude session failed at once with
+  "execvp(3) failed.: Argument list too long" once Harnu's built-in guide for sessions grew past what Linux
+  allows in a single launch argument. Harnu now hands a large system prompt to Claude through a temporary file,
+  removed when the session ends, and the guide itself is shorter.
+- **Disconnecting a session from a browser pane now lasts across a restart.** It used to come back connected. Panes a
+  session has been disconnected from no longer count toward its four-panes-per-folder limit, so they cannot lock it
+  out of opening new ones.
+- **Restoring browser panes at launch no longer delays the window.** Nothing is read when no browser pane is saved, and
+  with some only the pinned projects and each pane's own folder are checked.
+- **A browser pane's saved state could stop being written.** Adding a second pane to a folder left the first one's
+  saved details in a form the file write refused, so the file silently stopped updating; it now writes plain data.
+
+## 2026-10-21
+
+### Added
+
+- **Point-and-comment on a page.** In a browser pane, click the new comment button in the header (or press
+  `Ctrl/Cmd+Shift+C` while the pane has focus), hover any element to see its outline and size, and click it. A
+  numbered pin appears on the element and a composer docks under the page: the page gets shorter to make room, and
+  nothing is ever drawn over it. Type what should change and press **Enter** to send it to your session now, or
+  **Shift+Enter** to keep it as a draft and carry on; **Send N comments** in the bar below sends every draft as
+  one message. Pick the session in the **Send to** menu (a session's own pane sends to that session, any other
+  pane to the one you are looking at); with no session at all the comment is copied to your clipboard. The
+  session gets your words plus a cropped picture of the element, its HTML, a short list of its styles and its
+  source file when the page says (Vue, React, Svelte). Whatever the page itself wrote is fenced and marked
+  untrusted, so a page cannot pose as you. The composer lives in Harnu, outside the page, so the page cannot
+  see what you type, and a page cannot fake a click on a pin. Pins stay on the page, find their element again
+  after a reload, sit dashed where they were when it is gone, and go solid and faded once sent. A comment waits
+  while you are typing in that session's terminal, and a parked session is woken in the background first.
+
+- **Live panels in the browser pane.** A session can now open one of your project's `.html` files — or write a
+  small panel for you from inline HTML — in a browser pane (`browser_open` with `path`, or `html` and `name`),
+  and keep it fresh with `browser_set_data` (the panel's state, saved next to your project and re-read on every
+  reload) and `browser_patch` (change one number or row right now). Edit the file yourself and the pane reloads
+  where you were scrolling; delete it and the pane says "File removed" until it comes back. Buttons in the panel
+  can send an event to the session (`harnu.emit`), but only when you really click or press a key: a session that
+  clicks its own panel cannot approve itself. Panels are **offline by default**: a panel can't load anything from
+  the network, and its own script, links and popups can't take it to another address (only its own folder's files);
+  a per-pane **Offline / Network on** switch in the address bar, yours alone, lets a panel that needs a CDN script,
+  a web font or an outside link through, and your own address bar can always leave. Only your own files are
+  ever served, never anything under `.git` or `.harnu/memory`, and only to the panel itself: a web page in another
+  pane, or a background worker it starts, can't read them (a worker started inside a panel can't either).
+
+- **Browser pane — open a real browser beside your session.** The Split button in the Topbar now has a small
+  arrow beside it: choose **Browser** and a Chromium page opens in the split stack, with back, forward and
+  reload, an address bar (type a URL and press Enter, or `Cmd/Ctrl+L` to jump to it), a title, and the same
+  maximize and close buttons as every other pane. Sessions can open one too — `browser_open` for your dev server
+  on localhost or any site, then `browser_navigate`, `browser_list` and `browser_close`. A site a session opens
+  shows an amber "opened by agent" badge, a local dev server gets a green `local` badge, and the pane menu
+  (the ⋯ button) has **Pause agent for 10 min** and **Open DevTools**. Panes a session opened show who is
+  connected and can be cut off for good with the unplug button, or paused for ten minutes with a countdown and
+  a Resume button. **Allow agents to drive browser panes** in Settings → Control server turns every agent
+  write (open, navigate) off at once. When a menu, dialog, toast or palette opens over a page, the page freezes
+  to a still image so nothing is ever drawn underneath it, and it comes back when the layer closes. Pages run
+  in their own cookie jar, away from Harnu itself: only `http`, `https` and `about:blank` open, popups open as
+  a new pane only after you click, downloads and permission prompts are refused, and a page can't reach Harnu's
+  own windows or files. Panes you opened can't be driven by an agent yet, and the pane does not reopen after a
+  restart — both arrive in later releases, along with opening local `.html` files, reading and acting on the
+  page, and point-and-comment.
+- **Sessions can read a browser pane.** Five new session verbs let a session see a page it opened:
+  `browser_snapshot` (the page as its accessibility tree, with stable names for each element), `browser_screenshot`
+  (the whole viewport, the whole page or one element, optionally saved under `.harnu/out/browser/shots/`),
+  `browser_console` (everything the page logged since the pane opened), `browser_wait_for` (wait for an element or
+  text to appear or go away, the address to change, or the network to go quiet), and `browser_network`. Network
+  capture is **off until a session asks for it**: while it runs a red **Network 4:12** counter shows in the pane
+  header counting down to when it stops by itself (10 minutes by default, 30 at most), and it also stops when the
+  pane closes, when you disconnect the session, or when you switch agent browser control off. It records addresses
+  with every query value hidden, never records cookies or sign-in headers, and records response text only if the
+  session asked for it. While a session is paused it can still read and stop a recording but not start one. Reading keeps working while a session is paused or agent control is off, never works on a
+  pane you opened yourself yet, and stops for good when you disconnect the session. Scheduler `observe` workers can
+  read panes too (not capture traffic).
+- **The review companion now sees what you have selected, without you doing anything.** While a companion is open, every change of the selection in the Review diff — a click, a range, a drag, a whole file — is shared with it half a second after you stop, as a hidden note. It is never a message and never a turn: nothing is typed into the conversation and the companion says nothing until you start the conversation yourself. While it is answering a question, updates wait and only the latest is sent when the answer is done. There is no send button; the bar keeps **Copy as text** and **Clear selection**.
+- **A one-line chip says whether the companion sees the selection on screen** — _Updating…_ or _Companion sees this_ — and never whether it was asked or answered: that describes the conversation, not your selection, and a "reviewed"-style badge would claim more than Harnu knows. When something does not work it says so in one plain sentence with what to do next: **Try again**, **Open Mods settings**, or — when the companion was started before the Harnu mod was on and so can never receive a selection — close it and open a fresh one. Open Mods settings is offered only when the mod is actually off.
+- **Copy as text** copies exactly the text the companion would have been sent, so you can paste it into any session. It works with no companion and no mod, and is unavailable only after the head or base moved.
+- **A range that spans both sides of a change is sent as the diff rows between its two ends,** exactly as the pane shows them, and the bar no longer carries a note about lines not being included.
+- With no companion open nothing is sent, and the bar says so quietly: _Open "Ask a fresh session" first_.
+
+### Fixed
+
+- **Saving a canvas twice in quick succession no longer redraws it and drops your selection.** The second Save made the first Save's delayed file-change echo look like an outside edit, so the pane reloaded the whole board and cleared what you had just selected. The echo of the Save before one that is still landing is now recognised as your own, and a second pane on the same file is told which pane's Save it was. A real outside change, including one that restores the earlier Save's exact content, still reaches the pane.
+- **A session's change to a canvas that is just opening is no longer lost.** If a session drew on a board in the instant its pane was opening, the pane could end up showing the old drawing as if nothing had changed, and your next Save wrote that old drawing over the session's change. The pane now waits until Harnu is watching the file before it reads it, so a change in that moment is either in what it shows or arrives as an update. If the watch takes longer than about 3 seconds to start, the pane opens anyway and checks the file again once the watch is ready; [Canvas](docs/user/canvas.md) lists the cases this fallback does not cover.
+- **Saving a canvas that is open in two panes no longer gets silently undone.** When the same board was open twice (for example in two worktree panes), the pane you saved from was told to ignore the change, but so was the other pane, which kept showing the old drawing, and its next Save wrote that old state over yours. The other pane now redraws to your Save when it has no unsaved edits, with its view where it was, and shows the "This canvas changed on disk" strip when it does. This holds even if you close the pane right after saving. The pane you saved from still doesn't reload or flag its own Save. Two exceptions remain, both last-writer-wins: saving the other pane over its warning strip writes its version over yours, and two Saves in different panes within roughly 100–250 ms of each other keep only the later one.
+- **Clearing the selection now tells the review companion.** Clear selection, Esc, collapsing the file or a refresh that moves the head used to leave the last selection in the companion's context, so it kept answering about lines you were no longer looking at. It is now told that nothing is selected in the review right now, through the same hidden note, after the same half-second pause. Nothing is sent if the companion never had a selection to replace.
+- **The line above the companion's prompt no longer disappears after the first answer.** It said which selection the companion has, then vanished once the companion answered while the note was still in its context. It now stays for as long as the selection is the companion's current one, and goes away only when you clear it, run `/clear` in the companion, or close it.
+- **A selection made after `/clear` in the companion now reaches it.** Running `/clear` gave the conversation a new id, and Harnu kept addressing the old one, so every later selection failed with _Not connected to the Harnu mod_ and the only way out was a fresh companion. Harnu now follows the companion through `/clear` and a resume.
+- **The line above the companion's prompt now actually appears.** After Harnu or the mod restarted, the mod kept counting from the old session and silently ignored every new line, and it never asked the screen to redraw when a line was set or cleared. It now starts over on a new session, tells the truth when it refuses a line, and redraws at once — and a line you replace by selecting something else no longer goes blank while the new one is on its way. In a pane under 40 columns it shrinks to the range alone (`⧉ L21–24`) instead of vanishing.
+- **Updates now wait for every answer, not only the first.** A second question about the same selection, followed by a change of selection, used to send the update straight into the answer being written. It now waits until that answer is done, like the first one.
+
+## 2026-10-20
+
+### Added
+
+- **Settings → Keyboard Shortcuts is searchable, grouped and filterable.** Type words to find an action by name, chord or id, or type a key combo (`Ctrl+K`, `F6`, `⌘K`) to see exactly what is on it; a single key name like `delete` matches both ways. Rows are grouped under Sessions, Sidebar, Folders, Views, Panes, Takeovers and App, and the Unbound, Conflicts and Customized chips (each with its total count) narrow the list further.
+- **Keyboard access to sessions and the sidebar.** `Cmd/Ctrl+Shift+F` opens the sidebar's jump palette (and closes it again), even from a focused terminal and with the sidebar collapsed. `Cmd/Ctrl+Enter` opens the session under the sidebar's keyboard cursor in a split beside the current one. `Shift+F10` opens the right-click menu for that row, anchored to it.
+- Every item of the session right-click menu, closing a folder terminal, starting a new session in the active folder and the sidebar header's buttons can now be given a shortcut in Settings → Keyboard Shortcuts. They ship without one.
+- **`F2` renames a folder.** With the sidebar's keyboard cursor on a folder row, `F2` opens Rename folder for it; with no cursor row, it renames the active folder. On a session or repo-group row it does nothing. On most Mac keyboards press `Fn+F2`.
+- Every item of the folder right-click menu (except block agents, letting agents read terminals, Modes and the parent-folder pick), the folder row's show older / show archived toggles, and the repo-group menu (rename, reset name, clean up) can now be given a shortcut in Settings → Keyboard Shortcuts. They ship without one and act on the active folder, or for a group on the cursor's group row, else the active folder's group.
+- The Fleet rail's header buttons (open approvals, flip the order, filter states, show all) and the popovers in the Topbar and footer (Activity, mission progress, pasted images, Claude service status, plan usage) can now be given a shortcut in Settings → Keyboard Shortcuts. They ship without one; a popover's shortcut works while its button is on screen, and pressing it again or `Esc` closes the popover.
+- **`Esc` closes the open view** — the Roadmap board, PR Stack, Review, Cleanup, the Scheduler, the System Monitor, Containers or the usage overview — exactly like its close button, one layer at a time: a dialog, menu or popover on top closes first, then the view's own selection or filter (Cleanup's checked blocks and side panel, a PR Stack filter, the Roadmap's dispatch confirm, a line selection in Review, a canvas beside the view backing out of a shape in progress, a drawing tool or its selection), and only the next `Esc` closes the view. `Esc` in a text field or a terminal still goes there. It can be rebound in Settings → Keyboard Shortcuts.
+- **`Cmd/Ctrl+Alt+S` opens Settings on the Keyboard Shortcuts tab**, also as **View → Keyboard Shortcuts…** (on macOS, right after Settings… in the Harnu menu). Every other Settings tab, and the Cleanup, Scheduler, System Monitor and Containers views, can now be given a shortcut too; they ship without one.
+- The shortcut recorder now refuses a combo that could never fire for that action — Shift plus punctuation, or Option plus a letter on macOS, on actions with no menu item — keeps the old one and says why under the row.
+- **Back and Forward can be rebound.** They are listed in Settings → Keyboard Shortcuts (`nav.back` / `nav.forward` in `keybindings.json`) with their per-platform defaults, `Alt+←` / `Alt+→` on Linux and Windows and `⌘[` / `⌘]` on macOS. A new chord updates the Session menu and still works while a terminal has focus, without opening the menu bar on the Alt release.
+- Settings → Keyboard Shortcuts now says when a terminal and a shortcut compete for a key: "Taken from the terminal" under an action whose chord never reaches the program running there, and "The terminal keeps …" under an action bound to a combo the terminal uses itself (copy, paste, `Shift+Enter`, font size…), which won't fire while a terminal has focus.
+- **`F6` / `Shift+F6` move focus between panes** — the main terminal, then each split pane top to bottom, wrapping around — even while a terminal has focus (the program there no longer gets `F6`). A collapsed split and the panes behind a maximized one are skipped. On most Mac keyboards press `Fn+F6`. A focused Markdown, Memory, file-browser or canvas pane now shows a thin accent outline.
+- **`Cmd/Ctrl+Shift+M` maximizes or restores the focused split pane**; with no split pane focused it restores the maximized one. **Close the focused pane** can be given a shortcut too; a pane with unsaved changes still asks first.
+- **A terminal toggle you can bind** (`terminal.toggle`, no shortcut out of the box): it opens a shell pane if the folder has none, otherwise shows and focuses the existing one, and collapses the split when that shell already has focus. It reuses your shell instead of adding a new one each time, and never takes over a terminal an agent opened. Bind it to ``Ctrl+` ``, not `Ctrl+J`: the toggle's chord never reaches a terminal, and `Ctrl+J` is the newline / Enter key there.
+- **The command palette lists every action.** `Cmd/Ctrl+K` now finds any action from Settings → Keyboard Shortcuts by name — including the ones with no shortcut, like Rename the folder…, Fork the session or Close the open view — whenever it can run right now, and shows each action's shortcut, updated when you rebind it. Empty, it still shows only a short list of everyday actions.
+- **Tooltips show the shortcut.** Hovering a Topbar, sidebar, footer, Fleet rail, view close or split-pane button now reads like "Hide sidebar (Ctrl+B)" (`⌘B` on macOS), following your rebinds; a button whose action has no shortcut keeps its plain tooltip. The session and folder right-click menus show each item's shortcut too, once it has one (Rename folder shows `F2`).
+- **Select lines in the Review diff.** Click a line number to select that row, shift-click or drag across the line numbers to select a range, or use the new select-file button in a file's header to select the whole file — including binary and deleted files. A selection stays inside one hunk (past its edge it stops there and says so), shows an accent bar and tint over the diff's own add/remove colours, and works from the keyboard too: arrow keys move, Shift+arrow extends, Enter or Space selects, Esc clears. A bar at the bottom of the review names what is selected and clears it. The selection clears when its file is collapsed, and when a refresh moves the head or the base (the bar says `The head moved (a1b2c3d → e4f5a6b)`). Sending a selection to the review companion is not part of this release.
+- **Layer controls in the canvas Properties panel.** Select one or more shapes and use **Send to back**, **Send backward**, **Bring forward** and **Bring to front** at the bottom of the panel. Forward and backward step past the next shape that overlaps the selection, arrows always stay under shapes, and each move is one undo step. Stacking values are written to the file only after you restack, or when you add a shape to a board that already has them; a board without any that you only move, resize, rename or restyle is saved with no new keys.
+- **Sessions can set stacking on the canvas.** `draw_canvas` accepts a `zIndex` (a whole number from 1) when adding or updating a node, so an agent can put one shape in front of another.
+
+### Changed
+
+- The menu item and shortcut that open the raw shortcuts file now read **Open keybindings.json** (they used to say "Keyboard Shortcuts…", a name that now opens the Settings tab).
+- **The canvas panel is now called Properties, and it shows for every shape.** A card on its own, **Ctrl/⌘ + A**, or a box together with a card now show the Layers buttons instead of no panel at all.
+
+### Fixed
+
+- **Settings → Keyboard Shortcuts shows action names again** instead of raw keys like `keybindings.actions.session.new`, in English and Portuguese, including the conflict badges and the screen-reader labels.
+- Pressing `Esc` while recording a shortcut now cancels just the recording; it no longer closes Settings.
+- A shortcut now fires only when exactly its modifiers are held: a shortcut on `F7` no longer also fires on `Shift+F7`, nor one on `Ctrl+K` on `Ctrl+Shift+K`.
+- The command palette's **Resume last session** no longer picks a folder terminal; it resumes your most recent Claude session, like `Cmd/Ctrl+Shift+R`.
+- **A session's drawing on an open canvas no longer disappears the next time you Save.** When a session changed a board that was already open in a pane, the pane never heard about it: it kept showing the old drawing, and your next Save wrote that old state back over the session's change (an arrow it added, a label it renamed) without any warning. The pane now redraws to the session's version straight away when you have no unsaved edits, with your view where you left it, and shows the "This canvas changed on disk" strip when you do. Your own Save still doesn't refresh the pane that made it, and a session's write that lands in the same fraction of a second as your Save is now noticed too. One narrow case remains: if you press Save in the fraction of a second (roughly 100–250 ms) before the pane has heard about a session's write, your Save wins, as it does when you Save over the strip.
+- An arrow you delete, save and then bring back with undo is now saved with its label, routing and extra data, instead of losing them.
+- An arrow you draw in the canvas pane now stays under the shapes it connects, instead of painting over them until the board was reopened.
+
+## 2026-10-19
+
+### Added
+
+- **Style canvas shapes from a new Style panel.** Select one or more shapes in Select and a panel appears at the left edge of the board with six kinds of control: **Color** (default, accent, green, amber, red, muted), **Stroke** style and **width**, **Corners** (boxes only), **Text size** and **Align**, and **Opacity**. The panel only offers what every selected shape accepts, each pick is a single undo step, colours follow the theme, and in a narrow pane the panel folds into a **palette** button.
+- **Sessions can style the shapes they draw.** `draw_canvas` accepts a `style` field on a node (a tone, a dashed or dotted outline, a stroke weight, a font size, an alignment, an opacity). A value Harnu does not know is refused, and styles you set from the panel survive when a session later edits the same shape.
+- **Diamond and Ellipse tools on the canvas toolbar.** Two new buttons sit between Rectangle and Arrow. **Diamond** (**D** or **3**) and **Ellipse** (**O** or **4**) work like Rectangle: click to place a standard-size shape, or drag to draw one to the size you want, then type its name. They are handy for decisions and start/end points in a flow. Arrows connect to them like any other shape.
+- **Sessions can draw ellipses and diamonds on a canvas.** When an agent draws a diagram with `draw_canvas`, it can now use ellipse and diamond shapes alongside boxes, text, cards and images, and you can move, resize and rename them like anything you drew yourself.
+- **Saving a canvas keeps the extra data stored inside an arrow's `props`.** If a board's arrows carry such details (styling, for example), opening the board, editing and saving now writes them back untouched instead of dropping them. Extra data kept anywhere else on an arrow is still not preserved.
+- **The canvas has a toolbar.** A small bar floats at the top of the board: **Hand** (drag to move the board), **Select**, **Rectangle** (click to place a box, or drag to size one), **Arrow** (drag from one shape to another), **Text** (click anywhere and type) and **Eraser** (drag across boxes and arrows to delete them all in a single undo step; **Esc** cancels the stroke). Each has a letter shortcut (**H V R A T E**), and most also have a number shortcut; both are shown on the button and in its tooltip, and a short hint underneath explains the active tool until you have used it once. After you create something the canvas goes back to Select.
+- **Lock keeps a tool active.** The padlock at the left of the toolbar (or **Q**) stops the canvas returning to Select after each shape, so you can place several boxes or labels in a row.
+- **Hold Space to pan from any tool,** and let go to carry on with the tool you had. Right-drag still pans in every tool, and **Ctrl/⌘ + scroll** still zooms.
+- **Double-click empty board in Select to place a text label** and start typing.
+- **The toolbar wraps in narrow panes.** In a pane too narrow for one row, the buttons wrap onto extra rows instead of running off the edge or covering the zoom controls.
+
+### Changed
+
+- **A click or drag on an empty canvas no longer draws a box.** Select is now the default tool, so a drag on empty board draws a selection rectangle; pick Rectangle (or press **R**) to draw a box.
+- **Selecting several things no longer needs Shift.** Dragging on empty board in Select selects everything inside the rectangle; hold **Shift** to add to the current selection.
+- **Shift-click or Ctrl/⌘-click toggles a box** in or out of the selection.
+- **Renaming moved to the non-drawing tools.** Double-click a box in Select, Hand or Arrow to rename it. In Rectangle and Text the first click already places a shape, so a double-click there places and edits a new shape instead.
+
+### Fixed
+
+- Hovering a canvas shape no longer adds undo steps or empties the redo stack.
+- Switching theme with a canvas open now keeps your selection and its resize handles, instead of clearing them.
+- The footer no longer goes silently blank when a session has no live statusLine telemetry. It now shows the session's last known model, context and cost, dimmed, with how long ago they were seen on hover and a short reason beside them ("telemetry expired" or "no live telemetry"). Sessions Harnu has never heard from still show their model and context, read from the transcript. Stale values are never presented as live.
+- A session that keeps answering but stops sending statusLine telemetry is now flagged in the footer with "Not reporting — restart session"; clicking it restarts the session (the conversation is kept) and the hint clears on the next telemetry.
+- When Harnu finds the `statusLine` setting removed from `~/.claude/settings.json` it re-installs it as before, and now also records what it found (time, the file's last-change time, the running `claude` processes) in `heal-log.ndjson` next to the telemetry cache, and posts one Activity notice naming the sessions that started before the repair and need a restart.
+- **A brand-new session is no longer swapped for "This session lives in the cloud" a couple of seconds after you open it.** Claude Code creates a session's transcript file a moment before it records your first prompt, and Harnu was reading that empty file as a cloud-only session — hiding the live terminal and leaving no way back, even after a restart. A session whose terminal is running is now never treated that way, and a transcript only counts as cloud-only when it is linked to claude.ai and has sat untouched for over a minute.
+- **The cloud panel is no longer a dead end.** It now has a **Resume anyway** button that opens the terminal for that session regardless, so you can see what Claude Code actually says instead of being stuck on a panel. If the transcript later gains a conversation, the terminal comes back on its own.
+- **The In Progress limit now counts live work only, and says so when it pauses your batch.** A card whose session died used to keep its slot forever, so a stamped batch could sit undispatched behind four dead cards with no hint why. Now only cards with a live session (running, parked, active in the last week, or still starting) count toward the limit. A card that doesn't qualify gets a **Stale** badge with one-click **Move to Review** / **Move to Backlog** buttons. When the limit does hold approved cards back, you get one Activity notice naming the limit, the used slots and the cards holding them (no repeats for the same pause), and the board's chip turns to `Paused`. The limit is also configurable now: click the chip to change it per repository (1–10, default 5).
+
 ## 2026-10-14
 
 ### Added
@@ -114,6 +1267,11 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **You can select and copy text in files opened in the side pane.** Markdown, plain-text
   files and lessons opened in a helper pane now let you highlight any part of the file and
   copy it with the usual shortcut; before, selection was blocked across the whole pane.
+- **The bulk-clean confirm no longer grows past the window.** With many worktrees selected, or a long
+  "Harnu cannot remove it yet" list, the dialog used to run off the screen and push its title and the
+  Cancel / Remove buttons out of reach. It now stops at 84% of the window height: the title and the
+  buttons stay in place and the list and the refused section scroll together in between. The
+  Containers remove confirm gets the same cap.
 
 ## 2026-10-09
 
@@ -2000,11 +3158,10 @@ retarget` to apply it as a filter; click it again to clear. A count of zero is p
 ### Fixed
 
 - **The bundled-skills catalog no longer ships a committed merge conflict.**
-  `resources/skills/CATALOG.md` had carried `<<<<<<< Updated upstream` / `=======`
-  since v0.3.29, left by a bad stash-pop resolution. Prettier rendered the closing
-  marker as a blockquote, so the formatter passed and nothing flagged it. The
-  version marker is resolved to a single line and bumped to `v6`, which is the
-  honest value: four `SKILL.md` files changed after `v5` was written without the
+  `resources/skills/CATALOG.md` had carried ` since v0.3.29, left by a bad stash-pop resolution. Prettier rendered the closing
+marker as a blockquote, so the formatter passed and nothing flagged it. The
+version marker is resolved to a single line and bumped to`v6`, which is the
+honest value: four `SKILL.md`files changed after`v5` was written without the
   catalog moving with them, so staged copies were never told to refresh.
 - **A goal file's frontmatter is now stated as mandatory, not just shown.**
   `mission` displayed the `session:` block in its template but never said it was

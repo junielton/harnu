@@ -113,5 +113,32 @@ export const paneRegistry: Record<AnyHelperPane['type'], PaneRegistryEntry> = {
     persistable: true,
     dedupKey: (p) => (p as HelperPane).filePath,
     maxInstances: MAX_CANVAS_PANES
+  },
+  // T564 U1 — the browser pane. Persistable since T574 (spec §10.3): after a restart main reopens it DISCARDED (no
+  // webContents until it is shown or driven) at the same address, with its zoom, emulation, network switch, scroll
+  // and pins, which main keeps current on the pane's `payload` (`lib/browser-persist.ts`). Leases, network capture,
+  // the "opened by agent" flag and the pause timer are not restored. URL panes never dedupe; a page pane's
+  // dedupe is by file and lives in the `browser_open` verb.
+  //
+  // No `maxInstances` on purpose: the registry's cap recycles the OLDEST pane silently, while agent panes need
+  // a REFUSAL ("reuse one", `PANE_LIMIT`) and operator panes are unlimited (decision 28), so the cap lives in
+  // the verb handler (`browser/verbs-core.ts`) and the plan layer, not here.
+  browser: {
+    persistable: true
+  },
+  // Guided walks S-3 — the walk pane. Non-PTY and reproducible from `payload.walkId` / `payload.runId`, so it
+  // persists like the memory pane and a restart restores it from the record under `.harnu/walks/`. One pane per
+  // WALK (`dedupKey`): opening a walk twice reveals the pane that has it. No `maxInstances` on purpose: the
+  // registry's cap recycles the OLDEST pane silently, and a walk the operator is in the middle of must never be.
+  walk: {
+    persistable: true,
+    dedupKey: (p) => (p as HelperPane).payload?.walkId as string | undefined
+  },
+  // Guided walks S-4 — the Walks library. Non-PTY, reads the repo's walks itself and holds nothing, so it persists
+  // like the Mission pane. ONE per worktree (a constant `dedupKey`): the header icon, the folder menu and the dots
+  // menu of a tab strip all reveal the same pane.
+  walks: {
+    persistable: true,
+    dedupKey: () => 'walks'
   }
 }

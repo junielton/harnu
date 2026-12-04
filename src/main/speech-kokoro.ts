@@ -342,7 +342,7 @@ function status(manifest: KokoroInstallManifest | null, installing: boolean): Ko
  * and module loading are allowed), fetch-capable and CORS-enabled — the page
  * itself is on `file://`, so every request into the mirror is cross-origin.
  */
-export function registerKokoroScheme(): void {
+export function registerKokoroScheme(extra: Electron.CustomScheme[] = []): void {
   const privileges = {
     standard: true,
     secure: true,
@@ -353,9 +353,12 @@ export function registerKokoroScheme(): void {
   }
   // The legacy scheme is registered too: installs made before the rename have it
   // baked into the mirrored entry file on disk.
+  // ONE call for every privileged scheme of the app: a second call to `registerSchemesAsPrivileged` makes the
+  // earlier scheme lose `secure` (measured in the T569 probe), so schemes from other modules ride in `extra`.
   protocol.registerSchemesAsPrivileged([
     { scheme: KOKORO_PROTOCOL, privileges },
-    { scheme: KOKORO_LEGACY_PROTOCOL, privileges }
+    { scheme: KOKORO_LEGACY_PROTOCOL, privileges },
+    ...extra
   ])
 }
 
@@ -371,7 +374,18 @@ export function registerKokoroProtocol(): void {
  * so the legacy alias can be dropped later. Best effort: the alias keeps the
  * install playing whether or not this runs or succeeds.
  */
-export async function migrateInstalledMirror(): Promise<void> {
+export function migrateInstalledMirror(): Promise<void> {
+  // Single-flight: the boot migration and the install path can overlap, and two rewrites share one
+  // staging file — a second `open(O_TRUNC)` after the first rename leaves the entry file empty for a moment.
+  migrationInFlight ??= rewriteInstalledMirror().finally(() => {
+    migrationInFlight = null
+  })
+  return migrationInFlight
+}
+
+let migrationInFlight: Promise<void> | null = null
+
+async function rewriteInstalledMirror(): Promise<void> {
   const file = filePathFor(KOKORO_ENTRY_PATH)
   try {
     const source = await fs.readFile(file, 'utf8')

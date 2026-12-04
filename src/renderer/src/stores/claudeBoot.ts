@@ -33,8 +33,8 @@ export const useClaudeBootStore = defineStore('claudeBoot', () => {
   const global = ref<ClaudeBootConfig>({})
   /**
    * The global custom-endpoint registry (local-provider-endpoints spec). A
-   * reactive cache for the provider picker + the Endpoints tab + the Topbar
-   * provenance badge. The values live in `claude-boot.json#endpoints`; auth
+   * reactive cache for the provider picker + the Endpoints tab + the footer's
+   * provider badge. The values live in `claude-boot.json#endpoints`; auth
    * tokens are carried so the editor can round-trip them, but they never reach
    * the spawn path through the renderer (main resolves provider → env).
    */

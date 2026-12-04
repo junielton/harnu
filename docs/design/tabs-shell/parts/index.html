@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>parts: tabs-v2</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../mockup.css">
+<style>
+  body { padding: 24px; display: grid; gap: 32px; }
+  .m-plus { top: 32px; left: 395px; width: 200px; }
+  .m-views { top: 32px; right: calc(40% + 4px); width: 200px; }
+.play { display: flex; flex: 1; min-height: 0; flex-direction: column; }
+  /* the panel never gets shorter while it is open: the height it had before the filter */
+  mk-fleet[hide] .fp { min-height: 493.9375px; }
+.ctr { position: absolute; z-index: 20; inset: 0; display: grid; place-items: center; pointer-events: none; }
+  .ctr > * { pointer-events: auto; }
+</style>
+</head>
+<body>
+<section><h2>side--default</h2><div data-dsqa="part--side--default" style="position:relative;background:var(--color-bg);font-size:12px;display:flex;height:620px"><mk-side></mk-side></div></section>
+<section><h2>strip--default</h2><div data-dsqa="part--strip--default" style="position:relative;background:var(--color-bg);font-size:12px;width:640px"><mk-strip tabs="s1* s2 zsh"></mk-strip></div></section>
+<section><h2>ft--quiet</h2><div data-dsqa="part--ft--quiet" style="position:relative;background:var(--color-bg);font-size:12px;"><mk-ft level="quiet"></mk-ft></div></section>
+<section><h2>ft--one</h2><div data-dsqa="part--ft--one" style="position:relative;background:var(--color-bg);font-size:12px;"><mk-ft level="one"></mk-ft></div></section>
+<section><h2>ft--busy</h2><div data-dsqa="part--ft--busy" style="position:relative;background:var(--color-bg);font-size:12px;"><mk-ft level="busy"></mk-ft></div></section>
+<section><h2>ft--failed</h2><div data-dsqa="part--ft--failed" style="position:relative;background:var(--color-bg);font-size:12px;"><mk-ft level="failed"></mk-ft></div></section>
+<section><h2>fleet--quiet</h2><div data-dsqa="part--fleet--quiet" style="position:relative;background:var(--color-bg);font-size:12px;width:300px"><mk-fleet level="quiet" style="position:static"></mk-fleet></div></section>
+<section><h2>fleet--one</h2><div data-dsqa="part--fleet--one" style="position:relative;background:var(--color-bg);font-size:12px;width:300px"><mk-fleet level="one" style="position:static"></mk-fleet></div></section>
+<section><h2>fleet--busy</h2><div data-dsqa="part--fleet--busy" style="position:relative;background:var(--color-bg);font-size:12px;width:300px"><mk-fleet level="busy" style="position:static"></mk-fleet></div></section>
+<section><h2>fleet--failed</h2><div data-dsqa="part--fleet--failed" style="position:relative;background:var(--color-bg);font-size:12px;width:300px"><mk-fleet level="failed" style="position:static"></mk-fleet></div></section>
+<section><h2>new--claude-code</h2><div data-dsqa="part--new--claude-code" style="position:relative;background:var(--color-bg);font-size:12px;width:540px"><mk-new client="claude-code" assets="../assets/"></mk-new></div></section>
+<section><h2>new--codex</h2><div data-dsqa="part--new--codex" style="position:relative;background:var(--color-bg);font-size:12px;width:540px"><mk-new client="codex" assets="../assets/"></mk-new></div></section>
+<script src="icons.js"></script>
+<script src="icons-more.js"></script>
+<script src="toolbar.js"></script>
+<script src="attention.js"></script>
+<script src="tree.js"></script>
+<script src="dock.js"></script>
+<script src="fleet-data.js"></script>
+<script src="shell.js"></script>
+<script src="fleet.js"></script>
+<script src="new-session.js"></script>
+</body>
+</html>

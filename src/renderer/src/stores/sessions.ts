@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { computed, nextTick, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, ref, shallowReactive, shallowRef, toRaw, watch } from 'vue'
 import type {
   DegradedCode,
   FolderEntry,
@@ -13,7 +13,8 @@ import type {
   FleetChangedEvent,
   TrackedRepoWire,
   TrackedWorktreeWire,
-  WorktreesChangedEvent
+  WorktreesChangedEvent,
+  PendingApprovalWire
 } from '../../../preload'
 import {
   classifyFolder,
@@ -22,14 +23,32 @@ import {
   isFolderGroup,
   groupKey,
   type ClassifyCtx,
-  type FolderGroup
+  type FolderGroup,
+  type ShelvedMember
 } from './folder-zones'
+import {
+  isInsidePath,
+  partitionShelved,
+  sameShelvedList,
+  shelvedDays,
+  shelvedMatchesQuery,
+  type ShelvedSource
+} from '../lib/shelved-sidebar'
+import { useGcStore } from './gc'
 import { persistedRef, persistedSet } from './persisted'
 import { useApprovalQueue } from './session-approvals'
 import { useMcpConfirmQueue } from './session-mcp-confirms'
 import { useLiveRegistry } from './session-live-registry'
 import { useSessionAutoname } from './session-autoname'
 import { useSidebarCursor } from './session-cursor'
+import {
+  buildSidebarTree,
+  flattenSidebarTree,
+  reuseTree,
+  treeCollapseLevel,
+  type CollapseLevel,
+  type TreeFolder
+} from '../lib/sidebar-tree'
 import {
   applyGitListings,
   mergeFolders,
@@ -51,17 +70,25 @@ import {
   resolveActivity,
   classifyFleetState,
   STUCK_AFTER_MS,
+  isNeedsInput,
   type FleetActivity,
   type FleetState
 } from './fleet-state'
 import { sortSessions, type SessionSortMode } from '../components/session-sort'
-import { buildBoard, type BoardBucket, type BoardSession } from '../components/fleet-board'
 import { sortFolders, type FolderSortMode } from '../components/folder-sort'
 import { isSidebarDensity, type SidebarDensity } from '../components/sidebar-density'
-import { teamHex } from '../components/teammate-grouping'
+import { buildSessionRows, teamHex } from '../components/teammate-grouping'
+import { dotFor } from '../components/session-dot'
 import { isForkSyntheticLike, sessionTitle } from '../lib/session-label'
 import { injectionLedger } from './injection-ledger'
 import { createNavHistory } from '../lib/nav-history'
+import { createKeyedComputeds } from '../lib/keyed-computeds'
+import {
+  classifyFleetListState,
+  FLEET_URGENT_STATES,
+  type FleetEntry,
+  type FleetListState
+} from '../lib/fleet-list'
 import {
   claimedAway,
   claimFor,
@@ -78,16 +105,24 @@ import {
   type WindowCtx
 } from './session-window'
 import {
+  NOTIFY_KIND_FAMILY,
   decideNotification,
   parseNotifyPrefs,
+  soundAllowed,
   type NotifyPrefs,
   type NotifyKind
 } from './session-notify'
 import { useUiStore } from './ui'
+import { useTabsStore } from './tabs'
 import { useRoadmapDrainStore } from './roadmap-drain'
 import { useLayoutStore } from './layout'
 import { dispatchNotification } from './notify-dispatch'
+import { noticeUnitFor } from '../lib/notice-unit'
+import { useMissionsStore } from './missions'
+import { useRoadmapStore } from './roadmap'
 import { speech } from '../lib/speech'
+import { hostViews, quietSessions, visibleSessions } from '../lib/visible-sessions'
+import { urgentFleetIds, type FleetUrgency } from '../lib/fleet-arrival'
 import { playNotificationSound } from '../lib/notification-sound'
 import {
   renderVoicePhrase,
@@ -134,8 +169,10 @@ export interface SessionAgent {
   parentSessionId: string
   fullPath: string
   fileMtime: number
-  /** `attributionAgent` (e.g. `general-purpose`); '' → render the generic label. */
+  /** meta.json `agentType`, else `attributionAgent` (e.g. `general-purpose`); '' → no type chip. */
   agentType: string
+  /** meta.json `description` — what the subagent did; '' → label falls back to the task. */
+  description: string
   /** `attributionSkill` origin (e.g. `superpowers:…`); '' if absent. */
   skill: string
   /** `attributionPlugin` origin; '' if absent. */
@@ -164,6 +201,15 @@ export interface SessionAgent {
  * input into the session the human is driving.
  */
 export type SpawnOrigin = 'operator' | 'agent'
+
+/** Why a session is in the Needs attention strip. */
+export type AttentionState = 'needs-input' | 'failed'
+
+/** One Needs attention row. */
+export interface AttentionEntry {
+  sessionId: string
+  state: AttentionState
+}
 
 export interface Session {
   /** UUID; also the filename of the JSONL transcript. */
@@ -259,6 +305,12 @@ export interface Session {
    * `true` (a freshly-spawned session writes a real transcript).
    */
   resumable: boolean
+  /**
+   * Renderer-only (BUG-198 G4): the operator pressed "Resume anyway" on the
+   * cloud panel, so this row mounts its terminal even though `resumable` is
+   * `false`. Never on disk; survives reconciles (`RENDERER_ONLY_SESSION_KEYS`).
+   */
+  resumeAnyway?: boolean
   /**
    * Mirrors `SessionEntry.bridged` — `true` when the session is mirrored to a
    * claude.ai cloud session. Drives the sidebar cloud affordance; orthogonal to
@@ -365,6 +417,11 @@ export interface Session {
    */
   isShellTerminal?: true
   /**
+   * T581: set on a folder terminal opened by "Open in {editor}" for a terminal editor
+   * — the program the shell runs instead of the user's shell. Never set on a Claude session.
+   */
+  shellCommand?: { cmd: string; args: string[] }
+  /**
    * `session-<8 hex>` when this session is an agent-teams TEAMMATE (T99 — this
    * is a plain on-disk JSONL fact, present on every line of a teammate
    * transcript). The hex suffix is the first 8 chars of the team lead's own
@@ -381,7 +438,7 @@ export interface Session {
  * Type guard for fork synthetics — narrows `Session` to the shape consumers
  * actually use (synthetic + non-undefined `forkSourceId`). Without this, the
  * three callsites (`TerminalPane`'s kind-detection branch, `SidebarFolder`'s
- * `labelFor`, `Topbar`'s `displayTitle`) duplicate the truthiness check
+ * `labelFor`, the old Topbar's `displayTitle`) duplicated the truthiness check
  * `s.synthetic === true && s.forkSourceId` and burn TypeScript's narrowing
  * on each property access. The guard centralizes the invariant in a function
  * name — adding a 4th synth flavor later means updating one predicate, not
@@ -524,6 +581,7 @@ const SUBAGENT_ACTIVE_WINDOW_MS = 15000
 
 /** localStorage key for the per-session agent-list expand/collapse state. */
 const AGENTS_EXPANDED_KEY = 'om2tab.agentsExpanded'
+const AGENTS_DONE_EXPANDED_KEY = 'om2tab.agentsDoneExpanded'
 
 /**
  * localStorage key for the teammate-group expand/collapse state (T99), keyed
@@ -532,8 +590,12 @@ const AGENTS_EXPANDED_KEY = 'om2tab.agentsExpanded'
  */
 const TEAMMATES_EXPANDED_KEY = 'om2tab.teammatesExpanded'
 
-/** localStorage key for the set of archived session ids (Archive action). */
-const ARCHIVED_SESSIONS_KEY = 'om2tab.archivedSessions'
+/**
+ * Legacy localStorage key of the archived session ids. T655 moved the authoritative set to
+ * the main process; this key is only READ, once, to import what the operator had archived
+ * before the move. It is never written or deleted, so a rollback still finds its data.
+ */
+const LEGACY_ARCHIVED_SESSIONS_KEY = 'om2tab.archivedSessions'
 
 /**
  * Per-session UX preferences. Kept in-memory only (no persistence in v1); lost
@@ -614,6 +676,8 @@ const SESSION_WINDOW_KEY = 'om2tab.sessionWindowMs'
 
 /** localStorage key for the set of collapsed sidebar groups (by namespaced group key). */
 const REPO_GROUPS_COLLAPSED_KEY = 'om2tab.repoGroupsCollapsed'
+/** U2.3b: open Shelved sections per repo group (same namespaced keys as the collapsed set). */
+const SHELVED_SECTIONS_OPEN_KEY = 'om2tab.shelvedSectionsOpen'
 
 /** localStorage key for per-repo group aliases (T88), a `{ repoId: alias }` map. */
 const REPO_ALIASES_KEY = 'om2tab.repoAliases'
@@ -700,9 +764,36 @@ export const useSessionsStore = defineStore('sessions', () => {
   // Empty until `init()` populates it from the main process. While
   // `folders.length === 0` the Onboarding state is shown.
   const folders = ref<Folder[]>([])
+  /**
+   * Every session by id, with the alias of the folder that holds it (BUG-261). One pass over the
+   * folders per change to the model, so a surface that names many sessions (the Your move queue)
+   * reads each in O(1) instead of scanning every folder per lookup. First folder wins, as a scan did.
+   */
+  const sessionIndex = computed(() => {
+    const index = new Map<
+      string,
+      { session: Folder['sessions'][number]; folderAlias: string; folder: Folder }
+    >()
+    for (const f of folders.value) {
+      const folderAlias = f.alias || f.path
+      for (const session of f.sessions) {
+        if (!index.has(session.sessionId)) {
+          index.set(session.sessionId, { session, folderAlias, folder: f })
+        }
+      }
+    }
+    return index
+  })
   // T180: true until init()'s first reloadModel() resolves. Lets the sidebar
   // distinguish "still scanning ~/.claude/projects/" from "genuinely empty".
   const foldersLoading = ref(true)
+  /** True once one model load has succeeded. */
+  const modelLoaded = ref(false)
+  // S-2: the last full scan could not read the projects root (main sent `folders:done { ok: false }`).
+  // The folders streamed so far stay, the strict reconcile is skipped, and the sidebar offers a retry.
+  const foldersScanFailed = ref(false)
+  // S-2: at least one streamed chunk is on screen and the load has not ended (the "Loading folders…" row).
+  const foldersStreaming = ref(false)
   const selectedId = ref<string | null>(null)
 
   /**
@@ -825,120 +916,39 @@ export const useSessionsStore = defineStore('sessions', () => {
   })
   const collapsedGroups = collapsedGroupsSet.set
 
-  /** Legacy boolean drill-in preference, read once for migration (see DRILL_DEPTH_KEY). */
-  const DRILL_MODE_KEY = 'om2tab.sidebarDrillMode'
-
-  /** localStorage key for the drill-in navigation depth preference. */
-  const DRILL_DEPTH_KEY = 'om2tab.sidebarDrillDepth'
-
-  /** localStorage key for the drill-in navigation stack (T289 — where you were). */
-  const DRILL_STACK_KEY = 'om2tab.sidebarDrillStack'
+  /**
+   * U2.3b: which repo groups have their Shelved section open, by the same namespaced group key as
+   * `collapsedGroups`. The default is CLOSED (empty set): a shelved worktree is at rest, not in the way.
+   * A text filter with a match inside the section forces it open (see `shelvedSectionOpen`).
+   */
+  const shelvedOpenSet = persistedSet<string>(SHELVED_SECTIONS_OPEN_KEY)
+  const shelvedOpen = shelvedOpenSet.set
 
   /**
-   * Deepest reachable drill level. The hierarchy is group → folder → sessions,
-   * so two pushes exhaust it; there is no level 3.
+   * U2.3b: shelved worktrees whose restore is running → the session the operator clicked to resume
+   * (`null` for a plain "Restore worktree"). Drives the "restoring…" state of the row and the session.
    */
-  const DRILL_MAX_DEPTH = 2
-
+  const shelvedRestoring = ref<ReadonlyMap<string, string | null>>(new Map())
   /**
-   * One entry of the drill-in navigation stack — a group's member-folder list
-   * (by namespaced group key), or a single folder's session list. `drillStack`
-   * is empty at the root screen.
-   * See docs/specs/2026-07-19-sidebar-drill-in-navigation.md.
+   * The branch of the worktree a CLICKED SESSION is waiting on, while its restore runs: the main pane
+   * shows "Restoring worktree …" instead of leaving the previous session in view. Null otherwise
+   * (a plain "Restore worktree" resumes nothing, so the pane has nothing to wait for).
    */
-  type DrillNode = { kind: 'group'; key: string } | { kind: 'folder'; path: string }
-
-  /**
-   * One-shot migration off the pre-2026-07-29 boolean preference: an operator
-   * who already ran drill-in gets depth 2, which is exactly the behavior that
-   * boolean produced. Only consulted when the depth key is absent, and never
-   * written back — `persistedRef` owns the new key from here on.
-   */
-  function legacyDrillDepthDefault(): number {
-    try {
-      return localStorage.getItem(DRILL_MODE_KEY) === 'true' ? DRILL_MAX_DEPTH : 0
-    } catch {
-      return 0
-    }
-  }
-
-  /**
-   * How many drill-in screens the sidebar may push before rows fall back to
-   * the classic inline tree (docs/specs/2026-07-29-sidebar-drill-depth-levels.md).
-   * `0` is the classic tree; `1` drills into a group and renders its folders
-   * inline; `2` is one screen at a time all the way to a folder's sessions.
-   */
-  const drillDepth = persistedRef<number>(DRILL_DEPTH_KEY, legacyDrillDepthDefault(), {
-    validate: (v) => Number.isInteger(v) && v >= 0 && v <= DRILL_MAX_DEPTH
+  const shelvedResumeLabels = ref<ReadonlyMap<string, string>>(new Map())
+  const shelvedRestoringLabel = computed<string | null>(() => {
+    // Two worktrees can restore at once; the pane names the most recently clicked one that is still running.
+    let last: string | null = null
+    for (const label of shelvedResumeLabels.value.values()) last = label
+    return last
   })
 
   /**
-   * Whether the sidebar shows the drill-in navigator instead of the classic
-   * tree. Derived from {@link drillDepth} so every pre-existing consumer
-   * (`App.vue`'s shortcut gate, `Sidebar.vue`'s classic-tree `v-if`) keeps
-   * working untouched.
+   * Focus on one folder (design.md §6 "Sidebar tree → Focus"): the focused folder's primary
+   * checkout path, or null for the full list. Persisted; dropped when it no longer resolves.
    */
-  const drillModeEnabled = computed(() => drillDepth.value > 0)
-
-  /** Shape guard for one stored {@link DrillNode} — a corrupt entry invalidates the whole stack. */
-  function isDrillNode(v: unknown): v is DrillNode {
-    if (typeof v !== 'object' || v === null) return false
-    const n = v as Record<string, unknown>
-    if (n.kind === 'group') return typeof n.key === 'string' && n.key.length > 0
-    if (n.kind === 'folder') return typeof n.path === 'string' && n.path.length > 0
-    return false
-  }
-
-  /**
-   * The current drill-in navigation path — persisted (T289), so reopening the
-   * app lands on the screen you left instead of bouncing back to the root.
-   *
-   * Persistence is deliberately in two halves. This `persistedRef` only
-   * validates the stored SHAPE; whether each node still points at a real
-   * folder/group can't be known at store-construction time (the model loads
-   * asynchronously). {@link reconcileDrillStack} runs that resolution check
-   * once `init()` has the folders, and empties the stack if any node is gone —
-   * so a stale entry can never strand the sidebar on a screen that renders
-   * nothing.
-   */
-  const drillStack = persistedRef<DrillNode[]>(DRILL_STACK_KEY, [], {
-    validate: (v) => Array.isArray(v) && v.every(isDrillNode)
+  const sidebarFocus = persistedRef<string | null>('om2tab.sidebarFocus', null, {
+    validate: (v) => v === null || typeof v === 'string'
   })
-
-  /**
-   * Whether one restored {@link DrillNode} still names a screen worth landing
-   * on. A group must still be RENDERING (`groupInVisible`); a folder must still
-   * be known AND not one the user dismissed.
-   *
-   * The two halves are deliberately asymmetric. A folder is checked against
-   * `folders.value` rather than `visibleFolders`, because `folderScreen`
-   * renders off exactly that lookup — and because a folder that merely went
-   * `stale` overnight (no recent session, not pinned) is still a legitimate
-   * place to be; demanding visibility there would empty the stack every
-   * morning. `hidden` is the one exclusion that must be honored: the user
-   * explicitly dismissed that folder, and restoring straight onto its screen
-   * would resurface it as the sidebar's entire content (the leak shape
-   * `docs/lessons/code-patterns/001` describes — a new projection over the
-   * folder model forgetting a visibility axis the existing views apply).
-   */
-  function drillNodeStillResolves(node: DrillNode): boolean {
-    if (node.kind === 'group') return groupInVisible(node.key) !== null
-    return findFolderByPath(node.path) !== null && !manuallyHiddenPaths.value.has(node.path)
-  }
-
-  /**
-   * Drop a restored {@link drillStack} that no longer resolves. Called from
-   * `init()` after the folder model is loaded: every node must still pass
-   * {@link drillNodeStillResolves}, otherwise the whole stack is emptied (a
-   * partial stack would put the operator on a screen whose parent no longer
-   * exists). Also clamped to the current {@link drillDepth}, matching
-   * `cycleDrillDepth`'s truncation.
-   */
-  function reconcileDrillStack(): void {
-    if (drillStack.value.length === 0) return
-    const resolves = drillStack.value.every(drillNodeStillResolves)
-    drillStack.value = resolves ? drillStack.value.slice(0, drillDepth.value) : []
-  }
 
   /**
    * Sidebar GROUP aliases (T88), keyed by namespaced group key → custom label.
@@ -999,7 +1009,7 @@ export const useSessionsStore = defineStore('sessions', () => {
    * Sidebar density preset (design.md §4 "Row density"). Scales the sidebar's
    * own row heights, session-row gap, and left indent — Comfortable (default)
    * or Compact — without touching any surface outside the sidebar. Persisted to
-   * localStorage; read by `SidebarFolder` / `SidebarDrillView` via
+   * localStorage; read by the sidebar tree's rows via
    * `densityMetrics`.
    */
   const sidebarDensity = persistedRef<SidebarDensity>(SIDEBAR_DENSITY_KEY, 'comfortable', {
@@ -1050,6 +1060,23 @@ export const useSessionsStore = defineStore('sessions', () => {
    * wired in `init()`.
    */
   const windowFocused = ref<boolean>(initialWindowFocus())
+
+  /**
+   * Tabs shell S-2: the sessions a host shows with nothing over them, and those of them the
+   * operator can see right now (window focused). The quiet ones are seen, send no notification,
+   * are not spoken and are not in Return here.
+   */
+  const visibleIds = computed<Set<string>>(() => visibleSessions(hostViews.values()))
+  const quietIds = computed<Set<string>>(() =>
+    quietSessions(hostViews.values(), windowFocused.value)
+  )
+
+  // T37 closure axis, "seen": a session is stamped as viewed when it becomes quiet and again
+  // when it stops being quiet, so the stamp is the last moment the operator could see it.
+  watch(quietIds, (now, before) => {
+    for (const id of now) if (!before.has(id)) stampViewed(id)
+    for (const id of before) if (!now.has(id)) stampViewed(id)
+  })
 
   /**
    * `resetsAtMs` of the 5h usage window we last notified for (usage-reset-
@@ -1143,15 +1170,40 @@ export const useSessionsStore = defineStore('sessions', () => {
     pendingApprovals,
     pendingApprovalList,
     pendingApprovalCount,
-    addPendingApproval,
-    removePendingApproval,
-    removeApprovalsForSession,
-    resolveApproval
+    addPendingApproval: queueAddApproval,
+    removePendingApproval: queueRemoveApproval,
+    removeApprovalsForSession: queueRemoveSessionApprovals,
+    resolveApproval: queueResolveApproval
   } = useApprovalQueue({
     folderAliasOf,
     findSessionById,
     allSessions: () => allSessions.value
   })
+
+  // Tabs shell S-4: every way a held request comes or goes also marks the session's urgency episode
+  // (`markUrgencyEntered` / `markUrgencyAnswered`), so the Fleet arrival can tell a new request from the
+  // one it already announced, and a request held since before the start from one that just arrived.
+  function addPendingApproval(wire: PendingApprovalWire): void {
+    if (pendingApprovals.value.has(wire.requestId)) return queueAddApproval(wire)
+    const before = isFleetUrgent(wire.sessionId)
+    queueAddApproval(wire)
+    markUrgencyEntered(wire.sessionId, wire.createdAtMs, before)
+  }
+  function removePendingApproval(requestId: string): void {
+    const held = pendingApprovals.value.get(requestId)
+    queueRemoveApproval(requestId)
+    if (held) markUrgencyAnswered(held.sessionId)
+  }
+  function removeApprovalsForSession(sessionId: string): void {
+    const had = [...pendingApprovals.value.values()].some((w) => w.sessionId === sessionId)
+    queueRemoveSessionApprovals(sessionId)
+    if (had) markUrgencyAnswered(sessionId)
+  }
+  function resolveApproval(requestId: string, decision: 'allow' | 'deny'): Promise<void> {
+    const held = pendingApprovals.value.get(requestId)
+    if (held) markUrgencyAnswered(held.sessionId)
+    return queueResolveApproval(requestId, decision)
+  }
 
   // ---- Parked MCP confirms (T44 S4c) ----
   // The async sibling of the hook approval queue: agent-action confirms that
@@ -1166,7 +1218,10 @@ export const useSessionsStore = defineStore('sessions', () => {
     addParkedConfirm,
     removeParkedConfirm,
     resolveParkedConfirm
-  } = useMcpConfirmQueue()
+  } = useMcpConfirmQueue({
+    // T154: a parked approval's sound obeys the Sound switch and the Asks-you mute.
+    soundAllowed: (family) => soundAllowed(notifyPrefs.value, family)
+  })
 
   /**
    * Set of session ids whose nested agent list is expanded in the sidebar
@@ -1184,6 +1239,22 @@ export const useSessionsStore = defineStore('sessions', () => {
   /** Toggle (and persist) a session's nested agent list expand/collapse state. */
   function toggleAgents(sessionId: string): void {
     agentsExpandedSet.toggle(sessionId)
+  }
+
+  /**
+   * Set of session ids whose folded "N done" subagent row is expanded. Same
+   * pattern as `agentsExpandedSet`; absent → folded (collapsed by default).
+   */
+  const agentsDoneExpandedSet = persistedSet(AGENTS_DONE_EXPANDED_KEY)
+
+  /** Whether a session's finished-subagents fold is currently expanded. */
+  function isAgentsDoneExpanded(sessionId: string): boolean {
+    return agentsDoneExpandedSet.set.value.has(sessionId)
+  }
+
+  /** Toggle (and persist) a session's finished-subagents fold. */
+  function toggleAgentsDone(sessionId: string): void {
+    agentsDoneExpandedSet.toggle(sessionId)
   }
 
   /**
@@ -1208,10 +1279,91 @@ export const useSessionsStore = defineStore('sessions', () => {
    * the AUTHORITATIVE source of truth — display derives from it via `isArchived`
    * rather than mutating each `Session.status`, so an archived session survives
    * watcher reloads (which rebuild every real session from disk) without any
-   * re-application step. Persisted to `localStorage`.
+   * re-application step. T655: persisted by the MAIN process (`archived-sessions.json`),
+   * so the `archive_session` MCP verb works with no window open. This ref is hydrated from
+   * it at `init()`, updated optimistically by the menu action (which also writes through),
+   * and replaced whenever main pushes `sessionArchive:changed`.
    */
-  const archivedIdsSet = persistedSet(ARCHIVED_SESSIONS_KEY)
-  const archivedIds = archivedIdsSet.set
+  const archivedIds = ref<Set<string>>(new Set())
+
+  /** Replace the archived set (new identity, so Vue tracks it). */
+  function setArchivedIds(next: Iterable<string>): void {
+    archivedIds.value = new Set(next)
+  }
+
+  /** Write an archive / restore through the main-process store. Best-effort: never throws. */
+  function writeArchive(sessionIds: string[], archived: boolean): void {
+    const write = window.api?.sessionArchiveSet
+    if (typeof write !== 'function') return
+    try {
+      void Promise.resolve(write(sessionIds, archived)).catch(() => {})
+    } catch {
+      /* IPC unavailable (tests, HMR) — the local set still reflects the action */
+    }
+  }
+
+  /** The ids the old `localStorage` key holds; `null` when storage cannot be read at all. */
+  function readLegacyArchivedIds(): string[] | null {
+    try {
+      const raw = localStorage.getItem(LEGACY_ARCHIVED_SESSIONS_KEY)
+      if (raw === null) return []
+      const parsed: unknown = JSON.parse(raw)
+      return Array.isArray(parsed)
+        ? parsed.filter((x): x is string => typeof x === 'string' && x.length > 0)
+        : []
+    } catch (e) {
+      // Unreadable storage: report "unknown" so the import is retried on the next boot.
+      return e instanceof SyntaxError ? [] : null
+    }
+  }
+
+  /**
+   * Load the archived set from main, importing the old `localStorage` ids first when main
+   * has not yet taken them (it takes them exactly once; every later call is ignored there).
+   */
+  async function hydrateArchivedIds(): Promise<void> {
+    if (typeof window.api?.sessionArchiveGet !== 'function') return
+    try {
+      const got = await window.api.sessionArchiveGet()
+      let ids = got.ids
+      const legacy = got.legacyImported ? null : readLegacyArchivedIds()
+      if (legacy !== null && typeof window.api.sessionArchiveImportLegacy === 'function') {
+        const res = await window.api.sessionArchiveImportLegacy(legacy)
+        if (res.ok && res.ids) ids = res.ids
+      }
+      setArchivedIds(ids)
+    } catch {
+      /* main unreachable: keep whatever the local set holds */
+    }
+  }
+
+  /**
+   * Main pushed the full archived set (the verb archived or restored something, or another
+   * window did). A session that just became archived gets the same put-away teardown the
+   * menu action runs; the row itself stays in the model.
+   */
+  function applyArchivedFromMain(ids: readonly string[]): void {
+    const next = new Set(ids)
+    for (const id of next) {
+      if (!archivedIds.value.has(id)) putAway(id)
+    }
+    archivedIds.value = next
+  }
+
+  /**
+   * T661: main pushes the full hidden list after the `hide_folder` verb changed it outside this
+   * store's own calls. Mirror it; a folder that just became hidden also reloads the model, exactly
+   * as `dismissFolder` does. A push that changes nothing does neither.
+   */
+  function applyHiddenFromMain(hiddenPaths: readonly string[]): void {
+    const current = manuallyHiddenPaths.value
+    const next = new Set(hiddenPaths)
+    const sameSet = next.size === current.size && [...next].every((p) => current.has(p))
+    if (sameSet) return
+    const newlyHidden = [...next].some((p) => !current.has(p))
+    manuallyHiddenPaths.value = next
+    if (newlyHidden) void reloadModel()
+  }
 
   /**
    * Folders whose archived sessions are temporarily revealed (mirrors
@@ -1291,7 +1443,7 @@ export const useSessionsStore = defineStore('sessions', () => {
    * `reloadModel()` (so a restart doesn't visually demote a still-armed
    * session) and mutated locally by `toggleOrchestrator` alongside the
    * `arm`/`disarm` IPC call. Drives the SessionMenu toggle state, the
-   * Sidebar badge, and the Topbar pill.
+   * Sidebar badge, and the footer's orchestrator badge.
    */
   const orchestratorSessionIds = ref<Set<string>>(new Set())
 
@@ -1315,6 +1467,15 @@ export const useSessionsStore = defineStore('sessions', () => {
    * mirrored from every `userProjects:setTerminalRead` response.
    */
   const terminalReadPaths = ref<Set<string>>(new Set())
+
+  /**
+   * Set of normalized absolute paths whose operator-opened BROWSER panes agents may read (the `agentBrowserRead`
+   * flag, T571). Track-the-ON-set, default OFF, EXACT-PATH ONLY like {@link terminalReadPaths}.
+   */
+  const browserReadPaths = ref<Set<string>>(new Set())
+
+  /** path → the folder's trusted dev hosts (T571, spec §7.2). Exact path only; operator-edited only. */
+  const browserTrustedHosts = ref<Map<string, string[]>>(new Map())
 
   /**
    * Close-handlers registered by panes that own a live xterm for a session.
@@ -1906,8 +2067,10 @@ export const useSessionsStore = defineStore('sessions', () => {
    * the Session). `registryStates` is the PID-registry task-state per session
    * (`~/.claude/sessions/<pid>.json`), applied BELOW hook `taskState`; `lastEventMs`
    * is the epoch ms of the last hook/registry event per session (the stuck-timer
-   * freshness anchor). Both are reassigned (new Map) on update so computeds
-   * relying on them re-run.
+   * freshness anchor). Both are mutated IN PLACE: a reactive Map tracks `get` / `has`
+   * per key, so an event for one session wakes the computeds that read THAT session
+   * and no other. (They used to be copied and reassigned per event, which made every
+   * computed that read any key re-run for every event of every session: BUG-265.)
    */
   const registryStates = ref<Map<string, TaskState>>(new Map())
   const lastEventMs = ref<Map<string, number>>(new Map())
@@ -1934,9 +2097,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     if (!Number.isFinite(ts)) return
     const cur = lastEventMs.value.get(sessionId)
     if (cur !== undefined && cur >= ts) return
-    const next = new Map(lastEventMs.value)
-    next.set(sessionId, ts)
-    lastEventMs.value = next
+    lastEventMs.value.set(sessionId, ts)
   }
 
   /** Apply a PID-registry update: set (or clear, on `null`) the registry override
@@ -1946,11 +2107,12 @@ export const useSessionsStore = defineStore('sessions', () => {
     taskState: TaskState | null,
     updatedAt?: number
   ): void {
-    const next = new Map(registryStates.value)
-    if (taskState === null) next.delete(sessionId)
-    else next.set(sessionId, taskState)
-    registryStates.value = next
+    const prev = registryStates.value.get(sessionId) ?? null
+    const before = isFleetUrgent(sessionId)
+    if (taskState === null) registryStates.value.delete(sessionId)
+    else registryStates.value.set(sessionId, taskState)
     bumpLastEvent(sessionId, updatedAt ?? Date.now())
+    markUrgencyEdge(sessionId, prev, taskState, updatedAt ?? Date.now(), before)
   }
 
   /**
@@ -1973,6 +2135,16 @@ export const useSessionsStore = defineStore('sessions', () => {
   function clearHibernated(sessionId: string): void {
     const s = allSessions.value.find((x) => x.sessionId === sessionId)
     if (s) s.hibernated = undefined
+  }
+
+  /**
+   * BUG-198 G4: the operator chose "Resume anyway" on the cloud panel. Marks the
+   * row so the panel yields to the terminal and `TerminalPane` stops refusing to
+   * spawn it. Disk truth (`resumable`) is left alone; the flag is renderer-only.
+   */
+  function resumeAnyway(sessionId: string): void {
+    const s = allSessions.value.find((x) => x.sessionId === sessionId)
+    if (s) s.resumeAnyway = true
   }
 
   /** Resolve a session's canonical live-activity verdict (working / stuck / idle)
@@ -2069,24 +2241,80 @@ export const useSessionsStore = defineStore('sessions', () => {
     selectForgotten(allSessions.value, {
       nowMs: closureNow.value,
       thresholdMs: FORGOTTEN_THRESHOLD_MS,
-      selectedId: selectedId.value,
+      viewing: quietIds.value,
       lastViewedAt,
       isArchived: (id) => archivedIds.value.has(id)
     })
   )
 
-  /** "Needs you" total for the Approval Inbox badge (rail header + minimized strip):
-   *  parked hook approvals + parked MCP confirms. All are rows in the "Needs you"
-   *  tab (unlike the read-only "Would-have" shadow log). */
+  /** "Needs you" total: parked hook approvals + parked MCP confirms, the rows of the
+   *  dock's Needs you section. */
   const inboxCount = computed<number>(() => pendingApprovalCount.value + parkedConfirmCount.value)
 
-  /** Drives the rail's rising-edge auto-summon (App.vue): a real approval/confirm
-   *  force-expands a minimized rail. Currently identical to `inboxCount` — kept as
-   *  a separate name so a future informational-only (non-actionable) inbox term
-   *  can be added without also changing the auto-summon trigger. */
-  const actionableInboxCount = computed<number>(
-    () => pendingApprovalCount.value + parkedConfirmCount.value
-  )
+  /**
+   * Per-session verdicts (BUG-265). The aggregates below used to loop over every session and classify
+   * each one inline, so one hook event or transcript append re-read the whole fleet. Each verdict is now
+   * its own cached computed: an event wakes the verdicts of the sessions it touched and the aggregate
+   * only folds the results.
+   */
+  const sessionById = (id: string): Session | undefined => sessionIndex.value.get(id)?.session
+
+  /** Session ids with a parked hook approval. */
+  const parkedSessionIds = computed<Set<string>>(() => {
+    const ids = new Set<string>()
+    for (const w of pendingApprovals.value.values()) ids.add(w.sessionId)
+    return ids
+  })
+  // Booleans on purpose: a verdict reads these, and a computed that is still `false` wakes nobody, so an
+  // approval for session A or a selection change does not re-run the verdict of session B.
+  const hasParkedFor = createKeyedComputeds<boolean>((id) => parkedSessionIds.value.has(id))
+  const isViewingFor = createKeyedComputeds<boolean>((id) => selectedId.value === id)
+
+  /** The canonical fleet state of one session: what `classifyFleetState` says for it right now. */
+  const fleetStateVerdicts = createKeyedComputeds<FleetState>((id) => {
+    const s = sessionById(id)
+    if (!s) return 'idle'
+    return classifyFleetState(
+      {
+        taskState: s.taskState,
+        transcriptState: s.transcriptState,
+        stagnation: s.stagnation,
+        registryState: registryStates.value.get(id),
+        status: s.status,
+        modifiedMs: Date.parse(s.modified),
+        liveAgentCount: runningAgentCount(s),
+        lastEventMs: lastEventMs.value.get(id),
+        hasParkedApproval: hasParkedFor.get(id),
+        lastViewedMs: lastViewedAt(id),
+        isViewing: isViewingFor.get(id),
+        isLive: isLiveSignal(id)
+      },
+      {
+        nowMs: closureNow.value,
+        stuckAfterMs: STUCK_AFTER_MS,
+        forgottenAfterMs: FORGOTTEN_THRESHOLD_MS
+      }
+    )
+  })
+
+  /** The live-activity verdict of one session (`activityOf`, cached per session). */
+  const activityVerdicts = createKeyedComputeds<FleetActivity>((id) => {
+    const s = sessionById(id)
+    return s ? activityOf(s, closureNow.value) : 'idle'
+  })
+
+  /**
+   * The Claude sessions the fleet counts and Needs attention lists: no sidechains, no folder terminals. Reads
+   * those two flags of every session once, and again only when one of them (or the membership) changes.
+   */
+  const fleetSessionIds = computed<string[]>(() => {
+    const ids: string[] = []
+    for (const s of allSessions.value) {
+      if (s.isSidechain || s.isShellTerminal) continue
+      ids.push(s.sessionId)
+    }
+    return ids
+  })
 
   /**
    * Supervision load (T67 §3) — how many live sessions are actively on you right
@@ -2097,30 +2325,12 @@ export const useSessionsStore = defineStore('sessions', () => {
    * `return-here` are excluded by definition — they are their own signals.
    */
   const supervisionLoad = computed<number>(() => {
-    const now = closureNow.value
-    const parked = new Set<string>()
-    for (const w of pendingApprovals.value.values()) parked.add(w.sessionId)
+    // `archivedIds` is replaced wholesale on every change, so reading the ref once is the whole dependency.
+    const archived = toRaw(archivedIds.value)
     let n = 0
-    for (const s of allSessions.value) {
-      if (s.isSidechain || s.isShellTerminal) continue
-      if (archivedIds.value.has(s.sessionId)) continue
-      const state = classifyFleetState(
-        {
-          taskState: s.taskState,
-          transcriptState: s.transcriptState,
-          stagnation: s.stagnation,
-          registryState: registryStates.value.get(s.sessionId),
-          status: s.status,
-          modifiedMs: Date.parse(s.modified),
-          liveAgentCount: runningAgentCount(s),
-          lastEventMs: lastEventMs.value.get(s.sessionId),
-          hasParkedApproval: parked.has(s.sessionId),
-          lastViewedMs: lastViewedAt(s.sessionId),
-          isViewing: s.sessionId === selectedId.value,
-          isLive: isLiveSignal(s.sessionId)
-        },
-        { nowMs: now, stuckAfterMs: STUCK_AFTER_MS, forgottenAfterMs: FORGOTTEN_THRESHOLD_MS }
-      )
+    for (const id of fleetSessionIds.value) {
+      if (archived.has(id)) continue
+      const state = fleetStateVerdicts.get(id)
       if (state === 'working' || state === 'needs-you') n++
     }
     return n
@@ -2240,10 +2450,54 @@ export const useSessionsStore = defineStore('sessions', () => {
    * the palette's query straight to this filter — a query that found a folder
    * by its path must not come up empty the moment it is applied to the tree.
    */
+  /**
+   * U2.3b: the folders the sidebar may LIST. A shelved worktree's folder is gone on purpose, but its
+   * transcripts still make the scan report one — it must never render as a normal or ghost row, so it is
+   * pulled out here and re-presented as a member of its repo group's Shelved section (`shelvedByRepo`).
+   * The entries come from the GC snapshot, which the footer keeps live (`gc.init()`).
+   */
+  // BUG-262 AC-3: the partition costs 325-408 ms on a large fleet, so it must re-run only when its real
+  // inputs change — not on the 30 s clock tick, nor on a GC snapshot that carries the same shelved list.
+  //  1. `shelvedEntries` keeps the PREVIOUS array while the new one is structurally equal, so a
+  //     replaced-but-identical snapshot never reaches the partition.
+  //  2. `shelvedDaysKey` is the only reader of the clock: it changes only when a row's whole-day count does.
+  //  3. The partition itself then tracks just the folder fields it reads (path / repoId / isMainWorktree and
+  //     the sessions of folders inside a shelved worktree), never a live folder's session churn.
+  const shelvedEntries = computed<ShelvedSource[]>((prev) => {
+    const next = useGcStore().snapshot?.shelved ?? []
+    return prev && sameShelvedList(prev, next) ? prev : next
+  })
+  let shelvedNowMs = Date.now()
+  const shelvedDaysKey = computed(() => {
+    shelvedNowMs = closureNow.value
+    return shelvedEntries.value.map((e) => shelvedDays(e, shelvedNowMs)).join(',')
+  })
+  const shelvedPartition = computed(() => {
+    const entries = shelvedEntries.value
+    void shelvedDaysKey.value // re-run when a day count flips; `shelvedNowMs` is fresh by now
+    return partitionShelved<Session, Folder>(folders.value, entries, shelvedNowMs)
+  })
+  const listableFolders = computed<Folder[]>(() => shelvedPartition.value.live)
+
+  const shelvedTitle = (s: Session): string => sessionTitle(s, allSessions.value, i18n.global.t)
+
+  /** The shelved members per repo; under a text filter only the ones the query matches. */
+  const shelvedByRepo = computed<ReadonlyMap<string, ShelvedMember<Session>[]>>(() => {
+    const all = shelvedPartition.value.byRepo
+    const q = filterQuery.value.trim()
+    if (!q) return all
+    const out = new Map<string, ShelvedMember<Session>[]>()
+    for (const [repoId, list] of all) {
+      const hit = list.filter((m) => shelvedMatchesQuery(m, q, shelvedTitle))
+      if (hit.length > 0) out.set(repoId, hit)
+    }
+    return out
+  })
+
   const filteredFolders = computed<Folder[]>(() => {
     const q = filterQuery.value.trim()
     if (!q) return []
-    return folders.value.filter((f) => {
+    const matched = listableFolders.value.filter((f) => {
       if (matchesFilter(f.alias, q)) return true
       if (f.gitBranch && matchesFilter(f.gitBranch, q)) return true
       if (matchesFilter(f.path, q)) return true
@@ -2255,54 +2509,280 @@ export const useSessionsStore = defineStore('sessions', () => {
       }
       return false
     })
+    // A query that matches only a shelved worktree still needs its repo group to show it: borrow the
+    // repo's main worktree (else its first folder) as the host, so the match is not silently lost.
+    const hosted = new Set(matched.map((f) => f.repoId).filter((id): id is string => !!id))
+    for (const repoId of shelvedByRepo.value.keys()) {
+      if (hosted.has(repoId)) continue
+      const members = listableFolders.value.filter((f) => f.repoId === repoId)
+      const host = members.find((f) => f.isMainWorktree === true) ?? members[0]
+      if (host) matched.push(host)
+    }
+    return matched
   })
 
+  const checkoutsFolded = persistedSet<string>('om2tab.checkoutsFolded')
+  const idleWorktreesOpen = persistedSet<string>('om2tab.idleWorktreesOpen')
   /**
-   * The single flat sidebar list (BUG-39 — replaces the old `pinnedZone` +
-   * `activeZone` split): every visible folder (pinned ∪ active, minus hidden)
-   * classified, sorted, grouped by shared repo (`groupByRepo`), then by shared
-   * DIRECT parent directory (`groupByParentDir`, T182) — all in ONE pass.
-   *
-   * The single pass is the duplicate-header fix: the old two independent
-   * `groupByRepo` calls (one per zone) each produced their own group header for
-   * a repo with members split across both zones; one combined pass yields
-   * exactly one. Both stages emit the same `FolderGroup` node, and neither ever
-   * puts a group inside a group — that's what caps the list at one level of
-   * indentation (T70's anti-VS-Code rule).
-   *
-   * When the inline filter is active it overrides classification entirely: all
-   * matching folders render here regardless of pinned/active status (spec §5.2).
+   * A text filter forces every repo folder open so its matches show. These are
+   * the ones the operator closed again since the current query was typed, by the
+   * chevron or the collapse shortcut; a new query shows everything again.
    */
-  const visibleFolders = computed<Array<Folder | FolderGroup<Folder>>>(() => {
-    // An active filter forces every group open (a collapsed group would hide
-    // matches): pass no collapsed set.
-    if (filterQuery.value.trim())
-      return groupByParentDir(
-        groupByRepo(
-          sortFolders(filteredFolders.value, folderSort.value),
-          undefined,
-          groupAliases.value
-        ),
-        undefined,
-        groupAliases.value
-      )
+  const closedUnderFilter = ref<ReadonlySet<string>>(new Set())
+  watch(filterQuery, () => {
+    closedUnderFilter.value = new Set()
+  })
+
+  function setClosedUnderFilter(key: string, closed: boolean): void {
+    if (closedUnderFilter.value.has(key) === closed) return
+    const next = new Set(closedUnderFilter.value)
+    if (closed) next.add(key)
+    else next.delete(key)
+    closedUnderFilter.value = next
+  }
+
+  const listedFolders = computed<Folder[]>(() => listableVisibleFolders())
+
+  const sortedListedFolders = computed<Folder[]>(() =>
+    sortFolders(
+      filterQuery.value.trim() ? filteredFolders.value : listedFolders.value,
+      folderSort.value
+    )
+  )
+
+  const repoNodes = computed(() =>
+    groupByRepo(
+      sortedListedFolders.value,
+      filterQuery.value.trim() ? undefined : collapsedGroups.value,
+      groupAliases.value,
+      shelvedByRepo.value
+    )
+  )
+
+  function listableVisibleFolders(): Folder[] {
     const ctx = buildClassifyCtx()
-    return groupByParentDir(
-      groupByRepo(
-        sortFolders(
-          folders.value.filter((f) => {
-            const status = classifyFolder(f, ctx)
-            return status === 'pinned' || status === 'active'
-          }),
-          folderSort.value
-        ),
-        collapsedGroups.value,
-        groupAliases.value
-      ),
-      collapsedGroups.value,
+    return listableFolders.value.filter((folder) => {
+      const zone = classifyFolder(folder, ctx)
+      // A focused folder that went quiet overnight is still where the operator is.
+      return (
+        zone === 'pinned' ||
+        zone === 'active' ||
+        (zone === 'stale' && folder.path === sidebarFocus.value)
+      )
+    })
+  }
+
+  // The jump list retains parent-directory groups. Grouping can change their
+  // parent hints, so give it its own group objects.
+  const visibleFolders = computed<Array<Folder | FolderGroup<Folder>>>(() =>
+    groupByParentDir(
+      repoNodes.value.map((node) => (isFolderGroup(node) ? { ...node } : node)),
+      filterQuery.value.trim() ? undefined : collapsedGroups.value,
       groupAliases.value
     )
+  )
+
+  // Per folder, cached (the BUG-265 shape): a change in one folder's sessions
+  // recomputes that folder alone. The tree and the header ring read only
+  // primitives from these, so a transcript append that changes no verdict wakes
+  // neither.
+  function buildFolderRows(folder: Folder): ReturnType<typeof buildSessionRows<Session>> {
+    return buildSessionRows(
+      sessionsForDisplay(folder),
+      teammateLeadCandidates(folder),
+      selectedId.value
+    )
+  }
+  const folderRows = createKeyedComputeds<ReturnType<typeof buildSessionRows<Session>>>((path) => {
+    const folder = findFolderByPath(path)
+    return folder ? buildFolderRows(folder) : { rows: [], teammatesByLeader: new Map() }
   })
+
+  function sidebarSessionRows(folder: Folder): ReturnType<typeof buildSessionRows<Session>> {
+    // A folder object the model does not hold (a detached copy) is computed on the spot.
+    return findFolderByPath(folder.path) === folder
+      ? folderRows.get(folder.path)
+      : buildFolderRows(folder)
+  }
+
+  const folderHasRows = createKeyedComputeds<boolean>((path) => {
+    const folder = findFolderByPath(path)
+    return (
+      !!folder &&
+      (sidebarSessionRows(folder).rows.length > 0 || terminalsForFolder(folder).length > 0)
+    )
+  })
+
+  function checkoutHasRows(folder: Folder): boolean {
+    return folderHasRows.get(folder.path)
+  }
+
+  /**
+   * The folder ring's level for one checkout: 3 needs input, 2 failed, 1 working
+   * (stuck included), 0 nothing. Only sessions the tree can list count, so the
+   * ring never points at a row that is not there; the age filter already keeps
+   * every live one. A folder terminal counts only for the state its own row
+   * shows (an idle shell is not "working").
+   */
+  const folderRingLevels = createKeyedComputeds<number>((path) => {
+    const folder = findFolderByPath(path)
+    if (!folder) return 0
+    let level = 0
+    for (const session of sessionsForDisplay(folder)) {
+      if (archivedIds.value.has(session.sessionId) || session.status === 'archived') continue
+      const dot = dotFor(
+        session.taskState,
+        session.status,
+        activityOf(session, closureNow.value),
+        session.transcriptState
+      )
+      if (dot === 'needs-input') return 3
+      if (dot === 'failed') level = 2
+      else if (dot === 'working' || dot === 'stuck') level = Math.max(level, 1)
+    }
+    for (const terminal of terminalsForFolder(folder)) {
+      if (terminal.taskState === 'needs-input') return 3
+      if (terminal.taskState === 'working') level = Math.max(level, 1)
+    }
+    return level
+  })
+
+  function folderRingLevel(path: string): number {
+    return folderRingLevels.get(path)
+  }
+
+  watch(
+    () => folders.value.map((folder) => folder.path),
+    (paths) => {
+      const keep = new Set(paths)
+      folderRows.prune(keep)
+      folderHasRows.prune(keep)
+      folderRingLevels.prune(keep)
+    }
+  )
+
+  // The previous tree is handed back entry by entry while nothing it draws
+  // changed, so an unrelated session update re-renders no header or checkout row.
+  const sidebarTree = computed<TreeFolder[]>((previous) =>
+    reuseTree(
+      previous,
+      buildSidebarTree(repoNodes.value, {
+        order: sortedListedFolders.value,
+        aliasFromBranchPaths: aliasFromBranchPaths.value,
+        hasRows: checkoutHasRows,
+        closed: closedUnderFilter.value
+      })
+    )
+  )
+
+  function isIdleWorktreesOpen(key: string): boolean {
+    return !!filterQuery.value.trim() || idleWorktreesOpen.has(key)
+  }
+
+  // ── Focus on one folder ─────────────────────────────────────────────────────
+
+  /** Every checkout of the focused folder (the repo's, or the one standalone folder). */
+  const focusMemberPaths = computed<ReadonlySet<string> | null>(() => {
+    const path = sidebarFocus.value
+    if (path === null) return null
+    const repoId = findFolderByPath(path)?.repoId
+    if (!repoId) return new Set([path])
+    return new Set(folders.value.filter((f) => f.repoId === repoId).map((f) => f.path))
+  })
+
+  /** The focused folder's tree, held open. Null while it loads or a filter leaves nothing of it. */
+  const focusedTree = computed<TreeFolder | null>(() => {
+    const members = focusMemberPaths.value
+    const node =
+      members && sidebarTree.value.find((entry) => entry.paths.some((path) => members.has(path)))
+    if (!node) return null
+    return node.open ? node : { ...node, open: true }
+  })
+
+  /** What the list draws: the focused folder alone, else every folder. */
+  const drawnTree = computed<TreeFolder[]>(() => {
+    if (sidebarFocus.value === null) return sidebarTree.value
+    return focusedTree.value ? [focusedTree.value] : []
+  })
+
+  /** What waits in the other folders: each counts once, at its hottest session. */
+  const focusElsewhere = computed(() => {
+    const members = focusMemberPaths.value
+    const levels = new Map<string, number>()
+    if (members) {
+      for (const folder of listedFolders.value) {
+        if (members.has(folder.path)) continue
+        const key = folder.repoId || folder.path
+        levels.set(key, Math.max(levels.get(key) ?? 0, folderRingLevel(folder.path)))
+      }
+    }
+    const at = (level: number): number => [...levels.values()].filter((l) => l === level).length
+    return { others: levels.size, needsYou: at(3), failed: at(2) }
+  })
+
+  function enterFocus(path: string): void {
+    const node = sidebarTree.value.find((entry) => entry.paths.includes(path))
+    // The arrow cursor may sit on a row that is about to leave the screen.
+    keyboardCursor.value = null
+    sidebarFocus.value = node?.primary.path ?? path
+  }
+
+  function leaveFocus(): void {
+    sidebarFocus.value = null
+  }
+
+  function isInFocus(path: string): boolean {
+    return focusMemberPaths.value?.has(path) === true
+  }
+
+  function leaveFocusOutside(path: string): void {
+    if (focusMemberPaths.value && !focusMemberPaths.value.has(path)) leaveFocus()
+  }
+
+  // A focus that no longer resolves (folder gone, or dismissed) is dropped, but only once a
+  // load has succeeded: neither a cold boot nor a failed scan may forget it.
+  watch(
+    () => {
+      const path = sidebarFocus.value
+      return (
+        path !== null &&
+        modelLoaded.value &&
+        !foldersScanFailed.value &&
+        (!findFolderByPath(path) || manuallyHiddenPaths.value.has(path))
+      )
+    },
+    (gone) => {
+      if (gone) leaveFocus()
+    }
+  )
+
+  // Focused, the folder is always open, so level 1 is as low as it goes; one with no checkout
+  // rows has nothing else to fold.
+  const collapseLevel = computed<CollapseLevel>(() => {
+    if (sidebarFocus.value === null) {
+      return treeCollapseLevel(sidebarTree.value, checkoutHasRows, checkoutsFolded.has)
+    }
+    const node = focusedTree.value
+    return node?.git ? treeCollapseLevel([node], checkoutHasRows, checkoutsFolded.has) : 1
+  })
+
+  const sidebarCursorRows = computed(() =>
+    flattenSidebarTree(drawnTree.value, {
+      hasRows: checkoutHasRows,
+      checkoutFolded: checkoutsFolded.has,
+      idleOpen: isIdleWorktreesOpen,
+      sessionIds: (folder) => {
+        const { rows, teammatesByLeader } = sidebarSessionRows(folder)
+        const ordered = rows.flatMap(({ session }) => [
+          session,
+          ...(isTeammatesExpanded(session.sessionId)
+            ? (teammatesByLeader.get(session.sessionId) ?? [])
+            : [])
+        ])
+        return [...ordered, ...terminalsForFolder(folder)].map((session) => session.sessionId)
+      }
+    })
+  )
 
   // ── Always-listed git worktrees (T388, sidebar-liveness spec §4.B B2) ──────
 
@@ -2333,12 +2813,36 @@ export const useSessionsStore = defineStore('sessions', () => {
     commitFolders(applyGitListings(stripGitListings(folders.value, lastBasePaths), gitListings()))
   }
 
+  /**
+   * First load only (stp-6): a listing for a repo this renderer has not asked main to track yet. Main's
+   * tracker outlives a window reload and emits a repo only when its listing changes, so one sent before
+   * the repo's folder streamed in would never come again. It is held until the next track decision.
+   */
+  const heldListings = new Map<string, TrackedWorktreeWire[]>()
+  /** A listing landed while the first load was in flight: re-applied once when the load ends. */
+  let listingsDeferred = false
+
   function onWorktreesChanged({ repoId, entries }: WorktreesChangedEvent): void {
+    const list = Array.isArray(entries) ? entries : []
     // A late emit for a repo we already dropped must not resurrect its rows.
-    if (!trackedRepoIds.has(repoId)) return
+    if (!trackedRepoIds.has(repoId)) {
+      if (firstLoadInFlight) heldListings.set(repoId, list)
+      return
+    }
+    heldListings.delete(repoId)
     const next = new Map(gitWorktrees.value)
-    next.set(repoId, Array.isArray(entries) ? entries : [])
+    next.set(repoId, list)
     gitWorktrees.value = next
+    // While the list is partial the listing is only stored: the chunks and the strict commit merge it,
+    // and the load's end applies it once.
+    if (firstLoadInFlight) listingsDeferred = true
+    else applyWorktreeListings()
+  }
+
+  /** The first load ended: apply what arrived during it, before anything resolves against the list. */
+  function applyDeferredListings(): void {
+    if (!listingsDeferred) return
+    listingsDeferred = false
     applyWorktreeListings()
   }
 
@@ -2387,6 +2891,9 @@ export const useSessionsStore = defineStore('sessions', () => {
     )
   }
   let lastTrackKey = trackKey([])
+  // The main process outlives a page reload and only pushes changes, so this
+  // page's first set asks for everything it already holds.
+  let replayListings = true
   const TRACK_DEBOUNCE_MS = 500
   let trackTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -2399,11 +2906,24 @@ export const useSessionsStore = defineStore('sessions', () => {
     lastTrackKey = key
     trackedRepoIds = new Set(repos.map((r) => r.repoId))
     const kept = new Map([...gitWorktrees.value].filter(([id]) => trackedRepoIds.has(id)))
-    if (kept.size !== gitWorktrees.value.size) {
-      gitWorktrees.value = kept
-      applyWorktreeListings()
+    let changed = kept.size !== gitWorktrees.value.size
+    // A listing held during the first load is adopted once its repo is tracked. The rest wait while the
+    // set is still partial; after the load, a repo this set leaves out is not known, so they are dropped.
+    for (const [id, list] of heldListings) {
+      if (!trackedRepoIds.has(id)) continue
+      kept.set(id, list)
+      heldListings.delete(id)
+      changed = true
     }
-    void window.api.worktreesTrack(repos).catch((err: unknown) => {
+    if (!firstLoadInFlight) heldListings.clear()
+    if (changed) {
+      gitWorktrees.value = kept
+      if (firstLoadInFlight) listingsDeferred = true
+      else applyWorktreeListings()
+    }
+    const options = { replay: replayListings }
+    replayListings = false
+    void window.api.worktreesTrack(repos, options).catch((err: unknown) => {
       console.warn('[sessions] worktreesTrack failed:', err)
     })
   }
@@ -2425,7 +2945,7 @@ export const useSessionsStore = defineStore('sessions', () => {
   }
 
   /**
-   * Creation-time anchors for the Fleet rail's sort (T459): `realId` → the
+   * Creation-time anchors for the Needs attention sort (T459): `realId` → the
    * `created` of the synthetic placeholder it replaced. When the synthetic row
    * is DROPPED and a different (disk) row survives (`absorbSyntheticIntoRealRow`,
    * `collapseResolvedSynthetics`), the survivor's own `created` is the JSONL's
@@ -2437,7 +2957,7 @@ export const useSessionsStore = defineStore('sessions', () => {
    * `created` with the disk row's on the next index update.
    * `Session.created` itself is never rewritten (twin matching reads it).
    */
-  const creationAnchors = new Map<string, string>()
+  const creationAnchors = shallowReactive(new Map<string, string>())
   function anchorCreation(synth: Session, realId: string): void {
     if (Number.isFinite(Date.parse(synth.created))) {
       creationAnchors.set(realId, creationAnchors.get(synth.sessionId) ?? synth.created)
@@ -2445,52 +2965,207 @@ export const useSessionsStore = defineStore('sessions', () => {
   }
 
   /**
-   * Fleet status board projection (fleet-status-board spec §4.3): the same
-   * `folders` data the zones read, re-grouped by session state into urgency
-   * buckets. Resolves `folderAlias` once per folder, drops sidechains, honours
-   * the inline `filterQuery` per-card, then delegates ordering/grouping to the
-   * pure `buildBoard`. Cards inside a bucket are in CREATION order (T459 —
-   * never moved by activity), newest first unless the rail's invert toggle
-   * (`layout.inboxRailOrder`) says otherwise. Orthogonal to the zones — never
-   * touches folder-zones.ts.
+   * One Needs attention candidate per session, cached per session (BUG-265): `null` unless the
+   * session needs input or has failed. The same two verdicts as the row's own dot (`dotFor`).
    */
-  const boardBuckets = computed<BoardBucket[]>(() => {
-    const q = filterQuery.value.trim()
-    const now = closureNow.value // dep: recompute on the 30s tick so `stuck` ages in
-    const slices: BoardSession[] = []
-    for (const f of folders.value) {
-      for (const s of f.sessions) {
-        if (s.isSidechain) continue
-        // Folder terminals are not Claude sessions — they never appear on the
-        // by-state board.
-        if (s.isShellTerminal) continue
-        // Archived sessions are "put away" everywhere else in the sidebar
-        // (hidden from the tree, excluded from attentionCount) — keep them out
-        // of the board too, so archiving still removes a session from view.
-        if (archivedIds.value.has(s.sessionId)) continue
-        if (q) {
-          const hit =
-            matchesFilter(f.alias, q) ||
-            (f.gitBranch ? matchesFilter(f.gitBranch, q) : false) ||
-            matchesFilter(s.summary, q) ||
-            matchesFilter(s.firstPrompt, q) ||
-            matchesFilter(sessionTitle(s, allSessions.value, i18n.global.t), q)
-          if (!hit) continue
-        }
-        slices.push({
-          sessionId: s.sessionId,
-          taskState: s.taskState,
-          transcriptState: s.transcriptState,
-          status: s.status,
-          isSidechain: s.isSidechain,
-          modified: s.modified,
-          created: creationAnchors.get(s.sessionId) ?? s.created,
-          activity: activityOf(s, now),
-          folderAlias: f.alias
-        })
-      }
+  const attentionOf = createKeyedComputeds<{
+    state: AttentionState
+    created: number
+  } | null>((id) => {
+    const s = sessionById(id)
+    if (!s || s.status === 'archived') return null
+    const state = isNeedsInput(s) ? 'needs-input' : s.taskState === 'failed' ? 'failed' : null
+    if (!state) return null
+    const created = Date.parse(creationAnchors.get(id) ?? s.created)
+    return { state, created: Number.isFinite(created) ? created : -Infinity }
+  })
+
+  /**
+   * The Needs attention strip (design.md §6 "Needs attention"): needs-input first, then failed,
+   * newest created first inside each; activity never moves a row. Every folder, whatever the
+   * inline filter shows, and never an archived session.
+   */
+  const attentionSessions = computed<AttentionEntry[]>(() => {
+    const archived = toRaw(archivedIds.value)
+    const found: Array<AttentionEntry & { created: number }> = []
+    for (const id of fleetSessionIds.value) {
+      if (archived.has(id)) continue
+      const verdict = attentionOf.get(id)
+      if (verdict) found.push({ sessionId: id, ...verdict })
     }
-    return buildBoard(slices, useLayoutStore().inboxRailOrder)
+    const rank = (e: AttentionEntry): number => (e.state === 'needs-input' ? 0 : 1)
+    found.sort(
+      (a, b) =>
+        rank(a) - rank(b) ||
+        (a.created === b.created ? 0 : b.created > a.created ? 1 : -1) ||
+        (a.sessionId < b.sessionId ? -1 : 1)
+    )
+    return found.map(({ sessionId, state }) => ({ sessionId, state }))
+  })
+
+  /**
+   * One Fleet entry per session, cached per session (BUG-265): `null` for an idle or archived-status
+   * session. Needs input is judged with the liveness inputs (`isLive`, the registry, a held approval),
+   * so a transcript tail of a process that ended before a restart never reads as waiting on the
+   * operator (design.md §6 "Fleet icon and panel").
+   */
+  const fleetEntryOf = createKeyedComputeds<FleetEntry | null>((id) => {
+    const s = sessionById(id)
+    if (!s || s.status === 'archived') return null
+    const state = classifyFleetListState({
+      taskState: s.taskState,
+      transcriptState: s.transcriptState,
+      registryState: registryStates.value.get(id),
+      hasParkedApproval: hasParkedFor.get(id),
+      isLive: isLiveSignal(id),
+      activity: activityVerdicts.get(id)
+    })
+    if (!state) return null
+    const created = Date.parse(creationAnchors.get(id) ?? s.created)
+    return { sessionId: id, state, created: Number.isFinite(created) ? created : null }
+  })
+
+  /**
+   * The Fleet (tabs shell spec "The Fleet"): every session that needs input, failed, is stuck, is
+   * working or is done, from every folder, never an archived one. The sidebar's text filter does not
+   * change it. Unordered: the panel orders it with `layout.fleetOrder`.
+   */
+  const fleetEntries = computed<FleetEntry[]>(() => {
+    const archived = toRaw(archivedIds.value)
+    const out: FleetEntry[] = []
+    for (const id of fleetSessionIds.value) {
+      if (archived.has(id)) continue
+      const entry = fleetEntryOf.get(id)
+      if (entry) out.push(entry)
+    }
+    return out
+  })
+
+  /** The urgent sessions of the Fleet (needs input, errored, stuck), unfiltered: the arrival reads it. */
+  const fleetUrgentIds = computed<Set<string>>(() => urgentFleetIds(fleetEntries.value))
+
+  /**
+   * Tabs shell S-4: what tells one urgency of a session from the next, and a restored one from a live one.
+   * An episode begins when a live input makes the session urgent (a hook, the session registry, a held
+   * request, a terminal exit) while it was not, or after it was answered; an answer (Allow or Deny from
+   * anywhere, or a live input that moves it on) ends it. Restored state (a reload, a rehydrated request
+   * with its old age) never begins one by itself. Not reactive on purpose for the guards that read it
+   * before a mutation; `fleetUrgency` reads it reactively.
+   */
+  const urgencyMarks = shallowReactive(new Map<string, { episodeAt: number; answered: boolean }>())
+  const URGENT_TASK_STATES: ReadonlySet<TaskState> = new Set(['needs-input', 'failed'])
+
+  /** The session is urgent in the Fleet right now (needs input, errored or stuck). */
+  function isFleetUrgent(sessionId: string): boolean {
+    const e = fleetEntryOf.get(sessionId)
+    return !!e && FLEET_URGENT_STATES.has(e.state)
+  }
+
+  /** A live input made the session urgent at `at` (epoch ms); `before` = it was urgent just before. */
+  function markUrgencyEntered(sessionId: string, at: number, before: boolean): void {
+    const m = urgencyMarks.get(sessionId)
+    if (before && m && !m.answered) return // the same request, still unanswered
+    urgencyMarks.set(sessionId, { episodeAt: at, answered: false })
+  }
+
+  /** The operator answered, or a live input moved the session on: the next urgency is a new one. */
+  function markUrgencyAnswered(sessionId: string): void {
+    const m = urgencyMarks.get(sessionId)
+    if (m?.answered) return
+    urgencyMarks.set(sessionId, { episodeAt: m?.episodeAt ?? -Infinity, answered: true })
+  }
+
+  /** One live task-state edge (`prev` → `next`) at `at`, judged before the mutation (`before`). */
+  function markUrgencyEdge(
+    sessionId: string,
+    prev: TaskState | null,
+    next: TaskState | null,
+    at: number,
+    before: boolean
+  ): void {
+    if (prev === next) return
+    if (prev !== null && URGENT_TASK_STATES.has(prev)) markUrgencyAnswered(sessionId)
+    if (next !== null && URGENT_TASK_STATES.has(next)) {
+      markUrgencyEntered(sessionId, at, before && !URGENT_TASK_STATES.has(prev as TaskState))
+    }
+  }
+
+  /**
+   * Each urgent session's episode for the Fleet arrival (`lib/fleet-arrival.ts`): a key that changes only
+   * with a new request, a new failure or a new silence, and when the episode began (`null`: no live input
+   * dates it, as for a stuck verdict or restored state).
+   */
+  const fleetUrgency = computed<Map<string, FleetUrgency>>(() => {
+    const out = new Map<string, FleetUrgency>()
+    for (const e of fleetEntries.value) {
+      if (!FLEET_URGENT_STATES.has(e.state)) continue
+      if (e.state === 'stuck') {
+        const modified = Date.parse(sessionById(e.sessionId)?.modified ?? '')
+        const lastSign = Math.max(
+          Number.isFinite(modified) ? modified : -Infinity,
+          lastEventMs.value.get(e.sessionId) ?? -Infinity
+        )
+        out.set(e.sessionId, { key: `stuck#${lastSign}`, beganAt: null })
+        continue
+      }
+      const m = urgencyMarks.get(e.sessionId)
+      const began = m && Number.isFinite(m.episodeAt) ? m.episodeAt : null
+      out.set(e.sessionId, { key: `${e.state}#${began ?? '-'}`, beganAt: began })
+    }
+    return out
+  })
+
+  /**
+   * When each listed session entered its current Fleet state, for the age a card and a row show.
+   * Stamped when the state changes; a session first seen in a state counts from its last transcript
+   * write, the best guess for a state that started before Harnu looked. Stuck always counts from the
+   * last sign of life (the anchor the stuck verdict reads), since the verdict fires only after three
+   * quiet minutes and "No sign of life for <1m" would understate the silence by all of them.
+   */
+  const fleetSince = shallowReactive(new Map<string, { state: FleetListState; at: number }>())
+  watch(
+    fleetEntries,
+    (entries) => {
+      const seen = new Set<string>()
+      for (const e of entries) {
+        seen.add(e.sessionId)
+        const prev = fleetSince.get(e.sessionId)
+        if (prev?.state === e.state) continue
+        const modified = Date.parse(sessionById(e.sessionId)?.modified ?? '')
+        const lastSign = Math.max(
+          Number.isFinite(modified) ? modified : -Infinity,
+          lastEventMs.value.get(e.sessionId) ?? -Infinity
+        )
+        const at =
+          e.state === 'stuck' && Number.isFinite(lastSign)
+            ? lastSign
+            : prev
+              ? Date.now()
+              : Number.isFinite(modified)
+                ? modified
+                : Date.now()
+        fleetSince.set(e.sessionId, { state: e.state, at })
+      }
+      for (const id of [...fleetSince.keys()]) if (!seen.has(id)) fleetSince.delete(id)
+    },
+    { immediate: true }
+  )
+
+  /** Epoch ms the session entered its Fleet state; a held approval dates a needs-input one. */
+  function fleetStateSince(sessionId: string): number | null {
+    const held = pendingApprovalList.value.find((a) => a.sessionId === sessionId)
+    if (held && Number.isFinite(held.createdAtMs)) return held.createdAtMs
+    return fleetSince.get(sessionId)?.at ?? null
+  }
+
+  // The per-session caches hold one computed per id: drop the ids that left the model.
+  watch(sessionIndex, (index) => {
+    fleetStateVerdicts.prune(index)
+    activityVerdicts.prune(index)
+    attentionOf.prune(index)
+    fleetEntryOf.prune(index)
+    hasParkedFor.prune(index)
+    isViewingFor.prune(index)
   })
 
   /**
@@ -2618,12 +3293,43 @@ export const useSessionsStore = defineStore('sessions', () => {
    */
   function select(id: string): void {
     useUiStore().closeAllTakeovers()
+    // Tabs shell S-7: the operator asked for a session, so a Folder View an agent's tab left on screen gives way.
+    useTabsStore().releaseFolderView()
+    const folder = findFolderBySessionId(id)
+    if (folder) leaveFocusOutside(folder.path)
+    selectedId.value = id
+    selectedFolderPath.value = null
+  }
+
+  // True only while `selectInBackground` writes; the sync watcher on `selectedId` reads it.
+  let backgroundSelection = false
+
+  /**
+   * A selection the operator did not ask for (an agent spawn taking an empty selection, a row
+   * taking its real id): it reveals the row like any other, but never ends Focus.
+   */
+  function selectInBackground(id: string): void {
+    backgroundSelection = true
+    try {
+      selectedId.value = id
+    } finally {
+      backgroundSelection = false
+    }
+  }
+
+  /**
+   * Tabs shell S-5 — the session a tab shows becomes the selection: a tab clicked, a folder whose layout has tabs
+   * (D-3), the tab shown after a close. Unlike `select`, an open takeover stays: the operator acted on the tabs.
+   */
+  function selectShown(id: string): void {
     selectedId.value = id
     selectedFolderPath.value = null
   }
 
   /** T212 — select a FOLDER, which opens its `FolderView` in the main pane. */
   function selectFolder(path: string): void {
+    // Tabs shell S-7: clicking a folder shows its tabs, also the ones an agent opened behind its Folder View.
+    useTabsStore().releaseFolderView()
     selectedFolderPath.value = path
     selectedId.value = null
   }
@@ -2694,8 +3400,7 @@ export const useSessionsStore = defineStore('sessions', () => {
    * a PTY); it only brings the folder into view.
    */
   function revealFolder(path: string): void {
-    const folder = findFolderByPath(path)
-    if (folder) folder.expanded = true
+    revealCheckout(path)
     revealFolderPath.value = path
   }
 
@@ -2762,34 +3467,24 @@ export const useSessionsStore = defineStore('sessions', () => {
   /**
    * Jump to a FOLDER: OPEN it (select it, so its `FolderView` renders in the
    * main pane — "search means take me there", not "highlight it in the tree"),
-   * expand the repo group it renders under, expand the folder itself, re-target
-   * the drill-in stack when drill-in is on, then raise the scroll-into-view +
-   * flash signals `Sidebar.vue` consumes.
+   * expand the repo group it renders under, expand the folder itself (leaving
+   * Focus when it is another folder), then raise the scroll-into-view + flash
+   * signals `Sidebar.vue` consumes.
    *
    * The selection closes any open takeover for the same reason `select()` does:
    * a takeover renders BEFORE `FolderView` in `App.vue`'s chain, so leaving one
    * up would land the jump behind it and the palette would look dead.
    *
    * The session twin of this is plain `select(sessionId)` — the
-   * `watch(selectedId)` below already does the expand + re-drill + reveal for
+   * `watch(selectedId)` below already does the expand + reveal for
    * EVERY selection, so a session jump must not duplicate any of it (see
    * `jumpToSession`).
    */
   function jumpToFolder(path: string): void {
-    const folder = findFolderByPath(path)
-    if (!folder) return
+    if (!findFolderByPath(path)) return
     useUiStore().closeAllTakeovers()
     selectFolder(path)
-    for (const node of visibleFolders.value) {
-      if (isFolderGroup(node) && node.folders.some((f) => f.path === path)) {
-        collapsedGroupsSet.delete(node.key)
-        break
-      }
-    }
-    folder.expanded = true
-    if (drillModeEnabled.value) {
-      drillStack.value = drillNodeStackForFolder(path)
-    }
+    revealCheckout(path)
     recordJumpVisit(path)
     revealFolderPath.value = path
     raiseJumpFlash(`folder:${path}`)
@@ -2797,12 +3492,13 @@ export const useSessionsStore = defineStore('sessions', () => {
 
   /**
    * Jump to a SESSION. `select()` carries the whole reveal contract already
-   * (expand group + folder + teammate group, re-drill, scroll into view, record
+   * (expand group + folder + teammate group, scroll into view, record
    * the visit); this only adds the flash on top.
    */
   function jumpToSession(sessionId: string): void {
     if (!findSessionById(sessionId)) return
     select(sessionId)
+    revealSessionRow(sessionId)
     raiseJumpFlash(`session:${sessionId}`)
   }
 
@@ -2899,8 +3595,16 @@ export const useSessionsStore = defineStore('sessions', () => {
    */
   function archiveSession(sessionId: string): void {
     if (archivedIds.value.has(sessionId)) return
-    // Put-away semantics: stop the live terminal (same teardown as closeSession)
-    // but DON'T splice the row — it stays in the model for Unarchive.
+    putAway(sessionId)
+    setArchivedIds([...archivedIds.value, sessionId])
+    writeArchive([sessionId], true)
+  }
+
+  /**
+   * Put-away semantics: stop the live terminal (same teardown as closeSession) and drop the
+   * selection, but DON'T splice the row — it stays in the model for Unarchive.
+   */
+  function putAway(sessionId: string): void {
     for (const fn of closeHandlers) {
       try {
         fn(sessionId)
@@ -2909,7 +3613,6 @@ export const useSessionsStore = defineStore('sessions', () => {
       }
     }
     unregisterLiveSession(sessionId)
-    archivedIdsSet.add(sessionId)
     if (selectedId.value === sessionId) selectedId.value = null
   }
 
@@ -2920,7 +3623,8 @@ export const useSessionsStore = defineStore('sessions', () => {
    */
   function dropArchived(sessionId: string): void {
     if (!archivedIds.value.has(sessionId)) return
-    archivedIdsSet.delete(sessionId)
+    setArchivedIds([...archivedIds.value].filter((id) => id !== sessionId))
+    writeArchive([sessionId], false)
   }
 
   /** Reverse an archive — the session reappears in normal display. Idempotent. */
@@ -3032,11 +3736,18 @@ export const useSessionsStore = defineStore('sessions', () => {
       (s) => s.synthetic === true && s.taskState !== 'completed' && s.taskState !== 'failed'
     )
     if (existing) {
-      folder.expanded = true
+      showNewRow(folder)
       // BUG-102 — a "+ New session" click is a focus intent: route through the
       // shared primitive so it closes any open takeover too, not just the folder
       // selection.
+      const unchanged = selectedId.value === existing.sessionId && selectedFolderPath.value === null
       select(existing.sessionId)
+      // Re-selecting the session already selected (its tab sits in another group, a file focused in the active
+      // one) changes nothing the tab sync watches, so the press did nothing visible. Ask the tab sync to bring its
+      // tab forward; when the selection did change, its watcher already does, and the layout is written once. It is
+      // loaded lazily: the tab sync reaches the terminal hosts (xterm), which the store's own imports stay clear of.
+      if (unchanged)
+        void import('../lib/tab-sync').then((m) => m.showSessionTab(existing.sessionId))
       return existing.sessionId
     }
 
@@ -3070,7 +3781,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     // Insert at the top so it appears immediately above the real sessions.
     folder.sessions.unshift(synthetic)
     bornSyntheticIds.add(sessionId)
-    folder.expanded = true
+    showNewRow(folder)
     // BUG-102 — same focus intent as the dedupe branch above: the operator asked
     // for a session, so every takeover and the folder view must step aside.
     select(sessionId)
@@ -3152,7 +3863,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     } else if (trimmedPrompt.length > 0) {
       pendingAgentPrompts.set(sessionId, prePrompt)
     }
-    folder.expanded = true
+    showNewRow(folder)
     // T113: the background drain spawns with `select: false` — selection is how
     // a MANUAL dispatch boots (TerminalPane activates on select), but the drain
     // must never steal focus; its caller queues the boot via `enqueueAgentBoot`.
@@ -3241,7 +3952,7 @@ export const useSessionsStore = defineStore('sessions', () => {
       ...(bootOverride && Object.keys(bootOverride).length ? { bootOverride } : {})
     }
     folder.sessions.unshift(synthetic)
-    folder.expanded = true
+    showNewRow(folder)
 
     // Record the token-bound migrate's metadata so the right synthetic (this
     // agent's, never a coexisting user one) is upgraded when its JSONL lands.
@@ -3282,7 +3993,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     // what the operator is currently looking at.
     enqueueAgentBoot(agent.syntheticId)
     armAgentBootDeadline(agent.syntheticId)
-    if (selectedId.value === null) selectedId.value = agent.syntheticId
+    if (selectedId.value === null) selectInBackground(agent.syntheticId)
   }
 
   /**
@@ -3349,7 +4060,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     for (const [cid, entry] of agentCorrelations) {
       if (entry.syntheticId === oldId) clearAgentCorrelation(cid)
     }
-    if (selectedId.value === oldId) selectedId.value = realId
+    if (selectedId.value === oldId) selectInBackground(realId)
     fireMigrate(oldId, realId, via)
     // D8: same in-place swap as `collapseSyntheticInto` — wait for model evidence.
     awaitingConfirm.set(realId, {
@@ -3413,7 +4124,7 @@ export const useSessionsStore = defineStore('sessions', () => {
       }
       folder.sessions.unshift(synthetic)
       bornSyntheticIds.add(sessionId)
-      folder.expanded = true
+      showNewRow(folder)
       // BUG-102 — a fork is a focus intent too; route through `select()` so it
       // closes any open takeover and never leaves a folder selection behind.
       select(sessionId)
@@ -3459,7 +4170,10 @@ export const useSessionsStore = defineStore('sessions', () => {
    * empty `fullPath`) but not a full app restart. Returns the new id, or `null`
    * when `folderPath` doesn't match anything in the current model.
    */
-  function createFolderTerminal(folderPath: string): string | null {
+  function createFolderTerminal(
+    folderPath: string,
+    command?: { cmd: string; args: string[] }
+  ): string | null {
     const folder = findFolderByPath(folderPath)
     if (!folder) return null
 
@@ -3481,10 +4195,11 @@ export const useSessionsStore = defineStore('sessions', () => {
       resumable: true,
       bridged: false,
       synthetic: false,
-      isShellTerminal: true
+      isShellTerminal: true,
+      ...(command ? { shellCommand: { cmd: command.cmd, args: [...command.args] } } : {})
     }
     folder.sessions.push(terminal)
-    folder.expanded = true
+    showNewRow(folder)
     // BUG-102 — opening a folder terminal is a focus intent too: it was the one
     // mint site `select()` never reached, so it alone left a takeover or the
     // folder view stuck on top of the freshly-opened shell.
@@ -3543,16 +4258,212 @@ export const useSessionsStore = defineStore('sessions', () => {
     collapsedGroupsSet.toggle(key)
   }
 
-  /** Expand every folder's session list (spec §5 — expand all). */
-  function expandAll(): void {
-    for (const f of folders.value) f.expanded = true
+  function toggleTreeFolder(key: string): void {
+    const folder = sidebarTree.value.find((node) => node.key === key)
+    // The focused folder is always open.
+    if (!folder || focusedTree.value?.key === key) return
+    if (folder.group) {
+      if (folder.open) {
+        for (const path of folder.paths) forgetPeeks(path)
+      }
+      // Under a filter the choice lasts only as long as the query.
+      if (filterQuery.value.trim()) setClosedUnderFilter(key, folder.open)
+      else toggleGroup(key)
+    } else toggleFolder(folder.primary.path)
   }
 
-  /** Collapse every folder. Companion to `expandAll`. */
+  function setCheckoutFolded(path: string, folded: boolean): void {
+    if (folded) {
+      if (!checkoutsFolded.has(path)) checkoutsFolded.add(path)
+      forgetPeeks(path)
+    } else if (checkoutsFolded.has(path)) checkoutsFolded.delete(path)
+  }
+
+  function toggleCheckoutFold(path: string): void {
+    setCheckoutFolded(path, !checkoutsFolded.has(path))
+  }
+
+  function toggleIdleWorktrees(key: string): void {
+    if (!filterQuery.value.trim()) idleWorktreesOpen.toggle(key)
+  }
+
+  /**
+   * A row was just added to this folder (new, forked, dispatched or agent
+   * session, terminal): open the folder and unfold its checkout so the row is
+   * not born hidden. A collapsed repo header stays collapsed, as it did before.
+   */
+  function showNewRow(folder: Folder): void {
+    folder.expanded = true
+    setCheckoutFolded(folder.path, false)
+  }
+
+  /** Re-reveal a session that may already be selected (the selection watcher stays quiet then). */
+  function revealSessionRow(sessionId: string): void {
+    const folder = findFolderBySessionId(sessionId)
+    if (!folder) return
+    revealCheckout(folder.path)
+    revealSessionId.value = sessionId
+  }
+
+  function revealCheckout(path: string, { keepFocus = false } = {}): void {
+    const folder = findFolderByPath(path)
+    if (!folder) return
+    if (!keepFocus) leaveFocusOutside(path)
+    folder.expanded = true
+    const node = sidebarTree.value.find((entry) => entry.paths.includes(path))
+    if (node?.group && collapsedGroupsSet.has(node.key)) collapsedGroupsSet.delete(node.key)
+    if (node) setClosedUnderFilter(node.key, false)
+    if (node?.idle.some((checkout) => checkout.path === path) && !idleWorktreesOpen.has(node.key)) {
+      idleWorktreesOpen.add(node.key)
+    }
+    setCheckoutFolded(path, false)
+  }
+
+  function setCollapseLevel(level: CollapseLevel): void {
+    if (level === 2) {
+      for (const key of collapsedGroups.value) {
+        if (key.startsWith('repo:')) collapsedGroupsSet.delete(key)
+      }
+      checkoutsFolded.clear()
+      closedUnderFilter.value = new Set()
+      expandAll()
+      return
+    }
+    for (const node of sidebarTree.value) {
+      if (level === 1 && node.git) {
+        for (const path of node.paths) setCheckoutFolded(path, true)
+      } else if (node.group) {
+        if (!collapsedGroupsSet.has(node.key)) collapsedGroupsSet.add(node.key)
+        if (filterQuery.value.trim()) setClosedUnderFilter(node.key, true)
+      } else {
+        node.primary.expanded = false
+        forgetPeeks(node.primary.path)
+      }
+    }
+    if (level === 0) {
+      leaveFocus()
+      collapseAll()
+    }
+  }
+
+  /** Expand every folder's session list (spec §5 — expand all). Shelved sections open with them (U2.3b). */
+  function expandAll(): void {
+    for (const f of folders.value) f.expanded = true
+    for (const repoId of shelvedPartition.value.byRepo.keys()) {
+      shelvedOpenSet.add(groupKey('repo', repoId))
+    }
+  }
+
+  /** Collapse every folder. Companion to `expandAll`; shelved sections close too (U2.3b). */
   function collapseAll(): void {
     for (const f of folders.value) {
       f.expanded = false
       forgetPeeks(f.path)
+    }
+    shelvedOpenSet.clear()
+  }
+
+  // ---- Shelved worktrees in the sidebar (autonomous cleanup U2.3b) ------------------------------
+
+  /**
+   * Whether a repo group's Shelved section shows its rows. Closed by default; open when the operator
+   * opened it. A text filter lists only the matching rows, so it forces the section open — a closed
+   * section would hide the very matches the filter is looking for.
+   */
+  function shelvedSectionOpen(groupKeyValue: string): boolean {
+    return filterQuery.value.trim() !== '' || shelvedOpen.value.has(groupKeyValue)
+  }
+
+  function toggleShelvedSection(groupKeyValue: string): void {
+    shelvedOpenSet.toggle(groupKeyValue)
+  }
+
+  /**
+   * A shelved worktree's folder is back on disk: the scan that listed it as a ghost ran while it was
+   * gone, so tell the list the directory exists again — otherwise the folder would classify `stale` the
+   * moment its entry leaves the Shelved section, and the row would vanish instead of landing.
+   */
+  function markShelvedFolderPresent(worktreePath: string): void {
+    for (const f of folders.value) {
+      if (isInsidePath(f.path, worktreePath)) f.diskExists = true
+    }
+  }
+
+  // An entry leaving the GC snapshot means the worktree came back (a resume, a terminal, Cleanup's
+  // Restore, or the sidebar's own): whichever path restored it, its folder must list again.
+  watch(
+    () => (useGcStore().snapshot?.shelved ?? []).map((e) => e.worktreePath),
+    (now, before) => {
+      const still = new Set(now)
+      for (const p of before ?? []) if (!still.has(p)) markShelvedFolderPresent(p)
+    }
+  )
+
+  /**
+   * Restore a shelved worktree from the sidebar, then (when a session was clicked) resume that session in
+   * its own folder (spec C3, AC-U2b). The session is selected only AFTER the folder exists, so nothing ever
+   * starts in a missing directory; until then the sidebar shows the optimistic "restoring…" state. On a
+   * failure nothing changes selection and the toast offers the way out (Cleanup → Shelved).
+   */
+  async function restoreShelvedWorktree(
+    member: ShelvedMember<Session>,
+    resumeSessionId: string | null = null
+  ): Promise<boolean> {
+    if (shelvedRestoring.value.has(member.id)) return false
+    const mark = (on: boolean): void => {
+      const next = new Map(shelvedRestoring.value)
+      if (on) next.set(member.id, resumeSessionId)
+      else next.delete(member.id)
+      shelvedRestoring.value = next
+    }
+    const ui = useUiStore()
+    const gc = useGcStore()
+    const { t } = i18n.global
+    const failed = (detail?: string): false => {
+      ui.pushToast({
+        kind: 'danger',
+        title: t('sidebar.shelved.restoreFailed', { branch: member.label }),
+        ...(detail ? { description: detail } : {}),
+        action: {
+          label: t('sidebar.shelved.openInCleanup'),
+          handler: () => ui.openCleanup(member.repoPath)
+        },
+        timeoutMs: 10000
+      })
+      return false
+    }
+    const markLabel = (on: boolean): void => {
+      const next = new Map(shelvedResumeLabels.value)
+      if (on) next.set(member.id, member.label)
+      else next.delete(member.id)
+      shelvedResumeLabels.value = next
+    }
+    mark(true)
+    if (resumeSessionId) markLabel(true)
+    try {
+      const ack = await window.api.gcRestoreShelved(member.id)
+      if (!ack.ok) return failed(ack.message)
+      markShelvedFolderPresent(member.worktreePath)
+      await gc.refresh()
+      revealCheckout(member.worktreePath)
+      if (resumeSessionId) {
+        for (const f of folders.value) {
+          if (
+            isInsidePath(f.path, member.worktreePath) &&
+            f.sessions.some((x) => x.sessionId === resumeSessionId)
+          ) {
+            revealCheckout(f.path)
+          }
+        }
+        select(resumeSessionId)
+      }
+      raiseJumpFlash(`folder:${member.worktreePath}`)
+      return true
+    } catch (e) {
+      return failed(e instanceof Error ? e.message : String(e))
+    } finally {
+      mark(false)
+      markLabel(false)
     }
   }
 
@@ -3719,6 +4630,39 @@ export const useSessionsStore = defineStore('sessions', () => {
     return payload.projects
   }
 
+  /** Mirror the two browser flags (T571) out of a `userProjects` payload. */
+  function mirrorBrowserFlags(projects: UserProject[]): void {
+    browserReadPaths.value = new Set(projects.filter((p) => p.agentBrowserRead).map((p) => p.path))
+    browserTrustedHosts.value = new Map(
+      projects
+        .filter((p) => (p.browserTrustedHosts?.length ?? 0) > 0)
+        .map((p) => [p.path, [...(p.browserTrustedHosts ?? [])]])
+    )
+  }
+
+  /**
+   * Toggle the per-folder "let agents read browser panes I open" opt-in (T571). Writes the `agentBrowserRead`
+   * flag through `userProjectsSetBrowserRead` and mirrors the result back. EXACT-PATH ONLY.
+   */
+  async function setFolderBrowserRead(path: string, enabled: boolean): Promise<UserProject[]> {
+    const payload = await window.api.userProjectsSetBrowserRead(path, enabled)
+    mirrorBrowserFlags(payload.projects)
+    return payload.projects
+  }
+
+  /**
+   * Replace a folder's trusted dev hosts (T571, spec §7.2). The Trusted dev hosts dialog is the only caller; no
+   * agent verb edits the list. Mirrors the saved list back.
+   */
+  async function setFolderBrowserTrustedHosts(
+    path: string,
+    hosts: string[]
+  ): Promise<UserProject[]> {
+    const payload = await window.api.userProjectsSetBrowserTrustedHosts(path, hosts)
+    mirrorBrowserFlags(payload.projects)
+    return payload.projects
+  }
+
   /**
    * Toggle the per-repo "auto-organize conversation into draft cards" opt-out
    * (T106/D6). Writes the `autoOrganizeCards` flag through
@@ -3821,11 +4765,6 @@ export const useSessionsStore = defineStore('sessions', () => {
   }
 
   // --- Sidebar keyboard cursor (T-4.6) --------------------------------------
-  // Owned by the `useSidebarCursor` composable (T25 wave 4): it walks the visible
-  // tree and moves the cursor over it. High read-coupling but strictly
-  // one-directional — the `visibleFolders` computed, display helpers, and
-  // select/toggle actions are all injected. `findFolderBySessionId` stays in
-  // the store (also used by `activateSession`) and is injected here.
   const {
     keyboardCursor,
     cursorDown,
@@ -3835,16 +4774,12 @@ export const useSessionsStore = defineStore('sessions', () => {
     cursorActivate,
     setCursorToSession
   } = useSidebarCursor({
-    visibleFolders,
-    sessionsForDisplay,
-    terminalsForFolder,
-    findFolderByPath,
-    findFolderBySessionId,
+    rows: sidebarCursorRows,
     select,
     selectFolder,
-    isFolderSelected: (path: string) => selectedFolderPath.value === path,
-    toggleFolder,
-    toggleGroup
+    toggleTreeFolder,
+    setCheckoutFolded,
+    toggleIdleWorktrees
   })
 
   /** Locate `{ folder }` for a session UUID. */
@@ -3876,19 +4811,30 @@ export const useSessionsStore = defineStore('sessions', () => {
 
   /** Locate a session by uuid across all folders — globally unique. */
   function findSessionById(sessionId: string): Session | null {
-    for (const f of folders.value) {
-      const s = f.sessions.find((x) => x.sessionId === sessionId)
-      if (s) return s
-    }
-    return null
+    // The index is rebuilt once per change of the fleet's membership (first folder wins, as a scan did),
+    // so a hook event or a transcript append finds its session in O(1) instead of scanning every folder.
+    return sessionIndex.value.get(sessionId)?.session ?? null
+  }
+
+  /**
+   * The name of the tree header a session sits under: the repo's, not the worktree's. A folder
+   * the tree is not drawing (filtered or hidden) still gets its repo's name.
+   */
+  function folderHeaderLabelOf(sessionId: string): string {
+    const folder = sessionIndex.value.get(sessionId)?.folder
+    if (!folder) return ''
+    const listed = sidebarTree.value.find((entry) => entry.paths.includes(folder.path))
+    if (listed) return listed.label
+    const main = folder.repoId
+      ? folders.value.find((f) => f.repoId === folder.repoId && f.isMainWorktree)
+      : undefined
+    const renamed = folder.repoId ? groupAliases.value[groupKey('repo', folder.repoId)] : undefined
+    return renamed?.trim() || (main ?? folder).alias
   }
 
   /** Resolve a session's owning folder alias (for the notification body). */
   function folderAliasOf(sessionId: string): string {
-    for (const f of folders.value) {
-      if (f.sessions.some((s) => s.sessionId === sessionId)) return f.alias || f.path
-    }
-    return ''
+    return sessionIndex.value.get(sessionId)?.folderAlias ?? ''
   }
 
   /**
@@ -3897,7 +4843,7 @@ export const useSessionsStore = defineStore('sessions', () => {
    * group, and teammate group, plus raising the scroll-into-view
    * signal, is no longer done here: the `watch(selectedId, …)` below does
    * that for every selection, not just this "jump to session" entry point
-   * (reactive-sidebar-sync, 2026-07-19 — see docs/specs/2026-07-19-sidebar-drill-in-navigation.md).
+   * (reactive-sidebar-sync, 2026-07-19).
    *
    * Returns whether the session was found (BUG-173): `false` is the "owner not
    * loaded" signal a caller may route to a fallback. Existing callers ignore it.
@@ -3911,6 +4857,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     }
     setCursorToSession(sessionId)
     select(sessionId)
+    revealSessionRow(sessionId)
     return true
   }
 
@@ -3920,75 +4867,6 @@ export const useSessionsStore = defineStore('sessions', () => {
       if (isFolderGroup(node) && node.key === key) return node
     }
     return null
-  }
-
-  /**
-   * Resolve the drill-in screen path for a session's folder: `[group, folder]`
-   * when the folder renders under a group, else `[folder]`. Shared by
-   * `cycleDrillDepth` (jump-on-enable) and the auto re-drill branch of the
-   * `selectedId` watcher below.
-   */
-  function drillNodeStackForSession(sessionId: string): DrillNode[] {
-    const folder = findFolderBySessionId(sessionId)
-    if (!folder) return []
-    for (const node of visibleFolders.value) {
-      if (isFolderGroup(node) && node.folders.some((f) => f.path === folder.path)) {
-        return [
-          { kind: 'group', key: node.key },
-          { kind: 'folder', path: folder.path }
-        ].slice(0, drillDepth.value) as DrillNode[]
-      }
-    }
-    return [{ kind: 'folder', path: folder.path }].slice(0, drillDepth.value) as DrillNode[]
-  }
-
-  /**
-   * The folder-grain twin of {@link drillNodeStackForSession} (T288): the
-   * drill-in screen path for a folder itself, `[group, folder]` when it renders
-   * under a group and `[folder]` otherwise. Same depth clamp, so depth 1 stops
-   * on the owning group screen (where the folder renders inline).
-   */
-  function drillNodeStackForFolder(path: string): DrillNode[] {
-    for (const node of visibleFolders.value) {
-      if (isFolderGroup(node) && node.folders.some((f) => f.path === path)) {
-        return [
-          { kind: 'group', key: node.key },
-          { kind: 'folder', path }
-        ].slice(0, drillDepth.value) as DrillNode[]
-      }
-    }
-    return [{ kind: 'folder', path }].slice(0, drillDepth.value) as DrillNode[]
-  }
-
-  /**
-   * Advance the drill-in depth one step, wrapping `0 → 1 → 2 → 0`. Entering a
-   * non-zero level with a session selected drills straight to that session's
-   * screen for the new depth (the resolver clamps, so depth 1 stops at the
-   * owning group and the folder expands inline there). Lowering the depth
-   * truncates the stack so the operator is never left on a screen the new
-   * level cannot reach.
-   */
-  function cycleDrillDepth(): void {
-    drillDepth.value = (drillDepth.value + 1) % (DRILL_MAX_DEPTH + 1)
-    if (drillDepth.value === 0) {
-      drillStack.value = []
-      return
-    }
-    drillStack.value = selectedId.value
-      ? drillNodeStackForSession(selectedId.value)
-      : drillStack.value.slice(0, drillDepth.value)
-  }
-
-  function drillIntoGroup(key: string): void {
-    drillStack.value = [...drillStack.value, { kind: 'group', key }]
-  }
-
-  function drillIntoFolder(path: string): void {
-    drillStack.value = [...drillStack.value, { kind: 'folder', path }]
-  }
-
-  function drillBack(): void {
-    drillStack.value = drillStack.value.slice(0, -1)
   }
 
   /**
@@ -4013,14 +4891,7 @@ export const useSessionsStore = defineStore('sessions', () => {
       const folder = findFolderBySessionId(id)
       if (!folder) return
 
-      for (const node of visibleFolders.value) {
-        if (isFolderGroup(node) && node.folders.some((f) => f.path === folder.path)) {
-          collapsedGroupsSet.delete(node.key)
-          break
-        }
-      }
-
-      folder.expanded = true
+      revealCheckout(folder.path, { keepFocus: backgroundSelection })
 
       if (session.teamName) {
         const hex = teamHex(session.teamName)
@@ -4028,10 +4899,6 @@ export const useSessionsStore = defineStore('sessions', () => {
           (s) => !s.teamName && hex.length > 0 && s.sessionId.startsWith(hex)
         )
         teammatesExpandedSet.add(leader ? leader.sessionId : folder.path)
-      }
-
-      if (drillModeEnabled.value) {
-        drillStack.value = drillNodeStackForSession(id)
       }
 
       // T288: "recently visited" is folder-grained — every selection lands the
@@ -4079,14 +4946,33 @@ export const useSessionsStore = defineStore('sessions', () => {
     const outcome = await speech.speak(phrase, {
       source: 'agent',
       sessionId,
-      focus: { windowFocused: windowFocused.value, isSelected: selectedId.value === sessionId }
+      focus: { windowFocused: windowFocused.value, isSelected: visibleIds.value.has(sessionId) }
     })
     if (needsChimeFallback(outcome, chimeAlreadyPlayed)) {
       try {
-        playNotificationSound()
+        // T154: the fallback plays the event's own family, and only when sound is allowed at all —
+        // a failed voice must not sneak a sound past the Sound switch or a family mute.
+        const family = NOTIFY_KIND_FAMILY[kind]
+        if (soundAllowed(notifyPrefs.value, family)) playNotificationSound(family)
       } catch {
         // The fallback is a courtesy, not a contract — never escape the caller.
       }
+    }
+  }
+
+  /**
+   * The unit of work (mission step or roadmap card) a session's notices belong to,
+   * for Activity-row coalescing (T599). The stores are read lazily — `missions`
+   * and `roadmap` import this store — and a failure just means "no unit".
+   */
+  function noticeUnitOfSession(sessionId: string): string | undefined {
+    try {
+      return noticeUnitFor(sessionId, {
+        views: useMissionsStore().views,
+        cards: useRoadmapStore().cards
+      })
+    } catch {
+      return undefined
     }
   }
 
@@ -4101,7 +4987,7 @@ export const useSessionsStore = defineStore('sessions', () => {
   function maybeNotify(s: Session, prev: TaskState, next: TaskState): void {
     const decision = decideNotification(prev, next, {
       prefs: notifyPrefs.value,
-      isSelected: selectedId.value === s.sessionId,
+      isVisible: visibleIds.value.has(s.sessionId),
       windowFocused: windowFocused.value
     })
     if (!decision) return
@@ -4115,8 +5001,12 @@ export const useSessionsStore = defineStore('sessions', () => {
       body,
       channel: decision.channel,
       sound: decision.sound,
+      family: NOTIFY_KIND_FAMILY[decision.kind],
       sessionId: s.sessionId,
       toastKind: TOAST_KIND[decision.kind],
+      // T599: tag the Activity row with its unit so repeats fold into one.
+      unit: noticeUnitOfSession(s.sessionId),
+      notificationType: decision.kind,
       toastAction: {
         label: 'toast.actions.goToSession',
         handler: () => activateSession(s.sessionId)
@@ -4165,7 +5055,9 @@ export const useSessionsStore = defineStore('sessions', () => {
     // set a task-state dot or fire a "task completed/failed" OS notification.
     if (s.isShellTerminal) return
     const prev: TaskState = s.taskState ?? 'idle'
+    const before = isFleetUrgent(sessionId)
     s.taskState = next
+    markUrgencyEdge(sessionId, prev, next, Date.now(), before)
     // Left needs-input by another path (terminal answer, Stop, …) → drop its
     // parked approvals so the inbox doesn't show a row Claude already moved past.
     if (next !== 'needs-input') removeApprovalsForSession(sessionId)
@@ -4199,11 +5091,14 @@ export const useSessionsStore = defineStore('sessions', () => {
     const s = findSessionById(sessionId)
     if (!s || !s.isShellTerminal) return
     const prev: TaskState = s.taskState ?? 'idle'
+    const before = isFleetUrgent(sessionId)
     if (next === null) {
       s.taskState = undefined
+      markUrgencyEdge(sessionId, prev, null, Date.now(), before)
       return
     }
     s.taskState = next
+    markUrgencyEdge(sessionId, prev, next, Date.now(), before)
     maybeNotify(s, prev, next)
   }
 
@@ -4253,7 +5148,8 @@ export const useSessionsStore = defineStore('sessions', () => {
       title: i18n.global.t('notifications.usageReset.title'),
       body: i18n.global.t('notifications.usageReset.body'),
       channel: windowFocused.value ? 'toast' : 'os',
-      sound: notifyPrefs.value.sound,
+      sound: soundAllowed(notifyPrefs.value, 'info'),
+      family: 'info',
       sessionId: '',
       toastKind: 'info'
     })
@@ -4297,7 +5193,8 @@ export const useSessionsStore = defineStore('sessions', () => {
             pct: Math.max(0, Math.round(budget.budgetPct - budget.spentPct))
           }),
       channel: windowFocused.value ? 'toast' : 'os',
-      sound: notifyPrefs.value.sound,
+      sound: soundAllowed(notifyPrefs.value, 'info'),
+      family: 'info',
       sessionId: '',
       toastKind: threshold === 100 ? 'warning' : 'info'
     })
@@ -4334,10 +5231,11 @@ export const useSessionsStore = defineStore('sessions', () => {
     'bootOverride', // New session dialog + remoteControl toggle
     'agentControlled', // MCP agent-created session (withhold mcp-config + downgrade)
     'mode', // T123: Modes ▸ Learning teaching contract, read on every claude-resume spawn
-    'spawnedBy' // T215: who caused this session to exist — gates message_session's recipient scope
+    'spawnedBy', // T215: who caused this session to exist — gates message_session's recipient scope
+    'resumeAnyway' // BUG-198 G4: the operator's "Resume anyway" override of a cloud-stub classification
   ])
 
-  function reconcileSessions(curArr: Session[], nextArr: Session[]): void {
+  function reconcileSessions(curArr: Session[], nextArr: Session[], keepOrder = false): void {
     const curById = new Map(curArr.map((s) => [s.sessionId, s]))
     const result: Session[] = []
     for (const ns of nextArr) {
@@ -4365,6 +5263,18 @@ export const useSessionsStore = defineStore('sessions', () => {
           // lacks the key (a real value on disk would still win — none of these
           // ever appears there).
           if (RENDERER_ONLY_SESSION_KEYS.has(key) && !(key in nsRec)) continue
+          // BUG-198 G2: a fresh session's JSONL exists seconds before its first
+          // turn, so the reader briefly says `resumable:false`. Disk may UPGRADE
+          // a row born synthetic in this run, never downgrade it — the process
+          // that will write the turns is ours and alive. (After a restart the
+          // row is no longer "born synthetic" and disk truth applies again.)
+          if (
+            key === 'resumable' &&
+            exRec[key] === true &&
+            nsRec[key] === false &&
+            bornSyntheticIds.has(ns.sessionId)
+          )
+            continue
           // Assigning an unchanged value is a no-op for Vue reactivity, so only
           // genuine field changes notify dependents.
           if (exRec[key] !== nsRec[key]) exRec[key] = nsRec[key]
@@ -4372,7 +5282,18 @@ export const useSessionsStore = defineStore('sessions', () => {
       }
       result.push(ex)
     }
-    if (!sameOrder(curArr, result)) curArr.splice(0, curArr.length, ...result)
+    // keepOrder (the strict reconcile that closes a streamed boot): rows already shown keep their
+    // places, rows that are new go after them.
+    const ordered = keepOrder ? keepShownOrder(curArr, result) : result
+    if (!sameOrder(curArr, ordered)) curArr.splice(0, curArr.length, ...ordered)
+  }
+
+  /** `result` with the entries of `shown` that survive in their current order, then the new ones. */
+  function keepShownOrder<T>(shown: T[], result: T[]): T[] {
+    const keep = new Set(result)
+    const survivors = shown.filter((x) => keep.has(x))
+    const had = new Set(survivors)
+    return [...survivors, ...result.filter((x) => !had.has(x))]
   }
 
   /**
@@ -4383,7 +5304,7 @@ export const useSessionsStore = defineStore('sessions', () => {
    * `folders.value` to all-new objects on every reload was what re-rendered the
    * entire sidebar and caused the visible stutter — this writes just the delta.
    */
-  function commitFolders(next: Folder[]): void {
+  function commitFolders(next: Folder[], keepOrder = false): void {
     const curByPath = new Map(folders.value.map((f) => [f.path, f]))
     const result: Folder[] = []
     for (const nf of next) {
@@ -4392,7 +5313,7 @@ export const useSessionsStore = defineStore('sessions', () => {
         result.push(nf)
         continue
       }
-      reconcileSessions(ex.sessions, nf.sessions)
+      reconcileSessions(ex.sessions, nf.sessions, keepOrder)
       // Copy scalar folder fields in place (everything except `sessions`, which
       // `reconcileSessions` already owns). Union of keys so a field that
       // disappeared on disk is cleared, matching the old wholesale semantics.
@@ -4407,7 +5328,39 @@ export const useSessionsStore = defineStore('sessions', () => {
     }
     // Only swap the array when membership or order changed; otherwise leave
     // `folders.value` untouched so the zone computeds stay cached.
-    if (!sameOrder(folders.value, result)) folders.value = result
+    const ordered = keepOrder ? keepShownOrder(folders.value, result) : result
+    if (!sameOrder(folders.value, ordered)) folders.value = ordered
+  }
+
+  /**
+   * Commit one streamed chunk (fast-cold-boot S-2): ADDITIVE. A folder or session already shown is never
+   * removed, replaced or moved; new folders go after the ones shown, new sessions after a folder's
+   * sessions. A chunk is a partial view, so only the strict reconcile at `done` may drop anything.
+   */
+  function commitFoldersAdditive(next: Folder[]): void {
+    const curByPath = new Map(folders.value.map((f) => [f.path, f]))
+    const added: Folder[] = []
+    for (const nf of next) {
+      const ex = curByPath.get(nf.path)
+      if (!ex) {
+        added.push(nf)
+        curByPath.set(nf.path, nf)
+        continue
+      }
+      const have = new Set(ex.sessions.map((x) => x.sessionId))
+      const fresh = nf.sessions.filter((x) => !have.has(x.sessionId))
+      if (fresh.length > 0) ex.sessions.push(...fresh)
+      // A chunk that carries sessions is disk truth for the folder's scalars; one that does not (a pinned
+      // placeholder) must not blank what an earlier chunk brought in.
+      if (nf.sessions.length === 0) continue
+      const exRec = ex as unknown as Record<string, unknown>
+      const nfRec = nf as unknown as Record<string, unknown>
+      for (const key of new Set([...Object.keys(ex), ...Object.keys(nf)])) {
+        if (key === 'sessions' || key === 'expanded') continue
+        if (exRec[key] !== nfRec[key]) exRec[key] = nfRec[key]
+      }
+    }
+    if (added.length > 0) folders.value.push(...added)
   }
 
   /**
@@ -4436,6 +5389,7 @@ export const useSessionsStore = defineStore('sessions', () => {
         do {
           reloadDirty = false
           await reloadModelOnce(diskOverride)
+          modelLoaded.value = true
           // Only the first pass consumes the override — a dirty re-entry (a new
           // trigger landed mid-scan) re-fetches ordinary disk truth rather than
           // replaying a now-stale snapshot.
@@ -4658,6 +5612,226 @@ export const useSessionsStore = defineStore('sessions', () => {
     return absorbed
   }
 
+  function applyUserStateMirrors(
+    userProjects: UserProject[],
+    hiddenPaths: string[],
+    armedSessionIds: string[]
+  ): void {
+    // Refresh the hidden-paths mirror in lockstep with the merge.
+    manuallyHiddenPaths.value = new Set(hiddenPaths)
+    // Refresh the MCP agent-DENYLIST mirror (the per-folder block) the same way.
+    agentDeniedPaths.value = new Set(userProjects.filter((p) => p.agentDenied).map((p) => p.path))
+    // Refresh the Approval Inbox trust-ramp mirror (T30) in lockstep too.
+    interceptFolders.value = new Set(
+      userProjects.filter((p) => p.interceptActive).map((p) => p.path)
+    )
+    // Refresh the auto-alias opt-in mirror (T52) the same way.
+    aliasFromBranchPaths.value = new Set(
+      userProjects.filter((p) => p.aliasFromBranch).map((p) => p.path)
+    )
+    // Refresh the auto-organize opt-out mirror (T106/D6) — inverted set (see
+    // the ref's own doc comment): only EXPLICIT `false` lands here.
+    autoOrganizeOffPaths.value = new Set(
+      userProjects.filter((p) => p.autoOrganizeCards === false).map((p) => p.path)
+    )
+    // Refresh the orchestrator-role mirror (T98) from the durable main-process
+    // truth (`armed.json`), so a restart never visually demotes a still-armed
+    // session.
+    orchestratorSessionIds.value = new Set(armedSessionIds)
+    // Refresh the "new sessions start as Orchestrator" default mirror (T344)
+    // the same way as `interceptFolders`/`aliasFromBranchPaths` — EXACT-PATH
+    // only, no worktree inheritance (AC-5).
+    orchestratorDefaultPaths.value = new Set(
+      userProjects.filter((p) => p.orchestratorDefault).map((p) => p.path)
+    )
+    // The "agents may read terminals I open" mirror (T481): EXACT-PATH only too.
+    terminalReadPaths.value = new Set(
+      userProjects.filter((p) => p.agentTerminalRead).map((p) => p.path)
+    )
+    mirrorBrowserFlags(userProjects)
+  }
+
+  // ---- Streamed cold boot (fast-cold-boot S-2) -------------------------------------------------
+  // While main runs the first scan it pushes `folders:chunk` batches; each is committed ADDITIVELY and
+  // the complete list that `foldersLoad` resolves with is committed strictly (the only commit that may
+  // drop anything). A chunk is a partial view: nothing that must see the whole list (the sidebar-focus
+  // reconcile, the missions load, a reload) runs before the load ends.
+
+  /** True from the first chunk commit until the strict commit of the same boot. */
+  let foldersStreamed = false
+  /** Chunks commit one at a time, in order (each waits for the user-projects read). */
+  let chunkChain: Promise<void> = Promise.resolve()
+  let streamUserState: Promise<
+    [Awaited<ReturnType<typeof window.api.userProjectsList>>, string[]]
+  > | null = null
+
+  /** Work done applying streamed chunks: how many applies ran and the folders on screen after each (the sum is the re-render cost). */
+  const streamStats = { applies: 0, rowsApplied: 0 }
+
+  async function applyFoldersChunk(chunk: { seq: number; folders: FolderEntry[] }): Promise<void> {
+    streamUserState ??= Promise.all([
+      window.api.userProjectsList(),
+      window.api.orchestratorListArmed()
+    ])
+    const [listResult, armedSessionIds] = await streamUserState
+    const userProjects: UserProject[] = Array.isArray(listResult) ? listResult : listResult.projects
+    const hiddenPaths: string[] = Array.isArray(listResult) ? [] : listResult.hiddenPaths
+    applyUserStateMirrors(userProjects, hiddenPaths, armedSessionIds)
+    lastBasePaths = new Set([
+      ...lastBasePaths,
+      ...chunk.folders.map((d) => d.path),
+      ...userProjects.map((u) => u.path)
+    ])
+    commitFoldersAdditive(
+      mergeFolders(chunk.folders, userProjects, hiddenPaths, adoptedGitByPath, gitListings())
+    )
+    foldersStreamed = true
+    streamStats.applies += 1
+    streamStats.rowsApplied += folders.value.length
+    if (firstLoadInFlight)
+      foldersStreaming.value = chunk.folders.length > 0 || folders.value.length > 0
+  }
+
+  // Applying a chunk re-renders the sidebar (every row reads the shared folder indexes), so its cost grows
+  // with the list on screen: one apply per chunk is quadratic over a boot (1,200 folders: 22 applies, a
+  // long task each, up to 0.5 s, 5 s in all). Small lists apply at once; past that, chunks wait until they
+  // are a fair share of what is shown (so applies are geometric: O(log n), total cost linear), and never
+  // longer than the staleness window.
+  const STREAM_IMMEDIATE_BELOW = 100
+  const STREAM_GROWTH_SHARE = 1
+  const STREAM_MAX_STALE_MS = 1500
+  let pendingFolders: FolderEntry[] = []
+  let queuedRows = 0
+  let pendingSeq = 0
+  let staleTimer: ReturnType<typeof setTimeout> | null = null
+
+  function flushPendingChunks(): void {
+    if (staleTimer !== null) clearTimeout(staleTimer)
+    staleTimer = null
+    if (pendingFolders.length === 0) return
+    const chunk = { seq: pendingSeq, folders: pendingFolders }
+    queuedRows += pendingFolders.length
+    pendingFolders = []
+    chunkChain = chunkChain
+      .then(() => applyFoldersChunk(chunk))
+      .catch((err) => console.error('[sessions] folders:chunk commit failed', err))
+      .finally(() => {
+        queuedRows -= chunk.folders.length
+      })
+  }
+
+  /** The stream is over (`done`) or the load failed: the complete list supersedes anything still held back. */
+  function dropPendingChunks(): void {
+    if (staleTimer !== null) clearTimeout(staleTimer)
+    staleTimer = null
+    pendingFolders = []
+  }
+
+  function onFoldersChunk(chunk: { seq: number; folders: FolderEntry[] }): void {
+    pendingFolders.push(...chunk.folders)
+    pendingSeq = chunk.seq
+    const shown = folders.value.length + queuedRows
+    if (
+      shown < STREAM_IMMEDIATE_BELOW ||
+      pendingFolders.length >= Math.max(1, shown * STREAM_GROWTH_SHARE)
+    ) {
+      flushPendingChunks()
+    } else if (staleTimer === null) {
+      staleTimer = setTimeout(flushPendingChunks, STREAM_MAX_STALE_MS)
+    }
+  }
+
+  function onFoldersDone(done: { ok: boolean }): void {
+    dropPendingChunks()
+    foldersScanFailed.value = done.ok === false
+  }
+
+  /**
+   * Events that reach the store while the first load is in flight (project added, session added,
+   * fleet:changed, the index updated). They are wired before the stream starts but act on nothing
+   * partial: they are kept and replayed once, as one reload, after the load ends. Handlers that act on
+   * rows (a session updated or removed, a subagent, a folder adopted or removed, a notification click)
+   * are kept in `replay`, in arrival order, and run once against the complete list (stp-6).
+   */
+  let firstLoadInFlight = false
+  const deferredEvents: {
+    projectAdded: boolean
+    indexUpdated: boolean
+    fleet: FleetChangedEvent[]
+    sessionAdded: Array<{ slug: string; sessionId: string }>
+    replay: Array<() => void>
+  } = { projectAdded: false, indexUpdated: false, fleet: [], sessionAdded: [], replay: [] }
+
+  /** Run a row handler now, or, while the first load is in flight, once it has ended (in arrival order). */
+  function whenLoaded(fn: () => void): void {
+    if (firstLoadInFlight) deferredEvents.replay.push(fn)
+    else fn()
+  }
+
+  /** Replays what the first load held back; resolves when the reload it may start has landed. */
+  function replayDeferredEvents(): Promise<void> {
+    const { projectAdded, indexUpdated, fleet, sessionAdded, replay } = deferredEvents
+    const reload = projectAdded || indexUpdated || fleet.length > 0 || sessionAdded.length > 0
+    deferredEvents.projectAdded = false
+    deferredEvents.indexUpdated = false
+    deferredEvents.fleet = []
+    deferredEvents.sessionAdded = []
+    deferredEvents.replay = []
+    for (const change of fleet) {
+      const seq = ++coverageSeq
+      if (change.full) pendingCoverage.full = seq
+      for (const slug of change.slugs) pendingCoverage.slugs.set(slug, seq)
+    }
+    for (const { slug, sessionId } of sessionAdded) reconcileSessionAdded(slug, sessionId)
+    for (const fn of replay) {
+      try {
+        fn()
+      } catch (err) {
+        console.error('[sessions] replaying an event held during the first load failed', err)
+      }
+    }
+    if (!reload) return Promise.resolve()
+    const done = reloadModel()
+    return (indexUpdated ? done.then(collapseResolvedSynthetics) : done).catch((err) =>
+      console.error('[sessions] reload after the first load failed', err)
+    )
+  }
+
+  /**
+   * Hook task-states that arrived before their session's row (stp-6): the newest per session. Held from
+   * the start of the first load until the reload that follows it has landed, then applied to the rows
+   * that exist; a later status for the same session replaces or supersedes the held one.
+   */
+  const heldTaskStates = new Map<
+    string,
+    { taskState: TaskState; failureReason?: FailureReason; resetsAt?: number }
+  >()
+  let holdTaskStates = false
+
+  /** Apply the held statuses whose row now exists; `final` drops the rest and stops holding. */
+  function flushHeldTaskStates(final: boolean): void {
+    for (const [sessionId, held] of heldTaskStates) {
+      if (!findSessionById(sessionId)) continue
+      heldTaskStates.delete(sessionId)
+      applyTaskState(sessionId, held.taskState, held)
+    }
+    if (!final) return
+    heldTaskStates.clear()
+    holdTaskStates = false
+  }
+
+  /** The first load ended: replay the row handlers it held, then apply the held hook statuses (stp-6). */
+  function releaseHeldEvents(): void {
+    void replayDeferredEvents().then(() => flushHeldTaskStates(true))
+    flushHeldTaskStates(false)
+  }
+
+  /** The sidebar's Retry after a failed scan: one full rescan, reconciled strictly if it read the root. */
+  async function retryFoldersScan(): Promise<void> {
+    foldersScanFailed.value = false
+    await rescan()
+  }
+
   /**
    * Full re-scan. The merge layer runs here, so every reload re-overlays the
    * user-intent JSON onto the disk-derived folders. Snapshots synthetics + each
@@ -4671,11 +5845,15 @@ export const useSessionsStore = defineStore('sessions', () => {
     const coverage: Coverage = { slugs: new Map(pendingCoverage.slugs), full: pendingCoverage.full }
     pendingCoverage.slugs.clear()
     pendingCoverage.full = 0
-    // Snapshot expand state + every row the reader can NEVER independently
-    // reproduce from disk: a still-open synthetic placeholder (`synthetic ===
-    // true`), or a folder terminal (`isShellTerminal === true`) — the latter
-    // writes no JSONL by design (lesson 003) and keeps `fullPath === ''`
-    // forever, so it depends on this same re-injection to survive a reload.
+    // Every row the reader can NEVER independently reproduce from disk — a
+    // still-open synthetic placeholder (`synthetic === true`), or a folder
+    // terminal (`isShellTerminal === true`; it writes no JSONL by design, lesson
+    // 003, and keeps `fullPath === ''` forever) — and each folder's `expanded`
+    // flag depend on a re-injection at commit time. They are snapshotted THERE,
+    // in the same synchronous step as the commit, never before the disk read: a
+    // row created while the read was in flight (a "New session" clicked while a
+    // streamed boot is still loading) would otherwise be missing from the
+    // snapshot and dropped by the commit while its PTY keeps running (S-2 AC-15).
     // BUG-88: a row already migrated to a real id (`synthetic === false`,
     // `isShellTerminal` falsy, `fullPath` still blank) used to be snapshotted
     // here too — that is what let a wrong-folder or never-found migration
@@ -4683,8 +5861,6 @@ export const useSessionsStore = defineStore('sessions', () => {
     // is now left entirely to the ordinary per-folder reconcile: if the fresh
     // disk read confirms it (under this same folder), reconcile below
     // updates it in place; if not, it is correctly dropped.
-    const folderExpanded = new Map<string, boolean>()
-    const synthSnapshot: Array<{ folderPath: string; session: Session }> = []
     // Runtime overlays (task-state / aiSummary / failure) are NOT disk fields —
     // the reader rebuilds each real session from scratch, which would reset
     // hook-driven state (and re-trigger notifications) on every rescan. We
@@ -4695,14 +5871,6 @@ export const useSessionsStore = defineStore('sessions', () => {
     const taskStateById = new Map<string, TaskState>()
     const aiSummaryById = new Map<string, { title: string; summary: string }>()
     const failureById = new Map<string, { failureReason?: FailureReason; resetsAt?: number }>()
-    for (const f of folders.value) {
-      folderExpanded.set(f.path, f.expanded)
-      for (const s of f.sessions) {
-        if (s.synthetic !== true && !s.isShellTerminal) continue
-        synthSnapshot.push({ folderPath: f.path, session: s })
-      }
-    }
-
     const [disk, listResult, armedSessionIds] = await Promise.all([
       diskOverride ? Promise.resolve(diskOverride) : window.api.foldersLoad(),
       window.api.userProjectsList(),
@@ -4747,8 +5915,9 @@ export const useSessionsStore = defineStore('sessions', () => {
     lastBasePaths = new Set([...disk.map((d) => d.path), ...userProjects.map((u) => u.path)])
     const merged = mergeFolders(disk, userProjects, hiddenPaths, gitByPath, gitListings())
 
-    // Restore the expand state captured above (folders the user never touched
+    // Restore the expand state as it is NOW (folders the user never touched
     // keep the disk default of collapsed).
+    const folderExpanded = new Map(folders.value.map((f) => [f.path, f.expanded]))
     for (const f of merged) {
       const fe = folderExpanded.get(f.path)
       if (fe !== undefined) f.expanded = fe
@@ -4772,37 +5941,14 @@ export const useSessionsStore = defineStore('sessions', () => {
       }
     }
 
-    // Refresh the hidden-paths mirror in lockstep with the merge.
-    manuallyHiddenPaths.value = new Set(hiddenPaths)
-    // Refresh the MCP agent-DENYLIST mirror (the per-folder block) the same way.
-    agentDeniedPaths.value = new Set(userProjects.filter((p) => p.agentDenied).map((p) => p.path))
-    // Refresh the Approval Inbox trust-ramp mirror (T30) in lockstep too.
-    interceptFolders.value = new Set(
-      userProjects.filter((p) => p.interceptActive).map((p) => p.path)
-    )
-    // Refresh the auto-alias opt-in mirror (T52) the same way.
-    aliasFromBranchPaths.value = new Set(
-      userProjects.filter((p) => p.aliasFromBranch).map((p) => p.path)
-    )
-    // Refresh the auto-organize opt-out mirror (T106/D6) — inverted set (see
-    // the ref's own doc comment): only EXPLICIT `false` lands here.
-    autoOrganizeOffPaths.value = new Set(
-      userProjects.filter((p) => p.autoOrganizeCards === false).map((p) => p.path)
-    )
-    // Refresh the orchestrator-role mirror (T98) from the durable main-process
-    // truth (`armed.json`), so a restart never visually demotes a still-armed
-    // session.
-    orchestratorSessionIds.value = new Set(armedSessionIds)
-    // Refresh the "new sessions start as Orchestrator" default mirror (T344)
-    // the same way as `interceptFolders`/`aliasFromBranchPaths` — EXACT-PATH
-    // only, no worktree inheritance (AC-5).
-    orchestratorDefaultPaths.value = new Set(
-      userProjects.filter((p) => p.orchestratorDefault).map((p) => p.path)
-    )
-    // The "agents may read terminals I open" mirror (T481): EXACT-PATH only too.
-    terminalReadPaths.value = new Set(
-      userProjects.filter((p) => p.agentTerminalRead).map((p) => p.path)
-    )
+    applyUserStateMirrors(userProjects, hiddenPaths, armedSessionIds)
+
+    // A scan that could not read the projects root has said nothing about what is on disk (S-2 AC-18):
+    // keep every folder streamed so far, add the pinned ones, and skip the strict reconcile below.
+    if (foldersScanFailed.value) {
+      commitFoldersAdditive(merged)
+      return
+    }
 
     // Re-inject synthetics into matching folders (match by folder path).
     //
@@ -4833,20 +5979,23 @@ export const useSessionsStore = defineStore('sessions', () => {
     // A8: in-place migrated rows the model has not confirmed yet survive until
     // it confirms them or looks at their folder's slug and omits them.
     keepRowsAwaitingConfirm(merged, coverage)
-    const liveSessionIds = new Set<string>()
+    // The re-injection reads the live rows HERE, synchronously with the commit (S-2 AC-15): nothing
+    // created or removed while the disk was read can be missed or resurrected.
     for (const f of folders.value) {
-      for (const s of f.sessions) liveSessionIds.add(s.sessionId)
-    }
-    for (const { folderPath, session } of synthSnapshot) {
-      if (!liveSessionIds.has(session.sessionId)) continue
-      if (absorbedSynthIds.has(session.sessionId)) continue
-      const target = merged.find((f) => f.path === folderPath)
-      if (target && !target.sessions.some((s) => s.sessionId === session.sessionId)) {
-        target.sessions.unshift(session)
+      for (const session of f.sessions) {
+        if (session.synthetic !== true && !session.isShellTerminal) continue
+        if (absorbedSynthIds.has(session.sessionId)) continue
+        const target = merged.find((m) => m.path === f.path)
+        if (target && !target.sessions.some((x) => x.sessionId === session.sessionId)) {
+          target.sessions.unshift(session)
+        }
       }
     }
 
-    commitFolders(merged)
+    // After a streamed boot the rows on screen keep their places; the complete list only adds and drops.
+    const keepOrder = foldersStreamed
+    foldersStreamed = false
+    commitFolders(merged, keepOrder)
   }
 
   function scheduleIdle(sessionId: string): void {
@@ -4921,6 +6070,7 @@ export const useSessionsStore = defineStore('sessions', () => {
         fullPath: '',
         fileMtime: Date.now(),
         agentType: meta.agentType ?? '',
+        description: '',
         skill: meta.skill ?? '',
         plugin: meta.plugin ?? '',
         model: meta.model ?? '',
@@ -5084,7 +6234,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     synth.sessionId = realId
     synth.synthetic = false
     synth.forkSourceId = undefined
-    if (selectedId.value === synthId) selectedId.value = realId
+    if (selectedId.value === synthId) selectInBackground(realId)
     fireMigrate(synthId, realId, 'collapse')
     // D8: the model has not seen this id yet — keep the row across reloads
     // until the model confirms it or looks at this folder's slug and omits it.
@@ -5121,10 +6271,13 @@ export const useSessionsStore = defineStore('sessions', () => {
     if (realRow.spawnedBy === undefined && synth.spawnedBy !== undefined) {
       realRow.spawnedBy = synth.spawnedBy
     }
+    // BUG-198: the reader may have surfaced this id as a zero-turn stub before
+    // the first prompt landed; the synthetic's process is alive, so it is not.
+    if (synth.resumable && !realRow.resumable) realRow.resumable = true
     const live = folders.value.find((f) => f.path === folderPath)
     const idx = live ? live.sessions.indexOf(synth) : -1
     if (live && idx !== -1) live.sessions.splice(idx, 1)
-    if (selectedId.value === synthId) selectedId.value = realId
+    if (selectedId.value === synthId) selectInBackground(realId)
     fireMigrate(synthId, realId, via)
     if (wasAgentControlled) reportMaterialized(synthId, realId, folderPath)
   }
@@ -5192,7 +6345,7 @@ export const useSessionsStore = defineStore('sessions', () => {
         /* the re-key below does not depend on the reload */
       }
       fireMigrate(c.key, sessionId, 'companion')
-      if (selectedId.value === c.key) selectedId.value = sessionId
+      if (selectedId.value === c.key) selectInBackground(sessionId)
     })()
     return true
   }
@@ -5219,7 +6372,7 @@ export const useSessionsStore = defineStore('sessions', () => {
       if (!findSessionById(c.key)) continue
       appliedResumeClaims.add(id)
       fireMigrate(c.key, c.sid, 'companion')
-      if (selectedId.value === c.key) selectedId.value = c.sid
+      if (selectedId.value === c.key) selectInBackground(c.sid)
     }
     for (const id of [...appliedResumeClaims]) if (!keys.has(id)) appliedResumeClaims.delete(id)
   }
@@ -5324,7 +6477,7 @@ export const useSessionsStore = defineStore('sessions', () => {
         const slot = folder.sessions.indexOf(synth)
         if (slot === -1) folder.sessions.push(twin)
         else folder.sessions.splice(slot, 1, twin)
-        if (selectedId.value === synthId) selectedId.value = twin.sessionId
+        if (selectedId.value === synthId) selectInBackground(twin.sessionId)
         fireMigrate(synthId, twin.sessionId, 'resolved-window')
       }
     }
@@ -5418,93 +6571,112 @@ export const useSessionsStore = defineStore('sessions', () => {
     pendingCoverage.slugs.clear()
     pendingCoverage.full = 0
 
-    foldersLoading.value = true
-    try {
-      await reloadModel()
-    } finally {
-      foldersLoading.value = false
+    // T655: the archived set is main-owned; load it (importing the old localStorage ids
+    // once) BEFORE the first model load so no archived row flashes into the list.
+    await hydrateArchivedIds()
+    if (typeof window.api.onSessionArchiveChanged === 'function') {
+      cleanupFns.push(window.api.onSessionArchiveChanged(({ ids }) => applyArchivedFromMain(ids)))
     }
 
-    // T289: the drill stack is restored from localStorage at construction time,
-    // but only now can we tell whether its nodes still resolve.
-    reconcileDrillStack()
+    if (typeof window.api.onUserProjectsHiddenChanged === 'function') {
+      cleanupFns.push(
+        window.api.onUserProjectsHiddenChanged(({ hiddenPaths }) =>
+          applyHiddenFromMain(hiddenPaths)
+        )
+      )
+    }
 
+    // Wired BEFORE the first load (S-2): the stream's chunks and closing signal, and the three events that
+    // would otherwise reload a partial list. Those are held until the load ends (see `deferredEvents`).
+    foldersLoading.value = true
+    foldersScanFailed.value = false
+    foldersStreamed = false
+    streamUserState = null
+    firstLoadInFlight = true
+    holdTaskStates = true
+    heldTaskStates.clear()
+    if (typeof window.api.onFoldersChunk === 'function') {
+      cleanupFns.push(window.api.onFoldersChunk(onFoldersChunk))
+    }
+    if (typeof window.api.onFoldersDone === 'function') {
+      cleanupFns.push(window.api.onFoldersDone(onFoldersDone))
+    }
     cleanupFns.push(
       window.api.onProjectAdded(() => {
-        void reloadModelDebounced()
+        if (firstLoadInFlight) deferredEvents.projectAdded = true
+        else void reloadModelDebounced()
       })
     )
-
     // Sidebar liveness (§4.A A6): main pushes after its model refresh changed
     // membership — the reload that actually brings new sessions and folders.
     // Feature-detected like the MCP feeds: an older preload simply lacks it.
     if (typeof window.api.onFleetChanged === 'function') {
-      cleanupFns.push(window.api.onFleetChanged((change) => reloadOnFleetChange(change)))
+      cleanupFns.push(
+        window.api.onFleetChanged((change) => {
+          if (firstLoadInFlight) deferredEvents.fleet.push(change)
+          else reloadOnFleetChange(change)
+        })
+      )
     }
-    // T388: main's worktree tracker pushes each tracked repo's listing.
+    cleanupFns.push(
+      window.api.onSessionAdded(({ slug, sessionId }) => {
+        if (firstLoadInFlight) deferredEvents.sessionAdded.push({ slug, sessionId })
+        else reconcileSessionAdded(slug, sessionId)
+      })
+    )
+    // Wired before the first load too (stp-6): main sends these once, not again, so a listener wired after
+    // the load lost every one sent while the folders streamed in. Handlers that act on rows run through
+    // `whenLoaded` (held, in arrival order, until the list is complete); overlays keyed by session id apply
+    // at once and show when the row lands.
+    // T388: main's worktree tracker pushes each tracked repo's listing (see `onWorktreesChanged`).
     if (typeof window.api.onWorktreesChanged === 'function') {
       cleanupFns.push(window.api.onWorktreesChanged((event) => onWorktreesChanged(event)))
     }
-
     cleanupFns.push(
-      window.api.onProjectRemoved(({ slug }) => {
-        const folder = findFolderBySlugOrPath(slug)
-        if (folder) {
-          const idx = folders.value.indexOf(folder)
-          if (idx !== -1) folders.value.splice(idx, 1)
-        }
-        if (selectedId.value) {
-          const stillExists = allSessions.value.some((s) => s.sessionId === selectedId.value)
-          if (!stillExists) selectedId.value = null
-        }
-      })
-    )
-
-    cleanupFns.push(
-      window.api.onSessionAdded(({ slug, sessionId }) => {
-        reconcileSessionAdded(slug, sessionId)
-      })
-    )
-
-    // T389 P1W3: the host's identity claims. Pulled once so a window reload loses nothing, then
-    // pushed whole on every change. Both are absent on an old preload, and that changes nothing.
-    if (typeof window.api.companionIdentityClaims === 'function') {
-      void window.api
-        .companionIdentityClaims()
-        .then((r) => applyIdentityClaims(r?.claims))
-        .catch(() => {})
-    }
-    if (typeof window.api.onCompanionIdentity === 'function') {
-      cleanupFns.push(window.api.onCompanionIdentity((p) => applyIdentityClaims(p?.claims)))
-    }
-
-    cleanupFns.push(
-      window.api.onSessionRemoved(({ slug, sessionId }) => {
-        // A transcript gone before its refresh (a crashed `claude` start) must
-        // not stay pending or awaiting confirmation forever.
-        pendingCollapse.delete(sessionId)
-        awaitingConfirm.delete(sessionId)
-        const folder = findFolderBySlugOrPath(slug)
-        if (!folder) return
-        const idx = folder.sessions.findIndex((s) => s.sessionId === sessionId)
-        if (idx !== -1) {
-          const [removed] = folder.sessions.splice(idx, 1)
-          if (selectedId.value === sessionId) selectedId.value = null
-          dropArchived(sessionId)
-          const t = idleTimers.get(sessionId)
-          if (t) {
-            clearTimeout(t)
-            idleTimers.delete(sessionId)
+      window.api.onProjectRemoved(({ slug }) =>
+        whenLoaded(() => {
+          const folder = findFolderBySlugOrPath(slug)
+          if (folder) {
+            const idx = folders.value.indexOf(folder)
+            if (idx !== -1) folders.value.splice(idx, 1)
           }
-          for (const a of removed?.agents ?? []) {
-            const at = agentDoneTimers.get(a.agentId)
-            if (at) {
-              clearTimeout(at)
-              agentDoneTimers.delete(a.agentId)
+          if (selectedId.value) {
+            const stillExists = allSessions.value.some((s) => s.sessionId === selectedId.value)
+            if (!stillExists) selectedId.value = null
+          }
+        })
+      )
+    )
+
+    cleanupFns.push(
+      window.api.onSessionRemoved(({ slug, sessionId }) =>
+        whenLoaded(() => {
+          // A transcript gone before its refresh (a crashed `claude` start) must
+          // not stay pending or awaiting confirmation forever.
+          pendingCollapse.delete(sessionId)
+          awaitingConfirm.delete(sessionId)
+          const folder = findFolderBySlugOrPath(slug)
+          if (!folder) return
+          const idx = folder.sessions.findIndex((s) => s.sessionId === sessionId)
+          if (idx !== -1) {
+            const [removed] = folder.sessions.splice(idx, 1)
+            if (selectedId.value === sessionId) selectedId.value = null
+            dropArchived(sessionId)
+            const t = idleTimers.get(sessionId)
+            if (t) {
+              clearTimeout(t)
+              idleTimers.delete(sessionId)
+            }
+            for (const a of removed?.agents ?? []) {
+              const at = agentDoneTimers.get(a.agentId)
+              if (at) {
+                clearTimeout(at)
+                agentDoneTimers.delete(a.agentId)
+              }
             }
           }
-        }
-      })
+        })
+      )
     )
 
     cleanupFns.push(
@@ -5519,41 +6691,42 @@ export const useSessionsStore = defineStore('sessions', () => {
           ctxPct,
           awaySummary,
           stagnation
-        }) => {
-          let s = findSessionById(sessionId)
-          if (!s) {
-            // Adopt the folder's pending synthetic ONLY when this append is a
-            // `/rename` (lands the title on the same row, unsticks the synthetic).
-            if (!renameTitle) return
-            s = promoteSyntheticForRealId(slug, sessionId)
-            if (!s) return
-          }
-          s.modified = new Date().toISOString()
-          if (s.status !== 'active') s.status = 'active'
-          // Same cascade as a disk row (`summary = customTitle || aiTitle`): a
-          // `/rename` always wins; an `ai-title` only fills an empty summary, so it
-          // never clobbers a rename the row already shows.
-          if (renameTitle) s.summary = renameTitle
-          else if (aiTitle && !s.summary) s.summary = aiTitle
+        }) =>
+          whenLoaded(() => {
+            let s = findSessionById(sessionId)
+            if (!s) {
+              // Adopt the folder's pending synthetic ONLY when this append is a
+              // `/rename` (lands the title on the same row, unsticks the synthetic).
+              if (!renameTitle) return
+              s = promoteSyntheticForRealId(slug, sessionId)
+              if (!s) return
+            }
+            s.modified = new Date().toISOString()
+            if (s.status !== 'active') s.status = 'active'
+            // Same cascade as a disk row (`summary = customTitle || aiTitle`): a
+            // `/rename` always wins; an `ai-title` only fills an empty summary, so it
+            // never clobbers a rename the row already shows.
+            if (renameTitle) s.summary = renameTitle
+            else if (aiTitle && !s.summary) s.summary = aiTitle
 
-          // Live transcript truth (T91): the watcher derived turn-state / ctx% /
-          // away recap from this delta. Apply only what the delta determined — a
-          // metadata-only append omits the fields and the prior values stand, so
-          // the dot never flickers to `unknown` on a pause/switch re-append.
-          if (transcriptState) s.transcriptState = transcriptState
-          if (typeof ctxPct === 'number') s.ctxPct = ctxPct
-          if (awaySummary) s.awaySummary = awaySummary
-          if (stagnation) s.stagnation = stagnation
+            // Live transcript truth (T91): the watcher derived turn-state / ctx% /
+            // away recap from this delta. Apply only what the delta determined — a
+            // metadata-only append omits the fields and the prior values stand, so
+            // the dot never flickers to `unknown` on a pause/switch re-append.
+            if (transcriptState) s.transcriptState = transcriptState
+            if (typeof ctxPct === 'number') s.ctxPct = ctxPct
+            if (awaySummary) s.awaySummary = awaySummary
+            if (stagnation) s.stagnation = stagnation
 
-          // Backfill firstPrompt for a just-migrated synthetic (perf spec §5.1a):
-          // the in-place migrate in `reconcileSessionAdded` skipped the disk
-          // reload, so without this the row shows "Untitled" and never auto-names.
-          // The next organic reload overwrites it with the canonical scraped value.
-          if (!s.firstPrompt && firstPromptCandidate) s.firstPrompt = firstPromptCandidate
+            // Backfill firstPrompt for a just-migrated synthetic (perf spec §5.1a):
+            // the in-place migrate in `reconcileSessionAdded` skipped the disk
+            // reload, so without this the row shows "Untitled" and never auto-names.
+            // The next organic reload overwrites it with the canonical scraped value.
+            if (!s.firstPrompt && firstPromptCandidate) s.firstPrompt = firstPromptCandidate
 
-          maybeAutoname(s)
-          scheduleIdle(sessionId)
-        }
+            maybeAutoname(s)
+            scheduleIdle(sessionId)
+          })
       )
     )
 
@@ -5563,6 +6736,13 @@ export const useSessionsStore = defineStore('sessions', () => {
         // them so a just-started turn (UserPromptSubmit, transcript not grown yet)
         // isn't misread as stalled.
         bumpLastEvent(sessionId, ts)
+        // A status for a session whose row has not streamed in yet is held (the newest per session) and
+        // applied once the row lands (stp-6); one for a row on screen drops what was held for it.
+        if (holdTaskStates && !findSessionById(sessionId)) {
+          heldTaskStates.set(sessionId, { taskState, failureReason, resetsAt })
+          return
+        }
+        heldTaskStates.delete(sessionId)
         applyTaskState(sessionId, taskState, { failureReason, resetsAt })
       })
     )
@@ -5574,11 +6754,38 @@ export const useSessionsStore = defineStore('sessions', () => {
     // T92: PID session-registry overlay (`~/.claude/sessions/`). A cheap task-state
     // for EXTERNAL sessions Harnu never injected hooks into; applied BELOW hook
     // `taskState` by the fleet classifier. `taskState: null` clears the override.
+    // Main sends its boot seed before this page exists (and a reloaded page heard none of it), so after
+    // subscribing the store reads the current statuses once (stp-6 delta 1). A push seen before that read
+    // answers is kept by `updatedAt` (a clear, which has none, counts as newest): a pulled status no newer
+    // than it is skipped.
+    const registryPushedAt = new Map<string, number>()
+    let registryPulled = false
     cleanupFns.push(
       window.api.onSessionRegistry(({ sessionId, taskState, updatedAt }) => {
+        if (!registryPulled) {
+          const at = updatedAt ?? Number.POSITIVE_INFINITY
+          registryPushedAt.set(sessionId, Math.max(registryPushedAt.get(sessionId) ?? at, at))
+        }
         setRegistryState(sessionId, taskState, updatedAt)
       })
     )
+    if (typeof window.api.sessionRegistryList === 'function') {
+      void window.api
+        .sessionRegistryList()
+        .then((list) => {
+          for (const e of Array.isArray(list) ? list : []) {
+            const pushedAt = registryPushedAt.get(e.sessionId)
+            if (pushedAt !== undefined && pushedAt >= (e.updatedAt ?? Number.NEGATIVE_INFINITY))
+              continue
+            setRegistryState(e.sessionId, e.taskState, e.updatedAt)
+          }
+        })
+        .catch((err: unknown) => console.warn('[sessions] sessionRegistryList failed:', err))
+        .finally(() => {
+          registryPulled = true
+          registryPushedAt.clear()
+        })
+    }
 
     // Screen detection (A2): main streams a screen-derived dot for folder
     // terminals running a recognized agent (codex/aider/…). Same task-state, same
@@ -5588,6 +6795,122 @@ export const useSessionsStore = defineStore('sessions', () => {
         applyScreenState(sessionId, taskState)
       })
     )
+
+    if (typeof window.api.onNotifyActivateInbox === 'function') {
+      // Clicking the OS notification of a parked confirm opens the dock's Needs you section.
+      cleanupFns.push(window.api.onNotifyActivateInbox(() => useLayoutStore().openNeedsYou()))
+    }
+    // T31: the Sentinel auto-denied a catastrophic command — a danger toast + OS
+    // attention so the operator knows WHY a command didn't run (not silent magic).
+    if (typeof window.api.onSentinelBlocked === 'function') {
+      cleanupFns.push(
+        window.api.onSentinelBlocked(({ reason }) => {
+          useUiStore().pushToast({
+            kind: 'danger',
+            title: i18n.global.t('sentinel.blockedTitle'),
+            description: reason
+          })
+          window.api.requestAttention?.()
+        })
+      )
+    }
+
+    // Click-to-focus: a clicked OS notification asks us to select its session.
+    cleanupFns.push(
+      window.api.onNotifyActivate(({ sessionId }) => whenLoaded(() => activateSession(sessionId)))
+    )
+
+    // Track window focus so we can suppress notifications for the session the
+    // user is already looking at (os-notifications spec §4).
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      const onFocus = (): void => {
+        windowFocused.value = true
+      }
+      const onBlur = (): void => {
+        windowFocused.value = false
+      }
+      window.addEventListener('focus', onFocus)
+      window.addEventListener('blur', onBlur)
+      cleanupFns.push(() => {
+        window.removeEventListener('focus', onFocus)
+        window.removeEventListener('blur', onBlur)
+      })
+    }
+
+    cleanupFns.push(
+      window.api.onIndexUpdated(() => {
+        if (firstLoadInFlight) deferredEvents.indexUpdated = true
+        else void reloadModelDebounced().then(collapseResolvedSynthetics)
+      })
+    )
+
+    cleanupFns.push(
+      window.api.onWatcherDegraded(({ code, message }) => {
+        watcherStatus.value = { degraded: true, code, message }
+      })
+    )
+
+    cleanupFns.push(
+      window.api.onSubagentUpdated(({ slug, parentSessionId, agentId, meta }) => {
+        whenLoaded(() => applySubagentUpdate(slug, parentSessionId, agentId, meta))
+      })
+    )
+    cleanupFns.push(
+      window.api.onSubagentRemoved(({ slug, parentSessionId, agentId }) => {
+        whenLoaded(() => removeSubagent(slug, parentSessionId, agentId))
+      })
+    )
+
+    // ---- MCP control surface (T25/T26) ----
+    // Worktree-adopt pushes: re-group a freshly-adopted worktree under its repo.
+    // Feature-detected — the channels are added to the preload by the integrator
+    // (T27); without them (or in unit tests) the wiring simply no-ops.
+    const mcp = getMcpApi()
+    if (typeof mcp.onFolderAdopted === 'function') {
+      cleanupFns.push(mcp.onFolderAdopted((p) => whenLoaded(() => onFolderAdopted(p))))
+    }
+    if (typeof mcp.onFolderRemoved === 'function') {
+      cleanupFns.push(mcp.onFolderRemoved((p) => whenLoaded(() => onFolderRemoved(p))))
+    }
+
+    // T113: mirror main's background manifest-drain progress app-wide (board
+    // strip + confirm-needed toast), independent of the board being open.
+    cleanupFns.push(useRoadmapDrainStore().wire())
+
+    let loaded = false
+    try {
+      await reloadModel()
+      await chunkChain
+      loaded = true
+    } finally {
+      foldersLoading.value = false
+      foldersStreaming.value = false
+      dropPendingChunks()
+      firstLoadInFlight = false
+      streamUserState = null
+      // A load that rejected still releases what it held (stp-6), then fails as before.
+      if (!loaded) {
+        applyDeferredListings()
+        releaseHeldEvents()
+      }
+    }
+
+    // The redesigned sidebar has no drill stack; its focus is reconciled by the watch on
+    // `sidebarFocus` once a load has succeeded.
+    applyDeferredListings()
+    releaseHeldEvents()
+
+    // T389 P1W3: the host's identity claims. Pulled once so a window reload loses nothing, then
+    // pushed whole on every change. Both are absent on an old preload, and that changes nothing.
+    if (typeof window.api.companionIdentityClaims === 'function') {
+      void window.api
+        .companionIdentityClaims()
+        .then((r) => applyIdentityClaims(r?.claims))
+        .catch(() => {})
+    }
+    if (typeof window.api.onCompanionIdentity === 'function') {
+      cleanupFns.push(window.api.onCompanionIdentity((p) => applyIdentityClaims(p?.claims)))
+    }
 
     // Approval Inbox: tool calls the responder parks (active mode) stream in here;
     // a resolved/timed-out one streams a removal. Re-hydrate the live set so a
@@ -5631,30 +6954,10 @@ export const useSessionsStore = defineStore('sessions', () => {
         .catch(() => {})
     }
 
-    if (typeof window.api.onNotifyActivateInbox === 'function') {
-      // Clicking the OS notification used to open the Inbox modal; it now summons
-      // the rail (T83 S0). Same intent — "put the queue in front of me" — minus
-      // the overlay.
-      cleanupFns.push(window.api.onNotifyActivateInbox(() => useLayoutStore().summonInboxRail()))
-    }
-    // T31: the Sentinel auto-denied a catastrophic command — a danger toast + OS
-    // attention so the operator knows WHY a command didn't run (not silent magic).
-    if (typeof window.api.onSentinelBlocked === 'function') {
-      cleanupFns.push(
-        window.api.onSentinelBlocked(({ reason }) => {
-          useUiStore().pushToast({
-            kind: 'danger',
-            title: i18n.global.t('sentinel.blockedTitle'),
-            description: reason
-          })
-          window.api.requestAttention?.()
-        })
-      )
-    }
-
     // T37 closure axis: stamp last-viewed on EVERY selection (one hook covers
-    // select/create/fork/migrate), prune stale ids once, and tick the closure
-    // clock so a needs-input session ages into "forgotten" after the threshold.
+    // select/create/fork/migrate) — a selection is a deliberate look; the quiet-set watch
+    // (tabs shell S-2) stamps every session the operator can see. Prune stale ids once, and
+    // tick the closure clock so a needs-input session ages into "forgotten" after the threshold.
     cleanupFns.push(
       watch(selectedId, (id) => {
         if (id) stampViewed(id)
@@ -5671,26 +6974,6 @@ export const useSessionsStore = defineStore('sessions', () => {
       closureNow.value = Date.now()
     }, 30_000)
     cleanupFns.push(() => clearInterval(closureTimer))
-
-    // Click-to-focus: a clicked OS notification asks us to select its session.
-    cleanupFns.push(window.api.onNotifyActivate(({ sessionId }) => activateSession(sessionId)))
-
-    // Track window focus so we can suppress notifications for the session the
-    // user is already looking at (os-notifications spec §4).
-    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
-      const onFocus = (): void => {
-        windowFocused.value = true
-      }
-      const onBlur = (): void => {
-        windowFocused.value = false
-      }
-      window.addEventListener('focus', onFocus)
-      window.addEventListener('blur', onBlur)
-      cleanupFns.push(() => {
-        window.removeEventListener('focus', onFocus)
-        window.removeEventListener('blur', onBlur)
-      })
-    }
 
     // Usage-reset notification (usage-reset-notify spec): fire once when the
     // fleet-wide 5h rate-limit window actually rolls over. The decision +
@@ -5713,47 +6996,9 @@ export const useSessionsStore = defineStore('sessions', () => {
       )
     )
 
-    cleanupFns.push(
-      window.api.onIndexUpdated(() => {
-        void reloadModelDebounced().then(collapseResolvedSynthetics)
-      })
-    )
-
-    cleanupFns.push(
-      window.api.onWatcherDegraded(({ code, message }) => {
-        watcherStatus.value = { degraded: true, code, message }
-      })
-    )
-
-    cleanupFns.push(
-      window.api.onSubagentUpdated(({ slug, parentSessionId, agentId, meta }) => {
-        applySubagentUpdate(slug, parentSessionId, agentId, meta)
-      })
-    )
-    cleanupFns.push(
-      window.api.onSubagentRemoved(({ slug, parentSessionId, agentId }) => {
-        removeSubagent(slug, parentSessionId, agentId)
-      })
-    )
-
-    // ---- MCP control surface (T25/T26) ----
-    // Worktree-adopt pushes: re-group a freshly-adopted worktree under its repo.
-    // Feature-detected — the channels are added to the preload by the integrator
-    // (T27); without them (or in unit tests) the wiring simply no-ops.
-    const mcp = getMcpApi()
-    if (typeof mcp.onFolderAdopted === 'function') {
-      cleanupFns.push(mcp.onFolderAdopted(onFolderAdopted))
-    }
-    // T45: now that `folders:adopted` is subscribed, pull the folder Harnu was
-    // launched with (`harnu .`) — main adopts it → it pins into the sidebar.
+    // T45: `folders:adopted` is subscribed (before the load), so pull the folder Harnu
+    // was launched with (`harnu .`) — main adopts it → it pins into the sidebar.
     if (typeof window.api.cliOpenPending === 'function') void window.api.cliOpenPending()
-    if (typeof mcp.onFolderRemoved === 'function') {
-      cleanupFns.push(mcp.onFolderRemoved(onFolderRemoved))
-    }
-
-    // T113: mirror main's background manifest-drain progress app-wide (board
-    // strip + confirm-needed toast), independent of the board being open.
-    cleanupFns.push(useRoadmapDrainStore().wire())
 
     // Command-dispatch: bind the renderer command router to the real store
     // actions, subscribe to the CommandBridge, and emit the renderer-ready
@@ -5765,8 +7010,38 @@ export const useSessionsStore = defineStore('sessions', () => {
   return {
     folders,
     foldersLoading,
+    foldersScanFailed,
+    foldersStreaming,
+    streamStats,
+    retryFoldersScan,
     visibleFolders,
-    boardBuckets,
+    repoNodes,
+    sidebarTree,
+    drawnTree,
+    sidebarFocus,
+    focusedTree,
+    focusElsewhere,
+    enterFocus,
+    leaveFocus,
+    isInFocus,
+    sidebarSessionRows,
+    folderRingLevel,
+    sidebarCursorRows,
+    checkoutHasRows,
+    isCheckoutFolded: checkoutsFolded.has,
+    isIdleWorktreesOpen,
+    collapseLevel,
+    setCollapseLevel,
+    toggleTreeFolder,
+    setCheckoutFolded,
+    toggleCheckoutFold,
+    toggleIdleWorktrees,
+    revealCheckout,
+    attentionSessions,
+    fleetEntries,
+    fleetUrgentIds,
+    fleetUrgency,
+    fleetStateSince,
     triageQueue,
     dismissedFolders,
     manuallyHiddenPaths,
@@ -5777,6 +7052,8 @@ export const useSessionsStore = defineStore('sessions', () => {
     orchestratorSessionIds,
     orchestratorDefaultPaths,
     terminalReadPaths,
+    browserReadPaths,
+    browserTrustedHosts,
     selectedId,
     selectedFolderPath,
     activeFolderPath,
@@ -5785,6 +7062,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     selectedSession,
     selectedPath,
     allSessions,
+    sessionIndex,
     watcherStatus,
     prefsBySession,
     keyboardCursor,
@@ -5797,10 +7075,12 @@ export const useSessionsStore = defineStore('sessions', () => {
     sessionWindowMs,
     notifyPrefs,
     windowFocused,
+    quietIds,
     init,
     reloadModel,
     rescan,
     select,
+    selectShown,
     selectFolder,
     clearSelection,
     revealFolderPath,
@@ -5863,6 +7143,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     findSessionById,
     fleetStateFor,
     folderAliasOf,
+    folderHeaderLabelOf,
     activateSession,
     newSessionInCurrentContext,
     registerCloseHandler,
@@ -5871,19 +7152,16 @@ export const useSessionsStore = defineStore('sessions', () => {
     markSessionExited,
     toggleFolder,
     toggleGroup,
-    drillDepth,
-    drillModeEnabled,
-    drillStack,
     groupInVisible,
-    cycleDrillDepth,
-    drillIntoGroup,
-    drillIntoFolder,
-    drillBack,
-    reconcileDrillStack,
     groupAliases,
     setGroupAlias,
     expandAll,
     collapseAll,
+    shelvedRestoring,
+    shelvedRestoringLabel,
+    shelvedSectionOpen,
+    toggleShelvedSection,
+    restoreShelvedWorktree,
     pinFolder,
     dismissFolder,
     unhideFolder,
@@ -5895,6 +7173,8 @@ export const useSessionsStore = defineStore('sessions', () => {
     isFolderAutoOrganizeOn,
     setFolderOrchestratorDefault,
     setFolderTerminalRead,
+    setFolderBrowserRead,
+    setFolderBrowserTrustedHosts,
     setFolderBornFrom,
     listBornFromCandidates,
     setSessionSort,
@@ -5909,6 +7189,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     nowTick: closureNow,
     activityOf,
     forgottenSessions,
+    lastViewedAt,
     markSessionSeen,
     sessionsForDisplay,
     teammateLeadCandidates,
@@ -5926,6 +7207,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     archivedSessionCount,
     markHibernated,
     clearHibernated,
+    resumeAnyway,
     registryStates,
     getPrefs,
     toggleNoFlicker,
@@ -5946,9 +7228,10 @@ export const useSessionsStore = defineStore('sessions', () => {
     parkedConfirmCount,
     resolveParkedConfirm,
     inboxCount,
-    actionableInboxCount,
     agentsExpanded,
     isAgentsExpanded,
+    isAgentsDoneExpanded,
+    toggleAgentsDone,
     toggleAgents,
     cursorDown,
     cursorUp,

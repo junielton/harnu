@@ -37,25 +37,19 @@ export function __resetMarkdownDraftCacheForTests(): void {
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useFocusRegion } from '../composables/useTerminalFocus'
 import { useI18n } from 'vue-i18n'
-import {
-  Check,
-  Copy,
-  Eye,
-  FileText,
-  Maximize2,
-  Minimize2,
-  Pencil,
-  RotateCcw,
-  Save,
-  X
-} from 'lucide-vue-next'
+import { Check, Copy, Eye, FileText, Pencil, RotateCcw, Save } from 'lucide-vue-next'
 import { useHelpersStore, type AnyHelperPane } from '../stores/helpers'
 import { useUiStore } from '../stores/ui'
 import { useSessionsStore } from '../stores/sessions'
+import { forgetDraft, setDraftDirty } from '../lib/unsaved-drafts'
 import MarkdownRenderer from './MarkdownRenderer.vue'
+import CodeEditor from './CodeEditor.vue'
+import { shouldWrap } from '../lib/code-editor'
+import UnsavedChangesDialog from './UnsavedChangesDialog.vue'
 import QuizBlock from './QuizBlock.vue'
-import { livePtyIdFor } from './TerminalPane.vue'
+import { livePtyIdFor } from '../lib/session-host'
 import { pasteAndSubmit } from './prompt-inject'
 import {
   formatLessonSummary,
@@ -75,7 +69,7 @@ import type { HelperPane, MarkdownReadResult } from '../../../preload'
  * `MarkdownRenderer`: owns the pane chrome (header + toggle/save/close/reload/
  * resize), reads through the confined `markdown:read` IPC (§3.4), browses
  * relative `.md` links in place, and (phase 2) edits through the confined
- * `markdown:write` IPC. NON-PTY — `HelperStack` routes `type:'markdown'` panes
+ * `markdown:write` IPC. NON-PTY — `TabPaneLayer` routes `type:'markdown'` panes
  * here instead of `HelperPane`, so none of the detach/dispose PTY machinery
  * applies; it closes via `removeHelper` like any pane.
  *
@@ -87,16 +81,13 @@ import type { HelperPane, MarkdownReadResult } from '../../../preload'
  * baseline the dirty flag compares against.
  */
 interface Props {
-  /** The shared pane union (HelperStack routes only `type:'markdown'` here). */
+  /** The shared pane union (TabPaneLayer routes only `type:'markdown'` here). */
   pane: AnyHelperPane
   worktreePath: string
-  /** Whether this pane's header doubles as the resize handle (false for pane 0). */
-  resizable?: boolean
 }
 const props = defineProps<Props>()
-const emit = defineEmits<{ headerMouseDown: [ev: MouseEvent] }>()
 
-/** The pane's persisted `filePath` (HelperStack guarantees a markdown pane). */
+/** The pane's persisted `filePath` (TabPaneLayer guarantees a markdown pane). */
 const paneFilePath = computed<string>(() => (props.pane as HelperPane).filePath ?? '')
 
 /**
@@ -160,10 +151,20 @@ const isProseFile = computed<boolean>(() => /\.(md|markdown)$/i.test(activeFileP
  * base64 data: URL instead of UTF-8 text (the CSP allows `img-src data:`).
  * The pane renders it as an `<img>` — including `.svg`, which an `<img>`
  * context neuters (scripts never run) — and hides the edit affordances
- * (editing is a UTF-8 textarea model; an image is not editable here).
+ * (editing is a UTF-8 text model; an image is not editable here).
  */
 const fileKind = ref<'text' | 'image'>(cachedDraft?.kind ?? 'text')
 const isImageFile = computed<boolean>(() => fileKind.value === 'image')
+
+/**
+ * Edit mode, and the view mode of any non-prose text file, run on the CodeMirror editor (the
+ * latter read-only). Prose keeps its renderer and images their `<img>`.
+ */
+const showsEditor = computed<boolean>(
+  () =>
+    state.value.status === 'ready' &&
+    (mode.value === 'edit' || (!isProseFile.value && !isImageFile.value))
+)
 
 // ── Lesson mode (T120 — Harnu Learn) ──────────────────────────────────────
 /**
@@ -280,15 +281,28 @@ type ViewState = { status: 'loading' } | { status: 'ready' } | { status: 'error'
 const state = ref<ViewState>(cachedDraft ? { status: 'ready' } : { status: 'loading' })
 
 // ── Edit state (phase 2) ──────────────────────────────────────────────────
-/** view = rendered prose; edit = raw textarea. */
+/** view = rendered prose; edit = the CodeMirror editor. */
 const mode = ref<'view' | 'edit'>(cachedDraft?.mode ?? 'view')
-/** The editable buffer — bound to the textarea, previewed in view mode. */
+/** The editable buffer — bound to the editor, previewed in view mode. */
 const draft = ref<string>(cachedDraft?.draft ?? '')
 /** The last-loaded/saved on-disk content — the dirty baseline. */
 const savedContent = ref<string>(cachedDraft?.savedContent ?? '')
 /** Unsaved edits present? Drives the dirty dot + the Save enablement + guards. */
 const dirty = computed<boolean>(() => draft.value !== savedContent.value)
-const editorEl = ref<HTMLTextAreaElement | null>(null)
+const editorEl = ref<InstanceType<typeof CodeEditor> | null>(null)
+
+// Report unsaved edits to the shared registry so the helper stack (cap-recycle), the
+// command router (agent closes) and main (quit guard) never drop this draft silently.
+// Immediate: a pane restored from the draft cache can mount already dirty. A relative-
+// link browse re-targets `activeFilePath` only while clean, so it just re-labels a clean
+// pane; the entry stays correct either way.
+watch(
+  [dirty, activeFilePath],
+  ([isDirty, filePath]) => {
+    setDraftDirty({ paneId, filePath, worktreePath: props.worktreePath }, isDirty)
+  },
+  { immediate: true }
+)
 
 /**
  * Live-reload (T171): the backing file changed on disk while the pane had
@@ -485,25 +499,37 @@ function toggleMode(): void {
 
 async function focusEditor(): Promise<void> {
   await nextTick()
-  editorEl.value?.focus()
+  // Caret at the end, so a note (or any file) opens ready to type after its last line.
+  editorEl.value?.focusEnd()
 }
 
 /**
  * Persist the draft through the confined `markdown:write` IPC (same known-folder
  * containment + extension + size cap as the reader). On success the baseline
  * moves to the draft (dirty clears); on refusal a localized toast names the
- * reason by code. No-op when clean or not ready.
+ * reason by code. Resolves `true` when the draft is on disk (written now, or already
+ * clean so there is nothing to lose) and `false` when it is not (not ready, or the write
+ * was refused or threw), so a caller that must not lose edits can await it.
  */
-async function save(): Promise<void> {
-  if (state.value.status !== 'ready' || !dirty.value) return
-  const res = await window.api.markdownWrite(activeFilePath.value, draft.value)
+async function save(): Promise<boolean> {
+  if (state.value.status !== 'ready') return false
+  if (!dirty.value) return true
+  const written = draft.value
+  let res: Awaited<ReturnType<typeof window.api.markdownWrite>>
+  try {
+    res = await window.api.markdownWrite(activeFilePath.value, written)
+  } catch {
+    ui.pushToast({ kind: 'danger', title: t(errorKey('write-failed')) })
+    return false
+  }
   if (res.ok) {
-    savedContent.value = draft.value
+    savedContent.value = written
     staleOnDisk.value = false
     ui.pushToast({ kind: 'success', title: t('markdownPane.saved'), timeoutMs: 2500 })
-  } else {
-    ui.pushToast({ kind: 'danger', title: t(errorKey(res.code)) })
+    return true
   }
+  ui.pushToast({ kind: 'danger', title: t(errorKey(res.code)) })
+  return false
 }
 
 /** ⌘/Ctrl-S saves from within the editor (preventing the browser Save dialog). */
@@ -540,29 +566,96 @@ async function copyFileContents(): Promise<void> {
 
 onUnmounted(() => clearTimeout(fileCopiedTimer))
 
+/** Drop the cached draft and registry entry, then remove the pane from the stack. */
+function closePane(): void {
+  draftCache.delete(paneId)
+  forgetDraft(paneId)
+  helpers.removeHelper(props.worktreePath, props.pane.id)
+}
+
+/** The "Unsaved changes" dialog is up (the operator closed a dirty pane). */
+const closeDialogOpen = ref(false)
+/** A Save-then-close is in flight: ignore a second Save/Don't save until it settles. */
+const closeSaving = ref(false)
+
 /**
- * Close the pane, guarding unsaved edits (BUG-22). A dirty draft surfaces the same
- * non-blocking "unsaved changes" toast as reload/browse — closing is deferred until
- * the operator confirms discard (no blocking `window.confirm`, which would freeze
- * the extension). On an actual close the cached draft is dropped so it can't leak.
+ * Close the pane on the operator's behalf (the header X and the `pane.close` chord both
+ * land here). A clean pane closes at once. A pane with unsaved edits asks first through a
+ * blocking Save / Don't save / Cancel dialog (design.md §6 "Unsaved changes dialog"),
+ * replacing the non-blocking toast this path used before. Reload and relative-link
+ * navigation still use that toast (`withDiscardGuard`). On an actual close the cached
+ * draft is dropped so it can't leak (BUG-22).
  */
 function onClose(): void {
-  withDiscardGuard(() => {
-    draftCache.delete(paneId)
-    helpers.removeHelper(props.worktreePath, props.pane.id)
-  })
+  if (!dirty.value) {
+    closePane()
+    return
+  }
+  closeDialogOpen.value = true
 }
 
-/** Begin an inter-pane resize drag when the header (not a button) is pressed. */
-function onHeaderMouseDown(ev: MouseEvent): void {
-  if (props.resizable) emit('headerMouseDown', ev)
+function onCloseCancel(): void {
+  // Cancel is the whole of what a mid-save Esc may do: the write is already in flight.
+  if (closeSaving.value) return
+  closeDialogOpen.value = false
 }
 
-/** Whether THIS pane is the one currently maximized in its worktree's stack. */
-const isMaximized = computed(() => helpers.maximizedPaneId(props.worktreePath) === props.pane.id)
-function onToggleMaximize(): void {
-  helpers.toggleMaximizePane(props.worktreePath, props.pane.id)
+function onCloseDiscard(): void {
+  if (closeSaving.value) return
+  closeDialogOpen.value = false
+  closePane()
 }
+
+/**
+ * Save, then close, but only when nothing is left to lose: `save()` must have written
+ * the draft AND the pane must be clean again. A save can succeed while keystrokes typed
+ * during the write keep the pane dirty; closing then would drop them, so the pane stays
+ * open. A failed save (a toast is already up) also leaves the pane open and dirty.
+ */
+async function onCloseSave(): Promise<void> {
+  if (closeSaving.value) return
+  closeSaving.value = true
+  let saved = false
+  try {
+    saved = await save()
+  } finally {
+    closeSaving.value = false
+  }
+  closeDialogOpen.value = false
+  if (saved && !dirty.value) closePane()
+}
+
+// T486 U5b — a region of the pane focus ring: F6 focuses the editor in edit mode,
+// else the scroll body (focusing the overflow-hidden root would leave PageDown /
+// arrows with no scroller to drive), and `pane.close` runs the header X's close (the
+// unsaved-changes dialog guards it). The root brightens the header text (design.md §6 "Pane focus") while
+// focus is inside.
+const rootEl = ref<HTMLDivElement | null>(null)
+const bodyEl = ref<HTMLDivElement | null>(null)
+useFocusRegion(props.pane.id, rootEl, {
+  focus: () => (editorEl.value ?? bodyEl.value)?.focus(),
+  close: onClose
+})
+
+// A note shortcut or picker pick that lands on THIS already-open pane (a dedup hit never
+// remounts) asks it, through the store, to enter edit mode and take focus. Acted on once the file
+// is loaded, so a pane still reading its file does not have its mode overwritten by the load. The
+// draft is untouched: a dirty pane keeps its edits and only gains focus. An image stays in view.
+watch(
+  [() => helpers.markdownEditRequest, () => state.value.status],
+  ([id, status]) => {
+    if (id !== props.pane.id || status !== 'ready') return
+    helpers.consumeMarkdownEdit(props.pane.id)
+    if (isImageFile.value) {
+      bodyEl.value?.focus()
+      return
+    }
+    mode.value = 'edit'
+    void focusEditor()
+  },
+  // Immediate so a request made before this pane mounted (its stack was hidden) is still honored.
+  { immediate: true }
+)
 </script>
 
 <template>
@@ -570,15 +663,13 @@ function onToggleMaximize(): void {
        Unlike HelperPane the body is a normal scroll container (no xterm host),
        so it needs no padding-top hack — the header sits in flow at the top. -->
   <div
-    class="flex h-full w-full flex-col overflow-hidden bg-bg"
+    ref="rootEl"
+    class="flex h-full w-full flex-col overflow-hidden bg-bg group/pane no-default-ring"
+    :data-focus-region="pane.id"
     :aria-label="$t('markdownPane.label')"
   >
     <header
-      class="flex h-6 shrink-0 items-center gap-1.5 border-b border-border bg-surface px-2 text-[11px] text-text-2 transition-colors"
-      :class="
-        resizable ? 'cursor-row-resize border-t border-t-border-2 hover:border-t-accent-line' : ''
-      "
-      @mousedown="onHeaderMouseDown"
+      class="flex h-6 shrink-0 items-center gap-1.5 border-b border-border bg-surface px-2 text-[11px] text-text-2 transition-colors group-focus-within/pane:text-text"
     >
       <!-- Stale-on-disk banner (T171, design.md §6): replaces the filename row
            when the file changed on disk while the pane has unsaved edits. -->
@@ -667,45 +758,29 @@ function onToggleMaximize(): void {
       >
         <RotateCcw :size="12" :stroke-width="1.5" />
       </button>
-      <button
-        class="flex shrink-0 items-center justify-center rounded text-text-3 transition hover:bg-surface-2 hover:text-text"
-        style="width: 18px; height: 18px"
-        :title="isMaximized ? $t('helperPane.restore') : $t('helperPane.maximize')"
-        :aria-label="isMaximized ? $t('helperPane.restore') : $t('helperPane.maximize')"
-        @mousedown.stop
-        @click="onToggleMaximize"
-      >
-        <Minimize2 v-if="isMaximized" :size="12" :stroke-width="1.5" />
-        <Maximize2 v-else :size="12" :stroke-width="1.5" />
-      </button>
-      <button
-        class="-mr-1 flex shrink-0 items-center justify-center rounded text-text-3 transition hover:bg-surface-2 hover:text-text"
-        style="width: 18px; height: 18px"
-        :title="$t('helperPane.close')"
-        :aria-label="$t('helperPane.close')"
-        @mousedown.stop
-        @click="onClose"
-      >
-        <X :size="12" :stroke-width="1.5" />
-      </button>
     </header>
 
-    <!-- Edit mode fills the pane with a raw textarea (no inner scroll padding);
-         view/loading/error share the padded scroll container. -->
-    <textarea
-      v-if="state.status === 'ready' && mode === 'edit'"
+    <!-- Edit mode, and the view mode of a non-prose file, fill the pane with the CodeMirror
+         editor (it owns its own scroll and padding; view mode is the same instance, read-only,
+         so switching keeps the colors); prose view/loading/error share the padded scroll
+         container. -->
+    <CodeEditor
+      v-if="showsEditor"
       ref="editorEl"
       v-model="draft"
-      class="md-editor min-h-0 flex-1 resize-none bg-bg text-text-2 outline-none"
-      spellcheck="false"
-      :aria-label="$t('markdownPane.editMode')"
+      :wrap="shouldWrap(activeFilePath)"
+      :file-path="activeFilePath"
+      :read-only="mode !== 'edit'"
+      :editor-label="mode === 'edit' ? $t('markdownPane.editMode') : fileName"
       @keydown="onEditorKeydown"
-    ></textarea>
+    />
     <!-- `select-text` opts the file body back into selection: `body` sets
          `user-select: none` app-wide, which left rendered/plain files uncopyable. -->
     <div
       v-else
-      class="scrollable min-h-0 flex-1 select-text overflow-y-auto"
+      ref="bodyEl"
+      class="scrollable no-default-ring min-h-0 flex-1 select-text overflow-y-auto outline-none"
+      tabindex="-1"
       style="padding: 14px 16px"
     >
       <div v-if="state.status === 'loading'" class="text-text-3" style="font-size: 12px">
@@ -762,51 +837,27 @@ function onToggleMaximize(): void {
           </span>
         </div>
       </template>
-      <!-- .md/.markdown → parsed prose (unchanged); every other openable file
-           (Cluster G) → plain monospace text, not run through the markdown parser. -->
+      <!-- .md/.markdown → parsed prose (unchanged); every other openable file is the
+           read-only CodeMirror view above, not run through the markdown parser. -->
       <MarkdownRenderer
         v-else-if="isProseFile"
         :source="draft"
         :link-base="fileDir"
         @relative-link="onRelativeLink"
       />
-      <pre v-else class="plain-text-view">{{ draft }}</pre>
     </div>
+    <!-- Closing a pane with unsaved edits (design.md §6 "Unsaved changes dialog"). -->
+    <UnsavedChangesDialog
+      :open="closeDialogOpen"
+      :file-name="fileName"
+      @save="onCloseSave"
+      @discard="onCloseDiscard"
+      @cancel="onCloseCancel"
+    />
   </div>
 </template>
 
 <style scoped>
-/* Raw editor surface (design.md §6 — Markdown pane · edit mode): monospace,
-   the same prose scale as the rendered `pre`, mapped only to §9 tokens. */
-.md-editor {
-  width: 100%;
-  border: 0;
-  padding: 14px 16px;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 1.6;
-  tab-size: 2;
-  overflow-y: auto;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
-/* View-mode plain-text render (Cluster G — any non-prose openable file): the
-   SAME monospace scale/tokens as `.md-editor`, just read-only and un-padded
-   (the `.scrollable` container already carries the 14px/16px padding). No new
-   §9 token — reuses --font-mono + --color-text-2. */
-.plain-text-view {
-  margin: 0;
-  width: 100%;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 1.6;
-  tab-size: 2;
-  white-space: pre-wrap;
-  word-break: break-word;
-  color: var(--color-text-2);
-}
-
 /* Image preview (design.md §6 — Body (image)): centered on both axes inside
    the padded scroll container; the img never overflows the pane's width and a
    --color-surface backdrop grounds transparent PNGs/SVGs. No new §9 token. */

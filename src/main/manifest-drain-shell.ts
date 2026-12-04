@@ -1,6 +1,15 @@
-import type { BrowserWindow } from 'electron'
+import { promises as fs } from 'node:fs'
+import { ipcMain, type BrowserWindow } from 'electron'
 import type { CommandBridge } from './command-bridge'
-import { WIP_LIMIT, type BootPromptLabels } from './roadmap-core'
+import {
+  computeWipVerdict,
+  resolveWipSessionFacts,
+  type BootPromptLabels,
+  type WipCardInput,
+  type WipLivenessEnv,
+  type WipSessionFacts,
+  type WipVerdict
+} from './roadmap-core'
 import {
   runDrainPass,
   createDrainScheduler,
@@ -14,6 +23,12 @@ import { resolveFolderRouting } from './routing-policy'
 import { release } from './mcp/grant-registry'
 import { createWorktree, rollbackWorktree } from './worktree-ipc'
 import { probeGitMeta } from './git-probe'
+import { getFleetFolders } from './fleet-model'
+import { isHibernated } from './hibernation'
+import { liveSessionKeys, resolveSessionAlias } from './pty'
+import { getUserProjectWipLimit } from './user-projects'
+import { createDrainBinder, setBindNotifier, setBootWaiter } from './missions/dispatch'
+import { awaitSessionBoot } from './mcp/session-boot'
 
 /**
  * T113 — the env-bound shell wiring the pure drain driver (`manifest-drain.ts`)
@@ -39,28 +54,104 @@ function isLabels(v: unknown): v is BootPromptLabels {
   )
 }
 
+/**
+ * BUG-197 (ADR-0021): the transcript-activity map the live-work rule reads —
+ * `sessionId → newest activity (ms)`. `null` when the fleet model cannot be read
+ * (the caller then fails toward counting every card, as before this change).
+ */
+async function transcriptActivity(): Promise<Map<string, number | null> | null> {
+  try {
+    const out = new Map<string, number | null>()
+    for (const folder of await getFleetFolders()) {
+      for (const s of folder.sessions) {
+        const t = Math.max(s.fileMtime || 0, Date.parse(s.modified) || 0)
+        out.set(s.sessionId, t > 0 ? t : null)
+      }
+    }
+    return out
+  } catch {
+    return null
+  }
+}
+
+/** Everything a drain pass or the board needs about one folder's WIP ceiling. */
+export interface FolderWipState {
+  cards: Array<DrainCardView & WipCardInput>
+  verdict: WipVerdict
+}
+
+/**
+ * Read a folder's board, judge each In Progress card against the live-work rule and
+ * measure the live count against the repo's configured limit. The ONE entry point
+ * both the manifest drain (`loadState`) and the board (`roadmap:wipState`) go
+ * through, so the two can never disagree about what counts.
+ */
+export async function loadFolderWip(folder: string, now = Date.now()): Promise<FolderWipState> {
+  const slugs = await listCardSlugs(folder)
+  const cards: Array<DrainCardView & WipCardInput> = []
+  for (const slug of slugs) {
+    const res = await readCard(folder, slug)
+    if (!res.ok) continue
+    const c = res.card
+    let touchedAtMs: number | null = null
+    if (c.status === 'in-progress') {
+      try {
+        touchedAtMs = (await fs.stat(res.file)).mtimeMs
+      } catch {
+        touchedAtMs = null
+      }
+    }
+    cards.push({
+      slug: c.slug,
+      id: c.id,
+      status: c.status,
+      touchedAtMs,
+      ...(c.kind ? { kind: c.kind } : {}),
+      ...(c.approved ? { approved: c.approved } : {}),
+      ...(c.session ? { session: c.session } : {}),
+      ...(c.substrate ? { substrate: c.substrate } : {})
+    })
+  }
+  const limit = await getUserProjectWipLimit(folder)
+  const activity = await transcriptActivity()
+  const live = liveSessionKeys()
+  const env: WipLivenessEnv = {
+    resolveAlias: resolveSessionAlias,
+    isLive: (k) => live.has(k),
+    isParked: isHibernated,
+    transcriptActivityMs: (id) => activity?.get(id)
+  }
+  const factsFor = (session: string): WipSessionFacts | null =>
+    activity ? resolveWipSessionFacts(session, env) : null
+  const verdict = computeWipVerdict(cards, limit, factsFor, now)
+  const stale = new Set(verdict.staleSlugs)
+  for (const c of cards) if (stale.has(c.slug)) c.stale = true
+  return { cards, verdict }
+}
+
 export function registerManifestDrain(
   bridge: CommandBridge,
   getWindow: () => BrowserWindow | null
 ): void {
+  // BUG-197: the board draws the SAME verdict the drain acts on — it asks main
+  // instead of keeping a second copy of the live/stale rule in the renderer.
+  ipcMain.handle('roadmap:wipState', async (_e, args: { folder?: string }): Promise<WipVerdict> => {
+    return (await loadFolderWip(args?.folder ?? '')).verdict
+  })
+
+  // Missions v4 S-26 (AC-68): a card that is the work of a step spawns a session with the scoped verbs of
+  // that step (see `createDrainBinder`), and is attached to it once it has booted: `bindSessionCore`, which
+  // the board and this drain both bind through, does that. BUG-296: the wait is on the PTY's re-key, not on
+  // the bridge's materialization report, which the renderer sends only for agent-controlled rows.
+  const binder = createDrainBinder()
+  setBootWaiter(awaitSessionBoot)
+  // A bind that fails reaches the operator in Activity, whatever path dispatched the card.
+  setBindNotifier((notice) => bridge.dispatch('notify.push', notice))
+
   const deps: DrainPassDeps = {
     loadState: async (folder) => {
-      const slugs = await listCardSlugs(folder)
-      const cards: DrainCardView[] = []
-      for (const slug of slugs) {
-        const res = await readCard(folder, slug)
-        if (!res.ok) continue
-        const c = res.card
-        cards.push({
-          slug: c.slug,
-          status: c.status,
-          ...(c.kind ? { kind: c.kind } : {}),
-          ...(c.approved ? { approved: c.approved } : {}),
-          ...(c.session ? { session: c.session } : {}),
-          ...(c.substrate ? { substrate: c.substrate } : {})
-        })
-      }
-      return { cards, wipLimit: WIP_LIMIT }
+      const { cards, verdict } = await loadFolderWip(folder)
+      return { cards, wipLimit: verdict.limit }
     },
 
     plan: async (folder, slug): Promise<DrainPlanResult> => {
@@ -74,6 +165,7 @@ export function registerManifestDrain(
       if (!isLabels(labels)) return { ok: false }
       const res = await planDispatchCore(folder, slug, labels)
       if (!res.ok) return { ok: false }
+      binder.planned(folder, slug)
       if (res.mode === 'auto') {
         return {
           ok: true,
@@ -107,6 +199,7 @@ export function registerManifestDrain(
           }
         )
         if (!created.path) return null
+        binder.cut(created.path, folder, slug)
         return {
           path: created.path,
           repoRoot: created.repoRoot,
@@ -124,6 +217,9 @@ export function registerManifestDrain(
     },
 
     spawnSession: async (folder, prompt, routing, adopted) => {
+      // A card that is the work of a step spawns a session with the scoped verbs of that step (and not the
+      // whole server): leave the note `pty:create` turns into its credential, keyed by where it spawns.
+      const undoNote = await binder.beforeSpawn(folder, prompt)
       try {
         const ack = await bridge.dispatch<{ sessionId?: string; error?: string }>(
           'session.dispatchCard',
@@ -140,6 +236,7 @@ export function registerManifestDrain(
         if (ack && typeof ack.sessionId === 'string' && ack.sessionId) {
           return { ok: true, sessionId: ack.sessionId }
         }
+        undoNote()
         // BUG-62: an ack without a sessionId is a NAMED failure (e.g.
         // `FOLDER_NOT_FOUND`), never a bare null — the reason must survive so
         // the drain result and the operator-facing event can show it.
@@ -149,6 +246,7 @@ export function registerManifestDrain(
             : 'session.dispatchCard returned no sessionId'
         return { ok: false, reason }
       } catch (err) {
+        undoNote()
         // A `CommandBridgeError` (`NO_WINDOW`/`TIMEOUT`) or any other throw —
         // its message IS the reason, never discarded (BUG-62).
         return { ok: false, reason: err instanceof Error ? err.message : String(err) }

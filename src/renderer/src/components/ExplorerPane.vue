@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref, shallowRef, watch } from 'vue'
+import { useFocusRegion } from '../composables/useTerminalFocus'
 import { useI18n } from 'vue-i18n'
 import {
   ChevronRight,
@@ -9,8 +10,6 @@ import {
   Folder,
   FolderTree,
   Loader2,
-  Maximize2,
-  Minimize2,
   Plus,
   RotateCcw,
   Search,
@@ -37,23 +36,22 @@ import type {
  * answer to dropping a plan/PRD into the chat without leaving Harnu. A FILE row
  * also carries a dedicated "view" (`eye`) button (Cluster G) — the ONLY way a
  * file opens now; clicking the row's name/body just toggles folders and is a
- * no-op on a file (HelperStack's `openFile` handler opens ANY text file, not
+ * no-op on a file (TabPaneLayer's `openFile` handler opens ANY text file, not
  * just markdown, and common images render inline via the image fast-path — a
  * non-image binary/oversized file is refused with a toast once the pane
  * actually tries to read it).
  */
 interface Props {
-  /** The shared pane union (HelperStack routes only `type:'explorer'` here). */
+  /** The shared pane union (TabPaneLayer routes only `type:'explorer'` here). */
   pane: AnyHelperPane
   worktreePath: string
-  /** Whether this pane's header doubles as the resize handle (false for pane 0). */
-  resizable?: boolean
+  /** Its tab is not on screen (behind another tab, a covered or hidden group): its search cannot take the keyboard. */
+  concealed?: boolean
 }
 const props = defineProps<Props>()
 const emit = defineEmits<{
-  headerMouseDown: [ev: MouseEvent]
   /** The eye icon on a file row was clicked (Cluster G — the ONLY way a file
-   * opens now). HelperStack opens ANY text file in a MarkdownPane (images
+   * opens now). TabPaneLayer opens ANY text file in a MarkdownPane (images
    * render inline); a non-image binary or oversized file is refused with a
    * toast once the pane reads it. */
   openFile: [entry: ExplorerEntry]
@@ -64,7 +62,7 @@ const helpers = useHelpersStore()
 const sessions = useSessionsStore()
 const ui = useUiStore()
 
-/** The project root this tree is confined to (HelperStack guarantees `explorer`). */
+/** The project root this tree is confined to (TabPaneLayer guarantees `explorer`). */
 const root = computed<string>(() => (props.pane as HelperPane).root ?? '')
 
 /** Cross-platform basename — the renderer has no node `path`. */
@@ -134,9 +132,6 @@ async function loadRoot(): Promise<void> {
 
 onMounted(() => {
   void loadRoot().then(() => void consumeRevealRequest())
-  // Opening the pane is a "find me a file" gesture (Topbar / Folder View
-  // "Browse files"), so the finder takes focus the moment the pane appears.
-  if (helpers.explorerFocusRequest === props.pane.id) focusSearch()
 })
 
 /**
@@ -151,14 +146,19 @@ function focusSearch(): void {
   })
 }
 
-// A re-click on "Browse files" dedups to THIS already-mounted pane (one explorer
-// per root), so `onMounted` never fires again — the store's request ref is what
-// carries the second gesture through.
+// Opening the pane is a "find me a file" gesture (File… and Explorer in the strip
+// menus, the Folder View's "Browse files"), so the finder takes the keyboard. The
+// pane is the one owner of that request, and it acts on it once its tab is on
+// screen: a pane that is new, or behind another tab of its group, is shown only
+// after its tab comes to the front, and a hidden field cannot take the focus. A
+// re-click dedups to THIS mounted pane (one explorer per root), so the store's
+// request ref carries the second gesture through.
 watch(
-  () => helpers.explorerFocusRequest,
-  (id) => {
-    if (id === props.pane.id) focusSearch()
-  }
+  () => [helpers.explorerFocusRequest, props.concealed] as const,
+  ([id, concealed]) => {
+    if (id === props.pane.id && !concealed) focusSearch()
+  },
+  { immediate: true }
 )
 
 // A reveal into an ALREADY-open pane never re-mounts, so the store's request
@@ -370,7 +370,7 @@ function onRowClick(entry: ExplorerEntry): void {
 }
 
 /** The eye icon on a file row (Cluster G) — emits `openFile`, which
- * HelperStack routes to `addMarkdownHelper` for ANY text file or image (a
+ * TabPaneLayer routes to `addMarkdownHelper` for ANY text file or image (a
  * non-image binary or oversized file is refused with a toast once the pane
  * reads it). */
 function onViewFile(entry: ExplorerEntry): void {
@@ -393,7 +393,7 @@ function findEntry(target: string): ExplorerEntry | undefined {
  * scrolls it into view.
  *
  * A FILE additionally emits `openFile` — the same seam the eye icon uses — so
- * `HelperStack`'s `markdown:read` gate decides whether a viewer pane opens and
+ * `TabPaneLayer`'s `markdown:read` gate decides whether a viewer pane opens and
  * surfaces its own toast for a non-image binary or oversized file. A DIRECTORY
  * is expanded instead; nothing opens.
  *
@@ -480,30 +480,28 @@ function onClose(): void {
   helpers.removeHelper(props.worktreePath, props.pane.id)
 }
 
-/** Begin an inter-pane resize drag when the header (not a button) is pressed. */
-function onHeaderMouseDown(ev: MouseEvent): void {
-  if (props.resizable) emit('headerMouseDown', ev)
-}
-
-/** Whether THIS pane is the one currently maximized in its worktree's stack. */
-const isMaximized = computed(() => helpers.maximizedPaneId(props.worktreePath) === props.pane.id)
-function onToggleMaximize(): void {
-  helpers.toggleMaximizePane(props.worktreePath, props.pane.id)
-}
+// T486 U5b — a region of the pane focus ring: F6 focuses its scroll body (focusing
+// the overflow-hidden root would leave PageDown / arrows with no scroller to drive),
+// `pane.close` runs the header X's close. The root draws the design.md §6
+// "Pane focus" outline while focus is inside.
+const rootEl = ref<HTMLDivElement | null>(null)
+const bodyEl = ref<HTMLDivElement | null>(null)
+useFocusRegion(props.pane.id, rootEl, {
+  focus: () => bodyEl.value?.focus(),
+  close: onClose
+})
 </script>
 
 <template>
   <!-- Mirrors MemoryPane's shell: a 24px header, then a padded scroll body. -->
   <div
-    class="flex h-full w-full flex-col overflow-hidden bg-bg"
+    ref="rootEl"
+    class="flex h-full w-full flex-col overflow-hidden bg-bg group/pane no-default-ring"
+    :data-focus-region="pane.id"
     :aria-label="$t('explorerPane.label')"
   >
     <header
-      class="flex h-6 shrink-0 items-center gap-1.5 border-b border-border bg-surface px-2 text-[11px] text-text-2 transition-colors"
-      :class="
-        resizable ? 'cursor-row-resize border-t border-t-border-2 hover:border-t-accent-line' : ''
-      "
-      @mousedown="onHeaderMouseDown"
+      class="flex h-6 shrink-0 items-center gap-1.5 border-b border-border bg-surface px-2 text-[11px] text-text-2 transition-colors group-focus-within/pane:text-text"
     >
       <FolderTree :size="12" :stroke-width="1.6" class="shrink-0 text-text-3" />
       <span class="min-w-0 flex-1 truncate" :title="root">{{ rootName }}</span>
@@ -526,27 +524,6 @@ function onToggleMaximize(): void {
         @click="reload"
       >
         <RotateCcw :size="12" :stroke-width="1.5" />
-      </button>
-      <button
-        class="flex shrink-0 items-center justify-center rounded text-text-3 transition hover:bg-surface-2 hover:text-text"
-        style="width: 18px; height: 18px"
-        :title="isMaximized ? $t('helperPane.restore') : $t('helperPane.maximize')"
-        :aria-label="isMaximized ? $t('helperPane.restore') : $t('helperPane.maximize')"
-        @mousedown.stop
-        @click="onToggleMaximize"
-      >
-        <Minimize2 v-if="isMaximized" :size="12" :stroke-width="1.5" />
-        <Maximize2 v-else :size="12" :stroke-width="1.5" />
-      </button>
-      <button
-        class="-mr-1 flex shrink-0 items-center justify-center rounded text-text-3 transition hover:bg-surface-2 hover:text-text"
-        style="width: 18px; height: 18px"
-        :title="$t('helperPane.close')"
-        :aria-label="$t('helperPane.close')"
-        @mousedown.stop
-        @click="onClose"
-      >
-        <X :size="12" :stroke-width="1.5" />
       </button>
     </header>
 
@@ -579,7 +556,12 @@ function onToggleMaximize(): void {
       </button>
     </div>
 
-    <div class="scrollable min-h-0 flex-1 overflow-y-auto" style="padding: 6px 4px">
+    <div
+      ref="bodyEl"
+      class="scrollable no-default-ring min-h-0 flex-1 overflow-y-auto outline-none"
+      tabindex="-1"
+      style="padding: 6px 4px"
+    >
       <!-- ── Search results mode (Cluster F) — flat, project-wide finder ── -->
       <template v-if="isSearching">
         <!-- In-flight spinner (until the first result set lands) -->
@@ -716,6 +698,7 @@ function onToggleMaximize(): void {
                  is the only way it opens). -->
             <button
               class="flex min-w-0 flex-1 items-center gap-1 text-left"
+              :class="row.entry.ignored ? 'opacity-50' : ''"
               :title="row.entry.path"
               @click="onRowClick(row.entry)"
             >

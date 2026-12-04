@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>screen: shell</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../mockup.css">
+<style>
+  /* no token: positions, widths and row heights of this concept */
+  .m-plus { top: 32px; left: 395px; width: 200px; }
+  .m-views { top: 32px; right: calc(40% + 4px); width: 200px; }
+  [data-dsqa="shell"]:not([data-state="default"]) .on-default, [data-dsqa="shell"][data-state="default"] .off-default { display: none !important; }
+  [data-dsqa="shell"]:not([data-state="plus"]) .on-plus, [data-dsqa="shell"][data-state="plus"] .off-plus { display: none !important; }
+  [data-dsqa="shell"]:not([data-state="views"]) .on-views, [data-dsqa="shell"][data-state="views"] .off-views { display: none !important; }
+</style>
+</head>
+<body data-states="default plus views">
+<div data-dsqa="shell" data-state="default">
+<div class="app">
+  <div class="frame"><mk-side></mk-side>
+    <main class="main" data-dsqa-part="main"><div class="panes"><section class="pg w3" data-dsqa-part="tab-group"><mk-strip tabs="s1* s2 zsh" plus-data-goto="shell?state=plus" more-data-goto="shell?state=views"></mk-strip><mk-claude></mk-claude></section><section class="pg w2" data-dsqa-part="tab-group"><mk-strip tabs="spec* web" ></mk-strip><mk-doc></mk-doc></section></div>
+    <div class="pop m-plus on-plus" role="menu" data-dsqa-part="menu-new"><button type="button" class="mi on" data-goto="new-session"><mk-ic n="session" s="13"></mk-ic>New session<span class="kbd">Ctrl N</span></button><button type="button" class="mi " data-goto="shell"><mk-ic n="terminal" s="13"></mk-ic>Terminal</button><button type="button" class="mi " data-goto="shell"><mk-ic n="globe" s="13"></mk-ic>Browser</button><button type="button" class="mi " data-goto="shell"><mk-ic n="file" s="13"></mk-ic>File…</button></div>
+    <div class="pop m-views on-views" role="menu" data-dsqa-part="menu-views"><button type="button" class="mi on" data-goto="shell"><mk-ic n="board" s="13"></mk-ic>Roadmap board</button><button type="button" class="mi " data-goto="shell"><mk-ic n="pr" s="13"></mk-ic>PR stack</button><button type="button" class="mi " data-goto="shell"><mk-ic n="review" s="13"></mk-ic>Review this branch</button><button type="button" class="mi " data-goto="shell"><mk-ic n="walks" s="13"></mk-ic>Walks</button><button type="button" class="mi " data-goto="shell"><mk-ic n="explorer" s="13"></mk-ic>Explorer</button><button type="button" class="mi " data-goto="shell"><mk-ic n="note" s="13"></mk-ic>Today's note</button></div></main>
+  </div>
+  <mk-ft fleet-data-goto="fleet?state=open"></mk-ft>
+</div>
+</div>
+<script src="../parts/icons.js"></script>
+<script src="../parts/icons-more.js"></script>
+<script src="../parts/toolbar.js"></script>
+<script src="../parts/attention.js"></script>
+<script src="../parts/tree.js"></script>
+<script src="../parts/dock.js"></script>
+<script src="../parts/fleet-data.js"></script>
+<script src="../parts/shell.js"></script>
+<script src="../parts/fleet.js"></script>
+<script src="../parts/new-session.js"></script>
+<script src="../mockup.js"></script>
+</body>
+</html>

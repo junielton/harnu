@@ -16,3 +16,20 @@ THIRD-PARTY-NOTICES.md
 
 # Engine-written typings next to a loaded mod (T389 companion; generated, never hand-edited)
 **/.claude-plugin/types
+
+# Approved Links shelf spec + mockup, landed verbatim (T617 spec AC-11): they keep their original bytes.
+docs/design/links-shelf
+docs/specs/2026-11-03-links-shelf/spec.md
+
+# Your move: the frozen detector prompt. The recall numbers belong to these exact bytes, so
+# prettier must never reflow them (tests/your-move/gate.test.ts pins the hash).
+resources/your-move/gate-v1.md
+
+# Missions v4 compatibility fixtures (T705 S-1): files exactly as the v3 builders wrote them.
+# Their sha256 is pinned in tests/mission-v4-fixtures.test.ts, so prettier must never reflow them.
+tests/fixtures/missions-v4-compat
+
+# Approved tabs shell spec bundle (spec, review, ADR, mockup), landed verbatim: they keep their original bytes.
+docs/design/tabs-shell
+docs/specs/2026-12-02-tabs-shell
+docs/adr/0027-tab-layout-per-folder.md

@@ -10,11 +10,13 @@ import ClaudeBootDialog from '../../src/renderer/src/components/ClaudeBootDialog
 import MemoryLocationDialog from '../../src/renderer/src/components/MemoryLocationDialog.vue'
 import NewFolderDialog from '../../src/renderer/src/components/NewFolderDialog.vue'
 import NewSessionDialog from '../../src/renderer/src/components/NewSessionDialog.vue'
+import NotesPickerDialog from '../../src/renderer/src/components/NotesPickerDialog.vue'
 import NewWorktreeDialog from '../../src/renderer/src/components/NewWorktreeDialog.vue'
 import OpenSubfolderDialog from '../../src/renderer/src/components/OpenSubfolderDialog.vue'
 import RemoveWorktreeDialog from '../../src/renderer/src/components/RemoveWorktreeDialog.vue'
 import RenameRepoDialog from '../../src/renderer/src/components/RenameRepoDialog.vue'
 import SettingsDialog from '../../src/renderer/src/components/SettingsDialog.vue'
+import TrustedHostsDialog from '../../src/renderer/src/components/TrustedHostsDialog.vue'
 import { useUiStore } from '../../src/renderer/src/stores/ui'
 import type { SurfaceSpec, OpenedSurface } from './harness'
 
@@ -210,6 +212,25 @@ export const newWorktree = storeDriven({
   })
 })
 
+export const notesPicker = storeDriven({
+  file: 'NotesPickerDialog.vue',
+  component: NotesPickerDialog,
+  open: (ui) => ui.openNotesPicker('/home/dev/org/proj/www'),
+  api: {
+    notesList: () =>
+      Promise.resolve({
+        ok: true,
+        notesDir: '/home/dev/org/proj/www/.harnu/notes',
+        today: '2026-11-24',
+        notes: []
+      })
+  },
+  named: () => ({
+    search: () => q('[role="dialog"] input'),
+    close: headerButton
+  })
+})
+
 export const openSubfolder = storeDriven({
   file: 'OpenSubfolderDialog.vue',
   component: OpenSubfolderDialog,
@@ -255,6 +276,16 @@ export const settings = storeDriven({
   named: () => ({ headerClose: headerButton, close: () => footerButtons().at(-1) ?? null })
 })
 
+export const trustedHosts = storeDriven({
+  file: 'TrustedHostsDialog.vue',
+  component: TrustedHostsDialog,
+  open: (ui) => ui.openTrustedHosts('/home/dev/org/proj/www'),
+  named: () => ({
+    input: () => q('[role="dialog"] input[type="text"]'),
+    close: headerButton
+  })
+})
+
 export const SURFACES_A: SurfaceSpec[] = [
   addFolder,
   claudeBoot,
@@ -262,9 +293,11 @@ export const SURFACES_A: SurfaceSpec[] = [
   newFolder,
   newSession,
   newWorktree,
+  notesPicker,
   openSubfolder,
   removeWorktree,
   renameFolder,
   renameRepo,
-  settings
+  settings,
+  trustedHosts
 ]

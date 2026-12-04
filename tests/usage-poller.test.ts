@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 
 /**
  * Poller unit tests (plan-usage-widget spec §14). The imperative shell in
- * `usage.ts` is exercised with `electron` and `node:child_process` mocked: we
+ * `usage.ts` is exercised with `electron` and the spawn runner mocked: we
  * capture the registered IPC + app handlers and drive a controllable fake
  * `claude -p "/usage"` spawn. `vi.resetModules()` + dynamic import gives each
  * test fresh module state.
@@ -23,7 +23,13 @@ const h = vi.hoisted(() => ({
   removeListener: vi.fn()
 }))
 
-vi.mock('node:child_process', () => ({ execFile: h.execFile }))
+vi.mock('../src/main/spawn-runner', async () => {
+  const { runFileFromExecFile } = await import('./support/fake-run-file')
+  return {
+    runFile: (...a: unknown[]) =>
+      runFileFromExecFile(h.execFile as never)(...(a as [string, string[], unknown]))
+  }
+})
 vi.mock('electron', () => ({
   app: {
     on: (ev: string, cb: () => void) => h.appHandlers.set(ev, cb),
@@ -76,7 +82,13 @@ async function failSpawn(): Promise<void> {
   cb?.(new Error('spawn failed'), '')
 }
 
+// `appimage-env` is mocked to an identity above, so the probe's spawn env is `process.env` as-is.
+// Harnu strips `HARNU_SPAWN_TOKEN` from its own env at startup (`src/main/index.ts`), but a
+// Harnu-spawned shell running this suite carries one — so pin the env to what the app sees.
+const AMBIENT_SPAWN_TOKEN = process.env.HARNU_SPAWN_TOKEN
+
 beforeEach(async () => {
+  delete process.env.HARNU_SPAWN_TOKEN
   vi.resetModules()
   h.appHandlers.clear()
   h.ipcHandlers.clear()
@@ -97,6 +109,8 @@ beforeEach(async () => {
 afterEach(() => {
   // Clear the poll interval + listeners created during the test.
   mod.closeUsagePoller()
+  if (AMBIENT_SPAWN_TOKEN === undefined) delete process.env.HARNU_SPAWN_TOKEN
+  else process.env.HARNU_SPAWN_TOKEN = AMBIENT_SPAWN_TOKEN
 })
 
 describe('registerUsageHandlers', () => {

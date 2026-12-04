@@ -13,6 +13,20 @@
     "hideOlder": "Hide older sessions",
     "showArchived": "Show {n} archived",
     "hideArchived": "Hide archived",
+    "shelved": {
+      "label": "Shelved",
+      "tooltip": "{n} shelved worktree — branch and sessions kept | {n} shelved worktrees — branches and sessions kept",
+      "daysShort": "{days} d",
+      "rowTooltip": "Shelved today · branch {branch} kept | Shelved {days} day ago · branch {branch} kept | Shelved {days} days ago · branch {branch} kept",
+      "rowTooltipDetached": "Shelved today · work kept in the archive | Shelved {days} day ago · work kept in the archive | Shelved {days} days ago · work kept in the archive",
+      "sessionTooltip": "Resume — restores the worktree first",
+      "restoring": "restoring…",
+      "restoringPane": "Restoring worktree {branch}…",
+      "restore": "Restore worktree",
+      "openInCleanup": "Open in Cleanup",
+      "restoreFailed": "Couldn't restore {branch}. Nothing was lost — the branch and its archive are kept.",
+      "menuLabel": "Shelved worktree actions"
+    },
     "terminals": "Terminals",
     "terminalLabel": "Terminal {n}",
     "closeTerminal": "Close terminal",
@@ -24,6 +38,8 @@
     "emptyTitle": "No folders yet",
     "emptyHint": "Add your first folder to begin organizing sessions.",
     "emptyShort": "No folders added yet.",
+    "scanFailed": "Couldn't read every folder",
+    "scanRetry": "Retry",
     "loading": "Loading folders…",
     "dropHint": "Drop to add folder",
     "menu": {
@@ -31,7 +47,8 @@
       "rescan": "Rescan folders",
       "rescanFailed": "Rescan failed",
       "expandAll": "Expand all",
-      "collapseAll": "Collapse all",
+      "collapseSessions": "Collapse sessions",
+      "collapseFolders": "Collapse folders",
       "hidden": "Hidden ({count})",
       "unhide": "Unhide"
     },
@@ -47,9 +64,14 @@
       "unhideAllFailed": "{count} folders could not be unhidden. First error: {reason}",
       "enterHint": "unhide"
     },
-    "toolbar": {
-      "drillOn": "Turn on drill-in navigation",
-      "drillLevel": "Drill-in navigation: level {level} of {max}"
+    "focus": {
+      "allFolders": "All folders",
+      "enter": "Focus this folder",
+      "enterNamed": "Focus {name}",
+      "others": "{n} other | {n} others",
+      "needsYou": "{n} needs you | {n} need you",
+      "needsYouShort": "{n} needs you | {n} need you",
+      "failed": "{n} failed"
     },
     "filter": {
       "placeholder": "Filter folders…",
@@ -80,14 +102,12 @@
         "filterTree": "filter tree"
       }
     },
-    "drill": {
-      "back": "Back",
-      "worktreeCount": "{n} worktrees",
-      "folderCount": "{n} folders"
-    },
     "resize": "Resize sidebar",
     "hide": "Hide sidebar",
     "show": "Show sidebar",
+    "attention": {
+      "title": "Needs attention"
+    },
     "returnHere": {
       "title": "Return here",
       "dismiss": "Mark as seen"
@@ -98,42 +118,67 @@
       "workingGuard": "This teammate is being driven by its team lead right now. Resuming it here could conflict with the lead's writes — continue anyway?"
     },
     "agentBlockedBadge": "Agents blocked — no agent can act in this folder",
-    "lineageBadge": "{n} worktree(s) cut from here — click to collapse/expand"
-  },
-  "board": {
-    "blockedFor": "blocked {time}",
-    "spinningOn": "repeating {target} ×{count}",
-    "state": {
-      "needsInput": "Needs input",
-      "errored": "Errored",
-      "stuck": "Stuck",
-      "working": "Working",
-      "idle": "Idle",
-      "done": "Done"
+    "tree": {
+      "idleWorktrees": "{count} idle worktree | {count} idle worktrees",
+      "foldFolder": "Collapse {name}",
+      "openFolder": "Expand {name}",
+      "railWorking": "{branch}, agent working",
+      "railFailed": "{branch}, failed",
+      "railNeedsInput": "{branch}, needs you",
+      "railCount": "{label}, {count} session | {label}, {count} sessions",
+      "tabCount": "{n} tab open here | {n} tabs open here"
     }
   },
-  "topbar": {
-    "noSelection": "No session selected",
-    "newSessionHere": "New session in this folder",
-    "terminal": "Terminal",
-    "split": "Split horizontal",
-    "openFolder": "Open folder",
-    "openInVSCode": "Open in VS Code",
-    "openInVSCodeFailed": "Couldn't open VS Code",
-    "openExplorer": "Browse files",
-    "githubPulls": "Pull requests on GitHub",
-    "roadmapBoard": "Roadmap board",
-    "prStack": "PR Stack",
-    "providerBadgeTitle": "Running on {name} (custom endpoint), not the Anthropic API",
-    "orchestratorBadge": "Orchestrator",
-    "orchestratorBadgeTitle": "Orchestrator — this session coordinates work on this repo",
-    "review": "Review this branch"
+  "tabs": {
+    "list": "Tabs of this group",
+    "close": "Close tab",
+    "closeNamed": "Close {name}",
+    "missing": "Session not found",
+    "split": "Split this group (Shift: split down)",
+    "splitTooSmall": "Not enough room to split this group",
+    "splitTooSmallBody": "Each group needs at least 280 by 160 pixels. Make the window or this group larger first.",
+    "unsavedClose": "This file has unsaved changes",
+    "unsavedDiscard": "Discard and close",
+    "reopenNewShell": "A new shell took the closed one's place",
+    "reopenNewShellBody": "A shell that closed does not come back: this one starts fresh in the same folder.",
+    "closedRunningTitle": "Still running in the background",
+    "closedRunningBody": "Closing a session tab only hides it. Click its row in the sidebar to open it again, or use \"Close terminal\" in its menu to end it.",
+    "menu": {
+      "close": "Close",
+      "closeOthers": "Close others",
+      "splitRight": "Split right",
+      "splitDown": "Split down"
+    },
+    "pane": {
+      "terminal": "Terminal",
+      "terminalN": "Terminal {n}",
+      "file": "File",
+      "memory": "Memory",
+      "explorer": "Files",
+      "walk": "Walk",
+      "walks": "Walks",
+      "agentNew": "Opened by an agent, not seen yet"
+    },
+    "newMenu": {
+      "label": "New tab",
+      "newSession": "New session",
+      "terminal": "Terminal",
+      "browser": "Browser",
+      "file": "File…"
+    },
+    "viewsMenu": {
+      "label": "Views of this folder",
+      "roadmap": "Roadmap board",
+      "prStack": "PR stack",
+      "review": "Review this branch",
+      "walks": "Walks",
+      "explorer": "Explorer",
+      "todayNote": "Today's note"
+    },
+    "terminal": "Terminal"
   },
   "helperStack": {
-    "label": "Helper panes",
-    "paneLabel": "Helper pane",
-    "hide": "Hide panel",
-    "show": "Show panel"
+    "paneLabel": "Terminal"
   },
   "agentTerminal": {
     "connectedTo": "Connected to {session}",
@@ -152,22 +197,39 @@
     "goToSession": "Go to session"
   },
   "helperPane": {
-    "close": "Close helper",
-    "maximize": "Maximize",
-    "restore": "Restore",
-    "shellTitle": "Shell",
-    "claudeTitle": "Claude",
-    "forkTitle": "Claude (fork)",
-    "spawnFailed": "Helper failed to start",
+    "close": "Close the comment box",
+    "expand": "Expand to window",
+    "exitExpand": "Exit expanded view",
+    "spawnFailed": "Terminal failed to start",
     "processExited": "Process exited",
     "staleSession": {
-      "title": "Helper session no longer exists",
-      "remove": "Remove helper"
+      "title": "The session in this tab no longer exists",
+      "remove": "Close tab"
     },
-    "forkAbandoned": "Fork didn't complete",
     "agentAlert": {
       "title": "{n} new panes",
       "body": "{folder} — opened by the agent"
+    }
+  },
+  "codeEditor": {
+    "search": {
+      "find": "Find",
+      "replace": "Replace",
+      "next": "Next",
+      "previous": "Previous",
+      "all": "All",
+      "matchCase": "Match case",
+      "byWord": "Whole word",
+      "regexp": "Regex",
+      "replaceOne": "Replace",
+      "replaceAll": "Replace all",
+      "close": "Close",
+      "currentMatch": "Current match",
+      "onLine": "On line",
+      "replacedMatchOnLine": "Replaced match on line $",
+      "replacedMatches": "Replaced $ matches",
+      "goToLine": "Go to line",
+      "go": "Go"
     }
   },
   "markdownPane": {
@@ -184,6 +246,13 @@
     "unsaved": {
       "title": "Unsaved changes",
       "discard": "Discard & continue"
+    },
+    "unsavedDialog": {
+      "title": "Unsaved changes",
+      "body": "{name} has changes that are not saved.",
+      "save": "Save",
+      "discard": "Don't save",
+      "cancel": "Cancel"
     },
     "changedOnDisk": {
       "title": "This file changed on disk",
@@ -215,7 +284,32 @@
     "reload": "Reload canvas",
     "loading": "Loading…",
     "empty": "This canvas is empty.",
-    "emptyHint": "Drag anywhere to draw a box, or paste an image.",
+    "emptyHint": "Pick a shape from the toolbar, or paste an image.",
+    "toolbar": "Canvas tools",
+    "tool": {
+      "hand": "Hand",
+      "select": "Select",
+      "rectangle": "Rectangle",
+      "diamond": "Diamond",
+      "ellipse": "Ellipse",
+      "arrow": "Arrow",
+      "text": "Text",
+      "eraser": "Eraser"
+    },
+    "toolTitle": "{name} — {key}",
+    "toolTitleDigit": "{name} — {key} or {digit}",
+    "lock": "Keep tool active",
+    "unlock": "Return to Select after drawing",
+    "toolHint": {
+      "select": "Drag to select · Space+drag to pan",
+      "hand": "Drag to move the board",
+      "rectangle": "Click to place, or drag to size it",
+      "diamond": "Click to place, or drag to size it",
+      "ellipse": "Click to place, or drag to size it",
+      "arrow": "Drag from one shape to another",
+      "text": "Click anywhere to type",
+      "eraser": "Drag across anything to erase it"
+    },
     "fit": "Fit to view",
     "zoomIn": "Zoom in",
     "zoomOut": "Zoom out",
@@ -242,11 +336,380 @@
     "changedOnDisk": {
       "title": "This canvas changed on disk.",
       "reload": "Reload"
+    },
+    "layers": {
+      "group": "Layers",
+      "back": "Send to back",
+      "backward": "Send backward",
+      "forward": "Bring forward",
+      "front": "Bring to front"
+    },
+    "style": {
+      "panel": "Properties",
+      "show": "Show properties",
+      "group": {
+        "tone": "Color",
+        "stroke": "Stroke",
+        "strokeWidth": "Stroke width",
+        "corners": "Corners",
+        "fontSize": "Text size",
+        "align": "Align",
+        "opacity": "Opacity"
+      },
+      "value": {
+        "tone": {
+          "default": "Default",
+          "accent": "Accent",
+          "green": "Green",
+          "amber": "Amber",
+          "red": "Red",
+          "muted": "Muted"
+        },
+        "stroke": {
+          "solid": "Solid",
+          "dashed": "Dashed",
+          "dotted": "Dotted"
+        },
+        "strokeWidth": {
+          "thin": "Thin",
+          "regular": "Regular",
+          "bold": "Bold"
+        },
+        "corners": {
+          "sharp": "Sharp",
+          "round": "Round"
+        },
+        "fontSize": {
+          "s": "Small",
+          "m": "Medium",
+          "l": "Large",
+          "xl": "Extra large"
+        },
+        "align": {
+          "left": "Left",
+          "center": "Center",
+          "right": "Right"
+        },
+        "opacity": {
+          "25": "25%",
+          "50": "50%",
+          "75": "75%",
+          "100": "100%"
+        }
+      }
     }
   },
   "markdownRenderer": {
     "copyCode": "Copy code",
     "copied": "Copied"
+  },
+  "missionDropdown": {
+    "shell": {
+      "label": "Mission"
+    },
+    "head": {
+      "barLabel": "Mission progress",
+      "count": {
+        "milestones": "{done} of {total} milestone done | {done} of {total} milestones done",
+        "steps": "{done} of {total} step done | {done} of {total} steps done"
+      },
+      "switchLabel": "Mission {n} of {m} · Change",
+      "switchCount": "Mission {n} of {m}",
+      "change": "Change",
+      "leads": "This session leads {n} missions",
+      "choose": "Choose the mission to show",
+      "sub": {
+        "milestones": "{done} of {total} milestone | {done} of {total} milestones",
+        "steps": "{done} of {total} step | {done} of {total} steps",
+        "forYou": "{count} · {n} for you"
+      }
+    },
+    "next": {
+      "label": "What is next",
+      "you": "Your next step",
+      "calm": "Next step",
+      "running": "{n} step is running. Nothing for you right now. | {n} steps are running. Nothing for you right now.",
+      "idle": "Nothing is running. Nothing for you right now.",
+      "more": "{n} more waiting on you",
+      "less": "Show less",
+      "openStep": "Open step",
+      "close": "Close mission…",
+      "kind": {
+        "main-failing": "Fix",
+        "unblock": "Unblock",
+        "accept": "Accept",
+        "rescope": "Done when",
+        "settle": "Check",
+        "review": "Review",
+        "close": "Close",
+        "attach": "Join"
+      },
+      "doneWhenEyebrow": "New Done when proposed",
+      "doneWhenHint": "Approve makes it the end of the mission. Decline keeps the current one.",
+      "approve": "Approve",
+      "decline": "Decline",
+      "requestEyebrow": "Asks to join",
+      "requestText": "{session} asks to join “{mission}”. If you allow it, it works on the mission. It does not lead it.",
+      "allow": "Allow",
+      "deny": "Deny",
+      "already": "Someone already answered this, so nothing changed.",
+      "error": "Harnu could not save your answer. Try again in a moment."
+    },
+    "tree": {
+      "label": "Steps of the mission",
+      "waitsFor": "Waits for “{title}”",
+      "waitsForMany": "Waits for {titles}",
+      "running": "{n} running",
+      "waitingReview": "{n} waiting for review",
+      "blocked": "{n} blocked",
+      "nothingRunning": "Nothing running",
+      "allDone": "Every step is done",
+      "more": "{n} more step | {n} more steps",
+      "less": "Show less",
+      "optional": "{n} optional milestone | {n} optional milestones",
+      "chipYours": "Yours",
+      "noCriteria": "No criteria yet.",
+      "openLink": "Open {label}"
+    },
+    "state": {
+      "milestone": {
+        "not-started": "Not started",
+        "in-progress": "In progress",
+        "waiting-review": "Waiting for review",
+        "done": "Done"
+      },
+      "step": {
+        "todo": "To do",
+        "running": "Running",
+        "waiting-review": "Waiting for review",
+        "done": "Done",
+        "blocked": "Blocked"
+      },
+      "criterion": {
+        "open": "Not settled yet",
+        "settled": "Settled"
+      }
+    },
+    "ask": {
+      "open": "Ask",
+      "openTitle": "Ask the session about this milestone",
+      "placeholder": "What is still missing to finish this milestone?",
+      "label": "Question about “{title}”",
+      "hint": "Goes to the prompt of {name}. The answer shows in that session.",
+      "cancel": "Cancel",
+      "send": "Send",
+      "done": "Added to the prompt of {name}. Press Enter there to send it. The answer shows in that session.",
+      "notRunning": "{name} is not running. Resume it, then send the question again.",
+      "close": "Close"
+    },
+    "step": {
+      "criteria": "Criteria",
+      "verified": "{n} criterion verified | {n} criteria verified",
+      "by": {
+        "fact": "Checked automatically",
+        "session": "Checked by a second session",
+        "operator": "You",
+        "person": "Waiting for {person}",
+        "personUnnamed": "Waiting for another person"
+      },
+      "selfCheck": "The session says it is done. Not checked yet.",
+      "mark": "Mark done",
+      "markPerson": "Mark approved",
+      "markPersonTitle": "Mark {person} as having approved this",
+      "blocked": {
+        "you": "Blocked · waiting for you",
+        "session": "Blocked · waiting for the session",
+        "withAge": "{head} · {age}"
+      },
+      "clear": "Done, continue",
+      "linksCount": "Links · {n}",
+      "evidence": "Evidence",
+      "evidenceTitle": "Open the evidence in the viewer",
+      "worktreeTitle": "Show this worktree in the sidebar",
+      "titleWithPath": "{title} · {path}",
+      "copy": "Copy the path",
+      "copied": "Path copied",
+      "removed": "removed — branch kept",
+      "addOffer": "This folder is not in the sidebar. Add it?",
+      "add": "Add",
+      "addCancel": "Not now",
+      "page": "Page · {address}",
+      "openLink": "Open {label}",
+      "error": {
+        "NOT_FOUND": "That changed while you were looking. The latest is shown. Check it and try again if you still need to.",
+        "WRITE_CONFLICT": "The mission changed at the same moment. The latest is shown. Try again.",
+        "MISSION_CLOSED": "This mission is closed, so nothing in it can change.",
+        "SETTLES_ITSELF": "Harnu checks this one by itself. You do not mark it.",
+        "other": "Harnu could not save that. Try again in a moment. If it keeps happening, close the dropdown and open it again."
+      }
+    },
+    "empty": {
+      "title": "This session has no mission.",
+      "loading": "Reading the mission…",
+      "refusedTitle": "This mission cannot be read right now.",
+      "retry": "Retry",
+      "pickerTitle": "Open missions in this folder",
+      "ledBy": "led by {name}",
+      "unled": "nobody leads it",
+      "attach": "Attach",
+      "confirm": {
+        "text": "Attach this session to “{title}”? It will be part of the mission, but it will not lead it.",
+        "cancel": "Cancel",
+        "yes": "Attach"
+      },
+      "start": "Start a new mission",
+      "startDone": "Added to this session’s prompt. Press Enter there to send it.",
+      "startError": "This session is not running. Resume it, then try again.",
+      "none": "There is no open mission in this folder to attach to.",
+      "sampleOpen": "See a sample mission",
+      "requestThisSession": "This session",
+      "error": {
+        "NOT_FOUND": "This mission is no longer there. Pick another one.",
+        "MISSION_NOT_FOUND": "This mission is no longer there. Pick another one.",
+        "MISSION_CLOSED": "This mission was closed, so a session cannot join it.",
+        "WRITE_CONFLICT": "The mission changed at the same moment. Try again.",
+        "other": "Harnu could not attach this session. Try again in a moment."
+      }
+    },
+    "sample": {
+      "label": "Sample mission",
+      "note": "Made-up data. Nothing you press here is saved.",
+      "chooser": "State",
+      "leave": "Leave the sample",
+      "state": {
+        "default": "Default",
+        "waiting": "Waiting on you",
+        "step-open": "A step open",
+        "step-blocked": "A step blocked",
+        "all-steps": "Every step shown",
+        "ask": "Asking about a milestone",
+        "clear": "Nothing waiting",
+        "done": "Done, ready to close",
+        "other-session": "Another session",
+        "simple": "Small task",
+        "simple-signoff": "Small task, sign-offs",
+        "big": "Large mission",
+        "big-waiting": "Large mission, waiting on you",
+        "no-mission": "No mission",
+        "attach-request": "Asks to join",
+        "closed": "Mission closed"
+      },
+      "hint": {
+        "waiting": "Press “{label}” in the next-step card.",
+        "all-steps": "Press “{label}” under the open milestone.",
+        "big-waiting": "Press “{label}” in the next-step card."
+      }
+    },
+    "footer": {
+      "close": "Close mission…"
+    },
+    "testIt": {
+      "label": "Test it",
+      "aria": "Test it · {what}",
+      "step": {
+        "tip": "Walk through this step by hand"
+      },
+      "milestone": {
+        "tip": "Walk through this milestone by hand"
+      },
+      "mission": {
+        "label": "Test the whole mission",
+        "tip": "Walk through the whole mission by hand"
+      }
+    },
+    "time": {
+      "done": "Done · {date}",
+      "started": "Started {date} · {age}",
+      "notStarted": "Not started",
+      "running": "Running for {age}",
+      "blocked": "Blocked for {age} · since {date}",
+      "openSince": "Open since {date}",
+      "lastVerified": "Last one verified {date}",
+      "age": {
+        "underMinute": "<1 min",
+        "minutes": "{n} min",
+        "hours": "{h} h",
+        "hoursMinutes": "{h} h {m} min",
+        "days": "{n} day | {n} days"
+      }
+    }
+  },
+  "missionPane": {
+    "pill": {
+      "count": "{done}/{total}",
+      "forYou": "{n} for you",
+      "readyToClose": "ready to close",
+      "joined": "{count} · {tail}",
+      "title": "{title} — {label}"
+    },
+    "progress": {
+      "steps": "{done} of {total} step done | {done} of {total} steps done",
+      "milestones": "{done} of {total} milestone done | {done} of {total} milestones done"
+    },
+    "state": {
+      "open": "Open",
+      "ready-to-close": "Ready to close",
+      "closed": "Closed"
+    },
+    "next": {
+      "text": {
+        "mainFailing": {
+          "ask": "Fix the main branch: it broke after “{title}”",
+          "why": "Everything that merges next starts from a broken base"
+        },
+        "settle": {
+          "ask": "Mark done: {text}",
+          "whyLast": "It is the last thing open on this step",
+          "whyMore": "{n} more thing is open on this step | {n} more things are open on this step"
+        },
+        "review": {
+          "askOne": "Look over the pull request for “{title}”",
+          "askMany": "Look over {n} pull requests",
+          "whyOne": "The step cannot finish until you do",
+          "whyMany": "{n} steps cannot finish until you do"
+        },
+        "close": {
+          "askRequested": "Close the mission: the session says it is ready",
+          "askReady": "Close the mission: every step is done",
+          "why": "The mission is finished once you close it"
+        },
+        "doneWhen": {
+          "ask": "Approve or decline the new Done when",
+          "why": "A session proposed it. It becomes the mission’s end only if you approve."
+        },
+        "attach": {
+          "ask": "Let another session join this mission",
+          "why": "It asked to work on it and waits for your answer"
+        },
+        "unblock": {
+          "whyStep": "The step cannot go on until then",
+          "whyMission": "The mission cannot go on until then"
+        }
+      }
+    },
+    "sessions": {
+      "unnamed": "Session {id}"
+    },
+    "close": {
+      "title": "Close this mission?",
+      "body": "{title} leaves the session’s tab and cannot be reopened. The mission file stays on disk as the record.",
+      "how": "How to close it",
+      "confirm": "Close mission",
+      "doneWhen": "Closing as delivered confirms this Done when: “{text}”",
+      "matters": {
+        "unfinished-steps": "{count} step is not done | {count} steps are not done",
+        "open-blockers": "{count} blocker is still open | {count} blockers are still open",
+        "staged-done-when": "A new Done when is waiting for your approval",
+        "attach-requests": "{count} session is waiting to join | {count} sessions are waiting to join",
+        "other": "{count} other matter is still open | {count} other matters are still open"
+      },
+      "error": {
+        "NOT_FOUND": "That changed while you were looking. The dropdown shows the latest. Check it and try again if you still need to.",
+        "WRITE_CONFLICT": "The mission changed at the same moment. The dropdown shows the latest. Try again.",
+        "MISSION_CLOSED": "This mission is already closed, so there is nothing left to close.",
+        "other": "Harnu could not close the mission. Nothing changed. Try again in a moment."
+      }
+    }
   },
   "memoryPane": {
     "label": "Project memory",
@@ -266,7 +729,15 @@
     "decisionsEmpty": "No decisions recorded yet.",
     "timelineEmpty": "No session digests yet — they appear here as sessions wrap up.",
     "openSession": "Open session",
-    "sessionNotFound": "That session isn't loaded."
+    "sessionNotFound": "That session isn't loaded.",
+    "evidence": {
+      "noCommits": "No commits",
+      "noGit": "No git",
+      "orphan": "Recovered",
+      "noCommitsHint": "Written from the conversation alone: the session made no commits.",
+      "noGitHint": "This folder is not a git repository, so the digest has no git evidence.",
+      "orphanHint": "Recovered from a removed folder's transcript before Cleanup could trash it."
+    }
   },
   "explorerPane": {
     "label": "Project files",
@@ -286,6 +757,9 @@
     "searchTruncated": "Showing the first 500 matches — refine your search."
   },
   "folderMenu": {
+    "focus": "Focus this folder",
+    "showOlder": "Show older ({n})",
+    "showArchived": "Show archived ({n})",
     "label": "Folder actions",
     "newTerminal": "New terminal",
     "bootOptions": "Startup options…",
@@ -308,6 +782,9 @@
     "orchestratorDefaultOff": "Stop starting sessions as Orchestrator",
     "terminalReadOn": "Let agents read terminals I open",
     "terminalReadOff": "Stop agents reading terminals I open",
+    "browserReadOn": "Let agents read browser panes I open",
+    "browserReadOff": "Stop agents reading browser panes I open",
+    "trustedHosts": "Trusted dev hosts…",
     "newWorktree": "New worktree…",
     "removeWorktree": "Remove worktree",
     "createWorktreeMd": "Create WORKTREE.md",
@@ -319,6 +796,11 @@
     "setParentFolder": "Set parent folder",
     "clearParentFolder": "Clear parent folder",
     "setParentFolderFailed": "Couldn't update the parent folder",
+    "notes": {
+      "label": "Notes",
+      "today": "New note for today",
+      "all": "All notes…"
+    },
     "modes": {
       "label": "Modes",
       "learning": "Learning",
@@ -326,7 +808,11 @@
     },
     "blockAgent": "Block agent control",
     "unblockAgent": "Unblock agent control",
-    "prStack": "PR Stack"
+    "prStack": "PR Stack",
+    "walks": "Walks",
+    "openFolder": "Open folder",
+    "githubPulls": "Pull requests on GitHub",
+    "githubPullsNone": "This folder's origin is not on GitHub"
   },
   "memoryLocation": {
     "intro": "Choose where Harnu stores your project memory — inside each repo, or in one central place outside it (a Google Drive folder, an Obsidian vault, an external disk). Overrides live only in Harnu's config, never in your repos.",
@@ -673,112 +1159,19 @@
     "disclaimer": "Harnu is an independent project, not affiliated with or endorsed by Anthropic."
   },
   "folderView": {
-    "whereWeLeftOff": "Where we left off",
-    "sessions": "Sessions",
-    "noSessions": "No sessions here yet.",
     "newSession": "New session",
-    "older": "Older ({n})",
-    "archived": "Archived ({n})",
-    "roadmap": "Roadmap",
-    "sessionBound": "session bound",
-    "worktrees": "Worktrees in this repo",
-    "siblingWorktrees": "Sibling worktrees",
-    "scope": {
-      "thisFolder": "this folder",
-      "repo": "repo",
-      "thisFolderHint": "Only this folder — its own sessions, branch and working tree.",
-      "repoHint": "The whole repo — every worktree of it shows exactly this."
-    },
-    "owned": {
-      "rail": {
-        "dispatched": "Dispatched",
-        "dispatchedAt": "Dispatched · {age}",
-        "commits": "Commits",
-        "commitsCount": "{n} commits",
-        "commitsLatest": "{n} commits · latest {sha}",
-        "pr": "PR",
-        "prNumber": "PR #{n}",
-        "merge": "Merge",
-        "merged": "Merged"
-      },
-      "pr": {
-        "merged": "merged",
-        "closed": "closed",
-        "draft": "draft",
-        "changesRequested": "changes requested",
-        "approved": "approved",
-        "inReview": "in review"
-      },
-      "meta": {
-        "status": "Status",
-        "ownerSession": "Owner session",
-        "git": "Git",
-        "unpushed": "unpushed",
-        "cutFrom": "Cut from"
-      }
-    },
-    "thisWorktree": "this one",
-    "cutFromHere": "cut from here",
+    "terminalHere": "Terminal here",
+    "browseFiles": "Browse files",
     "openRoadmap": "Roadmap board",
     "openPrStack": "PR Stack",
-    "browseFiles": "Browse files",
-    "openInVSCode": "Open in VS Code",
     "openFolder": "Open folder",
-    "terminalHere": "Terminal here",
-    "fanout": {
-      "title": "Worktrees in flight",
-      "colBranch": "Branch",
-      "colCard": "Card",
-      "colSessions": "Sessions",
-      "colGit": "Git",
-      "colPr": "PR",
-      "sessionsLive": "{n} · {live} live",
-      "noCard": "No card is executing this branch",
-      "prState": {
-        "checksPassing": "checks passing",
-        "checksFailing": "checks failing",
-        "checksRunning": "checks running",
-        "changesRequested": "changes requested",
-        "draft": "draft #{n}",
-        "merged": "merged #{n}",
-        "closed": "closed #{n}",
-        "open": "open #{n}"
-      },
-      "expand": "Show details",
-      "collapse": "Hide details",
-      "detail": {
-        "branch": "Branch",
-        "path": "Path",
-        "card": "Card",
-        "git": "Git",
-        "gitClean": "up to date with its base",
-        "gitUnavailable": "Git status could not be read",
-        "pr": "Pull request",
-        "prNumber": "#{n}",
-        "noPr": "No open pull request for this branch",
-        "open": "Open this worktree",
-        "isSelf": "You are in this worktree"
-      }
-    },
-    "kpi": {
-      "needYou": "need you",
-      "needYouAcross": "Across {n} worktrees",
-      "needYouBreakdown": "{sessions} sessions · {prs} PRs changes requested",
-      "needYouPrsUnavailable": "{sessions} sessions · PR state unavailable",
-      "inFlight": "in flight",
-      "inFlightK": "Worktrees with a live session",
-      "inFlightSub": "{total} worktrees total · {idle} idle",
-      "inReview": "in review",
-      "roadmapK": "Roadmap · {inProgress} in progress · {ready} ready",
-      "sessionsHere": "sessions here",
-      "sessionsHereK": "In this checkout · {older} older",
-      "sessionsHereSub": "Where orchestrations start"
-    },
-    "activity": {
-      "title": "Activity · 14d",
-      "sessions": "{n} sessions",
-      "today": "today · {n}",
-      "chartLabel": "Sessions started per day across the repo, last 14 days"
+    "moreActions": "More folder actions",
+    "moreTitle": "More: {actions}",
+    "roadmap": "Roadmap",
+    "road": {
+      "inProgress": "{n} in progress",
+      "ready": "{n} ready",
+      "inReview": "{n} in review"
     }
   },
   "empty": {
@@ -826,6 +1219,7 @@
     "statusRunning": "running",
     "statusDone": "done",
     "count": "{n} agents",
+    "doneFold": "{n} done",
     "toggle": "Toggle agents"
   },
   "actions": {
@@ -877,7 +1271,8 @@
   "cloudSession": {
     "title": "This session lives in the cloud",
     "body": "Its conversation is mirrored to claude.ai and has no local transcript to resume here. Open it on claude.ai/code to continue.",
-    "bodyNoBridge": "This session has no local conversation to resume — there's nothing recorded on disk yet."
+    "bodyNoBridge": "This session has no local conversation to resume — there's nothing recorded on disk yet.",
+    "resumeAnyway": "Resume anyway"
   },
   "preview": {
     "label": "Session preview",
@@ -895,10 +1290,33 @@
       "activity": "active {time}",
       "noActivity": "no activity yet",
       "changes": "{count} changes",
-      "clean": "no changes",
+      "clean": "clean",
       "ahead": "{n} ahead",
       "behind": "{n} behind",
       "memoryLabel": "Where we left off"
+    }
+  },
+  "trustedHosts": {
+    "title": "Trusted dev hosts",
+    "close": "Close",
+    "builtInLabel": "Always trusted",
+    "addedLabel": "Added by you",
+    "none": "None yet.",
+    "placeholder": "app.test or *.test",
+    "add": "Add",
+    "remove": "Remove {host}",
+    "hint": "Pages on these hosts count as local: agents can drive them without asking. Only exact host names and one-level wildcards. A name that merely resolves to loopback is never trusted by itself.",
+    "failed": "Couldn't save the trusted hosts",
+    "errors": {
+      "EMPTY": "Type a host name.",
+      "TOO_LONG": "That host name is too long.",
+      "HAS_SCHEME_OR_PATH": "Type only the host name, without http:// or a path.",
+      "HAS_PORT": "Leave the port out; it applies to every port.",
+      "BAD_CHARACTERS": "Host names use letters, digits and hyphens.",
+      "WILDCARD_TOO_BROAD": "That wildcard is too broad. Use *.test, or a base of at least three labels like *.dev.example.org.",
+      "WILDCARD_POSITION": "A wildcard can only start the name, like *.test.",
+      "DUPLICATE": "Already in the list.",
+      "LIST_FULL": "The list is full."
     }
   },
   "renameFolder": {
@@ -910,6 +1328,22 @@
     "save": "Save",
     "failed": "Couldn't rename folder"
   },
+  "notes": {
+    "openFailed": "Couldn't open the note",
+    "noFolder": "Select a folder first to write a note.",
+    "picker": {
+      "title": "Notes",
+      "searchPlaceholder": "Search notes by date",
+      "empty": "No notes match.",
+      "today": "Today",
+      "yesterday": "Yesterday",
+      "loadFailed": "Couldn't load notes.",
+      "hints": {
+        "move": "move",
+        "open": "open"
+      }
+    }
+  },
   "renameRepo": {
     "title": "Rename group",
     "close": "Close",
@@ -919,12 +1353,12 @@
     "save": "Save"
   },
   "repoGroup": {
-    "menuLabel": "Group actions",
-    "rename": "Rename group",
-    "resetName": "Reset name",
-    "cleanup": "Cleanup…"
+    "renameRepo": "Rename repo",
+    "cleanUp": "Clean up",
+    "resetName": "Reset name"
   },
   "dialog": {
+    "close": "Close",
     "addFolder": {
       "title": "Add folder",
       "close": "Close dialog",
@@ -987,6 +1421,19 @@
       }
     }
   },
+  "quitGuard": {
+    "messageOne": "1 agent is still working",
+    "messageMany": "{count} agents are still working",
+    "detail": "Quitting {app} now interrupts them.",
+    "andMore": "and {n} more",
+    "quitAnyway": "Quit anyway",
+    "cancel": "Cancel",
+    "dontAskAgain": "Don't ask again",
+    "unsavedOne": "1 file has unsaved changes",
+    "unsavedMany": "{count} files have unsaved changes",
+    "unsavedDetail": "Quitting {app} now discards them.",
+    "quitWithoutSaving": "Quit without saving"
+  },
   "settings": {
     "title": "Settings",
     "close": "Close",
@@ -1011,12 +1458,14 @@
       "mods": "Mods",
       "memory": "Memory",
       "hibernationPolicy": "Hibernation policy",
+      "yourMove": "Your move",
       "usageHistory": "Usage history",
       "changelog": "Changelog",
       "claudeCode": "Claude Code",
       "cleanup": "Cleanup",
       "containers": "Containers",
       "prStack": "PR Stack",
+      "githubApi": "GitHub API",
       "voice": "Voice"
     },
     "search": {
@@ -1036,7 +1485,18 @@
     },
     "appearance": {
       "eyebrow": "Appearance",
-      "extensionBadge": "Installed by {name}"
+      "extensionBadge": "Installed by {name}",
+      "layoutEyebrow": "Layout",
+      "floatingPanels": {
+        "label": "Floating panels",
+        "hint": "Shows each pane as its own rounded island on a darker background, with an even gap between them. Off keeps the classic edge-to-edge layout."
+      },
+      "expandHides": {
+        "label": "Expand hides",
+        "hint": "What gets out of the way when you expand a group to the window. Everything also hides the sidebar; Session only leaves the sidebar where it is.",
+        "everything": "Everything",
+        "sessionOnly": "Session only"
+      }
     },
     "interface": {
       "eyebrow": "Interface",
@@ -1044,6 +1504,11 @@
       "languageSystem": "System default",
       "languageEn": "English",
       "languagePtBR": "Português (Brasil)"
+    },
+    "quit": {
+      "eyebrow": "Quitting",
+      "confirmLabel": "Confirm before quitting while agents are working",
+      "confirmHint": "Asks first if any session is mid-turn when you close the window or quit. Off skips the prompt."
     },
     "terminal": {
       "eyebrow": "Terminal",
@@ -1059,6 +1524,18 @@
       "hint": "Scales typography and icons across the whole app.",
       "decrease": "Decrease interface scale",
       "increase": "Increase interface scale"
+    },
+    "editor": {
+      "eyebrow": "Editor",
+      "label": "Open in",
+      "presetHint": "Runs `{command}`.",
+      "terminalHint": "Runs `{command}` in a terminal pane.",
+      "custom": "Custom…",
+      "commandLabel": "Command",
+      "commandPlaceholder": "nvim {'{path}'}",
+      "commandHint": "Split into arguments without a shell. `{'{path}'}` becomes the folder as one argument; without it, the folder is added at the end.",
+      "terminalToggle": "Runs in a terminal",
+      "terminalToggleHint": "Opens the command in a terminal pane instead of launching it detached."
     },
     "storage": {
       "eyebrow": "Storage"
@@ -1108,12 +1585,18 @@
       "trustAll": "Trust all folders",
       "trustAllHint": "Intercept tool calls in every folder. Turn off to go back to picking folders one at a time.",
       "rampTitle": "Intercept per folder",
-      "rampEmpty": "No folders intercepted yet — add one below or turn on Trust all folders.",
-      "reviewShadowLog": "Review shadow log"
+      "rampEmpty": "No folders intercepted yet — add one below or turn on Trust all folders."
     },
     "notifications": {
       "label": "OS notifications",
       "sound": "Sound",
+      "soundHint": "Each kind of event has its own sound, so you can tell them apart by ear. Asks you: input needed, approvals, a mission waiting on you. Finished: a turn ended. Broke: a session failed or main is red. Just so you know: reviews, usage, budget, a new version.",
+      "soundFamilies": {
+        "ask": "Asks you",
+        "done": "Finished",
+        "fail": "Broke",
+        "info": "Just so you know"
+      },
       "description": "Get a native system notification when a background session needs your input or finishes. Suppressed for the session you're already looking at.",
       "needsInput": "Needs input",
       "completed": "Completed",
@@ -1143,6 +1626,7 @@
     }
   },
   "keybindings": {
+    "withChord": "{label} ({chord})",
     "toast": {
       "warnings": {
         "title": "Some shortcuts in keybindings.json were ignored",
@@ -1167,40 +1651,161 @@
       "notInTerminal": "not in terminal",
       "conflict": "conflict: {names}",
       "reset": "Reset",
-      "unbind": "Unbind"
+      "unbind": "Unbind",
+      "search": "Search shortcuts or type a key combo",
+      "groups": {
+        "sessions": "Sessions",
+        "sidebar": "Sidebar",
+        "folders": "Folders",
+        "views": "Views",
+        "panes": "Panes",
+        "takeovers": "Takeovers",
+        "app": "App"
+      },
+      "chips": {
+        "label": "Filter shortcuts",
+        "unbound": "Unbound",
+        "conflicts": "Conflicts",
+        "customized": "Customized"
+      },
+      "noMatch": "No shortcut matches.",
+      "unreachable": "{chord} can't fire for this action. Pick another shortcut.",
+      "shieldHint": "Taken from the terminal: the program running there never sees {chord}.",
+      "terminalKeepsHint": "The terminal keeps {chord}: it won't fire while a terminal has focus."
     },
     "actions": {
-      "session.new": "New session",
-      "app.search": "Open command palette",
-      "inbox.toggle": "Toggle the Approval Inbox rail",
-      "view.fleetRail": "Toggle the Fleet rail",
-      "view.toggleSidebar": "Toggle the left sidebar",
-      "view.toggleHelper": "Toggle the right split panel",
-      "project.switch": "Switch project",
-      "folder.add": "Add folder",
-      "view.review": "Review the active folder's branch",
-      "view.roadmap": "Toggle the roadmap board",
-      "view.prStack": "Toggle the PR Stack",
-      "folder.openInFileManager": "Open the active folder in the file manager",
-      "folder.openInVSCode": "Open the active folder in VS Code",
-      "folder.openGithubPulls": "Open pull requests on GitHub",
-      "folder.browseFiles": "Browse files",
-      "folder.newTerminal": "Open a terminal",
-      "view.settings": "Open Settings",
-      "view.usageDashboard": "Toggle the usage overview",
-      "session.resumeLast": "Resume last session",
-      "session.rename": "Rename the selected session",
-      "session.close": "Close the current session tab",
-      "sidebar.cursor.down": "Sidebar cursor: down",
-      "sidebar.cursor.up": "Sidebar cursor: up",
-      "sidebar.cursor.right": "Sidebar cursor: expand / into",
-      "sidebar.cursor.left": "Sidebar cursor: collapse / out",
-      "sidebar.cursor.activate": "Sidebar cursor: open",
-      "app.reload": "Reload the window",
-      "app.devtools": "Toggle DevTools",
-      "app.quit": "Quit Harnu",
-      "app.fullscreen": "Toggle fullscreen",
-      "app.openKeybindings": "Open Keyboard Shortcuts"
+      "session_new": "New session",
+      "app_search": "Open command palette",
+      "inbox_toggle": "Open or fold Needs you",
+      "view_toggleSidebar": "Toggle the left sidebar",
+      "project_switch": "Switch project",
+      "folder_add": "Add folder",
+      "notes_openToday": "New note for today",
+      "notes_open": "All notes…",
+      "view_review": "Review the active folder's branch",
+      "view_roadmap": "Toggle the roadmap board",
+      "view_prStack": "Toggle the PR Stack",
+      "folder_openInFileManager": "Open the active folder in the file manager",
+      "folder_openInEditor": "Open the active folder in the editor",
+      "folder_openGithubPulls": "Open pull requests on GitHub",
+      "folder_browseFiles": "Browse files",
+      "folder_newTerminal": "Open a terminal",
+      "view_settings": "Open Settings",
+      "view_usageDashboard": "Toggle the usage overview",
+      "session_resumeLast": "Resume last session",
+      "session_rename": "Rename the selected session",
+      "session_close": "Close the current session tab",
+      "session_newInFolder": "New session in this folder…",
+      "session_fork": "Fork the session",
+      "session_openToSide": "Open the session to the side",
+      "session_contextMenu": "Open the context menu",
+      "session_restart": "Restart the session",
+      "session_copyId": "Copy session id",
+      "session_copyTranscriptPath": "Copy transcript path",
+      "session_copyResumeCommand": "Copy resume command",
+      "session_copyContextDigest": "Copy context digest",
+      "session_toggleNoFlicker": "Toggle no-flicker mode",
+      "session_toggleArchived": "Archive or unarchive the session",
+      "session_delete": "Delete the session…",
+      "session_retryBoot": "Retry a failed start",
+      "session_dismiss": "Dismiss a failed new session",
+      "session_closeTerminal": "Close the folder terminal",
+      "sidebar_jump": "Jump to a folder or session",
+      "sidebar_rescan": "Rescan folders",
+      "sidebar_toggleCollapseAll": "Collapse or expand all folders",
+      "sidebar_hiddenFolders": "Show hidden folders",
+      "sidebar_cursor_down": "Sidebar cursor: down",
+      "sidebar_cursor_up": "Sidebar cursor: up",
+      "sidebar_cursor_right": "Sidebar cursor: expand / into",
+      "sidebar_cursor_left": "Sidebar cursor: collapse / out",
+      "sidebar_cursor_activate": "Sidebar cursor: open",
+      "folder_rename": "Rename the folder…",
+      "folder_newFolderTerminal": "New terminal session in the folder",
+      "folder_toggleBranchAlias": "Use branch as name / Use folder name",
+      "folder_bootOptions": "Startup options…",
+      "folder_projectMemory": "Project memory…",
+      "folder_memoryLocation": "Store memory in…",
+      "folder_newSubfolder": "New folder…",
+      "folder_openSubfolder": "Open subfolder…",
+      "folder_newWorktree": "New worktree…",
+      "folder_worktreeMd": "Create WORKTREE.md / Open WORKTREE.md",
+      "folder_askAgentWorktreeMd": "Ask an agent to write WORKTREE.md",
+      "folder_toggleIntercept": "Intercept tool calls here / Stop intercepting here",
+      "folder_toggleAutoOrganize": "Turn on auto-organize / Turn off auto-organize",
+      "folder_toggleOrchestratorDefault": "New sessions start as Orchestrator / Stop starting sessions as Orchestrator",
+      "folder_toggleHidden": "Hide / Unhide folder",
+      "folder_removeWorktree": "Remove worktree",
+      "folder_toggleOlder": "Show older sessions / Hide older sessions",
+      "folder_toggleArchived": "Show archived / Hide archived",
+      "repoGroup_rename": "Rename group",
+      "repoGroup_resetName": "Reset name (group)",
+      "repoGroup_cleanup": "Cleanup… (repo)",
+      "inbox_open": "Open approvals",
+      "view_activity": "Open Activity",
+      "view_missionProgress": "Open mission progress",
+      "view_pastedImages": "Open pasted images",
+      "view_claudeStatus": "Open Claude service status",
+      "view_usagePanel": "Open plan usage",
+      "view_closeTakeover": "Close the open view",
+      "view_cleanup": "Toggle Cleanup",
+      "view_scheduler": "Toggle the Scheduler",
+      "view_systemMonitor": "Toggle the System Monitor",
+      "view_containers": "Toggle Containers",
+      "view_settings_general": "Open Settings: General",
+      "view_settings_keybindings": "Open Settings: Keyboard Shortcuts",
+      "view_settings_interceptor": "Open Settings: Interceptor",
+      "view_settings_appearance": "Open Settings: Appearance",
+      "view_settings_startup": "Open Settings: Startup",
+      "view_settings_claudeConfig": "Open Settings: Claude config",
+      "view_settings_endpoints": "Open Settings: Endpoints",
+      "view_settings_push": "Open Settings: Remote notifications",
+      "view_settings_voice": "Open Settings: Voice",
+      "view_settings_mcp": "Open Settings: MCP",
+      "view_settings_skills": "Open Settings: Skills",
+      "view_settings_mods": "Open Settings: Mods",
+      "view_settings_memory": "Open Settings: Memory",
+      "view_settings_hibernationPolicy": "Open Settings: Hibernation policy",
+      "view_settings_yourMove": "Open Settings: Your move",
+      "view_settings_usageHistory": "Open Settings: Usage history",
+      "view_settings_changelog": "Open Settings: Changelog",
+      "view_settings_claudeCode": "Open Settings: Claude Code",
+      "view_settings_cleanup": "Open Settings: Cleanup",
+      "view_settings_containers": "Open Settings: Containers",
+      "view_settings_prStack": "Open Settings: PR Stack",
+      "view_settings_githubApi": "Open Settings: GitHub API",
+      "nav_back": "Back to the previous session",
+      "nav_forward": "Forward to the next session",
+      "pane_focusNext": "Focus the next pane",
+      "pane_focusPrev": "Focus the previous pane",
+      "pane_toggleMaximize": "Maximize or restore the focused pane",
+      "pane_expandToWindow": "Expand the focused pane to the window",
+      "pane_close": "Close the focused pane",
+      "tab_next": "Next tab",
+      "tab_prev": "Previous tab",
+      "tab_close": "Close tab",
+      "tab_reopen": "Reopen closed tab",
+      "tab_splitRight": "Split right",
+      "tab_splitDown": "Split down",
+      "tab_newMenu": "New tab menu",
+      "terminal_toggle": "Toggle the terminal pane",
+      "app_reload": "Reload the window",
+      "app_devtools": "Toggle DevTools",
+      "app_quit": "Quit Harnu",
+      "app_fullscreen": "Toggle fullscreen",
+      "app_openKeybindings": "Open keybindings.json",
+      "browser_overlay_toggle": "Browser pane: toggle point-and-comment",
+      "browser_zoom_in": "Browser pane: zoom in",
+      "browser_zoom_out": "Browser pane: zoom out",
+      "browser_zoom_reset": "Browser pane: reset zoom",
+      "browser_devtools": "Browser pane: open DevTools",
+      "browser_reload": "Browser pane: reload",
+      "browser_back": "Browser pane: back",
+      "browser_forward": "Browser pane: forward",
+      "browser_focusAddress": "Browser pane: focus the address bar",
+      "browser_tab_new": "Browser pane: new tab",
+      "browser_tab_close": "Browser pane: close the tab",
+      "browser_tab_next": "Browser pane: next tab",
+      "browser_tab_prev": "Browser pane: previous tab"
     }
   },
   "notifications": {
@@ -1561,27 +2166,91 @@
     }
   },
   "footer": {
+    "usageLabel": "Plan usage",
     "noSession": "No session",
     "fiveHour": "5h",
     "sevenDay": "7d",
     "windowCountdown": "·{time}",
-    "a11yWindow": "{window} window · {pct}% used · resets in {time}",
-    "a11yWindowNoReset": "{window} window · {pct}% used",
     "a11yModel": "Model {model}",
     "a11yContext": "{pct}% context used",
     "a11yBranch": "On branch {branch}",
     "a11yEffort": "Effort {level}",
     "a11yCost": "Session cost {cost}",
     "a11yLines": "+{added} −{removed} lines",
-    "nearCompact": "near /compact",
-    "over200k": ">200k tokens",
-    "a11yNearCompactPct": "Context ≥95% — near /compact",
-    "a11yNearCompactOver200k": "Context over 200k tokens — extended pricing tier",
-    "a11yFleet": "Plan usage — click for details",
-    "supervisionLoad": "{count} active",
-    "supervisionLoadHint": "{count} sessions working or awaiting you. Comfortable supervision tops out around 4–5.",
     "openFullDashboard": "Open full dashboard",
-    "a11yHeapGauge": "Heap {pct}% — click to open System Monitor"
+    "a11yHeapGauge": "Heap {pct}% — click to open System Monitor",
+    "lastSeen": "last seen {age} ago",
+    "reasonExpired": "telemetry expired",
+    "reasonNone": "no live telemetry",
+    "a11yReasonExpired": "No live telemetry for over 24 hours — showing the last known values",
+    "a11yReasonNone": "This session has not reported telemetry — showing what its transcript holds",
+    "a11yReasonEmpty": "No telemetry has arrived for this session yet",
+    "silentHint": "Not reporting — restart session",
+    "a11ySilentHint": "This session answered but sent no statusLine telemetry. Click to restart it; the conversation is kept.",
+    "providerBadgeTitle": "Running on {name} (custom endpoint), not the Anthropic API",
+    "orchestratorBadge": "Orchestrator",
+    "orchestratorBadgeTitle": "Orchestrator — this session coordinates work on this repo",
+    "schedulerRunning": "Scheduler: {n} running",
+    "cleanupQuiet": "Open Cleanup — nothing to reclaim",
+    "githubUnavailable": "GitHub API budget: not known yet (gh missing or not signed in)",
+    "heapWaiting": "Memory: waiting for the first reading — click to open System Monitor",
+    "githubExhausted": "GitHub API limit reached: {n} calls left, resets in {countdown}"
+  },
+  "fleet": {
+    "title": "Fleet",
+    "icon": {
+      "label": "Fleet: {counts}",
+      "quiet": "Fleet: nothing running"
+    },
+    "count": {
+      "needsInput": "{n} needs you | {n} need you",
+      "errored": "{n} failed",
+      "stuck": "{n} stuck",
+      "working": "{n} working",
+      "done": "{n} done"
+    },
+    "state": {
+      "needsInput": "Needs input",
+      "errored": "Errored",
+      "stuck": "Stuck",
+      "working": "Working",
+      "done": "Done"
+    },
+    "order": {
+      "newestFirst": "Newest first — click for oldest first",
+      "oldestFirst": "Oldest first — click for newest first"
+    },
+    "filter": {
+      "title": "Filter states",
+      "showAll": "Show all",
+      "toggleAria": "Show or hide {state} cards",
+      "hiddenUrgent": "{n} hidden by the filter",
+      "allHidden": "Every state is hidden by the filter"
+    },
+    "more": {
+      "working": "{n} more working",
+      "done": "{n} done"
+    },
+    "showLess": "Show less",
+    "close": "Close the Fleet",
+    "open": "Open the session",
+    "now": "now",
+    "empty": "Nothing is running",
+    "line": {
+      "needsInput": "Waiting for your answer",
+      "failed": "Failed",
+      "stuck": "No sign of life for {time}"
+    },
+    "allow": "Allow",
+    "deny": "Deny",
+    "allowAria": "Allow {tool}",
+    "denyAria": "Deny {tool}"
+  },
+  "statuslineHeal": {
+    "title": "Claude Code's statusLine setting was removed — re-installed",
+    "description": "Sessions started before {time} need a restart: {sessions}.",
+    "descriptionNone": "No running session was affected.",
+    "more": "+{n} more"
   },
   "images": {
     "title": "Pasted images",
@@ -1602,6 +2271,31 @@
     "lightboxNextAria": "Next image",
     "lightboxCloseAria": "Close the image viewer",
     "lightboxHint": "← → to browse · Esc to close"
+  },
+  "links": {
+    "title": "Links",
+    "pillAria": "Links — {count}",
+    "scopeAria": "Scope",
+    "scopeSession": "Session",
+    "scopeFolder": "Folder",
+    "metaSession": "{folder} · {count}",
+    "metaFolder": "{folder} · {count} in {sessions} session | {folder} · {count} in {sessions} sessions",
+    "thisSession": "This session",
+    "sourceUser": "you",
+    "sourceAgent": "agent",
+    "kindWeb": "Web",
+    "open": "Open",
+    "copy": "Copy",
+    "reference": "Reference in session",
+    "openAria": "Open {label}",
+    "copyAria": "Copy the link to {label}",
+    "referenceAria": "Reference {label} in the session",
+    "referenceDisabled": "Session isn't running — resume it to reference",
+    "copied": "Link copied",
+    "noteSession": "Read from this session's transcript.",
+    "noteFolder": "Read from the transcripts of every session in this folder.",
+    "emptySession": "No links in this session yet.",
+    "emptyFolder": "No links in this folder yet."
   },
   "theme": {
     "label": "Theme",
@@ -1637,36 +2331,16 @@
       "actions": "Actions",
       "folders": "Folders",
       "sessions": "Sessions"
-    },
-    "actions": {
-      "newSession": "New session",
-      "addFolder": "Add folder",
-      "switchProject": "Switch project",
-      "resumeLast": "Resume last session",
-      "toggleFleetRail": "Toggle Fleet rail",
-      "openInbox": "Open approvals"
     }
   },
   "sentinel": {
     "blockedTitle": "Blocked a dangerous command"
   },
   "approvalInbox": {
-    "title": "Fleet",
-    "open": "Open approvals — {count} waiting",
-    "fleetEmpty": "You're all caught up",
     "subtitle": "Tool calls waiting on you. Allow or deny without switching tabs.",
     "sections": {
-      "needsYou": "Needs you",
-      "wouldHave": "Would-have"
+      "needsYou": "Needs you"
     },
-    "rail": {
-      "ariaLabel": "Fleet rail",
-      "expand": "Expand the Fleet rail",
-      "minimize": "Minimize the Fleet rail",
-      "resize": "Resize the Fleet rail"
-    },
-    "shadowEmpty": "No preview entries yet",
-    "shadowPaused": "Preview is paused — the responder is off (observer mode).",
     "allow": "Allow",
     "deny": "Deny",
     "expired": "That request already timed out — the session handled it in the terminal.",
@@ -1674,20 +2348,6 @@
     "allowAria": "Allow {tool} in {folder}",
     "denyAria": "Deny {tool} in {folder}",
     "openSessionAria": "Open the session for {tool}",
-    "missionsStrip": {
-      "title": "Active missions"
-    },
-    "order": {
-      "newestFirst": "Newest first — click for oldest first",
-      "oldestFirst": "Oldest first — click for newest first"
-    },
-    "filter": {
-      "title": "Filter states",
-      "showAll": "Show all",
-      "toggleAria": "Show or hide {state} cards",
-      "hiddenAttention": "{count} hidden by the filter",
-      "allHidden": "All fleet cards are hidden by your filter — tap to show all"
-    },
     "row": {
       "outside": "outside Harnu"
     }
@@ -1700,7 +2360,8 @@
     "sessionSays": "Session says",
     "dismissAria": "Dismiss",
     "expandAria": "Show full text",
-    "collapseAria": "Collapse"
+    "collapseAria": "Collapse",
+    "alreadyReported": "already reported · ×{count}"
   },
   "mcpServer": {
     "title": "Control server (MCP)",
@@ -1740,7 +2401,9 @@
       "description": "Put a confirmation in front of every agent action — creating a session, spawning a terminal, a worktree, writing to memory. Off by default: agents act freely and every call is recorded in the audit log below. Turn this on if you'd rather approve each one."
     },
     "agentTerminalWrites": "Allow agents to type into terminals",
-    "agentTerminalWritesHint": "When off, agents can still read terminals you allow, but every attempt to type is refused."
+    "agentTerminalWritesHint": "When off, agents can still read terminals you allow, but every attempt to type is refused.",
+    "agentBrowserWrites": "Allow agents to drive browser panes",
+    "agentBrowserWritesHint": "When off, every browser write (open, navigate, …) is refused. Listing and closing still work."
   },
   "bundledSkills": {
     "title": "Bundled skills",
@@ -1764,6 +2427,12 @@
       "label": "Also outside Harnu",
       "occupied": "A skill folder for {name} already exists and was not created by Harnu. Nothing was changed.",
       "failed": "Could not install {name} outside Harnu."
+    },
+    "feature": {
+      "threshold": "Threshold",
+      "linesSuffix": "lines",
+      "thresholdHint": "Docs longer than this are read by the doc-reader agent. Empty uses the default ({n} lines).",
+      "globalThresholdHint": "Threshold: {n} lines by default. Set a project’s own under its scope."
     }
   },
   "modsAudit": {
@@ -1944,6 +2613,31 @@
     "wipHint": "In-Progress WIP limit — the 4–5 simultaneous-supervision ceiling as a board rule.",
     "wipExceeded": "Over the WIP limit of {limit}",
     "wipExceededHint": "You're supervising more than the 4–5 agents you can realistically review at once. The card still moved — just a heads-up.",
+    "wipChip": {
+      "title": "WIP ceiling",
+      "holding": "Holding the slots",
+      "holdingEmpty": "No live session holds a slot.",
+      "staleNote": "{count} stale card(s) don’t count — move them out of In Progress.",
+      "pausedNote": "Dispatch is paused: stamped Ready cards wait for a free slot.",
+      "limit": "Limit",
+      "decrease": "Lower the limit",
+      "increase": "Raise the limit",
+      "reset": "Reset to {default}",
+      "hint": "Only live sessions count toward the limit. Set per repo."
+    },
+    "wipChipPaused": "Paused · {count}/{limit}",
+    "cardStale": {
+      "badge": "Stale",
+      "moveReview": "Move to Review",
+      "moveBacklog": "Move to Backlog",
+      "moveFailed": "Couldn’t move the card ({code}).",
+      "reason": {
+        "no-session": "No session is bound to this card, so it doesn’t count toward the WIP limit.",
+        "unmaterialized": "Its session never started, so it doesn’t count toward the WIP limit.",
+        "unknown-session": "Its session was not found, so it doesn’t count toward the WIP limit.",
+        "inactive": "Its session has been inactive for over a week, so it doesn’t count toward the WIP limit."
+      }
+    },
     "dropBlockedDone": "Done is reached by closing a reviewed card, not by dragging.",
     "closeNoEvidenceTitle": "Close without evidence?",
     "closeNoEvidenceBody": "This card has no commits, PR, or gates attached.",
@@ -2132,7 +2826,7 @@
       "drainCounter": "{done}/{total} dispatched",
       "needsConfirm": "{folder}: {cards} fell back to a per-card confirm ({reasons}) — open that Roadmap board and click Dispatch.",
       "spawnFailed": "{folder}: {cards} failed to dispatch ({reasons}) — any worktree created for it was rolled back. Fix the cause and resubmit the manifest.",
-      "wipPaused": "{folder}: {count} stamped card(s) waiting for a free WIP slot — the drain resumes when a session finishes."
+      "wipPaused": "{folder}: dispatch paused — {live} of {limit} slots in use ({cards}). Move or finish one to resume."
     },
     "create": {
       "title": "New card",
@@ -2151,28 +2845,67 @@
     "effortLabel": "Effort"
   },
   "systemMonitor": {
+    "stalls": {
+      "title": "Responsiveness",
+      "summary": "no stalls over 50 ms in the last hour | one stall over 50 ms in the last hour | {count} stalls over 50 ms in the last hour",
+      "threadMain": "Main process",
+      "threadRenderer": "Renderer",
+      "busy": "Busy",
+      "busyApproxHint": "A lower bound: the share of the last minute spent in tasks over 50 ms. This platform cannot read the thread's CPU.",
+      "over50": "> 50 ms",
+      "over100": "> 100 ms",
+      "over250": "> 250 ms",
+      "offenders": "Top offenders",
+      "none": "Nothing over 50 ms in the last hour",
+      "unattributed": "unattributed",
+      "times": "×{count}",
+      "off": "The stall monitor is off (HARNU_STALL_MONITOR=off)."
+    },
     "title": "System Monitor",
     "close": "Close monitor",
-    "expand": "Expand",
-    "collapse": "Collapse",
+    "expand": "Expand {name}",
+    "collapse": "Collapse {name}",
     "heapLabel": "heap",
     "stateLive": "live",
     "stateParked": "parked",
     "nextSweep": "next to be swept",
-    "idleFor": "idle {duration}",
-    "savedRam": "saved ~{size}",
-    "wakeHint": "wake by selecting it in the sidebar",
+    "wakeHint": "Select it in the sidebar to wake it",
+    "reclaimed": "reclaimed",
     "ownMemory": "own memory",
     "ownMemoryHint": "The session's own process, not a child — it was always part of the total above, just never listed as its own row.",
+    "compositionOwn": "own",
+    "compositionOther": "other",
     "groupHarnu": "Harnu",
     "groupSessions": "Sessions",
     "harnuCount": "{count} processes · {size}",
-    "sessionsCount": "{live} live · {parked} parked",
+    "headerSummary": "{count} processes · {live} live · {parked} parked",
+    "sessionsSummary": "{live} live · {size}",
+    "heapCardLabel": "Main-process heap",
+    "heapOf": "{used} of {limit}",
+    "heapTickWarn": "warn {pct}%",
+    "heapTickCrit": "{pct}% crit",
+    "totalsLabel": "Harnu + sessions",
+    "totalsValue": "{size} · {cpu} CPU",
+    "kpi": {
+      "totalRam": "Total RAM",
+      "ramHarnu": "Harnu {size}",
+      "ramSessions": "Sessions {size}",
+      "cpu": "CPU",
+      "cpuAcross": "across {count} processes",
+      "sessions": "Sessions",
+      "live": "live",
+      "parked": "parked",
+      "reclaimed": "~{size} reclaimed by parking"
+    },
+    "viewToggle": "Sessions view",
+    "viewCards": "Cards",
+    "viewTable": "Table",
     "columnName": "Name",
     "columnRam": "RAM",
     "ramColumnHint": "RAM sums each process's own memory (RSS). Shared libraries count once per process, so totals can read higher than OS-level tools like KDE System Monitor, which count shared memory once.",
     "columnCpu": "CPU",
-    "columnState": "State / detail",
+    "columnLast60": "Last 60s",
+    "columnState": "State",
     "footerSampling": "Sampling every 1.5s · stops when this pane closes",
     "policyLink": "Edit hibernation policy → Settings",
     "loading": "Waiting for the first sample…",
@@ -2198,6 +2931,102 @@
       "hint": "How long a session can sit idle before the periodic sweep parks it, regardless of the session count."
     },
     "minutesSuffix": "min"
+  },
+  "yourMove": {
+    "eyebrow": "Your move",
+    "intro": "Harnu can read a session when it stops and tell you when the ball is yours: a question, a decision, a manual step. Each check is a few short, isolated Claude calls.",
+    "mode": {
+      "label": "Mode",
+      "off": "Off",
+      "observe": "Observe",
+      "live": "Live",
+      "hint": {
+        "off": "Nothing is checked and nothing is spent.",
+        "observe": "Harnu checks sessions and stores what it finds in the list below. Nothing shows in the sidebar and nothing makes a sound.",
+        "live": "Harnu checks sessions and lists what it finds as cards in the Return here zone of the sidebar, with a running clock, until you deal with each one."
+      },
+      "cost": "Each check uses your own Claude quota: about US$ 0.002 and several seconds."
+    },
+    "inspect": {
+      "label": "Inspect now",
+      "button": "Inspect selected session",
+      "hintNone": "Select a session in the sidebar first.",
+      "hint": "Reads what the selected session wrote since the last check and judges it once.",
+      "running": "Checking…",
+      "outcome": {
+        "judged": "Checked",
+        "empty": "Nothing new to check",
+        "skipped": "Skipped: the mode is Off, the folder is blocked or switched off, or the session is archived",
+        "failed": "Failed: {reason}",
+        "first-sight": "First look: Harnu will read from here on"
+      }
+    },
+    "list": {
+      "eyebrow": "Stored cards · {count}",
+      "empty": "No cards yet. Choose Observe, then let a session stop, or use Inspect now.",
+      "session": "session {id}",
+      "closed": "closed · {reason}",
+      "range": "{from}–{to} of {total}",
+      "prev": "Previous page",
+      "next": "Next page"
+    },
+    "kind": {
+      "decide": "Decide",
+      "go_no_go": "Go / no-go",
+      "provide": "Provide",
+      "do": "Do",
+      "check": "Check"
+    },
+    "lane": {
+      "observe": "Observe",
+      "live": "Live",
+      "mid-turn": "Mid-turn"
+    },
+    "buttons": {
+      "openSession": "Open session",
+      "openLink": "Open link",
+      "openMission": "Open mission",
+      "go": "Go",
+      "noGo": "No-go",
+      "done": "Done",
+      "looksRight": "Looks right",
+      "somethingWrong": "Something's wrong",
+      "recommended": "Recommended"
+    },
+    "exits": {
+      "notForMe": "Not for me",
+      "alreadyHandled": "Already handled",
+      "failed": "Could not save that. The card is still here; try again."
+    },
+    "queue": {
+      "more": "Show {n} more · {left} not shown"
+    },
+    "card": {
+      "blocks": "Blocks: {what}",
+      "clock": "Waiting {time}"
+    },
+    "delivery": {
+      "wakeTimeout": "Your answer was not delivered: the session did not wake up in time.",
+      "processGone": "Your answer was not delivered: the session is no longer running.",
+      "notConfirmed": "Your answer was sent but the session never showed it. Check the session.",
+      "refused": "Your answer was not delivered: it cannot be typed into a session."
+    },
+    "system": {
+      "stopped": "Session stopped: {reason}",
+      "couldNotCheck": "Could not check this session: {reason}",
+      "planReady": "The session has a plan waiting for your approval"
+    },
+    "closedBy": {
+      "answered": "answered",
+      "judge": "answer seen in the session",
+      "not-for-me": "not for me",
+      "already-handled": "already handled",
+      "source-resolved": "resolved at the source",
+      "superseded": "replaced after your reply",
+      "expired": "expired",
+      "archived": "session archived",
+      "folder-removed": "folder removed"
+    }
   },
   "cleanup": {
     "title": "Cleanup",
@@ -2687,6 +3516,10 @@
           "ack": "I checked: this folder is really gone, not on a drive that's unplugged."
         },
         "memory": "includes memory notes",
+        "digest": {
+          "done": "Digested",
+          "partial": "{n} not digested"
+        },
         "confirm": {
           "title": "Move {n} transcript folder to the trash? | Move {n} transcript folders to the trash?",
           "subtitle": "The folders these sessions ran in are gone, so Claude can no longer resume them here.",
@@ -2694,7 +3527,59 @@
           "recoverable": "They go to the OS trash, so you can bring them back.",
           "memory": "{n} of them also holds Claude memory notes for that folder. | {n} of them also hold Claude memory notes for that folder.",
           "total": "{n} folder · {size} | {n} folders · {size}",
+          "undigested": {
+            "summary": "{n} session in this selection has no digest yet. Trashing it loses what it did. | {n} sessions in this selection have no digest yet. Trashing them loses what they did.",
+            "retry": "Cancel to keep them: Harnu tries the digest again on the next scan.",
+            "row": "{n} not digested · digests are kept in {home}",
+            "noHome": "No repository was found for this folder, so no digest can be written.",
+            "ack": "Trash without a digest"
+          },
           "confirm": "Move to trash"
+        }
+      },
+      "capacity": {
+        "low": {
+          "title": "Docker is nearly out of network slots",
+          "body": "{free} of {total} free. Cleanup has nothing left to free on its own.",
+          "bodyOff": "{free} of {total} free. Automatic Docker cleanup is off, so nothing will be freed on its own.",
+          "bodyPaused": "{free} of {total} free. Automatic Docker cleanup is paused, so nothing will be freed on its own."
+        },
+        "zero": {
+          "title": "Docker has no free network slots",
+          "body": "The next compose up will fail. Stop a stack you do not need.",
+          "bodyOff": "The next compose up will fail. Automatic Docker cleanup is off, so nothing will be freed on its own.",
+          "bodyPaused": "The next compose up will fail. Automatic Docker cleanup is paused, so nothing will be freed on its own."
+        }
+      },
+      "shelved": {
+        "activity": "Shelved `{branch}` — idle {days} d, branch kept",
+        "activityDetached": "Shelved detached HEAD — idle {days} d, archive kept",
+        "title": "Shelved",
+        "sub": "{n} worktree · {size} freed | {n} worktrees · {size} freed",
+        "subNoSize": "{n} worktree | {n} worktrees",
+        "note": "Folders Harnu removed because they sat idle. The branch and every change are kept. Opening a session or terminal in one brings it back by itself.",
+        "listLabel": "Shelved worktrees",
+        "detached": "detached",
+        "idle": "idle {n} d",
+        "restore": "Restore",
+        "restoring": "Restoring…",
+        "copyCommand": "Copy command",
+        "copied": "Copied",
+        "failure": {
+          "repoBusy": "Another Harnu job is working in this repository. Try again in a moment.",
+          "inUse": "A session is working in the folder at that path. Close it, then try again.",
+          "recordMissing": "The archive record is gone, so Harnu cannot rebuild this folder. The branch is still there: copy the command to get a fresh worktree on it.",
+          "archiveUnverified": "The archive no longer checks out, so Harnu will not restore from it. Nothing was changed; copy the command to get a fresh worktree on the branch.",
+          "moveAsideFailed": "A folder is in the way at that path and could not be moved aside. Move or rename it yourself, then try again.",
+          "pathExists": "A folder already exists at that path. Move it aside, then try again.",
+          "other": "Restoring failed: {message}. Nothing was lost and the archive is untouched. Try again, or copy the command to start a fresh worktree on the branch."
+        },
+        "toast": {
+          "restored": "Restored {name}",
+          "restoredDetached": "Restored {name} — detached at the archived commit, because its branch is checked out elsewhere",
+          "present": "{name} was already back",
+          "movedAside": "A folder that was in the way was kept at {path}. Delete it when you like.",
+          "failed": "Could not restore {name}"
         }
       },
       "toast": {
@@ -2718,6 +3603,37 @@
           "intro": "Cleans proven ready worktrees (merged, clean, idle worktrees) on the background timer. The first cycle after you turn it on only reports what it found; automatic cleaning starts once you acknowledge that report in Cleanup.",
           "label": "Clean ready worktrees automatically",
           "hint": "Needs the background scan below to stay on: the cleanup runs on the same timer."
+        },
+        "shelve": {
+          "eyebrow": "Shelving idle worktrees",
+          "intro": "A worktree whose branch is not proven merged, with no session in it, untouched for {days} days is shelved: its folder is removed to free disk while the branch and every change stay archived. It comes back by itself the moment you open a session or a terminal in it, or press Restore in Cleanup.",
+          "label": "Shelve idle worktrees automatically",
+          "hint": "Runs on the same background timer as the autopilot. Branches are never deleted.",
+          "reportOnly": "The first pass only reports what it would shelve; nothing is removed until you acknowledge it.",
+          "ack": "Acknowledge first report",
+          "active": "Shelving is active. Up to {n} worktrees per cycle."
+        },
+        "docker": {
+          "eyebrow": "Docker: pausing and garbage",
+          "intro": "Cleanup keeps Docker from running out of room by itself. A stack that has sat idle for {hours} hours is Paused (brought down, never deleted, its volumes always kept), and empty compose networks and stacks left behind by removed worktrees are cleared. Bring a Paused stack back with its compose up command.",
+          "label": "Pause idle stacks and clear Docker garbage automatically",
+          "hint": "Runs on the same background timer as the autopilot. Volumes are never removed.",
+          "reportOnly": "The first pass only records what it would pause or remove; nothing changes in Docker until you acknowledge it.",
+          "ack": "Acknowledge first report",
+          "active": "Docker cleanup is active. Up to {n} actions per cycle.",
+          "report": {
+            "kind": {
+              "network": "Network",
+              "orphan": "Orphan stack",
+              "pause": "Pause"
+            },
+            "more": "+{n} more"
+          },
+          "pauseAll": {
+            "label": "Pause all autonomous cleanup",
+            "hint": "Stops shelving, Docker cleanup and the autopilot's cleaning at once. Cleaning by hand keeps working.",
+            "note": "Autonomous cleanup is paused. Nothing is shelved, paused or removed on its own until you turn this off."
+          }
         },
         "interval": {
           "label": "Run every",
@@ -2821,6 +3737,8 @@
         "needsConfirmation": "Needs your confirmation first. Select it and choose Remove.",
         "missingExpected": "Cleanup could not check it against what you were shown. Review it and try again.",
         "noLongerOrphan": "This volume is in use again, so it was left alone.",
+        "needsUndigestedConfirmation": "Some sessions in this project have no digest yet, so it was left alone. Open it again and choose Trash without a digest, or wait for the next scan.",
+        "needsNotFoundConfirmation": "Harnu can't confirm this folder is really gone, so it was left alone. Check it is not on a drive that's unplugged, then open it again and tick the confirmation.",
         "kept": "You marked it Keep, so it was left alone.",
         "neverClean": "It is on your never-clean list, so it was left alone.",
         "mainCheckout": "This is a main checkout, which is never cleaned.",
@@ -2958,11 +3876,14 @@
           "gcDone": "git gc finished in {repo}",
           "gcFailed": "git gc failed in {repo}",
           "neverClean": "This repo is on the never-clean list, so its archives were left alone.",
-          "protected": "{n} archive was left alone: its folder is on the never-clean list | {n} archives were left alone: their folders are on the never-clean list"
+          "protected": "{n} archive was left alone: its folder is on the never-clean list | {n} archives were left alone: their folders are on the never-clean list",
+          "shelved": "{n} archive was kept: its worktree is shelved and this archive restores it. Restore it first (Cleanup → Shelved). | {n} archives were kept: their worktrees are shelved and these archives restore them. Restore them first (Cleanup → Shelved)."
         },
         "ageUnknown": "age unknown",
         "deleteOne": "Delete…",
-        "protected": "On the never-clean list"
+        "protected": "On the never-clean list",
+        "shelvedTitle": "Shelved worktree — restore it first",
+        "restoreFirst": "Restore first"
       },
       "trash": {
         "title": "In the trash",
@@ -3212,7 +4133,8 @@
     "section": {
       "needsYou": "Needs you",
       "leaveAlone": "Leave alone",
-      "recent": "Recent"
+      "recent": "Recent",
+      "paused": "Paused"
     },
     "verdict": {
       "zombie": "zombie",
@@ -3262,7 +4184,9 @@
       "bulkWho": "{n} stacks",
       "whenStopped": "stopped {ago}",
       "whenStarted": "started {ago}",
-      "whenRemoved": "removed {ago}"
+      "whenRemoved": "removed {ago}",
+      "paused": "paused",
+      "whenPaused": "paused {ago}"
     },
     "nav": {
       "openWorktree": "Open worktree",
@@ -3316,7 +4240,8 @@
       "actionRemoved": "removed {n} container | removed {n} containers",
       "actionRemovedKept": "removed {n} container · volume kept | removed {n} containers · volume kept",
       "actionRemovedVolume": "removed {n} container · volume removed | removed {n} containers · volume removed",
-      "freed": "{ram} RAM · {n} port | {ram} RAM · {n} ports"
+      "freed": "{ram} RAM · {n} port | {ram} RAM · {n} ports",
+      "actionPaused": "paused · {n} container removed, volumes kept | paused · {n} containers removed, volumes kept"
     },
     "note": {
       "orphan": "Nothing in Harnu can use this stack again — the code it ran from is gone. Its volume may still hold data you want, so it is never removed without asking.",
@@ -3412,7 +4337,23 @@
       "removing": "Removing…"
     },
     "openCleanup": "Open Cleanup · {n} stack | Open Cleanup · {n} stacks",
-    "openCleanupTitle": "Cleaning up stacks now happens in Cleanup"
+    "openCleanupTitle": "Cleaning up stacks now happens in Cleanup",
+    "paused": {
+      "chip": "Paused",
+      "note": "Brought down with compose down. Its containers and network are gone; its volumes were kept. Nothing runs until you bring it back.",
+      "evidence": {
+        "by": "Paused by",
+        "when": "Paused",
+        "folder": "Folder",
+        "ports": "Ports held",
+        "build": "Rebuilds on restore"
+      },
+      "actor": {
+        "autopilot": "Cleanup",
+        "operator": "You",
+        "agent": "An agent"
+      }
+    }
   },
   "prStack": {
     "title": "PR Stack",
@@ -3544,7 +4485,11 @@
       },
       "network": {
         "title": "Could not reach GitHub",
-        "body": "The request failed or was rate limited. Showing the last read ({age}). Click to retry."
+        "body": "The request failed. Showing the last read ({age}). Click to retry."
+      },
+      "rateLimit": {
+        "title": "GitHub API limit reached",
+        "body": "GitHub API limit reached, resets at {time}. Showing the last read ({age})."
       },
       "other": {
         "title": "Refresh failed",
@@ -3754,6 +4699,95 @@
     "binaryBody": "Binary file — there is nothing to render, only the path and its counts.",
     "unchangedLines": "{n} unchanged lines",
     "noNewline": " ⏎ no newline at end of file",
+    "selection": {
+      "barLabel": "Selection",
+      "selectFile": "Select whole file {path}",
+      "selectFileTitle": "Select the whole file",
+      "range": {
+        "file": "whole file",
+        "line": "L{line}",
+        "lines": "L{start}–{end}",
+        "oldLine": "old L{line}",
+        "oldLines": "old L{start}–{end}",
+        "mixed": "{startSide} L{start} – {endSide} L{end}"
+      },
+      "side": {
+        "old": "old",
+        "new": "new"
+      },
+      "hint": {
+        "clamp": "A range stays inside one hunk",
+        "headMoved": "The head moved ({from} → {to}). Selection cleared.",
+        "baseMoved": "The base moved ({from} → {to}). Selection cleared."
+      },
+      "action": {
+        "copy": "Copy as text",
+        "clear": "Clear selection",
+        "dismiss": "Dismiss",
+        "tryAgain": "Try again",
+        "openMods": "Open Mods settings",
+        "reopenCompanion": "Reopen \"Ask a fresh session\"",
+        "refresh": "Refresh",
+        "reselect": "Clear and re-select",
+        "narrow": "Narrow the selection"
+      },
+      "state": {
+        "queued": "Updating…",
+        "delivered": "Companion sees this",
+        "cleared": "The conversation was cleared",
+        "ended": "The companion was closed"
+      },
+      "noBinding": {
+        "off": "The Harnu mod is switched off",
+        "cli-too-old": "This Claude Code version is too old for the Harnu mod",
+        "cli-unknown": "Harnu couldn't read the Claude Code version",
+        "pre-disclosure": "Harnu is waiting for you to see the mod notice",
+        "not-claude": "This session started without the Harnu mod",
+        "unknown": "This session started without the Harnu mod"
+      },
+      "outcome": {
+        "NO_BINDING": "Not connected to the Harnu mod",
+        "NO_LEASE": "Connection to the companion was lost",
+        "STICKY_LEGACY": "The mod channel is off for this session",
+        "HEADLESS": "This session can't receive selections",
+        "EXTERNAL": "This session can't receive selections",
+        "FEATURE_OFF": "Mod delivery is switched off",
+        "MODE_SHADOW": "The mod channel is in observe mode",
+        "ORIGIN_DENIED": "Harnu couldn't send this (internal)",
+        "TARGET_DENIED": "This session can't receive selections",
+        "FOLDER_BLOCKED": "This folder is blocked for agents",
+        "BAD_ARGS": "That selection can't be sent",
+        "QUEUE_FULL": "The companion is busy",
+        "SID_UNSETTLED": "The companion is starting a new conversation",
+        "AUDIT_FAILED": "Couldn't record the send — nothing was sent",
+        "head-moved": "The head moved — this selection is out of date",
+        "base-mismatch": "The base moved — this selection is out of date",
+        "head-unreadable": "Harnu can't read the head commit",
+        "no-companion": "Open \"Ask a fresh session\" first",
+        "CMD_PRECONDITION": "The companion refused that selection",
+        "CMD_UNSUPPORTED": "The Harnu mod in this session is too old for this",
+        "FEATURE_DISABLED": "Mod delivery is switched off",
+        "CMD_FAILED": "The companion couldn't take that selection",
+        "CMD_EXPIRED": "The companion couldn't take that selection",
+        "expired": "Not delivered — the companion didn't pick it up",
+        "lost": "Sent, but Harnu didn't get a confirmation",
+        "dropped": {
+          "lease-lost": "Connection to the companion was lost",
+          "rebound": "The conversation was cleared — send the selection again",
+          "session-end": "The companion has ended",
+          "revoked": "Mod delivery was switched off",
+          "host-shutdown": "Harnu is shutting down",
+          "cancelled": "Cancelled"
+        },
+        "unknown": "Harnu couldn't complete that send"
+      },
+      "copied": "Copied",
+      "copyFailed": "Couldn't copy to the clipboard",
+      "guide": {
+        "refresh": "Use “{action}” in the review header",
+        "freshCompanion": "Close this companion, then use “{action}” in the review header"
+      }
+    },
     "truncated": "This diff was cut to keep the pane responsive: {n} files are not shown, out of {rows} changed lines in total.",
     "receipt": {
       "commits": "commits",
@@ -3868,9 +4902,36 @@
     "footerNote": "Checks every 30s · max 2 workers at once · nothing runs while Harnu is closed",
     "emptyTitle": "No workers yet",
     "emptyBody": "A worker runs one prompt in one folder, on a cadence, without opening a session. Good for watching a repo, answering review comments, or checking something on a timer.",
-    "groupPinned": "Pinned · {n}",
-    "groupEnabled": "Enabled · {n}",
-    "groupOff": "Off · {n}",
+    "list": {
+      "searchPlaceholder": "Filter workers or folders",
+      "searchLabel": "Filter workers or folders",
+      "collapseAll": "Collapse all",
+      "expandAll": "Expand all",
+      "chipsLabel": "Filter by state",
+      "chipRunning": "Running",
+      "chipFailing": "Failing",
+      "chipWaiting": "Waiting",
+      "chipOff": "Off",
+      "upNext": "Up next",
+      "upNextSummary": "{n} in the next {span}",
+      "upNextNow": "now",
+      "upNextDueNow": "{n} due now",
+      "folderFailing": "{n} failing",
+      "folderRunning": "{n} running",
+      "folderOn": "{n} on",
+      "folderOff": "{n} off",
+      "folderNextIn": "next in {countdown}",
+      "folderDueNow": "due now",
+      "folderRunningNow": "running now",
+      "folderNothingScheduled": "nothing scheduled",
+      "folderCollapse": "Collapse {name}",
+      "folderExpand": "Expand {name}",
+      "lastRuns": "Last 10 runs",
+      "emptyTitle": "No worker matches “{q}”",
+      "emptyTitleFilter": "No worker matches this filter",
+      "emptyBody": "Search covers worker names, folders and prompts.",
+      "clearFilter": "Clear filter"
+    },
     "row": {
       "every": "every",
       "runNow": "Run now",
@@ -3984,8 +5045,6 @@
     }
   },
   "mission": {
-    "pillTitle": "Mission “{title}” — {state}. Click for progress",
-    "progress": "Progress",
     "headline": {
       "single": "Step {n} of {m}",
       "range": "Steps {n}–{to} of {m}",
@@ -3996,46 +5055,9 @@
       "range": "{n}–{to}/{m}",
       "done": "{m}/{m} ✓"
     },
-    "header": {
-      "counts": "{done} done · {verified} verified",
-      "leftBehind": "· {n} left behind",
-      "onBranch": "on a branch"
-    },
-    "state": {
-      "active": "in progress",
-      "blocked": "blocked",
-      "needsYou": "needs you",
-      "stale": "stale",
-      "totalChanged": "in progress, steps added",
-      "rescopePending": "re-scope awaiting your approval",
-      "delivered": "delivered, awaiting your close"
-    },
-    "visual": {
-      "verified": "Verified",
-      "done": "Done, not verified",
-      "running": "Running",
-      "waiting": "Waiting",
-      "blocked": "Blocked",
-      "todo": "To do",
-      "leftBehind": "Left behind"
-    },
-    "sub": {
-      "totalChanged": "Total: {total} steps (was {was}) — {n} added",
-      "delivered": "Delivered — awaiting your close"
-    },
-    "approveRescope": "Approve re-scope",
-    "close": "Close mission",
-    "checks": {
-      "add": "+ check",
-      "placeholder": "What to check by hand",
-      "delete": "Delete check",
-      "due": "due",
-      "tick": "Tick “{label}”"
-    },
     "end": {
-      "open": "End mission…",
       "title": "End this mission?",
-      "body": "{title} leaves the Topbar and the sidebar and can’t be reopened. The mission file stays on disk as the record.",
+      "body": "{title} leaves the session’s tab and the sidebar and can’t be reopened. The mission file stays on disk as the record.",
       "choice": "How to end it",
       "asDelivered": "Close as delivered",
       "asDeliveredHint": "The work is done.",
@@ -4045,6 +5067,17 @@
       "reasonPlaceholder": "Goes to the mission’s Log",
       "cancel": "Cancel",
       "dismiss": "Cancel and keep the mission open",
+      "record": {
+        "title": "Also record",
+        "hint": "Tick what Harnu should write to project memory. Nothing is written without a tick.",
+        "nothing": "Nothing notable to record.",
+        "kind": {
+          "decision": "Decision",
+          "lesson": "Lesson",
+          "hot": "Hot"
+        },
+        "replaces": "Replaces {id}"
+      },
       "warnings": {
         "title": "Before you end it",
         "endUnverified": "The end is not verified",
@@ -4054,99 +5087,34 @@
         "rescopeStaged": "A re-scope is staged"
       }
     },
-    "verification": {
-      "existence": "Existence check",
-      "verifier": "Verifier",
-      "human": "Human"
-    },
-    "proof": {
-      "claimed": "Claimed",
-      "proven": "Proven"
-    },
-    "added": "Added",
-    "addedCaption": "Added — reason: {reason}",
-    "rescopeBadge": "Re-scope pending",
-    "endCaption": "End: {kind} · {target} · evidence: {evidence}",
-    "verifiedCaption": "Verified by {who} — {verdict}",
-    "verifiedByYou": "you",
-    "blocked": "Blocked",
-    "blockedBody": "— {reason}. Unblocks when {unblocks} · {owner}",
-    "blockerOwner": {
-      "agent": "agent",
-      "operator": "you"
-    },
-    "stale": "Stale",
-    "staleBody": "— no evidence in {duration}.",
-    "rescopeTitle": "End changed, awaiting approval.",
-    "was": "was:",
-    "now": "now:",
     "you": {
-      "label": "You",
-      "clear": "Nothing — you’re clear.",
       "rescope": "Approve the new declared end ({kind}: {target}).",
       "close": "Close the mission when you’re satisfied — its end is verified.",
       "blocker": "Unblock: {reason} — unblocks when {unblocks}.",
       "checks": "Tick the due check on {steps}. | Tick {count} due checks on {steps}.",
       "humanSteps": "Confirm the human step: {steps}. | Confirm the human steps: {steps}.",
       "reviewImport": "Review the imported end — it is a placeholder until you approve a re-scope.",
+      "mainRed": "main is red after #{pr} — {step} is merged, but its merge commit fails CI on main.",
       "approvals": "Answer the pending approvals ({count}) from {session} in the Approval Inbox.",
       "needsInput": "{session} is waiting on you — open it and answer.",
-      "more": "+{n} more",
-      "less": "Show less"
-    },
-    "markVerified": "Mark verified",
-    "unmark": "Unmark",
-    "openQuestions": "Open questions",
-    "child": {
-      "working": "working",
-      "needsInput": "needs-input",
-      "idle": "idle",
-      "parked": "parked",
-      "failed": "failed",
-      "unknown": "not found",
-      "goTo": "Go to session",
-      "notLoaded": "Session not loaded yet",
-      "notLoadedBody": "It shows up once the sidebar has loaded it.",
-      "elsewhere": "+{n} session | +{n} sessions"
+      "decide": "Decide: {title}"
     },
     "doorFailed": "Mission action refused",
+    "recordFailedTitle": "Some memory wasn’t recorded",
+    "recordFailed": "The mission is closed, but memory refused: {drafts}",
     "sidebarChip": "Mission: {headline}",
     "sidebarChipNeedsYou": "Mission: {headline} — needs you",
     "cue": {
       "one": "Mission “{title}” needs you: {what}",
       "many": "{n} missions need you",
-      "reviewAll": "Review all {n}",
-      "ownerMissing": "The owner session isn’t open here — click to review this mission instead.",
+      "ownerMissing": "The owner session isn’t open here — click to see why this mission can’t open.",
+      "ownerMissingTitle": "Can’t open “{title}” from here",
+      "ownerMissingBody": "Its owner session isn’t open in this window. Open that session, then use its Mission pill.",
       "itemAria": "Open mission {title}"
     },
-    "review": {
-      "title": "Missions that need you",
-      "intro": "Close the finished ones in one go, or open any of them to handle it.",
-      "groups": {
-        "ready": "Ready to close",
-        "finished": "Finished, close never requested",
-        "finishedHint": "Nobody verified the end of these, so none is pre-selected.",
-        "other": "Waiting on you for something else"
-      },
-      "selectAllReady": "Select all ready",
-      "selected": "{count} selected",
-      "closeSelected": "Close {count} as delivered…",
-      "empty": "No mission needs you right now.",
-      "openMission": "Open",
-      "ownerMissing": "The owner session isn’t open here, so this mission can’t be opened from the review.",
-      "dismiss": "Close the review"
-    },
-    "bulk": {
-      "title": "Close {count} mission as delivered? | Close {count} missions as delivered?",
-      "body": "They leave the Topbar and the sidebar and can’t be reopened. Each mission file stays on disk as the record.",
-      "reason": "Reason (optional)",
-      "reasonPlaceholder": "Goes to every mission’s Log",
-      "confirm": "Close {count} mission | Close {count} missions",
-      "cancel": "Cancel",
-      "dismiss": "Cancel and keep the missions open",
-      "closing": "Closing {done} of {total}…",
-      "done": "{count} mission closed | {count} missions closed",
-      "partial": "{failed} of {total} could not be closed"
+    "unreadable": {
+      "title": "A mission file can't be read",
+      "body": "{files}. The mission it holds stays hidden until the file is fixed or removed."
     }
   },
   "harnuMod": {
@@ -4155,6 +5123,14 @@
       "description": "Harnu loads a small mod into the sessions it starts. It runs unsandboxed inside the `claude` process and talks only to Harnu on this machine.",
       "offHint": "Off stops Harnu from using it now and from loading it into new sessions. Off means hooks and polling.",
       "reveal": "Reveal folder",
+      "reportCards": {
+        "label": "Draw reports as cards",
+        "description": "Show a status or report-back reply as a card in the transcript. The message itself is unchanged, and Ctrl+O still shows it as written. Sessions already running keep their setting until they restart."
+      },
+      "quietRows": {
+        "label": "Draw agent messages compactly",
+        "description": "Show reports from other sessions and task notices as one line, and a loop tick as a live mission card. What you type is never touched, and Ctrl+O still shows every row as written. Sessions already running keep their setting until they restart."
+      },
       "policy": "Blocked by your organization's policy.",
       "modsOff": "Turned off by a setting or by your organization's policy.",
       "remoteOff": "Mods are turned off remotely for this Claude Code install.",
@@ -4227,5 +5203,686 @@
       },
       "manualRemove": "To remove it by hand, delete {path} from `CLAUDE_CODE_PLUGIN_DIRS`."
     }
+  },
+  "browserPane": {
+    "network": {
+      "off": "Offline",
+      "on": "Network on",
+      "offHint": "Offline: the page cannot reach the network. Click to allow it for this pane.",
+      "onHint": "Network on: the page can reach the network. Click to turn it off."
+    },
+    "label": "Browser pane",
+    "newTab": "New tab",
+    "tabs": {
+      "new": "New tab ({keys})",
+      "newPlain": "New tab",
+      "limit": "Tab limit reached (8)",
+      "strip": "Tabs",
+      "close": "Close tab",
+      "closeNamed": "Close {title}",
+      "agentDriving": "The agent is driving this tab",
+      "more": "{count} more tabs",
+      "moreList": "All tabs",
+      "open": "open",
+      "untitled": "New tab",
+      "menu": {
+        "newRight": "New tab to the right",
+        "reload": "Reload",
+        "duplicate": "Duplicate",
+        "move": "Move to a new pane",
+        "closeOthers": "Close other tabs",
+        "close": "Close tab"
+      }
+    },
+    "menu": "More actions",
+    "back": "Back",
+    "forward": "Forward",
+    "reload": "Reload",
+    "stop": "Stop",
+    "address": "Address",
+    "addressPlaceholder": "Type an address and press Enter",
+    "pauseAgent": "Pause agent for 10 min",
+    "resumeAgent": "Resume agent",
+    "devtools": "Open DevTools",
+    "openFailed": "Couldn't open the browser pane",
+    "origin": {
+      "local": "local",
+      "external": "external",
+      "page": "page"
+    },
+    "flag": {
+      "label": "opened by agent · {host}",
+      "dismiss": "Dismiss the notice",
+      "prefix": "opened by agent"
+    },
+    "chip": {
+      "connectedTo": "Connected to {session}",
+      "connectedToAgent": "Connected to an agent",
+      "canDrive": "An agent can drive here",
+      "canRead": "An agent can read here",
+      "paused": "Agent paused · {time}",
+      "resume": "Resume",
+      "disconnected": "Disconnected",
+      "disconnect": "Disconnect the agent",
+      "disconnectHint": "Ends the agent's access to this pane for good",
+      "disconnectedToast": "Agent disconnected from this pane",
+      "disconnectFailed": "Couldn't disconnect the agent",
+      "reading": "reading",
+      "driving": "driving",
+      "pausedLabel": "Agent paused",
+      "drivingTab": "Driving this tab · {host}",
+      "drivingTabBare": "Driving this tab"
+    },
+    "notice": {
+      "blocked": "Blocked: {scheme}: addresses cannot be opened",
+      "blockedAny": "Blocked: this kind of address cannot be opened",
+      "certificate": "Accepted the self-signed certificate for {host}",
+      "dialog": "The page opened a {dialog} dialog and Harnu dismissed it",
+      "crashed": "The page stopped responding",
+      "dismiss": "Dismiss",
+      "offline": "Blocked: this panel is offline, so it cannot open other addresses. Turn on Network on to follow links out.",
+      "agentInput": "Ignored — a session just acted on this page",
+      "tabLimit": "Tab limit reached (8). Close a tab to open more."
+    },
+    "zoom": {
+      "in": "Zoom in",
+      "out": "Zoom out",
+      "reset": "Reset zoom to 100%",
+      "offInDevice": "Zoom is off while a device is emulated",
+      "label": "Zoom"
+    },
+    "device": {
+      "button": "Device mode",
+      "chipHint": "Change the device",
+      "custom": "Custom size…",
+      "width": "Width",
+      "height": "Height",
+      "dpr": "Pixel ratio",
+      "mobile": "Mobile",
+      "apply": "Apply",
+      "back": "Back",
+      "reset": "Reset device",
+      "rotate": "Rotate",
+      "scheme": "Light or dark",
+      "schemeLight": "Light",
+      "schemeDark": "Dark",
+      "reducedMotion": "Reduced motion",
+      "invalid": "Use 100 to 10000 for the size and 0.5 to 5 for the pixel ratio",
+      "failed": "Couldn't change the device"
+    },
+    "download": {
+      "prompt": "Save {name} to .harnu/out/downloads/?",
+      "save": "Save",
+      "cancel": "Cancel"
+    },
+    "noticeDownloaded": "Saved {name}",
+    "noticeDownloadCancelled": "Download cancelled",
+    "noticeDownloadFailed": "The download failed",
+    "start": {
+      "running": "Running in this folder",
+      "recent": "Recent"
+    },
+    "loadError": {
+      "reload": "Reload",
+      "reloadWhenUp": "Reload when it is up",
+      "waiting": "Waiting for {target}…",
+      "refusedLocal": {
+        "title": "{host} refused to connect",
+        "hint": "Nothing is answering on port {port}. Start the server, then reload."
+      },
+      "refused": {
+        "title": "{host} refused to connect",
+        "hint": "The site may be down. Try again in a moment."
+      },
+      "notFound": {
+        "title": "{host}'s address could not be found",
+        "hint": "Check the address for a typo."
+      },
+      "timeout": {
+        "title": "{host} took too long to respond",
+        "hint": "The site may be slow or unreachable from this network."
+      },
+      "offline": {
+        "title": "No internet connection",
+        "hint": "Check your connection, then reload."
+      },
+      "cert": {
+        "title": "The connection to {host} is not secure",
+        "hint": "Its certificate was not accepted, so the page was not loaded."
+      },
+      "other": {
+        "title": "{host} could not be loaded",
+        "hint": "The page failed to load."
+      }
+    },
+    "discarded": {
+      "titleIdle": "Paused to save memory",
+      "titleRestored": "Not loaded yet",
+      "hidden": "{address} · hidden {min} min",
+      "reload": "Click to reload",
+      "load": "Load the page"
+    },
+    "fileRemoved": {
+      "title": "File removed",
+      "waiting": "Waiting for it to come back…"
+    },
+    "pageEvent": {
+      "sent": "Page event sent to the session",
+      "sentComment": "Comment sent to ‹{session}›",
+      "heldTitle": "A page panel sent an event, but no session can take it",
+      "heldBody": "Select a session in this folder, or connect the pane to one, and use the panel again."
+    },
+    "comment": {
+      "hint": "Click an element to comment",
+      "toggle": "Comment on the page",
+      "toggleOff": "Stop commenting (Esc)",
+      "commentOn": "Comment on",
+      "attached": "crop + HTML + {styles} styles attached",
+      "attachedHtmlOnly": "HTML + {styles} styles attached",
+      "attachedNone": "nothing attached",
+      "placeholder": "What should change?",
+      "sendTo": "Send to",
+      "noSession": "No session — copies to clipboard",
+      "owner": "owner",
+      "keepDraft": "Keep as draft",
+      "send": "Send",
+      "composerLabel": "Comment on the selected element",
+      "draftsCount": "no drafts | {n} draft | {n} drafts",
+      "sentCount": "{n} sent",
+      "sendBatch": "Send {n} comment | Send {n} comments",
+      "pin": "Pin {n}",
+      "charsLeft": "{n} left",
+      "refusedTitle": "Comment not sent",
+      "refused": {
+        "BAD_ARGS": "The request was not valid.",
+        "PANE_NOT_FOUND": "This pane no longer exists.",
+        "BROWSER_DISCONNECTED": "The agent is disconnected from this pane, so comments are off.",
+        "NOTHING_TO_SEND": "There is nothing to send: add some text first.",
+        "DELIVERY_FAILED": "The session could not take the message. The draft is kept."
+      },
+      "noSessionTitle": "No session to send to",
+      "noSessionBody": "The comment was copied to your clipboard.",
+      "noSessionLost": "The comment could not be copied. It is still a draft in this pane.",
+      "hintExit": "to exit",
+      "disconnectedHint": "Comments are off here: you disconnected the agent from this pane."
+    }
+  },
+  "githubBudget": {
+    "pill": {
+      "left": "{n} left",
+      "exhausted": "{n} left · {countdown}",
+      "a11y": "GitHub API budget: {n} calls left",
+      "a11yLow": "GitHub API budget low: {n} calls left, Harnu is slowing down",
+      "a11yExhausted": "GitHub API limit reached, resets in {countdown}"
+    },
+    "meter": {
+      "rest": "REST · {limit}/h",
+      "graphql": "GraphQL · {limit} pts/h",
+      "left": "{n} left"
+    },
+    "popover": {
+      "title": "GitHub API",
+      "updatedSeconds": "updated {n}s ago",
+      "updatedMinutes": "updated {n}m ago",
+      "resetsIn": "resets in {countdown}",
+      "resetsAt": "resets at {clock} (in {countdown})",
+      "emptyIn": "at this pace, empty in {countdown}",
+      "whoSpent": "Who spent it · this hour",
+      "harnu": "Harnu {n}",
+      "outside": "Outside Harnu {n}",
+      "details": "Details ↗",
+      "lowNote": {
+        "title": "Harnu is polling slower.",
+        "body": "Mission checks every 5 min, until the reset at {time}.",
+        "bodyPrStack": "Mission checks every 5 min and PR Stack refreshes on open, until the reset at {time}."
+      },
+      "secondaryNote": {
+        "title": "GitHub is slowing requests.",
+        "body": "Harnu resumes at {time}."
+      },
+      "exhaustedNote": {
+        "title": "Limit reached.",
+        "body": "Harnu paused its GitHub checks until {time} and shows the last known state."
+      }
+    },
+    "consumer": {
+      "missions": "Missions · PR and CI",
+      "prStack": "PR Stack",
+      "review": "Review",
+      "cleanup": "Cleanup",
+      "steward": "Steward",
+      "outside": "Outside Harnu"
+    },
+    "tag": {
+      "slowed": "slowed",
+      "paused": "paused"
+    },
+    "table": {
+      "consumer": "Consumer",
+      "calls": "Calls",
+      "share": "Share",
+      "every": "Checks every",
+      "missions": "Missions · PR and CI gates",
+      "prStack": "PR Stack",
+      "review": "Review",
+      "cleanup": "Cleanup · merge checks",
+      "steward": "Steward",
+      "delivered": "{n} delivered mission | {n} delivered missions",
+      "outside": "Outside Harnu · sessions, scripts, monitors"
+    },
+    "cadence": {
+      "every": {
+        "s": "{n} s",
+        "min": "{n} min",
+        "h": "{n} h"
+      },
+      "onOpen": "on open",
+      "onEvent": "on event",
+      "notChecked": "not checked",
+      "paused": "paused"
+    },
+    "pane": {
+      "title": "GitHub API",
+      "intro": {
+        "budgetOf": "Every session, script and Harnu itself spends from the same budget: the gh token of ",
+        "budgetLocal": "Every session, script and Harnu itself spends from the same budget: the gh token on this machine",
+        "reads": ". Harnu reads it every 60 s with ",
+        "after": ", which costs nothing."
+      },
+      "restLabel": "REST · per hour",
+      "graphqlLabel": "GraphQL · points per hour",
+      "leftOf": "left of {limit}",
+      "resetsAtIn": "resets at {clock} · in {countdown}",
+      "resetsAt": "resets at {clock}",
+      "paceLabel": "Pace · last 10 min",
+      "paceWaiting": "measuring the pace…",
+      "paceLasts": "calls/min · lasts past the reset",
+      "paceEmptyIn": "calls/min · empty in {countdown}",
+      "paceSplit": "Harnu {harnu}/min · outside {outside}/min",
+      "paceSplitWas": "Harnu {harnu}/min (was {was}) · outside {outside}/min",
+      "chartTitle": "Last 60 minutes · {resource} calls per 5 min",
+      "legendHarnu": "Harnu",
+      "legendSlowed": "Harnu, slowed",
+      "legendOutside": "Outside Harnu",
+      "tableTitle": "Who spends it · this hour",
+      "missionsTitle": "Missions",
+      "delivered": {
+        "label": "Check delivered missions",
+        "hint": "Off: a delivered mission keeps its last known PR and CI state and costs nothing, at any budget."
+      },
+      "lowTitle": "When the budget runs low",
+      "threshold": {
+        "label": "Slow down below",
+        "hint": "Harnu stretches its own checks once this much of the tighter budget (REST or GraphQL) is left, and goes back to normal at the reset."
+      },
+      "pausePrStack": {
+        "label": "Pause PR Stack auto-refresh",
+        "hint": "The canvas refreshes when you open it, not in the background."
+      },
+      "notify": {
+        "label": "Tell me when it happens",
+        "hint": "A toast when Harnu starts slowing down, and a notification when the limit is reached."
+      },
+      "fine": "Harnu counts only its own calls. \"Outside Harnu\" is the total GitHub reports minus Harnu's share.",
+      "unavailable": "The GitHub budget is unavailable: gh is missing, not signed in, or GitHub has not answered yet. Run gh auth login and Harnu picks it up within ten minutes.",
+      "lowBanner": {
+        "title": "Harnu has been slowing down since {since}.",
+        "body": "{resource} budget dropped below {threshold}%. Normal polling resumes at the reset, {time}."
+      },
+      "exhaustedBanner": {
+        "title": "{resource} limit reached.",
+        "body": "Harnu paused its GitHub checks until {time} and shows the last known state."
+      }
+    },
+    "notice": {
+      "details": "Details",
+      "low": {
+        "title": "GitHub budget low",
+        "body": "{left} {resource} calls left. Harnu is slowing down until {time}."
+      },
+      "exhausted": {
+        "title": "GitHub limit reached",
+        "body": "Harnu paused its GitHub checks until {time} (in {minutes} min)."
+      }
+    }
+  },
+  "testWalk": {
+    "textSize": {
+      "smaller": "Smaller text (Ctrl/Cmd -)",
+      "bigger": "Larger text (Ctrl/Cmd +)"
+    },
+    "label": "Guided walk",
+    "title": "Walk",
+    "progress": "Check {n} of {total}",
+    "roadmapOpen": "See all checks",
+    "closeRoadmap": "Back to the check",
+    "source": {
+      "missionStep": "Mission · {mission} · step “{name}”",
+      "missionMilestone": "Mission · {mission} · milestone “{name}”",
+      "missionAll": "Mission · {mission} · the whole mission",
+      "branch": "{branch} → {base}",
+      "card": "Card · {slug}",
+      "feature": "{text}",
+      "rerunChip": "Re-run · run {n}",
+      "openPr": "Open the PR",
+      "openMission": "Open the Mission",
+      "copyPr": "Copy the PR link"
+    },
+    "action": {
+      "start": "Start with {n}",
+      "done": "Done",
+      "tryAgain": "Try again",
+      "failed": "Failed",
+      "back": "Back",
+      "skip": "Skip",
+      "explain": "Explain more",
+      "followAnyway": "Follow anyway (unverified)",
+      "treatAsFailed": "Treat as failed",
+      "continueWithout": "Continue without the check",
+      "send": "Send",
+      "cancelForm": "Back to the step",
+      "pickSkipped": "Check them now",
+      "closeOut": "Close out",
+      "rerun": "Re-run",
+      "export": "Export markdown"
+    },
+    "roadmap": {
+      "sub": "{total} checks",
+      "subEarlier": "{total} checks · {earlier} already verified",
+      "eyes": "Your eyes only",
+      "icheck": "I check",
+      "earlier": "Verified earlier",
+      "added": "added",
+      "leftOut": "{n} left out · {owners}",
+      "owner": {
+        "ours": "ours",
+        "optional": "optional",
+        "decision": "decision"
+      },
+      "rerunOffer": "Re-run the saved walk ({verified} of {total} passed)?",
+      "rerunAction": "Re-run"
+    },
+    "section": {
+      "do": "Do",
+      "where": "Where",
+      "see": "You should see",
+      "check": "I’ll check"
+    },
+    "not": "Not",
+    "nothing": "Nothing from here: {why}",
+    "blocks": "Checks {from} to {to} depend on this one",
+    "blocksWhy": "Checks {from} to {to} {why}",
+    "blocksOne": "Check {from} depends on this one",
+    "blocksOneWhy": "Check {from} {why}",
+    "pathApprox": "path approximate",
+    "linkNote": {
+      "login": "behind a login, not opened",
+      "unchecked": "not checked"
+    },
+    "copy": {
+      "label": "Copy",
+      "copied": "Copied",
+      "value": "Copy {what}",
+      "command": "the command",
+      "path": "the path",
+      "url": "the address",
+      "text": "the text",
+      "error": "the error text",
+      "summary": "the summary"
+    },
+    "image": {
+      "expected": "Expected",
+      "capture": "Captured",
+      "enlarge": "Enlarge",
+      "close": "Close",
+      "escToClose": "Esc to close"
+    },
+    "table": {
+      "item": "Item",
+      "shows": "Shows",
+      "source": "Source"
+    },
+    "lost": "I didn’t get this step",
+    "undoLead": "First undo the last run:",
+    "working": {
+      "checking": "Running my check on check {n}",
+      "quiet": "This takes a moment. You do not need to do anything.",
+      "waited": "No answer yet. You can go on without my check; it is recorded as unverified."
+    },
+    "form": {
+      "title": "What did you see?",
+      "placeholder": "One line is enough",
+      "paste": "Paste a screenshot",
+      "pasteKey": "Ctrl+V",
+      "attached": "Pasted image {n}",
+      "remove": "Remove",
+      "secret": "This looks like a secret. Remove it before you send.",
+      "saveFailed": "The screenshot could not be saved."
+    },
+    "retry": {
+      "reported": "You reported",
+      "eyebrow": "My one correction",
+      "again": "Same step, again",
+      "waiting": "Waiting for my correction",
+      "door": {
+        "mission": "Still wrong? Send it to the step’s builder",
+        "pr": "Still wrong? Draft a comment for the PR",
+        "feature": "Still wrong? Make a bug card"
+      },
+      "doorSent": "Sent. The session will take it from here."
+    },
+    "evidence": {
+      "title": "You said Done. My check disagrees.",
+      "ran": "I ran",
+      "expected": "Expected",
+      "found": "Found",
+      "nonBlocking": "Nothing later depends on this check, so you can follow anyway. It is recorded as unverified.",
+      "blocking": "Later checks depend on this one, so it stays open until it passes."
+    },
+    "explain": {
+      "why": "Why this matters",
+      "extra": "Extra checks · {n}",
+      "hint": "Done closes the step with these. Unticked ones are listed at the end.",
+      "teach": "Behind this check",
+      "does": "What it does",
+      "where": "Where it lives",
+      "idea": "The idea behind it",
+      "whyTeach": "Why it behaves this way",
+      "ask": "Ask for more",
+      "asking": "Asking…",
+      "tick": "Tick “{text}”"
+    },
+    "simpler": {
+      "eyebrow": "Said more simply",
+      "asking": "Asking…"
+    },
+    "skipped": {
+      "title": "Skipped checks · {n}",
+      "sub": "Look at them now, or close the walk and leave them open.",
+      "close": "Close out with {n} skipped",
+      "retry": "Check now"
+    },
+    "closeout": {
+      "title": "Walk finished",
+      "sub": "{verified} verified · {unverified} unverified · {skipped} skipped",
+      "subFailed": "{verified} verified · {unverified} unverified · {skipped} skipped · {failed} failed",
+      "how": {
+        "agreed": "you confirmed · my check agreed",
+        "eyes": "you confirmed · nothing to check from here",
+        "continued": "you continued without my check",
+        "followed": "followed anyway · my check found {evidence}",
+        "ended": "ended before my check answered",
+        "earlier": "verified earlier · {evidence}",
+        "earlierCaveat": "right in the open PR · {evidence}",
+        "skipped": "skipped",
+        "failed": "failed",
+        "failedLine": "failed · “{line}”",
+        "disagreed": "my check disagreed",
+        "notReached": "not reached"
+      },
+      "owed": "Still yours",
+      "owedMore": {
+        "one": "{parts} is listed above.",
+        "other": "{parts} are listed above."
+      },
+      "part": {
+        "skipped": {
+          "one": "{n} skipped check",
+          "other": "{n} skipped checks"
+        },
+        "failed": {
+          "one": "{n} failed check",
+          "other": "{n} failed checks"
+        },
+        "unverified": {
+          "one": "{n} unverified check",
+          "other": "{n} unverified checks"
+        }
+      },
+      "recheck": "Re-check “{n}” after #{pr} merges",
+      "criterion": {
+        "open": "criterion still open: {why}",
+        "settled": "criterion settled",
+        "settledByWalk": "criterion settled by this walk",
+        "unavailable": "mission not available"
+      },
+      "criterionWhy": {
+        "none": "no check of this walk answered it",
+        "person": "another person approves it",
+        "session": "a second session settles it",
+        "fact": "Harnu reads it from the pull request or CI",
+        "caveat": "my check did not agree, or you continued without it",
+        "nothingFromHere": "only your Done, with nothing for me to check",
+        "preClosed": "it was marked verified before the walk",
+        "failed": "the check failed",
+        "skipped": "the check was skipped",
+        "notReached": "the walk ended before that check",
+        "notWritten": "the walk could not write it"
+      },
+      "criteria": "Mission criteria",
+      "neverTick": "Done alone never settles a criterion: tick it in the Mission.",
+      "openMission": "Open in the Mission",
+      "nothingOwed": "Nothing owed",
+      "unticked": "Extra checks you did not tick",
+      "saved": "Saved in Walks",
+      "savedBody": "Reopen this run or re-run the same checks later.",
+      "openWalks": "Open Walks",
+      "export": "Export markdown",
+      "copy": "Copy summary",
+      "partAnd": " and "
+    },
+    "end": {
+      "title": "End the walk and see the close-out?",
+      "confirm": "End the walk",
+      "cancel": "Keep walking"
+    },
+    "empty": {
+      "title": "No walk open",
+      "body": "Ask a session to start one: say “walk me through what we just built”, or “test PR #48 with me”. The Test it control in the Mission does the same for a mission."
+    },
+    "error": {
+      "title": "The session is gone",
+      "body": "I cannot serve the next check. Your progress is saved: {done} of {total} checked.",
+      "resume": "Resume the session",
+      "copyProgress": "Copy progress",
+      "errText": "Error: no session could take the turn",
+      "resumeFailed": "The session could not be resumed."
+    },
+    "turn": {
+      "sent": "Walk answer sent to ‹{session}›"
+    },
+    "waking": "Waking the session…"
+  },
+  "walkEntry": {
+    "sent": "Asked the mission's leader to write the walk",
+    "started": "Started a session to write the walk",
+    "failed": "Could not ask for a walk"
+  },
+  "walksLibrary": {
+    "label": "Walks",
+    "title": "Walks",
+    "sub": "{n} walks · saved on this machine",
+    "subOne": "1 walk · saved on this machine",
+    "rerun": "Re-run",
+    "open": "Open",
+    "list": "Saved walks",
+    "source": {
+      "mission": "Mission",
+      "pr": "PR #{number} · {author}",
+      "prNoAuthor": "PR #{number}",
+      "feature": "Feature",
+      "branch": "Branch {branch}",
+      "card": "Card · {slug}"
+    },
+    "outcome": {
+      "passed": "{verified} of {total} passed",
+      "inProgress": "in progress, check {check} of {total}",
+      "notWalked": "not walked yet"
+    },
+    "empty": {
+      "title": "No walks yet",
+      "body": "A walk is saved here after you run one. Ask a session to start one, or use Test it in the Mission.",
+      "command": "/step-by-step PR #48",
+      "hint": "Or just say: “walk me through what we just built”.",
+      "copy": "Copy",
+      "copied": "Copied"
+    },
+    "menu": {
+      "more": "More actions",
+      "delete": "Delete…"
+    },
+    "delete": {
+      "ask": "Delete “{title}” and its {runs}? This cannot be undone.",
+      "askLive": "Delete “{title}” and its {runs}? A run is in progress and goes with it. This cannot be undone.",
+      "askNone": "Delete “{title}”? This cannot be undone.",
+      "confirm": "Delete",
+      "cancel": "Keep it",
+      "failed": "The walk could not be deleted."
+    },
+    "runs": {
+      "one": "1 run",
+      "other": "{n} runs"
+    },
+    "past": {
+      "back": "Walks",
+      "readOnly": "Read-only",
+      "run": "Run {n} · {date}",
+      "runLive": "Run {n} · in progress",
+      "runs": "Runs of this walk",
+      "sub": "{passed} passed · {failed} failed · {skipped} skipped",
+      "subUnverified": "{n} not confirmed",
+      "subNotReached": "{n} not reached",
+      "wrote": "You wrote",
+      "agent": "My check found",
+      "correction": "My correction",
+      "shot": "Pasted image {n}",
+      "openShot": "Open the screenshot"
+    },
+    "rerunSub": "Same {total} checks · run {n}",
+    "lastTime": {
+      "passed": "last time: passed",
+      "failed": "last time: failed",
+      "skipped": "last time: skipped",
+      "unverified": "last time: not confirmed"
+    },
+    "lastTimeHint": {
+      "passed": "Last time: passed",
+      "failed": "Last time: failed",
+      "failedLine": "Last time: failed · “{line}”",
+      "skipped": "Last time: skipped",
+      "unverified": "Last time: not confirmed"
+    },
+    "export": {
+      "failed": "The walk could not be exported."
+    },
+    "rerunFailed": "The walk could not be re-run."
+  },
+  "editorLaunch": {
+    "label": "Open in {editor}",
+    "generic": "editor",
+    "failed": "Couldn't open {editor}",
+    "notFound": "`{command}` not found on PATH. Check Settings → General → Editor.",
+    "vscodeHint": "Couldn't launch the VS Code CLI (`code`). In VS Code, open the Command Palette and run \"Shell Command: Install 'code' command in PATH\", then try again.",
+    "badCommand": "The custom editor command is empty or malformed. Check Settings → General → Editor."
   }
 }

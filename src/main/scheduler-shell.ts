@@ -23,15 +23,15 @@
  */
 
 import { ipcMain, type BrowserWindow } from 'electron'
-import { spawn, type ChildProcess } from 'node:child_process'
 import { promises as fs, existsSync } from 'node:fs'
-import { join } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { app } from 'electron'
 import { randomUUID } from 'node:crypto'
 import type { CommandBridge } from './command-bridge'
 import { resolveClaudePath } from './claude-cli'
 import { stageSkillsForTick } from './bundled-skills'
 import { hookSettingsBlobJson } from './hook-bridge'
+import { atomicWriteFile } from './mcp/atomic-write'
 import {
   releaseCompanionSpawn,
   tickEnv,
@@ -54,6 +54,7 @@ import {
   type Run,
   type RunStatus,
   type TickContext,
+  type WakeReason,
   type Worker,
   type WorkerMode
 } from './scheduler-core'
@@ -65,6 +66,8 @@ import {
   saveWorkers,
   type NetworkLossNotice
 } from './scheduler-store'
+import { spawnChild, type SpawnedChild } from './spawn-runner'
+import type { Scope } from './mcp/scope'
 
 /** State pushed to the renderer on every change (`scheduler:changed`). */
 export interface SchedulerState {
@@ -172,7 +175,7 @@ function runForOutcome(
 
 interface LiveTick {
   worker: Worker
-  child: ChildProcess
+  child: SpawnedChild
   startedAt: number
   stdout: string
   timeoutHandle: ReturnType<typeof setTimeout>
@@ -239,6 +242,22 @@ let ready: Promise<void> = Promise.resolve()
 let storeLoaded = false
 
 /**
+ * Campaign ch.5a Delta 1: resolves once `initScheduler` has read the store into `workersCache`.
+ * Unlike {@link ready} (an already-resolved placeholder until `registerScheduler` runs), this stays
+ * PENDING until the load really happened — which is what a caller that may run before the Scheduler
+ * is registered (the hook bridge's boot reconcile) needs to wait on.
+ */
+let resolveSchedulerLoaded: () => void = () => {}
+const schedulerLoaded: Promise<void> = new Promise<void>((resolve) => {
+  resolveSchedulerLoaded = resolve
+})
+
+/** Wait for the Scheduler's store to have loaded. Pending until `registerScheduler` has run and loaded it. */
+export function whenSchedulerLoaded(): Promise<void> {
+  return schedulerLoaded
+}
+
+/**
  * Thrown by every write path that runs before the store has loaded. A typed
  * error, not a silent no-op: an invisible refusal would just trade one silent
  * failure for another, and the caller (an MCP verb, an IPC handler) has to be
@@ -285,6 +304,10 @@ export function isSchedulerNotReady(err: unknown): boolean {
 function mcpConfigPathIfPresent(): string | undefined {
   const p = join(app.getPath('userData'), 'harnu.mcp.json')
   return existsSync(p) ? p : undefined
+}
+
+function stageModeOf(mode: WorkerMode): 'observe' | 'act' {
+  return mode === 'act' ? 'act' : 'observe'
 }
 
 function emitChanged(): void {
@@ -384,7 +407,9 @@ async function completeTick(
   }
   await appendRun(run)
 
-  const { streak, disable } = nextFailureState(worker.failureStreak, run.status)
+  const failure = nextFailureState(worker.failureStreak, run.status)
+  const streak = failure.streak
+  const disable = failure.disable
   if (streak !== worker.failureStreak || disable) {
     const updated = updateWorker(worker.id, {
       failureStreak: streak,
@@ -429,6 +454,8 @@ function finishLiveTick(id: string, exitCode: number | null): void {
  * check so this function can stay a straight line.
  */
 async function startTick(worker: Worker): Promise<void> {
+  // Missions v4 S-38: a steward that an older Harnu left behind never ticks; boot retires it.
+  if (worker.category === 'steward') return
   lastRunAt[worker.id] = Date.now()
 
   // Spec's vanished-folder rule: check BEFORE spawning, disable + notify,
@@ -470,10 +497,10 @@ async function startTick(worker: Worker): Promise<void> {
   const { staged, rejected: skillRejected } = await stageSkillsForTick(
     worker.folder,
     parseSkillMentions(worker.prompt),
-    worker.mode
+    stageModeOf(worker.mode)
   ).catch(() => ({ staged: null, rejected: [] }))
   const lastResult = worker.carryLastResult ? await lastResultFor(worker.id) : undefined
-  const mcpConfigPath = mcpConfigPathIfPresent()
+  const mcpConfigPath = await tickMcpConfigFor(worker)
 
   // BUG-111: a tick runs with `--setting-sources ''`, so the globally-installed
   // Harnu hooks never load. Inject them the same way the PTY path does, from the
@@ -501,7 +528,7 @@ async function startTick(worker: Worker): Promise<void> {
     process.env,
     companionPlan && companionOwner ? companionPlan.mintToken(companionOwner) : null
   )
-  const child = spawn(claudePath, argv, {
+  const child = spawnChild(claudePath, argv, {
     cwd: worker.folder,
     stdio: ['ignore', 'pipe', 'pipe'],
     ...(env ? { env } : {})
@@ -636,6 +663,7 @@ async function initScheduler(): Promise<void> {
   // read, before anything that could await and let a write interleave. From
   // here on an empty `workersCache` means the operator owns zero workers.
   storeLoaded = true
+  resolveSchedulerLoaded()
   // BUG-166: every worker now carries an explicit `allowNetwork`, written back in the same write
   // that records the notice that is owed for it, so the two can never be split by a crash. The
   // notice is then delivered in the background, with retry (see deliverNetworkNotice).
@@ -744,7 +772,9 @@ export async function createWorkerForAgent(
   let missingSkills: string[] = []
   let rejectedSkills: string[] = []
   if (mentions.length > 0) {
-    const out = await stageSkillsForTick(worker.folder, mentions, worker.mode).catch(() => null)
+    const out = await stageSkillsForTick(worker.folder, mentions, stageModeOf(worker.mode)).catch(
+      () => null
+    )
     const resolved = new Set(out?.staged?.mentioned ?? [])
     rejectedSkills = (out?.rejected ?? []).map((r) => r.mention)
     missingSkills = mentions.filter((m) => !resolved.has(m) && !rejectedSkills.includes(m))
@@ -886,7 +916,8 @@ export async function updateWorkerForAgent(
 ): Promise<UpdateWorkerAgentResult> {
   await ready
   assertStoreLoaded()
-  if (!workersCache.some((w) => w.id === input.id)) throw new WorkerNotFoundError(input.id)
+  const target = workersCache.find((w) => w.id === input.id)
+  if (!target) throw new WorkerNotFoundError(input.id)
 
   const tickInFlight = liveTicks.has(input.id)
   // T483: `pinnedAt` is the operator's curation and `UpdateWorkerPatch` excludes it by type; strip
@@ -905,7 +936,11 @@ export async function updateWorkerForAgent(
   if (input.set.prompt !== undefined) {
     const mentions = parseSkillMentions(updated.prompt)
     if (mentions.length > 0) {
-      const out = await stageSkillsForTick(updated.folder, mentions, updated.mode).catch(() => null)
+      const out = await stageSkillsForTick(
+        updated.folder,
+        mentions,
+        stageModeOf(updated.mode)
+      ).catch(() => null)
       const resolved = new Set(out?.staged?.mentioned ?? [])
       rejectedSkills = (out?.rejected ?? []).map((r) => r.mention)
       missingSkills = mentions.filter((m) => !resolved.has(m) && !rejectedSkills.includes(m))
@@ -941,7 +976,8 @@ export async function setWorkerPinned(id: string, pinned: boolean): Promise<Work
 export async function deleteWorkerForAgent(id: string): Promise<{ wasRunning: boolean }> {
   await ready
   assertStoreLoaded()
-  if (!workersCache.some((w) => w.id === id)) throw new WorkerNotFoundError(id)
+  const target = workersCache.find((w) => w.id === id)
+  if (!target) throw new WorkerNotFoundError(id)
 
   const live = liveTicks.get(id)
   const wasRunning = live !== undefined
@@ -954,6 +990,292 @@ export async function deleteWorkerForAgent(id: string): Promise<{ wasRunning: bo
   await deleteWorkerRuns(id)
   emitChanged()
   return { wasRunning }
+}
+
+// ---------------------------------------------------------------------------
+// Missions v4 S-38: the steward is gone; what is left is the way out
+// ---------------------------------------------------------------------------
+
+/**
+ * Missions v4 S-27 / S-38: nothing creates, wakes or ticks a steward any more. A Scheduler worker
+ * with `category: 'steward'` can still be in an older install's `schedulers.json`; it is kept in
+ * memory only so boot can name its mission, delete it and remove the hooks it left behind.
+ */
+
+export type WakeOutcome = { woke: true } | { woke: false; reason: string; deferred?: true }
+
+/**
+ * Kept only because `missions/observer.ts` (S-40 deletes that file) still calls it: there is no
+ * steward to wake, so the answer is always "no". Nothing starts a process.
+ */
+export async function wakeStewardForMission(
+  _missionId: string,
+  _reason: WakeReason
+): Promise<WakeOutcome> {
+  return { woke: false, reason: 'stewards are retired' }
+}
+
+/**
+ * Missions v4 S-25: writes the `--mcp-config` of an observe tick (the observer credential for its
+ * folder). Set by the control server when it registers (this module cannot import it: it imports us).
+ */
+let observerConfigWriter: ((scope: Scope) => Promise<string | undefined>) | null = null
+
+/** Wire the observer-credential writer (called once by `mcp/server.ts`). */
+export function setObserverMcpConfigWriter(
+  fn: ((scope: Scope) => Promise<string | undefined>) | null
+): void {
+  observerConfigWriter = fn
+}
+
+/**
+ * The `--mcp-config` a tick presents. An observe worker has the OBSERVER credential for its folder
+ * (the observe allowlist's read verbs, bound to that folder), and when the control server cannot
+ * write one (or is not up yet) it gets NO config, never the main one; an `act` worker keeps the
+ * main config. `undefined` is "no Harnu verbs for this tick".
+ */
+export async function tickMcpConfigFor(worker: Worker): Promise<string | undefined> {
+  if (worker.category === 'steward') return undefined
+  if (worker.mode === 'observe') {
+    // No writer yet (the Scheduler registers before the control server, and a `runOnBoot` worker starts
+    // at once) is the same as no credential: the tick runs WITHOUT Harnu verbs, never on the main config.
+    return observerConfigWriter
+      ? observerConfigWriter({ role: 'observer', folder: worker.folder })
+      : undefined
+  }
+  return mcpConfigPathIfPresent()
+}
+
+/** The MCP config file a steward tick used to write; retiring a steward deletes a leftover one. */
+function legacyStewardConfigPath(workerId: string): string {
+  return join(app.getPath('userData'), 'steward-mcp', `${workerId}.json`)
+}
+
+/** Delete every steward of `missionId` (and its runs, its tick, its leftover MCP config). Returns how many went. */
+export async function retireStewardForMission(missionId: string): Promise<number> {
+  await ready
+  assertStoreLoaded()
+  const doomed = workersCache.filter((w) => w.category === 'steward' && w.missionId === missionId)
+  for (const w of doomed) {
+    const live = liveTicks.get(w.id)
+    if (live) {
+      live.outcome = 'stopped'
+      live.child.kill('SIGTERM')
+    }
+    await fs.unlink(legacyStewardConfigPath(w.id)).catch(() => {})
+    await deleteWorkerRuns(w.id)
+  }
+  if (doomed.length > 0) {
+    workersCache = workersCache.filter((w) => !doomed.includes(w))
+    await persistWorkers()
+    emitChanged()
+  }
+  return doomed.length
+}
+
+/** Every steward an older Harnu left in the store (boot retirement and the hook refcount). */
+export function listStewards(): Array<{ workerId: string; missionId: string; folder: string }> {
+  return workersCache.flatMap((w) =>
+    w.category === 'steward' && w.missionId
+      ? [{ workerId: w.id, missionId: w.missionId, folder: w.folder }]
+      : []
+  )
+}
+
+// ── the hooks a steward left in a folder ─────────────────────────────────────
+
+type HookHandler = Record<string, unknown>
+type SettingsDoc = Record<string, unknown>
+
+/**
+ * `curl -s -X POST --data-binary @- http://127.0.0.1:<port>/steward/<token>/<route>` followed by
+ * anything up to whitespace. Our handlers are recognised by this URL shape, not by a sentinel key
+ * (Claude Code strips unknown keys when it rewrites the file); a user hook that only mentions the
+ * path is not ours.
+ */
+const LEGACY_STEWARD_HOOK =
+  /^curl -s -X POST --data-binary @- http:\/\/127\.0\.0\.1:\d+\/steward\/[^/\s]+\/(brief|precompact|wake)( |$)/
+
+function isObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v)
+}
+
+function isLegacyStewardHook(handler: unknown): boolean {
+  if (!isObject(handler)) return false
+  const h: HookHandler = handler
+  return (
+    h.type === 'command' && typeof h.command === 'string' && LEGACY_STEWARD_HOOK.test(h.command)
+  )
+}
+
+/**
+ * Strip our handlers from one event's entries. An entry that held ours and has nothing else left is
+ * dropped; every other entry — including a user's empty one — is kept as it was.
+ */
+function stripLegacyStewardHooks(entries: unknown[]): { kept: unknown[]; removed: boolean } {
+  let removed = false
+  const kept: unknown[] = []
+  for (const e of entries) {
+    if (!isObject(e) || !Array.isArray(e.hooks)) {
+      kept.push(e)
+      continue
+    }
+    const left = e.hooks.filter((h) => !isLegacyStewardHook(h))
+    if (left.length === e.hooks.length) {
+      kept.push(e)
+      continue
+    }
+    removed = true
+    if (left.length > 0) kept.push({ ...e, hooks: left })
+  }
+  return { kept, removed }
+}
+
+/** `existing` without the steward hooks, and nothing else changed. Returns a new object. */
+export function removeStewardHooks(existing: unknown): SettingsDoc {
+  const base: SettingsDoc = isObject(existing) ? structuredClone(existing) : {}
+  if (!isObject(base.hooks)) return base
+  const hooks: Record<string, unknown> = { ...base.hooks }
+  let touched = false
+  for (const [event, value] of Object.entries(hooks)) {
+    if (!Array.isArray(value)) continue
+    const { kept, removed } = stripLegacyStewardHooks(value)
+    if (!removed) continue
+    touched = true
+    if (kept.length === 0) delete hooks[event]
+    else hooks[event] = kept
+  }
+  if (!touched) return base
+  if (Object.keys(hooks).length === 0) delete base.hooks
+  else base.hooks = hooks
+  return base
+}
+
+export type HooksOutcome = 'removed' | 'unchanged' | 'skipped'
+
+type SettingsRead =
+  { kind: 'missing' } | { kind: 'ok'; value: unknown; mode: number } | { kind: 'unreadable' }
+
+async function readSettingsLocal(file: string): Promise<SettingsRead> {
+  let raw: string
+  try {
+    raw = await fs.readFile(file, 'utf8')
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'ENOENT'
+      ? { kind: 'missing' }
+      : { kind: 'unreadable' }
+  }
+  try {
+    const value: unknown = JSON.parse(raw)
+    if (!isObject(value)) return { kind: 'unreadable' }
+    const mode = (await fs.stat(file).catch(() => null))?.mode ?? 0o644
+    return { kind: 'ok', value, mode: mode & 0o777 }
+  } catch {
+    return { kind: 'unreadable' }
+  }
+}
+
+/** Remove the steward hooks from `folder`'s `.claude/settings.local.json`, and nothing else. */
+async function removeStewardHooksFrom(folder: string): Promise<HooksOutcome> {
+  const file = join(folder, '.claude', 'settings.local.json')
+  const read = await readSettingsLocal(file)
+  if (read.kind === 'unreadable') return 'skipped'
+  if (read.kind === 'missing') return 'unchanged'
+  const next = removeStewardHooks(read.value)
+  if (JSON.stringify(next) === JSON.stringify(read.value)) return 'unchanged'
+  await fs.mkdir(dirname(file), { recursive: true })
+  await atomicWriteFile(file, JSON.stringify(next, null, 2) + '\n', read.mode)
+  return 'removed'
+}
+
+// ── boot retirement (AC-69) ──────────────────────────────────────────────────
+
+export interface RetiredSteward {
+  missionId: string
+  folder: string
+}
+
+/**
+ * Delete every steward's Scheduler worker, then take our hooks out of each owner folder that no
+ * steward needs any more. Never throws; a steward that could not be retired is left for the next boot
+ * and is not in the returned list.
+ */
+async function retireAllStewards(): Promise<RetiredSteward[]> {
+  const found = listStewards()
+  const retired: RetiredSteward[] = []
+  for (const s of found) {
+    try {
+      await retireStewardForMission(s.missionId)
+      retired.push({ missionId: s.missionId, folder: s.folder })
+    } catch (err) {
+      console.warn('[steward] could not retire the steward of', s.missionId, err)
+    }
+  }
+  const remaining = listStewards()
+  for (const folder of new Set(found.map((s) => resolve(s.folder)))) {
+    if (remaining.some((s) => resolve(s.folder) === folder)) continue
+    try {
+      await removeStewardHooksFrom(folder)
+    } catch (err) {
+      console.warn('[steward] could not remove the steward hooks from', folder, err)
+    }
+  }
+  return retired
+}
+
+const NOTICE_RETRY_MS = 2_000
+const NOTICE_MAX_TRIES = 30
+
+export interface RetireNoticeDeps {
+  /** The command bridge's dispatch: `notify.push` posts the Activity notice. */
+  dispatch: (command: string, payload: unknown) => Promise<unknown>
+  wait?: (ms: number) => Promise<void>
+}
+
+/** The one Activity notice: what vanished, and why nothing is lost. */
+function retirementNotice(retired: RetiredSteward[]): {
+  folderPath: string
+  title: string
+  description: string
+  kind: 'info'
+} {
+  const list = retired.map((r) => `${r.missionId} (${basename(r.folder)})`).join(', ')
+  return {
+    folderPath: retired[0].folder,
+    title: 'Mission stewards retired',
+    description:
+      `Missions no longer have a steward. Harnu removed its Scheduler worker and its hooks for ` +
+      `${retired.length === 1 ? '1 mission' : `${retired.length} missions`}: ${list}. ` +
+      `The session that leads each mission carries on; no mission file was changed.`,
+    kind: 'info'
+  }
+}
+
+/**
+ * Boot: once the Scheduler has loaded (it boots on its own clock, so reading its list earlier would
+ * find nothing), retire every steward and raise ONE Activity notice naming the missions affected.
+ * The bridge refuses to dispatch until the renderer has announced itself, so the notice is retried for
+ * a minute before it is dropped. It never reads or writes a mission file: the missions are named from
+ * the workers themselves.
+ */
+export async function retireStewardsOnBoot(
+  deps: RetireNoticeDeps
+): Promise<{ retired: RetiredSteward[] }> {
+  await whenSchedulerLoaded()
+  const retired = await retireAllStewards()
+  if (retired.length === 0) return { retired }
+  const wait = deps.wait ?? ((ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms)))
+  const notice = retirementNotice(retired)
+  for (let attempt = 0; attempt < NOTICE_MAX_TRIES; attempt++) {
+    try {
+      await deps.dispatch('notify.push', notice)
+      return { retired }
+    } catch {
+      await wait(NOTICE_RETRY_MS)
+    }
+  }
+  console.warn('[steward] the retirement notice was not delivered:', notice.description)
+  return { retired }
 }
 
 /**
@@ -989,6 +1311,14 @@ export function registerScheduler(
   ipcMain.handle('scheduler:save', async (_e, draft: Partial<Worker>): Promise<Worker[]> => {
     await ready
     const id = draft.id && draft.id.length > 0 ? draft.id : randomUUID()
+    // The form can never mint a steward (no `steward` mode, category or mission binding in a draft).
+    if (draft.mode === 'steward') draft = { ...draft, mode: 'observe' }
+    if ('category' in draft || 'missionId' in draft) {
+      const { category: _c, missionId: _m, ...plain } = draft
+      void _c
+      void _m
+      draft = plain
+    }
     const existingIdx = workersCache.findIndex((w) => w.id === id)
     const base: Worker = existingIdx >= 0 ? workersCache[existingIdx] : newWorker(id)
     // T483: a draft never moves the pin — `scheduler:setPinned` is the only door. The renderer's

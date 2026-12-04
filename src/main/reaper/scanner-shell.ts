@@ -8,11 +8,12 @@
  * ADR-0001; only the re-exported {@link ghCacheFresh} is unit-tested.
  */
 
-import { execFile, spawn, type ExecFileOptions } from 'node:child_process'
-import { promisify } from 'node:util'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { app } from 'electron'
+import { runGh } from '../gh-runner'
+import { runFile as spawnRun, spawnChild, type RunFileOptions } from '../spawn-runner'
+import { githubReadsPaused } from '../github-budget-tracker'
 import {
   buildRepoItems,
   ghCacheFresh,
@@ -23,6 +24,7 @@ import {
   parseGhPrListResult,
   parseLsRemoteHeads,
   parsePatchIdSet,
+  prLandedInDefault,
   readGhCacheEntry,
   squashBranchArgv,
   squashHistoryArgv,
@@ -71,27 +73,20 @@ import { needsWorkStamp, scanWorkStamp } from '../gc/gc-work-stamp'
 
 export { ghCacheFresh }
 
-const execFileAsync = promisify(execFile)
-
 /**
  * Every subprocess in the scan goes through here so it is spawned with the
  * user's login-shell PATH (BUG-34). A Dock-launched macOS build inherits
  * launchd's minimal PATH — no `/opt/homebrew/bin` — so bare `gh` is ENOENT and
  * the scan reports `ghAvailable: false` on a machine where `gh` is installed
- * and authenticated. `git` and `du` ride the same seam for the same reason.
+ * and authenticated. `git` and `du` ride the same seam for the same reason. (`gh` itself goes
+ * through the shared runner, `gh-runner.ts`, so it is counted against the GitHub budget — T611.)
  */
 async function runFile(
   file: string,
   args: readonly string[],
-  opts: Omit<ExecFileOptions, 'env'>
+  opts: Omit<RunFileOptions, 'env'>
 ): Promise<{ stdout: string }> {
-  // `encoding` is pinned so the promisified overload resolves to the string
-  // form (utf8 is execFile's own default — no behavior change).
-  return execFileAsync(file, [...args], {
-    ...opts,
-    encoding: 'utf8',
-    env: await spawnEnvOnce()
-  })
+  return spawnRun(file, args, { ...opts, env: await spawnEnvOnce() })
 }
 
 /** The dehydrate shell's subprocess seam, bound to the same login-PATH runner (BUG-34). */
@@ -310,8 +305,7 @@ interface PrScanFacts {
 /** One `gh pr list --head <branch>` lookup; returns the raw array, or null when gh failed. */
 async function lookupPrForBranch(repoPath: string, branch: string): Promise<unknown[] | null> {
   try {
-    const { stdout } = await runFile(
-      'gh',
+    const { stdout } = await runGh(
       [
         'pr',
         'list',
@@ -322,9 +316,9 @@ async function lookupPrForBranch(repoPath: string, branch: string): Promise<unkn
         '--limit',
         '10',
         '--json',
-        'headRefName,headRefOid,number,state,mergedAt,reviewDecision,statusCheckRollup'
+        'headRefName,baseRefName,headRefOid,mergeCommit,number,state,mergedAt,reviewDecision,statusCheckRollup'
       ],
-      { ...GH_OPTS, cwd: repoPath }
+      { ...GH_OPTS, cwd: repoPath, consumer: 'cleanup', resource: 'graphql' }
     )
     const parsed: unknown = JSON.parse(stdout)
     return Array.isArray(parsed) ? parsed : null
@@ -362,7 +356,8 @@ async function fetchPrFacts(
   let bulkFetchedAt: number
   let dirty = false
 
-  if (cached && ghCacheFresh(cached.fetchedAt, now)) {
+  // T611: while the GitHub budget is spent the last known list is served however old it is.
+  if (cached && (ghCacheFresh(cached.fetchedAt, now) || githubReadsPaused())) {
     prByBranch = cached.prByBranch
     complete = cached.complete
     probed = cached.probed
@@ -372,8 +367,7 @@ async function fetchPrFacts(
   } else {
     let stdout: string
     try {
-      const res = await runFile(
-        'gh',
+      const res = await runGh(
         [
           'pr',
           'list',
@@ -382,9 +376,9 @@ async function fetchPrFacts(
           '--limit',
           String(PR_LIST_LIMIT),
           '--json',
-          'headRefName,baseRefName,headRefOid,number,state,mergedAt,reviewDecision,statusCheckRollup'
+          'headRefName,baseRefName,headRefOid,mergeCommit,number,state,mergedAt,reviewDecision,statusCheckRollup'
         ],
-        { ...GH_PR_LIST_OPTS, cwd: repoPath }
+        { ...GH_PR_LIST_OPTS, cwd: repoPath, consumer: 'cleanup', resource: 'graphql' }
       )
       stdout = res.stdout
     } catch {
@@ -522,19 +516,19 @@ async function runGitPipe(
       }
       resolve(value)
     }
-    const a = spawn('git', [...head], { env, windowsHide: true })
-    const b = spawn('git', [...tail], { env, windowsHide: true })
+    const a = spawnChild('git', head, { env, windowsHide: true })
+    const b = spawnChild('git', tail, { env, windowsHide: true })
     const timer = setTimeout(() => finish(null), timeoutMs)
     let out = ''
     // An early `patch-id` exit closes its stdin, so the producer's writes EPIPE.
     // That is an ordinary end of the pipeline, not a failure to report.
     a.on('error', () => finish(null))
     b.on('error', () => finish(null))
-    a.stdout.on('error', () => undefined)
-    b.stdin.on('error', () => undefined)
-    a.stdout.pipe(b.stdin)
-    b.stdout.setEncoding('utf8')
-    b.stdout.on('data', (chunk: string) => {
+    a.stdout!.on('error', () => undefined)
+    b.stdin!.on('error', () => undefined)
+    a.stdout!.pipe(b.stdin!)
+    b.stdout!.setEncoding('utf8')
+    b.stdout!.on('data', (chunk: string) => {
       out += chunk
     })
     b.on('close', (code) => finish(code === 0 ? out : null))
@@ -622,6 +616,104 @@ async function probeSquashEquivalence(
     squashProbeCache.set(squashCacheKey(repoPath, ref.sha, defaultSha), contained)
   }
   return out
+}
+
+/** A full object id as gh reports it. Anything else never reaches a git argv. */
+const OID_RE = /^[0-9a-f]{40,64}$/
+
+/** Remembered `(repo, ancestor, descendant)` answers — definite booleans only, never a null. */
+const containmentCache = new Map<string, boolean>()
+const CONTAINMENT_CACHE_MAX = 4000
+
+/** Whether the object store already holds this commit. Never fetches. */
+async function commitIsLocal(repoPath: string, oid: string): Promise<boolean> {
+  try {
+    await runFile('git', ['-C', repoPath, 'cat-file', '-e', `${oid}^{commit}`], GIT_OPTS)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * `git merge-base --is-ancestor <ancestor> <descendant>`: exit 0 → true, exit 1 → false, a
+ * commit this clone does not hold (or any other failure) → null. A missing commit must read
+ * `null`: git would also fail with exit 128 there, and "absent" is not "not contained".
+ * Memoized per `(repo, ancestor, descendant)` — the two ids fully determine the answer.
+ */
+async function ancestorOf(
+  repoPath: string,
+  ancestor: string,
+  descendant: string
+): Promise<boolean | null> {
+  if (!OID_RE.test(ancestor) || !OID_RE.test(descendant)) return null
+  const key = `${repoPath}\u0000${ancestor}\u0000${descendant}`
+  const cached = containmentCache.get(key)
+  if (cached !== undefined) return cached
+  if (!(await commitIsLocal(repoPath, ancestor)) || !(await commitIsLocal(repoPath, descendant)))
+    return null
+  let answer: boolean | null
+  try {
+    await runFile(
+      'git',
+      ['-C', repoPath, 'merge-base', '--is-ancestor', ancestor, descendant],
+      GIT_OPTS
+    )
+    answer = true
+  } catch (err) {
+    answer = (err as { code?: unknown }).code === 1 ? false : null
+  }
+  if (answer !== null) {
+    if (containmentCache.size >= CONTAINMENT_CACHE_MAX) containmentCache.clear()
+    containmentCache.set(key, answer)
+  }
+  return answer
+}
+
+/**
+ * U1 — the two facts that let a MERGED PR be strong proof when its head is not exactly the
+ * local tip: is the tip contained in the PR head, and did the PR's content reach the default
+ * branch (directly, or through a merged stacked base — see `prLandedInDefault`).
+ *
+ * Candidates only: a branch whose PR is MERGED with a known head that differs from the tip
+ * (the equal case is already strong; open, closed and PR-less branches are not this proof's
+ * business). Read-only by construction: `cat-file`/`merge-base` over the local object store,
+ * no `fetch`, no ref created. A PR head or merge commit this clone never fetched yields
+ * `null`, never `false`, so the branch simply stays in "Needs review". The landing fact is
+ * only worth a git call once containment is `true`; otherwise it is `null`.
+ */
+export async function probeMergedPrContainment(
+  repoPath: string,
+  defaultBranch: string,
+  refs: LocalBranchRef[],
+  prByBranch: Map<string, PrFacts>
+): Promise<{ tipInPrHead: Map<string, boolean | null>; landed: Map<string, boolean | null> }> {
+  const tipInPrHead = new Map<string, boolean | null>()
+  const landed = new Map<string, boolean | null>()
+  for (const ref of refs) {
+    const pr = prByBranch.get(ref.branch)
+    if (!pr || pr.state !== 'MERGED' || pr.headRefOid === null || pr.headRefOid === ref.sha)
+      continue
+    const contained = await ancestorOf(repoPath, ref.sha, pr.headRefOid)
+    tipInPrHead.set(ref.branch, contained)
+    if (contained !== true) {
+      landed.set(ref.branch, null)
+      continue
+    }
+    const basePr = pr.baseRefName !== null ? (prByBranch.get(pr.baseRefName) ?? null) : null
+    let mergeCommitInBaseHead: boolean | null = null
+    if (
+      pr.baseRefName !== null &&
+      pr.baseRefName !== defaultBranch &&
+      basePr?.state === 'MERGED' &&
+      basePr.baseRefName === defaultBranch &&
+      pr.mergeCommitOid !== null &&
+      basePr.headRefOid !== null
+    )
+      mergeCommitInBaseHead = await ancestorOf(repoPath, pr.mergeCommitOid, basePr.headRefOid)
+    landed.set(ref.branch, prLandedInDefault(pr, basePr, defaultBranch, mergeCommitInBaseHead))
+  }
+  return { tipInPrHead, landed }
 }
 
 /**
@@ -770,6 +862,18 @@ async function scanOneRepo(
     squashCandidates
   )
 
+  // U1: a MERGED PR whose head merely CONTAINS the local tip. An ancestor is already
+  // strong, so only the other branches are probed; protected branches never produce an item.
+  const { tipInPrHead: tipInPrHeadByBranch, landed: prLandedByBranch } =
+    await probeMergedPrContainment(
+      repoPath,
+      defaultBranch,
+      localBranches.filter(
+        (ref) => !protectedSet.has(ref.branch) && ancestorByBranch.get(ref.branch) !== true
+      ),
+      prByBranch ?? new Map()
+    )
+
   const commitDateBySha = await probeCommitDates(
     repoPath,
     worktrees.filter((w) => !w.bare && (w.detached || !w.branch)).map((w) => w.head)
@@ -793,6 +897,8 @@ async function scanOneRepo(
     unpushedByPath,
     ancestorByBranch,
     patchIdContainedByBranch,
+    tipInPrHeadByBranch,
+    prLandedByBranch,
     commitDateBySha,
     collectFateInput: (id, input) => opts.fateSink.set(id, input),
     now

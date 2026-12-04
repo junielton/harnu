@@ -1,5 +1,5 @@
 /**
- * Topbar "Pull requests on GitHub" — turns a folder's `origin` remote URL into
+ * The folder menu's "Pull requests on GitHub" — turns a folder's `origin` remote URL into
  * the repo's `https://github.com/<owner>/<repo>/pulls` page, or `null` when the
  * remote isn't on github.com. Pure (no Electron, no git) so it is unit-testable;
  * the IPC that reads the remote lives in `external.ts`.

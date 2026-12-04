@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { useMissionsStore } from './missions'
 import { useNotificationsStore } from './notifications'
 
@@ -20,13 +20,17 @@ export type DialogId =
   | 'newFolder'
   | 'openSubfolder'
   | 'renameFolder'
+  | 'notesPicker'
+  | 'trustedHosts'
   | 'renameRepo'
   | 'memoryLocation'
   | null
 
 /**
- * Identifier of a main-pane "takeover" view — the eight mutually-exclusive views
- * that cover the transcript, born from `VIEW_REGISTRY` below (T297/T299).
+ * Identifier of a main-pane "takeover" view — the full-area views that cover the
+ * tab groups, born from `VIEW_REGISTRY` below (T297/T299). Tabs shell S-8: the
+ * Roadmap board, the PR stack and Review left this list; they are tabs of their
+ * folder now (`ViewTabKind`, `lib/view-tab-layout.ts`).
  * Adding a view is one entry in that registry plus `TakeoverHost.vue`'s
  * `VIEW_COMPONENTS`; there is no separate `ref`, `closeAllTakeovers()` line,
  * or `anyTakeoverOpen` clause left to remember.
@@ -37,15 +41,20 @@ export type DialogId =
  * there too until the per-view onboarding gates it also carries
  * (`showRoadmap`/`showPrStack`/`showReview`) move into this registry.
  */
-export type ViewId =
-  | 'roadmap'
-  | 'prStack'
-  | 'cleanup'
-  | 'usageDashboard'
-  | 'systemMonitor'
-  | 'review'
-  | 'scheduler'
-  | 'containers'
+export type ViewId = 'cleanup' | 'usageDashboard' | 'systemMonitor' | 'scheduler' | 'containers'
+
+/** The folder views that open as tabs (tabs shell S-8): the board, the PR stack and Review. */
+export type FolderViewTabKind = 'roadmap' | 'pr-stack' | 'review'
+
+/**
+ * Where a folder view tab is opened and closed (tabs shell S-8). Registered by `lib/view-tabs.ts` through
+ * `registerViewTabs`, as the Review-closed handlers are, so this store never imports the tab sync. `hostFolder` is
+ * the folder whose layout gets the tab; `params` is what the view shows.
+ */
+export interface ViewTabsDriver {
+  open(kind: FolderViewTabKind, hostFolder: string, params: Record<string, unknown>): void
+  close(kind: FolderViewTabKind, hostFolder: string): void
+}
 
 /**
  * The params each `ViewId` needs to render, keyed so that opening a view with
@@ -56,9 +65,6 @@ export type ViewId =
  * not a prop.
  */
 export interface ViewParams {
-  roadmap: { folderPath: string; repoLabel: string }
-  prStack: { folderPath: string; repoLabel: string }
-  review: { folderPath: string; cardSlug: string | null; prNumber: number | null }
   cleanup: Record<string, never>
   usageDashboard: Record<string, never>
   systemMonitor: Record<string, never>
@@ -85,7 +91,7 @@ export type ActiveView = { [K in ViewId]: { id: K; params: ViewParams[K] } }[Vie
  * Every main-pane view (`ViewId`) qualifies, plus `'settings'` — a dialog, not
  * a takeover, but the same deep-linkable shape.
  */
-export type NavigableViewId = ViewId | 'settings' | 'mission'
+export type NavigableViewId = ViewId | 'roadmap' | 'prStack' | 'review' | 'settings' | 'mission'
 
 /**
  * Params a `NavigableViewId` opener may need beyond the bare id, mirroring what
@@ -99,7 +105,7 @@ export interface NavTargetParams {
   repoLabel?: string
   /** T164: the card whose intent the review pane renders, when one is bound. */
   cardSlug?: string
-  /** BUG-173: the mission whose popover `'mission'` asks the pill to open. */
+  /** BUG-173: the mission an Activity row names; `'mission'` opens the Mission dropdown for it. */
   missionId?: string
 }
 
@@ -119,12 +125,46 @@ export type SettingsTabId =
   | 'mods'
   | 'memory'
   | 'hibernationPolicy'
+  | 'yourMove'
   | 'usageHistory'
   | 'changelog'
   | 'claudeCode'
   | 'cleanup'
   | 'containers'
   | 'prStack'
+  | 'githubApi'
+
+/**
+ * Every `SettingsTabId`, in tab order (T486 §3.5). `App.vue` generates one
+ * `view.settings.<tab>` keybinding per entry, so a new tab cannot ship without
+ * an id. Built from a `Record` over the union: the compiler refuses a missing
+ * tab and a stray one.
+ */
+const SETTINGS_TABS: Record<SettingsTabId, true> = {
+  general: true,
+  keybindings: true,
+  interceptor: true,
+  appearance: true,
+  startup: true,
+  claudeConfig: true,
+  endpoints: true,
+  push: true,
+  voice: true,
+  mcp: true,
+  skills: true,
+  mods: true,
+  memory: true,
+  hibernationPolicy: true,
+  yourMove: true,
+  usageHistory: true,
+  changelog: true,
+  claudeCode: true,
+  cleanup: true,
+  containers: true,
+  prStack: true,
+  githubApi: true
+}
+export const SETTINGS_TAB_IDS = Object.keys(SETTINGS_TABS) as readonly SettingsTabId[]
 
 /**
  * Right-click context menu state. The menu is anchored at viewport coordinates
@@ -137,6 +177,11 @@ export interface MenuState {
   /** Anchor coordinates (viewport). */
   x: number
   y: number
+  /**
+   * Opened on a tab (tabs shell S-11): the menu leads with that tab's entries, then the session's when the tab shows
+   * one (`sessionId`).
+   */
+  tab?: { folder: string; groupId: string; tabId: string }
 }
 
 /**
@@ -144,12 +189,14 @@ export interface MenuState {
  * targets a project by its absolute path (which is what
  * `userProjectsHide` / `userProjectsUnhide` IPC use for identification).
  * Only one folder menu open at a time; mutually exclusive with the
- * session menu via `closeAll`.
+ * session menu (`openFolderMenu` / `openMenu` close each other).
  */
 export interface FolderMenuState {
   open: boolean
   /** Absolute path of the project this menu targets. */
   projectPath: string | null
+  /** Repo header that opened this menu, when applicable. */
+  groupKey?: string
   /** Anchor coordinates (viewport). */
   x: number
   y: number
@@ -175,6 +222,44 @@ export interface SidebarHiddenPopoverState {
  */
 export interface SidebarJumpPaletteState {
   open: boolean
+}
+
+/**
+ * The anchored popovers whose open flag lives here (T486 U4a, spec §3.5 / §6.1):
+ * the Mission dropdown, the footer's Activity bell, pasted images, links shelf,
+ * Claude service status and plan usage. Each
+ * component keeps its own Esc and click-outside handlers; the flag moved here so
+ * a keybinding can open the popover and so `anyPopoverOpen` can tell the App's
+ * Esc binding (U4b `view.closeTakeover`) that a popover owns this Esc.
+ *
+ * They sit OUTSIDE the floating-surface mutex below, as they did when the flags
+ * were component-local: opening one never closes the palette or a dialog, and
+ * only the footer pair (pasted images ↔ plan usage) close each other.
+ */
+export const POPOVER_IDS = [
+  'activity',
+  'missionProgress',
+  'pastedImages',
+  'links',
+  'claudeStatus',
+  'usagePanel',
+  'githubBudget'
+] as const
+export type PopoverId = (typeof POPOVER_IDS)[number]
+
+function popoverFlags(): Record<PopoverId, boolean> {
+  return Object.fromEntries(POPOVER_IDS.map((id) => [id, false])) as Record<PopoverId, boolean>
+}
+
+/**
+ * The footer popovers that close each other when one opens (T611: the GitHub budget joins them;
+ * T617: so does the Links shelf).
+ */
+const POPOVER_MUTEX: Partial<Record<PopoverId, PopoverId[]>> = {
+  pastedImages: ['usagePanel', 'githubBudget', 'links'],
+  usagePanel: ['pastedImages', 'githubBudget', 'links'],
+  githubBudget: ['pastedImages', 'usagePanel', 'links'],
+  links: ['pastedImages', 'usagePanel', 'githubBudget']
 }
 
 /**
@@ -255,6 +340,12 @@ export interface Toast {
    */
   sessionId?: string
   /**
+   * Unit of work + notice kind (T599) — threaded to the persisted record so the
+   * Activity history folds repeats of the same notice for one unit into one row.
+   */
+  unit?: string
+  notificationType?: string
+  /**
    * The view this toast should open on click, if any (T163) — the
    * view-targeted twin of `sessionId` above. Threaded through to the
    * persisted `NotificationRecord` the same way, so a notification with no
@@ -279,7 +370,8 @@ export interface Toast {
  * - Opening the preview is silently no-op when a palette, dialog, or menu is
  *   already open — previews are decorative and must never overlay an
  *   interactive surface.
- * - `closeAll()` closes all four. Wired to the App-level Esc handler.
+ * - Esc closes each surface on its own listener; an open main-pane takeover
+ *   closes through the `view.closeTakeover` keybinding (`lib/takeover-esc.ts`).
  *
  * The store is intentionally leaf-level: no IPC. The one exception is
  * `notifications.ts` (T83 S1) — `pushToast` funnels every persisted toast through
@@ -326,12 +418,45 @@ export const useUiStore = defineStore('ui', () => {
   const sidebarHiddenPopover = ref<SidebarHiddenPopoverState>({ open: false, anchorRect: null })
   const sidebarJumpPalette = ref<SidebarJumpPaletteState>({ open: false })
 
-  // NOTE (T83 S0): the Approval Inbox used to be a first-level floating surface
-  // here (`inbox: { open }`). It is now the Inbox rail — a persistent fourth
-  // COLUMN, so its state is layout, not mutex (`stores/layout.ts`
-  // `inboxRailState`). Nothing in this store may close, suppress, or otherwise
-  // "own" it: it is always on screen, so putting it back in the mutex would mean
-  // every dialog/palette/menu open silently hides the approval queue.
+  // T486 U4a — the anchored popovers (see `POPOVER_IDS`). `popoverAnchors[id]`
+  // is whether the button the popover hangs off is rendered right now; its
+  // component reports it. A popover cannot open without its anchor, and losing
+  // the anchor closes it, so `anyPopoverOpen` never stays true with nothing on
+  // screen (it would swallow every later Esc).
+  const popovers = ref<Record<PopoverId, boolean>>(popoverFlags())
+  const popoverAnchors = ref<Record<PopoverId, boolean>>(popoverFlags())
+  // The pasted-images lightbox (a tile in that popover opens it). `null` = closed.
+  const imageLightboxIndex = ref<number | null>(null)
+  const anyPopoverOpen = computed<boolean>(
+    () => POPOVER_IDS.some((id) => popovers.value[id]) || imageLightboxIndex.value !== null
+  )
+
+  // The Fleet panel (design.md §6 "Fleet icon and panel"). Outside both mutexes on purpose: no
+  // dialog, palette, menu or footer popover closes it, and a click elsewhere does not either. Only its
+  // own close, its footer icon, Esc inside it and a click on a session close it.
+  const fleetPanelOpen = ref(false)
+  /**
+   * Tabs shell S-4: the panel is open because a session the operator could not see stopped
+   * (`lib/fleet-arrival.ts`). Such a panel also closes when nothing urgent is left.
+   */
+  const fleetPanelOpenedByArrival = ref(false)
+  function openFleetPanel(by: 'operator' | 'arrival' = 'operator'): void {
+    if (fleetPanelOpen.value && by === 'arrival') return
+    fleetPanelOpen.value = true
+    fleetPanelOpenedByArrival.value = by === 'arrival'
+  }
+  function closeFleetPanel(): void {
+    fleetPanelOpen.value = false
+    fleetPanelOpenedByArrival.value = false
+  }
+  function toggleFleetPanel(): void {
+    if (fleetPanelOpen.value) closeFleetPanel()
+    else openFleetPanel('operator')
+  }
+
+  // NOTE: pending approvals are NOT a floating surface. They sit in the sidebar's bottom dock
+  // (design.md §6 "Bottom dock"), whose open state is layout (`stores/layout.ts`), so no
+  // dialog, palette or menu open ever hides or closes the queue.
 
   // Main-pane "takeover" views (T80 S1 §4, T47 P6 S2, T127 S2, Reaper PR3, T198,
   // T164, T295) — seven views that replace the transcript area, mutually exclusive with
@@ -374,16 +499,11 @@ export const useUiStore = defineStore('ui', () => {
   }
 
   const VIEW_REGISTRY: Record<ViewId, ViewRegistryEntry> = {
-    roadmap: { scope: 'repo', titleKey: 'roadmap.title' },
-    prStack: { scope: 'repo', titleKey: 'prStack.title' },
     cleanup: { scope: 'global', titleKey: 'cleanup.title' },
     usageDashboard: { scope: 'global', titleKey: 'usageDashboard.title' },
     systemMonitor: { scope: 'global', titleKey: 'systemMonitor.title' },
     scheduler: { scope: 'global', titleKey: 'scheduler.title' },
-    containers: { scope: 'global', titleKey: 'containers.title' },
-    // T245 AC-6: the review companion is scoped to the review, so the review
-    // ending is what disposes it — see `fireReviewClosed` below.
-    review: { scope: 'folder', titleKey: 'review.title', onClose: () => fireReviewClosed() }
+    containers: { scope: 'global', titleKey: 'containers.title' }
   }
 
   /**
@@ -397,27 +517,57 @@ export const useUiStore = defineStore('ui', () => {
   }
 
   /**
-   * Subscribers notified when the Review takeover closes (T245 AC-6).
+   * Subscribers notified when a folder's Review tab closes (T245 AC-6, tabs shell S-8): the companion of THAT
+   * folder ends with it.
    *
    * A registration seam rather than a direct `useHelpersStore()` call: the
    * helpers store already imports THIS one, so reaching back the other way at
    * module scope would close an import cycle. Same shape as
    * `helpers.registerRemoveHandler` / `sessions.registerMigrateHandler`.
    *
-   * Deliberately fired on the CLOSE edge only, via `VIEW_REGISTRY.review.onClose`
-   * inside `closeAllTakeovers()` — so opening the review, which routes through
-   * `closeAllTakeovers` like every other opener, does not immediately dispose
-   * the pane it is about to host.
+   * Fired on the close edge only (`reviewClosed`, called by the tab sync when a Review tab closes), so opening or
+   * re-focusing the Review never disposes the companion it is about to host.
    */
-  const reviewClosedHandlers = new Set<() => void>()
+  const reviewClosedHandlers = new Set<(folder: string) => void>()
 
-  function registerReviewClosedHandler(fn: () => void): () => void {
+  function registerReviewClosedHandler(fn: (folder: string) => void): () => void {
     reviewClosedHandlers.add(fn)
     return () => reviewClosedHandlers.delete(fn)
   }
 
-  function fireReviewClosed(): void {
-    for (const fn of reviewClosedHandlers) fn()
+  /** The Review tab of `folder`'s layout closed: its companion ends. */
+  function reviewClosed(folder: string): void {
+    for (const fn of reviewClosedHandlers) fn(folder)
+  }
+
+  /** Where the folder views open as tabs (tabs shell S-8); unset, opening one does nothing. */
+  let viewTabs: ViewTabsDriver | null = null
+
+  function registerViewTabs(driver: ViewTabsDriver): () => void {
+    viewTabs = driver
+    return () => {
+      if (viewTabs === driver) viewTabs = null
+    }
+  }
+
+  /**
+   * Open (or focus) a folder view's tab in the layout of `hostFolder`. Like a takeover opener, it closes every
+   * floating surface and any full-area view first, so the tab it shows is on screen.
+   */
+  function openViewTab(
+    kind: FolderViewTabKind,
+    hostFolder: string,
+    params: Record<string, unknown>
+  ): void {
+    closeDialog()
+    closeMenu()
+    closeFolderMenu()
+    closePreview()
+    closeSidebarHiddenPopover()
+    closeSidebarJumpPalette()
+    closePalette()
+    closeAllTakeovers()
+    viewTabs?.open(kind, hostFolder, params)
   }
 
   /**
@@ -480,51 +630,7 @@ export const useUiStore = defineStore('ui', () => {
     activeView.value ? VIEW_REGISTRY[activeView.value.id].titleKey : null
   )
 
-  /**
-   * Backward-compatible view onto `activeView` for the Roadmap board's own
-   * reads (`ui.roadmap.folderPath`) and the pre-T299 test suite. Computed, not
-   * a ref: `activeView` is the only writable takeover state now (AC-1) — this
-   * is a read-only projection of it, not a second source of truth.
-   */
-  const roadmap = computed<{ open: boolean; folderPath: string | null; repoLabel: string | null }>(
-    () => {
-      const v = activeView.value
-      if (v?.id === 'roadmap')
-        return { open: true, folderPath: v.params.folderPath, repoLabel: v.params.repoLabel }
-      return { open: false, folderPath: null, repoLabel: null }
-    }
-  )
-
-  /** Same projection as `roadmap` above, for the PR Stack Canvas. */
-  const prStack = computed<{ open: boolean; folderPath: string | null; repoLabel: string | null }>(
-    () => {
-      const v = activeView.value
-      if (v?.id === 'prStack')
-        return { open: true, folderPath: v.params.folderPath, repoLabel: v.params.repoLabel }
-      return { open: false, folderPath: null, repoLabel: null }
-    }
-  )
-
-  /** Same projection as `roadmap` above, for the Review pane. */
-  const review = computed<{
-    open: boolean
-    folderPath: string | null
-    cardSlug: string | null
-    prNumber: number | null
-  }>(() => {
-    const v = activeView.value
-    if (v?.id === 'review') {
-      return {
-        open: true,
-        folderPath: v.params.folderPath,
-        cardSlug: v.params.cardSlug,
-        prNumber: v.params.prNumber
-      }
-    }
-    return { open: false, folderPath: null, cardSlug: null, prNumber: null }
-  })
-
-  /** Same projection as `roadmap` above, for the three params-less global views. */
+  /** Read-only projections of `activeView` for the params-less full-area views. */
   const usageDashboardOpen = computed(() => activeView.value?.id === 'usageDashboard')
   const systemMonitorOpen = computed(() => activeView.value?.id === 'systemMonitor')
   const cleanupOpen = computed(() => activeView.value?.id === 'cleanup')
@@ -544,18 +650,17 @@ export const useUiStore = defineStore('ui', () => {
    * column-reverse` so the newest entry visually piles at the top of the
    * stack while accessibility order (DOM order) stays oldest→newest.
    *
-   * Toasts are NOT modal — `closeAll()` (the App-level Esc handler) leaves
-   * them alone on purpose. They're cleared individually via `dismissToast`
+   * Toasts are NOT modal — Esc leaves them alone on purpose. They're cleared individually via `dismissToast`
    * (X button, action click, or auto-timeout).
    */
   const toasts = ref<Toast[]>([])
 
   /**
-   * Cross-component signal asking the Topbar to focus its inline-rename
-   * contenteditable. Flipped to `true` by `triggerRenameFocus()` (which the
-   * `session.rename` shortcut calls in `App.vue`), the Topbar watches it,
-   * focuses its title element, and resets the flag back to `false` to keep
-   * the signal one-shot.
+   * Cross-component signal asking the tab strip that holds the focused
+   * session's tab to make its title editable (tabs shell S-10). Flipped to
+   * `true` by `triggerRenameFocus()` (which the `session.rename` shortcut in
+   * `App.vue` and the sidebar row's Rename call), the strip watches it, edits
+   * the title, and resets the flag back to `false` to keep the signal one-shot.
    *
    * This is the lightest possible "request" channel between two components
    * that have no parent/child relationship — a Pinia ref + watcher beats
@@ -565,6 +670,11 @@ export const useUiStore = defineStore('ui', () => {
 
   function triggerRenameFocus(): void {
     requestRenameFocus.value = true
+    // One-shot: the strips' watchers run before this callback; when none took the ask (a terminal tab, no strip on
+    // screen) it is dropped, so a strip mounted later never starts a rename by itself.
+    void nextTick(() => {
+      requestRenameFocus.value = false
+    })
   }
 
   function openDialog(id: DialogId): void {
@@ -628,6 +738,18 @@ export const useUiStore = defineStore('ui', () => {
     openDialog('renameFolder')
   }
 
+  /** Open the Quick notes picker for the repo folder `path` (lists its daily notes). */
+  function openNotesPicker(path: string): void {
+    folderActionPath.value = path
+    openDialog('notesPicker')
+  }
+
+  /** Open the "Trusted dev hosts" dialog for `path` (T571, spec §7.2). */
+  function openTrustedHosts(path: string): void {
+    folderActionPath.value = path
+    openDialog('trustedHosts')
+  }
+
   /** Open the "Rename group" dialog for a sidebar group, by namespaced key (T88). */
   function openRenameRepo(groupKey: string, derivedLabel: string): void {
     renameRepoTarget.value = { groupKey, derivedLabel }
@@ -652,6 +774,25 @@ export const useUiStore = defineStore('ui', () => {
     menu.value = { open: true, sessionId: opts.sessionId, x: opts.x, y: opts.y }
   }
 
+  /** The menu of a tab (a right click on it, tabs shell S-11); `sessionId` when the tab shows a session. */
+  function openTabMenu(opts: {
+    folder: string
+    groupId: string
+    tabId: string
+    sessionId: string | null
+    x: number
+    y: number
+  }): void {
+    openMenu({ sessionId: opts.sessionId ?? '', x: opts.x, y: opts.y })
+    menu.value = {
+      open: true,
+      sessionId: opts.sessionId,
+      x: opts.x,
+      y: opts.y,
+      tab: { folder: opts.folder, groupId: opts.groupId, tabId: opts.tabId }
+    }
+  }
+
   function closeMenu(): void {
     menu.value = { open: false, sessionId: null, x: 0, y: 0 }
   }
@@ -663,14 +804,19 @@ export const useUiStore = defineStore('ui', () => {
    * and folder menu are all mutually exclusive — only one can be visible
    * at a time.
    */
-  function openFolderMenu(opts: { projectPath: string; x: number; y: number }): void {
+  function openFolderMenu(opts: {
+    projectPath: string
+    x: number
+    y: number
+    groupKey?: string
+  }): void {
     preview.value = { open: false, sessionId: null, folderPath: null, rect: null }
     dialog.value = null
     palette.value = { open: false }
     sidebarHiddenPopover.value = { open: false, anchorRect: null }
     sidebarJumpPalette.value = { open: false }
     menu.value = { open: false, sessionId: null, x: 0, y: 0 }
-    folderMenu.value = { open: true, projectPath: opts.projectPath, x: opts.x, y: opts.y }
+    folderMenu.value = { open: true, ...opts }
   }
 
   function closeFolderMenu(): void {
@@ -759,17 +905,54 @@ export const useUiStore = defineStore('ui', () => {
   }
 
   /**
-   * Open the Roadmap Kanban board for a folder (T80 §4). Not part of the floating
-   * mutex — it is a main-pane view. Thin wrapper over `openView` (T297/T299):
-   * kept as its own named export so the ~47 call sites outside this store never
-   * change, and so the per-view JSDoc a caller hovers stays where it always was.
+   * Open popover `id` — what its button and its keybinding both run (through
+   * {@link togglePopover}). Refused (returns false) while its anchor is not
+   * rendered. Opening a footer popover closes its mutex peer.
    */
-  function openRoadmap(folderPath: string, repoLabel: string): void {
-    openView('roadmap', { folderPath, repoLabel })
+  function openPopover(id: PopoverId): boolean {
+    if (!popoverAnchors.value[id]) return false
+    for (const peer of POPOVER_MUTEX[id] ?? []) closePopover(peer)
+    popovers.value[id] = true
+    return true
   }
 
-  function closeRoadmap(): void {
-    closeView('roadmap')
+  /** Close popover `id`. Closing pasted images ends its lightbox too. */
+  function closePopover(id: PopoverId): void {
+    popovers.value[id] = false
+    if (id === 'pastedImages') imageLightboxIndex.value = null
+  }
+
+  function togglePopover(id: PopoverId): void {
+    if (popovers.value[id]) closePopover(id)
+    else openPopover(id)
+  }
+
+  /** A popover's component reports whether its anchor button is rendered. */
+  function setPopoverAnchor(id: PopoverId, present: boolean): void {
+    popoverAnchors.value[id] = present
+    if (!present && popovers.value[id]) closePopover(id)
+  }
+
+  function openImageLightbox(index: number): void {
+    imageLightboxIndex.value = index
+  }
+
+  function closeImageLightbox(): void {
+    imageLightboxIndex.value = null
+  }
+
+  /**
+   * Open the Roadmap Kanban board for a folder (T80 §4). Tabs shell S-8: a tab of that folder, opened focused in its
+   * active group, or focused when the folder already has one (one per folder). Kept as its own named export so the
+   * call sites outside this store never change.
+   */
+  function openRoadmap(folderPath: string, repoLabel: string): void {
+    openViewTab('roadmap', folderPath, { folderPath, repoLabel })
+  }
+
+  /** Close the board tab of `folderPath`'s layout. */
+  function closeRoadmap(folderPath: string): void {
+    viewTabs?.close('roadmap', folderPath)
   }
 
   function openUsageDashboard(): void {
@@ -830,11 +1013,12 @@ export const useUiStore = defineStore('ui', () => {
    * is the header title. Any worktree of the repo opens the same canvas.
    */
   function openPrStack(folderPath: string, repoLabel: string): void {
-    openView('prStack', { folderPath, repoLabel })
+    openViewTab('pr-stack', folderPath, { folderPath, repoLabel })
   }
 
-  function closePrStack(): void {
-    closeView('prStack')
+  /** Close the PR stack tab of `folderPath`'s layout. */
+  function closePrStack(folderPath: string): void {
+    viewTabs?.close('pr-stack', folderPath)
   }
 
   /**
@@ -842,44 +1026,50 @@ export const useUiStore = defineStore('ui', () => {
    * one the intent rail renders that card's body and the header offers Close /
    * Bounce back; without one the pane still shows the full branch-vs-base diff
    * and its evidence, which is the point of anchoring on the branch (PRD D2).
+   *
+   * Tabs shell S-8: a tab of `opts.from` (default `folderPath`): a PR stack card asks for the Review of another
+   * worktree from its own folder, so the tab opens beside the PR stack and shows that worktree.
    */
   function openReview(
     folderPath: string,
     cardSlug?: string | null,
-    prNumber?: number | null
+    prNumber?: number | null,
+    opts: { from?: string } = {}
   ): void {
-    openView('review', { folderPath, cardSlug: cardSlug ?? null, prNumber: prNumber ?? null })
+    openViewTab('review', opts.from ?? folderPath, {
+      folderPath,
+      cardSlug: cardSlug ?? null,
+      prNumber: prNumber ?? null
+    })
   }
 
-  function closeReview(): void {
-    closeView('review')
+  /** Close the Review tab of `hostFolder`'s layout; its companion ends with it. */
+  function closeReview(hostFolder: string): void {
+    viewTabs?.close('review', hostFolder)
   }
 
   /**
-   * Toolbar/footer twins of the `open*` takeover functions: the button that
-   * opened a view also closes it, so a persistent affordance behaves like the
-   * toggle it visually is (the Topbar's own sidebar/helper buttons already do).
-   *
-   * Deliberately NOT used by the menu entries (`FolderMenu`, `SessionMenu`,
-   * `RepoGroupHeader`) or by `openNavigableView` — a menu item labelled
-   * "Roadmap board" and a notification that navigates to a view must OPEN it,
-   * never close whatever happens to be on screen.
-   *
-   * Each is a thin wrapper over `toggleView` (T297/T299), which owns the
-   * shared per-repo/per-folder switch-vs-close rule via the registry's
-   * `scope` — see `toggleView`'s own doc comment.
+   * The `view.roadmap` / `view.prStack` / `view.review` keys. Tabs shell S-8 (AC-31): the
+   * folder views are tabs, so these open or focus the tab and never close it (a tab closes from its
+   * strip). The names stay so the call sites never change.
    */
   function toggleRoadmap(folderPath: string, repoLabel: string): void {
-    toggleView('roadmap', { folderPath, repoLabel })
+    openRoadmap(folderPath, repoLabel)
   }
 
   function togglePrStack(folderPath: string, repoLabel: string): void {
-    toggleView('prStack', { folderPath, repoLabel })
+    openPrStack(folderPath, repoLabel)
   }
 
   function toggleReview(folderPath: string, cardSlug?: string | null): void {
-    toggleView('review', { folderPath, cardSlug: cardSlug ?? null, prNumber: null })
+    openReview(folderPath, cardSlug ?? null)
   }
+
+  /**
+   * Toolbar/footer twins of the full-area `open*` functions: the button that
+   * opened a view also closes it, so a persistent affordance behaves like the
+   * toggle it visually is. Each is a thin wrapper over `toggleView` (T297/T299).
+   */
 
   function toggleUsageDashboard(): void {
     toggleView('usageDashboard', {})
@@ -963,40 +1153,13 @@ export const useUiStore = defineStore('ui', () => {
         return
       }
       case 'mission': {
-        // Not a takeover: select the owner first (the caller's job), then ask
-        // the missions store to have the pill open this mission's popover.
+        // Not a takeover: select the owner first (the caller's job), then open the Mission dropdown under the
+        // owner's session tab, which follows the selected session (Mission dropdown S-7, tabs shell S-10).
         if (!params?.missionId) return
-        useMissionsStore().requestPopover(params.missionId)
+        useMissionsStore().openMissionDropdown(params.missionId)
         return
       }
     }
-  }
-
-  /**
-   * Close every floating surface. Used by the App-level Esc handler.
-   *
-   * Note: this does NOT clear `toasts` — toasts are non-modal and Esc should
-   * not wipe a "Restart now" prompt the user hasn't seen yet. Toasts time
-   * out on their own (default 6 s) or are dismissed via the X / action
-   * button.
-   *
-   * It also does NOT touch the Inbox rail (T83 S0). Esc means "dismiss what's
-   * covering the app", and the rail covers nothing — it's a column. Closing the
-   * approval queue on Esc would hide a blocked session from the operator.
-   */
-  function closeAll(): void {
-    dialog.value = null
-    menu.value = { open: false, sessionId: null, x: 0, y: 0 }
-    folderMenu.value = { open: false, projectPath: null, x: 0, y: 0 }
-    preview.value = { open: false, sessionId: null, folderPath: null, rect: null }
-    palette.value = { open: false }
-    sidebarHiddenPopover.value = { open: false, anchorRect: null }
-    sidebarJumpPalette.value = { open: false }
-    // The takeovers are main-pane views (not floating surfaces), but Esc should
-    // still dismiss them back to the transcript — closeAll is the App-level Esc
-    // handler. Via the shared helper, not a hand-kept list: the hand-kept one
-    // had already rotted (it never learned about the PR Stack, T198).
-    closeAllTakeovers()
   }
 
   /**
@@ -1033,6 +1196,8 @@ export const useUiStore = defineStore('ui', () => {
         title: toast.title,
         description: toast.description,
         sessionId: toast.sessionId,
+        unit: toast.unit,
+        notificationType: toast.notificationType,
         target: toast.target,
         action: toast.action ? { label: toast.action.label } : undefined
       })
@@ -1050,6 +1215,19 @@ export const useUiStore = defineStore('ui', () => {
     if (idx >= 0) toasts.value.splice(idx, 1)
   }
 
+  /**
+   * Tabs shell S-4: withdraw the "needs your input" / "failed" toasts of these sessions. The Fleet panel
+   * that just opened for them says the same, and a toast left over a browser page would keep it frozen
+   * after the operator closed the panel. The Activity row stays.
+   */
+  function dismissSessionToasts(sessionIds: readonly string[]): void {
+    const ids = new Set(sessionIds)
+    const urgent = new Set(['needs-input', 'failed'])
+    toasts.value = toasts.value.filter(
+      (t) => !(t.sessionId && ids.has(t.sessionId) && urgent.has(t.notificationType ?? ''))
+    )
+  }
+
   return {
     dialog,
     settingsTab,
@@ -1065,16 +1243,22 @@ export const useUiStore = defineStore('ui', () => {
     palette,
     sidebarHiddenPopover,
     sidebarJumpPalette,
+    popovers,
+    popoverAnchors,
+    imageLightboxIndex,
+    anyPopoverOpen,
+    fleetPanelOpen,
+    fleetPanelOpenedByArrival,
+    openFleetPanel,
+    closeFleetPanel,
+    toggleFleetPanel,
     activeView,
     activeViewTitleKey,
-    roadmap,
     usageDashboardOpen,
     systemMonitorOpen,
     cleanupOpen,
     schedulerOpen,
     containersOpen,
-    prStack,
-    review,
     anyTakeoverOpen,
     cleanupScrollTarget,
     toasts,
@@ -1088,10 +1272,13 @@ export const useUiStore = defineStore('ui', () => {
     openNewFolder,
     openOpenSubfolder,
     openRenameFolder,
+    openNotesPicker,
+    openTrustedHosts,
     openRenameRepo,
     openMemoryLocation,
     closeDialog,
     openMenu,
+    openTabMenu,
     closeMenu,
     openFolderMenu,
     closeFolderMenu,
@@ -1104,6 +1291,12 @@ export const useUiStore = defineStore('ui', () => {
     closeSidebarHiddenPopover,
     openSidebarJumpPalette,
     closeSidebarJumpPalette,
+    openPopover,
+    closePopover,
+    togglePopover,
+    setPopoverAnchor,
+    openImageLightbox,
+    closeImageLightbox,
     openRoadmap,
     closeRoadmap,
     openUsageDashboard,
@@ -1121,6 +1314,8 @@ export const useUiStore = defineStore('ui', () => {
     openReview,
     closeReview,
     registerReviewClosedHandler,
+    reviewClosed,
+    registerViewTabs,
     closeAllTakeovers,
     toggleRoadmap,
     togglePrStack,
@@ -1131,9 +1326,9 @@ export const useUiStore = defineStore('ui', () => {
     toggleCleanup,
     toggleContainers,
     openNavigableView,
-    closeAll,
     pushToast,
     dismissToast,
+    dismissSessionToasts,
     triggerRenameFocus
   }
 })

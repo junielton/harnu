@@ -1,7 +1,7 @@
 /**
  * Mission progress view model (T370; Mission v3 S3 — design.md §6 "Mission
  * progress"). One pure derivation from a `mission:list` view to everything the
- * three surfaces render — the Topbar pill, the popover's step rail, the
+ * three surfaces render — the mission pill, the popover's step rail, the
  * sidebar chip — so they can never disagree.
  *
  * It RENDERS the server's `progress` (Mission v3 §3.1, computed once in
@@ -11,15 +11,41 @@
  * presentation — the tone, the step visuals, where a child session's row sits.
  */
 import type { MissionView } from '../../../main/mission-ipc'
-import { progressHeadline, type StepState } from '../../../main/mission-progress'
+import type {
+  Blocker,
+  Check,
+  GateState,
+  MissionLinkSignal,
+  MissionProgress,
+  MissionStep,
+  StepGates,
+  StepState
+} from '../../../main/missions/derive'
 import type { MissionChildState } from '../../../main/mcp/fleet-snapshot'
-import type { Blocker, Check, MissionStep } from '../../../main/mission-core'
-import { owedKeys } from './mission-cue'
+import type { LedgerRow } from '../../../main/mission-ledger'
+import type { MissionYouItem } from '../../../main/missions/waiting'
+
+/** The headline every surface prints: "Step N of M", "Steps a–b of M", "Step M of M ✓", or nothing (`empty`). */
+export function progressHeadline(p: MissionProgress): {
+  kind: 'single' | 'range' | 'done' | 'empty'
+  n: number
+  to: number
+  m: number
+} {
+  // `empty`: nothing to count (total 0) — surfaces must not print "Step 0 of 0".
+  if (p.total === 0) return { kind: 'empty', n: 0, to: 0, m: 0 }
+  if (p.allDone || !p.current) return { kind: 'done', n: p.total, to: p.total, m: p.total }
+  return {
+    kind: p.current.from === p.current.to ? 'single' : 'range',
+    n: p.current.from,
+    to: p.current.to,
+    m: p.total
+  }
+}
 
 /**
  * `verifiedBy.sessionId` on a step the operator ticked from the UI — mirrors
- * `OPERATOR_VERIFIER` in `mission-core.ts` (tests/mission-view.test.ts pins the
- * two equal).
+ * the operator's verifier id in a stored v3 file.
  */
 export const OPERATOR_VERIFIER_ID = 'operator'
 
@@ -41,6 +67,31 @@ export type EndChoice = 'delivered' | 'discarded'
 /** The headline every surface prints — the server's `progressHeadline`. */
 export type MissionHeadline = ReturnType<typeof progressHeadline>
 
+/**
+ * T547 — activity older than this reads as quiet ("no activity for …"). The
+ * mission-level Stale callout keeps its own, longer, server-side hour.
+ */
+export const PULSE_QUIET_AFTER_MS = 15 * 60_000
+
+/** The sign of movement inside a current step (design.md §6 "Step pulse"). */
+export interface StepPulseModel {
+  /** `moving`: fresh activity or a working child. `quiet`: neither — the step reads stalled. */
+  kind: 'moving' | 'quiet'
+  /** Commits landed on the step's linked worktrees; `null` when none could be counted. */
+  commits: number | null
+  /** ms since the newest sign of life as of the view's refresh; `null` when none was ever seen. */
+  ageMs: number | null
+}
+
+/** One PR a step shows (open or merged), with the CI state `gh` reported. */
+export interface StepPrModel {
+  number: number
+  state: 'OPEN' | 'MERGED' | 'CLOSED'
+  draft: boolean
+  ci: 'passing' | 'failing' | 'pending' | 'unknown'
+  url: string
+}
+
 export interface StepModel {
   step: MissionStep
   /** 1-based position among the counted steps (a legacy fixed start is not one). */
@@ -50,6 +101,10 @@ export interface StepModel {
   visual: StepVisual
   /** The step carries the current marker (`progress.current.from`…`to`). */
   current: boolean
+  /** Rail letter (A, B, C… by position); `null` for the end step and past Z. Side origins name it. */
+  letter: string | null
+  /** Campaign spec §3.2 — the decision node this step is, or `null`. */
+  decision: DecisionModel | null
   /** The first current step — where mission-level callouts render. */
   firstCurrent: boolean
   /** The declared end step (`kind: 'fixed-end'`, never found by position). */
@@ -73,7 +128,124 @@ export interface StepModel {
   checks: Check[]
   /** The step is reached, so its unticked checks are due. */
   checksDue: boolean
+  /** T547 — movement inside the step; only the current steps, `null` when there is nothing to watch. */
+  pulse: StepPulseModel | null
+  /** T547 — the open and merged PRs this step reaches, newest first (at most {@link MAX_STEP_PRS}). */
+  prs: StepPrModel[]
+  /** Campaign spec §3.2 — the four gate dots, in the order the rail draws them. */
+  gates: GateDot[]
+  /** The gates are last-known values (GitHub was unreachable), not a live read. */
+  gatesStale: boolean
 }
+
+/** A decision node as the rail draws it (Campaign spec §3.2, mockup state `decision`). */
+export interface DecisionModel {
+  title: string
+  options: string[]
+  /** Index into `options` once the operator chose; `null` until then. */
+  chosen: number | null
+  /** The rail letters of the steps it locks (a step without a letter is named by its title). */
+  blocks: string[]
+  /** The operator may still choose: nothing was chosen yet. */
+  canChoose: boolean
+}
+
+/** One row of the Side bucket (Campaign spec §3.2, mockup state `side`). */
+export interface SideStepModel {
+  step: MissionStep
+  state: StepState
+  /** What it was discovered from: a rail letter, or a side step's title; `null` when it names none. */
+  origin: string | null
+}
+
+export interface SideBucketModel {
+  count: number
+  /** Not yet done or verified. */
+  open: number
+  done: number
+  steps: SideStepModel[]
+}
+
+/** The gate dots a step shows, left to right; the `checks` gate has no dot (it is the checkboxes). */
+export const GATE_DOT_NAMES = ['pr', 'ci', 'main', 'verifier'] as const
+export type GateDotName = (typeof GATE_DOT_NAMES)[number]
+
+export interface GateDot {
+  name: GateDotName
+  state: GateState
+}
+
+/**
+ * Gate dots (design.md §6 "Mission progress" → Gate dots; campaign spec §3.2). One 7px ring per
+ * fact, tokens only: green/red fill, a half-filled accent ring that pulses while it is in
+ * progress, a hollow ring when there is no signal yet, a dashed faint ring when the gate does not
+ * apply. Shared by the step rail and the Campaign popover's objectives.
+ */
+export const GATE_DOT_CLASS: Record<GateState, string> = {
+  green: 'border-green bg-green',
+  red: 'border-red bg-red',
+  running:
+    'anim-tick-pulse border-accent bg-linear-to-r from-accent from-50% to-transparent to-[50%]',
+  off: 'border-text-4',
+  na: 'border-dashed border-text-4 opacity-50'
+}
+
+/** The server's gates as dots. A derive that predates gates reads as four off dots. */
+function gateDots(gates: Partial<StepGates> | undefined): GateDot[] {
+  return GATE_DOT_NAMES.map((name) => ({ name, state: gates?.[name] ?? 'off' }))
+}
+
+const MAX_STEP_PRS = 3
+
+const CI_STATES: ReadonlySet<string> = new Set(['passing', 'failing', 'pending'])
+
+/** The PRs a step's links reach, deduped by number, open/merged only. */
+function stepPrs(links: readonly MissionLinkSignal[]): StepPrModel[] {
+  const out = new Map<number, StepPrModel>()
+  const add = (m: StepPrModel): void => {
+    if (m.state === 'CLOSED') return
+    const prev = out.get(m.number)
+    // The same PR through a worktree/card carries CI; a bare `pr` link does not.
+    if (!prev || (prev.ci === 'unknown' && m.ci !== 'unknown')) out.set(m.number, m)
+  }
+  for (const l of links) {
+    if (l.kind === 'pr') {
+      if (l.number !== null && l.exists && l.state)
+        add({ number: l.number, state: l.state, draft: false, ci: 'unknown', url: l.url ?? '' })
+      continue
+    }
+    for (const p of l.prs)
+      add({
+        number: p.number,
+        state: p.state,
+        draft: p.isDraft,
+        ci: CI_STATES.has(p.ci) ? (p.ci as StepPrModel['ci']) : 'unknown',
+        url: p.url
+      })
+  }
+  return [...out.values()].sort((a, b) => b.number - a.number).slice(0, MAX_STEP_PRS)
+}
+
+/** The step's pulse — `null` when it links neither a session nor a worktree (nothing to watch). */
+function stepPulse(
+  view: MissionView,
+  stepId: string,
+  linked: readonly MissionChildState[],
+  now: number
+): StepPulseModel | null {
+  const d = view.derived.steps.find((x) => x.stepId === stepId)
+  if (!d || (linked.length === 0 && !d.links.some((l) => l.kind === 'worktree'))) return null
+  const at = d.pulse.lastActivityAt ? Date.parse(d.pulse.lastActivityAt) : NaN
+  const ageMs = Number.isFinite(at) ? Math.max(0, now - at) : null
+  const working = linked.some((c) => c.taskState === 'working')
+  return {
+    kind: working || (ageMs !== null && ageMs <= PULSE_QUIET_AFTER_MS) ? 'moving' : 'quiet',
+    commits: d.pulse.commits,
+    ageMs
+  }
+}
+
+type PluralTranslate = (key: string, named: Record<string, unknown>, plural?: number) => string
 
 export interface MissionModel {
   state: MissionState
@@ -86,9 +258,18 @@ export interface MissionModel {
   /** `progress.leftBehind.length`. */
   leftBehind: number
   steps: StepModel[]
+  /** Campaign spec §3.2 — the Side bucket under the main rail (`required: false` steps). */
+  side: SideBucketModel
   /** Steps added after creation (they carry `addedReason`). */
   addedCount: number
   youLook: YouLook
+  /**
+   * T596 (campaign spec Amendments d/e) — what the operator owes as aged rows: the server's waiting
+   * list, one row per item (a pending decision is an item). `youLook` follows the same list.
+   */
+  youRows: YouRow[]
+  /** T596 (Amendment c) — the last {@link LEDGER_TAIL} ledger rows, newest first. */
+  ledgerTail: LedgerRow[]
   /** The `you` list is non-empty: the operator owes this mission something (pins the sidebar chip). */
   needsYou: boolean
   stale: boolean
@@ -119,7 +300,7 @@ export const TONE_TEXT_CLASS: Record<PillTone, string> = {
   success: 'text-green'
 }
 
-/** The pill's border + text classes per tone (design.md §6 "Topbar pill"). */
+/** The pill's border + text classes per tone (design.md §6 "The mission pill: label and look"). */
 export const PILL_TONE_CLASS: Record<PillTone, string> = {
   neutral: `border-border-2 ${TONE_TEXT_CLASS.neutral}`,
   accent: `border-accent ${TONE_TEXT_CLASS.accent}`,
@@ -172,6 +353,162 @@ export function youLook(view: MissionView): YouLook {
   return 'warning'
 }
 
+/** How many ledger rows the chapter popover's tail shows (campaign spec Amendment c). */
+export const LEDGER_TAIL = 5
+
+/**
+ * The mission's last {@link LEDGER_TAIL} ledger rows, newest first. The ledger is
+ * append-only and written by Harnu; it is read here and never recounted.
+ */
+export function ledgerTail(view: MissionView, n: number = LEDGER_TAIL): LedgerRow[] {
+  const rows = view.mission.ledger ?? []
+  return rows.slice(-n).reverse()
+}
+
+/** How much an owed item blocks others — the row's risk dot (design.md §6 "Mission progress"). */
+export type YouRisk = 'high' | 'mid' | 'low'
+
+/**
+ * One row of the You lane (campaign spec Amendments d/e): one item of the server's waiting list
+ * (`view.you`, missions/waiting.ts), nothing more. The renderer adds no row of its own: a pending
+ * decision is in the list. `stepId` is the decision step of a "Decide" row. `ageMs` is set only where
+ * the record holds a timestamp, never guessed.
+ */
+export interface YouRow {
+  kind: MissionYouItem['kind']
+  item: MissionYouItem
+  /** The decision step a "Decide" row is about. */
+  stepId: string | null
+  ageMs: number | null
+  risk: YouRisk
+}
+
+const RISK: Record<YouRow['kind'], YouRisk> = {
+  rescope: 'high',
+  blocker: 'high',
+  decide: 'high',
+  'main-red': 'high',
+  close: 'mid',
+  'human-steps': 'mid',
+  approvals: 'mid',
+  'needs-input': 'mid',
+  checks: 'low',
+  'review-import': 'low'
+}
+
+function ageSince(iso: string | undefined, now: number): number | null {
+  const at = iso ? Date.parse(iso) : NaN
+  return Number.isFinite(at) ? Math.max(0, now - at) : null
+}
+
+/** The timestamp (if the record has one) behind an owed item. */
+function itemAge(view: MissionView, item: MissionYouItem, now: number): number | null {
+  const m = view.mission
+  switch (item.kind) {
+    case 'blocker': {
+      const all = [...m.blockers, ...m.steps.flatMap((s) => s.blockers)]
+      return ageSince(all.find((b) => b.reason === item.reason)?.raisedAt, now)
+    }
+    case 'close':
+      return ageSince(m.pendingClose?.at, now)
+    case 'main-red':
+      return ageSince(
+        (m.ledger ?? []).find((r) => r.kind === 'pr-merged' && r.pr === item.pr)?.at,
+        now
+      )
+    case 'checks': {
+      // The oldest unticked check on the steps named: how long the operator has owed it.
+      const created = m.steps
+        .filter((s) => item.stepIds.includes(s.id))
+        .flatMap((s) =>
+          (s.checks ?? []).filter((c) => !c.ticked).map((c) => Date.parse(c.createdAt))
+        )
+        .filter(Number.isFinite)
+      return created.length > 0 ? Math.max(0, now - Math.min(...created)) : null
+    }
+    default:
+      return null
+  }
+}
+
+/** The You lane as rows: the server's waiting list, in the server's order (missions/waiting.ts). */
+export function youRows(view: MissionView, now: number = Date.now()): YouRow[] {
+  return view.you.map((item) => ({
+    kind: item.kind,
+    item,
+    stepId: item.kind === 'decide' ? item.stepId : null,
+    ageMs: itemAge(view, item, now),
+    risk: RISK[item.kind]
+  }))
+}
+
+/**
+ * The age a You row shows in its own slot ("3h 0m"), or `null` for none. A paused steward carries its
+ * age inside its sentence, so its slot stays empty rather than saying it twice.
+ */
+export function youRowAge(row: YouRow): string | null {
+  return row.ageMs === null ? null : formatDuration(row.ageMs)
+}
+
+/**
+ * ONE owed item in the operator's words, outside the You lane (the Activity cue, the review dialog):
+ * the same {@link youRowText} the lane uses, so an item has one wording in the renderer. No age is
+ * known here.
+ */
+export function youItemText(
+  t: PluralTranslate,
+  view: MissionView,
+  item: MissionYouItem,
+  sessionName: (sessionId: string) => string = (id) => id
+): string {
+  const row: YouRow = {
+    kind: item.kind,
+    item,
+    stepId: item.kind === 'decide' ? item.stepId : null,
+    ageMs: null,
+    risk: RISK[item.kind]
+  }
+  return youRowText(t, view, row, sessionName)
+}
+
+/**
+ * One You-lane row in the operator's words — never the English `mission_get` sentence. Shared by
+ * the chapter popover and the Campaign popover's aggregated lane. `sessionName` resolves a child
+ * session's display name (the caller owns the sessions store).
+ */
+export function youRowText(
+  t: PluralTranslate,
+  view: MissionView,
+  row: YouRow,
+  sessionName: (sessionId: string) => string
+): string {
+  const titles = (ids: readonly string[]): string =>
+    ids.map((id) => view.mission.steps.find((s) => s.id === id)?.title || id).join(', ')
+  const item = row.item
+  switch (item.kind) {
+    case 'rescope':
+      return t('mission.you.rescope', { kind: item.end.kind, target: item.end.target })
+    case 'close':
+      return t('mission.you.close', {})
+    case 'blocker':
+      return t('mission.you.blocker', { reason: item.reason, unblocks: item.unblocks })
+    case 'decide':
+      return t('mission.you.decide', { title: item.title })
+    case 'checks':
+      return t('mission.you.checks', { count: item.count, steps: titles(item.stepIds) }, item.count)
+    case 'human-steps':
+      return t('mission.you.humanSteps', { steps: titles(item.stepIds) }, item.stepIds.length)
+    case 'review-import':
+      return t('mission.you.reviewImport', {})
+    case 'main-red':
+      return t('mission.you.mainRed', { pr: item.pr, step: titles([item.stepId]) })
+    case 'approvals':
+      return t('mission.you.approvals', { count: item.count, session: sessionName(item.sessionId) })
+    case 'needs-input':
+      return t('mission.you.needsInput', { session: sessionName(item.sessionId) })
+  }
+}
+
 /** A step is reached — its unticked checks are due (Mission v3 §3.6). */
 const REACHED: ReadonlySet<StepState> = new Set(['done', 'verified', 'running', 'waiting'])
 
@@ -195,13 +532,26 @@ function childHomes(
   return home
 }
 
+/** A step the server counts as finished. */
+const isFinished = (st: StepState): boolean => st === 'verified' || st === 'done'
+
 export function buildMissionModel(view: MissionView, now: number = Date.now()): MissionModel {
   const m = view.mission
   const p = view.progress
   const state = missionState(view)
   // The rail is exactly the steps the server counted. A legacy fixed start is
   // scope (Mission v3 §3.3), so it is absent from `progress.states`.
-  const counted = m.steps.filter((s) => p.states[s.id] !== undefined)
+  const inProgress = m.steps.filter((s) => p.states[s.id] !== undefined)
+  // Campaign spec §3.2: `required: false` steps live in the Side bucket, never on the rail.
+  const counted = inProgress.filter((s) => s.required !== false)
+  const letterOf = new Map(
+    counted.map((s, i) => [
+      s.id,
+      s.kind !== 'fixed-end' && i < 26 ? String.fromCharCode(65 + i) : null
+    ])
+  )
+  const nameOf = (id: string): string =>
+    letterOf.get(id) ?? m.steps.find((s) => s.id === id)?.title ?? id
   const derivedOf = (id: string): MissionChildState[] =>
     view.derived.steps.find((d) => d.stepId === id)?.children ?? []
   const homes = childHomes(
@@ -212,10 +562,18 @@ export function buildMissionModel(view: MissionView, now: number = Date.now()): 
   // With no current step (all done), mission-level blockers sit on the last step.
   const blockerPos = firstCurrentPos ?? counted.length
 
+  const sideRows: SideStepModel[] = (p.side?.steps ?? []).flatMap((x) => {
+    const step = m.steps.find((s) => s.id === x.id)
+    return step
+      ? [{ step, state: x.state, origin: x.discoveredFrom ? nameOf(x.discoveredFrom) : null }]
+      : []
+  })
+
   const steps = counted.map((step, i): StepModel => {
     const position = i + 1
     const st = p.states[step.id]
     const current = p.current !== null && position >= p.current.from && position <= p.current.to
+    const derivedStep = view.derived.steps.find((x) => x.stepId === step.id)
     const linked = derivedOf(step.id)
     const children = linked.filter((c) => homes.get(c.sessionId) === step.id)
     const isEnd = step.kind === 'fixed-end'
@@ -225,6 +583,16 @@ export function buildMissionModel(view: MissionView, now: number = Date.now()): 
     return {
       step,
       position,
+      letter: letterOf.get(step.id) ?? null,
+      decision: step.decision
+        ? {
+            title: step.decision.title,
+            options: step.decision.options,
+            chosen: step.decision.chosen ?? null,
+            blocks: step.decision.blocks.map(nameOf),
+            canChoose: step.decision.chosen === undefined
+          }
+        : null,
       state: st,
       visual: p.leftBehind.includes(step.id) ? 'left-behind' : st,
       current,
@@ -239,12 +607,18 @@ export function buildMissionModel(view: MissionView, now: number = Date.now()): 
       showVerification: current,
       added: !!step.addedReason,
       rescopePending: isEnd && !!m.pendingRescope,
-      canTick: step.verification === 'human',
+      // A decision node is decided with Choose…, never ticked.
+      canTick: step.verification === 'human' && !step.decision,
       checks: step.checks ?? [],
-      checksDue: REACHED.has(st)
+      checksDue: REACHED.has(st),
+      pulse: current ? stepPulse(view, step.id, linked, now) : null,
+      prs: stepPrs(derivedStep?.links ?? []),
+      gates: gateDots(derivedStep?.gates),
+      gatesStale: derivedStep?.gates?.stale === true
     }
   })
 
+  const youRowList = youRows(view, now)
   const lastEvidence = view.derived.stall.lastEvidenceAt
   const staleForMs = lastEvidence ? Math.max(0, now - Date.parse(lastEvidence)) : null
   return {
@@ -256,8 +630,18 @@ export function buildMissionModel(view: MissionView, now: number = Date.now()): 
     verified: p.verified,
     leftBehind: p.leftBehind.length,
     steps,
+    side: {
+      // The server's Side bucket (`progress.side`): the count and every state are Harnu-derived;
+      // the stored step only lends its title.
+      count: sideRows.length,
+      open: sideRows.filter((x) => !isFinished(x.state)).length,
+      done: sideRows.filter((x) => isFinished(x.state)).length,
+      steps: sideRows
+    },
     addedCount: m.steps.filter((s) => s.addedReason).length,
     youLook: youLook(view),
+    youRows: youRowList,
+    ledgerTail: ledgerTail(view),
     needsYou: view.you.length > 0,
     stale: view.derived.stale,
     staleForMs
@@ -343,80 +727,4 @@ export function endWarnings(view: MissionView): EndWarning[] {
         }
     }
   })
-}
-
-/** The review dialog's three groups (BUG-173 S5, spec §3.5). */
-export interface ReviewGroups {
-  /** `delivered` with a requested close: the owner verified the end and asked. */
-  ready: MissionView[]
-  /** `active` and every step done, close never requested: nobody verified the end. */
-  finished: MissionView[]
-  /** Everything else the operator owes — opened one by one, never closed in bulk. */
-  other: MissionView[]
-}
-
-/**
- * Split the open missions into the review's groups, keeping the input order. The
- * close groups come first and need no owed condition: a delivered mission whose
- * close was requested is `ready`, and an active mission with every step done is
- * `finished` whatever it owes (the finished-but-never-closed backlog is what the
- * bulk close exists to clear). Every other mission is listed only if it owes the
- * operator something (the cue's owed set). A repeated id keeps its first view
- * and a closed mission is never listed.
- */
-export function groupReviewMissions(views: readonly MissionView[]): ReviewGroups {
-  const out: ReviewGroups = { ready: [], finished: [], other: [] }
-  const seen = new Set<string>()
-  for (const v of views) {
-    if (seen.has(v.mission.id)) continue
-    seen.add(v.mission.id)
-    const { status } = v.mission
-    if (status === 'closed') continue
-    if (status === 'delivered' && v.mission.pendingClose) out.ready.push(v)
-    else if (status === 'active' && v.progress.allDone) out.finished.push(v)
-    else if (owedKeys(v).size > 0) out.other.push(v)
-  }
-  return out
-}
-
-/** A bulk close may touch this mission: it is in the ready or the finished group. */
-export function isBulkCloseable(view: MissionView): boolean {
-  const m = view.mission
-  if (m.status === 'delivered') return !!m.pendingClose
-  return m.status === 'active' && view.progress.allDone
-}
-
-/** The ids the review pre-selects: the ready group, nothing else. */
-export function readyIds(groups: ReviewGroups): string[] {
-  return groups.ready.map((v) => v.mission.id)
-}
-
-/** The reason every bulk door carries, so a mission's Log shows it was a batch decision. */
-export function bulkCloseReason(text?: string): string {
-  const why = text?.trim()
-  return why ? `bulk close: ${why}` : 'bulk close'
-}
-
-const END_WARNING_KEY: Record<EndWarning['kind'], string> = {
-  'end-unverified': 'endUnverified',
-  'left-behind': 'leftBehind',
-  'checks-open': 'checksOpen',
-  'blockers-open': 'blockersOpen',
-  'rescope-staged': 'rescopeStaged'
-}
-
-/** Kinds whose heading counts matters — the i18n plural takes `count`. */
-const COUNTED_END_WARNINGS: ReadonlySet<EndWarning['kind']> = new Set([
-  'left-behind',
-  'checks-open',
-  'blockers-open'
-])
-
-/** The heading of one end warning, in the `mission.end.warnings.*` copy the End dialog uses. */
-export function endWarningHeading(
-  t: (key: string, plural?: number) => string,
-  w: EndWarning
-): string {
-  const key = `mission.end.warnings.${END_WARNING_KEY[w.kind]}`
-  return COUNTED_END_WARNINGS.has(w.kind) ? t(key, w.count) : t(key)
 }

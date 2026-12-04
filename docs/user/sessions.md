@@ -6,13 +6,35 @@ A session is one Claude Code conversation, backed by a real `claude` process and
 
 There are three ways a session comes into existence, and they behave differently:
 
-- **New session** — the **+** on a folder row (or `Cmd/Ctrl+N`) starts a brand-new `claude` process in that folder with no history. Only one "new session in progress" placeholder is allowed per folder at a time.
+- **New session** — **New session** in a checkout's right-click menu (or `Cmd/Ctrl+N`) starts a brand-new `claude` process in that folder with no history. Only one "new session in progress" placeholder is allowed per folder at a time.
 - **Resume** — clicking any past session row spawns `claude --resume <id>` in its original working directory, restoring the full conversation from the on-disk transcript. This is what you're doing every time you click a session that already exists.
 - **Fork** — right-click a session and choose **Fork** to spawn `claude --resume <id> --fork-session`. This loads the source session's entire history but immediately diverges into a new, independent session id — the original is untouched. Unlike New session, forking doesn't dedupe, so you can stack as many forks off one session as you want. You can't fork a session that hasn't started yet (a still-booting "new session" placeholder).
 
 Every session row carries a status dot so you can tell what's going on without opening it: **green** (pulsing) means Claude is actively working, **amber** means it's waiting on you (a question, or an approval), **red** means it failed or has gone quiet mid-task ("stuck"), **gray** is idle, and a **checkmark** means it finished. A session that's been quiet a while may also get parked to reclaim memory — see "Hibernated sessions" below.
 
 A session whose own turn has ended but whose background **subagent** is still running keeps the green "working" dot until the last subagent finishes (once the Harnu mod's task state switch is on; see [Troubleshooting](troubleshooting.md#a-sessions-dot-stays-working-or-needs-input-after-it-stopped)). Background shell commands and monitors do not hold it.
+
+## Session rows
+
+A session row in the sidebar reads, left to right: its status dot, its title, then at the right edge anything that needs saying.
+
+- **No age, context or branch** on the row: hover it and the preview shows them.
+- **Mission chip.** The session leading a mission shows **⚠ n**, the number of things that mission is waiting on you for. Hover the row to read the mission's progress and that count, for example **2/5 · ⚠ 7**, drawn over the end of the title; the tooltip says it in words.
+- **Orchestrator crown**, in its own place at the far right.
+- **Subagents and teammates.** A count chip appears on hover; click it to list or hide them under the session.
+
+Hover a sidebar row, select a session, or move to a row with the keyboard and its label brightens. A bar on the left marks the row, with an accent colour for selection and a thicker bar for keyboard focus. The row has no highlight box.
+
+**The bar down a checkout** says something is happening in it, even while its sessions are folded. It runs along the left edge of the checkout row and its sessions:
+
+| Bar       | Meaning                                                |
+| --------- | ------------------------------------------------------ |
+| Dim green | an agent is working there (a stuck session counts too) |
+| Amber     | a session there needs you                              |
+| Red       | a session there failed                                 |
+| none      | everything there is idle or done                       |
+
+Amber wins over red, and red wins over green. Hovering the checkout row of a marked checkout widens the bar and shows its colour at full strength; keyboard focus draws the usual focus bar. A screen reader reads the state with the branch name, and the session count while the checkout is folded. Folder headers have no bar (their ring says it), and a folder that is not a git repository has no checkout row, so no bar either.
 
 ## The terminal pane
 
@@ -26,6 +48,18 @@ Each session's terminal is a real xterm.js terminal, not a log viewer — it beh
 
 Switching away from a session doesn't stop it. Claude keeps working, output keeps streaming, and scrollback keeps filling in the background — switching tabs only detaches the view, it never tears down the process. The terminal (and any background process it's running, like a dev server) only actually stops if you explicitly restart or delete the session, or quit Harnu.
 
+### Quitting Harnu
+
+Quitting stops every terminal, so a session that is mid-turn loses that turn. When you close the window (the X button) or quit (Ctrl+Q, the app menu) while at least one session is **working**, Harnu first shows a native prompt like "2 agents are still working". It lists the sessions by name (up to five, then "and N more") and says that quitting interrupts them.
+
+- **Cancel** (the default) keeps Harnu, the window and every terminal exactly as they were.
+- **Quit anyway** quits normally.
+- **Don't ask again** (a checkbox) stops the prompt from appearing on later quits. Turn it back on in [Settings → General → Quitting](settings.md#quitting).
+
+Only sessions that are actively working count. Idle, parked (hibernated), finished and errored sessions never trigger the prompt, so quitting with nothing running is instant.
+
+**Unsaved files.** If any Markdown pane (a [quick note](notes.md) or any other Markdown file) has unsaved edits, Harnu always asks before quitting, even if you turned confirm-on-quit off. The prompt names the files, then lists any working agents below them, since quitting interrupts those too. Its buttons are **Cancel** (the default) and **Quit without saving**, and it has no **Don't ask again** checkbox: losing work is not a preference. See [Quick notes](notes.md) for how unsaved edits are protected. The prompt also stays out of the way of an update restart ("Restart now") and of a system shutdown or logout. It is a native dialog, so it appears even if Harnu's window has stopped responding.
+
 ### Pasted screenshots
 
 When you paste a screenshot into a session, Claude Code saves it into a hidden per-session cache (the system temp folder for current Claude Code versions, `~/.claude/image-cache/` for older ones — Harnu reads both). Harnu surfaces that cache as a small `🖼 N` pill in the footer — it only appears when the session actually has images, and the count updates live, so pasting a screenshot into the session you're looking at makes the pill react without switching away and back. When a new screenshot lands, the pill gives a brief pop so you notice it registered; it stays quiet when you merely switch to a session that already has images, and on the very first image (the pill fading in is signal enough).
@@ -36,9 +70,124 @@ Clicking the thumbnail itself opens the image full size, filling the window. Fro
 
 This gallery is **read-only and temporary**: Harnu only shows what's on disk right now and never writes to either cache, so images disappear when Claude Code prunes the session. If you want to keep one, use **Reveal in folder** or **Copy**.
 
+### Links shelf
+
+The links you and Claude trade in a long session — the task, the pull request Claude opened, the Figma frame, the doc you pasted — scroll away inside the conversation. Harnu collects them in a small `🔗 N` pill in the footer, right of the `🖼 N` one. Like the screenshots pill it only appears when the session you're looking at has something to show, and the count follows the conversation: paste a URL (or let Claude mention one) and the pill reacts within a few seconds, without switching away and back.
+
+Click the pill for the list, newest first. Each row is named from the link itself, with no lookup: a GitHub pull request or issue reads `owner/repo #183`, a ClickUp task reads `Task <id>`, a Figma link shows the file name and the frame (`node 812-4410`), and any other page shows its address without the query string. A small chip says who wrote it (**you** or **agent**), and the time sits on the right. Only what is written in the conversation counts — a URL that merely appeared in a command's output, a fetched page or a log is left out, so the list stays about the links you actually exchanged.
+
+Each row always shows the sentence the link came from, on one line under the label. Hover a row, or Tab onto it, to swap the time for three actions (the row never changes size): **Open** (in your default browser), **Copy** (to the clipboard, with a "Link copied" toast), and **Reference** (types the link into the session's prompt so you can build on it — it doesn't press Enter, so you review the line and send it yourself; it needs a running session, so it's greyed out with the reason otherwise).
+
+The **Session · Folder** toggle in the popover header widens the list from this session to every session in the folder, grouped under each session's name, newest session first. `Esc` or a click outside closes it, and opening it closes the other footer popovers (and vice versa).
+
+The shelf is **read-only and derived**: Harnu reads the session's transcript each time you look, keeps nothing of its own, and never opens a link to find out what it is — if a session is deleted, its links go with it.
+
 ### Hibernated sessions
 
 Harnu caps how many `claude` processes it keeps alive at once (each one holds real memory). When a session has been idle for a while and you're over that cap, Harnu quietly kills its process to free memory — this is called **hibernating** a session. Nothing is lost: the conversation is intact on disk, and clicking the session's row respawns it exactly like a normal resume. A hibernated session just briefly shows no live status until you reopen it.
+
+A session that is on screen is never hibernated: the one in the main pane and every session in a side pane, even one collapsed under a maximized neighbour.
+
+### Tab groups
+
+The main area shows your sessions as **tabs**. Each folder has its own layout of **tab groups**: a group is a row of tabs (the strip) with the session of its active tab under it. Opening a session from the sidebar focuses its tab, or adds one to the group you used last. Each folder keeps its own layout, and Harnu brings it back after a restart (a session resumes only when you first show it). Removing a folder from Harnu forgets its layout; a worktree that Cleanup shelved keeps it for when it comes back.
+
+- **Tabs.** Click a tab to show its session. The group you are working in marks its active tab with a thin accent line along the top; the active tab of every other group keeps its lighter background without the line, so you can tell at a glance where your keys go. From the keyboard, `Tab` reaches the active tab of a strip, the left and right arrow keys move to the other tabs, and `Home` and `End` jump to the first and the last; the keys stay on the strip until you press `Enter`, which sends them to the session, and they never also move the sidebar's keyboard cursor. A click on a tab sends your keys straight to its session, so you can type at once. The small `x` closes the tab: the session **keeps running**, and its row in the sidebar opens it again (`Cmd/Ctrl+W` closes the active tab the same way). The first time you close the tab of a running session, a short note reminds you of this (it waits while a browser page is on screen, and comes back on a later close if a page covered it before you read it); to end a session, use **Close terminal** in its right-click menu. The `x` is always there on the active tab and appears on the others when you point at them; nothing in the strip moves when you do.
+- **Split.** The split button at the right end of a strip opens a new group **to the right** and moves the active tab there; hold **Shift** to open it **below**. With a single tab the new group opens empty. A group never gets smaller than 280 by 160 pixels: a split that would break that is refused with a short notice, a divider stops there, and a window too small for all your groups scrolls instead of squeezing one of them.
+- **Resize.** Drag the line between two groups (with [Floating panels](settings.md#floating-panels) on, the gap between them); double-click it to share the space half and half again.
+- **Maximize.** Double-click the empty part of a strip, or press `Cmd/Ctrl+Shift+M`, to let that group fill the main area (on macOS the empty part of a top strip is the window's title bar, so there use the shortcut; see below). Do it again to bring the others back; opening a session whose tab is in another group brings them back too.
+- **Many tabs.** Tabs shrink to a minimum width, then the strip scrolls sideways (the mouse wheel scrolls it too) and brings the active tab into view when you pick it, when its group gets narrower and when Harnu starts again; if you scroll the strip by hand, it stays where you put it until then. `+`, the split button and the dots never scroll away.
+- **Rename.** Double-click a session tab's title to rename the session in place: type, then press `Enter` (or click elsewhere) to keep it, or `Esc` to put the old name back. **Rename** in the session's right-click menu in the sidebar and the `session.rename` shortcut do the same on the tab. A terminal's title can't be renamed.
+
+#### `+` and the dots
+
+There is no bar above the tabs any more: every strip carries its folder's actions, and each acts on **the group whose strip you used**, even when another group was the one you were working in.
+
+- **`+`**, right after the last tab, makes something new: **New session** (the usual New session dialog), **Terminal**, **Browser** (adds a page to the browser you used last; **Shift**+click always opens a new browser) and **File…** (opens the file browser with its search field ready; the file you pick opens as a tab, or the tab that already shows it comes forward).
+- **The dots** (`…`), at the right end of the strip, open the folder's views: **Roadmap board**, **PR stack**, **Review this branch**, **Walks**, **Explorer** and **Today's note**.
+- **From the keyboard.** Press `Enter`, `Space` or the down arrow on `+` or the dots to open the menu; move with the arrow keys, `Enter` picks, `Esc` closes it and gives your keys back where they were. A row with a shortcut shows it at its right edge.
+- **Elsewhere.** **Open in your editor**, **Open folder**, **Pull requests on GitHub** (greyed out for a folder that is not on GitHub) and **All notes** are in the folder's right-click menu in the sidebar.
+- **The mission pill.** When the session you are working in leads a [mission](missions.md), its tab shows a small pill after the title, such as `4/21 ⚠ 3`: steps done, steps in all, and how many things wait for you (a check when it is ready to close). Point at it for the full label; click it to open the Mission dropdown under it. The tab keeps one width so the pill never pushes the close button; a long title is shortened instead.
+- **Hiding the sidebar.** The button at the left end of the sidebar toolbar hides the sidebar (`Cmd/Ctrl+B` too). While it is hidden, the top-left strip starts with the button that shows it again. On macOS that strip leaves room for the window buttons, and the empty part of the top strips moves the window when you drag it. It acts as the window's title bar: a double click there does what your Mac does for a title bar (zoom or minimize, as set in System Settings → Desktop & Dock), not a maximize of the group. A strip full of tabs keeps a little empty space for this. When no strip is on screen (no folder open, the folder page, a full-screen view such as Cleanup), a thin strip at the top keeps both.
+
+#### Moving tabs and tab keys
+
+- **Drag a tab** to move it: drop it between two tabs of any strip, on the middle of a group to add it there, or near an edge of a group to split that group and give the tab the new half. A line or a shaded box shows where it will land, over terminals and browser pages too. Press **Esc**, release it outside the window or switch to another window to cancel: nothing changes. A moved tab keeps everything: its shell, its page, its scroll and its unsaved edits.
+- **Middle-click** a tab to close it (nothing gets pasted).
+- **Right-click** a tab for **Close**, **Close others**, **Split right**, **Split down** and **Expand to window**. On a session's tab the session's own actions follow, except **Open in new tab** (it is in a tab already) and **Roadmap board** (it is in the strip's `…` menu); point at **Remote control** or **Promote to orchestrator** to read what it does. The menu always fits the window and scrolls inside itself when the window is short.
+- **Keys**, from anywhere (a terminal and a browser page included): `Ctrl+PageDown` / `Ctrl+PageUp` show the next / previous tab of the group you are in, `Cmd/Ctrl+Shift+W` closes the tab in front, and `Cmd/Ctrl+Shift+T` reopens the last tab you closed in this folder, in its group and place. A session is never started twice: if its tab is already open, it is shown. A closed shell comes back as a new shell in the same folder, and Harnu tells you so. **Split right**, **Split down** and **New tab menu** have no keys by default; set them in Settings → Keyboard Shortcuts.
+- `Cmd/Ctrl+W` closes the tab you are working in, whatever it shows: a session, a terminal, a file (which asks first when it has unsaved changes) or a view. Closing a session's tab does not stop it: Claude keeps running and the session stays in the sidebar. On macOS `Cmd+W` works from inside a terminal too. On Linux and Windows a terminal keeps `Ctrl+W` for the program running in it (it deletes the previous word), so use `Ctrl+Shift+W` there. In a browser page it closes the page. It never closes Harnu's window; use the window's own button or Quit for that.
+- `F6` and `Shift+F6` move the keyboard between groups, into a browser page and back out of it. Clicking in a page makes its group the one you are working in.
+- When the web page you were typing in closes or is hidden, your keys go to the tab that comes up in front (a session, a terminal, a file, a view or another web page), however the page was closed, so you can keep typing without a click. `Esc` on a tab's menu, a session's menu in the sidebar or the Mission dropdown, or a click on the mission pill that closes the dropdown, puts your keyboard back where it was, a web page included.
+- A shortcut works from a web page too. When it opens something you type in or a dialog or menu, such as the jump palette (`Cmd/Ctrl+Shift+F`), the command palette, Settings (`Cmd/Ctrl+,`) or the Mission dropdown, your keys go there, and `Esc` gives them back to the page.
+- A tooltip never takes your keys: while you type in a web page, a tooltip that reaches over it draws under the page. A page opened while a menu or dialog is open waits behind it and shows when it closes.
+
+Side panes are tabs too (next section). The **Split layout** setting (side by side or stacked) and **tucking the session away** are gone: free splits replace them.
+
+### Sessions you can see
+
+While Harnu's window has the focus, a session you can see (the main pane's, or one in a side pane, with nothing over it) counts as one you are looking at: it is marked as seen, it sends no notification (not even a toast), it is not read aloud and it is not listed in **Return here**. As soon as something covers it (a takeover such as Cleanup, a maximized or expanded pane) or you switch away from Harnu, it notifies again like any other session.
+
+### Cloud sessions and "Resume anyway"
+
+Some sessions have no conversation on your disk to resume — their transcript lives on claude.ai (a Remote Control / cloud session). Selecting one shows a quiet **"This session lives in the cloud"** panel instead of a terminal, because running `claude --resume` on it would only print "No conversation found".
+
+Harnu only shows that panel when it is sure: the transcript must hold no conversation, be linked to claude.ai, and have been left untouched for over a minute. A session you have just opened in Harnu never lands there — its terminal is alive, and a brand-new transcript that simply hasn't recorded your first prompt yet is treated as a normal session.
+
+If the panel ever shows for a session you want to open, press **Resume anyway**. The terminal opens and runs `claude --resume` regardless, so you see exactly what Claude Code says — including its error, if there is one. The choice lasts until you quit Harnu. If the transcript later gains a conversation, the panel gives way to the terminal on its own.
+
+## Needs attention
+
+When a session needs your input or has failed, it is listed in **Needs attention**, pinned between the sidebar toolbar and the folder list, so it never scrolls away. It collects these from every folder, whatever the list below is showing or the filter says. Sessions waiting for input come first, then failed ones; inside each group the newest session is on top, and activity never moves a row.
+
+Each row is one line: a state ring, the session's name and its folder. Hover it to see why it is there (the pending command, what it was doing, or what failed). Click it to jump to the session; its folder and checkout open. The list shows up to six rows and scrolls beyond that. Click the heading to fold it; Harnu remembers. When nothing needs you the whole block is gone.
+
+A session that is merely stuck (working but quiet) is not listed; its dot in the tree says so.
+
+## The footer
+
+The bar at the bottom of the window follows the **focused session**: the session tab you focused last in the folder on screen. It keeps following it while you work in a file, a terminal, a browser or a view of the same folder, even when another group shows a different session. Its left side shows that session's model, context, branch, effort, cost and lines, then your pasted images and links, and the restart notice when a session stopped reporting. An **Orchestrator** badge and the name of a custom provider sit right after the model, only when they apply (they used to be in the top bar).
+
+Its right side is a row of icons, in this order: **Fleet**, **Claude status** (the coloured dot), **memory**, **Scheduler**, **Cleanup**, **GitHub**, **Usage**, and the **Activity** bell in the corner. None of them shows a number or a word: the colour says the state (amber or red when something needs a look) and the tooltip says the rest, such as the reclaimable size, the calls left or the plan windows. Every icon is always there, so nothing appears later and pushes the others; one with nothing to report stays grey and says so in its tooltip.
+
+## The Fleet
+
+The **Fleet** icon (a stack of layers) at the right of the footer shows the state of every session you have running, from every folder. It has no number. Its colour is the most urgent thing happening: **amber** when a session needs you, **red** when one failed or has gone quiet for three minutes ("stuck"), **green** while agents work, gray when only finished sessions or nothing is left. Hover it for the counts in words, for example "Fleet: 2 need you, 1 failed, 8 working".
+
+Click the icon to open the Fleet panel above the footer. It floats over the right end of the window and takes no room from your panes.
+
+- Sessions that **need you**, **failed** or are **stuck** are cards: the name, how long it has been in that state, what it waits on (the whole pending command, the question, or the failure) and its folder. While Harnu holds the session's approval request, **Allow** and **Deny** sit on the card; once the request is answered (here, in the terminal or in Needs you) or times out, the buttons go away.
+- **Working** and **done** sessions are one line each. After four lines the rest fold into one line such as "4 more working · 2 done"; click it to see them all.
+- Archived and idle sessions are not listed, and the sidebar's filter does not change the list.
+- Click a card or a line to open that session; the panel closes.
+
+The arrow button in the panel's header turns the order around (newest first or oldest first), inside each state only: sessions that need you always come first and finished ones last. The filter button lets you hide whole states from the list, with each state's count beside its switch. The filter changes the list only: the icon's colour and its counts still see everything, and if it hides a session that needs you, failed or is stuck, the panel says "1 hidden by the filter" with **Show all**. Harnu remembers the order and the filter, including the choices you made in the old Fleet rail.
+
+The panel also **opens by itself** when a session you cannot see stops: it starts to need you, fails or gets stuck. "Cannot see" means its tab is not on screen, something covers it (Cleanup, the Scheduler or another full-area view), or the Harnu window is not focused. It opens within about two seconds, wherever you are in Harnu, even if the filter hides that state. It does not open for sessions that were already waiting when Harnu started (the icon's colour shows them), and a session that flickers between states opens it only once. A new question, request or failure always opens it, even from a session you just answered and even in the first seconds after Harnu starts. When it opens for a stop, that stop's "Needs your input" or "Failed" toast goes away; the Activity bell keeps the row. Opening by itself never moves your keyboard: what you are typing in a terminal, an editor or a dialog keeps going there.
+
+Over a browser page, the page turns into a still picture while the panel covers it, and keys you type meanwhile are dropped: they never land anywhere else. Click the page to close the panel: the page gets your keyboard back as soon as it is live again, and until then your keys are dropped too. Click anywhere else instead and the keyboard goes where you clicked.
+
+The panel closes with its `x`, with the Fleet icon, with `Esc` while you are in it, when you open a session, or when you click a browser page it covers. A click elsewhere does not close it, and other footer popovers open on top of it. Once you close it, it stays closed until a session stops again; if it opened by itself, it also closes when nothing needs you anymore. While it is open it never gets shorter, so what is under your pointer does not move.
+
+## Return here: sessions waiting on you
+
+**Return here** is a section at the bottom of the sidebar, above **Add folder** and under **Needs you** (see [Approvals](approval-inbox.md)). It shows only when it has something, and it starts folded: one line with the count and how long the oldest has been waiting. Click it to open it. It is global: a question from one project is never hidden while you are working in another. It works the same with Floating panels on or off.
+
+With [Your move](settings.md#your-move) set to **Off** or **Observe**, it lists the sessions you probably forgot: waiting for input and not looked at for about ten minutes. With **Live**, it lists **cards** instead, one for each thing only you can unblock, oldest first. The heading shows how many there are and how long the oldest has been waiting. Open, the section grows to about 380 pixels (or 45% of the window height, whichever is smaller) and the cards scroll inside it; the heading stays in place.
+
+The section shows the first 25 cards. When more are waiting, a **Show 25 more · 1,569 not shown** button at the end of the list adds the next 25, in the same order, and the heading still counts every open card. A card's clock counts seconds during its first minute and minutes after that (`02m`, `1h 02m`, `2d 03h 04m`).
+
+Each card shows its kind (Decide, Go / no-go, Provide, Do or Check), the project and session it comes from, a clock that counts up from the moment it was filed, and what is being asked. Click the card to expand it: you then see the context, what it blocks, and its buttons.
+
+- **Decide** cards have one button per option, the one the session recommended first and marked. **Go / no-go** has Go and No-go. **Do** has Done, and Open link when the card carries a web link. **Check** has Looks right and Something's wrong. **Provide** has only Open session: Harnu never takes a secret through a card.
+- **Open session** is on every card and takes you to the session. Opening the session does not close the card.
+- Cards that come from a mission also have **Open mission**. A card for a session that stopped on an error, or that Harnu could not check, has only Open session.
+- For now the answer buttons take you to the session instead of answering for you. Answering from the card comes in a later release.
+- Every card also has two exits that tell the session nothing: **Not for me** (a false alarm) and **Already handled** (it was real, but someone else dealt with it or it no longer matters). Harnu keeps them as separate labels.
+
+There is no × on a card. A card leaves the section when you use one of the exits, or when the thing it was about is resolved: you answered in the session, a mission stopped owing it, or you archived the session or removed its folder. Harnu also closes cards you can no longer act on: older ones replaced once you replied in that session, ones untouched for 7 days, and ones whose folder or session is gone ([when a card closes by itself](settings.md#when-a-card-closes-by-itself)). For now the answer buttons only open the session and never close the card; answering from a card comes in a later release.
+
+Everything a card says was written by a model, so Harnu shows it as plain text and only follows a link that starts with `http://` or `https://`.
 
 ## Jump from the transcript to a file
 
@@ -47,18 +196,15 @@ can jump straight to it. Hold **Option** (**Alt** on Windows and Linux) or
 **Ctrl** and the paths under your pointer become clickable; click one and Harnu
 opens the **Browse files** pane, expands the folders down to that file,
 highlights it, and opens it in a viewer pane. Clicking a folder this way reveals
-and expands it instead. It works the same in the helper-pane terminals next to a
+and expands it instead. It works the same in a terminal tab next to a
 session. (On a Mac, Ctrl+click is the system right-click, so use Option there.)
 
 Nothing underlines until you hold the modifier, so it stays out of your way while
 you read. A path is only clickable when it actually exists inside the project
-folder and isn't ignored by `.gitignore` — the file tree can't show those
-either, so Harnu doesn't pretend they're reachable. The one exception is
-Harnu's own **`.harnu/`** folder: even though it's usually gitignored, it shows
-up in Browse files and its paths are clickable, because that's where agents put
-the reports and diagrams they hand you (for example
-`.harnu/out/roadmap-notes.md`). Everything else that's gitignored — `node_modules`,
-build output — stays hidden. Links to web addresses behave as before. A bare filename with no folder in it
+folder (anything under `.git` excluded). Gitignored paths count: Browse files
+lists gitignored files and folders too, drawn faded so you can tell them from
+the files git tracks, so a link to `node_modules/...` or a build output still
+lands on its row. Links to web addresses behave as before. A bare filename with no folder in it
 (just `pty.ts`) isn't clickable, because there's no way to tell which one it
 means.
 
@@ -71,28 +217,69 @@ Right-click any session row for:
 - Per-session toggles: **No flicker**, **Remote Control** (bridges the session to your phone), **Promote/Demote Orchestrator** (see below)
 - **Archive** (reversible, just hides it from the default view) and **Delete** (destructive — asks for confirmation, removes the transcript from disk)
 
+From the keyboard, `Shift+F10` opens the same menu for the row under the sidebar's keyboard cursor (or, with no cursor, the selected session; with no session, the active folder's menu), anchored at that row, with its first item focused — arrow keys and Enter take it from there. On a folder header it opens the folder's menu (with **Rename repo**, **Reset name** and **Clean up** for a repository); those three are also commands you can bind, see [Shortcuts](#shortcuts). On the idle-worktrees row it does nothing. On a Mac keyboard press `Fn+Shift+F10`, unless you set the F-keys to act as standard function keys.
+
+`F2` renames a folder: with the keyboard cursor on a checkout row (or the header of a single folder) it opens **Rename folder** for that folder; with no cursor row, it renames the active folder. On a session row or a repository header it does nothing: rename a session with `Cmd/Ctrl+R`. On most Mac keyboards `F2` is the brightness key, so press `Fn+F2` unless you set the F-keys to act as standard function keys. (VS Code on macOS renames with Enter; in Harnu, Enter opens the cursor row, so rename stays on `F2` on every platform.)
+
 ### Promoting a session to Orchestrator
 
-Any session can be promoted to **Orchestrator** from this menu. Promoting arms a guard that blocks the session from editing files directly outside its own memory/scratch area, and gives it a coordinator-focused system prompt — the idea being it plans and delegates work to other sessions or subagents instead of touching your code itself. A promoted session is marked with a badge on its row and a pill in the topbar. You always have to promote it manually from this menu to get the coordinator system prompt — but the guard half can also be armed live, mid-conversation, by a session Harnu spawned for agent work (on itself or on another such session); a session you opened by hand can't arm it on itself.
+Any session can be promoted to **Orchestrator** from this menu. Promoting arms a guard that blocks the session from editing files directly outside its own memory/scratch area, and gives it a coordinator-focused system prompt — the idea being it plans and delegates work to other sessions or subagents instead of touching your code itself. A promoted session is marked with a badge on its row and a badge in the footer. You always have to promote it manually from this menu to get the coordinator system prompt — but the guard half can also be armed live, mid-conversation, by a session Harnu spawned for agent work (on itself or on another such session); a session you opened by hand can't arm it on itself.
 
-## Splits
+## Side panes as tabs
 
-The area to the right of your main terminal can hold a vertical stack of extra panes — a "split" — so you can keep a file, a shell, or another session visible alongside the one you're focused on. Panes you can open:
+A shell, a browser, a file, a canvas, a folder's memory, the file browser and a guided walk each open as a **tab** in the group you are working in, next to your sessions. There is no separate panel on the right any more: split, move, resize and maximize them like any other tab.
 
-- A plain **shell** (Topbar's Split button)
-- A **file browser** (Topbar's browse-files button), and clicking a file in it opens that file in a **Markdown viewer** pane. Every code block in that viewer has a hover-revealed copy button, and the pane's toolbar has a "Copy file" button that copies the whole raw file — no more hand-selecting text out of the pane
-- A folder's **Project memory** pane (from the folder's right-click menu)
-- Another session, resumed as its own pane (a session's **Open in new tab** action)
+- **Opening.** Terminal, Browser and File… in a strip's `+`, Explorer in its dots, and a note, open their tab in the active group and show it. A file or a browser page that is already open is shown again, not opened twice. **Open in new tab** on a session, a fork and the review companion open beside the group you are in, as a new group on the right. A session opened this way is the session itself, not a copy, and closing its tab leaves it running in the sidebar.
+- **What the tab shows.** An icon for the kind of pane and a title: "Terminal" (numbered once a folder has more than one), the page title of a browser, the name of a file. Point at a tab to see the full path or address. A terminal an agent can reach shows the agent connection chip on its tab, with its Disconnect button.
+- **Moving is safe.** A tab can be moved to another group, split or maximized without restarting what is in it: a shell keeps its scrollback and its process, a browser keeps its page and its own page tabs, a file keeps your unsaved edit.
+- **Closing.** A pane tab's `x` closes the pane, as its old close button did: a file or a canvas with unsaved changes asks first, and a shell ends.
+- **From an agent.** A pane an agent opens lands in the group you are in **without taking the screen**: the tab you are looking at stays shown, and the new tab carries a small accent dot until you open it.
+- **After the update.** The first time Harnu starts with tabs, the side panes each folder had open come back as tabs of its active group, in the same order. Harnu only reads its old record of them and never deletes it. Terminals an agent opened are not brought back after a restart.
+- **The Review's companion.** **Ask a fresh session** in a Review opens its companion as a tab beside the Review's group; closing the Review closes it.
 
-Drag a pane's header to resize it. Split panes follow the same rule as the main terminal — a shell running in a split (say, `npm run dev`) keeps running in the background even if you switch to a different worktree or session. Every pane's header also has a maximize button: click it to grow that pane to fill the split while the others collapse to a thin header strip (still running in the background); click it again, or a different pane's maximize button, to restore or switch.
+### The board, the PR stack and Review as tabs
+
+The [Roadmap board](roadmap-board.md), the [PR stack](pr-stack.md) and the [Review](review-pane.md) also open as tabs of the folder you open them from, focused in the group you are in. Each folder has one of each: opening one again (from a strip's dots, a menu, a link or a notification) brings its tab forward instead of opening a second, and switching folders never changes what an open one shows. Close one with its tab's `x`; `Esc` no longer closes them. A view whose tab is hidden stops refreshing and makes no GitHub calls until you show it again. System Monitor, Cleanup, Usage, the Scheduler and Containers still take the whole working area, and `Esc` still closes them.
+
+### Expanding a group to the window
+
+**Expand to window** gives the group you are in the whole working area, with only the footer left around it. Bind **Expand the focused pane to the window** in Settings → Keyboard Shortcuts (it has no default key). To leave, press it again, press `Esc`, or press `Cmd/Ctrl+Shift+M`. Inside a terminal `Esc` still belongs to the program running there (Claude Code cancels with it), so from a terminal use the shortcut.
+
+- **What gets out of the way** is **Settings → Appearance → Layout → Expand hides**. **Everything** (the default) also hides the sidebar; **Session only** leaves the sidebar where it is. The choice is remembered across restarts (it is saved in `settings.json` as `expandHides`).
+- **Nothing restarts.** The other groups stay where they are, covered; a shell keeps its process and a browser page stays loaded.
+- **It is not remembered.** Expanded is per folder: leaving the folder or restarting puts the layout back to normal, and so does closing the last tab of the expanded group. `F6` visits only the expanded group.
+- **Motion.** Maximize, expand and collapsing the sidebar animate for about a fifth of a second; dragging a divider never does. A browser page shows a still picture of itself while the layout moves. With **Reduce motion** on in your operating system, everything snaps.
+
+### Moving between panes from the keyboard
+
+- `F6` moves focus to the next group, in the order they sit on screen, and into what its active tab shows (a session or a pane). `Shift+F6` goes the other way. Both work while a terminal has focus, so the program running there no longer receives `F6`. While a group is maximized or expanded, only that group is visited. With a dialog, the command palette or a menu open, they do nothing. On most Mac keyboards press `Fn+F6` and `Fn+Shift+F6`.
+- A Markdown, Memory, file-browser or canvas pane brightens its header text while it has focus. Terminal panes don't: their cursor already tells you.
+- `Cmd/Ctrl+Shift+M` maximizes the group holding the focused pane, or restores it if it's already maximized.
+- **Close the focused pane** has no shortcut out of the box (command id `pane.close`). Once you bind one, it closes the pane that has focus exactly like its tab's `x`: a Markdown or canvas pane with unsaved changes still asks before discarding them. Focus then moves to the next pane.
+
+### The terminal toggle
+
+**Toggle the terminal pane** (command id `terminal.toggle`) has no shortcut out of the box. Once you bind one, each press does one of three things in the current folder:
+
+1. No terminal tab in the folder → it opens one.
+2. A terminal tab exists but doesn't have focus → it shows that tab, restores a maximized group so the terminal is visible, and focuses it. If a view such as Cleanup or the usage overview covers the screen, it closes that view first.
+3. The terminal already has focus → it goes back to the tab you were on before in that group.
+
+It always reuses your first terminal tab; Terminal in a strip's `+` still adds another one every time. A terminal an agent opened is never taken by the toggle: if the only terminals belong to agents, the toggle opens a new one for you.
+
+The toggle's chord is taken from every terminal before the program sees it, so it works from inside the shell pane (that's how the third press collapses it). That also means the chord never reaches any program running in a terminal. **Pick a chord no terminal program needs:**
+
+- **Don't bind `Ctrl+J`.** `Ctrl+J` is LF, the line-feed character. In Claude Code it inserts a newline; in bash and zsh it runs the command, like Enter; in vim's insert mode it starts a new line. Bound to the toggle, it stops doing all of that in every terminal. (`Shift+Enter` still sends a newline to Claude Code.) The same goes for `Cmd+J` on Linux and Windows, where `Cmd` means `Ctrl`.
+- **``Ctrl+` ``** (Control and the backquote key) is safe on every platform: terminals send nothing for it. Harnu matches the physical key, so on a non-US layout it's the key where the backquote sits on a US keyboard, left of `1`. In `keybindings.json` write it as ``"key": "Ctrl+`"`` — Control, also on a Mac. Don't write ``Cmd+` ``: on macOS, ``⌘` `` moves focus to your next window and never reaches Harnu.
+- On macOS, `Cmd+J` is also safe: terminals ignore `⌘J`.
 
 ## The command palette
 
-`Cmd/Ctrl+K` opens a spotlight-style search over your recent sessions, folders, and available actions. It's the fastest way to jump around once you have more than a couple of folders pinned. It shows your most recent sessions first, then fuzzy-matches everything else as you type — folders by name, sessions by their summary or first prompt, and a fixed set of actions (new session, add folder, resume your last session, toggle the Fleet rail, open the Approval Inbox). Arrow keys move the selection, Enter activates it, Esc closes it.
+`Cmd/Ctrl+K` opens a spotlight-style search over your recent sessions, folders, and every action Harnu has a command for. It's the fastest way to jump around once you have more than a couple of folders pinned. Empty, it shows your most recent sessions, a short list of everyday actions (new session, add folder, resume your last session, open or fold Needs you, open approvals), then your folders and sessions. As you type it fuzzy-matches folders by name, sessions by their summary or first prompt, and actions by name — every action listed in Settings → Keyboard Shortcuts, including the ones with no shortcut yet (type "rename", "fork", "close the open view"). An action only appears when it can run right now: "Restart the session" needs a selected session, "Close the open view" needs an open view. Each action row shows its shortcut on the right, and follows your rebinds. Choosing an action runs exactly what its shortcut or menu item runs. Most actions work on the selected session or the active folder; a few follow the sidebar's keyboard cursor first, just like their shortcut: "Rename the folder…" renames the folder row the cursor is on, "Open the session to the side" opens the session row the cursor is on, and the repo-group actions ("Rename group", "Reset name (group)", "Cleanup… (repo)") work on the group row the cursor is on. With the cursor on no such row, they fall back to the active folder, the selected session, or the active folder's group. A few actions are never listed: opening the palette itself, the sidebar's arrow-key cursor, the keyboard context menu (`Shift+F10`), the pane actions that act on whichever pane has focus (`F6`, `Shift+F6`, maximize and close the focused pane), since the palette holds focus while it is open, and the app commands the system handles itself (reload, developer tools, quit, full screen). Arrow keys move the selection, Enter activates it, Esc closes it.
 
 ## Going back and forward
 
-Harnu remembers the sessions you viewed, like a browser's history. Press the mouse's **back** side button, or `Alt+←` (`Cmd+[` on macOS), to return to the session you were just in; the **forward** side button, or `Alt+→` (`Cmd+]` on macOS), goes the other way after a Back. It works whether or not the terminal has focus, and the side-button clicks never reach the running program.
+Harnu remembers the sessions you viewed, like a browser's history. Press the mouse's **back** side button, or `Alt+←` (`Cmd+[` on macOS), to return to the session you were just in; the **forward** side button, or `Alt+→` (`Cmd+]` on macOS), goes the other way after a Back. It works whether or not the terminal has focus, and the side-button clicks never reach the running program. Both keys can be rebound (command ids `nav.back` and `nav.forward`); whatever chord they hold gets the same treatment.
 
 - Opening a session after going back clears the forward history, exactly like following a new link in a browser.
 - Only sessions are in the history. If you're on a folder's Folder View or a takeover (Board, PR Stack, Cleanup, Usage Dashboard, System Monitor), the first Back takes you to the session you left.
@@ -101,7 +288,7 @@ Harnu remembers the sessions you viewed, like a browser's history. Press the mou
 - Nothing navigates while a dialog or the command palette is open.
 - The history lives in memory: it holds your last 50 sessions and starts empty after a restart.
 
-> **Trade-off:** `Alt+←` / `Alt+→` are taken by navigation, so they no longer reach the terminal (where they would jump a word left/right). `Ctrl+←` / `Ctrl+→` usually do the same word jump and are unaffected.
+> **Trade-off:** the Back / Forward chords are taken from the terminal before it sees them, so `Alt+←` / `Alt+→` no longer reach the program running there (where they would jump a word left/right). `Ctrl+←` / `Ctrl+→` usually do the same word jump and are unaffected. Settings → Keyboard Shortcuts says so under the two rows ("Taken from the terminal: …"). On Linux and Windows the Alt release does not open the menu bar.
 >
 > **Only verified on Linux.** macOS and Windows haven't been tested live yet. On Windows, a mouse driver that sends the side buttons only as system "browser back/forward" commands won't navigate (the keyboard still will); on macOS, a mouse whose side buttons aren't exposed as standard back/forward buttons relies on its vendor tool mapping them to `Cmd+[` / `Cmd+]`.
 
@@ -111,36 +298,138 @@ Harnu shows each shortcut in your platform's notation — `⌘⇧P` on macOS,
 `Ctrl+Shift+P` on Linux and Windows. `Cmd` and `Ctrl` are the same key here:
 a binding written as `Cmd+K` is `⌘K` on a Mac and `Ctrl+K` elsewhere.
 
-| Shortcut           | Action                                               |
-| ------------------ | ---------------------------------------------------- |
-| `Cmd/Ctrl+N`       | New session                                          |
-| `Cmd/Ctrl+K`       | Open command palette                                 |
-| `Cmd/Ctrl+O`       | Add folder                                           |
-| `Cmd/Ctrl+,`       | Open Settings                                        |
-| `Cmd/Ctrl+R`       | Rename the selected session                          |
-| `Cmd/Ctrl+Shift+R` | Resume your most-recently-modified session           |
-| `Cmd/Ctrl+W`       | Close/deselect the current session tab               |
-| `Cmd/Ctrl+B`       | Toggle the left sidebar                              |
-| `Cmd/Ctrl+Alt+B`   | Toggle the right split panel                         |
-| `Cmd/Ctrl+Shift+A` | Toggle the Approval Inbox rail                       |
-| `Cmd/Ctrl+Shift+B` | Toggle the Fleet rail                                |
-| `Cmd/Ctrl+Shift+D` | Review the active folder's branch                    |
-| `Cmd/Ctrl+Shift+P` | Switch project (currently opens the command palette) |
-| `Alt+←` / `Cmd+[`  | Back to the previous session you viewed              |
-| `Alt+→` / `Cmd+]`  | Forward again after going back                       |
-| Arrow keys / Enter | Move and activate the keyboard cursor in the sidebar |
+| Shortcut           | Action                                                                          |
+| ------------------ | ------------------------------------------------------------------------------- |
+| `Cmd/Ctrl+N`       | New session                                                                     |
+| `Cmd/Ctrl+K`       | Open command palette                                                            |
+| `Cmd/Ctrl+O`       | Add folder                                                                      |
+| `Cmd/Ctrl+,`       | Open Settings                                                                   |
+| `Cmd/Ctrl+Alt+S`   | Open Settings on the Keyboard Shortcuts tab                                     |
+| `Esc`              | Close the open view (Roadmap, PR Stack, Cleanup, …) — one layer at a time       |
+| `Cmd/Ctrl+R`       | Rename the selected session                                                     |
+| `Cmd/Ctrl+Shift+R` | Resume your most-recently-modified session                                      |
+| `Cmd/Ctrl+W`       | Close the tab you are in; on Linux/Windows a terminal keeps `Ctrl+W`            |
+| `Cmd/Ctrl+B`       | Toggle the left sidebar                                                         |
+| `Cmd/Ctrl+Shift+A` | Open the sidebar's Needs you section; again to fold it                          |
+| `Cmd/Ctrl+Shift+D` | Review the active folder's branch                                               |
+| `Cmd/Ctrl+Shift+P` | Switch project (currently opens the command palette)                            |
+| `Cmd/Ctrl+Shift+F` | Jump to a folder or session (press again to close)                              |
+| `Cmd/Ctrl+Enter`   | Open the cursor session (or the selected one) in a split beside the current one |
+| `Shift+F10`        | Open the right-click menu for the cursor row (`Fn+Shift+F10` on a Mac)          |
+| `F2`               | Rename the cursor folder row, or the active folder (`Fn+F2` on a Mac)           |
+| `F6` / `Shift+F6`  | Focus the next / previous pane, even from a terminal (`Fn+F6` on a Mac)         |
+| `Cmd/Ctrl+Shift+M` | Maximize or restore the focused tab group                                       |
+| _(unbound)_        | Expand the focused tab group to the window (bind it in Keyboard Shortcuts)      |
+| `Alt+←` / `Cmd+[`  | Back to the previous session you viewed                                         |
+| `Alt+→` / `Cmd+]`  | Forward again after going back                                                  |
+| Arrow keys / Enter | Move and activate the keyboard cursor in the sidebar                            |
 
-The Topbar's folder actions — roadmap board, PR Stack, open in file manager,
-open in VS Code, pull requests on GitHub, Browse files, and open a terminal —
+The folder actions — roadmap board, PR Stack, open in file manager,
+open in your [editor](settings.md#editor), pull requests on GitHub, the file browser, and open a terminal —
 have no shortcut out of the box, and neither does the usage overview, but you
 can give each one a chord (see
 [Customizing shortcuts](#customizing-shortcuts)). They're also in the native
 **Folder** menu, so a chord you bind works even while the terminal has focus.
 
-Renderer-only shortcuts (`Cmd/Ctrl+Shift+A`, `+Shift+B`, `+Shift+D`, and the
-sidebar arrow keys) don't fire while the terminal pane has keyboard focus —
-the terminal captures those keys. The rest are bound in the native menu and
-work everywhere.
+Every item of the session right-click menu, closing a folder terminal, the
+new-session command for the active folder, and the sidebar header's
+buttons (rescan, collapse levels, hidden folders) can be given a
+shortcut too; none has one out of the box. Their command ids are
+`session.newInFolder`, `session.fork`, `session.restart`, `session.copyId`,
+`session.copyTranscriptPath`, `session.copyResumeCommand`,
+`session.copyContextDigest`, `session.toggleNoFlicker`, `session.toggleArchived`,
+`session.delete`, `session.retryBoot`, `session.dismiss`, `session.closeTerminal`,
+`sidebar.rescan`, `sidebar.toggleCollapseAll` and `sidebar.hiddenFolders`. A session action works on the **selected** session and
+only when the right-click menu would offer it there (no Fork on a session that is
+still starting, for example). Remote Control and Promote to Orchestrator stay
+click-only on purpose: they show a disclosure you should read first.
+
+The folder right-click menu works the same way. Its items, including **Show
+older** / **Show archived** and the repository entries on a folder header, have
+these command ids, all without a shortcut except `folder.rename` (`F2`):
+`folder.rename`, `folder.newFolderTerminal`, `folder.toggleBranchAlias`,
+`folder.bootOptions`, `folder.projectMemory`, `folder.memoryLocation`,
+`folder.newSubfolder`, `folder.openSubfolder`, `folder.newWorktree`,
+`folder.worktreeMd`, `folder.askAgentWorktreeMd`, `folder.toggleIntercept`,
+`folder.toggleAutoOrganize`, `folder.toggleOrchestratorDefault`,
+`folder.toggleHidden`, `folder.removeWorktree`, `folder.toggleOlder`,
+`folder.toggleArchived`, `repoGroup.rename`, `repoGroup.resetName` and
+`repoGroup.cleanup`. A folder action works on the **active** folder (only
+`folder.rename` follows the keyboard cursor first) and only when the menu would
+offer it there — New worktree only in a git repo, Remove worktree only on a
+linked worktree, which still asks before removing anything. A repository action
+works on the header under the keyboard cursor, or else the repository the active
+folder belongs to. Blocking agents, letting agents read terminals, **Modes** and the
+parent-folder pick stay click-only: the first two change what agents may do, the
+others need you to pick from a list.
+
+**Open approvals**, the footer's popovers and the Mission dropdown can be given a
+shortcut as well, again with none out of the box: `inbox.open` (Open approvals —
+opens Needs you, expanding the sidebar if it is collapsed), `view.activity` (the
+Activity bell), `view.missionProgress` (the Mission dropdown, which opens under the tab of the
+session you are working in, with or without a mission pill, also while its terminal has the keyboard), `view.pastedImages` (the pasted-images pill), `view.claudeStatus` (the
+Claude service status dot) and `view.usagePanel` (the plan-usage meters).
+Pressing a popover's shortcut again closes it, and `Esc` closes it exactly as
+when you opened it with a click. These shortcuts only work while their button is
+on screen — the pasted-images pill shows only once the session has screenshots,
+the mission pill only while the session has an open mission, and the plan-usage
+meters only while plan usage is available.
+
+Every Settings tab has a command id too: `view.settings.general`,
+`view.settings.keybindings`, `view.settings.appearance` and so on, one per tab in
+the Settings sidebar ("Open Settings: General" in the shortcut list). Only
+Keyboard Shortcuts has one out of the box, `Cmd/Ctrl+Alt+S`, also under
+**View → Keyboard Shortcuts…** (on macOS, in the **Harnu** menu right after
+**Settings…**). With Settings already open these shortcuts do nothing; switch
+tabs from the sidebar. On some Windows keyboard layouts `Ctrl+Alt` acts as
+`AltGr` and `Ctrl+Alt+S` types a character instead (a Polish layout types `ś`);
+rebind it there if it doesn't open Settings. The footer's views have ids with no
+shortcut out of the box: `view.cleanup`, `view.scheduler`, `view.systemMonitor`
+and `view.containers`, each opening the view or closing it again, like its
+footer button.
+
+#### Closing a view with Esc
+
+`Esc` closes whatever covers the session — the Roadmap board, PR Stack, Review,
+Cleanup, the Scheduler, the System Monitor, Containers or the usage overview —
+exactly like its **X**, including the review's side pane. It peels **one layer
+per press**: a dialog, the command palette, a right-click menu, a footer popover or
+the Mission dropdown open over the view closes first; then the view's own state —
+Cleanup's selection, then its side panel, a PR Stack filter, the Roadmap's
+dispatch confirm, a line selection in Review, or a selection on a canvas pane
+beside the view; only the next
+`Esc` closes the view. `Esc` typed in a text field stays with the field, and in
+a terminal pane it goes to the program running there (Claude Code uses it to
+cancel), so the view stays open. The command id is `view.closeTakeover`; you can
+rebind it like any other.
+
+`Cmd/Ctrl+Shift+F` opens the jump palette even while a terminal has focus, and
+shows the sidebar first if you had collapsed it. The terminal sends nothing for a
+`Cmd/Ctrl+Shift+letter` chord, so `Cmd/Ctrl+Shift+A`, `+Shift+B` and `+Shift+D`
+also fire over it. `Cmd/Ctrl+Enter`, `Shift+F10`, `F2` and the sidebar arrow keys don't
+fire while the terminal pane has keyboard focus — the terminal gets those keys. Shortcuts that act on the sidebar or on a
+selection also leave a key you type in a text field alone.
+
+The rest are bound in the native menu. On macOS they fire even while a terminal
+has focus. On Linux and Windows the menu only gets a key the terminal didn't use,
+so a `Ctrl+letter` chord (`Ctrl+N`, `Ctrl+B`, `Ctrl+W`, …) pressed in a terminal
+goes to the program running there as a control character instead (`Ctrl+W`
+deletes the previous word in a shell); click outside the terminal first, or use
+the menu. `Ctrl+Shift+letter` chords are not affected. Back and Forward, `F6` /
+`Shift+F6` and the terminal toggle are **shielded**: their chord is taken before
+the terminal sees it, on every platform.
+
+On Linux and Windows, if you bind `F6`, `Shift+F6` or the terminal toggle to an
+`Alt` chord, the menu bar may appear when you release `Alt`. Back and Forward
+don't have this problem: they are native menu items, so their `Alt` chord stays
+with the menu.
+
+A shortcut fires only with exactly its modifiers held: `F7` does not fire on
+`Shift+F7`, and `Ctrl+K` does not fire on `Ctrl+Shift+K`.
+
+On most Mac keyboards the F-keys (`F2`, `F6`, `Shift+F10`, …) need **Fn** held —
+`F2` is brightness, `F6` Do Not Disturb, `F10` mute — unless you set "Use F1, F2, etc. keys as standard
+function keys" in System Settings → Keyboard.
 
 ### Customizing shortcuts
 
@@ -161,10 +450,11 @@ It's a VS Code-shaped array, one entry per action, merged over the defaults:
 ]
 ```
 
-The Topbar's folder actions have no default chord. Their command ids are
+The folder actions have no default chord. Their command ids are
 `view.roadmap`, `view.prStack`, `folder.openInFileManager`,
-`folder.openInVSCode`, `folder.openGithubPulls`, `folder.browseFiles`, and
-`folder.newTerminal`. The usage overview is `view.usageDashboard`, and Settings
+`folder.openInEditor`, `folder.openGithubPulls`, `folder.browseFiles`, and
+`folder.newTerminal`. (`folder.openInEditor` used to be called `folder.openInVSCode`; a
+binding saved under the old name still works.) The usage overview is `view.usageDashboard`, and Settings
 (`Cmd/Ctrl+,` by default) is `view.settings`.
 
 - `Cmd` means ⌘ on macOS and `Ctrl` on Linux/Windows — one file works on every
@@ -175,15 +465,20 @@ The Topbar's folder actions have no default chord. Their command ids are
   malformed file is ignored with a toast and the defaults stay active, so you
   can't lock yourself out.
 - A handful of actions are reserved and can't be rebound: quit, reload,
-  toggle DevTools, toggle fullscreen, and "open Keyboard Shortcuts"
+  toggle DevTools, toggle fullscreen, and "Open keybindings.json"
   (`Cmd/Ctrl+Alt+K`).
-- [Back and forward](#going-back-and-forward) (`Alt+←` / `Alt+→`, `Cmd+[` /
-  `Cmd+]` on macOS) can't be rebound yet either.
+- [Back and forward](#going-back-and-forward) are `nav.back` and `nav.forward`.
+  Their default depends on the platform — `Alt+Left` / `Alt+Right` on Linux and
+  Windows, `Cmd+[` / `Cmd+]` on macOS — and an entry written on one platform
+  loads unchanged on the other. A new chord moves both the **Session** menu
+  item and the key the terminal no longer sees.
 - Prefer not to edit JSON by hand? **Settings → Keyboard Shortcuts** is a
   point-and-click editor for this same file — see
-  [Settings → Keyboard Shortcuts](settings.md#keyboard-shortcuts). To jump
-  straight to the raw file, use **View → Keyboard Shortcuts…** or
-  `Cmd/Ctrl+Alt+K` — it opens `keybindings.json` in a split-pane editor.
+  [Settings → Keyboard Shortcuts](settings.md#keyboard-shortcuts)
+  (`Cmd/Ctrl+Alt+S`, or **View → Keyboard Shortcuts…**; on macOS, in the
+  **Harnu** menu right after **Settings…**). To jump straight to
+  the raw file, use **View → Open keybindings.json** or `Cmd/Ctrl+Alt+K` — it
+  opens `keybindings.json` in a split-pane editor.
 
 ### Terminal shortcuts
 
@@ -196,5 +491,9 @@ These apply while a terminal pane has focus:
 | `Shift+Enter`                | Insert a soft newline without submitting       |
 | `Ctrl+Backspace`             | Delete the previous word                       |
 | `Cmd/Ctrl` + `=` / `-` / `0` | Increase / decrease / reset terminal font size |
+
+The terminal keeps these chords (and `Shift+Backspace`) for itself. If you give an
+app action one of them, it won't fire while a terminal has focus, and Settings →
+Keyboard Shortcuts says so under that row ("The terminal keeps …").
 
 > **Not built yet:** `Cmd/Ctrl+Shift+P` is wired to a "Switch project" action, but today it just reopens the plain command palette — a dedicated project-filter mode hasn't shipped yet.

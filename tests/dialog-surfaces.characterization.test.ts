@@ -2,7 +2,7 @@
 /**
  * T460 batch 0 — the dialog characterization net (spec §6.2.4).
  *
- * Table-driven over the 28 dialog components that can be mounted headlessly. For each one the
+ * Table-driven over the 31 dialog components that can be mounted headlessly. For each one the
  * test MOUNTS the real component (`tests/dialog-surfaces/*`), MEASURES what it does — dispatches
  * Esc from `<body>` and from inside the card, `mousedown` and a bare `click` on the scrim,
  * `mousedown` inside the card, Tab on the last focusable; reads which element holds focus after
@@ -94,7 +94,7 @@ const ui = (f: string, init: string, name: Row['accessibleName'] = 'labelledby')
 })
 const STORE = 'ui.dialog=null'
 
-/** The 28 mountable components — spec §1.2 "Surface" rows, current behaviour. */
+/** The 31 mountable components — spec §1.2 "Surface" rows, current behaviour. */
 const TABLE: Record<string, Row> = {
   'AddFolderDialog.vue': ui(STORE, 'input'),
   'CardCreateModal.vue': ui('close[[]]', 'input', 'label'),
@@ -112,18 +112,20 @@ const TABLE: Record<string, Row> = {
   'ImageLightbox.vue': ui('close[[]]', 'none', 'label'),
   'McpConfirmOverlay.vue': ui('', 'dismiss', 'label'),
   'MemoryLocationDialog.vue': ui(STORE, 'close'),
-  'MissionBulkCloseConfirmDialog.vue': ui('cancel[]', 'cancel'),
   'MissionCloseConfirmDialog.vue': ui('cancel[]', 'cancel'),
-  'MissionsReviewDialog.vue': ui('local open=false (card removed from DOM)', 'cancel'),
   'NewFolderDialog.vue': ui(STORE, 'input'),
   'NewSessionDialog.vue': ui(STORE, 'start'),
   'NewWorktreeDialog.vue': ui(STORE, 'input'),
+  'NotesPickerDialog.vue': ui(STORE, 'search'),
   'OpenSubfolderDialog.vue': ui(STORE, 'search'),
   'RemoveWorktreeDialog.vue': ui(STORE, 'cancel'),
   'RenameFolderDialog.vue': ui(STORE, 'input'),
   'RenameRepoDialog.vue': ui(STORE, 'input'),
   'SettingsDialog.vue': ui(STORE, 'close'),
-  'SweepConfirmDialog.vue': ui('close[false]', 'cancel')
+  'SweepConfirmDialog.vue': ui('close[false]', 'cancel'),
+  'TrustedHostsDialog.vue': ui(STORE, 'input'),
+  // Save (the primary, non-destructive action) takes the initial focus, so no deviation.
+  'UnsavedChangesDialog.vue': ui('cancel[]', 'confirm')
 }
 
 // KNOWN_DEVIATIONS:BEGIN — one entry per line, keyed by component filename, sorted.
@@ -131,13 +133,11 @@ const TABLE: Record<string, Row> = {
 const KNOWN_DEVIATIONS: Record<string, readonly Deviation[]> = {
   'CardCreateModal.vue': ['no-trap', 'scrim-click-self'],
   'CardDetailModal.vue': ['no-trap', 'scrim-click-self'],
-  'CleanupBulkConfirmDialog.vue': ['no-cap'],
   'CleanupDockerConfirmDialog.vue': ['no-cap'],
   'CleanupExhaustDialog.vue': ['no-cap'],
   'CleanupGuidedDialog.vue': ['no-cap'],
   'CleanupTranscriptsConfirmDialog.vue': ['no-cap'],
   'CommandPalette.vue': ['aria-label-not-i18n', 'no-trap'],
-  'ContainersRemoveDialog.vue': ['no-cap'],
   'DehydrateConfirmDialog.vue': ['initial-focus-destructive'],
   // no-cap: a full-viewport viewer, never capped (D6: it adopts only the scrim/z tokens).
   'ImageLightbox.vue': ['esc-not-swallowed', 'no-cap', 'no-trap', 'scrim-click-self'],
@@ -197,7 +197,7 @@ describe('characterization table — coverage (AC-2)', () => {
       .sort()
     // `ui/` primitives live in a subfolder and are not listed by this top-level read.
     expect(Object.keys(TABLE).sort()).toEqual(onDisk)
-    expect(Object.keys(TABLE)).toHaveLength(28)
+    expect(Object.keys(TABLE)).toHaveLength(29)
   })
 
   it('lists the two inline overlays with a reason instead of mounting them', () => {

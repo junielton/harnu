@@ -165,6 +165,9 @@ const translateMemoryAppend: Translator = (args, gateFolder) => {
   const page = strField(args, 'page')
   if (page) input.page = page
   if (args.entry !== undefined) input.entry = args.entry
+  if (args.supersedes !== undefined) input.supersedes = args.supersedes
+  if (args.watches !== undefined) input.watches = args.watches
+  if (args.mission !== undefined) input.mission = args.mission
   return input
 }
 
@@ -363,6 +366,39 @@ const translateReleaseWorktree: Translator = (args, gateFolder) => {
   return input
 }
 
+// T655: sessions are addressed by id, never a folder, so there is no gate folder to carry; a
+// session in a blocked folder is refused per id by the handler. Fields pass through untouched
+// so the validator does the structural check.
+const translateArchiveSession: Translator = (args) => {
+  const input: Record<string, unknown> = {}
+  if (args.sessionIds !== undefined) input.sessionIds = args.sessionIds
+  if (args.unarchive !== undefined) input.unarchive = args.unarchive
+  return input
+}
+
+// T661: folders are addressed by absolute path, not a single gate folder, so none is carried; a
+// path in a blocked folder is refused per path by the handler. Fields pass through untouched so
+// the validator does the structural check.
+const translateHideFolder: Translator = (args) => {
+  const input: Record<string, unknown> = {}
+  if (args.folders !== undefined) input.folders = args.folders
+  if (args.unhide !== undefined) input.unhide = args.unhide
+  return input
+}
+
+// Your move (U3): the gate folder IS the catalog `folder` arg (like notify). Every field passes
+// through untouched so the validator does the structural check, `options` included.
+const translateYourMove: Translator = (args, gateFolder) => {
+  const input: Record<string, unknown> = {}
+  if (gateFolder) input.folder = gateFolder
+  for (const key of ['sessionId', 'kind', 'ask', 'blocks', 'recommended', 'cardId'] as const) {
+    const v = strField(args, key)
+    if (v !== undefined) input[key] = v
+  }
+  if (args.options !== undefined) input.options = args.options
+  return input
+}
+
 // T329: the Containers actions address stacks by id, never a folder, so there
 // is no gate folder to carry; a blocked folder's stack is refused per stack by
 // the handler. Fields pass through untouched so the validator does the
@@ -429,6 +465,30 @@ const translateMission: Translator = (args, gateFolder) => {
   return input
 }
 
+// T564 U1: `browser_open` and `browser_list` carry their own `folder`; the pane-addressed verbs carry only a
+// `paneId`, so the gate anchor `server.ts` resolved from the pane registry rides as `folder`.
+const translateBrowserOpen: Translator = (args, gateFolder) => {
+  const input: Record<string, unknown> = { ...args }
+  delete input.folder
+  if (gateFolder) input.folder = gateFolder
+  return input
+}
+
+const translateBrowserList: Translator = (args, gateFolder) => {
+  const input: Record<string, unknown> = {}
+  if (gateFolder) input.folder = gateFolder
+  const ownerSessionId = strField(args, 'ownerSessionId')
+  if (ownerSessionId) input.ownerSessionId = ownerSessionId
+  return input
+}
+
+const translateBrowserPane: Translator = (args, gateFolder) => {
+  const input: Record<string, unknown> = { ...args }
+  delete input.folder
+  if (gateFolder) input.folder = gateFolder
+  return input
+}
+
 /**
  * Router-side translator table: every {@link McpOp} maps to exactly ONE
  * translator — a `Record<McpOp, …>` rather than a `switch`, so TypeScript
@@ -436,6 +496,8 @@ const translateMission: Translator = (args, gateFolder) => {
  */
 const TRANSLATORS: { [K in McpOp]: Translator } = {
   get_fleet: translateGetFleet,
+  // T614: a global read, like get_fleet.
+  github_budget: translateGetFleet,
   get_approval: translateGetApproval,
   plan_mission: translatePlanMission,
   get_session: translateGetSession,
@@ -446,6 +508,30 @@ const TRANSLATORS: { [K in McpOp]: Translator } = {
   list_terminals: translateListTerminals,
   read_terminal: translateReadTerminal,
   send_terminal: translateSendTerminal,
+  browser_open: translateBrowserOpen,
+  browser_list: translateBrowserList,
+  browser_navigate: translateBrowserPane,
+  browser_close: translateBrowserPane,
+  browser_snapshot: translateBrowserPane,
+  browser_screenshot: translateBrowserPane,
+  browser_console: translateBrowserPane,
+  browser_network: translateBrowserPane,
+  browser_wait_for: translateBrowserPane,
+  browser_eval: translateBrowserPane,
+  browser_click: translateBrowserPane,
+  browser_type: translateBrowserPane,
+  browser_fill: translateBrowserPane,
+  browser_press: translateBrowserPane,
+  browser_emulate: translateBrowserPane,
+  browser_upload: translateBrowserPane,
+  browser_download: translateBrowserPane,
+  browser_set_data: translateBrowserPane,
+  browser_patch: translateBrowserPane,
+  // Guided walks (S-2): the gate folder IS the catalog `folder`; every other field rides through untouched.
+  walk_open: translateMission,
+  walk_extend: translateMission,
+  walk_report: translateMission,
+  walk_get: translateMission,
   adopt_folder: translateAdoptFolder,
   // BUG-56: same shape as adopt_folder — `folder` only.
   remove_folder: translateAdoptFolder,
@@ -470,6 +556,9 @@ const TRANSLATORS: { [K in McpOp]: Translator } = {
   // T445: both gate on the `folder` arg, like list_containers / adopt_folder.
   list_cleanup: translateListWorkers,
   release_worktree: translateReleaseWorktree,
+  archive_session: translateArchiveSession,
+  hide_folder: translateHideFolder,
+  your_move: translateYourMove,
   stop_containers: translateStopContainers,
   start_containers: translateStartContainers,
   remove_containers: translateRemoveContainers,
@@ -483,15 +572,18 @@ const TRANSLATORS: { [K in McpOp]: Translator } = {
   mission_list: translateMission,
   mission_add_step: translateMission,
   mission_update_step: translateMission,
-  mission_link_child: translateMission,
   mission_log: translateMission,
   mission_set_blocker: translateMission,
   mission_clear_blocker: translateMission,
-  mission_set_end: translateMission,
-  mission_verify_step: translateMission,
   mission_request_close: translateMission,
-  mission_import_legacy: translateMission,
-  mission_add_check: translateMission
+  mission_add_milestone: translateMission,
+  mission_add_ac: translateMission,
+  mission_link: translateMission,
+  mission_set_done_when: translateMission,
+  mission_settle_ac: translateMission,
+  mission_attach: translateMission,
+  // The gate folder of every mission verb IS the catalog `folder`.
+  rebase_stack: translateMission
 }
 
 /**

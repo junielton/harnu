@@ -1,12 +1,11 @@
 <script setup lang="ts">
 /**
- * Topbar Activity bell (T152) — the notification history's new home, out of
- * the Fleet rail (design.md — Fleet rail reorg §2.4). Global: lives in
- * `Topbar.vue`'s right cluster, OUTSIDE the `v-if="sessions.selectedSession"`
- * guard, so it's reachable with no session selected. Badge = the raw record
- * count (`notifications.list.length`) — there's no read/unread state
- * anymore, so the badge simply says "this many things are still in the
- * list."
+ * Activity bell (T152) — the notification history (design.md §6 "Activity
+ * bell"). Global: since tabs shell S-9 it is the right corner of the footer
+ * (`StatusFooter.vue`), reachable with no session selected, and its popover
+ * opens upward. The icon has no number: a dot says the list has rows, the
+ * tooltip says how many (`notifications.list.length`; there is no read/unread
+ * state, so it simply says "this many things are still in the list").
  *
  * Row anatomy reuses the approved BUG-36/BUG-42 contract (inner 2px
  * `kind-bar`, "Session says" eyebrow for `source: 'agent'`) from the
@@ -30,7 +29,8 @@
  * reflows the row body — see the template comment on `.right-col`-equivalent
  * below.
  */
-import { nextTick, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { useNativeOverlay } from '../composables/useNativeOverlay'
 import { onClickOutside, onKeyStroke } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { Bell, ChevronDown, X } from 'lucide-vue-next'
@@ -40,28 +40,37 @@ import {
   type NotificationKind,
   type NotificationRecord
 } from '../stores/notifications'
-import { useMissionsStore } from '../stores/missions'
 import { useSessionsStore } from '../stores/sessions'
 import { useUiStore } from '../stores/ui'
+import { useKeybindingsStore } from '../stores/keybindings'
 import { relativeTime } from '../composables/useRelativeTime'
 import { resolveActionLabel } from '../lib/toast-action-label'
 
 const notifications = useNotificationsStore()
 const sessions = useSessionsStore()
-const missions = useMissionsStore()
 const ui = useUiStore()
+const keybindings = useKeybindingsStore()
 const { t, te } = useI18n()
 
 const bellRef = ref<HTMLElement | null>(null)
 const popoverRef = ref<HTMLElement | null>(null)
-const popoverOpen = ref(false)
+// An in-app popover: registers with the native-overlay freeze so a browser pane under it freezes (spec §2.4).
+useNativeOverlay('activity-popover', popoverRef)
+// The open flag lives in the ui store (T486 U4a) so `view.activity` opens it and
+// the App's Esc binding can see it. The bell is always rendered, so its anchor is
+// present for as long as this component is mounted.
+const popoverOpen = computed(() => ui.popovers.activity)
+/** The bell's tooltip: the count in words, since the icon carries no number. */
+const bellLabel = computed(() =>
+  notifications.list.length > 0
+    ? t('activityBell.bellAria', { count: notifications.list.length })
+    : t('activityBell.title')
+)
+ui.setPopoverAnchor('activity', true)
+onBeforeUnmount(() => ui.setPopoverAnchor('activity', false))
 
-onClickOutside(bellRef, () => (popoverOpen.value = false))
-onKeyStroke('Escape', () => (popoverOpen.value = false))
-
-function toggleBell(): void {
-  popoverOpen.value = !popoverOpen.value
-}
+onClickOutside(bellRef, () => ui.closePopover('activity'))
+onKeyStroke('Escape', () => ui.closePopover('activity'))
 
 /** Epoch-ms → relative label (the helper takes an ISO string). */
 function relativeTimeMs(ts: number): string {
@@ -69,7 +78,7 @@ function relativeTimeMs(ts: number): string {
 }
 
 /** Kind → fill color for the row's inner `kind-bar` (BUG-42) — same semantic
- *  map InboxRail used before the Activity section moved here. */
+ *  map as the toasts'. */
 function kindBarClass(kind: NotificationKind): string {
   switch (kind) {
     case 'success':
@@ -86,7 +95,7 @@ function kindBarClass(kind: NotificationKind): string {
 
 // Rows the operator expanded past the 2-line clamp — reset on close (below),
 // so a stale expansion never survives a close/reopen. The popover's own DOM
-// is `v-if`-gated, but this component itself (mounted once by `Topbar.vue`)
+// is `v-if`-gated, but this component itself (mounted once by `StatusFooter.vue`)
 // is not, so its state would otherwise persist across toggles.
 const expandedIds = ref<Set<string>>(new Set())
 watch(popoverOpen, (open) => {
@@ -159,34 +168,31 @@ function activateAndDismiss(n: NotificationRecord): void {
   notifications.dismiss(n.id)
 }
 
-/** Item rows a grouped entry shows before "Review all" takes over (spec §3.4). */
-const MISSION_ROWS_MAX = 5
-
 /** An item whose owner session is not one this window can open (spec §3.4). */
 function ownerMissing(item: NotificationItem): boolean {
   return !!item.sessionId && sessions.findSessionById(item.sessionId) === null
 }
 
 /**
- * Item row click (BUG-173): open the row's owner session, then its `target`
- * through the one `openNavigableView` door — so this stays free of per-view
- * branches. An owner that is not loaded would be a dead click, so the row opens
- * the Missions review focused on it instead. The entry is NOT dismissed: it is
- * a list, and its other rows are still owed (the quiet sync keeps it truthful).
+ * Item row click (BUG-173; S-37): open the row's owner session, then its `target` through the one
+ * `openNavigableView` door — so this stays free of per-view branches — which opens the Mission dropdown for
+ * the owner. An owner that is not loaded here cannot show the pane, so the click says so in a notice that
+ * names the mission instead of doing nothing; the Missions review that used to take that click is gone. The
+ * entry is NOT dismissed: it is a list, and its other rows are still owed (the quiet sync keeps it truthful).
  */
 function openItem(item: NotificationItem): void {
   if (item.sessionId && sessions.activateSession(item.sessionId)) {
     if (item.target) ui.openNavigableView(item.target.view, item.target)
   } else {
-    missions.openReview(item.id)
+    ui.pushToast({
+      kind: 'warning',
+      title: t('mission.cue.ownerMissingTitle', { title: item.title }),
+      description: t('mission.cue.ownerMissingBody'),
+      // A notice for this click only: it is not worth a row of its own in the Activity history.
+      persist: false
+    })
   }
-  popoverOpen.value = false
-}
-
-/** "Review all {n}" — the rows past {@link MISSION_ROWS_MAX} live in the review. */
-function reviewAll(): void {
-  missions.openReview()
-  popoverOpen.value = false
+  ui.closePopover('activity')
 }
 
 function onDismissClick(id: string, e: MouseEvent): void {
@@ -203,50 +209,35 @@ function actionLabel(n: NotificationRecord): string {
 
 <template>
   <div ref="bellRef" class="relative">
+    <!-- The footer's corner icon (tabs shell S-9): no number, a 6px dot while the list has rows; the count is in the
+         tooltip. Same 24×20 box as every icon of the footer's right side. -->
     <button
       type="button"
-      class="relative flex items-center justify-center rounded text-text-3 transition hover:bg-surface hover:text-text"
-      style="width: 26px; height: 26px"
-      data-dsqa="topbar-bell"
-      :aria-label="
-        notifications.list.length > 0
-          ? $t('activityBell.bellAria', { count: notifications.list.length })
-          : $t('activityBell.title')
-      "
-      :title="
-        notifications.list.length > 0
-          ? $t('activityBell.bellAria', { count: notifications.list.length })
-          : $t('activityBell.title')
-      "
+      class="relative grid h-5 w-6 shrink-0 place-items-center rounded-sm transition-colors hover:bg-surface-2 hover:text-text"
+      :class="popoverOpen ? 'bg-surface-2 text-text' : 'text-text-3'"
+      data-dsqa="activity-bell"
+      data-footer-item="activity"
+      :aria-label="bellLabel"
+      :title="keybindings.withChord(bellLabel, 'view.activity')"
       :aria-expanded="popoverOpen"
-      @click="toggleBell"
+      @click="ui.togglePopover('activity')"
     >
-      <Bell :size="14" :stroke-width="1.5" />
+      <Bell :size="13" :stroke-width="1.7" />
       <span
         v-if="notifications.list.length > 0"
-        class="absolute bg-accent text-accent-ink tabular-nums"
-        style="
-          top: -1px;
-          right: -1px;
-          min-width: 13px;
-          height: 13px;
-          padding: 0 3px;
-          border-radius: 999px;
-          font-size: 8.5px;
-          font-weight: 700;
-          line-height: 13px;
-          text-align: center;
-        "
-        >{{ notifications.list.length }}</span
-      >
+        data-bell-dot
+        class="absolute rounded-full bg-warning"
+        style="top: 2px; right: 5px; width: 6px; height: 6px"
+        aria-hidden="true"
+      />
     </button>
 
     <!-- Anchored popover (FolderPreview convention: bg-surface, border-2, radius, shadow-pop) -->
     <div
       v-if="popoverOpen"
       ref="popoverRef"
-      class="anim-fade-in-scale absolute right-0 top-full z-50 mt-1.5 flex flex-col overflow-hidden rounded border border-border-2 bg-surface shadow-pop"
-      style="width: 340px; max-height: 520px"
+      class="anim-fade-in-scale absolute bottom-full right-0 z-50 mb-1.5 flex flex-col overflow-hidden rounded border border-border-2 bg-surface shadow-pop"
+      style="width: 340px; max-height: min(520px, calc(100vh - 80px))"
       data-dsqa="activity-popover"
     >
       <div
@@ -322,9 +313,17 @@ function actionLabel(n: NotificationRecord): string {
             >
               {{ n.description }}
             </span>
+            <!-- T599: repeats of one unit's notice folded into this row. -->
+            <span
+              v-if="(n.count ?? 1) > 1"
+              data-dsqa="activity-row-count"
+              class="tabular-nums text-text-4"
+              style="font-size: 10px; line-height: 1.4"
+              >{{ $t('activityBell.alreadyReported', { count: n.count }) }}</span
+            >
             <div v-if="n.items?.length" class="flex w-full flex-col" style="margin-top: 4px">
               <button
-                v-for="item in n.items.slice(0, MISSION_ROWS_MAX)"
+                v-for="item in n.items"
                 :key="item.id"
                 type="button"
                 data-dsqa="activity-item"
@@ -348,16 +347,6 @@ function actionLabel(n: NotificationRecord): string {
                   style="font-size: 11px; line-height: 1.4"
                   >{{ item.description }}</span
                 >
-              </button>
-              <button
-                v-if="n.items.length > MISSION_ROWS_MAX"
-                type="button"
-                data-dsqa="activity-review-all"
-                class="cursor-pointer self-start rounded-sm text-accent transition hover:opacity-80"
-                style="padding: 3px 0; font-size: 11px; font-weight: 500"
-                @click.stop="reviewAll()"
-              >
-                {{ $t('mission.cue.reviewAll', { n: n.items.length }) }}
               </button>
             </div>
             <div v-if="n.action" class="flex flex-wrap" style="gap: 6px; margin-top: 4px">

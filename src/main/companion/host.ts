@@ -48,7 +48,7 @@ import { createTaskStateAdapter, type TaskStateAdapter } from './ingest/task-sta
 import { createTelemetryAdapter, type TelemetryAdapter } from './ingest/telemetry-adapter'
 import { telemetryStore } from '../telemetry-store'
 import { getUsageHistoryPolicy } from '../usage-history'
-import { setUsageCostCalibration } from '../usage-cost'
+import { readUsageLedgerTotals, setUsageCostCalibration } from '../usage-cost'
 import { configureTurnLedger, createTurnLedger, type TurnLedger } from './turn-ledger'
 import {
   clearPlanUsageGate,
@@ -56,6 +56,7 @@ import {
   setPlanUsagePollObserver
 } from './ingest/plan-usage-gate'
 import { registerModsObserved, type ModsObserved } from './mods-observed'
+import { createMissionStateFeed, type MissionStateFeed } from './mission-state'
 import {
   familyMode,
   getCompanionMode,
@@ -76,6 +77,7 @@ import type { ChannelMode } from './command-gate-core'
 import { cliGate } from './version-gate'
 import type { SpawnOwner } from './session-table'
 import surface from '../../../resources/companion/api-surface.json'
+import { runFile } from '../spawn-runner'
 
 export type { CompanionBus, CompanionDiagnostics, CompanionHostFacade } from './host-core'
 
@@ -115,6 +117,7 @@ let telemetry: TelemetryAdapter | null = null
 let turnLedger: TurnLedger | null = null
 let ledgerTimer: ReturnType<typeof setInterval> | null = null
 let modsObserved: ModsObserved | null = null
+let missionState: MissionStateFeed | null = null
 
 /**
  * P4W1 part B: the mods the companion saw admitted in sessions with a live lease, for the Mods
@@ -171,24 +174,21 @@ function recordIdentityParity(rec: IdentityParityRecord): void {
 async function runPluginList(): Promise<{ exitCode: number; output: string } | null> {
   const bin = await resolveClaudePath()
   if (!bin) return null
-  const { execFile } = await import('node:child_process')
-  return new Promise((resolve) => {
-    execFile(
-      bin,
-      ['plugin', 'list', '--json'],
-      {
-        cwd: homedir(),
-        timeout: 10_000,
-        maxBuffer: 1 << 20,
-        env: sanitizeSpawnEnv(process.env, { execPath: process.execPath })
-      },
-      (err, stdout, stderr) =>
-        resolve({
-          exitCode: err ? (typeof err.code === 'number' ? err.code : 1) : 0,
-          output: String(stdout) + String(stderr)
-        })
-    )
-  })
+  try {
+    const { stdout, stderr } = await runFile(bin, ['plugin', 'list', '--json'], {
+      cwd: homedir(),
+      timeout: 10_000,
+      maxBuffer: 1 << 20,
+      env: sanitizeSpawnEnv(process.env, { execPath: process.execPath })
+    })
+    return { exitCode: 0, output: stdout + stderr }
+  } catch (err) {
+    const e = err as { code?: unknown; stdout?: string; stderr?: string }
+    return {
+      exitCode: typeof e.code === 'number' ? e.code : 1,
+      output: (e.stdout ?? '') + (e.stderr ?? '')
+    }
+  }
 }
 
 /** Called once from `src/main/index.ts` beside `registerHookBridge`. */
@@ -310,7 +310,11 @@ export async function registerCompanionHost(getWindow: () => BrowserWindow | nul
   // The Usage Dashboard's scan stays the structure and the history; for a session the ledger fully
   // covers (and whose project has `telemetry` active) the CLI's own total replaces the scan price.
   setUsageCostCalibration({
-    totals: () => turnLedger!.calibrationTotals((p) => familyMode('telemetry', p) === 'active'),
+    totals: () =>
+      turnLedger!.calibrationTotals(
+        (p) => familyMode('telemetry', p) === 'active',
+        readUsageLedgerTotals
+      ),
     onSkip: (x) =>
       recordFact('telemetry', 'legacy', x.sessionId, 'calibration:skip', {
         reason: x.reason,
@@ -350,6 +354,9 @@ export async function registerCompanionHost(getWindow: () => BrowserWindow | nul
 
   // P4W1 part B: the `modsLive` key (default off), the `sense.mods` rule and the observation store.
   modsObserved = registerModsObserved({ host: core.facade })
+  // T589: the missions a session owns or is linked to, pushed to its mod for the quiet rows.
+  missionState?.dispose()
+  missionState = createMissionStateFeed({ host: core.facade })
   // The shared policy probe: one run per boot and CLI binary, lazily, off the spawn path.
   const probe = createAppPolicyProbe(companionStagedDir)
   // The Mods pane (P4W1) reads the same staged directory and the same probe: row 1 is the staged
@@ -438,6 +445,8 @@ export async function registerCompanionHost(getWindow: () => BrowserWindow | nul
     status: () =>
       buildCompanionStatus({
         enabled: () => getCompanionPrefs().enabled,
+        reportCards: () => prefsKey<boolean>('reportCards'),
+        quietRows: () => prefsKey<boolean>('quietRows'),
         disclosureShownAt: () => getCompanionPrefs().disclosureShownAt ?? null,
         stagedDir: companionStagedDir,
         modVersion: () => manifest.version,
@@ -452,6 +461,14 @@ export async function registerCompanionHost(getWindow: () => BrowserWindow | nul
         refusalTexts: SIDELOAD_REFUSAL_TEXTS
       }),
     stagedDir: async () => companionStagedDir() ?? (await ensureStaged()),
+    setReportCards: (on) => {
+      setPrefsKey('reportCards', on)
+      pushUpdated()
+    },
+    setQuietRows: (on) => {
+      setPrefsKey('quietRows', on)
+      pushUpdated()
+    },
     externalGet: () => external!.get(),
     externalSet: async (on) => {
       const r = await external!.set(on)
@@ -480,6 +497,8 @@ export function closeCompanionHost(): Promise<void> {
   setPlanUsagePollObserver(null)
   telemetry?.dispose()
   telemetry = null
+  missionState?.dispose()
+  missionState = null
   flushParityLedger()
   external?.stop()
   return core.close()

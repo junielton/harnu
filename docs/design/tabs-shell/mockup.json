@@ -1,0 +1,344 @@
+{
+  "status": "approved",
+  "approvedAt": "2026-12-02",
+  "project": "harnu",
+  "card": null,
+  "tokensFrom": "src/renderer/src/styles/themes.css",
+  "viewports": [
+    1280,
+    1600
+  ],
+  "targets": [
+    "src/renderer/src/App.vue",
+    "src/renderer/src/components/Topbar.vue",
+    "src/renderer/src/components/HelperStack.vue",
+    "src/renderer/src/components/StatusFooter.vue",
+    "src/renderer/src/components/FleetPanel.vue",
+    "src/renderer/src/components/NewSessionDialog.vue",
+    "src/renderer/src/components/ClaudeBootForm.vue"
+  ],
+  "screens": [
+    {
+      "id": "shell",
+      "title": "1 · Tabs shell",
+      "status": "approved",
+      "approvedAt": "2026-12-02",
+      "states": [
+        "default",
+        "plus",
+        "views"
+      ],
+      "targets": [
+        "src/renderer/src/App.vue",
+        "src/renderer/src/components/Topbar.vue",
+        "src/renderer/src/components/HelperStack.vue",
+        "src/renderer/src/components/StatusFooter.vue"
+      ],
+      "notes": "The decided shell on the sidebar of PR 403. + makes new things, the dots hold the views of the folder. New session opens the dialog of screen 3. The Fleet is the first icon on the right of the footer."
+    },
+    {
+      "id": "fleet",
+      "title": "2 · Fleet",
+      "status": "approved",
+      "approvedAt": "2026-12-02",
+      "states": [
+        "default",
+        "open",
+        "arrived",
+        "closed",
+        "busy",
+        "all",
+        "oldest",
+        "filter",
+        "filter-on",
+        "filtered",
+        "hidden",
+        "failed"
+      ],
+      "targets": [
+        "src/renderer/src/components/StatusFooter.vue",
+        "src/renderer/src/components/FleetPanel.vue"
+      ],
+      "notes": "One icon in the footer, no numbers. Its colour is the colour of the most urgent session: amber when one needs you, red when one failed, green when all of them work. The tooltip still says it in words. Click it to open the panel. When a session starts to need you, or fails, the panel opens by itself with that card on top. It never takes the keyboard, so you keep typing where you were. Close it and it stays closed until the next urgent card. After four working sessions the rest fold into one line. Order and filter are the ones the Fleet rail had: newest or oldest created first inside each state, and one switch per state. The filter only changes the list: the icon keeps the colour of the most urgent session, and if the filter hides an urgent card the panel says how many, with Show all. While it is open the panel never gets shorter, so the header stays under the mouse. In the mockup, click the session on the left to play the arrival."
+    },
+    {
+      "id": "new-session",
+      "title": "3 · New session",
+      "status": "approved",
+      "approvedAt": "2026-12-02",
+      "states": [
+        "default",
+        "codex",
+        "advanced",
+        "advanced-codex",
+        "one-client"
+      ],
+      "targets": [
+        "src/renderer/src/components/NewSessionDialog.vue",
+        "src/renderer/src/components/ClaudeBootForm.vue"
+      ],
+      "notes": "The dialog Harnu already has, with one new row: the client, with its own icon. It starts on the client you used last in this folder, so Enter still starts right away. Launch options change with the client. Only clients found on this machine are listed, and with a single one the row is not there: the dialog is the one you have today."
+    }
+  ],
+  "parts": [
+    {
+      "id": "side",
+      "variants": [
+        "default"
+      ]
+    },
+    {
+      "id": "strip",
+      "variants": [
+        "default"
+      ]
+    },
+    {
+      "id": "ft",
+      "variants": [
+        "quiet",
+        "one",
+        "busy",
+        "failed"
+      ]
+    },
+    {
+      "id": "fleet",
+      "variants": [
+        "quiet",
+        "one",
+        "busy",
+        "failed"
+      ]
+    },
+    {
+      "id": "new",
+      "variants": [
+        "claude-code",
+        "codex"
+      ]
+    }
+  ],
+  "flows": [
+    {
+      "id": "open-view",
+      "title": "Open a view of the folder",
+      "steps": [
+        {
+          "screen": "shell",
+          "state": "default",
+          "via": "click the dots on the strip"
+        },
+        {
+          "screen": "shell",
+          "state": "views",
+          "via": "pick Review this branch"
+        },
+        {
+          "screen": "shell",
+          "state": "default"
+        }
+      ]
+    },
+    {
+      "id": "fleet-open",
+      "title": "Look at the Fleet when nothing is urgent",
+      "steps": [
+        {
+          "screen": "fleet",
+          "state": "default",
+          "via": "click the green icon"
+        },
+        {
+          "screen": "fleet",
+          "state": "open",
+          "via": "click it again"
+        },
+        {
+          "screen": "fleet",
+          "state": "default"
+        }
+      ]
+    },
+    {
+      "id": "fleet-arrives",
+      "title": "An urgent card arrives",
+      "steps": [
+        {
+          "screen": "fleet",
+          "state": "default",
+          "via": "a session asks for permission (click the session to play it)"
+        },
+        {
+          "screen": "fleet",
+          "state": "arrived",
+          "via": "Allow"
+        },
+        {
+          "screen": "fleet",
+          "state": "default"
+        }
+      ]
+    },
+    {
+      "id": "fleet-dismiss",
+      "title": "Close it and come back later",
+      "steps": [
+        {
+          "screen": "fleet",
+          "state": "arrived",
+          "via": "close the panel"
+        },
+        {
+          "screen": "fleet",
+          "state": "closed",
+          "via": "click the amber icon"
+        },
+        {
+          "screen": "fleet",
+          "state": "arrived"
+        }
+      ]
+    },
+    {
+      "id": "fleet-all",
+      "title": "See every session",
+      "steps": [
+        {
+          "screen": "fleet",
+          "state": "busy",
+          "via": "click \"4 more working\""
+        },
+        {
+          "screen": "fleet",
+          "state": "all",
+          "via": "Show less"
+        },
+        {
+          "screen": "fleet",
+          "state": "busy"
+        }
+      ]
+    },
+    {
+      "id": "fleet-order",
+      "title": "Turn the order around",
+      "steps": [
+        {
+          "screen": "fleet",
+          "state": "busy",
+          "via": "click the order button"
+        },
+        {
+          "screen": "fleet",
+          "state": "oldest",
+          "via": "click it again"
+        },
+        {
+          "screen": "fleet",
+          "state": "busy"
+        }
+      ]
+    },
+    {
+      "id": "fleet-filter",
+      "title": "Hide what is working",
+      "steps": [
+        {
+          "screen": "fleet",
+          "state": "busy",
+          "via": "click the filter button"
+        },
+        {
+          "screen": "fleet",
+          "state": "filter",
+          "via": "switch Working off"
+        },
+        {
+          "screen": "fleet",
+          "state": "filter-on",
+          "via": "close the filter"
+        },
+        {
+          "screen": "fleet",
+          "state": "filtered",
+          "via": "open it again"
+        },
+        {
+          "screen": "fleet",
+          "state": "filter-on",
+          "via": "Show all"
+        },
+        {
+          "screen": "fleet",
+          "state": "filter"
+        }
+      ]
+    },
+    {
+      "id": "fleet-hidden",
+      "title": "The filter hides something urgent",
+      "steps": [
+        {
+          "screen": "fleet",
+          "state": "filter",
+          "via": "switch Needs input off"
+        },
+        {
+          "screen": "fleet",
+          "state": "hidden",
+          "via": "Show all"
+        },
+        {
+          "screen": "fleet",
+          "state": "busy"
+        }
+      ]
+    },
+    {
+      "id": "pick-client",
+      "title": "Start a session with another client",
+      "steps": [
+        {
+          "screen": "new-session",
+          "state": "default",
+          "via": "pick Codex"
+        },
+        {
+          "screen": "new-session",
+          "state": "codex",
+          "via": "open Advanced"
+        },
+        {
+          "screen": "new-session",
+          "state": "advanced-codex",
+          "via": "pick Claude Code"
+        },
+        {
+          "screen": "new-session",
+          "state": "advanced"
+        }
+      ]
+    },
+    {
+      "id": "start",
+      "title": "Start from the + of a tab group",
+      "steps": [
+        {
+          "screen": "shell",
+          "state": "plus",
+          "via": "pick New session"
+        },
+        {
+          "screen": "new-session",
+          "state": "default",
+          "via": "Start session"
+        },
+        {
+          "screen": "shell",
+          "state": "default"
+        }
+      ]
+    }
+  ]
+}

@@ -19,8 +19,21 @@ import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { app } from 'electron'
 import { atomicWriteFile } from './mcp/atomic-write'
+import type { LedgerRow } from './mission-ledger'
+import {
+  OBSERVED_LEDGER_MAX,
+  adoptCachedRows,
+  isLedgerRow,
+  observedRows,
+  recordObserved
+} from './missions/ledger-store'
 
-export type LinkCacheKind = 'pr' | 'worktree'
+/**
+ * `pr` / `worktree` — the link's own state. `pr-ci` — the last CI state of a PR's head
+ * (`passing` / `failing`), `pr-main` — the last CI state of its merge commit on the
+ * default branch (campaign spec §3.2 gates).
+ */
+export type LinkCacheKind = 'pr' | 'worktree' | 'pr-ci' | 'pr-main'
 
 /** One remembered resolution. `at` is when this state was first seen. */
 export interface LinkResolution {
@@ -45,6 +58,19 @@ const FILE_NAME = 'mission-link-cache.json'
 const VERSION = 1
 
 const entries = new Map<string, LinkResolution>()
+/**
+ * Missions v4 S-4 — ledger rows Harnu OBSERVED while reading a mission (a PR opened / merged, a
+ * CI change, a linked session ending) now live beside the mission, in the repo
+ * (`missions/ledger-store.ts`). The functions below keep their names and shapes and hand over to
+ * it.
+ *
+ * What an older build kept in this file's `ledger` key is still here and still written back
+ * exactly as it was read: it is copied into the repo store (AC-6) and never edited or dropped, so
+ * the cache stays a valid fallback for a build that reads it.
+ */
+const legacyLedger = new Map<string, LedgerRow[]>()
+/** Bound on one mission's observed rows held in memory; past it the oldest are dropped. */
+export { OBSERVED_LEDGER_MAX }
 let loading: Promise<void> | null = null
 let dirty = false
 let timer: ReturnType<typeof setTimeout> | null = null
@@ -82,7 +108,7 @@ export function ensureLinkCacheLoaded(): Promise<void> {
       } catch {
         return // missing or corrupt: start empty
       }
-      const body = parsed as { version?: unknown; entries?: unknown } | null
+      const body = parsed as { version?: unknown; entries?: unknown; ledger?: unknown } | null
       if (!body || body.version !== VERSION || typeof body.entries !== 'object' || !body.entries) {
         return
       }
@@ -95,6 +121,16 @@ export function ensureLinkCacheLoaded(): Promise<void> {
       entries.clear()
       for (const [k, v] of merged) entries.set(k, v)
       trim()
+      if (body.ledger && typeof body.ledger === 'object') {
+        for (const [missionId, rows] of Object.entries(body.ledger as Record<string, unknown>)) {
+          if (!Array.isArray(rows)) continue
+          const valid = rows.filter(isLedgerRow)
+          if (valid.length === 0) continue
+          legacyLedger.set(missionId, valid)
+          // Copied into the repo store, which puts them in front of anything observed meanwhile.
+          adoptCachedRows(missionId, valid)
+        }
+      }
     })()
   }
   return loading
@@ -161,6 +197,16 @@ export function rememberResolved(
   scheduleWrite()
 }
 
+/** The rows observed so far for a mission, oldest first (held by the repo ledger store). */
+export function getObservedLedger(missionId: string): readonly LedgerRow[] {
+  return observedRows(missionId)
+}
+
+/** Append observed rows for a mission (the only operation on them). */
+export function addObservedLedger(missionId: string, rows: readonly LedgerRow[]): void {
+  recordObserved(missionId, rows)
+}
+
 /** Drop a link's last-known state — only on a contrary observation (a PR closed unmerged). */
 export function forgetResolved(root: string, kind: LinkCacheKind, ref: string): void {
   if (entries.delete(keyOf(root, kind, ref))) scheduleWrite()
@@ -176,7 +222,16 @@ export async function flushLinkCache(): Promise<void> {
   writing = writing.then(async () => {
     if (!dirty) return
     dirty = false
-    const body = JSON.stringify({ version: VERSION, entries: Object.fromEntries(entries) }, null, 1)
+    const body = JSON.stringify(
+      {
+        version: VERSION,
+        entries: Object.fromEntries(entries),
+        // What an older build kept here, written back as it was read (AC-6: the cache stays).
+        ...(legacyLedger.size > 0 ? { ledger: Object.fromEntries(legacyLedger) } : {})
+      },
+      null,
+      1
+    )
     try {
       await fs.mkdir(path.dirname(sidecarPath()), { recursive: true })
       await atomicWriteFile(sidecarPath(), body, 0o600)

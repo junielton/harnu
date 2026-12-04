@@ -77,23 +77,24 @@ const ALLOWLIST: AllowEntry[] = [
   { file: 'lib/session-label.ts', reason: 'the helper itself — the one place the cascade lives' },
   {
     file: 'lib/context-digest.ts',
-    reason: 'builds the digest from a DTO (fed by SessionMenu, which already passes sessionTitle)'
+    reason:
+      'builds the digest from a DTO (fed by useSessionActions, which already passes sessionTitle)'
   },
   {
     file: 'components/session-sort.ts',
     reason: 'a sort key, not a label — changing it would reorder the sidebar'
   },
   {
+    file: 'components/SidebarAttention.vue',
+    lineIncludes: 'pending?.summary',
+    reason: 'the tooltip\'s pending tool call ("Bash(ls)"), not a session name'
+  },
+  {
     file: 'components/ApprovalRow.vue',
     reason: '`approval.summary` is the tool-call summary ("Bash(ls)"), not a session'
   },
   {
-    file: 'components/InboxRail.vue',
-    lineIncludes: '{{ row.summary }}',
-    reason: "a shadow-log row's tool-call summary, not a session"
-  },
-  {
-    file: 'components/SessionMenu.vue',
+    file: 'composables/useSessionActions.ts',
     lineIncludes: 'firstPrompt: target.firstPrompt',
     reason: 'the digest\'s "First prompt" section — content, not the name'
   },

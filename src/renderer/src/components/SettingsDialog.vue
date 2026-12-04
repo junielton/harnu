@@ -3,12 +3,12 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { X, Minus, Plus, Check, Search, Puzzle } from 'lucide-vue-next'
 import { useUiStore } from '../stores/ui'
-import { useLayoutStore } from '../stores/layout'
 import {
   useSettingsStore,
   MIN_TERMINAL_FONT_SIZE,
   MAX_TERMINAL_FONT_SIZE,
-  UI_ZOOM_STEPS
+  UI_ZOOM_STEPS,
+  type ExpandHides
 } from '../stores/settings'
 import { useSessionsStore } from '../stores/sessions'
 import { useVoiceStore } from '../stores/voice'
@@ -33,18 +33,27 @@ import BundledSkillsPane from './BundledSkillsPane.vue'
 import ModsAuditPane from './ModsAuditPane.vue'
 import MemoryLocationPane from './MemoryLocationPane.vue'
 import HibernationPolicyPane from './HibernationPolicyPane.vue'
+import YourMovePane from './YourMovePane.vue'
 import CleanupSettingsPane from './CleanupSettingsPane.vue'
 import ContainersSettingsPane from './ContainersSettingsPane.vue'
 import PrStackSettingsPane from './PrStackSettingsPane.vue'
+import GithubBudgetPane from './GithubBudgetPane.vue'
 import ToggleSwitch from './ui/ToggleSwitch.vue'
 import SegmentedControl from './ui/SegmentedControl.vue'
 import SettingHint from './ui/SettingHint.vue'
+import {
+  CUSTOM_EDITOR_ID,
+  EDITOR_PRESETS,
+  effectiveEditorSetting,
+  findPreset
+} from '../../../main/editor-launch'
 import Button from './ui/Button.vue'
 import { useCompanionStore } from '../stores/companion'
 import { settingsStatusKey } from '../lib/companion-view'
 import { useClaudeChangelogStore } from '../stores/claudeChangelog'
 import { useClaudeStatusStore } from '../stores/claude-status'
 import { useClaudeBootStore } from '../stores/claudeBoot'
+import { useKeybindingsStore } from '../stores/keybindings'
 import type { SettingsTabId } from '../stores/ui'
 
 /**
@@ -57,13 +66,16 @@ import type { SettingsTabId } from '../stores/ui'
  */
 
 const ui = useUiStore()
-const layout = useLayoutStore()
 const settings = useSettingsStore()
 const sessions = useSessionsStore()
 const companion = useCompanionStore()
 // T389 P1W4: the Harnu mod block (set-companion). The store mirrors main; the switch is IPC only.
 const companionEnabled = computed(() => companion.status?.enabled ?? true)
 const companionStagedDir = computed(() => companion.status?.stagedDir ?? null)
+// T585: the report-card feature switch. It only matters while the mod itself is on.
+const companionReportCards = computed(() => companion.status?.reportCards ?? true)
+// T589: the quiet-rows feature switch, next to it.
+const companionQuietRows = computed(() => companion.status?.quietRows ?? true)
 const companionStatusKey = computed(() => settingsStatusKey(companion.status))
 // T239: the voice master switch shown under Sound. The full pane is its own tab.
 const voiceStore = useVoiceStore()
@@ -79,6 +91,7 @@ function themeLabel(m: ThemeMeta): string {
 const claudeChangelog = useClaudeChangelogStore()
 const claudeStatus = useClaudeStatusStore()
 const boot = useClaudeBootStore()
+const keybindings = useKeybindingsStore()
 const { t } = useI18n()
 
 const isOpen = computed(() => ui.dialog === 'settings')
@@ -300,9 +313,52 @@ const tabs: Array<{ id: SettingsTabId; labelKey: string; keywords: string[] }> =
     ]
   },
   {
+    id: 'yourMove',
+    labelKey: 'settings.tabs.yourMove',
+    keywords: [
+      'your move',
+      'sua vez',
+      'ball',
+      'bola',
+      'judge',
+      'juiz',
+      'observe',
+      'observar',
+      'live',
+      'queue',
+      'fila',
+      'waiting',
+      'esperando',
+      'cards',
+      'attention',
+      'atencao',
+      'atenção'
+    ]
+  },
+  {
     id: 'usageHistory',
     labelKey: 'settings.tabs.usageHistory',
     keywords: ['usage', 'uso', 'history', 'historico', 'cost', 'custo', 'token', 'plan', 'plano']
+  },
+  {
+    id: 'githubApi',
+    labelKey: 'settings.tabs.githubApi',
+    keywords: [
+      'github',
+      'gh',
+      'api',
+      'rate limit',
+      'limite',
+      'budget',
+      'orcamento',
+      'quota',
+      'throttle',
+      'slow down',
+      'graphql',
+      'rest',
+      'notify',
+      'notificar'
+    ]
   },
   {
     id: 'changelog',
@@ -411,6 +467,42 @@ const settingsIndex: Array<{
     anchor: 'set-fontSize'
   },
   {
+    tabId: 'appearance',
+    labelKey: 'settings.appearance.floatingPanels.label',
+    keywords: [
+      'floating',
+      'panels',
+      'islands',
+      'layout',
+      'gap',
+      'canvas',
+      'flutuante',
+      'painéis',
+      'paineis',
+      'ilhas'
+    ],
+    anchor: 'set-floatingPanels'
+  },
+  {
+    tabId: 'appearance',
+    labelKey: 'settings.appearance.expandHides.label',
+    keywords: [
+      'expand',
+      'window',
+      'hides',
+      'everything',
+      'session',
+      'full',
+      'expandir',
+      'janela',
+      'esconde',
+      'tudo',
+      'sessão',
+      'sessao'
+    ],
+    anchor: 'set-expandHides'
+  },
+  {
     tabId: 'general',
     labelKey: 'settings.uiScale.label',
     keywords: [
@@ -427,6 +519,30 @@ const settingsIndex: Array<{
       'ícone'
     ],
     anchor: 'set-uiZoom'
+  },
+  {
+    tabId: 'general',
+    labelKey: 'settings.editor.label',
+    keywords: [
+      'editor',
+      'ide',
+      'vscode',
+      'vs code',
+      'code',
+      'cursor',
+      'zed',
+      'sublime',
+      'jetbrains',
+      'intellij',
+      'webstorm',
+      'neovim',
+      'nvim',
+      'vim',
+      'helix',
+      'editor de código',
+      'abrir'
+    ],
+    anchor: 'set-editor'
   },
   {
     tabId: 'general',
@@ -472,7 +588,7 @@ const settingsIndex: Array<{
   {
     tabId: 'general',
     labelKey: 'settings.notifications.sound',
-    keywords: ['sound', 'som', 'chime', 'audio', 'beep'],
+    keywords: ['sound', 'som', 'chime', 'audio', 'beep', 'mute', 'mutar', 'silenciar', 'family'],
     anchor: 'set-sound'
   },
   {
@@ -519,12 +635,6 @@ const settingsIndex: Array<{
     labelKey: 'settings.responder.trustAll',
     keywords: ['trust', 'confiar', 'folder', 'pasta', 'all', 'todas'],
     anchor: 'set-trustAll'
-  },
-  {
-    tabId: 'interceptor',
-    labelKey: 'settings.responder.reviewShadowLog',
-    keywords: ['shadow', 'log', 'review', 'revisar', 'would-have', 'inbox'],
-    anchor: 'set-reviewShadowLog'
   }
 ]
 
@@ -623,6 +733,17 @@ const notifyStateOptions: Array<{ key: 'needsInput' | 'completed' | 'failed'; la
     { key: 'completed', labelKey: 'settings.notifications.completed' },
     { key: 'failed', labelKey: 'settings.notifications.failed' }
   ]
+
+// Notification-sound family mutes (T154): the Sound switch is the master, each family has its own mute.
+const soundFamilyOptions: Array<{
+  key: 'soundAsk' | 'soundDone' | 'soundFail' | 'soundInfo'
+  labelKey: string
+}> = [
+  { key: 'soundAsk', labelKey: 'settings.notifications.soundFamilies.ask' },
+  { key: 'soundDone', labelKey: 'settings.notifications.soundFamilies.done' },
+  { key: 'soundFail', labelKey: 'settings.notifications.soundFamilies.fail' },
+  { key: 'soundInfo', labelKey: 'settings.notifications.soundFamilies.info' }
+]
 
 // Session-state Hook Bridge opt-out (session-state spec §7). Default ON; toggling
 // installs/uninstalls Harnu's observer hooks in ~/.claude/settings.json.
@@ -750,16 +871,6 @@ function rampBasename(p: string): string {
   const trimmed = p.replace(/\/+$/, '')
   return trimmed.split('/').pop() || trimmed
 }
-/**
- * Reveal the "Would-have" shadow log, which now lives in the Inbox rail (T83 S0).
- * The rail is a column BEHIND this dialog, so expanding it alone would change
- * nothing visible — close the dialog too, or the operator clicks and sees nothing.
- */
-function openShadowLog(): void {
-  layout.setInboxRailState('expanded')
-  ui.closeDialog()
-}
-
 // Haiku auto-name opt-in (haiku-service-autoname spec §4.6). A plain localStorage
 // flag (om2tab.haikuAutoname), default OFF. The sessions store reads the same key
 // when deciding whether to fire; this toggle is just the UI control.
@@ -779,6 +890,29 @@ function toggleAutoname(): void {
     localStorage.setItem(AUTONAME_KEY, String(next))
   } catch {
     /* private mode — in-memory only */
+  }
+}
+
+// Quit guard (T579): "confirm before quitting while agents are working". Persisted main-side
+// (`<userData>/quit-guard-prefs.json`) because the main process decides at quit time, possibly
+// with a hung renderer. Default ON; the dialog's "Don't ask again" flips this off.
+const quitConfirmEnabled = ref(true)
+async function loadQuitConfirm(): Promise<void> {
+  try {
+    quitConfirmEnabled.value = (await window.api.quitGuardPrefs()).confirmOnQuit
+  } catch {
+    /* keep the default (ask) */
+  }
+}
+async function toggleQuitConfirm(): Promise<void> {
+  const next = !quitConfirmEnabled.value
+  quitConfirmEnabled.value = next
+  try {
+    quitConfirmEnabled.value = (
+      await window.api.quitGuardSetPrefs({ version: 1, confirmOnQuit: next })
+    ).confirmOnQuit
+  } catch {
+    quitConfirmEnabled.value = !next
   }
 }
 
@@ -830,6 +964,44 @@ function zoomIn(): void {
   settings.setUiZoom(next)
 }
 
+// Editor picker (T581): which editor the "Open in {editor}" actions
+// launches. A preset, or Custom with a command template + a "runs in a terminal"
+// switch. The value lives in `settings.json` through the settings store.
+const editorSetting = computed(() => effectiveEditorSetting(settings.editor))
+const editorIsCustom = computed(() => editorSetting.value.id === CUSTOM_EDITOR_ID)
+const editorPreset = computed(() => findPreset(editorSetting.value.id))
+const editorPresetCommand = computed(() => editorPreset.value?.candidates.default[0] ?? '')
+
+function onEditorSelect(e: Event): void {
+  const id = (e.target as HTMLSelectElement).value
+  if (id === CUSTOM_EDITOR_ID) {
+    // Keep what was typed before if the user flips away and back.
+    settings.setEditor({
+      id: CUSTOM_EDITOR_ID,
+      customCommand: settings.editor.customCommand ?? '',
+      customTerminal: settings.editor.customTerminal === true
+    })
+  } else {
+    settings.setEditor({ id })
+  }
+}
+
+function onEditorCommandInput(e: Event): void {
+  settings.setEditor({
+    id: CUSTOM_EDITOR_ID,
+    customCommand: (e.target as HTMLInputElement).value,
+    customTerminal: settings.editor.customTerminal === true
+  })
+}
+
+function onEditorTerminalToggle(on: boolean): void {
+  settings.setEditor({
+    id: CUSTOM_EDITOR_ID,
+    customCommand: settings.editor.customCommand ?? '',
+    customTerminal: on
+  })
+}
+
 function close(): void {
   ui.closeDialog()
 }
@@ -869,6 +1041,10 @@ function onBackdropMousedown(e: MouseEvent): void {
 
 function onKeydown(e: KeyboardEvent): void {
   if (!isOpen.value) return
+  // A Keyboard Shortcuts row is recording: this listener runs before the pane's
+  // (both window capture, registered first), and Esc must cancel only the
+  // recording — the pane's own handler does that (T486 §4).
+  if (keybindings.recordingId !== null) return
   if (e.key === 'Escape') {
     e.stopPropagation()
     close()
@@ -889,6 +1065,7 @@ watch(isOpen, (open) => {
     void loadResponderStatus()
     void loadRampProjects()
     loadAutonameEnabled()
+    void loadQuitConfirm()
     void boot.init()
     window.addEventListener('keydown', onKeydown, true)
   } else {
@@ -1089,9 +1266,11 @@ onBeforeUnmount(() => {
             <ModsAuditPane v-else-if="activeTab === 'mods'" />
             <MemoryLocationPane v-else-if="activeTab === 'memory'" />
             <HibernationPolicyPane v-else-if="activeTab === 'hibernationPolicy'" />
+            <YourMovePane v-else-if="activeTab === 'yourMove'" />
             <CleanupSettingsPane v-else-if="activeTab === 'cleanup'" />
             <ContainersSettingsPane v-else-if="activeTab === 'containers'" @navigate="goToTab" />
             <PrStackSettingsPane v-else-if="activeTab === 'prStack'" />
+            <GithubBudgetPane v-else-if="activeTab === 'githubApi'" />
             <template v-else-if="activeTab === 'appearance'">
               <!-- Appearance — theme picker (design §9, themes.css) -->
               <section style="margin-bottom: 16px">
@@ -1185,6 +1364,71 @@ onBeforeUnmount(() => {
                   </button>
                 </div>
               </section>
+
+              <!-- Layout — how the panes are drawn -->
+              <section style="margin-bottom: 16px">
+                <div
+                  class="text-text-3"
+                  style="
+                    font-size: 11px;
+                    font-weight: 500;
+                    letter-spacing: 0.06em;
+                    text-transform: uppercase;
+                    margin-bottom: 8px;
+                  "
+                >
+                  {{ $t('settings.appearance.layoutEyebrow') }}
+                </div>
+                <!-- T626: opt-in floating islands layout (design.md §6 "Floating panels layout"). -->
+                <div
+                  id="set-floatingPanels"
+                  class="flex items-start justify-between"
+                  :class="highlightedAnchor === 'set-floatingPanels' ? 'anim-setting-flash' : ''"
+                  style="gap: 12px"
+                >
+                  <div style="flex: 1; min-width: 0">
+                    <div class="text-text-2" style="font-size: 12px">
+                      {{ $t('settings.appearance.floatingPanels.label') }}
+                    </div>
+                    <SettingHint>{{ $t('settings.appearance.floatingPanels.hint') }}</SettingHint>
+                  </div>
+                  <ToggleSwitch
+                    :model-value="settings.floatingPanels"
+                    :aria-label="$t('settings.appearance.floatingPanels.label')"
+                    @update:model-value="settings.setFloatingPanels($event)"
+                  />
+                </div>
+                <!-- T628: what expanding a helper pane to the window hides (design.md §6 "Expanding a pane to the window"). -->
+                <div
+                  id="set-expandHides"
+                  class="flex items-start justify-between"
+                  :class="highlightedAnchor === 'set-expandHides' ? 'anim-setting-flash' : ''"
+                  style="gap: 12px; margin-top: 14px"
+                >
+                  <div style="flex: 1; min-width: 0">
+                    <div class="text-text-2" style="font-size: 12px">
+                      {{ $t('settings.appearance.expandHides.label') }}
+                    </div>
+                    <SettingHint>{{ $t('settings.appearance.expandHides.hint') }}</SettingHint>
+                  </div>
+                  <SegmentedControl
+                    :model-value="settings.expandHides"
+                    :options="[
+                      {
+                        value: 'everything',
+                        label: $t('settings.appearance.expandHides.everything')
+                      },
+                      {
+                        value: 'session-only',
+                        label: $t('settings.appearance.expandHides.sessionOnly')
+                      }
+                    ]"
+                    size="sm"
+                    :aria-label="$t('settings.appearance.expandHides.label')"
+                    @update:model-value="settings.setExpandHides($event as ExpandHides)"
+                  />
+                </div>
+              </section>
             </template>
             <template v-else-if="activeTab === 'interceptor'">
               <!-- Interceptor — Hook responder, moved out of General (design §6 →
@@ -1234,8 +1478,8 @@ onBeforeUnmount(() => {
                 </div>
 
                 <!-- T30 trust ramp: revealed only when active. Trust-all master
-                   switch + per-folder ramp list (twin of the MCP allowlist) +
-                   the "Review shadow log" affordance. Calm-reversible tone. -->
+                   switch + per-folder ramp list (twin of the MCP allowlist).
+                   Calm-reversible tone. -->
                 <div
                   v-if="responderHooksEnabled && responderMode === 'active'"
                   class="border border-border bg-surface"
@@ -1311,25 +1555,6 @@ onBeforeUnmount(() => {
                       />
                     </div>
                   </div>
-
-                  <!-- Review shadow log (opens the inbox → Would-have tab) -->
-                  <button
-                    id="set-reviewShadowLog"
-                    type="button"
-                    class="text-accent transition hover:opacity-80"
-                    :class="highlightedAnchor === 'set-reviewShadowLog' ? 'anim-setting-flash' : ''"
-                    style="
-                      margin-top: 12px;
-                      font-size: 12px;
-                      background: none;
-                      border: none;
-                      padding: 0;
-                      cursor: pointer;
-                    "
-                    @click="openShadowLog()"
-                  >
-                    {{ $t('settings.responder.reviewShadowLog') }}
-                  </button>
                 </div>
               </section>
             </template>
@@ -1364,6 +1589,39 @@ onBeforeUnmount(() => {
                     :model-value="language"
                     :aria-label="$t('settings.interface.languageLabel')"
                     @update:model-value="setLanguage($event as LanguageChoice)"
+                  />
+                </div>
+              </section>
+
+              <!-- Quitting — confirm before quitting while agents are working (T579) -->
+              <section style="margin-bottom: 16px">
+                <div
+                  class="text-text-3"
+                  style="
+                    font-size: 11px;
+                    font-weight: 500;
+                    letter-spacing: 0.06em;
+                    text-transform: uppercase;
+                    margin-bottom: 8px;
+                  "
+                >
+                  {{ $t('settings.quit.eyebrow') }}
+                </div>
+                <div
+                  id="set-quit-confirm"
+                  class="flex items-start justify-between"
+                  style="gap: 12px"
+                >
+                  <div style="flex: 1; min-width: 0">
+                    <div class="text-text-2" style="font-size: 12px">
+                      {{ $t('settings.quit.confirmLabel') }}
+                    </div>
+                    <SettingHint>{{ $t('settings.quit.confirmHint') }}</SettingHint>
+                  </div>
+                  <ToggleSwitch
+                    :model-value="quitConfirmEnabled"
+                    :aria-label="$t('settings.quit.confirmLabel')"
+                    @update:model-value="toggleQuitConfirm()"
                   />
                 </div>
               </section>
@@ -1493,6 +1751,102 @@ onBeforeUnmount(() => {
                 </div>
               </section>
 
+              <!-- Editor — which editor the "Open in {editor}" actions launch (T581) -->
+              <section style="margin-bottom: 16px">
+                <div
+                  class="text-text-3"
+                  style="
+                    font-size: 11px;
+                    font-weight: 500;
+                    letter-spacing: 0.06em;
+                    text-transform: uppercase;
+                    margin-bottom: 8px;
+                  "
+                >
+                  {{ $t('settings.editor.eyebrow') }}
+                </div>
+                <div
+                  id="set-editor"
+                  :class="highlightedAnchor === 'set-editor' ? 'anim-setting-flash' : ''"
+                  style="display: flex; flex-direction: column; gap: 10px"
+                >
+                  <div class="flex items-center justify-between" style="gap: 12px">
+                    <div style="flex: 1; min-width: 0">
+                      <div class="text-text-2" style="font-size: 12px">
+                        {{ $t('settings.editor.label') }}
+                      </div>
+                      <SettingHint v-if="editorPreset">
+                        {{
+                          editorPreset.mode === 'terminal'
+                            ? $t('settings.editor.terminalHint', { command: editorPresetCommand })
+                            : $t('settings.editor.presetHint', { command: editorPresetCommand })
+                        }}
+                      </SettingHint>
+                    </div>
+                    <select
+                      class="shrink-0 border border-border-2 bg-surface text-text-2 outline-none focus:border-accent-line"
+                      style="
+                        height: 28px;
+                        border-radius: var(--radius-sm);
+                        padding: 0 8px;
+                        font-size: 12px;
+                      "
+                      :aria-label="$t('settings.editor.label')"
+                      :value="editorSetting.id"
+                      data-test="settings-editor-select"
+                      @change="onEditorSelect"
+                    >
+                      <option v-for="p in EDITOR_PRESETS" :key="p.id" :value="p.id">
+                        {{ p.name }}
+                      </option>
+                      <option :value="CUSTOM_EDITOR_ID">{{ $t('settings.editor.custom') }}</option>
+                    </select>
+                  </div>
+                  <template v-if="editorIsCustom">
+                    <div class="flex items-center justify-between" style="gap: 12px">
+                      <div style="flex: 1; min-width: 0">
+                        <div class="text-text-2" style="font-size: 12px">
+                          {{ $t('settings.editor.commandLabel') }}
+                        </div>
+                        <SettingHint>{{ $t('settings.editor.commandHint') }}</SettingHint>
+                      </div>
+                      <input
+                        type="text"
+                        spellcheck="false"
+                        autocomplete="off"
+                        class="shrink-0 border border-border bg-bg font-mono text-text outline-none focus:border-accent-line"
+                        style="
+                          width: 220px;
+                          height: 28px;
+                          border-radius: 5px;
+                          padding: 0 8px;
+                          font-size: 12px;
+                        "
+                        :aria-label="$t('settings.editor.commandLabel')"
+                        :placeholder="$t('settings.editor.commandPlaceholder')"
+                        :value="settings.editor.customCommand ?? ''"
+                        data-test="settings-editor-command"
+                        @input="onEditorCommandInput"
+                      />
+                    </div>
+                    <div class="flex items-center justify-between" style="gap: 12px">
+                      <div style="flex: 1; min-width: 0">
+                        <div class="text-text-2" style="font-size: 12px">
+                          {{ $t('settings.editor.terminalToggle') }}
+                        </div>
+                        <SettingHint>{{ $t('settings.editor.terminalToggleHint') }}</SettingHint>
+                      </div>
+                      <ToggleSwitch
+                        :model-value="editorSetting.customTerminal === true"
+                        :aria-label="$t('settings.editor.terminalToggle')"
+                        data-test="settings-editor-terminal"
+                        @update:model-value="onEditorTerminalToggle"
+                      />
+                    </div>
+                  </template>
+                </div>
+              </section>
+
               <!-- Integrations — Hook Bridge opt-out (session-state spec §7) -->
               <section style="margin-bottom: 16px">
                 <div
@@ -1609,7 +1963,56 @@ onBeforeUnmount(() => {
                       {{ $t(companionStatusKey) }}
                     </div>
                     <!-- Later waves mount their own feature switches here; the Mods tab moves the block. -->
-                    <div id="set-companion-keys" />
+                    <div id="set-companion-keys">
+                      <!-- T585: the report card (design §6 → Settings row). -->
+                      <div
+                        id="set-companion-report-cards"
+                        class="flex items-start justify-between"
+                        style="gap: 12px; margin-top: 10px"
+                      >
+                        <div style="flex: 1; min-width: 0">
+                          <div class="text-text-2" style="font-size: 12px">
+                            {{ $t('harnuMod.settings.reportCards.label') }}
+                          </div>
+                          <SettingHint>{{
+                            $t('harnuMod.settings.reportCards.description')
+                          }}</SettingHint>
+                          <SettingHint v-if="!companionEnabled">{{
+                            $t('harnuMod.external.needsMod')
+                          }}</SettingHint>
+                        </div>
+                        <ToggleSwitch
+                          :model-value="companionReportCards"
+                          :disabled="!companionEnabled"
+                          :aria-label="$t('harnuMod.settings.reportCards.label')"
+                          @update:model-value="companion.setReportCards($event)"
+                        />
+                      </div>
+                      <!-- T589: the quiet rows (design §6 → Settings row, next to the report card). -->
+                      <div
+                        id="set-companion-quiet-rows"
+                        class="flex items-start justify-between"
+                        style="gap: 12px; margin-top: 10px"
+                      >
+                        <div style="flex: 1; min-width: 0">
+                          <div class="text-text-2" style="font-size: 12px">
+                            {{ $t('harnuMod.settings.quietRows.label') }}
+                          </div>
+                          <SettingHint>{{
+                            $t('harnuMod.settings.quietRows.description')
+                          }}</SettingHint>
+                          <SettingHint v-if="!companionEnabled">{{
+                            $t('harnuMod.external.needsMod')
+                          }}</SettingHint>
+                        </div>
+                        <ToggleSwitch
+                          :model-value="companionQuietRows"
+                          :disabled="!companionEnabled"
+                          :aria-label="$t('harnuMod.settings.quietRows.label')"
+                          @update:model-value="companion.setQuietRows($event)"
+                        />
+                      </div>
+                    </div>
                   </div>
                   <ToggleSwitch
                     :model-value="companionEnabled"
@@ -1675,6 +2078,30 @@ onBeforeUnmount(() => {
                     @update:model-value="sessions.setNotifyPref('sound', $event)"
                   />
                 </div>
+                <!-- Per-family mutes (T154) — one switch per kind of sound, dimmed + disabled
+                 when the Sound master is off. -->
+                <div
+                  data-test="sound-families"
+                  class="flex items-center"
+                  style="gap: 16px; margin-top: 10px; flex-wrap: wrap"
+                  :style="{ opacity: sessions.notifyPrefs.sound ? 1 : 0.45 }"
+                >
+                  <label
+                    v-for="opt in soundFamilyOptions"
+                    :key="opt.key"
+                    class="flex items-center gap-2"
+                    :class="sessions.notifyPrefs.sound ? 'cursor-pointer' : 'cursor-not-allowed'"
+                  >
+                    <ToggleSwitch
+                      :model-value="sessions.notifyPrefs[opt.key]"
+                      :disabled="!sessions.notifyPrefs.sound"
+                      :aria-label="$t(opt.labelKey)"
+                      @update:model-value="sessions.setNotifyPref(opt.key, $event)"
+                    />
+                    <span class="text-text-2" style="font-size: 12px">{{ $t(opt.labelKey) }}</span>
+                  </label>
+                </div>
+                <SettingHint>{{ $t('settings.notifications.soundHint') }}</SettingHint>
 
                 <!-- Voice (T239) — a sibling of the chime, which is why it lives
                  directly under it. Turning it ON starts NOTHING: no engine probe,

@@ -4,9 +4,8 @@
 // gc-remote-facts.ts and gc-remote-service.ts; this file only runs commands, and fails closed.
 // Nothing here runs on a gather.
 
-import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
 import { spawnEnvOnce } from '../appimage-env'
+import { inferGhResource, runGh } from '../gh-runner'
 import type { WorktreeBundle } from './bundle-core'
 import type { RemoteFacts } from './gc-remote-delete'
 import {
@@ -16,15 +15,22 @@ import {
   type RemoteRunners
 } from './gc-remote-facts'
 import { createRemoteFactsService, type RemoteFactsService } from './gc-remote-service'
+import { runFile as run } from '../spawn-runner'
 
-const run = promisify(execFile)
 const OPTS = { windowsHide: true, timeout: 30_000, maxBuffer: 4 << 20 } as const
 
 export const realRemoteRunners: RemoteRunners = {
   git: async (repo, args) =>
     (await run('git', ['-C', repo, ...args], { ...OPTS, env: await spawnEnvOnce() })).stdout,
   gh: async (repo, args) =>
-    (await run('gh', args, { ...OPTS, cwd: repo, env: await spawnEnvOnce() })).stdout
+    (
+      await runGh(args, {
+        ...OPTS,
+        cwd: repo,
+        consumer: 'cleanup',
+        resource: inferGhResource(args)
+      })
+    ).stdout
 }
 
 /** The facts right now, never cached: the click-time check reads this. */

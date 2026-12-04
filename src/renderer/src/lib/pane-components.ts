@@ -5,11 +5,14 @@ import MarkdownPane from '../components/MarkdownPane.vue'
 import MemoryPane from '../components/MemoryPane.vue'
 import ExplorerPane from '../components/ExplorerPane.vue'
 import DiagramPane from '../components/DiagramPane.vue'
+import BrowserPane from '../components/BrowserPane.vue'
+import GuidedWalkPane from '../components/GuidedWalkPane.vue'
+import WalksPane from '../components/WalksPane.vue'
 
 /**
  * T121 — the Vue component that renders each pane type. Kept apart from the
  * data-only `pane-registry.ts` (see its header comment) because it imports
- * Vue SFCs; only `HelperStack.vue` (a leaf — nothing imports it) needs this
+ * Vue SFCs; only `TabPaneLayer.vue` (a leaf — nothing imports it) needs this
  * map, so importing it doesn't risk a store↔component cycle.
  *
  * Non-PTY viewers (markdown/memory/explorer/canvas) get a dedicated component;
@@ -25,5 +28,8 @@ export const paneComponents: Record<AnyHelperPane['type'], Component> = {
   markdown: MarkdownPane,
   memory: MemoryPane,
   explorer: ExplorerPane,
-  canvas: DiagramPane
+  canvas: DiagramPane,
+  browser: BrowserPane,
+  walk: GuidedWalkPane,
+  walks: WalksPane
 }

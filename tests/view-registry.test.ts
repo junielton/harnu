@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setActivePinia, createPinia } from 'pinia'
@@ -49,19 +49,17 @@ describe('AC-3: App.vue renders every takeover through one TakeoverHost, not a v
     expect(app).toContain('<TakeoverHost')
   })
 
-  it('TakeoverHost is the only place the six takeover components are wired to a registry', () => {
+  it('TakeoverHost wires the full-area views; the folder views are tabs drawn by TabPaneLayer (tabs shell S-8)', () => {
     const host = codeOnly(read('src/renderer/src/components/TakeoverHost.vue'))
-    for (const component of [
-      'RoadmapBoard',
-      'PrStackCanvas',
-      'CleanupView',
-      'UsageDashboard',
-      'SystemMonitor',
-      'ReviewPane'
-    ]) {
+    for (const component of ['CleanupView', 'UsageDashboard', 'SystemMonitor']) {
       expect(host, `TakeoverHost is missing ${component}`).toContain(component)
     }
     expect(host).toContain('activeView')
+    const layer = codeOnly(read('src/renderer/src/components/TabPaneLayer.vue'))
+    for (const component of ['RoadmapBoard', 'PrStackCanvas', 'ReviewPane']) {
+      expect(host, `TakeoverHost still wires ${component}`).not.toContain(component)
+      expect(layer, `TabPaneLayer is missing ${component}`).toContain(component)
+    }
   })
 })
 
@@ -102,57 +100,94 @@ describe('AC-1/AC-2: activeView is the one takeover ref, closeAllTakeovers is on
   })
 })
 
-// ── AC-5 — fireReviewClosed via the registry's onClose, on the close edge only ──
+// ── AC-5 — the companion disposal hook fires on the close edge only (tabs shell S-8: per folder) ──
 
-describe('AC-5: the review companion disposal hook fires on the close edge only, via the registry', () => {
+describe('AC-5: the review companion disposal hook fires on the close edge only, for its folder', () => {
+  // The real tab driver (`lib/view-tabs.ts`) over the real tabs store, so a re-point or a close that fires the hook
+  // shows here. `window.api` is a stand-in: no saved layout, no helpers.
   beforeEach(() => {
+    // `pane-tab-sync` remembers the folders it loaded; each test starts from a fresh module and a fresh Pinia.
+    vi.resetModules()
     setActivePinia(createPinia())
+    const api: Record<string, unknown> = {
+      tabLayoutsGet: vi.fn(async () => null),
+      tabLayoutsSet: vi.fn(),
+      helpersGet: vi.fn(async () => null)
+    }
+    ;(globalThis as unknown as { window: unknown }).window = {
+      api: new Proxy(api, {
+        get: (t, k: string) =>
+          k in t ? t[k] : k.startsWith('on') ? () => () => {} : (t[k] = vi.fn(async () => null))
+      })
+    }
+  })
+  afterEach(() => {
+    delete (globalThis as unknown as { window?: unknown }).window
   })
 
-  it('open review -> open another view: fires exactly once', () => {
-    const ui = useUiStore()
+  const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 5))
+
+  async function realTabs() {
+    const { installViewTabs } = await import('../src/renderer/src/lib/view-tabs')
+    installViewTabs()
     const onClosed = vi.fn()
-    ui.registerReviewClosedHandler(onClosed)
+    useUiStore().registerReviewClosedHandler(onClosed)
+    return onClosed
+  }
+
+  it('open review -> open another view: never fires (the Review is a tab and stays)', async () => {
+    const ui = useUiStore()
+    const onClosed = await realTabs()
 
     ui.openReview('/repos/alpha', 'card-a')
-    expect(onClosed).not.toHaveBeenCalled()
-
+    await settle()
     ui.openRoadmap('/repos/alpha', 'alpha')
-    expect(onClosed).toHaveBeenCalledTimes(1)
+    await settle()
+    expect(onClosed).not.toHaveBeenCalled()
   })
 
-  it('open review -> open review again (same or different folder): fires exactly once, not zero', () => {
+  it("a Review re-pointed in one folder fires for that folder only; another folder's Review never fires", async () => {
     const ui = useUiStore()
-    const onClosed = vi.fn()
-    ui.registerReviewClosedHandler(onClosed)
+    const onClosed = await realTabs()
 
     ui.openReview('/repos/alpha', 'card-a')
+    await settle()
     ui.openReview('/repos/beta', 'card-b')
-
-    // Re-opening the review IS a close of the previous one — the companion for
-    // '/repos/alpha' must be disposed even though the newly active view is
-    // also 'review'.
+    await settle()
+    expect(onClosed).not.toHaveBeenCalled()
+    // The same target again is not a re-point.
+    ui.openReview('/repos/alpha', 'card-a')
+    await settle()
+    expect(onClosed).not.toHaveBeenCalled()
+    // Another card in alpha ends alpha's companion (it read the other diff), and only alpha's.
+    ui.openReview('/repos/alpha', 'card-c')
+    await settle()
     expect(onClosed).toHaveBeenCalledTimes(1)
+    expect(onClosed).toHaveBeenCalledWith('/repos/alpha')
   })
 
-  it('open review -> close it (X / Esc): fires exactly once', () => {
+  it('open review -> close it: fires exactly once, for that folder', async () => {
     const ui = useUiStore()
-    const onClosed = vi.fn()
-    ui.registerReviewClosedHandler(onClosed)
+    const onClosed = await realTabs()
 
     ui.openReview('/repos/alpha', 'card-a')
-    ui.closeReview()
+    await settle()
+    ui.closeReview('/repos/alpha')
 
     expect(onClosed).toHaveBeenCalledTimes(1)
+    expect(onClosed).toHaveBeenCalledWith('/repos/alpha')
   })
 
-  it('opening a non-review view never fires it', () => {
+  it('opening or closing a non-review view never fires it', async () => {
     const ui = useUiStore()
-    const onClosed = vi.fn()
-    ui.registerReviewClosedHandler(onClosed)
+    const onClosed = await realTabs()
 
+    ui.openReview('/repos/alpha', 'card-a')
     ui.openRoadmap('/repos/alpha', 'alpha')
     ui.openPrStack('/repos/alpha', 'alpha')
+    await settle()
+    ui.closeRoadmap('/repos/alpha')
+    ui.closePrStack('/repos/alpha')
     ui.openCleanup()
     ui.closeAllTakeovers()
 

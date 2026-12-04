@@ -5,6 +5,7 @@ import { useUiStore } from './ui'
 import { useAgentTerminalsStore } from './agent-terminals'
 import { i18n } from '../i18n'
 import { paneRegistry } from '../lib/pane-registry'
+import { SPLIT_RATIO_DEFAULT } from '../lib/split-orientation'
 import { displayAlias } from '../components/folder-alias'
 import {
   createPaneAlertQueue,
@@ -12,12 +13,20 @@ import {
   enqueuePaneAlert,
   mostRecentlyActive
 } from '../lib/pane-alert'
-import type { WorktreeHelperState, HelperPane } from '../../../preload'
+import type { BrowserEmulationState, HelperPane } from '../../../preload'
+import type { PersistedPayloadFields } from '../lib/browser-persist'
+import type { BrowserTabPayloadFields } from '../../../shared/browser-tabs'
 import type { AgentTerminalSplit } from './command-router'
+import { forgetDraft, isDraftDirty } from '../lib/unsaved-drafts'
+import { folderViewOnScreen } from '../lib/folder-view-hold'
+import { useTabsStore } from './tabs'
 import { UNKNOWN_CORRECTIVE, type ReviewCorrective } from '../../../main/review-corrective'
 
 /** An exit sooner than this after spawn means the helper never really started (stale session). */
 export const STALE_EXIT_WINDOW_MS = 2000
+
+/** Content/helper-stack split a worktree starts with, and the one the divider's double-click resets to. */
+export const HELPER_SPLIT_RATIO_DEFAULT = SPLIT_RATIO_DEFAULT
 
 /** Passed by the agent-dispatch shim (`command-dispatch.ts`) only — never by a
  * human call site. Drives the unseen-panes badge + coalesced OS alert
@@ -30,6 +39,12 @@ export interface AddHelperOpts {
    * `terminal.paneId` as its id and adopts `terminal.ptyId` instead of minting its own.
    */
   terminal?: AgentTerminalSplit
+  /**
+   * T581: run this program in the new shell pane instead of the user's shell (a terminal
+   * editor opened from "Open in {editor}"). Rides in the pane's `payload`, so it is
+   * persisted and a restored pane starts the same editor on the same folder.
+   */
+  command?: { cmd: string; args: string[] }
 }
 
 /**
@@ -39,6 +54,29 @@ export interface AddHelperOpts {
  * quits during the pending window, the helper simply does not appear
  * on next boot.
  */
+/** What the tab layout hears from the pane store (tabs shell S-6, installed by `lib/pane-tab-sync.ts`). */
+export interface PaneListener {
+  /**
+   * A pane was added, or a dedup hit asked for one already there. `mark`: an agent asked for it now (a verb, not a
+   * reload re-announcing a terminal), so its tab gets the "new" mark until it is seen (tabs shell S-7).
+   */
+  opened(
+    folder: string,
+    pane: AnyHelperPane,
+    how: { focus: boolean; beside: boolean; mark?: boolean }
+  ): void
+  /** A pane is gone (closed, recycled, its process ended). */
+  removed(folder: string, paneId: string): void
+  /** A pane's saved state changed (a browser's address or pages, a walk's run). */
+  changed(folder: string, pane: AnyHelperPane): void
+  /** "Open to side", a fork, a promoted companion: a session tab. */
+  openSession(folder: string, sessionId: string, how: { focus: boolean; beside: boolean }): void
+  /** Load the folder's layout and rebuild its panes from it; resolves when done. */
+  ensure(folder: string): Promise<void>
+  /** Whether the pane is the shown tab of a group on screen (a capped kind never recycles it). */
+  onScreen(folder: string, paneId: string): boolean
+}
+
 export interface HelperPanePending {
   id: string
   type: 'claude-fork-pending'
@@ -107,7 +145,7 @@ export interface HelperPaneReviewCompanion {
  * `HelperPane` (`type: 'markdown'` guarantees `filePath` is present). Non-PTY:
  * it never enters `liveHelpers`, is reproducible from `filePath`, and persists
  * like an editor tab. `MarkdownPane.vue` renders it; the MCP `open_file` verb
- * (S4) and the manual Topbar open both land here via {@link addMarkdownHelper}.
+ * (S4) and the manual opens (the Explorer, the notes) both land here via {@link addMarkdownHelper}.
  */
 export type HelperPaneMarkdown = HelperPane & { type: 'markdown'; filePath: string }
 
@@ -127,7 +165,7 @@ export type HelperPaneMemory = HelperPane & { type: 'memory'; folder: string }
  * Non-PTY like {@link HelperPaneMarkdown}: it never enters `liveHelpers`, is
  * reproducible from `root` (the project root its lazy, gitignore-aware tree is
  * confined to), and persists + reopens on boot. `ExplorerPane.vue` renders it;
- * the Topbar "Browse files" button opens it via {@link addExplorerHelper}.
+ * Explorer and File… in the strip menus open it via {@link addExplorerHelper}.
  */
 export type HelperPaneExplorer = HelperPane & { type: 'explorer'; root: string }
 
@@ -173,19 +211,72 @@ export type HelperPaneAgentTerminal = HelperPane & {
   exited?: { code: number | null; snapshot?: string }
 }
 
-/** The keys a {@link HelperPaneAgentTerminal} carries beyond the persisted pane shape. */
+/**
+ * Pane keys that never reach `helpers.json`: the keys a {@link HelperPaneAgentTerminal} carries
+ * beyond the persisted pane shape, plus a markdown pane's one-shot `initialMode` (open in edit on
+ * the FIRST mount only). A restored pane opens in view mode and never steals focus on boot.
+ */
 export const TRANSIENT_PANE_FIELDS = [
   'origin',
   'terminalId',
   'ptyId',
   'ownerSessionId',
   'spawnedAt',
-  'exited'
+  'exited',
+  'initialMode'
 ] as const
 
 /** Narrow a pane to an agent terminal. */
 export function isAgentTerminalPane(pane: AnyHelperPane): pane is HelperPaneAgentTerminal {
   return pane.type === 'shell' && (pane as { terminalId?: unknown }).terminalId !== undefined
+}
+
+/**
+ * A browser pane (T564 U1). The pane id IS the main-side `paneId` (main owns the guest view, exactly as it
+ * owns an agent terminal's PTY), and everything else rides in the `payload` bag. Persistable since T574 (spec
+ * §10.3): the pane comes back after a restart DISCARDED, at the same address. Closing it destroys the view in main
+ * (`removeHelper`).
+ */
+export type HelperPaneBrowser = HelperPane & { type: 'browser' }
+
+/** What a browser pane carries in `payload`. */
+export interface BrowserPanePayload {
+  name: string
+  url: string
+  openedBy: 'agent' | 'operator'
+  partition: 'agent' | 'operator'
+  ownerSessionId: string | null
+  /** The folder-relative page file this pane was opened on (T569 U2), or `null`. */
+  pagePath?: string | null
+  /**
+   * What a restart restores (T574, spec §10.3), kept current by main's pushes (`lib/browser-persist.ts`): the page
+   * zoom, the emulation record, the page pane's network switch, the scroll position and the pins (draft and sent).
+   * The pins are opaque here: `PinRecord[]` of main's `comment-pins.ts`, re-validated in main on the way back in.
+   */
+  zoom?: number
+  emulation?: BrowserEmulationState
+  allowNetwork?: boolean
+  /** The operator disconnected the agent from this pane (permanent); restored as disconnected. */
+  disconnected?: boolean
+  scroll?: { x: number; y: number } | null
+  pins?: unknown[]
+  /** The pane's tabs in order, its active tab and when it was last focused (browser tabs): a restart brings them back. */
+  tabs?: BrowserTabPayloadFields['tabs']
+  activeTabId?: BrowserTabPayloadFields['activeTabId']
+  lastFocusedAt?: BrowserTabPayloadFields['lastFocusedAt']
+}
+
+/** Read a browser pane's payload with safe defaults. */
+export function browserPayload(pane: AnyHelperPane): BrowserPanePayload {
+  const p = ((pane as HelperPane).payload ?? {}) as Partial<BrowserPanePayload>
+  return {
+    name: p.name ?? '',
+    url: p.url ?? '',
+    openedBy: p.openedBy === 'agent' ? 'agent' : 'operator',
+    partition: p.partition === 'agent' ? 'agent' : 'operator',
+    ownerSessionId: p.ownerSessionId ?? null,
+    pagePath: p.pagePath ?? null
+  }
 }
 
 /** Union of persisted + transient pane shapes. */
@@ -198,49 +289,13 @@ interface InMemoryWorktreeState {
   panes: AnyHelperPane[]
 }
 
-function stripTransientFields<T extends object>(pane: T): T {
-  for (const key of TRANSIENT_PANE_FIELDS) delete (pane as Record<string, unknown>)[key]
-  return pane
-}
-
 /**
- * Convert in-memory state to persisted shape. Persistability is driven by
- * `pane-registry.ts`'s `persistable` flag (T121) — every pane type Harnu
- * knows about today is registered, so this is exhaustive for the current
- * app. A pane type NOT in the registry (a newer build's forward-compatible
- * type read by an older one) defaults to persistable (`?? true`) rather than
- * being silently dropped — round-tripping unrecognized data untouched is the
- * fix for the exact silent-data-loss trap T121 exists to close; this build
- * simply can't render it.
- *
- * We `toRaw` + spread each pane so that the IPC structured-clone algorithm
- * doesn't choke on Vue's reactive Proxy wrappers. Without this, the renderer
- * raises `Error: An object could not be cloned.` when the proxy is passed
- * over `ipcRenderer.invoke`. The cost is one shallow copy per pane —
- * negligible at our sizes.
+ * Pane types an older build wrote to `helpers.json` that no build draws any more. Hydration drops them: a saved
+ * file that holds one loads without it (no error, no blank cell, no warning), and the next write leaves it out.
+ * Only the renderer filters; the main-side read of `helpers.json` stays untyped. `mission` is the Mission pane,
+ * replaced by the Mission dropdown.
  */
-function toPersistShape(state: InMemoryWorktreeState): WorktreeHelperState {
-  const rawState = toRaw(state)
-  return {
-    splitVisible: rawState.splitVisible,
-    splitRatio: rawState.splitRatio,
-    panes: rawState.panes
-      .filter((p) => paneRegistry[p.type]?.persistable ?? true)
-      // T474: an agent terminal's id is held by an agent and its PTY dies with the app, so
-      // the pane must not come back after a restart backed by a different shell.
-      .filter((p) => (p as { origin?: unknown }).origin !== 'agent')
-      .map((p) => stripTransientFields({ ...toRaw(p) }) as HelperPane)
-  }
-}
-
-/** Hydrate persisted shape into in-memory shape. */
-function fromPersistShape(state: WorktreeHelperState): InMemoryWorktreeState {
-  return {
-    splitVisible: state.splitVisible,
-    splitRatio: state.splitRatio,
-    panes: state.panes as AnyHelperPane[]
-  }
-}
+export const RETIRED_PANE_TYPES: readonly string[] = ['mission']
 
 function rebalanceRatios<T extends { ratio: number }>(panes: T[]): T[] {
   if (panes.length === 0) return panes
@@ -284,7 +339,7 @@ export const useHelpersStore = defineStore('helpers', () => {
 
   /**
    * Handlers notified when a helper pane is genuinely removed — the X button
-   * (`removeHelper`), the stale-session toast's "Remove helper" action (also
+   * (`removeHelper`), the stale-session toast's "Close tab" action (also
    * `removeHelper`), or a worktree-removal cascade (`dropWorktreeFromMemory`).
    * `HelperPane.vue` registers one here to dispose the matching live terminal
    * (kill PTY + dispose xterm), since its own `onBeforeUnmount` now only
@@ -301,7 +356,36 @@ export const useHelpersStore = defineStore('helpers', () => {
     }
   }
 
+  /**
+   * Tabs shell S-6: every pane is a tab of its folder's layout (`lib/pane-tab-sync.ts`). The store keeps the panes
+   * (dedup, caps, agent terminals, payloads, remove hooks) and tells the layout what changed through this listener;
+   * the layout is the record a restart reads, so the store no longer reads or writes `helpers.json`.
+   */
+  let paneListener: PaneListener | null = null
+
+  function setPaneListener(listener: PaneListener | null): void {
+    paneListener = listener
+  }
+
+  function emitOpened(worktreePath: string, pane: AnyHelperPane, opts?: AddHelperOpts): void {
+    // An agent terminal carries its origin on the pane, also when main re-announces it with no options.
+    const agent = opts?.origin === 'agent' || (pane as { origin?: unknown }).origin === 'agent'
+    paneListener?.opened(worktreePath, pane, {
+      focus: !agent,
+      beside: !agent && pane.type === 'review-companion',
+      mark: opts?.origin === 'agent'
+    })
+  }
+
+  function emitChanged(worktreePath: string, paneId: string): void {
+    const pane = byWorktree.value.get(worktreePath)?.panes.find((p) => p.id === paneId)
+    if (pane) paneListener?.changed(worktreePath, pane)
+  }
+
   function notifyPaneRemoved(paneId: string): void {
+    // A removed pane can never hold a draft: drop its unsaved-registry entry so
+    // main's quit guard never names a pane that is gone (cascades land here too).
+    forgetDraft(paneId)
     for (const fn of removeHandlers) {
       try {
         fn(paneId)
@@ -321,7 +405,7 @@ export const useHelpersStore = defineStore('helpers', () => {
    * selections are mutually exclusive (`select` clears `selectedFolderPath`,
    * `selectFolder` clears `selectedId`), so with a session selected this is the
    * same value it always was. What it ADDS is the folder-selected case — which
-   * T212 put into `App.vue`'s `showHelperStack` OR list but could never actually
+   * T212 put into `App.vue`'s `showTabPaneLayer` OR list but could never actually
    * reach, because a folder with no session left this `null` and the stack's
    * `showHelper` term false. T245 depends on it: the Review takeover is opened
    * from a FOLDER, so its companion pane needs a stack to land in.
@@ -345,17 +429,6 @@ export const useHelpersStore = defineStore('helpers', () => {
     return stateForCurrentWorktree.value?.panes ?? []
   })
 
-  const splitRatioForCurrentWorktree = computed<number>(() => {
-    return stateForCurrentWorktree.value?.splitRatio ?? 0.65
-  })
-
-  /** Maximized pane id (if any) for the currently selected worktree. */
-  const maximizedPaneIdForCurrentWorktree = computed<string | null>(() => {
-    const p = currentWorktreePath.value
-    if (!p) return null
-    return maximizedByWorktree.value.get(p) ?? null
-  })
-
   // ── Agent-pane badge + alert (2026-07-13 agent-pane-routing design) ────
 
   /**
@@ -370,62 +443,9 @@ export const useHelpersStore = defineStore('helpers', () => {
   const unseenAgentPanes = ref<Map<string, number>>(new Map())
 
   /**
-   * Per-worktree "which pane is maximized" state (helper-pane maximize/restore
-   * toggle). Ephemeral — NEVER added to `InMemoryWorktreeState`/`toPersistShape`,
-   * so it must never reach `helpers.json`: resets on worktree switch away-and-back
-   * or app restart, mirroring `unseenAgentPanes`.
-   */
-  const maximizedByWorktree = ref<Map<string, string>>(new Map())
-
-  /** Which pane (if any) is maximized in `worktreePath`'s stack. */
-  function maximizedPaneId(worktreePath: string): string | null {
-    return maximizedByWorktree.value.get(worktreePath) ?? null
-  }
-
-  /**
-   * Toggle maximize for `paneId` in `worktreePath`'s stack: un-maximize if it's
-   * already the maximized one, otherwise set/switch the maximized target to it —
-   * so clicking a different pane's button re-targets directly without needing to
-   * restore first.
-   */
-  function toggleMaximizePane(worktreePath: string, paneId: string): void {
-    const current = maximizedByWorktree.value.get(worktreePath)
-    const next = new Map(maximizedByWorktree.value)
-    if (current === paneId) next.delete(worktreePath)
-    else next.set(worktreePath, paneId)
-    maximizedByWorktree.value = next
-  }
-
-  /**
-   * Set `paneId` as the maximized pane in `worktreePath`'s stack — idempotent,
-   * unlike {@link toggleMaximizePane}. Used to bring a pane into focus without
-   * risking un-maximizing it on a repeat call (BUG-94 AC-1): the review
-   * companion's "Ask a fresh session" button calls this on every activation, so
-   * a second click while the companion already exists reveals/focuses it
-   * instead of being a silent no-op.
-   */
-  function maximizePane(worktreePath: string, paneId: string): void {
-    const next = new Map(maximizedByWorktree.value)
-    next.set(worktreePath, paneId)
-    maximizedByWorktree.value = next
-  }
-
-  /**
-   * Bumped every time a pane is added to — or re-focused by a dedup hit in —
-   * the folder the operator is CURRENTLY looking at, whatever its origin
-   * (BUG-29 agent panes, BUG-186 operator panes). `App.vue`'s reveal watcher
-   * normally clears `helperCollapsed` on the `hasHelpersForCurrentWorktree`
-   * false→true edge, but that edge never fires when the stack already has
-   * panes — a collapsed panel would otherwise swallow the new pane with no
-   * signal at all. App.vue watches this tick for that case. Never bumped by
-   * hydration, folder switches or terminal output.
-   */
-  const paneRevealTick = ref(0)
-
-  /**
    * Id of the explorer pane whose search field should take focus, or `null`.
-   * Set by {@link addExplorerHelper} — the only two entry points are the Topbar
-   * "Browse files" button and the Folder View's, both deliberate operator
+   * Set by {@link addExplorerHelper} — the entry points are Explorer and File… in
+   * the strip menus and the Folder View's button, all deliberate operator
    * gestures, so focusing the finder is what they actually meant. Transient by
    * construction: it lives outside the pane shape, so a boot restore never
    * carries it and never steals focus from the terminal. `ExplorerPane` clears
@@ -438,6 +458,36 @@ export const useHelpersStore = defineStore('helpers', () => {
   /** Clear a pending focus request once `paneId`'s search field has taken it. */
   function consumeExplorerFocus(paneId: string): void {
     if (explorerFocusRequest.value === paneId) explorerFocusRequest.value = null
+  }
+
+  /**
+   * Id of the markdown pane that should switch to edit mode and take focus, or `null`. Same shape
+   * as {@link explorerFocusRequest}: set by {@link requestMarkdownEdit} (a note shortcut or picker
+   * pick that lands on an already-open pane), cleared by `MarkdownPane` through
+   * {@link consumeMarkdownEdit} once it has acted. Transient: never in the pane shape, so a boot
+   * restore never replays it.
+   */
+  const markdownEditRequest = ref<string | null>(null)
+
+  /**
+   * Ask markdown pane `paneId` in `worktreePath` to enter edit mode and focus its editor. A pane
+   * hidden behind another maximized or expanded pane is brought back into the normal layout first,
+   * so the focus lands on something the operator can see.
+   */
+  function requestMarkdownEdit(worktreePath: string, paneId: string): void {
+    revealPane(worktreePath, paneId)
+    markdownEditRequest.value = paneId
+  }
+
+  /** Show pane `paneId`'s tab and make its group the active one (tabs shell S-6). */
+  function revealPane(worktreePath: string, paneId: string): void {
+    const pane = byWorktree.value.get(worktreePath)?.panes.find((p) => p.id === paneId)
+    if (pane) paneListener?.opened(worktreePath, pane, { focus: true, beside: false })
+  }
+
+  /** Clear a pending edit request once `paneId` has entered edit mode and focused. */
+  function consumeMarkdownEdit(paneId: string): void {
+    if (markdownEditRequest.value === paneId) markdownEditRequest.value = null
   }
 
   /**
@@ -459,7 +509,7 @@ export const useHelpersStore = defineStore('helpers', () => {
    * Open (or reuse) the Explorer pane for `projectRoot` and ask it to reveal
    * `path`. Returns the pane id.
    *
-   * Unlike the Topbar's "Browse files", this must NOT focus the search field:
+   * Unlike Explorer in the strip menus, this must NOT focus the search field:
    * `addExplorerHelper` sets `explorerFocusRequest` because a button click is a
    * find-me-a-file gesture, but a reveal is a look-at-the-tree gesture and the
    * finder would cover what we just revealed. So we clear it.
@@ -533,15 +583,27 @@ export const useHelpersStore = defineStore('helpers', () => {
   // which session inside it got selected. `flush: 'sync'` so both land in the
   // SAME tick as the selection — neither should visibly linger a frame after
   // the operator clicked.
+  // Tabs shell S-7: a folder whose Folder View an agent's tab left on screen is not looked at yet: its badge stays
+  // until the operator asks for the tabs (the hold ends).
+  const tabsStore = useTabsStore()
   watch(
-    currentWorktreePath,
-    (path) => {
-      if (!path) return
+    () =>
+      [
+        currentWorktreePath.value,
+        !!currentWorktreePath.value && tabsStore.isFolderViewHeld(currentWorktreePath.value)
+      ] as const,
+    ([path, held]) => {
+      if (!path || held) return
       clearUnseenAgentPanes(path)
       cancelPendingPaneAlert(path)
     },
     { flush: 'sync' }
   )
+
+  /** Whether the operator looks at `worktreePath`'s tabs: its folder is on screen and not behind its Folder View. */
+  function tabsOnScreen(worktreePath: string): boolean {
+    return worktreePath === currentWorktreePath.value && !tabsStore.isFolderViewHeld(worktreePath)
+  }
 
   /**
    * Fire the coalesced native OS notification (design §Alert): reused end to
@@ -557,7 +619,7 @@ export const useHelpersStore = defineStore('helpers', () => {
   function fireAgentPaneAlert(worktreePath: string): void {
     const count = drainPaneAlert(paneAlertQueue, worktreePath)
     if (count === 0) return
-    if (worktreePath === currentWorktreePath.value) return
+    if (tabsOnScreen(worktreePath)) return
     const folder = sessions.findFolderByPath(worktreePath)
     const target = mostRecentlyActive(folder?.sessions ?? [])
     if (!folder || !target) return
@@ -577,148 +639,49 @@ export const useHelpersStore = defineStore('helpers', () => {
     queuePaneAlert(worktreePath)
   }
 
-  /** BUG-186: any pane add / dedup re-focus in the folder already on screen asks
-   * App.vue to un-collapse the helper panel. Off-screen folders never reveal. */
-  function revealIfVisible(worktreePath: string): boolean {
-    if (worktreePath !== currentWorktreePath.value) return false
-    paneRevealTick.value++
-    return true
-  }
+  // ── Loading (tabs shell S-6) ──────────────────────────────────────────
 
-  // ── Hydration ─────────────────────────────────────────────────────────
-
-  /**
-   * Worktrees whose saved state (`helpers.json`) has been read and folded into memory. A
-   * worktree can enter `byWorktree` BEFORE that happens — a pane added headlessly (an MCP
-   * `pane.split`, or main re-announcing an agent terminal right after a reload) creates its
-   * in-memory state from scratch — so "present in memory" does NOT mean "loaded". Only this set
-   * says the saved panes are safe to overwrite.
-   */
+  /** Folders whose panes were rebuilt from their tab layout this run. */
   const hydrated = new Set<string>()
   const hydrating = new Map<string, Promise<void>>()
 
   /**
-   * Saved panes first, then the live ones. A pane the live state already holds wins (it may
-   * carry transient fields the saved copy never had); a saved pane the live state lacks is
-   * kept. The split ratio is the operator's saved one.
-   */
-  function mergeSavedUnderLive(
-    saved: InMemoryWorktreeState,
-    live: InMemoryWorktreeState
-  ): InMemoryWorktreeState {
-    const liveIds = new Set(live.panes.map((p) => p.id))
-    const panes = rebalanceRatios([
-      ...saved.panes.filter((p) => !liveIds.has(p.id)),
-      ...live.panes
-    ]) as AnyHelperPane[]
-    return {
-      splitVisible: panes.length > 0 && (saved.splitVisible || live.splitVisible),
-      splitRatio: saved.splitRatio,
-      panes
-    }
-  }
-
-  async function hydrate(worktreePath: string): Promise<void> {
-    const persisted = await window.api.helpersGet({ worktreePath })
-    // Read the live state AFTER the await (T20): a pane added for this worktree during the IPC
-    // round-trip (an MCP pane.split, addForkHelper, a New terminal) already populated it, and
-    // overwriting it with the saved shape would silently drop that live pane.
-    if (persisted) {
-      const saved = fromPersistShape(persisted)
-      const live = byWorktree.value.get(worktreePath)
-      const next = new Map(byWorktree.value)
-      next.set(worktreePath, live ? mergeSavedUnderLive(saved, live) : saved)
-      byWorktree.value = next
-    }
-    hydrated.add(worktreePath)
-  }
-
-  /**
-   * Fold the saved state for the given worktree into memory, once. Idempotent — repeated and
-   * concurrent calls for the same path share one read. A worktree that already has live panes
-   * (a headless add that landed first) keeps them, with the saved panes merged under. Call this
-   * on worktree-switch (typically from a watcher on `currentWorktreePath` inside the App shell).
+   * Load a folder's tab layout and rebuild its panes from it, once (the pane-tab sync does the work; the layout
+   * imports the old `helpers.json` panes the first time). Idempotent; concurrent calls share one load. A pane
+   * added live before the load keeps its place.
    */
   async function ensureLoaded(worktreePath: string): Promise<void> {
     if (hydrated.has(worktreePath)) return
     let pending = hydrating.get(worktreePath)
     if (!pending) {
-      pending = hydrate(worktreePath).finally(() => hydrating.delete(worktreePath))
+      pending = Promise.resolve(paneListener?.ensure(worktreePath))
+        .then(() => {
+          hydrated.add(worktreePath)
+        })
+        .finally(() => hydrating.delete(worktreePath))
       hydrating.set(worktreePath, pending)
     }
     await pending
   }
 
-  // ── Persistence (debounced) ───────────────────────────────────────────
-
-  let flushTimer: ReturnType<typeof setTimeout> | null = null
-  let pendingFlushPath: string | null = null
-
   /**
-   * Schedule a debounced flush of one worktree's state. A second call
-   * within the 500 ms window resets the timer — so a drag with hundreds
-   * of intermediate `setSplitRatio`/`setPaneRatios` mutations issues one
-   * IPC write at the end, not one per pixel.
-   *
-   * Only one worktree can be pending at a time; if the user switches
-   * worktrees mid-drag the previous flush is dropped on the floor. That's
-   * intentional — the next mutation on the new worktree re-arms the timer
-   * and the old worktree's state is already in memory, so the worst case
-   * is a tiny window where the unsaved drag is lost on quit. Acceptable.
+   * Put back panes the folder's layout holds (a restart, a layout read for the first time). Nothing is emitted: the
+   * tabs are already there. A pane the store already has is left as it is.
    */
-  function scheduleFlush(worktreePath: string): void {
-    pendingFlushPath = worktreePath
-    if (flushTimer) clearTimeout(flushTimer)
-    flushTimer = setTimeout(() => {
-      flushTimer = null
-      const p = pendingFlushPath
-      pendingFlushPath = null
-      if (p) void flush(p)
-    }, 500)
+  function restorePanes(worktreePath: string, panes: AnyHelperPane[]): void {
+    const held = new Set((byWorktree.value.get(worktreePath)?.panes ?? []).map((p) => p.id))
+    const fresh = panes.filter((p) => !held.has(p.id))
+    if (fresh.length === 0) return
+    mutateWorktree(worktreePath, (s) => ({
+      ...s,
+      splitVisible: true,
+      panes: rebalanceRatios([...s.panes, ...fresh]) as AnyHelperPane[]
+    }))
   }
 
-  /**
-   * Write one worktree's state. Never before its saved state has been read: a worktree created
-   * in memory by a headless add holds only the live panes, and writing that would erase the
-   * operator's saved ones. If the saved state cannot be read, nothing is written.
-   */
-  async function persistWorktree(worktreePath: string): Promise<void> {
-    try {
-      await ensureLoaded(worktreePath)
-    } catch (err) {
-      console.warn('[helpers] not saving', worktreePath, '— its saved state could not be read', err)
-      return
-    }
-    const state = byWorktree.value.get(worktreePath)
-    if (!state) return
-    await window.api.helpersSet({ worktreePath, state: toPersistShape(state) })
-  }
-
-  async function flush(worktreePath: string): Promise<void> {
-    try {
-      await persistWorktree(worktreePath)
-    } catch (err) {
-      console.warn('[helpers] flush failed for', worktreePath, err)
-    }
-  }
-
-  /**
-   * Best-effort flush of every dirty worktree NOW. Called from the App-
-   * level `beforeunload` / Electron `before-quit` chain so a quit that
-   * lands inside the 500 ms debounce window does not lose the drag.
-   * Errors are swallowed — there's no UI surface left to report them on.
-   */
+  /** Nothing to write any more: the tab layout is saved by its own store. Kept for the quit chain. */
   async function flushNow(): Promise<void> {
-    if (flushTimer) clearTimeout(flushTimer)
-    flushTimer = null
-    pendingFlushPath = null
-    for (const path of [...byWorktree.value.keys()]) {
-      try {
-        await persistWorktree(path)
-      } catch {
-        /* swallow — best effort */
-      }
-    }
+    /* the tab layouts store saves on every change and at quit */
   }
 
   // ── Mutations ─────────────────────────────────────────────────────────
@@ -734,14 +697,13 @@ export const useHelpersStore = defineStore('helpers', () => {
   ): void {
     const current = byWorktree.value.get(worktreePath) ?? {
       splitVisible: false,
-      splitRatio: 0.65,
+      splitRatio: HELPER_SPLIT_RATIO_DEFAULT,
       panes: [] as AnyHelperPane[]
     }
     const next = mutator(current)
     const map = new Map(byWorktree.value)
     map.set(worktreePath, next)
     byWorktree.value = map
-    scheduleFlush(worktreePath)
   }
 
   /**
@@ -754,7 +716,8 @@ export const useHelpersStore = defineStore('helpers', () => {
    * functions this replaced): a registered `dedupKey` that returns a match
    * on an existing same-type pane short-circuits with that pane's id instead
    * of appending; otherwise, if the type is at its `maxInstances` cap, the
-   * OLDEST same-type pane is recycled (dropped) to make room. Forces
+   * OLDEST same-type pane WITHOUT unsaved edits is recycled (dropped) to make
+   * room (all dirty ⇒ none is recycled and the stack grows). Forces
    * `splitVisible` true and equalizes vertical ratios like every original
    * did. Returns the new (or deduped) pane's id.
    */
@@ -767,7 +730,7 @@ export const useHelpersStore = defineStore('helpers', () => {
       if (key !== undefined) {
         const dup = existing?.panes.find((p) => p.type === pane.type && entry.dedupKey!(p) === key)
         if (dup) {
-          revealIfVisible(worktreePath)
+          emitOpened(worktreePath, dup, opts)
           return dup.id
         }
       }
@@ -776,7 +739,16 @@ export const useHelpersStore = defineStore('helpers', () => {
     let recycleId: string | null = null
     if (entry?.maxInstances !== undefined) {
       const sameType = (existing?.panes ?? []).filter((p) => p.type === pane.type)
-      if (sameType.length >= entry.maxInstances) recycleId = sameType[0].id
+      // Recycle the oldest pane that holds no unsaved edits. If every same-type
+      // pane is dirty, recycle none: the stack grows past the cap rather than
+      // silently dropping a draft.
+      // Tabs shell S-6: nor one shown in a group on screen (spec "Pane limits").
+      if (sameType.length >= entry.maxInstances) {
+        recycleId =
+          sameType.find(
+            (p) => !isDraftDirty(p.id) && !(paneListener?.onScreen(worktreePath, p.id) ?? false)
+          )?.id ?? null
+      }
     }
 
     mutateWorktree(worktreePath, (s) => {
@@ -788,6 +760,12 @@ export const useHelpersStore = defineStore('helpers', () => {
         panes: updated
       }
     })
+    // The recycled pane is gone for good: run the same hooks every other removal does so
+    // remove handlers fire and its unsaved-registry entry is dropped.
+    if (recycleId) {
+      notifyPaneRemoved(recycleId)
+      paneListener?.removed(worktreePath, recycleId)
+    }
     // 2026-07-13 agent-pane-routing design §Badge/§Alert: a genuine append
     // (fresh or cap-recycled — never the dedup short-circuit above, which
     // means nothing NEW landed) from the agent path bumps the unseen counter
@@ -795,7 +773,10 @@ export const useHelpersStore = defineStore('helpers', () => {
     // the one the operator is currently looking at.
     // The visible folder reveals the panel (any origin, BUG-186); an off-screen
     // agent pane takes the badge + alert path instead.
-    if (!revealIfVisible(worktreePath) && opts?.origin === 'agent') {
+    // Read before the tab is placed: the first agent tab behind a Folder View on screen is not seen either (S-7).
+    const offScreen = worktreePath !== currentWorktreePath.value || folderViewOnScreen(worktreePath)
+    emitOpened(worktreePath, pane, opts)
+    if (offScreen && opts?.origin === 'agent') {
       notifyAgentPaneAdded(worktreePath)
     }
     return pane.id
@@ -809,7 +790,18 @@ export const useHelpersStore = defineStore('helpers', () => {
     const terminal = opts?.terminal
     if (terminal) return addAgentTerminalHelper(worktreePath, cwd, terminal, opts)
     const id = `h-${crypto.randomUUID()}`
-    return addHelper(worktreePath, { id, type: 'shell', cwd, ratio: 0 }, opts)
+    const command = opts?.command
+    return addHelper(
+      worktreePath,
+      {
+        id,
+        type: 'shell',
+        cwd,
+        ratio: 0,
+        ...(command ? { payload: { cmd: command.cmd, args: [...command.args] } } : {})
+      },
+      opts
+    )
   }
 
   /**
@@ -861,8 +853,10 @@ export const useHelpersStore = defineStore('helpers', () => {
     cwd: string,
     opts?: AddHelperOpts
   ): string {
-    const id = `h-${crypto.randomUUID()}`
-    return addHelper(worktreePath, { id, type: 'claude', cwd, ratio: 0, sessionId }, opts)
+    void cwd // the session's own folder is its working directory
+    const agent = opts?.origin === 'agent'
+    paneListener?.openSession(worktreePath, sessionId, { focus: !agent, beside: !agent })
+    return sessionId
   }
 
   /**
@@ -917,6 +911,61 @@ export const useHelpersStore = defineStore('helpers', () => {
   }
 
   /**
+   * Show a browser pane main already created (T564 U1): the pane id IS the guest view's `paneId`. Returns the
+   * existing pane when the stack already holds that id (a re-announcement must never double it). An agent open
+   * badges an off-screen folder like any agent pane and never moves the operator's view.
+   */
+  function addBrowserHelper(
+    worktreePath: string,
+    spec: { paneId: string } & BrowserPanePayload,
+    opts?: AddHelperOpts
+  ): string {
+    const held = byWorktree.value.get(worktreePath)?.panes.find((p) => p.id === spec.paneId)
+    if (held) return held.id
+    const { paneId, ...payload } = spec
+    const pane: HelperPane = {
+      id: paneId,
+      type: 'browser',
+      cwd: worktreePath,
+      ratio: 0,
+      payload: { ...payload }
+    }
+    return addHelper(worktreePath, pane, opts)
+  }
+
+  /**
+   * Keep what main pushed about a browser pane on the pane itself, so `helpers.json` can restore it after a restart
+   * (T574, spec §10.3). `null` from the patch functions means nothing changed: no write is scheduled.
+   */
+  function patchBrowserPayload(
+    paneId: string,
+    makePatch: (
+      saved: PersistedPayloadFields & BrowserTabPayloadFields
+    ) => (PersistedPayloadFields & BrowserTabPayloadFields) | null
+  ): void {
+    for (const [worktreePath, state] of byWorktree.value) {
+      const pane = state.panes.find((p) => p.id === paneId && p.type === 'browser')
+      if (!pane) continue
+      const saved = ((pane as HelperPane).payload ?? {}) as PersistedPayloadFields &
+        BrowserTabPayloadFields
+      const patch = makePatch(saved)
+      if (!patch) return
+      mutateWorktree(worktreePath, (s) => ({
+        ...s,
+        panes: s.panes.map((p) =>
+          // `toRaw`: reading a payload through the reactive state hands back proxies of its nested values (the
+          // emulation record, the pins), and a proxy cannot cross the IPC write to `helpers.json`.
+          p.id === paneId
+            ? { ...p, payload: { ...toRaw((p as HelperPane).payload ?? {}), ...patch } }
+            : p
+        ) as AnyHelperPane[]
+      }))
+      emitChanged(worktreePath, paneId)
+      return
+    }
+  }
+
+  /**
    * Open a folder-backed project-memory viewer pane (T79 S3) in a worktree's
    * stack. Non-PTY like {@link addMarkdownHelper} — cheap, reproducible from
    * `folder`, so it never enters `liveHelpers`.
@@ -931,6 +980,80 @@ export const useHelpersStore = defineStore('helpers', () => {
   function addMemoryHelper(worktreePath: string, folder: string): string {
     const id = `h-${crypto.randomUUID()}`
     return addHelper(worktreePath, { id, type: 'memory', cwd: worktreePath, ratio: 0, folder })
+  }
+
+  /**
+   * Guided walks S-3: open the walk pane for a run, in a worktree's stack. Non-PTY and reproducible from its
+   * `payload` (`walkId`, `runId`: never content), so it persists like the memory pane and a restart restores it
+   * from the walk's record. One per walk (registry `dedupKey`): opening a walk that is already open returns the
+   * pane that has it; an agent open (`walk_open`) lands in the background and never selects the worktree.
+   */
+  function addWalkHelper(
+    worktreePath: string,
+    walkId: string,
+    runId: string,
+    opts?: AddHelperOpts & { past?: boolean }
+  ): string {
+    const id = `h-${crypto.randomUUID()}`
+    const past = opts?.past === true
+    const paneId = addHelper(
+      worktreePath,
+      {
+        id,
+        type: 'walk',
+        cwd: worktreePath,
+        ratio: 0,
+        payload: { walkId, runId, ...(past ? { past: true } : {}) }
+      },
+      opts
+    )
+    // a walk already open on an earlier run (a re-run, or a past run opened from the library) shows this one
+    if (paneId !== id) setWalkRun(worktreePath, paneId, runId, undefined, { past })
+    return paneId
+  }
+
+  /**
+   * Guided walks S-4: open the Walks library (the repo's saved walks) in a worktree's stack. One per worktree: a
+   * second call reveals the pane that is already there.
+   */
+  function addWalksHelper(worktreePath: string): string {
+    const id = `h-${crypto.randomUUID()}`
+    return addHelper(worktreePath, { id, type: 'walks', cwd: worktreePath, ratio: 0 })
+  }
+
+  /** The id of the pane that shows `walkId` in a worktree, or `undefined`. */
+  function walkHelperId(worktreePath: string, walkId: string): string | undefined {
+    return byWorktree.value
+      .get(worktreePath)
+      ?.panes.find((p) => p.type === 'walk' && (p as HelperPane).payload?.walkId === walkId)?.id
+  }
+
+  /**
+   * Point a walk pane at another run of the same walk (a re-run, or the run selector), or at another walk (the
+   * re-run offer). `past` says whether an ended run opens read-only (from the library or the selector).
+   */
+  function setWalkRun(
+    worktreePath: string,
+    paneId: string,
+    runId: string,
+    walkId?: string,
+    opts?: { past?: boolean }
+  ): void {
+    mutateWorktree(worktreePath, (s) => ({
+      ...s,
+      panes: s.panes.map((p) => {
+        if (p.id !== paneId || p.type !== 'walk') return p
+        const payload: Record<string, unknown> = {
+          ...toRaw((p as HelperPane).payload ?? {}),
+          runId,
+          ...(walkId ? { walkId } : {})
+        }
+        if (opts?.past === true) payload.past = true
+        else if (opts?.past === false) delete payload.past
+        return { ...p, payload }
+      }) as AnyHelperPane[]
+    }))
+    emitChanged(worktreePath, paneId)
   }
 
   /**
@@ -1049,24 +1172,36 @@ export const useHelpersStore = defineStore('helpers', () => {
   }
 
   /**
-   * Dispose every review companion, in every worktree (T245 AC-6).
+   * The minted `--session-id` of the review companion open in the current worktree's
+   * stack, or `null` when there is none (T257 U2b).
    *
-   * Registered against `ui.registerReviewClosedHandler` below, so closing the
-   * Review takeover — by the X, by Esc, by opening another takeover, by
-   * selecting a session — actually kills the PTY.
+   * The ONE thing the selection store reads from the helper stack, and read-only: it
+   * addresses the companion by this id and learns nothing else about the pane —
+   * never its PTY, its output or its state (spec §11 G-5).
+   */
+  const reviewCompanionSessionId = computed<string | null>(() => {
+    for (const pane of panesForCurrentWorktree.value) {
+      if (pane.type === 'review-companion') return pane.sessionId
+    }
+    return null
+  })
+
+  /**
+   * Dispose the review companions of `folder` (T245 AC-6), or of every folder without one.
+   *
+   * Registered against `ui.registerReviewClosedHandler` below, so closing a
+   * folder's Review tab actually kills its companion's PTY (spec "Close another
+   * tab", tabs shell S-8). Per folder: two folders can each have a Review open,
+   * and closing one never ends the other's companion.
    *
    * It has to be a DISPOSE and it has to be driven from the close: `HelperPane`
-   * detaches rather than disposes on unmount (issue #10), and
-   * `showHelperStack` stays true straight through a review → terminal
-   * transition whenever the same worktree also has a session selected — the
-   * common case. Left alone, the companion would simply keep running as an
-   * ordinary helper tab: not disposed, and no longer scoped to anything.
-   *
-   * Sweeps every worktree rather than just the current one because a companion
-   * outlives a folder switch, and only one review is ever open.
+   * detaches rather than disposes on unmount (issue #10). Left alone, the
+   * companion would simply keep running as an ordinary tab: not disposed, and no
+   * longer scoped to anything.
    */
-  function disposeReviewCompanions(): void {
+  function disposeReviewCompanions(folder?: string): void {
     for (const [path, state] of byWorktree.value) {
+      if (folder !== undefined && path !== folder) continue
       for (const pane of state.panes) {
         if (pane.type === 'review-companion') removeHelper(path, pane.id)
       }
@@ -1087,18 +1222,11 @@ export const useHelpersStore = defineStore('helpers', () => {
     sourceSessionId: string,
     cwd: string
   ): string | null {
+    void cwd
     const synthId = sessions.createForkedSession(sourceSessionId)
     if (!synthId) return null
-    const id = `h-${crypto.randomUUID()}`
-    const pane: HelperPanePending = {
-      id,
-      type: 'claude-fork-pending',
-      sourceSessionId,
-      pendingSynthId: synthId,
-      cwd,
-      ratio: 0
-    }
-    return addHelper(worktreePath, pane)
+    paneListener?.openSession(worktreePath, synthId, { focus: true, beside: true })
+    return synthId
   }
 
   /**
@@ -1113,6 +1241,11 @@ export const useHelpersStore = defineStore('helpers', () => {
     // the pane ever mounted (an unmounted pane has no live helper to dispose it).
     const removed = byWorktree.value.get(worktreePath)?.panes.find((p) => p.id === helperId)
     if (removed) closeAgentTerminal(removed)
+    // T564 U1: main owns a browser pane's guest view, so removal asks main to destroy it (idempotent: a
+    // `browser_close` already did, and the call just finds nothing).
+    if (removed?.type === 'browser') {
+      void Promise.resolve(window.api.browserDestroy(removed.id)).catch(() => undefined)
+    }
     mutateWorktree(worktreePath, (s) => {
       const remaining = s.panes.filter((p) => p.id !== helperId)
       const updated = rebalanceRatios(remaining) as AnyHelperPane[]
@@ -1125,13 +1258,7 @@ export const useHelpersStore = defineStore('helpers', () => {
     // Genuine removal — tear down the live terminal (PTY + xterm). Navigation
     // never reaches here, so background panes keep running (issue #10).
     notifyPaneRemoved(helperId)
-    // Closing the maximized pane must clear the maximize state too, or the
-    // stack is left with every remaining pane collapsed and nothing shown large.
-    if (maximizedByWorktree.value.get(worktreePath) === helperId) {
-      const next = new Map(maximizedByWorktree.value)
-      next.delete(worktreePath)
-      maximizedByWorktree.value = next
-    }
+    if (removed) paneListener?.removed(worktreePath, helperId)
   }
 
   /**
@@ -1165,6 +1292,23 @@ export const useHelpersStore = defineStore('helpers', () => {
   }
 
   /**
+   * Does the pane identified by `ref` (a file `path`, as `closeHelperByPath` matches
+   * it, or a `paneId`) hold unsaved edits? The router refuses agent closes of such a
+   * pane (`UNSAVED_CHANGES`); an unknown ref is simply not unsaved.
+   */
+  function isPaneUnsaved(worktreePath: string, ref: { path?: string; paneId?: string }): boolean {
+    const panes = byWorktree.value.get(worktreePath)?.panes ?? []
+    const match = ref.paneId
+      ? panes.find((p) => p.id === ref.paneId)
+      : panes.find(
+          (p) =>
+            (p.type === 'markdown' || p.type === 'canvas') &&
+            (p as HelperPane).filePath === ref.path
+        )
+    return match ? isDraftDirty(match.id) : false
+  }
+
+  /**
    * T171 `close_pane`: close ANY pane by id, including PTY-backed ones — the
    * higher-blast-radius sibling of {@link closeHelperByPath}, gated separately
    * at the MCP layer (always confirms). Returns whether a pane was actually
@@ -1176,33 +1320,6 @@ export const useHelpersStore = defineStore('helpers', () => {
     if (!exists) return false
     removeHelper(worktreePath, paneId)
     return true
-  }
-
-  /**
-   * Set the main-pane / helper-stack horizontal split ratio. Clamped to
-   * the [0.4, 0.8] user contract — the helper side stays at least 20%
-   * wide and never grows past 60% (so the main pane is always visible).
-   */
-  function setSplitRatio(worktreePath: string, ratio: number): void {
-    const clamped = Math.max(0.4, Math.min(0.8, ratio))
-    mutateWorktree(worktreePath, (s) => ({ ...s, splitRatio: clamped }))
-  }
-
-  /**
-   * Set the vertical ratios for every pane in the stack. Length must
-   * match `panes.length` (silent no-op if not — the caller passed an
-   * inconsistent snapshot). Sum is normalized to 1 so callers can
-   * forward raw pixel-deltas without doing the arithmetic themselves.
-   */
-  function setPaneRatios(worktreePath: string, ratios: number[]): void {
-    mutateWorktree(worktreePath, (s) => {
-      if (ratios.length !== s.panes.length) return s
-      const sum = ratios.reduce((a, b) => a + b, 0)
-      if (sum <= 0) return s
-      const normalized = ratios.map((r) => r / sum)
-      const panes = s.panes.map((p, i) => ({ ...p, ratio: normalized[i] }))
-      return { ...s, panes }
-    })
   }
 
   // ── Worktree removal (cascade target) ─────────────────────────────────
@@ -1221,17 +1338,15 @@ export const useHelpersStore = defineStore('helpers', () => {
     // means unmount alone no longer kills them).
     for (const pane of state.panes) {
       closeAgentTerminal(pane)
+      if (pane.type === 'browser') {
+        void Promise.resolve(window.api.browserDestroy(pane.id)).catch(() => undefined)
+      }
       notifyPaneRemoved(pane.id)
     }
     const map = new Map(byWorktree.value)
     map.delete(worktreePath)
     byWorktree.value = map
     hydrated.delete(worktreePath)
-    if (maximizedByWorktree.value.has(worktreePath)) {
-      const nextMax = new Map(maximizedByWorktree.value)
-      nextMax.delete(worktreePath)
-      maximizedByWorktree.value = nextMax
-    }
   }
 
   /**
@@ -1262,26 +1377,6 @@ export const useHelpersStore = defineStore('helpers', () => {
   // not used here (Pinia stores are app-lifetime singletons).
   sessions.registerMigrateHandler((oldId, newId) => {
     rekeyAgentTerminalOwners(oldId, newId)
-    for (const [path, state] of byWorktree.value) {
-      const idx = state.panes.findIndex(
-        (p) => p.type === 'claude-fork-pending' && (p as HelperPanePending).pendingSynthId === oldId
-      )
-      if (idx === -1) continue
-      const pending = state.panes[idx] as HelperPanePending
-      const resolved: HelperPane = {
-        id: pending.id,
-        type: 'claude',
-        cwd: pending.cwd,
-        ratio: pending.ratio,
-        sessionId: newId
-      }
-      const nextPanes = state.panes.map((p, i) => (i === idx ? (resolved as AnyHelperPane) : p))
-      const map = new Map(byWorktree.value)
-      map.set(path, { ...state, panes: nextPanes })
-      byWorktree.value = map
-      scheduleFlush(path)
-      break
-    }
   })
 
   // ── Stale-session detection (best-effort toast) ──────────────────────
@@ -1299,7 +1394,7 @@ export const useHelpersStore = defineStore('helpers', () => {
    * Watch a freshly-spawned helper's PTY for exit. Two outcomes:
    *
    *  - **Early exit (< 2 s)** — surface a sticky `danger` "stale session"
-   *    toast with a "Remove helper" action and KEEP the pane open so the user
+   *    toast with a "Close tab" action and KEEP the pane open so the user
    *    can read whatever it printed. `claude --resume <uuid>` exiting that
    *    fast almost always means the uuid is unknown to Claude (the JSONL was
    *    deleted, the project re-slugged, etc.), so we don't silently vanish it.
@@ -1470,43 +1565,61 @@ export const useHelpersStore = defineStore('helpers', () => {
     })
   }
 
+  // Guided walks S-3: a session opened a walk (`walk_open`). Show the pane in the background, as every agent open
+  // does (it never selects the worktree), and tell main whether it landed: that is the `opened` the verb answers.
+  if (typeof window !== 'undefined' && window.api?.onWalkOpen) {
+    window.api.onWalkOpen(({ reqId, folder, walkId, runId }) => {
+      void ensureLoaded(folder)
+        .then(() => {
+          const paneId = addWalkHelper(folder, walkId, runId, { origin: 'agent' })
+          window.api.walkOpened({ reqId, paneId })
+        })
+        .catch(() => window.api.walkOpened({ reqId, paneId: null }))
+    })
+  }
+
   return {
     byWorktree,
     currentWorktreePath,
     stateForCurrentWorktree,
     hasHelpersForCurrentWorktree,
     panesForCurrentWorktree,
-    splitRatioForCurrentWorktree,
-    maximizedByWorktree,
-    maximizedPaneId,
-    maximizedPaneIdForCurrentWorktree,
-    toggleMaximizePane,
-    maximizePane,
     unseenAgentPanes,
     unseenAgentPaneCount,
-    paneRevealTick,
     explorerFocusRequest,
+    markdownEditRequest,
+    requestMarkdownEdit,
+    revealPane,
+    consumeMarkdownEdit,
     consumeExplorerFocus,
     explorerRevealRequest,
     consumeExplorerReveal,
     revealInExplorer,
     ensureLoaded,
+    restorePanes,
+    setPaneListener,
     addShellHelper,
     addResumeHelper,
     addMarkdownHelper,
     addCanvasHelper,
+    addBrowserHelper,
+    patchBrowserPayload,
     addMemoryHelper,
     addExplorerHelper,
+    addWalkHelper,
+    addWalksHelper,
+    walkHelperId,
+    setWalkRun,
     addReviewCompanionHelper,
     promoteReviewCompanion,
     canPromoteReviewCompanion,
+    reviewCompanionSessionId,
     disposeReviewCompanions,
     addForkHelper,
     removeHelper,
     closeHelperByPath,
     closeHelperById,
-    setSplitRatio,
-    setPaneRatios,
+    isPaneUnsaved,
     flushNow,
     dropWorktreeFromMemory,
     watchPaneForExit,

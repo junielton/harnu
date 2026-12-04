@@ -1,6 +1,6 @@
 # Roadmap board
 
-The roadmap board is a kanban for a repo's backlog, opened per folder — from the folder's context menu → **Roadmap board**, or from the **kanban icon** in the topbar's right-hand button row (it opens the board for the selected session's repo, is highlighted while the board is open, and closes it again on a second click — as do Esc and clicking any session). It's meant to be a shared space between you and any Claude sessions working on the repo: an agent can draft, refine, and reorganize cards on its own, but launching one as an actual running session always goes through a step you control.
+The roadmap board is a kanban for a repo's backlog, opened per folder — from the folder's context menu → **Roadmap board**, or from **Roadmap board** in the dots (`…`) menu at the right end of a tab strip (it opens the board for that group's folder). The board opens as a **tab** of that folder, next to your sessions: split it, move it or maximize it like any tab, and close it with its tab's `x`. Each folder has its own board, so switching folders never changes an open one: coming back, or showing its tab again, it has the same filter text, kind chips, grouping and scroll, and a New card you were writing is still in the dialog (Cancel or creating the card clears it); opening the board again from a menu brings its tab forward. Esc does not close it, and opening a session from a card leaves the board open. It's meant to be a shared space between you and any Claude sessions working on the repo: an agent can draft, refine, and reorganize cards on its own, but launching one as an actual running session always goes through a step you control.
 
 ## Columns and cards
 
@@ -89,6 +89,22 @@ Dispatching a card — whether you drag it out of Ready yourself or a session pr
 When a session wants to launch several ready cards at once, it submits them as a single named batch (a "manifest") instead of asking once per card. That batch shows up in your [Approval Inbox](approval-inbox.md) as a checklist, in the order the session proposed running them — you can approve the whole thing, or uncheck individual cards to leave them alone rather than running. Only your approval actually clears cards to launch; a session drafting or reordering the batch never does.
 
 If you edit a card's title, spec, or body after it's already been approved this way, that edit still goes through, but the approval is voided — the card falls back to asking again individually the next time something tries to dispatch it, rather than silently keeping the old approval.
+
+## A card can be a step
+
+A card can be the work of one step of a [mission](missions.md). It happens when the session that leads the mission hands a step to a session or worktree of its own: it starts the session for that step, or submits a dispatch batch that names the step, or you press **Dispatch** on a card that already is a step's. Harnu then creates the card in **Backlog** (or uses the card the step already had) and marks it with the mission, the milestone and the step (`mission`, `milestone` and `step` in the card's file; the board does not draw a chip for them yet). The card's body also carries the step's acceptance criteria, in a block between two comment lines that Harnu keeps up to date. Ask the session to change the criteria on the step rather than editing the block, because Harnu rewrites it.
+
+A step the leading session does itself never gets a card, so small work does not fill the board. No session can set those marks with the usual card actions, and Harnu never moves such a card to **Done**: closing it stays yours, like every card.
+
+## The In progress limit
+
+The **In progress** column has a limit — 5 by default — shown as a small chip at the top right of the board (for example `In Progress 3/5`). It exists to keep you from supervising more agents than you can really watch, and it is what pauses a batch of approved cards when it is full: they wait for a free slot and start on their own once one opens.
+
+Only **live work** counts toward the limit. A card holds a slot while its session has a running process, is parked to save memory, was active within the last week, or is still starting up. A card whose session never started, can't be found, or has been quiet for over a week doesn't count. Those cards stay where they are but get a grey **Stale** badge, with two one-click buttons underneath: **Move to Review** and **Move to Backlog**. Nothing moves on its own, and there is no button to send a card to Done — that is still your Close.
+
+When the limit is full and approved cards are waiting, the chip turns warning-colored and reads `Paused · 5/5`, and you get one notice in the Activity bell naming the limit, how many slots are used and which cards hold them. You won't get the same notice again for the same situation.
+
+Click the chip to see which cards are holding the slots and to change the limit with the − and + buttons (1 to 10). The limit is per repository, and a worktree under `.claude/worktrees/` shares its repository's value.
 
 ## Model routing
 

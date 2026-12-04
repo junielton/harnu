@@ -3,74 +3,67 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useSessionsStore } from '../stores/sessions'
 import { useUiStore } from '../stores/ui'
+import { useKeybindingsStore } from '../stores/keybindings'
 import { useLayoutStore } from '../stores/layout'
 import { useClaudeChangelogStore } from '../stores/claudeChangelog'
-import SidebarFolder from './SidebarFolder.vue'
-import SidebarDrillView from './SidebarDrillView.vue'
+import SidebarTreeFolder from './SidebarTreeFolder.vue'
+import { densityMetrics } from './sidebar-density'
+import SidebarFocusBack from './SidebarFocusBack.vue'
 import SidebarJumpPalette from './SidebarJumpPalette.vue'
+import SidebarAttention from './SidebarAttention.vue'
+import SidebarNeedsYou from './SidebarNeedsYou.vue'
 import SidebarReturnZone from './SidebarReturnZone.vue'
-import RepoGroupHeader from './RepoGroupHeader.vue'
 import WatcherStatusPill from './WatcherStatusPill.vue'
-import {
-  isFolderGroup,
-  nestByLineage,
-  type FolderGroup,
-  type LineageNode
-} from '../stores/folder-zones'
-import type { Folder } from '../stores/sessions'
-import { persistedSet } from '../stores/persisted'
 import {
   ChevronsDownUp,
   ChevronsUpDown,
-  Columns2,
-  Columns3,
   EyeOff,
-  ListTree,
+  PanelLeftClose,
   Plus,
   RefreshCw,
   Search,
   Settings,
+  TriangleAlert,
   X
 } from 'lucide-vue-next'
 import FolderDropOverlay from './ui/FolderDropOverlay.vue'
 import { useFolderDrop } from '../composables/useFolderDrop'
+import { useSidebarActions } from '../composables/useSidebarActions'
 import { macWindowControlsInset } from '../lib/platform'
 
 const sessions = useSessionsStore()
 const ui = useUiStore()
+const keybindings = useKeybindingsStore()
 const layout = useLayoutStore()
 const claudeChangelog = useClaudeChangelogStore()
 const { t } = useI18n()
 
-type ZoneNode = Folder | FolderGroup<Folder>
-
-function isGroup(node: ZoneNode): node is FolderGroup<Folder> {
-  return isFolderGroup(node)
-}
+/**
+ * The message that stands in for the rows (BUG-257): folders still loading, none at all, or a
+ * filter that leaves nothing of what the list shows (every folder, or the focused one).
+ */
+const listStatus = computed<'loading' | 'empty' | 'noMatch' | null>(() => {
+  if (sessions.folders.length === 0) {
+    if (sessions.foldersLoading) return 'loading'
+    // A failed scan said nothing about what is on disk: the retry row stands in, not "no folders".
+    return sessions.foldersScanFailed ? null : 'empty'
+  }
+  if (sessions.filterQuery.trim() && sessions.drawnTree.length === 0) return 'noMatch'
+  return null
+})
 
 /**
- * T191: worktree lineage — which mothers cut which children, within ONE
- * `FolderGroup`'s member list (D4: nesting never reaches across a zone or
- * repo, which falls out for free since a valid `bornFrom` edge is only ever
- * recorded between two worktrees of the SAME repo — see `nestByLineage`'s own
- * doc comment in `folder-zones.ts`). Collapse state persists by mother path,
- * mirroring the group collapse mechanism.
+ * S-2: folders are arriving in chunks — the first ones are on screen, the scan has not ended. A third
+ * state between "loading" (no folders yet: the list spinner) and "loaded" (design.md §6 "Streaming
+ * state"). A restored focus waits for its folder: it shows as soon as that folder arrives and is only
+ * dropped once a load has ended without it.
  */
-const lineageCollapsed = persistedSet<string>('om2tab.lineageCollapsed')
+const partial = computed(() => sessions.foldersStreaming && sessions.folders.length > 0)
+/** One row, at the height of a folder row, so the rows below do not shift when it goes away. */
+const statusRowStyle = computed(() => ({
+  height: `${densityMetrics(sessions.sidebarDensity).folderRowHeight}px`
+}))
 
-function withLineage(folders: Folder[]): Array<Folder | LineageNode<Folder>> {
-  return nestByLineage(folders, lineageCollapsed.set.value)
-}
-
-function isLineageNode(node: Folder | LineageNode<Folder>): node is LineageNode<Folder> {
-  return 'kind' in node && node.kind === 'lineage-nest'
-}
-
-function toggleLineage(motherPath: string): void {
-  lineageCollapsed.toggle(motherPath)
-}
-
-const hiddenTriggerRef = ref<HTMLButtonElement | null>(null)
 const filterInputRef = ref<HTMLInputElement | null>(null)
 const asideRef = ref<HTMLElement | null>(null)
 
@@ -82,9 +75,27 @@ watch(
   async (path) => {
     if (!path) return
     await nextTick()
-    const sel = `[data-folder-path="${CSS.escape(path)}"]`
-    asideRef.value?.querySelector(sel)?.scrollIntoView({ block: 'nearest' })
+    const selector = `[data-folder-path="${CSS.escape(path)}"]`
+    const row =
+      asideRef.value?.querySelector(`${selector}[data-folder-head], ${selector} > button`) ??
+      asideRef.value?.querySelector(selector)
+    row?.scrollIntoView({ block: 'nearest' })
     sessions.clearRevealFolder()
+  }
+)
+
+// A repo that loses its last other worktree becomes a standalone folder, whose
+// open state is its own: carry the header's over, so it does not snap shut. Lives
+// here, not in the store, so the tree is only built while it is on screen.
+watch(
+  () => sessions.sidebarTree,
+  (next, previous) => {
+    if (sessions.filterQuery.trim()) return
+    for (const node of next) {
+      if (node.group) continue
+      const was = previous?.find((old) => old.group && old.paths.includes(node.primary.path))
+      if (was?.open) node.primary.expanded = true
+    }
   }
 )
 
@@ -121,16 +132,11 @@ watch(
     await nextTick()
     const [kind, ...rest] = signal.token.split(':')
     const value = rest.join(':')
-    // `data-folder-path` sits on the WRAPPER that holds the folder row AND its
-    // whole expanded session list, so flashing it would paint the entire block.
-    // The folder row is its only direct-child `<button>` — that is the row the
-    // spec means. A headerless folder (drill-in depth 2 renders the folder's
-    // sessions without its header) has no such button, and then there is
-    // genuinely no row to flash.
+    const path = `[data-folder-path="${CSS.escape(value)}"]`
     const sel =
       kind === 'session'
         ? `[data-session-id="${CSS.escape(value)}"]`
-        : `[data-folder-path="${CSS.escape(value)}"] > button`
+        : `${path}[data-folder-head], ${path} > button`
     const el = asideRef.value?.querySelector(sel)
     sessions.clearJumpFlash()
     if (!(el instanceof HTMLElement)) return
@@ -145,69 +151,56 @@ watch(
   }
 )
 
-const anyExpanded = computed<boolean>(() => sessions.folders.some((f) => f.expanded === true))
-
-/**
- * Drill button label. At depth 0 it names the action ("turn on"); at 1–2 it
- * names the CURRENT level, since the click advances rather than toggles.
- */
-const drillLabel = computed(() =>
-  sessions.drillDepth === 0
-    ? t('sidebar.toolbar.drillOn')
-    : t('sidebar.toolbar.drillLevel', { level: sessions.drillDepth, max: 2 })
+// The arrow cursor and keyboard focus draw the same bar (design.md §6 "Row states"),
+// so only one row may show it: a row still holding DOM focus (it was clicked) gives it
+// up when the cursor moves elsewhere.
+watch(
+  () => sessions.keyboardCursor,
+  async (cursor) => {
+    if (!cursor) return
+    await nextTick()
+    const active = document.activeElement
+    if (!(active instanceof HTMLElement) || !asideRef.value?.contains(active)) return
+    const row = active.closest('[data-row-bar]')
+    if (row && row.getAttribute('data-focused') !== 'true') active.blur()
+  }
 )
 
-function onHiddenClick(): void {
-  if (ui.sidebarHiddenPopover.open) {
-    ui.closeSidebarHiddenPopover()
-    return
-  }
-  const btn = hiddenTriggerRef.value
-  if (!btn) return
-  const rect = btn.getBoundingClientRect()
-  ui.openSidebarHiddenPopover({
-    left: rect.left,
-    top: rect.top,
-    right: rect.right,
-    bottom: rect.bottom
-  })
-}
+// The header buttons and their keyboard bindings (App.vue) run the same functions.
+const { rescanning, rescan, toggleCollapseAll, toggleJump, toggleHiddenFolders } =
+  useSidebarActions()
 
-/**
- * Rescan folders (BUG-55 AC6) — the manual refresh affordance / escape hatch
- * for any watcher gap. Carried over from the old `⋯` menu's first item when
- * that menu was replaced by this toolbar (design.md §6). `rescanning` drives
- * the icon's spin while the scan is in flight (design.md §7 Motion) — the
- * only feedback `sessions.rescan()` otherwise gives.
- */
-const rescanning = ref(false)
+const collapseLabel = computed(() => {
+  if (sessions.collapseLevel === 2) return t('sidebar.menu.collapseSessions')
+  if (sessions.collapseLevel === 1) return t('sidebar.menu.collapseFolders')
+  return t('sidebar.menu.expandAll')
+})
 
-async function onRescanClick(): Promise<void> {
-  rescanning.value = true
-  try {
-    await sessions.rescan()
-  } catch (e) {
-    const message = e instanceof Error ? e.message : String(e)
-    ui.pushToast({ kind: 'danger', title: t('sidebar.menu.rescanFailed'), description: message })
-  } finally {
-    rescanning.value = false
-  }
-}
+const willCollapse = computed(() => sessions.collapseLevel > 0)
 
-function onCollapseAllClick(): void {
-  if (anyExpanded.value) sessions.collapseAll()
-  else sessions.expandAll()
-}
+/** A newly focused folder starts at the top of the list, under its back row. */
+const treeRef = ref<HTMLElement | null>(null)
+watch(
+  () => sessions.sidebarFocus,
+  (path) => {
+    if (path !== null && treeRef.value) treeRef.value.scrollTop = 0
+  },
+  { flush: 'post' }
+)
 
-/**
- * The header's search button (T288). It opens the JUMP PALETTE — search means
- * "take me there", not "filter the tree". The inline filter morph is still
- * reachable, but only through the palette's explicit `⇥` fallback.
- */
-function onSearchClick(): void {
-  if (ui.sidebarJumpPalette.open) ui.closeSidebarJumpPalette()
-  else ui.openSidebarJumpPalette()
-}
+const treeHeaderHeight = computed(() => densityMetrics(sessions.sidebarDensity).folderRowHeight)
+
+// What the dock sections must leave the list island (design.md "Bottom dock"): the folder list's
+// own minimum plus Needs attention at its full height (a 37px head, and up to six 28px rows), so
+// an open dock body scrolls before a session that needs the operator leaves the screen. The cap
+// keeps both dock heads and Add folder (111px) on screen: only on a very short window does Needs
+// attention give way, down to its head.
+const listIslandMinHeight = computed(() => {
+  const rows = sessions.attentionSessions.length
+  if (rows === 0) return 'min(160px, 40vh)'
+  const attention = 37 + (layout.attentionOpen ? Math.min(rows * 28, 168) : 0)
+  return `min(calc(min(160px, 40vh) + ${attention}px), calc(100% - 111px))`
+})
 
 // `⇥` in the jump palette flips `filterActive` on from outside this component;
 // focus the input once it renders so the operator can keep typing.
@@ -238,7 +231,9 @@ const { dragOver, onDragOver, onDragLeave, onDrop } = useFolderDrop()
 <template>
   <aside
     ref="asideRef"
-    class="scrollable relative flex shrink-0 select-none flex-col bg-sidebar"
+    data-sidebar
+    data-column="sidebar"
+    class="sidebar-contain scrollable relative flex shrink-0 select-none flex-col bg-sidebar"
     :style="{ width: layout.sidebarWidth + 'px' }"
     @dragover="onDragOver"
     @dragleave="onDragLeave"
@@ -246,256 +241,284 @@ const { dragOver, onDragOver, onDragLeave, onDrop } = useFolderDrop()
   >
     <!-- Header (42px) — ONE row (T288): the old separate toolbar row merged into
          it, so the tree starts directly under the header. Order, right-aligned:
-         rescan · drill depth · collapse-all · hidden(n) · divider · search, with
+         rescan · collapse cycle · hidden(n) · divider · search, with
          search LAST. It still morphs to the inline filter input, which is now
          reached only via the jump palette's `⇥` fallback. On macOS the left
          padding also clears the window controls (traffic lights), which the
          `hiddenInset` title bar paints over this corner (design.md §4 — "macOS
          window-controls inset"). -->
-    <header
-      role="toolbar"
-      :aria-label="$t('sidebar.menu.label')"
-      class="flex shrink-0 items-center border-b border-border"
-      style="height: 42px; padding: 8px 8px 8px 12px; gap: 2px; justify-content: flex-end"
-      :style="
-        macWindowControlsInset ? { paddingLeft: `${12 + macWindowControlsInset}px` } : undefined
-      "
+    <!-- The list island (design.md §6 "Floating panels layout"): the toolbar is the HEAD of the
+         folder list, so with Floating panels on they read as ONE island (the toolbar's own bottom
+         border is the inner rule). Off, this wrapper is an invisible flex column. The Jump palette
+         is absolute against the aside, so it stays a sibling of the island. -->
+    <SidebarJumpPalette />
+    <div
+      class="flex min-h-0 flex-1 flex-col"
+      :style="{ minHeight: listIslandMinHeight }"
+      data-island="sidebar-list"
     >
-      <template v-if="!sessions.filterActive">
-        <template v-if="sessions.folders.length > 0">
+      <header
+        role="toolbar"
+        data-dsqa-part="toolbar"
+        data-island-head="sidebar-toolbar"
+        data-island-band
+        :aria-label="$t('sidebar.menu.label')"
+        class="flex shrink-0 items-center border-b border-border"
+        style="height: 42px; padding: 8px 8px 8px 12px; gap: 2px; justify-content: flex-end"
+        :style="
+          macWindowControlsInset ? { paddingLeft: `${12 + macWindowControlsInset}px` } : undefined
+        "
+      >
+        <!-- Hide the sidebar (tabs shell S-10, the Topbar's sidebar toggle). The start of the top-left tab strip
+             shows it back. -->
+        <button
+          type="button"
+          data-sidebar-hide
+          class="mr-auto flex size-[26px] shrink-0 items-center justify-center rounded text-text-4 transition hover:bg-surface hover:text-text"
+          :title="keybindings.withChord($t('sidebar.hide'), 'view.toggleSidebar')"
+          :aria-label="$t('sidebar.hide')"
+          @click="layout.toggleSidebar()"
+        >
+          <PanelLeftClose :size="14" :stroke-width="1.7" />
+        </button>
+        <template v-if="!sessions.filterActive">
+          <template v-if="sessions.folders.length > 0">
+            <button
+              data-sidebar-rescan
+              class="flex items-center justify-center rounded text-text-4 transition hover:bg-surface hover:text-text"
+              style="width: 26px; height: 26px"
+              :title="
+                partial
+                  ? $t('sidebar.loading')
+                  : keybindings.withChord($t('sidebar.menu.rescan'), 'sidebar.rescan')
+              "
+              :aria-label="partial ? $t('sidebar.loading') : $t('sidebar.menu.rescan')"
+              @click="rescan()"
+            >
+              <RefreshCw
+                :size="14"
+                :stroke-width="1.7"
+                :class="rescanning || partial ? 'anim-spin' : ''"
+              />
+            </button>
+            <button
+              :data-collapse-level="sessions.collapseLevel"
+              class="relative flex size-[26px] items-center justify-center rounded text-text-4 transition hover:bg-surface hover:text-text"
+              :title="keybindings.withChord(collapseLabel, 'sidebar.toggleCollapseAll')"
+              :aria-label="collapseLabel"
+              @click="toggleCollapseAll"
+            >
+              <ChevronsDownUp v-if="willCollapse" :size="14" :stroke-width="1.7" />
+              <ChevronsUpDown v-else :size="14" :stroke-width="1.7" />
+              <span class="absolute bottom-0.5 flex gap-0.5" aria-hidden="true">
+                <span
+                  v-for="dot in sessions.collapseLevel + 1"
+                  :key="dot"
+                  data-level-dot
+                  class="size-0.5 rounded-full bg-current"
+                />
+              </span>
+            </button>
+            <button
+              data-sidebar-hidden-trigger
+              class="flex items-center rounded text-text-4 transition hover:bg-surface hover:text-text"
+              :class="ui.sidebarHiddenPopover.open ? 'bg-surface text-text' : ''"
+              style="height: 26px; padding: 0 7px; gap: 4px"
+              :title="
+                keybindings.withChord(
+                  $t('sidebar.menu.hidden', { count: sessions.dismissedFolders.length }),
+                  'sidebar.hiddenFolders'
+                )
+              "
+              :aria-label="$t('sidebar.menu.hidden', { count: sessions.dismissedFolders.length })"
+              :aria-expanded="ui.sidebarHiddenPopover.open"
+              @click.stop="toggleHiddenFolders"
+              @keydown.enter.stop
+              @keydown.space.stop
+            >
+              <EyeOff :size="14" :stroke-width="1.7" />
+              <span
+                v-if="sessions.dismissedFolders.length > 0"
+                class="tabular-nums"
+                style="font-size: 11px"
+                >{{ sessions.dismissedFolders.length }}</span
+              >
+            </button>
+            <!-- Divider between the tree actions and the search affordance. -->
+            <div
+              class="bg-border-2"
+              style="width: 1px; height: 16px; margin: 0 4px"
+              aria-hidden="true"
+            />
+          </template>
           <button
-            data-sidebar-rescan
-            class="flex items-center justify-center rounded text-text-4 transition hover:bg-surface hover:text-text"
-            style="width: 26px; height: 26px"
-            :title="$t('sidebar.menu.rescan')"
-            :aria-label="$t('sidebar.menu.rescan')"
-            @click="onRescanClick()"
-          >
-            <RefreshCw :size="14" :stroke-width="1.7" :class="rescanning ? 'anim-spin' : ''" />
-          </button>
-          <button
-            data-drill-toggle
+            data-sidebar-jump-trigger
             class="flex items-center justify-center rounded transition"
             :class="
-              sessions.drillDepth > 0
+              ui.sidebarJumpPalette.open
                 ? 'bg-accent-soft text-accent'
                 : 'text-text-4 hover:bg-surface hover:text-text'
             "
             style="width: 26px; height: 26px"
-            :title="drillLabel"
-            :aria-label="drillLabel"
-            @click="sessions.cycleDrillDepth()"
+            :title="keybindings.withChord($t('sidebar.jump.label'), 'sidebar.jump')"
+            :aria-label="$t('sidebar.jump.label')"
+            :aria-expanded="ui.sidebarJumpPalette.open"
+            @click.stop="toggleJump"
           >
-            <Columns3 v-if="sessions.drillDepth === 2" :size="14" :stroke-width="1.7" />
-            <Columns2 v-else-if="sessions.drillDepth === 1" :size="14" :stroke-width="1.7" />
-            <ListTree v-else :size="14" :stroke-width="1.7" />
+            <Search :size="14" :stroke-width="1.5" />
           </button>
-          <button
-            v-if="sessions.drillDepth < 2"
-            class="flex items-center justify-center rounded text-text-4 transition hover:bg-surface hover:text-text"
-            style="width: 26px; height: 26px"
-            :title="anyExpanded ? $t('sidebar.menu.collapseAll') : $t('sidebar.menu.expandAll')"
-            :aria-label="
-              anyExpanded ? $t('sidebar.menu.collapseAll') : $t('sidebar.menu.expandAll')
-            "
-            @click="onCollapseAllClick"
-          >
-            <ChevronsDownUp v-if="anyExpanded" :size="14" :stroke-width="1.7" />
-            <ChevronsUpDown v-else :size="14" :stroke-width="1.7" />
-          </button>
-          <button
-            ref="hiddenTriggerRef"
-            data-sidebar-hidden-trigger
-            class="flex items-center rounded text-text-4 transition hover:bg-surface hover:text-text"
-            :class="ui.sidebarHiddenPopover.open ? 'bg-surface text-text' : ''"
-            style="height: 26px; padding: 0 7px; gap: 4px"
-            :title="$t('sidebar.menu.hidden', { count: sessions.dismissedFolders.length })"
-            :aria-label="$t('sidebar.menu.hidden', { count: sessions.dismissedFolders.length })"
-            :aria-expanded="ui.sidebarHiddenPopover.open"
-            @click.stop="onHiddenClick"
-            @keydown.enter.stop
-            @keydown.space.stop
-          >
-            <EyeOff :size="14" :stroke-width="1.7" />
-            <span
-              v-if="sessions.dismissedFolders.length > 0"
-              class="tabular-nums"
-              style="font-size: 11px"
-              >{{ sessions.dismissedFolders.length }}</span
-            >
-          </button>
-          <!-- Divider between the tree actions and the search affordance. -->
-          <div
-            class="bg-border-2"
-            style="width: 1px; height: 16px; margin: 0 4px"
-            aria-hidden="true"
-          />
         </template>
+        <template v-else>
+          <input
+            ref="filterInputRef"
+            type="text"
+            class="flex-1 bg-transparent text-text placeholder:text-text-4 focus:outline-none"
+            style="font-size: 12.5px; min-width: 0"
+            :placeholder="$t('sidebar.filter.placeholder')"
+            :value="sessions.filterQuery"
+            @input="(e) => sessions.setFilterQuery((e.target as HTMLInputElement).value)"
+            @keydown.escape="onFilterEsc"
+          />
+          <button
+            class="flex items-center justify-center rounded text-text-3 transition hover:bg-surface hover:text-text"
+            style="width: 24px; height: 24px"
+            :title="$t('sidebar.filter.clear')"
+            :aria-label="$t('sidebar.filter.clear')"
+            @click="onFilterClose"
+          >
+            <X :size="14" :stroke-width="1.5" />
+          </button>
+        </template>
+      </header>
+
+      <!-- Needs attention: pinned under the toolbar, outside the scroller, so it never leaves the
+         screen with the tree. Part of the list island (design.md §6 "Needs attention"). -->
+      <SidebarAttention />
+
+      <!-- Loading signal (S-2, D-5 changed): while folders stream, the header Rescan icon spins and is
+         labelled "Loading folders…"; there is no row. This visually hidden status element keeps the state
+         announced to screen readers (design.md §6 "Streaming state"). After a failed scan the retry row
+         below shows. -->
+      <div data-sidebar-status role="status" class="sr-only">
+        {{ partial ? $t('sidebar.loading') : '' }}
+      </div>
+      <div
+        v-if="sessions.foldersScanFailed"
+        data-sidebar-scan-failed
+        role="status"
+        class="flex shrink-0 items-center text-text-3"
+        style="gap: 8px; padding: 0 12px"
+        :style="statusRowStyle"
+      >
+        <TriangleAlert :size="12" :stroke-width="1.5" class="shrink-0 text-warning" />
+        <span class="min-w-0 flex-1 truncate" style="font-size: 11.5px">{{
+          $t('sidebar.scanFailed')
+        }}</span>
         <button
-          data-sidebar-jump-trigger
-          class="flex items-center justify-center rounded transition"
-          :class="
-            ui.sidebarJumpPalette.open
-              ? 'bg-accent-soft text-accent'
-              : 'text-text-4 hover:bg-surface hover:text-text'
-          "
-          style="width: 26px; height: 26px"
-          :title="$t('sidebar.jump.label')"
-          :aria-label="$t('sidebar.jump.label')"
-          :aria-expanded="ui.sidebarJumpPalette.open"
-          @click.stop="onSearchClick"
+          class="shrink-0 rounded text-text-2 transition hover:bg-surface hover:text-text"
+          style="padding: 2px 6px; font-size: 11.5px"
+          @click="sessions.retryFoldersScan()"
         >
-          <Search :size="14" :stroke-width="1.5" />
+          {{ $t('sidebar.scanRetry') }}
         </button>
-      </template>
-      <template v-else>
-        <input
-          ref="filterInputRef"
-          type="text"
-          class="flex-1 bg-transparent text-text placeholder:text-text-4 focus:outline-none"
-          style="font-size: 12.5px; min-width: 0"
-          :placeholder="$t('sidebar.filter.placeholder')"
-          :value="sessions.filterQuery"
-          @input="(e) => sessions.setFilterQuery((e.target as HTMLInputElement).value)"
-          @keydown.escape="onFilterEsc"
+      </div>
+
+      <!-- Tree (folder view): every folder, or the focused one under its back row. -->
+      <div
+        ref="treeRef"
+        data-dsqa-part="tree"
+        class="scrollable sidebar-tree-scroll flex-1 overflow-y-auto"
+        :class="listStatus && 'flex flex-col'"
+        :style="{
+          '--sidebar-tree-header-height': `${treeHeaderHeight}px`,
+          '--sidebar-tree-back-height': sessions.sidebarFocus === null ? '0px' : '35px',
+          minHeight: 'calc(min(160px, 40vh) - 42px)'
+        }"
+      >
+        <!-- Spacer elements, not padding, so the sticky rows stick flush. A status message
+             fills what is left of the list on its own. -->
+        <div
+          v-if="!listStatus || sessions.sidebarFocus !== null"
+          class="h-2 shrink-0"
+          aria-hidden="true"
         />
-        <button
-          class="flex items-center justify-center rounded text-text-3 transition hover:bg-surface hover:text-text"
-          style="width: 24px; height: 24px"
-          :title="$t('sidebar.filter.clear')"
-          :aria-label="$t('sidebar.filter.clear')"
-          @click="onFilterClose"
+        <SidebarFocusBack v-if="sessions.sidebarFocus !== null" />
+        <div
+          v-if="listStatus === 'loading'"
+          data-sidebar-loading
+          class="flex flex-1 flex-col items-center justify-center gap-3"
         >
-          <X :size="14" :stroke-width="1.5" />
-        </button>
-      </template>
-    </header>
-
-    <!-- Jump palette (T288) — floats above the tree, anchored under the header.
-         The tree behind it is never filtered. -->
-    <SidebarJumpPalette />
-
-    <!-- RETURN HERE zone (T37 — closure axis) — forgotten needs-input sessions.
-         Self-hides when the forgotten set is empty (calm-tech); sits above the
-         folder list so a blocked-and-abandoned session stays at the top. -->
-    <SidebarReturnZone />
-
-    <!-- Tree (folder view) -->
-    <div class="scrollable flex-1 overflow-y-auto" style="padding: 6px 0">
-      <template v-if="sessions.folders.length === 0 && sessions.foldersLoading">
-        <div data-sidebar-loading class="flex h-full flex-col items-center justify-center gap-3">
           <RefreshCw :size="20" :stroke-width="1.5" class="text-accent anim-spin" />
           <div class="text-text-3" style="font-size: 11.5px">{{ $t('sidebar.loading') }}</div>
         </div>
-      </template>
-      <template v-else-if="sessions.folders.length === 0">
-        <div class="text-text-3" style="padding: 14px 12px; font-size: 11.5px; line-height: 1.5">
-          {{ $t('sidebar.emptyShort') }}
-        </div>
-      </template>
-      <template v-else-if="sessions.visibleFolders.length === 0 && sessions.filterQuery.trim()">
-        <div class="text-text-3" style="padding: 14px 12px; font-size: 11.5px; line-height: 1.5">
-          {{ $t('sidebar.filter.empty') }}
-        </div>
-      </template>
-
-      <!-- Single flat list: every visible folder (pinned ∪ active), one
-           classify → sort → groupByRepo → groupByParentDir pass (BUG-39,
-           T182). No section header, no zone divider, no visual distinction
-           between a pinned and a merely-active folder. Replaced by
-           SidebarDrillView when drill-in mode is on (design.md §6). -->
-      <template v-if="!sessions.drillModeEnabled">
-        <template
-          v-for="node in sessions.visibleFolders"
-          :key="isGroup(node) ? node.key : node.path"
+        <div
+          v-else-if="listStatus"
+          data-sidebar-status
+          class="text-text-3"
+          style="padding: 14px 12px; font-size: 11.5px; line-height: 1.5"
         >
-          <template v-if="isGroup(node)">
-            <RepoGroupHeader :group="node" />
-            <div
-              class="overflow-hidden transition-[max-height] duration-300 ease-out"
-              :style="{ maxHeight: node.expanded ? '4000px' : '0' }"
-            >
-              <!-- T191: worktree lineage — a mother's fork badge + its children,
-                   indented one level with a guide line, nested within this repo
-                   group's member list (design.md § "Worktree lineage"). -->
-              <template
-                v-for="ln in withLineage(node.folders)"
-                :key="isLineageNode(ln) ? ln.mother.path : ln.path"
-              >
-                <template v-if="isLineageNode(ln)">
-                  <SidebarFolder
-                    :folder="ln.mother"
-                    nested
-                    :lineage-child-count="ln.children.length"
-                    :lineage-expanded="ln.expanded"
-                    @toggle-lineage="toggleLineage(ln.mother.path)"
-                  />
-                  <div
-                    v-if="ln.expanded"
-                    class="border-l border-border-2"
-                    style="margin-left: 20px"
-                  >
-                    <SidebarFolder
-                      v-for="c in ln.children"
-                      :key="c.path"
-                      :folder="c"
-                      nested
-                      lineage-child
-                    />
-                  </div>
-                </template>
-                <SidebarFolder v-else :folder="ln" nested />
-              </template>
-            </div>
-          </template>
-          <SidebarFolder v-else :folder="node" />
-        </template>
-      </template>
-      <SidebarDrillView v-else />
+          {{ listStatus === 'empty' ? $t('sidebar.emptyShort') : $t('sidebar.filter.empty') }}
+        </div>
+
+        <SidebarTreeFolder v-for="tree in sessions.drawnTree" :key="tree.key" :tree="tree" />
+        <div v-if="!listStatus" class="h-2" aria-hidden="true" />
+      </div>
     </div>
 
-    <!-- Footer -->
-    <footer
-      class="flex shrink-0 items-center gap-1 border-t border-border"
-      style="padding: 6px 8px"
-    >
-      <button
-        class="group flex flex-1 items-center gap-[7px] rounded text-text-3 transition hover:bg-surface hover:text-text"
-        style="padding: 6px 8px; font-size: 12px"
-        @click="ui.openDialog('addFolder')"
-      >
-        <Plus :size="13" :stroke-width="1.6" />
-        <span>{{ $t('sidebar.addFolder') }}</span>
-      </button>
-      <WatcherStatusPill />
-      <div class="relative flex items-center justify-center">
+    <!-- The bottom dock (design.md §6 "Bottom dock"): Needs you, Return here, then Add folder.
+         Each of the two is absent while empty and folded until the operator opens it; the list
+         island above keeps a minimum height, so an open body never squeezes it away. -->
+    <SidebarNeedsYou />
+    <SidebarReturnZone />
+
+    <!-- Dock (design.md §6 "Sidebar dock (slot)"): the lower island is a slot that stacks N
+         sections. Each `data-dock-section` child owns its padding; a new section is a drop-in
+         sibling of this one. Off, it is the same one-row footer it always was. -->
+    <footer class="shrink-0 border-t border-border" data-island="sidebar-dock">
+      <div data-dock-section class="flex items-center gap-1" style="padding: 6px 8px">
         <button
-          class="flex items-center justify-center rounded text-text-3 transition hover:bg-surface hover:text-text"
-          style="width: 26px; height: 26px"
-          :title="
-            claudeChangelog.hasUnread ? $t('sidebar.settingsWithUpdate') : $t('sidebar.settings')
-          "
-          :aria-label="
-            claudeChangelog.hasUnread ? $t('sidebar.settingsWithUpdate') : $t('sidebar.settings')
-          "
-          @click="ui.openDialog('settings')"
+          class="group flex flex-1 items-center gap-[7px] rounded text-text-3 transition hover:bg-surface hover:text-text"
+          style="padding: 6px 8px; font-size: 12px"
+          @click="ui.openDialog('addFolder')"
         >
-          <Settings :size="14" :stroke-width="1.5" />
+          <Plus :size="13" :stroke-width="1.6" />
+          <span>{{ $t('sidebar.addFolder') }}</span>
         </button>
-        <span
-          v-if="claudeChangelog.hasUnread"
-          class="bg-accent"
-          style="
-            position: absolute;
-            top: 3px;
-            right: 3px;
-            width: 6px;
-            height: 6px;
-            border-radius: 100%;
-            pointer-events: none;
-          "
-          aria-hidden="true"
-        />
+        <WatcherStatusPill />
+        <div class="relative flex items-center justify-center">
+          <button
+            class="flex items-center justify-center rounded text-text-3 transition hover:bg-surface hover:text-text"
+            style="width: 26px; height: 26px"
+            :title="
+              keybindings.withChord(
+                claudeChangelog.hasUnread
+                  ? $t('sidebar.settingsWithUpdate')
+                  : $t('sidebar.settings'),
+                'view.settings'
+              )
+            "
+            :aria-label="
+              claudeChangelog.hasUnread ? $t('sidebar.settingsWithUpdate') : $t('sidebar.settings')
+            "
+            @click="ui.openDialog('settings')"
+          >
+            <Settings :size="14" :stroke-width="1.5" />
+          </button>
+          <span
+            v-if="claudeChangelog.hasUnread"
+            class="bg-accent"
+            style="
+              position: absolute;
+              top: 3px;
+              right: 3px;
+              width: 6px;
+              height: 6px;
+              border-radius: 100%;
+              pointer-events: none;
+            "
+            aria-hidden="true"
+          />
+        </div>
       </div>
     </footer>
 

@@ -2,6 +2,8 @@ import { contextBridge, ipcRenderer, webUtils, webFrame } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import type { SessionEntry, SessionStatus } from '../main/claude-reader'
 import type { FolderEntry, GitMeta } from '../main/folder-model'
+import type { EditorSetting } from '../main/editor-launch'
+import type { OpenInEditorResult } from '../main/external'
 import type {
   AvailableSkill,
   BundledSkillsView,
@@ -15,12 +17,32 @@ import type {
 } from '../main/claude-watcher'
 import type { UserProject, UserProjectWorktree } from '../main/user-projects'
 import type { WorktreeHelperState } from '../main/helpers-store'
+import type { LibraryEntry, WalkIpcError, WalkLoad, WalkTick } from '../main/walk/walk-ipc'
+import type { ExportResult } from '../main/walk/walk-export'
 import type { UsageSnapshot } from '../main/usage-parse'
 import type { TelemetryPayload } from '../main/statusline'
 import type { TaskState, FailureReason } from '../main/hook-state'
 import type { PtyExitReason } from '../main/pty'
 import type { TerminalStatus } from '../main/terminal-lifecycle'
+import type {
+  BrowserActivityWord,
+  BrowserEmulatePatch,
+  BrowserOverlayRect,
+  BrowserPaneState,
+  BrowserPersistEvent,
+  BrowserRect
+} from '../main/browser/state-types'
 import type { TerminalChipState } from '../main/terminal-registry'
+import type { CardView } from '../main/your-move/core'
+import type { InspectNowResult, YourMoveExitResult, YourMovePrefsView } from '../main/your-move/ipc'
+import type { YourMovePrefs } from '../main/your-move/prefs'
+import type { CommentPaneState, CommentSubmitResult, OverlayTheme } from '../shared/browser-comment'
+import type {
+  BrowserTabCloseResult,
+  BrowserTabMoveResult,
+  BrowserTabNewOptions,
+  BrowserTabResult
+} from '../shared/browser-tabs'
 import type { ReviewCorrective } from '../main/review-corrective'
 import type { ResponderMode } from '../main/responder-dispatch'
 import type { ShadowEntry } from '../main/responder-registry'
@@ -49,7 +71,22 @@ import type { IdentityClaim, IdentityOutcome } from '../main/companion/identity-
 import type { RoutingTable, ResolvedRouting } from '../main/routing-policy'
 import type { PrStackSnapshot, WorktreeNode as PrStackWorktree } from '../main/pr-stack-core'
 import type { PrStackPrefs } from '../main/pr-stack-prefs'
-import type { MissionDoor, MissionDoorResult, MissionListResult } from '../main/mission-ipc'
+import type {
+  BudgetPrefs as GithubBudgetPrefs,
+  BudgetSnapshot as GithubBudgetSnapshot
+} from '../main/github-budget-core'
+import type { QuitDialogStrings, QuitGuardPrefs } from '../main/quit-guard'
+import type {
+  MissionDoor,
+  MissionDoorResult,
+  MissionHandOffReply,
+  MissionListResult,
+  MissionPathKind,
+  MissionV4Door,
+  MissionV4DoorReply,
+  MissionV4ViewReply,
+  MissionV4ViewRequest
+} from '../main/mission-ipc'
 import type {
   ReviewSnapshot,
   ReviewLoadArgs,
@@ -59,6 +96,13 @@ import type {
   ReviewSubmitResult,
   BlastRadiusConfig
 } from '../main/review-ipc'
+import type {
+  SelectionComposeRequest,
+  SelectionComposeResult,
+  SelectionSendRequest,
+  SelectionSendResult,
+  SelectionStateEvent
+} from '../main/companion/review-selection-core'
 import type { PushChannel, PushConfig, PushSendPayload, PushTestResult } from '../main/push'
 import type { ResolvedKeybindings } from '../main/keybindings-core'
 import type {
@@ -75,8 +119,14 @@ import type {
 import type { UsageCostSummary } from '../main/usage-cost'
 import type { UsageBiSnapshot, UsageBiRange } from '../main/usage-bi'
 import type { HeapSample, MonitorSample } from '../main/monitor/types'
+import {
+  createSpanRing,
+  type OwnerKind,
+  type StallRecord as StallReportRecord
+} from '../shared/stall-core'
 import type { Policy } from '../main/fleet-policy'
 import type { ImageEntry } from '../main/image-cache'
+import type { FolderLinkGroup, SessionLink } from '../main/session-links'
 import type {
   SubfolderEntry,
   SubfolderScan,
@@ -87,6 +137,7 @@ import type { FolderGitStatus } from '../main/folder-git-status'
 import type { ExplorerListing, ExplorerSearchResult, ResolvedPath } from '../main/explorer-ipc'
 import type { MarkdownReadResult } from '../main/markdown-read'
 import type { MarkdownWriteResult } from '../main/markdown-write'
+import type { NoteEntry, NotesErrorCode } from '../main/notes-core'
 import type { CanvasAttachInput, CanvasAttachResult } from '../main/canvas-assets'
 import type { CanvasReadResult } from '../main/canvas-read'
 import type { CanvasWriteResult } from '../main/canvas-write'
@@ -144,6 +195,7 @@ import type { GcPrefs } from '../main/gc/gc-prefs'
 import type { RemoteFacts } from '../main/gc/gc-remote-delete'
 import type {
   CycleRecord as GcCycleRecord,
+  DockerWatchRecord as GcDockerWatchRecord,
   GcCleanAck,
   GcRecheckResult,
   GcGuidance,
@@ -157,13 +209,15 @@ import type {
   GcOpinionAck,
   GcOpinionDone,
   GcOpinionResult,
-  GcSnapshot
+  GcSnapshot,
+  ShelveRestoreAck
 } from '../main/gc/gc-wire'
 // Containers wire types (T320, ADR-0014 §1): the ONLY containers module the
 // preload and the renderer may import — plain JSON-safe types, no main internals.
 import type {
   ContainersSnapshot,
   ContainersTotals,
+  PausedStack as ContainersPausedStack,
   StackRow,
   ContainerRow,
   VolumeRow as ContainersVolumeRow,
@@ -198,6 +252,37 @@ export type {
 // `FolderEntry`/`GitMeta` directly. `FolderEntry` is the wire shape; the store
 // enriches it into its own `Folder` (adds `expanded`/`pinned`).
 export type { FolderEntry, GitMeta }
+// T564 U1: the browser pane's wire types, so the renderer imports them from the barrel.
+export type {
+  BrowserActivityWord,
+  BrowserDeviceState,
+  BrowserEmulatePatch,
+  BrowserEmulationState,
+  BrowserNotice,
+  BrowserOverlayRect,
+  BrowserPaneState,
+  BrowserPersistEvent,
+  BrowserRect
+} from '../main/browser/state-types'
+// Browser tabs (browser-tabs S-2): the per-tab record and the tab operations' shapes.
+export type {
+  BrowserPersistedTab,
+  BrowserTabCloseResult,
+  BrowserTabError,
+  BrowserTabHostView,
+  BrowserTabLoadError,
+  BrowserTabMoveResult,
+  BrowserTabNewOptions,
+  BrowserTabResult,
+  BrowserTabState
+} from '../shared/browser-tabs'
+// T564 U6: the point-and-comment wire types.
+export type {
+  CommentPaneState,
+  CommentPinView,
+  CommentSubmitResult,
+  OverlayTheme
+} from '../shared/browser-comment'
 
 // Bundled skills (T217). `bundled-skills.ts` is a node module (electron `app` +
 // fs), so the renderer imports the pane's wire types type-only.
@@ -246,6 +331,8 @@ export type { WorktreeMdProbeResult, WorktreeMdCreateResult } from '../main/work
 // Confined markdown-WRITE result (T74 phase 2 — editor / New markdown). Same
 // type-only re-export so the renderer never crosses the node boundary directly.
 export type { MarkdownWriteResult } from '../main/markdown-write'
+// Quick notes wire shapes (type-only; `notes-core.ts` is a node module).
+export type { NoteEntry, NotesErrorCode } from '../main/notes-core'
 // Confined canvas read/write envelopes (T218 U1). `canvas-{read,write}.ts` are
 // node modules (fs), so the renderer imports the wire shapes type-only. The
 // document type itself comes from the PURE `canvas-core.ts`, which the renderer
@@ -326,6 +413,7 @@ export type {
 export type {
   ContainersSnapshot,
   ContainersTotals,
+  ContainersPausedStack,
   StackRow,
   ContainerRow,
   ContainersVolumeRow,
@@ -340,7 +428,13 @@ export type {
 }
 // PR Stack Canvas wire types (T198). The snapshot and its worktree rows come
 // from the pure core; the prefs are the Settings → PR Stack contract.
-export type { PrStackSnapshot, PrStackWorktree, PrStackPrefs }
+export type {
+  PrStackSnapshot,
+  PrStackWorktree,
+  PrStackPrefs,
+  GithubBudgetPrefs,
+  GithubBudgetSnapshot
+}
 // Model routing policy wire types (T97). Pure module (no node deps beyond the
 // JSON-file persistence, which never crosses the IPC boundary) — the renderer
 // imports the table/resolution shapes as type-only for the dispatch confirm +
@@ -351,6 +445,17 @@ export type { RoutingTable, RoutingEntry, ResolvedRouting } from '../main/routin
 // can `import type { HelperPane, WorktreeHelperState } from '../../../preload'`
 // without crossing the main-process module boundary directly.
 export type { WorktreeHelperState, HelperPane, HelperPaneType } from '../main/helpers-store'
+
+// Guided walks (S-3): what the walk pane reads from main to draw a run, re-exported type-only so the renderer's
+// view-model and store can name it without crossing the main-process boundary.
+export type {
+  WalkLoad,
+  WalkIpcError,
+  WalkTick,
+  WalkCriterion,
+  LibraryEntry,
+  RunSummary
+} from '../main/walk/walk-ipc'
 
 // Branch list for the New-worktree dialog base-ref select (T48). Re-exported so
 // the dialog can type its `<select>` options without crossing the main boundary.
@@ -408,11 +513,24 @@ export type {
 // System Monitor wire types (T127 S1). `monitor/types.ts` is a pure module (no
 // node deps), so the renderer imports its shapes directly; `Policy` is likewise
 // plain data from the pure `fleet-policy.ts`.
-export type { HeapSample, ProcSample, SessionSample, MonitorSample } from '../main/monitor/types'
+export type {
+  HeapSample,
+  ProcSample,
+  SessionSample,
+  MonitorSample,
+  StallsSample,
+  ThreadStalls
+} from '../main/monitor/types'
+export type {
+  Offender as StallOffender,
+  StallRecord,
+  OwnerKind as StallOwnerKind
+} from '../main/monitor/stall-core'
 export type { Policy } from '../main/fleet-policy'
 export type { SessionAnatomy, EnrichedWindow, EnrichedWindowSession } from '../main/usage-bi-core'
 // Pasted-images gallery: `image-cache.ts` keeps its type next to the pure core.
 export type { ImageEntry } from '../main/image-cache'
+export type { FolderLinkGroup, LinkKind, SessionLink } from '../main/session-links'
 
 // Hook-derived task-state (session-state real-state spec). `hook-state.ts` is a
 // pure module, so the renderer imports the type directly.
@@ -627,11 +745,14 @@ const ptyExitListeners = new Map<string, Set<(evt: PtyExitEvent) => void>>()
 // Single, lifetime-scoped dispatchers — registered once at preload boot. This
 // is the optimization called out in `findings/05` §3.2: it eliminates the
 // "N listeners per PTY" pattern of the previous `pty:data:<id>` design.
-ipcRenderer.on('pty:data', (_e, payload: PtyDataPayload) => {
-  const set = ptyDataListeners.get(payload.id)
-  if (!set) return
-  for (const cb of set) cb(payload.data, payload.seq)
-})
+ipcRenderer.on(
+  'pty:data',
+  ownedEvent('pty:data', (_e: unknown, payload: PtyDataPayload): void => {
+    const set = ptyDataListeners.get(payload.id)
+    if (!set) return
+    for (const cb of set) cb(payload.data, payload.seq)
+  })
+)
 
 ipcRenderer.on('pty:exit', (_e, payload: PtyExitPayload) => {
   const set = ptyExitListeners.get(payload.id)
@@ -658,6 +779,16 @@ interface ProjectAddedEvent {
  * renderer reloads on it and uses the coverage to settle migrated rows (D8).
  * Mirrors `FleetChange` in `src/main/fleet-model.ts`.
  */
+export interface FoldersChunkEvent {
+  /** 1-based, in emission order; a replayed chunk keeps its original number. */
+  seq: number
+  /** The folders one batch of slugs produced (a folder can reappear in a later chunk with more sessions). */
+  folders: FolderEntry[]
+}
+/** The closing signal of a full scan: `ok: false` when it failed, so the streamed folders must stay. */
+export interface FoldersDoneEvent {
+  ok: boolean
+}
 export interface FleetChangedEvent {
   version: number
   /** Slugs whose refresh produced this change; empty when `full` is true. */
@@ -745,7 +876,32 @@ export interface RoadmapDrainEvent {
   /** BUG-62: which cards failed and why — a rolled-back worktree is never silent. */
   failedCards: Array<{ slug: string; reason: string }>
   wipBlocked: number
+  /**
+   * BUG-197: present on a terminal tick that left stamped cards unattempted at the
+   * ceiling — the ceiling, the live count and the live cards holding the slots.
+   */
+  wipPause?: {
+    limit: number
+    live: number
+    holders: Array<{ slug: string; id: string }>
+  }
   active: boolean
+}
+
+/**
+ * BUG-197 (ADR-0021): main's verdict on a board's In Progress WIP ceiling — computed
+ * by the same pure function the manifest drain acts on, so the board never keeps a
+ * second copy of the live/stale rule. Mirror of `roadmap-core.WipVerdict`.
+ */
+export interface RoadmapWipVerdict {
+  limit: number
+  /** In Progress cards whose bound session is live — what the ceiling is measured on. */
+  liveCount: number
+  staleCount: number
+  holders: Array<{ slug: string; id: string; live: boolean; reason: string }>
+  staleSlugs: string[]
+  atCeiling: boolean
+  over: boolean
 }
 interface SubagentRemovedEvent {
   slug: string
@@ -948,6 +1104,9 @@ export interface UserProjectsPayload {
   hiddenPaths: string[]
 }
 
+// T581: wire types of the configurable "Open in editor" button.
+export type { EditorSetting, OpenInEditorResult }
+
 /**
  * On-disk settings schema (terminal-font-settings spec §5). Mirrors
  * `SettingsData` in `src/main/settings.ts`; duplicated here as the wire format
@@ -957,6 +1116,14 @@ export interface UserProjectsPayload {
 export interface SettingsData {
   terminalFontSize: number
   uiZoom: number
+  /** T581: which editor the folder menu's "Open in {editor}" launches. Absent = VS Code. */
+  editor?: EditorSetting
+  /** T626: the opt-in "Floating panels" layout. Absent means off. */
+  floatingPanels?: boolean
+  /** T628: what expanding a helper pane to the window hides — `everything` (default) or `session-only`. */
+  expandHides?: 'everything' | 'session-only'
+  /** T807: the guided walk pane's text size step (0.9 / 1 / 1.15 / 1.3). Absent means 1. */
+  walkTextScale?: number
 }
 
 // ---- Harnu MCP control server wire types (2026-06-25 design) ---------------
@@ -990,6 +1157,9 @@ export interface MarkdownChangedWire {
 /** `canvas:changed` payload: a watched DiagramPane's backing canvas changed on disk. */
 export interface CanvasChangedWire {
   path: string
+  /** Set when the change is a pane's own Save echoed to the OTHER panes on the file:
+   *  the pane whose `writerId` this is ignores it (BUG-209). */
+  writerId?: string
 }
 /** Live MCP server status for the Settings pane. */
 export interface McpServerStatus {
@@ -1121,13 +1291,35 @@ export interface McpConfirmPending {
 }
 
 /**
+ * T697: IPC events run their callbacks on the renderer's main thread, and the browser's long-task API
+ * does not report tasks started that way. Each callback is timed here, in the preload, and the stall
+ * monitor asks (`monitorOwnerHint`) which channel overlapped a stall it caught with its heartbeat.
+ * A channel such as `pty:data:<id>` is named without its id: `event:pty:data`.
+ */
+const eventSpans = createSpanRing()
+function ownedEvent<A extends unknown[]>(
+  channel: string,
+  fn: (...a: A) => void
+): (...a: A) => void {
+  const owner = `event:${channel.split(':').slice(0, 2).join(':')}`
+  return (...args: A): void => {
+    const start = performance.now()
+    try {
+      fn(...args)
+    } finally {
+      eventSpans.record(owner, 'event', start, performance.now())
+    }
+  }
+}
+
+/**
  * Build a typed `on*` subscription helper for a single watcher channel.
  * Returns an unsubscribe function so callers can clean up in `onUnmounted`
  * (or any other lifecycle hook). Captures the wrapped handler so the same
  * function reference is passed to `ipcRenderer.off`.
  */
 function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
-  const handler = (_e: unknown, payload: T): void => cb(payload)
+  const handler = ownedEvent(channel, (_e: unknown, payload: T): void => cb(payload))
   ipcRenderer.on(channel, handler)
   return () => ipcRenderer.off(channel, handler)
 }
@@ -1162,6 +1354,9 @@ const api = {
    * focus axis and marks the one session the policy may never park.
    */
   ptyTouchFocus: (sessionKey: string): void => ipcRenderer.send('pty:touchFocus', sessionKey),
+  /** Tell main every session on screen (tabs shell S-2): it never parks one of them. */
+  ptySetOnScreen: (sessionKeys: string[]): void =>
+    ipcRenderer.send('pty:setOnScreen', [...sessionKeys]),
   /** Enumerate the live Claude PTYs so the renderer can re-adopt them on mount (I4). */
   ptyListLive: (): Promise<LivePty[]> => ipcRenderer.invoke('pty:list'),
   /** Drain + snapshot a PTY's scrollback ring buffer for re-adoption replay (I4). */
@@ -1236,7 +1431,7 @@ const api = {
       if (s.size === 0) ptyExitListeners.delete(id)
     }
   },
-  /** Toggle the main window's fullscreen state (B-3 — topbar Maximize button). */
+  /** Toggle the main window's fullscreen state (B-3). No app control calls it since the Topbar went (tabs shell S-10). */
   windowToggleFullscreen: (): Promise<void> => ipcRenderer.invoke('window:toggleFullscreen'),
   /**
    * Open a URL in the OS default browser via `shell.openExternal`, bypassing
@@ -1254,21 +1449,135 @@ const api = {
   dialogOpenDirectory: (): Promise<{ path: string | null }> =>
     ipcRenderer.invoke('dialog:openDirectory'),
 
-  // ---- Open in external app (Topbar buttons) -------------------------------
+  // ---- Open in external app (folder menu) ----------------------------------
   // `openPath` reveals a folder in the OS file manager (resolves with '' on
-  // success, or an error message string). `openInVSCode` spawns the `code` CLI
-  // detached; it resolves `{ ok, error? }` and never rejects, so a missing
-  // `code` binary degrades gracefully instead of crashing.
+  // success, or an error message string). `openInEditor` (T581) launches the editor
+  // configured in Settings: a GUI editor is spawned detached, a terminal editor is
+  // resolved and handed back as `{ cmd, args }` for the renderer to run in a shell
+  // pane. It never rejects, so a missing binary degrades gracefully into a typed
+  // `{ ok: false, code }` the renderer turns into a toast.
   openPath: (path: string): Promise<string> => ipcRenderer.invoke('external:openPath', path),
   // Reveal a file highlighted in the OS file manager (T46 — Pasted-images "Reveal").
   showItemInFolder: (path: string): Promise<string> =>
     ipcRenderer.invoke('external:showItemInFolder', path),
   // T45: pull + pin the folder Harnu was launched with (`harnu .`), if any.
   cliOpenPending: (): Promise<void> => ipcRenderer.invoke('cli:openPending'),
-  openInVSCode: (path: string): Promise<{ ok: boolean; error?: string }> =>
-    ipcRenderer.invoke('external:openInVSCode', path),
+  /**
+   * Dev only (guided walks, S-2): open a walk from the app itself, as `walk_open` does for a session. The
+   * main side registers the handler only outside a packaged build, so in a release this rejects.
+   */
+  walkDevOpen: (args: { folder: string; script: unknown; sessionId?: string }): Promise<unknown> =>
+    ipcRenderer.invoke('walk:dev-open', args),
+  /** Dev only (S-3): the agent's `walk_report` / `walk_extend` from the app itself, for captures and smoke cases. */
+  walkDevCall: (args: {
+    folder: string
+    verb: 'report' | 'extend'
+    args: Record<string, unknown>
+  }): Promise<unknown> => ipcRenderer.invoke('walk:dev-call', args),
+  /**
+   * Guided walks (S-3): the walk pane's channels. The pane reads a run (`walkLoad`), applies the operator's
+   * outcomes (`walkOperate`), keeps its own ticks, saves a pasted screenshot inside the run's folder and opens
+   * links. None is a verb: nothing here runs a command or settles a criterion.
+   */
+  walkLoad: (a: {
+    folder: string
+    walkId: string
+    runId: string
+  }): Promise<WalkLoad | WalkIpcError> => ipcRenderer.invoke('walk:load', a),
+  walkWatch: (a: { folder: string; walkId: string; on: boolean }): Promise<boolean> =>
+    ipcRenderer.invoke('walk:watch', a),
+  walkOperate: (a: {
+    folder: string
+    walkId: string
+    runId: string
+    op: string
+    line?: string
+    shot?: string
+    checkId?: string
+    /** Dev only: the wait of D-7 the pane shows (main ignores it in a packaged build). */
+    waitMs?: number
+  }): Promise<{ ok: true; sent: string[]; load: WalkLoad | WalkIpcError } | WalkIpcError> =>
+    ipcRenderer.invoke('walk:operate', a),
+  walkTick: (a: {
+    folder: string
+    walkId: string
+    runId: string
+    checkId: string
+    ticked?: string[]
+  }): Promise<{ ok: true; tick: WalkTick } | WalkIpcError> => ipcRenderer.invoke('walk:tick', a),
+  walkSaveShot: (a: {
+    folder: string
+    walkId: string
+    runId: string
+    data: Uint8Array
+  }): Promise<{ ok: true; path: string; name: string } | WalkIpcError> =>
+    ipcRenderer.invoke('walk:save-shot', a),
+  walkScanLine: (text: string): Promise<boolean> => ipcRenderer.invoke('walk:scan-line', { text }),
+  walkResolvePr: (a: { folder: string; number: number }): Promise<{ ok: boolean; url?: string }> =>
+    ipcRenderer.invoke('walk:resolve-pr', a),
+  walkReplay: (a: { folder: string }): Promise<{ delivered: number; pending: number }> =>
+    ipcRenderer.invoke('walk:replay', a),
+  walkRerunSaved: (a: {
+    folder: string
+    newWalkId: string
+    newRunId: string
+    savedWalkId: string
+  }): Promise<{ ok: true; walkId: string; runId: string; n: number } | WalkIpcError> =>
+    ipcRenderer.invoke('walk:rerun-saved', a),
+  walkDiscardReady: (a: {
+    folder: string
+    walkId: string
+    runId: string
+  }): Promise<{ ok: true } | WalkIpcError> => ipcRenderer.invoke('walk:discard-ready', a),
+  /** Guided walks S-4: the library of the repo's walks, newest run first. */
+  walkList: (a: { folder: string }): Promise<{ ok: true; walks: LibraryEntry[] } | WalkIpcError> =>
+    ipcRenderer.invoke('walk:list', a),
+  /** Re-run a walk: a fresh run n + 1, or the live run when one is live (`kind: 'live'`). */
+  walkRerun: (a: {
+    folder: string
+    walkId: string
+  }): Promise<
+    | { ok: true; walkId: string; runId: string; n: number; kind: 'rerun' | 'reused' | 'live' }
+    | WalkIpcError
+  > => ipcRenderer.invoke('walk:rerun', a),
+  /**
+   * "Test it" in the Mission dropdown (S-7): focus the source's live run (`focus`), send the request to the
+   * mission's leader (`sent`) or start a session handed the summary and the source (`started`, D-4).
+   */
+  walkRequest: (a: {
+    folder: string
+    source:
+      | { kind: 'step'; missionId: string; stepId: string }
+      | { kind: 'milestone'; missionId: string; milestoneId: string }
+      | { kind: 'mission'; missionId: string }
+  }): Promise<
+    | { ok: true; action: 'focus'; walkId: string; runId: string }
+    | { ok: true; action: 'sent'; sessionId: string; woke: boolean }
+    | { ok: true; action: 'started'; sessionId: string }
+    | WalkIpcError
+  > => ipcRenderer.invoke('walk:request', a),
+  /** Delete a walk and its runs (the pane asked first). */
+  walkDelete: (a: {
+    folder: string
+    walkId: string
+  }): Promise<{ ok: true; wasLive: boolean; runs: number } | WalkIpcError> =>
+    ipcRenderer.invoke('walk:delete', a),
+  /** Export a walk (a run of it) as Markdown into the walk's own folder; the path comes back. */
+  walkExport: (a: { folder: string; walkId: string; runId?: string }): Promise<ExportResult> =>
+    ipcRenderer.invoke('walk:export', a),
+  /** A session opened a walk (`walk_open`): the renderer shows the pane, then answers with `walkOpened`. */
+  onWalkOpen: (
+    cb: (p: { reqId: string; folder: string; walkId: string; runId: string }) => void
+  ): (() => void) => subscribe('walk:open', cb),
+  walkOpened: (p: { reqId: string; paneId: string | null }): void =>
+    ipcRenderer.send('walk:opened', p),
+  /** A verb (`walk_report`, `walk_extend`) wrote a walk the pane may be showing. */
+  onWalkChanged: (cb: (p: { folder: string; walkId: string }) => void): (() => void) =>
+    subscribe('walk:changed', cb),
+  openInEditor: (path: string): Promise<OpenInEditorResult> =>
+    ipcRenderer.invoke('external:openInEditor', path),
   // The folder's `origin` as its github.com `/pulls` URL, or `null` when there
-  // is no GitHub origin (the Topbar hides its button then). Never rejects.
+  // is no GitHub origin (the folder menu disables its row then). Never rejects.
   githubPullsUrl: (path: string): Promise<string | null> =>
     ipcRenderer.invoke('external:githubPullsUrl', path),
 
@@ -1283,6 +1592,15 @@ const api = {
     ipcRenderer.invoke('imageCache:read', { uuid, name }),
   imageCacheCopy: (uuid: string, name: string): Promise<{ ok: boolean }> =>
     ipcRenderer.invoke('imageCache:copy', { uuid, name }),
+
+  // ---- Links shelf (T617) ----------------------------------------------------
+  // Read-only window over the http(s) links a session's transcript holds (user + assistant text
+  // only). `uuid` / `folder` are lookup keys into the sessions main already knows — never a path.
+  // Open / Copy reuse `shellOpenExternal` / the clipboard; Reference writes to the live PTY.
+  sessionLinksList: (uuid: string): Promise<SessionLink[]> =>
+    ipcRenderer.invoke('sessionLinks:session', uuid),
+  sessionLinksFolder: (folder: string): Promise<FolderLinkGroup[]> =>
+    ipcRenderer.invoke('sessionLinks:folder', folder),
 
   // ---- Claude model + watcher ----------------------------------------------
   /**
@@ -1400,6 +1718,12 @@ const api = {
   /** Companion to `userProjectsHide`. Idempotent. */
   userProjectsUnhide: (targetPath: string): Promise<UserProjectsPayload> =>
     ipcRenderer.invoke('userProjects:unhide', targetPath),
+  /**
+   * T661: main pushes the FULL hidden list after the `hide_folder` MCP verb changed it (the menu
+   * actions above never trigger it: their IPC response already carries the new list).
+   */
+  onUserProjectsHiddenChanged: (cb: (p: { hiddenPaths: string[] }) => void): (() => void) =>
+    subscribe('userProjects:hiddenChanged', cb),
 
   // ---- Helpers (split layout) persistence (F2) -----------------------------
   // Per-worktree helper-pane state lives in `<userData>/helpers.json` (see
@@ -1415,6 +1739,37 @@ const api = {
 
   helpersRemoveWorktree: (args: { worktreePath: string }): Promise<void> =>
     ipcRenderer.invoke('helpers:removeWorktree', args),
+
+  // ---- Tab layouts (tabs shell S-1, ADR 0027) ---------------------------------
+  // One layout per folder in `<userData>/tab-layouts.json` (`src/main/tab-layouts-store.ts`). The renderer owns it:
+  // it reads a folder's layout once and repairs it (`lib/tab-layout.ts`), then sends every new layout at once (fire
+  // and forget); main batches the disk writes and flushes at quit.
+  tabLayoutsGet: (folder: string): Promise<unknown> => ipcRenderer.invoke('tabLayouts:get', folder),
+  tabLayoutsSet: (folder: string, layout: unknown): void =>
+    ipcRenderer.send('tabLayouts:set', { folder, layout }),
+  // The folders whose layout main dropped (they left Harnu): the renderer forgets them too.
+  onTabLayoutsRemoved: (cb: (folders: string[]) => void): (() => void) =>
+    subscribe('tabLayouts:removed', cb),
+
+  // ---- Session archive (T655) -----------------------------------------------
+  // The archived-session set lives in the main process (`<userData>/archived-sessions.json`),
+  // so the `archive_session` MCP verb works with the window closed. The renderer hydrates
+  // from `sessionArchiveGet`, writes menu actions through `sessionArchiveSet`, sends its old
+  // `localStorage` ids ONCE to `sessionArchiveImportLegacy` (main ignores every later call),
+  // and gets the full set pushed on `onSessionArchiveChanged` after any write, the verb's too.
+  sessionArchiveGet: (): Promise<{ ids: string[]; legacyImported: boolean }> =>
+    ipcRenderer.invoke('sessionArchive:get'),
+  sessionArchiveSet: (
+    sessionIds: string[],
+    archived: boolean
+  ): Promise<{ ok: boolean; ids?: string[] }> =>
+    ipcRenderer.invoke('sessionArchive:set', { sessionIds, archived }),
+  sessionArchiveImportLegacy: (
+    sessionIds: string[]
+  ): Promise<{ ok: boolean; imported?: boolean; ids?: string[] }> =>
+    ipcRenderer.invoke('sessionArchive:importLegacy', { sessionIds }),
+  onSessionArchiveChanged: (cb: (p: { ids: string[] }) => void): (() => void) =>
+    subscribe('sessionArchive:changed', cb),
 
   /**
    * Delete a session's JSONL transcript from disk and, best-effort, remove its
@@ -1444,6 +1799,23 @@ const api = {
   // (or `{ ok:false, code, error }`); a path outside the roots is refused here.
   markdownWrite: (path: string, content: string): Promise<MarkdownWriteResult> =>
     ipcRenderer.invoke('markdown:write', { path, content }),
+  // Quick notes: list a repo's daily notes (newest first), and resolve one — today's
+  // (created with its header on first open) when `date` is omitted, else an existing day.
+  notesList: (
+    folder: string
+  ): Promise<
+    | { ok: true; notesDir: string; today: string; notes: NoteEntry[] }
+    | { ok: false; code: NotesErrorCode }
+  > => ipcRenderer.invoke('notes:list', { folder }),
+  notesOpen: (
+    folder: string,
+    date?: string
+  ): Promise<
+    { ok: true; filePath: string; created: boolean } | { ok: false; code: NotesErrorCode }
+  > => ipcRenderer.invoke('notes:open', { folder, date }),
+  // Quick notes: the renderer's labels of markdown panes holding unsaved edits, pushed on
+  // every change so main's quit guard can name what a quit would lose.
+  unsavedDraftsSet: (files: string[]): void => ipcRenderer.send('unsavedDrafts:set', files),
   // T171: register/unregister a MarkdownPane's live-reload watch for its backing
   // file. Ref-counted in main (multiple panes on the same path share one watcher).
   markdownWatchStart: (path: string): Promise<void> =>
@@ -1459,8 +1831,9 @@ const api = {
   // T218 U1: write a canvas document (the pane's explicit Save). Main validates
   // the payload again before any byte lands and writes atomically, so a Save
   // that fails validation writes nothing at all.
-  canvasWrite: (path: string, doc: unknown): Promise<CanvasWriteResult> =>
-    ipcRenderer.invoke('canvas:write', { path, doc }),
+  // `writerId` identifies the saving pane so a second pane on the same file hears the Save.
+  canvasWrite: (path: string, doc: unknown, writerId?: string): Promise<CanvasWriteResult> =>
+    ipcRenderer.invoke('canvas:write', { path, doc, writerId }),
   // T218 U6: externalise pasted/dropped image bytes into the canvas's `assets/`
   // sibling dir and resolve the RELATIVE `assets/<file>` paths to store on the
   // nodes (spec §4.6 — image bytes never enter the canvas file). Runs through
@@ -1469,11 +1842,13 @@ const api = {
   canvasAttachAssets: (path: string, images: CanvasAttachInput[]): Promise<CanvasAttachResult> =>
     ipcRenderer.invoke('canvas:attachAssets', { path, images }),
   // T218 U1: register/unregister a DiagramPane's live-reload watch. Ref-counted
-  // in main (multiple panes on the same path share one watcher).
-  canvasWatchStart: (path: string): Promise<void> =>
-    ipcRenderer.invoke('canvas:watchStart', { path }),
-  canvasWatchStop: (path: string): Promise<void> =>
-    ipcRenderer.invoke('canvas:watchStop', { path }),
+  // in main (multiple panes on the same path share one watcher). Resolves only
+  // once the file is actually being watched — the pane reads after that (BUG-210).
+  // `paneId` (the pane's `writerId`) lets main tell whether a Save echo has other listeners.
+  canvasWatchStart: (path: string, paneId?: string): Promise<void> =>
+    ipcRenderer.invoke('canvas:watchStart', { path, paneId }),
+  canvasWatchStop: (path: string, paneId?: string): Promise<void> =>
+    ipcRenderer.invoke('canvas:watchStop', { path, paneId }),
   // T87: probe a git folder for a WORKTREE.md creator — resolves the repo root,
   // reports whether a manifest already exists, and returns the deterministic
   // findings (lockfile/.env/node_modules/default branch) that drive the template.
@@ -1542,6 +1917,10 @@ const api = {
     status: CardStatus
   }): Promise<{ ok: true } | { ok: false; code: RoadmapWriteCode }> =>
     ipcRenderer.invoke('roadmap:setStatus', args),
+  // BUG-197: main's live/stale verdict for a board's In Progress cards + the repo's
+  // WIP limit (ADR-0021). The renderer draws it; it never re-derives it.
+  roadmapWipState: (folder: string): Promise<RoadmapWipVerdict> =>
+    ipcRenderer.invoke('roadmap:wipState', { folder }),
   // Bind a dispatched session to a card + flip it to in-progress (§3.3 step 5).
   // T97: `dispatchedWith` ("model·effort") is appended as an audit body line
   // when present — see `roadmap-ipc.ts#roadmap:bindSession`.
@@ -1724,11 +2103,20 @@ const api = {
   onFleetChanged: (cb: (payload: FleetChangedEvent) => void): (() => void) =>
     subscribe('fleet:changed', cb),
   /**
+   * Cold-boot stream (fast-cold-boot S-2): one batch of folders at a time while main scans, before
+   * `foldersLoad` resolves with the complete list. A renderer-only view: apply it additively.
+   */
+  onFoldersChunk: (cb: (payload: FoldersChunkEvent) => void): (() => void) =>
+    subscribe('folders:chunk', cb),
+  /** A full scan ended (`foldersLoad` and `rescan` both send it just before they resolve). */
+  onFoldersDone: (cb: (payload: FoldersDoneEvent) => void): (() => void) =>
+    subscribe('folders:done', cb),
+  /**
    * Replace the set of repos whose git worktrees main keeps listed (T388). Pass
    * the set ordered by priority (pinned, then active): main tracks the first 64.
    */
-  worktreesTrack: (repos: TrackedRepoWire[]): Promise<void> =>
-    ipcRenderer.invoke('worktrees:track', repos),
+  worktreesTrack: (repos: TrackedRepoWire[], options?: { replay?: boolean }): Promise<void> =>
+    ipcRenderer.invoke('worktrees:track', repos, options),
   /** A tracked repo's worktree listing changed (T388): `entries` is the full list. */
   onWorktreesChanged: (cb: (payload: WorktreesChangedEvent) => void): (() => void) =>
     subscribe('worktrees:changed', cb),
@@ -1872,6 +2260,19 @@ const api = {
   telemetryGet: (): Promise<TelemetryPayload> => ipcRenderer.invoke('telemetry:get'),
   onTelemetryUpdated: (cb: (payload: TelemetryPayload) => void): (() => void) =>
     subscribe('telemetry:updated', cb),
+  /**
+   * Model + context % read from the tail of a session's own transcript (BUG-196): what the footer
+   * shows, dimmed, when no telemetry record exists. `null` when it cannot be read or has no turn.
+   */
+  telemetryTranscriptFallback: (
+    sessionId: string,
+    fullPath: string
+  ): Promise<{ modelId: string; contextPercent: number | null; atMs: number } | null> =>
+    ipcRenderer.invoke('telemetry:transcriptFallback', sessionId, fullPath),
+  /** The self-heal re-installed a removed statusLine; these sessions started before it (BUG-196). */
+  onStatuslineHealed: (
+    cb: (payload: { atMs: number; sessionKeys: string[] }) => void
+  ): (() => void) => subscribe('statusline:healed', cb),
   statuslineStatus: (): Promise<{ enabled: boolean; foreignPreserved: boolean }> =>
     ipcRenderer.invoke('statusline:status'),
   statuslineSetEnabled: (enabled: boolean): Promise<{ enabled: boolean }> =>
@@ -1964,6 +2365,10 @@ const api = {
   // for external sessions. The store applies it BELOW hook `taskState`.
   onSessionRegistry: (cb: (ev: SessionRegistryEvent) => void): (() => void) =>
     subscribe('claude:sessionRegistry', cb),
+  // stp-6: the current registry statuses, for a page that was not up when main sent its boot seed
+  // (or was reloaded since). Subscribe to `onSessionRegistry` first, then call this once.
+  sessionRegistryList: (): Promise<SessionRegistryEvent[]> =>
+    ipcRenderer.invoke('claude:sessionRegistry:list'),
   // BUG-64 C: push the renderer's own "this session's pre-prompt was never
   // delivered" verdict to main, so `get_session`/`get_fleet` stop reporting a
   // stuck session as `active` (`sessions.ts`'s `markPromptUndelivered`).
@@ -2191,6 +2596,14 @@ const api = {
     ipcRenderer.invoke('bundledSkills:setFolder', folder, name, enabled),
   bundledSkillsSetUserLevel: (name: string, install: boolean): Promise<UserLevelInstallResult> =>
     ipcRenderer.invoke('bundledSkills:setUserLevel', name, install),
+  // T2: the doc-reader threshold for one folder (`null` = the default, 350 lines).
+  bundledSkillsGetDocReaderMinLines: (folder: string): Promise<number | null> =>
+    ipcRenderer.invoke('bundledSkills:getDocReaderMinLines', folder),
+  bundledSkillsSetDocReaderMinLines: (
+    folder: string,
+    minLines: number | null
+  ): Promise<number | null> =>
+    ipcRenderer.invoke('bundledSkills:setDocReaderMinLines', folder, minLines),
 
   // ---- Mods audit (T389 P4W1) ----------------------------------------------
   // Read-only list of the mods a session in `folder` (null = global) can load, with
@@ -2314,6 +2727,199 @@ const api = {
     ipcRenderer.invoke('mcp:agentTerminalWrites:get'),
   mcpAgentTerminalWritesSet: (enabled: boolean): Promise<boolean> =>
     ipcRenderer.invoke('mcp:agentTerminalWrites:set', enabled),
+  // T564 U1: the "Allow agents to drive browser panes" kill-switch (default ON).
+  mcpAgentBrowserWritesGet: (): Promise<boolean> =>
+    ipcRenderer.invoke('mcp:agentBrowserWrites:get'),
+  mcpAgentBrowserWritesSet: (enabled: boolean): Promise<boolean> =>
+    ipcRenderer.invoke('mcp:agentBrowserWrites:set', enabled),
+
+  // ---- T564 U1: the browser pane. The renderer owns geometry and chrome, main owns the native view. ----
+  /** The operator opened a pane (the strip `+` menu's Browser): main creates the guest view and returns its pane id. */
+  browserOpen: (payload: {
+    folder: string
+    url?: string
+  }): Promise<{ ok: true; paneId: string } | { ok: false; error: string }> =>
+    ipcRenderer.invoke('browser:open', payload),
+  /** The pane host's rect in CSS px (rAF-throttled by the caller); `visible: false` hides the view. */
+  browserBounds: (payload: { paneId: string; rect: BrowserRect; visible: boolean }): void =>
+    ipcRenderer.send('browser:bounds', payload),
+  /** Every app layer that can overlap a pane (menus, dialogs, toasts, ...): rects or 'fullscreen'. */
+  browserOverlays: (overlays: BrowserOverlayRect[]): void =>
+    ipcRenderer.send('browser:overlays', overlays),
+  /**
+   * A splitter, pane or sidebar drag started or ended: freeze every visible view meanwhile. `settle` on the end (a tab
+   * drop moved pages): each page stays a picture until its new place is reported.
+   */
+  browserDrag: (active: boolean, settle = false): void =>
+    ipcRenderer.send('browser:drag', active, settle),
+  /** The frozen image is on screen; main may hide the native view now. */
+  browserFreezePainted: (paneId: string): void => ipcRenderer.send('browser:freezePainted', paneId),
+  /** The canonical chords the renderer binds in the global and browser scopes. */
+  browserSetChords: (chords: string[]): void => ipcRenderer.send('browser:setChords', chords),
+  browserNavigate: (payload: {
+    paneId: string
+    url?: string
+    action?: 'back' | 'forward' | 'reload' | 'stop'
+  }): Promise<{ ok: true } | { ok: false; scheme: string }> =>
+    ipcRenderer.invoke('browser:navigate', payload),
+  browserState: (paneId: string): Promise<BrowserPaneState | null> =>
+    ipcRenderer.invoke('browser:state', paneId),
+  /** T574: bring a discarded pane back ("Paused to save memory — click to reload"). Resolves whether it is live. */
+  browserRevive: (paneId: string): Promise<boolean> => ipcRenderer.invoke('browser:revive', paneId),
+  browserDestroy: (paneId: string): Promise<boolean> =>
+    ipcRenderer.invoke('browser:destroy', paneId),
+  browserDevtools: (paneId: string): Promise<boolean> =>
+    ipcRenderer.invoke('browser:devtools', paneId),
+  /** Move the OS keyboard focus from a guest page back to the app (a chord that needs the address bar). */
+  browserFocusApp: (): Promise<boolean> => ipcRenderer.invoke('browser:focusApp'),
+  /** The page that held the keyboard when the mouse last went down in the app, or `null` (tabs shell S-10). */
+  browserKeyboardAtClick: (): Promise<{ paneId: string; tabId: string } | null> =>
+    ipcRenderer.invoke('browser:keyboardAtClick'),
+  /**
+   * Give a page the keyboard: F6 into its group (tabs shell S-11), or back after a menu closes (S-10). Without `tabId`,
+   * the pane's active tab. Now, or when the closing overlay stops covering it.
+   */
+  browserFocusPage: (paneId: string, tabId?: string): Promise<boolean> =>
+    ipcRenderer.invoke('browser:focusPage', { paneId, tabId }),
+  browserDismissFlag: (paneId: string): Promise<boolean> =>
+    ipcRenderer.invoke('browser:dismissFlag', paneId),
+  browserDismissNotice: (paneId: string): Promise<boolean> =>
+    ipcRenderer.invoke('browser:dismissNotice', paneId),
+  /** Permanent: the agent loses reads and writes on this pane. No call reconnects it. */
+  browserDisconnect: (paneId: string): Promise<boolean> =>
+    ipcRenderer.invoke('browser:disconnect', paneId),
+  /** Pause agent writes for 10 minutes; resolves the epoch ms the pause ends, or null if refused. */
+  browserPause: (paneId: string): Promise<number | null> =>
+    ipcRenderer.invoke('browser:pause', paneId),
+  browserResume: (paneId: string): Promise<boolean> => ipcRenderer.invoke('browser:resume', paneId),
+  /** T572 U5: zoom the pane's page one ladder step, or back to 100% (refused in device mode). Resolves the factor. */
+  browserZoom: (payload: {
+    paneId: string
+    action: 'in' | 'out' | 'reset'
+  }): Promise<number | null> => ipcRenderer.invoke('browser:zoom', payload),
+  /** T572 U5: the device picker: the same argument shape `browser_emulate` takes (plus `rotate`). */
+  browserEmulate: (payload: {
+    paneId: string
+    patch: BrowserEmulatePatch
+  }): Promise<{ ok: true } | { ok: false; detail: string }> =>
+    ipcRenderer.invoke('browser:emulate', payload),
+  /** T572 U5: answer the "Save to .harnu/out/downloads/?" prompt. */
+  browserDownloadDecision: (payload: { paneId: string; allow: boolean }): Promise<boolean> =>
+    ipcRenderer.invoke('browser:downloadDecision', payload),
+  /** The operator's per-pane "Allow network" switch on a page pane (T569 U2). Operator only. */
+  browserSetAllowNetwork: (payload: { paneId: string; allow: boolean }): Promise<boolean> =>
+    ipcRenderer.invoke('browser:setAllowNetwork', payload),
+  /** Switch point-and-comment on or off for a pane (T573). Operator only; no verb reaches it. */
+  browserOverlaySet: (payload: {
+    paneId: string
+    active: boolean
+    hint: string
+    exitHint: string
+    theme: OverlayTheme
+  }): Promise<boolean> => ipcRenderer.invoke('browser:overlaySet', payload),
+  /** The pins and the open composer of a pane (T573). */
+  browserCommentState: (paneId: string): Promise<CommentPaneState | null> =>
+    ipcRenderer.invoke('browser:commentState', paneId),
+  /** Open the docked composer on a pin, or close it (`pinId: null`). */
+  browserCommentOpen: (payload: { paneId: string; pinId: string | null }): Promise<boolean> =>
+    ipcRenderer.invoke('browser:commentOpen', payload),
+  /** Keep the text typed in the composer as a draft on its pin. */
+  browserCommentSave: (payload: {
+    paneId: string
+    pinId: string
+    text: string
+  }): Promise<boolean> => ipcRenderer.invoke('browser:commentSave', payload),
+  /** Drop a draft pin (an empty composer closed with Esc). */
+  browserCommentDiscard: (payload: { paneId: string; pinId: string }): Promise<boolean> =>
+    ipcRenderer.invoke('browser:commentDiscard', payload),
+  /** Send the named pins, or every saved draft, to a session as one `[harnu-comment]` turn. */
+  browserCommentSubmit: (payload: {
+    paneId: string
+    which: string[] | 'drafts'
+    sessionId: string | null
+  }): Promise<CommentSubmitResult> => ipcRenderer.invoke('browser:commentSubmit', payload),
+  onBrowserCommentState: (cb: (state: CommentPaneState) => void): (() => void) =>
+    subscribe('browser:commentState', cb),
+  onBrowserState: (cb: (state: BrowserPaneState) => void): (() => void) =>
+    subscribe('browser:state', cb),
+  /** T574: what to keep on a pane in `helpers.json` so a restart can restore it (pins, scroll). */
+  onBrowserPersist: (cb: (e: BrowserPersistEvent) => void): (() => void) =>
+    subscribe('browser:persist', cb),
+  onBrowserFreeze: (cb: (p: { paneId: string; dataUrl: string | null }) => void): (() => void) =>
+    subscribe('browser:freeze', cb),
+  onBrowserUnfreeze: (cb: (p: { paneId: string }) => void): (() => void) =>
+    subscribe('browser:unfreeze', cb),
+  /** Tabs shell S-11: the page that holds the keyboard now, from its own focus and blur (`null`: none). */
+  onBrowserKeyboard: (
+    cb: (p: { paneId: string | null; tabId: string | null }) => void
+  ): (() => void) => subscribe('browser:keyboard', cb),
+  /** Tabs shell S-11: the window lost the focus during a drag; end it without a drop. */
+  onBrowserDragCancel: (cb: () => void): (() => void) => subscribe('browser:dragCancel', cb),
+  /** Tabs shell S-11: the operator pressed the mouse in a page (never an agent's click). */
+  onBrowserPagePointerDown: (cb: (p: { paneId: string }) => void): (() => void) =>
+    subscribe('browser:pagePointerDown', cb),
+  /** S-11 delta 1: the page that held the keyboard went away, and the app's window took it back. */
+  onBrowserKeyboardBack: (cb: (p: { paneId: string }) => void): (() => void) =>
+    subscribe('browser:keyboardBack', cb),
+  onBrowserChord: (cb: (p: { paneId: string; chord: string }) => void): (() => void) =>
+    subscribe('browser:chord', cb),
+  onBrowserActivity: (
+    cb: (p: {
+      paneId: string
+      /** The tab a verb named (browser tabs); `word` is the PANE's word, `tabWord` that tab's. */
+      tabId?: string
+      word: BrowserActivityWord
+      tabWord?: BrowserActivityWord
+    }) => void
+  ): (() => void) => subscribe('browser:activity', cb),
+  /**
+   * A pane main made for the renderer to place: a tab moved to a new pane, which keeps the opener's `openedBy`,
+   * owner and name. (A page's new window is a tab of its opener's pane, not a pane.)
+   */
+  onBrowserPopup: (
+    cb: (p: {
+      paneId: string
+      worktreePath: string
+      url: string
+      partition: 'operator' | 'agent'
+      openedBy?: 'operator' | 'agent'
+      ownerSessionId?: string | null
+      name?: string
+    }) => void
+  ): (() => void) => subscribe('browser:popup', cb),
+  // ---- Browser tabs (browser-tabs S-2): the operator's tab operations; main owns every tab. ----
+  /** Add a tab to a pane (right of `afterTabId`, active unless `background`); `hostView: 'start'` = no address. */
+  browserTabNew: (paneId: string, opts: BrowserTabNewOptions = {}): Promise<BrowserTabResult> =>
+    ipcRenderer.invoke('browser:tab:new', { paneId, ...opts }),
+  /** Close a tab; the last tab closes the pane (`paneClosed: true`). */
+  browserTabClose: (paneId: string, tabId: string): Promise<BrowserTabCloseResult> =>
+    ipcRenderer.invoke('browser:tab:close', { paneId, tabId }),
+  browserTabActivate: (paneId: string, tabId: string): Promise<{ ok: boolean }> =>
+    ipcRenderer.invoke('browser:tab:activate', { paneId, tabId }),
+  /** A new tab right of `tabId` loading the same address, without history or scroll. */
+  browserTabDuplicate: (paneId: string, tabId: string): Promise<BrowserTabResult> =>
+    ipcRenderer.invoke('browser:tab:duplicate', { paneId, tabId }),
+  /** "Move to a new pane": main makes the pane and sends `browser:popup` to place it below this one. */
+  browserTabMoveToPane: (paneId: string, tabId: string): Promise<BrowserTabMoveResult> =>
+    ipcRenderer.invoke('browser:tab:move-to-pane', { paneId, tabId }),
+  browserTabReload: (paneId: string, tabId: string): Promise<{ ok: boolean }> =>
+    ipcRenderer.invoke('browser:tab:reload', { paneId, tabId }),
+  /** "Reload when it is up" on an error tab: `on` starts the TCP poll of its local origin, `false` cancels it. */
+  browserTabReloadWhenUp: (paneId: string, tabId: string, on: boolean): Promise<{ ok: boolean }> =>
+    ipcRenderer.invoke('browser:tab:reload-when-up', { paneId, tabId, on }),
+  /** The start page's "Running in this folder": the folder's Docker and terminal servers (browser-tabs S-5). */
+  browserStartServers: (
+    folder: string
+  ): Promise<Array<{ name: string; url: string; source: string }>> =>
+    ipcRenderer.invoke('browser:start:servers', folder),
+  /** The start page's "Recent": the folder's newest sites, at most 8 (browser-tabs S-5). */
+  browserStartRecent: (
+    folder: string
+  ): Promise<Array<{ title: string; url: string; host: string }>> =>
+    ipcRenderer.invoke('browser:start:recent', folder),
+  /** The operator focused this pane's header or address bar: main stamps its `lastFocusedAt` (browser-tabs S-4). */
+  browserPaneFocused: (paneId: string): Promise<{ ok: boolean }> =>
+    ipcRenderer.invoke('browser:pane:focused', paneId),
   // T31: the Sentinel auto-denied a catastrophic command — surface it prominently.
   onSentinelBlocked: (cb: (p: { reason: string; sessionId: string }) => void): (() => void) =>
     subscribe('sentinel:blocked', cb),
@@ -2347,6 +2953,12 @@ const api = {
     enabled: boolean
   ): Promise<UserProjectsPayload> =>
     ipcRenderer.invoke('userProjects:setAutoOrganize', { targetPath, enabled }),
+  // BUG-197: per-repo In Progress WIP ceiling (default 5, clamped 1…10). `get` is the
+  // effective value (own, else the parent repo's); `set` returns the new effective one.
+  userProjectsGetWipLimit: (targetPath: string): Promise<number> =>
+    ipcRenderer.invoke('userProjects:getWipLimit', targetPath),
+  userProjectsSetWipLimit: (targetPath: string, limit: number): Promise<number> =>
+    ipcRenderer.invoke('userProjects:setWipLimit', { targetPath, limit }),
   // T344: per-folder "new sessions start as Orchestrator" default (FolderMenu
   // toggle). EXACT-PATH ONLY — unlike auto-organize, `get` never inherits a
   // parent repo's value for a linked worktree (AC-5).
@@ -2364,6 +2976,18 @@ const api = {
     enabled: boolean
   ): Promise<UserProjectsPayload> =>
     ipcRenderer.invoke('userProjects:setTerminalRead', { targetPath, enabled }),
+  // T571: per-folder "let agents read browser panes I open" opt-in (FolderMenu toggle), exact path only.
+  userProjectsSetBrowserRead: (
+    targetPath: string,
+    enabled: boolean
+  ): Promise<UserProjectsPayload> =>
+    ipcRenderer.invoke('userProjects:setBrowserRead', { targetPath, enabled }),
+  // T571: replace a folder's trusted dev hosts (Trusted dev hosts dialog). Operator-only: no MCP verb exists.
+  userProjectsSetBrowserTrustedHosts: (
+    targetPath: string,
+    hosts: string[]
+  ): Promise<UserProjectsPayload> =>
+    ipcRenderer.invoke('userProjects:setBrowserTrustedHosts', { targetPath, hosts }),
   // T191: "Set parent folder" / "Clear parent folder" (folder menu) — the manual
   // override for the `bornFrom` lineage edge. Pass `null` to clear.
   userProjectsSetBornFrom: (
@@ -2509,8 +3133,16 @@ const api = {
    * recomputed — the canvas and the Cleanup view must never disagree about
    * whether a worktree is done with.
    */
-  prStackLoad: (repoPath: string, worktrees?: PrStackWorktree[]): Promise<PrStackSnapshot> =>
-    ipcRenderer.invoke('pr-stack:load', repoPath, worktrees),
+  prStackLoad: (
+    repoPath: string,
+    worktrees?: PrStackWorktree[],
+    /**
+     * `background: true` marks the canvas' interval refresh: main skips it (and hands back the last
+     * snapshot) while the GitHub budget is `low` or `exhausted`. A load on open, and the manual
+     * refresh, never pass it (T611).
+     */
+    opts?: { background?: boolean }
+  ): Promise<PrStackSnapshot> => ipcRenderer.invoke('pr-stack:load', repoPath, worktrees, opts),
   /**
    * Option+click on a PR link in a transcript: `{ prNumber }` when `url` is an
    * OPEN pull request of the folder's own repo (checked with `gh`), else `null`.
@@ -2521,6 +3153,46 @@ const api = {
   prStackPrefs: (): Promise<PrStackPrefs> => ipcRenderer.invoke('pr-stack:prefs'),
   prStackSetPrefs: (prefs: PrStackPrefs): Promise<PrStackPrefs> =>
     ipcRenderer.invoke('pr-stack:setPrefs', prefs),
+
+  // ---- GitHub API budget (T611) -----------------------------------------------
+  /** The budget now: both buckets, the throttle state, who spent it, the last hour, the pace. */
+  githubBudgetSnapshot: (): Promise<GithubBudgetSnapshot> =>
+    ipcRenderer.invoke('github-budget:snapshot'),
+  /** Throttle prefs (threshold, check delivered missions, pause PR Stack, notify). Whole-object GET/PUT. */
+  githubBudgetPrefs: (): Promise<GithubBudgetPrefs> => ipcRenderer.invoke('github-budget:prefs'),
+  githubBudgetSetPrefs: (prefs: GithubBudgetPrefs): Promise<GithubBudgetPrefs> =>
+    ipcRenderer.invoke('github-budget:setPrefs', prefs),
+  /** Pushed on every poll, every throttle transition and every prefs change. */
+  onGithubBudgetChanged: (cb: (snapshot: GithubBudgetSnapshot) => void): (() => void) => {
+    const handler = (_e: unknown, snapshot: GithubBudgetSnapshot): void => cb(snapshot)
+    ipcRenderer.on('github-budget:changed', handler)
+    return () => ipcRenderer.removeListener('github-budget:changed', handler)
+  },
+
+  // ---- Quit guard (T579) ------------------------------------------------------
+  /** Settings → General: "Confirm before quitting while agents are working". Whole-object GET/PUT. */
+  quitGuardPrefs: (): Promise<QuitGuardPrefs> => ipcRenderer.invoke('quit-guard:prefs'),
+  quitGuardSetPrefs: (prefs: QuitGuardPrefs): Promise<QuitGuardPrefs> =>
+    ipcRenderer.invoke('quit-guard:setPrefs', prefs),
+  /**
+   * Main is about to show the native "agents still working" dialog and asks for readable
+   * session names + translated copy; answer with `quitGuardLabelsReply` (it falls back after ~400 ms).
+   */
+  onQuitGuardLabelsRequest: (
+    cb: (req: { requestId: number; ids: string[]; maxNames: number }) => void
+  ): (() => void) => {
+    const handler = (
+      _e: unknown,
+      req: { requestId: number; ids: string[]; maxNames: number }
+    ): void => cb(req)
+    ipcRenderer.on('quitGuard:labelsRequest', handler)
+    return () => ipcRenderer.off('quitGuard:labelsRequest', handler)
+  },
+  quitGuardLabelsReply: (reply: {
+    requestId: number
+    labels: Record<string, string>
+    strings: QuitDialogStrings
+  }): void => ipcRenderer.send('quitGuard:labelsReply', reply),
 
   // ---- Mission progress (T370, T358 S9; UI-only, never exposed to an agent) --
   /**
@@ -2537,6 +3209,41 @@ const api = {
    */
   missionOperatorDoor: (door: MissionDoor): Promise<MissionDoorResult> =>
     ipcRenderer.invoke('mission:operatorDoor', door),
+  /** Campaign spec §4 — Choose: the operator picks an option of a decision node. */
+  missionChoose: (args: {
+    root: string
+    missionId: string
+    stepId: string
+    index: number
+  }): Promise<MissionDoorResult> => ipcRenderer.invoke('mission:choose', args),
+  // ---- Missions v4 (S-16a; UI-only, read by the Mission dropdown from S-17 on — nothing calls these yet) --
+  /**
+   * The view of one mission for the Mission dropdown: the detail, the close warnings, the staged Done when
+   * and the session history, for the mission a session is attached to or one named by id. It reads and
+   * never writes. Send the answered `missionId` back on later calls: a call that names it reads one record.
+   */
+  missionV4View: (args: MissionV4ViewRequest): Promise<MissionV4ViewReply> =>
+    ipcRenderer.invoke('mission:v4View', args),
+  /**
+   * The operator's doors on a v4 record (mark, clear a blocker, approve a Done when, close, allow or deny
+   * a join, attach from the picker). The only writes the Mission dropdown makes; no MCP verb reaches them.
+   */
+  missionV4Door: (door: MissionV4Door): Promise<MissionV4DoorReply> =>
+    ipcRenderer.invoke('mission:v4Door', door),
+  /**
+   * Whether the paths a step's links name still exist, and whether each is a file or a folder (the mission
+   * dropdown's Links block). Read-only: it reads metadata only. Keyed by the path asked.
+   */
+  missionPathKinds: (paths: string[]): Promise<Record<string, MissionPathKind>> =>
+    ipcRenderer.invoke('mission:pathKinds', paths),
+  /**
+   * The hand-off (S-16b): the only thing that changes who leads a mission, and the operator's. Harnu
+   * starts a normal session with the mission summary as its first prompt, waits for its real id, then
+   * writes once: the old leader becomes `worked`, the new session leads. A start that fails or times
+   * out changes nothing. Answers the outcome and the new session id, never the record.
+   */
+  missionHandOff: (args: { folder: string; missionId: string }): Promise<MissionHandOffReply> =>
+    ipcRenderer.invoke('mission:handOff', args),
 
   // ---- Review pane (T164; UI-only, never exposed to an agent) --------------
   /**
@@ -2588,6 +3295,24 @@ const api = {
   onReviewBlastRadiusChanged: (
     cb: (payload: { folder: string; globs: string[] }) => void
   ): (() => void) => subscribe('review:blastRadiusChanged', cb),
+  /**
+   * Keep the open review companion's view of the selection up to date (T257): the selection
+   * store sends every change, debounced, as a hidden context row. It is not an MCP verb, and the request carries
+   * coordinates, never text — `main` reads the lines itself. Resolves, never rejects: a refusal
+   * is `{ ok:false, refusal }` with a stable code; the delivery that follows arrives as
+   * `review:selection:state` events.
+   */
+  reviewSelectionSend: (req: SelectionSendRequest): Promise<SelectionSendResult> =>
+    ipcRenderer.invoke('review:selection:send', req),
+  /**
+   * The exact text a send would carry, for "Copy as text". Needs git and nothing else, so it
+   * works with no companion, no mod and no binding. Sends nothing.
+   */
+  reviewSelectionCompose: (req: SelectionComposeRequest): Promise<SelectionComposeResult> =>
+    ipcRenderer.invoke('review:selection:compose', req),
+  /** A delivery moved along (queued → delivered → asked → answered, or an outcome). Codes only. */
+  onReviewSelectionState: (cb: (ev: SelectionStateEvent) => void): (() => void) =>
+    subscribe('review:selection:state', cb),
 
   // ---- Reaper cleanup engine (UI-only; never exposed to an agent) -----------
   /** The last computed snapshot, or `null` before the first scan this session. */
@@ -2666,6 +3391,15 @@ const api = {
   gcSetPrefs: (prefs: GcPrefs): Promise<GcPrefs> => ipcRenderer.invoke('gc:prefs:set', prefs),
   /** Turns the first, report-only autopilot cycle into real cleaning from the next tick on. */
   gcAckFirstReport: (): Promise<GcPrefs> => ipcRenderer.invoke('gc:ackFirstReport'),
+  /** Acknowledges the first shelving report: until then a shelving cycle only lists what it would shelve. */
+  gcAckShelveReport: (): Promise<GcPrefs> => ipcRenderer.invoke('gc:shelve:ack'),
+  /** Acknowledges the first Docker autonomy report: until then a Docker cycle only records what it would do. */
+  gcAckDockerReport: (): Promise<GcPrefs> => ipcRenderer.invoke('gc:docker:ack'),
+  /** Cleanup's Restore button: brings one shelved worktree back by its id (same function a resume uses). */
+  gcRestoreShelved: (id: string): Promise<ShelveRestoreAck> =>
+    ipcRenderer.invoke('gc:shelve:restore', id),
+  /** A shelved worktree came back (a resume, a terminal or the button): the Shelved card should refresh. */
+  onGcShelvedChanged: (cb: () => void): (() => void) => subscribe('gc:shelved:changed', () => cb()),
   /** Running, queued and recent jobs, so a reloaded renderer can re-attach. */
   gcJobs: (): Promise<GcJobInfo[]> => ipcRenderer.invoke('gc:jobs'),
   onGcProgress: (cb: (p: GcJobProgress) => void): (() => void) => subscribe('gc:progress', cb),
@@ -2703,6 +3437,7 @@ const api = {
     unknownRepo?: boolean
     neverClean?: boolean
     protectedArchives?: number
+    shelvedArchives?: Array<{ namespace: string; id: string; branch: string | null }>
   }> => ipcRenderer.invoke('gc:archives:delete', req),
   /** "Run git gc now" in one repo, after its own confirm. */
   gcRunArchiveGc: (repoPath: string): Promise<{ ok: boolean; error?: string }> =>
@@ -2731,6 +3466,12 @@ const api = {
     subscribe('gc:opinion:done', cb),
   /** Fires after every autopilot cycle, whatever it did. */
   onGcCycle: (cb: (r: GcCycleRecord) => void): (() => void) => subscribe('gc:cycle', cb),
+  /** Tells main the renderer has recorded these out-of-capacity notices (by pass time), so it stops holding them. */
+  gcAckDockerWatchNotices: (ats: number[]): Promise<void> =>
+    ipcRenderer.invoke('gc:docker:watch:ack', ats),
+  /** Fires when the Docker capacity watcher's pass changed something (U3.6); a quiet machine sends nothing. */
+  onGcDockerWatch: (cb: (r: GcDockerWatchRecord) => void): (() => void) =>
+    subscribe('gc:docker:watch', cb),
 
   // ---- Containers (T320) ------------------------------------------------------
   /** The last snapshot, or `null` before the first scan this session. */
@@ -2767,6 +3508,42 @@ const api = {
   monitorPolicyGet: (): Promise<Policy> => ipcRenderer.invoke('monitor:policyGet'),
   monitorPolicySet: (patch: Partial<Policy>): Promise<Policy> =>
     ipcRenderer.invoke('monitor:policySet', patch),
+  // ---- Stall monitor (T697) ---------------------------------------------------
+  // The renderer's long-task observer reports each task over 50 ms to main, which keeps the one
+  // aggregate and the one log. `monitorInjectStall` blocks a thread on purpose (only when the app
+  // runs with HARNU_STALL_INJECT=1) so a demo or a test can prove the owner shows up.
+  monitorStallEnabled: (): Promise<boolean> => ipcRenderer.invoke('monitor:stallEnabled'),
+  monitorOwnerHint: (startMs: number, endMs: number): { owner: string; kind: OwnerKind } | null =>
+    eventSpans.best(startMs, endMs),
+  monitorStallReport: (batch: StallReportRecord[]): void =>
+    ipcRenderer.send('monitor:stallReport', batch),
+  monitorInjectStall: (thread: 'main' | 'renderer', ms: number): Promise<boolean> =>
+    ipcRenderer.invoke('monitor:injectStall', thread, ms),
+  onMonitorInjectStall: (cb: (ms: number) => void): (() => void) =>
+    subscribe('monitor:injectStall', cb),
+
+  // ---- Your move (U1) ---------------------------------------------------------
+  // The setting (Off / Observe / Live) and the debug list behind Settings → Your move.
+  // `yourMoveList` is the open cards plus the newest closed ones; `onYourMoveChanged` fires
+  // whenever the store changes, with no payload (re-list). The renderer never names a
+  // transcript path: `yourMoveInspectNow` takes a session id and main finds the file.
+  yourMovePrefsGet: (): Promise<YourMovePrefsView> => ipcRenderer.invoke('yourMove:prefs:get'),
+  yourMoveSetPrefs: (patch: Partial<YourMovePrefs>): Promise<YourMovePrefsView> =>
+    ipcRenderer.invoke('yourMove:prefs:set', patch),
+  yourMoveList: (): Promise<CardView[]> => ipcRenderer.invoke('yourMove:list'),
+  // The Settings pane's list, 25 cards at a time (BUG-277): `total` is every stored card, `cards`
+  // the page from `offset`. The pane never asks for the whole list.
+  yourMovePage: (args: { offset: number }): Promise<{ total: number; cards: CardView[] }> =>
+    ipcRenderer.invoke('yourMove:page', args),
+  yourMoveInspectNow: (args: { sessionId: string; folder: string }): Promise<InspectNowResult> =>
+    ipcRenderer.invoke('yourMove:inspectNow', args),
+  onYourMoveChanged: (cb: () => void): (() => void) => subscribe('yourMove:changed', cb),
+  // The operator's two exits from a card (U4): close it and log the label. Nothing is sent to
+  // the session. `ok:false` means there was nothing to close (unknown, already closed, store down).
+  yourMoveExit: (args: {
+    cardId: string
+    label: 'not-for-me' | 'already-handled'
+  }): Promise<YourMoveExitResult> => ipcRenderer.invoke('yourMove:exit', args),
 
   // ---- Scheduler workers (T294 / T291 U4) -----------------------------------
   // A worker runs one prompt in one folder on a cadence, headless (`claude -p`),
@@ -2818,6 +3595,12 @@ const api = {
   /** The kill switch. Off revokes every running mod at once; on reaches new sessions only. */
   companionSetEnabled: (on: boolean): Promise<{ enabled: boolean }> =>
     ipcRenderer.invoke('companion:setEnabled', on),
+  /** T585: "Draw reports as cards". Sessions started after the change read it; running ones keep theirs. */
+  companionSetReportCards: (on: boolean): Promise<{ ok: boolean }> =>
+    ipcRenderer.invoke('companion:setReportCards', on),
+  /** T589: "Draw agent messages compactly". Sessions started after the change read it; running ones keep theirs. */
+  companionSetQuietRows: (on: boolean): Promise<{ ok: boolean }> =>
+    ipcRenderer.invoke('companion:setQuietRows', on),
   /** Stamps that the one-time notice was rendered; sessions spawned after it carry the mod. */
   companionDisclosureShown: (): Promise<void> => ipcRenderer.invoke('companion:disclosureShown'),
   /** Opens the folder the sessions load the mod from. */

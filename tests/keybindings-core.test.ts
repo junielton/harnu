@@ -34,28 +34,33 @@ const chord = (p: Partial<Chord>): Chord => ({
 })
 
 describe('KEYBINDINGS table', () => {
-  it('has 26 rebindable and 5 reserved ids', () => {
-    expect(REBINDABLE_IDS).toHaveLength(26)
+  it('has 127 rebindable (114 app + 13 browser pane, T564 and browser-tabs S-4; tabs shell S-5 removed session.toggleTuck and layout.cycleSplitOrientation, S-6 view.toggleHelper, S-11 added the seven tab.* rows) and 5 reserved ids', () => {
+    expect(REBINDABLE_IDS).toHaveLength(127)
     expect(RESERVED_IDS).toHaveLength(5)
     expect(RESERVED_IDS).toContain('app.openKeybindings')
     expect(new Set([...REBINDABLE_IDS, ...RESERVED_IDS]).size).toBe(KEYBINDINGS.length)
   })
 
   it('every default chord parses and round-trips to itself', () => {
+    // Both platform defaults (`defaultKeysMac` where a row splits, T486 §10).
     for (const d of KEYBINDINGS) {
-      if (!d.defaultKeys) continue
-      const r = parseChord(d.defaultKeys)
-      expect(r.ok, `${d.id} → ${d.defaultKeys}`).toBe(true)
-      if (r.ok) expect(normalizeChord(r.chord)).toBe(d.defaultKeys)
+      for (const keys of [d.defaultKeys, d.defaultKeysMac]) {
+        if (!keys) continue
+        const r = parseChord(keys)
+        expect(r.ok, `${d.id} → ${keys}`).toBe(true)
+        if (r.ok) expect(normalizeChord(r.chord)).toBe(keys)
+      }
     }
   })
 
   it('every menu-backed default is expressible as an Electron accelerator', () => {
     for (const d of KEYBINDINGS) {
-      if (!d.menu || !d.defaultKeys) continue
-      const r = parseChord(d.defaultKeys)
-      expect(r.ok).toBe(true)
-      if (r.ok) expect(toAccelerator(r.chord)).not.toBeNull()
+      for (const keys of [d.defaultKeys, d.defaultKeysMac]) {
+        if (!d.menu || !keys) continue
+        const r = parseChord(keys)
+        expect(r.ok).toBe(true)
+        if (r.ok) expect(toAccelerator(r.chord)).not.toBeNull()
+      }
     }
   })
 
@@ -63,6 +68,36 @@ describe('KEYBINDINGS table', () => {
     const resolved = resolveKeybindings(null)
     for (const b of resolved.list) expect(b.conflictsWith).toEqual([])
     expect(resolved.warnings).toEqual([])
+  })
+})
+
+describe('Quick notes shortcuts', () => {
+  it('ship with their defaults, grouped under folders, today featured in the palette', () => {
+    const today = KEYBINDINGS.find((d) => d.id === 'notes.openToday')!
+    const all = KEYBINDINGS.find((d) => d.id === 'notes.open')!
+    expect(today).toMatchObject({ defaultKeys: 'Cmd+Shift+N', group: 'folders' })
+    expect(all).toMatchObject({ defaultKeys: 'Cmd+Alt+N', group: 'folders' })
+    expect(today.menu).toBe(true)
+    expect(all.menu).toBe(true)
+    expect(today.paletteFeatured).toBe(true)
+    expect(all.paletteFeatured).toBe(false)
+    expect(today.palette).not.toBe(false)
+    expect(all.palette).not.toBe(false)
+  })
+
+  it('resolve on both platforms with no conflict against any other default', () => {
+    for (const mac of [true, false]) {
+      const r = resolveKeybindings(null, { mac })
+      expect(r.byId['notes.openToday'].conflictsWith).toEqual([])
+      expect(r.byId['notes.open'].conflictsWith).toEqual([])
+      expect(r.byId['notes.openToday'].source).toBe('default')
+    }
+  })
+
+  it('a keybindings.json override rebinds notes.openToday', () => {
+    const r = resolveKeybindings([{ command: 'notes.openToday', key: 'Cmd+Alt+J' }], { mac: true })
+    expect(r.byId['notes.openToday'].keys).toBe('Cmd+Alt+J')
+    expect(r.byId['notes.openToday'].source).toBe('override')
   })
 })
 
@@ -390,5 +425,37 @@ describe('parseKeybindingsFile', () => {
     const r = parseKeybindingsFile('[ { "key": ')
     expect(r.byId['app.search'].keys).toBe('Cmd+K')
     expect(r.warnings[0].code).toBe('not-array')
+  })
+})
+
+describe('legacy command aliases (T581)', () => {
+  it('a binding saved under folder.openInVSCode still applies to folder.openInEditor (AC-6)', () => {
+    const out = resolveKeybindings([{ command: 'folder.openInVSCode', key: 'Ctrl+Alt+E' }], {
+      mac: false
+    })
+    const b = out.byId['folder.openInEditor']
+    expect(b?.source).toBe('override')
+    expect(b?.keys).not.toBeNull()
+    expect(out.warnings).toEqual([])
+  })
+
+  it('an unbind written against the old id still unbinds', () => {
+    const out = resolveKeybindings([{ command: '-folder.openInVSCode' }], { mac: false })
+    expect(out.byId['folder.openInEditor']?.source).toBe('unbound')
+  })
+
+  it('the old and new id in one file count as a duplicate, last wins', () => {
+    const both = resolveKeybindings(
+      [
+        { command: 'folder.openInVSCode', key: 'Ctrl+Alt+E' },
+        { command: 'folder.openInEditor', key: 'Ctrl+Alt+O' }
+      ],
+      { mac: false }
+    )
+    const last = resolveKeybindings([{ command: 'folder.openInEditor', key: 'Ctrl+Alt+O' }], {
+      mac: false
+    })
+    expect(both.byId['folder.openInEditor']?.keys).toBe(last.byId['folder.openInEditor']?.keys)
+    expect(both.warnings.map((w) => w.code)).toContain('duplicate-command')
   })
 })

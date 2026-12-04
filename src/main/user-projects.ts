@@ -3,13 +3,19 @@ import { promises as fs, existsSync } from 'node:fs'
 import * as path from 'node:path'
 import * as os from 'node:os'
 import { removeHelpersForWorktree } from './helpers-store'
+import { removeTabLayouts } from './tab-layouts-store'
+import { SHELVED_FILE, isShelvedFolder, readShelvedForUpdate } from './gc/shelve-store'
 import type { MemoryLocationConfig } from './mcp/memory-core'
 import { canonicalWorktreeParentRepo } from './worktree-core'
+import { WIP_LIMIT, clampWipLimit } from './roadmap-core'
 import { scanFolders } from './claude-reader'
 import { recordRemovedFolder } from './gc/gc-removed-folders'
 import { fsPathExistence } from './gc/gc-orphan-existence'
 import { migrateFolderDataDirLazily } from './migrations/data-dir-boot'
 import { terminalLeases } from './terminal-lease'
+import { browserLeases } from './browser/lease-singleton'
+import { sanitizeTrustedHosts, MAX_TRUSTED_HOSTS } from '../shared/browser-trusted-hosts'
+import { clampMinLines } from './doc-reader/gate-core'
 
 /**
  * One worktree entry in a persisted project record. Vestigial under the
@@ -129,6 +135,14 @@ export interface UserProject {
    */
   autoOrganizeCards?: boolean
   /**
+   * BUG-197: the per-repo In Progress WIP ceiling the manifest drain and the
+   * roadmap board both read (ADR-0021). Absent = the default
+   * ({@link WIP_LIMIT}). Always clamped to `WIP_LIMIT_MIN…WIP_LIMIT_MAX` on read
+   * and write. A canonical Harnu worktree shares its parent repo's value — the
+   * board is per repo — so the setter writes the parent's record.
+   */
+  wipLimit?: number
+  /**
    * T191: the folder whose session asked for this worktree to be cut — the
    * orchestrator. Absolute, normalized path. Optional + fail-safe: absent means
    * no mother, and the folder renders flat in the sidebar. Recorded ONLY when the
@@ -151,6 +165,13 @@ export interface UserProject {
    * (`resolveSkillEnabled` in `bundled-skills-core.ts`).
    */
   skills?: Record<string, boolean>
+  /**
+   * T2: the doc-reader gate's line threshold for this folder (Settings → Skills, folder scope).
+   * Absent means the default (350, `DOC_READER_DEFAULT_MIN_LINES`). Keyed by the record's own
+   * path like {@link skills}: a worktree does not inherit its repo's value. Always read through
+   * `clampMinLines`, so a hand-edited file cannot disable the gate with a huge or tiny number.
+   */
+  docReaderMinLines?: number
   /**
    * T344: "new sessions start as Orchestrator" — every plain `claude-new`
    * session an OPERATOR starts in this folder ("+ New session", the New
@@ -180,6 +201,18 @@ export interface UserProject {
    * worktree is a different place with its own shells.
    */
   agentTerminalRead?: boolean
+  /**
+   * T571 (browser pane U4, spec §7.1): agents may read — and, through the operator's lease, drive — the browser
+   * panes the OPERATOR opens in this folder. Default OFF, EXACT-PATH ONLY (like {@link agentTerminalRead}): a
+   * linked worktree of an opted-in repo is NOT itself opted in. Agent-opened panes never need it.
+   */
+  agentBrowserRead?: boolean
+  /**
+   * T571 (spec §7.2): hosts the operator says are THEIR dev servers (`app.test`, `*.test`, a docker service
+   * name). A page on one classifies as `local`. EXACT-PATH ONLY. Edited only from the folder menu; no verb
+   * touches it. Always read through `sanitizeTrustedHosts`.
+   */
+  browserTrustedHosts?: string[]
 }
 
 /** On-disk schema for `<userData>/projects.json`. */
@@ -434,7 +467,10 @@ export async function setUserProjectAgentDenied(
     if (idx === -1) return file // not a tracked project — nothing to flag
     // T474 B6: a block ends every terminal write lease in the folder and below it, even when the
     // flag was already set — a lease must never survive to be revived by a later unblock.
-    if (denied) terminalLeases.revokeUnder(normalizedPath)
+    if (denied) {
+      terminalLeases.revokeUnder(normalizedPath)
+      browserLeases.revokeUnder(normalizedPath)
+    }
     if ((file.projects[idx].agentDenied ?? false) === denied) return file // unchanged
     const next: UserProjectsFile = {
       version: 1,
@@ -754,6 +790,70 @@ export async function getUserProjectAutoOrganize(targetPath: string): Promise<bo
 }
 
 /**
+ * Resolve the effective WIP ceiling for `folder` (BUG-197, ADR-0021): its own
+ * explicit value, else — for a canonical Harnu worktree — its parent repo's, else
+ * {@link WIP_LIMIT}. Always clamped, so a hand-edited file cannot disable the brake.
+ */
+export async function getUserProjectWipLimit(targetPath: string): Promise<number> {
+  const file = await readUserProjects()
+  const normalizedPath = await normalizePath(targetPath)
+  const own = file.projects.find((p) => p.path === normalizedPath)
+  if (own?.wipLimit !== undefined) return clampWipLimit(own.wipLimit)
+
+  const parentRepo = canonicalWorktreeParentRepo(normalizedPath)
+  if (parentRepo) {
+    const normalizedParent = await normalizePath(parentRepo)
+    const main = file.projects.find((p) => p.path === normalizedParent)
+    if (main?.wipLimit !== undefined) return clampWipLimit(main.wipLimit)
+  }
+  return WIP_LIMIT
+}
+
+/**
+ * Set the per-repo WIP ceiling (BUG-197). The value is clamped. A canonical
+ * Harnu worktree writes its PARENT repo's record (one board, one limit); if no
+ * record exists one is created so the choice survives a restart. Idempotent —
+ * no write when the stored value already matches.
+ */
+export async function setUserProjectWipLimit(
+  targetPath: string,
+  limit: number
+): Promise<UserProjectsFile> {
+  const value = clampWipLimit(limit)
+  return withFileLock(userProjectsPath(), async () => {
+    const file = await readUserProjects()
+    const requested = await normalizePath(targetPath)
+    const parent = canonicalWorktreeParentRepo(requested)
+    const normalizedPath = parent ? await normalizePath(parent) : requested
+    const idx = file.projects.findIndex((p) => p.path === normalizedPath)
+    if (idx === -1) {
+      const created: UserProject = {
+        path: normalizedPath,
+        alias: path.basename(normalizedPath),
+        addedAt: new Date().toISOString(),
+        worktrees: [],
+        wipLimit: value
+      }
+      const next: UserProjectsFile = {
+        version: 1,
+        projects: [...file.projects, created],
+        hiddenPaths: (file.hiddenPaths ?? []).filter((p) => p !== normalizedPath)
+      }
+      await writeUserProjects(next)
+      return next
+    }
+    if (file.projects[idx].wipLimit === value) return file // unchanged
+    const next: UserProjectsFile = {
+      version: 1,
+      projects: file.projects.map((p, i) => (i === idx ? { ...p, wipLimit: value } : p)),
+      hiddenPaths: file.hiddenPaths ?? []
+    }
+    await writeUserProjects(next)
+    return next
+  })
+}
+
+/**
  * Set the `autoOrganizeCards` flag (T106/D6) on a project by `path` — always
  * the folder the user right-clicked, never resolved to a parent repo (the
  * toggle is per-repo/folder; a linked worktree doesn't offer this entry at
@@ -931,6 +1031,106 @@ export async function setUserProjectTerminalRead(
 }
 
 /**
+ * Which of `folders` have the operator's browser-read opt-in on (T571). Same matching as
+ * {@link terminalReadOptIns}: both sides go through {@link normalizePath}, the returned set holds the folders
+ * EXACTLY as the caller spelled them, exact path only.
+ */
+export async function browserReadOptIns(
+  file: UserProjectsFile,
+  folders: readonly string[]
+): Promise<Set<string>> {
+  const on = new Set(file.projects.filter((p) => p.agentBrowserRead === true).map((p) => p.path))
+  const out = new Set<string>()
+  if (on.size === 0) return out
+  for (const folder of folders) {
+    if (on.has(await normalizePath(folder))) out.add(folder)
+  }
+  return out
+}
+
+/**
+ * Set the browser-read opt-in on a project by `path` (T571), the folder the user right-clicked. Creates the record
+ * of an auto-discovered folder, like {@link setUserProjectTerminalRead}. Turning it OFF ends every browser lease in
+ * the folder, because a lease on an operator pane rides on the opt-in.
+ */
+export async function setUserProjectBrowserRead(
+  targetPath: string,
+  enabled: boolean
+): Promise<UserProjectsFile> {
+  return withFileLock(userProjectsPath(), async () => {
+    const file = await readUserProjects()
+    const normalizedPath = await normalizePath(targetPath)
+    if (!enabled) browserLeases.revokeFolder(normalizedPath)
+    return setBrowserField(
+      file,
+      normalizedPath,
+      { agentBrowserRead: enabled },
+      (p) => (p.agentBrowserRead ?? false) === enabled
+    )
+  })
+}
+
+/** The trusted dev hosts of `folder` (T571), cleaned; `[]` when none. Exact path only. */
+export async function browserTrustedHostsFor(
+  file: UserProjectsFile,
+  folder: string
+): Promise<string[]> {
+  const normalized = await normalizePath(folder)
+  const rec = file.projects.find((p) => p.path === normalized)
+  return rec ? sanitizeTrustedHosts(rec.browserTrustedHosts) : []
+}
+
+/** Replace the trusted dev hosts of a folder (T571). The caller validated; the list is cleaned again here. */
+export async function setUserProjectBrowserTrustedHosts(
+  targetPath: string,
+  hosts: readonly string[]
+): Promise<UserProjectsFile> {
+  return withFileLock(userProjectsPath(), async () => {
+    const file = await readUserProjects()
+    const normalizedPath = await normalizePath(targetPath)
+    const clean = sanitizeTrustedHosts(hosts).slice(0, MAX_TRUSTED_HOSTS)
+    return setBrowserField(file, normalizedPath, { browserTrustedHosts: clean }, (p) => {
+      const cur = sanitizeTrustedHosts(p.browserTrustedHosts)
+      return cur.length === clean.length && cur.every((h, i) => h === clean[i])
+    })
+  })
+}
+
+/** Shared write of one browser field: create the record of an auto-discovered folder, skip an unchanged write. */
+async function setBrowserField(
+  file: UserProjectsFile,
+  normalizedPath: string,
+  patch: Partial<UserProject>,
+  unchanged: (p: UserProject) => boolean
+): Promise<UserProjectsFile> {
+  const idx = file.projects.findIndex((p) => p.path === normalizedPath)
+  if (idx === -1) {
+    const created: UserProject = {
+      path: normalizedPath,
+      alias: path.basename(normalizedPath),
+      addedAt: new Date().toISOString(),
+      worktrees: [],
+      ...patch
+    }
+    const next: UserProjectsFile = {
+      version: 1,
+      projects: [...file.projects, created],
+      hiddenPaths: (file.hiddenPaths ?? []).filter((p) => p !== normalizedPath)
+    }
+    await writeUserProjects(next)
+    return next
+  }
+  if (unchanged(file.projects[idx]!)) return file
+  const next: UserProjectsFile = {
+    version: 1,
+    projects: file.projects.map((p, i) => (i === idx ? { ...p, ...patch } : p)),
+    hiddenPaths: file.hiddenPaths ?? []
+  }
+  await writeUserProjects(next)
+  return next
+}
+
+/**
  * The per-folder BUNDLED-skill overrides for `targetPath` (T217), or `{}` when the
  * folder has no record or no overrides. Tri-state by ABSENCE: a key that is not
  * here inherits the global value — this function deliberately does NOT merge the
@@ -947,6 +1147,59 @@ export async function getUserProjectSkills(targetPath: string): Promise<Record<s
   const normalizedPath = await normalizePath(targetPath)
   const own = file.projects.find((p) => p.path === normalizedPath)
   return own?.skills ?? {}
+}
+
+/** T2: the doc-reader threshold for `targetPath`, or `null` when the folder uses the default. */
+export async function getUserProjectDocReaderMinLines(targetPath: string): Promise<number | null> {
+  const file = await readUserProjects()
+  const normalizedPath = await normalizePath(targetPath)
+  const own = file.projects.find((p) => p.path === normalizedPath)
+  return own?.docReaderMinLines === undefined ? null : clampMinLines(own.docReaderMinLines)
+}
+
+/**
+ * T2: set (a number, clamped) or clear (`null`) the doc-reader threshold for one folder. Creates
+ * the record when there is none, like {@link setUserProjectSkill}. Idempotent.
+ */
+export async function setUserProjectDocReaderMinLines(
+  targetPath: string,
+  minLines: number | null
+): Promise<UserProjectsFile> {
+  const value = minLines === null ? undefined : clampMinLines(minLines)
+  return withFileLock(userProjectsPath(), async () => {
+    const file = await readUserProjects()
+    const normalizedPath = await normalizePath(targetPath)
+    const idx = file.projects.findIndex((p) => p.path === normalizedPath)
+    if (idx === -1) {
+      if (value === undefined) return file
+      const created: UserProject = {
+        path: normalizedPath,
+        alias: path.basename(normalizedPath),
+        addedAt: new Date().toISOString(),
+        worktrees: [],
+        docReaderMinLines: value
+      }
+      const next: UserProjectsFile = {
+        version: 1,
+        projects: [...file.projects, created],
+        hiddenPaths: (file.hiddenPaths ?? []).filter((p) => p !== normalizedPath)
+      }
+      await writeUserProjects(next)
+      return next
+    }
+    if (file.projects[idx].docReaderMinLines === value) return file
+    const next: UserProjectsFile = {
+      version: 1,
+      projects: file.projects.map((p, i) => {
+        if (i !== idx) return p
+        const { docReaderMinLines: _drop, ...rest } = p
+        return value === undefined ? rest : { ...rest, docReaderMinLines: value }
+      }),
+      hiddenPaths: file.hiddenPaths ?? []
+    }
+    await writeUserProjects(next)
+    return next
+  })
 }
 
 /**
@@ -1161,6 +1414,121 @@ export async function hideUserProject(targetPath: string): Promise<UserProjectsF
 }
 
 /**
+ * Like {@link readUserProjects}, but for a read that is the BASE OF A WRITE: only a missing file
+ * (first run) reads as empty. An unreadable, corrupt or unsupported-schema file throws, so the
+ * caller never rewrites `projects.json` from an empty picture and drops the pinned list.
+ */
+async function readUserProjectsForUpdate(): Promise<UserProjectsFile> {
+  const filePath = userProjectsPath()
+  let raw: string
+  try {
+    raw = await fs.readFile(filePath, 'utf8')
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { ...EMPTY_FILE, projects: [] }
+    throw new Error(`cannot read ${filePath}: ${err instanceof Error ? err.message : String(err)}`)
+  }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch (err) {
+    throw new Error(
+      `corrupt JSON at ${filePath}: ${err instanceof Error ? err.message : String(err)}`
+    )
+  }
+  if (!isUserProjectsFile(parsed)) {
+    throw new Error(`unsupported schema at ${filePath}`)
+  }
+  return parsed
+}
+
+/** The full hidden list after a write that changed it. */
+export interface HiddenPathsChange {
+  hiddenPaths: string[]
+}
+
+const hiddenListeners = new Set<(change: HiddenPathsChange) => void>()
+
+const folderRemovedListeners = new Set<(path: string) => void>()
+
+/**
+ * Subscribe to folders that were REMOVED (not merely hidden): a project unpinned through
+ * {@link removeUserProject}, and a ghost reconciled by {@link removeGhostFolder}. Returns the
+ * unsubscribe. A listener that throws never breaks the removal.
+ */
+export function onFolderRemoved(listener: (path: string) => void): () => void {
+  folderRemovedListeners.add(listener)
+  return () => {
+    folderRemovedListeners.delete(listener)
+  }
+}
+
+function announceFolderRemoved(removedPath: string): void {
+  for (const listener of [...folderRemovedListeners]) {
+    try {
+      listener(removedPath)
+    } catch (err) {
+      console.error('[user-projects] folder-removed listener threw', err)
+    }
+  }
+}
+
+/**
+ * Subscribe to hidden-list changes made through {@link transactHiddenPaths} (the `hide_folder`
+ * verb). The sidebar's own `hideUserProject` / `unhideUserProject` do NOT notify: the renderer
+ * already mirrors their IPC response. Returns the unsubscribe function.
+ */
+export function onHiddenPathsChanged(listener: (change: HiddenPathsChange) => void): () => void {
+  hiddenListeners.add(listener)
+  return () => {
+    hiddenListeners.delete(listener)
+  }
+}
+
+/** What a {@link transactHiddenPaths} decider returns: the edits plus whatever it wants handed back. */
+export interface HiddenPathsDecision<T> {
+  /** Normalized paths to add to the hidden list. */
+  toHide: string[]
+  /** Normalized paths to drop from the hidden list. */
+  toShow: string[]
+  result: T
+}
+
+/**
+ * Decide and apply a batch of hide / unhide edits as ONE step of the same write queue
+ * `hideUserProject` / `unhideUserProject` use. `decide` runs INSIDE the lock, on the
+ * `projects.json` just read, so every outcome it reports describes the state the write is about to
+ * change, never a snapshot taken before the queue (BUG-254). The file is written (same atomic tmp +
+ * rename) only when the list changed; a failed write rejects with nothing changed and nothing
+ * announced. Listeners hear the full new list after a write that changed it.
+ */
+export async function transactHiddenPaths<T>(
+  decide: (state: {
+    hidden: ReadonlySet<string>
+    projects: readonly UserProject[]
+  }) => Promise<HiddenPathsDecision<T>>
+): Promise<{ result: T; changed: boolean; hiddenPaths: string[] }> {
+  return withFileLock(userProjectsPath(), async () => {
+    const file = await readUserProjectsForUpdate()
+    const current = file.hiddenPaths ?? []
+    const decision = await decide({ hidden: new Set(current), projects: file.projects })
+    const dropped = new Set(decision.toShow)
+    const next = current.filter((p) => !dropped.has(p))
+    for (const p of decision.toHide) if (!next.includes(p)) next.push(p)
+    const changed = next.length !== current.length || next.some((p, i) => p !== current[i])
+    if (!changed) return { result: decision.result, changed: false, hiddenPaths: current }
+    await writeUserProjects({ version: 1, projects: file.projects, hiddenPaths: next })
+    for (const listener of [...hiddenListeners]) {
+      try {
+        listener({ hiddenPaths: [...next] })
+      } catch (err) {
+        console.warn('[user-projects] hidden-paths listener threw:', err)
+      }
+    }
+    return { result: decision.result, changed: true, hiddenPaths: next }
+  })
+}
+
+/**
  * Remove `path` from the hidden list. Idempotent — unhiding a path that
  * isn't hidden is a no-op (still returns the current file).
  */
@@ -1188,7 +1556,10 @@ export async function unhideUserProject(targetPath: string): Promise<UserProject
  * Remove a project by `path`. Idempotent — no-op (and no write) if the
  * normalized path is not present. Returns the new (or unchanged) file.
  */
-export async function removeUserProject(targetPath: string): Promise<UserProjectsFile> {
+export async function removeUserProject(
+  targetPath: string,
+  opts: { keepTabLayouts?: boolean } = {}
+): Promise<UserProjectsFile> {
   const { next, removedProject } = await withFileLock(userProjectsPath(), async () => {
     const file = await readUserProjects()
     const normalizedPath = await normalizePath(targetPath)
@@ -1217,10 +1588,14 @@ export async function removeUserProject(targetPath: string): Promise<UserProject
 
   if (!removedProject) return next
 
+  announceFolderRemoved(removedProject.path)
+  for (const wt of removedProject.worktrees) announceFolderRemoved(wt.path)
+
   // T474: the folder's read opt-in went with it, and a write lease rides on that opt-in. Ending
   // the leases here means removing the folder, re-adding it and opting in again cannot revive an
   // approval the operator gave before they removed it.
   terminalLeases.revokeFolder(removedProject.path)
+  browserLeases.revokeFolder(removedProject.path)
 
   // Cascade: helpers entries for this project's root path AND each of
   // its worktrees must also go. Best-effort — failures here are logged
@@ -1238,8 +1613,32 @@ export async function removeUserProject(targetPath: string): Promise<UserProject
       console.warn(`[user-projects] cascade helpers cleanup failed for ${p}:`, err)
     }
   }
+  // Tabs shell S-1: the tab layouts of the folder and its worktrees go too (ADR 0027).
+  if (!opts.keepTabLayouts) dropTabLayouts(pathsToScrub)
 
   return next
+}
+
+/** Best-effort: a failure is logged and never rolls a removal back. */
+function dropTabLayouts(paths: readonly string[]): void {
+  try {
+    removeTabLayouts(paths)
+  } catch (err) {
+    console.warn('[user-projects] cascade tab layouts cleanup failed:', err)
+  }
+}
+
+/**
+ * Whether a missing folder is a shelved worktree (or inside one): gone on purpose and restored on demand, so its
+ * tab layout stays. A shelved list that cannot be read answers yes, so a damaged file never costs a layout.
+ */
+async function isShelvedOnPurpose(folder: string): Promise<boolean> {
+  try {
+    const file = await readShelvedForUpdate(path.join(app.getPath('userData'), SHELVED_FILE))
+    return isShelvedFolder(file, folder)
+  } catch {
+    return true
+  }
 }
 
 /** Success shape returned by {@link removeGhostFolder}. */
@@ -1304,8 +1703,13 @@ async function reconcileGhost(
     return { ok: false, error: 'FOLDER_UNKNOWN' }
   }
 
-  if (wasPinned) await removeUserProject(normalizedPath)
+  // Tabs shell S-1: a gone folder's tab layout goes with it, unless it is a shelved worktree.
+  const keepTabLayouts = await isShelvedOnPurpose(normalizedPath)
+  if (wasPinned) await removeUserProject(normalizedPath, { keepTabLayouts })
   if (wasHidden) await unhideUserProject(normalizedPath)
+  if (!keepTabLayouts) dropTabLayouts([normalizedPath])
+
+  announceFolderRemoved(normalizedPath)
 
   const win = getWindow()
   if (win && !win.isDestroyed()) {

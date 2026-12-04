@@ -2,22 +2,25 @@ import { useI18n } from 'vue-i18n'
 import { useSessionsStore } from '../stores/sessions'
 import { useUiStore } from '../stores/ui'
 import { useHelpersStore } from '../stores/helpers'
+import { useBrowserStore } from '../stores/browser'
 
 /**
- * The Topbar's per-folder actions, shared by the Topbar buttons and their
- * keyboard shortcuts (`App.vue`'s `useShortcuts`, T1). Every action targets
- * `sessions.activeFolderPath` — the selected session's folder, or the selected
- * folder itself (T212) — and is a no-op when nothing is selected.
+ * The per-folder actions behind the strip menus (`+` and the dots, tabs shell S-10), the folder menu and their
+ * keyboard shortcuts (`App.vue`'s `useShortcuts`, T1). Every action targets the folder it is given, else
+ * `sessions.activeFolderPath` — the selected session's folder, or the selected folder itself (T212) — and is a
+ * no-op when there is none.
  */
 export interface FolderActions {
   folderLabel: (path: string) => string
   toggleRoadmap: () => void
   togglePrStack: () => void
-  openInFileManager: () => void
-  openInVSCode: () => Promise<void>
-  openGithubPulls: () => Promise<void>
-  browseFiles: () => void
-  newTerminal: () => void
+  openInFileManager: (folder?: string) => void
+  openInEditor: (folder?: string) => Promise<void>
+  openGithubPulls: (folder?: string) => Promise<void>
+  browseFiles: (folder?: string) => void
+  newTerminal: (folder?: string) => void
+  /** T564 U1: open an operator browser as a tab of the folder's active group. */
+  newBrowser: (folder?: string) => Promise<void>
 }
 
 export function useFolderActions(): FolderActions {
@@ -37,11 +40,8 @@ export function useFolderActions(): FolderActions {
   }
 
   /**
-   * "Roadmap board" / "PR Stack" — the per-repo main-pane takeovers, scoped to
-   * the active folder (design.md §6 "Topbar per-repo view buttons"). These are
-   * TOGGLES (`ui.toggle*`, not `ui.open*`): the gesture that opened the view
-   * closes it again. The folder context-menu entries stay `open*` — a menu item
-   * must open, never close.
+   * "Roadmap board" / "PR Stack" for the `view.roadmap` / `view.prStack` keys, scoped to the active folder. The
+   * folder views are tabs (tabs shell S-8): these open or focus the tab, never close it.
    */
   function toggleRoadmap(): void {
     const wt = sessions.activeFolderPath
@@ -56,67 +56,87 @@ export function useFolderActions(): FolderActions {
   }
 
   /**
-   * "Open folder" → reveal the active folder in the OS file manager via the
+   * "Open folder" → reveal the folder in the OS file manager via the
    * main process (`shell.openPath`). `openPath` resolves with an error string on
    * failure (never throws).
    */
-  function openInFileManager(): void {
-    const wt = sessions.activeFolderPath
+  function openInFileManager(folder?: string): void {
+    const wt = folder ?? sessions.activeFolderPath
     if (!wt) return
     void window.api.openPath(wt)
   }
 
   /**
-   * "Open in VS Code" → spawn `code <cwd>` in the main process. The IPC
-   * resolves `{ ok, error? }` and never rejects; on failure (e.g. `code` isn't
-   * resolvable anywhere the main process looks) we surface a toast instead of
-   * failing silently.
+   * "Open in {editor}" → launch the editor configured in Settings (T581; VS Code
+   * by default) on the active folder. Main resolves the command from
+   * `settings.json` and either spawns a GUI editor detached or, for a terminal
+   * editor, hands back `{ cmd, args }` for a shell pane to run — in the session's
+   * split stack, or as a folder terminal when only a folder is selected (the same
+   * split `newTerminal` makes). The IPC never rejects; every failure becomes a
+   * toast instead of a silent no-op.
    */
-  async function openInVSCode(): Promise<void> {
-    const wt = sessions.activeFolderPath
+  async function openInEditor(folder?: string): Promise<void> {
+    const wt = folder ?? sessions.activeFolderPath
     if (!wt) return
-    const res = await window.api.openInVSCode(wt)
+    const res = await window.api.openInEditor(wt)
     if (!res.ok) {
+      const editor = res.editorId === 'custom' || !res.name ? t('editorLaunch.generic') : res.name
+      let description = res.error
+      if (res.code === 'not-found') {
+        description =
+          res.editorId === 'vscode'
+            ? t('editorLaunch.vscodeHint')
+            : t('editorLaunch.notFound', { command: res.command ?? editor })
+      } else if (res.code === 'bad-command') {
+        description = t('editorLaunch.badCommand')
+      }
       ui.pushToast({
         kind: 'danger',
-        title: t('topbar.openInVSCodeFailed'),
-        description: res.error ?? ''
+        title: t('editorLaunch.failed', { editor }),
+        description
       })
+      return
     }
+    if (res.mode !== 'terminal') return
+    const command = { cmd: res.cmd, args: res.args }
+    if (!sessions.selectedSession) {
+      sessions.createFolderTerminal(wt, command)
+      return
+    }
+    helpers.addShellHelper(wt, wt, { command })
   }
 
   /**
-   * "Pull requests on GitHub" → the active folder's `origin` as its github.com
+   * "Pull requests on GitHub" → the folder's `origin` as its github.com
    * `/pulls` page, resolved in main. A no-op when the folder has no GitHub
-   * origin — the Topbar hides its button in that case, the shortcut just does
-   * nothing.
+   * origin — the folder menu shows its row disabled in that case, the shortcut just
+   * does nothing.
    */
-  async function openGithubPulls(): Promise<void> {
-    const wt = sessions.activeFolderPath
+  async function openGithubPulls(folder?: string): Promise<void> {
+    const wt = folder ?? sessions.activeFolderPath
     if (!wt) return
     const url = await window.api.githubPullsUrl(wt)
     if (url) void window.api.shellOpenExternal(url)
   }
 
   /**
-   * "Browse files" (Cluster D/E) → open the in-app project file-tree pane in
-   * the active folder's split stack, confined to that folder's root. Dedup by
-   * root means a repeat focuses the existing pane.
+   * "Explorer" / "File…" → open the in-app project file tree as a tab of the
+   * folder's active group, confined to that folder's root, with its search field
+   * focused. Dedup by root means a repeat focuses the existing tab.
    */
-  function browseFiles(): void {
-    const wt = sessions.activeFolderPath
+  function browseFiles(folder?: string): void {
+    const wt = folder ?? sessions.activeFolderPath
     if (!wt) return
     helpers.addExplorerHelper(wt, wt)
   }
 
   /**
-   * "Split" → a fresh shell pane in the active session's split stack, cwd = the
-   * active folder. With a folder selected (T212) there is no session split
-   * stack to attach to, so `createFolderTerminal` — the folder-level
-   * equivalent — runs instead.
+   * "Terminal" → a fresh shell tab in the folder's active group, cwd = the
+   * folder. With a folder selected and no session (T212), `createFolderTerminal`
+   * — the folder-level equivalent — runs instead.
    */
-  function newTerminal(): void {
-    const wt = sessions.activeFolderPath
+  function newTerminal(folder?: string): void {
+    const wt = folder ?? sessions.activeFolderPath
     if (!wt) return
     if (!sessions.selectedSession) {
       sessions.createFolderTerminal(wt)
@@ -125,14 +145,39 @@ export function useFolderActions(): FolderActions {
     helpers.addShellHelper(wt, wt)
   }
 
+  /**
+   * "Browser" (T564 U1, spec §2.2): ask main for an operator-class guest view, then show it as a tab of the
+   * folder's active group and put the cursor in its address bar. An operator pane starts at `about:blank`.
+   */
+  async function newBrowser(folder?: string): Promise<void> {
+    const wt = folder ?? sessions.activeFolderPath
+    if (!wt) return
+    const res = await window.api.browserOpen({ folder: wt })
+    if (!res.ok) {
+      ui.pushToast({ kind: 'danger', title: t('browserPane.openFailed'), description: res.error })
+      return
+    }
+    helpers.addBrowserHelper(wt, {
+      paneId: res.paneId,
+      name: '',
+      url: 'about:blank',
+      openedBy: 'operator',
+      partition: 'operator',
+      ownerSessionId: null
+    })
+    // The pane mounts on the next tick; its address field takes the focus request when it does.
+    useBrowserStore().requestFocusAddress(res.paneId)
+  }
+
   return {
     folderLabel,
     toggleRoadmap,
     togglePrStack,
     openInFileManager,
-    openInVSCode,
+    openInEditor,
     openGithubPulls,
     browseFiles,
-    newTerminal
+    newTerminal,
+    newBrowser
   }
 }

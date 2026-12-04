@@ -24,7 +24,13 @@ export type CmdId = `cmd_${string}`
 export type AskId = string
 /** Dotted lower-case `<class>.<name>` (§11). */
 export type FeatureId = string
-export type ContextKey = 'harnu.orchestrator' | 'harnu.mission'
+/** The closed set of context keys, as a runtime value so a test can pin it. */
+export const CONTEXT_KEYS = [
+  'harnu.orchestrator',
+  'harnu.mission',
+  'harnu.review-selection'
+] as const
+export type ContextKey = (typeof CONTEXT_KEYS)[number]
 
 // ---- §7 Constants ---------------------------------------------------------------------------
 
@@ -56,7 +62,30 @@ export const WEDGE_MS = 5_000
 
 export const CMD_TTL_MS = 30_000
 export const CMD_QUEUE_MAX = 64
+/** Largest `context.append.text`, durable or not (contract §9). */
+export const CONTEXT_MAX_CHARS = 20_000
+/** The mod clears a band line this long after it was set (contract §9, P4W2). */
+export const BAND_TTL_MS = 90_000
+/** Host keep-alive re-send of a standing band line. Under `BAND_TTL_MS`, so a live line never lapses. */
+export const BAND_REFRESH_MS = 60_000
+/** Host debounce before a changed band line is sent. */
+export const BAND_DEBOUNCE_MS = 500
+/** `BandParts` length caps. The host checks them and the mod checks them again. */
+export const BAND_LEAD_MAX = 32
+export const BAND_DETAIL_MAX = 48
+export const BAND_HINT_MAX = 32
 export const CMD_DONE_MAX = 64
+/** T589 `mission.state`: how often the host re-reads the missions of a live session, and its debounce. */
+export const MISSION_POLL_MS = 20_000
+export const MISSION_DEBOUNCE_MS = 500
+/** `MissionStateArgs` caps. The host cuts to them and the mod checks them again (a longer one is refused). */
+export const MISSION_STATE_MAX_MISSIONS = 4
+export const MISSION_STATE_MAX_STEPS = 40
+export const MISSION_STATE_MAX_BLOCKERS = 6
+export const MISSION_STATE_MAX_YOU = 6
+export const MISSION_STATE_MAX_PRS = 8
+export const MISSION_STATE_MAX_CHILDREN = 4
+export const MISSION_STATE_TEXT_MAX = 120
 /** Host wait for a result after `expiresAt`, unless the command has its own (§7.2). */
 export const CMD_RESULT_GRACE_DEFAULT_MS = 5_000
 /**
@@ -415,7 +444,50 @@ export interface CommandArgs {
   'guard.set': { armed: boolean; enforce?: boolean }
   'sentinel.set': { tools: string[] }
   'ui.band.set': { line: string | null; parts?: BandParts; link?: BandLink }
+  'mission.state': MissionStateArgs
   'plan.capture': { title?: boolean }
+}
+
+/** A step's state, as `derived.progress.states` names it (Mission v3 §3.1). */
+export type MissionStepStatus = 'verified' | 'done' | 'running' | 'waiting' | 'blocked' | 'todo'
+
+/**
+ * One mission a session owns or is linked to as a child, as the host projects it for the mod's quiet
+ * rows (T589). Display data only: the host cuts and strips every string, and the mod never acts on it.
+ * `children` is filled for the steps of `progress.current` only; the rest carry none.
+ */
+export interface MissionStateEntry {
+  id: string // `mnt-<8 hex>`
+  title: string
+  card?: string // the linked board card
+  /**
+   * `steps` holds at most MISSION_STATE_MAX_STEPS of the mission's steps, a window around the current
+   * one: this is the 0-based position of the first. Absent: `steps` starts at the mission's first step.
+   */
+  offset?: number
+  role: 'owner' | 'child'
+  progress: {
+    total: number
+    current: { from: number; to: number } | null
+    done: number
+    verified: number
+    allDone: boolean
+  }
+  steps: {
+    id: string
+    title: string
+    state: MissionStepStatus
+    card?: string // the step's card link, the executor's name on the tick card
+    children: { taskState: string; lastTransitionAt: number | null }[]
+    prs: { number: number; state: string }[] // OPEN | MERGED | CLOSED
+  }[]
+  blockers: { reason: string; owner: 'agent' | 'operator'; stepId?: string }[]
+  /** What the operator owes, as the host words it. */
+  you: { kind: string; text: string }[]
+}
+
+export interface MissionStateArgs {
+  missions: MissionStateEntry[]
 }
 
 export type CommandName = keyof CommandArgs

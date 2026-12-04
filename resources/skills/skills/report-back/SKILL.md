@@ -132,8 +132,9 @@ nodes, chat threads, generated files or reports (repo-relative paths count).
 
 `<front name>  <bar> <pct>%  · <verdict>` — the bar is ten cells, `▰` filled /
 `▱` empty. Build it from evidence read this run, never from memory: for a
-Mission, `mission_get` (its steps' proofs — `verified` fills a cell, `claimed`
-and `self-verified` do not); otherwise the board and `gh pr`. **No denominator
+Mission, `mission_get` (`progress.done` of `progress.total` fills the cells, and
+`progress.headline` is its words, never recounted); otherwise the board and
+`gh pr`. **No denominator
 read this run → no bar**, just the front name. A bar built from how far along it
 feels is the worst line this format can emit.
 
@@ -147,6 +148,22 @@ evidence is named (a merged PR, green checks, a passing suite with its count).
 Miss any one and the clause is omitted — an omitted verdict honestly reads as
 "not proven finished". A run that stopped takes the negative form instead:
 `· stopped at <what>`. Never write either from the feeling that it went well.
+
+## When the run belongs to a Mission
+
+Take the rail's evidence from what Harnu derived, not from a fresh `gh` pass.
+
+- **The rail reads `mission_get`.** Its `steps` carry each step's state and the
+  pull request it links, and its `summary` says where the mission is, what was
+  decided and where each session stopped. A step with a PR or a settled
+  criterion has an outcome with its own evidence; a step with none has no
+  outcome yet, so it is `-`, not `✓`.
+- **The header is Harnu's headline**, as the status card prints it: the bar from
+  `progress.done` of `progress.total`, then the `headline` it gives ("4 of 21 steps
+  done"). Never recount it.
+- **The ledger block's `you` line is `next`.** Its `ask` is the line, verbatim, then `(+N
+more)` for the rest of `waiting`. The `open` line takes the blockers an agent
+  owns and any criterion only a self-check covers.
 
 ## Summary rules
 

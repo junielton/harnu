@@ -15,7 +15,7 @@ const NOW = 1_000_000_000
 const ctx = (over: Partial<ClosureCtx> = {}): ClosureCtx => ({
   nowMs: NOW,
   thresholdMs: 10 * 60_000,
-  selectedId: null,
+  viewing: new Set<string>(),
   lastViewedAt: () => NOW - 60 * 60_000, // an hour ago by default (so: away)
   isArchived: () => false,
   ...over
@@ -38,7 +38,9 @@ describe('isAwaitingReturn', () => {
   })
 
   it('never nags the session you are currently viewing', () => {
-    expect(isAwaitingReturn(sess({ sessionId: 's1' }), ctx({ selectedId: 's1' }))).toBe(false)
+    expect(isAwaitingReturn(sess({ sessionId: 's1' }), ctx({ viewing: new Set(['s1']) }))).toBe(
+      false
+    )
   })
 
   it('excludes archived sessions', () => {
@@ -64,7 +66,7 @@ describe('selectForgotten', () => {
     const out = selectForgotten(
       all,
       ctx({
-        selectedId: 'selected',
+        viewing: new Set(['selected']),
         lastViewedAt: (id) => (id === 'fresh' ? NOW - 60_000 : NOW - 60 * 60_000)
       })
     )

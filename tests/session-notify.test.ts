@@ -22,11 +22,15 @@ const allOn: NotifyPrefs = {
   completed: true,
   failed: true,
   sound: true,
+  soundAsk: true,
+  soundDone: true,
+  soundFail: true,
+  soundInfo: true,
   usageReset: true
 }
 
 function ctx(over: Partial<NotifyDecisionCtx> = {}): NotifyDecisionCtx {
-  return { prefs: allOn, isSelected: false, windowFocused: false, ...over }
+  return { prefs: allOn, isVisible: false, windowFocused: false, ...over }
 }
 
 /** Most edge tests only care about the kind; channel/sound get dedicated specs. */
@@ -76,12 +80,12 @@ describe('decideNotification — turn-end completion (task-complete spec §4)', 
     expect(decideNotification('working', 'idle', ctx({ prefs }))).toBeNull()
   })
 
-  it('still toasts (silently) the turn-end for the session you are staring at', () => {
-    // Focus-aware routing: focused + selected is no longer SUPPRESSED — you get a
-    // toast so you know the turn ended — but the chime is muted.
+  it('sends nothing for the turn-end of a session you can see (tabs shell S-2, AC-8)', () => {
+    // Replaces the earlier "toast without chime": a visible session in a focused window is
+    // in front of the operator, so it sends no notification at all.
     expect(
-      decideNotification('working', 'idle', ctx({ isSelected: true, windowFocused: true }))
-    ).toEqual({ kind: 'completed', channel: 'toast', sound: false })
+      decideNotification('working', 'idle', ctx({ isVisible: true, windowFocused: true }))
+    ).toBeNull()
   })
 })
 
@@ -129,21 +133,21 @@ describe('decideNotification — focus-aware routing (os-notifications spec §4)
     })
   })
 
-  it('focused + selected: still toasts, but mutes the chime (no beep on what you stare at)', () => {
+  it('focused + visible: sends nothing (tabs shell S-2, AC-8)', () => {
     expect(
-      decideNotification('working', 'failed', ctx({ isSelected: true, windowFocused: true }))
-    ).toEqual({ kind: 'failed', channel: 'toast', sound: false })
+      decideNotification('working', 'failed', ctx({ isVisible: true, windowFocused: true }))
+    ).toBeNull()
   })
 
-  it('focused + a DIFFERENT session: toast WITH chime (a background session needs you)', () => {
+  it('focused + a session not visible: toast WITH chime (a background session needs you)', () => {
     expect(
-      decideNotification('working', 'needs-input', ctx({ isSelected: false, windowFocused: true }))
+      decideNotification('working', 'needs-input', ctx({ isVisible: false, windowFocused: true }))
     ).toEqual({ kind: 'needs-input', channel: 'toast', sound: true })
   })
 
-  it('selected but window NOT focused: OS notification, chime on', () => {
+  it('visible but window NOT focused: OS notification, chime on', () => {
     expect(
-      decideNotification('working', 'failed', ctx({ isSelected: true, windowFocused: false }))
+      decideNotification('working', 'failed', ctx({ isVisible: true, windowFocused: false }))
     ).toEqual({ kind: 'failed', channel: 'os', sound: true })
   })
 
@@ -167,6 +171,10 @@ describe('parseNotifyPrefs', () => {
       completed: true,
       failed: true,
       sound: true,
+      soundAsk: true,
+      soundDone: true,
+      soundFail: true,
+      soundInfo: true,
       usageReset: false,
       dailyBudget: true
     })
@@ -208,6 +216,10 @@ describe('parseNotifyPrefs', () => {
       completed: true,
       failed: true,
       sound: false,
+      soundAsk: true,
+      soundDone: true,
+      soundFail: true,
+      soundInfo: true,
       usageReset: true,
       dailyBudget: false
     })
@@ -217,6 +229,10 @@ describe('parseNotifyPrefs', () => {
       completed: true,
       failed: true,
       sound: false,
+      soundAsk: true,
+      soundDone: true,
+      soundFail: true,
+      soundInfo: true,
       usageReset: true,
       dailyBudget: false
     })
@@ -229,6 +245,10 @@ describe('parseNotifyPrefs', () => {
       completed: true,
       failed: true,
       sound: true,
+      soundAsk: true,
+      soundDone: true,
+      soundFail: true,
+      soundInfo: true,
       usageReset: false,
       dailyBudget: true
     })
@@ -250,6 +270,10 @@ describe('parseNotifyPrefs', () => {
       completed: true,
       failed: true,
       sound: true,
+      soundAsk: true,
+      soundDone: true,
+      soundFail: true,
+      soundInfo: true,
       usageReset: false,
       dailyBudget: true
     })

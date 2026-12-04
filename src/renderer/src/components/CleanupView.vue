@@ -65,6 +65,7 @@ import CleanupRecoveryNotices from './CleanupRecoveryNotices.vue'
 import CleanupDockerCard from './CleanupDockerCard.vue'
 import CleanupArchivesCard from './CleanupArchivesCard.vue'
 import CleanupTrashCard from './CleanupTrashCard.vue'
+import CleanupShelvedCard from './CleanupShelvedCard.vue'
 import CleanupExhaustDialog from './CleanupExhaustDialog.vue'
 import CleanupSplitBar from './CleanupSplitBar.vue'
 import CleanupLegend from './CleanupLegend.vue'
@@ -126,11 +127,15 @@ async function scanFirst(): Promise<void> {
 }
 
 onMounted(async () => {
-  window.addEventListener('keydown', onKeydown)
+  // Document capture: the selection and the block panel take Esc before the
+  // `view.closeTakeover` binding (a window bubble listener) sees it, but after
+  // every window capture listener — so a dialog, palette or menu opened over
+  // Cleanup (they register later, and stop Esc) keeps its Esc (T486 §6.1).
+  document.addEventListener('keydown', onKeydown, true)
   await Promise.all([gc.init(), reaper.init()])
   if (!reaper.snapshot) await scanFirst()
 })
-onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
+onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown, true))
 
 const model = computed(() => gc.model)
 const prefs = computed(() => gc.prefs)
@@ -414,14 +419,17 @@ async function confirmDocker(): Promise<void> {
     errorToast(t('cleanup.gc.error.clean'), e)
   }
 }
-async function confirmTranscripts(opts: { notFoundAck: boolean }): Promise<void> {
+async function confirmTranscripts(opts: {
+  notFoundAck: boolean
+  undigestedAck: boolean
+}): Promise<void> {
   const items = transcriptItems.value
   if (!items) return
   transcriptItems.value = null
   const ids = items.map((i) => i.id)
   busyTranscriptIds.value = [...busyTranscriptIds.value, ...ids]
   try {
-    await gc.submit(transcriptCleanRequest(items, opts.notFoundAck))
+    await gc.submit(transcriptCleanRequest(items, opts.notFoundAck, opts.undigestedAck))
   } catch (e) {
     errorToast(t('cleanup.gc.error.clean'), e)
   } finally {
@@ -938,8 +946,14 @@ function openAutopilotSettings(): void {
 
 // ---- keyboard -----------------------------------------------------------------------------------
 
+/**
+ * Esc peels one layer: the checked set, then the open block panel. Stops only what
+ * it consumed, so the next Esc reaches `view.closeTakeover`. Skipped while a cleanup
+ * dialog is open, and while a footer popover or the Mission dropdown is (its bubble listener runs
+ * after this one and owns that Esc).
+ */
 function onKeydown(e: KeyboardEvent): void {
-  if (e.key !== 'Escape' || dialogOpen.value) return
+  if (e.key !== 'Escape' || dialogOpen.value || ui.anyPopoverOpen) return
   if (checked.value.size > 0) {
     clearSelection()
     e.stopPropagation()
@@ -980,6 +994,10 @@ type ExhaustDialog =
   | { mode: 'trash'; entries: TrashListEntry[] }
 const exhaustDialog = ref<ExhaustDialog | null>(null)
 const archives = computed(() => gc.snapshot?.archives ?? null)
+/** Shelved worktrees by archive namespace: their archives are guarded (U2.3a AC-4). */
+const shelvedByNamespace = computed(
+  () => new Map((gc.snapshot?.shelved ?? []).map((e) => [e.namespace, e]))
+)
 const trash = computed(() => gc.snapshot?.trash ?? null)
 
 async function confirmExhaust(): Promise<void> {
@@ -1215,8 +1233,16 @@ async function confirmExhaust(): Promise<void> {
             v-if="archives && archives.count > 0"
             :archives="archives"
             :never-clean="prefs?.neverClean ?? []"
+            :shelved="shelvedByNamespace"
+            @restore="(id) => gc.restoreShelved(id)"
             @delete="(group, entries) => (exhaustDialog = { mode: 'delete', group, entries })"
             @gc="(group) => (exhaustDialog = { mode: 'gc', group })"
+          />
+          <CleanupShelvedCard
+            :shelved="gc.snapshot?.shelved ?? []"
+            :busy-ids="gc.shelvedBusy"
+            :failures="gc.shelvedFailures"
+            @restore="(id) => gc.restoreShelved(id)"
           />
           <CleanupTrashCard
             v-if="trash && (trash.inTrashCount > 0 || trash.unverifiedCount > 0)"

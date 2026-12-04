@@ -24,6 +24,11 @@
   --text-eyebrow: 10.5px;
   --text-eyebrow--line-height: 14px;
   --tracking-title: -0.015em;
+
+  /* Dialog header title (design.md §6 "Dialog"): a documented exception to §3's Subtitle — the
+   * 13.5/20 that 14+ dialogs shipped with. Weight comes from `font-semibold`. */
+  --text-dialog-title: 13.5px;
+  --text-dialog-title--line-height: 20px;
 }
 
 html,
@@ -65,17 +70,14 @@ textarea,
  *
  * Painted on EVERY interactive element when the user reaches it via keyboard
  * (`:focus-visible` only — never on click/touch). The accent-line token is
- * the same color used for input :focus borders and the sidebar's
- * arrow-cursor outline, so the ring is visually consistent across surfaces
- * regardless of theme.
+ * the same color used for input :focus borders.
  *
  * `outline-offset: 1px` keeps the ring clear of any internal border and the
  * `border-radius: inherit` re-uses the host's corner rounding — flat rings
  * on flat surfaces, rounded rings on chips/buttons.
  *
  * Per-component overrides: any element that owns its own focus painting (the
- * sidebar's `data-focused` arrow-cursor ring, the command palette's
- * keyboard-cursor accent bar, the SessionMenu items which paint a focus bg
+ * command palette's keyboard-cursor accent bar, the SessionMenu items which paint a focus bg
  * on `focus`) should add `.no-default-ring` to skip this rule. The
  * `:not(.no-default-ring)` selector below provides that opt-out without
  * forcing every overriding component to set `outline: none` defensively.
@@ -84,6 +86,69 @@ textarea,
   outline: 2px solid var(--color-accent-line);
   outline-offset: 1px;
   border-radius: inherit;
+}
+
+/* Needs attention, the Focus back row and the dock heads are full-width buttons against a scroller
+   or an island edge, which would clip a ring drawn outside them: theirs sits inside. */
+[data-attention] button:focus-visible:not(.no-default-ring),
+[data-focus-back]:focus-visible:not(.no-default-ring),
+[data-dock-head]:focus-visible:not(.no-default-ring) {
+  outline-offset: -2px;
+}
+
+/* Mission dropdown — the timeline (design.md §6 "Mission dropdown" → "The timeline and the time lines").
+   CSS only: each item owns a 2px line from under its own toggle to just above the next item's, so it follows
+   any height (an open step, a blocker, a wrapped title). A toggle is 10px wide (its centre at 5px), a
+   criterion's box 12px (centre at 6px); the line's left edge is 1px left of that centre. `--tl-top` is under
+   the toggle, `--tl-bottom` reaches into the next item, both 4px (2px on a criterion) clear of the node. */
+.mission-tl {
+  position: relative;
+}
+.mission-tl--milestone {
+  --tl-left: 4px;
+  --tl-top: 24px;
+  --tl-bottom: -6px;
+}
+.mission-tl--step {
+  --tl-left: 4px;
+  --tl-top: 23px;
+  --tl-bottom: -5px;
+}
+.mission-tl--criterion {
+  --tl-left: 5px;
+  --tl-top: 16px;
+  --tl-bottom: -6px;
+}
+.mission-tl--line::before {
+  content: '';
+  position: absolute;
+  left: var(--tl-left);
+  top: var(--tl-top);
+  bottom: var(--tl-bottom);
+  width: 2px;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--color-text-4) 55%, transparent);
+  pointer-events: none;
+}
+.mission-tl--line.mission-tl--done::before {
+  background: var(--color-green);
+}
+/* A milestone or step row: its hover starts after the toggle column, so it never covers the timeline. */
+.mission-row {
+  position: relative;
+  isolation: isolate;
+}
+.mission-row::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 0 18px;
+  z-index: -1;
+  border-radius: var(--radius-sm);
+  transition: background-color var(--dur-fast) var(--ease);
+}
+.mission-row:hover::after,
+.mission-row:focus-visible::after {
+  background: var(--color-surface-2);
 }
 
 .scrollable {
@@ -108,15 +173,28 @@ textarea,
   background: var(--color-border-2);
 }
 
-.xterm-viewport::-webkit-scrollbar {
-  width: 8px;
+/* Layout containment for long lists (BUG-269, design.md §6 — "Layout containment").
+   The sidebar keeps every session row in the DOM, including the rows of collapsed
+   folders (zero-height clip, not `display: none`) — tens of thousands of boxes on a
+   large workspace. With no
+   containment a style or layout pass walked all of them, so a single change anywhere
+   in the page cost 100–240 ms and stalled key delivery to the terminal.
+   `content-visibility: auto` makes the browser skip style, layout and paint for any
+   row that is outside the scroll viewport (or clipped to zero height) while keeping
+   it in the DOM — find-in-page, focus, `scrollIntoView` and `querySelector` still
+   reach it. Pure performance: no row changes size, position or paint.
+   - `.sidebar-contain`: the sidebar column is a layout-containment root with a fixed
+     width, so a layout change elsewhere in the window (terminal, tab strips)
+     never re-walks the folder list, and a change inside it never escapes. Nothing in
+     the column is `position: fixed` (menus and popovers are teleported to `body`),
+     which is what makes the new containing block safe.
+   - `.sidebar-row-cv`: session rows have a fixed inline height, so no
+     `contain-intrinsic-size` is needed and scroll positions cannot shift. */
+.sidebar-contain {
+  contain: layout style;
 }
-.xterm-viewport::-webkit-scrollbar-thumb {
-  background: var(--color-border);
-  border-radius: 4px;
-}
-.xterm-viewport::-webkit-scrollbar-thumb:hover {
-  background: var(--color-border-2);
+.sidebar-row-cv {
+  content-visibility: auto;
 }
 
 /* Eyebrow / section label — design.md §3 (Eyebrow scale) + §6 (Section label).
@@ -207,6 +285,38 @@ textarea,
 .anim-overlay-fade {
   animation: overlay-fade var(--dur) var(--ease) both;
 }
+/* Folder hue (design.md §2 "Folder hue", T590). One class per pool member sets the
+   single custom property `--fh` from the terminal ANSI palette, which every theme
+   defines; everything inside a folder group reads `var(--fh)` — no raw colour. The
+   pool and the stable path-hash live in `components/scheduler-list.ts` (FOLDER_HUES). */
+/* Live run tick (design.md "Scheduler (takeover)" — run ticks): a 3px bar has no room
+   for the `.anim-pulse-dot` halo, so a run in flight just breathes. */
+@keyframes tick-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+.anim-tick-pulse {
+  animation: tick-pulse 1.6s var(--ease) infinite;
+}
+.fh-blue {
+  --fh: var(--term-ansi-blue);
+}
+.fh-magenta {
+  --fh: var(--term-ansi-magenta);
+}
+.fh-cyan {
+  --fh: var(--term-ansi-cyan);
+}
+.fh-yellow {
+  --fh: var(--term-ansi-yellow);
+}
+.fh-bright-red {
+  --fh: var(--term-ansi-bright-red);
+}
+.fh-bright-blue {
+  --fh: var(--term-ansi-bright-blue);
+}
 /* Live pulse (design.md §6/§7). The halo is an `::after` ring animated with
    transform/opacity only — compositor-only, so it never repaints the window
    (a `box-shadow` animation did, every frame). The positioning is `:where()`
@@ -251,6 +361,9 @@ textarea,
    same keyframe, geometry and reduced-motion behaviour. Used by the agent connection chip. */
 .anim-pulse-dot--accent::after {
   background: var(--color-accent-soft);
+}
+.anim-pulse-dot--red::after {
+  background: var(--color-red-soft);
 }
 .anim-shimmer-dot {
   animation: shimmer-dot 1.2s ease-in-out infinite;
@@ -412,6 +525,22 @@ textarea,
   border-radius: 2px;
 }
 
+/* Review selection (T257 U1, design.md §6 "Review selection"). The overlay is a
+ * background-IMAGE gradient, never a replacing `background`: the add/del tint
+ * underneath is the semantic channel and has to stay readable through it. The
+ * gutter keeps its opaque base colour (BUG-92) and gets the same gradient plus
+ * a 2px inset accent bar, so a selection is never colour alone. A whole-file
+ * selection puts the same pair on the file header instead of on the rows. */
+.diff-row-selected,
+.diff-row-selected > [data-diff-gutter],
+.diff-file-selected {
+  background-image: linear-gradient(var(--color-accent-soft), var(--color-accent-soft));
+}
+.diff-row-selected > [data-diff-gutter],
+.diff-file-selected {
+  box-shadow: inset 2px 0 0 var(--color-accent);
+}
+
 /* ── Syntax buckets ────────────────────────────────────────────────────────
  * Seven buckets, mapped onto the ANSI palette. Adding a language never adds a
  * rule here — it only has to fall into one of these buckets. */
@@ -511,9 +640,8 @@ textarea,
   }
 }
 
-/* Fleet state ring (design.md §7 — Fleet rail). The 16px badge that carries
-   session state on every `FleetBoardCard` and on the minimized rail's
-   minicards. It REPLACED the old card border-ring (T151/T160/T161/BUG-51): a
+/* Fleet state ring (design.md §7). The 16px badge that carries session state on
+   every folder header and Needs attention row. It REPLACED the old card border-ring (T151/T160/T161/BUG-51): a
    masked `.anim-ring::before` plus an `<svg><rect>` travelling
    `stroke-dashoffset`. Consumed as `fleet-ring` + `fleet-ring--<state>`;
    never rebuilt ad-hoc per component.
@@ -635,9 +763,7 @@ textarea,
   opacity: 0.5;
 }
 
-/* idle — never rendered in the Fleet rail (idle is dropped from that
-   projection), but the old sidebar board still passes it. A quiet neutral
-   ring keeps that path from rendering a ringless badge. */
+/* idle — a folder with nothing happening draws the faint track alone. */
 .fleet-ring--idle .fleet-ring-track {
   border-color: var(--color-border-2);
 }
@@ -661,48 +787,19 @@ textarea,
 
 /* Drop-to-pin affordance (sidebar + onboarding, design.md — "Dropping a
    folder onto the sidebar"). The dashed drop-target box pulses by reusing
-   THIS SAME `ring-breathe` keyframe (the Fleet rail's needs-input state,
+   THIS SAME `ring-breathe` keyframe (the ring's needs-input state,
    above) instead of a new one — "a solid ring that breathes" already means
    "waiting on you," which fits a drop target just as well. */
 .anim-drop-pulse {
   animation: ring-breathe 2.2s ease-in-out infinite;
 }
 
-/* Fleet card entrance (design.md §7): a newly-arriving card fades + slides
-   22px from the right as ONE unit (frame + ring badge + content, so they can
-   never diverge). `.card-enter` is removed on `animationend` (see
-   `FleetBoardCard.vue`). */
-@keyframes card-enter {
-  from {
-    opacity: 0;
-    transform: translateX(22px);
-  }
-  to {
-    opacity: 1;
-    transform: translateX(0);
-  }
-}
-.card-enter {
-  animation: card-enter 620ms cubic-bezier(0.22, 0.61, 0.36, 1);
-}
-/* The state ring is a child badge now, not the card's border, so it no
-   longer has to be suppressed during the entrance slide — it travels with
-   the card as part of the same moving unit. */
-
-/* Collapsible section body (Fleet rail — Needs you / Would-have, design.md
-   §7): a grid `1fr↔0fr` gives a real height transition without measuring
-   pixels (the modern max-height replacement). */
-.collapsible {
-  display: grid;
-  grid-template-rows: 1fr;
-  transition: grid-template-rows var(--dur-slow) var(--ease);
-}
-.collapsible.closed {
-  grid-template-rows: 0fr;
-}
-.collapsible > .collapsible-inner {
-  overflow: hidden;
-  min-height: 0;
+/* Canvas Eraser mark (design.md §6 → "Eraser mark", T536 U1). The pane adds
+   the class to a crossed cell's X6 VIEW (its `<g>`), never to the cell's
+   attributes, so marking is not an edit. A class, not a utility, because the
+   element is X6's, outside any Vue template. Dimming is the whole treatment. */
+.canvas-erase-mark {
+  opacity: 0.3;
 }
 
 /* Canvas registered HTML component — `harnu/mockup-card` (design.md §6 →
@@ -792,6 +889,17 @@ textarea,
   overflow-wrap: anywhere;
 }
 
+/* BUG-234 — xterm 6's DOM renderer appends its hidden "W" measuring element INSIDE
+   `.xterm-rows`, so the element inherits the `letter-spacing` xterm just wrote
+   there. It then measures an understated glyph advance and sets
+   `letter-spacing = cell.width - W`, which creeps up on every re-measure (resize,
+   font-size change) until the row text outgrows its own `overflow: hidden` box and
+   the last column renders half-clipped. Pinning the spacing to 0 on the measuring
+   element breaks the loop. */
+.xterm .xterm-width-cache-measure-container {
+  letter-spacing: 0 !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -800,4 +908,469 @@ textarea,
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+  /* T628: the layout motion is off outright, not merely 0.01ms long (see the layout-motion block). */
+  [data-layout-motion] [data-lm] {
+    transition: none !important;
+  }
+}
+
+/* layout-motion:start */
+/* T628 — layout motion (design.md §7 "Layout motion").
+   Transitions exist ONLY while the layout store has raised `data-layout-motion` on the app shell
+   (around a maximize, an expand, a sidebar change). A divider drag never raises it, so a drag
+   follows the pointer with no easing. Containers opt in with `data-lm`. Both `--dur-slow` and
+   `--ease` are the existing motion tokens. */
+[data-layout-motion] [data-lm] {
+  transition:
+    flex var(--dur-slow) var(--ease),
+    width var(--dur-slow) var(--ease),
+    height var(--dur-slow) var(--ease),
+    opacity var(--dur-slow) var(--ease),
+    margin var(--dur-slow) var(--ease),
+    border-width var(--dur-slow) var(--ease),
+    padding var(--dur-slow) var(--ease);
+}
+
+/* Collapse classes: a hidden column or pane that can still animate (display:none cannot).
+   Unlayered and !important on purpose, to beat the layered utilities and the floating rules that
+   give the same elements sizes, margins and borders.
+   .lm-collapse    a flex item sized by `flex` (session area, helper stack, a pane)
+   .lm-collapse-w  an item sized by `width` (sidebar, a vertical divider)
+   .lm-collapse-h  an item sized by `height` (a horizontal divider) */
+.lm-collapse,
+.lm-collapse-w,
+.lm-collapse-h {
+  margin: 0 !important;
+  padding: 0 !important;
+  border-width: 0 !important;
+  overflow: hidden !important;
+  opacity: 0;
+  pointer-events: none;
+}
+.lm-collapse {
+  flex: 0 0 0px !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+}
+.lm-collapse-w {
+  width: 0 !important;
+  min-width: 0 !important;
+}
+.lm-collapse-h {
+  height: 0 !important;
+  min-height: 0 !important;
+}
+/* layout-motion:end */
+
+/* floating-panels:start */
+/* T626 — the opt-in "Floating panels" layout (design.md §6 "Floating panels layout").
+   EVERY selector below starts with `:root[data-floating='on']`, the attribute the settings store
+   puts on <html>; with it absent none of this applies and the default layout is untouched.
+   These rules are UNLAYERED on purpose: they must beat the layered Tailwind utilities
+   (`border-b`, `bg-sidebar`, `border-l`…) the same elements carry in the default layout.
+   Islands are addressed by `data-island`, never by DOM shape. */
+
+/* canvas, and the --float-gap frame around the columns */
+:root[data-floating='on'] [data-app-shell] {
+  background: var(--color-canvas);
+}
+:root[data-floating='on'] [data-columns] {
+  padding: var(--float-gap);
+}
+
+/* every island: its own border and corners, never sharing an edge with another. The corners come
+   from --float-radius, not --radius, so buttons, inputs and popovers keep the global radius. */
+:root[data-floating='on'] [data-island] {
+  border: 1px solid var(--color-border);
+  border-radius: var(--float-radius);
+  box-sizing: border-box;
+}
+:root[data-floating='on'] [data-island='sidebar-needs-you'],
+:root[data-floating='on'] [data-island='sidebar-return'],
+:root[data-floating='on'] [data-island='sidebar-list'],
+:root[data-floating='on'] [data-island='sidebar-dock'] {
+  background: var(--color-sidebar);
+}
+:root[data-floating='on'] [data-island='session'],
+:root[data-floating='on'] [data-island='tab-group'],
+:root[data-floating='on'] [data-island='helper-pane'] {
+  background: var(--color-bg);
+}
+/* islands whose content must not poke past the rounded corners (scrollers already clip). A tab group clips too, so its
+   strip's fill and the active tab's accent bar follow the corners (tabs shell S-12). */
+:root[data-floating='on'] [data-island='session'],
+:root[data-floating='on'] [data-island='tab-group'],
+:root[data-floating='on'] [data-island='sidebar-needs-you'],
+:root[data-floating='on'] [data-island='sidebar-return'] {
+  overflow: hidden;
+}
+
+/* the top band: the sidebar toolbar's height */
+:root[data-floating='on'] [data-island-band] {
+  box-sizing: border-box;
+  height: var(--float-band);
+}
+
+/* a joined head (the sidebar toolbar) is the TOP of its list island, not an
+   island of its own: it sits inside the island's 1px top border, so it is one px shorter than the
+   band and its bottom rule (its own `border-b`, the inner divider) stays where the band ends.
+   `!important` because the head carries its 42px as an inline style, which only that beats. */
+:root[data-floating='on'] [data-island-head][data-island-band] {
+  box-sizing: border-box;
+  height: calc(var(--float-band) - 1px) !important;
+}
+
+/* the sidebar column is a transparent stack of islands */
+:root[data-floating='on'] aside[data-column] {
+  background: transparent;
+  gap: var(--float-gap);
+}
+/* dock sections are drop-in slots: each extra section is divided from the one above */
+:root[data-floating='on'] [data-dock-section] + [data-dock-section] {
+  border-top: 1px solid var(--color-border);
+}
+
+/* helper panes: a gap between stacked panes */
+:root[data-floating='on'] #helper-stack-host {
+  gap: var(--float-gap);
+}
+/* the header-as-handle hover line between panes is not drawn between islands */
+:root[data-floating='on'] [data-island='helper-pane'] header.cursor-row-resize {
+  border-top-width: 0;
+}
+
+/* dividers: the gap is the handle; no line at rest, a short grip on hover. The column dividers
+   (`data-float-divider`) take their thickness from --float-gap, so the token alone moves every gap;
+   their `w-1.5` utility (the 6px hit area) still applies with the layout off. The dividers between
+   tab groups (`data-split-divider`) have rules of their own below. */
+:root[data-floating='on'] [data-float-divider][aria-orientation='vertical'] {
+  width: var(--float-gap);
+}
+:root[data-floating='on'] [role='separator']:not([data-split-divider]) {
+  align-items: center;
+  justify-content: center;
+}
+:root[data-floating='on']
+  [role='separator']:not([data-split-divider])[aria-orientation='vertical']
+  > div {
+  background: transparent;
+  height: 36px;
+  width: 2px;
+  border-radius: 999px;
+  transition: background var(--dur-fast) var(--ease);
+}
+:root[data-floating='on']
+  [role='separator']:not([data-split-divider])[aria-orientation='horizontal']
+  > div {
+  background: transparent;
+  height: 2px;
+  width: 36px;
+  border-radius: 999px;
+  transition: background var(--dur-fast) var(--ease);
+}
+:root[data-floating='on'] [role='separator']:not([data-split-divider]):hover > div {
+  background: var(--color-accent-line);
+}
+
+/* tab groups (tabs shell S-12): each group is an island, and the divider between two of them is the gap. The divider
+   is --float-gap thick and paints nothing; its hit area is the gap plus one border pixel of each island (so it is
+   as easy to grab as the 6px of the flat layout, and never reaches a scrollbar, a tab or a terminal cell) and still
+   stops 3px short of each end; its grip shows on hover, as the column dividers' does. */
+:root[data-floating='on'] [data-split-divider] {
+  background: transparent;
+}
+:root[data-floating='on'] [data-split-divider][aria-orientation='vertical'] {
+  width: var(--float-gap);
+}
+:root[data-floating='on'] [data-split-divider][aria-orientation='horizontal'] {
+  height: var(--float-gap);
+}
+:root[data-floating='on'] [data-split-divider][aria-orientation='vertical'] > [data-split-hit] {
+  left: -1px;
+  width: calc(var(--float-gap) + 2px);
+}
+:root[data-floating='on'] [data-split-divider][aria-orientation='horizontal'] > [data-split-hit] {
+  top: -1px;
+  height: calc(var(--float-gap) + 2px);
+}
+:root[data-floating='on'] [data-split-divider] > [data-split-grip] {
+  display: block;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  border-radius: 999px;
+  background: transparent;
+  pointer-events: none;
+  transition: background var(--dur-fast) var(--ease);
+}
+:root[data-floating='on'] [data-split-divider][aria-orientation='vertical'] > [data-split-grip] {
+  width: 2px;
+  height: 36px;
+}
+:root[data-floating='on'] [data-split-divider][aria-orientation='horizontal'] > [data-split-grip] {
+  width: 36px;
+  height: 2px;
+}
+:root[data-floating='on'] [data-split-divider]:hover > [data-split-grip] {
+  background: var(--color-accent-line);
+}
+
+/* a browser page is a native view with square corners: inside a group island its host stops one inner corner radius
+   above the island's bottom edge, so neither the live page nor its still picture covers the rounded corners. */
+:root[data-floating='on'] [data-island='tab-group'] [data-browser-fill-host] {
+  bottom: calc(var(--float-radius) - 1px);
+}
+
+/* floating-panels:end */
+
+.sidebar-tree-scroll {
+  scrollbar-gutter: stable;
+}
+
+.sidebar-tree-scroll :is([data-sidebar-row], [data-folder-path], [data-session-id]) {
+  /* The sticky folder header, and under Focus the back row above it. */
+  scroll-margin-top: calc(var(--sidebar-tree-header-height) + var(--sidebar-tree-back-height, 0px));
+}
+
+.sidebar-disclosure {
+  display: grid;
+  /* Without this the implicit column grows to its content's min width, and one long row
+     widens the whole list. */
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--dur) var(--ease);
+}
+
+.sidebar-disclosure[data-open='true'] {
+  grid-template-rows: 1fr;
+}
+
+.sidebar-disclosure-content {
+  min-height: 0;
+  overflow: clip;
+}
+
+[data-row-bar]::before {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  background-color: transparent;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+
+[data-row-bar='session']::before {
+  top: 0;
+  bottom: 0;
+  left: 20px;
+  width: 1px;
+}
+
+[data-row-bar='checkout']::before {
+  top: 2px;
+  bottom: 2px;
+  left: 0;
+  width: 2px;
+}
+
+[data-row-bar='header']::before {
+  top: calc(50% - 8px);
+  height: 16px;
+  left: 0;
+  width: 2px;
+}
+
+/* Idle worktrees keep the tree guide alongside their checkout bar. */
+.sidebar-tree-guide::before,
+[data-idle-worktree]::after {
+  position: absolute;
+  inset: 0 auto 0 20px;
+  width: 1px;
+  background-color: var(--color-border-2);
+  pointer-events: none;
+  content: '';
+}
+
+.sidebar-tree-guide[data-guide-last='true']::before,
+[data-idle-worktree][data-guide-last='true']::after {
+  bottom: 2px;
+}
+
+/* Group rail (design.md "Group rail"): one per checkout, over its row and its
+   sessions. The inset keeps neighbours apart, and a `::before` on the group
+   paints under the checkout row's own bar. The state names the duration, so the
+   colour enters over --dur and leaves over --dur-slow. */
+[data-checkout-group] {
+  position: relative;
+}
+
+[data-checkout-group]::before {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  top: 2px;
+  bottom: 2px;
+  left: 0;
+  width: 2px;
+  background-color: transparent;
+  transition: background-color var(--dur-slow) var(--ease);
+}
+
+[data-checkout-group][data-group-rail='working'] {
+  --rail-color: var(--color-rail-working);
+  --rail-strong: var(--color-green);
+}
+
+[data-checkout-group][data-group-rail='failed'] {
+  --rail-color: var(--color-red);
+  --rail-strong: var(--color-red);
+}
+
+[data-checkout-group][data-group-rail='needs-input'] {
+  --rail-color: var(--color-warning);
+  --rail-strong: var(--color-warning);
+}
+
+[data-checkout-group][data-group-rail]::before {
+  background-color: var(--rail-color);
+  transition-duration: var(--dur);
+}
+
+[data-row-bar='session']:hover::before {
+  left: 19.5px;
+  width: 2px;
+  background-color: var(--color-text-2);
+}
+
+[data-row-bar='checkout']:hover::before,
+[data-row-bar='checkout'][data-menu-open='true']::before,
+[data-row-bar='header']:hover::before {
+  width: 2px;
+  background-color: var(--color-text-2);
+}
+
+/* On an active group, hover keeps the rail's colour. `:where` leaves keyboard
+   focus below able to win. */
+:where([data-group-rail]) > [data-row-bar='checkout']:hover::before,
+:where([data-group-rail]) > [data-row-bar='checkout'][data-menu-open='true']::before {
+  width: 3px;
+  background-color: var(--rail-strong);
+}
+
+[data-row-bar='session'][data-selected='true']::before {
+  left: 19.5px;
+  width: 2px;
+  background-color: var(--color-bar-selected);
+}
+
+[data-row-bar='header'][data-current='true']::before {
+  width: 2px;
+  background-color: var(--color-bar-selected);
+}
+
+/* A focus stop inside a row (a count chip) is the row's focus too: same bar, no box. */
+[data-row-bar='session']:focus-visible::before,
+[data-row-bar='session']:has([tabindex]:focus-visible)::before,
+[data-row-bar='session'][data-focused='true']::before {
+  left: 19px;
+  width: 3px;
+  background-color: var(--color-text);
+}
+
+[data-row-bar='checkout']:focus-visible::before,
+[data-row-bar='checkout']:has([tabindex]:focus-visible)::before,
+[data-row-bar='checkout'][data-focused='true']::before {
+  width: 3px;
+  background-color: var(--color-text);
+}
+
+[data-row-bar='header']:has(button:focus-visible)::before,
+[data-row-bar='header']:has([tabindex]:focus-visible)::before,
+[data-row-bar='header']:focus-visible::before,
+[data-row-bar='header'][data-focused='true']::before {
+  width: 3px;
+  background-color: var(--color-text);
+}
+
+[data-row-bar='session'][data-selected='true']:focus-visible::before,
+[data-row-bar='session'][data-selected='true']:has([tabindex]:focus-visible)::before,
+[data-row-bar='session'][data-selected='true'][data-focused='true']::before,
+[data-row-bar='header'][data-current='true']:has(button:focus-visible)::before,
+[data-row-bar='header'][data-current='true']:has([tabindex]:focus-visible)::before,
+[data-row-bar='header'][data-current='true']:focus-visible::before,
+[data-row-bar='header'][data-current='true'][data-focused='true']::before {
+  background-color: var(--color-bar-selected);
+}
+
+[data-row-bar]:hover,
+[data-row-bar]:hover [data-row-label],
+[data-row-bar='session'][data-selected='true'],
+[data-row-bar='session'][data-selected='true'] [data-row-label],
+[data-row-bar='header'][data-current='true'],
+[data-row-bar='header'][data-current='true'] [data-row-label],
+[data-row-bar]:focus-visible,
+[data-row-bar]:focus-visible [data-row-label],
+[data-row-bar]:has([tabindex]:focus-visible),
+[data-row-bar]:has([tabindex]:focus-visible) [data-row-label],
+[data-row-bar][data-focused='true'],
+[data-row-bar][data-focused='true'] [data-row-label],
+[data-row-bar='header']:has(button:focus-visible),
+[data-row-bar='header']:has(button:focus-visible) [data-row-label],
+[data-row-bar='checkout'][data-menu-open='true'],
+[data-row-bar='checkout'][data-menu-open='true'] [data-row-label] {
+  color: var(--color-text);
+}
+
+[data-row-bar]:focus-visible,
+[data-row-bar] [tabindex]:focus-visible,
+[data-row-bar='header'] button:focus-visible {
+  outline: none;
+}
+
+/* With no box, the focused element itself says which one it is by colour. */
+[data-row-bar] [tabindex]:focus-visible,
+[data-row-bar='header'] button:focus-visible {
+  color: var(--color-text);
+}
+
+@media (forced-colors: active) {
+  [data-row-bar]:focus-visible,
+  [data-row-bar]:has([tabindex]:focus-visible),
+  [data-row-bar] [tabindex]:focus-visible,
+  [data-row-bar='header'] button:focus-visible,
+  [data-row-bar][data-focused='true'],
+  [data-row-bar='header']:has(button:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  [data-checkout-group][data-group-rail]::before {
+    background-color: CanvasText;
+  }
+}
+
+.sidebar-trailing {
+  position: absolute;
+  inset: 0 0 0 auto;
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.sidebar-trailing-scrim,
+.sidebar-mission-full {
+  background: var(--color-sidebar);
+}
+
+.sidebar-trailing-scrim {
+  position: absolute;
+  inset: 0 0 0 -24px;
+  mask-image: linear-gradient(to right, transparent, var(--color-sidebar) 24px);
+}
+
+/* Tabs shell S-10 (design.md §6 "Tab strip"): with the Topbar gone, the empty part of the top tab strips is the
+   window's drag area on macOS (`titleBarStyle: hiddenInset`). The controls of a strip never carry it. */
+.app-drag {
+  -webkit-app-region: drag;
 }

@@ -12,7 +12,22 @@ import * as path from 'node:path'
  * non-PTY and reproducible from its `folder` (the repo whose `.harnu/memory/` it
  * shows).
  */
-export type HelperPaneType = 'shell' | 'claude' | 'markdown' | 'memory' | 'explorer' | 'canvas'
+export type HelperPaneType =
+  | 'shell'
+  | 'claude'
+  | 'markdown'
+  | 'memory'
+  | 'explorer'
+  | 'canvas'
+  // T564 U1: a browser pane. Persistable since T574 (spec §10.3): it reopens DISCARDED after a restart; its
+  // `payload` carries the address, zoom, emulation, network switch, scroll and pins.
+  | 'browser'
+  // Guided walks S-3: the walk pane. Non-PTY; its `payload` carries `{ walkId, runId }` and never content, so a
+  // restart restores it from the walk's record under `.harnu/walks/`.
+  | 'walk'
+  // Guided walks S-4: the Walks library. Non-PTY and reproducible from nothing (the repo's walks are read from
+  // `.harnu/walks/`), so it persists like any pane that needs no payload; one per worktree.
+  | 'walks'
 
 export interface HelperPane {
   /** Stable id; format: `h-<random>`. Used as the PTY identifier too. */
@@ -33,7 +48,9 @@ export interface HelperPane {
   /**
    * Optional for `type === 'markdown'`. Open straight in EDIT mode on first mount
    * instead of view (T87 — a scaffolded WORKTREE.md proposal opens ready to
-   * review-and-save; today a non-blank file would default to view).
+   * review-and-save; today a non-blank file would default to view). In-memory only:
+   * the renderer strips it before writing (`TRANSIENT_PANE_FIELDS`), so a pane restored
+   * after a restart opens in view mode.
    */
   initialMode?: 'edit'
   /** Present iff `type === 'memory'`. Folder whose repo `.harnu/memory/` to show (T79). */
@@ -81,40 +98,48 @@ function isHelpersFile(value: unknown): value is HelpersFile {
 }
 
 /**
- * Read. Returns the empty default on missing file, corrupt JSON, or
- * unsupported version. On version mismatch the on-disk file is preserved
- * (never overwritten) — this guards against a v1 binary nuking v2 data.
+ * Read strictly. A missing file is the empty default; a file that cannot be read (an I/O error other
+ * than ENOENT, corrupt JSON, an unsupported version) THROWS, so a caller that would act on "no entry"
+ * (the one-time import of the old side panes, tabs shell S-6) never takes unreadable for empty
+ * (docs/lessons/code-patterns/005). The file on disk is never touched.
  */
-export async function readHelpers(): Promise<HelpersFile> {
+export async function readHelpersStrict(): Promise<HelpersFile> {
   const filePath = helpersPath()
   let raw: string
   try {
     raw = await fs.readFile(filePath, 'utf8')
   } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code
-    if (code !== 'ENOENT') {
-      console.warn(`[helpers] failed to read ${filePath}:`, err)
-    }
-    return { ...EMPTY_FILE, byWorktree: {} }
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { ...EMPTY_FILE, byWorktree: {} }
+    throw new Error(`[helpers] failed to read ${filePath}: ${String(err)}`)
   }
 
   let parsed: unknown
   try {
     parsed = JSON.parse(raw)
   } catch (err) {
-    console.warn(`[helpers] corrupt JSON at ${filePath}:`, err)
-    return { ...EMPTY_FILE, byWorktree: {} }
+    throw new Error(`[helpers] corrupt JSON at ${filePath}: ${String(err)}`)
   }
 
   if (!isHelpersFile(parsed)) {
     const version = (parsed as { version?: unknown })?.version
-    console.warn(
-      `[helpers] unsupported schema (version=${String(version)}) at ${filePath}; treating as empty (preserving file on disk)`
-    )
-    return { ...EMPTY_FILE, byWorktree: {} }
+    throw new Error(`[helpers] unsupported schema (version=${String(version)}) at ${filePath}`)
   }
 
   return parsed
+}
+
+/**
+ * Read leniently. Returns the empty default on missing file, corrupt JSON, or
+ * unsupported version. On version mismatch the on-disk file is preserved
+ * (never overwritten) — this guards against a v1 binary nuking v2 data.
+ */
+export async function readHelpers(): Promise<HelpersFile> {
+  try {
+    return await readHelpersStrict()
+  } catch (err) {
+    console.warn(`${String((err as Error).message)}; treating as empty (preserving file on disk)`)
+    return { ...EMPTY_FILE, byWorktree: {} }
+  }
 }
 
 /**
@@ -132,7 +157,8 @@ export async function writeHelpers(file: HelpersFile): Promise<void> {
 }
 
 /**
- * Get the state for a single worktree. Returns `null` when:
+ * Get the state for a single worktree. Rejects when the file cannot be read (see `readHelpersStrict`):
+ * unreadable is not "no entry". Returns `null` when:
  *  - no entry exists in the file (worktree never used helpers)
  *  - the worktree path no longer exists on disk (stale entry preserved
  *    but treated as absent)
@@ -142,7 +168,7 @@ export async function writeHelpers(file: HelpersFile): Promise<void> {
 export async function getHelpersForWorktree(
   worktreePath: string
 ): Promise<WorktreeHelperState | null> {
-  const file = await readHelpers()
+  const file = await readHelpersStrict()
   const entry = file.byWorktree[worktreePath]
   if (!entry) return null
 

@@ -21,7 +21,10 @@ import { MCP_TOOLS } from './mcp/tool-catalog'
 import { ALLOWED_TOOLS_RULES, MCP_SERVER_NAMES, mcpToolName } from './mcp/config-file'
 
 /** How much a tick is allowed to do. See the spec §4.4/§4.5. */
-export type WorkerMode = 'observe' | 'act'
+export type WorkerMode = 'observe' | 'act' | 'steward'
+
+/** Why a (retired) steward was woken; the mission observer still names one when it asks. */
+export type WakeReason = 'ledger' | 'ci' | 'child-idle' | 'blocker-cleared' | 'fallback'
 
 /** Terminal state of one tick. `stopped` is an operator action, not a failure. */
 export type RunStatus = 'ok' | 'error' | 'timeout' | 'skipped' | 'stopped'
@@ -79,6 +82,14 @@ export interface Worker {
   allowNetwork?: boolean
   /** Advanced: replaces the default system prompt. */
   systemPrompt?: string
+  /**
+   * Retired (Missions v4 S-38): `'steward'` marks a worker an older Harnu created for a mission. It
+   * is kept so such a store still loads and boot can retire it; nothing creates or runs one. Absent
+   * = a user worker.
+   */
+  category?: 'steward'
+  /** The mission a retired steward was bound to; set only with `category: 'steward'`. */
+  missionId?: string
   /** Consecutive failures. Three disables the worker. */
   failureStreak: number
   /**
@@ -374,6 +385,9 @@ const OBSERVE_ALLOW_VERBS: readonly string[] = [
   // T445: read-only, so a delivery-watchdog can report how many items are ready to clean. Its sibling
   // `release_worktree` writes a mark and belongs on the deny list below.
   'list_cleanup',
+  // T614 (T611 U3): the GitHub budget snapshot, read from Harnu's in-memory tracker (no `gh` call), so a
+  // watcher can slow its own polling.
+  'github_budget',
   // T369 (Mission progress S8): the two Mission READ verbs, so an observe-mode
   // `delivery-watchdog` can read a mission's stored state and its derived
   // `stale` flag. Every mission WRITE verb is on the deny list below.
@@ -384,6 +398,19 @@ const OBSERVE_ALLOW_VERBS: readonly string[] = [
   // `send_terminal` stay on the derived deny list below.
   'list_terminals',
   'read_terminal',
+  // T570 (T564 U3): the browser pane READ verbs. `browser_network` can write (it turns capture on) and stays
+  // on the derived deny list with every other browser verb.
+  'browser_list',
+  'browser_snapshot',
+  'browser_screenshot',
+  'browser_console',
+  'browser_wait_for',
+  // T569 U2: the two live-panel verbs. They are `page`-class only for EVERY caller (they refuse NOT_A_PAGE_PANE
+  // on a dev server or an external site), and a page pane is offline unless the operator allowed the network, so
+  // a read-only tick can keep a panel fresh with no way into anything else. Every other browser verb stays on
+  // the derived deny list below.
+  'browser_set_data',
+  'browser_patch',
   'create_card',
   'update_card',
   'notify'

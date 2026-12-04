@@ -13,6 +13,20 @@
     "hideOlder": "Ocultar sessões antigas",
     "showArchived": "Mostrar {n} arquivadas",
     "hideArchived": "Ocultar arquivadas",
+    "shelved": {
+      "label": "Guardadas",
+      "tooltip": "{n} worktree guardada — branch e sessões mantidas | {n} worktrees guardadas — branches e sessões mantidas",
+      "daysShort": "{days} d",
+      "rowTooltip": "Guardada hoje · branch {branch} mantida | Guardada há {days} dia · branch {branch} mantida | Guardada há {days} dias · branch {branch} mantida",
+      "rowTooltipDetached": "Guardada hoje · trabalho mantido no arquivo | Guardada há {days} dia · trabalho mantido no arquivo | Guardada há {days} dias · trabalho mantido no arquivo",
+      "sessionTooltip": "Retomar — restaura a worktree antes",
+      "restoring": "restaurando…",
+      "restoringPane": "Restaurando a worktree {branch}…",
+      "restore": "Restaurar worktree",
+      "openInCleanup": "Abrir na Limpeza",
+      "restoreFailed": "Não foi possível restaurar {branch}. Nada se perdeu — a branch e o arquivo estão mantidos.",
+      "menuLabel": "Ações da worktree guardada"
+    },
     "terminals": "Terminais",
     "terminalLabel": "Terminal {n}",
     "closeTerminal": "Fechar terminal",
@@ -24,6 +38,8 @@
     "emptyTitle": "Nenhuma pasta ainda",
     "emptyHint": "Adicione sua primeira pasta pra começar a organizar sessões.",
     "emptyShort": "Nenhuma pasta adicionada ainda.",
+    "scanFailed": "Não foi possível ler todas as pastas",
+    "scanRetry": "Tentar de novo",
     "loading": "Carregando pastas…",
     "dropHint": "Solte para adicionar pasta",
     "menu": {
@@ -31,7 +47,8 @@
       "rescan": "Reescanear pastas",
       "rescanFailed": "Falha ao reescanear",
       "expandAll": "Expandir tudo",
-      "collapseAll": "Recolher tudo",
+      "collapseSessions": "Recolher sessões",
+      "collapseFolders": "Recolher pastas",
       "hidden": "Ocultas ({count})",
       "unhide": "Reexibir"
     },
@@ -47,9 +64,14 @@
       "unhideAllFailed": "{count} pastas não puderam ser reexibidas. Primeiro erro: {reason}",
       "enterHint": "reexibir"
     },
-    "toolbar": {
-      "drillOn": "Ativar navegação drill-in",
-      "drillLevel": "Navegação drill-in: nível {level} de {max}"
+    "focus": {
+      "allFolders": "Pastas",
+      "enter": "Focar nesta pasta",
+      "enterNamed": "Focar em {name}",
+      "others": "{n} outra | {n} outras",
+      "needsYou": "{n} precisa de você | {n} precisam de você",
+      "needsYouShort": "{n} precisa | {n} precisam",
+      "failed": "{n} falhou | {n} falharam"
     },
     "filter": {
       "placeholder": "Filtrar pastas…",
@@ -80,14 +102,12 @@
         "filterTree": "filtrar árvore"
       }
     },
-    "drill": {
-      "back": "Voltar",
-      "worktreeCount": "{n} worktrees",
-      "folderCount": "{n} pastas"
-    },
     "resize": "Redimensionar barra lateral",
     "hide": "Ocultar barra lateral",
     "show": "Mostrar barra lateral",
+    "attention": {
+      "title": "Precisa de atenção"
+    },
     "returnHere": {
       "title": "Voltar aqui",
       "dismiss": "Marcar como visto"
@@ -98,42 +118,67 @@
       "workingGuard": "Esse teammate está sendo dirigido pelo time-lead agora. Retomar aqui pode conflitar com as escritas dele — continuar mesmo assim?"
     },
     "agentBlockedBadge": "Agentes bloqueados — nenhum agente pode agir nesta pasta",
-    "lineageBadge": "{n} worktree(s) criadas a partir daqui — clique para recolher/expandir"
-  },
-  "board": {
-    "blockedFor": "bloqueada há {time}",
-    "spinningOn": "repetindo {target} ×{count}",
-    "state": {
-      "needsInput": "Needs input",
-      "errored": "Errored",
-      "stuck": "Stuck",
-      "working": "Working",
-      "idle": "Idle",
-      "done": "Done"
+    "tree": {
+      "idleWorktrees": "{count} worktree inativa | {count} worktrees inativas",
+      "foldFolder": "Recolher {name}",
+      "openFolder": "Expandir {name}",
+      "railWorking": "{branch}, agente trabalhando",
+      "railFailed": "{branch}, falhou",
+      "railNeedsInput": "{branch}, precisa de você",
+      "railCount": "{label}, {count} sessão | {label}, {count} sessões",
+      "tabCount": "{n} aba aberta aqui | {n} abas abertas aqui"
     }
   },
-  "topbar": {
-    "noSelection": "Nenhuma sessão selecionada",
-    "newSessionHere": "Nova sessão nesta pasta",
-    "terminal": "Terminal",
-    "split": "Dividir horizontal",
-    "openFolder": "Abrir pasta",
-    "openInVSCode": "Abrir no VS Code",
-    "openInVSCodeFailed": "Não foi possível abrir o VS Code",
-    "openExplorer": "Navegar arquivos",
-    "githubPulls": "Pull requests no GitHub",
-    "roadmapBoard": "Board do roadmap",
-    "prStack": "PR Stack",
-    "providerBadgeTitle": "Rodando em {name} (endpoint custom), não na API da Anthropic",
-    "orchestratorBadge": "Orquestrador",
-    "orchestratorBadgeTitle": "Orquestrador — esta sessão coordena o trabalho neste repo",
-    "review": "Revisar esta branch"
+  "tabs": {
+    "list": "Abas deste grupo",
+    "close": "Fechar aba",
+    "closeNamed": "Fechar {name}",
+    "missing": "Sessão não encontrada",
+    "split": "Dividir este grupo (Shift: dividir para baixo)",
+    "splitTooSmall": "Não há espaço para dividir este grupo",
+    "splitTooSmallBody": "Cada grupo precisa de pelo menos 280 por 160 pixels. Aumente a janela ou este grupo antes.",
+    "unsavedClose": "Este arquivo tem alterações não salvas",
+    "unsavedDiscard": "Descartar e fechar",
+    "reopenNewShell": "Um novo shell tomou o lugar do que fechou",
+    "reopenNewShellBody": "Um shell que fechou não volta: este começa do zero na mesma pasta.",
+    "closedRunningTitle": "Ainda rodando em segundo plano",
+    "closedRunningBody": "Fechar a aba de uma sessão só a esconde. Clique na linha dela na barra lateral para abri-la de novo, ou use \"Fechar terminal\" no menu dela para encerrá-la.",
+    "menu": {
+      "close": "Fechar",
+      "closeOthers": "Fechar as outras",
+      "splitRight": "Dividir à direita",
+      "splitDown": "Dividir para baixo"
+    },
+    "pane": {
+      "terminal": "Terminal",
+      "terminalN": "Terminal {n}",
+      "file": "Arquivo",
+      "memory": "Memória",
+      "explorer": "Arquivos",
+      "walk": "Caminhada",
+      "walks": "Caminhadas",
+      "agentNew": "Aberta por um agente, ainda não vista"
+    },
+    "newMenu": {
+      "label": "Nova aba",
+      "newSession": "Nova sessão",
+      "terminal": "Terminal",
+      "browser": "Navegador",
+      "file": "Arquivo…"
+    },
+    "viewsMenu": {
+      "label": "Visões desta pasta",
+      "roadmap": "Board do roadmap",
+      "prStack": "PR stack",
+      "review": "Revisar esta branch",
+      "walks": "Caminhadas",
+      "explorer": "Explorador",
+      "todayNote": "Nota de hoje"
+    },
+    "terminal": "Terminal"
   },
   "helperStack": {
-    "label": "Painéis auxiliares",
-    "paneLabel": "Painel auxiliar",
-    "hide": "Ocultar painel",
-    "show": "Mostrar painel"
+    "paneLabel": "Terminal"
   },
   "agentTerminal": {
     "connectedTo": "Conectado a {session}",
@@ -152,22 +197,39 @@
     "goToSession": "Ir para a sessão"
   },
   "helperPane": {
-    "close": "Fechar painel",
-    "maximize": "Maximizar",
-    "restore": "Restaurar",
-    "shellTitle": "Shell",
-    "claudeTitle": "Claude",
-    "forkTitle": "Claude (fork)",
-    "spawnFailed": "Falha ao iniciar painel",
+    "close": "Fechar a caixa de comentário",
+    "expand": "Expandir para a janela",
+    "exitExpand": "Sair da visão expandida",
+    "spawnFailed": "Falha ao iniciar o terminal",
     "processExited": "Processo encerrado",
     "staleSession": {
-      "title": "Sessão do painel não existe mais",
-      "remove": "Remover painel"
+      "title": "A sessão desta aba não existe mais",
+      "remove": "Fechar aba"
     },
-    "forkAbandoned": "Fork não foi concluído",
     "agentAlert": {
       "title": "{n} painéis novos",
       "body": "{folder} — aberto pelo agente"
+    }
+  },
+  "codeEditor": {
+    "search": {
+      "find": "Buscar",
+      "replace": "Substituir",
+      "next": "Próximo",
+      "previous": "Anterior",
+      "all": "Todos",
+      "matchCase": "Diferenciar maiúsculas",
+      "byWord": "Palavra inteira",
+      "regexp": "Regex",
+      "replaceOne": "Substituir",
+      "replaceAll": "Substituir tudo",
+      "close": "Fechar",
+      "currentMatch": "Ocorrência atual",
+      "onLine": "Na linha",
+      "replacedMatchOnLine": "Ocorrência substituída na linha $",
+      "replacedMatches": "$ ocorrências substituídas",
+      "goToLine": "Ir para a linha",
+      "go": "Ir"
     }
   },
   "markdownPane": {
@@ -184,6 +246,13 @@
     "unsaved": {
       "title": "Alterações não salvas",
       "discard": "Descartar e continuar"
+    },
+    "unsavedDialog": {
+      "title": "Alterações não salvas",
+      "body": "{name} tem alterações que não foram salvas.",
+      "save": "Salvar",
+      "discard": "Não salvar",
+      "cancel": "Cancelar"
     },
     "changedOnDisk": {
       "title": "Este arquivo mudou no disco",
@@ -215,7 +284,32 @@
     "reload": "Recarregar canvas",
     "loading": "Carregando…",
     "empty": "Este canvas está vazio.",
-    "emptyHint": "Arraste em qualquer lugar para desenhar uma caixa, ou cole uma imagem.",
+    "emptyHint": "Escolha uma forma na barra de ferramentas, ou cole uma imagem.",
+    "toolbar": "Ferramentas do canvas",
+    "tool": {
+      "hand": "Mão",
+      "select": "Selecionar",
+      "rectangle": "Retângulo",
+      "diamond": "Diamante",
+      "ellipse": "Elipse",
+      "arrow": "Seta",
+      "text": "Texto",
+      "eraser": "Borracha"
+    },
+    "toolTitle": "{name} — {key}",
+    "toolTitleDigit": "{name} — {key} ou {digit}",
+    "lock": "Manter a ferramenta ativa",
+    "unlock": "Voltar para Selecionar depois de desenhar",
+    "toolHint": {
+      "select": "Arraste para selecionar · Espaço+arrastar para mover",
+      "hand": "Arraste para mover o quadro",
+      "rectangle": "Clique para posicionar, ou arraste para dimensionar",
+      "diamond": "Clique para posicionar, ou arraste para dimensionar",
+      "ellipse": "Clique para posicionar, ou arraste para dimensionar",
+      "arrow": "Arraste de uma forma até outra",
+      "text": "Clique em qualquer lugar para digitar",
+      "eraser": "Arraste sobre qualquer coisa para apagar"
+    },
     "fit": "Ajustar à tela",
     "zoomIn": "Aproximar",
     "zoomOut": "Afastar",
@@ -242,11 +336,380 @@
     "changedOnDisk": {
       "title": "Este canvas mudou no disco.",
       "reload": "Recarregar"
+    },
+    "layers": {
+      "group": "Camadas",
+      "back": "Enviar para trás",
+      "backward": "Recuar",
+      "forward": "Avançar",
+      "front": "Trazer para a frente"
+    },
+    "style": {
+      "panel": "Propriedades",
+      "show": "Mostrar propriedades",
+      "group": {
+        "tone": "Cor",
+        "stroke": "Traço",
+        "strokeWidth": "Espessura do traço",
+        "corners": "Cantos",
+        "fontSize": "Tamanho do texto",
+        "align": "Alinhamento",
+        "opacity": "Opacidade"
+      },
+      "value": {
+        "tone": {
+          "default": "Padrão",
+          "accent": "Destaque",
+          "green": "Verde",
+          "amber": "Âmbar",
+          "red": "Vermelho",
+          "muted": "Neutro"
+        },
+        "stroke": {
+          "solid": "Contínuo",
+          "dashed": "Tracejado",
+          "dotted": "Pontilhado"
+        },
+        "strokeWidth": {
+          "thin": "Fino",
+          "regular": "Normal",
+          "bold": "Grosso"
+        },
+        "corners": {
+          "sharp": "Retos",
+          "round": "Arredondados"
+        },
+        "fontSize": {
+          "s": "Pequeno",
+          "m": "Médio",
+          "l": "Grande",
+          "xl": "Extra grande"
+        },
+        "align": {
+          "left": "Esquerda",
+          "center": "Centro",
+          "right": "Direita"
+        },
+        "opacity": {
+          "25": "25%",
+          "50": "50%",
+          "75": "75%",
+          "100": "100%"
+        }
+      }
     }
   },
   "markdownRenderer": {
     "copyCode": "Copiar código",
     "copied": "Copiado"
+  },
+  "missionDropdown": {
+    "shell": {
+      "label": "Missão"
+    },
+    "head": {
+      "barLabel": "Progresso da missão",
+      "count": {
+        "milestones": "{done} de {total} marco concluído | {done} de {total} marcos concluídos",
+        "steps": "{done} de {total} passo concluído | {done} de {total} passos concluídos"
+      },
+      "switchLabel": "Missão {n} de {m} · Trocar",
+      "switchCount": "Missão {n} de {m}",
+      "change": "Trocar",
+      "leads": "Esta sessão lidera {n} missões",
+      "choose": "Escolha a missão a mostrar",
+      "sub": {
+        "milestones": "{done} de {total} marco | {done} de {total} marcos",
+        "steps": "{done} de {total} passo | {done} de {total} passos",
+        "forYou": "{count} · {n} para você"
+      }
+    },
+    "next": {
+      "label": "O que vem a seguir",
+      "you": "Seu próximo passo",
+      "calm": "Próximo passo",
+      "running": "{n} passo em andamento. Nada para você agora. | {n} passos em andamento. Nada para você agora.",
+      "idle": "Nada em andamento. Nada para você agora.",
+      "more": "Mais {n} esperando por você",
+      "less": "Mostrar menos",
+      "openStep": "Abrir passo",
+      "close": "Fechar missão…",
+      "kind": {
+        "main-failing": "Corrigir",
+        "unblock": "Destravar",
+        "accept": "Aceitar",
+        "rescope": "Pronto quando",
+        "settle": "Conferir",
+        "review": "Revisar",
+        "close": "Fechar",
+        "attach": "Entrar"
+      },
+      "doneWhenEyebrow": "Novo Pronto quando proposto",
+      "doneWhenHint": "Aprovar o torna o fim da missão. Recusar mantém o atual.",
+      "approve": "Aprovar",
+      "decline": "Recusar",
+      "requestEyebrow": "Pede para entrar",
+      "requestText": "{session} pede para entrar em “{mission}”. Se você permitir, ela trabalha na missão. Ela não a lidera.",
+      "allow": "Permitir",
+      "deny": "Negar",
+      "already": "Alguém já respondeu a isto, então nada mudou.",
+      "error": "O Harnu não conseguiu salvar sua resposta. Tente de novo em instantes."
+    },
+    "tree": {
+      "label": "Passos da missão",
+      "waitsFor": "Espera por “{title}”",
+      "waitsForMany": "Espera por {titles}",
+      "running": "{n} em andamento",
+      "waitingReview": "{n} aguardando revisão",
+      "blocked": "{n} bloqueado | {n} bloqueados",
+      "nothingRunning": "Nada em andamento",
+      "allDone": "Todos os passos estão concluídos",
+      "more": "Mais {n} passo | Mais {n} passos",
+      "less": "Mostrar menos",
+      "optional": "{n} marco opcional | {n} marcos opcionais",
+      "chipYours": "Seu",
+      "noCriteria": "Ainda sem critérios.",
+      "openLink": "Abrir {label}"
+    },
+    "state": {
+      "milestone": {
+        "not-started": "Não iniciado",
+        "in-progress": "Em andamento",
+        "waiting-review": "Aguardando revisão",
+        "done": "Concluído"
+      },
+      "step": {
+        "todo": "A fazer",
+        "running": "Em andamento",
+        "waiting-review": "Aguardando revisão",
+        "done": "Concluído",
+        "blocked": "Bloqueado"
+      },
+      "criterion": {
+        "open": "Ainda não confirmado",
+        "settled": "Confirmado"
+      }
+    },
+    "ask": {
+      "open": "Perguntar",
+      "openTitle": "Perguntar à sessão sobre este marco",
+      "placeholder": "O que ainda falta para terminar este marco?",
+      "label": "Pergunta sobre “{title}”",
+      "hint": "Vai para o prompt de {name}. A resposta aparece nessa sessão.",
+      "cancel": "Cancelar",
+      "send": "Enviar",
+      "done": "Adicionado ao prompt de {name}. Aperte Enter lá para enviar. A resposta aparece nessa sessão.",
+      "notRunning": "{name} não está rodando. Retome-a e envie a pergunta de novo.",
+      "close": "Fechar"
+    },
+    "step": {
+      "criteria": "Critérios",
+      "verified": "{n} critério verificado | {n} critérios verificados",
+      "by": {
+        "fact": "Conferido automaticamente",
+        "session": "Conferido por uma segunda sessão",
+        "operator": "Você",
+        "person": "Esperando {person}",
+        "personUnnamed": "Esperando outra pessoa"
+      },
+      "selfCheck": "A sessão diz que terminou. Ainda não foi conferido.",
+      "mark": "Marcar como feito",
+      "markPerson": "Marcar como aprovado",
+      "markPersonTitle": "Marcar que {person} aprovou isto",
+      "blocked": {
+        "you": "Bloqueado · esperando você",
+        "session": "Bloqueado · esperando a sessão",
+        "withAge": "{head} · {age}"
+      },
+      "clear": "Pronto, continuar",
+      "linksCount": "Links · {n}",
+      "evidence": "Evidência",
+      "evidenceTitle": "Abrir a evidência no visualizador",
+      "worktreeTitle": "Mostrar este worktree na barra lateral",
+      "titleWithPath": "{title} · {path}",
+      "copy": "Copiar o caminho",
+      "copied": "Caminho copiado",
+      "removed": "removido — branch mantida",
+      "addOffer": "Esta pasta não está na barra lateral. Adicionar?",
+      "add": "Adicionar",
+      "addCancel": "Agora não",
+      "page": "Página · {address}",
+      "openLink": "Abrir {label}",
+      "error": {
+        "NOT_FOUND": "Isso mudou enquanto você olhava. O mais recente está na tela. Confira e tente de novo se ainda precisar.",
+        "WRITE_CONFLICT": "A missão mudou no mesmo instante. O mais recente está na tela. Tente de novo.",
+        "MISSION_CLOSED": "Esta missão está fechada, então nada nela pode mudar.",
+        "SETTLES_ITSELF": "O Harnu confere este critério sozinho. Você não o marca.",
+        "other": "O Harnu não conseguiu salvar. Tente de novo em instantes. Se continuar, feche o menu e abra de novo."
+      }
+    },
+    "empty": {
+      "title": "Esta sessão não tem missão.",
+      "loading": "Lendo a missão…",
+      "refusedTitle": "Não foi possível ler esta missão agora.",
+      "retry": "Tentar de novo",
+      "pickerTitle": "Missões abertas nesta pasta",
+      "ledBy": "liderada por {name}",
+      "unled": "ninguém a lidera",
+      "attach": "Anexar",
+      "confirm": {
+        "text": "Anexar esta sessão a “{title}”? Ela fará parte da missão, mas não vai liderá-la.",
+        "cancel": "Cancelar",
+        "yes": "Anexar"
+      },
+      "start": "Começar uma nova missão",
+      "startDone": "Adicionado ao prompt desta sessão. Aperte Enter lá para enviar.",
+      "startError": "Esta sessão não está rodando. Retome-a e tente de novo.",
+      "none": "Não há missão aberta nesta pasta para anexar.",
+      "sampleOpen": "Ver uma missão de exemplo",
+      "requestThisSession": "Esta sessão",
+      "error": {
+        "NOT_FOUND": "Esta missão não existe mais. Escolha outra.",
+        "MISSION_NOT_FOUND": "Esta missão não existe mais. Escolha outra.",
+        "MISSION_CLOSED": "Esta missão foi encerrada, então uma sessão não pode entrar nela.",
+        "WRITE_CONFLICT": "A missão mudou no mesmo instante. Tente de novo.",
+        "other": "O Harnu não conseguiu anexar esta sessão. Tente de novo em instantes."
+      }
+    },
+    "sample": {
+      "label": "Missão de exemplo",
+      "note": "Dados inventados. Nada que você apertar aqui é salvo.",
+      "chooser": "Estado",
+      "leave": "Sair do exemplo",
+      "state": {
+        "default": "Padrão",
+        "waiting": "Esperando você",
+        "step-open": "Um passo aberto",
+        "step-blocked": "Um passo bloqueado",
+        "all-steps": "Todos os passos",
+        "ask": "Perguntando sobre um marco",
+        "clear": "Nada esperando",
+        "done": "Concluída, pronta para fechar",
+        "other-session": "Outra sessão",
+        "simple": "Tarefa pequena",
+        "simple-signoff": "Tarefa pequena, aprovações",
+        "big": "Missão grande",
+        "big-waiting": "Missão grande, esperando você",
+        "no-mission": "Sem missão",
+        "attach-request": "Pede para entrar",
+        "closed": "Missão fechada"
+      },
+      "hint": {
+        "waiting": "Aperte “{label}” no cartão do próximo passo.",
+        "all-steps": "Aperte “{label}” sob o marco aberto.",
+        "big-waiting": "Aperte “{label}” no cartão do próximo passo."
+      }
+    },
+    "footer": {
+      "close": "Fechar missão…"
+    },
+    "testIt": {
+      "label": "Testar",
+      "aria": "Testar · {what}",
+      "step": {
+        "tip": "Percorrer este passo na mão"
+      },
+      "milestone": {
+        "tip": "Percorrer este marco na mão"
+      },
+      "mission": {
+        "label": "Testar a missão inteira",
+        "tip": "Percorrer a missão inteira na mão"
+      }
+    },
+    "time": {
+      "done": "Concluído · {date}",
+      "started": "Iniciado em {date} · {age}",
+      "notStarted": "Não iniciado",
+      "running": "Em execução há {age}",
+      "blocked": "Bloqueado há {age} · desde {date}",
+      "openSince": "Aberto desde {date}",
+      "lastVerified": "Último verificado em {date}",
+      "age": {
+        "underMinute": "<1 min",
+        "minutes": "{n} min",
+        "hours": "{h} h",
+        "hoursMinutes": "{h} h {m} min",
+        "days": "{n} dia | {n} dias"
+      }
+    }
+  },
+  "missionPane": {
+    "pill": {
+      "count": "{done}/{total}",
+      "forYou": "{n} para você",
+      "readyToClose": "pronta para fechar",
+      "joined": "{count} · {tail}",
+      "title": "{title} — {label}"
+    },
+    "progress": {
+      "steps": "{done} de {total} passo concluído | {done} de {total} passos concluídos",
+      "milestones": "{done} de {total} marco concluído | {done} de {total} marcos concluídos"
+    },
+    "state": {
+      "open": "Aberta",
+      "ready-to-close": "Pronta para fechar",
+      "closed": "Fechada"
+    },
+    "next": {
+      "text": {
+        "mainFailing": {
+          "ask": "Corrija a branch main: ela quebrou depois de “{title}”",
+          "why": "Tudo o que for mesclado em seguida parte de uma base quebrada"
+        },
+        "settle": {
+          "ask": "Marque como feito: {text}",
+          "whyLast": "É a última coisa em aberto neste passo",
+          "whyMore": "Mais {n} coisa em aberto neste passo | Mais {n} coisas em aberto neste passo"
+        },
+        "review": {
+          "askOne": "Revise o pull request de “{title}”",
+          "askMany": "Revise {n} pull requests",
+          "whyOne": "O passo não termina até você revisar",
+          "whyMany": "{n} passos não terminam até você revisar"
+        },
+        "close": {
+          "askRequested": "Feche a missão: a sessão diz que está pronta",
+          "askReady": "Feche a missão: todos os passos estão concluídos",
+          "why": "A missão termina quando você a fecha"
+        },
+        "doneWhen": {
+          "ask": "Aprove ou recuse o novo Pronto quando",
+          "why": "Uma sessão o propôs. Ele só vira o fim da missão se você aprovar."
+        },
+        "attach": {
+          "ask": "Deixe outra sessão entrar nesta missão",
+          "why": "Ela pediu para trabalhar nela e espera sua resposta"
+        },
+        "unblock": {
+          "whyStep": "O passo não pode seguir até lá",
+          "whyMission": "A missão não pode seguir até lá"
+        }
+      }
+    },
+    "sessions": {
+      "unnamed": "Sessão {id}"
+    },
+    "close": {
+      "title": "Fechar esta missão?",
+      "body": "{title} sai da aba da sessão e não pode ser reaberta. O arquivo da missão continua no disco como registro.",
+      "how": "Como fechar",
+      "confirm": "Fechar missão",
+      "doneWhen": "Fechar como entregue confirma este Pronto quando: “{text}”",
+      "matters": {
+        "unfinished-steps": "{count} passo não está pronto | {count} passos não estão prontos",
+        "open-blockers": "{count} bloqueio ainda aberto | {count} bloqueios ainda abertos",
+        "staged-done-when": "Um novo Pronto quando espera a sua aprovação",
+        "attach-requests": "{count} sessão espera para entrar | {count} sessões esperam para entrar",
+        "other": "{count} outro assunto ainda aberto | {count} outros assuntos ainda abertos"
+      },
+      "error": {
+        "NOT_FOUND": "Isso mudou enquanto você olhava. O menu mostra o mais recente. Confira e tente de novo se ainda precisar.",
+        "WRITE_CONFLICT": "A missão mudou no mesmo instante. O menu mostra o mais recente. Tente de novo.",
+        "MISSION_CLOSED": "Esta missão já está fechada, então não há mais o que fechar.",
+        "other": "O Harnu não conseguiu fechar a missão. Nada mudou. Tente de novo em instantes."
+      }
+    }
   },
   "memoryPane": {
     "label": "Memória do projeto",
@@ -266,7 +729,15 @@
     "decisionsEmpty": "Nenhuma decisão registrada ainda.",
     "timelineEmpty": "Ainda sem digests de sessão — eles aparecem aqui conforme as sessões se encerram.",
     "openSession": "Abrir sessão",
-    "sessionNotFound": "Essa sessão não está carregada."
+    "sessionNotFound": "Essa sessão não está carregada.",
+    "evidence": {
+      "noCommits": "Sem commits",
+      "noGit": "Sem git",
+      "orphan": "Recuperado",
+      "noCommitsHint": "Escrito só a partir da conversa: a sessão não fez commits.",
+      "noGitHint": "Esta pasta não é um repositório git, então o digest não tem evidência de git.",
+      "orphanHint": "Recuperado do transcript de uma pasta removida antes de o Cleanup poder mandá-lo para a lixeira."
+    }
   },
   "explorerPane": {
     "label": "Arquivos do projeto",
@@ -286,6 +757,9 @@
     "searchTruncated": "Mostrando os primeiros 500 resultados — refine a busca."
   },
   "folderMenu": {
+    "focus": "Focar nesta pasta",
+    "showOlder": "Mostrar antigas ({n})",
+    "showArchived": "Mostrar arquivadas ({n})",
     "label": "Ações da pasta",
     "newTerminal": "Novo terminal",
     "bootOptions": "Opções de inicialização…",
@@ -308,6 +782,9 @@
     "orchestratorDefaultOff": "Parar de iniciar sessões como Orquestrador",
     "terminalReadOn": "Deixar agentes lerem os terminais que eu abro",
     "terminalReadOff": "Parar de deixar agentes lerem os terminais que eu abro",
+    "browserReadOn": "Deixar agentes lerem os painéis de navegador que abro",
+    "browserReadOff": "Parar de deixar agentes lerem os painéis de navegador que abro",
+    "trustedHosts": "Hosts de desenvolvimento confiáveis…",
     "newWorktree": "Nova worktree…",
     "removeWorktree": "Remover worktree",
     "createWorktreeMd": "Criar WORKTREE.md",
@@ -319,6 +796,11 @@
     "setParentFolder": "Definir pasta-mãe",
     "clearParentFolder": "Remover pasta-mãe",
     "setParentFolderFailed": "Não foi possível atualizar a pasta-mãe",
+    "notes": {
+      "label": "Notas",
+      "today": "Nova nota de hoje",
+      "all": "Todas as notas…"
+    },
     "modes": {
       "label": "Modos",
       "learning": "Aprendizado",
@@ -326,7 +808,11 @@
     },
     "blockAgent": "Bloquear controle do agente",
     "unblockAgent": "Desbloquear controle do agente",
-    "prStack": "PR Stack"
+    "prStack": "PR Stack",
+    "walks": "Caminhadas",
+    "openFolder": "Abrir pasta",
+    "githubPulls": "Pull requests no GitHub",
+    "githubPullsNone": "O origin desta pasta não está no GitHub"
   },
   "memoryLocation": {
     "intro": "Escolha onde o Harnu guarda a memória de projeto — dentro de cada repo, ou num lugar central fora dele (uma pasta do Google Drive, um vault do Obsidian, um HD externo). Os overrides ficam só na config do Harnu, nunca nos seus repos.",
@@ -673,112 +1159,19 @@
     "disclaimer": "O Harnu é um projeto independente, sem afiliação ou endosso da Anthropic."
   },
   "folderView": {
-    "whereWeLeftOff": "Onde paramos",
-    "sessions": "Sessões",
-    "noSessions": "Nenhuma sessão aqui ainda.",
     "newSession": "Nova sessão",
-    "older": "Antigas ({n})",
-    "archived": "Arquivadas ({n})",
-    "roadmap": "Roadmap",
-    "sessionBound": "sessão vinculada",
-    "worktrees": "Worktrees deste repo",
-    "siblingWorktrees": "Worktrees irmãs",
-    "scope": {
-      "thisFolder": "esta pasta",
-      "repo": "repo",
-      "thisFolderHint": "Só esta pasta — suas próprias sessões, branch e working tree.",
-      "repoHint": "O repo inteiro — toda worktree dele mostra exatamente isto."
-    },
-    "owned": {
-      "rail": {
-        "dispatched": "Despachado",
-        "dispatchedAt": "Despachado · {age}",
-        "commits": "Commits",
-        "commitsCount": "{n} commits",
-        "commitsLatest": "{n} commits · último {sha}",
-        "pr": "PR",
-        "prNumber": "PR #{n}",
-        "merge": "Merge",
-        "merged": "Merged"
-      },
-      "pr": {
-        "merged": "merged",
-        "closed": "fechada",
-        "draft": "rascunho",
-        "changesRequested": "mudanças pedidas",
-        "approved": "aprovada",
-        "inReview": "em review"
-      },
-      "meta": {
-        "status": "Status",
-        "ownerSession": "Sessão dona",
-        "git": "Git",
-        "unpushed": "sem push",
-        "cutFrom": "Cortada de"
-      }
-    },
-    "thisWorktree": "esta",
-    "cutFromHere": "cortada daqui",
+    "terminalHere": "Terminal aqui",
+    "browseFiles": "Navegar arquivos",
     "openRoadmap": "Board do roadmap",
     "openPrStack": "PR Stack",
-    "browseFiles": "Navegar arquivos",
-    "openInVSCode": "Abrir no VS Code",
     "openFolder": "Abrir pasta",
-    "terminalHere": "Terminal aqui",
-    "fanout": {
-      "title": "Worktrees em andamento",
-      "colBranch": "Branch",
-      "colCard": "Card",
-      "colSessions": "Sessões",
-      "colGit": "Git",
-      "colPr": "PR",
-      "sessionsLive": "{n} · {live} ativas",
-      "noCard": "Nenhum card está executando esta branch",
-      "prState": {
-        "checksPassing": "checks passando",
-        "checksFailing": "checks falhando",
-        "checksRunning": "checks rodando",
-        "changesRequested": "mudanças solicitadas",
-        "draft": "rascunho #{n}",
-        "merged": "merge feito #{n}",
-        "closed": "fechada #{n}",
-        "open": "aberta #{n}"
-      },
-      "expand": "Ver detalhes",
-      "collapse": "Ocultar detalhes",
-      "detail": {
-        "branch": "Branch",
-        "path": "Caminho",
-        "card": "Card",
-        "git": "Git",
-        "gitClean": "em dia com a base",
-        "gitUnavailable": "Não foi possível ler o status do git",
-        "pr": "Pull request",
-        "prNumber": "#{n}",
-        "noPr": "Nenhum pull request aberto para esta branch",
-        "open": "Abrir esta worktree",
-        "isSelf": "Você está nesta worktree"
-      }
-    },
-    "kpi": {
-      "needYou": "esperam você",
-      "needYouAcross": "Em {n} worktrees",
-      "needYouBreakdown": "{sessions} sessões · {prs} PRs com mudanças solicitadas",
-      "needYouPrsUnavailable": "{sessions} sessões · estado das PRs indisponível",
-      "inFlight": "em andamento",
-      "inFlightK": "Worktrees com sessão ativa",
-      "inFlightSub": "{total} worktrees no total · {idle} paradas",
-      "inReview": "em revisão",
-      "roadmapK": "Roadmap · {inProgress} em progresso · {ready} prontos",
-      "sessionsHere": "sessões aqui",
-      "sessionsHereK": "Neste checkout · {older} anteriores",
-      "sessionsHereSub": "Onde as orquestrações começam"
-    },
-    "activity": {
-      "title": "Atividade · 14d",
-      "sessions": "{n} sessões",
-      "today": "hoje · {n}",
-      "chartLabel": "Sessões iniciadas por dia no repositório, últimos 14 dias"
+    "moreActions": "Mais ações da pasta",
+    "moreTitle": "Mais: {actions}",
+    "roadmap": "Roadmap",
+    "road": {
+      "inProgress": "{n} em andamento",
+      "ready": "{n} prontos",
+      "inReview": "{n} em revisão"
     }
   },
   "empty": {
@@ -826,6 +1219,7 @@
     "statusRunning": "rodando",
     "statusDone": "concluído",
     "count": "{n} agentes",
+    "doneFold": "{n} concluídos",
     "toggle": "Mostrar/ocultar agentes"
   },
   "actions": {
@@ -877,7 +1271,8 @@
   "cloudSession": {
     "title": "Esta sessão vive na cloud",
     "body": "A conversa está espelhada no claude.ai e não tem transcript local pra retomar aqui. Abra em claude.ai/code pra continuar.",
-    "bodyNoBridge": "Esta sessão não tem conversa local pra retomar — ainda não há nada gravado em disco."
+    "bodyNoBridge": "Esta sessão não tem conversa local pra retomar — ainda não há nada gravado em disco.",
+    "resumeAnyway": "Retomar mesmo assim"
   },
   "preview": {
     "label": "Prévia da sessão",
@@ -895,10 +1290,33 @@
       "activity": "ativa {time}",
       "noActivity": "sem atividade ainda",
       "changes": "{count} alterações",
-      "clean": "sem alterações",
+      "clean": "limpo",
       "ahead": "{n} à frente",
       "behind": "{n} atrás",
       "memoryLabel": "Onde paramos"
+    }
+  },
+  "trustedHosts": {
+    "title": "Hosts de desenvolvimento confiáveis",
+    "close": "Fechar",
+    "builtInLabel": "Sempre confiáveis",
+    "addedLabel": "Adicionados por você",
+    "none": "Nenhum ainda.",
+    "placeholder": "app.test ou *.test",
+    "add": "Adicionar",
+    "remove": "Remover {host}",
+    "hint": "Páginas nesses hosts contam como locais: agentes podem controlá-las sem pedir. Só nomes exatos e curingas de um nível. Um nome que apenas resolve para loopback nunca é confiável por si só.",
+    "failed": "Não foi possível salvar os hosts confiáveis",
+    "errors": {
+      "EMPTY": "Digite um nome de host.",
+      "TOO_LONG": "Esse nome de host é longo demais.",
+      "HAS_SCHEME_OR_PATH": "Digite só o nome do host, sem http:// nem caminho.",
+      "HAS_PORT": "Deixe a porta de fora; vale para todas as portas.",
+      "BAD_CHARACTERS": "Nomes de host usam letras, dígitos e hífens.",
+      "WILDCARD_TOO_BROAD": "Esse curinga é amplo demais. Use *.test, ou uma base de pelo menos três níveis como *.dev.example.org.",
+      "WILDCARD_POSITION": "O curinga só pode abrir o nome, como *.test.",
+      "DUPLICATE": "Já está na lista.",
+      "LIST_FULL": "A lista está cheia."
     }
   },
   "renameFolder": {
@@ -910,6 +1328,22 @@
     "save": "Salvar",
     "failed": "Não foi possível renomear a pasta"
   },
+  "notes": {
+    "openFailed": "Não foi possível abrir a nota",
+    "noFolder": "Selecione uma pasta primeiro para escrever uma nota.",
+    "picker": {
+      "title": "Notas",
+      "searchPlaceholder": "Buscar notas por data",
+      "empty": "Nenhuma nota encontrada.",
+      "today": "Hoje",
+      "yesterday": "Ontem",
+      "loadFailed": "Não foi possível carregar as notas.",
+      "hints": {
+        "move": "mover",
+        "open": "abrir"
+      }
+    }
+  },
   "renameRepo": {
     "title": "Renomear grupo",
     "close": "Fechar",
@@ -919,12 +1353,12 @@
     "save": "Salvar"
   },
   "repoGroup": {
-    "menuLabel": "Ações do grupo",
-    "rename": "Renomear grupo",
-    "resetName": "Resetar nome",
-    "cleanup": "Limpeza…"
+    "renameRepo": "Renomear repositório",
+    "cleanUp": "Limpar",
+    "resetName": "Resetar nome"
   },
   "dialog": {
+    "close": "Fechar",
     "addFolder": {
       "title": "Adicionar pasta",
       "close": "Fechar dialog",
@@ -987,6 +1421,19 @@
       }
     }
   },
+  "quitGuard": {
+    "messageOne": "1 agente ainda está trabalhando",
+    "messageMany": "{count} agentes ainda estão trabalhando",
+    "detail": "Sair do {app} agora interrompe esses agentes.",
+    "andMore": "e mais {n}",
+    "quitAnyway": "Sair mesmo assim",
+    "cancel": "Cancelar",
+    "dontAskAgain": "Não perguntar novamente",
+    "unsavedOne": "1 arquivo tem alterações não salvas",
+    "unsavedMany": "{count} arquivos têm alterações não salvas",
+    "unsavedDetail": "Sair do {app} agora descarta essas alterações.",
+    "quitWithoutSaving": "Sair sem salvar"
+  },
   "settings": {
     "title": "Configurações",
     "close": "Fechar",
@@ -1011,12 +1458,14 @@
       "mods": "Mods",
       "memory": "Memória",
       "hibernationPolicy": "Política de hibernação",
+      "yourMove": "Sua vez",
       "usageHistory": "Histórico de uso",
       "changelog": "Changelog",
       "claudeCode": "Claude Code",
       "cleanup": "Limpeza",
       "containers": "Containers",
       "prStack": "PR Stack",
+      "githubApi": "API do GitHub",
       "voice": "Voz"
     },
     "search": {
@@ -1036,7 +1485,18 @@
     },
     "appearance": {
       "eyebrow": "Aparência",
-      "extensionBadge": "Instalado por {name}"
+      "extensionBadge": "Instalado por {name}",
+      "layoutEyebrow": "Layout",
+      "floatingPanels": {
+        "label": "Painéis flutuantes",
+        "hint": "Mostra cada painel como uma ilha arredondada própria sobre um fundo mais escuro, com um espaço uniforme entre eles. Desligado mantém o layout clássico, de ponta a ponta."
+      },
+      "expandHides": {
+        "label": "Expandir esconde",
+        "hint": "O que sai da frente quando você expande um grupo para a janela. Tudo também esconde a barra lateral; Só a sessão deixa a barra lateral onde está.",
+        "everything": "Tudo",
+        "sessionOnly": "Só a sessão"
+      }
     },
     "interface": {
       "eyebrow": "Interface",
@@ -1044,6 +1504,11 @@
       "languageSystem": "Padrão do sistema",
       "languageEn": "English",
       "languagePtBR": "Português (Brasil)"
+    },
+    "quit": {
+      "eyebrow": "Saída",
+      "confirmLabel": "Confirmar antes de sair com agentes trabalhando",
+      "confirmHint": "Pergunta antes se alguma sessão estiver no meio de um turno ao fechar a janela ou sair. Desativado, pula a pergunta."
     },
     "terminal": {
       "eyebrow": "Terminal",
@@ -1059,6 +1524,18 @@
       "hint": "Escala a tipografia e os ícones de todo o app.",
       "decrease": "Diminuir escala da interface",
       "increase": "Aumentar escala da interface"
+    },
+    "editor": {
+      "eyebrow": "Editor",
+      "label": "Abrir em",
+      "presetHint": "Executa `{command}`.",
+      "terminalHint": "Executa `{command}` em um painel de terminal.",
+      "custom": "Personalizado…",
+      "commandLabel": "Comando",
+      "commandPlaceholder": "nvim {'{path}'}",
+      "commandHint": "Dividido em argumentos, sem shell. `{'{path}'}` vira a pasta como um único argumento; sem ele, a pasta é adicionada no fim.",
+      "terminalToggle": "Executa em um terminal",
+      "terminalToggleHint": "Abre o comando em um painel de terminal em vez de iniciá-lo separado."
     },
     "storage": {
       "eyebrow": "Armazenamento"
@@ -1108,12 +1585,18 @@
       "trustAll": "Confiar em todas as pastas",
       "trustAllHint": "Intercepta tool calls em todas as pastas. Desligue para voltar a escolher pasta por pasta.",
       "rampTitle": "Interceptar por pasta",
-      "rampEmpty": "Nenhuma pasta interceptada ainda — adicione uma abaixo ou ligue Confiar em todas as pastas.",
-      "reviewShadowLog": "Ver shadow log"
+      "rampEmpty": "Nenhuma pasta interceptada ainda — adicione uma abaixo ou ligue Confiar em todas as pastas."
     },
     "notifications": {
       "label": "Notificações do sistema",
       "sound": "Som",
+      "soundHint": "Cada tipo de evento tem o seu som, então você distingue de ouvido. Pede algo: precisa de você, aprovações, uma missão esperando por você. Terminou: um turno acabou. Quebrou: uma sessão falhou ou a main está vermelha. Só pra saber: revisões, uso, orçamento, versão nova.",
+      "soundFamilies": {
+        "ask": "Pede algo",
+        "done": "Terminou",
+        "fail": "Quebrou",
+        "info": "Só pra saber"
+      },
       "description": "Receba uma notificação nativa do sistema quando uma sessão em background precisa de você ou termina. Suprimida pra sessão que você já está olhando.",
       "needsInput": "Precisa de você",
       "completed": "Concluída",
@@ -1143,6 +1626,7 @@
     }
   },
   "keybindings": {
+    "withChord": "{label} ({chord})",
     "toast": {
       "warnings": {
         "title": "Alguns atalhos no keybindings.json foram ignorados",
@@ -1167,40 +1651,161 @@
       "notInTerminal": "não no terminal",
       "conflict": "conflito: {names}",
       "reset": "Restaurar",
-      "unbind": "Remover"
+      "unbind": "Remover",
+      "search": "Buscar atalhos ou digitar uma combinação de teclas",
+      "groups": {
+        "sessions": "Sessões",
+        "sidebar": "Barra lateral",
+        "folders": "Pastas",
+        "views": "Exibição",
+        "panes": "Painéis",
+        "takeovers": "Telas",
+        "app": "App"
+      },
+      "chips": {
+        "label": "Filtrar atalhos",
+        "unbound": "Sem atalho",
+        "conflicts": "Conflitos",
+        "customized": "Personalizados"
+      },
+      "noMatch": "Nenhum atalho encontrado.",
+      "unreachable": "{chord} nunca dispara para esta ação. Escolha outro atalho.",
+      "shieldHint": "Tomado do terminal: o programa que roda nele nunca recebe {chord}.",
+      "terminalKeepsHint": "O terminal fica com {chord}: o atalho não dispara enquanto um terminal tem o foco."
     },
     "actions": {
-      "session.new": "Nova sessão",
-      "app.search": "Abrir a paleta de comandos",
-      "inbox.toggle": "Alternar a coluna de Aprovações",
-      "view.fleetRail": "Alternar a coluna da Frota",
-      "view.toggleSidebar": "Alternar a barra lateral esquerda",
-      "view.toggleHelper": "Alternar o painel dividido à direita",
-      "project.switch": "Trocar de projeto",
-      "folder.add": "Adicionar pasta",
-      "view.review": "Revisar o branch da pasta ativa",
-      "view.roadmap": "Alternar o quadro de roadmap",
-      "view.prStack": "Alternar o PR Stack",
-      "folder.openInFileManager": "Abrir a pasta ativa no gerenciador de arquivos",
-      "folder.openInVSCode": "Abrir a pasta ativa no VS Code",
-      "folder.openGithubPulls": "Abrir os pull requests no GitHub",
-      "folder.browseFiles": "Navegar pelos arquivos",
-      "folder.newTerminal": "Abrir um terminal",
-      "view.settings": "Abrir as Configurações",
-      "view.usageDashboard": "Alternar a visão geral de uso",
-      "session.resumeLast": "Retomar a última sessão",
-      "session.rename": "Renomear a sessão selecionada",
-      "session.close": "Fechar a aba da sessão atual",
-      "sidebar.cursor.down": "Cursor da barra lateral: baixo",
-      "sidebar.cursor.up": "Cursor da barra lateral: cima",
-      "sidebar.cursor.right": "Cursor da barra lateral: expandir / entrar",
-      "sidebar.cursor.left": "Cursor da barra lateral: recolher / sair",
-      "sidebar.cursor.activate": "Cursor da barra lateral: abrir",
-      "app.reload": "Recarregar a janela",
-      "app.devtools": "Alternar o DevTools",
-      "app.quit": "Sair do Harnu",
-      "app.fullscreen": "Alternar tela cheia",
-      "app.openKeybindings": "Abrir Atalhos de teclado"
+      "session_new": "Nova sessão",
+      "app_search": "Abrir a paleta de comandos",
+      "inbox_toggle": "Abrir ou recolher Precisa de você",
+      "view_toggleSidebar": "Alternar a barra lateral esquerda",
+      "project_switch": "Trocar de projeto",
+      "folder_add": "Adicionar pasta",
+      "notes_openToday": "Nova nota de hoje",
+      "notes_open": "Todas as notas…",
+      "view_review": "Revisar o branch da pasta ativa",
+      "view_roadmap": "Alternar o quadro de roadmap",
+      "view_prStack": "Alternar o PR Stack",
+      "folder_openInFileManager": "Abrir a pasta ativa no gerenciador de arquivos",
+      "folder_openInEditor": "Abrir a pasta ativa no editor",
+      "folder_openGithubPulls": "Abrir os pull requests no GitHub",
+      "folder_browseFiles": "Navegar pelos arquivos",
+      "folder_newTerminal": "Abrir um terminal",
+      "view_settings": "Abrir as Configurações",
+      "view_usageDashboard": "Alternar a visão geral de uso",
+      "session_resumeLast": "Retomar a última sessão",
+      "session_rename": "Renomear a sessão selecionada",
+      "session_close": "Fechar a aba da sessão atual",
+      "session_newInFolder": "Nova sessão nesta pasta…",
+      "session_fork": "Fazer fork da sessão",
+      "session_openToSide": "Abrir a sessão ao lado",
+      "session_contextMenu": "Abrir o menu de contexto",
+      "session_restart": "Reiniciar a sessão",
+      "session_copyId": "Copiar o ID da sessão",
+      "session_copyTranscriptPath": "Copiar o caminho do transcript",
+      "session_copyResumeCommand": "Copiar o comando --resume",
+      "session_copyContextDigest": "Copiar o digest de contexto",
+      "session_toggleNoFlicker": "Alternar o modo sem flicker",
+      "session_toggleArchived": "Arquivar ou desarquivar a sessão",
+      "session_delete": "Excluir a sessão…",
+      "session_retryBoot": "Tentar de novo um início que falhou",
+      "session_dismiss": "Descartar uma sessão nova que falhou",
+      "session_closeTerminal": "Fechar o terminal da pasta",
+      "sidebar_jump": "Ir para uma pasta ou sessão",
+      "sidebar_rescan": "Reescanear pastas",
+      "sidebar_toggleCollapseAll": "Recolher ou expandir todas as pastas",
+      "sidebar_hiddenFolders": "Mostrar pastas ocultas",
+      "sidebar_cursor_down": "Cursor da barra lateral: baixo",
+      "sidebar_cursor_up": "Cursor da barra lateral: cima",
+      "sidebar_cursor_right": "Cursor da barra lateral: expandir / entrar",
+      "sidebar_cursor_left": "Cursor da barra lateral: recolher / sair",
+      "sidebar_cursor_activate": "Cursor da barra lateral: abrir",
+      "folder_rename": "Renomear a pasta…",
+      "folder_newFolderTerminal": "Novo terminal na pasta",
+      "folder_toggleBranchAlias": "Usar a branch como nome / Usar o nome da pasta",
+      "folder_bootOptions": "Opções de inicialização…",
+      "folder_projectMemory": "Memória do projeto…",
+      "folder_memoryLocation": "Guardar memória em…",
+      "folder_newSubfolder": "Nova pasta…",
+      "folder_openSubfolder": "Abrir subpasta…",
+      "folder_newWorktree": "Nova worktree…",
+      "folder_worktreeMd": "Criar WORKTREE.md / Abrir WORKTREE.md",
+      "folder_askAgentWorktreeMd": "Pedir a um agente para escrever o WORKTREE.md",
+      "folder_toggleIntercept": "Interceptar tool calls aqui / Parar de interceptar aqui",
+      "folder_toggleAutoOrganize": "Ligar auto-organização / Desligar auto-organização",
+      "folder_toggleOrchestratorDefault": "Novas sessões começam como Orquestrador / Parar de iniciar sessões como Orquestrador",
+      "folder_toggleHidden": "Ocultar / Reexibir pasta",
+      "folder_removeWorktree": "Remover worktree",
+      "folder_toggleOlder": "Mostrar sessões mais antigas / Ocultar sessões antigas",
+      "folder_toggleArchived": "Mostrar arquivadas / Ocultar arquivadas",
+      "repoGroup_rename": "Renomear grupo",
+      "repoGroup_resetName": "Resetar nome (grupo)",
+      "repoGroup_cleanup": "Limpeza… (repositório)",
+      "inbox_open": "Abrir aprovações",
+      "view_activity": "Abrir a Atividade",
+      "view_missionProgress": "Abrir o progresso da missão",
+      "view_pastedImages": "Abrir as imagens coladas",
+      "view_claudeStatus": "Abrir o status do serviço Claude",
+      "view_usagePanel": "Abrir o uso do plano",
+      "view_closeTakeover": "Fechar a visualização aberta",
+      "view_cleanup": "Alternar a Limpeza",
+      "view_scheduler": "Alternar o Agendador",
+      "view_systemMonitor": "Alternar o Monitor do sistema",
+      "view_containers": "Alternar os Containers",
+      "view_settings_general": "Abrir Configurações: Geral",
+      "view_settings_keybindings": "Abrir Configurações: Atalhos de teclado",
+      "view_settings_interceptor": "Abrir Configurações: Interceptor",
+      "view_settings_appearance": "Abrir Configurações: Aparência",
+      "view_settings_startup": "Abrir Configurações: Inicialização",
+      "view_settings_claudeConfig": "Abrir Configurações: Config do Claude",
+      "view_settings_endpoints": "Abrir Configurações: Endpoints",
+      "view_settings_push": "Abrir Configurações: Notificações remotas",
+      "view_settings_voice": "Abrir Configurações: Voz",
+      "view_settings_mcp": "Abrir Configurações: MCP",
+      "view_settings_skills": "Abrir Configurações: Skills",
+      "view_settings_mods": "Abrir Configurações: Mods",
+      "view_settings_memory": "Abrir Configurações: Memória",
+      "view_settings_hibernationPolicy": "Abrir Configurações: Política de hibernação",
+      "view_settings_yourMove": "Abrir Configurações: Sua vez",
+      "view_settings_usageHistory": "Abrir Configurações: Histórico de uso",
+      "view_settings_changelog": "Abrir Configurações: Changelog",
+      "view_settings_claudeCode": "Abrir Configurações: Claude Code",
+      "view_settings_cleanup": "Abrir Configurações: Limpeza",
+      "view_settings_containers": "Abrir Configurações: Containers",
+      "view_settings_prStack": "Abrir Configurações: PR Stack",
+      "view_settings_githubApi": "Abrir Configurações: API do GitHub",
+      "nav_back": "Voltar à sessão anterior",
+      "nav_forward": "Avançar para a próxima sessão",
+      "pane_focusNext": "Focar o próximo painel",
+      "pane_focusPrev": "Focar o painel anterior",
+      "pane_toggleMaximize": "Maximizar ou restaurar o painel focado",
+      "pane_expandToWindow": "Expandir o painel focado para a janela",
+      "pane_close": "Fechar o painel focado",
+      "tab_next": "Próxima aba",
+      "tab_prev": "Aba anterior",
+      "tab_close": "Fechar aba",
+      "tab_reopen": "Reabrir aba fechada",
+      "tab_splitRight": "Dividir à direita",
+      "tab_splitDown": "Dividir para baixo",
+      "tab_newMenu": "Menu de nova aba",
+      "terminal_toggle": "Alternar o painel do terminal",
+      "app_reload": "Recarregar a janela",
+      "app_devtools": "Alternar o DevTools",
+      "app_quit": "Sair do Harnu",
+      "app_fullscreen": "Alternar tela cheia",
+      "app_openKeybindings": "Abrir o keybindings.json",
+      "browser_overlay_toggle": "Alternar comentário no navegador (apontar e comentar)",
+      "browser_zoom_in": "Painel do navegador: aumentar zoom",
+      "browser_zoom_out": "Painel do navegador: diminuir zoom",
+      "browser_zoom_reset": "Painel do navegador: restaurar zoom",
+      "browser_devtools": "Painel do navegador: abrir DevTools",
+      "browser_reload": "Painel do navegador: recarregar",
+      "browser_back": "Painel do navegador: voltar",
+      "browser_forward": "Painel do navegador: avançar",
+      "browser_focusAddress": "Painel do navegador: focar na barra de endereço",
+      "browser_tab_new": "Painel do navegador: nova aba",
+      "browser_tab_close": "Painel do navegador: fechar a aba",
+      "browser_tab_next": "Painel do navegador: próxima aba",
+      "browser_tab_prev": "Painel do navegador: aba anterior"
     }
   },
   "notifications": {
@@ -1561,27 +2166,91 @@
     }
   },
   "footer": {
+    "usageLabel": "Uso do plano",
     "noSession": "Nenhuma sessão",
     "fiveHour": "5h",
     "sevenDay": "7d",
     "windowCountdown": "·{time}",
-    "a11yWindow": "janela {window} · {pct}% usado · reinicia em {time}",
-    "a11yWindowNoReset": "janela {window} · {pct}% usado",
     "a11yModel": "Modelo {model}",
     "a11yContext": "{pct}% de contexto usado",
     "a11yBranch": "No branch {branch}",
     "a11yEffort": "Effort {level}",
     "a11yCost": "Custo da sessão {cost}",
     "a11yLines": "+{added} −{removed} linhas",
-    "nearCompact": "perto do /compact",
-    "over200k": ">200k tokens",
-    "a11yNearCompactPct": "Contexto ≥95% — perto do /compact",
-    "a11yNearCompactOver200k": "Contexto acima de 200k tokens — faixa de preço estendida",
-    "a11yFleet": "Uso do plano — clique pra detalhes",
-    "supervisionLoad": "{count} ativas",
-    "supervisionLoadHint": "{count} sessões trabalhando ou te esperando. A supervisão confortável fica em torno de 4–5.",
     "openFullDashboard": "Abrir dashboard completo",
-    "a11yHeapGauge": "Heap {pct}% — clique para abrir o System Monitor"
+    "a11yHeapGauge": "Heap {pct}% — clique para abrir o System Monitor",
+    "lastSeen": "visto há {age}",
+    "reasonExpired": "telemetria expirada",
+    "reasonNone": "sem telemetria ao vivo",
+    "a11yReasonExpired": "Sem telemetria ao vivo há mais de 24 horas — mostrando os últimos valores conhecidos",
+    "a11yReasonNone": "Esta sessão não enviou telemetria — mostrando o que o transcript guarda",
+    "a11yReasonEmpty": "Ainda não chegou telemetria desta sessão",
+    "silentHint": "Sem reportar — reinicie a sessão",
+    "a11ySilentHint": "Esta sessão respondeu, mas não enviou telemetria do statusLine. Clique para reiniciá-la; a conversa é mantida.",
+    "providerBadgeTitle": "Rodando em {name} (endpoint custom), não na API da Anthropic",
+    "orchestratorBadge": "Orquestrador",
+    "orchestratorBadgeTitle": "Orquestrador — esta sessão coordena o trabalho neste repo",
+    "schedulerRunning": "Agendador: {n} rodando",
+    "cleanupQuiet": "Abrir Limpeza — nada a recuperar",
+    "githubUnavailable": "Orçamento da API do GitHub: ainda desconhecido (gh ausente ou sem login)",
+    "heapWaiting": "Memória: aguardando a primeira leitura — clique para abrir o System Monitor",
+    "githubExhausted": "Limite da API do GitHub atingido: {n} chamadas restantes, renova em {countdown}"
+  },
+  "fleet": {
+    "title": "Frota",
+    "icon": {
+      "label": "Frota: {counts}",
+      "quiet": "Frota: nada rodando"
+    },
+    "count": {
+      "needsInput": "{n} precisa de você | {n} precisam de você",
+      "errored": "{n} com falha",
+      "stuck": "{n} travada | {n} travadas",
+      "working": "{n} trabalhando",
+      "done": "{n} concluída | {n} concluídas"
+    },
+    "state": {
+      "needsInput": "Precisa de você",
+      "errored": "Com falha",
+      "stuck": "Travada",
+      "working": "Trabalhando",
+      "done": "Concluída"
+    },
+    "order": {
+      "newestFirst": "Mais novas primeiro — clique para as mais antigas primeiro",
+      "oldestFirst": "Mais antigas primeiro — clique para as mais novas primeiro"
+    },
+    "filter": {
+      "title": "Filtrar estados",
+      "showAll": "Mostrar tudo",
+      "toggleAria": "Mostrar ou ocultar cartões {state}",
+      "hiddenUrgent": "{n} oculta pelo filtro | {n} ocultas pelo filtro",
+      "allHidden": "Todos os estados estão ocultos pelo filtro"
+    },
+    "more": {
+      "working": "mais {n} trabalhando",
+      "done": "{n} concluída | {n} concluídas"
+    },
+    "showLess": "Mostrar menos",
+    "close": "Fechar a Frota",
+    "open": "Abrir a sessão",
+    "now": "agora",
+    "empty": "Nada rodando",
+    "line": {
+      "needsInput": "Esperando sua resposta",
+      "failed": "Falhou",
+      "stuck": "Sem sinal de vida há {time}"
+    },
+    "allow": "Permitir",
+    "deny": "Negar",
+    "allowAria": "Permitir {tool}",
+    "denyAria": "Negar {tool}"
+  },
+  "statuslineHeal": {
+    "title": "A configuração statusLine do Claude Code foi removida — reinstalada",
+    "description": "Sessões iniciadas antes de {time} precisam ser reiniciadas: {sessions}.",
+    "descriptionNone": "Nenhuma sessão em execução foi afetada.",
+    "more": "+{n} mais"
   },
   "images": {
     "title": "Imagens coladas",
@@ -1602,6 +2271,31 @@
     "lightboxNextAria": "Próxima imagem",
     "lightboxCloseAria": "Fechar o visualizador de imagens",
     "lightboxHint": "← → para navegar · Esc para fechar"
+  },
+  "links": {
+    "title": "Links",
+    "pillAria": "Links — {count}",
+    "scopeAria": "Escopo",
+    "scopeSession": "Sessão",
+    "scopeFolder": "Pasta",
+    "metaSession": "{folder} · {count}",
+    "metaFolder": "{folder} · {count} em {sessions} sessão | {folder} · {count} em {sessions} sessões",
+    "thisSession": "Esta sessão",
+    "sourceUser": "você",
+    "sourceAgent": "agente",
+    "kindWeb": "Web",
+    "open": "Abrir",
+    "copy": "Copiar",
+    "reference": "Referenciar na sessão",
+    "openAria": "Abrir {label}",
+    "copyAria": "Copiar o link de {label}",
+    "referenceAria": "Referenciar {label} na sessão",
+    "referenceDisabled": "A sessão não está rodando — retome para referenciar",
+    "copied": "Link copiado",
+    "noteSession": "Lido da transcrição desta sessão.",
+    "noteFolder": "Lido das transcrições de todas as sessões desta pasta.",
+    "emptySession": "Nenhum link nesta sessão ainda.",
+    "emptyFolder": "Nenhum link nesta pasta ainda."
   },
   "theme": {
     "label": "Tema",
@@ -1637,36 +2331,16 @@
       "actions": "Ações",
       "folders": "Pastas",
       "sessions": "Sessões"
-    },
-    "actions": {
-      "newSession": "Nova sessão",
-      "addFolder": "Adicionar pasta",
-      "switchProject": "Trocar de projeto",
-      "resumeLast": "Resume última sessão",
-      "toggleFleetRail": "Alternar Fleet rail",
-      "openInbox": "Abrir aprovações"
     }
   },
   "sentinel": {
     "blockedTitle": "Bloqueou um comando perigoso"
   },
   "approvalInbox": {
-    "title": "Fleet",
-    "open": "Abrir aprovações — {count} esperando",
-    "fleetEmpty": "Tudo em dia",
     "subtitle": "Tool calls esperando por você. Allow ou deny sem trocar de tab.",
     "sections": {
-      "needsYou": "Precisa de você",
-      "wouldHave": "Teria pego"
+      "needsYou": "Precisa de você"
     },
-    "rail": {
-      "ariaLabel": "Fleet rail",
-      "expand": "Expandir o Fleet rail",
-      "minimize": "Minimizar o Fleet rail",
-      "resize": "Redimensionar o Fleet rail"
-    },
-    "shadowEmpty": "Nenhuma prévia ainda",
-    "shadowPaused": "Prévia pausada — o responder está off (modo observador).",
     "allow": "Allow",
     "deny": "Deny",
     "expired": "Esse request já expirou — a sessão resolveu no terminal.",
@@ -1674,20 +2348,6 @@
     "allowAria": "Allow {tool} em {folder}",
     "denyAria": "Deny {tool} em {folder}",
     "openSessionAria": "Abrir a sessão de {tool}",
-    "missionsStrip": {
-      "title": "Active missions"
-    },
-    "order": {
-      "newestFirst": "Mais recentes primeiro — clique para os mais antigos primeiro",
-      "oldestFirst": "Mais antigos primeiro — clique para os mais recentes primeiro"
-    },
-    "filter": {
-      "title": "Filtrar estados",
-      "showAll": "Mostrar tudo",
-      "toggleAria": "Mostrar ou esconder cards de {state}",
-      "hiddenAttention": "{count} escondidos pelo filtro",
-      "allHidden": "Todos os cards do fleet estão escondidos pelo seu filtro — toque para mostrar tudo"
-    },
     "row": {
       "outside": "fora do Harnu"
     }
@@ -1700,7 +2360,8 @@
     "sessionSays": "A sessão diz",
     "dismissAria": "Descartar",
     "expandAria": "Mostrar texto completo",
-    "collapseAria": "Recolher"
+    "collapseAria": "Recolher",
+    "alreadyReported": "já informado · ×{count}"
   },
   "mcpServer": {
     "title": "Servidor de controle (MCP)",
@@ -1740,7 +2401,9 @@
       "description": "Coloca uma confirmação na frente de toda ação do agente — criar sessão, abrir terminal, worktree, escrever na memória. Desligado por padrão: os agentes agem livremente e toda chamada fica registrada no log de auditoria abaixo. Ligue se preferir aprovar uma a uma."
     },
     "agentTerminalWrites": "Permitir que agentes digitem em terminais",
-    "agentTerminalWritesHint": "Desligado, os agentes ainda podem ler os terminais que você permitir, mas toda tentativa de digitar é recusada."
+    "agentTerminalWritesHint": "Desligado, os agentes ainda podem ler os terminais que você permitir, mas toda tentativa de digitar é recusada.",
+    "agentBrowserWrites": "Permitir que agentes controlem painéis do navegador",
+    "agentBrowserWritesHint": "Desligado, todo comando de escrita do navegador é recusado (abrir, navegar…). Listar e fechar continuam funcionando."
   },
   "bundledSkills": {
     "title": "Skills inclusas",
@@ -1764,6 +2427,12 @@
       "label": "Também fora do Harnu",
       "occupied": "Já existe uma pasta de skill para {name} e ela não foi criada pelo Harnu. Nada foi alterado.",
       "failed": "Não foi possível instalar {name} fora do Harnu."
+    },
+    "feature": {
+      "threshold": "Limite",
+      "linesSuffix": "linhas",
+      "thresholdHint": "Docs maiores que isso são lidos pelo agente doc-reader. Vazio usa o padrão ({n} linhas).",
+      "globalThresholdHint": "Limite: {n} linhas por padrão. Defina o de um projeto no escopo dele."
     }
   },
   "modsAudit": {
@@ -1944,6 +2613,31 @@
     "wipHint": "WIP limit de In Progress — o teto de 4–5 de supervisão simultânea virando regra do board.",
     "wipExceeded": "Acima do WIP limit de {limit}",
     "wipExceededHint": "Você está supervisionando mais que os 4–5 agentes que dá pra revisar de fato ao mesmo tempo. O card moveu mesmo assim — é só um aviso.",
+    "wipChip": {
+      "title": "Limite de WIP",
+      "holding": "Ocupando as vagas",
+      "holdingEmpty": "Nenhuma sessão ativa ocupa uma vaga.",
+      "staleNote": "{count} card(s) parado(s) não contam — tire-os de Em andamento.",
+      "pausedNote": "O envio está pausado: cards aprovados em Pronto esperam uma vaga livre.",
+      "limit": "Limite",
+      "decrease": "Diminuir o limite",
+      "increase": "Aumentar o limite",
+      "reset": "Voltar para {default}",
+      "hint": "Só sessões ativas contam para o limite. Definido por repositório."
+    },
+    "wipChipPaused": "Pausado · {count}/{limit}",
+    "cardStale": {
+      "badge": "Parado",
+      "moveReview": "Mover para Revisão",
+      "moveBacklog": "Mover para Backlog",
+      "moveFailed": "Não foi possível mover o card ({code}).",
+      "reason": {
+        "no-session": "Nenhuma sessão está ligada a este card, então ele não conta para o limite de WIP.",
+        "unmaterialized": "A sessão dele nunca iniciou, então ele não conta para o limite de WIP.",
+        "unknown-session": "A sessão dele não foi encontrada, então ele não conta para o limite de WIP.",
+        "inactive": "A sessão dele está inativa há mais de uma semana, então ele não conta para o limite de WIP."
+      }
+    },
     "dropBlockedDone": "Done se alcança fechando um card revisado, não arrastando.",
     "closeNoEvidenceTitle": "Fechar sem evidência?",
     "closeNoEvidenceBody": "Este card não tem commits, PR ou gates anexados.",
@@ -2132,7 +2826,7 @@
       "drainCounter": "{done}/{total} despachados",
       "needsConfirm": "{folder}: {cards} caiu/caíram para confirm individual ({reasons}) — abra o board do Roadmap e clique em Despachar.",
       "spawnFailed": "{folder}: {cards} falhou/falharam ao despachar ({reasons}) — qualquer worktree criada para ele(s) foi revertida. Corrija a causa e reenvie o manifest.",
-      "wipPaused": "{folder}: {count} card(s) aprovado(s) aguardando uma vaga de WIP — o drain retoma quando uma sessão terminar."
+      "wipPaused": "{folder}: envio pausado — {live} de {limit} vagas em uso ({cards}). Mova ou finalize um card para retomar."
     },
     "create": {
       "title": "Novo card",
@@ -2151,28 +2845,67 @@
     "effortLabel": "Effort"
   },
   "systemMonitor": {
+    "stalls": {
+      "title": "Responsividade",
+      "summary": "nenhum travamento acima de 50 ms na última hora | um travamento acima de 50 ms na última hora | {count} travamentos acima de 50 ms na última hora",
+      "threadMain": "Processo principal",
+      "threadRenderer": "Renderer",
+      "busy": "Ocupada",
+      "busyApproxHint": "Um limite inferior: a fatia do último minuto gasta em tarefas acima de 50 ms. Esta plataforma não consegue ler a CPU da thread.",
+      "over50": "> 50 ms",
+      "over100": "> 100 ms",
+      "over250": "> 250 ms",
+      "offenders": "Maiores ofensores",
+      "none": "Nada acima de 50 ms na última hora",
+      "unattributed": "sem dono",
+      "times": "×{count}",
+      "off": "O monitor de travamentos está desligado (HARNU_STALL_MONITOR=off)."
+    },
     "title": "Monitor do sistema",
     "close": "Fechar monitor",
-    "expand": "Expandir",
-    "collapse": "Recolher",
+    "expand": "Expandir {name}",
+    "collapse": "Recolher {name}",
     "heapLabel": "heap",
     "stateLive": "ativa",
     "stateParked": "parada",
     "nextSweep": "próxima a ser varrida",
-    "idleFor": "ociosa há {duration}",
-    "savedRam": "economizou ~{size}",
-    "wakeHint": "acorda selecionando na sidebar",
+    "wakeHint": "Selecione na sidebar para acordar",
+    "reclaimed": "recuperados",
     "ownMemory": "memória própria",
     "ownMemoryHint": "O processo da própria sessão, não um filho — sempre fez parte do total acima, só nunca apareceu como uma linha própria.",
+    "compositionOwn": "própria",
+    "compositionOther": "outros",
     "groupHarnu": "Harnu",
     "groupSessions": "Sessões",
     "harnuCount": "{count} processos · {size}",
-    "sessionsCount": "{live} ativas · {parked} paradas",
+    "headerSummary": "{count} processos · {live} ativas · {parked} paradas",
+    "sessionsSummary": "{live} ativas · {size}",
+    "heapCardLabel": "Heap do processo principal",
+    "heapOf": "{used} de {limit}",
+    "heapTickWarn": "alerta {pct}%",
+    "heapTickCrit": "{pct}% crítico",
+    "totalsLabel": "Harnu + sessões",
+    "totalsValue": "{size} · {cpu} de CPU",
+    "kpi": {
+      "totalRam": "RAM total",
+      "ramHarnu": "Harnu {size}",
+      "ramSessions": "Sessões {size}",
+      "cpu": "CPU",
+      "cpuAcross": "em {count} processos",
+      "sessions": "Sessões",
+      "live": "ativas",
+      "parked": "paradas",
+      "reclaimed": "~{size} recuperados ao parar"
+    },
+    "viewToggle": "Visão das sessões",
+    "viewCards": "Cartões",
+    "viewTable": "Tabela",
     "columnName": "Nome",
     "columnRam": "RAM",
     "ramColumnHint": "RAM soma a memória própria (RSS) de cada processo. Bibliotecas compartilhadas são contadas uma vez por processo, então o total pode ficar mais alto que ferramentas do SO, como o Monitor do Sistema do KDE, que contam a memória compartilhada uma única vez.",
     "columnCpu": "CPU",
-    "columnState": "Estado / detalhe",
+    "columnLast60": "Últimos 60s",
+    "columnState": "Estado",
     "footerSampling": "Amostrando a cada 1,5s · para quando este painel fecha",
     "policyLink": "Editar política de hibernação → Configurações",
     "loading": "Aguardando a primeira amostra…",
@@ -2198,6 +2931,102 @@
       "hint": "Por quanto tempo uma sessão pode ficar ociosa antes que a varredura periódica a hiberne, independente do número de sessões."
     },
     "minutesSuffix": "min"
+  },
+  "yourMove": {
+    "eyebrow": "Sua vez",
+    "intro": "O Harnu pode ler uma sessão quando ela para e avisar quando a bola está com você: uma pergunta, uma decisão, um passo manual. Cada checagem são algumas chamadas curtas e isoladas do Claude.",
+    "mode": {
+      "label": "Modo",
+      "off": "Desligado",
+      "observe": "Observar",
+      "live": "Ao vivo",
+      "hint": {
+        "off": "Nada é checado e nada é gasto.",
+        "observe": "O Harnu checa as sessões e guarda o que encontra na lista abaixo. Nada aparece na barra lateral e nada faz som.",
+        "live": "O Harnu verifica as sessões e lista o que encontra como cartões na zona Voltar aqui da barra lateral, com um relógio correndo, até você resolver cada um."
+      },
+      "cost": "Cada checagem usa a sua própria cota do Claude: cerca de US$ 0,002 e vários segundos."
+    },
+    "inspect": {
+      "label": "Inspecionar agora",
+      "button": "Inspecionar a sessão selecionada",
+      "hintNone": "Selecione uma sessão na barra lateral primeiro.",
+      "hint": "Lê o que a sessão selecionada escreveu desde a última checagem e julga uma vez.",
+      "running": "Checando…",
+      "outcome": {
+        "judged": "Checada",
+        "empty": "Nada novo para checar",
+        "skipped": "Ignorada: o modo está Desligado, a pasta está bloqueada ou desligada, ou a sessão está arquivada",
+        "failed": "Falhou: {reason}",
+        "first-sight": "Primeira olhada: o Harnu lê daqui para frente"
+      }
+    },
+    "list": {
+      "eyebrow": "Cards guardados · {count}",
+      "empty": "Nenhum card ainda. Escolha Observar, deixe uma sessão parar ou use Inspecionar agora.",
+      "session": "sessão {id}",
+      "closed": "fechado · {reason}",
+      "range": "{from}–{to} de {total}",
+      "prev": "Página anterior",
+      "next": "Próxima página"
+    },
+    "kind": {
+      "decide": "Decidir",
+      "go_no_go": "Go / no-go",
+      "provide": "Fornecer",
+      "do": "Fazer",
+      "check": "Conferir"
+    },
+    "lane": {
+      "observe": "Observar",
+      "live": "Ao vivo",
+      "mid-turn": "Meio do turno"
+    },
+    "buttons": {
+      "openSession": "Abrir sessão",
+      "openLink": "Abrir link",
+      "openMission": "Abrir missão",
+      "go": "Go",
+      "noGo": "No-go",
+      "done": "Feito",
+      "looksRight": "Parece certo",
+      "somethingWrong": "Algo está errado",
+      "recommended": "Recomendado"
+    },
+    "exits": {
+      "notForMe": "Não é para mim",
+      "alreadyHandled": "Já resolvido",
+      "failed": "Não foi possível salvar. O cartão continua aqui; tente de novo."
+    },
+    "queue": {
+      "more": "Mostrar mais {n} · {left} ocultos"
+    },
+    "card": {
+      "blocks": "Bloqueia: {what}",
+      "clock": "Esperando há {time}"
+    },
+    "delivery": {
+      "wakeTimeout": "Sua resposta não foi entregue: a sessão não acordou a tempo.",
+      "processGone": "Sua resposta não foi entregue: a sessão não está mais rodando.",
+      "notConfirmed": "Sua resposta foi enviada, mas a sessão nunca a mostrou. Confira a sessão.",
+      "refused": "Sua resposta não foi entregue: ela não pode ser digitada em uma sessão."
+    },
+    "system": {
+      "stopped": "Sessão parou: {reason}",
+      "couldNotCheck": "Não foi possível verificar esta sessão: {reason}",
+      "planReady": "A sessão tem um plano esperando sua aprovação"
+    },
+    "closedBy": {
+      "answered": "respondido",
+      "judge": "resposta vista na sessão",
+      "not-for-me": "não é para mim",
+      "already-handled": "já resolvido",
+      "source-resolved": "resolvido na origem",
+      "superseded": "substituído após sua resposta",
+      "expired": "expirado",
+      "archived": "sessão arquivada",
+      "folder-removed": "pasta removida"
+    }
   },
   "cleanup": {
     "title": "Limpeza",
@@ -2687,6 +3516,10 @@
           "ack": "Eu conferi: essa pasta realmente não existe mais, não está em um disco desconectado."
         },
         "memory": "inclui notas de memória",
+        "digest": {
+          "done": "Com digest",
+          "partial": "{n} sem digest"
+        },
         "confirm": {
           "title": "Mover {n} pasta de transcrições para a lixeira? | Mover {n} pastas de transcrições para a lixeira?",
           "subtitle": "As pastas em que essas sessões rodavam não existem mais, então o Claude não consegue mais retomá-las aqui.",
@@ -2694,7 +3527,59 @@
           "recoverable": "Elas vão para a lixeira do sistema, então dá para trazê-las de volta.",
           "memory": "{n} delas também guarda notas de memória do Claude para essa pasta. | {n} delas também guardam notas de memória do Claude para essa pasta.",
           "total": "{n} pasta · {size} | {n} pastas · {size}",
+          "undigested": {
+            "summary": "{n} sessão desta seleção ainda não tem digest. Ir para a lixeira perde o que ela fez. | {n} sessões desta seleção ainda não têm digest. Ir para a lixeira perde o que elas fizeram.",
+            "retry": "Cancele para mantê-las: o Harnu tenta o digest de novo na próxima varredura.",
+            "row": "{n} sem digest · os digests ficam em {home}",
+            "noHome": "Nenhum repositório foi encontrado para esta pasta, então não dá para escrever um digest.",
+            "ack": "Mover para a lixeira sem digest"
+          },
           "confirm": "Mover para a lixeira"
+        }
+      },
+      "capacity": {
+        "low": {
+          "title": "O Docker está quase sem slots de rede",
+          "body": "{free} de {total} livres. A limpeza não tem mais nada para liberar sozinha.",
+          "bodyOff": "{free} de {total} livres. A limpeza automática do Docker está desligada, então nada será liberado sozinho.",
+          "bodyPaused": "{free} de {total} livres. A limpeza automática do Docker está pausada, então nada será liberado sozinho."
+        },
+        "zero": {
+          "title": "O Docker ficou sem slots de rede livres",
+          "body": "O próximo compose up vai falhar. Pare uma stack que você não precisa.",
+          "bodyOff": "O próximo compose up vai falhar. A limpeza automática do Docker está desligada, então nada será liberado sozinho.",
+          "bodyPaused": "O próximo compose up vai falhar. A limpeza automática do Docker está pausada, então nada será liberado sozinho."
+        }
+      },
+      "shelved": {
+        "activity": "Worktree `{branch}` guardada — ociosa há {days} d, branch mantida",
+        "activityDetached": "Worktree com HEAD solto guardada — ociosa há {days} d, arquivo mantido",
+        "title": "Guardadas",
+        "sub": "{n} worktree · {size} liberados | {n} worktrees · {size} liberados",
+        "subNoSize": "{n} worktree | {n} worktrees",
+        "note": "Pastas que o Harnu removeu por ficarem ociosas. A branch e todas as alterações são mantidas. Abrir uma sessão ou um terminal em uma delas a traz de volta sozinho.",
+        "listLabel": "Worktrees guardadas",
+        "detached": "HEAD solto",
+        "idle": "ociosa há {n} d",
+        "restore": "Restaurar",
+        "restoring": "Restaurando…",
+        "copyCommand": "Copiar comando",
+        "copied": "Copiado",
+        "failure": {
+          "repoBusy": "Outra tarefa do Harnu está trabalhando neste repositório. Tente de novo em instantes.",
+          "inUse": "Uma sessão está trabalhando na pasta desse caminho. Feche-a e tente de novo.",
+          "recordMissing": "O registro do arquivo sumiu, então o Harnu não consegue reconstruir esta pasta. A branch continua lá: copie o comando para obter uma worktree nova nela.",
+          "archiveUnverified": "O arquivo não confere mais, então o Harnu não restaura a partir dele. Nada foi alterado; copie o comando para obter uma worktree nova na branch.",
+          "moveAsideFailed": "Há uma pasta no caminho e ela não pôde ser movida. Mova ou renomeie você mesmo e tente de novo.",
+          "pathExists": "Já existe uma pasta nesse caminho. Mova-a e tente de novo.",
+          "other": "A restauração falhou: {message}. Nada foi perdido e o arquivo está intacto. Tente de novo ou copie o comando para começar uma worktree nova na branch."
+        },
+        "toast": {
+          "restored": "{name} restaurada",
+          "restoredDetached": "{name} restaurada — com HEAD solto no commit arquivado, porque a branch está em uso em outro lugar",
+          "present": "{name} já tinha voltado",
+          "movedAside": "Uma pasta que estava no caminho foi mantida em {path}. Apague quando quiser.",
+          "failed": "Não foi possível restaurar {name}"
         }
       },
       "toast": {
@@ -2718,6 +3603,37 @@
           "intro": "Limpa worktrees prontas comprovadas (worktrees mergeadas, limpas e ociosas) no timer em segundo plano. O primeiro ciclo depois de ligar só reporta o que encontrou; a limpeza automática começa quando você confirma esse relatório na Limpeza.",
           "label": "Limpar worktrees prontas automaticamente",
           "hint": "Precisa do escaneamento em segundo plano abaixo ligado: a limpeza roda no mesmo timer."
+        },
+        "shelve": {
+          "eyebrow": "Guardar worktrees ociosas",
+          "intro": "Uma worktree cuja branch não tem prova de merge, sem nenhuma sessão nela e sem mexida há {days} dias é guardada: a pasta é removida para liberar disco, enquanto a branch e todas as alterações ficam arquivadas. Ela volta sozinha assim que você abre uma sessão ou um terminal nela, ou aperta Restaurar na Limpeza.",
+          "label": "Guardar worktrees ociosas automaticamente",
+          "hint": "Roda no mesmo timer em segundo plano do Autopilot. Branches nunca são apagadas.",
+          "reportOnly": "A primeira passada só relata o que guardaria; nada é removido até você confirmar.",
+          "ack": "Confirmar o primeiro relatório",
+          "active": "Guardar está ativo. Até {n} worktrees por ciclo."
+        },
+        "docker": {
+          "eyebrow": "Docker: pausar e limpar lixo",
+          "intro": "A Limpeza evita sozinha que o Docker fique sem espaço. Uma stack ociosa há {hours} horas fica Pausada (derrubada, nunca apagada, com os volumes sempre preservados), e redes compose vazias e stacks deixadas por worktrees removidas são limpas. Traga uma stack Pausada de volta com o comando compose up dela.",
+          "label": "Pausar stacks ociosas e limpar lixo do Docker automaticamente",
+          "hint": "Roda no mesmo timer em segundo plano do Autopilot. Volumes nunca são removidos.",
+          "reportOnly": "A primeira passada só registra o que pausaria ou removeria; nada muda no Docker até você confirmar.",
+          "ack": "Confirmar o primeiro relatório",
+          "active": "A limpeza do Docker está ativa. Até {n} ações por ciclo.",
+          "report": {
+            "kind": {
+              "network": "Rede",
+              "orphan": "Stack órfã",
+              "pause": "Pausa"
+            },
+            "more": "+{n} a mais"
+          },
+          "pauseAll": {
+            "label": "Pausar toda a limpeza automática",
+            "hint": "Para de uma vez o guardar worktrees, a limpeza do Docker e a limpeza do Autopilot. Limpar na mão continua funcionando.",
+            "note": "A limpeza automática está pausada. Nada é guardado, pausado ou removido sozinho até você desligar isto."
+          }
         },
         "interval": {
           "label": "Rodar a cada",
@@ -2821,6 +3737,8 @@
         "needsConfirmation": "Precisa da sua confirmação antes. Selecione e escolha Remover.",
         "missingExpected": "A limpeza não conseguiu comparar com o que você viu. Revise e tente de novo.",
         "noLongerOrphan": "Este volume voltou a ser usado, então foi deixado como está.",
+        "needsUndigestedConfirmation": "Algumas sessões deste projeto ainda não têm digest, então ele foi deixado como está. Abra-o de novo e escolha Mover para a lixeira sem digest, ou espere a próxima varredura.",
+        "needsNotFoundConfirmation": "O Harnu não consegue confirmar que esta pasta realmente não existe mais, então ela foi deixada como está. Confira que não está em um disco desconectado, abra-a de novo e marque a confirmação.",
         "kept": "Você marcou como Manter, então foi deixado como está.",
         "neverClean": "Está na sua lista de nunca limpar, então foi deixado como está.",
         "mainCheckout": "Este é um checkout principal, que nunca é limpo.",
@@ -2958,11 +3876,14 @@
           "gcDone": "git gc terminou em {repo}",
           "gcFailed": "git gc falhou em {repo}",
           "neverClean": "Este repo está na lista de nunca limpar, então os arquivos dele foram deixados quietos.",
-          "protected": "{n} arquivo foi deixado quieto: a pasta dele está na lista de nunca limpar | {n} arquivos foram deixados quietos: as pastas deles estão na lista de nunca limpar"
+          "protected": "{n} arquivo foi deixado quieto: a pasta dele está na lista de nunca limpar | {n} arquivos foram deixados quietos: as pastas deles estão na lista de nunca limpar",
+          "shelved": "{n} arquivo foi mantido: a worktree dele está guardada e este arquivo é o que a restaura. Restaure-a primeiro (Limpeza → Guardadas). | {n} arquivos foram mantidos: as worktrees deles estão guardadas e estes arquivos são o que as restaura. Restaure-as primeiro (Limpeza → Guardadas)."
         },
         "ageUnknown": "idade desconhecida",
         "deleteOne": "Apagar…",
-        "protected": "Está na lista de nunca limpar"
+        "protected": "Está na lista de nunca limpar",
+        "shelvedTitle": "Worktree guardada — restaure-a primeiro",
+        "restoreFirst": "Restaurar primeiro"
       },
       "trash": {
         "title": "Na lixeira",
@@ -3212,7 +4133,8 @@
     "section": {
       "needsYou": "Precisa de você",
       "leaveAlone": "Deixe quieto",
-      "recent": "Recentes"
+      "recent": "Recentes",
+      "paused": "Pausadas"
     },
     "verdict": {
       "zombie": "zumbi",
@@ -3262,7 +4184,9 @@
       "bulkWho": "{n} stacks",
       "whenStopped": "parada {ago}",
       "whenStarted": "iniciada {ago}",
-      "whenRemoved": "removida {ago}"
+      "whenRemoved": "removida {ago}",
+      "paused": "pausada",
+      "whenPaused": "pausada {ago}"
     },
     "nav": {
       "openWorktree": "Abrir worktree",
@@ -3316,7 +4240,8 @@
       "actionRemoved": "{n} container removido | {n} containers removidos",
       "actionRemovedKept": "{n} container removido · volume mantido | {n} containers removidos · volume mantido",
       "actionRemovedVolume": "{n} container removido · volume removido | {n} containers removidos · volume removido",
-      "freed": "{ram} de RAM · {n} porta | {ram} de RAM · {n} portas"
+      "freed": "{ram} de RAM · {n} porta | {ram} de RAM · {n} portas",
+      "actionPaused": "pausada · {n} container removido, volumes mantidos | pausada · {n} containers removidos, volumes mantidos"
     },
     "note": {
       "orphan": "Nada no Harnu pode usar esta stack de novo — o código de onde ela rodava sumiu. O volume pode ainda guardar dados que você quer, então ele nunca é removido sem perguntar.",
@@ -3412,7 +4337,23 @@
       "removing": "Removendo…"
     },
     "openCleanup": "Abrir Limpeza · {n} stack | Abrir Limpeza · {n} stacks",
-    "openCleanupTitle": "Limpar stacks agora acontece na Limpeza"
+    "openCleanupTitle": "Limpar stacks agora acontece na Limpeza",
+    "paused": {
+      "chip": "Pausada",
+      "note": "Derrubada com compose down. Os containers e a rede sumiram; os volumes foram mantidos. Nada roda até você trazê-la de volta.",
+      "evidence": {
+        "by": "Pausada por",
+        "when": "Pausada",
+        "folder": "Pasta",
+        "ports": "Portas usadas",
+        "build": "Recompila ao restaurar"
+      },
+      "actor": {
+        "autopilot": "Cleanup",
+        "operator": "Você",
+        "agent": "Um agente"
+      }
+    }
   },
   "prStack": {
     "title": "PR Stack",
@@ -3544,7 +4485,11 @@
       },
       "network": {
         "title": "Não foi possível alcançar o GitHub",
-        "body": "A requisição falhou ou atingiu o limite de uso. Mostrando a última leitura ({age}). Clique para tentar de novo."
+        "body": "A requisição falhou. Mostrando a última leitura ({age}). Clique para tentar de novo."
+      },
+      "rateLimit": {
+        "title": "Limite da API do GitHub atingido",
+        "body": "Limite da API do GitHub atingido, renova às {time}. Mostrando a última leitura ({age})."
       },
       "other": {
         "title": "A atualização falhou",
@@ -3754,6 +4699,95 @@
     "binaryBody": "Arquivo binário — não há o que renderizar, apenas o caminho e as contagens.",
     "unchangedLines": "{n} linhas inalteradas",
     "noNewline": " ⏎ sem quebra de linha no fim do arquivo",
+    "selection": {
+      "barLabel": "Seleção",
+      "selectFile": "Selecionar o arquivo inteiro {path}",
+      "selectFileTitle": "Selecionar o arquivo inteiro",
+      "range": {
+        "file": "arquivo inteiro",
+        "line": "L{line}",
+        "lines": "L{start}–{end}",
+        "oldLine": "antiga L{line}",
+        "oldLines": "antigas L{start}–{end}",
+        "mixed": "{startSide} L{start} – {endSide} L{end}"
+      },
+      "side": {
+        "old": "antiga",
+        "new": "nova"
+      },
+      "hint": {
+        "clamp": "Um intervalo fica dentro de um hunk",
+        "headMoved": "O head mudou ({from} → {to}). Seleção limpa.",
+        "baseMoved": "A base mudou ({from} → {to}). Seleção limpa."
+      },
+      "action": {
+        "copy": "Copiar como texto",
+        "clear": "Limpar seleção",
+        "dismiss": "Dispensar",
+        "tryAgain": "Tentar de novo",
+        "openMods": "Abrir ajustes de Mods",
+        "reopenCompanion": "Reabrir \"Perguntar a uma sessão nova\"",
+        "refresh": "Atualizar",
+        "reselect": "Limpar e selecionar de novo",
+        "narrow": "Reduzir a seleção"
+      },
+      "state": {
+        "queued": "Atualizando…",
+        "delivered": "O companion vê isto",
+        "cleared": "A conversa foi limpa",
+        "ended": "O companion foi fechado"
+      },
+      "noBinding": {
+        "off": "O Harnu mod está desligado",
+        "cli-too-old": "Esta versão do Claude Code é antiga demais para o Harnu mod",
+        "cli-unknown": "O Harnu não conseguiu ler a versão do Claude Code",
+        "pre-disclosure": "O Harnu está esperando você ver o aviso do mod",
+        "not-claude": "Esta sessão começou sem o Harnu mod",
+        "unknown": "Esta sessão começou sem o Harnu mod"
+      },
+      "outcome": {
+        "NO_BINDING": "Não conectado ao Harnu mod",
+        "NO_LEASE": "A conexão com o companion foi perdida",
+        "STICKY_LEGACY": "O canal do mod está desligado nesta sessão",
+        "HEADLESS": "Esta sessão não pode receber seleções",
+        "EXTERNAL": "Esta sessão não pode receber seleções",
+        "FEATURE_OFF": "A entrega pelo mod está desligada",
+        "MODE_SHADOW": "O canal do mod está em modo de observação",
+        "ORIGIN_DENIED": "O Harnu não conseguiu enviar isto (interno)",
+        "TARGET_DENIED": "Esta sessão não pode receber seleções",
+        "FOLDER_BLOCKED": "Esta pasta está bloqueada para agentes",
+        "BAD_ARGS": "Essa seleção não pode ser enviada",
+        "QUEUE_FULL": "O companion está ocupado",
+        "SID_UNSETTLED": "O companion está começando uma nova conversa",
+        "AUDIT_FAILED": "Não foi possível registrar o envio — nada foi enviado",
+        "head-moved": "O head mudou — esta seleção está desatualizada",
+        "base-mismatch": "A base mudou — esta seleção está desatualizada",
+        "head-unreadable": "O Harnu não consegue ler o commit do head",
+        "no-companion": "Abra \"Perguntar a uma sessão nova\" primeiro",
+        "CMD_PRECONDITION": "O companion recusou essa seleção",
+        "CMD_UNSUPPORTED": "O Harnu mod desta sessão é antigo demais para isto",
+        "FEATURE_DISABLED": "A entrega pelo mod está desligada",
+        "CMD_FAILED": "O companion não conseguiu receber essa seleção",
+        "CMD_EXPIRED": "O companion não conseguiu receber essa seleção",
+        "expired": "Não entregue — o companion não pegou",
+        "lost": "Enviado, mas o Harnu não recebeu confirmação",
+        "dropped": {
+          "lease-lost": "A conexão com o companion foi perdida",
+          "rebound": "A conversa foi limpa — envie a seleção de novo",
+          "session-end": "O companion terminou",
+          "revoked": "A entrega pelo mod foi desligada",
+          "host-shutdown": "O Harnu está encerrando",
+          "cancelled": "Cancelado"
+        },
+        "unknown": "O Harnu não conseguiu concluir esse envio"
+      },
+      "copied": "Copiado",
+      "copyFailed": "Não foi possível copiar para a área de transferência",
+      "guide": {
+        "refresh": "Use “{action}” no cabeçalho da revisão",
+        "freshCompanion": "Feche este companion e use “{action}” no cabeçalho da revisão"
+      }
+    },
     "truncated": "Este diff foi cortado para manter o painel responsivo: {n} arquivos não aparecem, de {rows} linhas alteradas no total.",
     "receipt": {
       "commits": "commits",
@@ -3868,9 +4902,36 @@
     "footerNote": "Verifica a cada 30s · no máximo 2 workers por vez · nada roda com o Harnu fechado",
     "emptyTitle": "Nenhum worker ainda",
     "emptyBody": "Um worker roda um prompt em uma pasta, numa cadência, sem abrir uma sessão. Bom para observar um repositório, responder comentários de review ou checar algo periodicamente.",
-    "groupPinned": "Fixados · {n}",
-    "groupEnabled": "Ativos · {n}",
-    "groupOff": "Desligados · {n}",
+    "list": {
+      "searchPlaceholder": "Filtrar workers ou pastas",
+      "searchLabel": "Filtrar workers ou pastas",
+      "collapseAll": "Recolher tudo",
+      "expandAll": "Expandir tudo",
+      "chipsLabel": "Filtrar por estado",
+      "chipRunning": "Rodando",
+      "chipFailing": "Falhando",
+      "chipWaiting": "Aguardando",
+      "chipOff": "Desligados",
+      "upNext": "Em seguida",
+      "upNextSummary": "{n} nos próximos {span}",
+      "upNextNow": "agora",
+      "upNextDueNow": "{n} pendentes agora",
+      "folderFailing": "{n} falhando",
+      "folderRunning": "{n} rodando",
+      "folderOn": "{n} ligados",
+      "folderOff": "{n} desligados",
+      "folderNextIn": "próxima em {countdown}",
+      "folderDueNow": "pendente agora",
+      "folderRunningNow": "rodando agora",
+      "folderNothingScheduled": "nada agendado",
+      "folderCollapse": "Recolher {name}",
+      "folderExpand": "Expandir {name}",
+      "lastRuns": "Últimas 10 execuções",
+      "emptyTitle": "Nenhum worker corresponde a “{q}”",
+      "emptyTitleFilter": "Nenhum worker corresponde a este filtro",
+      "emptyBody": "A busca cobre nomes de workers, pastas e prompts.",
+      "clearFilter": "Limpar filtro"
+    },
     "row": {
       "every": "a cada",
       "runNow": "Rodar agora",
@@ -3984,8 +5045,6 @@
     }
   },
   "mission": {
-    "pillTitle": "Missão “{title}” — {state}. Clique para ver o progresso",
-    "progress": "Progresso",
     "headline": {
       "single": "Passo {n} de {m}",
       "range": "Passos {n}–{to} de {m}",
@@ -3996,46 +5055,9 @@
       "range": "{n}–{to}/{m}",
       "done": "{m}/{m} ✓"
     },
-    "header": {
-      "counts": "{done} feitos · {verified} verificados",
-      "leftBehind": "· {n} deixado(s) para trás",
-      "onBranch": "em uma branch"
-    },
-    "state": {
-      "active": "em andamento",
-      "blocked": "bloqueada",
-      "needsYou": "precisa de você",
-      "stale": "parada",
-      "totalChanged": "em andamento, passos adicionados",
-      "rescopePending": "re-escopo aguardando sua aprovação",
-      "delivered": "entregue, aguardando seu fechamento"
-    },
-    "visual": {
-      "verified": "Verificado",
-      "done": "Feito, não verificado",
-      "running": "Rodando",
-      "waiting": "Aguardando",
-      "blocked": "Bloqueado",
-      "todo": "A fazer",
-      "leftBehind": "Deixado para trás"
-    },
-    "sub": {
-      "totalChanged": "Total: {total} passos (eram {was}) — {n} adicionado(s)",
-      "delivered": "Entregue — aguardando seu fechamento"
-    },
-    "approveRescope": "Aprovar re-escopo",
-    "close": "Fechar missão",
-    "checks": {
-      "add": "+ checagem",
-      "placeholder": "O que conferir à mão",
-      "delete": "Excluir checagem",
-      "due": "pendente",
-      "tick": "Marcar “{label}”"
-    },
     "end": {
-      "open": "Encerrar missão…",
       "title": "Encerrar esta missão?",
-      "body": "{title} sai da Topbar e da sidebar e não pode ser reaberta. O arquivo da missão continua no disco como registro.",
+      "body": "{title} sai da aba da sessão e da sidebar e não pode ser reaberta. O arquivo da missão continua no disco como registro.",
       "choice": "Como encerrar",
       "asDelivered": "Fechar como entregue",
       "asDeliveredHint": "O trabalho está feito.",
@@ -4045,6 +5067,17 @@
       "reasonPlaceholder": "Vai para o Log da missão",
       "cancel": "Cancelar",
       "dismiss": "Cancelar e manter a missão aberta",
+      "record": {
+        "title": "Registrar também",
+        "hint": "Marque o que o Harnu deve gravar na memória do projeto. Nada é gravado sem marcar.",
+        "nothing": "Nada notável para registrar.",
+        "kind": {
+          "decision": "Decisão",
+          "lesson": "Lição",
+          "hot": "Hot"
+        },
+        "replaces": "Substitui {id}"
+      },
       "warnings": {
         "title": "Antes de encerrar",
         "endUnverified": "O fim não está verificado",
@@ -4054,99 +5087,34 @@
         "rescopeStaged": "Há um re-escopo pendente"
       }
     },
-    "verification": {
-      "existence": "Checagem de existência",
-      "verifier": "Verificador",
-      "human": "Humano"
-    },
-    "proof": {
-      "claimed": "Declarado",
-      "proven": "Comprovado"
-    },
-    "added": "Adicionado",
-    "addedCaption": "Adicionado — motivo: {reason}",
-    "rescopeBadge": "Re-escopo pendente",
-    "endCaption": "Fim: {kind} · {target} · evidência: {evidence}",
-    "verifiedCaption": "Verificado por {who} — {verdict}",
-    "verifiedByYou": "você",
-    "blocked": "Bloqueado",
-    "blockedBody": "— {reason}. Desbloqueia quando {unblocks} · {owner}",
-    "blockerOwner": {
-      "agent": "agente",
-      "operator": "você"
-    },
-    "stale": "Parada",
-    "staleBody": "— sem evidência há {duration}.",
-    "rescopeTitle": "O fim mudou, aguardando aprovação.",
-    "was": "era:",
-    "now": "agora:",
     "you": {
-      "label": "Você",
-      "clear": "Nada — está tudo em dia.",
       "rescope": "Aprove o novo fim declarado ({kind}: {target}).",
       "close": "Feche a missão quando estiver satisfeito — o fim está verificado.",
       "blocker": "Desbloqueie: {reason} — desbloqueia quando {unblocks}.",
       "checks": "Marque a checagem pendente em {steps}. | Marque as {count} checagens pendentes em {steps}.",
       "humanSteps": "Confirme o passo humano: {steps}. | Confirme os passos humanos: {steps}.",
       "reviewImport": "Revise o fim importado — ele é provisório até você aprovar um re-escopo.",
+      "mainRed": "main está vermelha após #{pr} — {step} foi mergeado, mas o commit de merge falha no CI da main.",
       "approvals": "Responda às aprovações pendentes ({count}) de {session} no Approval Inbox.",
       "needsInput": "{session} está esperando por você — abra e responda.",
-      "more": "+{n} a mais",
-      "less": "Mostrar menos"
-    },
-    "markVerified": "Marcar verificado",
-    "unmark": "Desmarcar",
-    "openQuestions": "Perguntas em aberto",
-    "child": {
-      "working": "trabalhando",
-      "needsInput": "precisa de input",
-      "idle": "ociosa",
-      "parked": "hibernada",
-      "failed": "falhou",
-      "unknown": "não encontrada",
-      "goTo": "Ir para a sessão",
-      "notLoaded": "Sessão ainda não carregada",
-      "notLoadedBody": "Ela aparece assim que a sidebar a carregar.",
-      "elsewhere": "+{n} sessão | +{n} sessões"
+      "decide": "Decidir: {title}"
     },
     "doorFailed": "Ação da missão recusada",
+    "recordFailedTitle": "Parte da memória não foi registrada",
+    "recordFailed": "A missão foi encerrada, mas a memória recusou: {drafts}",
     "sidebarChip": "Missão: {headline}",
     "sidebarChipNeedsYou": "Missão: {headline} — precisa de você",
     "cue": {
       "one": "A missão “{title}” precisa de você: {what}",
       "many": "{n} missões precisam de você",
-      "reviewAll": "Revisar todas as {n}",
-      "ownerMissing": "A sessão dona não está aberta aqui — clique para revisar esta missão.",
+      "ownerMissing": "A sessão dona não está aberta aqui — clique para ver por que esta missão não abre.",
+      "ownerMissingTitle": "Não dá para abrir “{title}” daqui",
+      "ownerMissingBody": "A sessão dona não está aberta nesta janela. Abra essa sessão e use a pílula Mission dela.",
       "itemAria": "Abrir a missão {title}"
     },
-    "review": {
-      "title": "Missões que precisam de você",
-      "intro": "Feche as concluídas de uma vez, ou abra qualquer uma para resolvê-la.",
-      "groups": {
-        "ready": "Prontas para fechar",
-        "finished": "Concluídas, fechamento não pedido",
-        "finishedHint": "Ninguém verificou o fim destas, por isso nenhuma vem selecionada.",
-        "other": "Esperando você por outro motivo"
-      },
-      "selectAllReady": "Selecionar todas as prontas",
-      "selected": "{count} selecionada | {count} selecionadas",
-      "closeSelected": "Fechar {count} como entregue… | Fechar {count} como entregues…",
-      "empty": "Nenhuma missão precisa de você agora.",
-      "openMission": "Abrir",
-      "ownerMissing": "A sessão dona não está aberta aqui, então esta missão não pode ser aberta pela revisão.",
-      "dismiss": "Fechar a revisão"
-    },
-    "bulk": {
-      "title": "Fechar {count} missão como entregue? | Fechar {count} missões como entregues?",
-      "body": "Elas saem da Topbar e da sidebar e não podem ser reabertas. O arquivo de cada missão continua no disco como registro.",
-      "reason": "Motivo (opcional)",
-      "reasonPlaceholder": "Vai para o Log de cada missão",
-      "confirm": "Fechar {count} missão | Fechar {count} missões",
-      "cancel": "Cancelar",
-      "dismiss": "Cancelar e manter as missões abertas",
-      "closing": "Fechando {done} de {total}…",
-      "done": "{count} missão fechada | {count} missões fechadas",
-      "partial": "{failed} de {total} não puderam ser fechadas"
+    "unreadable": {
+      "title": "Não foi possível ler um arquivo de missão",
+      "body": "{files}. A missão que ele guarda fica oculta até o arquivo ser corrigido ou removido."
     }
   },
   "harnuMod": {
@@ -4155,6 +5123,14 @@
       "description": "O Harnu carrega um mod pequeno nas sessões que ele inicia. Ele roda sem sandbox dentro do processo `claude` e fala apenas com o Harnu nesta máquina.",
       "offHint": "Desligado impede o Harnu de usá-lo agora e de carregá-lo em novas sessões. Desligado significa hooks e polling.",
       "reveal": "Mostrar pasta",
+      "reportCards": {
+        "label": "Desenhar relatórios como cards",
+        "description": "Mostra uma resposta de status ou de report-back como um card no transcript. A mensagem em si não muda, e o Ctrl+O continua mostrando o texto original. Sessões já em andamento mantêm a configuração até reiniciar."
+      },
+      "quietRows": {
+        "label": "Desenhar mensagens de agentes de forma compacta",
+        "description": "Mostra reports de outras sessões e avisos de tarefas em uma linha, e o tick de um loop como um card ao vivo da mission. O que você digita nunca é alterado, e o Ctrl+O continua mostrando cada linha como foi escrita. Sessões já em andamento mantêm a configuração até reiniciar."
+      },
       "policy": "Bloqueado pela política da sua organização.",
       "modsOff": "Desligado por uma configuração ou pela política da sua organização.",
       "remoteOff": "Os mods estão desligados remotamente nesta instalação do Claude Code.",
@@ -4227,5 +5203,686 @@
       },
       "manualRemove": "Para remover à mão, apague {path} de `CLAUDE_CODE_PLUGIN_DIRS`."
     }
+  },
+  "browserPane": {
+    "network": {
+      "off": "Offline",
+      "on": "Rede ativa",
+      "offHint": "Offline: a página não alcança a rede. Clique para permitir neste painel.",
+      "onHint": "Rede ativa: a página alcança a rede. Clique para desligar."
+    },
+    "label": "Navegador",
+    "newTab": "Nova aba",
+    "tabs": {
+      "new": "Nova aba ({keys})",
+      "newPlain": "Nova aba",
+      "limit": "Limite de abas atingido (8)",
+      "strip": "Abas",
+      "close": "Fechar aba",
+      "closeNamed": "Fechar {title}",
+      "agentDriving": "O agente está operando esta aba",
+      "more": "Mais {count} abas",
+      "moreList": "Todas as abas",
+      "open": "aberta",
+      "untitled": "Nova aba",
+      "menu": {
+        "newRight": "Nova aba à direita",
+        "reload": "Recarregar",
+        "duplicate": "Duplicar",
+        "move": "Mover para um novo painel",
+        "closeOthers": "Fechar as outras abas",
+        "close": "Fechar aba"
+      }
+    },
+    "menu": "Mais ações",
+    "back": "Voltar",
+    "forward": "Avançar",
+    "reload": "Recarregar",
+    "stop": "Parar",
+    "address": "Endereço",
+    "addressPlaceholder": "Digite um endereço e pressione Enter",
+    "pauseAgent": "Pausar o agente por 10 min",
+    "resumeAgent": "Retomar o agente",
+    "devtools": "Abrir DevTools",
+    "openFailed": "Não foi possível abrir o navegador",
+    "origin": {
+      "local": "local",
+      "external": "externo",
+      "page": "página"
+    },
+    "flag": {
+      "label": "aberto pelo agente · {host}",
+      "dismiss": "Dispensar o aviso",
+      "prefix": "aberto pelo agente"
+    },
+    "chip": {
+      "connectedTo": "Conectado a {session}",
+      "connectedToAgent": "Conectado a um agente",
+      "canDrive": "Um agente pode controlar aqui",
+      "canRead": "Um agente pode ler aqui",
+      "paused": "Agente pausado · {time}",
+      "resume": "Retomar",
+      "disconnected": "Desconectado",
+      "disconnect": "Desconectar o agente",
+      "disconnectHint": "Encerra o acesso do agente a este painel para sempre",
+      "disconnectedToast": "Agente desconectado deste painel",
+      "disconnectFailed": "Não foi possível desconectar o agente",
+      "reading": "lendo",
+      "driving": "operando",
+      "pausedLabel": "Agente pausado",
+      "drivingTab": "Operando esta aba · {host}",
+      "drivingTabBare": "Operando esta aba"
+    },
+    "notice": {
+      "blocked": "Bloqueado: endereços {scheme}: não podem ser abertos",
+      "blockedAny": "Bloqueado: este tipo de endereço não pode ser aberto",
+      "certificate": "Certificado autoassinado aceito para {host}",
+      "dialog": "A página abriu um diálogo {dialog} e o Harnu o dispensou",
+      "crashed": "A página parou de responder",
+      "dismiss": "Dispensar",
+      "offline": "Bloqueado: este painel está offline e não pode abrir outros endereços. Ative Rede ativa para seguir links externos.",
+      "agentInput": "Ignorado — uma sessão acabou de agir nesta página",
+      "tabLimit": "Limite de abas atingido (8). Feche uma aba para abrir mais."
+    },
+    "zoom": {
+      "in": "Aumentar zoom",
+      "out": "Diminuir zoom",
+      "reset": "Voltar o zoom para 100%",
+      "offInDevice": "O zoom fica desligado enquanto um dispositivo é emulado",
+      "label": "Zoom"
+    },
+    "device": {
+      "button": "Modo dispositivo",
+      "chipHint": "Trocar o dispositivo",
+      "custom": "Tamanho personalizado…",
+      "width": "Largura",
+      "height": "Altura",
+      "dpr": "Densidade de pixels",
+      "mobile": "Mobile",
+      "apply": "Aplicar",
+      "back": "Voltar",
+      "reset": "Resetar dispositivo",
+      "rotate": "Girar",
+      "scheme": "Claro ou escuro",
+      "schemeLight": "Claro",
+      "schemeDark": "Escuro",
+      "reducedMotion": "Movimento reduzido",
+      "invalid": "Use de 100 a 10000 para o tamanho e de 0,5 a 5 para a densidade de pixels",
+      "failed": "Não foi possível trocar o dispositivo"
+    },
+    "download": {
+      "prompt": "Salvar {name} em .harnu/out/downloads/?",
+      "save": "Salvar",
+      "cancel": "Cancelar"
+    },
+    "noticeDownloaded": "{name} salvo",
+    "noticeDownloadCancelled": "Download cancelado",
+    "noticeDownloadFailed": "O download falhou",
+    "start": {
+      "running": "Rodando nesta pasta",
+      "recent": "Recentes"
+    },
+    "loadError": {
+      "reload": "Recarregar",
+      "reloadWhenUp": "Recarregar quando estiver no ar",
+      "waiting": "Aguardando {target}…",
+      "refusedLocal": {
+        "title": "{host} recusou a conexão",
+        "hint": "Nada está respondendo na porta {port}. Inicie o servidor e recarregue."
+      },
+      "refused": {
+        "title": "{host} recusou a conexão",
+        "hint": "O site pode estar fora do ar. Tente de novo daqui a pouco."
+      },
+      "notFound": {
+        "title": "Não foi possível encontrar o endereço de {host}",
+        "hint": "Confira se o endereço tem algum erro de digitação."
+      },
+      "timeout": {
+        "title": "{host} demorou demais para responder",
+        "hint": "O site pode estar lento ou inacessível a partir desta rede."
+      },
+      "offline": {
+        "title": "Sem conexão com a internet",
+        "hint": "Verifique sua conexão e recarregue."
+      },
+      "cert": {
+        "title": "A conexão com {host} não é segura",
+        "hint": "O certificado não foi aceito, então a página não foi carregada."
+      },
+      "other": {
+        "title": "Não foi possível carregar {host}",
+        "hint": "A página falhou ao carregar."
+      }
+    },
+    "discarded": {
+      "titleIdle": "Pausado para economizar memória",
+      "titleRestored": "Ainda não carregado",
+      "hidden": "{address} · oculto há {min} min",
+      "reload": "Clique para recarregar",
+      "load": "Carregar a página"
+    },
+    "fileRemoved": {
+      "title": "Arquivo removido",
+      "waiting": "Aguardando ele voltar…"
+    },
+    "pageEvent": {
+      "sent": "Evento da página enviado à sessão",
+      "sentComment": "Comentário enviado para ‹{session}›",
+      "heldTitle": "Um painel enviou um evento, mas nenhuma sessão pode recebê-lo",
+      "heldBody": "Selecione uma sessão desta pasta, ou conecte o painel a uma, e use o painel de novo."
+    },
+    "comment": {
+      "hint": "Clique em um elemento para comentar",
+      "toggle": "Comentar na página",
+      "toggleOff": "Parar de comentar (Esc)",
+      "commentOn": "Comentário em",
+      "attached": "recorte + HTML + {styles} estilos anexados",
+      "attachedHtmlOnly": "HTML + {styles} estilos anexados",
+      "attachedNone": "nada anexado",
+      "placeholder": "O que deve mudar?",
+      "sendTo": "Enviar para",
+      "noSession": "Nenhuma sessão — copia para a área de transferência",
+      "owner": "dono",
+      "keepDraft": "Manter como rascunho",
+      "send": "Enviar",
+      "composerLabel": "Comentar o elemento selecionado",
+      "draftsCount": "nenhum rascunho | {n} rascunho | {n} rascunhos",
+      "sentCount": "{n} enviado | {n} enviados",
+      "sendBatch": "Enviar {n} comentário | Enviar {n} comentários",
+      "pin": "Marcador {n}",
+      "charsLeft": "{n} restantes",
+      "refusedTitle": "Comentário não enviado",
+      "refused": {
+        "BAD_ARGS": "O pedido não era válido.",
+        "PANE_NOT_FOUND": "Este painel não existe mais.",
+        "BROWSER_DISCONNECTED": "O agente está desconectado deste painel, então os comentários estão desligados.",
+        "NOTHING_TO_SEND": "Não há nada para enviar: escreva um texto primeiro.",
+        "DELIVERY_FAILED": "A sessão não conseguiu receber a mensagem. O rascunho foi mantido."
+      },
+      "noSessionTitle": "Nenhuma sessão para receber",
+      "noSessionBody": "O comentário foi copiado para a área de transferência.",
+      "noSessionLost": "Não foi possível copiar o comentário. Ele continua como rascunho neste painel.",
+      "hintExit": "para sair",
+      "disconnectedHint": "Comentários desligados aqui: você desconectou o agente deste painel."
+    }
+  },
+  "githubBudget": {
+    "pill": {
+      "left": "{n} restantes",
+      "exhausted": "{n} restantes · {countdown}",
+      "a11y": "Orçamento da API do GitHub: {n} chamadas restantes",
+      "a11yLow": "Orçamento da API do GitHub baixo: {n} chamadas restantes, o Harnu está desacelerando",
+      "a11yExhausted": "Limite da API do GitHub atingido, renova em {countdown}"
+    },
+    "meter": {
+      "rest": "REST · {limit}/h",
+      "graphql": "GraphQL · {limit} pts/h",
+      "left": "{n} restantes"
+    },
+    "popover": {
+      "title": "API do GitHub",
+      "updatedSeconds": "atualizado há {n}s",
+      "updatedMinutes": "atualizado há {n}min",
+      "resetsIn": "renova em {countdown}",
+      "resetsAt": "renova às {clock} (em {countdown})",
+      "emptyIn": "neste ritmo, acaba em {countdown}",
+      "whoSpent": "Quem gastou · esta hora",
+      "harnu": "Harnu {n}",
+      "outside": "Fora do Harnu {n}",
+      "details": "Detalhes ↗",
+      "lowNote": {
+        "title": "O Harnu está consultando mais devagar.",
+        "body": "Missões checadas a cada 5 min, até a renovação às {time}.",
+        "bodyPrStack": "Missões checadas a cada 5 min e o PR Stack atualiza ao abrir, até a renovação às {time}."
+      },
+      "secondaryNote": {
+        "title": "O GitHub está desacelerando as requisições.",
+        "body": "O Harnu retoma às {time}."
+      },
+      "exhaustedNote": {
+        "title": "Limite atingido.",
+        "body": "O Harnu pausou as checagens no GitHub até as {time} e mostra o último estado conhecido."
+      }
+    },
+    "consumer": {
+      "missions": "Missões · PR e CI",
+      "prStack": "PR Stack",
+      "review": "Review",
+      "cleanup": "Limpeza",
+      "steward": "Steward",
+      "outside": "Fora do Harnu"
+    },
+    "tag": {
+      "slowed": "desacelerado",
+      "paused": "pausado"
+    },
+    "table": {
+      "consumer": "Consumidor",
+      "calls": "Chamadas",
+      "share": "Parcela",
+      "every": "Checa a cada",
+      "missions": "Missões · gates de PR e CI",
+      "prStack": "PR Stack",
+      "review": "Review",
+      "cleanup": "Limpeza · checagens de merge",
+      "steward": "Steward",
+      "delivered": "{n} missão entregue | {n} missões entregues",
+      "outside": "Fora do Harnu · sessões, scripts, monitores"
+    },
+    "cadence": {
+      "every": {
+        "s": "{n} s",
+        "min": "{n} min",
+        "h": "{n} h"
+      },
+      "onOpen": "ao abrir",
+      "onEvent": "por evento",
+      "notChecked": "não checada",
+      "paused": "pausado"
+    },
+    "pane": {
+      "title": "API do GitHub",
+      "intro": {
+        "budgetOf": "Toda sessão, script e o próprio Harnu gastam do mesmo orçamento: o token do gh de ",
+        "budgetLocal": "Toda sessão, script e o próprio Harnu gastam do mesmo orçamento: o token do gh desta máquina",
+        "reads": ". O Harnu o lê a cada 60 s com ",
+        "after": ", que não custa nada."
+      },
+      "restLabel": "REST · por hora",
+      "graphqlLabel": "GraphQL · pontos por hora",
+      "leftOf": "restantes de {limit}",
+      "resetsAtIn": "renova às {clock} · em {countdown}",
+      "resetsAt": "renova às {clock}",
+      "paceLabel": "Ritmo · últimos 10 min",
+      "paceWaiting": "medindo o ritmo…",
+      "paceLasts": "chamadas/min · dura além da renovação",
+      "paceEmptyIn": "chamadas/min · acaba em {countdown}",
+      "paceSplit": "Harnu {harnu}/min · fora {outside}/min",
+      "paceSplitWas": "Harnu {harnu}/min (era {was}) · fora {outside}/min",
+      "chartTitle": "Últimos 60 minutos · chamadas {resource} a cada 5 min",
+      "legendHarnu": "Harnu",
+      "legendSlowed": "Harnu, desacelerado",
+      "legendOutside": "Fora do Harnu",
+      "tableTitle": "Quem gasta · esta hora",
+      "missionsTitle": "Missões",
+      "delivered": {
+        "label": "Checar missões entregues",
+        "hint": "Desligado: uma missão entregue mantém o último estado conhecido de PR e CI e não custa nada, em qualquer orçamento."
+      },
+      "lowTitle": "Quando o orçamento está acabando",
+      "threshold": {
+        "label": "Desacelerar abaixo de",
+        "hint": "O Harnu espaça as próprias checagens quando sobra só essa parte do orçamento mais apertado (REST ou GraphQL) e volta ao normal na renovação."
+      },
+      "pausePrStack": {
+        "label": "Pausar a atualização automática do PR Stack",
+        "hint": "O canvas atualiza quando você o abre, não em segundo plano."
+      },
+      "notify": {
+        "label": "Avise-me quando acontecer",
+        "hint": "Um toast quando o Harnu começa a desacelerar e uma notificação quando o limite é atingido."
+      },
+      "fine": "O Harnu conta apenas as próprias chamadas. \"Fora do Harnu\" é o total que o GitHub informa menos a parte do Harnu.",
+      "unavailable": "O orçamento do GitHub está indisponível: o gh não está instalado, não está logado ou o GitHub ainda não respondeu. Rode gh auth login e o Harnu percebe em até dez minutos.",
+      "lowBanner": {
+        "title": "O Harnu está desacelerando desde as {since}.",
+        "body": "O orçamento {resource} caiu abaixo de {threshold}%. O ritmo normal volta na renovação, às {time}."
+      },
+      "exhaustedBanner": {
+        "title": "Limite {resource} atingido.",
+        "body": "O Harnu pausou as checagens no GitHub até as {time} e mostra o último estado conhecido."
+      }
+    },
+    "notice": {
+      "details": "Detalhes",
+      "low": {
+        "title": "Orçamento do GitHub baixo",
+        "body": "Restam {left} chamadas {resource}. O Harnu está desacelerando até as {time}."
+      },
+      "exhausted": {
+        "title": "Limite do GitHub atingido",
+        "body": "O Harnu pausou as checagens no GitHub até as {time} (em {minutes} min)."
+      }
+    }
+  },
+  "testWalk": {
+    "textSize": {
+      "smaller": "Texto menor (Ctrl/Cmd -)",
+      "bigger": "Texto maior (Ctrl/Cmd +)"
+    },
+    "label": "Caminhada guiada",
+    "title": "Caminhada",
+    "progress": "Verificação {n} de {total}",
+    "roadmapOpen": "Ver todas as verificações",
+    "closeRoadmap": "Voltar à verificação",
+    "source": {
+      "missionStep": "Missão · {mission} · etapa “{name}”",
+      "missionMilestone": "Missão · {mission} · marco “{name}”",
+      "missionAll": "Missão · {mission} · a missão inteira",
+      "branch": "{branch} → {base}",
+      "card": "Card · {slug}",
+      "feature": "{text}",
+      "rerunChip": "Repetição · execução {n}",
+      "openPr": "Abrir a PR",
+      "openMission": "Abrir a Missão",
+      "copyPr": "Copiar o link da PR"
+    },
+    "action": {
+      "start": "Começar pela {n}",
+      "done": "Pronto",
+      "tryAgain": "Tentar de novo",
+      "failed": "Falhou",
+      "back": "Voltar",
+      "skip": "Pular",
+      "explain": "Explicar mais",
+      "followAnyway": "Seguir mesmo assim (não verificado)",
+      "treatAsFailed": "Tratar como falha",
+      "continueWithout": "Continuar sem a verificação",
+      "send": "Enviar",
+      "cancelForm": "Voltar ao passo",
+      "pickSkipped": "Verificar agora",
+      "closeOut": "Encerrar",
+      "rerun": "Repetir",
+      "export": "Exportar markdown"
+    },
+    "roadmap": {
+      "sub": "{total} verificações",
+      "subEarlier": "{total} verificações · {earlier} já verificadas",
+      "eyes": "Só os seus olhos",
+      "icheck": "Eu verifico",
+      "earlier": "Verificada antes",
+      "added": "adicionada",
+      "leftOut": "{n} de fora · {owners}",
+      "owner": {
+        "ours": "nossa",
+        "optional": "opcional",
+        "decision": "decisão"
+      },
+      "rerunOffer": "Repetir a caminhada salva ({verified} de {total} passaram)?",
+      "rerunAction": "Repetir"
+    },
+    "section": {
+      "do": "Faça",
+      "where": "Onde",
+      "see": "O que você deve ver",
+      "check": "Eu verifico"
+    },
+    "not": "Não",
+    "nothing": "Nada daqui: {why}",
+    "blocks": "As verificações {from} a {to} dependem desta",
+    "blocksWhy": "As verificações {from} a {to} {why}",
+    "blocksOne": "A verificação {from} depende desta",
+    "blocksOneWhy": "A verificação {from} {why}",
+    "pathApprox": "caminho aproximado",
+    "linkNote": {
+      "login": "atrás de um login, não aberto",
+      "unchecked": "não verificado"
+    },
+    "copy": {
+      "label": "Copiar",
+      "copied": "Copiado",
+      "value": "Copiar {what}",
+      "command": "o comando",
+      "path": "o caminho",
+      "url": "o endereço",
+      "text": "o texto",
+      "error": "o texto do erro",
+      "summary": "o resumo"
+    },
+    "image": {
+      "expected": "Esperado",
+      "capture": "Capturado",
+      "enlarge": "Ampliar",
+      "close": "Fechar",
+      "escToClose": "Esc para fechar"
+    },
+    "table": {
+      "item": "Item",
+      "shows": "Mostra",
+      "source": "Fonte"
+    },
+    "lost": "Não entendi este passo",
+    "undoLead": "Antes, desfaça a última execução:",
+    "working": {
+      "checking": "Rodando minha verificação na verificação {n}",
+      "quiet": "Isso leva um instante. Você não precisa fazer nada.",
+      "waited": "Ainda sem resposta. Você pode seguir sem a minha verificação; ela fica registrada como não verificada."
+    },
+    "form": {
+      "title": "O que você viu?",
+      "placeholder": "Uma linha basta",
+      "paste": "Cole uma captura de tela",
+      "pasteKey": "Ctrl+V",
+      "attached": "Imagem colada {n}",
+      "remove": "Remover",
+      "secret": "Isto parece um segredo. Remova antes de enviar.",
+      "saveFailed": "Não foi possível salvar a captura de tela."
+    },
+    "retry": {
+      "reported": "Você relatou",
+      "eyebrow": "Minha única correção",
+      "again": "O mesmo passo, de novo",
+      "waiting": "Aguardando a minha correção",
+      "door": {
+        "mission": "Ainda errado? Envie para quem construiu a etapa",
+        "pr": "Ainda errado? Rascunhar um comentário para a PR",
+        "feature": "Ainda errado? Criar um card de bug"
+      },
+      "doorSent": "Enviado. A sessão segue a partir daqui."
+    },
+    "evidence": {
+      "title": "Você disse Pronto. Minha verificação discorda.",
+      "ran": "Executei",
+      "expected": "Esperado",
+      "found": "Encontrado",
+      "nonBlocking": "Nada depois depende desta verificação, então você pode seguir mesmo assim. Fica registrada como não verificada.",
+      "blocking": "Verificações seguintes dependem desta, então ela fica aberta até passar."
+    },
+    "explain": {
+      "why": "Por que isso importa",
+      "extra": "Verificações extras · {n}",
+      "hint": "Pronto fecha o passo com estas. As não marcadas aparecem no fim.",
+      "teach": "Por trás desta verificação",
+      "does": "O que faz",
+      "where": "Onde mora",
+      "idea": "A ideia por trás",
+      "whyTeach": "Por que se comporta assim",
+      "ask": "Pedir mais",
+      "asking": "Perguntando…",
+      "tick": "Marcar “{text}”"
+    },
+    "simpler": {
+      "eyebrow": "Dito de forma mais simples",
+      "asking": "Perguntando…"
+    },
+    "skipped": {
+      "title": "Verificações puladas · {n}",
+      "sub": "Veja agora, ou encerre a caminhada e deixe-as em aberto.",
+      "close": "Encerrar com {n} puladas",
+      "retry": "Verificar agora"
+    },
+    "closeout": {
+      "title": "Caminhada concluída",
+      "sub": "{verified} verificadas · {unverified} não verificadas · {skipped} puladas",
+      "subFailed": "{verified} verificadas · {unverified} não verificadas · {skipped} puladas · {failed} com falha",
+      "how": {
+        "agreed": "você confirmou · minha verificação concordou",
+        "eyes": "você confirmou · nada a verificar daqui",
+        "continued": "você continuou sem a minha verificação",
+        "followed": "seguiu mesmo assim · minha verificação encontrou {evidence}",
+        "ended": "encerrada antes de a minha verificação responder",
+        "earlier": "verificada antes · {evidence}",
+        "earlierCaveat": "certa na PR aberta · {evidence}",
+        "skipped": "pulada",
+        "failed": "falhou",
+        "failedLine": "falhou · “{line}”",
+        "disagreed": "minha verificação discordou",
+        "notReached": "não alcançada"
+      },
+      "owed": "Ainda é sua",
+      "owedMore": {
+        "one": "{parts} está listada acima.",
+        "other": "{parts} estão listadas acima."
+      },
+      "part": {
+        "skipped": {
+          "one": "{n} verificação pulada",
+          "other": "{n} verificações puladas"
+        },
+        "failed": {
+          "one": "{n} verificação com falha",
+          "other": "{n} verificações com falha"
+        },
+        "unverified": {
+          "one": "{n} verificação não verificada",
+          "other": "{n} verificações não verificadas"
+        }
+      },
+      "recheck": "Verificar “{n}” de novo depois que a #{pr} for mergeada",
+      "criterion": {
+        "open": "critério ainda aberto: {why}",
+        "settled": "critério resolvido",
+        "settledByWalk": "critério resolvido por esta caminhada",
+        "unavailable": "missão indisponível"
+      },
+      "criterionWhy": {
+        "none": "nenhuma verificação desta caminhada o cobriu",
+        "person": "outra pessoa o aprova",
+        "session": "uma segunda sessão o resolve",
+        "fact": "o Harnu lê isso do pull request ou do CI",
+        "caveat": "minha verificação discordou, ou você continuou sem ela",
+        "nothingFromHere": "só o seu Pronto, sem nada para eu verificar",
+        "preClosed": "foi marcado como verificado antes da caminhada",
+        "failed": "a verificação falhou",
+        "skipped": "a verificação foi pulada",
+        "notReached": "a caminhada terminou antes dessa verificação",
+        "notWritten": "a caminhada não conseguiu gravar"
+      },
+      "criteria": "Critérios da missão",
+      "neverTick": "Só o Pronto nunca resolve um critério: marque na Missão.",
+      "openMission": "Abrir na Missão",
+      "nothingOwed": "Nada pendente",
+      "unticked": "Verificações extras que você não marcou",
+      "saved": "Salva em Caminhadas",
+      "savedBody": "Reabra esta execução ou repita as mesmas verificações depois.",
+      "openWalks": "Abrir Caminhadas",
+      "export": "Exportar markdown",
+      "copy": "Copiar resumo",
+      "partAnd": " e "
+    },
+    "end": {
+      "title": "Encerrar a caminhada e ver o resumo?",
+      "confirm": "Encerrar a caminhada",
+      "cancel": "Continuar"
+    },
+    "empty": {
+      "title": "Nenhuma caminhada aberta",
+      "body": "Peça a uma sessão para iniciar uma: diga “me guie pelo que acabamos de construir” ou “teste a PR #48 comigo”. O controle Test it na Missão faz o mesmo para uma missão."
+    },
+    "error": {
+      "title": "A sessão acabou",
+      "body": "Não consigo servir a próxima verificação. Seu progresso está salvo: {done} de {total} verificadas.",
+      "resume": "Retomar a sessão",
+      "copyProgress": "Copiar progresso",
+      "errText": "Erro: nenhuma sessão pôde receber o turno",
+      "resumeFailed": "Não foi possível retomar a sessão."
+    },
+    "turn": {
+      "sent": "Resposta da caminhada enviada para ‹{session}›"
+    },
+    "waking": "Acordando a sessão…"
+  },
+  "walkEntry": {
+    "sent": "Pedi ao líder da missão para escrever a caminhada",
+    "started": "Abri uma sessão para escrever a caminhada",
+    "failed": "Não consegui pedir uma caminhada"
+  },
+  "walksLibrary": {
+    "label": "Caminhadas",
+    "title": "Caminhadas",
+    "sub": "{n} caminhadas · salvas nesta máquina",
+    "subOne": "1 caminhada · salva nesta máquina",
+    "rerun": "Repetir",
+    "open": "Abrir",
+    "list": "Caminhadas salvas",
+    "source": {
+      "mission": "Missão",
+      "pr": "PR #{number} · {author}",
+      "prNoAuthor": "PR #{number}",
+      "feature": "Funcionalidade",
+      "branch": "Branch {branch}",
+      "card": "Card · {slug}"
+    },
+    "outcome": {
+      "passed": "{verified} de {total} passaram",
+      "inProgress": "em andamento, verificação {check} de {total}",
+      "notWalked": "ainda não percorrida"
+    },
+    "empty": {
+      "title": "Nenhuma caminhada ainda",
+      "body": "Uma caminhada fica salva aqui depois que você a percorre. Peça a uma sessão para começar uma, ou use Testar na Missão.",
+      "command": "/step-by-step PR #48",
+      "hint": "Ou simplesmente diga: “me guie pelo que acabamos de construir”.",
+      "copy": "Copiar",
+      "copied": "Copiado"
+    },
+    "menu": {
+      "more": "Mais ações",
+      "delete": "Excluir…"
+    },
+    "delete": {
+      "ask": "Excluir “{title}” e {runs}? Isso não pode ser desfeito.",
+      "askLive": "Excluir “{title}” e {runs}? Uma execução está em andamento e vai junto. Isso não pode ser desfeito.",
+      "askNone": "Excluir “{title}”? Isso não pode ser desfeito.",
+      "confirm": "Excluir",
+      "cancel": "Manter",
+      "failed": "Não foi possível excluir a caminhada."
+    },
+    "runs": {
+      "one": "sua execução",
+      "other": "suas {n} execuções"
+    },
+    "past": {
+      "back": "Caminhadas",
+      "readOnly": "Somente leitura",
+      "run": "Execução {n} · {date}",
+      "runLive": "Execução {n} · em andamento",
+      "runs": "Execuções desta caminhada",
+      "sub": "{passed} passaram · {failed} falharam · {skipped} puladas",
+      "subUnverified": "{n} não confirmadas",
+      "subNotReached": "{n} não alcançadas",
+      "wrote": "Você escreveu",
+      "agent": "Minha verificação achou",
+      "correction": "Minha correção",
+      "shot": "Imagem colada {n}",
+      "openShot": "Abrir a captura"
+    },
+    "rerunSub": "Mesmas {total} verificações · execução {n}",
+    "lastTime": {
+      "passed": "da última vez: passou",
+      "failed": "da última vez: falhou",
+      "skipped": "da última vez: pulada",
+      "unverified": "da última vez: não confirmada"
+    },
+    "lastTimeHint": {
+      "passed": "Da última vez: passou",
+      "failed": "Da última vez: falhou",
+      "failedLine": "Da última vez: falhou · “{line}”",
+      "skipped": "Da última vez: pulada",
+      "unverified": "Da última vez: não confirmada"
+    },
+    "export": {
+      "failed": "Não foi possível exportar a caminhada."
+    },
+    "rerunFailed": "Não foi possível repetir a caminhada."
+  },
+  "editorLaunch": {
+    "label": "Abrir no {editor}",
+    "generic": "editor",
+    "failed": "Não foi possível abrir o {editor}",
+    "notFound": "`{command}` não encontrado no PATH. Confira Configurações → Geral → Editor.",
+    "vscodeHint": "Não foi possível iniciar a CLI do VS Code (`code`). No VS Code, abra a Paleta de Comandos e execute \"Shell Command: Install 'code' command in PATH\", depois tente de novo.",
+    "badCommand": "O comando do editor personalizado está vazio ou malformado. Confira Configurações → Geral → Editor."
   }
 }

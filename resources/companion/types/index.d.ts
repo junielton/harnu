@@ -56,6 +56,63 @@ declare module 'claude-code' {
         resulted: string[]
         turnId: string | null
       }
+      /**
+       * T257 / P4W2: the one line above the prompt, written by `ui.band.set` and read by the
+       * `AbovePrompt` hook. `n` is the `Command.n` that set it (a lower `n` never overwrites a
+       * higher one); `expiresAt` is the mod's clock plus `BAND_TTL_MS` at apply time. Display text
+       * only, no link and no ticket. `null` once cleared or expired.
+       */
+      band: {
+        v: 1
+        lead: string
+        detail?: string
+        hint?: string
+        n: number
+        expiresAt: number
+      } | null
+      /**
+       * T589: the last `mission.state` push, written by the command and read by the `UserMessage` hook.
+       * `n` is the `Command.n` that carried it. Display data only: the host cuts and strips every string.
+       */
+      missions: {
+        v: 1
+        n: number
+        at: number
+        missions: {
+          id: string
+          title: string
+          card?: string
+          role: 'owner' | 'child'
+          progress: {
+            total: number
+            current: { from: number; to: number } | null
+            done: number
+            verified: number
+            allDone: boolean
+          }
+          steps: {
+            id: string
+            title: string
+            state: 'verified' | 'done' | 'running' | 'waiting' | 'blocked' | 'todo'
+            card?: string
+            children: { taskState: string; lastTransitionAt: number | null }[]
+            prs: { number: number; state: string }[]
+          }[]
+          blockers: { reason: string; owner: 'agent' | 'operator'; stepId?: string }[]
+          you: { kind: string; text: string }[]
+        }[]
+      } | null
+      /**
+       * T589: the loop ticks this session has drawn, per mission: the number of each tick row (by its
+       * `requestId`), what the mission looked like then, and the card it got. The newest 50 per mission.
+       */
+      tickRows: {
+        v: 1
+        byMission: Record<
+          string,
+          { next: number; rows: { rid: string; n: number; snap: unknown; card: unknown }[] }
+        >
+      }
     }
   }
 }

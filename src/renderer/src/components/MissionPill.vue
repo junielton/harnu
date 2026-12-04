@@ -1,121 +1,66 @@
 <script setup lang="ts">
 /**
- * Topbar "Step N of M" pill (T370; Mission v3 S3 — design.md §6 "Mission
- * progress" → Topbar pill). Same anatomy as the provider/orchestrator pills
- * beside it, but a button: it toggles the progress popover. The label is the
- * server's headline — a position, never a count of finished steps. Renders
- * nothing when the selected session owns no open mission (`no-mission` is a
- * state, not a gap).
+ * The mission pill (T370; Missions v4 S-17, S-35; tabs shell S-10 — design.md §6 "Mission dropdown" → "Mission
+ * pill"). It sits in the focused session's tab, after the title, when that session is in a mission: the compact
+ * "done/total" of the server's numbers, then a warning glyph and the count of what waits for the operator, or a check
+ * when the mission is ready to close. The full label ("4/21 · 3 for you") is its tooltip and accessible name.
+ *
+ * It keeps one width while its text changes (the tab around it is fixed, and the pill never shrinks): with a long
+ * title, the title is cut, not the pill, and it never pushes the close button. A session in no mission draws no pill;
+ * the dropdown still opens from its tab through `view.missionProgress` (`lib/mission-anchor.ts`).
+ *
+ * A click flips `ui.popovers.missionProgress`, the flag the keyboard action and the store's `openMissionDropdown`
+ * flip too; the dropdown, mounted once in `App.vue`, hangs under the pill.
  */
-import { computed, ref, watch } from 'vue'
-import { onClickOutside, onKeyStroke } from '@vueuse/core'
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Check, ListChecks } from 'lucide-vue-next'
-import { headlineText, PILL_TONE_CLASS, type MissionState } from '../lib/mission-view'
+import { AlertTriangle, Check } from 'lucide-vue-next'
+import { missionNumbers, missionPillText } from '../lib/mission-pane-view'
 import { useMissionsStore } from '../stores/missions'
-import MissionPopover from './MissionPopover.vue'
+import { useUiStore } from '../stores/ui'
+import { useKeybindingsStore } from '../stores/keybindings'
 
 const props = defineProps<{ sessionId: string }>()
 
 const { t } = useI18n()
 const missions = useMissionsStore()
+const ui = useUiStore()
+const keybindings = useKeybindingsStore()
 missions.ensureStarted()
 
-const view = computed(() => missions.viewForSession(props.sessionId))
-const model = computed(() => missions.modelForSession(props.sessionId))
-
-const rootEl = ref<HTMLElement | null>(null)
-const open = ref(false)
-// The end dialog teleports to <body>: a click on it is not "outside".
-onClickOutside(rootEl, () => (open.value = false), { ignore: ['[data-mission-close-confirm]'] })
-onKeyStroke('Escape', () => (open.value = false))
-// A different session (or its mission going away) closes the popover.
-watch(
-  () => `${props.sessionId}|${view.value?.mission.id ?? ''}`,
-  () => (open.value = false)
-)
-
-/** Popover width (design.md §6) — flip to right-aligned when it would overflow. */
-const POPOVER_W = 400
-const alignRight = ref(false)
-
-function toggle(): void {
-  open.value = !open.value
-  if (!open.value) return
-  const left = rootEl.value?.getBoundingClientRect().left ?? 0
-  alignRight.value = left + POPOVER_W > window.innerWidth - 8
-  void missions.refresh()
-}
-
-// An Activity row asked for this mission's popover (BUG-173). The request can
-// predate this pill (the owner was just selected) or the mission's view, so the
-// watch re-checks when either arrives; `post` runs after the session-change
-// close above, so that close cannot swallow the open. A request for another
-// mission is left pending for the pill that owns it (it expires on its own).
-watch(
-  () => [missions.popoverRequest, view.value?.mission.id] as const,
-  ([req, id]) => {
-    if (!req || !id || req.missionId !== id) return
-    if (!missions.consumePopoverRequest()) return
-    if (!open.value) toggle()
-  },
-  { immediate: true, flush: 'post' }
-)
-
-const STATE_KEY: Record<MissionState, string> = {
-  active: 'active',
-  blocked: 'blocked',
-  'needs-you': 'needsYou',
-  stale: 'stale',
-  'total-changed': 'totalChanged',
-  'rescope-pending': 'rescopePending',
-  delivered: 'delivered'
-}
-
-const label = computed(() => (model.value ? headlineText(t, model.value.headline) : ''))
-
-const done = computed(
-  () => model.value?.headline.kind === 'done' || view.value?.mission.status === 'delivered'
-)
-
+/** The mission this session is in, as the view channel answered it (a v3 file read as v4 included), or `null`. */
+const v4 = computed(() => missions.v4MissionForSession(props.sessionId))
+const numbers = computed(() => (v4.value ? missionNumbers(v4.value.detail) : null))
+const label = computed(() => (v4.value ? missionPillText(t, v4.value.detail) : ''))
 const title = computed(() =>
-  view.value && model.value
-    ? t('mission.pillTitle', {
-        title: view.value.title,
-        state: t(`mission.state.${STATE_KEY[model.value.state]}`)
-      })
-    : ''
+  v4.value ? t('missionPane.pill.title', { title: v4.value.detail.title, label: label.value }) : ''
 )
+const open = computed(() => ui.popovers.missionProgress)
 </script>
 
 <template>
-  <div
-    v-if="view && model"
-    ref="rootEl"
-    class="relative flex shrink-0"
-    style="-webkit-app-region: no-drag"
+  <button
+    v-if="v4 && numbers"
+    type="button"
+    class="flex h-[18px] shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-border-2 px-[7px] text-eyebrow tabular-nums text-text-2 transition-colors duration-(--dur-fast) ease-(--ease) hover:bg-surface-2 hover:text-text"
+    :class="open ? 'bg-surface-2 text-text' : ''"
+    :title="keybindings.withChord(title, 'view.missionProgress')"
+    :aria-label="title"
+    aria-haspopup="dialog"
+    :aria-expanded="open"
+    data-mission-pill
+    :data-dsqa="`tab-pill--${numbers.readyToClose ? 'ready' : numbers.forYou > 0 ? 'waiting' : 'quiet'}`"
+    @mousedown.stop.prevent
+    @dblclick.stop
+    @click.stop="ui.togglePopover('missionProgress')"
   >
-    <button
-      type="button"
-      class="flex shrink-0 cursor-pointer items-center rounded border tabular-nums transition hover:brightness-110"
-      :class="PILL_TONE_CLASS[model.tone]"
-      style="gap: 4px; padding: 1px 7px; font-size: 10.5px; font-weight: 500; height: 18px"
-      :title="title"
-      :aria-label="label ? `${label} — ${title}` : title"
-      :aria-expanded="open"
-      :data-dsqa="`topbar-pill--${model.tone}`"
-      :data-state="model.state"
-      @click="toggle"
-    >
-      <component :is="done ? Check : ListChecks" :size="10" :stroke-width="1.8" class="shrink-0" />
-      <template v-if="label">{{ label }}</template>
-    </button>
-    <MissionPopover
-      v-if="open"
-      :view="view"
-      :model="model"
-      class="absolute top-full z-50 mt-1.5"
-      :class="alignRight ? 'right-0' : 'left-0'"
-    />
-  </div>
+    <span data-test="mission-pill-label">{{ numbers.done }}/{{ numbers.total }}</span>
+    <template v-if="numbers.readyToClose">
+      <Check :size="10" :stroke-width="1.8" class="shrink-0 text-green" />
+    </template>
+    <template v-else-if="numbers.forYou > 0">
+      <AlertTriangle :size="10" :stroke-width="1.8" class="shrink-0 text-warning" />
+      <span>{{ numbers.forYou }}</span>
+    </template>
+  </button>
 </template>

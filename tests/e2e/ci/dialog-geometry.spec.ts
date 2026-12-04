@@ -1,10 +1,6 @@
-import {
-  test,
-  expect,
-  _electron as electron,
-  type ElectronApplication,
-  type Page
-} from '@playwright/test'
+import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
+import { launchApp } from './fixtures/launch-app'
+import { collectAppDiagnostics, type AppDiagnostics } from './fixtures/app-diagnostics'
 import { rmSync } from 'node:fs'
 import { seedDialogWorld, seedLaunchEnv, type DialogSeed } from './fixtures/dialog-seed'
 import { SEEDED_ROUTES, ROUTES, closeRoute } from '../../../scripts/dev/dialog-routes/index.mjs'
@@ -49,43 +45,57 @@ const WIDTH = 1280
  */
 const KNOWN_VIOLATORS: Record<string, string> = {
   // KNOWN_VIOLATORS:BEGIN — one entry per line, sorted. The batch that fixes one deletes its line.
-  // BUG-184: the bulk-clean card has no max-height. With a long list the FOOTER leaves the viewport
-  // (ready @560: the card ends at 580 in a 560px window) or the HEADER does (review @900/@560: the
-  // card is taller than the window and is centered, so its top is above the viewport and its footer
-  // stays visible). BUG-184 owns the flip.
-  'CleanupBulkConfirmDialog#ready@560':
-    'BUG-184 — the card is 517px tall with no cap; its footer ends at 580px in a 560px window',
-  'CleanupBulkConfirmDialog#review-few@560':
-    'BUG-184 — 1 row + 16 refused make the card 1257px tall with no cap; its header is above the viewport',
-  'CleanupBulkConfirmDialog#review-few@900':
-    'BUG-184 — 1 row + 16 refused make the card 1257px tall with no cap; its header is above the viewport',
-  'CleanupBulkConfirmDialog#review@560':
-    'BUG-184 — 33 rows + 16 refused make the card 1423px tall with no cap; its header is above the viewport',
-  'CleanupBulkConfirmDialog#review@900':
-    'BUG-184 — 33 rows + 16 refused make the card 1423px tall with no cap; its header is above the viewport'
   // KNOWN_VIOLATORS:END
+}
+
+/**
+ * Dialogs that keep header and footer on screen but do not carry the shared cap YET, keyed by
+ * route id. Batch 1 declares `--z-dialog`, which arms the cap assertion for every route; a dialog
+ * gets the cap when its batch moves it onto `Dialog.vue`. Only the cap assertion is waived — the
+ * geometry assertions above still run for these routes. The waiver is a ratchet: a listed route
+ * that is already capped fails, so the batch that fixes one must delete its line.
+ */
+const KNOWN_UNCAPPED: Record<string, string> = {
+  // KNOWN_UNCAPPED:BEGIN — one entry per line, sorted. The batch that fixes one deletes its line.
+  CardCreateModal: 'T460 batch 6 (Card modals): 88vh today, above the 84vh cap',
+  CardDetailModal: 'T460 batch 6 (Card modals): 88vh today, above the 84vh cap',
+  OpenSubfolderDialog: 'T460 batch 3 (Forms): fixed height, no max-height today',
+  SettingsDialog: 'T460 batch 7 (Heavy shells): fixed height, no max-height today'
+  // KNOWN_UNCAPPED:END
 }
 
 let seed: DialogSeed
 let app: ElectronApplication
 let page: Page
+let diag: AppDiagnostics
 
 test.describe('dialog geometry invariants (T460 batch 0)', () => {
   test.beforeAll(async () => {
     seed = seedDialogWorld()
-    app = await electron.launch({
-      args: [
-        'out/main/index.js',
-        `--user-data-dir=${seed.userData}`,
-        '--no-sandbox',
-        '--disable-gpu'
-      ],
-      env: seedLaunchEnv(seed)
-    })
+    app = await launchApp({ userData: seed.userData, env: seedLaunchEnv(seed) })
     page = await app.firstWindow()
+    diag = collectAppDiagnostics(app, page)
     await expect(page.locator('body')).toBeVisible()
     // The first-run "Harnu mod" toast covers the footer; it is not part of any dialog.
     await page.waitForTimeout(1500)
+  })
+
+  // BUG-205: a red run attaches what the app knew (navigations, crashes, the main process's exit
+  // state and stderr), because Playwright reports every main-process evaluate failure as a
+  // "navigation" and the CI artifact otherwise says nothing about the main process.
+  test.afterEach(async () => {
+    const testInfo = test.info()
+    if (testInfo.status === testInfo.expectedStatus || !diag) return
+    // Diagnostics must never add a failure of their own: report() is bounded and never throws,
+    // and an attach error is swallowed so the original failure stays the one reported.
+    try {
+      await testInfo.attach('app-diagnostics', {
+        body: await diag.report(),
+        contentType: 'text/plain'
+      })
+    } catch {
+      // best-effort
+    }
   })
 
   test.afterAll(async () => {
@@ -133,11 +143,20 @@ test.describe('dialog geometry invariants (T460 batch 0)', () => {
               ? (parseFloat(token.cap) / 100) * m.viewport.height
               : parseFloat(token.cap)
             const max = m.card.style['max-height']
-            expect(max, `${key}: card has no max-height`).not.toBe('none')
-            expect(
-              parseFloat(max),
-              `${key}: max-height ${max} exceeds ${token.cap}`
-            ).toBeLessThanOrEqual(capPx + 0.5)
+            const capped = max !== 'none' && parseFloat(max) <= capPx + 0.5
+            const waiver = KNOWN_UNCAPPED[route.id]
+            if (waiver) {
+              expect(
+                capped,
+                `${key} is capped now: delete its KNOWN_UNCAPPED line (${waiver})`
+              ).toBe(false)
+            } else {
+              expect(max, `${key}: card has no max-height`).not.toBe('none')
+              expect(
+                parseFloat(max),
+                `${key}: max-height ${max} exceeds ${token.cap}`
+              ).toBeLessThanOrEqual(capPx + 0.5)
+            }
           }
         } finally {
           await closeRoute(route, ctx)
@@ -146,8 +165,8 @@ test.describe('dialog geometry invariants (T460 batch 0)', () => {
     }
   }
 
-  // The six surfaces this net does NOT measure, each reported in the Playwright report with its
-  // reason. Five cannot be opened from a seeded headless app; one is reachable and excluded by design.
+  // The seven surfaces this net does NOT measure, each reported in the Playwright report with its
+  // reason. Six cannot be opened from a seeded headless app; one is reachable and excluded by design.
   test('every surface the geometry net does not measure is listed with its reason', () => {
     const rest = ROUTES.filter((r: { reach: string }) => r.reach !== 'seed') as {
       id: string

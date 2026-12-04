@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Local mirror of the `verify` job in .github/workflows/ci.yml.
+# Local mirror of the gate jobs in .github/workflows/ci.yml (`gates`, `typecheck`, `lint`,
+# `test` + `coverage`).
 #
-# Runs the same gates, in the same order, with the same commands CI runs — so a
-# green local run means the same thing a green CI run means. The production
-# build (`npm run build`) is NOT part of `verify` and is skipped by default; the
-# `e2e` job is opt-in via --with-e2e because it needs build output to exist.
+# Runs the same gates with the same commands CI runs, serially (CI runs them as parallel
+# jobs and shards the Vitest suite) — so a green local run means the same thing a green
+# CI run means. The production build (`npm run build`, CI's `build` job) is skipped by
+# default; the `e2e` job is opt-in via --with-e2e because it needs build output to exist.
 #
 # Unlike CI, this collects every failure instead of stopping at the first one:
 # you fix the whole batch in one pass rather than one push per gate.
@@ -24,7 +25,7 @@
 #   --with-cli       also run the real-CLI integration suites (tests/cli) as step `cli`,
 #                    with HARNU_WITH_CLI=1. Needs `claude` on PATH.
 #   --skip <step>    skip a step by id (repeatable). Ids: format, i18n, english,
-#                    changelog, awareness, user-docs, typecheck, lint, mod, test, cli.
+#                    changelog, awareness, user-docs, spec-gate, typecheck, lint, mod, test, cli.
 #                    `mod` is the companion plugin's validate + test (needs `claude`);
 #                    skipping it is recorded as `skipped`, never as a pass.
 #   --json <path>    write a machine-readable summary for an orchestrator to read.
@@ -107,7 +108,7 @@ echo
 echo "${BOLD}Local CI — mirroring the 'verify' job${OFF}  ${DIM}(base: $BASE)${OFF}"
 echo
 
-# Same order as .github/workflows/ci.yml. The contract gates run before the slow
+# CI runs these as parallel jobs; serially here, the contract gates run before the slow
 # steps so a missing CHANGELOG entry costs you 2 seconds, not 4 minutes.
 run_step format    "format:check"      npm run format:check
 run_step i18n      "i18n parity"       node scripts/ci/i18n-parity.mjs
@@ -115,6 +116,7 @@ run_step english   "English gate"      node scripts/ci/english-gate.mjs
 run_step changelog "CHANGELOG gate"    node scripts/ci/changelog-gate.mjs
 run_step awareness "self-awareness"    node scripts/ci/awareness-gate.mjs
 run_step user-docs "user-docs gate"    node scripts/ci/user-docs-gate.mjs
+run_step spec-gate "spec gate"         node scripts/ci/spec-gate.mjs
 run_step typecheck "typecheck"         npm run typecheck
 run_step lint      "lint"              npm run lint
 run_step mod       "mod (validate+test)" node scripts/ci/mod-step.mjs
