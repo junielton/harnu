@@ -14,6 +14,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Changed
 
+- **The context % in the footer is the context warning.** The percentage next to the model name now turns yellow from 80% and red from 95%, and the separate "near /compact" and ">200k tokens" chips are gone. The percentage counts against the session's real context window, so a 1M-token model (Claude 5 and later, or a `[1m]` model) no longer reads as full at 200k tokens.
 - **Hover the Usage icon to see your plan usage.** The bar-chart icon in the footer now opens its panel (the 5h and 7d meters, reset times and cost) when you rest the mouse on it, and closes it when you move away, instead of showing a one-line tooltip. Clicking still opens it, and keeps it open until you click elsewhere or press Esc.
 
 ### Fixed

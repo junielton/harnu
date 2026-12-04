@@ -46,7 +46,8 @@ describe('deriveTranscriptFallback (AC-1 transcript source)', () => {
       })
     ])
     expect(out?.modelId).toBe('claude-sonnet-5-5')
-    expect(out?.contextPercent).toBe(10)
+    // A Claude 5 model runs on a 1M window: 20k tokens is 2%.
+    expect(out?.contextPercent).toBe(2)
     expect(out?.atMs).toBe(Date.parse('2026-10-19T10:00:00.000Z'))
   })
 
