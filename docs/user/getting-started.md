@@ -37,7 +37,7 @@ If you have no folders added yet, Harnu opens straight to a welcome screen: a ti
 
 Once you have at least one folder pinned, the sidebar footer always has an **Add folder** button, so you're not limited to the welcome screen. Clicking it opens the same dialog: **Browse** to pick a directory with your OS's native picker, adjust the display name if you want (Harnu suggests one from the folder's name), then **Add project**.
 
-Two more ways to add folders show up on a folder's right-click context menu, useful once you have a folder already pinned:
+Two more ways to add folders show up on a folder's right-click context menu, under **Subfolder ▸**, useful once you have a folder already pinned:
 
 - **New folder** — creates a brand-new subfolder inside the one you right-clicked (e.g. a fresh package in a monorepo) and pins it. This is the only option that writes anything to disk; the folder didn't exist before.
 - **Open subfolder** — browse or search for a subfolder that already exists inside the one you right-clicked, and pin that instead. Handy for adopting one package out of a large monorepo without pinning the whole tree.

@@ -93,6 +93,7 @@ function onMenuSelect(id: StripMenuItemId, shift: boolean): void {
       :label="$t('tabs.viewsMenu.label')"
       :icon="Ellipsis"
       :icons="STRIP_MENU_ICONS"
+      :folder="folder"
       @select="onMenuSelect"
     />
   </div>

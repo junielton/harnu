@@ -450,6 +450,17 @@ export function isForkSynthetic(
   return isForkSyntheticLike(s)
 }
 
+/** A session that waits on the operator with a question: one Needs you row (BUG-2). */
+export interface NeedsYouQuestion {
+  sessionId: string
+  /** What the session asks (its `whatsHappening`); '' when nothing says. */
+  question: string
+  folderAlias: string
+  sessionSummary: string
+  /** When the session entered needs-input (epoch ms). */
+  since: number
+}
+
 /**
  * A folder — the first-class unit of the folder-first model (spec
  * 2026-06-11). Replaces both `Project` and `Worktree`: a folder IS what a
@@ -2247,9 +2258,11 @@ export const useSessionsStore = defineStore('sessions', () => {
     })
   )
 
-  /** "Needs you" total: parked hook approvals + parked MCP confirms, the rows of the
-   *  dock's Needs you section. */
-  const inboxCount = computed<number>(() => pendingApprovalCount.value + parkedConfirmCount.value)
+  /** "Needs you" total: parked hook approvals + parked MCP confirms + open questions, the rows
+   *  of the dock's Needs you section (BUG-2: Needs you owns every session that waits on you). */
+  const inboxCount = computed<number>(
+    () => pendingApprovalCount.value + parkedConfirmCount.value + needsYouQuestionList.value.length
+  )
 
   /**
    * Per-session verdicts (BUG-265). The aggregates below used to loop over every session and classify
@@ -3105,12 +3118,16 @@ export const useSessionsStore = defineStore('sessions', () => {
           Number.isFinite(modified) ? modified : -Infinity,
           lastEventMs.value.get(e.sessionId) ?? -Infinity
         )
-        out.set(e.sessionId, { key: `stuck#${lastSign}`, beganAt: null })
+        out.set(e.sessionId, { state: e.state, key: `stuck#${lastSign}`, beganAt: null })
         continue
       }
       const m = urgencyMarks.get(e.sessionId)
       const began = m && Number.isFinite(m.episodeAt) ? m.episodeAt : null
-      out.set(e.sessionId, { key: `${e.state}#${began ?? '-'}`, beganAt: began })
+      out.set(e.sessionId, {
+        state: e.state,
+        key: `${e.state}#${began ?? '-'}`,
+        beganAt: began
+      })
     }
     return out
   })
@@ -3157,6 +3174,29 @@ export const useSessionsStore = defineStore('sessions', () => {
     if (held && Number.isFinite(held.createdAtMs)) return held.createdAtMs
     return fleetSince.get(sessionId)?.at ?? null
   }
+
+  /**
+   * BUG-2 (spec `2026-12-04-needs-you-owns-input` S-1): the sessions that wait on the operator with a
+   * question, for Needs you. Every needs-input session of the Fleet that Harnu holds no request for: a
+   * held approval wins, so one session is never both. Oldest first, like the approvals. `since` is when
+   * the session entered needs-input.
+   */
+  const needsYouQuestionList = computed<NeedsYouQuestion[]>(() => {
+    const held = new Set(pendingApprovalList.value.map((a) => a.sessionId))
+    const out: NeedsYouQuestion[] = []
+    for (const e of fleetEntries.value) {
+      if (e.state !== 'needs-input' || held.has(e.sessionId)) continue
+      const s = sessionById(e.sessionId)
+      out.push({
+        sessionId: e.sessionId,
+        question: s?.whatsHappening?.trim() ?? '',
+        folderAlias: folderAliasOf(e.sessionId),
+        sessionSummary: s ? sessionTitle(s, allSessions.value, i18n.global.t) : '',
+        since: fleetSince.get(e.sessionId)?.at ?? Date.now()
+      })
+    }
+    return out.sort((a, b) => a.since - b.since)
+  })
 
   // The per-session caches hold one computed per id: drop the ids that left the model.
   watch(sessionIndex, (index) => {
@@ -7228,6 +7268,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     parkedConfirmCount,
     resolveParkedConfirm,
     inboxCount,
+    needsYouQuestionList,
     agentsExpanded,
     isAgentsExpanded,
     isAgentsDoneExpanded,

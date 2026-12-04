@@ -10,7 +10,8 @@ import { useUiStore } from '../src/renderer/src/stores/ui'
 import type { TaskState, PendingApprovalWire } from '../src/preload'
 
 /**
- * Tabs shell S-3 (spec "The Fleet", AC-10, AC-12, AC-13): the floating Fleet panel. jsdom has no box
+ * Tabs shell S-3 (spec "The Fleet", AC-10, AC-12, AC-13): the floating Fleet panel, as revised by BUG-2
+ * (spec `2026-12-04-needs-you-owns-input` S-2, AC-5 to AC-7): no Allow or Deny, a link to Needs you. jsdom has no box
  * model; the geometry is captured in the running app. Neutral vocabulary only.
  */
 
@@ -94,33 +95,49 @@ afterEach(() => {
 })
 
 describe('the Fleet panel', () => {
-  it('actions follow the held request', async () => {
-    seed([session('s1', 'needs-input'), session('w1', 'working')])
+  it('needs-input cards have no answer buttons', async () => {
+    // BUG-2: Needs you owns approvals. The card still shows the held command, but never Allow or Deny.
+    seed([
+      session('s1', 'needs-input'),
+      session('q1', 'needs-input', { whatsHappening: 'Which port?' })
+    ])
     const sessions = useSessionsStore()
-    const ui = useUiStore()
-    const resolve = vi.spyOn(sessions, 'resolveApproval').mockResolvedValue(undefined as never)
-    const activate = vi.spyOn(sessions, 'activateSession')
     sessions.addPendingApproval(approval('s1'))
     const w = await mountPanel()
 
-    // Harnu holds the request: the card has Allow and Deny and shows the pending command.
     const card = w.get('[data-fleet-card="s1"]')
     expect(card.text()).toContain('npm run migrate -- --step 3')
     expect(card.text()).toContain('api-gateway')
-    await card.get('[data-fleet-allow]').trigger('click')
-    expect(resolve).toHaveBeenCalledWith('r1', 'allow')
-    await card.get('[data-fleet-deny]').trigger('click')
-    expect(resolve).toHaveBeenCalledWith('r1', 'deny')
-    expect(ui.fleetPanelOpen).toBe(true)
-
-    // The request is gone (answered in the terminal, or timed out): still a card, no buttons.
+    expect(w.get('[data-fleet-card="q1"]').text()).toContain('Which port?')
+    for (const id of ['s1', 'q1']) {
+      const buttons = w.findAll(`[data-fleet-card="${id}"] button`).map((b) => b.text())
+      expect(buttons.some((b) => /^(Allow|Deny)$/.test(b.trim()))).toBe(false)
+      expect(w.find(`[data-fleet-card="${id}"] [data-fleet-needs-you]`).exists()).toBe(true)
+    }
+    // The request goes away: still a card, still the link.
     sessions.removePendingApproval('r1')
     await flushPromises()
-    expect(w.find('[data-fleet-card="s1"]').exists()).toBe(true)
-    expect(w.find('[data-fleet-allow]').exists()).toBe(false)
-    expect(w.find('[data-fleet-deny]').exists()).toBe(false)
+    expect(w.find('[data-fleet-card="s1"] [data-fleet-needs-you]').exists()).toBe(true)
+  })
 
-    // A click on the card opens the session and closes the panel.
+  it('open in needs you reveals the row', async () => {
+    seed([session('s1', 'needs-input'), session('w1', 'working')])
+    const layout = useLayoutStore()
+    const ui = useUiStore()
+    layout.setSidebarCollapsed(true)
+    const activate = vi.spyOn(useSessionsStore(), 'activateSession')
+    const w = await mountPanel()
+
+    await w.get('[data-fleet-card="s1"] [data-fleet-needs-you]').trigger('click')
+    // The ⌘⇧A path: the sidebar expands and Needs you opens; the row is asked for; the panel closes.
+    expect(layout.sidebarCollapsed).toBe(false)
+    expect(layout.needsYouOpen).toBe(true)
+    expect(layout.needsYouReveal?.sessionId).toBe('s1')
+    expect(ui.fleetPanelOpen).toBe(false)
+    expect(activate).not.toHaveBeenCalled()
+
+    // A click on the card's body still opens the session.
+    ui.openFleetPanel()
     await w.get('[data-fleet-card="s1"] [data-fleet-open]').trigger('click')
     expect(activate).toHaveBeenCalledWith('s1')
     expect(ui.fleetPanelOpen).toBe(false)

@@ -1,5 +1,7 @@
 import {
   CheckSquare,
+  Code2,
+  ExternalLink,
   File,
   FolderTree,
   GitPullRequest,
@@ -27,5 +29,7 @@ export const STRIP_MENU_ICONS: Record<StripMenuItemId, LucideIcon> = {
   review: CheckSquare,
   walks: Library,
   explorer: FolderTree,
-  'today-note': NotebookPen
+  'today-note': NotebookPen,
+  'open-in-editor': Code2,
+  'github-pulls': ExternalLink
 }

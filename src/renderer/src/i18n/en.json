@@ -10,9 +10,7 @@
     "addFolder": "Add folder",
     "newSession": "New session",
     "showOlder": "Show {n} older sessions",
-    "hideOlder": "Hide older sessions",
     "showArchived": "Show {n} archived",
-    "hideArchived": "Hide archived",
     "shelved": {
       "label": "Shelved",
       "tooltip": "{n} shelved worktree — branch and sessions kept | {n} shelved worktrees — branches and sessions kept",
@@ -164,7 +162,8 @@
       "newSession": "New session",
       "terminal": "Terminal",
       "browser": "Browser",
-      "file": "File…"
+      "file": "File…",
+      "todayNote": "Today's note"
     },
     "viewsMenu": {
       "label": "Views of this folder",
@@ -173,7 +172,9 @@
       "review": "Review this branch",
       "walks": "Walks",
       "explorer": "Explorer",
-      "todayNote": "Today's note"
+      "openInEditor": "Open in editor",
+      "githubPulls": "Pull requests on GitHub",
+      "githubPullsNone": "This folder's origin is not on GitHub"
     },
     "terminal": "Terminal"
   },
@@ -757,11 +758,9 @@
     "searchTruncated": "Showing the first 500 matches — refine your search."
   },
   "folderMenu": {
-    "focus": "Focus this folder",
-    "showOlder": "Show older ({n})",
-    "showArchived": "Show archived ({n})",
+    "showHidden": "Show hidden sessions ({n})",
+    "hideHidden": "Hide them again",
     "label": "Folder actions",
-    "newTerminal": "New terminal",
     "bootOptions": "Startup options…",
     "projectMemory": "Project memory…",
     "memoryLocation": "Store memory in…",
@@ -788,17 +787,18 @@
     "newWorktree": "New worktree…",
     "removeWorktree": "Remove worktree",
     "createWorktreeMd": "Create WORKTREE.md",
-    "openWorktreeMd": "Open WORKTREE.md",
     "askAgentWorktreeMd": "Ask an agent to write WORKTREE.md",
     "worktreeMdFailed": "Couldn't create WORKTREE.md",
     "worktreeMdAgentPrompt": "Study this repository and propose a WORKTREE.md — the committed manifest Harnu's create_worktree resolver reads so fresh git worktrees are born usable (deps installed, .env seeded, right default branch). Detect the stack from lockfiles, .env/.env.example, docker/compose, package scripts and toolchain, then write the manifest using only the 7-key vocabulary: dir, from, seed, setup, create, remove, boot. Keep setup short and auditable; put judgment-shaped steps in the markdown body. Don't run anything destructive — leave WORKTREE.md for me to review and commit. If a /worktree-manifest skill is available, use it.",
     "roadmapBoard": "Roadmap board",
+    "subfolder": "Subfolder",
+    "worktree": "Worktree",
+    "agentAccess": "Agent access",
+    "folderSettings": "Folder settings",
     "setParentFolder": "Set parent folder",
     "clearParentFolder": "Clear parent folder",
     "setParentFolderFailed": "Couldn't update the parent folder",
     "notes": {
-      "label": "Notes",
-      "today": "New note for today",
       "all": "All notes…"
     },
     "modes": {
@@ -808,11 +808,7 @@
     },
     "blockAgent": "Block agent control",
     "unblockAgent": "Unblock agent control",
-    "prStack": "PR Stack",
-    "walks": "Walks",
-    "openFolder": "Open folder",
-    "githubPulls": "Pull requests on GitHub",
-    "githubPullsNone": "This folder's origin is not on GitHub"
+    "openFolder": "Open folder"
   },
   "memoryLocation": {
     "intro": "Choose where Harnu stores your project memory — inside each repo, or in one central place outside it (a Google Drive folder, an Obsidian vault, an external disk). Overrides live only in Harnu's config, never in your repos.",
@@ -1248,7 +1244,6 @@
     "deleteNoPath": "No transcript on disk to delete.",
     "forkFailed": "Failed to fork session",
     "forkFailedRace": "The source session is no longer available. It may have been deleted between right-click and click.",
-    "noFlickerRestartHint": "(applies on next launch)",
     "restarted": "Session restarted",
     "bootRetried": "Retrying boot…",
     "promptRetried": "Retrying prompt delivery…",
@@ -1257,7 +1252,6 @@
     "copiedTranscriptPath": "Transcript path copied",
     "copiedResumeCommand": "Resume command copied",
     "copiedContextDigest": "Context digest copied",
-    "roadmapBoard": "Roadmap board",
     "orchestrator": "Promote to orchestrator"
   },
   "terminalPane": {
@@ -2241,10 +2235,9 @@
       "failed": "Failed",
       "stuck": "No sign of life for {time}"
     },
-    "allow": "Allow",
-    "deny": "Deny",
-    "allowAria": "Allow {tool}",
-    "denyAria": "Deny {tool}"
+    "openInNeedsYou": "Open in Needs you",
+    "openInNeedsYouTitle": "Answer it in Needs you, at the bottom of the sidebar",
+    "openInNeedsYouAria": "Open {session} in Needs you"
   },
   "statuslineHeal": {
     "title": "Claude Code's statusLine setting was removed — re-installed",
@@ -2350,6 +2343,10 @@
     "openSessionAria": "Open the session for {tool}",
     "row": {
       "outside": "outside Harnu"
+    },
+    "question": {
+      "fallback": "Needs your input",
+      "openAria": "Open {session}: {question}"
     }
   },
   "activityBell": {
@@ -2552,11 +2549,11 @@
     "toggle": "Remote control",
     "enable": "Enable",
     "disable": "Disable",
-    "disclosure": "Remote control lets the Claude phone app pull this session's chat and tool results off-device. Mutations still go through the confirm here at your desk — it never reaches the phone, so an unanswered confirm denies.",
     "status": "Remote control on"
   },
   "orchestrator": {
-    "disclosure": "This session becomes the repo's coordinator — it plans, delegates, and reviews. A structural guard blocks it from editing product code or running commit/push directly; it delegates that work to executors instead."
+    "disclosure": "This session becomes the repo's coordinator — it plans, delegates, and reviews. A structural guard blocks it from editing product code or running commit/push directly; it delegates that work to executors instead.",
+    "disclosureShort": "Plans and delegates; never edits code"
   },
   "toast": {
     "dismiss": "Dismiss",

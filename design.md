@@ -453,10 +453,10 @@ fleet-wide like the sidebar itself.
 | `pencil-line`                            | Rename folder alias (FolderMenu → "Rename…" / `RenameFolderDialog`)                                                                                                                                                                                                    |
 | `tag`                                    | Auto-alias from branch (FolderMenu → "Use branch as name" toggle)                                                                                                                                                                                                      |
 | `copy`                                   | Duplicate / per-code-block copy button (Markdown viewer, hover-revealed) / "Copy file" toolbar action (Markdown pane) · copy a path in an open step's Links (Mission dropdown)                                                                                         |
-| `external-link`                          | Open in new tab · folder menu → Pull requests on GitHub (disabled without a GitHub `origin`)                                                                                                                                                                           |
+| `external-link`                          | Open in new tab · strip dots → Pull requests on GitHub (disabled without a GitHub `origin`)                                                                                                                                                                            |
 | `file-text`                              | Markdown pane header / file row in the Explorer pane / "Copy transcript path" (§6)                                                                                                                                                                                     |
 | `notebook-text`                          | Memory pane header / "Project memory" item (FolderMenu)                                                                                                                                                                                                                |
-| `notebook-pen`                           | Today's note in the dots of a tab strip · "New note for today" and the Notes ▸ flyout (FolderMenu, §6 "Notes picker")                                                                                                                                                  |
+| `notebook-pen`                           | Today's note in the `+` of a tab strip (§6 "Notes picker")                                                                                                                                                                                                             |
 | `arrow-up-right`                         | Open the source session of a digest (Memory pane timeline, T79)                                                                                                                                                                                                        |
 | `file-plus`                              | New markdown file (Explorer pane header — Cluster E, creates + opens in edit mode)                                                                                                                                                                                     |
 | `pencil`                                 | Markdown pane → enter edit mode (view→edit toggle)                                                                                                                                                                                                                     |
@@ -2278,8 +2278,8 @@ icon's centre) over its full height, so a checkout's sessions join into one line
   order. The label is the **branch**; a detached checkout shows its folder name.
 - Click or Enter (or the chevron) **folds and unfolds its sessions**. It does not open a view.
 - Context menu: the `FolderMenu` of that checkout's path. Because the row has no inline actions,
-  that menu also carries **New session**, **Show older ({n})** and **Show archived ({n})** (the
-  peeks and the `+` that lived on the old folder row).
+  that menu carries **Show hidden sessions ({n})** (the older and archived peeks that lived on the
+  old folder row); New session moved to the strip's `+` (T4).
 - A **non-git folder** has no checkout row: its sessions sit directly under its header, with the same
   indent and guide.
 - **Tab count (tabs shell S-9, R-8).** Between the branch label and the value slot, a checkout row shows how
@@ -2447,7 +2447,8 @@ own under Floating panels).
   the age (oldest item's) 11px `--text-4`; chevron 12px `--text-4` pushed right, rotates 90° when
   open. Hover `--surface-2`. **Folded by default**: label, count and age are the whole signal.
   The age reads as the Your move clock (`11m`, `1h 02m`); an item starts when the approval or
-  confirm was parked, the card was filed, or the forgotten session last wrote. A section that
+  confirm was parked, the question was asked (the session entered needs input), the card was filed,
+  or the forgotten session last wrote. A section that
   empties folds again, so it never comes back already open.
 - **A section with nothing in it is not rendered at all.**
 - **Open body:** content-sized, at most `min(380px, 45vh)`, scrolls inside; the head stays put. The
@@ -2455,9 +2456,13 @@ own under Floating panels).
 - **Approval rows stack at every width** (approved screen: `screens/sidebar.html`, dock open): the
   command takes its own line(s), and Allow and Deny sit **under** it, never beside it. The command is
   shown **whole** (see "Needs you rows"), so no width of the sidebar can hide what is being approved.
-- **Needs you** holds the pending approval rows and the parked agent confirms, with the same anatomy and the same disclosure rules (§6
-  "Needs you rows"). It never opens itself; the OS notification deep-link, `⌘⇧A` and the "Open
-  approvals" palette action open it (and expand a collapsed sidebar).
+- **Needs you** owns every session that waits on the operator (BUG-2, 2026-12-04): the parked agent
+  confirms, then the pending approval rows, then the open questions, with the same anatomy and the
+  same disclosure rules (§6 "Needs you rows"). Confirms lead because they fail closed, approvals come
+  next because they expire in seconds. Its count and age include the questions. It never opens itself;
+  the OS notification deep-link, `⌘⇧A`, the "Open approvals" palette action and a Fleet card's **Open in
+  Needs you** open it (and expand a collapsed sidebar). The Fleet lists the same sessions as urgent
+  cards but answers nothing: it links here.
 - **Return here** holds the rows or the Your move cards described below, unchanged inside.
 - **The Fleet rail is gone** (4th column, its minimized strip, the mission-grants strip, the fleet
   cards and Would-have). Fleet state is read from the tree (rings, dots, rails) and Needs attention;
@@ -2945,8 +2950,8 @@ A folder can host **terminals** — plain shells tied to the folder's cwd
 slug-reconcile machinery for synthetics (lesson 003). It's ephemeral: it
 survives a renderer reload, not an app restart.
 
-**Creation:** the **"New terminal"** item in the Folder context menu
-(`square-terminal` icon) — see "#### Folder context menu" below.
+**Creation:** **Terminal** in a tab strip's `+` menu (`square-terminal` icon), or its chord; the folder context
+menu no longer carries New terminal (T4, see "#### Four menus, one job each").
 
 **Render:** below the session rows and "+ New session", when there's ≥1
 terminal:
@@ -4266,10 +4271,12 @@ The Topbar is gone (spec "Where the Topbar goes", approved screen `shell` states
   **the group its strip belongs to**, which becomes the active group first.
 - **`+` rows, in order:** New session (today's New session dialog, unchanged), Terminal, Browser (a click adds a
   page to the browser used last and focuses its tab; Shift always opens a new browser), File… (the Explorer tab
-  with its search focused; the file picked opens as a tab, or focuses the tab that shows it).
-- **Dots rows, in order:** Roadmap board, PR stack, Review this branch, Walks, Explorer, Today's note. Nothing else
-  goes in either menu; All notes, Open in editor, Open folder and Pull requests on GitHub are in the folder's
-  right-click menu.
+  with its search focused; the file picked opens as a tab, or focuses the tab that shows it), Today's note (T4).
+- **Dots rows, in order:** Roadmap board, PR stack, Review this branch, Walks, Explorer, a divider (`1px`
+  `--border`, margin `4px 2px`), Open in {editor} (the configured editor's name), Pull requests on GitHub. The last
+  is always drawn and disabled (`--text-disabled`, `aria-disabled`, no hover) until the folder's origin is read, and
+  for good with the tooltip "This folder's origin is not on GitHub" when it is not. Nothing else goes in either menu
+  (see "#### Four menus, one job each"); All notes and Open folder are in the folder's right-click menu.
 - **Rename:** a double click on a session tab's title makes it editable in place (`contenteditable`, its text
   selected, `--surface-2` fill, a 1px `--accent-line` ring, `--radius-xs`). `Enter` or leaving it keeps a changed,
   non-empty title; `Esc` puts the old one back. `session.rename` and the sidebar row's Rename edit the focused
@@ -6152,8 +6159,9 @@ goes"). Each action has one home, drawn in "Tab strip menus, rename, mission pil
 | ------------------------------------------------------- | ------------------------------------------------------------------- |
 | New session, Terminal, Browser, (new) File…             | `+` of every strip                                                  |
 | Roadmap board, PR stack, Review, Walks, Explorer, Notes | The dots of every strip (Notes: Today's note)                       |
-| Open in editor, Open folder, Pull requests on GitHub    | The folder's right-click menu (the Folder View keeps its own)       |
-| All notes                                               | The folder's right-click menu (Notes flyout)                        |
+| Open in editor, Open folder                             | The folder's right-click menu (the Folder View keeps its own)       |
+| Pull requests on GitHub                                 | The dots of every strip (T4)                                        |
+| All notes                                               | The folder's right-click menu (a top-level row, T4)                 |
 | Rename the session                                      | Double click on the tab's title, the row's Rename, `session.rename` |
 | Mission pill                                            | Inside the focused session's active tab                             |
 | Activity bell, orchestrator and provider badges         | The footer (S-9)                                                    |
@@ -6162,11 +6170,11 @@ goes"). Each action has one home, drawn in "Tab strip menus, rename, mission pil
 | Split orientation, right panel toggle, session tuck     | Gone, with their shortcuts and settings                             |
 
 In the folder menu, **Open in {editor}** (`code-2`; the label names the editor chosen in Settings → General →
-Editor; a GUI editor starts detached, a terminal editor opens a shell tab; failure is a danger toast), **Open
-folder** (`folder-open`) and **Pull requests on GitHub** (`external-link`; the `origin` is read when the menu opens and kept,
-`lib/github-pulls.ts`) sit together in their own block, above Notes. The GitHub row is **always drawn**, so a late
-answer never moves the menu: it is **disabled** until the answer comes, and stays disabled when the `origin` is not on
-github.com, with the tooltip "This folder's origin is not on GitHub". A disabled folder-menu row is
+Editor; a GUI editor starts detached, a terminal editor opens a shell tab; failure is a danger toast) and **Open
+folder** (`folder-open`) open its first block (T4). **Pull requests on GitHub** (`external-link`; the `origin` is read
+when the menu opens and kept, `lib/github-pulls.ts`) lives in the strip's dots menu (T4). The GitHub row is **always
+drawn**, so a late answer never moves the menu: it is **disabled** until the answer comes, and stays disabled when the
+`origin` is not on github.com, with the tooltip "This folder's origin is not on GitHub". A disabled menu row is
 `text-text-disabled`, `cursor-default`, has no hover fill, carries `aria-disabled="true"`, is reached by the arrows
 (the focus fill shows where the keyboard is) and does nothing on a click or `Enter`.
 
@@ -6817,6 +6825,43 @@ Each item:
 
 Separator: `height: 1px`, bg `--border`, margin `4px 2px`.
 
+#### Four menus, one job each (T4)
+
+Four menus act on a folder or a session. Each has one job, and an action lives in one of them (the two deliberate
+duplicates are named below). A new action goes in the menu whose job it is.
+
+- **`+` of a tab strip makes things:** New session, Terminal, Browser, File…, Today's note.
+- **The dots of a tab strip open views of the folder and ways out of Harnu:** Roadmap board, PR stack, Review this
+  branch, Walks, Explorer, a divider, Open in {editor} (the configured editor's name), Pull requests on GitHub.
+- **The folder menu (right-click on a folder row) holds the folder's broader options.** Its top level, in blocks:
+  1. Open in {editor}, Open folder, Rename…, Use branch as name / Use folder name, Show hidden sessions ({n}) / Hide
+     them again (only while there is something to show or it is revealed).
+  2. Roadmap board, All notes…, Modes ▸, Subfolder ▸ (New subfolder…, Open subfolder…).
+  3. Worktree ▸ (git only: New worktree…, Create WORKTREE.md while there is none, Ask an agent to write WORKTREE.md,
+     Set parent folder ▸ when candidates exist, Clear parent folder when one is set), Agent access ▸ (Block agent
+     control, Intercept tool calls here, Auto-organize on the main checkout, New sessions start as Orchestrator, Let
+     agents read terminals I open, Let agents read browser panes I open, Trusted dev hosts…), Folder settings ▸
+     (Startup options…, Project memory, Store memory in…).
+  4. Rename repo, Reset name, Clean up (on a repo group header), Hide / Unhide.
+  5. Remove worktree (linked worktree only, destructive, last, never in a flyout).
+
+  On a linked git worktree with every condition true the top level has 14 rows. A toggle inside a flyout keeps its
+  on/off label flip. Show hidden reveals the older and the archived sessions together and hides both again; their
+  own chords (`folder.toggleOlder`, `folder.toggleArchived`) still act on one group, so while one group is shown and
+  the other still hidden the row offers Show hidden for the hidden one, and reads Hide them again only once nothing
+  is left to show.
+
+- **The session menu holds what acts on one session:** Retry / Dismiss (a dead synthetic), Rename, Fork, Restart,
+  Open in new tab; the four copy actions; Remote control and Promote to orchestrator; Archive / Unarchive, Delete.
+  No row carries a wrapped paragraph: Remote control shows no explanation at all, and Promote to orchestrator shows a
+  one-line hint (at most 60 characters) with its full explanation as the row's tooltip.
+
+The two duplicates: **Open in {editor}** (top of the folder menu and the dots) and **Roadmap board** (folder menu
+and the dots). What left a menu stays reachable: New session and Terminal through `+` and their chords, Focus through
+the folder header's hover button, Today's note through `+`, PR stack, Walks and Pull requests on GitHub through the
+dots, No flicker mode through `session.toggleNoFlicker`. "Open WORKTREE.md" is gone on purpose (the Explorer opens
+it).
+
 #### Session copy actions (Copy ID / transcript path / --resume)
 
 Group of three items in the session context menu (`SessionMenu.vue`), in its
@@ -6841,17 +6886,6 @@ Since they operate on a real `.jsonl` on disk, the four items (and the
 `sep-copy` divider) are **hidden for synthetic sessions**, along with Fork / Archive /
 Delete / Open in new tab. A clipboard rejection swaps the success toast for
 a `danger` toast.
-
-#### Session roadmap board (Roadmap board)
-
-Item in the session context menu (`SessionMenu.vue`, icon `kanban-square`,
-T149), in its own block right after the copy actions, separated by a divider
-(`sep-roadmap`). Opens the per-repo Roadmap board scoped to **the
-right-clicked session's own folder** — resolved from the menu's target
-session, not `sessions.selectedSession` — so it works from a session that
-isn't the currently active one. Mirrors the folder-menu **Roadmap board**
-entry (`FolderMenu.vue`); unlike the copy actions above, it needs no
-`.jsonl` on disk, so it stays visible for synthetic sessions too.
 
 #### Session restart (Restart session)
 
@@ -6881,8 +6915,8 @@ Delete / copies.
 
 #### Session remote control (toggle Remote Control)
 
-**Toggle** item in the session context menu (`SessionMenu.vue`, icon `smartphone`),
-same anatomy as the **No flicker** toggle (label + on/off state). Turns Claude Code's
+**Toggle** item in the session context menu (`SessionMenu.vue`, icon `smartphone`):
+a label and a trailing check for the on state. Turns Claude Code's
 own **Remote Control** on/off (`claude --remote-control [name]`, the bridge
 to the phone app). Label via `remoteControl.toggle`; the action alternates between
 `remoteControl.enable` (turn on) and `remoteControl.disable` (turn off).
@@ -6894,14 +6928,10 @@ and is emitted by `buildClaudeArgs`, but stays **outside** the agent's `bootOver
 allowlist (`agent-boot.ts`), so **an agent can never turn on Remote Control** on a
 session. Like the restart, it's **non-destructive** (the conversation is resumed via `--resume`).
 
-**Disclosure on enable** (`remoteControl.disclosure`): before restarting, a note
-makes the trust model explicit — rendered inline in the menu (same language as the
-No flicker toggle's `hint`), visible **before** the user confirms. The text makes clear:
-_reads_ (chat + tool results) can be pulled **off the device** to the
-phone; _mutations_ still require the **confirm at the desk** (the §6 approval overlay),
-which **doesn't reach the phone** → an unanswered confirm **denies**. Harnu's mutation MCP
-server **never leaves loopback**; only the session's chat/tool-results cross the Claude
-bridge. No new §9 token.
+**No disclosure in the menu** (T4, operator 2026-12-04): the row shows no hint, no tooltip and no paragraph. The
+trust model is unchanged: _reads_ (chat + tool results) can be pulled off the device to the phone; _mutations_ still
+require the confirm at the desk (the §6 approval overlay), which doesn't reach the phone, so an unanswered confirm
+denies. Harnu's mutation MCP server never leaves loopback.
 
 **Status:** with Remote Control active, the session is flagged with the
 `remoteControl.status` indicator ("Remote control on"), so the active bridge is never invisible.
@@ -6929,11 +6959,11 @@ Turning it off **disarms** the guard and restarts again to drop the contract.
 Closing an armed session disarms it automatically (`SessionEnd` → the guard's
 boot-time observer) — a stale id never lingers across a restart.
 
-**Disclosure on enable** (`orchestrator.disclosure`): before the restart, an
-inline note (same placement/language as the **Remote Control** disclosure)
-states the role plainly — this session becomes the repo's coordinator; it
-plans, delegates, and reviews, but structural guard rails block it from
-editing product code or committing/pushing directly. No new §9 token.
+**Hint and tooltip** (T4): the row shows a one-line hint after its label (`orchestrator.disclosureShort`, at most
+60 characters, `--text-3`, 10.5px), and the full role statement (`orchestrator.disclosure`: this session becomes the
+repo's coordinator; it plans, delegates and reviews, but guard rails block it from editing product code or
+committing/pushing directly) is the row's `title`, in the sidebar's menu and a tab's alike. No wrapped paragraph. No
+new §9 token.
 
 **Visibility:** like **Restart session** / **Remote Control**, only makes
 sense on real sessions (not synthetic) — hidden in synthetic alongside Fork /
@@ -6942,8 +6972,10 @@ Restart / Remote Control / Archive / Delete / copies.
 #### Submenu (flyout)
 
 **What it is:** a `MenuItem` with `children` opens a **flyout** to its right instead
-of running an action directly. Used today by **Modes ▸** and **Notes ▸** in the folder menu (see
-"#### Folder context menu" below). A child row whose action has a chord shows it at the right edge, in the
+of running an action directly. Used by **Modes ▸**, **Subfolder ▸**, **Worktree ▸**, **Agent access ▸** and
+**Folder settings ▸** in the folder menu (see "#### Four menus, one job each" above). **One nested level** is allowed:
+a flyout row may open its own flyout (Worktree ▸ Set parent folder ▸), with the same affordance, keys and mirroring;
+never a third level. A child row whose action has a chord shows it at the right edge, in the
 same mono `--text-4` 10.5px hint as a parent-menu row, and only while the action has one.
 
 **Affordance:** a `chevron-right` (12px, `--text-3`) at the row's right edge signals
@@ -6954,7 +6986,8 @@ the first child row; `↑`/`↓` move between children; `←` closes **only the 
 returns focus to the parent row. `Esc` keeps the meaning it has everywhere else in the
 app: it closes the **whole menu** (not just the flyout). The flyout opens to the right
 of the row, aligned to its top; if it does not fit in the viewport, it **mirrors to the
-left**.
+left**. In a nested flyout `→`/`Enter` on a row with a chevron opens the second level and `←` closes only that
+level, back to its row; a second level whose parent flyout mirrored left also opens to the left.
 
 **Visual:** the same card as the parent menu: `--surface`, border `--border`,
 `--radius`, `--shadow-pop`. Same rows as the parent menu (`6px 8px`, 12px, `--text-2`
@@ -6968,27 +7001,30 @@ it does not promote an existing session and opens no dialog.
 
 #### Folder context menu (Hide / Unhide)
 
-Right-click menu on a project row (`FolderMenu.vue`). Items:
+Right-click menu on a project row (`FolderMenu.vue`). **Where each row sits** (its block or its flyout) is set by
+"#### Four menus, one job each" above; the bullets below describe what each row does. New session, New terminal,
+Focus, PR Stack, Walks, Pull requests on GitHub and Open WORKTREE.md are no longer in this menu (T4). Items:
 
-- **New terminal** (icon `square-terminal`) → opens a shell attached to the
-  folder's cwd (`createFolderTerminal`), rendered in the folder's "Terminals"
-  sub-group (see "#### 'Terminals' sub-group"). Terminals **stack** (a folder can
-  have several).
+- **Show hidden sessions ({n}) / Hide them again** (icon `eye` / `eye-off`, T4) → reveals the folder's older and
+  archived sessions together ({n} counts the groups still hidden) and hides both again. While a chord left one group
+  hidden, the row shows that group and leaves the other as it is; Hide them again appears only when nothing is left
+  to show. Shown only while there is something to reveal or it is revealed.
+- **All notes…** (icon `layout-list`, `notes.open`) → the notes picker for this menu's folder.
+- **Subfolder ▸** (icon `folder-plus`, T4) → New subfolder… and Open subfolder… (below).
+- **Worktree ▸** (icon `git-branch`, T4, git only) → New worktree…, Create WORKTREE.md, Ask an agent to write
+  WORKTREE.md, Set parent folder ▸, Clear parent folder.
+- **Agent access ▸** (icon `bot`, T4) → the seven agent switches below, from Block agent control to Trusted dev
+  hosts….
+- **Folder settings ▸** (icon `folder-cog`, T4) → Startup options…, Project memory, Store memory in….
 - **Modes ▸** (icon `graduation-cap`, T123) → opens the **Submenu** flyout
-  described above, right below `New terminal` (its sibling: both spawn a new
-  session; this one chooses **which type** of session gets born). One row per
+  described above, beside All notes…. One row per
   mode in the registry (`SESSION_MODES`) — today only **Learning**
   (`graduation-cap`). Selecting a mode calls
   `createNewSession(folderPath, undefined, modeId)`: boots directly, no
   intermediate dialog.
-- **Notes ▸** (icon `notebook-pen`, Quick notes) → opens the **Submenu** flyout, placed after **Store memory in…**.
-  Two rows: **New note for today** (`notebook-pen`, `notes.openToday`) and **All notes…** (`layout-list`, `notes.open`),
-  each with its CURRENT chord at the right edge. Both act on **this menu's folder**, not the selected one: the folder
-  is selected first, then today's note opens in its helper stack (or the picker lists its repo's notes). Shown for every
-  folder, git or not (a folder outside a git repo keeps its own `.harnu/notes/`). Non-destructive.
 - **Rename…** (icon `pencil-line`, with ellipsis → opens a dialog) → renames the
   folder's sidebar **alias**. Opens `RenameFolderDialog` (see "### Rename
-  folder"), right after `New terminal`. Always visible — every folder can have an
+  folder"), in the first block after Open folder. Always visible — every folder can have an
   alias. Renaming an auto-discovered folder **creates** the record in
   `projects.json` (implicit pin, like Hide), so the alias survives a restart.
   Non-destructive.
@@ -7018,12 +7054,10 @@ Right-click menu on a project row (`FolderMenu.vue`). Items:
   `node_modules`/`.git`/`vendor`/`dist`/`target`) in a searchable picker; choosing
   one pins it. Opens `OpenSubfolderDialog` (see "### Open subfolder"). Same block
   as `New folder…`. Replaces the "leave Harnu and run `harnu .`" flow with two clicks.
-- **Create WORKTREE.md / Open WORKTREE.md** (icon `file-cog`) → creates or opens
-  the repo's `WORKTREE.md` manifest. **Git folders only** (`isGitFolder`), its own
-  block (divider above), right after `New worktree…`. The label alternates based on
-  a probe when the menu opens (`worktreeMd:probe`): no manifest → **Create
-  WORKTREE.md**; with a manifest present (any recognized name — `WORKTREE.md`,
-  `worktree-manifest.md`, `.claude/worktree.md`) → **Open WORKTREE.md**. Selecting
+- **Create WORKTREE.md** (icon `file-cog`) → creates the repo's `WORKTREE.md` manifest. **Git folders only**
+  (`isGitFolder`), in Worktree ▸ right after `New worktree…`, and **only while the repo has no manifest**: a probe
+  when the menu opens (`worktreeMd:probe`) hides the row when one exists (any recognized name — `WORKTREE.md`,
+  `worktree-manifest.md`, `.claude/worktree.md`). There is no "Open WORKTREE.md" row (T4): the Explorer opens it. Selecting
   it fires `worktreeMd:create` (idempotent — **never overwrites** an existing
   manifest), which resolves the repo root (`git --git-common-dir`, never the
   clicked linked worktree), pre-fills via deterministic heuristics (no LLM), and
@@ -9803,6 +9837,16 @@ the order toggle have nothing to act on. What the dock inherits is the row anato
   (`McpConfirmRow`, collapsed state) places its dot the same way, keeps a 2-line clamp on its prompt line and `items-start`: it has
   no buttons until expanded, and expanding shows the full disclosure (the T08 contract).
 
+- **Question row (`NeedsYouQuestionRow`, BUG-2):** one per needs-input session Harnu holds no request
+  for (a held approval wins, so a session is never both). The whole row is one `<button>` (padding
+  `10px 16px`, gap 10px, hover `--surface-2`): the same amber dot as the approval row, then one column
+  (gap 2px) with the **question** (the session's `whatsHappening`, else "Needs your input"; 12.5px /
+  1.4 `--text`, **not** mono, `pre-wrap`, never clamped) and `<folder alias> · <session summary>` as on
+  the approval row. A click opens the session's tab. **No Allow or Deny**: a question is answered in
+  the session. It leaves when the session leaves needs input.
+- **Revealed from the Fleet:** a Fleet card's **Open in Needs you** opens the section (the `⌘⇧A` path),
+  scrolls the session's row into view (`block: nearest`), runs the jump flash once (§7) and moves the
+  focus to it (the question row, or the approval row's body button). No new token.
 - **Allow/Deny buttons:** combinations of existing tokens, **no new color**. **Allow**
   = `bg-green-soft` / `text-green`; **Deny** = `bg-red-soft` / `text-red`
   (same anatomy as `SessionMenu`'s destructive item). `check` / `x` icons,
@@ -10154,9 +10198,13 @@ pane under it freezes into a still picture.
   underlined on hover) + the age (`text-caption text-text-4`, tabular, right, min-width 24px); then,
   indented 24px, what it waits on in `font-mono text-caption text-text-2` (the whole held command,
   wrapping, never cut; else the question, the failure or "No sign of life for 4m"); then the folder
-  (`text-caption text-text-4`). While Harnu holds the session's request, **Allow** (`bg-accent
-text-accent-ink`) and **Deny** (bordered `border-border-2 text-text-2`) sit under it (22px tall,
-  11.5px, padding 0 10px, row padding 2px 10px 9px 34px); with no held request there are no buttons.
+  (`text-caption text-text-4`). **No card answers anything** (BUG-2, 2026-12-04: Needs you owns
+  approvals and questions; this replaces the Allow and Deny the card had). A needs-input card ends
+  with one link-styled button under the body, **Open in Needs you** (lucide `Inbox` 12px, gap 5px,
+  `text-caption text-text-3`, hover `text-text` underlined, padding `0 10px 8px 34px`, title "Answer it
+  in Needs you, at the bottom of the sidebar"): it reveals the session's row in the dock's Needs you
+  section (§6 "Needs you rows") and closes the panel. A click on the rest of the card still opens the
+  session. Errored and stuck cards have no extra line.
 - **Rows (working, done):** 26px, `rounded-sm`, padding 0 10px, gap 8px, 12px `text-text-2`, hover
   `bg-surface text-text`: the ring (working) or a 12px `Check` in `text-text-4` (done), the title,
   the age. The `title` is `folder: what it is doing`. After four rows the rest fold into one 26px
@@ -10176,8 +10224,11 @@ text-accent-ink`) and **Deny** (bordered `border-border-2 text-text-2`) sit unde
   **Show all** (10.5px) that clears the filter. With every listed state hidden the body says "Every
   state is hidden by the filter · Show all".
 - **Opening and closing:** the footer icon toggles it. It also **opens by itself** (tabs shell S-4,
-  `lib/fleet-arrival.ts`) when a session becomes urgent (needs input, errored, stuck) that was not, and
-  it is not a visible session in a focused window: within 2 s, also when the filter hides that state
+  `lib/fleet-arrival.ts`) when a session fails or gets stuck that had not, and it is not a visible
+  session in a focused window. **Needs input never opens it** (BUG-2, 2026-12-04): a held approval or a
+  question belongs to Needs you, and the operator learns of it there, through the OS notification and
+  `⌘⇧A`; it still colours the icon and is a card while the panel is open, and its "Needs your input"
+  toast stays. The panel opens within 2 s, also when the filter hides that state
   and also over a full-area view or a browser page. This replaces the rule that nothing opens it by
   itself (inherited from the Fleet rail, which was never to reopen by watching a count): the operator
   decided on 2026-12-02 that a session that stopped matters more than anything else on screen (R-11).
@@ -10188,13 +10239,13 @@ text-accent-ink`) and **Deny** (bordered `border-border-2 text-text-2`) sit unde
   under 1 s, or twice for one urgency: the same request, failure or silence coming back within 5
   minutes with nothing new is the same one. An answer (Allow or Deny from anywhere, or the session
   moving on) ends it, and so does seeing the session calm (visible in a focused window): the next
-  request, failure or silence opens the panel again, however soon. When it opens for a stop, that
-  stop's "Needs your input" or "Failed" toast leaves (the panel says the same; its Activity row stays),
+  failure or silence opens the panel again, however soon. When it opens for a stop, that
+  stop's "Failed" toast leaves (the panel says the same; its Activity row stays),
   so no toast keeps a browser page under it frozen. Opening by itself never
   takes the focus. Its `x`, the icon, Esc while the focus is inside it (the filter first), a click on a
   card or row and a click on a browser page it covers close it; a click elsewhere does not. Closed, it
-  stays closed until another urgency arrives; one that opened by itself also closes when nothing urgent
-  is left. The other footer popovers draw above it (`z-50`) and do not close it. A click on a card or
+  stays closed until another failure or silence arrives; one that opened by itself also closes when no
+  errored or stuck session is left (a needs-input one does not hold it open). The other footer popovers draw above it (`z-50`) and do not close it. A click on a card or
   row opens the session.
 - **It never gets shorter under the pointer:** while the pointer is over it, it keeps the tallest height
   it reached, so the control under the pointer does not move when a session leaves the list. When the

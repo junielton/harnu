@@ -149,7 +149,8 @@ describe('the homes of the Topbar (AC-35)', () => {
       'new-session',
       'terminal',
       'browser',
-      'file'
+      'file',
+      'today-note'
     ])
     await pickMenuItem('new-session')
     expect(e.ui.newSessionPath, 'New session opens the New session dialog').toBe(A)
@@ -196,11 +197,25 @@ describe('the homes of the Topbar (AC-35)', () => {
       expect(kinds(), `${row} opens its tab`).toContain(kind)
     }
     const notes = await import('../src/renderer/src/lib/notes')
-    await openStripMenu(stripOf('g-1'), 'views')
+    // T4: Today's note makes something, so it is in `+`.
+    await openStripMenu(stripOf('g-1'), 'new')
     await pickMenuItem('today-note')
     expect(notes.openTodayNote, "Today's note").toHaveBeenCalled()
 
-    // "Open in editor, Open folder, Pull requests on GitHub" → the folder's right-click menu; "All notes" is there.
+    // T4: "Open in editor, Pull requests on GitHub" → the dots, after a divider.
+    await openStripMenu(stripOf('g-1'), 'views')
+    expect(
+      document.querySelector('[data-strip-menu="views"] [data-strip-menu-separator]')
+    ).not.toBeNull()
+    await pickMenuItem('open-in-editor')
+    expect(api.openInEditor).toHaveBeenCalledWith(A)
+    api.openInEditor.mockClear()
+    await openStripMenu(stripOf('g-1'), 'views')
+    await pickMenuItem('github-pulls')
+    expect(api.shellOpenExternal).toHaveBeenCalledWith(GITHUB)
+    api.shellOpenExternal.mockClear()
+
+    // "Open in editor, Open folder" stay on top of the folder's right-click menu; "All notes" is there.
     const { mount } = await import('@vue/test-utils')
     const { i18n } = await import('../src/renderer/src/i18n')
     const FolderMenu = (await import('../src/renderer/src/components/FolderMenu.vue')).default
@@ -213,9 +228,10 @@ describe('the homes of the Topbar (AC-35)', () => {
       await settle()
       const row = (id: string): HTMLElement | null =>
         document.querySelector<HTMLElement>(`[data-menu-item="${id}"]`)
-      for (const id of ['open-in-editor', 'open-folder', 'github-pulls', 'notes']) {
+      for (const id of ['open-in-editor', 'open-folder', 'notes-all']) {
         expect(row(id), `folder menu row ${id}`).not.toBeNull()
       }
+      expect(row('github-pulls'), 'Pull requests on GitHub left for the dots').toBeNull()
       row('open-in-editor')!.click()
       await settle()
       expect(api.openInEditor).toHaveBeenCalledWith(A)
@@ -226,14 +242,9 @@ describe('the homes of the Topbar (AC-35)', () => {
       expect(api.openPath).toHaveBeenCalledWith(A)
       e.ui.openFolderMenu({ projectPath: A, x: 10, y: 10 })
       await settle()
-      row('github-pulls')!.click()
+      row('notes-all')!.click()
       await settle()
-      expect(api.shellOpenExternal).toHaveBeenCalledWith(GITHUB)
-      e.ui.openFolderMenu({ projectPath: A, x: 10, y: 10 })
-      await settle()
-      row('notes')!.dispatchEvent(new MouseEvent('mouseenter'))
-      await settle()
-      expect(row('notes-all'), 'All notes is in the notes flyout').not.toBeNull()
+      expect(e.ui.dialog, 'All notes opens the notes picker').toBe('notesPicker')
     } finally {
       e.ui.closeFolderMenu()
       menu.unmount()
@@ -519,33 +530,27 @@ describe('the window duties of the top strips (AC-38)', () => {
 })
 
 describe('what the Topbar tests protected, in its new homes', () => {
-  it('the folder menu keeps a disabled Pull requests on GitHub row for a folder whose origin is not on GitHub', async () => {
+  /** The dots' Pull requests on GitHub row (T4: it left the folder menu for the dots). */
+  const pullsRow = (): HTMLElement | null =>
+    document.querySelector<HTMLElement>('[data-strip-menu="views"] [data-menu-item="github-pulls"]')
+
+  it('the dots keep a disabled Pull requests on GitHub row for a folder whose origin is not on GitHub', async () => {
     api.githubPullsUrl.mockResolvedValue(null)
     const e = await bootShell({ [A]: ['a1'] })
     env = e
-    const { mount } = await import('@vue/test-utils')
-    const { i18n } = await import('../src/renderer/src/i18n')
-    const FolderMenu = (await import('../src/renderer/src/components/FolderMenu.vue')).default
-    const menu = mount(FolderMenu, {
-      attachTo: document.body,
-      global: { plugins: [e.pinia, i18n] }
-    })
-    try {
-      e.ui.openFolderMenu({ projectPath: A, x: 10, y: 10 })
-      await settle()
-      expect(api.githubPullsUrl).toHaveBeenCalledWith(A)
-      expect(document.querySelector('[data-menu-item="open-in-editor"]')).not.toBeNull()
-      const row = document.querySelector<HTMLElement>('[data-menu-item="github-pulls"]')
-      expect(row).not.toBeNull()
-      expect(row!.getAttribute('aria-disabled')).toBe('true')
-      row!.click()
-      await settle()
-      // A disabled row is never run: the menu stays open.
-      expect(e.ui.folderMenu.open).toBe(true)
-    } finally {
-      e.ui.closeFolderMenu()
-      menu.unmount()
-    }
+    e.sessions.select('a1')
+    await settle()
+    await openStripMenu(stripOf('g-1'), 'views')
+    expect(api.githubPullsUrl).toHaveBeenCalledWith(A)
+    const row = pullsRow()
+    expect(row).not.toBeNull()
+    expect(row!.getAttribute('aria-disabled')).toBe('true')
+    expect(row!.getAttribute('title')).toBe("This folder's origin is not on GitHub")
+    row!.click()
+    await settle()
+    // A disabled row is never run: the menu stays open.
+    expect(pullsRow()).not.toBeNull()
+    expect(api.shellOpenExternal).not.toHaveBeenCalled()
   })
 
   it('the Pull requests on GitHub row is there before the answer, disabled, and a late answer moves no row', async () => {
@@ -556,36 +561,17 @@ describe('what the Topbar tests protected, in its new homes', () => {
     const B = '/work/acme-late'
     const e = await bootShell({ [B]: ['b1'] })
     env = e
-    const { mount } = await import('@vue/test-utils')
-    const { i18n } = await import('../src/renderer/src/i18n')
-    const FolderMenu = (await import('../src/renderer/src/components/FolderMenu.vue')).default
-    const menu = mount(FolderMenu, {
-      attachTo: document.body,
-      global: { plugins: [e.pinia, i18n] }
-    })
-    const ids = (): string[] =>
-      [...document.querySelectorAll<HTMLElement>('[data-menu-index]')].map(
-        (el) =>
-          el.getAttribute('data-menu-item') ??
-          el.parentElement?.getAttribute('data-menu-item') ??
-          ''
-      )
-    try {
-      e.ui.openFolderMenu({ projectPath: B, x: 10, y: 10 })
-      await settle()
-      const before = ids()
-      const row = document.querySelector<HTMLElement>('[data-menu-item="github-pulls"]')
-      expect(row).not.toBeNull()
-      expect(row!.getAttribute('aria-disabled')).toBe('true')
+    e.sessions.select('b1')
+    await settle()
+    const before = await openStripMenu(stripOf('g-1'), 'views')
+    expect(pullsRow()!.getAttribute('aria-disabled')).toBe('true')
 
-      answer('https://github.com/owner/repo/pulls')
-      await settle()
-      expect(ids()).toEqual(before)
-      const after = document.querySelector<HTMLElement>('[data-menu-item="github-pulls"]')
-      expect(after!.getAttribute('aria-disabled')).not.toBe('true')
-    } finally {
-      e.ui.closeFolderMenu()
-      menu.unmount()
-    }
+    answer('https://github.com/owner/repo/pulls')
+    await settle()
+    const after = [
+      ...document.querySelectorAll<HTMLElement>('[data-strip-menu="views"] [data-menu-item]')
+    ].map((el) => el.dataset.menuItem!)
+    expect(after).toEqual(before)
+    expect(pullsRow()!.getAttribute('aria-disabled')).not.toBe('true')
   })
 })

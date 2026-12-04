@@ -57,7 +57,11 @@ function openSession(): void {
 <template>
   <!-- The command takes its own line(s) and is never cut; Allow and Deny sit under it at every width,
        so no sidebar width can hide part of what a click approves. -->
-  <div class="flex items-start border-b border-border" style="gap: 10px; padding: 10px 16px">
+  <div
+    :data-needs-you-row="approval.sessionId"
+    class="flex items-start border-b border-border"
+    style="gap: 10px; padding: 10px 16px"
+  >
     <span
       class="shrink-0 rounded-full bg-warning"
       style="width: 7px; height: 7px; margin-top: 5px"

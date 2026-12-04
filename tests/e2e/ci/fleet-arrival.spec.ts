@@ -10,7 +10,8 @@ import { TEST_SHELL_ENV, quitApp, removeHome, waitForPrompt } from './fixtures/a
 
 /**
  * Tabs shell S-4 (spec "The Fleet" → "Opens by itself", "Keyboard focus"; AC-16, AC-17). The Fleet panel
- * opens by itself while the operator types: in a terminal, an editor and a dialog the text arrives whole and
+ * opens by itself for a session that fails or gets stuck, never for one that needs input (BUG-2, spec
+ * `2026-12-04-needs-you-owns-input` AC-12: Needs you owns those). It opens while the operator types: in a terminal, an editor and a dialog the text arrives whole and
  * the focus never moves; over a browser page in use no key reaches anything but that page, and a click on
  * the covered page closes the panel and gives the page the keyboard back.
  *
@@ -22,9 +23,9 @@ import { TEST_SHELL_ENV, quitApp, removeHome, waitForPrompt } from './fixtures/a
 const PHRASE = 'the quick brown fox jumps over the lazy dog while the fleet opens by itself'
 
 const id = (n: number): string => `bbbbbb${String(n).padStart(2, '0')}-0000-4000-8000-000000000002`
-/** The session of the folder on screen, and four of another folder nobody is looking at. */
+/** The session of the folder on screen, and five of another folder nobody is looking at. */
 const OWN = id(0)
-const AWAY = [id(1), id(2), id(3), id(4)]
+const AWAY = [id(1), id(2), id(3), id(4), id(5)]
 
 /** The page-side handles: the app's Pinia, and what `watchTyping` records. */
 interface PiniaHost {
@@ -161,7 +162,7 @@ async function typeThroughArrival(
   const before = await label()
   const typing = page.keyboard.type(PHRASE, { delay: 45 })
   await page.waitForTimeout(400)
-  await setTask(sessionId, 'needs-input')
+  await setTask(sessionId, 'failed')
   await typing
   await expect(panel()).toBeVisible()
   const after = await label()
@@ -270,6 +271,18 @@ test.describe('the Fleet opens by itself (tabs shell S-4)', () => {
     })
   })
 
+  test('needs input leaves the panel closed', async () => {
+    await call('ui', 'closeFleetPanel')
+    // A session nobody is looking at asks the operator something: Needs you owns it, the panel stays shut.
+    await call('sessions', 'applyTaskState', AWAY[4], 'needs-input')
+    await page.waitForTimeout(3_000)
+    await expect(panel()).toHaveCount(0)
+    // The same session fails: that opens it.
+    await call('sessions', 'applyTaskState', AWAY[4], 'failed')
+    await expect(panel()).toBeVisible({ timeout: 3_000 })
+    await call('ui', 'closeFleetPanel')
+  })
+
   test('opens over a browser page in use', async () => {
     test.setTimeout(120_000)
     await call('ui', 'closeFleetPanel')
@@ -301,10 +314,10 @@ test.describe('the Fleet opens by itself (tabs shell S-4)', () => {
     xdo('type', '--delay', '40', 'ab')
     await expect.poll(guestKeys).toBe('ab')
 
-    // A session nobody is looking at stops, through the same entry a hook event takes (it raises the
-    // "Needs your input" toast too): the panel opens over the page, which freezes.
+    // A session nobody is looking at fails, through the same entry a hook event takes (it raises its
+    // toast too): the panel opens over the page, which freezes.
     await watchTyping()
-    await call('sessions', 'applyTaskState', AWAY[3], 'needs-input')
+    await call('sessions', 'applyTaskState', AWAY[3], 'failed')
     await expect(panel()).toBeVisible({ timeout: 2_000 })
     await expect(pane.getByTestId('browser-frozen')).toBeVisible()
     // The freeze ends when the page's view hides, and with it the page's keyboard.

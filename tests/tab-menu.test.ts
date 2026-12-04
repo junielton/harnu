@@ -158,39 +158,47 @@ describe('the tab menu of a session', () => {
   const row = (id: string): HTMLElement | null =>
     document.querySelector<HTMLElement>(`[role="menu"] [data-menu-id="${id}"]`)
 
-  it('leaves out Open in new tab and Roadmap board; the sidebar menu keeps them', async () => {
+  it('leaves out Open in new tab; the sidebar menu keeps it; neither has Roadmap board or No flicker (T4)', async () => {
     seedSession()
     await openOn('f-1', 's1')
     expect(items()).toContain('fork')
     expect(items()).not.toContain('open-in-new-tab')
     expect(items()).not.toContain('roadmap')
+    expect(items()).not.toContain('no-flicker')
     useUiStore().closeMenu()
     await nextTick()
     useUiStore().openMenu({ sessionId: 's1', x: 10, y: 10 })
     await nextTick()
     await nextTick()
     expect(items()).toContain('open-in-new-tab')
-    expect(items()).toContain('roadmap')
+    expect(items()).not.toContain('roadmap')
+    expect(items()).not.toContain('no-flicker')
   })
 
-  it('shows the Remote control and Promote explanations as tooltips, not text under the rows', async () => {
+  it('Remote control shows no explanation; Promote shows a one-line hint and its full text as the tooltip (T4)', async () => {
     seedSession()
-    await openOn('f-1', 's1')
-    for (const [id, text] of [
-      ['remote-control', en.remoteControl.disclosure],
-      ['orchestrator', en.orchestrator.disclosure]
-    ] as const) {
-      const el = row(id)!
-      expect(el.getAttribute('title')).toBe(text)
-      expect(el.textContent).not.toContain(text)
+    expect(en.remoteControl).not.toHaveProperty('disclosure')
+    const short = en.orchestrator.disclosureShort
+    expect(short.length).toBeLessThanOrEqual(60)
+    for (const open of [
+      (): Promise<void> => openOn('f-1', 's1'),
+      async (): Promise<void> => {
+        useUiStore().openMenu({ sessionId: 's1', x: 10, y: 10 })
+        await nextTick()
+        await nextTick()
+      }
+    ]) {
+      await open()
+      const remote = row('remote-control')!
+      expect(remote.hasAttribute('title')).toBe(false)
+      expect(remote.textContent!.trim()).toBe(en.remoteControl.toggle)
+      const promote = row('orchestrator')!
+      expect(promote.getAttribute('title')).toBe(en.orchestrator.disclosure)
+      expect(promote.textContent).toContain(short)
+      expect(promote.textContent).not.toContain(en.orchestrator.disclosure)
+      useUiStore().closeMenu()
+      await nextTick()
     }
-    useUiStore().closeMenu()
-    await nextTick()
-    useUiStore().openMenu({ sessionId: 's1', x: 10, y: 10 })
-    await nextTick()
-    await nextTick()
-    expect(row('remote-control')!.textContent).toContain(en.remoteControl.disclosure)
-    expect(row('remote-control')!.hasAttribute('title')).toBe(false)
   })
 
   /** The rows of the open menu in order, a separator as `|`. */

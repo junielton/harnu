@@ -10,8 +10,10 @@ import { startFleetArrival } from '../src/renderer/src/lib/fleet-arrival'
 import type { PendingApprovalWire, TaskState } from '../src/preload'
 
 /**
- * Tabs shell S-4 (spec "The Fleet" → "Opens by itself", AC-14, AC-15). Drives the real sessions, layout
- * and ui stores through the same wiring App.vue starts. Neutral vocabulary only.
+ * Tabs shell S-4 (spec "The Fleet" → "Opens by itself", AC-14, AC-15), as revised by BUG-2 (spec
+ * `2026-12-04-needs-you-owns-input` S-3, AC-9 to AC-11): only a failed or stuck session opens the panel;
+ * a needs-input one belongs to Needs you. Drives the real sessions, layout and ui stores through the same
+ * wiring App.vue starts. Neutral vocabulary only.
  */
 
 const MINUTE = 60_000
@@ -102,25 +104,24 @@ describe('the Fleet opens by itself (AC-14)', () => {
       to: Partial<Session>
       before?: (w: Awaited<ReturnType<typeof boot>>) => void
     }> = [
-      { name: 'needs input', to: { taskState: 'needs-input' } },
       { name: 'failed', to: { taskState: 'failed' } },
       {
         name: 'stuck (no sign of life for 3 minutes)',
         to: { taskState: 'working', modified: new Date(Date.now() - 10 * MINUTE).toISOString() }
       },
       {
-        name: 'the filter hides needs input',
-        to: { taskState: 'needs-input' },
-        before: (w) => w.layout.toggleFleetState('needs-input')
+        name: 'the filter hides errored',
+        to: { taskState: 'failed' },
+        before: (w) => w.layout.toggleFleetState('errored')
       },
       {
         name: 'a full-area view covers the tabs',
-        to: { taskState: 'needs-input' },
+        to: { taskState: 'failed' },
         before: () => hostViews.set('main', { hostId: 'main', sessionId: 'b1', covered: true })
       },
       {
         name: 'on screen, but the window is not focused',
-        to: { taskState: 'needs-input' },
+        to: { taskState: 'failed' },
         before: (w) => {
           hostViews.set('main', { hostId: 'main', sessionId: 'b1', covered: false })
           w.sessions.windowFocused = false
@@ -143,12 +144,44 @@ describe('the Fleet opens by itself (AC-14)', () => {
     }
   })
 
+  it('does not open for needs input', async () => {
+    // BUG-2: Needs you owns a session that waits on the operator, a question or a held approval alike.
+    // The icon still colours and the panel still lists it as a card, but it never opens by itself.
+    const w = await boot([session('a1'), session('b1'), session('c1')])
+    w.sessions.applyTaskState('b1', 'needs-input')
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(w.sessions.fleetUrgentIds.has('b1')).toBe(true)
+    expect(w.ui.fleetPanelOpen).toBe(false)
+    // Its "Needs your input" toast is left alone: the Fleet did not open for it.
+    expect(w.ui.toasts.some((t) => t.sessionId === 'b1')).toBe(true)
+
+    w.sessions.addPendingApproval(approval('r-c1', 'c1', Date.now()))
+    w.sessions.applyTaskState('c1', 'needs-input')
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(w.ui.fleetPanelOpen).toBe(false)
+  })
+
+  it('needs input does not hold an arrival open', async () => {
+    const w = await boot([session('a1'), session('b1'), session('c1')])
+    set('a1', { taskState: 'needs-input' })
+    set('b1', { taskState: 'failed' })
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(w.ui.fleetPanelOpen).toBe(true)
+    expect(w.ui.fleetPanelOpenedByArrival).toBe(true)
+
+    // The failure is gone; a1 still needs input. The panel that opened by itself closes.
+    set('b1', { taskState: 'completed' })
+    await vi.advanceTimersByTimeAsync(100)
+    expect(w.sessions.fleetUrgentIds.has('a1')).toBe(true)
+    expect(w.ui.fleetPanelOpen).toBe(false)
+  })
+
   it('does not open for a session the operator is looking at', async () => {
     const w = await boot([session('a1'), session('b1')])
     // b1 is shown, nothing covers it, the window has the focus: it is seen, not an arrival.
     hostViews.set('main', { hostId: 'main', sessionId: 'b1', covered: false })
     await nextTick()
-    set('b1', { taskState: 'needs-input' })
+    set('b1', { taskState: 'failed' })
     await vi.advanceTimersByTimeAsync(5_000)
     expect(w.ui.fleetPanelOpen).toBe(false)
 
@@ -159,21 +192,21 @@ describe('the Fleet opens by itself (AC-14)', () => {
   })
 
   it('opens for a session that first stops seconds after the load', async () => {
-    // The first seconds after the load are not a quiet window: a session that starts to need the operator
-    // then, through a live hook, opens the panel like any other.
+    // The first seconds after the load are not a quiet window: a session that fails then, through a live
+    // hook, opens the panel like any other.
     const w = await boot([session('a1'), session('b1')], { settle: false })
     await vi.advanceTimersByTimeAsync(5_000)
-    w.sessions.applyTaskState('b1', 'needs-input')
+    w.sessions.applyTaskState('b1', 'failed')
     await vi.advanceTimersByTimeAsync(2_000)
     expect(w.ui.fleetPanelOpen).toBe(true)
     expect(w.ui.fleetPanelOpenedByArrival).toBe(true)
   })
 
   it('withdraws the toast of the stop it opens for', async () => {
-    // A real stop raises the "Needs your input" toast and then opens the panel, which says the same. The
+    // A real failure raises its toast and then opens the panel, which says the same. The
     // toast would keep a browser page under it frozen after the operator closed the panel: it leaves.
     const w = await boot([session('a1'), session('b1')])
-    w.sessions.applyTaskState('b1', 'needs-input')
+    w.sessions.applyTaskState('b1', 'failed')
     expect(w.ui.toasts.some((t) => t.sessionId === 'b1')).toBe(true)
     await vi.advanceTimersByTimeAsync(2_000)
     expect(w.ui.fleetPanelOpen).toBe(true)
@@ -182,8 +215,8 @@ describe('the Fleet opens by itself (AC-14)', () => {
 
   it('opens again for a session the operator answered that stops again', async () => {
     const w = await boot([session('a1'), session('b1')])
-    // b1 stops while hidden: the panel opens, the operator closes it.
-    set('b1', { taskState: 'needs-input' })
+    // b1 fails while hidden: the panel opens, the operator closes it.
+    set('b1', { taskState: 'failed' })
     await vi.advanceTimersByTimeAsync(2_000)
     expect(w.ui.fleetPanelOpen).toBe(true)
     w.ui.closeFleetPanel()
@@ -194,10 +227,10 @@ describe('the Fleet opens by itself (AC-14)', () => {
     set('b1', { taskState: 'working' })
     await vi.advanceTimersByTimeAsync(30_000)
 
-    // They go back to a1; two minutes later b1 asks again. That is a new stop, not a flicker.
+    // They go back to a1; two minutes later b1 fails again. That is a new stop, not a flicker.
     hostViews.set('main', { hostId: 'main', sessionId: 'a1', covered: false })
     await vi.advanceTimersByTimeAsync(2 * MINUTE)
-    set('b1', { taskState: 'needs-input' })
+    set('b1', { taskState: 'failed' })
     await vi.advanceTimersByTimeAsync(2_000)
     expect(w.ui.fleetPanelOpen).toBe(true)
   })
@@ -229,14 +262,14 @@ describe('the Fleet opens once per arrival (AC-15)', () => {
     w.sessions.removePendingApproval('r-a3') // it times out; a3 is calm again
 
     // A blip shorter than a second opens nothing.
-    set('b1', { taskState: 'needs-input' })
+    set('b1', { taskState: 'failed' })
     await vi.advanceTimersByTimeAsync(300)
     set('b1', { taskState: 'working' })
     await vi.advanceTimersByTimeAsync(3_000)
     expect(w.ui.fleetPanelOpen).toBe(false)
 
     // A real arrival opens it; the operator closes it.
-    set('b1', { taskState: 'needs-input' })
+    set('b1', { taskState: 'failed' })
     await vi.advanceTimersByTimeAsync(2_000)
     expect(w.ui.fleetPanelOpen).toBe(true)
     w.ui.closeFleetPanel()
@@ -244,33 +277,29 @@ describe('the Fleet opens once per arrival (AC-15)', () => {
     // The same state flickers with nothing new (no hook, no request): it stays closed.
     set('b1', { taskState: 'working' })
     await vi.advanceTimersByTimeAsync(5_000)
-    set('b1', { taskState: 'needs-input' })
+    set('b1', { taskState: 'failed' })
     await vi.advanceTimersByTimeAsync(5_000)
     expect(w.ui.fleetPanelOpen).toBe(false)
 
-    // It works, then asks through a held request: a new arrival. The operator answers with Allow from the
-    // panel (never on screen) and closes it; it works, and 20 s later it asks again: a new request is a new
-    // arrival, whatever the time since the last one.
+    // It works, then fails again through a live hook: a new arrival. The operator closes the panel; it
+    // works, and 20 s later it fails again: a new failure is a new arrival, whatever the time since the
+    // last one.
     w.sessions.applyTaskState('b1', 'working')
     await vi.advanceTimersByTimeAsync(5_000)
-    w.sessions.addPendingApproval(approval('r-b1-1', 'b1', Date.now()))
-    w.sessions.applyTaskState('b1', 'needs-input')
+    w.sessions.applyTaskState('b1', 'failed')
     await vi.advanceTimersByTimeAsync(2_000)
     expect(w.ui.fleetPanelOpen).toBe(true)
     w.ui.closeFleetPanel()
-    void w.sessions.resolveApproval('r-b1-1', 'allow')
     w.sessions.applyTaskState('b1', 'working')
     await vi.advanceTimersByTimeAsync(20_000)
     expect(w.ui.fleetPanelOpen).toBe(false)
-    w.sessions.addPendingApproval(approval('r-b1-2', 'b1', Date.now()))
+
+    // A held request is not an arrival: Needs you owns it.
+    w.sessions.addPendingApproval(approval('r-b1-1', 'b1', Date.now()))
     w.sessions.applyTaskState('b1', 'needs-input')
     await vi.advanceTimersByTimeAsync(2_000)
-    expect(w.ui.fleetPanelOpen).toBe(true)
-    w.ui.closeFleetPanel()
-
-    // Allow on that request: until the next hook the session still reads as needing input. The answer
-    // alone is not a new arrival.
-    void w.sessions.resolveApproval('r-b1-2', 'allow')
+    expect(w.ui.fleetPanelOpen).toBe(false)
+    void w.sessions.resolveApproval('r-b1-1', 'allow')
     await vi.advanceTimersByTimeAsync(3_000)
     expect(w.ui.fleetPanelOpen).toBe(false)
 
@@ -281,7 +310,7 @@ describe('the Fleet opens once per arrival (AC-15)', () => {
     w.ui.closeFleetPanel()
 
     // Another session becomes urgent: it opens again.
-    set('c1', { taskState: 'needs-input' })
+    set('c1', { taskState: 'failed' })
     await vi.advanceTimersByTimeAsync(2_000)
     expect(w.ui.fleetPanelOpen).toBe(true)
     expect(w.ui.fleetPanelOpenedByArrival).toBe(true)
@@ -303,7 +332,7 @@ describe('the Fleet opens once per arrival (AC-15)', () => {
 
     // Long after its last urgency (past the flap grace), the same session stopping again is a new arrival.
     await vi.advanceTimersByTimeAsync(6 * MINUTE)
-    set('b1', { taskState: 'needs-input' })
+    set('b1', { taskState: 'failed' })
     await vi.advanceTimersByTimeAsync(2_000)
     expect(w.ui.fleetPanelOpen).toBe(true)
   })

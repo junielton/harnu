@@ -59,6 +59,12 @@ export function useStripMenus(): {
       case 'walks':
         helpers.addWalksHelper(folder)
         return
+      case 'open-in-editor':
+        void actions.openInEditor(folder)
+        return
+      case 'github-pulls':
+        void actions.openGithubPulls(folder)
+        return
       case 'today-note':
         // The note of the folder on screen, which is this strip's folder.
         if (sessions.activeFolderPath === folder) void openTodayNote()
