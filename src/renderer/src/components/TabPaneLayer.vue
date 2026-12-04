@@ -159,16 +159,20 @@ function errorKey(code: string): string {
   return `markdownPane.error.${map[code] ?? 'readFailed'}`
 }
 
-/** The Explorer's eye icon: a canvas opens as a canvas tab, any other file as a file tab (refusals as a toast). */
-function onExplorerOpenFile(entry: ExplorerEntry): void {
+/**
+ * A file opened from the Explorer: a canvas opens as a canvas tab, any other file as a file tab (refusals as a toast).
+ * `preview`: a single click in the tree, the group's preview tab (T3); `pin`: a normal tab.
+ */
+function onExplorerOpenFile(entry: ExplorerEntry, how: 'preview' | 'pin'): void {
   if (entry.isDir) return
   const wt = props.folder
+  const preview = how === 'preview'
   if (hasCanvasSuffix(entry.path)) {
-    helpers.addCanvasHelper(wt, entry.path, wt)
+    helpers.addCanvasHelper(wt, entry.path, wt, { preview })
     return
   }
   void window.api.markdownRead(entry.path).then((res) => {
-    if (res.ok) helpers.addMarkdownHelper(wt, entry.path, wt)
+    if (res.ok) helpers.addMarkdownHelper(wt, entry.path, wt, { preview })
     else ui.pushToast({ kind: 'danger', title: t(errorKey(res.code)) })
   })
 }

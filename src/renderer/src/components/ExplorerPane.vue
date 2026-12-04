@@ -34,12 +34,14 @@ import type {
  * Every row (file AND folder) offers an "add to chat" affordance that injects its
  * absolute path into the selected session's live PTY (Cluster A) — the in-app
  * answer to dropping a plan/PRD into the chat without leaving Harnu. A FILE row
- * also carries a dedicated "view" (`eye`) button (Cluster G) — the ONLY way a
- * file opens now; clicking the row's name/body just toggles folders and is a
- * no-op on a file (TabPaneLayer's `openFile` handler opens ANY text file, not
- * just markdown, and common images render inline via the image fast-path — a
- * non-image binary/oversized file is refused with a toast once the pane
- * actually tries to read it).
+ * also carries a dedicated "view" (`eye`) button (Cluster G). In the tree, a
+ * single click on a file row (or its eye) opens it as the group's PREVIEW tab,
+ * replacing the file the preview showed, and a double click keeps it as a
+ * normal tab (T3, design.md §6 "Preview tabs"). A search result (File…) and a
+ * reveal from the transcript open a normal tab. TabPaneLayer's `openFile`
+ * handler opens ANY text file, not just markdown, and common images render
+ * inline via the image fast-path — a non-image binary/oversized file is
+ * refused with a toast once the pane actually tries to read it.
  */
 interface Props {
   /** The shared pane union (TabPaneLayer routes only `type:'explorer'` here). */
@@ -54,7 +56,7 @@ const emit = defineEmits<{
    * opens now). TabPaneLayer opens ANY text file in a MarkdownPane (images
    * render inline); a non-image binary or oversized file is refused with a
    * toast once the pane reads it. */
-  openFile: [entry: ExplorerEntry]
+  openFile: [entry: ExplorerEntry, how: 'preview' | 'pin']
 }>()
 
 const { t } = useI18n()
@@ -251,13 +253,11 @@ function relSplit(abs: string): { dir: string; name: string } {
   return { dir, name }
 }
 
-/** A search result row's body-click is INERT (Cluster G) — files no longer
- * open on click (the eye icon is the only way, file rows only) and dir rows
- * never expanded in flat mode either. Kept as a no-op button (not a plain
- * div) so hover/focus styling and the full-path `title` stay consistent with
- * the tree rows below. */
-function onResultClick(_entry: ExplorerEntry): void {
-  // Intentional no-op — see doc comment above.
+/** A search result row's body-click (File… is the Explorer with its search
+ * focused): a FILE opens as a normal tab (T3 — the picker never previews). A
+ * dir row does nothing (flat mode never expands). */
+function onResultClick(entry: ExplorerEntry): void {
+  if (!entry.isDir) emit('openFile', entry, 'pin')
 }
 
 // ── New file (Cluster E) ─────────────────────────────────────────────────────
@@ -357,10 +357,12 @@ function setRowEl(path: string, el: unknown): void {
 // ── Row interactions ───────────────────────────────────────────────────────
 
 /** Folder body-click toggles expand (lazy-fetching children on first open). A
- * FILE row's body-click is INERT (Cluster G) — the dedicated eye icon
- * ({@link onViewFile}) is now the ONLY way a file opens. */
+ * FILE row's body-click opens it as the group's preview tab (T3). */
 function onRowClick(entry: ExplorerEntry): void {
-  if (!entry.isDir) return
+  if (!entry.isDir) {
+    emit('openFile', entry, 'preview')
+    return
+  }
   if (expanded.has(entry.path)) {
     expanded.delete(entry.path)
     return
@@ -369,12 +371,19 @@ function onRowClick(entry: ExplorerEntry): void {
   if (!childrenByDir.value.has(entry.path)) void listDir(entry.path)
 }
 
+/** A double click on a FILE row keeps it: a normal tab, or the preview tab
+ * of that file pinned (T3). */
+function onRowDblClick(entry: ExplorerEntry): void {
+  if (!entry.isDir) emit('openFile', entry, 'pin')
+}
+
 /** The eye icon on a file row (Cluster G) — emits `openFile`, which
  * TabPaneLayer routes to `addMarkdownHelper` for ANY text file or image (a
  * non-image binary or oversized file is refused with a toast once the pane
- * reads it). */
-function onViewFile(entry: ExplorerEntry): void {
-  emit('openFile', entry)
+ * reads it). In the tree it previews, like the row (T3); on a search result
+ * (File…) it opens a normal tab. */
+function onViewFile(entry: ExplorerEntry, how: 'preview' | 'pin'): void {
+  emit('openFile', entry, how)
 }
 
 /** Find an already-listed entry by absolute path (its parent must be cached). */
@@ -436,7 +445,8 @@ async function revealPath(target: string): Promise<void> {
     expanded.add(entry.path)
     if (!childrenByDir.value.has(entry.path)) void listDir(entry.path)
   } else {
-    emit('openFile', entry)
+    // A link from the transcript opens a normal tab (T3): it never replaces the preview.
+    emit('openFile', entry, 'pin')
   }
 }
 
@@ -617,7 +627,7 @@ useFocusRegion(props.pane.id, rootEl, {
               style="width: 18px; height: 18px"
               :title="$t('explorerPane.viewFile')"
               :aria-label="$t('explorerPane.viewFile')"
-              @click.stop="onViewFile(entry)"
+              @click.stop="onViewFile(entry, 'pin')"
             >
               <Eye :size="12" :stroke-width="1.8" />
             </button>
@@ -694,13 +704,13 @@ useFocusRegion(props.pane.id, rootEl, {
             :style="{ paddingLeft: `${row.depth * 12 + 4}px` }"
           >
             <!-- Body: chevron + icon + name. Click toggles a folder's expand;
-                 a file row's body-click is inert (Cluster G — the eye icon below
-                 is the only way it opens). -->
+                 on a file it opens the preview tab, a double click keeps it (T3). -->
             <button
               class="flex min-w-0 flex-1 items-center gap-1 text-left"
               :class="row.entry.ignored ? 'opacity-50' : ''"
               :title="row.entry.path"
               @click="onRowClick(row.entry)"
+              @dblclick="onRowDblClick(row.entry)"
             >
               <ChevronRight
                 v-if="row.entry.isDir"
@@ -727,7 +737,8 @@ useFocusRegion(props.pane.id, rootEl, {
               style="width: 18px; height: 18px"
               :title="$t('explorerPane.viewFile')"
               :aria-label="$t('explorerPane.viewFile')"
-              @click.stop="onViewFile(row.entry)"
+              @click.stop="onViewFile(row.entry, 'preview')"
+              @dblclick.stop="onRowDblClick(row.entry)"
             >
               <Eye :size="12" :stroke-width="1.8" />
             </button>

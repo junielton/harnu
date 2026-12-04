@@ -17,8 +17,17 @@ import { useTabsStore } from '../stores/tabs'
 import { useUiStore } from '../stores/ui'
 import { useBrowserStore } from '../stores/browser'
 import { closeRegion, hasFocusRegionClose } from '../composables/useTerminalFocus'
-import { isDraftDirty } from './unsaved-drafts'
-import { closeTab, focusTab, openTab, type TabInput, type TabLayout } from './tab-layout'
+import { isDraftDirty, onDraftDirty } from './unsaved-drafts'
+import {
+  closeTab,
+  focusTab,
+  openPreviewTab,
+  openTab,
+  pinTab,
+  previewTabOf,
+  type TabInput,
+  type TabLayout
+} from './tab-layout'
 import { hostIdFor } from './tab-groups'
 import { placeAgentTab } from './agent-tabs'
 import { folderViewOnScreen } from './folder-view-hold'
@@ -229,6 +238,28 @@ function placeForAgent(folder: string, input: TabInput): void {
   })
 }
 
+/* ---- Preview tabs (T3) ------------------------------------------------------------------------------------- */
+
+/**
+ * Open `input` as the preview tab of the active group. The file the preview showed goes with its pane; one holding an
+ * unsaved edit (an edit pins it, so only in a race) is pinned first and stays.
+ */
+function openPreview(folder: string, input: TabInput): void {
+  const tabs = useTabsStore()
+  const before = tabs.layoutOf(folder)
+  const old = previewTabOf(before, before.activeGroupId)
+  if (old !== undefined && isDraftDirty(old)) tabs.update(folder, (l) => pinTab(l, old))
+  const after = tabs.update(folder, (l) => openPreviewTab(l, input))
+  if (old !== undefined && !after.tabs[old]) useHelpersStore().removeHelper(folder, old)
+}
+
+/** Pin `tabId` wherever it is (a double click on the tab, an edit). Unknown ids and pinned tabs are left alone. */
+export function pinPreviewTab(folder: string, tabId: string): void {
+  const tabs = useTabsStore()
+  if (!tabs.layouts[folder]?.tabs[tabId]?.preview) return
+  tabs.update(folder, (l) => pinTab(l, tabId))
+}
+
 /* ---- The listener ------------------------------------------------------------------------------------------- */
 
 function setPayload(layout: TabLayout, pane: AnyHelperPane): TabLayout {
@@ -283,14 +314,22 @@ const listener: PaneListener = {
       if (!input) return
       const layout = tabs.layoutOf(folder)
       if (layout.tabs[pane.id]) {
-        // A target that already has a tab: the operator's open shows it, an agent's only marks it.
-        if (how.focus) tabs.update(folder, (l) => focusTab(l, pane.id))
-        else if (how.mark) markUnlessSeen(pane.id)
+        // A target that already has a tab: the operator's open shows it, an agent's only marks it. An operator's
+        // normal open of a file in preview (a double click in the Explorer, File…, a link) keeps it (T3).
+        if (how.focus) {
+          tabs.update(folder, (l) =>
+            how.preview ? focusTab(l, pane.id) : pinTab(focusTab(l, pane.id), pane.id)
+          )
+        } else if (how.mark) markUnlessSeen(pane.id)
         return
       }
       if (!how.focus) {
         placeForAgent(folder, input)
         if (how.mark && tabs.layoutOf(folder).tabs[pane.id]) markUnlessSeen(pane.id)
+        return
+      }
+      if (how.preview && !how.beside) {
+        openPreview(folder, input)
         return
       }
       tabs.update(folder, (l) =>
@@ -405,6 +444,8 @@ export function installPaneTabSync(): void {
   window.api?.onBrowserActivity?.((e) => {
     if (e.word === 'driving' || e.tabWord === 'driving') markAgentWrite(e.paneId)
   })
+  // An edit keeps a preview tab (T3): its first unsaved change pins it.
+  onDraftDirty((d) => pinPreviewTab(d.worktreePath, d.paneId))
   useSessionsStore().registerMigrateHandler((fromId, toId) => {
     const tabs = useTabsStore()
     for (const folder of Object.keys(tabs.layouts)) {

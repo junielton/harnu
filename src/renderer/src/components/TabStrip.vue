@@ -48,7 +48,7 @@ import { useHelpersStore, isAgentTerminalPane } from '../stores/helpers'
 import { headerTitle } from '../lib/browser-pane'
 import { isPaneTab } from '../lib/pane-tabs'
 import { isViewTab } from '../lib/view-tab-layout'
-import { unseenAgentTabs } from '../lib/pane-tab-sync'
+import { pinPreviewTab, unseenAgentTabs } from '../lib/pane-tab-sync'
 import { PANE_GLYPH, paneTabText, type PaneGlyph } from '../lib/tab-view'
 import type { TabLayout } from '../lib/tab-layout'
 import { useSessionsStore, type Session } from '../stores/sessions'
@@ -110,6 +110,8 @@ interface TabView {
   renamable: boolean
   /** The focused session's active tab, in a mission: it carries the mission pill. */
   mission: boolean
+  /** A file's preview tab (T3): its title is italic, and a double click keeps it. */
+  preview: boolean
 }
 
 const GLYPHS: Record<PaneGlyph, LucideIcon> = {
@@ -165,11 +167,12 @@ function paneView(id: string, tab: Tab, on: boolean): TabView {
     }
   }
   const glyph = PANE_GLYPH[tab.kind]
+  const preview = tab.preview === true
   return {
     id,
     sessionId: null,
     title: text.title,
-    tooltip: text.tooltip,
+    tooltip: preview ? `${text.tooltip} · ${t('tabs.previewHint')}` : text.tooltip,
     terminal: false,
     dot: null,
     on,
@@ -178,7 +181,8 @@ function paneView(id: string, tab: Tab, on: boolean): TabView {
     chip,
     unseen: unseenAgentTabs.value.has(id),
     renamable: false,
-    mission: false
+    mission: false,
+    preview
   }
 }
 
@@ -203,7 +207,8 @@ const views = computed<TabView[]>(() =>
       chip: null,
       unseen: false,
       renamable: false,
-      mission: false
+      mission: false,
+      preview: false
     }
     if (!s) {
       const title = t('tabs.missing')
@@ -458,6 +463,17 @@ function titleEditor(): HTMLElement | null {
   )
 }
 
+/** A double click on a preview tab keeps it open as a normal tab (T3). */
+function onTabDblClick(tab: TabView): void {
+  if (tab.preview && props.folder) pinPreviewTab(props.folder, tab.id)
+}
+
+/** A double click on a tab's title: a session's renames it, a preview tab's keeps it. */
+function onTitleDblClick(tab: TabView): void {
+  if (tab.preview) onTabDblClick(tab)
+  else startRename(tab)
+}
+
 /** Make the title of `tab` editable, with the keyboard in it and its text selected. */
 function startRename(tab: TabView): void {
   if (!tab.renamable) return
@@ -585,6 +601,7 @@ const showSidebarTitle = computed(() =>
           :data-tab-id="tab.id"
           :data-session-id="tab.sessionId ?? undefined"
           :data-tab-kind="tab.kind"
+          :data-tab-preview="tab.preview ? '' : undefined"
           :data-tab-unseen="tab.unseen ? '' : undefined"
           :data-active-group="tab.on && active ? '' : undefined"
           :data-dragging="dragged === tab.id ? '' : undefined"
@@ -595,6 +612,7 @@ const showSidebarTitle = computed(() =>
           @mouseup.middle.prevent
           @auxclick="onTabAux($event, tab.id)"
           @contextmenu.prevent="onTabMenu($event, tab.id, tab.sessionId ?? null)"
+          @dblclick="onTabDblClick(tab)"
           @keydown.enter="onTabEnter($event, tab.id)"
           @keydown="onTabKey($event, tab.id)"
         >
@@ -651,9 +669,9 @@ const showSidebarTitle = computed(() =>
           <span
             v-else
             class="min-w-0 truncate"
-            :class="tab.mission ? 'flex-1' : ''"
+            :class="[tab.mission ? 'flex-1' : '', tab.preview ? 'italic' : '']"
             data-tab-title
-            @dblclick.stop="startRename(tab)"
+            @dblclick.stop="onTitleDblClick(tab)"
             >{{ tab.title }}</span
           >
           <!-- The focused session's mission (S-10): its pill opens the Mission dropdown under it. -->
