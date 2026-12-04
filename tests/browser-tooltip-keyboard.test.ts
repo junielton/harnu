@@ -123,4 +123,39 @@ describe('a tooltip never takes the keyboard from a page (S-11 delta 3, item 4)'
     await vi.advanceTimersByTimeAsync(300)
     expect(r.view.getVisible()).toBe(false)
   })
+
+  it('a click on the picture of a page under a tooltip gives it the keyboard at once', async () => {
+    const r = rig()
+    r.host.setOverlays([{ ...TIP, passive: true }] as never)
+    await vi.advanceTimersByTimeAsync(300)
+    expect(r.view.getVisible()).toBe(false)
+    // A tooltip that never closes (the pointer rests on the page now, so the app sees no leave) must not hold the
+    // page frozen, the app dropping every key while the page waits for a thaw.
+    for (const fn of appListeners.get('before-mouse-event') ?? [])
+      fn({}, { type: 'mouseDown', button: 'left', x: 400, y: 300 })
+    expect(r.view.getVisible()).toBe(true)
+    expect(r.page.focus).toHaveBeenCalled()
+  })
+
+  it('a page asked to take the keyboard under a tooltip takes it at once', async () => {
+    const r = rig()
+    r.host.setOverlays([{ ...TIP, passive: true }] as never)
+    await vi.advanceTimersByTimeAsync(300)
+    expect(r.view.getVisible()).toBe(false)
+    r.host.focusPage('bp-1')
+    expect(r.view.getVisible()).toBe(true)
+    expect(r.page.focus).toHaveBeenCalled()
+  })
+
+  it('a click on the picture under a dialog still waits for the dialog to close', async () => {
+    const r = rig()
+    r.host.setOverlays([TIP] as never)
+    await vi.advanceTimersByTimeAsync(300)
+    for (const fn of appListeners.get('before-mouse-event') ?? [])
+      fn({}, { type: 'mouseDown', button: 'left', x: 400, y: 300 })
+    expect(r.view.getVisible()).toBe(false)
+    r.host.setOverlays([])
+    expect(r.view.getVisible()).toBe(true)
+    expect(r.page.focus).toHaveBeenCalled()
+  })
 })
