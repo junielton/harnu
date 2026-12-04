@@ -1564,8 +1564,9 @@ limit), **weekly · all models**, and the per-model buckets (e.g. `Sonnet only`)
   value on the right (`--text-2`, 11px, `tabular-nums`).
 - **Bar:** track `--surface-2`, height **3px**, `border-radius: 999px`. The
   fill has width = `used%`, same height and radius.
-- Bottom line: reset countdown (`--text-4`, 11px, `tabular-nums`) — relative
-  ("resets in 57m") when the reset is parseable, otherwise the absolute string
+- Bottom line: reset countdown (`--text-4`, 11px, `tabular-nums`) — relative,
+  in two units so a window that is nearly two hours away never reads "1h"
+  ("resets in 57m", "resets in 1h 56m", "resets in 2d 5h"), when the reset is parseable, otherwise the absolute string
   the CLI provides (which also goes in the `title`).
 
 **Fill color by threshold** — keeps the accent as a **signal** ("close to the

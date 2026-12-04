@@ -6,6 +6,7 @@ import {
   contextTextClass,
   footerPctClass,
   humanizeDuration,
+  preciseDuration,
   resetDisplay,
   footerWindowCountdown,
   formatCostUsd,
@@ -98,8 +99,35 @@ describe('humanizeDuration', () => {
   })
 })
 
+describe('preciseDuration', () => {
+  it('uses minutes under an hour', () => {
+    expect(preciseDuration(57 * 60_000)).toBe('57m')
+    expect(preciseDuration(30_000)).toBe('<1m')
+  })
+  it('shows hours and minutes under a day', () => {
+    expect(preciseDuration((60 + 56) * 60_000)).toBe('1h 56m')
+    expect(preciseDuration((4 * 60 + 1) * 60_000 + 59_000)).toBe('4h 1m')
+  })
+  it('drops a zero second unit', () => {
+    expect(preciseDuration(2 * 3600_000)).toBe('2h')
+    expect(preciseDuration(3 * 24 * 3600_000)).toBe('3d')
+  })
+  it('shows days and hours beyond a day', () => {
+    expect(preciseDuration((2 * 24 + 5) * 3600_000 + 40 * 60_000)).toBe('2d 5h')
+  })
+  it('clamps non-positive to 0m', () => {
+    expect(preciseDuration(0)).toBe('0m')
+    expect(preciseDuration(-1)).toBe('0m')
+  })
+})
+
 describe('resetDisplay', () => {
   const NOW = 1_000_000
+
+  it('keeps the minutes of a countdown over an hour (1h 56m, not 1h)', () => {
+    const d = resetDisplay(NOW + 116 * 60_000, 'Dec 4 at 2:10pm', NOW)
+    expect(d).toEqual({ kind: 'relative', time: '1h 56m', title: 'Dec 4 at 2:10pm' })
+  })
 
   it('returns a relative countdown with the raw text as the title when the reset is in the future', () => {
     const d = resetDisplay(NOW + 57 * 60_000, 'Jun 10, 8:40pm (America/Sao_Paulo)', NOW)

@@ -14,6 +14,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Changed
 
+- **Plan usage resets show the minutes.** The usage panel now says "resets in 1h 56m" instead of rounding down to "resets in 1h", and "resets in 2d 5h" for the weekly window, so you can tell how close a reset really is.
 - **Hover the Usage icon to see your plan usage.** The bar-chart icon in the footer now opens its panel (the 5h and 7d meters, reset times and cost) when you rest the mouse on it, and closes it when you move away, instead of showing a one-line tooltip. Clicking still opens it, and keeps it open until you click elsewhere or press Esc.
 
 ## 2026-12-03
