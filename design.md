@@ -2446,7 +2446,8 @@ own under Floating panels).
   the age (oldest item's) 11px `--text-4`; chevron 12px `--text-4` pushed right, rotates 90° when
   open. Hover `--surface-2`. **Folded by default**: label, count and age are the whole signal.
   The age reads as the Your move clock (`11m`, `1h 02m`); an item starts when the approval or
-  confirm was parked, the card was filed, or the forgotten session last wrote. A section that
+  confirm was parked, the question was asked (the session entered needs input), the card was filed,
+  or the forgotten session last wrote. A section that
   empties folds again, so it never comes back already open.
 - **A section with nothing in it is not rendered at all.**
 - **Open body:** content-sized, at most `min(380px, 45vh)`, scrolls inside; the head stays put. The
@@ -2454,9 +2455,13 @@ own under Floating panels).
 - **Approval rows stack at every width** (approved screen: `screens/sidebar.html`, dock open): the
   command takes its own line(s), and Allow and Deny sit **under** it, never beside it. The command is
   shown **whole** (see "Needs you rows"), so no width of the sidebar can hide what is being approved.
-- **Needs you** holds the pending approval rows and the parked agent confirms, with the same anatomy and the same disclosure rules (§6
-  "Needs you rows"). It never opens itself; the OS notification deep-link, `⌘⇧A` and the "Open
-  approvals" palette action open it (and expand a collapsed sidebar).
+- **Needs you** owns every session that waits on the operator (BUG-2, 2026-12-04): the parked agent
+  confirms, then the pending approval rows, then the open questions, with the same anatomy and the
+  same disclosure rules (§6 "Needs you rows"). Confirms lead because they fail closed, approvals come
+  next because they expire in seconds. Its count and age include the questions. It never opens itself;
+  the OS notification deep-link, `⌘⇧A`, the "Open approvals" palette action and a Fleet card's **Open in
+  Needs you** open it (and expand a collapsed sidebar). The Fleet lists the same sessions as urgent
+  cards but answers nothing: it links here.
 - **Return here** holds the rows or the Your move cards described below, unchanged inside.
 - **The Fleet rail is gone** (4th column, its minimized strip, the mission-grants strip, the fleet
   cards and Would-have). Fleet state is read from the tree (rings, dots, rails) and Needs attention;
@@ -9802,6 +9807,16 @@ the order toggle have nothing to act on. What the dock inherits is the row anato
   (`McpConfirmRow`, collapsed state) places its dot the same way, keeps a 2-line clamp on its prompt line and `items-start`: it has
   no buttons until expanded, and expanding shows the full disclosure (the T08 contract).
 
+- **Question row (`NeedsYouQuestionRow`, BUG-2):** one per needs-input session Harnu holds no request
+  for (a held approval wins, so a session is never both). The whole row is one `<button>` (padding
+  `10px 16px`, gap 10px, hover `--surface-2`): the same amber dot as the approval row, then one column
+  (gap 2px) with the **question** (the session's `whatsHappening`, else "Needs your input"; 12.5px /
+  1.4 `--text`, **not** mono, `pre-wrap`, never clamped) and `<folder alias> · <session summary>` as on
+  the approval row. A click opens the session's tab. **No Allow or Deny**: a question is answered in
+  the session. It leaves when the session leaves needs input.
+- **Revealed from the Fleet:** a Fleet card's **Open in Needs you** opens the section (the `⌘⇧A` path),
+  scrolls the session's row into view (`block: nearest`), runs the jump flash once (§7) and moves the
+  focus to it (the question row, or the approval row's body button). No new token.
 - **Allow/Deny buttons:** combinations of existing tokens, **no new color**. **Allow**
   = `bg-green-soft` / `text-green`; **Deny** = `bg-red-soft` / `text-red`
   (same anatomy as `SessionMenu`'s destructive item). `check` / `x` icons,
@@ -10153,9 +10168,13 @@ pane under it freezes into a still picture.
   underlined on hover) + the age (`text-caption text-text-4`, tabular, right, min-width 24px); then,
   indented 24px, what it waits on in `font-mono text-caption text-text-2` (the whole held command,
   wrapping, never cut; else the question, the failure or "No sign of life for 4m"); then the folder
-  (`text-caption text-text-4`). While Harnu holds the session's request, **Allow** (`bg-accent
-text-accent-ink`) and **Deny** (bordered `border-border-2 text-text-2`) sit under it (22px tall,
-  11.5px, padding 0 10px, row padding 2px 10px 9px 34px); with no held request there are no buttons.
+  (`text-caption text-text-4`). **No card answers anything** (BUG-2, 2026-12-04: Needs you owns
+  approvals and questions; this replaces the Allow and Deny the card had). A needs-input card ends
+  with one link-styled button under the body, **Open in Needs you** (lucide `Inbox` 12px, gap 5px,
+  `text-caption text-text-3`, hover `text-text` underlined, padding `0 10px 8px 34px`, title "Answer it
+  in Needs you, at the bottom of the sidebar"): it reveals the session's row in the dock's Needs you
+  section (§6 "Needs you rows") and closes the panel. A click on the rest of the card still opens the
+  session. Errored and stuck cards have no extra line.
 - **Rows (working, done):** 26px, `rounded-sm`, padding 0 10px, gap 8px, 12px `text-text-2`, hover
   `bg-surface text-text`: the ring (working) or a 12px `Check` in `text-text-4` (done), the title,
   the age. The `title` is `folder: what it is doing`. After four rows the rest fold into one 26px
@@ -10175,8 +10194,11 @@ text-accent-ink`) and **Deny** (bordered `border-border-2 text-text-2`) sit unde
   **Show all** (10.5px) that clears the filter. With every listed state hidden the body says "Every
   state is hidden by the filter · Show all".
 - **Opening and closing:** the footer icon toggles it. It also **opens by itself** (tabs shell S-4,
-  `lib/fleet-arrival.ts`) when a session becomes urgent (needs input, errored, stuck) that was not, and
-  it is not a visible session in a focused window: within 2 s, also when the filter hides that state
+  `lib/fleet-arrival.ts`) when a session fails or gets stuck that had not, and it is not a visible
+  session in a focused window. **Needs input never opens it** (BUG-2, 2026-12-04): a held approval or a
+  question belongs to Needs you, and the operator learns of it there, through the OS notification and
+  `⌘⇧A`; it still colours the icon and is a card while the panel is open, and its "Needs your input"
+  toast stays. The panel opens within 2 s, also when the filter hides that state
   and also over a full-area view or a browser page. This replaces the rule that nothing opens it by
   itself (inherited from the Fleet rail, which was never to reopen by watching a count): the operator
   decided on 2026-12-02 that a session that stopped matters more than anything else on screen (R-11).
@@ -10187,13 +10209,13 @@ text-accent-ink`) and **Deny** (bordered `border-border-2 text-text-2`) sit unde
   under 1 s, or twice for one urgency: the same request, failure or silence coming back within 5
   minutes with nothing new is the same one. An answer (Allow or Deny from anywhere, or the session
   moving on) ends it, and so does seeing the session calm (visible in a focused window): the next
-  request, failure or silence opens the panel again, however soon. When it opens for a stop, that
-  stop's "Needs your input" or "Failed" toast leaves (the panel says the same; its Activity row stays),
+  failure or silence opens the panel again, however soon. When it opens for a stop, that
+  stop's "Failed" toast leaves (the panel says the same; its Activity row stays),
   so no toast keeps a browser page under it frozen. Opening by itself never
   takes the focus. Its `x`, the icon, Esc while the focus is inside it (the filter first), a click on a
   card or row and a click on a browser page it covers close it; a click elsewhere does not. Closed, it
-  stays closed until another urgency arrives; one that opened by itself also closes when nothing urgent
-  is left. The other footer popovers draw above it (`z-50`) and do not close it. A click on a card or
+  stays closed until another failure or silence arrives; one that opened by itself also closes when no
+  errored or stuck session is left (a needs-input one does not hold it open). The other footer popovers draw above it (`z-50`) and do not close it. A click on a card or
   row opens the session.
 - **It never gets shorter under the pointer:** while the pointer is over it, it keeps the tallest height
   it reached, so the control under the pointer does not move when a session leaves the list. When the

@@ -1,9 +1,13 @@
 /**
  * The Fleet panel opens by itself (tabs shell S-4, spec "The Fleet" → "Opens by itself", design.md §6
- * "Fleet panel"). When a session the operator cannot see starts to need input, fails or gets stuck, the
- * panel opens: knowing that something stopped matters more than anything else on screen (R-11). A
- * session that stopped and opened nothing is worse than a false alarm, so every rule that keeps the panel
- * closed rests on evidence, never on a clock.
+ * "Fleet panel"). When a session the operator cannot see fails or gets stuck, the panel opens: knowing
+ * that something stopped matters more than anything else on screen (R-11). A session that stopped and
+ * opened nothing is worse than a false alarm, so every rule that keeps the panel closed rests on
+ * evidence, never on a clock.
+ *
+ * A session that needs input (a held approval or a question) never opens it: Needs you owns those, and
+ * the operator learns of them there, through the OS notification and ⌘⇧A (BUG-2, spec
+ * `docs/specs/2026-12-04-needs-you-owns-input`). It still colours the icon and is a card in the panel.
  *
  * Two parts:
  *  - {@link stepArrival}, pure: what is urgent now (each with its episode), what the operator can see
@@ -17,7 +21,7 @@
  * new failure or a new silence, and `beganAt` dates it when a live input began it.
  */
 import { watch } from 'vue'
-import { FLEET_URGENT_STATES, type FleetEntry } from './fleet-list'
+import { FLEET_URGENT_STATES, type FleetEntry, type FleetListState } from './fleet-list'
 
 /** How long a new urgency must last before it opens the panel: a blip of a state opens nothing. */
 export const ARRIVAL_HOLD_MS = 1_000
@@ -30,6 +34,12 @@ export const ARRIVAL_HOLD_MS = 1_000
  */
 export const FLAP_GRACE_MS = 5 * 60_000
 
+/**
+ * The urgent states that open the panel by itself. Needs input is urgent (a card, an amber icon) but
+ * belongs to Needs you, so it never opens the panel.
+ */
+export const ARRIVAL_STATES: ReadonlySet<FleetListState> = new Set(['errored', 'stuck'])
+
 /** The ids of the urgent sessions of a Fleet list (needs input, errored, stuck). */
 export function urgentFleetIds(entries: readonly FleetEntry[]): Set<string> {
   const out = new Set<string>()
@@ -39,6 +49,8 @@ export function urgentFleetIds(entries: readonly FleetEntry[]): Set<string> {
 
 /** One urgent session's episode, as the sessions store derives it. */
 export interface FleetUrgency {
+  /** The session's urgent Fleet state: only {@link ARRIVAL_STATES} open the panel. */
+  state: FleetListState
   /** Changes only when a new urgency begins: a new request, a new failure, a new silence. */
   key: string
   /** When a live input began this episode (epoch ms); `null` when nothing live dates it. */
@@ -150,11 +162,21 @@ export interface ArrivalPanel {
   dismissSessionToasts(sessionIds: readonly string[]): void
 }
 
+/** The urgencies that can open the panel: errored and stuck, never needs input. */
+export function arrivalUrgency(
+  urgency: ReadonlyMap<string, FleetUrgency>
+): Map<string, FleetUrgency> {
+  const out = new Map<string, FleetUrgency>()
+  for (const [id, u] of urgency) if (ARRIVAL_STATES.has(u.state)) out.set(id, u)
+  return out
+}
+
 /**
- * Watch the stores and open the panel for each arrival. While the first load runs, and on its first
- * snapshot, an urgency that no live input began after the start only colours the icon. A panel that
- * opened by itself closes when nothing urgent is left; one the operator opened never closes by itself.
- * Returns the stopper.
+ * Watch the stores and open the panel for each arrival (a session that failed or got stuck). While the
+ * first load runs, and on its first snapshot, an urgency that no live input began after the start only
+ * colours the icon. A panel that opened by itself closes when no errored or stuck session is left (a
+ * needs-input one does not hold it open); one the operator opened never closes by itself. Returns the
+ * stopper.
  */
 export function startFleetArrival(
   sessions: ArrivalSessions,
@@ -171,7 +193,7 @@ export function startFleetArrival(
     const now = clock()
     const baseline = !snapshotTaken
     if (!sessions.foldersLoading) snapshotTaken = true
-    const urgent = sessions.fleetUrgency
+    const urgent = arrivalUrgency(sessions.fleetUrgency)
     const step = stepArrival(memory, {
       urgent,
       quiet: sessions.quietIds,

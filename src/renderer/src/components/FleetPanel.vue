@@ -2,12 +2,14 @@
 /**
  * The Fleet panel (design.md §6 "Fleet icon and panel", tabs shell spec "The Fleet"). Floats above the
  * footer's right end and takes no room from the panes. Urgent sessions (needs input, errored, stuck) are
- * cards with what they wait on; the others are one line each, folded after four. The order button and
+ * cards with what they wait on; the others are one line each, folded after four. A needs-input card has
+ * no Allow or Deny: Needs you owns it (BUG-2), and the card links to its row there. The order button and
  * the state filter are the removed Fleet rail's, stored under its keys (`stores/layout.ts`).
  *
  * Not a popover: no click elsewhere closes it and no other footer popover does either. Its `x`, the
  * footer icon, Esc while it has the focus, a click on a session and a click on a browser page it covers
- * close it. It also opens by itself (`lib/fleet-arrival.ts`) and never takes the focus when it does. While it is open it never
+ * close it. It also opens by itself for a failed or stuck session (`lib/fleet-arrival.ts`) and never
+ * takes the focus when it does. While it is open it never
  * gets shorter, so the control under the pointer does not move.
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
@@ -17,6 +19,7 @@ import {
   ArrowDownWideNarrow,
   ArrowUpNarrowWide,
   Check,
+  Inbox,
   Layers,
   ListFilter,
   TriangleAlert,
@@ -61,7 +64,7 @@ const allHidden = computed(
   () => ordered.value.length > 0 && view.value.cards.length + view.value.rows.length === 0
 )
 
-/** The request Harnu holds for a session, if any: Allow and Deny exist only while it does. */
+/** The request Harnu holds for a session, if any: its command is the card's waiting line. */
 const held = computed(() => {
   const bySession = new Map<string, PendingApprovalWire>()
   for (const a of sessions.pendingApprovalList) {
@@ -126,7 +129,6 @@ const cards = computed(() =>
       folder,
       age: ageOf(e.sessionId),
       words: line.split(/(\s+)/).filter(Boolean),
-      held: held.value.get(e.sessionId) ?? null,
       label: `${title}, ${stateLabel(e.state)}, ${folder}`
     }
   })
@@ -165,8 +167,10 @@ function openSession(id: string): void {
   ui.closeFleetPanel()
 }
 
-function answer(req: PendingApprovalWire, verdict: 'allow' | 'deny'): void {
-  void sessions.resolveApproval(req.requestId, verdict)
+/** BUG-2: Needs you owns a session that waits on the operator. Reveal its row there, close the panel. */
+function openInNeedsYou(id: string): void {
+  layout.revealInNeedsYou(id)
+  ui.closeFleetPanel()
 }
 
 function onKeydown(e: KeyboardEvent): void {
@@ -377,28 +381,19 @@ onBeforeUnmount(() => observer?.disconnect())
               card.folder
             }}</span>
           </button>
-          <span v-if="card.held" class="flex shrink-0" style="gap: 6px; padding: 2px 10px 9px 34px">
-            <button
-              type="button"
-              data-fleet-allow
-              class="whitespace-nowrap rounded-sm border border-accent bg-accent text-accent-ink transition-opacity hover:opacity-90"
-              style="height: 22px; padding: 0 10px; font-size: 11.5px"
-              :aria-label="t('fleet.allowAria', { tool: card.words.join('') })"
-              @click="answer(card.held, 'allow')"
-            >
-              {{ t('fleet.allow') }}
-            </button>
-            <button
-              type="button"
-              data-fleet-deny
-              class="whitespace-nowrap rounded-sm border border-border-2 text-text-2 transition-colors hover:bg-surface-2 hover:text-text"
-              style="height: 22px; padding: 0 10px; font-size: 11.5px"
-              :aria-label="t('fleet.denyAria', { tool: card.words.join('') })"
-              @click="answer(card.held, 'deny')"
-            >
-              {{ t('fleet.deny') }}
-            </button>
-          </span>
+          <button
+            v-if="card.state === 'needs-input'"
+            type="button"
+            data-fleet-needs-you
+            class="flex items-center text-caption text-text-3 underline-offset-[3px] transition-colors hover:text-text hover:underline"
+            style="gap: 5px; padding: 0 10px 8px 34px"
+            :title="t('fleet.openInNeedsYouTitle')"
+            :aria-label="t('fleet.openInNeedsYouAria', { session: card.title })"
+            @click="openInNeedsYou(card.sessionId)"
+          >
+            <Inbox :size="12" :stroke-width="1.7" class="shrink-0" aria-hidden="true" />
+            {{ t('fleet.openInNeedsYou') }}
+          </button>
         </div>
 
         <div v-if="rows.length || view.foldable" class="shrink-0">

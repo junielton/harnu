@@ -244,6 +244,19 @@ export const useLayoutStore = defineStore('layout', () => {
     needsYouOpen.value = true
   }
 
+  /**
+   * BUG-2: the Fleet's "Open in Needs you" asks for one session's row. Each request bumps `n`, so the
+   * same session asked twice is revealed twice; the section scrolls the row into view, flashes it and
+   * focuses it.
+   */
+  const needsYouReveal = ref<{ sessionId: string; n: number } | null>(null)
+
+  /** Open Needs you (the ⌘⇧A path) and reveal one session's row in it. */
+  function revealInNeedsYou(sessionId: string): void {
+    openNeedsYou()
+    needsYouReveal.value = { sessionId, n: (needsYouReveal.value?.n ?? 0) + 1 }
+  }
+
   /** ⌘⇧A: open Needs you; pressed again while it is on screen and open, fold it. */
   function toggleNeedsYou(): void {
     if (needsYouOpen.value && !sidebarCollapsed.value) needsYouOpen.value = false
@@ -310,6 +323,8 @@ export const useLayoutStore = defineStore('layout', () => {
     toggleSidebar,
     setSidebarCollapsed,
     needsYouOpen,
+    needsYouReveal,
+    revealInNeedsYou,
     returnHereOpen,
     attentionOpen,
     sidebarRevealRequest,

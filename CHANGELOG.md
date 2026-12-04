@@ -12,8 +12,14 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-04
 
+### Added
+
+- **Questions are in Needs you.** A session that asks you something now has a row in the sidebar's **Needs you** section, under the agent confirms and tool calls: the question, its folder and session. Click it to open the session and answer. The section's count and age include these rows, and a session never shows twice: while Harnu holds a tool call for it, only that row shows.
+
 ### Changed
 
+- **Needs you is the one place you answer a waiting session.** The Fleet panel no longer has Allow and Deny on its cards. A card that needs you keeps its place at the top with an **Open in Needs you** link, which opens Needs you (expanding the sidebar if needed), scrolls to that session's row, flashes it and puts the keyboard there.
+- **The Fleet opens by itself only when a session fails or gets stuck.** A session that needs you (a tool call or a question) no longer pops the panel open: you hear of it through Needs you, its sound and system notification, and `Cmd/Ctrl+Shift+A`. The Fleet icon still turns amber, and its "Needs your input" toast stays. A panel that opened by itself closes once nothing has failed or is stuck.
 - **The context % in the footer is the context warning.** The percentage next to the model name now turns yellow from 80% and red from 95%, and the separate "near /compact" and ">200k tokens" chips are gone. The percentage counts against the session's real context window, so a 1M-token model (Claude 5 and later, or a `[1m]` model) no longer reads as full at 200k tokens.
 - **Hover the Usage icon to see your plan usage.** The bar-chart icon in the footer now opens its panel (the 5h and 7d meters, reset times and cost) when you rest the mouse on it, and closes it when you move away, instead of showing a one-line tooltip. Clicking still opens it, and keeps it open until you click elsewhere or press Esc.
 - **Closing a session's tab tells you it is still running.** The first time you close the tab of a session that is still running, a short note says the session keeps running in the background, that its row in the sidebar opens it again, and that "Close terminal" in its menu ends it. It waits while a browser page is on screen, and a note a page took down shows again on a later close. Once read, it never shows again.

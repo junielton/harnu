@@ -6,7 +6,7 @@ Harnu's optional **hook interceptor** parks its decisions in the same place — 
 
 ## Needs you
 
-**Needs you** sits above **Add folder**. It shows only while something is waiting, and it starts folded: one line with the number of pending items and how long the oldest has been waiting. Click it to open the list; the list scrolls inside its own box when it is long. Each request shows what it is asking about, never shortened, with Allow and Deny under it ([what each kind of tool shows](#reviewing-a-pending-item)). It never opens by itself. A new request plays its sound and raises a system notification and the number goes up, but nothing on screen moves until you ask.
+**Needs you** sits above **Add folder**. It shows only while something is waiting, and it starts folded: one line with the number of pending items and how long the oldest has been waiting. Click it to open the list; the list scrolls inside its own box when it is long. Each request shows what it is asking about, never shortened, with Allow and Deny under it ([what each kind of tool shows](#reviewing-a-pending-item)). A session that asks you a question (rather than a tool call Harnu holds) is a row too: the question, its folder and session, and a click opens the session so you can answer there. Agent confirms come first, then tool calls, then questions. It never opens by itself. A new request plays its sound and raises a system notification and the number goes up, but nothing on screen moves until you ask.
 
 Three things open it, and each one also expands the sidebar if you had collapsed it:
 
@@ -18,7 +18,7 @@ With the sidebar collapsed there is nothing new on the screen besides the Activi
 
 ## What else tells you about the fleet
 
-There is no separate status column. The sidebar tree says it: a ring on each folder, a dot on each session and a coloured bar beside a working checkout (see [Folders and worktrees](folders-and-worktrees.md)). Sessions that need your input or have failed are also gathered in **Needs attention**, pinned above the folder list (see [Sessions](sessions.md#needs-attention)). The **Fleet** icon in the footer opens a panel with every running session; a session whose request Harnu holds gets **Allow** and **Deny** there too, the same decision as in Needs you (see [Sessions](sessions.md#the-fleet)).
+There is no separate status column. The sidebar tree says it: a ring on each folder, a dot on each session and a coloured bar beside a working checkout (see [Folders and worktrees](folders-and-worktrees.md)). Sessions that need your input or have failed are also gathered in **Needs attention**, pinned above the folder list (see [Sessions](sessions.md#needs-attention)). The **Fleet** icon in the footer opens a panel with every running session. A session that waits on you is listed there as a card too, but you answer it in Needs you: the card's **Open in Needs you** link opens this section on that session's row (see [Sessions](sessions.md#the-fleet)).
 
 ## Reviewing a pending item
 
