@@ -241,11 +241,11 @@ onBeforeUnmount(() => observer?.disconnect())
     <section
       ref="panelEl"
       data-dsqa-part="fleet-panel"
-      @pointerenter="onPanelEnter"
-      @pointerleave="onPanelLeave"
       class="flex flex-col overflow-hidden rounded-lg border border-border-2 bg-sidebar shadow-pop"
       :style="{ maxHeight: '640px', minHeight: minHeight ? `${minHeight}px` : undefined }"
       :aria-label="t('fleet.title')"
+      @pointerenter="onPanelEnter"
+      @pointerleave="onPanelLeave"
     >
       <header
         class="flex shrink-0 items-center border-b border-border text-text-2"
