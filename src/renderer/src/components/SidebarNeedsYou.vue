@@ -47,6 +47,9 @@ watch(
     row.classList.remove('anim-jump-flash')
     void row.offsetWidth // restart the flash when the same row is asked for again
     row.classList.add('anim-jump-flash')
+    row.addEventListener('animationend', () => row.classList.remove('anim-jump-flash'), {
+      once: true
+    })
     const target = row.matches('button') ? row : row.querySelector<HTMLElement>('button')
     target?.focus({ preventScroll: true })
   },

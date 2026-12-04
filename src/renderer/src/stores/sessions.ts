@@ -450,6 +450,17 @@ export function isForkSynthetic(
   return isForkSyntheticLike(s)
 }
 
+/** A session that waits on the operator with a question: one Needs you row (BUG-2). */
+export interface NeedsYouQuestion {
+  sessionId: string
+  /** What the session asks (its `whatsHappening`); '' when nothing says. */
+  question: string
+  folderAlias: string
+  sessionSummary: string
+  /** When the session entered needs-input (epoch ms). */
+  since: number
+}
+
 /**
  * A folder — the first-class unit of the folder-first model (spec
  * 2026-06-11). Replaces both `Project` and `Worktree`: a folder IS what a
@@ -469,17 +480,6 @@ export function isForkSynthetic(
  * historical query on every palette open to keep them live would be both slow
  * and a lie about what the operator saw.
  */
-/** A session that waits on the operator with a question: one Needs you row (BUG-2). */
-export interface NeedsYouQuestion {
-  sessionId: string
-  /** What the session asks (its `whatsHappening`); '' when nothing says. */
-  question: string
-  folderAlias: string
-  sessionSummary: string
-  /** When the session entered needs-input (epoch ms). */
-  since: number
-}
-
 export interface RecentJumpSearch {
   query: string
   folders: number

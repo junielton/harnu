@@ -47,7 +47,7 @@ Request atoms:
 ### S-1 · Question rows in Needs you
 
 Needs you lists, after the parked confirms and the held approvals, one row per session in
-`needs-input` that has no held request and no parked confirm: an amber dot (same as `ApprovalRow`),
+`needs-input` that has no held request: an amber dot (same as `ApprovalRow`),
 the question (the session's `whatsHappening`, whole, wrapping like the tool call of an approval row,
 never clamped), then `<folder alias> · <session summary>`. A click anywhere on the row opens the
 session's tab. It has no Allow or Deny: a question is answered in the session (tabs-shell NG-4 stands).
@@ -115,7 +115,7 @@ itself" row (via the same Amendments row) say so. The e2e arrival spec, which tr
 
 | id    | statement                                                                                                                                             | proof                                                                              | refines/inherits                   | covers   |
 | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ---------------------------------- | -------- |
-| AC-1  | A needs-input session with no held request or parked confirm is a Needs you row showing its question, folder alias and session summary.               | test:tests/needs-you-questions.test.ts::a question is a row                        | —                                  | R-4      |
+| AC-1  | A needs-input session with no held request is a Needs you row showing its question, folder alias and session summary.                                 | test:tests/needs-you-questions.test.ts::a question is a row                        | —                                  | R-4      |
 | AC-2  | A click on a question row opens that session's tab; the row has no Allow or Deny.                                                                     | test:tests/needs-you-questions.test.ts::a question row opens its session           | tabs-shell NG-4                    | R-4      |
 | AC-3  | A session with a held request shows only its approval row, never a question row as well; the question row leaves when the session leaves needs-input. | test:tests/needs-you-questions.test.ts::one row per session                        | —                                  | R-1, R-4 |
 | AC-4  | The Needs you count and oldest age include question rows.                                                                                             | test:tests/needs-you-questions.test.ts::count includes questions                   | —                                  | R-4      |
