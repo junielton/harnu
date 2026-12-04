@@ -330,6 +330,9 @@ describe('contextWindowForModel', () => {
   it('is 1M for Claude 5+ models without a suffix', () => {
     expect(contextWindowForModel('claude-opus-5-5')).toBe(LARGE_CONTEXT_WINDOW)
     expect(contextWindowForModel('claude-fable-5-2')).toBe(LARGE_CONTEXT_WINDOW)
+    expect(contextWindowForModel('claude-sonnet-5-5')).toBe(LARGE_CONTEXT_WINDOW)
+    expect(contextWindowForModel('claude-haiku-5-5')).toBe(LARGE_CONTEXT_WINDOW)
+    expect(contextWindowForModel('claude-mythos-5-2')).toBe(LARGE_CONTEXT_WINDOW)
     expect(contextWindowForModel('claude-haiku-4-5')).toBe(DEFAULT_CONTEXT_WINDOW)
   })
 })
