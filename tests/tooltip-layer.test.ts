@@ -28,6 +28,8 @@ beforeEach(() => {
     toJSON: () => ({})
   } as DOMRect)
   document.body.innerHTML = '<div id="host"></div>'
+  // The layer reads the browser store (which page holds the keyboard, S-11 delta 4).
+  setActivePinia(createPinia())
   wrapper = mount(TooltipLayer, { attachTo: '#host' })
 })
 afterEach(() => {
@@ -132,7 +134,6 @@ describe('TooltipLayer', () => {
   })
 
   it('closes when a tab drag starts and opens none while it runs', async () => {
-    setActivePinia(createPinia())
     const tab = document.createElement('button')
     tab.title = 'Tab'
     const other = document.createElement('button')

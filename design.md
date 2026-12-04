@@ -4350,6 +4350,11 @@ and unsaved edits come along.
   tab in front always hands the keyboard on, even when the app still points at the closed page's container. A page
   that did not hold the keyboard takes nothing from anyone when it goes, so an agent closing its own page moves no
   focus.
+- **Only a person moves the active group:** while a page holds the keyboard the app keeps no element focused. Main
+  says which page took it, and the app lets go of what it had: at once, or at its document's own blur when main's word
+  came first (`lib/page-keyboard.ts`). So the window getting the keyboard back by itself (a page closed by its `x` or a
+  key, Alt+Tab) focuses nothing in another group and moves no group. A click, Tab, F6 or a key the app handles moves
+  the keyboard and the active group.
 - **A shortcut pressed in a page:** main forwards every chord the app binds, so any command runs from a page. When the
   command moves the app's focus to something that takes typing (the jump palette, the command palette, a rename) or
   into a layer (Settings, the Mission dropdown, any dialog, menu or listbox), the app takes the keyboard from the page;
@@ -7193,6 +7198,13 @@ plain `title` (and `aria-label`); nothing per component opts in.
   on leave, so the native tooltip never doubles it and the markup reads as written at rest.
 - **Placement:** centered below the anchor with a 6px gap; flips above when it would leave the window;
   clamped 8px from either edge.
+- **Beside a live page:** the tooltip is passive, so the browser page that holds the keyboard is not
+  frozen for it and its native view would draw over it. When the usual place lies over that page, the
+  tooltip takes the other side of the anchor (above, for a page's toolbar). With no room whole on either
+  side it takes the larger room: first as wide as the window allows (less the 8px edges), then cut to the
+  lines that fit and ended in an ellipsis. A page that does not hold the keyboard freezes under the
+  tooltip as before, and with no page in the way the place is unchanged. Never a layout shift: only the
+  tooltip moves.
 - **Visual:** bg `--surface`, 1px `--border-2`, radius `--radius-sm`, padding `4px 8px`, Caption type
   (11/16) in `--text-2`, `--shadow-pop`, max width 320px, wraps and honors `\n`. Enters with
   `.anim-overlay-fade`, no exit animation. `pointer-events: none`, z-index 90 (above toasts at 80).

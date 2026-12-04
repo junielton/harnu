@@ -2849,6 +2849,10 @@ const api = {
     subscribe('browser:freeze', cb),
   onBrowserUnfreeze: (cb: (p: { paneId: string }) => void): (() => void) =>
     subscribe('browser:unfreeze', cb),
+  /** Tabs shell S-11: the page that holds the keyboard now, from its own focus and blur (`null`: none). */
+  onBrowserKeyboard: (
+    cb: (p: { paneId: string | null; tabId: string | null }) => void
+  ): (() => void) => subscribe('browser:keyboard', cb),
   /** Tabs shell S-11: the window lost the focus during a drag; end it without a drop. */
   onBrowserDragCancel: (cb: () => void): (() => void) => subscribe('browser:dragCancel', cb),
   /** Tabs shell S-11: the operator pressed the mouse in a page (never an agent's click). */

@@ -1,7 +1,16 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { openDelay, placeTooltip, resolveAnchor, STASH_ATTR, type Placement } from '../lib/tooltip'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import {
+  EDGE_PX,
+  openDelay,
+  placeTooltip,
+  resolveAnchor,
+  STASH_ATTR,
+  type Placement,
+  type Rect
+} from '../lib/tooltip'
 import { tabDrag } from '../composables/useTabDrag'
+import { useBrowserStore } from '../stores/browser'
 
 /**
  * The app-wide tooltip (design.md §6 "Tooltip"). One instance, mounted in App.vue's body teleport. It
@@ -14,6 +23,50 @@ import { tabDrag } from '../composables/useTabDrag'
 const text = ref<string | null>(null)
 const pos = ref<Placement | null>(null)
 const tipEl = ref<HTMLElement | null>(null)
+/** No room whole beside a page that holds the keyboard: first as wide as the window allows, then cut to `lines`. */
+const wide = ref(false)
+const lines = ref<number | null>(null)
+/** The tooltip's padding and border around its lines, and one line (Caption, 11/16). */
+const CHROME_PX = 10
+const LINE_PX = 16
+const browser = useBrowserStore()
+
+/**
+ * The boxes a tooltip must not open over: the page that holds the keyboard. The tooltip is a passive layer, so that
+ * page is not frozen for it and its native view draws over the tooltip (S-11 delta 4). Any other page freezes under
+ * the tooltip, which then shows whole over its picture.
+ */
+function pagesToAvoid(): Rect[] {
+  const paneId = browser.keyboardPane
+  if (!paneId) return []
+  const hosts = document.querySelectorAll<HTMLElement>(
+    `[data-testid="browser-host"][data-browser-pane="${CSS.escape(paneId)}"]`
+  )
+  const boxes: Rect[] = []
+  for (const host of hosts) {
+    const r = host.getBoundingClientRect()
+    if (r.width > 0 && r.height > 0)
+      boxes.push({ left: r.left, top: r.top, width: r.width, height: r.height })
+  }
+  return boxes
+}
+
+const style = computed(() => {
+  const at = pos.value
+    ? { left: `${pos.value.x}px`, top: `${pos.value.y}px` }
+    : { left: '0px', top: '0px' }
+  const width = wide.value ? { maxWidth: `${window.innerWidth - 2 * EDGE_PX}px` } : {}
+  const cut =
+    lines.value !== null
+      ? {
+          display: '-webkit-box',
+          WebkitBoxOrient: 'vertical' as const,
+          WebkitLineClamp: String(lines.value),
+          overflow: 'hidden'
+        }
+      : {}
+  return { ...at, ...width, ...cut }
+})
 
 let anchor: Element | null = null
 let openTimer: ReturnType<typeof setTimeout> | null = null
@@ -43,15 +96,37 @@ async function show(): Promise<void> {
   if (!resolved) return hide()
   text.value = resolved.text
   pos.value = null
+  wide.value = false
+  lines.value = null
   await nextTick()
   if (!anchor || !tipEl.value) return
   const r = anchor.getBoundingClientRect()
   if (r.width === 0 && r.height === 0) return hide()
-  pos.value = placeTooltip(
-    { left: r.left, top: r.top, width: r.width, height: r.height },
-    { width: tipEl.value.offsetWidth, height: tipEl.value.offsetHeight },
-    { width: window.innerWidth, height: window.innerHeight }
-  )
+  const box = { left: r.left, top: r.top, width: r.width, height: r.height }
+  const viewport = { width: window.innerWidth, height: window.innerHeight }
+  const avoid = pagesToAvoid()
+  const place = (): Placement =>
+    placeTooltip(
+      box,
+      { width: tipEl.value!.offsetWidth, height: tipEl.value!.offsetHeight },
+      viewport,
+      avoid
+    )
+  let placed = place()
+  // No room whole beside the page that holds the keyboard: fewer lines when wider, then an ellipsis in the room.
+  if (placed.room !== undefined) {
+    wide.value = true
+    await nextTick()
+    if (!anchor || !tipEl.value) return
+    placed = place()
+  }
+  if (placed.room !== undefined) {
+    lines.value = Math.max(1, Math.floor((placed.room - CHROME_PX) / LINE_PX))
+    await nextTick()
+    if (!anchor || !tipEl.value) return
+    placed = place()
+  }
+  pos.value = placed
   aliveTimer ??= setInterval(() => {
     if (anchor && !anchor.isConnected) hide()
   }, 250)
@@ -69,6 +144,8 @@ function hide(): void {
   anchor = null
   text.value = null
   pos.value = null
+  wide.value = false
+  lines.value = null
 }
 
 function arm(target: Element | null): void {
@@ -170,7 +247,8 @@ onBeforeUnmount(() => {
     data-testid="app-tooltip"
     class="pointer-events-none fixed z-[90] max-w-80 whitespace-pre-line break-words rounded-sm border border-border-2 bg-surface px-2 py-1 text-caption text-text-2 shadow-pop"
     :class="pos ? 'anim-overlay-fade' : 'invisible'"
-    :style="pos ? { left: `${pos.x}px`, top: `${pos.y}px` } : { left: '0px', top: '0px' }"
+    :style="style"
+    :data-clamped="lines !== null ? 'true' : undefined"
   >
     {{ text }}
   </div>

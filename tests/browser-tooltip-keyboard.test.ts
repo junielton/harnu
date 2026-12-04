@@ -137,6 +137,18 @@ describe('a tooltip never takes the keyboard from a page (S-11 delta 3, item 4)'
     expect(r.page.focus).toHaveBeenCalled()
   })
 
+  it('a click inside the box of a tooltip over the page reaches the page (the click goes through)', async () => {
+    // The verifier's H10: a tooltip that lies over the page's picture takes no click either.
+    const r = rig()
+    const over = { x: 300, y: 200, width: 160, height: 24, passive: true }
+    r.host.setOverlays([over] as never)
+    await vi.advanceTimersByTimeAsync(300)
+    for (const fn of appListeners.get('before-mouse-event') ?? [])
+      fn({}, { type: 'mouseDown', button: 'left', x: over.x + 20, y: over.y + 10 })
+    expect(r.view.getVisible()).toBe(true)
+    expect(r.page.focus).toHaveBeenCalled()
+  })
+
   it('a page asked to take the keyboard under a tooltip takes it at once', async () => {
     const r = rig()
     r.host.setOverlays([{ ...TIP, passive: true }] as never)

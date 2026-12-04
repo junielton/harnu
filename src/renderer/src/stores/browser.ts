@@ -6,6 +6,7 @@ import { actionForChord, boundChordsFrom } from '../lib/browser-chords'
 import { startNativeOverlayWatcher } from '../lib/native-overlay'
 import { dispatchForwardedChord } from '../composables/useShortcuts'
 import { runPageChord } from '../lib/page-chord-keyboard'
+import { appFocusRelease } from '../lib/page-keyboard'
 import { i18n } from '../i18n'
 import { useUiStore } from './ui'
 import { browserPayload, useHelpersStore } from './helpers'
@@ -111,6 +112,8 @@ export const useBrowserStore = defineStore('browser', () => {
    * the keyboard, whatever `document.hasFocus()` says (measured: the app's document keeps saying it has the focus).
    */
   let forwarding: string | null = null
+  /** The page whose pane holds the keyboard now, as main says from the page's own focus and blur; else null. */
+  const keyboardPane = ref<string | null>(null)
   function forwardingFrom(): string | null {
     return forwarding
   }
@@ -130,6 +133,7 @@ export const useBrowserStore = defineStore('browser', () => {
   function start(): void {
     if (started || typeof window === 'undefined' || !window.api?.onBrowserState) return
     started = true
+    const focusRelease = appFocusRelease(window)
     disposers.push(
       window.api.onBrowserState(applyState),
       window.api.onBrowserActivity(({ paneId, word }) => {
@@ -145,6 +149,12 @@ export const useBrowserStore = defineStore('browser', () => {
           frozen.value = rest
         })
       }),
+      window.api.onBrowserKeyboard(({ paneId }) => {
+        keyboardPane.value = paneId
+        // The app lets go of the element it had, so the keyboard can never come back there by itself.
+        focusRelease.onKeyboard(paneId)
+      }),
+      focusRelease.dispose,
       window.api.onBrowserChord(({ paneId, chord }) => onChord(paneId, chord)),
       window.api.onBrowserPersist((event) =>
         helpers.patchBrowserPayload(event.paneId, (saved) => payloadPatchFromPersist(saved, event))
@@ -529,6 +539,7 @@ export const useBrowserStore = defineStore('browser', () => {
     frozen,
     chordPaneId,
     forwardingFrom,
+    keyboardPane,
     onChord,
     chromeFocusPaneId,
     focusAddressNonce,

@@ -1622,6 +1622,7 @@ watch(isFrozen, async (frozen) => {
             class="relative bg-bg"
             :style="{ width: `${layout.screenWidth}px`, height: `${layout.screenHeight}px` }"
             data-testid="browser-host"
+            :data-browser-pane="paneId"
             data-dsqa-part="host"
           >
             <img
@@ -1653,6 +1654,7 @@ watch(isFrozen, async (frozen) => {
         class="absolute inset-0 bg-bg"
         data-browser-fill-host
         data-testid="browser-host"
+        :data-browser-pane="paneId"
         data-dsqa-part="host"
       >
         <!-- Frozen frame (spec §2.4): a still of the page while an app layer overlaps the native view. -->
