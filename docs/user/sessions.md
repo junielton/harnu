@@ -342,11 +342,12 @@ shortcut too; none has one out of the box. Their command ids are
 `sidebar.rescan`, `sidebar.toggleCollapseAll` and `sidebar.hiddenFolders`. A session action works on the **selected** session and
 only when the right-click menu would offer it there (no Fork on a session that is
 still starting, for example). Remote Control and Promote to Orchestrator stay
-click-only on purpose: they show a disclosure you should read first.
+click-only: neither has a command id.
 
-The folder right-click menu works the same way. Its items, including **Show
-older** / **Show archived** and the repository entries on a folder header, have
-these command ids, all without a shortcut except `folder.rename` (`F2`):
+The folder right-click menu works the same way. Its actions, including the two
+groups behind **Show hidden sessions** (`folder.toggleOlder` shows or hides the
+older sessions, `folder.toggleArchived` the archived ones) and the repository
+entries on a folder header, have these command ids, all without a shortcut except `folder.rename` (`F2`):
 `folder.rename`, `folder.newFolderTerminal`, `folder.toggleBranchAlias`,
 `folder.bootOptions`, `folder.projectMemory`, `folder.memoryLocation`,
 `folder.newSubfolder`, `folder.openSubfolder`, `folder.newWorktree`,

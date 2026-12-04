@@ -43,7 +43,6 @@ Code files (everything except Markdown and `.txt`) also show line numbers and a 
 Press `Cmd+Shift+N` (`Ctrl+Shift+N` on Linux and Windows) to open today's note for the folder you have selected. You can also:
 
 - choose **Today's note** in the `+` menu of a tab strip;
-- right-click a folder in the sidebar and choose **Notes → New note for today**;
 - pick **New note for today** from the command palette, or **New Note for Today** from the **Folder** menu.
 
 The shortcut works even while a terminal has focus.

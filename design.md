@@ -453,7 +453,7 @@ fleet-wide like the sidebar itself.
 | `pencil-line`                            | Rename folder alias (FolderMenu → "Rename…" / `RenameFolderDialog`)                                                                                                                                                                                                    |
 | `tag`                                    | Auto-alias from branch (FolderMenu → "Use branch as name" toggle)                                                                                                                                                                                                      |
 | `copy`                                   | Duplicate / per-code-block copy button (Markdown viewer, hover-revealed) / "Copy file" toolbar action (Markdown pane) · copy a path in an open step's Links (Mission dropdown)                                                                                         |
-| `external-link`                          | Open in new tab · folder menu → Pull requests on GitHub (disabled without a GitHub `origin`)                                                                                                                                                                           |
+| `external-link`                          | Open in new tab · strip dots → Pull requests on GitHub (disabled without a GitHub `origin`)                                                                                                                                                                            |
 | `file-text`                              | Markdown pane header / file row in the Explorer pane / "Copy transcript path" (§6)                                                                                                                                                                                     |
 | `notebook-text`                          | Memory pane header / "Project memory" item (FolderMenu)                                                                                                                                                                                                                |
 | `notebook-pen`                           | Today's note in the `+` of a tab strip (§6 "Notes picker")                                                                                                                                                                                                             |
@@ -2277,8 +2277,8 @@ icon's centre) over its full height, so a checkout's sessions join into one line
   order. The label is the **branch**; a detached checkout shows its folder name.
 - Click or Enter (or the chevron) **folds and unfolds its sessions**. It does not open a view.
 - Context menu: the `FolderMenu` of that checkout's path. Because the row has no inline actions,
-  that menu also carries **New session**, **Show older ({n})** and **Show archived ({n})** (the
-  peeks and the `+` that lived on the old folder row).
+  that menu carries **Show hidden sessions ({n})** (the older and archived peeks that lived on the
+  old folder row); New session moved to the strip's `+` (T4).
 - A **non-git folder** has no checkout row: its sessions sit directly under its header, with the same
   indent and guide.
 - **Tab count (tabs shell S-9, R-8).** Between the branch label and the value slot, a checkout row shows how
@@ -2944,8 +2944,8 @@ A folder can host **terminals** — plain shells tied to the folder's cwd
 slug-reconcile machinery for synthetics (lesson 003). It's ephemeral: it
 survives a renderer reload, not an app restart.
 
-**Creation:** the **"New terminal"** item in the Folder context menu
-(`square-terminal` icon) — see "#### Folder context menu" below.
+**Creation:** **Terminal** in a tab strip's `+` menu (`square-terminal` icon), or its chord; the folder context
+menu no longer carries New terminal (T4, see "#### Four menus, one job each").
 
 **Render:** below the session rows and "+ New session", when there's ≥1
 terminal:
@@ -6153,8 +6153,9 @@ goes"). Each action has one home, drawn in "Tab strip menus, rename, mission pil
 | ------------------------------------------------------- | ------------------------------------------------------------------- |
 | New session, Terminal, Browser, (new) File…             | `+` of every strip                                                  |
 | Roadmap board, PR stack, Review, Walks, Explorer, Notes | The dots of every strip (Notes: Today's note)                       |
-| Open in editor, Open folder, Pull requests on GitHub    | The folder's right-click menu (the Folder View keeps its own)       |
-| All notes                                               | The folder's right-click menu (Notes flyout)                        |
+| Open in editor, Open folder                             | The folder's right-click menu (the Folder View keeps its own)       |
+| Pull requests on GitHub                                 | The dots of every strip (T4)                                        |
+| All notes                                               | The folder's right-click menu (a top-level row, T4)                 |
 | Rename the session                                      | Double click on the tab's title, the row's Rename, `session.rename` |
 | Mission pill                                            | Inside the focused session's active tab                             |
 | Activity bell, orchestrator and provider badges         | The footer (S-9)                                                    |
@@ -6163,11 +6164,11 @@ goes"). Each action has one home, drawn in "Tab strip menus, rename, mission pil
 | Split orientation, right panel toggle, session tuck     | Gone, with their shortcuts and settings                             |
 
 In the folder menu, **Open in {editor}** (`code-2`; the label names the editor chosen in Settings → General →
-Editor; a GUI editor starts detached, a terminal editor opens a shell tab; failure is a danger toast), **Open
-folder** (`folder-open`) and **Pull requests on GitHub** (`external-link`; the `origin` is read when the menu opens and kept,
-`lib/github-pulls.ts`) sit together in their own block, above Notes. The GitHub row is **always drawn**, so a late
-answer never moves the menu: it is **disabled** until the answer comes, and stays disabled when the `origin` is not on
-github.com, with the tooltip "This folder's origin is not on GitHub". A disabled folder-menu row is
+Editor; a GUI editor starts detached, a terminal editor opens a shell tab; failure is a danger toast) and **Open
+folder** (`folder-open`) open its first block (T4). **Pull requests on GitHub** (`external-link`; the `origin` is read
+when the menu opens and kept, `lib/github-pulls.ts`) lives in the strip's dots menu (T4). The GitHub row is **always
+drawn**, so a late answer never moves the menu: it is **disabled** until the answer comes, and stays disabled when the
+`origin` is not on github.com, with the tooltip "This folder's origin is not on GitHub". A disabled menu row is
 `text-text-disabled`, `cursor-default`, has no hover fill, carries `aria-disabled="true"`, is reached by the arrows
 (the focus fill shows where the keyboard is) and does nothing on a click or `Enter`.
 
@@ -6840,7 +6841,9 @@ duplicates are named below). A new action goes in the menu whose job it is.
 
   On a linked git worktree with every condition true the top level has 14 rows. A toggle inside a flyout keeps its
   on/off label flip. Show hidden reveals the older and the archived sessions together and hides both again; their
-  own chords (`folder.toggleOlder`, `folder.toggleArchived`) still act on one group.
+  own chords (`folder.toggleOlder`, `folder.toggleArchived`) still act on one group, so while one group is shown and
+  the other still hidden the row offers Show hidden for the hidden one, and reads Hide them again only once nothing
+  is left to show.
 
 - **The session menu holds what acts on one session:** Retry / Dismiss (a dead synthetic), Rename, Fork, Restart,
   Open in new tab; the four copy actions; Remote control and Promote to orchestrator; Archive / Unarchive, Delete.
@@ -6997,8 +7000,9 @@ Right-click menu on a project row (`FolderMenu.vue`). **Where each row sits** (i
 Focus, PR Stack, Walks, Pull requests on GitHub and Open WORKTREE.md are no longer in this menu (T4). Items:
 
 - **Show hidden sessions ({n}) / Hide them again** (icon `eye` / `eye-off`, T4) → reveals the folder's older and
-  archived sessions together ({n} is their sum) and hides both again. Shown only while there is something to reveal
-  or it is revealed.
+  archived sessions together ({n} counts the groups still hidden) and hides both again. While a chord left one group
+  hidden, the row shows that group and leaves the other as it is; Hide them again appears only when nothing is left
+  to show. Shown only while there is something to reveal or it is revealed.
 - **All notes…** (icon `layout-list`, `notes.open`) → the notes picker for this menu's folder.
 - **Subfolder ▸** (icon `folder-plus`, T4) → New subfolder… and Open subfolder… (below).
 - **Worktree ▸** (icon `git-branch`, T4, git only) → New worktree…, Create WORKTREE.md, Ask an agent to write
@@ -7014,7 +7018,7 @@ Focus, PR Stack, Walks, Pull requests on GitHub and Open WORKTREE.md are no long
   intermediate dialog.
 - **Rename…** (icon `pencil-line`, with ellipsis → opens a dialog) → renames the
   folder's sidebar **alias**. Opens `RenameFolderDialog` (see "### Rename
-  folder"), right after `New terminal`. Always visible — every folder can have an
+  folder"), in the first block after Open folder. Always visible — every folder can have an
   alias. Renaming an auto-discovered folder **creates** the record in
   `projects.json` (implicit pin, like Hide), so the alias survives a restart.
   Non-destructive.
