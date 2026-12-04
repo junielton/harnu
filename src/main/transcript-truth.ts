@@ -26,6 +26,7 @@
  */
 
 import { deriveStagnation, type StagnationVerdict } from './stall-detect'
+import { modelGeneration } from '../shared/model-name'
 
 export type { StagnationVerdict } from './stall-detect'
 
@@ -301,8 +302,8 @@ const LARGE_WINDOW_GENERATION = 5
 export function contextWindowForModel(model: string | null | undefined): number {
   if (typeof model !== 'string') return DEFAULT_CONTEXT_WINDOW
   if (/\[1m\]/i.test(model)) return LARGE_CONTEXT_WINDOW
-  const gen = /^claude-(?:opus|sonnet|haiku|fable|mythos)-(\d+)/i.exec(model)
-  if (gen && Number(gen[1]) >= LARGE_WINDOW_GENERATION) return LARGE_CONTEXT_WINDOW
+  const gen = modelGeneration(model)
+  if (gen !== null && gen >= LARGE_WINDOW_GENERATION) return LARGE_CONTEXT_WINDOW
   return DEFAULT_CONTEXT_WINDOW
 }
 
