@@ -136,7 +136,9 @@ describe('placeTooltip around the page that holds the keyboard', () => {
 
   it('a page that is not in the way changes nothing', () => {
     const aside = { left: 600, top: 120, width: 400, height: 600 }
-    expect(placeTooltip(button, tip, viewport, [aside])).toEqual(placeTooltip(button, tip, viewport))
+    expect(placeTooltip(button, tip, viewport, [aside])).toEqual(
+      placeTooltip(button, tip, viewport)
+    )
     expect(placeTooltip(button, tip, viewport, [])).toEqual(placeTooltip(button, tip, viewport))
   })
 
