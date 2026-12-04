@@ -15,7 +15,7 @@ import { useHelpersStore, type AnyHelperPane } from '../stores/helpers'
 import { useTabsStore } from '../stores/tabs'
 import { useUiStore } from '../stores/ui'
 import { paneComponents } from '../lib/pane-components'
-import { hasCanvasSuffix } from '../lib/canvas-suffix'
+import { createExplorerOpener } from '../lib/explorer-open'
 import { markTabSeen, tabBodyOf } from '../lib/pane-tab-sync'
 import { isViewTab, viewOfTab, type ViewProps, type ViewTabKind } from '../lib/view-tab-layout'
 import { createScrollKeeper } from '../lib/keep-scroll'
@@ -159,22 +159,17 @@ function errorKey(code: string): string {
   return `markdownPane.error.${map[code] ?? 'readFailed'}`
 }
 
-/**
- * A file opened from the Explorer: a canvas opens as a canvas tab, any other file as a file tab (refusals as a toast).
- * `preview`: a single click in the tree, the group's preview tab (T3); `pin`: a normal tab.
- */
+/** A file opened from the Explorer (T3), each read tied to the folder's latest click (`lib/explorer-open.ts`). */
+const openExplorerFile = createExplorerOpener({
+  read: (path) => window.api.markdownRead(path),
+  openFile: (folder, path, how) =>
+    void helpers.addMarkdownHelper(folder, path, folder, { preview: how === 'preview' }),
+  openCanvas: (folder, path, how) =>
+    void helpers.addCanvasHelper(folder, path, folder, { preview: how === 'preview' }),
+  refuse: (code) => ui.pushToast({ kind: 'danger', title: t(errorKey(code)) })
+})
 function onExplorerOpenFile(entry: ExplorerEntry, how: 'preview' | 'pin'): void {
-  if (entry.isDir) return
-  const wt = props.folder
-  const preview = how === 'preview'
-  if (hasCanvasSuffix(entry.path)) {
-    helpers.addCanvasHelper(wt, entry.path, wt, { preview })
-    return
-  }
-  void window.api.markdownRead(entry.path).then((res) => {
-    if (res.ok) helpers.addMarkdownHelper(wt, entry.path, wt, { preview })
-    else ui.pushToast({ kind: 'danger', title: t(errorKey(res.code)) })
-  })
+  openExplorerFile(props.folder, entry, how)
 }
 </script>
 
