@@ -128,6 +128,40 @@ async function folderMenu(page, folderPath, item) {
 }
 
 /**
+ * Right-click a folder row, open one of the folder menu's flyouts (T4: Subfolder ▸, Folder settings ▸, …) and
+ * activate an item inside it. Enter on a flyout parent opens it and moves the focus into it, as for Worktree ▸.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} folderPath absolute path of the folder row
+ * @param {string | RegExp} parent accessible name of the flyout's parent row
+ * @param {string | RegExp} item accessible name of the item inside the flyout
+ */
+async function folderFlyoutItem(page, folderPath, parent, item) {
+  await dismissMenus(page)
+  const row = await checkoutRow(page, folderPath)
+  await row.click({ button: 'right' })
+  const menu = page.getByRole('menu', { name: 'Folder actions' })
+  await menu.waitFor({ state: 'visible' })
+  await activate(menu.getByRole('menuitem', { name: parent }).first(), page, { roving: true })
+  await activate(page.getByRole('menuitem', { name: item }).first(), page, { roving: true })
+}
+
+/**
+ * Open New session from a tab strip's `+` (T4 moved it out of the folder menu). Selecting the folder puts its
+ * Folder View on screen, whose window strip carries the `+`.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} folderPath absolute path of a checkout of the folder
+ */
+async function newSessionFromStrip(page, folderPath) {
+  await dismissMenus(page)
+  await page
+    .locator(`[data-tree-folder]:has([data-folder-path="${folderPath}"]) [data-folder-head]`)
+    .first()
+    .click()
+  await page.locator('[data-strip-menu-trigger="new"]:visible').first().click()
+  await page.getByRole('menuitem', { name: 'New session' }).first().click()
+}
+
+/**
  * Open the "New worktree…" entry: it sits in a flyout under the git group of the folder menu
  * on some builds and at the top level on others, so click whichever shows.
  */
@@ -199,9 +233,9 @@ export const ROUTES_FOLDER_GLOBAL = [
     id: 'NewFolderDialog',
     file: 'NewFolderDialog.vue',
     reach: 'seed',
-    note: 'Folder menu on `www` → "New folder…".',
+    note: 'Folder menu on `www` → "Subfolder ▸" → "New folder…".',
     async open({ page, seed }) {
-      await folderMenu(page, seed.repo, /^New folder/)
+      await folderFlyoutItem(page, seed.repo, /^Subfolder/, /^New folder/)
       await settleDialog(page)
     }
   },
@@ -209,9 +243,9 @@ export const ROUTES_FOLDER_GLOBAL = [
     id: 'NewSessionDialog',
     file: 'NewSessionDialog.vue',
     reach: 'seed',
-    note: 'Folder menu on `www` → "New session". One of five openers (spec §1.2).',
+    note: 'The `+` of the strip above `www`\'s Folder View → "New session". One of the openers (spec §1.2).',
     async open({ page, seed }) {
-      await folderMenu(page, seed.repo, /^New session/)
+      await newSessionFromStrip(page, seed.repo)
       await settleDialog(page)
     }
   },
@@ -219,9 +253,9 @@ export const ROUTES_FOLDER_GLOBAL = [
     id: 'OpenSubfolderDialog',
     file: 'OpenSubfolderDialog.vue',
     reach: 'seed',
-    note: 'Folder menu on `www` → "Open subfolder…".',
+    note: 'Folder menu on `www` → "Subfolder ▸" → "Open subfolder…".',
     async open({ page, seed }) {
-      await folderMenu(page, seed.repo, /^Open subfolder/)
+      await folderFlyoutItem(page, seed.repo, /^Subfolder/, /^Open subfolder/)
       await settleDialog(page)
     }
   },
@@ -249,9 +283,9 @@ export const ROUTES_FOLDER_GLOBAL = [
     id: 'MemoryLocationDialog',
     file: 'MemoryLocationDialog.vue',
     reach: 'seed',
-    note: 'Folder menu on `www` → "Store memory in…".',
+    note: 'Folder menu on `www` → "Folder settings ▸" → "Store memory in…".',
     async open({ page, seed }) {
-      await folderMenu(page, seed.repo, /^Store memory in/)
+      await folderFlyoutItem(page, seed.repo, /^Folder settings/, /^Store memory in/)
       await settleDialog(page)
     }
   },
@@ -259,9 +293,9 @@ export const ROUTES_FOLDER_GLOBAL = [
     id: 'ClaudeBootDialog',
     file: 'ClaudeBootDialog.vue',
     reach: 'seed',
-    note: 'Folder menu on `www` → "Startup options…". Autosaves: the driver only opens and closes it.',
+    note: 'Folder menu on `www` → "Folder settings ▸" → "Startup options…". Autosaves: the driver only opens and closes it.',
     async open({ page, seed }) {
-      await folderMenu(page, seed.repo, /^Startup options/)
+      await folderFlyoutItem(page, seed.repo, /^Folder settings/, /^Startup options/)
       await settleDialog(page)
     }
   },
