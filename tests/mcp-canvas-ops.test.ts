@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs'
-import { tmpdir, homedir } from 'node:os'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 import {
@@ -39,6 +39,7 @@ import { DEFAULT_SIZE_BY_SHAPE } from '../src/renderer/src/components/canvas/can
 import { readCanvasFile } from '../src/main/canvas-read'
 import { writeCanvasFile } from '../src/main/canvas-write'
 import { __resetCanvasWatchStateForTests } from '../src/main/canvas-watch'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * T218 U5 — the `draw_canvas` verb's PURE half (spec §8): path containment,
@@ -1016,7 +1017,7 @@ describe('U5-2 — no partial apply: the FILE is byte-identical after a rejected
   }
 
   beforeEach(async () => {
-    dir = mkdtempSync(join(tmpdir(), 'harnu-draw-canvas-'))
+    dir = mkdtempSync(join(realTmpdir(), 'harnu-draw-canvas-'))
     ;(globalThis as Record<string, unknown>).__TEST_ROOT__ = dir
     const resolved = resolveCanvasWritePath(dir)
     if (!resolved.ok) throw new Error('fixture path refused')
@@ -1115,7 +1116,7 @@ describe('U5-2 — no partial apply: the FILE is byte-identical after a rejected
   })
 
   it('rule 2 — the confined writer refuses a path outside the known roots', async () => {
-    const outside = join(tmpdir(), 'not-a-known-root.harnucanvas.json')
+    const outside = join(realTmpdir(), 'not-a-known-root.harnucanvas.json')
     const res = await writeCanvasFile(outside, emptyCanvasDocument(NOW))
     expect(res).toMatchObject({ ok: false, code: 'outside-roots' })
   })

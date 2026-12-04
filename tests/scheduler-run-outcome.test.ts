@@ -1,10 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { EventEmitter } from 'node:events'
 import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { runFromResult } from '../src/main/scheduler-shell'
 import { RUN_RESULT_LIMIT, type Worker } from '../src/main/scheduler-core'
+import { realTmpdir } from './helpers/tmp'
 
 const OK = JSON.stringify({
   type: 'result',
@@ -159,7 +159,7 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
     h.stageRejected = []
     h.stageModes = []
     bridge.dispatch.mockClear()
-    h.userDataDir = mkdtempSync(join(tmpdir(), 'harnu-scheduler-test-'))
+    h.userDataDir = mkdtempSync(join(realTmpdir(), 'harnu-scheduler-test-'))
     const mod = await import('../src/main/scheduler-shell')
     mod.registerScheduler(() => null, bridge as never)
   })

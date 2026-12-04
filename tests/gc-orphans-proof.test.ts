@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import {
   evidenceFromGit,
@@ -146,7 +145,7 @@ describe('evidenceFromGit (the repos that still exist and what git says)', () =>
 describe('fsPathExistence is now only "is it there" (it proves nothing about being gone)', () => {
   let root: string
   beforeEach(() => {
-    root = mkdtempSync(path.join(os.tmpdir(), 'harnu-exist-'))
+    root = mkdtempSync(path.join(realTmpdir(), 'harnu-exist-'))
   })
   afterEach(() => rmSync(root, { recursive: true, force: true }))
   it('there, missing, and an error that is neither', async () => {
@@ -161,12 +160,13 @@ describe('fsPathExistence is now only "is it there" (it proves nothing about bei
 
 import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { proofRoots, proveGone } from '../src/main/gc/gc-orphan-proof'
+import { realTmpdir } from './helpers/tmp'
 
 describe('proof holds only while the worktree root itself is missing (delta-3 items 1 and 3)', () => {
   let root: string
   let parent: string
   beforeEach(() => {
-    root = mkdtempSync(path.join(os.tmpdir(), 'harnu-proofroot-'))
+    root = mkdtempSync(path.join(realTmpdir(), 'harnu-proofroot-'))
     parent = path.join(root, 'repo', '.claude', 'worktrees')
     mkdirSync(parent, { recursive: true })
   })

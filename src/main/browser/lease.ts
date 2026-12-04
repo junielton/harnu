@@ -23,7 +23,7 @@ export const LEASE_IDLE_MS = 10 * 60_000
 export const DENY_COOLDOWN_MS = 5 * 60_000
 
 interface Lease {
-  /** The pane's folder, so a block of that folder can end the lease. */
+  /** The pane's folder, as its real path (symlinks resolved): the opt-in, the block and the folder removal revoke under it. */
   folder: string
   /**
    * The view AND origin the operator approved (`view-host.viewToken`: `<webContents id>|<scheme+host+port>`). A lease

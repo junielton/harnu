@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 
 /**
@@ -15,7 +14,7 @@ import * as path from 'node:path'
  * `electron` is mocked because `explorer-ipc` → `settings` imports `app`/`ipcMain`.
  */
 vi.mock('electron', () => ({
-  app: { getPath: (): string => os.tmpdir() },
+  app: { getPath: (): string => realTmpdir() },
   dialog: {},
   shell: {},
   BrowserWindow: class {},
@@ -30,6 +29,7 @@ import {
   sortExplorerEntries,
   type ExplorerEntry
 } from '../src/main/explorer-ipc'
+import { realTmpdir } from './helpers/tmp'
 
 describe('isIgnoredByLayers — pure gitignore matching', () => {
   it('matches a directory pattern (node_modules/) only for a directory', () => {
@@ -98,7 +98,7 @@ describe('listDir — real fixture (gitignore + .git + sort)', () => {
   let root: string
 
   beforeEach(async () => {
-    root = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-explorer-'))
+    root = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-explorer-'))
     await fs.writeFile(path.join(root, '.gitignore'), 'node_modules/\ndist\n.env\n*.log\n')
     await fs.mkdir(path.join(root, 'node_modules'))
     await fs.mkdir(path.join(root, 'dist'))
@@ -168,7 +168,7 @@ describe('searchFiles — recursive, gitignore-pruned project finder', () => {
   let root: string
 
   beforeEach(async () => {
-    root = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-search-'))
+    root = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-search-'))
     await fs.writeFile(path.join(root, '.gitignore'), 'node_modules/\ndist\n*.log\n')
     // Ignored subtrees that must NEVER be walked or matched.
     await fs.mkdir(path.join(root, 'node_modules', 'markdown-it'), { recursive: true })

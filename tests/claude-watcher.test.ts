@@ -1,13 +1,13 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { appendFileSync, promises as fs } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
-import { tmpdir } from 'node:os'
 import {
   __testables,
   deltaTruth,
   startClaudeWatcher,
   type WatcherHandle
 } from '../src/main/claude-watcher'
+import { realTmpdir } from './helpers/tmp'
 
 const { tailFile, runExclusive, makeTailState } = __testables
 
@@ -78,7 +78,7 @@ describe('deltaTruth (live turn-state / ctx% / away from a delta)', () => {
 
 let dir: string
 beforeEach(async () => {
-  dir = await fs.mkdtemp(join(tmpdir(), 'harnu-watch-'))
+  dir = await fs.mkdtemp(join(realTmpdir(), 'harnu-watch-'))
 })
 afterEach(async () => {
   await fs.rm(dir, { recursive: true, force: true })
@@ -298,7 +298,7 @@ describe('startClaudeWatcher — cross-slug moves + post-ready dirs (e2e chokida
   }
 
   beforeEach(async () => {
-    root = await fs.mkdtemp(join(tmpdir(), 'harnu-watch-root-'))
+    root = await fs.mkdtemp(join(realTmpdir(), 'harnu-watch-root-'))
     events = []
     handle = null
   })

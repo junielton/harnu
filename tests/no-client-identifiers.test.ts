@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync, readlinkSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 /**
@@ -20,12 +20,21 @@ import { resolve } from 'node:path'
  * When a gate fires on something genuinely innocent, add that token to the
  * allowlist — never widen the pattern, and never delete the gate.
  *
- * It greps the tracked tree rather than walking directories, so an untracked
- * scratch file never trips it and a newly committed leak always does.
+ * The one sanctioned exception (operator, 2026-12-04, spec 2026-12-04-macos-test-suite S-4):
+ * every whole UUID is removed from a line before the two tracker-key patterns run. Two
+ * adjacent groups of a UUID (`…-bffc-0234-…`) have the shape of a lowercase key, a UUID can
+ * never be a tracker key, and allowlisting such a prefix would let it through everywhere
+ * else. A token that only looks like part of a UUID, and is not inside a whole one, is still
+ * matched.
  *
- * The sweep is binary-safe (`--text`, never `-I`). A single NUL byte anywhere in a
- * source file — a deliberate slugify fixture, say — makes git classify the whole file
- * as binary, and `-I` skips it wholesale. That is not hypothetical: it is exactly how
+ * It reads the tracked tree (`git ls-files`) rather than walking directories, so an untracked
+ * scratch file never trips it and a newly committed leak always does. The patterns run as
+ * JavaScript regexes, not `git grep -E`: Apple git and the Linux build disagree on `\b`, so
+ * the same tree used to give different hits on macOS and on CI.
+ *
+ * The sweep is binary-safe: every tracked file is read as text, never skipped as binary.
+ * A single NUL byte anywhere in a source file — a deliberate slugify fixture, say — makes
+ * git classify the whole file as binary, and `git grep -I` would skip it wholesale. That is not hypothetical: it is exactly how
  * `tests/branch-slug.test.ts` carried a client ticket key and its full title straight
  * through the first pass of this scrub while every gate here stayed green.
  */
@@ -39,7 +48,7 @@ const REPO_ROOT = resolve(__dirname, '..')
  * trip any short pattern. This file is excluded from its own scan so the patterns it
  * declares are not themselves hits.
  *
- * The rest are true binary assets. Because the sweep is `--text`, their bytes are read
+ * The rest are true binary assets. Because the sweep reads every file as text, their bytes are read
  * as mojibake and a long enough font or PNG will eventually spell something shaped like
  * a tracker key. They are excluded **by extension**, never by asking git whether a file
  * looks binary: a text file git misclassifies — a fixture carrying a stray NUL — is
@@ -225,64 +234,85 @@ function denylistHits(terms: string[]): string[] {
   }
 }
 
-function grepTracked(pattern: string): string[] {
-  try {
-    const out = execFileSync(
-      'git',
-      ['grep', '--text', '-h', '-o', '-E', pattern, '--', '.', ...EXCLUDED],
-      {
-        cwd: REPO_ROOT,
-        encoding: 'utf8',
-        maxBuffer: 32 * 1024 * 1024
-      }
-    )
-    return out.split('\n').filter(Boolean)
-  } catch (err) {
-    // `git grep` exits 1 with no output when nothing matched — that is the pass.
-    const e = err as { status?: number; stdout?: string }
-    if (e.status === 1 && !e.stdout) return []
-    throw err
-  }
+/** Every tracked file the sweep covers, with its lines, read once. */
+let trackedCache: Array<{ file: string; lines: string[] }> | null = null
+function trackedFiles(): Array<{ file: string; lines: string[] }> {
+  if (trackedCache) return trackedCache
+  const out = execFileSync('git', ['ls-files', '-z', '--', '.', ...EXCLUDED], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+    maxBuffer: 32 * 1024 * 1024
+  })
+  trackedCache = out
+    .split('\0')
+    .filter(Boolean)
+    .filter((file) => existsSync(resolve(REPO_ROOT, file)))
+    .flatMap((file) => {
+      const path = resolve(REPO_ROOT, file)
+      // A tracked symlink is read as its target path, never followed (git stores the link).
+      if (lstatSync(path).isSymbolicLink()) return [{ file, lines: [readlinkSync(path)] }]
+      if (!lstatSync(path).isFile()) return []
+      // `latin1` maps every byte to one character, so a NUL or invalid UTF-8 never hides a
+      // token, and ASCII reads as itself.
+      return [{ file, lines: readFileSync(path).toString('latin1').split('\n') }]
+    })
+  return trackedCache
 }
 
-/** Where a violating token actually is, so a failure is actionable. */
-function locate(pattern: string, token: string): string[] {
-  try {
-    const out = execFileSync(
-      'git',
-      ['grep', '--text', '-n', '-E', pattern, '--', '.', ...EXCLUDED],
-      {
-        cwd: REPO_ROOT,
-        encoding: 'utf8',
-        maxBuffer: 32 * 1024 * 1024
-      }
-    )
-    return out.split('\n').filter((l) => l.includes(token))
-  } catch {
-    return []
-  }
+/** A whole UUID, any case: removed before the tracker-key patterns run (see the top of the file). */
+const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi
+
+/** Removes every whole UUID from a line, leaving a space so no two tokens are joined. */
+function withoutUuids(line: string): string {
+  return line.replace(UUID_RE, ' ')
 }
 
-function offenders(pattern: string, allowed: string[], strip: RegExp): string[] {
-  const seen = new Set<string>()
-  for (const hit of grepTracked(pattern)) {
-    const prefix = hit.replace(strip, '')
-    if (!allowed.includes(prefix)) seen.add(hit)
-  }
-  return [...seen].flatMap((t) => locate(pattern, t)).slice(0, 20)
+/** Every match of `pattern` in `line` (after `prepare`). */
+function matchesIn(line: string, pattern: RegExp, prepare: (l: string) => string): string[] {
+  const global = new RegExp(
+    pattern.source,
+    pattern.flags.includes('g') ? pattern.flags : pattern.flags + 'g'
+  )
+  return [...prepare(line).matchAll(global)].map((m) => m[0])
 }
+
+/**
+ * `file:line: token` for every token of `pattern` whose prefix (the token with `strip`
+ * removed) is not in `allowed`. At most 20, so a failure is actionable and short.
+ */
+function offenders(
+  pattern: RegExp,
+  allowed: string[],
+  strip: RegExp,
+  prepare: (l: string) => string = (l) => l
+): string[] {
+  const out: string[] = []
+  for (const { file, lines } of trackedFiles()) {
+    lines.forEach((line, i) => {
+      for (const token of matchesIn(line, pattern, prepare)) {
+        if (!allowed.includes(token.replace(strip, ''))) out.push(`${file}:${i + 1}: ${token}`)
+      }
+    })
+    if (out.length >= 20) break
+  }
+  return out.slice(0, 20)
+}
+
+/** The tracker-key patterns, as the gates run them (and as the self-test below checks them). */
+const UPPER_KEY = /\b[A-Z]{2,6}-[0-9]{2,6}\b/
+const LOWER_KEY = /\b[a-z]{2,6}-[0-9]{2,6}\b/
 
 describe('tracked tree carries no client identifiers', () => {
   it('has no tracker key outside the neutral vocabulary', () => {
-    expect(offenders('\\b[A-Z]{2,6}-[0-9]{2,6}\\b', ALLOWED_UPPER_PREFIXES, /-[0-9]+$/)).toEqual([])
+    expect(offenders(UPPER_KEY, ALLOWED_UPPER_PREFIXES, /-[0-9]+$/, withoutUuids)).toEqual([])
   })
 
   it('has no lowercase branch slug of a tracker key outside the neutral vocabulary', () => {
-    expect(offenders('\\b[a-z]{2,6}-[0-9]{2,6}\\b', ALLOWED_LOWER_PREFIXES, /-[0-9]+$/)).toEqual([])
+    expect(offenders(LOWER_KEY, ALLOWED_LOWER_PREFIXES, /-[0-9]+$/, withoutUuids)).toEqual([])
   })
 
   it('has no client or employer directory under a Workspace path', () => {
-    expect(offenders('Workspace/[A-Za-z0-9_.-]+', ALLOWED_WORKSPACE_DIRS, /^Workspace\//)).toEqual(
+    expect(offenders(/Workspace\/[A-Za-z0-9_.-]+/, ALLOWED_WORKSPACE_DIRS, /^Workspace\//)).toEqual(
       []
     )
   })
@@ -293,7 +323,30 @@ describe('tracked tree carries no client identifiers', () => {
 
   it('has no client or employer segment in a Workspace project slug', () => {
     expect(
-      offenders('Workspace-[a-z][a-z0-9]*', ALLOWED_WORKSPACE_SLUG_SEGMENTS, /^Workspace-/)
+      offenders(/Workspace-[a-z][a-z0-9]*/, ALLOWED_WORKSPACE_SLUG_SEGMENTS, /^Workspace-/)
     ).toEqual([])
+  })
+})
+
+describe('the gate itself', () => {
+  const lowerHits = (line: string): string[] =>
+    [...withoutUuids(line).matchAll(new RegExp(LOWER_KEY.source, 'g'))].map((m) => m[0])
+
+  it('ignores two groups of a whole UUID', () => {
+    expect(lowerHits('"session":"1e2f3a4b-bffc-0234-9abc-0123456789ab"')).toEqual([])
+    expect(lowerHits('1E2F3A4B-BFFC-0234-9ABC-0123456789AB')).toEqual([])
+  })
+
+  it('still flags a key-shaped token that is not inside a whole UUID', () => {
+    expect(lowerHits('branch abcd-1234 next to 1e2f3a4b-bffc-0234-9abc-0123456789ab')).toEqual([
+      'abcd-1234'
+    ])
+    // A truncated UUID is not a whole one, so its key-shaped groups still count.
+    expect(lowerHits('1e2f3a4b-bffc-0234-9abc')).toEqual(['bffc-0234'])
+  })
+
+  it('matches a key at a word boundary the same way on every platform', () => {
+    expect(lowerHits('(abcd-1234)')).toEqual(['abcd-1234'])
+    expect(lowerHits('xabcdefg-1234')).toEqual([])
   })
 })

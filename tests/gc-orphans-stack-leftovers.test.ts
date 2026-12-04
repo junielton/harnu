@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { execFile } from 'node:child_process'
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { promisify } from 'node:util'
 import {
@@ -29,6 +28,7 @@ import type { InspectedContainer } from '../src/main/containers/containers-core'
 import type { HousekeepingVolume } from '../src/main/gc/housekeeping-core'
 import type { OrphanVolumeItem } from '../src/main/gc/gc-housekeeping-input'
 import { bundle, NOW } from './gc-fixtures'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * AC-D3 (unit D): the stopped containers and the networks of a stack whose worktree Harnu removed
@@ -213,7 +213,7 @@ describe('against a fake docker shim', () => {
   let dir: string
   let log: string
   beforeEach(() => {
-    dir = mkdtempSync(path.join(os.tmpdir(), 'harnu-docker-shim-'))
+    dir = mkdtempSync(path.join(realTmpdir(), 'harnu-docker-shim-'))
     log = path.join(dir, 'calls.log')
     const shim = path.join(dir, 'docker')
     writeFileSync(

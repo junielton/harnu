@@ -25,9 +25,9 @@ vi.mock('node:fs', async (importOriginal) => {
 })
 
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { clearRootCache, mainCheckoutRoot, repoRoot, ROOT_CACHE_TTL_MS } from '../src/main/data-dir'
+import { realTmpdir } from './helpers/tmp'
 
 describe('mainCheckoutRoot cache (BUG-262 AC-2)', () => {
   let tmp: string
@@ -36,7 +36,7 @@ describe('mainCheckoutRoot cache (BUG-262 AC-2)', () => {
 
   beforeEach(async () => {
     clearRootCache()
-    tmp = await realpath(await mkdtemp(join(tmpdir(), 'root-cache-')))
+    tmp = await realpath(await mkdtemp(join(realTmpdir(), 'root-cache-')))
     main = join(tmp, 'main')
     linked = join(tmp, 'linked')
     await mkdir(join(main, '.git', 'worktrees', 'linked'), { recursive: true })

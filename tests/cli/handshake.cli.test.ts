@@ -1,5 +1,4 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import surface from '../../resources/companion/api-surface.json'
@@ -19,6 +18,7 @@ import {
   type RunOptions,
   type RunResult
 } from './support/run-claude'
+import { realTmpdir } from '../helpers/tmp'
 
 // P1W3 L4: a real `claude` against the REAL host server (no stand-in), hermetic, zero model turns.
 // Gated like every real-CLI suite: `HARNU_WITH_CLI=1` (local-pipeline.sh --with-cli sets it).
@@ -61,7 +61,7 @@ async function realHost() {
   host.facade.bus.on('hello', (b, kind) =>
     seen.hellos.push({ kind, sid: b.sid, atMs: Date.now() - t0 })
   )
-  const notes = join(mkdtempSync(join(tmpdir(), 'hc-notes-')), 'probe-notes.json')
+  const notes = join(mkdtempSync(join(realTmpdir(), 'hc-notes-')), 'probe-notes.json')
   cleanups.push(async () => {
     await host.close()
     rmSync(join(dir, '..'), { recursive: true, force: true })
@@ -165,7 +165,7 @@ describe.skipIf(!WITH_CLI)('the handshake against the real host (L4)', () => {
           fake = await startFakeHost(script)
           cleanups.push(() => fake?.stop())
         }
-        const missing = join(tmpdir(), `hc-no-endpoint-${process.pid}`, 'endpoint.json')
+        const missing = join(realTmpdir(), `hc-no-endpoint-${process.pid}`, 'endpoint.json')
         const r = await run({
           env: { HARNU_SPAWN_TOKEN: 'sp_00000000-0000-4000-8000-0000000000aa' },
           rendezvous: fake ? fake.endpointPath : missing,

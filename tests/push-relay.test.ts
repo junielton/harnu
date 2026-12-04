@@ -1,5 +1,4 @@
 import { describe, it, expect, vi } from 'vitest'
-import * as os from 'node:os'
 
 /**
  * Pure-logic suite for the remote-push relay (`src/main/push.ts`): config
@@ -11,7 +10,7 @@ import * as os from 'node:os'
 // push.ts imports `electron` at module top; stub it so the pure helpers are
 // importable without an Electron runtime (cf. settings-path-containment.test.ts).
 vi.mock('electron', () => ({
-  app: { getPath: (): string => os.tmpdir() },
+  app: { getPath: (): string => realTmpdir() },
   ipcMain: { handle: vi.fn(), on: vi.fn() }
 }))
 
@@ -25,6 +24,7 @@ import {
   type PushChannel,
   type PushConfig
 } from '../src/main/push'
+import { realTmpdir } from './helpers/tmp'
 
 function channel(over: Partial<PushChannel> = {}): PushChannel {
   return {

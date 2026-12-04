@@ -5,7 +5,6 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 
 const h = vi.hoisted(() => ({
@@ -26,6 +25,7 @@ import {
   resetTabLayoutsStoreForTest,
   tabLayoutsStore
 } from '../src/main/tab-layouts-store'
+import { realTmpdir } from './helpers/tmp'
 
 const layout = { version: 1, root: { type: 'group', groupId: 'g-1' }, groups: {}, tabs: {} }
 
@@ -40,9 +40,11 @@ describe('removing a ghost folder removes its layout', () => {
   let base = ''
   let other = ''
   beforeEach(async () => {
-    h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-ghostlayouts-ud-'))
-    base = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-ghostlayouts-')))
-    other = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-ghostlayouts-other-')))
+    h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-ghostlayouts-ud-'))
+    base = await fs.realpath(await fs.mkdtemp(path.join(realTmpdir(), 'harnu-ghostlayouts-')))
+    other = await fs.realpath(
+      await fs.mkdtemp(path.join(realTmpdir(), 'harnu-ghostlayouts-other-'))
+    )
     h.known = []
     resetTabLayoutsStoreForTest()
   })

@@ -1,10 +1,10 @@
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { launchApp } from './fixtures/launch-app'
 import { quitApp, removeHome } from './fixtures/app-lifecycle'
+import { realTmpdir } from '../../helpers/tmp'
 
 /**
  * Tabs shell S-8 in a narrow group (design.md §6 "Views as tabs", "Narrow groups"). The board, the PR stack and Review
@@ -32,7 +32,7 @@ let page: Page
 const gateway = (): string => join(home, 'Workspace', 'org', 'api-gateway')
 
 function seed(): void {
-  home = mkdtempSync(join(tmpdir(), 'harnu-view-tabs-narrow-'))
+  home = mkdtempSync(join(realTmpdir(), 'harnu-view-tabs-narrow-'))
   bin = join(home, 'bin')
   mkdirSync(bin, { recursive: true })
   const path = gateway()

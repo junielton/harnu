@@ -16,7 +16,6 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import {
   dehydrateItem,
@@ -35,6 +34,7 @@ import {
   type ExecFn
 } from '../src/main/reaper/dehydrate-shell'
 import type { ReapItem } from '../src/main/reaper/reaper-core'
+import { realTmpdir } from './helpers/tmp'
 
 const run = promisify(execFile)
 const exec: ExecFn = async (file, args, opts) => {
@@ -63,7 +63,7 @@ async function exists(p: string): Promise<boolean> {
 
 /** A PHP-and-node repo that COMMITS vendor/ and ignores node_modules/. */
 async function seedRepo(): Promise<void> {
-  root = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-t250-'))
+  root = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-t250-'))
   repo = path.join(root, 'repo')
   await fs.mkdir(repo)
   await git(repo, ['init', '-q', '-b', 'main'])

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { afterAll, describe, it, expect, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import type { MenuItemConstructorOptions } from 'electron'
@@ -8,14 +8,25 @@ import type { MenuItemConstructorOptions } from 'electron'
  * grows the two fields the shield needs: `shield` and `defaultKeysMac`, read
  * through `defaultKeysFor` and `isNotInTerminal` (§7.4, AC-44, AC-53).
  *
- * The suite runs on Linux, so `menu.ts`'s module-level `isMac` is false: its
- * accelerators are the Linux / Windows ones.
+ * The platform is pinned to Linux below, so `menu.ts`'s module-level `isMac` is false: its
+ * accelerators are the Linux / Windows ones, wherever the suite runs.
  */
 vi.mock('electron', () => ({
   Menu: { buildFromTemplate: (t: unknown) => t, setApplicationMenu: () => {} },
   app: { name: 'Harnu', quit: () => {} },
   BrowserWindow: class {}
 }))
+
+// Pinned to Linux before `menu.ts` loads: its module-level `isMac` would otherwise follow the
+// machine running the suite. The macOS rules have their own cases, which re-import the module.
+const realPlatform = vi.hoisted(() => {
+  const descriptor = Object.getOwnPropertyDescriptor(process, 'platform')!
+  Object.defineProperty(process, 'platform', { value: 'linux' })
+  return descriptor
+})
+afterAll(() => {
+  Object.defineProperty(process, 'platform', realPlatform)
+})
 
 import { accel, buildAppMenu } from '../src/main/menu'
 import {
@@ -140,6 +151,20 @@ describe('native accelerators follow the table (§10, AC-44)', () => {
   it('defaults to Alt+Left / Alt+Right off macOS', () => {
     expect(accel('nav.back')).toBe('Alt+Left')
     expect(accel('nav.forward')).toBe('Alt+Right')
+  })
+
+  it('defaults to Cmd+[ / Cmd+] on macOS', async () => {
+    const pinned = Object.getOwnPropertyDescriptor(process, 'platform')!
+    Object.defineProperty(process, 'platform', { value: 'darwin' })
+    vi.resetModules()
+    try {
+      const mac = await import('../src/main/menu')
+      expect(mac.accel('nav.back')).toBe('CmdOrCtrl+[')
+      expect(mac.accel('nav.forward')).toBe('CmdOrCtrl+]')
+    } finally {
+      Object.defineProperty(process, 'platform', pinned)
+      vi.resetModules()
+    }
   })
 
   it('a rebind moves the Back / Forward accelerators', () => {

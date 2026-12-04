@@ -231,7 +231,11 @@ export function __resetCanvasWatchStateForTests(): void {
   refCounts.clear()
   paneRefs.clear()
   selfWrites.clear()
+  lastEventAt.clear()
 }
+
+/** When the watcher last reported an event per path, so a settle re-check never repeats one. */
+const lastEventAt = new Map<string, number>()
 
 let watcher: FSWatcher | null = null
 let windowGetter: (() => BrowserWindow | null) | null = null
@@ -245,8 +249,14 @@ function ensureWatcher(): FSWatcher {
     ignorePermissionErrors: true,
     awaitWriteFinish: { stabilityThreshold: 100, pollInterval: 50 }
   })
-  watcher.on('change', (p) => void notifyCanvasChanged(p))
-  watcher.on('unlink', (p) => void notifyCanvasChanged(p))
+  watcher.on('change', (p) => {
+    lastEventAt.set(p, Date.now())
+    void notifyCanvasChanged(p)
+  })
+  watcher.on('unlink', (p) => {
+    lastEventAt.set(p, Date.now())
+    void notifyCanvasChanged(p)
+  })
   // An OS that refuses the watch (inotify limit, ENOSPC) surfaces here, after
   // chokidar already lists the file: the open wait cannot tell, so say so.
   watcher.on('error', (err) =>
@@ -342,7 +352,17 @@ async function whenWatching(w: FSWatcher, path: string): Promise<void> {
   while (watcher === w && !isWatching(w, path) && Date.now() < deadline) {
     await sleep(WATCH_READY_POLL_MS)
   }
-  if (watcher !== w || isWatching(w, path)) return
+  if (watcher !== w) return
+  if (isWatching(w, path)) {
+    if (process.platform === 'darwin') {
+      // Read before resolving: the pane reads after this, so a write from here on is one it
+      // may not have seen.
+      const startedAt = Date.now()
+      const before = await readFile(path).then(fingerprint, () => null)
+      void confirmAfterSettle(w, path, before, startedAt)
+    }
+    return
+  }
   // The deadline passed: the pane reads now rather than hang, which reopens the
   // gap a write can fall into. Remember the bytes it is about to read and
   // compare once the watch is live, so such a write still reaches the panes.
@@ -351,6 +371,31 @@ async function whenWatching(w: FSWatcher, path: string): Promise<void> {
   )
   const before = await readFile(path).then(fingerprint, () => null)
   void recheckOnceWatching(w, path, before)
+}
+
+/**
+ * How long after chokidar lists a file macOS may still drop a write. `fs.watch` there rides
+ * FSEvents, whose stream starts on its own thread a moment after chokidar lists the path, so a
+ * write in that moment produces no event at all (BUG-1). Well over the stream's start latency.
+ */
+const DARWIN_SETTLE_MS = 500
+
+/**
+ * macOS only: the listing that ends {@link whenWatching} comes before the OS watch is live. Given
+ * the bytes on disk when the wait resolved (`before`), wait out {@link DARWIN_SETTLE_MS} and push
+ * a change the watcher did not report itself. A change it did report is not pushed twice.
+ */
+async function confirmAfterSettle(
+  w: FSWatcher,
+  path: string,
+  before: string | null,
+  startedAt: number
+): Promise<void> {
+  await sleep(DARWIN_SETTLE_MS)
+  if (watcher !== w || canvasRefCount(path) <= 0) return
+  if ((lastEventAt.get(path) ?? 0) >= startedAt) return
+  const now = await readFile(path).then(fingerprint, () => null)
+  if (now !== before) await notifyCanvasChanged(path)
 }
 
 async function recheckOnceWatching(

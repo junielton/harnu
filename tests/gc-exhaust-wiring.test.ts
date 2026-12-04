@@ -14,7 +14,6 @@ import {
   symlinkSync,
   writeFileSync
 } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { promises as fsp } from 'node:fs'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -37,6 +36,7 @@ import {
 } from '../src/main/gc/gc-exhaust-shell'
 import { execFileSync } from 'node:child_process'
 import type { ReapItem } from '../src/main/reaper/reaper-core'
+import { realTmpdir } from './helpers/tmp'
 
 let root: string
 let trash: string
@@ -115,7 +115,7 @@ async function harnuClean(p: string): Promise<void> {
 }
 
 beforeEach(() => {
-  root = mkdtempSync(path.join(os.tmpdir(), 'harnu-exhaust-'))
+  root = mkdtempSync(path.join(realTmpdir(), 'harnu-exhaust-'))
   h.userData = path.join(root, 'userData')
   mkdirSync(h.userData, { recursive: true })
   trash = path.join(root, 'home', '.local', 'share', 'Trash')

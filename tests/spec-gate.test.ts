@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { checkSpec, specGateVerdict } from '../scripts/ci/spec-gate-core.mjs'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * The spec gate (T600, SDD wave A). Runs on every `docs/specs/<dir>/spec.md` whose header
@@ -290,7 +290,7 @@ describe('CLI (scripts/ci/spec-gate.mjs)', () => {
   const cli = resolve(__dirname, '../scripts/ci/spec-gate.mjs')
 
   function run(content: string): { code: number; out: string } {
-    const dir = mkdtempSync(join(tmpdir(), 'spec-gate-'))
+    const dir = mkdtempSync(join(realTmpdir(), 'spec-gate-'))
     try {
       mkdirSync(join(dir, 'docs/specs/2026-11-01-acme'), { recursive: true })
       writeFileSync(join(dir, PATH), content)

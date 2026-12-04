@@ -1,7 +1,6 @@
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { renderCoords } from '../../../scripts/ci/render-coords.mjs'
 import surface from '../../../resources/companion/api-surface.json'
@@ -21,6 +20,7 @@ import { createCompanionHost } from '../../../src/main/companion/host-core'
 import { registerModsObserved, type ModsObserved } from '../../../src/main/companion/mods-observed'
 import type { BindingView } from '../../../src/main/companion/session-table'
 import { fakeMode, shortTmp } from '../../companion/support/host-rig'
+import { realTmpdir } from '../../helpers/tmp'
 
 /**
  * Helpers of the P4W1 part B real-CLI suite (`tests/cli/mods-live.cli.test.ts`). Hermetic like
@@ -82,7 +82,7 @@ export async function stageWorld(opts: {
   rendezvous: string
   transform?: (registerSource: string) => string
 }): Promise<World> {
-  const work = await mkdtemp(join(tmpdir(), 'harnu-live-'))
+  const work = await mkdtemp(join(realTmpdir(), 'harnu-live-'))
   const home = join(work, 'home')
   const cwd = join(work, 'cwd')
   await mkdir(join(home, '.claude'), { recursive: true })

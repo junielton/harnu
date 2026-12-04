@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 
@@ -55,6 +54,7 @@ import {
   setSessionArchive
 } from '../src/main/session-archive-core'
 import type { FolderEntry } from '../src/main/folder-model'
+import { realTmpdir } from './helpers/tmp'
 
 const tool = WIRED_TOOLS.find((t) => t.op === 'archive_session')
 const handler = tool?.handler as NonNullable<typeof tool>['handler']
@@ -94,7 +94,7 @@ function rowsOf(
 let dir: string
 
 beforeEach(async () => {
-  dir = mkdtempSync(path.join(os.tmpdir(), 'harnu-archive-handler-'))
+  dir = mkdtempSync(path.join(realTmpdir(), 'harnu-archive-handler-'))
   setSessionArchive(await openSessionArchive(path.join(dir, 'archived-sessions.json')))
   live.taskStates.clear()
   live.liveKeys.clear()

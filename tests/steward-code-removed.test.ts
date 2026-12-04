@@ -12,8 +12,8 @@
 import { describe, it, expect } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
+import { realTmpdir } from './helpers/tmp'
 
 const ROOT = path.resolve(__dirname, '..')
 const PARTS = ['bridge', 'core', 'hooks', 'pause', 'rebase', 'routes', 'shell'] as const
@@ -48,7 +48,7 @@ describe('AC-91 — no steward file and no import of one remains', () => {
 
   it('the guard goes red when an import of one is planted', () => {
     // A throwaway repo (never this one): one tracked file whose text is an import of a steward module.
-    const dir = mkdtempSync(path.join(os.tmpdir(), 'harnu-s38-fault-'))
+    const dir = mkdtempSync(path.join(realTmpdir(), 'harnu-s38-fault-'))
     execFileSync('git', ['init', '-q'], { cwd: dir })
     const planted = `import { x } from '../${NAMES[1]}'\n`
     writeFileSync(path.join(dir, 'planted.ts'), planted)

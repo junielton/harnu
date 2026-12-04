@@ -1,10 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { promises as fs, readFileSync, mkdirSync } from 'node:fs'
 import * as path from 'node:path'
-import * as os from 'node:os'
 
 vi.mock('electron', () => ({
-  app: { getPath: (): string => os.tmpdir(), isPackaged: false, getAppPath: () => process.cwd() },
+  app: { getPath: (): string => realTmpdir(), isPackaged: false, getAppPath: () => process.cwd() },
   dialog: {},
   shell: {},
   BrowserWindow: class {},
@@ -30,6 +29,7 @@ import {
   operatorNode
 } from '../src/renderer/src/components/canvas/canvas-edit'
 import type { CanvasDocument, CanvasNode } from '../src/main/canvas-core'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * T218 U6-7 — the origin chain, end to end, through the SHIPPED pieces.
@@ -85,7 +85,7 @@ function cellsFor(nodes: readonly CanvasNode[], edges: CanvasDocument['edges']):
 }
 
 beforeEach(async () => {
-  folder = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-origin-chain-'))
+  folder = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-origin-chain-'))
   ;(globalThis as Record<string, unknown>).__TEST_ROOT__ = folder
   canvasPath = path.join(folder, '.harnu', 'out', 'canvas', 'board.harnucanvas.json')
   mkdirSync(path.dirname(canvasPath), { recursive: true })

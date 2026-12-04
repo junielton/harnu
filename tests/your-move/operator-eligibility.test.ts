@@ -1,5 +1,4 @@
 import { appendFile, mkdtemp, rm, writeFile } from 'node:fs/promises'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { YourMoveCard } from '../../src/main/your-move/core'
@@ -10,10 +9,11 @@ import type { TranscriptLookup } from '../../src/main/your-move/locate'
 import { closeIneligibleCards, createOperatorGate } from '../../src/main/your-move/operator'
 import { openYourMoveStore } from '../../src/main/your-move/store'
 import { readFrom } from '../../src/main/your-move/transcript'
+import { realTmpdir } from '../helpers/tmp'
 
 let dir: string
 beforeEach(async () => {
-  dir = await mkdtemp(path.join(os.tmpdir(), 'your-move-operator-'))
+  dir = await mkdtemp(path.join(realTmpdir(), 'your-move-operator-'))
 })
 afterEach(async () => {
   await rm(dir, { recursive: true, force: true })

@@ -1,9 +1,9 @@
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
 import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { launchApp } from './fixtures/launch-app'
 import { quitApp, removeHome } from './fixtures/app-lifecycle'
+import { realTmpdir } from '../../helpers/tmp'
 
 /**
  * Tabs shell S-8 (AC-29, AC-30, AC-31) in the built app: the Roadmap board opens as a focused tab of the folder it
@@ -29,7 +29,7 @@ let page: Page
 const folder = (name: string): string => join(home, 'Workspace', 'org', name)
 
 function seed(): void {
-  home = mkdtempSync(join(tmpdir(), 'harnu-view-tabs-'))
+  home = mkdtempSync(join(realTmpdir(), 'harnu-view-tabs-'))
   bin = join(home, 'bin')
   mkdirSync(bin, { recursive: true })
   const projects = Object.entries({ 'api-gateway': GATEWAY, 'web-api': WEB }).map(

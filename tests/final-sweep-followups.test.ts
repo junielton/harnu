@@ -4,7 +4,6 @@
  */
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 const state = vi.hoisted(() => ({ root: '', userData: '' }))
@@ -30,10 +29,11 @@ import {
   KOKORO_REWRITES
 } from '../src/main/speech-kokoro-plan'
 import { registerKokoroProtocol } from '../src/main/speech-kokoro'
+import { realTmpdir } from './helpers/tmp'
 
 beforeEach(() => {
-  state.root = mkdtempSync(join(tmpdir(), 'harnu-u11-root-'))
-  state.userData = mkdtempSync(join(tmpdir(), 'harnu-u11-ud-'))
+  state.root = mkdtempSync(join(realTmpdir(), 'harnu-u11-root-'))
+  state.userData = mkdtempSync(join(realTmpdir(), 'harnu-u11-ud-'))
 })
 afterEach(() => {
   setLazyDataDirMigration(false)

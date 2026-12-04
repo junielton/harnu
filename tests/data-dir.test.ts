@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   DATA_DIR,
@@ -11,6 +10,7 @@ import {
   repoRoot
 } from '../src/main/data-dir'
 import { mainCheckoutRoot as hibernationMainCheckoutRoot } from '../src/main/hibernation'
+import { realTmpdir } from './helpers/tmp'
 
 describe('data-dir resolver', () => {
   let tmp: string
@@ -18,7 +18,7 @@ describe('data-dir resolver', () => {
   let linked: string
 
   beforeEach(async () => {
-    tmp = await realpath(await mkdtemp(join(tmpdir(), 'data-dir-')))
+    tmp = await realpath(await mkdtemp(join(realTmpdir(), 'data-dir-')))
     main = join(tmp, 'main')
     linked = join(tmp, 'linked')
     await mkdir(join(main, '.git', 'worktrees', 'linked'), { recursive: true })

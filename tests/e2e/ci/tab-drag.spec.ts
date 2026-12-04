@@ -2,11 +2,11 @@ import { test, expect, type ElectronApplication, type Locator, type Page } from 
 import { createServer, type Server } from 'node:http'
 import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { launchApp } from './fixtures/launch-app'
 import { TEST_SHELL_ENV, quitApp, removeHome, waitForPrompt } from './fixtures/app-lifecycle'
+import { realTmpdir } from '../../helpers/tmp'
 
 /**
  * Tabs shell S-11 (spec "Tabs", AC-39, AC-40, AC-43). A tab drags to another place in its strip, to another group
@@ -81,7 +81,7 @@ const keysOf = (path: string): string => (keysBy.get(path) ?? []).join('')
 const folder = (name: string): string => join(home, 'Workspace', 'org', name)
 
 function seed(): void {
-  home = mkdtempSync(join(tmpdir(), 'harnu-tab-drag-'))
+  home = mkdtempSync(join(realTmpdir(), 'harnu-tab-drag-'))
   bin = join(home, 'bin')
   mkdirSync(bin, { recursive: true })
   const sessions: Record<string, string[]> = {

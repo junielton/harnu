@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { promises as fs } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   scanFoldersStreamed,
@@ -8,6 +7,7 @@ import {
   __scrapeMissesForTests,
   __scrapeYieldsForTests
 } from '../src/main/claude-reader'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * S-2 (spec 2026-12-01-fast-cold-boot, G-3, PR #410 verification): a scan hands the event loop a turn
@@ -19,7 +19,7 @@ import {
 let root: string
 beforeEach(async () => {
   __resetHeaderCacheForTests()
-  root = await fs.mkdtemp(join(tmpdir(), 'harnu-yield-'))
+  root = await fs.mkdtemp(join(realTmpdir(), 'harnu-yield-'))
 })
 afterEach(async () => {
   await fs.rm(root, { recursive: true, force: true })

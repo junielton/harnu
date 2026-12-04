@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import {
   acHash,
@@ -12,6 +11,7 @@ import {
 } from '../resources/skills/skills/spec/scripts/spec-check-core.mjs'
 import * as ciGate from '../scripts/ci/spec-gate-core.mjs'
 import * as vendoredGate from '../resources/skills/skills/spec/scripts/spec-gate-core.mjs'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * `spec check` (T601 S-1): the dependency-free checker vendored inside the skill directory.
@@ -289,7 +289,7 @@ describe('cli', () => {
   })
 
   it('reports a file with no header block instead of passing it', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'spec-check-'))
+    const dir = mkdtempSync(join(realTmpdir(), 'spec-check-'))
     try {
       const path = join(dir, 'spec.md')
       writeFileSync(path, '# No header\n\n## Problem\n\n- R-1 Something.\n')

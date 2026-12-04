@@ -11,8 +11,8 @@
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
+import { realTmpdir } from './helpers/tmp'
 
 const gh = vi.hoisted(() => ({
   mode: 'ok' as 'ok' | 'absent',
@@ -63,7 +63,7 @@ let repo = ''
 let wt = ''
 
 beforeAll(async () => {
-  const base = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-prjoin-'))
+  const base = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-prjoin-'))
   repo = path.join(base, 'main')
   wt = path.join(base, 'wt')
   await fs.mkdir(repo)
@@ -142,7 +142,7 @@ describe('findPrsForWorktrees', () => {
 
     /** feat/base: 20 commits over main; feat/stacked: 5 more on top of feat/base. */
     beforeAll(async () => {
-      const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-prjoin-stack-'))
+      const dir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-prjoin-stack-'))
       const base = path.join(dir, 'base')
       stacked = path.join(dir, 'stacked')
       const commit = (cwd: string, n: number): void => {
@@ -241,7 +241,7 @@ describe('findPrsForWorktrees', () => {
 
   it('a missing worktree path is exists: false, not a throw', async () => {
     const { findPrsForWorktrees } = await import('../src/main/pr-stack')
-    const gone = path.join(os.tmpdir(), 'harnu-prjoin-does-not-exist')
+    const gone = path.join(realTmpdir(), 'harnu-prjoin-does-not-exist')
     const j = await findPrsForWorktrees(repo, { worktrees: [gone], branches: [], numbers: [] })
     expect(j.worktrees[gone]).toEqual({ exists: false, branch: null, head: null, prs: [] })
   })
@@ -307,7 +307,7 @@ describe('the PR fetch behind findPrsForWorktrees (Mission v3 §3.8)', () => {
   })
 
   it('keeps one cache per repo root', async () => {
-    const other = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-prjoin-other-'))
+    const other = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-prjoin-other-'))
     const { findPrsForWorktrees } = await import('../src/main/pr-stack')
     await findPrsForWorktrees(repo, refs)
     await findPrsForWorktrees(other, refs)
@@ -351,7 +351,7 @@ const refsOf = (
 
 /** A fresh repo with one root commit on `main` and a linked worktree `feat/x` one commit ahead. */
 async function freshRepo(tag: string): Promise<{ repo: string; wt: string; dir: string }> {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), `harnu-bug240-${tag}-`))
+  const dir = await fs.mkdtemp(path.join(realTmpdir(), `harnu-bug240-${tag}-`))
   const repo = path.join(dir, 'main')
   const wt = path.join(dir, 'wt')
   await fs.mkdir(repo)

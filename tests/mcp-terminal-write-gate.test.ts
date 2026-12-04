@@ -37,7 +37,11 @@ vi.mock('electron', () => ({
   },
   dialog: {},
   shell: {},
-  BrowserWindow: class {},
+  BrowserWindow: class {
+    static getAllWindows(): unknown[] {
+      return []
+    }
+  },
   ipcMain: {
     handle: (ch: string, fn: (e: unknown, ...a: unknown[]) => unknown): void => {
       h.ipc.set(ch, fn)
@@ -120,6 +124,12 @@ import { _resetIdempotencyRegistry } from '../src/main/mcp/idempotency-registry'
 import { _resetInflightRegistry } from '../src/main/mcp/inflight-session-registry'
 import { OBSERVE_MCP_DENY } from '../src/main/scheduler-core'
 import type { MissionGrant } from '../src/main/mcp/grant-core'
+import {
+  removeUserProject,
+  setUserProjectAgentDenied,
+  setUserProjectTerminalRead
+} from '../src/main/user-projects'
+import { realTmpdir } from './helpers/tmp'
 
 const def = (op: string): (typeof WIRED_TOOLS)[number] => WIRED_TOOLS.find((t) => t.op === op)!
 const sendDef = def('send_terminal')
@@ -209,9 +219,9 @@ async function confirmAndAnswer(
 }
 
 beforeAll(async () => {
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-lease-ud-'))
-  h.open = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-lease-open-'))
-  blocked = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-lease-blocked-'))
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-lease-ud-'))
+  h.open = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-lease-open-'))
+  blocked = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-lease-blocked-'))
   h.blockedPath = blocked
   h.denied = [blocked]
   const pty = await import('../src/main/pty')
@@ -677,6 +687,66 @@ describe('AC-B6-4 — what ends a lease', () => {
     confirm.respond(wire.id, 'deny')
     await call
     expect(proc.writes).toEqual([])
+  })
+})
+
+describe('a folder reached through a symlink (BUG-1, spec 2026-12-04-macos-test-suite S-3)', () => {
+  // A terminal in the LINK spelling of an opted-in folder; the opt-in, the block and the removal
+  // all name the folder through the link too. Each must end the lease granted there.
+  let link = ''
+  beforeAll(async () => {
+    link = path.join(await fs.mkdtemp(path.join(realTmpdir(), 'harnu-lease-link-')), 'open-link')
+    await fs.symlink(h.open, link)
+  })
+
+  async function leasedThroughLink(terminalId: string): Promise<void> {
+    // A record under the LINK spelling. The operator's own `pty:create` resolves its folder, but
+    // the lease must not depend on every way a terminal is registered doing the same.
+    terminalRegistry.register({
+      terminalId,
+      ptyId: `p-${terminalId}`,
+      folder: link,
+      origin: 'operator',
+      size: { cols: 80, rows: 24 }
+    })
+    const first = await confirmAndAnswer({ terminalId, input: 'x' }, 'allow')
+    expect(first).toMatchObject({ ok: false, error: 'TERMINAL_APPROVED_RESEND' })
+    expect(terminalLeases.isActive(terminalId, ptyOf(terminalId))).toBe(true)
+  }
+
+  it('terminal opt-in off ends lease', async () => {
+    await leasedThroughLink('h-link-off')
+    await setUserProjectTerminalRead(link, false)
+    expect(terminalLeases.isActive('h-link-off', ptyOf('h-link-off'))).toBe(false)
+  })
+
+  it('removing the folder ends its terminal lease', async () => {
+    await setUserProjectTerminalRead(link, true) // a pinned record to remove
+    await leasedThroughLink('h-link-rm')
+    await removeUserProject(link)
+    expect(terminalLeases.isActive('h-link-rm', ptyOf('h-link-rm'))).toBe(false)
+  })
+
+  it('ask mode: a call naming the link spelling of a known folder is judged on its real path', async () => {
+    // The whole pipeline, so the shell's `realPathLookup` wiring is pinned, not just the pure gate
+    // (tests/symlinked-folder-gate.test.ts).
+    await writeMcpAsk(true)
+    const pending = handleToolCall(def('spawn_terminal'), { folder: link })
+    const wire = await confirmRaised(1)
+    confirm.respond(wire.id, 'deny')
+    await pending
+    expect(auditResults().some((r) => r.includes('PATH_ESCAPE'))).toBe(false)
+  })
+
+  it('blocking the folder ends its terminal lease', async () => {
+    await setUserProjectTerminalRead(link, true) // only a pinned folder can be blocked
+    await leasedThroughLink('h-link-blk')
+    await setUserProjectAgentDenied(link, true)
+    try {
+      expect(terminalLeases.isActive('h-link-blk', ptyOf('h-link-blk'))).toBe(false)
+    } finally {
+      await setUserProjectAgentDenied(link, false)
+    }
   })
 })
 

@@ -32,6 +32,7 @@ import {
 } from '../resources/skills/skills/spec/scripts/spec-check-core.mjs'
 import { parseHeader } from '../resources/skills/skills/spec/scripts/spec-gate-core.mjs'
 import { toolByName } from '../src/main/mcp/tool-catalog'
+import { realTmpdir } from './helpers/tmp'
 
 const h = vi.hoisted(() => ({ userDataDir: '', appPath: '', home: '' }))
 
@@ -695,7 +696,7 @@ async function filesUnder(root: string): Promise<string[]> {
 }
 
 it('staging copies scripts beside SKILL.md and the staged checker runs anywhere', async () => {
-  const tmp = (p: string): Promise<string> => fs.mkdtemp(path.join(os.tmpdir(), p))
+  const tmp = (p: string): Promise<string> => fs.mkdtemp(path.join(realTmpdir(), p))
   h.userDataDir = await tmp('harnu-spec-ud-')
   h.appPath = await tmp('harnu-spec-app-')
   h.home = await tmp('harnu-spec-home-')

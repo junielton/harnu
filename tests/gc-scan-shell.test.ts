@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 
 /**
@@ -78,6 +77,7 @@ vi.mock('../src/main/gc/gc-shell', async () => {
 import { gatherGc } from '../src/main/gc/gc-scan-shell'
 import { defaultGcPrefs, type GcPrefs } from '../src/main/gc/gc-prefs'
 import type { BranchFacts, ReapItem } from '../src/main/reaper/reaper-core'
+import { realTmpdir } from './helpers/tmp'
 
 // Each test runs real gathers (fs stats, realpaths); coverage instrumentation can slow them.
 vi.setConfig({ testTimeout: 30_000 })
@@ -151,7 +151,7 @@ function released(over: Partial<GcPrefs> = {}, tip: string | null = TIP): GcPref
 }
 
 beforeEach(() => {
-  root = mkdtempSync(path.join(os.tmpdir(), 'harnu-gc-scan-'))
+  root = mkdtempSync(path.join(realTmpdir(), 'harnu-gc-scan-'))
   h.userData = path.join(root, 'userdata')
   repo = path.join(root, 'org', 'proj', 'www')
   wt = path.join(root, 'trees', 'PROJ-1-x')

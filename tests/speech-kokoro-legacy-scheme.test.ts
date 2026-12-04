@@ -6,7 +6,6 @@ import {
   rmSync,
   writeFileSync
 } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -45,6 +44,7 @@ import {
   registerKokoroProtocol,
   registerKokoroScheme
 } from '../src/main/speech-kokoro'
+import { realTmpdir } from './helpers/tmp'
 
 /** An entry file exactly as a pre-rename install wrote it: the old scheme baked in. */
 const OLD_ENTRY = `const voices = "${KOKORO_REWRITES[0].replace.replace(KOKORO_ORIGIN, 'capy-voice://kokoro')}";`
@@ -54,7 +54,7 @@ function entryFile(): string {
 }
 
 beforeEach(() => {
-  state.userData = mkdtempSync(path.join(os.tmpdir(), 'harnu-kokoro-legacy-'))
+  state.userData = mkdtempSync(path.join(realTmpdir(), 'harnu-kokoro-legacy-'))
   state.registered = []
   state.callCount = 0
   state.handlers.clear()

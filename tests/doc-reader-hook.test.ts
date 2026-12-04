@@ -1,7 +1,6 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { request } from 'node:http'
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /**
@@ -9,7 +8,7 @@ import { join } from 'node:path'
  * staged hook's shape. The gate's own decisions are pinned in `doc-reader-gate-core.test.ts`.
  */
 
-let userDataDir = mkdtempSync(join(tmpdir(), 'harnu-docread-ud-'))
+let userDataDir = mkdtempSync(join(realTmpdir(), 'harnu-docread-ud-'))
 vi.mock('electron', () => ({ app: { getPath: () => userDataDir, isPackaged: false } }))
 
 import { startHookServer } from '../src/main/hook-bridge'
@@ -21,8 +20,9 @@ import {
   docReaderStampPart,
   minLinesFromRoute
 } from '../src/main/doc-reader/hook'
+import { realTmpdir } from './helpers/tmp'
 
-const dir = mkdtempSync(join(tmpdir(), 'harnu-docread-'))
+const dir = mkdtempSync(join(realTmpdir(), 'harnu-docread-'))
 const big = join(dir, 'big.md')
 const small = join(dir, 'small.md')
 writeFileSync(big, 'line\n'.repeat(1200))
@@ -167,7 +167,7 @@ describe('Hook Bridge /docread route', () => {
   afterEach(async () => {
     if (close) await close()
     close = null
-    userDataDir = mkdtempSync(join(tmpdir(), 'harnu-docread-ud-'))
+    userDataDir = mkdtempSync(join(realTmpdir(), 'harnu-docread-ud-'))
   })
 
   it('answers the gate decision with the threshold from the path', async () => {

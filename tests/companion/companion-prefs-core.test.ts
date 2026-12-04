@@ -1,5 +1,4 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { effectiveMode } from '../../src/main/companion/arbitration-core'
@@ -36,12 +35,13 @@ import {
   hydrateCompanionMode,
   listenerWanted
 } from '../../src/main/companion/mode'
+import { realTmpdir } from '../helpers/tmp'
 
 let dir: string
 let file: string
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'hc-prefs-'))
+  dir = mkdtempSync(join(realTmpdir(), 'hc-prefs-'))
   file = join(dir, 'companion-prefs.json')
   setCompanionPrefsPath(file)
   setCompanionCliGate('ok')

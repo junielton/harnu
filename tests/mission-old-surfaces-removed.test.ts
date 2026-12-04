@@ -34,13 +34,13 @@ import {
   rmSync,
   statSync
 } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import type { V3Mission } from '../src/main/missions/v3-read'
 import { missionGet } from '../src/main/missions/verbs-read'
 import { emptyState, type YourMoveState } from '../src/main/your-move/core'
 import { readRecordViews, reconcileMissions } from '../src/main/your-move/source-mission'
 import { writeV3Mission } from './helpers/v3-mission-file'
+import { realTmpdir } from './helpers/tmp'
 
 type Mission = V3Mission
 
@@ -333,8 +333,8 @@ let repo = ''
 let userData = ''
 
 beforeEach(() => {
-  repo = mkdtempSync(path.join(os.tmpdir(), 'harnu-s37-'))
-  userData = mkdtempSync(path.join(os.tmpdir(), 'harnu-s37-ud-'))
+  repo = mkdtempSync(path.join(realTmpdir(), 'harnu-s37-'))
+  userData = mkdtempSync(path.join(realTmpdir(), 'harnu-s37-ud-'))
   h.userDataDir = userData
   mkdirSync(path.join(repo, '.git'), { recursive: true })
 })

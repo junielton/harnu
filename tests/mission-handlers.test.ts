@@ -18,11 +18,11 @@
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { z } from 'zod'
 import { MCP_TOOLS, toolByName } from '../src/main/mcp/tool-catalog'
 import { buildV3MissionFile, v3MissionObject, v3MissionPath } from './helpers/v3-mission-file'
+import { realTmpdir } from './helpers/tmp'
 
 const h = vi.hoisted(() => ({ userDataDir: '' }))
 
@@ -64,7 +64,7 @@ const CHILD = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
  * `folder` arg alone cannot see.
  */
 async function fakeRepo({ nested = true } = {}): Promise<{ main: string; worktree: string }> {
-  const base = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-mission-repo-'))
+  const base = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-mission-repo-'))
   const main = path.join(base, 'main')
   const gitDir = path.join(main, '.git')
   const wtGitDir = path.join(gitDir, 'worktrees', 'wt')
@@ -72,7 +72,7 @@ async function fakeRepo({ nested = true } = {}): Promise<{ main: string; worktre
   await fs.writeFile(path.join(wtGitDir, 'commondir'), '../..\n', 'utf8')
   const worktree = nested
     ? path.join(main, '.claude', 'worktrees', 'wt')
-    : path.join(await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-mission-wt-')), 'wt')
+    : path.join(await fs.mkdtemp(path.join(realTmpdir(), 'harnu-mission-wt-')), 'wt')
   await fs.mkdir(worktree, { recursive: true })
   await fs.writeFile(path.join(worktree, '.git'), `gitdir: ${wtGitDir}\n`, 'utf8')
   return { main, worktree }
@@ -116,7 +116,7 @@ let handlers: Record<string, Handler>
 let repo: { main: string; worktree: string }
 
 beforeEach(async () => {
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-mission-ud-'))
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-mission-ud-'))
   repo = await fakeRepo()
   handlers = await loadHandlers()
 })

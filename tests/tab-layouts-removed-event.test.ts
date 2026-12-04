@@ -7,7 +7,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 
 const h = vi.hoisted(() => ({ userDataDir: '', sent: [] as Array<[string, unknown]> }))
@@ -29,12 +28,13 @@ vi.mock('electron', () => ({
 import { removeTabLayouts, resetTabLayoutsStoreForTest } from '../src/main/tab-layouts-store'
 import { useTabsStore } from '../src/renderer/src/stores/tabs'
 import { createLayout, openTab } from '../src/renderer/src/lib/tab-layout'
+import { realTmpdir } from './helpers/tmp'
 
 const A = '/work/acme'
 const B = '/work/portal'
 
 beforeEach(async () => {
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-tablayouts-removed-'))
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-tablayouts-removed-'))
   h.sent = []
   resetTabLayoutsStoreForTest()
 })

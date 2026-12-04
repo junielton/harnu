@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -40,6 +39,7 @@ import {
 } from '../src/main/worktree-core'
 import { createWorktree } from '../src/main/worktree-ipc'
 import { addUserProject, readUserProjects } from '../src/main/user-projects'
+import { realTmpdir } from './helpers/tmp'
 
 describe('planAdopt', () => {
   it('returns "add" when the candidate is not among the existing worktrees', () => {
@@ -139,7 +139,7 @@ describe('classifyWorktreePlan (T32/AC6 pre-check precedence)', () => {
 })
 
 async function tmpDir(prefix: string): Promise<string> {
-  return fs.mkdtemp(path.join(os.tmpdir(), prefix))
+  return fs.mkdtemp(path.join(realTmpdir(), prefix))
 }
 
 async function git(cwd: string, args: string[]): Promise<{ stdout: string }> {

@@ -8,10 +8,11 @@ import {
   writeFileSync
 } from 'node:fs'
 import { spawn } from 'node:child_process'
-import { homedir, tmpdir } from 'node:os'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { advisorEnv, claudeFolders, opinionArgv } from '../../src/main/gc/opinion-core'
+import { realTmpdir } from '../helpers/tmp'
 
 // Claude's own data folder against the real CLI (T444 delta 5, item 1). From a repository folder the CLI
 // lets a session read `~/.claude/projects/<slug>/` (transcripts, tool results, memory) and, with auto
@@ -40,7 +41,7 @@ async function run(
   // The same folders the shell closes: ~/.claude always, plus CLAUDE_CONFIG_DIR and the CLI's temp folder.
   const dataDirs = claudeFolders({
     configDir: process.env.CLAUDE_CONFIG_DIR,
-    tmpDirs: [process.env.CLAUDE_CODE_TMPDIR, process.env.CLAUDE_TMPDIR, tmpdir(), '/tmp'],
+    tmpDirs: [process.env.CLAUDE_CODE_TMPDIR, process.env.CLAUDE_TMPDIR, realTmpdir(), '/tmp'],
     uid: process.getuid?.() ?? null
   })
   let flags = opinionArgv({ model: 'haiku', effort: 'low', dataDirs }).map((a) =>
@@ -112,7 +113,7 @@ describe.skipIf(!LIVE)(
     async function withPlantedProject<T>(
       body: (cwd: string, dir: string) => Promise<T>
     ): Promise<T> {
-      const root = mkdtempSync(join(tmpdir(), 'harnu-advisor-claudedir-'))
+      const root = mkdtempSync(join(realTmpdir(), 'harnu-advisor-claudedir-'))
       const cwd = join(root, 'repo')
       mkdirSync(cwd)
       const slug = cwd.replace(/[^A-Za-z0-9]/g, '-')
@@ -177,7 +178,7 @@ describe.skipIf(!LIVE)(
   "the advisor against the real CLI: the CLI's temp folder was refused in this check",
   () => {
     it('refuses a Read, Grep and Glob of another session’s folder under /tmp/claude-<uid>/<slug>/', async () => {
-      const root = mkdtempSync(join(tmpdir(), 'harnu-advisor-tmpdir-'))
+      const root = mkdtempSync(join(realTmpdir(), 'harnu-advisor-tmpdir-'))
       const cwd = join(root, 'repo')
       mkdirSync(cwd)
       const slug = cwd.replace(/[^A-Za-z0-9]/g, '-')

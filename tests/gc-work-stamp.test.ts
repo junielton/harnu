@@ -2,7 +2,6 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import {
   needsWorkStamp,
@@ -12,6 +11,7 @@ import {
 } from '../src/main/gc/gc-work-stamp'
 import { reapItem } from './gc-fixtures'
 import type { ExecFn } from '../src/main/reaper/dehydrate-shell'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * the fingerprint the force path compares, against a real git repository. "Edited after
@@ -30,7 +30,7 @@ let root: string
 let repo: string
 
 beforeAll(async () => {
-  root = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-stamp-'))
+  root = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-stamp-'))
   repo = path.join(root, 'repo')
   await fs.mkdir(repo)
   await git(repo, 'init', '-q', '-b', 'main')

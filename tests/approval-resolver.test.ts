@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /**
@@ -33,6 +32,7 @@ import {
   _resetResponderState
 } from '../src/main/responder-registry'
 import { parseHookRequest } from '../src/main/responder-dispatch'
+import { realTmpdir } from './helpers/tmp'
 
 /** The worktree folder used as the ramp target for the active parking tests. */
 const WT = '/repo/wt'
@@ -51,7 +51,7 @@ const bashReq = (): ReturnType<typeof parseHookRequest> =>
   )
 
 beforeEach(() => {
-  userDataDir = mkdtempSync(join(tmpdir(), 'approval-'))
+  userDataDir = mkdtempSync(join(realTmpdir(), 'approval-'))
   handlers.clear()
   sent.length = 0
   _resetResponderState()

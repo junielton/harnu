@@ -32,8 +32,8 @@
  */
 import { execFileSync } from 'node:child_process'
 import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { realTmpdir } from '../../../helpers/tmp'
 
 /**
  * How many linked worktrees the long-list repo carries. BUG-184's literal scenario is a confirm
@@ -288,7 +288,7 @@ export function seedDialogWorld(
   // `root` makes the world's absolute paths identical across two builds (the baseline driver
   // passes ONE fixed world path for both sides, because the path appears in on-screen hints and
   // a longer path wraps differently); without it the dir is a fresh mkdtemp.
-  const root = opts.root ?? mkdtempSync(join(tmpdir(), 'harnu-dialogs-'))
+  const root = opts.root ?? mkdtempSync(join(realTmpdir(), 'harnu-dialogs-'))
   mkdirSync(root, { recursive: true })
   const userData = opts.userData ?? join(root, 'home')
   mkdirSync(userData, { recursive: true })

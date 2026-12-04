@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   refCount,
@@ -13,6 +12,7 @@ import {
   notifyMarkdownChanged,
   closeAllMarkdownWatchers
 } from '../src/main/markdown-watch'
+import { realTmpdir } from './helpers/tmp'
 
 // markdown-watch imports `ipcMain` from `electron` directly (registerMarkdownWatchHandlers)
 // — stub it the same way tests/markdown-write-containment.test.ts does, since
@@ -20,7 +20,7 @@ import {
 // T1 P5 threads the `keybindings.json` exact-path exception through the watch
 // gate, and resolving that path walks `settingsDir()` → `app.getPath('userData')`.
 vi.mock('electron', () => ({
-  app: { getPath: (): string => tmpdir() },
+  app: { getPath: (): string => realTmpdir() },
   dialog: {},
   shell: {},
   BrowserWindow: class {},
@@ -96,7 +96,7 @@ describe('markdown-watch — real filesystem + confinement', () => {
   let file: string
 
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), 'harnu-markdown-watch-'))
+    dir = mkdtempSync(join(realTmpdir(), 'harnu-markdown-watch-'))
     file = join(dir, 'doc.md')
     writeFileSync(file, 'v1', 'utf8')
     ;(globalThis as Record<string, unknown>).__TEST_ROOT__ = dir
@@ -139,7 +139,7 @@ describe('markdown-watch — real filesystem + confinement', () => {
   })
 
   it('notifyMarkdownChanged on a path outside known roots returns "outside-roots"', async () => {
-    const outside = join(tmpdir(), 'not-a-known-root.md')
+    const outside = join(realTmpdir(), 'not-a-known-root.md')
     writeFileSync(outside, 'x', 'utf8')
     addRef(outside)
     const result = await notifyMarkdownChanged(outside)

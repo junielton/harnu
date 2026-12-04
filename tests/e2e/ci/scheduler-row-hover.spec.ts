@@ -1,8 +1,8 @@
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
 import { launchApp } from './fixtures/launch-app'
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { realTmpdir } from '../../helpers/tmp'
 
 /**
  * T590 AC-8 — hovering or focusing a Scheduler list row moves nothing.
@@ -22,7 +22,7 @@ import { join } from 'node:path'
 const DAY_MIN = 24 * 60
 
 function seedUserData(): string {
-  const userData = mkdtempSync(join(tmpdir(), 'harnu-t590-hover-'))
+  const userData = mkdtempSync(join(realTmpdir(), 'harnu-t590-hover-'))
   const base = {
     prompt: 'never runs',
     folder: userData,

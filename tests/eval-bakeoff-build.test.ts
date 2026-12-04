@@ -17,8 +17,8 @@ import {
   rmSync,
   writeFileSync
 } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
+import { realTmpdir } from './helpers/tmp'
 
 const FAKE = resolve(__dirname, 'fixtures/eval-bakeoff/fake-claude.mjs')
 const S4_PROBLEM = resolve(__dirname, 'fixtures/eval-bakeoff/s4/problem')
@@ -66,7 +66,7 @@ let setupLog: string
 let roots: Json
 
 beforeEach(() => {
-  tmp = realpathSync(mkdtempSync(join(tmpdir(), 'bakeoff-s4-')))
+  tmp = realpathSync(mkdtempSync(join(realTmpdir(), 'bakeoff-s4-')))
   projects = join(tmp, 'projects')
   log = join(tmp, 'invocations.jsonl')
   promptLog = join(tmp, 'prompts.jsonl')

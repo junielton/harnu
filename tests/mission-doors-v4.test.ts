@@ -18,7 +18,6 @@ import {
   rmSync,
   writeFileSync
 } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import {
   buildMissionRecordContent,
@@ -38,6 +37,7 @@ import {
 import { attachFromPicker, logEntry } from '../src/main/missions/sessions'
 import { writeMission } from '../src/main/missions/write'
 import { readMissionRecord } from '../src/main/missions/record-store'
+import { realTmpdir } from './helpers/tmp'
 
 const FIXTURES = path.join(__dirname, 'fixtures', 'missions-v4-compat')
 
@@ -146,7 +146,7 @@ function anyLines(text: string): string[] {
 const headings = (log: string): string[] => log.split('\n').filter((l) => l.startsWith('### '))
 
 beforeEach(() => {
-  root = mkdtempSync(path.join(os.tmpdir(), 'harnu-doors-v4-'))
+  root = mkdtempSync(path.join(realTmpdir(), 'harnu-doors-v4-'))
 })
 afterEach(() => {
   rmSync(root, { recursive: true, force: true })

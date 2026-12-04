@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createWalkService, type WalkRuntime } from '../src/main/walk/walk-service'
 import {
@@ -32,7 +31,7 @@ vi.mock('electron', () => ({
   ipcMain: { handle: vi.fn(), on: vi.fn() },
   BrowserWindow: class {},
   shell: { openExternal: vi.fn() },
-  app: { isPackaged: false, getPath: () => tmpdir() }
+  app: { isPackaged: false, getPath: () => realTmpdir() }
 }))
 import {
   HELD_AFTER_MS,
@@ -42,6 +41,7 @@ import {
   rerunWalk,
   saveShot
 } from '../src/main/walk/walk-ipc'
+import { realTmpdir } from './helpers/tmp'
 
 // ---- words: the real en.json, so a missing key fails here --------------------------------------
 
@@ -87,7 +87,7 @@ const NOW = Date.parse('2026-11-18T12:00:00Z')
 let root: string
 let clock = DAY1
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), 'walk-history-')))
+  root = realpathSync(mkdtempSync(join(realTmpdir(), 'walk-history-')))
   clock = DAY1
 })
 afterEach(() => rmSync(root, { recursive: true, force: true }))

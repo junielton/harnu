@@ -11,7 +11,6 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { missionGet } from '../src/main/missions/verbs-read'
 import { deriveStepState } from '../src/main/missions/state'
@@ -22,6 +21,7 @@ import { readRecordViews, reconcileMissions } from '../src/main/your-move/source
 import { owedKeys } from '../src/renderer/src/lib/mission-cue'
 import { writeOwedStandalone, type OwedShape } from './fixtures/missions-v4-owed-standalone/build'
 import type { MissionV4 } from '../src/main/missions/model'
+import { realTmpdir } from './helpers/tmp'
 
 const h = vi.hoisted(() => ({ userDataDir: '' }))
 vi.mock('electron', () => ({
@@ -43,8 +43,8 @@ vi.mock('../src/main/claude-reader', async (importOriginal) => ({
 let repo = ''
 let shapes: OwedShape[] = []
 beforeEach(() => {
-  repo = mkdtempSync(path.join(os.tmpdir(), 'harnu-oi1-'))
-  h.userDataDir = mkdtempSync(path.join(os.tmpdir(), 'harnu-oi1-ud-'))
+  repo = mkdtempSync(path.join(realTmpdir(), 'harnu-oi1-'))
+  h.userDataDir = mkdtempSync(path.join(realTmpdir(), 'harnu-oi1-ud-'))
   mkdirSync(path.join(repo, '.git'), { recursive: true })
   shapes = writeOwedStandalone(repo)
 })

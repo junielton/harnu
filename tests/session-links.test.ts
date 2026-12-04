@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { mkdtemp, rm, writeFile, appendFile } from 'node:fs/promises'
 import { readFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   classifyUrl,
@@ -12,6 +11,7 @@ import {
   findKnownSession
 } from '../src/main/session-links'
 import type { FolderEntry } from '../src/main/folder-model'
+import { realTmpdir } from './helpers/tmp'
 
 // Links shelf (T617) — pure core + the injected-deps service. Every expected value is a hand-written
 // literal (lesson testing/001): no assertion is derived from the function under test.
@@ -374,7 +374,7 @@ describe('folder scope and session resolution — AC-4', () => {
   const fileB = (): string => join(dir, `${SID_B}.jsonl`)
 
   beforeAll(async () => {
-    dir = await mkdtemp(join(tmpdir(), 'harnu-links-'))
+    dir = await mkdtemp(join(realTmpdir(), 'harnu-links-'))
     await writeFile(
       fileA(),
       jsonl(

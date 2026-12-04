@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { validateWalkScript, type WalkProbe } from '../src/shared/walk-schema'
 import { createWalkProbe } from '../src/main/walk/walk-links'
+import { realTmpdir } from './helpers/tmp'
 
 /** A complete, valid `check` walk (neutral sample data). */
 function script(over: Record<string, unknown> = {}): Record<string, unknown> {
@@ -39,7 +39,7 @@ let dir: string
 let probe: WalkProbe
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'walk-schema-'))
+  dir = mkdtempSync(join(realTmpdir(), 'walk-schema-'))
   mkdirSync(join(dir, 'src'), { recursive: true })
   writeFileSync(join(dir, 'src', 'filter.ts'), 'export {}\n')
   mkdirSync(join(dir, 'docs'), { recursive: true })
@@ -313,7 +313,7 @@ describe('walk script schema', () => {
     ).toEqual(['$.checks[0].images[0].src IMAGE_MISSING'])
 
     // an image reached through a symlink that leaves the jail is outside it
-    const outside = mkdtempSync(join(tmpdir(), 'walk-outside-'))
+    const outside = mkdtempSync(join(realTmpdir(), 'walk-outside-'))
     writeFileSync(join(outside, 'x.png'), Buffer.alloc(10))
     symlinkSync(outside, join(dir, 'docs', 'link'))
     expect(rules(script({ checks: [check({ images: [img('docs/link/x.png')] })] }), probe)).toEqual(

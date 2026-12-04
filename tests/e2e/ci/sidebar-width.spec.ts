@@ -2,8 +2,8 @@ import { test, expect, type ElectronApplication, type Page } from '@playwright/t
 import { launchApp } from './fixtures/launch-app'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { realTmpdir } from '../../helpers/tmp'
 
 /**
  * Sidebar redesign S-1, AC-4 — the checkout tree never grows wider than its list.
@@ -67,7 +67,7 @@ function transcript(
 
 /** A repo with a worktree; its main session leads a subagent and a teammate. */
 function seed(): string {
-  const home = mkdtempSync(join(tmpdir(), 'harnu-sidebar-width-'))
+  const home = mkdtempSync(join(realTmpdir(), 'harnu-sidebar-width-'))
   const repo = join(home, 'Workspace', 'org', 'api-gateway')
   const worktree = join(home, 'Workspace', 'org', 'PROJ-231-rate-limit')
   mkdirSync(repo, { recursive: true })

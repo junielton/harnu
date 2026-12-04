@@ -9,7 +9,6 @@
  */
 import { describe, it, expect, beforeAll, afterEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 
@@ -52,6 +51,7 @@ import { WIRED_TOOLS } from '../src/main/mcp/tool-handlers'
 import { terminalRegistry } from '../src/main/terminal-registry'
 import { writeMcpAsk } from '../src/main/mcp/prefs'
 import { ScreenModel, dropScreenModel, setScreenModel } from '../src/main/terminal-screen'
+import { realTmpdir } from './helpers/tmp'
 
 const readDef = WIRED_TOOLS.find((t) => t.op === 'read_terminal')!
 
@@ -84,9 +84,9 @@ function seedTerminal(
 }
 
 beforeAll(async () => {
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-read-gate-ud-'))
-  blocked = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-read-gate-blocked-'))
-  open = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-read-gate-open-'))
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-read-gate-ud-'))
+  blocked = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-read-gate-blocked-'))
+  open = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-read-gate-open-'))
   h.denied = [blocked]
 })
 

@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 
 /**
@@ -25,6 +24,7 @@ import {
   setUserProjectBornFrom,
   listBornFromCandidates
 } from '../src/main/user-projects'
+import { realTmpdir } from './helpers/tmp'
 
 // Non-existent paths → `normalizePath`'s realpath fails and it falls back to
 // the resolved-but-unrealpathed string, so assertions are stable across runs.
@@ -35,7 +35,7 @@ const FOREIGN = '/repos/other-app'
 
 describe('bornFrom round-trip (T191)', () => {
   beforeEach(async () => {
-    h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-bornfrom-'))
+    h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-bornfrom-'))
   })
   afterEach(async () => {
     await fs.rm(h.userDataDir, { recursive: true, force: true })
@@ -66,7 +66,7 @@ describe('bornFrom round-trip (T191)', () => {
 
 describe('resolveBornFrom (T191 birth-time recording guards)', () => {
   beforeEach(async () => {
-    h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-bornfrom-guard-'))
+    h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-bornfrom-guard-'))
   })
   afterEach(async () => {
     await fs.rm(h.userDataDir, { recursive: true, force: true })
@@ -132,7 +132,7 @@ describe('resolveBornFrom (T191 birth-time recording guards)', () => {
 
 describe('setUserProjectBornFrom (T191 manual "Set/Clear parent folder")', () => {
   beforeEach(async () => {
-    h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-bornfrom-manual-'))
+    h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-bornfrom-manual-'))
   })
   afterEach(async () => {
     await fs.rm(h.userDataDir, { recursive: true, force: true })
@@ -185,7 +185,7 @@ describe('setUserProjectBornFrom (T191 manual "Set/Clear parent folder")', () =>
 
 describe('listBornFromCandidates (T191 "Set parent folder" submenu)', () => {
   beforeEach(async () => {
-    h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-bornfrom-candidates-'))
+    h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-bornfrom-candidates-'))
   })
   afterEach(async () => {
     await fs.rm(h.userDataDir, { recursive: true, force: true })

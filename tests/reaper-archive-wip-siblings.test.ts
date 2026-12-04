@@ -5,12 +5,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { archiveWip } from '../src/main/reaper/archive-shell'
 import { groupArchiveRefs } from '../src/main/gc/archives-core'
 import { listArchiveRefs } from '../src/main/gc/archives-shell'
 import { execGit } from '../src/main/gc/archives-shell'
+import { realTmpdir } from './helpers/tmp'
 
 const git = (cwd: string, ...args: string[]): string =>
   execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }).trim()
@@ -20,7 +20,7 @@ let repo: string
 let wt: string
 
 beforeEach(() => {
-  root = mkdtempSync(path.join(os.tmpdir(), 'harnu-wip-sib-'))
+  root = mkdtempSync(path.join(realTmpdir(), 'harnu-wip-sib-'))
   repo = path.join(root, 'repo')
   mkdirSync(repo)
   git(repo, 'init', '-q', '-b', 'main')

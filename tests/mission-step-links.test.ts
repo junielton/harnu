@@ -21,12 +21,12 @@ import {
   symlinkSync,
   writeFileSync
 } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { buildMissionRecordContent, type MissionV4, type StepV4 } from '../src/main/missions/model'
 import { guardMission, type Actor } from '../src/main/missions/guard'
 import { readMissionRecord } from '../src/main/missions/record-store'
 import { addLink, attachFoundPrs, planPrLinks, type FoundPr } from '../src/main/missions/verbs-plan'
+import { realTmpdir } from './helpers/tmp'
 
 const FIXTURES = path.join(__dirname, 'fixtures', 'missions-v4-compat')
 const LEADER = '3f1c9a52-7d4e-4b8a-9c21-5e6a0b7d8f10'
@@ -81,8 +81,8 @@ const load = async (id = ID): Promise<MissionV4> => {
 }
 
 beforeEach(() => {
-  root = mkdtempSync(path.join(os.tmpdir(), 'harnu-step-links-'))
-  outside = mkdtempSync(path.join(os.tmpdir(), 'harnu-step-links-outside-'))
+  root = mkdtempSync(path.join(realTmpdir(), 'harnu-step-links-'))
+  outside = mkdtempSync(path.join(realTmpdir(), 'harnu-step-links-outside-'))
 })
 afterEach(() => {
   rmSync(root, { recursive: true, force: true })

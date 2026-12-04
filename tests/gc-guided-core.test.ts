@@ -4,7 +4,6 @@
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { chmodSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import {
   COMPOSE_WORKING_DIR_LABEL,
@@ -25,6 +24,7 @@ import {
 } from '../src/main/gc/gc-guided'
 import { findForeignCheckouts } from '../src/main/gc/gc-shell'
 import { bundle, reapItem } from './gc-fixtures'
+import { realTmpdir } from './helpers/tmp'
 
 const WT = '/ws/org/proj/worktrees/PROJ-1-slug'
 const OTHER = '/ws/org/proj/www'
@@ -467,7 +467,7 @@ describe('guidanceFor — why a stack cannot be stopped (delta 1)', () => {
 describe('an unreadable folder (AC-B6, real filesystem)', () => {
   let root = ''
   beforeEach(() => {
-    root = mkdtempSync(path.join(os.tmpdir(), 'harnu-unreadable-'))
+    root = mkdtempSync(path.join(realTmpdir(), 'harnu-unreadable-'))
   })
   afterEach(() => {
     try {

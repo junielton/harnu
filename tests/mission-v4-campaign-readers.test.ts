@@ -10,9 +10,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
 import { createHash } from 'node:crypto'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { OWNER, writeCampaign13 } from './fixtures/missions-v4-campaign-13/build'
+import { realTmpdir } from './helpers/tmp'
 
 const h = vi.hoisted(() => ({ userDataDir: '' }))
 
@@ -60,8 +60,8 @@ async function hashes(dir: string): Promise<Record<string, string>> {
 
 let root = ''
 beforeEach(async () => {
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-campaign13-ud-'))
-  root = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-campaign13-readers-'))
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-campaign13-ud-'))
+  root = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-campaign13-readers-'))
   writeCampaign13(root)
   vi.resetModules()
 })

@@ -1,5 +1,4 @@
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
@@ -12,12 +11,13 @@ import {
 } from '../../src/main/companion/mode'
 import { setCompanionCliGate } from '../../src/main/companion/companion-prefs'
 import { createCompanionHost } from '../../src/main/companion/host-core'
+import { realTmpdir } from '../helpers/tmp'
 
 let dir: string
 let file: string
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'hc-mode-'))
+  dir = mkdtempSync(join(realTmpdir(), 'hc-mode-'))
   file = join(dir, 'companion-prefs.json')
   setCompanionPrefsPath(file)
   setCompanionCliGate('ok')

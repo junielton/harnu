@@ -14,7 +14,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { parseMissionRecordFile, type MissionV4 } from '../src/main/missions/model'
 import { parseV3CampaignFile, parseV3MissionFile } from '../src/main/missions/v3-read'
@@ -36,6 +35,7 @@ import {
   writeCampaign13,
   type ChapterSpec
 } from './fixtures/missions-v4-campaign-13/build'
+import { realTmpdir } from './helpers/tmp'
 
 const sha = (b: Buffer): string => createHash('sha256').update(b).digest('hex')
 
@@ -61,7 +61,7 @@ const m = (n: number): string => `mls-${n}`
 
 let root = ''
 beforeEach(() => {
-  root = mkdtempSync(path.join(os.tmpdir(), 'harnu-campaign13-'))
+  root = mkdtempSync(path.join(realTmpdir(), 'harnu-campaign13-'))
   writeCampaign13(root)
 })
 afterEach(() => {

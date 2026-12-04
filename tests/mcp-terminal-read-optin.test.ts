@@ -78,6 +78,7 @@ import { buildPlanInput } from '../src/main/mcp/plan-input'
 import { setUserProjectTerminalRead } from '../src/main/user-projects'
 import { _resetIdempotencyRegistry } from '../src/main/mcp/idempotency-registry'
 import { _resetInflightRegistry } from '../src/main/mcp/inflight-session-registry'
+import { realTmpdir } from './helpers/tmp'
 
 const tool = (op: string): NonNullable<(typeof WIRED_TOOLS)[number]['handler']> =>
   WIRED_TOOLS.find((t) => t.op === op)!.handler!
@@ -129,8 +130,8 @@ async function spawnAgentTerminal(): Promise<{ id: string; emit: (d: string) => 
 }
 
 beforeAll(async () => {
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-optin-ud-'))
-  folderA = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-optin-a-'))
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-optin-ud-'))
+  folderA = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-optin-a-'))
   // A REAL linked worktree of folderA (not a plain subdirectory): the opt-in must not reach it.
   const git = (...args: string[]): void => {
     execFileSync(

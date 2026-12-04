@@ -24,10 +24,10 @@
  */
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { resolve } from 'node:path'
 import type { Worker } from '../src/main/scheduler-core'
+import { realTmpdir } from './helpers/tmp'
 
 const REPO_ROOT = resolve(__dirname, '..')
 
@@ -121,7 +121,7 @@ const CREATE_INPUT = {
 
 describe('BUG-121 — the scheduler store refuses writes before it has loaded', () => {
   beforeEach(async () => {
-    h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-bug121-'))
+    h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-bug121-'))
   })
 
   afterEach(() => {

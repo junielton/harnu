@@ -19,7 +19,6 @@ import {
   rmSync,
   writeFileSync
 } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import {
   buildMissionRecordContent,
@@ -38,6 +37,7 @@ import {
 } from '../src/main/missions/sessions'
 import { createMission, newMissionId, writeMission } from '../src/main/missions/write'
 import { readMissionRecord } from '../src/main/missions/record-store'
+import { realTmpdir } from './helpers/tmp'
 
 const FIXTURES = path.join(__dirname, 'fixtures', 'missions-v4-compat')
 
@@ -123,7 +123,7 @@ const leaders = (r: MissionV4): SessionEntry[] =>
   r.sessions.filter((s) => s.role === 'leads' && s.to === null)
 
 beforeEach(() => {
-  root = mkdtempSync(path.join(os.tmpdir(), 'harnu-attach-'))
+  root = mkdtempSync(path.join(realTmpdir(), 'harnu-attach-'))
 })
 afterEach(() => {
   rmSync(root, { recursive: true, force: true })

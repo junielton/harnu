@@ -5,7 +5,6 @@
  */
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest'
 import { promises as fs, readFileSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 
@@ -52,6 +51,7 @@ vi.mock('../src/main/gc/shelve-restore-shell', () => ({
 import { WIRED_TOOLS } from '../src/main/mcp/tool-handlers'
 import { terminalRegistry } from '../src/main/terminal-registry'
 import { dropScreenModel } from '../src/main/terminal-screen'
+import { realTmpdir } from './helpers/tmp'
 
 const def = (op: string): (typeof WIRED_TOOLS)[number] => WIRED_TOOLS.find((t) => t.op === op)!
 const createSession = def('create_session').handler!
@@ -85,8 +85,8 @@ function body(res: CallToolResult): Record<string, unknown> {
 }
 
 beforeAll(async () => {
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-mcp-shelved-ud-'))
-  h.folder = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-mcp-shelved-folder-'))
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-mcp-shelved-ud-'))
+  h.folder = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-mcp-shelved-folder-'))
   const pty = await import('../src/main/pty')
   pty.registerPtyHandlers(() => null)
 })

@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { archiveTip, archiveWip } from '../src/main/reaper/archive-shell'
 import {
@@ -17,6 +16,7 @@ import {
   runGitGc
 } from '../src/main/gc/archives-shell'
 import { expiredArchives } from '../src/main/gc/archives-core'
+import { realTmpdir } from './helpers/tmp'
 
 const ENV = {
   ...process.env,
@@ -39,7 +39,7 @@ function commitBlob(file: string, bytes: number, msg: string): string {
 }
 
 beforeEach(() => {
-  root = mkdtempSync(path.join(os.tmpdir(), 'harnu-archives-'))
+  root = mkdtempSync(path.join(realTmpdir(), 'harnu-archives-'))
   repo = path.join(root, 'repo')
   execFileSync('git', ['init', '-q', '-b', 'main', repo], { env: ENV })
   commitBlob('shared.bin', 1_000_000, 'main work')

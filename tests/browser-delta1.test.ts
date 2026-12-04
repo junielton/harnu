@@ -5,7 +5,6 @@
  */
 import { describe, expect, it, vi } from 'vitest'
 import * as fs from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { createBrowserRegistry } from '../src/main/browser/registry'
 import { createBootTracker } from '../src/main/browser/page-boot'
@@ -26,6 +25,7 @@ import { planToolCall } from '../src/main/mcp/plan-tool-call'
 import { buildPlanInput } from '../src/main/mcp/plan-input'
 import { createBrowserAccess } from '../src/main/browser/access'
 import { openVerb, type BrowserHost, type BrowserVerbDeps } from '../src/main/browser/verbs-core'
+import { realTmpdir } from './helpers/tmp'
 
 describe('F5 — the registry keeps agent input runs for the one agent-input gate', () => {
   it('records runs, closes them FIFO and reports in-flight and overlap', () => {
@@ -333,7 +333,7 @@ describe('F8 — jail corners', () => {
   const withTree = async (
     run: (folder: PageFolder, fsx: JailFs) => Promise<void>
   ): Promise<void> => {
-    root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'harnu-delta1-')))
+    root = fs.realpathSync(fs.mkdtempSync(path.join(realTmpdir(), 'harnu-delta1-')))
     try {
       fs.mkdirSync(path.join(root, 'sub', '.harnu', 'memory'), { recursive: true })
       fs.writeFileSync(path.join(root, 'sub', '.harnu', 'memory', 'hot.md'), 'm')

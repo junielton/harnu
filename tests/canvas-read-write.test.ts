@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { promises as fs, mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { readCanvasFile, checkCanvasPathAllowed } from '../src/main/canvas-read'
@@ -12,6 +11,7 @@ import {
   type CanvasDocument
 } from '../src/main/canvas-core'
 import { __resetCanvasWatchStateForTests } from '../src/main/canvas-watch'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * T218 U1 — the confined canvas reader + writer against a REAL temp directory.
@@ -72,7 +72,7 @@ const DOC: CanvasDocument = {
 }
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'harnu-canvas-'))
+  dir = mkdtempSync(join(realTmpdir(), 'harnu-canvas-'))
   canvasDir = join(dir, '.harnu', 'out', 'canvas')
   file = join(canvasDir, 'board.harnucanvas.json')
   ;(globalThis as Record<string, unknown>).__TEST_ROOT__ = dir
@@ -145,7 +145,7 @@ describe('U1-2 containment (§4.2)', () => {
   })
 
   it('refuses an absolute path in a different root', async () => {
-    const outside = join(tmpdir(), 'harnu-canvas-not-a-root.harnucanvas.json')
+    const outside = join(realTmpdir(), 'harnu-canvas-not-a-root.harnucanvas.json')
     const r = await readCanvasFile(outside)
     expect(r.ok).toBe(false)
     if (r.ok) return

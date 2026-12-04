@@ -8,7 +8,6 @@ import {
   rmSync,
   writeFileSync
 } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import {
   orphanExpectedOf,
@@ -26,6 +25,7 @@ import { defaultGcPrefs } from '../src/main/gc/gc-prefs'
 import { freedSplit } from '../src/main/gc/gc-cycle'
 import { parseJournal, serializeTombstone, type Tombstone } from '../src/main/reaper/journal'
 import { NOW } from './gc-fixtures'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * AC-E1 (unit E): moving an orphaned transcripts folder to the trash is as honest as removing a
@@ -158,7 +158,7 @@ function makeProject(slug: string): string {
 }
 
 beforeEach(() => {
-  root = mkdtempSync(path.join(os.tmpdir(), 'harnu-e1-'))
+  root = mkdtempSync(path.join(realTmpdir(), 'harnu-e1-'))
   trash = path.join(root, 'home', '.local', 'share', 'Trash')
   projects = path.join(root, 'home', '.claude', 'projects')
   mkdirSync(path.join(trash, 'files'), { recursive: true })

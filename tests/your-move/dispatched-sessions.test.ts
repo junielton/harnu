@@ -4,16 +4,16 @@
  * human entry appears after it. A session of unknown origin keeps its human entry (recall).
  */
 import { appendFile, mkdtemp, rm, writeFile } from 'node:fs/promises'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { YourMoveCard } from '../../src/main/your-move/core'
 import { closeIneligibleCards, createOperatorGate } from '../../src/main/your-move/operator'
 import { openYourMoveStore } from '../../src/main/your-move/store'
+import { realTmpdir } from '../helpers/tmp'
 
 let dir: string
 beforeEach(async () => {
-  dir = await mkdtemp(path.join(os.tmpdir(), 'your-move-dispatched-'))
+  dir = await mkdtemp(path.join(realTmpdir(), 'your-move-dispatched-'))
 })
 afterEach(async () => {
   await rm(dir, { recursive: true, force: true })

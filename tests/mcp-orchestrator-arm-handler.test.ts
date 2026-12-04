@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { mkdtempSync, readFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /**
@@ -52,6 +51,7 @@ import { WIRED_TOOLS } from '../src/main/mcp/tool-handlers'
 import { isArmed, listArmedSessionIds } from '../src/main/orchestrator-guard'
 import type { FolderEntry } from '../src/main/folder-model'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
+import { realTmpdir } from './helpers/tmp'
 
 const armHandler = WIRED_TOOLS.find((t) => t.op === 'orchestrator_arm')!.handler!
 const disarmHandler = WIRED_TOOLS.find((t) => t.op === 'orchestrator_disarm')!.handler!
@@ -113,8 +113,8 @@ function errorPayload(res: CallToolResult): Record<string, unknown> {
 }
 
 beforeEach(() => {
-  userDataDir = mkdtempSync(join(tmpdir(), 'orchestrator-arm-handler-userdata-'))
-  folder = mkdtempSync(join(tmpdir(), 'orchestrator-arm-handler-folder-'))
+  userDataDir = mkdtempSync(join(realTmpdir(), 'orchestrator-arm-handler-userdata-'))
+  folder = mkdtempSync(join(realTmpdir(), 'orchestrator-arm-handler-folder-'))
   ownership.owned.clear()
   ownership.origin.clear()
 })

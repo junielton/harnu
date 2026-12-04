@@ -4,7 +4,6 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 
 const h = vi.hoisted(() => ({ userDataDir: '' }))
@@ -19,6 +18,7 @@ import {
   resetTabLayoutsStoreForTest,
   tabLayoutsStore
 } from '../src/main/tab-layouts-store'
+import { realTmpdir } from './helpers/tmp'
 
 const layout = { version: 1, root: { type: 'group', groupId: 'g-1' }, groups: {}, tabs: {} }
 
@@ -27,10 +27,10 @@ describe('removing a folder removes its layout', () => {
   let worktree = ''
   let other = ''
   beforeEach(async () => {
-    h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-tablayouts-ud-'))
-    repo = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-tablayouts-repo-')))
+    h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-tablayouts-ud-'))
+    repo = await fs.realpath(await fs.mkdtemp(path.join(realTmpdir(), 'harnu-tablayouts-repo-')))
     worktree = path.join(repo, '.claude', 'worktrees', 'wave-1')
-    other = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-tablayouts-other-')))
+    other = await fs.realpath(await fs.mkdtemp(path.join(realTmpdir(), 'harnu-tablayouts-other-')))
     resetTabLayoutsStoreForTest()
     await addUserProject({
       path: repo,

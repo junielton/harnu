@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest'
 import { existsSync, promises as fs } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
-import * as os from 'node:os'
 import { join } from 'node:path'
 import {
   digestOrphans,
@@ -26,6 +25,7 @@ import { memoryDirFor, resolveMemoryCheckout } from '../src/main/mcp/memory-core
 import { appendMemoryEntry } from '../src/main/mcp/memory-store'
 import { probeGitMeta } from '../src/main/git-probe'
 import { atMinute, buildMemoryU1Home, type MemoryU1Home } from './helpers/memory-u1-fixture'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * Memory U1 S-5: the sessions of orphaned transcripts are digested into their owning repo's memory
@@ -39,7 +39,7 @@ let tmp: string
 let fx: MemoryU1Home
 
 beforeAll(async () => {
-  tmp = await mkdtemp(join(os.tmpdir(), 'memory-u1-'))
+  tmp = await mkdtemp(join(realTmpdir(), 'memory-u1-'))
   fx = await buildMemoryU1Home(tmp)
 }, 60_000)
 

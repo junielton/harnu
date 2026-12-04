@@ -1,8 +1,8 @@
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
 import { launchApp } from './fixtures/launch-app'
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { realTmpdir } from '../../helpers/tmp'
 
 /**
  * T312 — the Scheduler run-result block's LAYOUT, pinned in a real browser.
@@ -145,7 +145,7 @@ const RESULT = [
 ].join('\n')
 
 function seedUserData(): string {
-  const userData = mkdtempSync(join(tmpdir(), 'harnu-t312-'))
+  const userData = mkdtempSync(join(realTmpdir(), 'harnu-t312-'))
 
   // `schedulers.json` — the shape `parseWorkers` (scheduler-store.ts) reads.
   // DISARMED: `enabled: false` means neither the boot pass nor the 30s ticker

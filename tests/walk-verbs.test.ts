@@ -8,7 +8,6 @@ import {
   realpathSync,
   writeFileSync
 } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ALWAYS_LOAD_OPS, MCP_OPS, MCP_TOOLS, isAlwaysLoadOp } from '../src/main/mcp/tool-catalog'
 import { parseToolInput } from '../src/main/mcp/validate'
@@ -21,13 +20,14 @@ import {
 } from '../src/main/mcp/walk-handlers'
 import { createWalkService, type WalkRuntime } from '../src/main/walk/walk-service'
 import { createWalkProbe } from '../src/main/walk/walk-links'
+import { realTmpdir } from './helpers/tmp'
 
 const VERBS = ['walk_open', 'walk_extend', 'walk_report', 'walk_get'] as const
 
 let root: string
 let folder: string
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), 'walk-verbs-')))
+  root = realpathSync(mkdtempSync(join(realTmpdir(), 'walk-verbs-')))
   folder = join(root, 'repo')
   mkdirSync(folder)
 })

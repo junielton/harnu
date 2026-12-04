@@ -5,9 +5,9 @@
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { chmod, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import type { CardView, YourMoveCard } from '../../src/main/your-move/core'
+import { realTmpdir } from '../helpers/tmp'
 
 const h = vi.hoisted(() => ({
   userData: '',
@@ -72,7 +72,7 @@ beforeAll(async () => {
 
 let dir: string
 beforeEach(async () => {
-  dir = await mkdtemp(path.join(os.tmpdir(), 'your-move-exit-'))
+  dir = await mkdtemp(path.join(realTmpdir(), 'your-move-exit-'))
   h.userData = dir
   h.handlers.clear()
   const cards = [card({ id: 'c1' }), card({ id: 'c2', ask: 'Run the migration on api-gateway?' })]

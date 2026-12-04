@@ -9,7 +9,6 @@
  */
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 
@@ -36,7 +35,11 @@ vi.mock('electron', () => ({
   },
   dialog: {},
   shell: {},
-  BrowserWindow: class {},
+  BrowserWindow: class {
+    static getAllWindows(): unknown[] {
+      return []
+    }
+  },
   WebContentsView: class {},
   session: {},
   ipcMain: { handle: (): void => {}, on: (): void => {} }
@@ -202,6 +205,12 @@ import { _resetInflightRegistry } from '../src/main/mcp/inflight-session-registr
 import { OBSERVE_MCP_DENY } from '../src/main/scheduler-core'
 import { MCP_TOOLS } from '../src/main/mcp/tool-catalog'
 import type { MissionGrant } from '../src/main/mcp/grant-core'
+import {
+  removeUserProject,
+  setUserProjectAgentDenied,
+  setUserProjectBrowserRead
+} from '../src/main/user-projects'
+import { realTmpdir } from './helpers/tmp'
 
 const def = (op: string): (typeof WIRED_TOOLS)[number] => WIRED_TOOLS.find((t) => t.op === op)!
 const approvalDef = def('get_approval')
@@ -278,9 +287,9 @@ async function confirmAndAnswer(
 }
 
 beforeAll(async () => {
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-blease-ud-'))
-  h.open = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-blease-open-'))
-  h.blocked = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-blease-blocked-'))
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-blease-ud-'))
+  h.open = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-blease-open-'))
+  h.blocked = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-blease-blocked-'))
 })
 
 beforeEach(async () => {
@@ -661,6 +670,50 @@ describe('operator-opened panes (spec §7.1)', () => {
     })
     expect(rows2.find((r) => r.paneId === 'bp-ext')).toMatchObject({ writable: 'confirm' })
     expect(rows2.find((r) => r.paneId === 'bp-loc')).toMatchObject({ writable: 'free' })
+  })
+})
+
+describe('a folder reached through a symlink (BUG-1, spec 2026-12-04-macos-test-suite S-3)', () => {
+  // A pane registered under the LINK spelling of an opted-in folder (an agent names a folder as it
+  // likes); the opt-in, the block and the removal name it through the link too. Each must end the
+  // lease granted there.
+  let link = ''
+  beforeAll(async () => {
+    link = path.join(await fs.mkdtemp(path.join(realTmpdir(), 'harnu-blease-link-')), 'open-link')
+    await fs.symlink(h.open, link)
+  })
+
+  async function leasedThroughLink(): Promise<void> {
+    h.optedIn = [h.open]
+    addPane('bp-op', 'https://mail.example.com/', 'operator', link)
+    expect((await confirmAndAnswer(() => click('bp-op'), 'allow')).error).toBe(
+      'BROWSER_APPROVED_RESEND'
+    )
+    expect(browserLeases.isActive('bp-op', tokenOf('bp-op'))).toBe(true)
+  }
+
+  it('browser opt-in off ends lease', async () => {
+    await leasedThroughLink()
+    await setUserProjectBrowserRead(link, false)
+    expect(browserLeases.isActive('bp-op', tokenOf('bp-op'))).toBe(false)
+  })
+
+  it('removing the folder ends its browser lease', async () => {
+    await setUserProjectBrowserRead(link, true) // a pinned record to remove
+    await leasedThroughLink()
+    await removeUserProject(link)
+    expect(browserLeases.isActive('bp-op', tokenOf('bp-op'))).toBe(false)
+  })
+
+  it('blocking the folder ends its browser lease', async () => {
+    await setUserProjectBrowserRead(link, true) // only a pinned folder can be blocked
+    await leasedThroughLink()
+    await setUserProjectAgentDenied(link, true)
+    try {
+      expect(browserLeases.isActive('bp-op', tokenOf('bp-op'))).toBe(false)
+    } finally {
+      await setUserProjectAgentDenied(link, false)
+    }
   })
 })
 

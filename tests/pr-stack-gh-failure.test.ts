@@ -6,9 +6,9 @@
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { classifyGhFailure } from '../src/main/pr-stack-core'
+import { realTmpdir } from './helpers/tmp'
 
 type Fail = Record<string, unknown> & { message: string }
 
@@ -41,7 +41,7 @@ vi.mock('node:child_process', async (importOriginal) => {
 
 let repo: string
 beforeAll(async () => {
-  repo = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-gh-failure-'))
+  repo = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-gh-failure-'))
   execFileSync('git', ['init', '-q', '-b', 'main', repo])
 })
 beforeEach(() => {

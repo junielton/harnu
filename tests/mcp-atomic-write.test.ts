@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 
 import { atomicWriteFile } from '../src/main/mcp/atomic-write'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * T123 §3.1 AC15 (BUG-32) — `capy.mcp.json` must be written atomically so no
@@ -16,7 +16,7 @@ describe('atomicWriteFile', () => {
   let target: string
 
   beforeEach(async () => {
-    dir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-mcp-atomic-'))
+    dir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-mcp-atomic-'))
     target = path.join(dir, 'capy.mcp.json')
   })
 

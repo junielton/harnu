@@ -6,7 +6,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as fs from 'node:fs'
 import { promises as fsp } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { createBrowserAccess, gateBrowserOp } from '../src/main/browser/access'
 import { createBrowserRegistry } from '../src/main/browser/registry'
@@ -24,12 +23,13 @@ import {
 import { planToolCall } from '../src/main/mcp/plan-tool-call'
 import { buildPlanInput } from '../src/main/mcp/plan-input'
 import { OBSERVE_MCP_ALLOW, OBSERVE_MCP_DENY } from '../src/main/scheduler-core'
+import { realTmpdir } from './helpers/tmp'
 
 let root: string
 const clock = 1_000
 
 beforeEach(() => {
-  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'harnu-page-verbs-')))
+  root = fs.realpathSync(fs.mkdtempSync(path.join(realTmpdir(), 'harnu-page-verbs-')))
   fs.mkdirSync(path.join(root, 'docs'), { recursive: true })
   fs.writeFileSync(path.join(root, 'docs', 'board.html'), '<h1>board</h1>')
   fs.mkdirSync(path.join(root, '.git'))

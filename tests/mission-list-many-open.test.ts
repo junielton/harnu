@@ -6,9 +6,9 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { manyOpenMissions } from './fixtures/missions-v4-owed-standalone/build'
+import { realTmpdir } from './helpers/tmp'
 
 const h = vi.hoisted(() => ({ userDataDir: '' }))
 vi.mock('electron', () => ({
@@ -29,8 +29,8 @@ vi.mock('../src/main/claude-reader', async (importOriginal) => ({
 
 let root = ''
 beforeEach(async () => {
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-many-ud-'))
-  root = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-many-'))
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-many-ud-'))
+  root = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-many-'))
   await fs.mkdir(path.join(root, '.git'), { recursive: true })
   vi.resetModules()
 })

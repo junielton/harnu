@@ -27,7 +27,6 @@ import {
   statSync,
   writeFileSync
 } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
@@ -90,6 +89,7 @@ import {
   reportUnreadableMissionFiles,
   resetUnreadableMissionFiles
 } from '../src/main/missions/store'
+import { realTmpdir } from './helpers/tmp'
 
 const ROOT = path.resolve(__dirname, '..')
 const FIXTURES = path.join(__dirname, 'fixtures', 'missions-v4-compat')
@@ -160,7 +160,7 @@ async function ok(name: string, args: Record<string, unknown>): Promise<Record<s
 
 /** A main checkout (`.git` dir): enough for the repo-root resolution the verbs do. */
 async function fakeRepo(): Promise<string> {
-  const base = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-s40-repo-'))
+  const base = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-s40-repo-'))
   await fs.mkdir(path.join(base, '.git'), { recursive: true })
   return base
 }
@@ -191,7 +191,7 @@ async function seedV3(root: string): Promise<void> {
 }
 
 beforeAll(async () => {
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-s40-ud-'))
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-s40-ud-'))
   repo = await fakeRepo()
   await registerMcpServer(() => null, {
     bridge: { dispatch: async () => ({}) } as never,
@@ -391,7 +391,7 @@ describe('nothing but the files S-41 deletes imports a v3 core module', () => {
   })
 
   it('the guard goes red when an import is planted in a throwaway repo', () => {
-    const dir = mkdtempSync(path.join(os.tmpdir(), 'harnu-s40-fault-'))
+    const dir = mkdtempSync(path.join(realTmpdir(), 'harnu-s40-fault-'))
     execFileSync('git', ['init', '-q'], { cwd: dir })
     writeFileSync(path.join(dir, 'a.ts'), `import { x } from '../${MODULES[0]}'\n`)
     writeFileSync(path.join(dir, 'b.ts'), `const m = await import('./${MODULES[1]}.ts')\n`)

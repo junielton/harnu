@@ -5,7 +5,6 @@
  * structured upsert, the mission reconcile), so each case fails on its assertion without it.
  */
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WaitingItemV4 } from '../../src/main/missions/waiting'
@@ -30,6 +29,7 @@ import {
 } from '../../src/main/your-move/source-mission'
 import { openYourMoveStore, type YourMoveStore } from '../../src/main/your-move/store'
 import type { ReadResult } from '../../src/main/your-move/transcript'
+import { realTmpdir } from '../helpers/tmp'
 
 const DAY = 86_400_000
 const NOW = Date.UTC(2026, 10, 24, 12)
@@ -37,7 +37,7 @@ const ROOT = '/org/proj/www'
 
 let dir: string
 beforeEach(async () => {
-  dir = mkdtempSync(path.join(os.tmpdir(), 'your-move-supersede-'))
+  dir = mkdtempSync(path.join(realTmpdir(), 'your-move-supersede-'))
 })
 afterEach(() => rmSync(dir, { recursive: true, force: true }))
 

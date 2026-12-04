@@ -27,7 +27,6 @@ import {
   utimesSync,
   writeFileSync
 } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
@@ -59,6 +58,7 @@ import {
   summaryRoute
 } from '../src/main/missions/summary-route'
 import { playNotificationSound } from '../src/renderer/src/lib/notification-sound'
+import { realTmpdir } from './helpers/tmp'
 
 vi.mock('../src/renderer/src/lib/notification-sound', () => ({ playNotificationSound: vi.fn() }))
 
@@ -137,13 +137,13 @@ function repoTree(): Record<string, string> {
 }
 
 beforeAll(() => {
-  h.userDataDir = mkdtempSync(path.join(os.tmpdir(), 'harnu-cutover-ud-'))
+  h.userDataDir = mkdtempSync(path.join(realTmpdir(), 'harnu-cutover-ud-'))
   ud = h.userDataDir
 })
 afterAll(() => rmSync(ud, { recursive: true, force: true }))
 
 beforeEach(() => {
-  root = mkdtempSync(path.join(os.tmpdir(), 'harnu-cutover-'))
+  root = mkdtempSync(path.join(realTmpdir(), 'harnu-cutover-'))
 })
 afterEach(() => rmSync(root, { recursive: true, force: true }))
 

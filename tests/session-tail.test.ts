@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { promises as fs } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { readSessionTail } from '../src/main/claude-reader'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * T38 slice 1b — the transcript-tail reader for the context digest. Writes a
@@ -21,7 +21,7 @@ const asst = (text: string): string =>
 
 let dir = ''
 beforeEach(async () => {
-  dir = await fs.mkdtemp(join(tmpdir(), 'tail-'))
+  dir = await fs.mkdtemp(join(realTmpdir(), 'tail-'))
 })
 afterEach(async () => {
   await fs.rm(dir, { recursive: true, force: true })

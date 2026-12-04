@@ -1,8 +1,8 @@
 import { request, type IncomingHttpHeaders } from 'node:http'
 import { mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { EndpointFile } from '../../../src/main/companion/contract'
+import { realTmpdir } from '../../helpers/tmp'
 
 export interface Reply {
   status: number
@@ -25,7 +25,9 @@ export interface PostOpts {
 /** A Unix-socket path must stay under 90 bytes: use a short temp base, never a long TMPDIR. */
 export function shortTmp(prefix: string): string {
   const base =
-    Buffer.byteLength(join(tmpdir(), 'hc-xxxxxx', 'companion', 'c.sock')) <= 80 ? tmpdir() : '/tmp'
+    Buffer.byteLength(join(realTmpdir(), 'hc-xxxxxx', 'companion', 'c.sock')) <= 80
+      ? realTmpdir()
+      : '/tmp'
   return mkdtempSync(join(base, prefix))
 }
 

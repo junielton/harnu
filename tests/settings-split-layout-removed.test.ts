@@ -1,6 +1,5 @@
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /**
@@ -14,7 +13,7 @@ const hoisted = vi.hoisted(() => ({
   userData: '',
   handlers: new Map<string, (e: unknown, arg: unknown) => unknown>()
 }))
-hoisted.userData = mkdtempSync(join(tmpdir(), 'harnu-settings-split-'))
+hoisted.userData = mkdtempSync(join(realTmpdir(), 'harnu-settings-split-'))
 
 vi.mock('electron', () => ({
   app: { getPath: (): string => hoisted.userData },
@@ -32,6 +31,7 @@ vi.mock('chokidar', () => ({
 }))
 
 import { registerSettingsHandlers, sanitizePatch } from '../src/main/settings'
+import { realTmpdir } from './helpers/tmp'
 
 registerSettingsHandlers(() => null)
 const call = async <T>(channel: string, arg: unknown): Promise<T> =>

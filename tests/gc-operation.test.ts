@@ -6,7 +6,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { AS_GIVEN, buildBundles, type BuildBundlesInput } from '../src/main/gc/bundle-core'
 import { gitOperationOf, operationsOf } from '../src/main/gc/gc-operation'
@@ -16,6 +15,7 @@ import { bundleRemovability } from '../src/renderer/src/lib/gc-removability'
 import { collect, scanInput } from './gc-scan-fixtures'
 import { bundle, NOW, reapItem } from './gc-fixtures'
 import { worldFor, WT } from './helpers/gc-world'
+import { realTmpdir } from './helpers/tmp'
 
 describe('gitOperationOf — a real repository', () => {
   let root: string
@@ -24,11 +24,11 @@ describe('gitOperationOf — a real repository', () => {
   const git = (cwd: string, ...args: string[]): string =>
     execFileSync('git', ['-C', cwd, ...args], {
       encoding: 'utf8',
-      env: { ...process.env, GIT_SEQUENCE_EDITOR: 'sed -i s/^pick/edit/' }
+      env: { ...process.env, GIT_SEQUENCE_EDITOR: "perl -i -pe 's/^pick/edit/'" }
     })
 
   beforeEach(() => {
-    root = mkdtempSync(path.join(os.tmpdir(), 'harnu-op-'))
+    root = mkdtempSync(path.join(realTmpdir(), 'harnu-op-'))
     repo = path.join(root, 'repo')
     mkdirSync(repo)
     git(repo, 'init', '-q', '-b', 'main')

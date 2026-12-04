@@ -7,7 +7,6 @@
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 
 const h = vi.hoisted(() => ({ userDataDir: '' }))
@@ -33,6 +32,7 @@ import { createConfirmCore } from '../src/main/mcp/confirm-core'
 import { setObserverMcpConfigWriter, tickMcpConfigFor } from '../src/main/scheduler-shell'
 import { verifyScopedBearer } from '../src/main/mcp/scope'
 import type { Worker } from '../src/main/scheduler-core'
+import { realTmpdir } from './helpers/tmp'
 
 let serverToken = ''
 const FOLDER = '/work/repo'
@@ -62,7 +62,7 @@ const bearerIn = async (file: string): Promise<string> => {
 }
 
 beforeAll(async () => {
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-observer-ud-'))
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-observer-ud-'))
   await registerMcpServer(() => null, {
     bridge: { dispatch: async () => ({}) } as never,
     confirm: createConfirmCore({

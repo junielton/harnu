@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import {
   parseGithubRepo,
@@ -19,6 +18,7 @@ import { createGcOps, type GcShellDeps } from '../src/main/gc/gc-shell'
 import type { WorktreeBundle } from '../src/main/gc/bundle-core'
 import type { ExecutorDeps } from '../src/main/reaper/executor-core'
 import { bundle, NOW, reapItem } from './gc-fixtures'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * Delta-1 items 5, 6 and 7: a remote branch is shared state. It is offered, and deleted, only when
@@ -218,7 +218,7 @@ describe('against real remotes (a fork upstream and a colleague’s same-named b
   const WT = '/ws/wt/feat-x'
 
   beforeEach(() => {
-    root = mkdtempSync(path.join(os.tmpdir(), 'harnu-remote-facts-'))
+    root = mkdtempSync(path.join(realTmpdir(), 'harnu-remote-facts-'))
     origin = path.join(root, 'origin.git')
     fork = path.join(root, 'fork.git')
     repo = path.join(root, 'repo')

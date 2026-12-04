@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { existsSync, readdirSync, realpathSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { runSupervised } from '../src/main/gc/opinion-run'
+import { realTmpdir } from './helpers/tmp'
 
 // The advisor's process supervision (T444 delta 3, item 5): a timeout sends SIGTERM and, if the child
 // ignores it, SIGKILL after a grace period, and the promise settles either way. These tests run real
@@ -121,8 +121,8 @@ describe('runSupervised: the folder it runs in (a private empty one when none is
       timeoutMs: 5000
     })
     const [cwd, listing] = (out ?? '').trim().split('\n')
-    expect([tmpdir(), realpathSync(tmpdir())]).not.toContain(cwd)
-    expect(cwd.startsWith(realpathSync(tmpdir()))).toBe(true) // a child of it, not it
+    expect([realTmpdir(), realpathSync(realTmpdir())]).not.toContain(cwd)
+    expect(cwd.startsWith(realpathSync(realTmpdir()))).toBe(true) // a child of it, not it
     expect(JSON.parse(listing)).toEqual([])
   })
 
@@ -151,7 +151,7 @@ describe('runSupervised: the folder it runs in (a private empty one when none is
   })
 
   it('runs in the given folder when there is one', async () => {
-    const dir = tmpdir()
+    const dir = realTmpdir()
     const out = await runSupervised(NODE, printCwd, {
       ...BASE,
       cwd: dir,

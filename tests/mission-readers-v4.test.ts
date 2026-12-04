@@ -11,7 +11,6 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { missionOwnersWithLiveChildren, refreshOpenMissionLeaders } from '../src/main/hibernation'
 import { readViewsFromRecords } from '../src/main/companion/mission-state'
@@ -27,6 +26,7 @@ import {
 import { buildMissionRecordContent, type MissionV4 } from '../src/main/missions/model'
 import type { V3Mission } from '../src/main/missions/v3-read'
 import { v3MissionsDir, writeV3Mission } from './helpers/v3-mission-file'
+import { realTmpdir } from './helpers/tmp'
 
 type Mission = V3Mission
 
@@ -38,7 +38,7 @@ const NOW = '2026-11-14T10:00:00Z'
 let repo = ''
 
 beforeEach(() => {
-  repo = mkdtempSync(path.join(os.tmpdir(), 'harnu-s23-'))
+  repo = mkdtempSync(path.join(realTmpdir(), 'harnu-s23-'))
   mkdirSync(path.join(repo, '.git'), { recursive: true })
 })
 afterEach(() => rmSync(repo, { recursive: true, force: true }))
@@ -459,7 +459,7 @@ describe('readers use the v4 view', () => {
     })
 
     it('only the roots of the latest query are remembered, even when two queries overlap', async () => {
-      const other = mkdtempSync(path.join(os.tmpdir(), 'harnu-s23-other-'))
+      const other = mkdtempSync(path.join(realTmpdir(), 'harnu-s23-other-'))
       try {
         mkdirSync(path.join(other, '.git'), { recursive: true })
         seedV4(v4Record({ steps: [{ ...v4Record().steps[0], blockers: [blocker] }] }))

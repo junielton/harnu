@@ -26,7 +26,6 @@ import {
   utimesSync,
   writeFileSync
 } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { buildMissionRecordContent, STATE_LABELS, type MissionV4 } from '../src/main/missions/model'
 import type { Actor } from '../src/main/missions/guard'
@@ -36,6 +35,7 @@ import { missionCreate, missionGet, missionList } from '../src/main/missions/ver
 import * as recordStore from '../src/main/missions/record-store'
 import * as progressModule from '../src/main/missions/progress'
 import * as waitingModule from '../src/main/missions/waiting'
+import { realTmpdir } from './helpers/tmp'
 
 // Pass-through spies: they count calls and change nothing.
 vi.mock('../src/main/missions/record-store', async (orig) => {
@@ -150,7 +150,7 @@ function tree(dir: string): Record<string, string> {
 
 beforeEach(() => {
   clearRootCache()
-  root = mkdtempSync(path.join(os.tmpdir(), 'harnu-verbs-read-'))
+  root = mkdtempSync(path.join(realTmpdir(), 'harnu-verbs-read-'))
   vi.mocked(recordStore.readMissionRecord).mockClear()
   vi.mocked(recordStore.listMissionRecords).mockClear()
   vi.mocked(guardModule.listMissionRows).mockClear()
@@ -345,7 +345,7 @@ describe('get answers for attached sessions and bound workers only', () => {
     const V3_LEADER = '3f1c9a52-7d4e-4b8a-9c21-5e6a0b7d8f10'
     let v3Root = ''
     beforeEach(() => {
-      v3Root = mkdtempSync(path.join(os.tmpdir(), 'harnu-verbs-read-v3-'))
+      v3Root = mkdtempSync(path.join(realTmpdir(), 'harnu-verbs-read-v3-'))
       cpSync(path.join(FIXTURES, 'missions'), path.join(v3Root, '.harnu', 'missions'), {
         recursive: true
       })
@@ -372,7 +372,7 @@ describe('get answers for attached sessions and bound workers only', () => {
   describe('it reads the store winner, not the one clone it was addressed at', () => {
     let clone = ''
     beforeEach(() => {
-      clone = mkdtempSync(path.join(os.tmpdir(), 'harnu-verbs-read-clone-'))
+      clone = mkdtempSync(path.join(realTmpdir(), 'harnu-verbs-read-clone-'))
       clearRootCache()
     })
     afterEach(() => rmSync(clone, { recursive: true, force: true }))
@@ -582,7 +582,7 @@ describe('list gives one-line rows and never steps, criteria, links or history',
   })
 
   it('the same folder reached from a worktree lists the same missions', async () => {
-    const main = mkdtempSync(path.join(os.tmpdir(), 'harnu-verbs-main-'))
+    const main = mkdtempSync(path.join(realTmpdir(), 'harnu-verbs-main-'))
     const wt = `${main}-wt`
     const git = (...args: string[]): void => {
       execFileSync('git', ['-c', 'user.email=t@example.test', '-c', 'user.name=t', ...args], {
@@ -888,7 +888,7 @@ describe('create needs no approval and attaches the creator as leader', () => {
   })
 
   it('a create from a worktree lands in the main checkout, and a v3 file next to it is not touched', async () => {
-    const main = mkdtempSync(path.join(os.tmpdir(), 'harnu-verbs-create-main-'))
+    const main = mkdtempSync(path.join(realTmpdir(), 'harnu-verbs-create-main-'))
     const wt = `${main}-wt`
     const git = (...args: string[]): void => {
       execFileSync('git', ['-c', 'user.email=t@example.test', '-c', 'user.name=t', ...args], {

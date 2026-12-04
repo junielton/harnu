@@ -9,10 +9,10 @@
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import type { V3Mission } from '../src/main/missions/v3-read'
 import { v3MissionsDir, writeV3Mission } from './helpers/v3-mission-file'
+import { realTmpdir } from './helpers/tmp'
 
 type Mission = V3Mission
 
@@ -101,7 +101,7 @@ async function writeMission(root: string, m: Mission): Promise<void> {
 }
 
 async function fakeClone(): Promise<string> {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-mission-store-'))
+  const root = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-mission-store-'))
   await fs.mkdir(path.join(root, '.git'), { recursive: true })
   return root
 }
@@ -166,7 +166,7 @@ let cloneA: string
 let cloneB: string
 
 beforeEach(async () => {
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-mission-store-ud-'))
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-mission-store-ud-'))
   cloneA = await fakeClone()
   cloneB = await fakeClone()
   // M_SHADOW: A is stale and active under STALE_LEADER; B is newer, delivered, led by LEADER.

@@ -7,7 +7,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import * as os from 'node:os'
 import { mount } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import {
@@ -24,12 +23,13 @@ import ptBR from '../src/renderer/src/i18n/pt-BR.json'
 
 // settings.ts (main) imports `electron` at module top; stub it so `sanitizePatch` is importable.
 vi.mock('electron', () => ({
-  app: { getPath: (): string => os.tmpdir() },
+  app: { getPath: (): string => realTmpdir() },
   dialog: {},
   shell: {},
   ipcMain: { handle: (): void => {} }
 }))
 import { sanitizePatch } from '../src/main/settings'
+import { realTmpdir } from './helpers/tmp'
 
 const COMPONENTS = resolve(__dirname, '../src/renderer/src/components')
 const read = (name: string): string => readFileSync(resolve(COMPONENTS, name), 'utf8')

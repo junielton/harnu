@@ -1,5 +1,4 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import surface from '../../resources/companion/api-surface.json'
@@ -23,6 +22,7 @@ import {
   type RunOptions,
   type RunResult
 } from './support/run-claude'
+import { realTmpdir } from '../helpers/tmp'
 
 // P1W6 L4: a real `claude` against the REAL host, the real arbiter and the real telemetry store.
 // Gated like every real-CLI suite by `HARNU_WITH_CLI=1`. The turn test spends tokens, so it also
@@ -187,7 +187,7 @@ describe.skipIf(!WITH_CLI)('usage against the real host (L4)', () => {
     () => {
       it('measure equals the CLI total', async () => {
         const h = await realHost()
-        const home = mkdtempSync(join(tmpdir(), 'hc-cred-'))
+        const home = mkdtempSync(join(realTmpdir(), 'hc-cred-'))
         cleanups.push(() => rmSync(home, { recursive: true, force: true }))
         const r = await run({
           env: { HARNU_SPAWN_TOKEN: h.mint() },

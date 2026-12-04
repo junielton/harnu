@@ -16,7 +16,6 @@
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
@@ -60,6 +59,7 @@ import { writeMission } from '../src/main/missions/write'
 import { appendWorked, attachDispatchedWorker } from '../src/main/missions/sessions'
 import type { MissionV4 } from '../src/main/missions/model'
 import { v3MissionObject, writeV3Mission } from './helpers/v3-mission-file'
+import { realTmpdir } from './helpers/tmp'
 
 const LEADER = '3f1c9a52-7d4e-4b8a-9c21-5e6a0b7d8f10'
 const WORKER = '5b7d9f11-2a4c-4e6a-8b0d-1c3e5a7c9e21'
@@ -117,7 +117,7 @@ const okOn = async (c: Client, name: string, args: Record<string, unknown>): Pro
 }
 
 async function fakeRepo(): Promise<string> {
-  const base = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-scoped-repo-'))
+  const base = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-scoped-repo-'))
   const root = path.join(base, 'main')
   await fs.mkdir(path.join(root, '.git'), { recursive: true })
   return root
@@ -190,7 +190,7 @@ const scopeOf = (
 const bearerFor = (scope: Scope): string => mintScopedBearer(serverToken, scope)
 
 beforeAll(async () => {
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-scoped-ud-'))
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-scoped-ud-'))
   _setStepInputsForTest(async () => ({}))
   await registerMcpServer(() => null, {
     bridge: { dispatch: async () => ({}) } as never,

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * Delta-2 item 1, proof (a): Harnu keeps its own record of the folders it removed, written at the one
@@ -27,7 +27,7 @@ const made: Fresh[] = []
 
 /** A fresh userData dir plus fresh instances of the ledger and the removal door bound to it. */
 async function fresh(): Promise<Fresh> {
-  const userData = mkdtempSync(path.join(os.tmpdir(), 'harnu-ledger-'))
+  const userData = mkdtempSync(path.join(realTmpdir(), 'harnu-ledger-'))
   vi.resetModules()
   vi.doMock('electron', () => ({
     app: { getPath: (): string => userData },

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { realpathSync } from 'node:fs'
 import {
   SpawnHelperExitedError,
   SpawnHelperUnavailableError,
@@ -98,7 +99,8 @@ describe.each<Mode>(['in-process', 'helper'])('runFile (%s)', (mode) => {
       ),
       { cwd: '/tmp', env: { ...process.env, HARNU_T: 'yes' }, stdin: 'body' }
     )
-    expect(r.ok && r.value.stdout).toBe('/tmp|yes|body')
+    // The child reports its cwd resolved: `/tmp` is `/private/tmp` on macOS.
+    expect(r.ok && r.value.stdout).toBe(`${realpathSync('/tmp')}|yes|body`)
   })
 
   it('a child that is given no env inherits the main process env', async () => {

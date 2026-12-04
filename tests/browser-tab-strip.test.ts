@@ -935,7 +935,21 @@ describe('delta 1', () => {
     })
   })
 
-  it('main prevents the chord before the page sees it and hands it to the renderer', async () => {
+  // `decideForward` is told the platform at the keystroke, so each case pins the one its chord is for.
+  const onPlatform = async (
+    platform: NodeJS.Platform,
+    run: () => Promise<void> | void
+  ): Promise<void> => {
+    const real = Object.getOwnPropertyDescriptor(process, 'platform')!
+    Object.defineProperty(process, 'platform', { value: platform })
+    try {
+      await run()
+    } finally {
+      Object.defineProperty(process, 'platform', real)
+    }
+  }
+
+  const chordCase = (mac: boolean): void => {
     views.length = 0
     sent.length = 0
     const clock = 7_000_000
@@ -968,8 +982,8 @@ describe('delta 1', () => {
     host.create({ paneId: 'bp-1', folder: FOLDER, partition: 'operator', url: 'https://a.test/' })
     host.setBoundChords(
       boundChordsFrom(
-        KEYBINDINGS.map((d) => ({ id: d.id, keys: defaultKeysFor(d, false), scope: d.scope })),
-        false
+        KEYBINDINGS.map((d) => ({ id: d.id, keys: defaultKeysFor(d, mac), scope: d.scope })),
+        mac
       )
     )
     const wc = host.webContentsOf('bp-1') as unknown as FakeWebContents
@@ -980,10 +994,10 @@ describe('delta 1', () => {
       {
         type: 'keyDown',
         key: 'w',
-        control: true,
+        control: !mac,
         alt: false,
         shift: false,
-        meta: false
+        meta: mac
       }
     )
     expect(preventDefault).toHaveBeenCalledTimes(1)
@@ -991,7 +1005,13 @@ describe('delta 1', () => {
       channel: 'browser:chord',
       payload: { paneId: 'bp-1', chord: 'Cmd+W' }
     })
-  })
+  }
+
+  it('main prevents the chord before the page sees it and hands it to the renderer', () =>
+    onPlatform('linux', () => chordCase(false)))
+
+  it('on macOS, main prevents the Cmd chord the same way', () =>
+    onPlatform('darwin', () => chordCase(true)))
 })
 
 /* ---- delta 3: the narrow strip and the +N list follow the re-approved 8-tab mockup ----------------------- */

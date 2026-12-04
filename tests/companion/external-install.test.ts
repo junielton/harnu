@@ -1,7 +1,7 @@
 // The shell around the install core. Every path here is a throwaway directory under the OS temp
 // dir: this suite never reads or writes the real ~/.claude (P4W3 safety rule).
 import { promises as fs } from 'node:fs'
-import { homedir, tmpdir } from 'node:os'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
@@ -10,6 +10,7 @@ import {
   type ExternalInstallDeps
 } from '../../src/main/companion/external-install'
 import type { PolicyProbeClass } from '../../src/main/claude-policy-probe-core'
+import { realTmpdir } from '../helpers/tmp'
 
 let root: string
 let settingsPath: string
@@ -51,7 +52,7 @@ const exists = (p: string): Promise<boolean> =>
   )
 
 beforeEach(async () => {
-  root = await fs.mkdtemp(join(tmpdir(), 'harnu-p4w3-'))
+  root = await fs.mkdtemp(join(realTmpdir(), 'harnu-p4w3-'))
   // The suite's own guard: a path under the real home is a bug in the test, not a case to run.
   expect(root.startsWith(homedir() + '/.claude')).toBe(false)
   settingsPath = join(root, 'home', '.claude', 'settings.json')

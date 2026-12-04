@@ -1,5 +1,4 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { LEASE_SWEEP_MS, LEASE_TTL_MS, type Conn } from '../../src/main/companion/contract'
@@ -15,6 +14,7 @@ import {
   type StartOptions
 } from './support/host-rig'
 import type { EndpointFile } from '../../src/main/companion/contract'
+import { realTmpdir } from '../helpers/tmp'
 
 const owner = { kind: 'pty', ptyId: 'pty-1' } as const
 const meta = { owner, trust: 'operator', cwd: '/tmp/example-project' } as const
@@ -344,7 +344,7 @@ describe('facade, bus and extension points', () => {
 
 describe('electron shell', () => {
   it('registerCompanionHost with the kill switch off creates no directory and no socket', async () => {
-    const userData = mkdtempSync(join(tmpdir(), 'hc-ud-'))
+    const userData = mkdtempSync(join(realTmpdir(), 'hc-ud-'))
     dirs.push(userData)
     writeFileSync(join(userData, 'companion-prefs.json'), JSON.stringify({ v: 1, enabled: false }))
     const handlers = new Map<string, unknown>()
@@ -379,7 +379,7 @@ describe('electron shell', () => {
   it('a packaged build registers no dev mint', async () => {
     const handlers = new Set<string>()
     vi.doMock('electron', () => ({
-      app: { getPath: () => tmpdir(), isPackaged: true },
+      app: { getPath: () => realTmpdir(), isPackaged: true },
       powerMonitor: { on: vi.fn(), removeListener: vi.fn() },
       ipcMain: { handle: (ch: string) => void handlers.add(ch), on: vi.fn() }
     }))

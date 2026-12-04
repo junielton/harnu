@@ -8,7 +8,6 @@
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 
 const h = vi.hoisted(() => ({
@@ -38,6 +37,7 @@ vi.mock('../src/main/pty', () => ({
 import { dockerActions, inspectAll, scanContainers } from '../src/main/containers/containers-shell'
 import type { ContainersSnapshotAvailable } from '../src/main/containers/containers-wire'
 import { DAY, HOUR, NOW } from './containers-fixtures'
+import { realTmpdir } from './helpers/tmp'
 
 const FAKE_DOCKER = `#!/bin/sh
 printf '%s\\n' "$*" >> "$FAKE_DOCKER_LOG"
@@ -149,7 +149,7 @@ function inspectRow(
 }
 
 beforeAll(async () => {
-  root = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-containers-shell-'))
+  root = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-containers-shell-'))
   binDir = path.join(root, 'bin')
   dataDir = path.join(root, 'data')
   logFile = path.join(root, 'docker.log')

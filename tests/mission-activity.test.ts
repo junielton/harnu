@@ -19,6 +19,7 @@ import { useSessionsStore } from '../src/renderer/src/stores/sessions'
 import { playNotificationSound } from '../src/renderer/src/lib/notification-sound'
 import { i18n } from '../src/renderer/src/i18n'
 import { fixtureView } from './helpers/mission-v3-view'
+import { realTmpdir } from './helpers/tmp'
 
 vi.mock('../src/renderer/src/lib/notification-sound', () => ({ playNotificationSound: vi.fn() }))
 
@@ -384,9 +385,8 @@ describe('the chip of a v3 mission with steps in several states', () => {
 
   beforeEach(async () => {
     const fs = await import('node:fs')
-    const os = await import('node:os')
     const path = await import('node:path')
-    repo = fs.mkdtempSync(path.join(os.tmpdir(), 'harnu-s23-chip-'))
+    repo = fs.mkdtempSync(path.join(realTmpdir(), 'harnu-s23-chip-'))
     fs.mkdirSync(path.join(repo, '.git'), { recursive: true })
     const { writeV3Mission } = await import('./helpers/v3-mission-file')
     const at = '2026-11-14T09:00:00.000Z'
@@ -474,9 +474,8 @@ describe('a delivered v3 mission with warnings, its leader not open here', () =>
 
   beforeEach(async () => {
     const fs = await import('node:fs')
-    const os = await import('node:os')
     const path = await import('node:path')
-    repo = fs.mkdtempSync(path.join(os.tmpdir(), 'harnu-s23-delivered-'))
+    repo = fs.mkdtempSync(path.join(realTmpdir(), 'harnu-s23-delivered-'))
     fs.mkdirSync(path.join(repo, '.git'), { recursive: true })
     const { writeV3Mission } = await import('./helpers/v3-mission-file')
     const at = '2026-11-14T09:00:00.000Z'

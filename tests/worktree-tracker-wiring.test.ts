@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { EventEmitter } from 'node:events'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * Production wiring of the worktree tracker (T388, sidebar-liveness U4b): the
@@ -41,7 +41,7 @@ beforeEach(async () => {
   h.appListeners.clear()
   h.listWorktrees.mockReset()
   mod = await import('../src/main/worktree-tracker-wiring')
-  dir = mkdtempSync(join(tmpdir(), 'wt-wiring-'))
+  dir = mkdtempSync(join(realTmpdir(), 'wt-wiring-'))
 })
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true })

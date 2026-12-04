@@ -20,7 +20,6 @@ import {
   statSync,
   writeFileSync
 } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { buildMissionRecordContent, type MissionV4 } from '../src/main/missions/model'
 import { buildMissionSummary } from '../src/main/missions/summary'
@@ -31,6 +30,7 @@ import {
   type SummaryRouteDeps
 } from '../src/main/missions/summary-route'
 import { readMissionRecord } from '../src/main/missions/record-store'
+import { realTmpdir } from './helpers/tmp'
 
 const FIXTURES = path.join(__dirname, 'fixtures', 'missions-v4-compat')
 const SRC = path.join(__dirname, '..', 'src', 'main')
@@ -119,7 +119,7 @@ const real = (over: Partial<SummaryRouteDeps> = {}): SummaryRouteDeps => ({
 })
 
 beforeEach(() => {
-  root = mkdtempSync(path.join(os.tmpdir(), 'harnu-summary-route-'))
+  root = mkdtempSync(path.join(realTmpdir(), 'harnu-summary-route-'))
 })
 afterEach(() => {
   rmSync(root, { recursive: true, force: true })

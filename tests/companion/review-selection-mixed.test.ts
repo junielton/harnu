@@ -9,7 +9,6 @@
  */
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { FORBIDDEN } from './support/neutrality-matrix'
@@ -39,6 +38,7 @@ import {
   type GitDeps,
   type SelectionDeps
 } from '../../src/main/companion/review-selection-ipc'
+import { realTmpdir } from '../helpers/tmp'
 
 const REPO = join(__dirname, '../..')
 const BASE = 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2'
@@ -458,7 +458,7 @@ describe('U2c-AC-2 — the rows are the pane’s rows', () => {
 
   /** A real repo with a modification, a rename and an added file between two commits. */
   function repo(): { dir: string; base: string; head: string } {
-    const dir = mkdtempSync(join(tmpdir(), 'harnu-u2c-'))
+    const dir = mkdtempSync(join(realTmpdir(), 'harnu-u2c-'))
     dirs.push(dir)
     git(dir, 'init', '-q', '-b', 'main')
     git(dir, 'config', 'user.email', 'test@example.com')

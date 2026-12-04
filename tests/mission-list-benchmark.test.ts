@@ -14,13 +14,13 @@
  */
 import { describe, it, expect, beforeAll, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { buildMissionRecordContent, type MissionV4, type StepV4 } from '../src/main/missions/model'
 import { deriveProgress } from '../src/main/missions/progress'
 import type { StepInput } from '../src/main/missions/state'
 import { buildMissionSummary, missionListRow } from '../src/main/missions/summary'
 import { deriveStepResults, waitingListV4 } from '../src/main/missions/waiting'
+import { realTmpdir } from './helpers/tmp'
 
 const GH_MS = 5000
 
@@ -195,10 +195,10 @@ const roots: string[] = []
 let ipc: typeof import('../src/main/mission-ipc')
 
 beforeAll(async () => {
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-bench-ud-'))
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-bench-ud-'))
   // 9 open missions across 3 repos (plus a closed one that must not cost a read).
   for (let r = 0; r < 3; r++) {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), `harnu-bench-${r}-`))
+    const root = await fs.mkdtemp(path.join(realTmpdir(), `harnu-bench-${r}-`))
     await fs.mkdir(path.join(root, '.git'), { recursive: true })
     await fs.writeFile(path.join(root, 'spec.md'), '# spec')
     roots.push(root)

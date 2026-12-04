@@ -1,5 +1,4 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -16,6 +15,7 @@ import {
   readHarnuFeaturesEnabled,
   writeHarnuFeaturesEnabled
 } from '../src/main/harnu-features'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * The self-awareness toggle's pref file moved `capy-features.json` →
@@ -25,7 +25,7 @@ import {
  */
 describe('harnu-features pref file', () => {
   beforeEach(() => {
-    userDataDir = mkdtempSync(join(tmpdir(), 'harnu-features-'))
+    userDataDir = mkdtempSync(join(realTmpdir(), 'harnu-features-'))
   })
   afterEach(() => {
     rmSync(userDataDir, { recursive: true, force: true })

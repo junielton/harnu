@@ -19,7 +19,6 @@ import {
   statSync,
   writeFileSync
 } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import {
   HANDOFF_INSTRUCTION,
@@ -39,6 +38,7 @@ import { readMissionRecord } from '../src/main/missions/record-store'
 import { buildMissionSummary } from '../src/main/missions/summary'
 import { waitingListV4 } from '../src/main/missions/waiting'
 import { writeMission } from '../src/main/missions/write'
+import { realTmpdir } from './helpers/tmp'
 
 const FIXTURES = path.join(__dirname, 'fixtures', 'missions-v4-compat')
 const MISSIONS_SRC = path.join(__dirname, '..', 'src', 'main', 'missions')
@@ -153,7 +153,7 @@ const inputs: NonNullable<HandoffDeps['inputs']> = async () => ({
 const headings = (log: string): string[] => log.split('\n').filter((l) => l.startsWith('### '))
 
 beforeEach(() => {
-  root = mkdtempSync(path.join(os.tmpdir(), 'harnu-handoff-'))
+  root = mkdtempSync(path.join(realTmpdir(), 'harnu-handoff-'))
 })
 afterEach(() => {
   rmSync(root, { recursive: true, force: true })

@@ -5,7 +5,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import * as fs from 'node:fs'
 import { promises as fsp } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import {
   MAX_DATA_BYTES,
@@ -15,6 +14,7 @@ import {
   type PageStateFs
 } from '../src/main/browser/page-state'
 import { buildPatchScript, isPatchMode, patchNeedsHtml } from '../src/main/browser/page-patch'
+import { realTmpdir } from './helpers/tmp'
 
 let dir: string
 let clock = 5_000
@@ -31,7 +31,7 @@ const diskFs: PageStateFs = {
 const store = () => createPageStateStore({ fs: diskFs, now: () => clock })
 
 beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'harnu-page-state-'))
+  dir = fs.mkdtempSync(path.join(realTmpdir(), 'harnu-page-state-'))
 })
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }))
 

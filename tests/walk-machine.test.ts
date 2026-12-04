@@ -1,6 +1,5 @@
 import { describe, it, expect, afterEach, beforeEach } from 'vitest'
 import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createWalkStore, walksDir } from '../src/main/walk/walk-store'
 import type { WalkScript } from '../src/shared/walk-schema'
@@ -30,6 +29,7 @@ import {
   type MachineCheck,
   type Run
 } from '../src/shared/walk-machine'
+import { realTmpdir } from './helpers/tmp'
 
 const plain = (id: string, over: Partial<MachineCheck> = {}): MachineCheck => ({
   id,
@@ -301,7 +301,7 @@ describe('walk machine: the agent check and the late report', () => {
 describe('walk machine: re-run (AC-22)', () => {
   let root: string
   beforeEach(() => {
-    root = realpathSync(mkdtempSync(join(tmpdir(), 'walk-rerun-')))
+    root = realpathSync(mkdtempSync(join(realTmpdir(), 'walk-rerun-')))
   })
   afterEach(() => rmSync(root, { recursive: true, force: true }))
 

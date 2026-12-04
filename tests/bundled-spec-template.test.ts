@@ -9,6 +9,7 @@ import { existsSync, promises as fs, readFileSync } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { it, expect, vi } from 'vitest'
+import { realTmpdir } from './helpers/tmp'
 
 const h = vi.hoisted(() => ({ userDataDir: '', appPath: '', home: '' }))
 
@@ -37,7 +38,7 @@ it('the skill ships a TEMPLATE.md identical to docs/specs/TEMPLATE.md', () => {
 })
 
 it('staging an enabled spec skill carries TEMPLATE.md into the tool folder', async () => {
-  const tmp = (p: string): Promise<string> => fs.mkdtemp(path.join(os.tmpdir(), p))
+  const tmp = (p: string): Promise<string> => fs.mkdtemp(path.join(realTmpdir(), p))
   h.userDataDir = await tmp('harnu-spec-tpl-ud-')
   h.appPath = await tmp('harnu-spec-tpl-app-')
   h.home = await tmp('harnu-spec-tpl-home-')

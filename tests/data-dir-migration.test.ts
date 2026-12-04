@@ -14,7 +14,6 @@ import {
   readdirSync
 } from 'node:fs'
 import { execFileSync } from 'node:child_process'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DATA_DIR } from '../src/shared/data-dir'
 import { LEGACY_DATA_DIRS, mapLegacyDataPath, resetDataDirExcludeCache } from '../src/main/data-dir'
@@ -27,6 +26,7 @@ import {
   migrateKnownFolderDataDirs,
   flushDataDirConflictNotices
 } from '../src/main/migrations/data-dir-boot'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * U8 — the first-boot `.capy/` → `.harnu/` COPY. Built inactive: while
@@ -36,7 +36,7 @@ import {
 
 const roots: string[] = []
 function tmpRepo(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'harnu-u8-'))
+  const dir = mkdtempSync(join(realTmpdir(), 'harnu-u8-'))
   roots.push(dir)
   return dir
 }

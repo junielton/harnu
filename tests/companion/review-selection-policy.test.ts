@@ -3,7 +3,6 @@
  * binding with the mod on. Every other binding class gets neither.
  */
 import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { registerChannelPolicies } from '../../src/main/companion/command-channel'
@@ -21,10 +20,11 @@ import {
   resetFeaturePoliciesForTests
 } from '../../src/main/companion/feature-policy'
 import type { BindingView, TrustClass } from '../../src/main/companion/session-table'
+import { realTmpdir } from '../helpers/tmp'
 
 let dir: string
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'hc-rs-'))
+  dir = mkdtempSync(join(realTmpdir(), 'hc-rs-'))
   setCompanionPrefsPath(join(dir, 'companion-prefs.json'))
   setCompanionCliGate('ok')
   resetFeaturePoliciesForTests()

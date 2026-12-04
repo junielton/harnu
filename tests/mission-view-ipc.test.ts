@@ -24,7 +24,6 @@ import {
   utimesSync,
   writeFileSync
 } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 
 const h = vi.hoisted(() => ({
@@ -89,6 +88,7 @@ vi.mock('../src/main/missions/verbs-plan', async (importOriginal) => {
 
 import { buildMissionRecordContent, type MissionV4 } from '../src/main/missions/model'
 import type { FactsDeps, PrJoin } from '../src/main/missions/facts'
+import { realTmpdir } from './helpers/tmp'
 
 const FIXTURES = path.join(__dirname, 'fixtures', 'missions-v4-compat')
 const LEADER = '3f1c9a52-7d4e-4b8a-9c21-5e6a0b7d8f10'
@@ -207,12 +207,12 @@ function seedV3(): void {
 }
 
 beforeEach(async () => {
-  ud = mkdtempSync(path.join(os.tmpdir(), 'harnu-view-ud-'))
+  ud = mkdtempSync(path.join(realTmpdir(), 'harnu-view-ud-'))
   h.userDataDir = ud
   h.listCalls = 0
   h.readCalls = []
   h.attachActors = []
-  root = mkdtempSync(path.join(os.tmpdir(), 'harnu-view-'))
+  root = mkdtempSync(path.join(realTmpdir(), 'harnu-view-'))
   vi.resetModules()
   ipc = await import('../src/main/mission-ipc')
 })
@@ -373,7 +373,7 @@ describe("the view carries the pane's data", () => {
     // second file); the pane offers the other.
     expect(first).toMatchObject({ state: 'mission', missionId: 'mnt-d0000002' })
 
-    const one = mkdtempSync(path.join(os.tmpdir(), 'harnu-view-one-'))
+    const one = mkdtempSync(path.join(realTmpdir(), 'harnu-view-one-'))
     try {
       mkdirSync(path.join(one, '.harnu', 'missions-v4'), { recursive: true })
       writeFileSync(

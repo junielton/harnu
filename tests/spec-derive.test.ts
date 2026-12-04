@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { acHash, parseSpec } from '../resources/skills/skills/spec/scripts/spec-check-core.mjs'
 import {
@@ -9,6 +8,7 @@ import {
   planDerive,
   renderBlock
 } from '../resources/skills/skills/spec/scripts/spec-derive-core.mjs'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * The derive planner (T601 S-6): `spec-derive.mjs <spec-path> --board <file>` reads a spec and a
@@ -83,7 +83,7 @@ function applyPlan(board: Card[], p: Plan): Card[] {
 const run = (args: string[]) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8' })
 
 function withBoard<T>(board: unknown, fn: (path: string) => T): T {
-  const dir = mkdtempSync(join(tmpdir(), 'spec-derive-'))
+  const dir = mkdtempSync(join(realTmpdir(), 'spec-derive-'))
   try {
     const path = join(dir, 'board.json')
     writeFileSync(path, typeof board === 'string' ? board : JSON.stringify(board))

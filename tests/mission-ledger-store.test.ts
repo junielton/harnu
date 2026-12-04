@@ -16,11 +16,11 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import type { LedgerRow } from '../src/main/mission-ledger'
 import { buildMissionRecordContent, type MissionV4 } from '../src/main/missions/model'
 import { buildV3MissionFile, v3MissionObject, v3MissionPath } from './helpers/v3-mission-file'
+import { realTmpdir } from './helpers/tmp'
 
 const h = vi.hoisted(() => ({ userDataDir: '' }))
 
@@ -169,8 +169,8 @@ const details = (rows: readonly LedgerRow[], ref: string): Array<string | undefi
   rows.filter((r) => r.kind === 'ci' && r.ref === ref).map((r) => r.detail)
 
 beforeEach(async () => {
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-ledger-store-ud-'))
-  root = path.join(await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-ledger-store-repo-')), 'main')
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-ledger-store-ud-'))
+  root = path.join(await fs.mkdtemp(path.join(realTmpdir(), 'harnu-ledger-store-repo-')), 'main')
   await fs.mkdir(root)
   execFileSync('git', ['init', '-q', '-b', 'main', root])
   await boot()

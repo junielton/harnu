@@ -1,10 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { promises as fs, readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import * as path from 'node:path'
-import * as os from 'node:os'
 
 vi.mock('electron', () => ({
-  app: { getPath: (): string => os.tmpdir(), isPackaged: false, getAppPath: () => process.cwd() },
+  app: { getPath: (): string => realTmpdir(), isPackaged: false, getAppPath: () => process.cwd() },
   dialog: {},
   shell: {},
   BrowserWindow: class {},
@@ -24,6 +23,7 @@ import type { CommandBridge } from '../src/main/command-bridge'
 import { WIRED_TOOLS } from '../src/main/mcp/tool-handlers'
 import { serializeCanvasDocument, type CanvasDocument } from '../src/main/canvas-core'
 import { __resetCanvasWatchStateForTests } from '../src/main/canvas-watch'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * T218 U5 — `draw_canvas` driven through the REAL wired handler.
@@ -92,7 +92,7 @@ const ctxFor = (extra: Record<string, unknown> = {}): Parameters<typeof drawCanv
   }) as Parameters<typeof drawCanvasHandler>[1]
 
 beforeEach(async () => {
-  folder = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-draw-canvas-handler-'))
+  folder = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-draw-canvas-handler-'))
   ;(globalThis as Record<string, unknown>).__TEST_ROOT__ = folder
   canvasPath = path.join(folder, '.harnu', 'out', 'canvas', 'board.harnucanvas.json')
   mkdirSync(path.dirname(canvasPath), { recursive: true })
@@ -213,7 +213,7 @@ describe('drawCanvasHandler — U5-2: a refused batch writes NOTHING', () => {
   })
 
   it('a path escaping the folder refuses and creates no file', async () => {
-    const outside = path.join(os.tmpdir(), 'harnu-escape-target')
+    const outside = path.join(realTmpdir(), 'harnu-escape-target')
     await fs.rm(outside, { recursive: true, force: true })
     const res = await drawCanvasHandler(
       {
@@ -461,7 +461,7 @@ describe('drawCanvasHandler — images (§4.6 / §8.3 rule 11)', () => {
 
   it('refuses a source outside the jail, copies nothing, and writes nothing', async () => {
     const before = readFileSync(canvasPath)
-    const outside = path.join(os.tmpdir(), `harnu-outside-${process.pid}.png`)
+    const outside = path.join(realTmpdir(), `harnu-outside-${process.pid}.png`)
     writeFileSync(outside, Buffer.from([0x89, 0x50]))
     try {
       const res = await drawCanvasHandler(

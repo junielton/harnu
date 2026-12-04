@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 
 /**
@@ -14,7 +13,7 @@ import * as path from 'node:path'
  * `electron` is mocked because `explorer-ipc` → `settings` imports `app`/`ipcMain`.
  */
 vi.mock('electron', () => ({
-  app: { getPath: (): string => os.tmpdir() },
+  app: { getPath: (): string => realTmpdir() },
   dialog: {},
   shell: {},
   BrowserWindow: class {},
@@ -22,6 +21,7 @@ vi.mock('electron', () => ({
 }))
 
 import { isHarnuDataPath, listDir, searchFiles, resolvePaths } from '../src/main/explorer-ipc'
+import { realTmpdir } from './helpers/tmp'
 
 describe('isHarnuDataPath — the exemption predicate', () => {
   it('accepts the data dir itself and everything under it', () => {
@@ -56,7 +56,7 @@ let root: string
 const NAME = 'T389-roteiro-operador.md'
 
 beforeAll(async () => {
-  root = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-datadir-'))
+  root = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-datadir-'))
   const w = async (rel: string): Promise<void> => {
     await fs.mkdir(path.dirname(path.join(root, rel)), { recursive: true })
     await fs.writeFile(path.join(root, rel), 'x')

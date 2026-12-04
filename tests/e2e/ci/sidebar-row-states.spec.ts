@@ -1,9 +1,9 @@
 import { test, expect, type ElectronApplication, type Locator, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { launchApp } from './fixtures/launch-app'
+import { realTmpdir } from '../../helpers/tmp'
 
 /**
  * Sidebar redesign S-2 (design.md §6 "Row states", spec AC-10 and AC-11): a row
@@ -37,7 +37,7 @@ interface World {
 }
 
 function seedWorld(): World {
-  const root = mkdtempSync(join(tmpdir(), 'harnu-row-states-'))
+  const root = mkdtempSync(join(realTmpdir(), 'harnu-row-states-'))
   const home = join(root, 'home')
   const bin = join(root, 'bin')
   const org = join(root, 'Workspace', 'org')

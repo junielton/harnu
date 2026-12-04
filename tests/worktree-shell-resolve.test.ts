@@ -140,6 +140,7 @@ import {
   manifestNeedsPosixShell,
   assertPosixShellAvailable
 } from '../src/main/worktree-ipc'
+import { realTmpdir } from './helpers/tmp'
 
 describe('runManifestCommand — shell resolution', () => {
   it('runs manifest commands through the resolved POSIX shell on Windows, not "sh"', async () => {
@@ -243,10 +244,9 @@ describe('applySeedPlan — seed copy via fs.cp (D4)', () => {
     const fsCp = vi.fn().mockResolvedValue(undefined)
     // lstat/mkdir/rm are real fs calls the module keeps unmocked (not part of
     // this seam) — point the op at real, disposable temp paths instead.
-    const os = await import('node:os')
     const path = await import('node:path')
     const fs = await import('node:fs/promises')
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'bug29-seed-'))
+    const dir = await fs.mkdtemp(path.join(realTmpdir(), 'bug29-seed-'))
     const from = path.join(dir, 'src.txt')
     const to = path.join(dir, 'dst.txt')
     await fs.writeFile(from, 'hi')
@@ -264,10 +264,9 @@ describe('applySeedPlan — seed copy via fs.cp (D4)', () => {
   it('on Linux, tries cp --reflink=auto first and never falls back when it succeeds', async () => {
     const runFile = vi.fn().mockResolvedValue({ stdout: '', stderr: '' })
     const fsCp = vi.fn()
-    const os = await import('node:os')
     const path = await import('node:path')
     const fs = await import('node:fs/promises')
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'bug29-seed-'))
+    const dir = await fs.mkdtemp(path.join(realTmpdir(), 'bug29-seed-'))
     const from = path.join(dir, 'src.txt')
     const to = path.join(dir, 'dst.txt')
     await fs.writeFile(from, 'hi')
@@ -289,10 +288,9 @@ describe('applySeedPlan — seed copy via fs.cp (D4)', () => {
   it('on Linux, falls back to fs.cp when the cp runner rejects (AC4)', async () => {
     const runFile = vi.fn().mockRejectedValue(new Error('spawn cp ENOENT'))
     const fsCp = vi.fn().mockResolvedValue(undefined)
-    const os = await import('node:os')
     const path = await import('node:path')
     const fs = await import('node:fs/promises')
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'bug29-seed-'))
+    const dir = await fs.mkdtemp(path.join(realTmpdir(), 'bug29-seed-'))
     const from = path.join(dir, 'src.txt')
     const to = path.join(dir, 'dst.txt')
     await fs.writeFile(from, 'hi')

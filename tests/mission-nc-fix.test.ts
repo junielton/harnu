@@ -13,7 +13,6 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { promises as fs, mkdirSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { i18n } from '../src/renderer/src/i18n'
 import {
@@ -31,6 +30,7 @@ import {
   writeCampaign13
 } from './fixtures/missions-v4-campaign-13/build'
 import { writeReviewOnly } from './fixtures/missions-v4-owed-standalone/build'
+import { realTmpdir } from './helpers/tmp'
 
 const h = vi.hoisted(() => ({ userDataDir: '' }))
 vi.mock('electron', () => ({
@@ -59,8 +59,8 @@ const noFacts = {
 
 let root = ''
 beforeEach(async () => {
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-nc-ud-'))
-  root = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-nc-'))
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-nc-ud-'))
+  root = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-nc-'))
   mkdirSync(path.join(root, '.git'), { recursive: true })
   vi.resetModules()
 })

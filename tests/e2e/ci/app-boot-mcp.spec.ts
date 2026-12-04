@@ -1,8 +1,9 @@
 import { test, expect } from '@playwright/test'
 import { mkdtempSync, readFileSync } from 'node:fs'
-import { tmpdir, homedir } from 'node:os'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { launchApp } from './fixtures/launch-app'
+import { realTmpdir } from '../../helpers/tmp'
 
 /**
  * The ONE subscription-free e2e that runs in CI (T05 track 2). It launches the
@@ -20,7 +21,7 @@ import { launchApp } from './fixtures/launch-app'
  */
 test('boots headless; MCP toggles on; get_fleet redaction holds', async () => {
   const testInfo = test.info()
-  const userData = mkdtempSync(join(tmpdir(), 'harnu-ci-'))
+  const userData = mkdtempSync(join(realTmpdir(), 'harnu-ci-'))
   const app = await launchApp({ userData })
 
   // Trace the electron context so a CI failure isn't blind — the trace + a

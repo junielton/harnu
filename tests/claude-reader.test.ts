@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { promises as fs } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { scanFolders } from '../src/main/claude-reader'
 import type { FolderEntry } from '../src/main/folder-model'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * Regression net for the JSONL fallback reader (spec §7.1), migrated to the
@@ -54,7 +54,7 @@ describe('scanFolders — JSONL fallback', () => {
   const WT_CWD = '/work/DemoApp/.claude/worktrees/funny-bohr-cfce08'
 
   beforeEach(async () => {
-    root = await fs.mkdtemp(join(tmpdir(), 'harnu-reader-'))
+    root = await fs.mkdtemp(join(realTmpdir(), 'harnu-reader-'))
     // Slug folder name is lossy/irrelevant here — the reader derives path from cwd.
     slugDir = join(root, '-work-DemoApp')
     await fs.mkdir(slugDir, { recursive: true })
@@ -208,7 +208,7 @@ describe('scanFolders — SDK session filtering (#6)', () => {
   const ROOT_CWD = '/work/DemoApp'
 
   beforeEach(async () => {
-    root = await fs.mkdtemp(join(tmpdir(), 'harnu-sdk-'))
+    root = await fs.mkdtemp(join(realTmpdir(), 'harnu-sdk-'))
     slugDir = join(root, '-work-DemoApp')
     await fs.mkdir(slugDir, { recursive: true })
   })
@@ -278,7 +278,7 @@ describe('scanFolders — late /rename precedence (#7)', () => {
   const ROOT_CWD = '/work/DemoApp'
 
   beforeEach(async () => {
-    root = await fs.mkdtemp(join(tmpdir(), 'harnu-rename-'))
+    root = await fs.mkdtemp(join(realTmpdir(), 'harnu-rename-'))
     slugDir = join(root, '-work-DemoApp')
     await fs.mkdir(slugDir, { recursive: true })
   })
@@ -312,7 +312,7 @@ describe('scanFolders — bridge/cloud + large-file naming', () => {
   const ROOT_CWD = '/work/DemoApp'
 
   beforeEach(async () => {
-    root = await fs.mkdtemp(join(tmpdir(), 'harnu-bridge-'))
+    root = await fs.mkdtemp(join(realTmpdir(), 'harnu-bridge-'))
     slugDir = join(root, '-work-DemoApp')
     await fs.mkdir(slugDir, { recursive: true })
   })
@@ -509,7 +509,7 @@ describe('scanFolders — worktree slugs split into per-cwd folders (G5)', () =>
   const WT_CWD = `${ROOT_CWD}/.claude/worktrees/${WT_NAME}`
 
   beforeEach(async () => {
-    root = await fs.mkdtemp(join(tmpdir(), 'harnu-merge-'))
+    root = await fs.mkdtemp(join(realTmpdir(), 'harnu-merge-'))
   })
   afterEach(async () => {
     await fs.rm(root, { recursive: true, force: true })
@@ -700,7 +700,7 @@ describe('scanFolders — subagent seeding (issue #9)', () => {
   const PARENT = 'pppppppp-0000-0000-0000-000000000001'
 
   beforeEach(async () => {
-    root = await fs.mkdtemp(join(tmpdir(), 'harnu-subagent-'))
+    root = await fs.mkdtemp(join(realTmpdir(), 'harnu-subagent-'))
     slugDir = join(root, '-work-Demo')
     await fs.mkdir(slugDir, { recursive: true })
     // Parent (interactive) session transcript.
@@ -819,7 +819,7 @@ describe('scanFolders — agent-teams teammate grouping (T99)', () => {
   const TEAMMATE = '03777eec-00f1-46a5-a7d0-2df48cb65492'
 
   beforeEach(async () => {
-    root = await fs.mkdtemp(join(tmpdir(), 'harnu-teammate-'))
+    root = await fs.mkdtemp(join(realTmpdir(), 'harnu-teammate-'))
     slugDir = join(root, '-work-Demo')
     await fs.mkdir(slugDir, { recursive: true })
   })
@@ -914,7 +914,7 @@ describe('scanFolders — repeated /rename (BUG-78)', () => {
   const ID = 'bbbb7878-0000-4000-8000-000000000001'
 
   beforeEach(async () => {
-    root = await fs.mkdtemp(join(tmpdir(), 'harnu-bug78-'))
+    root = await fs.mkdtemp(join(realTmpdir(), 'harnu-bug78-'))
     slugDir = join(root, '-work-Demo')
     await fs.mkdir(slugDir, { recursive: true })
   })

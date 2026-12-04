@@ -1,5 +1,4 @@
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
@@ -11,6 +10,7 @@ import {
   writeYourMovePrefs,
   type YourMovePrefs
 } from '../../src/main/your-move/prefs'
+import { realTmpdir } from '../helpers/tmp'
 
 const prefs = (over: Partial<YourMovePrefs> = {}): YourMovePrefs => ({
   version: 1,
@@ -55,7 +55,7 @@ describe('prefs file', () => {
   let dir: string
   let file: string
   beforeEach(async () => {
-    dir = await mkdtemp(path.join(os.tmpdir(), 'your-move-prefs-'))
+    dir = await mkdtemp(path.join(realTmpdir(), 'your-move-prefs-'))
     file = path.join(dir, 'your-move-prefs.json')
   })
   afterEach(async () => {

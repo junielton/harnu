@@ -1,7 +1,6 @@
 import { describe, it, expect, afterAll } from 'vitest'
 import { execFile } from 'node:child_process'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import {
@@ -11,6 +10,7 @@ import {
   resolveDefaultRef,
   type GitRunner
 } from '../src/main/gc/opinion-git'
+import { realTmpdir } from './helpers/tmp'
 
 // The dossier's git facts fail closed (T444 delta 4, item 1): a git error is an explicit "could not be
 // computed", never an empty string that the prompt would read as "no difference" or "no changes".
@@ -31,7 +31,7 @@ async function sh(cwd: string, ...args: string[]): Promise<void> {
 
 /** A repo whose default branch is `branch`, with one commit on it. No remote. */
 async function repo(branch: string): Promise<string> {
-  const root = mkdtempSync(join(tmpdir(), 'harnu-opinion-git-'))
+  const root = mkdtempSync(join(realTmpdir(), 'harnu-opinion-git-'))
   roots.push(root)
   const dir = join(root, 'repo')
   mkdirSync(dir)

@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 
 /**
@@ -14,7 +13,7 @@ import * as path from 'node:path'
  * `electron` is mocked because `folder-ops` → `user-projects` imports `app`.
  */
 vi.mock('electron', () => ({
-  app: { getPath: (): string => os.tmpdir() },
+  app: { getPath: (): string => realTmpdir() },
   ipcMain: { handle: (): void => {} }
 }))
 
@@ -24,6 +23,7 @@ import {
   listSubfolders,
   listChildFolders
 } from '../src/main/folder-ops'
+import { realTmpdir } from './helpers/tmp'
 
 describe('resolveSubfolderTarget — traversal defense', () => {
   const parent = '/home/u/project'
@@ -56,7 +56,7 @@ describe('createSubfolder — real fs', () => {
   let root: string
 
   beforeEach(async () => {
-    root = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-folderops-'))
+    root = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-folderops-'))
   })
   afterEach(async () => {
     await fs.rm(root, { recursive: true, force: true })
@@ -97,7 +97,7 @@ describe('listSubfolders — bounded, ignore-aware walk', () => {
   let root: string
 
   beforeEach(async () => {
-    root = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-folderscan-'))
+    root = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-folderscan-'))
     // A tree: src/lib/util/deep/toodeep (5 levels), plus ignored + dot dirs.
     await fs.mkdir(path.join(root, 'src/lib/util/deep/toodeep'), { recursive: true })
     await fs.mkdir(path.join(root, 'docs'), { recursive: true })
@@ -154,7 +154,7 @@ describe('listChildFolders — one lazy level (T73)', () => {
   let root: string
 
   beforeEach(async () => {
-    root = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-childscan-'))
+    root = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-childscan-'))
     // Direct children: app (has a real subdir), leaf (empty), onlyIgnored
     // (contains only node_modules → no expandable children).
     await fs.mkdir(path.join(root, 'app/Http'), { recursive: true })

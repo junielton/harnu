@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   __resetHeaderCacheForTests,
@@ -15,6 +14,7 @@ import {
   __resetFleetModelForTests,
   __setCompletionDepsForTests
 } from '../src/main/fleet-model'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * S-2 streamed folders (spec 2026-12-01-fast-cold-boot, AC-11, AC-13, AC-18, AC-23). Real fixture
@@ -36,7 +36,7 @@ let readdirSpy: ReturnType<typeof vi.spyOn>
 beforeEach(async () => {
   __resetHeaderCacheForTests()
   await __resetFleetModelForTests()
-  root = await fs.mkdtemp(join(tmpdir(), 'harnu-stream-'))
+  root = await fs.mkdtemp(join(realTmpdir(), 'harnu-stream-'))
   __setRootDirForTests(root)
   // The completion job is S-1's business; keep it out of these scans.
   __setCompletionDepsForTests({ autoStart: false })

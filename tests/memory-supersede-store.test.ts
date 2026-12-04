@@ -5,16 +5,16 @@
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { appendMemoryEntry, queryMemory, recallForScope } from '../src/main/mcp/memory-store'
 import { parseMemoryAppend } from '../src/main/mcp/validate'
+import { realTmpdir } from './helpers/tmp'
 
 let dir: string
 const NOW = Date.parse('2026-11-02T10:00:00Z')
 
 beforeEach(async () => {
-  dir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-mem-'))
+  dir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-mem-'))
 })
 afterEach(async () => {
   await fs.rm(dir, { recursive: true, force: true })

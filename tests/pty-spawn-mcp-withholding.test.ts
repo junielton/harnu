@@ -18,8 +18,8 @@
  */
 import { describe, it, expect, beforeAll, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
+import { realTmpdir } from './helpers/tmp'
 
 const h = vi.hoisted(() => ({
   handlers: new Map<string, (...args: unknown[]) => unknown>(),
@@ -98,8 +98,8 @@ const MCP_CONFIG = '/tmp/harnu-test/mcp-config.json'
 let cwd: string
 
 beforeAll(async () => {
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-pty-ud-'))
-  cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-pty-cwd-'))
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-pty-ud-'))
+  cwd = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-pty-cwd-'))
   const pty = await import('../src/main/pty')
   // The MCP server is ON: every non-withheld claude spawn gets this config.
   pty.setMcpArgsProvider(() => ['--mcp-config', MCP_CONFIG])

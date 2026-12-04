@@ -1,5 +1,4 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { promises as fs } from 'node:fs'
 import { MAX_MARKDOWN_BYTES } from '../src/main/markdown-core'
@@ -21,7 +20,7 @@ import { MAX_MARKDOWN_BYTES } from '../src/main/markdown-core'
 const h = vi.hoisted(() => ({ root: '' }))
 
 vi.mock('electron', () => ({
-  app: { getPath: (): string => os.tmpdir() },
+  app: { getPath: (): string => realTmpdir() },
   dialog: {},
   shell: {},
   BrowserWindow: class {},
@@ -39,6 +38,7 @@ vi.mock('../src/main/claude-reader', () => ({
 
 import { writeMarkdownFile } from '../src/main/markdown-write'
 import { consumeSuppression, __resetMarkdownWatchStateForTests } from '../src/main/markdown-watch'
+import { realTmpdir } from './helpers/tmp'
 
 const absent = async (p: string): Promise<boolean> => {
   try {
@@ -50,7 +50,7 @@ const absent = async (p: string): Promise<boolean> => {
 }
 
 beforeEach(async () => {
-  h.root = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-mdw-'))
+  h.root = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-mdw-'))
 })
 afterEach(async () => {
   await fs.rm(h.root, { recursive: true, force: true }).catch(() => {})
@@ -138,7 +138,7 @@ describe('writeMarkdownFile — extension + size + shape', () => {
 
 describe('writeMarkdownFile — exact-path exception wiring (T1 P5)', () => {
   it('admits the one exact out-of-root path, refuses a sibling, refuses it without the exception', async () => {
-    const outside = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-kb-'))
+    const outside = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-kb-'))
     try {
       const kb = path.join(outside, 'keybindings.json')
       const sibling = path.join(outside, 'settings.json')
@@ -157,7 +157,7 @@ describe('writeMarkdownFile — exact-path exception wiring (T1 P5)', () => {
   })
 
   it('refuses to write through a symlink at the exact path', async () => {
-    const outside = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-kb-'))
+    const outside = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-kb-'))
     try {
       const real = path.join(outside, 'real.json')
       const link = path.join(outside, 'keybindings.json')

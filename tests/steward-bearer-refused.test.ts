@@ -11,7 +11,6 @@
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
@@ -71,6 +70,7 @@ vi.mock('../src/main/pr-stack', async (importOriginal) => ({
 import { registerMcpServer, closeMcpServer } from '../src/main/mcp/server'
 import { createConfirmCore } from '../src/main/mcp/confirm-core'
 import { registerScheduler, stopSchedulerTicker } from '../src/main/scheduler-shell'
+import { realTmpdir } from './helpers/tmp'
 
 const LEADER = '11111111-2222-4333-8444-555555555555'
 
@@ -112,7 +112,7 @@ async function connectAs(bearer: string): Promise<Client> {
 
 /** A main checkout: a `.git` directory is all the folder gate looks for. */
 async function fakeRepo(): Promise<string> {
-  const repo = path.join(await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-stw-repo-')), 'main')
+  const repo = path.join(await fs.mkdtemp(path.join(realTmpdir(), 'harnu-stw-repo-')), 'main')
   await fs.mkdir(path.join(repo, '.git'), { recursive: true })
   return repo
 }
@@ -126,7 +126,7 @@ async function readRecordText(root: string, id: string): Promise<string> {
 }
 
 beforeAll(async () => {
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-stw-ud-'))
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-stw-ud-'))
   main = await fakeRepo()
   h.denied = []
   registerScheduler(() => null, { dispatch: async () => ({}) } as never)

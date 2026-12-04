@@ -4,16 +4,16 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { withRepoLock } from '../src/main/gc/repo-lock-shell'
+import { realTmpdir } from './helpers/tmp'
 
 let root: string
 let repo: string
 let lockFile: string
 
 beforeEach(() => {
-  root = mkdtempSync(path.join(os.tmpdir(), 'harnu-lock-'))
+  root = mkdtempSync(path.join(realTmpdir(), 'harnu-lock-'))
   repo = path.join(root, 'repo')
   execFileSync('git', ['init', '-q', '-b', 'main', repo])
   lockFile = path.join(repo, '.git', 'harnu-gc.lock')

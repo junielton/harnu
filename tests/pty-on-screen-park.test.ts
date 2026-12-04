@@ -9,8 +9,8 @@
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
+import { realTmpdir } from './helpers/tmp'
 
 const h = vi.hoisted(() => ({
   handlers: new Map<string, (...args: unknown[]) => unknown>(),
@@ -108,8 +108,8 @@ let cwd: string
 let stopSweep: () => void = () => {}
 
 beforeAll(async () => {
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-onscreen-ud-'))
-  cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-onscreen-cwd-'))
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-onscreen-ud-'))
+  cwd = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-onscreen-cwd-'))
   // Fake only the interval and the clock: the sweep timer and `Date.now()` move together,
   // while the spawn path's own awaits run for real.
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })

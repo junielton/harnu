@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 /* eslint-disable @typescript-eslint/no-empty-function -- xterm / ResizeObserver stubs are intentionally no-ops */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest'
-import * as os from 'node:os'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
@@ -31,7 +30,7 @@ import { nextTick } from 'vue'
 // `src/main/settings.ts` imports `electron` at module top; stub it so its pure
 // `sanitizePatch` is importable without an Electron runtime.
 vi.mock('electron', () => ({
-  app: { getPath: (): string => os.tmpdir() },
+  app: { getPath: (): string => realTmpdir() },
   dialog: {},
   shell: {},
   ipcMain: { handle: (): void => {} }
@@ -201,6 +200,7 @@ import {
 import { focusRegion, focusedRegionId } from '../src/renderer/src/composables/useTerminalFocus'
 import { KEYBINDINGS } from '../src/main/keybindings-core'
 import { sanitizePatch } from '../src/main/settings'
+import { realTmpdir } from './helpers/tmp'
 
 const none = (): (() => void) => () => {}
 type SavedPatch = Record<string, unknown>

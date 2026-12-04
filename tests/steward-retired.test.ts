@@ -14,8 +14,8 @@
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { promises as fs, statSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
+import { realTmpdir } from './helpers/tmp'
 
 const h = vi.hoisted(() => ({ userDataDir: '' }))
 
@@ -86,7 +86,10 @@ function legacyHookFragment(e: { port: number; token: string }): Record<string, 
 }
 
 async function throwawayRepo(name: string): Promise<string> {
-  const repo = path.join(await fs.mkdtemp(path.join(os.tmpdir(), `harnu-retired-${name}-`)), 'main')
+  const repo = path.join(
+    await fs.mkdtemp(path.join(realTmpdir(), `harnu-retired-${name}-`)),
+    'main'
+  )
   await fs.mkdir(path.join(repo, '.git'), { recursive: true })
   return repo
 }
@@ -99,7 +102,7 @@ async function plant(file: string, body: string): Promise<void> {
 async function seedWorld(opts: { stewards: boolean }): Promise<Seed> {
   const repoA = await throwawayRepo('a')
   const repoB = await throwawayRepo('b')
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-retired-ud-'))
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-retired-ud-'))
   const workers: object[] = [
     {
       id: 'plain-1',

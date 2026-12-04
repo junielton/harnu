@@ -5,7 +5,6 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 
 const h = vi.hoisted(() => ({ userDataDir: '' }))
@@ -21,12 +20,13 @@ import {
   setUserProjectTerminalRead
 } from '../src/main/user-projects'
 import { terminalLeases } from '../src/main/terminal-lease'
+import { realTmpdir } from './helpers/tmp'
 
 describe('the folder block toggle ends write leases', () => {
   let repo = ''
   beforeEach(async () => {
-    h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-uplease-ud-'))
-    repo = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-uplease-repo-'))
+    h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-uplease-ud-'))
+    repo = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-uplease-repo-'))
     await addUserProject({
       path: repo,
       alias: 'repo',

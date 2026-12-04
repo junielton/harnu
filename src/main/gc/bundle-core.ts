@@ -27,11 +27,20 @@ const DAY_MS = 86_400_000
  * resolving to the working directory.
  */
 export function canonicalPathKey(p: string, platform: string): string {
+  const out = canonicalPathSpelling(p, platform)
+  return platform === 'win32' || platform === 'darwin' ? out.toLowerCase() : out
+}
+
+/**
+ * {@link canonicalPathKey} without the case folding: the form to SHOW a path in, so a
+ * reason the operator reads keeps the folder's own spelling on darwin and win32.
+ */
+export function canonicalPathSpelling(p: string, platform: string): string {
   if (!p) return ''
   const win = platform === 'win32'
   let out = win ? win32.resolve(p).replace(/\\/g, '/') : posix.resolve(p)
   if (out.length > 1 && out.endsWith('/') && !/^[a-z]:\/$/i.test(out)) out = out.slice(0, -1)
-  return win || platform === 'darwin' ? out.toLowerCase() : out
+  return out
 }
 
 /**
@@ -603,13 +612,16 @@ export function buildBundles(input: BuildBundlesInput): WorktreeBundle[] {
   // Every known worktree path a bundle could contain: each bundle's own path and every known
   // folder, on real paths (delta 6, F1). One that did not resolve is left to the
   // path-unresolved rule instead, since its spelling says nothing about where it lives.
-  const knownWorktrees = [
-    ...new Set(
-      [...folders.map((f) => f.item.path as string), ...input.knownFolders]
-        .filter((p) => p && canonical(p).resolved)
-        .map(real)
-    )
-  ]
+  // Keyed on the comparison key; the value is the spelling a reason shows, so a case-folded
+  // key never reaches the operator on darwin or win32.
+  const knownWorktreeSpelling = new Map<string, string>()
+  for (const p of [...folders.map((f) => f.item.path as string), ...input.knownFolders]) {
+    if (!p || !canonical(p).resolved) continue
+    const key = real(p)
+    if (!knownWorktreeSpelling.has(key))
+      knownWorktreeSpelling.set(key, canonicalPathSpelling(canonical(p).path, platform))
+  }
+  const knownWorktrees = [...knownWorktreeSpelling.keys()]
 
   // Every folder that could share a compose project with a bundle: each item's checkout and
   // its repo's main checkout, plus whatever else the caller knows about.
@@ -634,6 +646,7 @@ export function buildBundles(input: BuildBundlesInput): WorktreeBundle[] {
     // the bundle's own path (however it was spelled) is not either.
     const nestedWorktrees = knownWorktrees
       .filter((k) => k !== '' && k !== path && isInside(k, path))
+      .map((k) => knownWorktreeSpelling.get(k) ?? k)
       .sort()
     // On real paths, so a trailing slash, a `..` or a symlink must not hide a session, and a
     // session in a subfolder counts too.

@@ -20,7 +20,6 @@ import {
   rmSync,
   writeFileSync
 } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import {
   buildMissionRecordContent,
@@ -39,6 +38,7 @@ import {
 import { createMission, newMissionId, writeMission } from '../src/main/missions/write'
 import { clearRootCache } from '../src/main/data-dir'
 import { readMissionRecord } from '../src/main/missions/record-store'
+import { realTmpdir } from './helpers/tmp'
 
 const FIXTURES = path.join(__dirname, 'fixtures', 'missions-v4-compat')
 
@@ -106,7 +106,7 @@ function seed(record: MissionV4, log = ''): string {
 }
 
 beforeEach(() => {
-  root = mkdtempSync(path.join(os.tmpdir(), 'harnu-write-path-'))
+  root = mkdtempSync(path.join(realTmpdir(), 'harnu-write-path-'))
 })
 afterEach(() => {
   rmSync(root, { recursive: true, force: true })
@@ -939,7 +939,7 @@ describe('one guard and one write path: every worktree of a repo shares one reco
 
   beforeEach(() => {
     clearRootCache()
-    main = mkdtempSync(path.join(os.tmpdir(), 'harnu-main-'))
+    main = mkdtempSync(path.join(realTmpdir(), 'harnu-main-'))
     worktree = `${main}-wt`
     git(main, 'init', '-q')
     git(main, 'commit', '-q', '--allow-empty', '-m', 'init')

@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { promises as fs, readFileSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 
 /**
@@ -29,12 +28,13 @@ import {
   readUserProjects,
   removeGhostFoldersUnder
 } from '../src/main/user-projects'
+import { realTmpdir } from './helpers/tmp'
 
 const ROOT = '/nonexistent/unit-d/org/proj/feat-a'
 
 describe('removeGhostFoldersUnder', () => {
   beforeEach(async () => {
-    h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-ghosttree-'))
+    h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-ghosttree-'))
     h.known = []
   })
   afterEach(async () => {
@@ -81,7 +81,7 @@ describe('removeGhostFoldersUnder', () => {
   })
 
   it('never touches a subfolder that still exists on disk', async () => {
-    const live = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-ghosttree-live-'))
+    const live = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-ghosttree-live-'))
     try {
       await addUserProject({ path: live, alias: 'live', addedAt: '2026-01-01', worktrees: [] })
       // The "root" is the live folder's parent: it exists, so nothing under it is a ghost.

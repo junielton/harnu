@@ -7,7 +7,6 @@
  */
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 
@@ -64,6 +63,7 @@ import { _resetInflightRegistry } from '../src/main/mcp/inflight-session-registr
 import { terminalRegistry } from '../src/main/terminal-registry'
 import { resolveTerminalGateState } from '../src/main/terminal-gate-core'
 import { dropScreenModel, screenModelFor, TERMINAL_NOTE } from '../src/main/terminal-screen'
+import { realTmpdir } from './helpers/tmp'
 
 const tool = (op: string): NonNullable<(typeof WIRED_TOOLS)[number]['handler']> =>
   WIRED_TOOLS.find((t) => t.op === op)!.handler!
@@ -99,8 +99,8 @@ async function spawnTerminal(): Promise<{ id: string; emit: (d: string) => void 
 }
 
 beforeAll(async () => {
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-read-term-ud-'))
-  folderA = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-read-term-a-'))
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-read-term-ud-'))
+  folderA = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-read-term-a-'))
   const pty = await import('../src/main/pty')
   pty.registerPtyHandlers(() => null)
 })

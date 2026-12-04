@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import * as fs from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 
@@ -36,6 +35,7 @@ import { WIRED_TOOLS } from '../src/main/mcp/tool-handlers'
 import { createContainersService } from '../src/main/containers/containers-ipc'
 import type { StackRow } from '../src/main/containers/containers-wire'
 import { available, containerRow, MAIN, NOW, stackRow, WT } from './containers-fixtures'
+import { realTmpdir } from './helpers/tmp'
 
 const OTHER = '/home/dev/org/api-gateway'
 
@@ -108,7 +108,7 @@ let zombie: StackRow
 let stopped: StackRow
 
 beforeEach(() => {
-  userData = fs.mkdtempSync(path.join(os.tmpdir(), 'harnu-t329-'))
+  userData = fs.mkdtempSync(path.join(realTmpdir(), 'harnu-t329-'))
   calls = []
   dockerDown = null
   zombie = stackRow({ id: 'wave-1', verdict: 'zombie' })

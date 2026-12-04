@@ -1,11 +1,10 @@
 import { describe, it, expect, vi } from 'vitest'
-import * as os from 'node:os'
 
 // `review-viewed.ts` reaches for `app.getPath('userData')` for its own JSON
 // file. Only the PURE half is exercised here; the fs/`gh` half is env-bound and
 // e2e-only per ADR-0001, exactly like `review-ipc.ts`.
 vi.mock('electron', () => ({
-  app: { getPath: (): string => os.tmpdir() },
+  app: { getPath: (): string => realTmpdir() },
   ipcMain: { handle: (): void => {} }
 }))
 
@@ -22,6 +21,7 @@ import {
   type RemoteViewedState
 } from '../src/main/review-viewed'
 import { parseUnifiedDiff } from '../src/main/review-core'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * T243 — the viewed mark's pure core.

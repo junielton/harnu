@@ -1,13 +1,13 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { readFrom } from '../../src/main/your-move/transcript'
+import { realTmpdir } from '../helpers/tmp'
 
 let dir: string
 let file: string
 beforeEach(async () => {
-  dir = await mkdtemp(path.join(os.tmpdir(), 'your-move-transcript-'))
+  dir = await mkdtemp(path.join(realTmpdir(), 'your-move-transcript-'))
   file = path.join(dir, 't.jsonl')
 })
 afterEach(async () => {

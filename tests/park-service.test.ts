@@ -5,7 +5,6 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 
 const h = vi.hoisted(() => ({ userDataDir: '', runDocker: vi.fn() }))
@@ -25,6 +24,7 @@ import { journalFile, readJournal } from '../src/main/containers/containers-jour
 import { pauseRun, readRestoreFacts } from '../src/main/containers/park-shell'
 import type { ContainersSnapshot } from '../src/main/containers/containers-wire'
 import { NOW, WT, available, containerRow, stackRow } from './containers-fixtures'
+import { realTmpdir } from './helpers/tmp'
 
 const STACK = stackRow({
   id: 'proj-82',
@@ -67,7 +67,7 @@ function dockerFake(order: string[]) {
 }
 
 beforeEach(async () => {
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-park-service-'))
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-park-service-'))
   h.runDocker.mockReset()
 })
 afterEach(async () => {

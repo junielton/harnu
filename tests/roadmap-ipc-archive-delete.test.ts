@@ -1,10 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
-import * as os from 'node:os'
 
 vi.mock('electron', () => ({
-  app: { getPath: (): string => os.tmpdir(), isPackaged: false, getAppPath: () => process.cwd() },
+  app: { getPath: (): string => realTmpdir(), isPackaged: false, getAppPath: () => process.cwd() },
   dialog: {},
   shell: {},
   BrowserWindow: class {},
@@ -18,6 +17,7 @@ import {
   createCardFile,
   ensureManageable
 } from '../src/main/roadmap-ipc'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * T148: real fs coverage for archive/restore/delete — proves the effect
@@ -29,7 +29,7 @@ describe('archiveCardFile / restoreCardFile / deleteCardFile (real fs)', () => {
   let folder: string
 
   beforeEach(async () => {
-    folder = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-archive-verify-'))
+    folder = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-archive-verify-'))
   })
 
   afterEach(async () => {

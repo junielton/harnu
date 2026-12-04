@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 
 /**
@@ -22,12 +21,13 @@ import {
   readClaudeSettings,
   ClaudeSettingsCorruptError
 } from '../src/main/claude-settings'
+import { realTmpdir } from './helpers/tmp'
 
 let dir: string
 let file: string
 
 beforeEach(async () => {
-  dir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-settings-'))
+  dir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-settings-'))
   file = path.join(dir, 'settings.json')
 })
 afterEach(async () => {

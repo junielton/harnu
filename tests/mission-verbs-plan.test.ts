@@ -20,7 +20,6 @@ import {
   rmSync,
   writeFileSync
 } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { buildMissionRecordContent, type MissionV4, type StepV4 } from '../src/main/missions/model'
 import type { Actor } from '../src/main/missions/guard'
@@ -33,6 +32,7 @@ import {
   logMission,
   writePlanChange
 } from '../src/main/missions/verbs-plan'
+import { realTmpdir } from './helpers/tmp'
 
 const FIXTURES = path.join(__dirname, 'fixtures', 'missions-v4-compat')
 
@@ -96,7 +96,7 @@ async function load(id = ID): Promise<{ record: MissionV4; log: string }> {
 }
 
 beforeEach(() => {
-  root = mkdtempSync(path.join(os.tmpdir(), 'harnu-verbs-plan-'))
+  root = mkdtempSync(path.join(realTmpdir(), 'harnu-verbs-plan-'))
 })
 afterEach(() => {
   rmSync(root, { recursive: true, force: true })

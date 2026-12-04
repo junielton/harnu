@@ -8,7 +8,6 @@ import {
   rmSync,
   writeFileSync
 } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 
@@ -67,6 +66,7 @@ import {
   userProjectsPath
 } from '../src/main/user-projects'
 import type { FolderEntry } from '../src/main/folder-model'
+import { realTmpdir } from './helpers/tmp'
 
 const tool = WIRED_TOOLS.find((t) => t.op === 'hide_folder')
 const handler = tool?.handler as NonNullable<typeof tool>['handler']
@@ -122,7 +122,7 @@ function tree(dir: string): string[] {
 }
 
 beforeEach(async () => {
-  base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'harnu-hide-folder-')))
+  base = realpathSync(mkdtempSync(path.join(realTmpdir(), 'harnu-hide-folder-')))
   live.userData = path.join(base, 'userData')
   mkdirSync(live.userData)
   const repos = path.join(base, 'repos')

@@ -14,7 +14,6 @@ import {
   symlinkSync,
   writeFileSync
 } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { realpath } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
@@ -25,6 +24,7 @@ import {
 } from '../src/main/gc/gc-shell'
 import { runBundle } from '../src/main/gc/pipeline-core'
 import { buildBundles, type WorktreeBundle } from '../src/main/gc/bundle-core'
+import { realTmpdir } from './helpers/tmp'
 
 let tmp = ''
 
@@ -73,7 +73,7 @@ function dotGitFile(dir: string): string {
 }
 
 beforeEach(() => {
-  tmp = realpathSync(mkdtempSync(join(tmpdir(), 'harnu-gc-foreign-')))
+  tmp = realpathSync(mkdtempSync(join(realTmpdir(), 'harnu-gc-foreign-')))
   writeFileSync(join(tmp, 'gitconfig'), '')
 })
 

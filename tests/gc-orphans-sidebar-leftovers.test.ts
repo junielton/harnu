@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import type { InspectedContainer } from '../src/main/containers/containers-core'
 
@@ -33,6 +32,7 @@ vi.mock('../src/main/containers/containers-shell', () => ({
 import { projectsRunningFrom, rememberStacksOfFolder } from '../src/main/gc/gc-removed-stacks'
 import { setLeftoverRememberer } from '../src/main/gc/gc-leftover-registry'
 import { removeWorktree } from '../src/main/worktree-ipc'
+import { realTmpdir } from './helpers/tmp'
 
 const WT = '/ws/org/proj/repo-wt'
 const container = (
@@ -111,8 +111,8 @@ describe('rememberStacksOfFolder', () => {
 describe('the sidebar Remove remembers the stack (worktree:remove)', () => {
   let root: string
   beforeEach(() => {
-    h.userData = mkdtempSync(path.join(os.tmpdir(), 'harnu-sbl-ud-'))
-    root = mkdtempSync(path.join(os.tmpdir(), 'harnu-sbl-'))
+    h.userData = mkdtempSync(path.join(realTmpdir(), 'harnu-sbl-ud-'))
+    root = mkdtempSync(path.join(realTmpdir(), 'harnu-sbl-'))
     h.remembered = []
     h.dockerFails = false
     setLeftoverRememberer((entries) => void h.remembered.push(entries))

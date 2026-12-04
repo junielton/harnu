@@ -6,7 +6,6 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import type { BrowserWindow } from 'electron'
 
@@ -51,6 +50,7 @@ import type {
   Tombstone
 } from '../src/main/containers/containers-wire'
 import { NOW, available, stackRow } from './containers-fixtures'
+import { realTmpdir } from './helpers/tmp'
 
 const STACKS = [
   stackRow({ id: 'z-run', verdict: 'zombie' }),
@@ -71,7 +71,7 @@ function resetDocker(): void {
 const services: ContainersService[] = []
 
 beforeEach(async () => {
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-containers-ipc-'))
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-containers-ipc-'))
   h.handlers.clear()
   h.scan.mockReset()
   h.scan.mockImplementation(async () => SNAPSHOT)

@@ -15,7 +15,6 @@
  */
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, promises as fs, mkdtempSync, readFileSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { expect, it, vi } from 'vitest'
 import type { z } from 'zod'
@@ -27,9 +26,10 @@ import {
 } from '../resources/skills/skills/spec/scripts/spec-check-core.mjs'
 import { recallEntries } from '../src/main/mcp/memory-entries'
 import { toolByName } from '../src/main/mcp/tool-catalog'
+import { realTmpdir } from './helpers/tmp'
 
 vi.mock('electron', () => ({
-  app: { isPackaged: false, getPath: (): string => os.tmpdir(), getAppPath: (): string => '' },
+  app: { isPackaged: false, getPath: (): string => realTmpdir(), getAppPath: (): string => '' },
   ipcMain: { handle: (): void => {} }
 }))
 
@@ -431,7 +431,7 @@ it('critics lint rejects undisposed findings, weak contests and missing reviewer
     ['weak-contest.md', 'weak-contest', 1],
     ['not-run.md', 'reviewer-not-run', 1]
   ] as const) {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-spec-critics-'))
+    const dir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-spec-critics-'))
     await fs.copyFile(path.join(CRITICS, 'spec.md'), path.join(dir, 'spec.md'))
     await fs.copyFile(path.join(CRITICS, name), path.join(dir, 'critics.md'))
     const r = spawnSync(process.execPath, [CHECKER, path.join(dir, 'spec.md')], {
@@ -456,7 +456,7 @@ const BUNDLE = {
 
 /** Run the section's fenced check in a fresh repo; returns the paths it prints. */
 function runNoCodeCheck(command: string, mode: 'stray' | 'clean' | 'rename'): string[] {
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'harnu-spec-nocode-'))
+  const dir = mkdtempSync(path.join(realTmpdir(), 'harnu-spec-nocode-'))
   const git = (...args: string[]): string =>
     execFileSync('git', ['-c', 'init.defaultBranch=main', ...args], {
       cwd: dir,

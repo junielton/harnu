@@ -22,13 +22,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, existsSync } from 'node:fs'
 import { createHash } from 'node:crypto'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { missionGet } from '../src/main/missions/verbs-read'
 import { emptyState, type YourMoveState } from '../src/main/your-move/core'
 import { readRecordViews, reconcileMissions } from '../src/main/your-move/source-mission'
 import { owedKeys } from '../src/renderer/src/lib/mission-cue'
 import { v3MissionObject, writeV3Mission } from './helpers/v3-mission-file'
+import { realTmpdir } from './helpers/tmp'
 
 const h = vi.hoisted(() => ({ userDataDir: '' }))
 vi.mock('electron', () => ({
@@ -54,8 +54,8 @@ const sha = (b: Buffer): string => createHash('sha256').update(b).digest('hex')
 
 let repo = ''
 beforeEach(() => {
-  repo = mkdtempSync(path.join(os.tmpdir(), 'harnu-s40d1-'))
-  h.userDataDir = mkdtempSync(path.join(os.tmpdir(), 'harnu-s40d1-ud-'))
+  repo = mkdtempSync(path.join(realTmpdir(), 'harnu-s40d1-'))
+  h.userDataDir = mkdtempSync(path.join(realTmpdir(), 'harnu-s40d1-ud-'))
   mkdirSync(path.join(repo, '.git'), { recursive: true })
 })
 afterEach(() => {

@@ -2,10 +2,10 @@ import { test, expect, type ElectronApplication, type Page } from '@playwright/t
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { launchApp } from './fixtures/launch-app'
 import { TEST_SHELL_ENV, quitApp, removeHome } from './fixtures/app-lifecycle'
+import { realTmpdir } from '../../helpers/tmp'
 
 /**
  * Tabs shell S-6 (spec "Tabs", "Saved layout"; AC-25, AC-26). Every side pane is a tab: a browser is one tab of the
@@ -36,7 +36,7 @@ const folder = (name: string): string => join(home, 'Workspace', 'org', name)
 let helpersJson = ''
 
 function seed(): void {
-  home = mkdtempSync(join(tmpdir(), 'harnu-tab-panes-'))
+  home = mkdtempSync(join(realTmpdir(), 'harnu-tab-panes-'))
   bin = join(home, 'bin')
   mkdirSync(bin, { recursive: true })
   const projects = Object.entries({ 'api-gateway': GATEWAY, 'web-api': WEB }).map(

@@ -18,7 +18,6 @@ import {
   symlinkSync,
   writeFileSync
 } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import {
@@ -34,6 +33,7 @@ import {
   type TrashedEntry
 } from '../src/main/gc/trash-core'
 import type { Tombstone } from '../src/main/reaper/journal'
+import { realTmpdir } from './helpers/tmp'
 
 /** `2026-10-12T09:30:00`: a trashinfo date is local wall-clock time, with no zone. */
 function localStamp(ms: number): string {
@@ -103,7 +103,7 @@ const asEntry = (
 })
 
 beforeEach(() => {
-  root = mkdtempSync(path.join(os.tmpdir(), 'harnu-trash-'))
+  root = mkdtempSync(path.join(realTmpdir(), 'harnu-trash-'))
   trash = path.join(root, 'home', '.local', 'share', 'Trash')
   mkdirSync(path.join(trash, 'files'), { recursive: true })
   mkdirSync(path.join(trash, 'info'), { recursive: true })

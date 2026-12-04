@@ -1,10 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
-import * as os from 'node:os'
 
 vi.mock('electron', () => ({
-  app: { getPath: (): string => os.tmpdir(), isPackaged: false, getAppPath: () => process.cwd() },
+  app: { getPath: (): string => realTmpdir(), isPackaged: false, getAppPath: () => process.cwd() },
   dialog: {},
   shell: {},
   BrowserWindow: class {},
@@ -17,6 +16,7 @@ import { WIRED_TOOLS } from '../src/main/mcp/tool-handlers'
 import { createCardFile, readCard, buildManifestDisclosure } from '../src/main/roadmap-ipc'
 import { MANIFEST_BOOT_LABELS } from '../src/main/roadmap-core'
 import { getShadowLog, clearShadowLog } from '../src/main/responder-registry'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * T187 (autonomous dispatch): `submit_manifest`'s handler now has TWO entry
@@ -55,7 +55,7 @@ describe('submitManifestHandler — the silently-allowed path (T187, ctx.opts ab
   let folder: string
 
   beforeEach(async () => {
-    folder = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-submit-manifest-'))
+    folder = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-submit-manifest-'))
     clearShadowLog()
   })
 
@@ -146,7 +146,7 @@ describe('submitManifestHandler — the operator-Allow path (T104, ctx.opts.mani
   let folder: string
 
   beforeEach(async () => {
-    folder = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-submit-manifest-allow-'))
+    folder = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-submit-manifest-allow-'))
     clearShadowLog()
   })
 

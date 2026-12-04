@@ -4,11 +4,11 @@
  */
 import { promises as fs } from 'node:fs'
 import { readFileSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { vi } from 'vitest'
 import type { CliResult, ModsAuditDeps } from '../src/main/mods-audit'
 import type { ModRow } from '../src/main/mods-audit-core'
+import { realTmpdir } from './helpers/tmp'
 
 export function fixture(name: string): unknown {
   return JSON.parse(readFileSync(path.join(__dirname, 'fixtures', 'mods-audit', name), 'utf8'))
@@ -31,7 +31,7 @@ export interface Env {
 }
 
 export async function makeEnv(): Promise<Env> {
-  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'mods-audit-'))
+  const home = await fs.mkdtemp(path.join(realTmpdir(), 'mods-audit-'))
   return {
     home,
     cachePath: path.join(home, 'mods-audit-cache.json'),

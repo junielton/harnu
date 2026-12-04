@@ -67,6 +67,7 @@ import {
 } from '../src/main/mcp/inflight-session-registry'
 import { terminalRegistry } from '../src/main/terminal-registry'
 import type { FolderEntry } from '../src/main/folder-model'
+import { realTmpdir } from './helpers/tmp'
 
 const tool = (op: string): NonNullable<(typeof WIRED_TOOLS)[number]['handler']> =>
   WIRED_TOOLS.find((t) => t.op === op)!.handler!
@@ -132,9 +133,9 @@ function body(res: CallToolResult): Record<string, unknown> {
 }
 
 beforeAll(async () => {
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-mcp-term-ud-'))
-  folderA = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-mcp-term-a-'))
-  folderB = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-mcp-term-b-'))
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-mcp-term-ud-'))
+  folderA = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-mcp-term-a-'))
+  folderB = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-mcp-term-b-'))
   const pty = await import('../src/main/pty')
   pty.registerPtyHandlers(() => null)
 })

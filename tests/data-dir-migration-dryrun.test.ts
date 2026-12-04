@@ -11,9 +11,9 @@ import {
   rmSync,
   writeFileSync
 } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { migrateDataDir, MIGRATED_MARKER_PREFIX } from '../src/main/migrations/data-dir'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * U8 AC-5 / U9 AC-9 — dry run on REAL data, with the production defaults (armed). Opt-in: set `HARNU_DRYRUN_SOURCE` to a data dir to
@@ -68,7 +68,7 @@ describe.skipIf(!SOURCE || !existsSync(SOURCE ?? ''))(
   'data-dir copy — dry run on real data',
   () => {
     it('copies a real data dir losslessly and leaves the original byte-identical', async () => {
-      const repo = mkdtempSync(join(tmpdir(), 'harnu-dryrun-'))
+      const repo = mkdtempSync(join(realTmpdir(), 'harnu-dryrun-'))
       try {
         execFileSync('git', ['init', '-q', repo])
         execFileSync('cp', ['-a', SOURCE as string, join(repo, '.capy')])

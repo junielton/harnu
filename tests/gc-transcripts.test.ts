@@ -1,6 +1,5 @@
 import { afterEach, describe, it, expect } from 'vitest'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   attributeBySlug,
@@ -17,6 +16,7 @@ import { bundle } from './gc-fixtures'
 import { sessionsFromFleet } from '../src/main/gc/gc-sessions'
 import { AS_GIVEN, buildBundles } from '../src/main/gc/bundle-core'
 import { NOW, WT, collect, scanInput } from './gc-scan-fixtures'
+import { realTmpdir } from './helpers/tmp'
 
 const HOUR = 3_600_000
 const DAY = 86_400_000
@@ -296,7 +296,7 @@ describe('transcript activity fails closed (delta 5, item 3)', () => {
   describe('on the real filesystem', () => {
     const dirs: string[] = []
     const tmp = (): string => {
-      const d = mkdtempSync(join(tmpdir(), 'gc-tx-'))
+      const d = mkdtempSync(join(realTmpdir(), 'gc-tx-'))
       dirs.push(d)
       return d
     }

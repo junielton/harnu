@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import {
   dependencyViolations,
@@ -15,6 +14,7 @@ import {
   FORBIDDEN_PACKAGES,
   VENDOR_MARKERS
 } from '../scripts/ci/voice-licence-core.mjs'
+import { realTmpdir } from './helpers/tmp'
 
 const REPO = path.resolve(import.meta.dirname, '..')
 
@@ -57,7 +57,7 @@ describe('voice licence gate — this repository (AC-2)', () => {
   })
 
   it('fails loudly when asked for artifact proof and there is none', async () => {
-    const empty = await fs.mkdtemp(path.join(os.tmpdir(), 'voice-gate-'))
+    const empty = await fs.mkdtemp(path.join(realTmpdir(), 'voice-gate-'))
     try {
       await fs.writeFile(path.join(empty, 'package.json'), '{"name":"x"}')
       const verdict = await voiceLicenceVerdict({ repoRoot: empty, requireArtifact: true })
@@ -135,7 +135,7 @@ describe('the gate actually catches the thing it exists to catch', () => {
   })
 
   it('finds a planted payload anywhere under a scanned tree', async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'voice-gate-'))
+    const dir = await fs.mkdtemp(path.join(realTmpdir(), 'voice-gate-'))
     try {
       await fs.mkdir(path.join(dir, 'main', 'chunks'), { recursive: true })
       await fs.writeFile(path.join(dir, 'main', 'chunks', 'vendor.js'), 'x=eSpeakNGWorker')
@@ -160,7 +160,7 @@ describe('the gate actually catches the thing it exists to catch', () => {
   })
 
   it('catches a static import that would let a bundler pull the package in', async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'voice-gate-'))
+    const dir = await fs.mkdtemp(path.join(realTmpdir(), 'voice-gate-'))
     try {
       await fs.mkdir(path.join(dir, 'src', 'renderer'), { recursive: true })
       await fs.writeFile(
@@ -176,7 +176,7 @@ describe('the gate actually catches the thing it exists to catch', () => {
   })
 
   it('allows the runtime import of a userData url, which is the whole design', async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'voice-gate-'))
+    const dir = await fs.mkdtemp(path.join(realTmpdir(), 'voice-gate-'))
     try {
       await fs.mkdir(path.join(dir, 'src'), { recursive: true })
       await fs.writeFile(

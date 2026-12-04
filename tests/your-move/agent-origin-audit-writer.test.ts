@@ -4,7 +4,6 @@
  * instead of silently switching the check off.
  */
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
@@ -14,10 +13,11 @@ import {
 } from '../../src/main/companion/audit-core'
 import { appendAudit, configureAuditDir } from '../../src/main/companion/audit-log'
 import { companionAuditFiles, createAgentOrigins } from '../../src/main/your-move/agent-origin'
+import { realTmpdir } from '../helpers/tmp'
 
 let userData: string
 beforeEach(async () => {
-  userData = await mkdtemp(path.join(os.tmpdir(), 'your-move-audit-'))
+  userData = await mkdtemp(path.join(realTmpdir(), 'your-move-audit-'))
   await mkdir(path.join(userData, 'companion'))
   configureAuditDir(path.join(userData, 'companion'))
 })

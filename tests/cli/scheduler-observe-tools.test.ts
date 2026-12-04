@@ -1,6 +1,5 @@
 import { spawn } from 'node:child_process'
 import { mkdir, mkdtemp, rm, writeFile, access } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { MCP_TOOLS } from '../../src/main/mcp/tool-catalog'
@@ -13,6 +12,7 @@ import {
 } from '../../src/main/scheduler-core'
 import { resolve } from 'node:path'
 import { WITH_CLI } from './support/run-claude'
+import { realTmpdir } from '../helpers/tmp'
 
 // BUG-164 delta 1: the real `claude`, started with the exact argv an `observe` tick gets,
 // reports the tools it loaded in its `system:init` event. That event is emitted before any
@@ -100,7 +100,7 @@ async function initOf(argv: string[], cwd: string, home: string): Promise<Init> 
 
 describe.skipIf(!WITH_CLI)('an observe tick against a real claude (BUG-164 delta 1)', () => {
   it('loads only the observe built-ins: no shell, no Monitor, no worktree, no writer', async () => {
-    const work = await mkdtemp(join(tmpdir(), 'harnu-observe-tools-'))
+    const work = await mkdtemp(join(realTmpdir(), 'harnu-observe-tools-'))
     const cwd = join(work, 'cwd')
     const home = join(work, 'home')
     await mkdir(cwd, { recursive: true })
@@ -119,7 +119,7 @@ describe.skipIf(!WITH_CLI)('an observe tick against a real claude (BUG-164 delta
   }, 40_000)
 
   it('BUG-166: an opted-in worker (allowNetwork) is the only one that loads WebFetch', async () => {
-    const work = await mkdtemp(join(tmpdir(), 'harnu-observe-net-'))
+    const work = await mkdtemp(join(realTmpdir(), 'harnu-observe-net-'))
     const cwd = join(work, 'cwd')
     const home = join(work, 'home')
     await mkdir(cwd, { recursive: true })
@@ -136,7 +136,7 @@ describe.skipIf(!WITH_CLI)('an observe tick against a real claude (BUG-164 delta
   }, 40_000)
 
   it('the roster is the observe built-ins plus exactly the allowed Harnu verbs, from the full catalog', async () => {
-    const work = await mkdtemp(join(tmpdir(), 'harnu-observe-roster-'))
+    const work = await mkdtemp(join(realTmpdir(), 'harnu-observe-roster-'))
     const cwd = join(work, 'cwd')
     const home = join(work, 'home')
     await mkdir(cwd, { recursive: true })
@@ -169,7 +169,7 @@ describe.skipIf(!WITH_CLI)('an observe tick against a real claude (BUG-164 delta
   }, 40_000)
 
   it('control: the deny list alone leaves tools loaded that only --tools removes', async () => {
-    const work = await mkdtemp(join(tmpdir(), 'harnu-observe-tools-ctl-'))
+    const work = await mkdtemp(join(realTmpdir(), 'harnu-observe-tools-ctl-'))
     const cwd = join(work, 'cwd')
     const home = join(work, 'home')
     await mkdir(cwd, { recursive: true })

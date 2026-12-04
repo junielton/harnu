@@ -5,7 +5,6 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 
@@ -59,16 +58,17 @@ import { handleToolCall } from '../src/main/mcp/server'
 import { WIRED_TOOLS } from '../src/main/mcp/tool-handlers'
 import { buildFleetSnapshot } from '../src/main/mcp/fleet-snapshot'
 import { classifyFleetState, isNeedsInput } from '../src/renderer/src/stores/fleet-state'
+import { realTmpdir } from './helpers/tmp'
 
 const DAY = 86_400_000
 const SID = 'bbbb0000-0000-4000-8000-0000000000aa'
 const SID_FULL = 'bbbb0000-0000-4000-8000-0000000000bb'
-const GONE = path.join(os.tmpdir(), 'harnu-derivation-head-gone')
+const GONE = path.join(realTmpdir(), 'harnu-derivation-head-gone')
 
 let root: string
 beforeEach(async () => {
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-derivation-ud-'))
-  root = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-derivation-'))
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-derivation-ud-'))
+  root = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-derivation-'))
   __resetHeaderCacheForTests()
   await __resetFleetModelForTests()
   __setRootDirForTests(root)

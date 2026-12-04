@@ -119,6 +119,14 @@ export interface PlanInput {
    * first. ABSENT fails closed for a pane-addressed verb: no pane, `PANE_NOT_FOUND`.
    */
   browser?: BrowserGateInput
+  /**
+   * The real path (symlinks resolved) of the folder the call names, read by the shell before
+   * planning with `realPathLookup`, so this stays pure. The base gate's containment and block
+   * checks judge the call on it: a symlinked spelling of a known folder is inside it, and a link
+   * that points out of every known root is not. A path that does not resolve keeps its
+   * normalized spelling. ABSENT: the folder is judged as given.
+   */
+  realFolder?: (p: string) => string
 }
 
 /** The order-sensitive plan {@link planToolCall} returns for one tool call. */
@@ -245,7 +253,8 @@ export function planToolCall({
   inheritOnce,
   homeDir,
   terminal,
-  browser
+  browser,
+  realFolder
 }: PlanInput): ToolCallPlan {
   const def = toolByName(tool)
 
@@ -279,7 +288,8 @@ export function planToolCall({
 
   // Classify via the catalog `mutates` flag (T5) and assemble the gate call.
   const call: ToolCall = { tool, kind: def.mutates ? 'mutation' : 'read' }
-  if (folder !== undefined) call.folder = folder
+  // Judged where the folder really lives (the shell resolved it); the audit keeps the spelling sent.
+  if (folder !== undefined) call.folder = realFolder ? realFolder(folder) : folder
   // `disclosesTranscript` gates a read by the folder allowlist (it discloses
   // sensitive content — a session transcript, or project memory, per the tool's
   // own `disclosesTranscript` gate field). The memory-append mutation is

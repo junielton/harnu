@@ -2,7 +2,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { mkdtempSync, readFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /**
@@ -47,6 +46,7 @@ import {
   GUARD_HOOK_MATCHER,
   type ArmedMap
 } from '../src/main/orchestrator-guard'
+import { realTmpdir } from './helpers/tmp'
 
 function settingsLocalPath(folder: string): string {
   return join(folder, '.claude', 'settings.local.json')
@@ -59,8 +59,8 @@ function readSettingsLocal(folder: string): unknown {
 let folder = ''
 
 beforeEach(() => {
-  userDataDir = mkdtempSync(join(tmpdir(), 'orchestrator-guard-userdata-'))
-  folder = mkdtempSync(join(tmpdir(), 'orchestrator-guard-folder-'))
+  userDataDir = mkdtempSync(join(realTmpdir(), 'orchestrator-guard-userdata-'))
+  folder = mkdtempSync(join(realTmpdir(), 'orchestrator-guard-folder-'))
 })
 
 describe('installOrchestratorGuard', () => {
@@ -383,7 +383,7 @@ describe('stale guard hook command after the userData rename (Capy → Harnu)', 
       JSON.stringify({ alive: { folder, armedAt: 1 } }),
       'utf8'
     )
-    const root = mkdtempSync(join(tmpdir(), 'orchestrator-guard-projects-'))
+    const root = mkdtempSync(join(realTmpdir(), 'orchestrator-guard-projects-'))
     mkdirSync(join(root, 'p'), { recursive: true })
     writeFileSync(join(root, 'p', 'alive.jsonl'), '', 'utf8')
 
@@ -431,7 +431,7 @@ describe('sweepOnBoot (spec §3 / AC-1 — no orphan survives a restart)', () =>
     await arm('alive-session', folder)
     await arm('orphan-session', folder)
 
-    const root = mkdtempSync(join(tmpdir(), 'orchestrator-guard-projects-'))
+    const root = mkdtempSync(join(realTmpdir(), 'orchestrator-guard-projects-'))
     const projectDir = join(root, 'some-project')
     mkdirSync(projectDir, { recursive: true })
     writeFileSync(join(projectDir, 'alive-session.jsonl'), '{}\n')
@@ -444,7 +444,7 @@ describe('sweepOnBoot (spec §3 / AC-1 — no orphan survives a restart)', () =>
   })
 
   it('is a no-op (skips the scan) when armed.json is already empty', async () => {
-    const root = join(tmpdir(), 'orchestrator-guard-projects-does-not-exist')
+    const root = join(realTmpdir(), 'orchestrator-guard-projects-does-not-exist')
     await expect(sweepOnBoot(root)).resolves.toBeUndefined()
   })
 
@@ -599,7 +599,7 @@ describe('arm/disarm with source (T344 AC-4)', () => {
 describe('registerOrchestratorGuard (boot wiring)', () => {
   it('installs the script, sweeps orphans, and returns a working unsubscribe handle', async () => {
     await arm('orphan', folder)
-    const root = mkdtempSync(join(tmpdir(), 'orchestrator-guard-projects-'))
+    const root = mkdtempSync(join(realTmpdir(), 'orchestrator-guard-projects-'))
 
     const handle = await registerOrchestratorGuard({ sweepRoot: root })
     try {

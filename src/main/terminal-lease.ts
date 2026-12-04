@@ -24,7 +24,10 @@ export const LEASE_IDLE_MS = 10 * 60_000
 export const DENY_COOLDOWN_MS = 5 * 60_000
 
 interface Lease {
-  /** The terminal's folder, so a block of that folder can end the lease. */
+  /**
+   * The terminal's folder, as its real path (symlinks resolved), so a block of that folder, its
+   * read opt-in going off or its removal can end the lease: those revoke under the real path.
+   */
   folder: string
   /**
    * The PTY the operator approved. A lease counts only while the terminal id still names THAT

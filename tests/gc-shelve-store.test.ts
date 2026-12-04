@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import {
   SHELVED_FILE,
@@ -16,6 +15,7 @@ import {
   type ShelvedEntry,
   type ShelvedFile
 } from '../src/main/gc/shelve-store'
+import { realTmpdir } from './helpers/tmp'
 
 const entry = (over: Partial<ShelvedEntry> = {}): ShelvedEntry => ({
   id: '/ws/org/proj/www::worktree::/ws/org/proj/www-trees/feat-x',
@@ -81,7 +81,7 @@ describe('the shelved store (AC-5)', () => {
 describe('the shelved store on disk', () => {
   let dir: string
   beforeEach(() => {
-    dir = mkdtempSync(path.join(os.tmpdir(), 'harnu-shelved-'))
+    dir = mkdtempSync(path.join(realTmpdir(), 'harnu-shelved-'))
   })
   afterEach(() => rmSync(dir, { recursive: true, force: true }))
 

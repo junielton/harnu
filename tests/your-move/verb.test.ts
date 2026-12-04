@@ -1,5 +1,4 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -56,6 +55,7 @@ import {
   setYourMoveStore,
   type YourMoveStore
 } from '../../src/main/your-move/store'
+import { realTmpdir } from '../helpers/tmp'
 
 const tool = WIRED_TOOLS.find((t) => t.op === 'your_move')
 const handler = tool?.handler as NonNullable<typeof tool>['handler']
@@ -102,7 +102,7 @@ const call = (over: Record<string, unknown> = {}): Promise<CallToolResult> =>
 const cards = (): YourMoveState['cards'] => store.state().cards
 
 beforeEach(async () => {
-  live.userData = mkdtempSync(path.join(os.tmpdir(), 'your-move-verb-'))
+  live.userData = mkdtempSync(path.join(realTmpdir(), 'your-move-verb-'))
   mkdirSync(live.userData, { recursive: true })
   prefsFile = path.join(live.userData, 'your-move-prefs.json')
   store = await openYourMoveStore(path.join(live.userData, 'your-move.json'))

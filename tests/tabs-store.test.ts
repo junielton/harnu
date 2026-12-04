@@ -10,7 +10,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { ipcFn } from './helpers/ipc-clone'
 
@@ -36,6 +35,7 @@ import {
 } from '../src/main/tab-layouts-store'
 import { getHelpersForWorktree, readHelpers } from '../src/main/helpers-store'
 import { pickRestoreStacks, runRestore } from '../src/main/browser/restore-run'
+import { realTmpdir } from './helpers/tmp'
 
 const A = '/work/acme'
 const SESSION = '0f8fad5b-d9cb-469f-a165-70867728950e'
@@ -170,9 +170,9 @@ describe('old panes are imported once', () => {
 
     beforeEach(async () => {
       vi.spyOn(console, 'warn').mockImplementation(() => undefined)
-      h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-tabs-import-ud-'))
-      acme = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-tabs-import-acme-'))
-      portal = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-tabs-import-portal-'))
+      h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-tabs-import-ud-'))
+      acme = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-tabs-import-acme-'))
+      portal = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-tabs-import-portal-'))
       resetTabLayoutsStoreForTest()
       setActivePinia(createPinia())
       const store = tabLayoutsStore

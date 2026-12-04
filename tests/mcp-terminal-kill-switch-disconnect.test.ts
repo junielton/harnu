@@ -118,6 +118,7 @@ import { buildPlanInput } from '../src/main/mcp/plan-input'
 import { auditField } from '../src/main/terminal-keys'
 import { _resetIdempotencyRegistry } from '../src/main/mcp/idempotency-registry'
 import { _resetInflightRegistry } from '../src/main/mcp/inflight-session-registry'
+import { realTmpdir } from './helpers/tmp'
 
 const def = (op: string): (typeof WIRED_TOOLS)[number] => WIRED_TOOLS.find((t) => t.op === op)!
 const sendDef = def('send_terminal')
@@ -172,9 +173,9 @@ const writesOf = (proc: Proc): string[] => proc.writes.map((w) => w.data)
 const auditResults = (): string[] => getAuditLog().map((r) => r.result)
 
 beforeAll(async () => {
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-b7-ud-'))
-  h.open = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-b7-open-'))
-  blocked = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-b7-blocked-'))
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-b7-ud-'))
+  h.open = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-b7-open-'))
+  blocked = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-b7-blocked-'))
   h.blockedPath = blocked
   h.denied = [blocked]
   const pty = await import('../src/main/pty')

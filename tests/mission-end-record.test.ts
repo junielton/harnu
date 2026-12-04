@@ -11,9 +11,9 @@
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import type { MemoryDraft } from '../src/main/consolidator-core'
+import { realTmpdir } from './helpers/tmp'
 
 const h = vi.hoisted(() => ({ userDataDir: '' }))
 
@@ -68,8 +68,8 @@ const write = (
 ): ReturnType<typeof record.recordMemoryDrafts> => record.recordMemoryDrafts(root, drafts, ids, NOW)
 
 beforeEach(async () => {
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-end-record-ud-'))
-  root = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-end-record-'))
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-end-record-ud-'))
+  root = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-end-record-'))
   vi.resetModules()
   record = await import('../src/main/mission-record')
   store = await import('../src/main/mcp/memory-store')

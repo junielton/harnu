@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
 import { scanFolders, __resetHeaderCacheForTests } from '../src/main/claude-reader'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * T91 reader integration — proves the transcript-truth fields land on a
@@ -14,7 +14,7 @@ import { scanFolders, __resetHeaderCacheForTests } from '../src/main/claude-read
 
 let root: string
 beforeEach(async () => {
-  root = await fs.mkdtemp(join(tmpdir(), 'harnu-reader-truth-'))
+  root = await fs.mkdtemp(join(realTmpdir(), 'harnu-reader-truth-'))
   __resetHeaderCacheForTests()
 })
 afterEach(async () => {

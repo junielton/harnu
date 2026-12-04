@@ -2,12 +2,12 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { execFile } from 'node:child_process'
 import { promises as fs } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
-import * as os from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { gatherGitEvidence, LINE_MAX_BYTES, readTranscriptFacts } from '../src/main/mcp/digest-io'
 import { emptyFacts } from '../src/main/mcp/digest-transcript'
 import { buildMemoryU1Home, fixtureT, type MemoryU1Home } from './helpers/memory-u1-fixture'
+import { realTmpdir } from './helpers/tmp'
 
 const runFile = promisify(execFile)
 
@@ -21,7 +21,7 @@ let tmp: string
 let fx: MemoryU1Home
 
 beforeAll(async () => {
-  tmp = await mkdtemp(join(os.tmpdir(), 'memory-u1-'))
+  tmp = await mkdtemp(join(realTmpdir(), 'memory-u1-'))
   fx = await buildMemoryU1Home(tmp)
 }, 30_000)
 

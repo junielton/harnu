@@ -1,5 +1,4 @@
 import { describe, it, expect, vi } from 'vitest'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { mkdtempSync, writeFileSync, symlinkSync, rmSync } from 'node:fs'
 
@@ -15,7 +14,7 @@ import { mkdtempSync, writeFileSync, symlinkSync, rmSync } from 'node:fs'
  * runtime.
  */
 vi.mock('electron', () => ({
-  app: { getPath: (): string => os.tmpdir() },
+  app: { getPath: (): string => realTmpdir() },
   dialog: {},
   shell: {},
   BrowserWindow: class {},
@@ -29,6 +28,7 @@ import {
   PROSE_EXTENSIONS,
   MAX_MARKDOWN_BYTES
 } from '../src/main/markdown-read'
+import { realTmpdir } from './helpers/tmp'
 
 describe('markdown read — prose-rendering extensions (Cluster G: no longer an admission gate)', () => {
   it('treats .md / .markdown (case-insensitive) as prose', () => {
@@ -138,7 +138,7 @@ describe('markdown read — path containment', () => {
 
   describe('isExactPathSymlink (T1 P5 — refuse a symlink at the exact-path exception)', () => {
     it('true only when the exact-path exception admitted a real symlink', async () => {
-      const tmp = mkdtempSync(path.join(os.tmpdir(), 'kb-symlink-'))
+      const tmp = mkdtempSync(path.join(realTmpdir(), 'kb-symlink-'))
       try {
         const real = path.join(tmp, 'real.json')
         const link = path.join(tmp, 'keybindings.json')

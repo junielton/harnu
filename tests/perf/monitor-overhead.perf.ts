@@ -10,7 +10,6 @@
  */
 
 import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { createApp } from 'vue'
@@ -19,6 +18,7 @@ import { describe, expect, it } from 'vitest'
 import { startStallMonitor } from '../../src/main/monitor/stall-monitor'
 import { wrapIpcMain, type IpcMainLike } from '../../src/main/monitor/stall-owner'
 import { installStoreSpans } from '../../src/renderer/src/lib/stall-observer'
+import { realTmpdir } from '../helpers/tmp'
 
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
@@ -38,7 +38,7 @@ async function idleThreadCpuPct(ms: number): Promise<number> {
 describe('stall monitor overhead', () => {
   it('main thread, idle: under 1% of the thread', async (ctx) => {
     if (typeof process.threadCpuUsage !== 'function') return ctx.skip()
-    const dir = await mkdtemp(join(tmpdir(), 'harnu-overhead-'))
+    const dir = await mkdtemp(join(realTmpdir(), 'harnu-overhead-'))
     try {
       await wait(200)
       const off: number[] = []

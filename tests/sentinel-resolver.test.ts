@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /**
@@ -22,6 +21,7 @@ import {
   _resetResponderState
 } from '../src/main/responder-registry'
 import { parseHookRequest } from '../src/main/responder-dispatch'
+import { realTmpdir } from './helpers/tmp'
 
 const WT = '/repo/wt'
 const req = (command: string, event = 'PreToolUse'): ReturnType<typeof parseHookRequest> =>
@@ -35,7 +35,7 @@ const run = (r: ReturnType<typeof parseHookRequest>): unknown =>
   sentinelResolver.resolve(r, new AbortController().signal)
 
 beforeEach(() => {
-  userDataDir = mkdtempSync(join(tmpdir(), 'sentinel-'))
+  userDataDir = mkdtempSync(join(realTmpdir(), 'sentinel-'))
   _resetResponderState()
 })
 

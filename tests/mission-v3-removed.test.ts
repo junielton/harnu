@@ -22,7 +22,6 @@ import {
   statSync,
   writeFileSync
 } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
@@ -79,6 +78,7 @@ vi.mock('../src/main/pr-stack', async (importOriginal) => ({
 import { registerMcpServer, closeMcpServer } from '../src/main/mcp/server'
 import { createConfirmCore } from '../src/main/mcp/confirm-core'
 import { listMissionViews } from '../src/main/mission-ipc'
+import { realTmpdir } from './helpers/tmp'
 
 const ROOT = path.resolve(__dirname, '..')
 const FIXTURES = path.join(__dirname, 'fixtures', 'missions-v4-compat')
@@ -127,7 +127,7 @@ describe('AC-93 — the four v3 core modules are gone and nothing imports them',
   })
 
   it('the guard goes red when an import is planted in a throwaway repo', () => {
-    const dir = mkdtempSync(path.join(os.tmpdir(), 'harnu-s41-fault-'))
+    const dir = mkdtempSync(path.join(realTmpdir(), 'harnu-s41-fault-'))
     execFileSync('git', ['init', '-q'], { cwd: dir })
     writeFileSync(path.join(dir, 'a.ts'), `import { x } from '../${NAMES[0]}'\n`)
     writeFileSync(path.join(dir, 'b.ts'), `const m = await import('./${NAMES[3]}.ts')\n`)
@@ -189,7 +189,7 @@ function tree(dir: string): Record<string, string> {
 }
 
 async function fakeRepo(): Promise<string> {
-  const base = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-s41-repo-'))
+  const base = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-s41-repo-'))
   await fs.mkdir(path.join(base, '.git'), { recursive: true })
   return base
 }
@@ -202,7 +202,7 @@ async function seedV3(root: string): Promise<void> {
 
 describe('AC-90 still holds with the modules gone — reading a v3 record writes nothing', () => {
   beforeAll(async () => {
-    h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-s41-ud-'))
+    h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-s41-ud-'))
     await registerMcpServer(() => null, {
       bridge: { dispatch: async () => ({}) } as never,
       confirm: createConfirmCore({

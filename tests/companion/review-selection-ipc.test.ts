@@ -5,7 +5,6 @@
  */
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EnqueueResult } from '../../src/main/companion/command-channel'
@@ -45,6 +44,7 @@ import {
   createSidFollower
 } from '../../src/main/companion/review-selection-tracker'
 import type { BindingView } from '../../src/main/companion/session-table'
+import { realTmpdir } from '../helpers/tmp'
 
 const REPO = join(__dirname, '../..')
 const BASE = 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2'
@@ -793,7 +793,7 @@ describe('U2b-AC-2 groundwork — compose needs git and nothing else', () => {
   })
 
   function repo(): { dir: string; base: string; head: string } {
-    const dir = mkdtempSync(join(tmpdir(), 'hc-rs-git-'))
+    const dir = mkdtempSync(join(realTmpdir(), 'hc-rs-git-'))
     dirs.push(dir)
     const git = (...a: string[]): string =>
       execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...a], {

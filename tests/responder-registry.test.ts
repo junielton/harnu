@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /**
@@ -25,11 +24,12 @@ import {
   SHADOW_LOG_MAX
 } from '../src/main/responder-registry'
 import type { Resolver } from '../src/main/responder-dispatch'
+import { realTmpdir } from './helpers/tmp'
 
 const r = (id: string, priority: number): Resolver => ({ id, priority, resolve: () => null })
 
 beforeEach(() => {
-  userDataDir = mkdtempSync(join(tmpdir(), 'responder-'))
+  userDataDir = mkdtempSync(join(realTmpdir(), 'responder-'))
   _resetResponderState()
 })
 

@@ -5,7 +5,6 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 
 const h = vi.hoisted(() => ({ userDataDir: '', discarded: [] as string[] }))
@@ -43,12 +42,15 @@ import {
   resetTabLayoutsStoreForTest,
   tabLayoutsStore
 } from '../src/main/tab-layouts-store'
+import { realTmpdir } from './helpers/tmp'
 
 describe('the boot restore reads the tab layouts', () => {
   let folder = ''
   beforeEach(async () => {
-    h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-restore-tabs-ud-'))
-    folder = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-restore-tabs-acme-')))
+    h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-restore-tabs-ud-'))
+    folder = await fs.realpath(
+      await fs.mkdtemp(path.join(realTmpdir(), 'harnu-restore-tabs-acme-'))
+    )
     await fs.mkdir(path.join(folder, '.git'))
     h.discarded = []
     resetTabLayoutsStoreForTest()

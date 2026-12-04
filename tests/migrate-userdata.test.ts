@@ -19,8 +19,8 @@ import {
   symlinkSync
 } from 'node:fs'
 import { execFileSync } from 'node:child_process'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * The one-time Capy→Harnu userData migration (T417; extends the T41 om2tab→Capy
@@ -121,7 +121,7 @@ describe('hasCustomUserDataDir', () => {
 describe('migrateUserData (copy routine, temp dirs)', () => {
   const dirs: string[] = []
   function scratch(): string {
-    const d = mkdtempSync(join(tmpdir(), 'harnu-mig-'))
+    const d = mkdtempSync(join(realTmpdir(), 'harnu-mig-'))
     dirs.push(d)
     return d
   }

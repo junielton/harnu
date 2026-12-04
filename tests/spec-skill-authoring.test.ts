@@ -15,12 +15,12 @@
  */
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, promises as fs, readdirSync, readFileSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { expect, it } from 'vitest'
 
 import { parseSpec } from '../resources/skills/skills/spec/scripts/spec-check-core.mjs'
 import { parseHeader } from '../resources/skills/skills/spec/scripts/spec-gate-core.mjs'
+import { realTmpdir } from './helpers/tmp'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..')
 const CHECKER = path.join(
@@ -69,7 +69,7 @@ async function checkInFreshRepo(
   repoDir: string,
   spec: string
 ): Promise<ReturnType<typeof spawnSync>> {
-  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-spec-authoring-'))
+  const tmp = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-spec-authoring-'))
   await fs.cp(repoDir, tmp, { recursive: true })
   const git = (...args: string[]): void => {
     execFileSync('git', ['-c', 'init.defaultBranch=main', ...args], { cwd: tmp, stdio: 'ignore' })
@@ -119,7 +119,7 @@ it('recorded authoring runs pass the gate and the checks', async () => {
     // The same run with one uncited atom added must fail, so a checker that stopped looking
     // could not pass the line above.
     const defective = path.join(
-      await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-spec-defect-')),
+      await fs.mkdtemp(path.join(realTmpdir(), 'harnu-spec-defect-')),
       'repo'
     )
     await fs.cp(path.join(dir, 'repo'), defective, { recursive: true })

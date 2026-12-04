@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { promises as fs } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   scanFolders,
@@ -8,6 +7,7 @@ import {
   __scrapeMissesForTests,
   __headerCacheSizeForTests
 } from '../src/main/claude-reader'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * Unit net for the mtime-keyed JSONL header cache (perf spec 2026-06-22 §5.2a /
@@ -36,7 +36,7 @@ describe('claude-reader — header cache (perf §5.2a)', () => {
 
   beforeEach(async () => {
     __resetHeaderCacheForTests()
-    root = await fs.mkdtemp(join(tmpdir(), 'harnu-cache-'))
+    root = await fs.mkdtemp(join(realTmpdir(), 'harnu-cache-'))
     slugDir = join(root, '-work-Cache')
     await fs.mkdir(slugDir, { recursive: true })
     file = join(slugDir, `${SID}.jsonl`)

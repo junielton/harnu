@@ -12,10 +12,10 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { parseValidateReport } from '../../src/main/mods-audit-core'
 import { classifyPolicyProbe } from '../../src/main/claude-policy-probe-core'
+import { realTmpdir } from '../helpers/tmp'
 
 const WITH_CLI = process.env['HARNU_WITH_CLI'] === '1'
 const RECORD = process.env['HARNU_RECORD_SHAPES'] === '1'
@@ -74,7 +74,7 @@ describe.skipIf(!WITH_CLI)('mods-audit CLI shapes', () => {
   let mod: string
 
   beforeAll(() => {
-    dir = mkdtempSync(path.join(os.tmpdir(), 'mods-audit-shape-'))
+    dir = mkdtempSync(path.join(realTmpdir(), 'mods-audit-shape-'))
     mod = path.join(dir, 'shape-mod')
     mkdirSync(path.join(mod, '.claude-plugin'), { recursive: true })
     mkdirSync(path.join(mod, 'hooks'))
@@ -145,7 +145,7 @@ describe.skipIf(!WITH_CLI)('mods-audit CLI shapes', () => {
 
 /** `claude plugin test` in an empty directory under a given HOME; no inherited CLAUDE_* variables. */
 function probeOutput(home: string): string {
-  const empty = mkdtempSync(path.join(os.tmpdir(), 'mods-audit-probe-'))
+  const empty = mkdtempSync(path.join(realTmpdir(), 'mods-audit-probe-'))
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([k]) => !k.startsWith('CLAUDE_'))
   )
@@ -169,8 +169,8 @@ describe.skipIf(!WITH_CLI)('mods-audit policy probe (AC-P4W1-9)', () => {
   it('policy probe message is recognised', () => {
     // A throwaway HOME with no settings: mods are on, unless the machine's own managed policy
     // says otherwise, so any known class is accepted; `unknown` is the failure (it shows no banner).
-    const clean = mkdtempSync(path.join(os.tmpdir(), 'mods-audit-home-'))
-    const off = mkdtempSync(path.join(os.tmpdir(), 'mods-audit-home-'))
+    const clean = mkdtempSync(path.join(realTmpdir(), 'mods-audit-home-'))
+    const off = mkdtempSync(path.join(realTmpdir(), 'mods-audit-home-'))
     try {
       mkdirSync(path.join(off, '.claude'), { recursive: true })
       writeFileSync(path.join(off, '.claude', 'settings.json'), '{"disableAllHooks":true}')

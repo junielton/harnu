@@ -21,12 +21,12 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { existsSync, promises as fs, readdirSync, readFileSync, statSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import type { MissionPrJoin } from '../src/main/pr-stack'
 import type { FactsDeps } from '../src/main/missions/facts'
 import { buildMissionRecordContent, type MissionV4 } from '../src/main/missions/model'
 import { buildV3MissionFile, v3MissionObject, v3MissionPath } from './helpers/v3-mission-file'
+import { realTmpdir } from './helpers/tmp'
 
 const h = vi.hoisted(() => ({
   userDataDir: '',
@@ -236,8 +236,8 @@ async function seedV4(): Promise<string> {
 }
 
 beforeEach(async () => {
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-s3-ud-'))
-  root = path.join(await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-s3-repo-')), 'main')
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-s3-ud-'))
+  root = path.join(await fs.mkdtemp(path.join(realTmpdir(), 'harnu-s3-repo-')), 'main')
   await fs.mkdir(root)
   execFileSync('git', ['init', '-q', '-b', 'main', root])
   h.joinCalls = 0

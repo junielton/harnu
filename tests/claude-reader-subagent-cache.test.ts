@@ -1,7 +1,6 @@
 // tests/claude-reader-subagent-cache.test.ts
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { promises as fs } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   scanFolders,
@@ -10,6 +9,7 @@ import {
   __subagentHeaderReadsForTests,
   __subagentMetaReadsForTests
 } from '../src/main/claude-reader'
+import { realTmpdir } from './helpers/tmp'
 
 const SID = 'aaaa0000-0000-4000-8000-000000000001'
 const user = (content: string): string =>
@@ -46,7 +46,7 @@ describe('claude-reader — subagent header cache (AC-15)', () => {
   beforeEach(async () => {
     __resetHeaderCacheForTests()
     __resetSubagentHeaderCacheForTests()
-    root = await fs.mkdtemp(join(tmpdir(), 'harnu-subcache-'))
+    root = await fs.mkdtemp(join(realTmpdir(), 'harnu-subcache-'))
     const slug = join(root, '-w-Sub')
     subDir = join(slug, SID, 'subagents')
     await fs.mkdir(subDir, { recursive: true })
@@ -125,7 +125,7 @@ describe('claude-reader — subagent meta.json sidecar (AC-1, AC-2, AC-5)', () =
   beforeEach(async () => {
     __resetHeaderCacheForTests()
     __resetSubagentHeaderCacheForTests()
-    root = await fs.mkdtemp(join(tmpdir(), 'harnu-submeta-'))
+    root = await fs.mkdtemp(join(realTmpdir(), 'harnu-submeta-'))
     const slug = join(root, '-w-Sub')
     subDir = join(slug, SID, 'subagents')
     await fs.mkdir(subDir, { recursive: true })

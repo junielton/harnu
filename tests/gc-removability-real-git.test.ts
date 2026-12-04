@@ -7,7 +7,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, cpSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 
 const h = vi.hoisted(() => ({
@@ -101,6 +100,7 @@ import {
 } from '../src/main/reaper/reaper-core'
 import { bundleRemovability } from '../src/renderer/src/lib/gc-removability'
 import { worldFor } from './helpers/gc-world'
+import { realTmpdir } from './helpers/tmp'
 
 vi.setConfig({ testTimeout: 30_000 })
 
@@ -205,7 +205,7 @@ async function mainSays(b: WorktreeBundle): Promise<string | null> {
 }
 
 beforeEach(() => {
-  root = mkdtempSync(path.join(os.tmpdir(), 'harnu-gc-realgit-'))
+  root = mkdtempSync(path.join(realTmpdir(), 'harnu-gc-realgit-'))
   h.userData = path.join(root, 'userdata')
   repo = path.join(root, 'org', 'proj', 'www')
   mkdirSync(h.userData, { recursive: true })

@@ -17,7 +17,6 @@
  * that a model follows the skills. The three live scenarios are NOT proved here.
  */
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 
@@ -45,6 +44,7 @@ import {
   type MissionV4
 } from '../src/main/missions/model'
 import { buildMissionSummary } from '../src/main/missions/summary'
+import { realTmpdir } from './helpers/tmp'
 
 const { MISSION_VERBS, buildAgentArgs, coldFrame, replyAsks, sessionFrame, turnRecord } = agent
 
@@ -572,7 +572,7 @@ describe('cold-start: a fresh session answers five questions from the summary al
 
   it('the seeded record gives a summary that holds every answer, each in its own part', () => {
     const seedPhase = sc.phases.find((p) => p.seedV4) as { seedV4: Json }
-    const dir = mkdtempSync(path.join(os.tmpdir(), 'v4-cold-'))
+    const dir = mkdtempSync(path.join(realTmpdir(), 'v4-cold-'))
     tmpDirs.push(dir)
     const spec = JSON.parse(JSON.stringify(seedPhase.seedV4).replaceAll('{{session.A}}', A))
     const seeded = seedV4Record(dir, spec) as { file: string }
@@ -602,7 +602,7 @@ afterAll(() => {
 })
 
 function sandbox(): string {
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'v4-eval-'))
+  const dir = mkdtempSync(path.join(realTmpdir(), 'v4-eval-'))
   tmpDirs.push(dir)
   return dir
 }

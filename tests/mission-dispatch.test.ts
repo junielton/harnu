@@ -16,7 +16,6 @@
  */
 import { describe, it, expect, beforeAll, afterAll, afterEach, beforeEach, vi } from 'vitest'
 import { promises as fs, readFileSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
@@ -73,6 +72,7 @@ import {
   type RoadmapCard
 } from '../src/main/roadmap-core'
 import type { MissionV4 } from '../src/main/missions/model'
+import { realTmpdir } from './helpers/tmp'
 
 const LEADER = '3f1c9a52-7d4e-4b8a-9c21-5e6a0b7d8f10'
 const WORKER = '5b7d9f11-2a4c-4e6a-8b0d-1c3e5a7c9e21'
@@ -128,7 +128,7 @@ const okOn = async (c: Client, name: string, args: Record<string, unknown>): Pro
 }
 
 async function fakeRepo(): Promise<string> {
-  const base = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-dispatch-repo-'))
+  const base = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-dispatch-repo-'))
   const root = path.join(base, 'main')
   await fs.mkdir(path.join(root, '.git'), { recursive: true })
   return root
@@ -249,7 +249,7 @@ const submitManifest = async (
 }
 
 beforeAll(async () => {
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-dispatch-ud-'))
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-dispatch-ud-'))
   _setStepInputsForTest(async () => ({}))
   await registerMcpServer(() => null, {
     bridge: { dispatch: async () => ({}) } as never,

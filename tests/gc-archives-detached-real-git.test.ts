@@ -8,12 +8,12 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { planArchive } from '../src/main/reaper/archive-core'
 import { archiveTip, archiveWip, createReflogArchiver } from '../src/main/reaper/archive-shell'
 import { deleteArchiveEntries, execGit, listRepoArchives } from '../src/main/gc/archives-shell'
 import { confirmedArchives, expiredArchives } from '../src/main/gc/archives-core'
+import { realTmpdir } from './helpers/tmp'
 
 const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.com']
 const git = (cwd: string, ...args: string[]): string =>
@@ -27,7 +27,7 @@ let repo: string
 let wt: string
 
 beforeEach(() => {
-  root = mkdtempSync(path.join(os.tmpdir(), 'harnu-nde-ac-'))
+  root = mkdtempSync(path.join(realTmpdir(), 'harnu-nde-ac-'))
   repo = path.join(root, 'org', 'proj', 'www')
   mkdirSync(repo, { recursive: true })
   git(repo, 'init', '-q', '-b', 'main')

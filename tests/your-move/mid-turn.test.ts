@@ -1,5 +1,4 @@
 import { mkdtemp, rm, writeFile, appendFile } from 'node:fs/promises'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TaskState } from '../../src/main/hook-state'
@@ -16,12 +15,13 @@ import {
   createTriggers,
   type MidTurnDeps
 } from '../../src/main/your-move/triggers'
+import { realTmpdir } from '../helpers/tmp'
 
 let dir: string
 let file: string
 let store: YourMoveStore
 beforeEach(async () => {
-  dir = await mkdtemp(path.join(os.tmpdir(), 'your-move-midturn-'))
+  dir = await mkdtemp(path.join(realTmpdir(), 'your-move-midturn-'))
   file = path.join(dir, 'sess-0001.jsonl')
   store = await openYourMoveStore(path.join(dir, 'your-move.json'))
 })

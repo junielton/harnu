@@ -13,7 +13,6 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach, beforeEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
 import { execFileSync } from 'node:child_process'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
@@ -105,6 +104,7 @@ import { registerRoadmapHandlers, resolveRoadmap } from '../src/main/roadmap-ipc
 import { readMissionRecord } from '../src/main/missions/record-store'
 import { parseCard, type BootPromptLabels, type RoadmapCard } from '../src/main/roadmap-core'
 import type { MissionV4 } from '../src/main/missions/model'
+import { realTmpdir } from './helpers/tmp'
 
 vi.setConfig({ testTimeout: 40_000 })
 
@@ -302,7 +302,7 @@ async function firstTurn(
 }
 
 async function gitRepo(): Promise<string> {
-  const base = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-attach-repo-'))
+  const base = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-attach-repo-'))
   const remote = path.join(base, 'remote.git')
   const root = path.join(base, 'main')
   const git = (cwd: string, ...args: string[]): void => {
@@ -470,7 +470,7 @@ async function expectRunningWorker(
 }
 
 beforeAll(async () => {
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-attach-ud-'))
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-attach-ud-'))
   // The real facts (the board's columns, the record's links), with every session's process working:
   // what the hooks would report of a session in its first turn.
   _setStepInputsForTest(async (root, record) =>

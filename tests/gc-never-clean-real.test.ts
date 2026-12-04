@@ -6,7 +6,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { withCurrentNeverClean, isNeverClean } from '../src/main/gc/autopilot-core'
 import { resolveRealPaths } from '../src/main/gc/gc-shell'
@@ -15,13 +14,14 @@ import { buildGcModel } from '../src/renderer/src/lib/gc-model'
 import { removability } from '../src/renderer/src/lib/gc-removability'
 import { bundle, NOW, reapItem } from './gc-fixtures'
 import type { GcSnapshot } from '../src/main/gc/gc-wire'
+import { realTmpdir } from './helpers/tmp'
 
 let root: string
 let real: string
 let link: string
 
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'harnu-gc-nc-')))
+  root = realpathSync(mkdtempSync(path.join(realTmpdir(), 'harnu-gc-nc-')))
   real = path.join(root, 'real', 'wt')
   link = path.join(root, 'link')
   mkdirSync(real, { recursive: true })

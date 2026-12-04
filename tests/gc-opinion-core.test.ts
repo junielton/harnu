@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   OPINION_BATCH_SIZE,
@@ -24,6 +23,7 @@ import {
   type OpinionDossier
 } from '../src/main/gc/opinion-core'
 import { OBSERVE_TOOLS, OBSERVE_TOOLS_DENY } from '../src/main/scheduler-core'
+import { realTmpdir } from './helpers/tmp'
 
 const HOME = '/home/someone'
 
@@ -1078,7 +1078,7 @@ describe('confineCwd compares real paths, not spellings (delta 6, item 2)', () =
   }
 
   beforeAll(() => {
-    root = realpathSync(mkdtempSync(join(tmpdir(), 'harnu-confine-')))
+    root = realpathSync(mkdtempSync(join(realTmpdir(), 'harnu-confine-')))
     home = join(root, 'home')
     repo = join(home, 'repo')
     other = join(root, 'other', 'repo')
