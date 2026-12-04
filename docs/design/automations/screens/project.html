@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>screen: project</title>
+    <link rel="stylesheet" href="../tokens.css" />
+    <link rel="stylesheet" href="../mockup.css" />
+    <style></style>
+  </head>
+  <body data-states="default">
+    <div class="shell" data-dsqa="project">
+      <header class="top">
+        <button class="crumb" data-goto="overview?state=by-project">
+          <svg
+            width="13"
+            height="13"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="m15 18-6-6 6-6" /></svg
+          >Automations</button
+        ><span class="t4">/</span>
+        <h1 class="tt">example-web</h1>
+        <span class="sp"></span
+        ><button class="btn s pri" data-goto="overview?state=new-menu">
+          <svg
+            width="12"
+            height="12"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M5 12h14" />
+            <path d="M12 5v14" /></svg
+          >New here<svg
+            width="11"
+            height="11"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="m6 9 6 6 6-6" />
+          </svg></button
+        ><button class="ib" title="Close" aria-label="Close">
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M18 6 6 18" />
+            <path d="m6 6 12 12" />
+          </svg>
+        </button>
+      </header>
+      <main class="body">
+        <div class="dh">
+          <span class="av lg fh-blue" aria-hidden="true">E</span>
+          <div class="c f1">
+            <h2 class="ttl20 el">example-web</h2>
+            <p class="t2 el">1 worker and 2 automations</p>
+          </div>
+        </div>
+        <div class="two">
+          <div class="col" style="gap: 28px">
+            <section class="sec">
+              <div class="sh">
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="12" r="10" />
+                  <circle cx="12" cy="12" r="6" />
+                  <circle cx="12" cy="12" r="2" />
+                </svg>
+                <h2>Workers</h2>
+                <span class="mono cnt">1</span><span class="def"></span><span class="sp"></span>
+              </div>
+              <div class="grid w">
+                <article
+                  class="card wk fh-blue"
+                  data-goto="worker?state=default"
+                  tabindex="0"
+                  data-dsqa-part="worker-card"
+                >
+                  <div class="wh">
+                    <span class="av fh-blue" aria-hidden="true"
+                      ><svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.7"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <circle cx="18" cy="18" r="3" />
+                        <circle cx="6" cy="6" r="3" />
+                        <path d="M13 6h3a2 2 0 0 1 2 2v7" />
+                        <line x1="6" x2="6" y1="9" y2="21" /></svg
+                    ></span>
+                    <div class="c f1">
+                      <span class="nm el">Take #412 to merge</span
+                      ><span class="cap el">example-web · feature/login-form</span>
+                    </div>
+                    <span class="pill"
+                      ><svg
+                        width="11"
+                        height="11"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.7"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"
+                        /></svg
+                      >Asleep</span
+                    >
+                  </div>
+                  <ol class="path">
+                    <li class="ok"><span class="nd"></span>Opened</li>
+                    <li class="ok"><span class="nd"></span>Checks</li>
+                    <li class="now" aria-current="step"><span class="nd"></span>Review</li>
+                    <li class=""><span class="nd"></span>Merged</li>
+                  </ol>
+                  <p class="now-l cl2">
+                    Waiting for a review from sam. Wakes on a review or a red check.
+                  </p>
+                  <div class="ft">
+                    <span class="el">Woke 3 times · 4 days left</span><span class="sp"></span
+                    ><svg
+                      width="11"
+                      height="11"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.7"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="m15 10 5 5-5 5" />
+                      <path d="M4 4v7a4 4 0 0 0 4 4h12" /></svg
+                    ><span class="el">Login form</span>
+                  </div>
+                </article>
+              </div>
+            </section>
+            <section class="sec">
+              <div class="sh">
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="m17 2 4 4-4 4" />
+                  <path d="M3 11v-1a4 4 0 0 1 4-4h14" />
+                  <path d="m7 22-4-4 4-4" />
+                  <path d="M21 13v1a4 4 0 0 1-4 4H3" />
+                </svg>
+                <h2>Automations</h2>
+                <span class="mono cnt">2</span><span class="def"></span><span class="sp"></span>
+              </div>
+              <div class="card">
+                <button
+                  class="ar fh-blue"
+                  data-goto="automation?state=failing"
+                  data-dsqa-part="automation-row"
+                >
+                  <span class="av sm fh-blue" aria-hidden="true"
+                    ><svg
+                      width="13"
+                      height="13"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.7"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <circle cx="18" cy="18" r="3" />
+                      <circle cx="6" cy="6" r="3" />
+                      <path d="M13 6h3a2 2 0 0 1 2 2v7" />
+                      <line x1="6" x2="6" y1="9" y2="21" /></svg></span
+                  ><span class="c f1"
+                    ><span class="r" style="gap: 6px"><span class="n el">PR review</span></span
+                    ><span class="cap el">When a review is requested</span></span
+                  ><span class="bars" role="img" aria-label="Last 14 days"
+                    ><i class="" style="height: 6px"></i><i class="z"></i
+                    ><i class="" style="height: 11px"></i><i class="" style="height: 6px"></i
+                    ><i class="z"></i><i class="z"></i><i class="" style="height: 16px"></i
+                    ><i class="" style="height: 6px"></i><i class="" style="height: 11px"></i
+                    ><i class="z"></i><i class="" style="height: 6px"></i
+                    ><i class="" style="height: 11px"></i><i class="" style="height: 6px"></i
+                    ><i class="x" style="height: 6px"></i></span
+                  ><span class="st red"><span class="dot bad"></span>Paused</span></button
+                ><button class="ar fh-blue" data-goto="automation" data-dsqa-part="automation-row">
+                  <span class="av sm fh-blue" aria-hidden="true"
+                    ><svg
+                      width="13"
+                      height="13"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.7"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"
+                      />
+                      <path d="m10 8-3 3 3 3" />
+                      <path d="M17 14v-1a2 2 0 0 0-2-2H7" /></svg></span
+                  ><span class="c f1"
+                    ><span class="r" style="gap: 6px"
+                      ><span class="n el">Reply to reviewers</span></span
+                    ><span class="cap el">When a reviewer writes back</span></span
+                  ><span class="bars" role="img" aria-label="Last 14 days"
+                    ><i class="z"></i><i class="" style="height: 6px"></i><i class="z"></i
+                    ><i class="z"></i><i class="" style="height: 6px"></i><i class="z"></i
+                    ><i class="z"></i><i class="" style="height: 6px"></i><i class="z"></i
+                    ><i class="z"></i><i class="" style="height: 6px"></i><i class="z"></i
+                    ><i class="" style="height: 6px"></i><i class="" style="height: 11px"></i></span
+                  ><span class="st grn"><span class="dot run"></span>Running</span>
+                </button>
+              </div>
+            </section>
+          </div>
+          <section class="card pn">
+            <h3>What happened here</h3>
+            <div class="eb dayh">Today</div>
+            <div class="tl">
+              <span class="mono tm">12:27</span
+              ><span class="t3"
+                ><svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="18" cy="18" r="3" />
+                  <circle cx="6" cy="6" r="3" />
+                  <path d="M13 6h3a2 2 0 0 1 2 2v7" />
+                  <line x1="6" x2="6" y1="9" y2="21" /></svg></span
+              ><span class="f1 t2">PR review asked sam for changes on #418</span>
+            </div>
+            <div class="tl">
+              <span class="mono tm">11:20</span
+              ><span class="t3"
+                ><svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="12" r="10" />
+                  <circle cx="12" cy="12" r="6" />
+                  <circle cx="12" cy="12" r="2" /></svg></span
+              ><span class="f1 t2">A worker replied to sam on #412</span>
+            </div>
+            <div class="eb dayh">Yesterday</div>
+            <div class="tl">
+              <span class="mono tm">16:49</span
+              ><span class="t3"
+                ><svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="12" r="10" />
+                  <circle cx="12" cy="12" r="6" />
+                  <circle cx="12" cy="12" r="2" /></svg></span
+              ><span class="f1 t2">A worker fixed the date test on #412</span>
+            </div>
+            <div class="tl">
+              <span class="mono tm">16:02</span
+              ><span class="t3"
+                ><svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="18" cy="18" r="3" />
+                  <circle cx="6" cy="6" r="3" />
+                  <path d="M13 6h3a2 2 0 0 1 2 2v7" />
+                  <line x1="6" x2="6" y1="9" y2="21" /></svg></span
+              ><span class="f1 t2">PR review approved #415</span>
+            </div>
+            <div class="tl">
+              <span class="mono tm">09:10</span
+              ><span class="grn"
+                ><svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="12" r="10" />
+                  <path d="m9 12 2 2 4-4" /></svg></span
+              ><span class="f1 tx">Worker finished: #405 was merged</span>
+            </div>
+          </section>
+        </div>
+      </main>
+      <div class="capfoot">
+        <svg
+          width="12"
+          height="12"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.7"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M16.247 7.761a6 6 0 0 1 0 8.478" />
+          <path d="M19.075 4.933a10 10 0 0 1 0 14.134" />
+          <path d="M4.925 19.067a10 10 0 0 1 0-14.134" />
+          <path d="M7.753 16.239a6 6 0 0 1 0-8.478" />
+          <circle cx="12" cy="12" r="2" /></svg
+        ><span
+          >Listening to GitHub, sessions, missions and the clock. Nothing runs while Harnu is
+          closed; what was missed runs once when it opens.</span
+        >
+      </div>
+    </div>
+    <script src="../mockup.js"></script>
+  </body>
+</html>

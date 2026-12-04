@@ -1,0 +1,490 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>screen: bot</title>
+    <link rel="stylesheet" href="../tokens.css" />
+    <link rel="stylesheet" href="../mockup.css" />
+    <style>
+      [data-on] {
+        display: none;
+      }
+      [data-dsqa='bot'][data-state='default'] [data-on~='default'],
+      [data-dsqa='bot'][data-state='first-day'] [data-on~='first-day'] {
+        display: contents;
+      }
+    </style>
+  </head>
+  <body data-states="default first-day">
+    <div class="shell" data-dsqa="bot">
+      <header class="top">
+        <button class="crumb" data-goto="overview">
+          <svg
+            width="13"
+            height="13"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="m15 18-6-6 6-6" /></svg
+          >Automations</button
+        ><span class="t4">/</span>
+        <h1 class="tt">Ada</h1>
+        <span class="sp"></span
+        ><button class="btn s" data-goto="overview?state=new-bot">
+          <svg
+            width="12"
+            height="12"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path
+              d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"
+            />
+            <path d="m15 5 4 4" /></svg
+          >Edit</button
+        ><button class="btn s pri">
+          <svg
+            width="12"
+            height="12"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path
+              d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719"
+            /></svg
+          >Talk</button
+        ><button class="ib" title="Close" aria-label="Close">
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M18 6 6 18" />
+            <path d="m6 6 12 12" />
+          </svg>
+        </button>
+      </header>
+      <main class="body" style="gap: 16px">
+        <div class="dh">
+          <span class="av bot lg fh-magenta" aria-hidden="true">A</span>
+          <div class="c f1">
+            <h2 class="ttl20 el">Ada</h2>
+            <p class="t2 el">
+              Plans your day, warns you about what is late, and closes it. Lives in notes.
+            </p>
+          </div>
+        </div>
+        <div class="two">
+          <div class="col">
+            <section class="card pn" data-dsqa-part="today">
+              <h3>Today</h3>
+              <div data-on="default">
+                <div class="tl" style="min-height: 48px">
+                  <span class="mono tm">08:30</span
+                  ><span class="grn"
+                    ><svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.7"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M20 6 9 17l-5-5" /></svg
+                  ></span>
+                  <div class="c f1">
+                    <span class="el tx" style="font-weight: 500">Morning plan</span
+                    ><span class="cap el">3 priorities, 1 meeting, 2 items late</span>
+                  </div>
+                  <button class="btn s">
+                    <svg
+                      width="12"
+                      height="12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.7"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"
+                      />
+                      <path d="M14 2v5a1 1 0 0 0 1 1h5" />
+                      <path d="M10 9H8" />
+                      <path d="M16 13H8" />
+                      <path d="M16 17H8" /></svg
+                    >Read
+                  </button>
+                </div>
+                <div class="tl" style="min-height: 48px">
+                  <span class="mono tm">13:00</span
+                  ><span class="grn"
+                    ><svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.7"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M20 6 9 17l-5-5" /></svg
+                  ></span>
+                  <div class="c f1">
+                    <span class="el tx" style="font-weight: 500">Midday check</span
+                    ><span class="cap el">3 items moved to tomorrow</span>
+                  </div>
+                  <button class="btn s">
+                    <svg
+                      width="12"
+                      height="12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.7"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"
+                      />
+                      <path d="M14 2v5a1 1 0 0 0 1 1h5" />
+                      <path d="M10 9H8" />
+                      <path d="M16 13H8" />
+                      <path d="M16 17H8" /></svg
+                    >Read
+                  </button>
+                </div>
+                <div class="tl" style="min-height: 48px">
+                  <span class="mono tm">18:00</span
+                  ><span class="t3"
+                    ><svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.7"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <circle cx="12" cy="12" r="10" />
+                      <path d="M12 6v6h4" /></svg
+                  ></span>
+                  <div class="c f1">
+                    <span class="el tx" style="font-weight: 500">Close the day</span
+                    ><span class="cap el">in 4 hours</span>
+                  </div>
+                </div>
+              </div>
+              <div data-on="first-day">
+                <div class="tl" style="min-height: 48px">
+                  <span class="mono tm">13:00</span
+                  ><span class="t3"
+                    ><svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.7"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <circle cx="12" cy="12" r="10" />
+                      <path d="M12 6v6h4" /></svg
+                  ></span>
+                  <div class="c f1">
+                    <span class="el tx" style="font-weight: 500">Midday check</span
+                    ><span class="cap el">in 20 minutes, its first time</span>
+                  </div>
+                </div>
+                <div class="tl" style="min-height: 48px">
+                  <span class="mono tm">18:00</span
+                  ><span class="t3"
+                    ><svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.7"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <circle cx="12" cy="12" r="10" />
+                      <path d="M12 6v6h4" /></svg
+                  ></span>
+                  <div class="c f1">
+                    <span class="el tx" style="font-weight: 500">Close the day</span
+                    ><span class="cap el">in 5 hours</span>
+                  </div>
+                </div>
+              </div>
+            </section>
+            <div data-on="default">
+              <section class="card warn pn" data-dsqa-part="proposals">
+                <h3>Suggested changes <span class="mono t4" style="font-weight: 400">2</span></h3>
+                <p class="cap">Nothing changes until you accept.</p>
+                <div class="tl" style="min-height: 56px">
+                  <div class="c f1">
+                    <span class="tx el" style="font-weight: 500"
+                      >Move the Friday review to 17:00</span
+                    ><span class="cap el">You moved it by hand on 3 Fridays</span>
+                  </div>
+                  <button class="btn s">No</button><button class="btn s soft">Accept</button>
+                </div>
+                <div class="tl" style="min-height: 56px">
+                  <div class="c f1">
+                    <span class="tx el" style="font-weight: 500"
+                      >Stop listing “Renew the domain”</span
+                    ><span class="cap el">You dismissed it on 4 days</span>
+                  </div>
+                  <button class="btn s">No</button><button class="btn s soft">Accept</button>
+                </div>
+              </section>
+            </div>
+          </div>
+          <aside class="col">
+            <section class="card pn" data-dsqa-part="routines">
+              <h3>
+                Routines <span class="sp"></span
+                ><button class="btn s" data-goto="overview?state=new-automation">
+                  <svg
+                    width="12"
+                    height="12"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.7"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M5 12h14" />
+                    <path d="M12 5v14" /></svg
+                  >Add
+                </button>
+              </h3>
+              <div class="tl" style="min-height: 44px">
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="12" r="4" />
+                  <path d="M12 3v1" />
+                  <path d="M12 20v1" />
+                  <path d="M3 12h1" />
+                  <path d="M20 12h1" />
+                  <path d="m18.364 5.636-.707.707" />
+                  <path d="m6.343 17.657-.707.707" />
+                  <path d="m5.636 5.636.707.707" />
+                  <path d="m17.657 17.657.707.707" /></svg
+                ><button class="link c f1" data-goto="automation" style="align-items: flex-start">
+                  <span class="tx el">Day plan</span
+                  ><span class="cap el">Weekdays, 3 times</span></button
+                ><button
+                  class="sw"
+                  role="switch"
+                  aria-checked="true"
+                  aria-label="Day plan"
+                ></button>
+              </div>
+              <div class="tl" style="min-height: 44px">
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M10 5H3" />
+                  <path d="M12 19H3" />
+                  <path d="M14 3v4" />
+                  <path d="M16 17v4" />
+                  <path d="M21 12h-9" />
+                  <path d="M21 19h-5" />
+                  <path d="M21 5h-7" />
+                  <path d="M8 10v4" />
+                  <path d="M8 12H3" /></svg
+                ><button class="link c f1" data-goto="automation" style="align-items: flex-start">
+                  <span class="tx el">Weekly tune-up</span
+                  ><span class="cap el">Sundays at 09:00</span></button
+                ><button
+                  class="sw"
+                  role="switch"
+                  aria-checked="true"
+                  aria-label="Weekly tune-up"
+                ></button>
+              </div>
+            </section>
+            <section class="card pn" data-dsqa-part="memory">
+              <h3>
+                Memory <span class="sp"></span
+                ><button class="btn s">
+                  <svg
+                    width="12"
+                    height="12"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.7"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"
+                    /></svg
+                  >Open folder
+                </button>
+              </h3>
+              <div class="kv">
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="8" r="5" />
+                  <path d="M20 21a8 8 0 0 0-16 0" />
+                </svg>
+                <div class="f1">
+                  <div class="k">Who it is</div>
+                  <div class="v"><span class="mono">bot.md</span></div>
+                </div>
+              </div>
+              <div class="kv">
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 18V5" />
+                  <path d="M15 13a4.17 4.17 0 0 1-3-4 4.17 4.17 0 0 1-3 4" />
+                  <path d="M17.598 6.5A3 3 0 1 0 12 5a3 3 0 1 0-5.598 1.5" />
+                  <path d="M17.997 5.125a4 4 0 0 1 2.526 5.77" />
+                  <path d="M18 18a4 4 0 0 0 2-7.464" />
+                  <path d="M19.967 17.483A4 4 0 1 1 12 18a4 4 0 1 1-7.967-.517" />
+                  <path d="M6 18a4 4 0 0 1-2-7.464" />
+                  <path d="M6.003 5.125a4 4 0 0 0-2.526 5.77" />
+                </svg>
+                <div class="f1">
+                  <div class="k">What it learned</div>
+                  <div class="v">
+                    <div data-on="default">31 notes</div>
+                    <div data-on="first-day">Nothing yet</div>
+                  </div>
+                </div>
+              </div>
+              <div class="kv">
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4" />
+                  <path d="M2 6h4" />
+                  <path d="M2 10h4" />
+                  <path d="M2 14h4" />
+                  <path d="M2 18h4" />
+                  <path
+                    d="M21.378 5.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z"
+                  />
+                </svg>
+                <div class="f1">
+                  <div class="k">Journal</div>
+                  <div class="v">
+                    <div data-on="default">One file a day, 24 so far</div>
+                    <div data-on="first-day">Starts today</div>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </aside>
+        </div>
+      </main>
+      <div class="capfoot">
+        <svg
+          width="12"
+          height="12"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.7"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M16.247 7.761a6 6 0 0 1 0 8.478" />
+          <path d="M19.075 4.933a10 10 0 0 1 0 14.134" />
+          <path d="M4.925 19.067a10 10 0 0 1 0-14.134" />
+          <path d="M7.753 16.239a6 6 0 0 1 0-8.478" />
+          <circle cx="12" cy="12" r="2" /></svg
+        ><span>A bot never edits its own rules. It suggests, and you accept.</span>
+      </div>
+    </div>
+    <script src="../mockup.js"></script>
+  </body>
+</html>

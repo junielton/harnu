@@ -1,0 +1,594 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Mockup — Automations</title>
+    <style>
+      :root {
+        --ix-bg: #f6f6f7;
+        --ix-fg: #1b1b1f;
+        --ix-muted: #6b6b76;
+        --ix-line: #dcdce2;
+        --ix-card: #fff;
+        --ix-accent: #2f5bea;
+        --ix-draft: #b7791f;
+        --ix-ok: #2f855a;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --ix-bg: #121216;
+          --ix-fg: #ececf1;
+          --ix-muted: #9a9aa6;
+          --ix-line: #2b2b33;
+          --ix-card: #1b1b21;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font:
+          15px/1.5 system-ui,
+          sans-serif;
+        color: var(--ix-fg);
+        background: var(--ix-bg);
+      }
+      header {
+        padding: 20px 24px;
+        border-bottom: 1px solid var(--ix-line);
+        display: flex;
+        gap: 16px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      header h1 {
+        font-size: 20px;
+        margin: 0;
+      }
+      .status {
+        font-size: 12px;
+        font-weight: 600;
+        padding: 3px 10px;
+        border-radius: 999px;
+        color: #fff;
+        background: var(--ix-draft);
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+      }
+      .status[data-status='approved'] {
+        background: var(--ix-ok);
+      }
+      nav.toc {
+        font-size: 13px;
+        color: var(--ix-muted);
+        display: flex;
+        gap: 14px;
+        flex-wrap: wrap;
+        margin-left: auto;
+      }
+      nav.toc a {
+        color: inherit;
+      }
+      main {
+        max-width: 1400px;
+        margin: 0 auto;
+        padding: 24px;
+      }
+      section {
+        margin-bottom: 48px;
+      }
+      section > h2 {
+        font-size: 17px;
+        margin: 0 0 12px;
+      }
+      .prose {
+        max-width: 72ch;
+        color: var(--ix-fg);
+      }
+      .prose p {
+        margin: 0 0 10px;
+      }
+      /* one card per screen */
+      .screen {
+        background: var(--ix-card);
+        border: 1px solid var(--ix-line);
+        border-radius: 10px;
+        padding: 16px;
+        margin-bottom: 24px;
+      }
+      .screen .bar {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        flex-wrap: wrap;
+        margin-bottom: 12px;
+      }
+      .screen h3 {
+        margin: 0;
+        font-size: 15px;
+      }
+      .screen h3 code {
+        font-size: 12px;
+        color: var(--ix-muted);
+        font-weight: 400;
+        margin-left: 8px;
+      }
+      .screen .notes {
+        font-size: 13px;
+        color: var(--ix-muted);
+        margin: 0 0 12px;
+        max-width: 80ch;
+      }
+      .chips {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      .chips button {
+        font: inherit;
+        font-size: 12px;
+        padding: 3px 10px;
+        border-radius: 999px;
+        border: 1px solid var(--ix-line);
+        background: transparent;
+        color: var(--ix-fg);
+        cursor: pointer;
+      }
+      .chips button[aria-pressed='true'] {
+        background: var(--ix-accent);
+        border-color: var(--ix-accent);
+        color: #fff;
+      }
+      .open {
+        margin-left: auto;
+        font-size: 13px;
+      }
+      .viewport {
+        overflow: hidden;
+        border: 1px solid var(--ix-line);
+        border-radius: 6px;
+        background: #fff;
+      }
+      .viewport iframe {
+        display: block;
+        border: 0;
+        transform-origin: top left;
+      }
+      .screen .approval {
+        font-size: 12px;
+        margin-top: 8px;
+        color: var(--ix-muted);
+      }
+      /* flows */
+      .flow {
+        background: var(--ix-card);
+        border: 1px solid var(--ix-line);
+        border-radius: 10px;
+        padding: 16px;
+        margin-bottom: 16px;
+      }
+      .flow ol {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        align-items: center;
+        padding: 0;
+        margin: 8px 0 0;
+        list-style: none;
+        counter-reset: step;
+      }
+      .flow li {
+        counter-increment: step;
+        font-size: 13px;
+      }
+      .flow li::before {
+        content: counter(step) '. ';
+        color: var(--ix-muted);
+      }
+      .flow li + li::before {
+        content: '→ ' counter(step) '. ';
+      }
+      .flow li small {
+        color: var(--ix-muted);
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Automations</h1>
+      <!-- data-status MUST mirror mockup.json "status"; check-mockup.mjs enforces it -->
+      <span class="status" data-status="draft">draft</span>
+      <nav class="toc">
+        <a href="#context">Context</a><a href="#screens">Screens</a><a href="#flows">Flows</a>
+      </nav>
+    </header>
+    <main>
+      <section id="context">
+        <h2>Context and decisions</h2>
+        <div class="prose">
+          <p>
+            The HTML of the PRD (<code>docs/prds/automations.md</code>). To use it as if it were the
+            app,
+            <a href="screens/overview.html" target="_blank">open the main screen on its own</a> and
+            click around.
+          </p>
+          <p>
+            Three things, told apart by when they end. A <b>worker</b> ends when its goal is met. An
+            <b>automation</b> stays on until you turn it off. A <b>bot</b> never ends: it has a
+            memory and owns routines.
+          </p>
+          <p>
+            The data is made up. Every automation opens the “PR review” example, and every worker
+            opens “Take #412 to merge”, in the state of the card you clicked.
+          </p>
+          <p>
+            Not yet redrawn for decision D-7: the default state still groups automations By subject;
+            the app defaults to By project.
+          </p>
+        </div>
+      </section>
+
+      <section id="screens">
+        <h2>Screens</h2>
+        <article
+          class="screen"
+          id="overview"
+          data-screen="overview"
+          data-states="default by-project finished quiet empty search new-menu new-automation new-worker new-bot after-update after-update-review"
+        >
+          <div class="bar">
+            <h3>The main screen <code>overview</code></h3>
+            <div class="chips" data-role="viewports"></div>
+            <div class="chips" data-role="states"></div>
+            <a class="open" href="screens/overview.html" target="_blank">open on its own ↗</a>
+          </div>
+          <p class="notes">
+            Top to bottom: what needs you, the bots, the workers (they end), the automations (they
+            do not) and the ideas. The states show the create dialogs, search, first use and a day
+            with nothing pending.
+          </p>
+          <div class="viewport"><iframe loading="lazy" title="overview"></iframe></div>
+          <p class="approval">Approval: <strong>draft</strong></p>
+        </article>
+        <article
+          class="screen"
+          id="automation"
+          data-screen="automation"
+          data-states="default run-open failing off edit edit-trigger edit-more delete"
+        >
+          <div class="bar">
+            <h3>An automation, open <code>automation</code></h3>
+            <div class="chips" data-role="viewports"></div>
+            <div class="chips" data-role="states"></div>
+            <a class="open" href="screens/automation.html" target="_blank">open on its own ↗</a>
+          </div>
+          <p class="notes">
+            On the left, only the runs that came to something; the empty checks become one line a
+            day. On the right, the rule in sentences: when, only if, do, where and what it may do.
+            “Edit” opens the form.
+          </p>
+          <div class="viewport"><iframe loading="lazy" title="automation"></iframe></div>
+          <p class="approval">Approval: <strong>draft</strong></p>
+        </article>
+        <article
+          class="screen"
+          id="worker"
+          data-screen="worker"
+          data-states="default working needs-you limit stopped done"
+        >
+          <div class="bar">
+            <h3>A worker, open <code>worker</code></h3>
+            <div class="chips" data-role="viewports"></div>
+            <div class="chips" data-role="states"></div>
+            <a class="open" href="screens/worker.html" target="_blank">open on its own ↗</a>
+          </div>
+          <p class="notes">
+            The path to the goal at the top, what happened each time it woke on the left, and the
+            deal on the right: when it ends, what wakes it, when it gives up.
+          </p>
+          <div class="viewport"><iframe loading="lazy" title="worker"></iframe></div>
+          <p class="approval">Approval: <strong>draft</strong></p>
+        </article>
+        <article class="screen" id="bot" data-screen="bot" data-states="default first-day">
+          <div class="bar">
+            <h3>A bot, open <code>bot</code></h3>
+            <div class="chips" data-role="viewports"></div>
+            <div class="chips" data-role="states"></div>
+            <a class="open" href="screens/bot.html" target="_blank">open on its own ↗</a>
+          </div>
+          <p class="notes">
+            Its day, the changes it suggests (in force only if you accept), its routines, and its
+            memory as files you can open and edit. “Talk” opens a normal session with the memory
+            read in.
+          </p>
+          <div class="viewport"><iframe loading="lazy" title="bot"></iframe></div>
+          <p class="approval">Approval: <strong>draft</strong></p>
+        </article>
+        <article class="screen" id="project" data-screen="project" data-states="default">
+          <div class="bar">
+            <h3>A project, open <code>project</code></h3>
+            <div class="chips" data-role="viewports"></div>
+            <div class="chips" data-role="states"></div>
+            <a class="open" href="screens/project.html" target="_blank">open on its own ↗</a>
+          </div>
+          <p class="notes">
+            Where a project's card leads when you group by project: only what works in that folder.
+          </p>
+          <div class="viewport"><iframe loading="lazy" title="project"></iframe></div>
+          <p class="approval">Approval: <strong>draft</strong></p>
+        </article>
+        <article
+          class="screen"
+          id="footer-pill"
+          data-screen="footer-pill"
+          data-states="default working needs-you"
+        >
+          <div class="bar">
+            <h3>The button in the app's footer <code>footer-pill</code></h3>
+            <div class="chips" data-role="viewports"></div>
+            <div class="chips" data-role="states"></div>
+            <a class="open" href="screens/footer-pill.html" target="_blank">open on its own ↗</a>
+          </div>
+          <p class="notes">
+            Replaces the Scheduler button. When something needs you, that wins over “working”.
+          </p>
+          <div class="viewport"><iframe loading="lazy" title="footer-pill"></iframe></div>
+          <p class="approval">Approval: <strong>draft</strong></p>
+        </article>
+      </section>
+
+      <section id="flows">
+        <h2>Flows</h2>
+        <article class="flow" data-flow="start-worker">
+          <h3>
+            Hand a PR to a worker and follow it to the end:
+            <a href="screens/overview.html?state=default" target="_blank">walk through ↗</a>
+          </h3>
+          <ol>
+            <li>
+              <a href="screens/overview.html?state=default" target="_blank">overview: default</a>
+              <small>via New</small>
+            </li>
+            <li>
+              <a href="screens/overview.html?state=new-menu" target="_blank">overview: new-menu</a>
+              <small>via Worker</small>
+            </li>
+            <li>
+              <a href="screens/overview.html?state=new-worker" target="_blank"
+                >overview: new-worker</a
+              >
+              <small>via Start worker</small>
+            </li>
+            <li>
+              <a href="screens/worker.html?state=working" target="_blank">worker: working</a>
+              <small>via Automations, at the top</small>
+            </li>
+            <li>
+              <a href="screens/overview.html?state=default" target="_blank">overview: default</a>
+              <small>via Finished this week</small>
+            </li>
+            <li>
+              <a href="screens/overview.html?state=finished" target="_blank">overview: finished</a>
+              <small>via a finished worker</small>
+            </li>
+            <li><a href="screens/worker.html?state=done" target="_blank">worker: done</a></li>
+          </ol>
+        </article>
+        <article class="flow" data-flow="create-automation">
+          <h3>
+            Create an automation:
+            <a href="screens/overview.html?state=new-menu" target="_blank">walk through ↗</a>
+          </h3>
+          <ol>
+            <li>
+              <a href="screens/overview.html?state=new-menu" target="_blank">overview: new-menu</a>
+              <small>via Automation</small>
+            </li>
+            <li>
+              <a href="screens/overview.html?state=new-automation" target="_blank"
+                >overview: new-automation</a
+              >
+              <small>via Create automation</small>
+            </li>
+            <li>
+              <a href="screens/overview.html?state=default" target="_blank">overview: default</a>
+              <small>via an automation row</small>
+            </li>
+            <li>
+              <a href="screens/automation.html?state=default" target="_blank"
+                >automation: default</a
+              >
+              <small>via a run</small>
+            </li>
+            <li>
+              <a href="screens/automation.html?state=run-open" target="_blank"
+                >automation: run-open</a
+              >
+            </li>
+          </ol>
+        </article>
+        <article class="flow" data-flow="change-rule">
+          <h3>
+            Change what starts an automation:
+            <a href="screens/automation.html?state=default" target="_blank">walk through ↗</a>
+          </h3>
+          <ol>
+            <li>
+              <a href="screens/automation.html?state=default" target="_blank"
+                >automation: default</a
+              >
+              <small>via Edit</small>
+            </li>
+            <li>
+              <a href="screens/automation.html?state=edit" target="_blank">automation: edit</a>
+              <small>via Add another</small>
+            </li>
+            <li>
+              <a href="screens/automation.html?state=edit-trigger" target="_blank"
+                >automation: edit-trigger</a
+              >
+              <small>via an event from the list</small>
+            </li>
+            <li>
+              <a href="screens/automation.html?state=edit" target="_blank">automation: edit</a>
+              <small>via More</small>
+            </li>
+            <li>
+              <a href="screens/automation.html?state=edit-more" target="_blank"
+                >automation: edit-more</a
+              >
+            </li>
+          </ol>
+        </article>
+        <article class="flow" data-flow="resolve-pause">
+          <h3>
+            Fix something that stopped:
+            <a href="screens/overview.html?state=default" target="_blank">walk through ↗</a>
+          </h3>
+          <ol>
+            <li>
+              <a href="screens/overview.html?state=default" target="_blank">overview: default</a>
+              <small>via Open, on the first Needs you row</small>
+            </li>
+            <li>
+              <a href="screens/automation.html?state=failing" target="_blank"
+                >automation: failing</a
+              >
+            </li>
+          </ol>
+        </article>
+        <article class="flow" data-flow="by-project-flow">
+          <h3>
+            View by project:
+            <a href="screens/overview.html?state=default" target="_blank">walk through ↗</a>
+          </h3>
+          <ol>
+            <li>
+              <a href="screens/overview.html?state=default" target="_blank">overview: default</a>
+              <small>via By project</small>
+            </li>
+            <li>
+              <a href="screens/overview.html?state=by-project" target="_blank"
+                >overview: by-project</a
+              >
+              <small>via a project's header</small>
+            </li>
+            <li>
+              <a href="screens/project.html?state=default" target="_blank">project: default</a>
+              <small>via the worker's card</small>
+            </li>
+            <li><a href="screens/worker.html?state=default" target="_blank">worker: default</a></li>
+          </ol>
+        </article>
+        <article class="flow" data-flow="after-the-update">
+          <h3>
+            Clean up the old watchdogs:
+            <a href="screens/overview.html?state=after-update" target="_blank">walk through ↗</a>
+          </h3>
+          <ol>
+            <li>
+              <a href="screens/overview.html?state=after-update" target="_blank"
+                >overview: after-update</a
+              >
+              <small>via Review</small>
+            </li>
+            <li>
+              <a href="screens/overview.html?state=after-update-review" target="_blank"
+                >overview: after-update-review</a
+              >
+              <small>via Remove 18</small>
+            </li>
+            <li>
+              <a href="screens/overview.html?state=default" target="_blank">overview: default</a>
+            </li>
+          </ol>
+        </article>
+      </section>
+    </main>
+    <script>
+      /* index runtime: sizes each frame to the chosen viewport, swaps ?state=, listens for
+   mockup:size from the screens. Do not add behaviour here; screens own their behaviour. */
+      ;(() => {
+        const VIEWPORTS = [1232, 880, 640] // MUST mirror mockup.json "viewports"
+        const frames = new Map() // iframe -> {w, h}
+        const fit = (card) => {
+          const vp = card.querySelector('.viewport'),
+            ifr = vp.querySelector('iframe'),
+            f = frames.get(ifr)
+          const s = Math.min(1, vp.parentElement.clientWidth / f.w)
+          ifr.style.width = f.w + 'px'
+          ifr.style.height = f.h + 'px'
+          ifr.style.transform = `scale(${s})`
+          vp.style.height = Math.ceil(f.h * s) + 'px'
+          vp.style.width = Math.ceil(f.w * s) + 'px'
+        }
+        const load = (card) => {
+          const ifr = card.querySelector('iframe')
+          const state =
+            card.querySelector('[data-role="states"] [aria-pressed="true"]')?.dataset.state ||
+            card.dataset.states.split(/\s+/)[0]
+          ifr.src = `screens/${card.dataset.screen}.html?state=${encodeURIComponent(state)}`
+        }
+        document.querySelectorAll('.screen').forEach((card) => {
+          const ifr = card.querySelector('iframe')
+          frames.set(ifr, { w: VIEWPORTS[0], h: 600 })
+          const vps = card.querySelector('[data-role="viewports"]')
+          VIEWPORTS.forEach((w, i) => {
+            const b = document.createElement('button')
+            b.textContent = w + 'px'
+            b.dataset.w = w
+            b.setAttribute('aria-pressed', String(i === 0))
+            b.onclick = () => {
+              vps
+                .querySelectorAll('button')
+                .forEach((x) => x.setAttribute('aria-pressed', String(x === b)))
+              frames.get(ifr).w = w
+              fit(card)
+            }
+            vps.append(b)
+          })
+          const sts = card.querySelector('[data-role="states"]')
+          card.dataset.states
+            .split(/\s+/)
+            .filter(Boolean)
+            .forEach((st, i) => {
+              const b = document.createElement('button')
+              b.textContent = st
+              b.dataset.state = st
+              b.setAttribute('aria-pressed', String(i === 0))
+              b.onclick = () => {
+                sts
+                  .querySelectorAll('button')
+                  .forEach((x) => x.setAttribute('aria-pressed', String(x === b)))
+                load(card)
+              }
+              sts.append(b)
+            })
+          new IntersectionObserver(
+            (es, io) =>
+              es.forEach((e) => {
+                if (e.isIntersecting) {
+                  io.disconnect()
+                  load(card)
+                }
+              }),
+            { rootMargin: '600px' }
+          ).observe(card)
+          fit(card)
+        })
+        addEventListener('message', (e) => {
+          const m = e.data
+          if (!m || m.type !== 'mockup:size') return
+          for (const [ifr, f] of frames)
+            if (ifr.contentWindow === e.source) {
+              f.h = Math.max(320, m.height)
+              fit(ifr.closest('.screen'))
+            }
+        })
+        addEventListener('resize', () => document.querySelectorAll('.screen').forEach(fit))
+      })()
+    </script>
+  </body>
+</html>

@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>screen: footer-pill</title>
+    <link rel="stylesheet" href="../tokens.css" />
+    <link rel="stylesheet" href="../mockup.css" />
+    <style>
+      [data-on] {
+        display: none;
+      }
+      [data-dsqa='footer-pill'][data-state='default'] [data-on~='default'],
+      [data-dsqa='footer-pill'][data-state='working'] [data-on~='working'],
+      [data-dsqa='footer-pill'][data-state='needs-you'] [data-on~='needs-you'] {
+        display: contents;
+      }
+      .shell {
+        min-height: 0;
+      }
+      .fbar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 24px;
+        padding: 0 10px;
+        background: var(--color-surface);
+        border-top: 1px solid var(--color-border);
+      }
+      .fp {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 20px;
+        padding: 0 7px;
+        border: 0;
+        border-radius: var(--radius-sm);
+        background: none;
+        font-size: 11px;
+        color: var(--color-text-4);
+        cursor: pointer;
+      }
+      .fp:hover {
+        background: var(--color-surface-2);
+      }
+      .fp.grn {
+        color: var(--color-green);
+      }
+      .fp.wrn {
+        color: var(--color-warning);
+      }
+    </style>
+  </head>
+  <body data-states="default working needs-you">
+    <div class="shell" data-dsqa="footer-pill">
+      <footer class="fbar">
+        <span class="cap">3 sessions</span><span class="sp"></span>
+        <div data-on="default">
+          <button
+            class="fp"
+            data-goto="overview?state=quiet"
+            title="Open Automations"
+            aria-label="Open Automations"
+          >
+            <svg
+              width="11"
+              height="11"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <rect width="8" height="8" x="3" y="3" rx="2" />
+              <path d="M7 11v4a2 2 0 0 0 2 2h4" />
+              <rect width="8" height="8" x="13" y="13" rx="2" /></svg
+            >Automations
+          </button>
+        </div>
+        <div data-on="working">
+          <button
+            class="fp grn"
+            data-goto="overview"
+            title="Open Automations"
+            aria-label="Open Automations"
+          >
+            <span class="dot run"></span>2 working
+          </button>
+        </div>
+        <div data-on="needs-you">
+          <button
+            class="fp wrn"
+            data-goto="overview"
+            title="Open Automations"
+            aria-label="Open Automations"
+          >
+            <span class="dot you"></span>3 need you
+          </button>
+        </div>
+        <span class="cap mono">heap 41%</span>
+      </footer>
+    </div>
+    <script src="../mockup.js"></script>
+  </body>
+</html>
