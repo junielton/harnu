@@ -345,6 +345,14 @@ describe('closing a session tab (AC-21)', () => {
     sync.focusTabOf(FOLDER, page)
     await settle(10)
     expect(hints()).toHaveLength(0)
+
+    // A hint the page took down was never read, so it is not used up: a later close shows it again.
+    expect(localStorage.getItem(CLOSED_SESSION_HINT_KEY)).toBeNull()
+    const { maybeShowClosedSessionHint } =
+      await import('../src/renderer/src/lib/closed-session-hint')
+    maybeShowClosedSessionHint(true, () => false)
+    expect(hints()).toHaveLength(1)
+    expect(localStorage.getItem(CLOSED_SESSION_HINT_KEY)).toBe('1')
   })
 })
 

@@ -27,6 +27,14 @@ function markSeen(): void {
   }
 }
 
+function unmarkSeen(): void {
+  try {
+    localStorage.removeItem(CLOSED_SESSION_HINT_KEY)
+  } catch {
+    /* private mode: nothing was stored */
+  }
+}
+
 let shownThisRun = false
 
 const HINT_TIMEOUT_MS = 10000
@@ -37,7 +45,8 @@ const HINT_TIMEOUT_MS = 10000
  *
  * A browser page is a native view the app freezes while a toast overlaps it, so the hint never stands over one:
  * a close that leaves a page on screen waits for a later close, and a page that comes on screen while the hint is up
- * (`pageOnScreen` turns true) takes it down at once.
+ * (`pageOnScreen` turns true) takes it down at once. A hint taken down that way was never read, so it is not used
+ * up: the flag is cleared and a later close shows it again.
  */
 export function maybeShowClosedSessionHint(
   sessionLive: boolean,
@@ -55,7 +64,11 @@ export function maybeShowClosedSessionHint(
     persist: false
   })
   const stop = watch(pageOnScreen, (page) => {
-    if (page) ui.dismissToast(id)
+    if (!page) return
+    ui.dismissToast(id)
+    stop()
+    shownThisRun = false
+    unmarkSeen()
   })
   // The watcher lives only as long as the toast can be on screen.
   setTimeout(stop, HINT_TIMEOUT_MS)
