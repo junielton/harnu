@@ -2246,10 +2246,9 @@
       "failed": "Failed",
       "stuck": "No sign of life for {time}"
     },
-    "allow": "Allow",
-    "deny": "Deny",
-    "allowAria": "Allow {tool}",
-    "denyAria": "Deny {tool}"
+    "openInNeedsYou": "Open in Needs you",
+    "openInNeedsYouTitle": "Answer it in Needs you, at the bottom of the sidebar",
+    "openInNeedsYouAria": "Open {session} in Needs you"
   },
   "statuslineHeal": {
     "title": "Claude Code's statusLine setting was removed — re-installed",
@@ -2355,6 +2354,10 @@
     "openSessionAria": "Open the session for {tool}",
     "row": {
       "outside": "outside Harnu"
+    },
+    "question": {
+      "fallback": "Needs your input",
+      "openAria": "Open {session}: {question}"
     }
   },
   "activityBell": {

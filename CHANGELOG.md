@@ -10,6 +10,17 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-04
+
+### Added
+
+- **Questions are in Needs you.** A session that asks you something now has a row in the sidebar's **Needs you** section, under the agent confirms and tool calls: the question, its folder and session. Click it to open the session and answer. The section's count and age include these rows, and a session never shows twice: while Harnu holds a tool call for it, only that row shows.
+
+### Changed
+
+- **Needs you is the one place you answer a waiting session.** The Fleet panel no longer has Allow and Deny on its cards. A card that needs you keeps its place at the top with an **Open in Needs you** link, which opens Needs you (expanding the sidebar if needed), scrolls to that session's row, flashes it and puts the keyboard there.
+- **The Fleet opens by itself only when a session fails or gets stuck.** A session that needs you (a tool call or a question) no longer pops the panel open: you hear of it through Needs you, its sound and system notification, and `Cmd/Ctrl+Shift+A`. The Fleet icon still turns amber, and its "Needs your input" toast stays. A panel that opened by itself closes once nothing has failed or is stuck.
+
 ## 2026-12-03
 
 ### Added
