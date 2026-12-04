@@ -549,155 +549,163 @@ const showSidebarTitle = computed(() =>
     >
       <PanelLeftOpen :size="13" :stroke-width="1.75" />
     </button>
+    <!-- The tabs, the `+` and the drag room share the strip's free width. It is a size container, so a tab's cap
+         reads that width (`cqw`) instead of a percentage, which the list's natural width would ignore and leave a
+         gap before the `+` behind a long, truncated title. -->
     <div
-      ref="listEl"
-      class="tab-list -mb-px flex min-w-0 items-center self-stretch overflow-x-auto overflow-y-hidden"
-      role="tablist"
-      :aria-label="$t('tabs.list')"
-      data-tab-list
-      @wheel="onWheel"
+      class="flex min-w-0 flex-1 items-center self-stretch [container-type:inline-size]"
+      data-strip-tabs-area
     >
       <div
-        v-for="tab in views"
-        :key="tab.id"
-        class="group/tab relative flex min-w-[96px] max-w-[min(240px,100%)] cursor-pointer items-center gap-1.5 self-stretch border-r border-border pl-2.5 pr-[5px]"
-        :class="[
-          tab.on ? 'shrink-0 bg-bg text-text' : 'text-text-3 hover:text-text',
-          tab.on && active ? 'tab-bar' : '',
-          isShort(tab.title) ? 'shrink-0' : '',
-          // A tab with the mission pill keeps one width, so a count that changes never moves the strip.
-          tab.mission ? 'w-[240px]' : ''
-        ]"
-        role="tab"
-        :aria-selected="tab.on"
-        :title="tab.tooltip"
-        :tabindex="tab.on ? 0 : -1"
-        data-tab
-        :data-tab-id="tab.id"
-        :data-session-id="tab.sessionId ?? undefined"
-        :data-tab-kind="tab.kind"
-        :data-tab-unseen="tab.unseen ? '' : undefined"
-        :data-active-group="tab.on && active ? '' : undefined"
-        :data-dragging="dragged === tab.id ? '' : undefined"
-        @pointerdown.left="onTabPress($event, tab.id)"
-        @mousedown.left.prevent="onTabPick(tab.id)"
-        @mousedown.middle.prevent
-        @mousedown.right.prevent
-        @mouseup.middle.prevent
-        @auxclick="onTabAux($event, tab.id)"
-        @contextmenu.prevent="onTabMenu($event, tab.id, tab.sessionId ?? null)"
-        @keydown.enter="onTabEnter($event, tab.id)"
-        @keydown="onTabKey($event, tab.id)"
+        ref="listEl"
+        class="tab-list -mb-px flex min-w-0 items-center self-stretch overflow-x-auto overflow-y-hidden"
+        role="tablist"
+        :aria-label="$t('tabs.list')"
+        data-tab-list
+        @wheel="onWheel"
       >
-        <span
-          class="grid size-3 shrink-0 place-items-center"
-          data-tab-glyph
-          :data-state="tab.dot ?? undefined"
-          aria-hidden="true"
+        <div
+          v-for="tab in views"
+          :key="tab.id"
+          class="group/tab relative flex min-w-[96px] max-w-[min(240px,calc(100cqw-52px))] cursor-pointer items-center gap-1.5 self-stretch border-r border-border pl-2.5 pr-[5px]"
+          :class="[
+            tab.on ? 'shrink-0 bg-bg text-text' : 'text-text-3 hover:text-text',
+            tab.on && active ? 'tab-bar' : '',
+            isShort(tab.title) ? 'shrink-0' : '',
+            // A tab with the mission pill keeps one width, so a count that changes never moves the strip.
+            tab.mission ? 'w-[240px]' : ''
+          ]"
+          role="tab"
+          :aria-selected="tab.on"
+          :title="tab.tooltip"
+          :tabindex="tab.on ? 0 : -1"
+          data-tab
+          :data-tab-id="tab.id"
+          :data-session-id="tab.sessionId ?? undefined"
+          :data-tab-kind="tab.kind"
+          :data-tab-unseen="tab.unseen ? '' : undefined"
+          :data-active-group="tab.on && active ? '' : undefined"
+          :data-dragging="dragged === tab.id ? '' : undefined"
+          @pointerdown.left="onTabPress($event, tab.id)"
+          @mousedown.left.prevent="onTabPick(tab.id)"
+          @mousedown.middle.prevent
+          @mousedown.right.prevent
+          @mouseup.middle.prevent
+          @auxclick="onTabAux($event, tab.id)"
+          @contextmenu.prevent="onTabMenu($event, tab.id, tab.sessionId ?? null)"
+          @keydown.enter="onTabEnter($event, tab.id)"
+          @keydown="onTabKey($event, tab.id)"
         >
-          <component :is="tab.glyph" v-if="tab.glyph" :size="12" :stroke-width="1.75" />
-          <Terminal v-else-if="tab.terminal" :size="12" :stroke-width="1.75" />
-          <Cloud
-            v-else-if="tab.dot === 'cloud'"
-            :size="11"
-            :stroke-width="1.6"
-            class="text-text-4"
-          />
-          <Moon
-            v-else-if="tab.dot === 'parked'"
-            :size="11"
-            :stroke-width="1.6"
-            class="text-text-4"
-          />
-          <Check
-            v-else-if="tab.dot === 'completed'"
-            :size="11"
-            :stroke-width="1.8"
-            class="text-text-4"
+          <span
+            class="grid size-3 shrink-0 place-items-center"
+            data-tab-glyph
+            :data-state="tab.dot ?? undefined"
+            aria-hidden="true"
+          >
+            <component :is="tab.glyph" v-if="tab.glyph" :size="12" :stroke-width="1.75" />
+            <Terminal v-else-if="tab.terminal" :size="12" :stroke-width="1.75" />
+            <Cloud
+              v-else-if="tab.dot === 'cloud'"
+              :size="11"
+              :stroke-width="1.6"
+              class="text-text-4"
+            />
+            <Moon
+              v-else-if="tab.dot === 'parked'"
+              :size="11"
+              :stroke-width="1.6"
+              class="text-text-4"
+            />
+            <Check
+              v-else-if="tab.dot === 'completed'"
+              :size="11"
+              :stroke-width="1.8"
+              class="text-text-4"
+            />
+            <span
+              v-else-if="tab.dot"
+              class="size-1.5 rounded-full"
+              :class="{
+                'anim-pulse-dot bg-green': tab.dot === 'working',
+                'anim-attention-dot bg-warning': tab.dot === 'needs-input',
+                'bg-red': tab.dot === 'failed',
+                'border border-red': tab.dot === 'stuck',
+                'border border-text-4 opacity-55': tab.dot === 'archived',
+                'bg-text-4': tab.dot === 'idle'
+              }"
+            />
+          </span>
+          <span
+            v-if="editingId === tab.id"
+            class="min-w-0 flex-1 cursor-text truncate rounded-xs bg-surface-2 outline-none ring-1 ring-accent-line"
+            contenteditable="true"
+            spellcheck="false"
+            data-tab-title
+            @mousedown.stop
+            @dblclick.stop
+            @keydown="onTitleKey"
+            @blur="endRename(true)"
           />
           <span
-            v-else-if="tab.dot"
-            class="size-1.5 rounded-full"
-            :class="{
-              'anim-pulse-dot bg-green': tab.dot === 'working',
-              'anim-attention-dot bg-warning': tab.dot === 'needs-input',
-              'bg-red': tab.dot === 'failed',
-              'border border-red': tab.dot === 'stuck',
-              'border border-text-4 opacity-55': tab.dot === 'archived',
-              'bg-text-4': tab.dot === 'idle'
-            }"
+            v-else
+            class="min-w-0 truncate"
+            :class="tab.mission ? 'flex-1' : ''"
+            data-tab-title
+            @dblclick.stop="startRename(tab)"
+            >{{ tab.title }}</span
+          >
+          <!-- The focused session's mission (S-10): its pill opens the Mission dropdown under it. -->
+          <MissionPill v-if="tab.mission && tab.sessionId" :session-id="tab.sessionId" />
+          <!-- An agent can reach this terminal: who, doing what, and Disconnect (T474 U1). Renders nothing otherwise. -->
+          <AgentConnectionChip
+            v-if="tab.chip"
+            :terminal-id="tab.id"
+            :origin="tab.chip.origin"
+            :owner-session-id="tab.chip.ownerSessionId"
+            :exited="tab.chip.exited"
+            @mousedown.stop
           />
-        </span>
-        <span
-          v-if="editingId === tab.id"
-          class="min-w-0 flex-1 cursor-text truncate rounded-xs bg-surface-2 outline-none ring-1 ring-accent-line"
-          contenteditable="true"
-          spellcheck="false"
-          data-tab-title
-          @mousedown.stop
-          @dblclick.stop
-          @keydown="onTitleKey"
-          @blur="endRename(true)"
-        />
-        <span
-          v-else
-          class="min-w-0 truncate"
-          :class="tab.mission ? 'flex-1' : ''"
-          data-tab-title
-          @dblclick.stop="startRename(tab)"
-          >{{ tab.title }}</span
-        >
-        <!-- The focused session's mission (S-10): its pill opens the Mission dropdown under it. -->
-        <MissionPill v-if="tab.mission && tab.sessionId" :session-id="tab.sessionId" />
-        <!-- An agent can reach this terminal: who, doing what, and Disconnect (T474 U1). Renders nothing otherwise. -->
-        <AgentConnectionChip
-          v-if="tab.chip"
-          :terminal-id="tab.id"
-          :origin="tab.chip.origin"
-          :owner-session-id="tab.chip.ownerSessionId"
-          :exited="tab.chip.exited"
-          @mousedown.stop
-        />
-        <!-- Opened or written to by an agent and not seen since (tabs shell S-7). -->
-        <span
-          v-if="tab.unseen"
-          class="size-1.5 shrink-0 rounded-full bg-accent"
-          role="img"
-          :aria-label="$t('tabs.pane.agentNew')"
-          :title="$t('tabs.pane.agentNew')"
-          data-tab-mark
-        />
-        <button
-          type="button"
-          class="grid size-4 shrink-0 place-items-center rounded-xs text-text-3 opacity-0 transition-opacity duration-(--dur-fast) ease-(--ease) group-hover/tab:opacity-100 hover:bg-border-2 hover:text-text focus-visible:opacity-100"
-          :class="{ 'opacity-100': tab.on }"
-          :title="closeTitle(tab)"
-          :aria-label="$t('tabs.closeNamed', { name: tab.title })"
-          data-tab-close
-          @mousedown.stop.prevent
-          @click.stop="emit('close', tab.id)"
-        >
-          <X :size="11" :stroke-width="2" />
-        </button>
+          <!-- Opened or written to by an agent and not seen since (tabs shell S-7). -->
+          <span
+            v-if="tab.unseen"
+            class="size-1.5 shrink-0 rounded-full bg-accent"
+            role="img"
+            :aria-label="$t('tabs.pane.agentNew')"
+            :title="$t('tabs.pane.agentNew')"
+            data-tab-mark
+          />
+          <button
+            type="button"
+            class="grid size-4 shrink-0 place-items-center rounded-xs text-text-3 opacity-0 transition-opacity duration-(--dur-fast) ease-(--ease) group-hover/tab:opacity-100 hover:bg-border-2 hover:text-text focus-visible:opacity-100"
+            :class="{ 'opacity-100': tab.on }"
+            :title="closeTitle(tab)"
+            :aria-label="$t('tabs.closeNamed', { name: tab.title })"
+            data-tab-close
+            @mousedown.stop.prevent
+            @click.stop="emit('close', tab.id)"
+          >
+            <X :size="11" :stroke-width="2" />
+          </button>
+        </div>
       </div>
-    </div>
-    <!-- `+` follows the last tab and stays at the list's right edge when the list scrolls. -->
-    <span class="ml-1 flex shrink-0">
-      <TabStripMenu
-        kind="new"
-        :label="$t('tabs.newMenu.label')"
-        :icon="Plus"
-        :icons="MENU_ICONS"
-        :covered="covered"
-        @select="onMenuSelect"
+      <!-- `+` follows the last tab and stays at the list's right edge when the list scrolls. -->
+      <span class="ml-1 flex shrink-0">
+        <TabStripMenu
+          kind="new"
+          :label="$t('tabs.newMenu.label')"
+          :icon="Plus"
+          :icons="MENU_ICONS"
+          :covered="covered"
+          @select="onMenuSelect"
+        />
+      </span>
+      <span
+        class="min-w-0 flex-1 self-stretch"
+        :class="chrome?.drag ? 'app-drag min-w-[24px]' : ''"
+        aria-hidden="true"
+        data-strip-drag
       />
-    </span>
-    <span
-      class="min-w-0 flex-1 self-stretch"
-      :class="chrome?.drag ? 'app-drag min-w-[24px]' : ''"
-      aria-hidden="true"
-      data-strip-drag
-    />
+    </div>
     <button
       type="button"
       class="grid size-[22px] shrink-0 place-items-center rounded-sm text-text-3 hover:bg-surface-2 hover:text-text"

@@ -4178,8 +4178,11 @@ pane is a tab of a group too (next section); the helper stack is gone.
   `Home`, `End`, `Enter`, `Space`, without `Ctrl`/`Cmd`/`Alt`) stop at the strip, so they never also drive the
   sidebar's keyboard cursor; every other key goes on to the app's shortcuts.
   **Width:** at least **96px**, at most **240px**: the minimum the spec's "Tabs shrink to a minimum width" asks
-  for, which the mockup leaves free. A tab is never wider than its tab list (`max-width: min(240px, 100%)`), so in a
-  280px group the active tab, the mission tab included, still shows its glyph and its title truncates.
+  for, which the mockup leaves free. A tab is never wider than the strip's free room less the `+`
+  (`max-width: min(240px, calc(100cqw - 52px))`, read off the tab area, a size container holding the list, the `+` and
+  the drag room), so in a 280px group the active tab, the mission tab included, still shows its glyph and its title
+  truncates. Never a percentage: the list ignores it when it measures its natural width, which left a gap before the
+  `+` behind a long, truncated title. The `+` always sits 4px after the last tab.
 - **Close button:** a 16px square, `--radius-xs`, an 11px `x`, `--text-3`; hover `--border-2` fill and `--text`.
   It keeps its 16px **at rest** and only fades in (`opacity`, `--dur-fast` / `--ease`) on the tab's hover, on
   keyboard focus, and always on the active tab, so the pointer reaching a tab moves nothing. `title` "Close tab",
