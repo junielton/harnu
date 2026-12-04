@@ -49,7 +49,6 @@ import {
   GitBranch,
   Zap,
   DollarSign,
-  TriangleAlert,
   Image,
   Link,
   ExternalLink,
@@ -94,11 +93,10 @@ import { severityDotClass, severityLabelKey } from './claude-status-format'
 import {
   fitFooterChips,
   footerSessionChips,
-  nearCompactReason,
   type FooterChip,
   type FooterChipKey
 } from './footer-format'
-import { footerPctClass, humanizeDuration } from './usage-format'
+import { footerContextClass, footerPctClass, humanizeDuration } from './usage-format'
 import { formatBytes } from './system-monitor-format'
 
 const { t } = useI18n()
@@ -252,17 +250,6 @@ const silent = computed(
 function restartSilentSession(): void {
   if (sess.value) sessions.reloadSession(sess.value.sessionId)
 }
-// Which `/compact`-proximity condition fired (or null) — drives the warning
-// chip's visible label, color, and tooltip. `'pct'` → red "near /compact",
-// `'over200k'` → accent ">200k tokens".
-const warnReason = computed(() => (dimmed.value ? null : nearCompactReason(tele.value)))
-const warnLabel = computed(() =>
-  warnReason.value === 'pct' ? t('footer.nearCompact') : t('footer.over200k')
-)
-const warnAria = computed(() =>
-  warnReason.value === 'pct' ? t('footer.a11yNearCompactPct') : t('footer.a11yNearCompactOver200k')
-)
-
 /** Muted fallback label when a session is selected but has no telemetry yet. */
 const fallbackLabel = computed(
   () =>
@@ -296,11 +283,11 @@ const MONO: Partial<Record<FooterChipKey, boolean>> = { branch: true }
 function chipClass(key: FooterChipKey): string {
   // The footer is a HUD — it reads brighter than the sidebar chips by design.
   // Every chip sits at the model tone (`text-text-2`); context only diverges to
-  // a signal color (accent/red) near the `/compact` ceiling — same rule as the
-  // 5h/7d fleet chips on the right (`footerPctClass`).
+  // a signal color near the window's ceiling: `--warning` from 80%, `--red`
+  // from 95% (`footerContextClass`).
   // Last-known values read quiet and carry no alarm color: a stale percentage must not raise one.
   if (dimmed.value) return 'text-text-4'
-  if (key === 'context') return footerPctClass(tele.value?.contextPercent ?? 0)
+  if (key === 'context') return footerContextClass(tele.value?.contextPercent ?? 0)
   return 'text-text-2'
 }
 function chipAria(chip: FooterChip): string {
@@ -588,7 +575,7 @@ function fitChips(): void {
   }
 }
 watch(
-  () => [chips.value, isOrchestrator.value, providerName.value, warnReason.value, reason.value],
+  () => [chips.value, isOrchestrator.value, providerName.value, reason.value],
   () => void nextTick(fitChips),
   { deep: true }
 )
@@ -712,18 +699,6 @@ function openFullDashboard(): void {
             >
           </span>
         </template>
-        <span
-          v-if="warnReason"
-          v-show="!hiddenChips.has('warn')"
-          data-footer-chip="warn"
-          class="flex shrink-0 items-center gap-1 whitespace-nowrap"
-          :class="warnReason === 'pct' ? 'text-red' : 'text-accent'"
-          :aria-label="warnAria"
-          :title="warnAria"
-        >
-          <TriangleAlert :size="12" :stroke-width="1.6" class="shrink-0" />
-          <span>{{ warnLabel }}</span>
-        </span>
         <!-- BUG-196: why the chips are dimmed or absent (design.md §6 — Last-known state) -->
         <span
           v-if="reason"

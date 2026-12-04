@@ -481,7 +481,7 @@ fleet-wide like the sidebar itself.
 | `zap`                                    | Effort (footer / status bar) · PR Stack card: the staging-tip chip                                                                                                                                                                                                     |
 | `timer`                                  | PR Stack card: the bare auto-merge armed marker beside the age                                                                                                                                                                                                         |
 | `dollar-sign`                            | Session cost (footer / status bar)                                                                                                                                                                                                                                     |
-| `triangle-alert`                         | Near `/compact` (footer — `exceeds200k` or context ≥95) · the mission pill: something waits for the operator (10px, `--warning`, §6 "Tab strip menus, rename, mission pill and window duties")                                                                         |
+| `triangle-alert`                         | The mission pill: something waits for the operator (10px, `--warning`, §6 "Tab strip menus, rename, mission pill and window duties")                                                                                                                                   |
 | `inbox`                                  | Removed with the Inbox rail (sidebar redesign); the dock heads carry no icon                                                                                                                                                                                           |
 | `image`                                  | Pasted-images pill/popover (footer — gallery of screenshots pasted into the session)                                                                                                                                                                                   |
 | `reply`                                  | Re-attach an image (re-injects the screenshot into the running session's prompt)                                                                                                                                                                                       |
@@ -10016,31 +10016,25 @@ exact id and, when the session is synthetic, falls back to `cwd === projectPath`
 1st turn. Chips `icon + value`, `gap-3`, **additive** — the chip disappears when
 the data is `null`, the bar never flashes empty. Order:
 
-| Chip          | Icon                     | Color                                                    | When                          |
-| ------------- | ------------------------ | -------------------------------------------------------- | ----------------------------- |
-| model         | `cpu`                    | `text-text-2`                                            | there's a session + telemetry |
-| context       | `gauge`                  | `text-text-2` <80 · `text-accent` 80–95 · `text-red` ≥95 | omitted if `null`             |
-| branch        | `git-branch`             | `text-text-2` (mono)                                     | omitted if empty              |
-| effort        | `zap`                    | `text-text-2`                                            | omitted if `null`             |
-| cost          | `dollar-sign`            | `text-text-2`                                            | omitted if `null`             |
-| lines         | `±` (text)               | `text-text-2`                                            | omitted if both 0             |
-| near-/compact | `triangle-alert` + label | `text-red` / `text-accent`                               | `exceeds200k` or context ≥95  |
+| Chip    | Icon          | Color                                                     | When                          |
+| ------- | ------------- | --------------------------------------------------------- | ----------------------------- |
+| model   | `cpu`         | `text-text-2`                                             | there's a session + telemetry |
+| context | `gauge`       | `text-text-2` <80 · `text-warning` 80–95 · `text-red` ≥95 | omitted if `null`             |
+| branch  | `git-branch`  | `text-text-2` (mono)                                      | omitted if empty              |
+| effort  | `zap`         | `text-text-2`                                             | omitted if `null`             |
+| cost    | `dollar-sign` | `text-text-2`                                             | omitted if `null`             |
+| lines   | `±` (text)    | `text-text-2`                                             | omitted if both 0             |
 
 Footer tone: the footer is a **HUD** and reads brighter than the sidebar's chips
 on purpose — every chip stays at the legible `text-text-2` tone (the same as
-`model`). Context keeps the same signal semantics at the same 80/95 breakpoints as
-`barClass`: `text-text-2` <80 · `text-accent` 80–95 · `text-red` ≥95 (only turns
-alert color near the ceiling). The **sidebar's** context chip stays muted
+`model`). Context is the one chip that turns into a signal near its window's
+ceiling (`footerContextClass`): `text-text-2` <80 · `text-warning` 80–95 ·
+`text-red` ≥95. The percentage is of the session's real window (200k or 1M — a
+Claude 5+ model or a `[1m]` id is 1M, and a transcript past 200k tokens is read as
+1M), so that color is the footer's **only** context warning: there is no separate
+near-/compact or ">200k tokens" chip. The **sidebar's** context chip stays muted
 (`contextTextClass`, `text-text-4` <80) — and, while muted, is hover-only ("Stats
 on demand", T118); from 80 on it becomes a signal and stays always visible.
-
-The **near-/compact** chip carries a visible label (not just a tooltip), to say
-_why_ it lit up: context ≥95% → `footer.nearCompact` ("near /compact",
-`text-red`); otherwise `exceeds200k` → `footer.over200k` (">200k tokens",
-`text-accent`, can light up at a low % on a 1M window). The `≥95` condition
-wins over `exceeds200k` when both hold (red wins, more urgent). The
-tooltip/aria is specific per condition (`footer.a11yNearCompactPct` /
-`footer.a11yNearCompactOver200k`).
 
 **Empty states (left):** no session → muted label `footer.noSession`;
 session (synthetic or real) **with no telemetry yet** → session label in
@@ -10061,8 +10055,7 @@ or none arrived in this run) the chips do not vanish; they render the last known
   transcript-derived chip set is dimmed exactly like a stale record.
 - **Dimmed chip:** same icon and layout as a live chip, tone `text-text-4` (the existing
   quiet tone — no new token). The context chip drops its 80/95 signal colors when dimmed:
-  a stale percentage must not raise an alarm. The near-/compact chip is **not** shown for
-  dimmed values.
+  a stale percentage must not raise an alarm.
 - **Age tooltip:** every dimmed chip's `title`/`aria-label` appends the age, e.g.
   `Opus 4.8 · last seen 3 days ago` (`footer.lastSeen`, via `humanizeDuration`).
 - **Reason label:** one trailing `text-text-4` label after the chips, `footer.reasonExpired`

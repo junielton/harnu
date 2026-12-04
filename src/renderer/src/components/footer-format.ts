@@ -43,36 +43,6 @@ export function footerSessionChips(
 }
 
 /**
- * Which `/compact`-proximity condition fired for the active session, or `null`
- * when none did:
- * - `'pct'`  — context ≥ 95%, genuinely near the window ceiling (red signal).
- * - `'over200k'` — `exceeds200k`: crossed the 200k-token tier (relevant on a 1M
- *   context window, so it can fire at a *low* `contextPercent`, e.g. 53%; accent
- *   signal).
- *
- * `'pct'` takes precedence over `'over200k'` when both are true, so the
- * higher-urgency red "near /compact" wins. Drives the `triangle-alert` chip's
- * label + color in the footer.
- */
-export type NearCompactReason = 'over200k' | 'pct' | null
-
-export function nearCompactReason(tele: SessionTelemetry | null): NearCompactReason {
-  if (!tele) return null
-  if ((tele.contextPercent ?? 0) >= 95) return 'pct'
-  if (tele.exceeds200k === true) return 'over200k'
-  return null
-}
-
-/**
- * True when the active session is at/over the `/compact` threshold — context
- * ≥ 95% or `exceeds200k`. Derived from {@link nearCompactReason} so the two
- * never drift. Drives the `triangle-alert` chip.
- */
-export function nearCompact(tele: SessionTelemetry | null): boolean {
-  return nearCompactReason(tele) !== null
-}
-
-/**
  * The order in which the footer's left side lets its items go when it runs out of room (tabs shell S-9): the least
  * useful first, the model last. An item is shown whole or not at all, never cut.
  */
@@ -85,7 +55,6 @@ export const FOOTER_DROP_ORDER = [
   'context',
   'provider',
   'orchestrator',
-  'warn',
   'model'
 ] as const
 

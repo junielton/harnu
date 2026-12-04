@@ -326,6 +326,15 @@ describe('contextWindowForModel', () => {
     expect(contextWindowForModel(undefined)).toBe(DEFAULT_CONTEXT_WINDOW)
     expect(contextWindowForModel(null)).toBe(DEFAULT_CONTEXT_WINDOW)
   })
+
+  it('is 1M for Claude 5+ models without a suffix', () => {
+    expect(contextWindowForModel('claude-opus-5-5')).toBe(LARGE_CONTEXT_WINDOW)
+    expect(contextWindowForModel('claude-fable-5-2')).toBe(LARGE_CONTEXT_WINDOW)
+    expect(contextWindowForModel('claude-sonnet-5-5')).toBe(LARGE_CONTEXT_WINDOW)
+    expect(contextWindowForModel('claude-haiku-5-5')).toBe(LARGE_CONTEXT_WINDOW)
+    expect(contextWindowForModel('claude-mythos-5-2')).toBe(LARGE_CONTEXT_WINDOW)
+    expect(contextWindowForModel('claude-haiku-4-5')).toBe(DEFAULT_CONTEXT_WINDOW)
+  })
 })
 
 describe('computeCtxPct', () => {
@@ -360,6 +369,18 @@ describe('computeCtxPct', () => {
     const ctx = computeCtxPct([a])
     expect(ctx?.contextWindow).toBe(LARGE_CONTEXT_WINDOW)
     expect(ctx?.pct).toBe(50)
+  })
+
+  it('scales to 1M when usage outgrows 200k, whatever the model id says', () => {
+    const a = assistantToolUse('Bash', 'claude-opus-4-8', {
+      input_tokens: 300_000,
+      cache_creation_input_tokens: 0,
+      cache_read_input_tokens: 0,
+      output_tokens: 1
+    })
+    const ctx = computeCtxPct([a])
+    expect(ctx?.contextWindow).toBe(LARGE_CONTEXT_WINDOW)
+    expect(ctx?.pct).toBe(30)
   })
 
   it('resets the baseline from compact_boundary.postTokens when no assistant follows', () => {
