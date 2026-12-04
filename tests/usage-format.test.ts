@@ -100,6 +100,12 @@ describe('humanizeDuration', () => {
 })
 
 describe('preciseDuration', () => {
+  it('switches units exactly at the hour and the day', () => {
+    expect(preciseDuration(60 * 60_000 - 1)).toBe('59m')
+    expect(preciseDuration(60 * 60_000)).toBe('1h')
+    expect(preciseDuration(24 * 3600_000 - 1)).toBe('23h 59m')
+    expect(preciseDuration(24 * 3600_000)).toBe('1d')
+  })
   it('uses minutes under an hour', () => {
     expect(preciseDuration(57 * 60_000)).toBe('57m')
     expect(preciseDuration(30_000)).toBe('<1m')
