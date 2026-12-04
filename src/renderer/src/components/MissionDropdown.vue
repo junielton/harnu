@@ -467,7 +467,13 @@ function onClickOutside(e: MouseEvent): void {
   }
   // A click that lands on a dialog (the close confirm opened from here) does not close it.
   if (el?.closest('[role="dialog"]')) return
+  // A click on nothing that takes the focus (the mouse-down dropped it to the body, or left it in here) sends the
+  // keyboard nowhere: it goes back to what had it, a page included, as on Esc (S-11 delta 3, item 2). A click on
+  // something that took the focus leaves it there.
+  const active = document.activeElement
+  const nowhere = !active || active === document.body || !!root.value?.contains(active)
   close()
+  if (nowhere) keyboard.giveBack({ restore: false, inside: false, toPage: true })
 }
 </script>
 

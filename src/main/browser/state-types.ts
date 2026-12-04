@@ -127,8 +127,11 @@ export interface BrowserRect {
   height: number
 }
 
-/** An overlay layer the renderer reports: its rectangle, or the whole window. */
-export type BrowserOverlayRect = BrowserRect | 'fullscreen'
+/**
+ * An overlay layer the renderer reports: its rectangle, or the whole window. `passive` marks a layer that never takes
+ * the keyboard (a tooltip): it does not freeze the page that holds the keyboard (S-11 delta 3, item 4).
+ */
+export type BrowserOverlayRect = (BrowserRect & { passive?: true }) | 'fullscreen'
 
 /** The live word on the chip while a verb runs (spec §7.4). */
 export type BrowserActivityWord = 'reading' | 'driving' | null

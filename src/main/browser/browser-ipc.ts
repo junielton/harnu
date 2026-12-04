@@ -48,7 +48,9 @@ function toRect(v: unknown): BrowserRect | null {
 }
 
 function toOverlay(v: unknown): BrowserOverlayRect | null {
-  return v === 'fullscreen' ? 'fullscreen' : toRect(v)
+  if (v === 'fullscreen') return 'fullscreen'
+  const rect = toRect(v)
+  return rect && isRecord(v) && v.passive === true ? { ...rect, passive: true } : rect
 }
 
 export function registerBrowserIpc(getWindow: () => BrowserWindow | null): void {

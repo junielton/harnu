@@ -174,6 +174,12 @@ const FREEZE_RETAKE_TRIES = 8
 const CLICK_TOOK_KEYBOARD_MS = 500
 /** How long after an app mouse-down a layer that opens may still ask which page that click took the keyboard from. */
 const CLICK_ANSWER_MS = 1_000
+/**
+ * How long main keeps the renderer's ask to focus a page that is not shown yet (S-11 delta 3, item 3, AC-41). The
+ * renderer asks as it shows the page, a frame or two before it reports the page's place; measured 15 to 20 ms. A page
+ * shown later than this was not the one the ask was for.
+ */
+const FOCUS_ON_SHOW_MS = 500
 /** How long after an agent input run a mouse-down in its page is still taken for the agent's (CDP events trail). */
 const AGENT_CLICK_TAIL_MS = 250
 /** Tabs shell S-11: how long a page waits for its new place after a tab drop before it comes back live anyway. */
@@ -370,6 +376,10 @@ export class BrowserViewHost implements BrowserReadHost {
   private readonly entries = new Map<string, ViewEntry>()
   /** The page that held the keyboard when the mouse last went down in the app (S-10 delta 1), or `null`. */
   private keyboardAtMouseDown: { paneId: string; tabId: string; at: number } | null = null
+  /** A page the renderer asked to focus before it was shown: it takes the keyboard as it is shown (AC-41). */
+  private focusOnShow: { tabId: string; at: number } | null = null
+  /** The page `applyBounds` is putting on screen right now: frozen at once, it has nothing on screen to keep. */
+  private appearing: ViewEntry | null = null
   /**
    * The page that has, or last had, the keyboard, from its own focus and blur (S-11 delta 1, item 7): `lostAt` is when
    * it lost it, `null` while it holds it. Read at an app mouse-down, where `isFocused()` already says no: Chromium
@@ -1659,6 +1669,7 @@ export class BrowserViewHost implements BrowserReadHost {
     if (e.wc.isDestroyed()) return
     // A page shown until now and holding the keyboard is being hidden: the keyboard must not go with it.
     const heldKeyboard = !visible && isFocused(e.wc)
+    const appearing = visible && (!e.visibleReported || e.parked)
     this.lastBounds.set(paneId, { rect, visible })
     if (visible) this.hidden.markShown(e.tabId)
     else this.hidden.markHidden(e.tabId, now)
@@ -1678,10 +1689,26 @@ export class BrowserViewHost implements BrowserReadHost {
       }
     }
     this.place(e)
-    this.reconcileFreeze()
+    this.appearing = appearing ? e : null
+    try {
+      this.reconcileFreeze()
+    } finally {
+      this.appearing = null
+    }
     if (heldKeyboard) this.keyboardBack(e.paneId)
+    if (visible) this.takeFocusOnShow(e, now)
     // A device relayout was waiting for this rect (spec §9.2): the page scale follows the bounds just set.
     e.boundsWaiter?.()
+  }
+
+  /** The page asked to take the keyboard before it was shown takes it now that it is (S-11 delta 3, AC-41). */
+  private takeFocusOnShow(e: ViewEntry, now: number): void {
+    const ask = this.focusOnShow
+    if (!ask || ask.tabId !== e.tabId) return
+    this.focusOnShow = null
+    if (now - ask.at > FOCUS_ON_SHOW_MS || e.parked || e.fileRemoved) return
+    if (e.frozen) e.focusOnThaw = true
+    else e.wc.focus()
   }
 
   /** Put the native view where `placeView` says (spec §2.3): parked, unparked, or hidden. */
@@ -1845,10 +1872,22 @@ export class BrowserViewHost implements BrowserReadHost {
    */
   focusPage(paneId: string, tabId?: string): boolean {
     const e = this.entry(paneId, tabId)
-    if (!e || e.wc.isDestroyed() || !e.attached || e.parked || e.fileRemoved) return false
-    if (!e.visibleReported) return false
-    if (e.frozen) e.focusOnThaw = true
-    else e.wc.focus()
+    if (!e || e.wc.isDestroyed() || !e.attached || e.fileRemoved) return false
+    // Not shown yet (hidden, or parked until its first place): the renderer shows it now and reports its place a frame
+    // later. The keys typed meanwhile went nowhere while the renderer asked again; main focuses it the moment it is
+    // shown instead (S-11 delta 3, AC-41). A page not shown within `FOCUS_ON_SHOW_MS` takes nothing. The answer
+    // stays `false`: the page has not taken the keyboard yet.
+    if (e.parked || !e.visibleReported) {
+      this.focusOnShow = { tabId: e.tabId, at: this.deps.now() }
+      return false
+    }
+    this.focusOnShow = null
+    if (!e.frozen) e.wc.focus()
+    else {
+      e.focusOnThaw = true
+      // Frozen only under tooltips, it thaws now and takes the keyboard.
+      this.reconcileFreeze()
+    }
     return true
   }
 
@@ -1863,6 +1902,7 @@ export class BrowserViewHost implements BrowserReadHost {
 
   /** The renderer needs the keyboard (focus the address field): move the OS focus to the app's webContents. */
   focusApp(): void {
+    this.focusOnShow = null
     this.deps.getWindow()?.webContents.focus()
   }
 
@@ -2452,7 +2492,9 @@ export class BrowserViewHost implements BrowserReadHost {
     const py = y / zoom
     const inside = (r: Rect): boolean =>
       px >= r.x && px < r.x + r.width && py >= r.y && py < r.y + r.height
-    const underOverlay = this.overlays.some((o) => o === 'fullscreen' || inside(o))
+    // A tooltip takes no click: a click through one lands on the picture under it.
+    const underOverlay = this.overlays.some((o) => o === 'fullscreen' || (!o.passive && inside(o)))
+    let asked = false
     for (const e of this.entries.values()) {
       const onPicture =
         !underOverlay &&
@@ -2462,7 +2504,10 @@ export class BrowserViewHost implements BrowserReadHost {
         e.rectCss !== null &&
         inside(e.rectCss)
       e.focusOnThaw = onPicture
+      asked ||= onPicture
     }
+    // A page frozen only under tooltips thaws now: a tooltip never takes the keyboard (S-11 delta 3, item 4).
+    if (asked) this.reconcileFreeze()
   }
 
   /** Freeze every visible view that an overlay (or a drag) would otherwise sit under; thaw the rest. */
@@ -2472,10 +2517,14 @@ export class BrowserViewHost implements BrowserReadHost {
       dragActive: this.dragActive,
       parkedRect: this.parkedCssRect()
     }
+    // A passive layer (a tooltip) never takes the keyboard: the page that holds it is not frozen for one.
+    const active = this.overlays.filter((o) => o === 'fullscreen' || !o.passive)
     for (const e of this.entries.values()) {
       // Only an attached view is on screen: a background tab has nothing to freeze.
       if (e.wc.isDestroyed() || !e.attached) continue
-      const action = decideFreeze(e, ctx)
+      // A page asked for the keyboard (a click on its picture, a focus) types too: its thaw gives it the keyboard.
+      const typing = e.frozen ? e.focusedAtFreeze || e.focusOnThaw : isFocused(e.wc)
+      const action = decideFreeze(e, typing ? { ...ctx, overlays: active } : ctx)
       if (action === 'freeze') void this.freeze(e)
       else if (action === 'thaw' && !this.settling?.has(e.paneId)) this.thaw(e)
     }
@@ -2488,6 +2537,18 @@ export class BrowserViewHost implements BrowserReadHost {
     if (e.parked) {
       // Nothing to paint for a 1×1 corner: just get it out from under the overlay.
       e.view.setVisible(false)
+      return
+    }
+    // S-11 delta 3, item 5: a page with no picture to show yet (shown just now under the layer, or still loading, its
+    // picture only comes once it has loaded) is hidden at once, the pane's own background in its place. Kept on screen
+    // until its picture was painted, it covered the layer for 66 to 130 ms, or in white for the whole load.
+    if (this.appearing === e || e.wc.isLoading()) {
+      e.view.setVisible(false)
+      this.send('browser:freeze', { paneId: e.paneId, dataUrl: null })
+      const later = await this.freezePicture(e)
+      if (!e.gen.isCurrent(gen) || !e.frozen || e.wc.isDestroyed()) return
+      if (later !== null) this.send('browser:freeze', { paneId: e.paneId, dataUrl: later })
+      else void this.retakePicture(e, gen)
       return
     }
     const dataUrl = await this.freezePicture(e)

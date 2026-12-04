@@ -26,6 +26,8 @@ export interface Box {
 export interface OverlayCandidate {
   box: Box
   children: Box[]
+  /** A layer that never takes the keyboard (a tooltip): main does not freeze the page that holds it for one. */
+  passive?: boolean
 }
 
 /** A layer covering this share of the window (either axis pair) counts as fullscreen. */
@@ -60,7 +62,9 @@ export function collectOverlays(
   for (const c of candidates) {
     const boxes = isEmpty(c.box) ? c.children : [c.box]
     for (const b of boxes) {
-      if (!isEmpty(b)) out.push(asOverlay(b, viewport))
+      if (isEmpty(b)) continue
+      const o = asOverlay(b, viewport)
+      out.push(c.passive && o !== 'fullscreen' ? { ...o, passive: true } : o)
     }
   }
   return out.includes('fullscreen') ? ['fullscreen'] : out
@@ -92,7 +96,11 @@ function readCandidates(): OverlayCandidate[] {
     if (el.id === 'app' || el.tagName === 'SCRIPT' || el.tagName === 'STYLE') continue
     const style = getComputedStyle(el)
     if (style.display === 'none' || style.visibility === 'hidden') continue
-    out.push({ box: boxOf(el), children: Array.from(el.children).map(boxOf) })
+    out.push({
+      box: boxOf(el),
+      children: Array.from(el.children).map(boxOf),
+      passive: el.getAttribute('role') === 'tooltip'
+    })
   }
   for (const el of explicit.values()) {
     if (el.isConnected) out.push({ box: boxOf(el), children: [] })

@@ -39,6 +39,10 @@ const STORE = [1].map((n) => id(9, n))
 const MALL = [1].map((n) => id(0xa, n))
 /** Delta 2 item 2's folder: a shortcut pressed in a page opens something to type in. */
 const PLAZA = [1].map((n) => id(0xb, n))
+/** Delta 3 item 4's folder: a tooltip shows over a page being typed in. */
+const ARCADE = [1].map((n) => id(0xc, n))
+/** Delta 3 item 5's folder: pages opened while a layer covers the group. */
+const GALLERY = [1].map((n) => id(0xd, n))
 
 const PROBE = 'PASTE-PROBE-7f3a'
 
@@ -83,7 +87,9 @@ function seed(): void {
     'web-shop': SHOP,
     'web-store': STORE,
     'web-mall': MALL,
-    'web-plaza': PLAZA
+    'web-plaza': PLAZA,
+    'web-arcade': ARCADE,
+    'web-gallery': GALLERY
   }
   const projects = Object.entries(sessions).map(([name, ids]) => {
     const path = folder(name)
@@ -306,6 +312,14 @@ test.describe('tabs move by mouse (tabs shell S-11)', () => {
         return
       }
       res.setHeader('Content-Type', 'text/html')
+      // A page that takes 1.5 s to arrive: it stays loading meanwhile.
+      if (path.startsWith('/slow/')) {
+        setTimeout(
+          () => res.end(`<title>Slow</title><body style="background:#cde">slow</body>`),
+          1_500
+        )
+        return
+      }
       if (path === '/keys' || path.startsWith('/keys/')) {
         res.end(
           `<title>Keys</title><body style="margin:0;background:#cde"><h1>keys</h1><script>` +
@@ -762,36 +776,52 @@ test.describe('tabs move by mouse (tabs shell S-11)', () => {
       xdo('click', button)
     }
     const tabAt = (tabId: string): Locator => page.locator(`[data-tab][data-tab-id="${tabId}"]`)
-    const closers: Array<[string, (tabId: string) => Promise<void>]> = [
-      ['ctrlshiftw', async () => xdo('key', 'ctrl+shift+w')],
-      ['ctrlw', async () => xdo('key', 'ctrl+w')],
+    // Each closer types the word AT ONCE after closing (S-11 delta 3, item 3): a key closer and its letters go in one
+    // xdotool call, a click and its letters too, so nothing waits for the tab to go before the first letter.
+    const typeNow = ['type', '--delay', '30']
+    const clickAndType = async (
+      x: number,
+      y: number,
+      button: string,
+      word: string
+    ): Promise<void> => {
+      const [sx, sy] = await screenPoint(x, y)
+      xdo('mousemove', String(sx), String(sy), 'click', button, ...typeNow, word)
+    }
+    const closers: Array<[string, (tabId: string, word: string) => Promise<void>]> = [
+      ['ctrlshiftw', async (_tabId, word) => xdo('key', 'ctrl+shift+w', ...typeNow, word)],
+      ['ctrlw', async (_tabId, word) => xdo('key', 'ctrl+w', ...typeNow, word)],
       [
         'xbutton',
-        async (tabId) => {
+        async (tabId, word) => {
           const at = await centre(tabAt(tabId).locator('[data-tab-close]'))
-          await realClick(at.x, at.y)
+          await clickAndType(at.x, at.y, '1', word)
         }
       ],
       [
         'middle',
-        async (tabId) => {
+        async (tabId, word) => {
           const at = await centre(tabAt(tabId))
-          await realClick(at.x, at.y, '2')
+          await clickAndType(at.x, at.y, '2', word)
         }
       ],
       [
         'menu',
-        async (tabId) => {
+        async (tabId, word) => {
           const at = await centre(tabAt(tabId))
           await realClick(at.x, at.y, '3')
-          await page.locator('[role="menu"] [data-menu-id="tab-close"]').click()
+          const item = page.locator('[role="menu"] [data-menu-id="tab-close"]')
+          await expect(item).toBeVisible()
+          const box = (await item.boundingBox())!
+          await clickAndType(box.x + box.width / 2, box.y + box.height / 2, '1', word)
         }
       ],
       // The page goes from main (an agent's browser_close, a page that closes): the renderer drops its pane.
       [
         'itself',
-        async (tabId) => {
+        async (tabId, word) => {
           await call('helpers', 'removeHelper', folder('web-mall'), tabId)
+          xdo(...typeNow, word)
         }
       ]
     ]
@@ -804,11 +834,9 @@ test.describe('tabs move by mouse (tabs shell S-11)', () => {
       await page.waitForTimeout(300)
       xdo('type', '--delay', '30', 'in')
       await expect.poll(() => keysOf(`/keys/${word}`)).toContain('in')
-      await closeIt(closed)
+      await closeIt(closed, word)
       await expect(tabAt(closed)).toHaveCount(0)
       await expect(tabAt(stays)).toHaveAttribute('aria-selected', 'true')
-      await page.waitForTimeout(300)
-      xdo('type', '--delay', '30', word)
       await expect.poll(() => keysOf('/keys/stays'), { message: word }).toContain(word)
     }
   })
@@ -843,5 +871,113 @@ test.describe('tabs move by mouse (tabs shell S-11)', () => {
     xdo('type', '--delay', '30', 'back')
     await expect.poll(() => keysOf('/keys/jump')).toContain('back')
     expect(keysOf('/keys/jump')).not.toContain('Escape')
+
+    // S-11 delta 3, item 1: Settings focuses a button, not a field. It still holds the keyboard: Esc closes it, and
+    // the page gets the keyboard back.
+    const settings = page.locator('[role="dialog"][aria-labelledby="settings-dialog-title"]')
+    xdo('key', 'ctrl+comma')
+    await expect(settings).toHaveCount(1)
+    await page.waitForTimeout(300)
+    xdo('key', 'Escape')
+    await expect(settings).toHaveCount(0)
+    await page.waitForTimeout(300)
+    xdo('type', '--delay', '30', 'again')
+    await expect.poll(() => keysOf('/keys/jump')).toContain('again')
+    expect(keysOf('/keys/jump')).not.toContain('Escape')
+  })
+
+  // S-11 delta 3, item 4: the pointer rests on a tab while the operator types in a page. Its tooltip shows over the
+  // page; the page keeps the keyboard, and every letter typed while the tooltip shows reaches it.
+  test('a tooltip over a page being typed in takes no keys', async () => {
+    test.setTimeout(120_000)
+    await openSession(ARCADE[0]!)
+    // A long address: its tab's tooltip wraps onto three lines and reaches down over the page, as a terminal's path does.
+    const other = await openBrowser(
+      'web-arcade',
+      `/keys/tipother/${'a-long-path-segment/'.repeat(6)}end`
+    )
+    await openBrowser('web-arcade', '/keys/tip')
+    const group = page
+      .locator(`[data-tab-layout][data-folder="${folder('web-arcade')}"] [data-group-id]`)
+      .first()
+    const at = await bodyPoint(group, 0.5, 0.6)
+    const [sx, sy] = await screenPoint(at.x, at.y)
+    xdo('mousemove', String(sx), String(sy), 'click', '1')
+    await page.waitForTimeout(300)
+    xdo('type', '--delay', '30', 'p0')
+    await expect.poll(() => keysOf('/keys/tip')).toContain('p0')
+    // The pointer comes to rest on the other page's tab: its tooltip shows over the page.
+    const tab = await centre(page.locator(`[data-tab][data-tab-id="${other}"]`))
+    const [tx, ty] = await screenPoint(tab.x, tab.y)
+    xdo('mousemove', String(tx), String(ty))
+    const tip = page.getByTestId('app-tooltip')
+    await expect(tip).toBeVisible()
+    // It covers the page.
+    const tipBox = (await tip.boundingBox())!
+    const hostBox = (await page.getByTestId('browser-host').last().boundingBox())!
+    expect(tipBox.y + tipBox.height).toBeGreaterThan(hostBox.y)
+    xdo('type', '--delay', '30', 'tooltip')
+    await expect(page.getByTestId('app-tooltip')).toBeVisible()
+    await expect.poll(() => keysOf('/keys/tip')).toContain('tooltip')
+  })
+
+  // S-11 delta 3, item 5: a page opened while a layer covers its group is never drawn over the layer, whether it
+  // paints at once or loads for a while: its native view stays hidden, the group's background in its place, until the
+  // layer closes. Main samples the view every few milliseconds, as a frame grabber would.
+  test('a page opened under a layer is never drawn over it', async () => {
+    test.setTimeout(120_000)
+    await openSession(GALLERY[0]!)
+    await call('ui', 'openSettings')
+    const settings = page.locator('[role="dialog"][aria-labelledby="settings-dialog-title"]')
+    await expect(settings).toHaveCount(1)
+    const startSampling = (): Promise<void> =>
+      app.evaluate(({ BrowserWindow }) => {
+        const w = BrowserWindow.getAllWindows()[0]!
+        const before = new Set(w.contentView.children)
+        const g = globalThis as unknown as {
+          shown: number
+          sampler: ReturnType<typeof setInterval>
+        }
+        g.shown = 0
+        g.sampler = setInterval(() => {
+          for (const v of w.contentView.children) {
+            if (before.has(v) || !(v as unknown as { getVisible(): boolean }).getVisible()) continue
+            // A new page waits for its place parked as a 1×1 view in the window's corner: not a page on screen.
+            const b = v.getBounds()
+            if (b.width > 1 || b.height > 1) g.shown++
+          }
+        }, 4)
+      })
+    const stopSampling = (): Promise<number> =>
+      app.evaluate(() => {
+        const g = globalThis as unknown as {
+          shown: number
+          sampler: ReturnType<typeof setInterval>
+        }
+        clearInterval(g.sampler)
+        return g.shown
+      })
+    for (const path of ['/gallery/new', '/slow/gallery']) {
+      await startSampling()
+      await openBrowser('web-gallery', path)
+      await page.waitForTimeout(path.startsWith('/slow/') ? 2_000 : 600)
+      expect(await stopSampling(), path).toBe(0)
+    }
+    // The layer closes: the page is back.
+    await page.keyboard.press('Escape')
+    await expect(settings).toHaveCount(0)
+    await expect
+      .poll(() =>
+        app.evaluate(({ BrowserWindow }) =>
+          BrowserWindow.getAllWindows()[0]!.contentView.children.some(
+            (v) =>
+              (v as unknown as { getVisible(): boolean }).getVisible() &&
+              (v as unknown as { webContents?: { getURL(): string } }).webContents
+                ?.getURL()
+                .includes('/slow/gallery')
+          )
+        )
+      )
+      .toBe(true)
   })
 })
