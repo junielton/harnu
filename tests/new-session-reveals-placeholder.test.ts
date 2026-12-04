@@ -94,7 +94,7 @@ describe('New session with an untyped placeholder in the folder', () => {
     expect(sessions.folders[0]!.sessions.filter((s) => s.synthetic === true)).toHaveLength(1)
   })
 
-  it('opens a tab for the placeholder when its tab was closed', async () => {
+  it('opens a tab for the placeholder when another session is selected', async () => {
     const { sessions, tabs } = await folderWithPlaceholder()
     sessions.select('s-a')
     await settlePaneTabs()
@@ -105,6 +105,8 @@ describe('New session with an untyped placeholder in the folder', () => {
 
     const after = tabs.layoutOf(A)
     expect(sessionShownBy(after, after.activeGroupId)).toBe(PLACEHOLDER)
+    // The selection changed, so the selection watcher placed the tab; the press did not write the layout a second time.
+    expect(Object.values(after.tabs).filter((t) => t.target === PLACEHOLDER)).toHaveLength(1)
   })
 
   it('leaves a placeholder that is already on screen as it is', async () => {

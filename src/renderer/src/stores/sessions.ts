@@ -114,7 +114,6 @@ import {
 } from './session-notify'
 import { useUiStore } from './ui'
 import { useTabsStore } from './tabs'
-import { openTab } from '../lib/tab-layout'
 import { useRoadmapDrainStore } from './roadmap-drain'
 import { useLayoutStore } from './layout'
 import { dispatchNotification } from './notify-dispatch'
@@ -3723,20 +3722,6 @@ export const useSessionsStore = defineStore('sessions', () => {
    * as visibly FAILED instead of lingering in the fleet board's WORKING section
    * forever.
    */
-  /** Focus the session's tab in its folder's layout, or open one in the active group when it has none. */
-  async function revealSessionTab(folderPath: string, id: string): Promise<void> {
-    const tabs = useTabsStore()
-    try {
-      await tabs.load(folderPath)
-    } catch {
-      return
-    }
-    if (selectedId.value !== id) return // the selection moved on while the layout was read
-    tabs.update(folderPath, (l) =>
-      openTab(l, { kind: 'session', target: id, openedBy: 'operator' })
-    )
-  }
-
   function createNewSession(
     folderPath: string,
     bootOverride?: ClaudeBootConfig,
@@ -3755,11 +3740,14 @@ export const useSessionsStore = defineStore('sessions', () => {
       // BUG-102 — a "+ New session" click is a focus intent: route through the
       // shared primitive so it closes any open takeover too, not just the folder
       // selection.
+      const unchanged = selectedId.value === existing.sessionId && selectedFolderPath.value === null
       select(existing.sessionId)
-      // Re-selecting the id that is already selected (its tab sits in another group, or was closed while the
-      // session lives on) changes nothing the tab sync watches, so the press did nothing visible. Bring its tab
-      // forward ourselves: focused where it is, or opened in the active group when it has none.
-      void revealSessionTab(folder.path, existing.sessionId)
+      // Re-selecting the session already selected (its tab sits in another group, a file focused in the active
+      // one) changes nothing the tab sync watches, so the press did nothing visible. Ask the tab sync to bring its
+      // tab forward; when the selection did change, its watcher already does, and the layout is written once. It is
+      // loaded lazily: the tab sync reaches the terminal hosts (xterm), which the store's own imports stay clear of.
+      if (unchanged)
+        void import('../lib/tab-sync').then((m) => m.showSessionTab(existing.sessionId))
       return existing.sessionId
     }
 
