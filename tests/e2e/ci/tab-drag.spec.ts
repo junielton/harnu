@@ -49,6 +49,8 @@ const TIPS = [1].map((n) => id(0xe, n))
 const DEPOT = [1].map((n) => id(0xf, n))
 /** Delta 5's restart variant: the same, on its own. */
 const YARD = [1].map((n) => id(0xe, n + 1))
+/** Delta 5 item 3's folder: what a person does still moves the keyboard and the active group. */
+const WHARF = [1].map((n) => id(0xf, n + 1))
 
 const PROBE = 'PASTE-PROBE-7f3a'
 
@@ -98,7 +100,8 @@ function seed(): void {
     'web-gallery': GALLERY,
     'web-tips': TIPS,
     'web-depot': DEPOT,
-    'web-yard': YARD
+    'web-yard': YARD,
+    'web-wharf': WHARF
   }
   const projects = Object.entries(sessions).map(([name, ids]) => {
     const path = folder(name)
@@ -1218,6 +1221,101 @@ test.describe('tabs move by mouse (tabs shell S-11)', () => {
         .poll(() => keysOf('/keys/second'), { message: word })
         .toContain(word.slice(1))
     }
+  })
+
+  // S-11 delta 5 item 3: with the app letting go of its focus when a page takes the keyboard, what a person does still
+  // moves the keyboard and the active group: a real click in either group, Shift+Tab out of the page's toolbar into
+  // the terminal's group, and a terminal whose strip menu closes by Esc gets its keys back.
+  test('a click, Tab or a menu still moves the keyboard and the active group', async () => {
+    test.setTimeout(180_000)
+    const sid = WHARF[0]!
+    // The real focus events, as in the test above (Playwright otherwise emulates them).
+    await (
+      await page.context().newCDPSession(page)
+    ).send('Emulation.setFocusEmulationEnabled', {
+      enabled: false
+    })
+    await openSession(sid)
+    const shell = (await call(
+      'helpers',
+      'addShellHelper',
+      folder('web-wharf'),
+      folder('web-wharf')
+    )) as string
+    await expect(page.locator(`[data-tab][data-tab-id="${shell}"]`)).toHaveAttribute(
+      'aria-selected',
+      'true'
+    )
+    await waitForPrompt(page.locator('.xterm').last())
+    const layout = page.locator(`[data-tab-layout][data-folder="${folder('web-wharf')}"]`)
+    const pageId = await openBrowser('web-wharf', '/keys/wharf')
+    await layout.locator('[data-group-id]').first().locator('[data-tab-split]').click()
+    await expect(layout.locator('[data-group-id]')).toHaveCount(2)
+    const pagesGroup = layout.locator('[data-group-id]', {
+      has: page.locator(`[data-tab][data-tab-id="${pageId}"]`)
+    })
+    const terminalGroup = layout.locator('[data-group-id]', { has: tabOf(sid) })
+    await page.locator(`[data-tab][data-tab-id="${shell}"]`).click()
+    const screen = (): Promise<string> =>
+      terminalGroup.locator('.xterm-rows').filter({ visible: true }).innerText()
+    const realClick = async (x: number, y: number): Promise<void> => {
+      const [sx, sy] = await screenPoint(x, y)
+      xdo('mousemove', String(sx), String(sy), 'click', '1')
+      await page.waitForTimeout(300)
+    }
+    const inTerminal = await bodyPoint(terminalGroup, 0.5, 0.5)
+    const inPage = await bodyPoint(pagesGroup, 0.5, 0.6)
+
+    // A real click in the page: its group is the active one, and it has the letters.
+    await realClick(inTerminal.x, inTerminal.y)
+    await realClick(inPage.x, inPage.y)
+    xdo('type', '--delay', '30', 'pa')
+    await expect.poll(() => keysOf('/keys/wharf')).toContain('pa')
+    await expect(pagesGroup).toHaveAttribute('data-active', '')
+
+    // A real click in the terminal: its group, and the letters.
+    await realClick(inTerminal.x, inTerminal.y)
+    await expect(terminalGroup).toHaveAttribute('data-active', '')
+    xdo('type', '--delay', '30', 'qclickz')
+    await expect.poll(screen).toContain('qclickz')
+    expect(keysOf('/keys/wharf')).not.toContain('qclickz')
+    xdo('key', 'ctrl+u')
+
+    // The terminal's strip menu, closed by Esc: the terminal has its keys back.
+    const trigger = terminalGroup.locator('[data-strip-menu-trigger]').first()
+    const at = await centre(trigger)
+    await realClick(at.x, at.y)
+    await expect(page.locator('[data-strip-menu]')).toHaveCount(1)
+    xdo('key', 'Escape')
+    await expect(page.locator('[data-strip-menu]')).toHaveCount(0)
+    await page.waitForTimeout(300)
+    xdo('type', '--delay', '30', 'qmenuz')
+    await expect.poll(screen).toContain('qmenuz')
+    xdo('key', 'ctrl+u')
+
+    // Shift+Tab from the page's address bar walks back into the terminal's group, which becomes the active one.
+    await realClick(inPage.x, inPage.y)
+    xdo('type', '--delay', '30', 'pb')
+    await expect.poll(() => keysOf('/keys/wharf')).toContain('pb')
+    const address = pagesGroup
+      .locator('[data-testid="browser-address-view"], [data-testid="browser-address"]')
+      .first()
+    const a = await centre(address)
+    await realClick(a.x, a.y)
+    await expect(pagesGroup).toHaveAttribute('data-active', '')
+    const groupOfFocus = (): Promise<string | null> =>
+      page.evaluate(
+        () =>
+          (document.activeElement?.closest('[data-group-id]') as HTMLElement | null)?.dataset
+            .groupId ?? null
+      )
+    const terminalGroupId = await terminalGroup.getAttribute('data-group-id')
+    for (let i = 0; i < 30 && (await groupOfFocus()) !== terminalGroupId; i++) {
+      xdo('key', 'shift+Tab')
+      await page.waitForTimeout(80)
+    }
+    expect(await groupOfFocus()).toBe(terminalGroupId)
+    await expect(terminalGroup).toHaveAttribute('data-active', '')
   })
 
   // The same with page 2 never loaded, the verifier's state: after a restart, pages come back discarded, and the one
