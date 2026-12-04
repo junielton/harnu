@@ -141,6 +141,8 @@
     "unsavedDiscard": "Discard and close",
     "reopenNewShell": "A new shell took the closed one's place",
     "reopenNewShellBody": "A shell that closed does not come back: this one starts fresh in the same folder.",
+    "closedRunningTitle": "Still running in the background",
+    "closedRunningBody": "Closing a session tab only hides it. Click its row in the sidebar to open it again, or use \"Close terminal\" in its menu to end it.",
     "menu": {
       "close": "Close",
       "closeOthers": "Close others",

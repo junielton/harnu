@@ -260,6 +260,45 @@ describe('closing a session tab (AC-21)', () => {
     expect(sessions.selectedId).toBe('s1')
     expect(env.api.ptyDestroy).not.toHaveBeenCalled()
   })
+
+  it('the first close of a running session says it keeps running, once', async () => {
+    localStorage.clear()
+    const { host, groups, sync, sessions, tabs } = await load()
+    const { useUiStore } = await import('../src/renderer/src/stores/ui')
+    const ui = useUiStore()
+    const hints = () => ui.toasts.filter((t) => t.title === 'Still running in the background')
+
+    // A session with nothing running closes silently and does not use up the hint.
+    sessions.select('s2')
+    await settle(10)
+    sync.closeTabOf(FOLDER, groups.sessionTabOf(tabs.layoutOf(FOLDER), 's2')!.id)
+    await settle(10)
+    expect(hints()).toHaveLength(0)
+
+    // A running session: the first close shows the hint.
+    sessions.select('s1')
+    await settle(10)
+    const layout = tabs.layoutOf(FOLDER)
+    const hostId = groups.hostIdFor(FOLDER, layout.activeGroupId)
+    host.registerHost(hostId, hostEl(100, 30), { focusRegionId: hostId, primary: true })
+    await host.showInHost(hostId, 's1')
+    expect(sessions.isSessionLive('s1')).toBe(true)
+    sync.closeTabOf(FOLDER, groups.sessionTabOf(layout, 's1')!.id)
+    await settle(10)
+    expect(hints()).toHaveLength(1)
+    expect(hints()[0]!.kind).toBe('info')
+
+    // Closing it again shows nothing more, also after a restart (the flag is on disk).
+    sessions.select('s1')
+    await settle(10)
+    sync.closeTabOf(FOLDER, groups.sessionTabOf(tabs.layoutOf(FOLDER), 's1')!.id)
+    await settle(10)
+    expect(hints()).toHaveLength(1)
+    const mod = await import('../src/renderer/src/lib/closed-session-hint')
+    mod.resetClosedSessionHintForTests()
+    mod.maybeShowClosedSessionHint(true)
+    expect(hints()).toHaveLength(1)
+  })
 })
 
 /**

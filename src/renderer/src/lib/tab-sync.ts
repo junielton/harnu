@@ -34,6 +34,7 @@ import { applyDrop, type DropTarget } from './tab-drop'
 import { focusHost } from './session-host'
 import { focusRegion } from '../composables/useTerminalFocus'
 import { floatGapPx } from './float-gap'
+import { maybeShowClosedSessionHint } from './closed-session-hint'
 
 type Sessions = ReturnType<typeof useSessionsStore>
 
@@ -172,6 +173,10 @@ export function closeTabOf(folder: string, tabId: string): void {
   if (isViewTab(tab)) useViewMemoryStore().forget(folder, tab.kind as ViewMemoryKind)
   // A Review ends with its tab, and its companion with it (spec "Close another tab", tabs shell S-8).
   if (tab.kind === 'review') useUiStore().reviewClosed(folder)
+  // T2: the session behind a closed tab keeps running; say so the first time (design.md §6 "Tab strip").
+  if (tab.kind === 'session' && tab.target) {
+    maybeShowClosedSessionHint(useSessionsStore().isSessionLive(tab.target))
+  }
 }
 
 /**

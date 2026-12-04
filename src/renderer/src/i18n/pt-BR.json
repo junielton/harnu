@@ -141,6 +141,8 @@
     "unsavedDiscard": "Descartar e fechar",
     "reopenNewShell": "Um novo shell tomou o lugar do que fechou",
     "reopenNewShellBody": "Um shell que fechou não volta: este começa do zero na mesma pasta.",
+    "closedRunningTitle": "Ainda rodando em segundo plano",
+    "closedRunningBody": "Fechar a aba de uma sessão só a esconde. Clique na linha dela na barra lateral para abri-la de novo, ou use \"Fechar terminal\" no menu dela para encerrá-la.",
     "menu": {
       "close": "Fechar",
       "closeOthers": "Fechar as outras",
