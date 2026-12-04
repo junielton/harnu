@@ -98,12 +98,7 @@ import {
   type FooterChip,
   type FooterChipKey
 } from './footer-format'
-import {
-  footerPctClass,
-  footerWindowCountdown,
-  formatCostUsd,
-  humanizeDuration
-} from './usage-format'
+import { footerPctClass, humanizeDuration } from './usage-format'
 import { formatBytes } from './system-monitor-format'
 
 const { t } = useI18n()
@@ -333,51 +328,15 @@ function chipAriaBase(chip: FooterChip): string {
 }
 
 // ── Fleet (right) ──────────────────────────────────────────────────────────
-const fleet = computed(() => usage.fleetSummary)
 const rl = computed(() => usage.rateLimits)
 const fiveHourPct = computed(() => rl.value?.fiveHour?.usedPercent ?? null)
 const sevenDayPct = computed(() => rl.value?.sevenDay?.usedPercent ?? null)
-const fiveHourCountdown = computed(() =>
-  footerWindowCountdown(rl.value?.fiveHour?.resetsAtMs ?? null, now.value.getTime())
-)
-const sevenDayCountdown = computed(() =>
-  footerWindowCountdown(rl.value?.sevenDay?.resetsAtMs ?? null, now.value.getTime())
-)
-function windowAria(window: string, pct: number, countdown: string | null): string {
-  return countdown
-    ? t('footer.a11yWindow', { window, pct: Math.round(pct), time: countdown })
-    : t('footer.a11yWindowNoReset', { window, pct: Math.round(pct) })
-}
-const fiveHourAria = computed(() =>
-  fiveHourPct.value != null
-    ? windowAria(t('footer.fiveHour'), fiveHourPct.value, fiveHourCountdown.value)
-    : ''
-)
-const sevenDayAria = computed(() =>
-  sevenDayPct.value != null
-    ? windowAria(t('footer.sevenDay'), sevenDayPct.value, sevenDayCountdown.value)
-    : ''
-)
-/** The Usage icon's tooltip: the two windows and the cost in words, else that it opens the details. */
-const usageLabel = computed(() => {
-  const parts = [fiveHourAria.value, sevenDayAria.value].filter(Boolean)
-  if (fleetCost.value) parts.push(fleetCost.value)
-  return parts.length ? t('footer.usageIcon', { detail: parts.join(' · ') }) : t('footer.a11yFleet')
-})
 /** The Usage icon turns accent, then red, near a window's ceiling (the 80/95 breakpoints of `footerPctClass`). */
 const usageToneClass = computed(() => {
   const pct = Math.max(fiveHourPct.value ?? 0, sevenDayPct.value ?? 0)
   const tone = footerPctClass(pct)
   return tone === 'text-text-2' ? 'text-text-3 hover:text-text' : tone
 })
-const fleetCost = computed(() =>
-  fleet.value
-    ? t('usage.fleetCost', {
-        cost: formatCostUsd(fleet.value.totalCostUsd),
-        tabs: fleet.value.sessionCount
-      })
-    : null
-)
 
 // Fleet popover: the full UsagePanel meters (5h/7d + countdown). Closes on
 // click-outside (the ref wraps button + popover, so inner clicks are ignored)
@@ -392,6 +351,46 @@ useNativeOverlay('footer-fleet-popover', fleetPopoverEl)
 const fleetRef = ref<HTMLElement | null>(null)
 onClickOutside(fleetRef, () => ui.closePopover('usagePanel'))
 onKeyStroke('Escape', () => ui.closePopover('usagePanel'))
+// Hovering the Usage icon opens the same panel a click opens, with the hover-card timings of
+// design.md §3.9: a short delay so a mouse crossing the footer opens nothing, and a grace on leave
+// so the cursor can cross the gap into the panel. A panel opened by hover closes when the mouse
+// leaves; a click on the icon pins it open until a click outside or Esc.
+const USAGE_HOVER_OPEN_MS = 400
+const USAGE_HOVER_CLOSE_MS = 200
+let usageOpenTimer: ReturnType<typeof setTimeout> | null = null
+let usageCloseTimer: ReturnType<typeof setTimeout> | null = null
+const usageOpenedByHover = ref(false)
+function clearUsageTimers(): void {
+  if (usageOpenTimer) clearTimeout(usageOpenTimer)
+  if (usageCloseTimer) clearTimeout(usageCloseTimer)
+  usageOpenTimer = usageCloseTimer = null
+}
+function onUsageEnter(): void {
+  clearUsageTimers()
+  if (popoverOpen.value) return
+  usageOpenTimer = setTimeout(() => {
+    usageOpenTimer = null
+    if (ui.openPopover('usagePanel')) usageOpenedByHover.value = true
+  }, USAGE_HOVER_OPEN_MS)
+}
+function onUsageLeave(): void {
+  clearUsageTimers()
+  if (!popoverOpen.value || !usageOpenedByHover.value) return
+  usageCloseTimer = setTimeout(() => {
+    usageCloseTimer = null
+    if (usageOpenedByHover.value) ui.closePopover('usagePanel')
+  }, USAGE_HOVER_CLOSE_MS)
+}
+function onUsageClick(): void {
+  clearUsageTimers()
+  // A click on a panel the hover opened keeps it open instead of closing it under the cursor.
+  if (popoverOpen.value && usageOpenedByHover.value) usageOpenedByHover.value = false
+  else ui.togglePopover('usagePanel')
+}
+watch(popoverOpen, (open) => {
+  if (!open) usageOpenedByHover.value = false
+})
+onBeforeUnmount(clearUsageTimers)
 // The Usage icon is always there (tabs shell S-9); with no figures its popover says so.
 ui.setPopoverAnchor('usagePanel', true)
 
@@ -945,16 +944,23 @@ function openFullDashboard(): void {
       <GithubBudgetPill />
 
       <!-- Usage — the plan windows and the cost in the tooltip; click opens the meters -->
-      <div ref="fleetRef" class="relative" data-footer-item="usage">
+      <div
+        ref="fleetRef"
+        class="relative"
+        data-footer-item="usage"
+        @mouseenter="onUsageEnter"
+        @mouseleave="onUsageLeave"
+      >
+        <!-- No tooltip: hovering opens the panel itself, which says more than one would. -->
         <button
           type="button"
           data-dsqa="usage-footer-icon"
+          data-tooltip="off"
           class="grid h-5 w-6 shrink-0 place-items-center rounded-sm transition-colors hover:bg-surface-2"
           :class="[usageToneClass, popoverOpen ? 'bg-surface-2' : '']"
-          :aria-label="usageLabel"
-          :title="usageLabel"
+          :aria-label="t('footer.usageLabel')"
           :aria-expanded="popoverOpen"
-          @click="ui.togglePopover('usagePanel')"
+          @click="onUsageClick"
         >
           <ChartColumn :size="13" :stroke-width="1.7" />
         </button>

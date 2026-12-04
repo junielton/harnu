@@ -376,6 +376,41 @@ describe('AC-54 — StatusFooter popovers', () => {
     expect(w.findComponent(UsagePanel).exists()).toBe(true)
   })
 
+  it('plan usage: hover opens it, leaving closes it, and a click pins it', async () => {
+    vi.useFakeTimers()
+    try {
+      const w = await mountFooter()
+      const ui = useUiStore()
+      const zone = w.get('[data-footer-item="usage"]')
+      // A mouse that only crosses the icon opens nothing.
+      await zone.trigger('mouseenter')
+      vi.advanceTimersByTime(200)
+      await zone.trigger('mouseleave')
+      vi.advanceTimersByTime(1000)
+      expect(ui.popovers.usagePanel).toBe(false)
+      // Resting on it opens the panel; leaving closes it after the grace.
+      await zone.trigger('mouseenter')
+      vi.advanceTimersByTime(400)
+      await nextTick()
+      expect(w.findComponent(UsagePanel).exists()).toBe(true)
+      await zone.trigger('mouseleave')
+      vi.advanceTimersByTime(100)
+      expect(ui.popovers.usagePanel).toBe(true)
+      vi.advanceTimersByTime(100)
+      expect(ui.popovers.usagePanel).toBe(false)
+      // A click on a hover-opened panel pins it: leaving no longer closes it.
+      await zone.trigger('mouseenter')
+      vi.advanceTimersByTime(400)
+      await button(w, 'Plan usage').trigger('click')
+      expect(ui.popovers.usagePanel).toBe(true)
+      await zone.trigger('mouseleave')
+      vi.advanceTimersByTime(1000)
+      expect(ui.popovers.usagePanel).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('pasted images: hidden pill has no anchor; button and id both list the images', async () => {
     const w = await mountFooter()
     const ui = useUiStore()
@@ -469,10 +504,18 @@ describe('AC-37 — each binding runs its button’s function', () => {
       const reg = registration(id)
       expect(reg).toContain(`ui.togglePopover('${popover}')`)
       expect(reg).toContain(`ui.popoverAnchors.${popover}`)
+      const source = read(`src/renderer/src/${file}`)
+      if (popover === 'usagePanel') {
+        // The Usage icon also opens on hover, so its click goes through a handler that pins a
+        // hover-opened panel and otherwise runs the same toggle as the binding.
+        expect(source).toContain('@click="onUsageClick"')
+        expect(source).toMatch(
+          /function onUsageClick\(\)[\s\S]*?else ui\.togglePopover\('usagePanel'\)/
+        )
+        return
+      }
       // A click modifier (`.stop`: the mission pill sits inside a tab) still runs the same call.
-      expect(read(`src/renderer/src/${file}`)).toMatch(
-        new RegExp(`@click(\\.stop)?="ui\\.togglePopover\\('${popover}'\\)"`)
-      )
+      expect(source).toMatch(new RegExp(`@click(\\.stop)?="ui\\.togglePopover\\('${popover}'\\)"`))
     })
   }
 })

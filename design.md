@@ -9989,8 +9989,13 @@ tooltip saying so), so none appears later and moves its neighbours. The session 
 | Scheduler     | `clock`                                               | `text-green` while a tick runs                                                         | `Scheduler` / `Scheduler: 2 running`            | Scheduler                     |
 | Cleanup       | `recycle`                                             | `text-accent` cleaning · `text-warning` needs review                                   | the reclaimable size, the progress or the count | Cleanup                       |
 | GitHub        | `github`                                              | `text-warning` low · `text-red` spent · `text-text-4` not known                        | the calls left, or why it is not known          | its popover (else Settings)   |
-| Usage         | `chart-column`                                        | `text-accent` ≥80% · `text-red` ≥95% of a window                                       | the 5h and 7d windows and the cost              | the usage popover             |
+| Usage         | `chart-column`                                        | `text-accent` ≥80% · `text-red` ≥95% of a window                                       | none: hover opens the popover (see below)       | the usage popover, pinned     |
 | Activity      | `bell` + 6px `bg-warning` dot while the list has rows | `text-text-3`                                                                          | `Activity — N unhandled`                        | the Activity popover (upward) |
+
+**Usage opens on hover.** The Usage icon has no tooltip (`data-tooltip="off"`, `aria-label` "Plan usage"):
+resting on it opens the usage popover after the hover-card delay (400ms, §3.9) and leaving the icon and popover
+closes it after the 200ms grace. A click toggles it as before; a click on a popover the hover opened pins it
+instead, and a pinned popover closes only on a click outside or Esc.
 
 **Badges (tabs shell S-9, from the Topbar).** Right after the `model` chip, only when they apply: the
 **orchestrator** badge (`Crown` 10px + "Orchestrator", `border-accent text-accent`) and the **provider** badge
