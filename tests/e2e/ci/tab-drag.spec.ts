@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { launchApp } from './fixtures/launch-app'
-import { TEST_SHELL_ENV, quitApp, removeHome } from './fixtures/app-lifecycle'
+import { TEST_SHELL_ENV, quitApp, removeHome, waitForPrompt } from './fixtures/app-lifecycle'
 
 /**
  * Tabs shell S-11 (spec "Tabs", AC-39, AC-40, AC-43). A tab drags to another place in its strip, to another group
@@ -43,6 +43,12 @@ const PLAZA = [1].map((n) => id(0xb, n))
 const ARCADE = [1].map((n) => id(0xc, n))
 /** Delta 3 item 5's folder: pages opened while a layer covers the group. */
 const GALLERY = [1].map((n) => id(0xd, n))
+/** Delta 4 item 1's folder: tooltips around the page that holds the keyboard. */
+const TIPS = [1].map((n) => id(0xe, n))
+/** Delta 5's folder: a terminal in one group, two pages in another. */
+const DEPOT = [1].map((n) => id(0xf, n))
+/** Delta 5's restart variant: the same, on its own. */
+const YARD = [1].map((n) => id(0xe, n + 1))
 
 const PROBE = 'PASTE-PROBE-7f3a'
 
@@ -89,7 +95,10 @@ function seed(): void {
     'web-mall': MALL,
     'web-plaza': PLAZA,
     'web-arcade': ARCADE,
-    'web-gallery': GALLERY
+    'web-gallery': GALLERY,
+    'web-tips': TIPS,
+    'web-depot': DEPOT,
+    'web-yard': YARD
   }
   const projects = Object.entries(sessions).map(([name, ids]) => {
     const path = folder(name)
@@ -979,5 +988,377 @@ test.describe('tabs move by mouse (tabs shell S-11)', () => {
         )
       )
       .toBe(true)
+  })
+
+  // S-11 delta 4, item 1: a tooltip draws under the page that holds the keyboard, so it must not open over it. Each
+  // icon-only toolbar button and a long tab, with Floating panels off and on, in a group at the top of the window and
+  // in one below another: the tooltip's box never meets the page's, and its text is whole or ends in an ellipsis.
+  test('a tooltip never opens over the page that holds the keyboard', async () => {
+    test.setTimeout(240_000)
+    await openSession(TIPS[0]!)
+    const layout = page.locator(`[data-tab-layout][data-folder="${folder('web-tips')}"]`)
+    const buttons = [
+      'Back',
+      'Forward',
+      'Reload',
+      'Device mode',
+      'Zoom out',
+      'Reset zoom to 100%',
+      'Zoom in'
+    ]
+    const meets = (
+      a: { x: number; y: number; width: number; height: number },
+      b: { x: number; y: number; width: number; height: number }
+    ): boolean =>
+      a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+    const hoverAndRead = async (target: Locator, group: Locator, what: string): Promise<void> => {
+      const c = await centre(target)
+      const [x, y] = await screenPoint(c.x, c.y)
+      xdo('mousemove', String(x), String(y))
+      const tip = page.getByTestId('app-tooltip')
+      await expect(tip, what).toBeVisible()
+      await expect.poll(async () => (await tip.boundingBox()) !== null).toBe(true)
+      await page.waitForTimeout(80)
+      const tipBox = (await tip.boundingBox())!
+      const hostBox = (await group
+        .getByTestId('browser-host')
+        .filter({ visible: true })
+        .boundingBox())!
+      expect(
+        meets(tipBox, hostBox),
+        `${what}: tooltip ${JSON.stringify(tipBox)} over the page ${JSON.stringify(hostBox)}`
+      ).toBe(false)
+      // Read whole, or ended in an ellipsis inside the room there is.
+      expect(
+        await tip.evaluate(
+          (el) =>
+            el.scrollHeight <= el.clientHeight + 1 || (el as HTMLElement).dataset.clamped === 'true'
+        ),
+        what
+      ).toBe(true)
+    }
+    const longPath = `/keys/tiplong/${'a-long-path-segment/'.repeat(6)}end`
+    for (const floating of [false, true]) {
+      await call('settings', 'setFloatingPanels', floating)
+      for (const where of ['top', 'below'] as const) {
+        const label = `floating ${floating ? 'on' : 'off'}, group ${where}`
+        let keys: string
+        let long: string
+        if (where === 'top') {
+          long = await openBrowser('web-tips', longPath)
+          keys = await openBrowser('web-tips', '/keys/tipbar')
+        } else {
+          keys = await openBrowser('web-tips', '/keys/tipbar')
+          // Shift+split: a group below takes the page.
+          await layout
+            .locator('[data-group-id]')
+            .first()
+            .locator('[data-tab-split]')
+            .click({ modifiers: ['Shift'] })
+          await expect(layout.locator('[data-group-id]')).toHaveCount(2)
+          long = await openBrowser('web-tips', longPath)
+          await page.locator(`[data-tab][data-tab-id="${keys}"]`).click()
+        }
+        const group = layout.locator('[data-group-id]', {
+          has: page.locator(`[data-tab][data-tab-id="${keys}"]`)
+        })
+        await expect(group.locator(`[data-tab][data-tab-id="${long}"]`), label).toHaveCount(1)
+        // The page takes the keyboard by a real click.
+        const host = group.getByTestId('browser-host').filter({ visible: true })
+        await expect(async () => {
+          const c = await centre(host)
+          const [x, y] = await screenPoint(c.x, c.y)
+          xdo('mousemove', String(x), String(y), 'click', '1')
+          const focused = await app.evaluate(({ webContents }) =>
+            webContents
+              .getAllWebContents()
+              .some((w) => w.getURL().endsWith('/keys/tipbar') && w.isFocused())
+          )
+          expect(focused).toBe(true)
+        }).toPass({ timeout: 15_000 })
+        for (const name of buttons)
+          await hoverAndRead(
+            group.getByRole('button', { name, exact: true }),
+            group,
+            `${label}: ${name}`
+          )
+        await hoverAndRead(
+          group.locator(`[data-tab][data-tab-id="${long}"]`),
+          group,
+          `${label}: long tab`
+        )
+        // Still the page's keyboard: hovering takes nothing.
+        expect(
+          await app.evaluate(({ webContents }) =>
+            webContents
+              .getAllWebContents()
+              .some((w) => w.getURL().endsWith('/keys/tipbar') && w.isFocused())
+          ),
+          label
+        ).toBe(true)
+        await call('helpers', 'removeHelper', folder('web-tips'), long)
+        await call('helpers', 'removeHelper', folder('web-tips'), keys)
+        await expect(layout.locator('[data-group-id]')).toHaveCount(1)
+      }
+    }
+    await call('settings', 'setFloatingPanels', false)
+  })
+
+  // S-11 delta 5: a page that held the keyboard closes, and the letters typed at once went to a terminal in ANOTHER
+  // group, which became the active one. A click in a page left the app's focus on that terminal; when the window got
+  // the keyboard back, the terminal took the focus again and its group with it. Nothing covers the page here.
+  test('a page closed never sends the letters to a terminal in another group', async () => {
+    test.setTimeout(240_000)
+    const sid = DEPOT[0]!
+    // Playwright emulates the focus (the app's document always says it has it, and fires no blur or focus): the real
+    // focus events are what this test is about.
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: false })
+    await openSession(sid)
+    // The terminal is a shell, as in the verifier's kit.
+    const shell = (await call(
+      'helpers',
+      'addShellHelper',
+      folder('web-depot'),
+      folder('web-depot')
+    )) as string
+    await expect(page.locator(`[data-tab][data-tab-id="${shell}"]`)).toHaveAttribute(
+      'aria-selected',
+      'true'
+    )
+    await waitForPrompt(page.locator('.xterm').last())
+    const layout = page.locator(`[data-tab-layout][data-folder="${folder('web-depot')}"]`)
+    const groupOf = (tabId: string): Locator =>
+      layout.locator('[data-group-id]', { has: page.locator(`[data-tab][data-tab-id="${tabId}"]`) })
+    const tabAt = (tabId: string): Locator => page.locator(`[data-tab][data-tab-id="${tabId}"]`)
+    // Page 2, then a split: the pages' group on the right, the terminal's on the left.
+    const second = await openBrowser('web-depot', '/keys/second')
+    await layout.locator('[data-group-id]').first().locator('[data-tab-split]').click()
+    await expect(layout.locator('[data-group-id]')).toHaveCount(2)
+    const terminalGroup = layout.locator('[data-group-id]', { has: tabOf(sid) })
+    await page.locator(`[data-tab][data-tab-id="${shell}"]`).click()
+    const screen = (): Promise<string> =>
+      terminalGroup.locator('.xterm-rows').filter({ visible: true }).innerText()
+    await expect(groupOf(second)).toHaveCount(1)
+    const realClick = async (x: number, y: number, button = '1'): Promise<void> => {
+      const [sx, sy] = await screenPoint(x, y)
+      xdo('mousemove', String(sx), String(sy), 'click', button)
+    }
+    // The word and Enter go in the same xdotool call as the closer: nothing waits for the tab to go.
+    const typeNow = (word: string): string[] => ['type', '--delay', '30', `${word}\n`]
+    const clickAndType = async (
+      x: number,
+      y: number,
+      button: string,
+      word: string
+    ): Promise<void> => {
+      const [sx, sy] = await screenPoint(x, y)
+      xdo('mousemove', String(sx), String(sy), 'click', button, ...typeNow(word))
+    }
+    const closers: Array<[string, (tabId: string, word: string) => Promise<void>]> = [
+      [
+        'qxbuttonz',
+        async (tabId, word) => {
+          const at = await centre(tabAt(tabId).locator('[data-tab-close]'))
+          await clickAndType(at.x, at.y, '1', word)
+        }
+      ],
+      ['qctrlwz', async (_t, word) => xdo('key', 'ctrl+w', ...typeNow(word))],
+      ['qctrlshiftwz', async (_t, word) => xdo('key', 'ctrl+shift+w', ...typeNow(word))],
+      [
+        'qmiddlez',
+        async (tabId, word) => {
+          const at = await centre(tabAt(tabId))
+          await clickAndType(at.x, at.y, '2', word)
+        }
+      ],
+      [
+        'qmenuz',
+        async (tabId, word) => {
+          const at = await centre(tabAt(tabId))
+          await realClick(at.x, at.y, '3')
+          const item = page.locator('[role="menu"] [data-menu-id="tab-close"]')
+          await expect(item).toBeVisible()
+          const box = (await item.boundingBox())!
+          await clickAndType(box.x + box.width / 2, box.y + box.height / 2, '1', word)
+        }
+      ]
+    ]
+    for (const [word, closeIt] of closers) {
+      // Page 1 joins page 2 in the pages' group.
+      await page.locator(`[data-tab][data-tab-id="${second}"]`).click()
+      const first = await openBrowser('web-depot', `/keys/${word}`)
+      await expect(groupOf(first), word).toHaveCount(1)
+      await expect(groupOf(first).locator(`[data-tab][data-tab-id="${second}"]`), word).toHaveCount(
+        1
+      )
+      // Click the terminal, then inside page 1: the page holds the keyboard.
+      const t = await bodyPoint(terminalGroup, 0.5, 0.5)
+      await realClick(t.x, t.y)
+      await page.waitForTimeout(300)
+      const p = await bodyPoint(groupOf(first), 0.5, 0.6)
+      await realClick(p.x, p.y)
+      await page.waitForTimeout(300)
+      xdo('type', '--delay', '30', 'in')
+      await expect.poll(() => keysOf(`/keys/${word}`), { message: word }).toContain('in')
+      const pagesGroup = await groupOf(first).getAttribute('data-group-id')
+      await closeIt(first, word)
+      await expect(tabAt(first), word).toHaveCount(0)
+      await page.waitForTimeout(1_500)
+      // Never in the terminal, and the pages' group stays the active one.
+      expect.soft(await screen(), word).not.toContain(word.slice(1))
+      expect.soft(typedLog(sid), word).not.toContain(word.slice(1))
+      await expect
+        .soft(layout.locator(`[data-group-id="${pagesGroup}"]`), word)
+        .toHaveAttribute('data-active', '')
+      // Page 2 is what comes up, and it has the letters. The first may be lost: a key rolled within about 20 ms of
+      // the closer (verifier round 4, 2 of 40), never anywhere else.
+      await expect.soft
+        .poll(() => keysOf('/keys/second'), { message: word })
+        .toContain(word.slice(1))
+    }
+  })
+
+  // The same with page 2 never loaded, the verifier's state: after a restart, pages come back discarded, and the one
+  // that comes up after the close loads only then. Nothing can take the keyboard at once, so the app's window gets it
+  // back. One restart per closer. Last in the file: it relaunches the app.
+  test('a page closed with a page next that never loaded never sends the letters elsewhere', async () => {
+    test.setTimeout(420_000)
+    const sid = YARD[0]!
+    const layout = (): Locator =>
+      page.locator(`[data-tab-layout][data-folder="${folder('web-yard')}"]`)
+    const groupOf = (tabId: string): Locator =>
+      layout().locator('[data-group-id]', {
+        has: page.locator(`[data-tab][data-tab-id="${tabId}"]`)
+      })
+    const tabAt = (tabId: string): Locator => page.locator(`[data-tab][data-tab-id="${tabId}"]`)
+    const shellTab = (): Locator =>
+      layout()
+        .locator('[data-group-id]', { has: tabOf(sid) })
+        .locator('[data-tab]:not([data-session-id])')
+    await openSession(sid)
+    // The shell and the session on the left, page 2 alone on the right.
+    const shell = (await call(
+      'helpers',
+      'addShellHelper',
+      folder('web-yard'),
+      folder('web-yard')
+    )) as string
+    await expect(tabAt(shell)).toHaveAttribute('aria-selected', 'true')
+    const second = await openBrowser('web-yard', '/keys/second-yard')
+    await layout().locator('[data-group-id]').first().locator('[data-tab-split]').click()
+    await expect(layout().locator('[data-group-id]')).toHaveCount(2)
+    await expect(groupOf(second).locator(`[data-tab][data-tab-id="${shell}"]`)).toHaveCount(0)
+    const restart = async (): Promise<void> => {
+      // Let the layout and the pages be saved, then close by the window and wait until the app is gone.
+      await page.waitForTimeout(2_000)
+      await quitApp(app)
+      app = await launchApp({
+        userData: home,
+        env: { PATH: `${bin}:${process.env.PATH ?? ''}`, ...TEST_SHELL_ENV }
+      })
+      page = await app.firstWindow()
+      await app.evaluate(({ BrowserWindow }) => {
+        const w = BrowserWindow.getAllWindows()[0]!
+        w.setPosition(0, 0)
+        w.setContentSize(1100, 760)
+      })
+      await page.emulateMedia({ reducedMotion: 'reduce' })
+      // The real focus events, as in the test above.
+      await (
+        await page.context().newCDPSession(page)
+      ).send('Emulation.setFocusEmulationEnabled', {
+        enabled: false
+      })
+      await expect(page.locator('[data-folder-head]').first()).toBeVisible({ timeout: 20_000 })
+      await expect.poll(() => loaded(sid), { timeout: 20_000 }).toBe(true)
+      const dismiss = page.getByRole('button', { name: 'Dismiss', exact: true })
+      while ((await dismiss.count()) > 0) await dismiss.first().click()
+    }
+    const realClick = async (x: number, y: number, button = '1'): Promise<void> => {
+      const [sx, sy] = await screenPoint(x, y)
+      xdo('mousemove', String(sx), String(sy), 'click', button)
+    }
+    const typeNow = (word: string): string[] => ['type', '--delay', '30', `${word}\n`]
+    const clickAndType = async (
+      x: number,
+      y: number,
+      button: string,
+      word: string
+    ): Promise<void> => {
+      const [sx, sy] = await screenPoint(x, y)
+      xdo('mousemove', String(sx), String(sy), 'click', button, ...typeNow(word))
+    }
+    const closers: Array<[string, (tabId: string, word: string) => Promise<void>]> = [
+      [
+        'qrxbuttonz',
+        async (tabId, word) => {
+          const at = await centre(tabAt(tabId).locator('[data-tab-close]'))
+          await clickAndType(at.x, at.y, '1', word)
+        }
+      ],
+      ['qrctrlwz', async (_t, word) => xdo('key', 'ctrl+w', ...typeNow(word))],
+      ['qrctrlshiftwz', async (_t, word) => xdo('key', 'ctrl+shift+w', ...typeNow(word))],
+      [
+        'qrmiddlez',
+        async (tabId, word) => {
+          const at = await centre(tabAt(tabId))
+          await clickAndType(at.x, at.y, '2', word)
+        }
+      ],
+      [
+        'qrmenuz',
+        async (tabId, word) => {
+          const at = await centre(tabAt(tabId))
+          await realClick(at.x, at.y, '3')
+          const item = page.locator('[role="menu"] [data-menu-id="tab-close"]')
+          await expect(item).toBeVisible()
+          const box = (await item.boundingBox())!
+          await clickAndType(box.x + box.width / 2, box.y + box.height / 2, '1', word)
+        }
+      ]
+    ]
+    for (const [word, closeIt] of closers) {
+      await tabAt(second).click()
+      const first = await openBrowser('web-yard', `/keys/${word}`)
+      await expect(groupOf(first).locator(`[data-tab][data-tab-id="${second}"]`), word).toHaveCount(
+        1
+      )
+      await restart()
+      await call('sessions', 'select', sid)
+      await expect(layout()).toBeVisible()
+      await expect(tabAt(first), word).toHaveAttribute('aria-selected', 'true')
+      const loadsBefore = hits.get('/keys/second-yard') ?? 0
+      // The terminal: the shell tab of the left group, then a real click in it.
+      await shellTab().click()
+      const terminalGroup = layout().locator('[data-group-id]', { has: tabOf(sid) })
+      await waitForPrompt(terminalGroup.locator('.xterm').filter({ visible: true }))
+      const t = await bodyPoint(terminalGroup, 0.5, 0.5)
+      await realClick(t.x, t.y)
+      await page.waitForTimeout(300)
+      // Page 1 comes back when shown; a real click in it, then it holds the keyboard.
+      const p = await bodyPoint(groupOf(first), 0.5, 0.6)
+      await expect(async () => {
+        await realClick(p.x, p.y)
+        await page.waitForTimeout(300)
+        xdo('type', '--delay', '30', 'in')
+        expect(keysOf(`/keys/${word}`)).toContain('in')
+      }).toPass({ timeout: 20_000 })
+      const pagesGroup = await groupOf(first).getAttribute('data-group-id')
+      await closeIt(first, word)
+      await expect(tabAt(first), word).toHaveCount(0)
+      await page.waitForTimeout(2_000)
+      // Never in the terminal; the pages' group stays the active one; page 2 loads now (its letters may be lost).
+      const screen = await terminalGroup
+        .locator('.xterm-rows')
+        .filter({ visible: true })
+        .innerText()
+      expect.soft(screen, word).not.toContain(word.slice(1))
+      expect.soft(typedLog(sid), word).not.toContain(word.slice(1))
+      await expect
+        .soft(layout().locator(`[data-group-id="${pagesGroup}"]`), word)
+        .toHaveAttribute('data-active', '')
+      expect.soft(hits.get('/keys/second-yard') ?? 0, word).toBeGreaterThan(loadsBefore)
+    }
   })
 })
