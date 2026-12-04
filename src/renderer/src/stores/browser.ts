@@ -6,6 +6,7 @@ import { actionForChord, boundChordsFrom } from '../lib/browser-chords'
 import { startNativeOverlayWatcher } from '../lib/native-overlay'
 import { dispatchForwardedChord } from '../composables/useShortcuts'
 import { runPageChord } from '../lib/page-chord-keyboard'
+import { dropAppFocus } from '../lib/page-keyboard'
 import { i18n } from '../i18n'
 import { useUiStore } from './ui'
 import { browserPayload, useHelpersStore } from './helpers'
@@ -111,6 +112,8 @@ export const useBrowserStore = defineStore('browser', () => {
    * the keyboard, whatever `document.hasFocus()` says (measured: the app's document keeps saying it has the focus).
    */
   let forwarding: string | null = null
+  /** The page whose pane holds the keyboard now, as main says from the page's own focus and blur; else null. */
+  const keyboardPane = ref<string | null>(null)
   function forwardingFrom(): string | null {
     return forwarding
   }
@@ -144,6 +147,11 @@ export const useBrowserStore = defineStore('browser', () => {
           const { [paneId]: _f, ...rest } = frozen.value
           frozen.value = rest
         })
+      }),
+      window.api.onBrowserKeyboard(({ paneId }) => {
+        keyboardPane.value = paneId
+        // Only while the page still has it: a click into the app that raced this message keeps its focus.
+        if (paneId !== null && !document.hasFocus()) dropAppFocus()
       }),
       window.api.onBrowserChord(({ paneId, chord }) => onChord(paneId, chord)),
       window.api.onBrowserPersist((event) =>
@@ -529,6 +537,7 @@ export const useBrowserStore = defineStore('browser', () => {
     frozen,
     chordPaneId,
     forwardingFrom,
+    keyboardPane,
     onChord,
     chromeFocusPaneId,
     focusAddressNonce,

@@ -2892,10 +2892,16 @@ export class BrowserViewHost implements BrowserReadHost {
     wc.on('focus', () => {
       this.markFocused(e.paneId)
       this.keyboardHolder = { tabId: e.tabId, lostAt: null }
+      // S-11 delta 4 and 5: the renderer learns which page holds the keyboard (tooltips keep off it; the app drops
+      // the focus it had left on an element, so it cannot come back there by itself).
+      this.send('browser:keyboard', { paneId: e.paneId, tabId: e.tabId })
     })
     wc.on('blur', () => {
       const h = this.keyboardHolder
-      if (h && h.tabId === e.tabId && h.lostAt === null) h.lostAt = this.deps.now()
+      if (h && h.tabId === e.tabId && h.lostAt === null) {
+        h.lostAt = this.deps.now()
+        this.send('browser:keyboard', { paneId: null, tabId: null })
+      }
     })
     wc.on('before-mouse-event', (_event, mouse) => {
       if (mouse.type !== 'mouseDown') return
