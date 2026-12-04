@@ -12,3 +12,39 @@ export function dropAppFocus(doc: Document = document): void {
   const el = doc.activeElement
   if (el instanceof HTMLElement && el !== doc.body) el.blur()
 }
+
+/**
+ * Main's word on which page holds the keyboard, applied to the app's focus. Main's message can arrive before the
+ * app's document has lost the focus (measured: 20 of 376 times, `hasFocus()` still said true). Then the
+ * element is let go at the document's own blur, if that page still holds the keyboard by then. A click back into the
+ * app that raced the message keeps its focus: the document never blurs, and the page's blur clears the wait.
+ */
+export function appFocusRelease(win: Window = window): {
+  onKeyboard: (paneId: string | null) => void
+  dispose: () => void
+} {
+  let holder: string | null = null
+  let waiting: (() => void) | null = null
+  const stopWaiting = (): void => {
+    waiting?.()
+    waiting = null
+  }
+  return {
+    onKeyboard(paneId) {
+      holder = paneId
+      stopWaiting()
+      if (paneId === null) return
+      if (!win.document.hasFocus()) {
+        dropAppFocus(win.document)
+        return
+      }
+      const onBlur = (): void => {
+        waiting = null
+        if (holder === paneId) dropAppFocus(win.document)
+      }
+      win.addEventListener('blur', onBlur, { once: true })
+      waiting = () => win.removeEventListener('blur', onBlur)
+    },
+    dispose: stopWaiting
+  }
+}

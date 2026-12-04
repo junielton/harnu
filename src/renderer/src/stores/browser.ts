@@ -6,7 +6,7 @@ import { actionForChord, boundChordsFrom } from '../lib/browser-chords'
 import { startNativeOverlayWatcher } from '../lib/native-overlay'
 import { dispatchForwardedChord } from '../composables/useShortcuts'
 import { runPageChord } from '../lib/page-chord-keyboard'
-import { dropAppFocus } from '../lib/page-keyboard'
+import { appFocusRelease } from '../lib/page-keyboard'
 import { i18n } from '../i18n'
 import { useUiStore } from './ui'
 import { browserPayload, useHelpersStore } from './helpers'
@@ -133,6 +133,7 @@ export const useBrowserStore = defineStore('browser', () => {
   function start(): void {
     if (started || typeof window === 'undefined' || !window.api?.onBrowserState) return
     started = true
+    const focusRelease = appFocusRelease(window)
     disposers.push(
       window.api.onBrowserState(applyState),
       window.api.onBrowserActivity(({ paneId, word }) => {
@@ -150,9 +151,10 @@ export const useBrowserStore = defineStore('browser', () => {
       }),
       window.api.onBrowserKeyboard(({ paneId }) => {
         keyboardPane.value = paneId
-        // Only while the page still has it: a click into the app that raced this message keeps its focus.
-        if (paneId !== null && !document.hasFocus()) dropAppFocus()
+        // The app lets go of the element it had, so the keyboard can never come back there by itself.
+        focusRelease.onKeyboard(paneId)
       }),
+      focusRelease.dispose,
       window.api.onBrowserChord(({ paneId, chord }) => onChord(paneId, chord)),
       window.api.onBrowserPersist((event) =>
         helpers.patchBrowserPayload(event.paneId, (saved) => payloadPatchFromPersist(saved, event))
