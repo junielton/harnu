@@ -16,6 +16,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - **Hover the Usage icon to see your plan usage.** The bar-chart icon in the footer now opens its panel (the 5h and 7d meters, reset times and cost) when you rest the mouse on it, and closes it when you move away, instead of showing a one-line tooltip. Clicking still opens it, and keeps it open until you click elsewhere or press Esc.
 
+### Fixed
+
+- **New session always shows you a session.** When the folder already had a New session you had not typed into yet, pressing New session could do nothing, for example when that session's tab sat in another group. It now brings that session's tab forward, or opens a tab for it if you had closed it.
+- **The `+` sits right after the last tab.** A tab with a long, truncated title no longer leaves an empty gap before the strip's `+`. In a narrow group the active tab still fits and shows its icon.
+- **The Fleet panel fits its content.** It still keeps its height while your pointer is over it, so nothing jumps under the pointer, but once the pointer leaves it shrinks to the cards it lists instead of keeping a tall, empty space.
+
 ## 2026-12-03
 
 ### Added

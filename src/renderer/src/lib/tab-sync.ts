@@ -60,29 +60,38 @@ const exists =
   (id: string): boolean =>
     sessions.findSessionById(id) !== null
 
+/**
+ * Bring session `id`'s tab forward in its folder, while `id` is still the selection: focus the tab it has, or open one
+ * in the active group. Leaves a session the active group already shows as it is, and gives a session an agent's spawn
+ * selected beside a folder an agent's tab (S-7). The one owner of where a selected session's tab goes: the selection
+ * watcher calls it, and so does a caller that re-selects the session already selected, which the watcher never sees.
+ */
+export async function showSessionTab(id: string): Promise<void> {
+  const sessions = useSessionsStore()
+  const tabs = useTabsStore()
+  const folder = folderOfSession(sessions, id)
+  if (!folder) return
+  try {
+    await tabs.load(folder)
+  } catch {
+    return
+  }
+  if (sessions.selectedId !== id) return // the selection moved on while the layout was read
+  const layout = tabs.layoutOf(folder)
+  if (sessionShownBy(layout, layout.activeGroupId) === id) return
+  // A folder still selected beside the session: an agent's spawn took the empty selection in the background
+  // (`selectInBackground`). Its tab is an agent's tab: it never covers the Folder View or what a group shows (S-7).
+  if (sessions.selectedFolderPath !== null) {
+    placeAgentSessionTab(folder, id)
+    return
+  }
+  tabs.update(folder, (l) => openTab(l, { kind: 'session', target: id, openedBy: 'operator' }))
+}
+
 async function syncFromSelection(id: string | null, folderPath: string | null): Promise<void> {
   const sessions = useSessionsStore()
   const tabs = useTabsStore()
-  if (id) {
-    const folder = folderOfSession(sessions, id)
-    if (!folder) return
-    try {
-      await tabs.load(folder)
-    } catch {
-      return
-    }
-    if (sessions.selectedId !== id) return // the selection moved on while the layout was read
-    const layout = tabs.layoutOf(folder)
-    if (sessionShownBy(layout, layout.activeGroupId) === id) return
-    // A folder still selected beside the session: an agent's spawn took the empty selection in the background
-    // (`selectInBackground`). Its tab is an agent's tab: it never covers the Folder View or what a group shows (S-7).
-    if (sessions.selectedFolderPath !== null) {
-      placeAgentSessionTab(folder, id)
-      return
-    }
-    tabs.update(folder, (l) => openTab(l, { kind: 'session', target: id, openedBy: 'operator' }))
-    return
-  }
+  if (id) return showSessionTab(id)
   if (!folderPath) return
   try {
     await tabs.load(folderPath)

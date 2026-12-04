@@ -4178,8 +4178,12 @@ pane is a tab of a group too (next section); the helper stack is gone.
   `Home`, `End`, `Enter`, `Space`, without `Ctrl`/`Cmd`/`Alt`) stop at the strip, so they never also drive the
   sidebar's keyboard cursor; every other key goes on to the app's shortcuts.
   **Width:** at least **96px**, at most **240px**: the minimum the spec's "Tabs shrink to a minimum width" asks
-  for, which the mockup leaves free. A tab is never wider than its tab list (`max-width: min(240px, 100%)`), so in a
-  280px group the active tab, the mission tab included, still shows its glyph and its title truncates.
+  for, which the mockup leaves free. A tab is never wider than the strip's free room less the `+`
+  (`max-width: min(240px, calc(100cqw - 52px))`, read off the tab area, a size container holding the list, the `+` and
+  the drag room; 52px = the `+`'s 4px gap and 22px button, the drag room's 24px minimum on a top strip and 2px of
+  slack for subpixel widths), so in a 280px group the active tab, the mission tab included, still shows its glyph and its title
+  truncates. Never a percentage: the list ignores it when it measures its natural width, which left a gap before the
+  `+` behind a long, truncated title. The `+` always sits 4px after the last tab.
 - **Close button:** a 16px square, `--radius-xs`, an 11px `x`, `--text-3`; hover `--border-2` fill and `--text`.
   It keeps its 16px **at rest** and only fades in (`opacity`, `--dur-fast` / `--ease`) on the tab's hover, on
   keyboard focus, and always on the active tab, so the pointer reaching a tab moves nothing. `title` "Close tab",
@@ -10184,8 +10188,10 @@ text-accent-ink`) and **Deny** (bordered `border-border-2 text-text-2`) sit unde
   stays closed until another urgency arrives; one that opened by itself also closes when nothing urgent
   is left. The other footer popovers draw above it (`z-50`) and do not close it. A click on a card or
   row opens the session.
-- **It never gets shorter while open:** it keeps the tallest height it reached, so the control under
-  the pointer does not move when a session leaves the list.
+- **It never gets shorter under the pointer:** while the pointer is over it, it keeps the tallest height
+  it reached, so the control under the pointer does not move when a session leaves the list. When the
+  pointer leaves, it fits its content again (up to `max-height`), so a panel left open never holds an
+  empty height over one card.
 
 ---
 

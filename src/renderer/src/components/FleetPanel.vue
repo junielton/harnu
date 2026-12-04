@@ -200,16 +200,29 @@ const filterEl = ref<HTMLElement | null>(null)
 const filterButtonEl = ref<HTMLElement | null>(null)
 onClickOutside(filterEl, () => (filterOpen.value = false), { ignore: [filterButtonEl] })
 
-// The panel never gets shorter while it is open: it keeps the tallest height it reached.
+// While the pointer is over the panel it never gets shorter: it keeps the tallest height it reached, so the
+// control under the pointer does not move when a session leaves the list. Once the pointer leaves, the
+// panel fits its content again (2026-12-04 tester notes: an auto-opened panel kept a tall, empty height).
 const panelEl = ref<HTMLElement | null>(null)
 const minHeight = ref(0)
+const pointerInside = ref(false)
 let observer: ResizeObserver | null = null
+// The layout height, not the drawn box: the opening animation scales the panel, and a height read
+// mid-animation would let it shrink by that much afterwards.
+const layoutHeight = (): number => panelEl.value?.offsetHeight ?? 0
+function onPanelEnter(): void {
+  pointerInside.value = true
+  minHeight.value = layoutHeight()
+}
+function onPanelLeave(): void {
+  pointerInside.value = false
+  minHeight.value = 0
+}
 onMounted(() => {
   if (typeof ResizeObserver === 'undefined' || !panelEl.value) return
   observer = new ResizeObserver(() => {
-    // The layout height, not the drawn box: the opening animation scales the panel, and a height read
-    // mid-animation would let it shrink by that much afterwards.
-    const h = panelEl.value?.offsetHeight ?? 0
+    if (!pointerInside.value) return
+    const h = layoutHeight()
     if (h > minHeight.value) minHeight.value = h
   })
   observer.observe(panelEl.value)
@@ -231,6 +244,8 @@ onBeforeUnmount(() => observer?.disconnect())
       class="flex flex-col overflow-hidden rounded-lg border border-border-2 bg-sidebar shadow-pop"
       :style="{ maxHeight: '640px', minHeight: minHeight ? `${minHeight}px` : undefined }"
       :aria-label="t('fleet.title')"
+      @pointerenter="onPanelEnter"
+      @pointerleave="onPanelLeave"
     >
       <header
         class="flex shrink-0 items-center border-b border-border text-text-2"

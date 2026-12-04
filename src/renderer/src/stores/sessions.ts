@@ -3740,7 +3740,14 @@ export const useSessionsStore = defineStore('sessions', () => {
       // BUG-102 — a "+ New session" click is a focus intent: route through the
       // shared primitive so it closes any open takeover too, not just the folder
       // selection.
+      const unchanged = selectedId.value === existing.sessionId && selectedFolderPath.value === null
       select(existing.sessionId)
+      // Re-selecting the session already selected (its tab sits in another group, a file focused in the active
+      // one) changes nothing the tab sync watches, so the press did nothing visible. Ask the tab sync to bring its
+      // tab forward; when the selection did change, its watcher already does, and the layout is written once. It is
+      // loaded lazily: the tab sync reaches the terminal hosts (xterm), which the store's own imports stay clear of.
+      if (unchanged)
+        void import('../lib/tab-sync').then((m) => m.showSessionTab(existing.sessionId))
       return existing.sessionId
     }
 
