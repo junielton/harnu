@@ -84,6 +84,23 @@ export function humanizeDuration(ms: number): string {
 }
 
 /**
+ * Two-unit duration for a reset countdown in the usage panel, where `1h` would hide
+ * that 1h 56m is closer to two hours: `57m`, `1h 56m`, `2h`, `2d 5h`, `4d`, `<1m`.
+ * A zero second unit is dropped. Floors like {@link humanizeDuration}, so it never
+ * promises a reset sooner than it is.
+ */
+export function preciseDuration(ms: number): string {
+  if (ms <= 0) return '0m'
+  const min = Math.floor(ms / 60_000)
+  if (min < 1) return '<1m'
+  if (min < 60) return `${min}m`
+  const hours = Math.floor(min / 60)
+  if (hours < 24) return min % 60 ? `${hours}h ${min % 60}m` : `${hours}h`
+  const days = Math.floor(hours / 24)
+  return hours % 24 ? `${days}d ${hours % 24}h` : `${days}d`
+}
+
+/**
  * Time remaining in a footer fleet chip's window ("3h", "2d"), or `null` when
  * there's nothing live to show — no `resetsAtMs`, or it's already past (a
  * stale window shouldn't print a stale "0m"/"<1m" as if it were counting down).
@@ -114,7 +131,7 @@ export function resetDisplay(
 ): ResetDisplay {
   if (resetsAtMs != null) {
     const delta = resetsAtMs - nowMs
-    if (delta > 0) return { kind: 'relative', time: humanizeDuration(delta), title: resetsAtText }
+    if (delta > 0) return { kind: 'relative', time: preciseDuration(delta), title: resetsAtText }
   }
   if (resetsAtText) return { kind: 'absolute', text: resetsAtText }
   return { kind: 'none' }

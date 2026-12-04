@@ -19,6 +19,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Changed
 
+- **Plan usage resets show the minutes.** The usage panel now says "resets in 1h 56m" instead of rounding down to "resets in 1h", and "resets in 2d 5h" for the weekly window, so you can tell how close a reset really is.
 - **Needs you is the one place you answer a waiting session.** The Fleet panel no longer has Allow and Deny on its cards. A card that needs you keeps its place at the top with an **Open in Needs you** link, which opens Needs you (expanding the sidebar if needed), scrolls to that session's row, flashes it and puts the keyboard there.
 - **The Fleet opens by itself only when a session fails or gets stuck.** A session that needs you (a tool call or a question) no longer pops the panel open: you hear of it through Needs you, its sound and system notification, and `Cmd/Ctrl+Shift+A`. The Fleet icon still turns amber, and its "Needs your input" toast stays. A panel that opened by itself closes once nothing has failed or is stuck.
 - **The context % in the footer is the context warning.** The percentage next to the model name now turns yellow from 80% and red from 95%, and the separate "near /compact" and ">200k tokens" chips are gone. The percentage counts against the session's real context window, so a 1M-token model (Claude 5 and later, or a `[1m]` model) no longer reads as full at 200k tokens.
