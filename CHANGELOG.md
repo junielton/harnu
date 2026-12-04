@@ -16,6 +16,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - **The context % in the footer is the context warning.** The percentage next to the model name now turns yellow from 80% and red from 95%, and the separate "near /compact" and ">200k tokens" chips are gone. The percentage counts against the session's real context window, so a 1M-token model (Claude 5 and later, or a `[1m]` model) no longer reads as full at 200k tokens.
 - **Hover the Usage icon to see your plan usage.** The bar-chart icon in the footer now opens its panel (the 5h and 7d meters, reset times and cost) when you rest the mouse on it, and closes it when you move away, instead of showing a one-line tooltip. Clicking still opens it, and keeps it open until you click elsewhere or press Esc.
+- **Closing a session's tab tells you it is still running.** The first time you close the tab of a session that is still running, a short note says the session keeps running in the background, that its row in the sidebar opens it again, and that "Close terminal" in its menu ends it. It waits while a browser page is on screen, and a note a page took down shows again on a later close. Once read, it never shows again.
 
 ### Fixed
 

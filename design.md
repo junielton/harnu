@@ -4188,6 +4188,20 @@ pane is a tab of a group too (next section); the helper stack is gone.
   It keeps its 16px **at rest** and only fades in (`opacity`, `--dur-fast` / `--ease`) on the tab's hover, on
   keyboard focus, and always on the active tab, so the pointer reaching a tab moves nothing. `title` "Close tab",
   `aria-label` "Close {name}".
+- **Closing a running session's tab (T2, decided 2026-12-04):** closing a session tab only hides the session; its
+  process keeps running in the background (tabs-shell spec "Close a session tab", AC-21). It is not parked and not
+  stopped; "Close terminal" in the session's menu is still what ends it. So this is never a surprise, the **first**
+  close of a tab whose session owns a running process shows one passive `info` toast, "Still running in the
+  background", whose body says the row in the sidebar opens it again and "Close terminal" ends it. No action, a
+  10s timeout, not kept in the Activity history (`persist: false`). It shows **once per machine**
+  (`localStorage['om2tab.tabs.closedSessionHintSeen']`); closing a session with nothing running (a transcript, a
+  parked one) shows nothing and does not use it up, and so does a close after which any group of the folder shows a
+  browser page: a page is a native view frozen while a toast overlaps it (`native-overlay.ts`), so the hint would
+  leave it dead to clicks and keys for 10s. The hint waits for a later close with no page on screen, and a page that
+  comes on screen while the hint is up (a browser tab opened or shown) dismisses it at once and clears the flag, so a
+  hint taken down unread shows again on a later close. No sidebar marker for "running without a tab": the row's status
+  dot already shows a working session, and a second marker on every row would be noise. Revisit only if the
+  one-time cue proves not enough. Files: `lib/closed-session-hint.ts`, called from `closeTabOf` in `lib/tab-sync.ts`.
 - **Split button:** 22px square, `--radius-sm`, `square-split-horizontal` 13px, `--text-3`; hover `--surface-2`
   and `--text`. A click splits the group to the right and moves the active tab to the new group; with **Shift**
   it splits below. With one tab the new group opens empty: it becomes the active group and takes the keyboard
