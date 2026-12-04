@@ -75,7 +75,7 @@ Press `Cmd+Alt+N` (`Ctrl+Alt+N`) to open the notes picker. It is also in the fol
 - The list shows every note of the repo, newest first. **Today** is always the first row, even before its file exists; choosing it creates it, exactly like the shortcut above.
 - The search box is focused when the picker opens. Typing filters by date: `11-2`, `2026-11` and `24` all work. It does not search inside notes.
 - `Up` and `Down` move the selection, `Enter` or a click opens the note, and `Esc` closes the picker.
-- Opening a note puts it in the current folder's split stack, in edit mode. Picking a note that is already open switches it to edit mode and focuses it instead of opening a second copy.
+- Opening a note opens it as a tab in the group you are working in, in edit mode. Picking a note that is already open switches it to edit mode and focuses it instead of opening a second copy.
 
 ## Changing the shortcuts
 
@@ -91,7 +91,7 @@ Saving is explicit: `Cmd/Ctrl+S`. There is no autosave. To make sure nothing is 
 
 - **Closing a Markdown pane with unsaved edits** asks first. This applies to every Markdown pane, not only notes. The dialog offers **Save**, **Don't save** and **Cancel**. If the save fails, the pane stays open with your text. Reloading the file or following a link inside it keeps its existing non-blocking toast instead of a dialog.
 - **Quitting Harnu** while any Markdown pane in any folder has unsaved edits shows a native prompt that names the files. Its buttons are **Cancel** and **Quit without saving**. It appears even if you turned off the confirm-on-quit setting, and it has no "Don't ask again" checkbox, because losing work is not a preference. If agents are also working, the same prompt lists them below the files, even with confirm-on-quit off, because quitting interrupts them too. See [Quitting Harnu](sessions.md#quitting-harnu).
-- **Opening a fifth Markdown pane** recycles the oldest pane that has no unsaved edits. A pane with unsaved edits is never recycled; the stack grows instead.
+- **Opening a fifth Markdown pane** recycles the oldest pane that has no unsaved edits. A pane with unsaved edits is never recycled; a new tab opens instead.
 
 ## What is not there yet
 

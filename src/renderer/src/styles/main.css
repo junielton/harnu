@@ -992,11 +992,14 @@ textarea,
   background: var(--color-sidebar);
 }
 :root[data-floating='on'] [data-island='session'],
+:root[data-floating='on'] [data-island='tab-group'],
 :root[data-floating='on'] [data-island='helper-pane'] {
   background: var(--color-bg);
 }
-/* islands whose content must not poke past the rounded corners (scrollers already clip) */
+/* islands whose content must not poke past the rounded corners (scrollers already clip). A tab group clips too, so its
+   strip's fill and the active tab's accent bar follow the corners (tabs shell S-12). */
 :root[data-floating='on'] [data-island='session'],
+:root[data-floating='on'] [data-island='tab-group'],
 :root[data-floating='on'] [data-island='sidebar-needs-you'],
 :root[data-floating='on'] [data-island='sidebar-return'] {
   overflow: hidden;
@@ -1039,7 +1042,7 @@ textarea,
 /* dividers: the gap is the handle; no line at rest, a short grip on hover. The column dividers
    (`data-float-divider`) take their thickness from --float-gap, so the token alone moves every gap;
    their `w-1.5` utility (the 6px hit area) still applies with the layout off. The dividers between
-   tab groups (`data-split-divider`) keep their 1px line in both layouts. */
+   tab groups (`data-split-divider`) have rules of their own below. */
 :root[data-floating='on'] [data-float-divider][aria-orientation='vertical'] {
   width: var(--float-gap);
 }
@@ -1067,6 +1070,56 @@ textarea,
 }
 :root[data-floating='on'] [role='separator']:not([data-split-divider]):hover > div {
   background: var(--color-accent-line);
+}
+
+/* tab groups (tabs shell S-12): each group is an island, and the divider between two of them is the gap. The divider
+   is --float-gap thick and paints nothing; its hit area is the gap plus one border pixel of each island (so it is
+   as easy to grab as the 6px of the flat layout, and never reaches a scrollbar, a tab or a terminal cell) and still
+   stops 3px short of each end; its grip shows on hover, as the column dividers' does. */
+:root[data-floating='on'] [data-split-divider] {
+  background: transparent;
+}
+:root[data-floating='on'] [data-split-divider][aria-orientation='vertical'] {
+  width: var(--float-gap);
+}
+:root[data-floating='on'] [data-split-divider][aria-orientation='horizontal'] {
+  height: var(--float-gap);
+}
+:root[data-floating='on'] [data-split-divider][aria-orientation='vertical'] > [data-split-hit] {
+  left: -1px;
+  width: calc(var(--float-gap) + 2px);
+}
+:root[data-floating='on'] [data-split-divider][aria-orientation='horizontal'] > [data-split-hit] {
+  top: -1px;
+  height: calc(var(--float-gap) + 2px);
+}
+:root[data-floating='on'] [data-split-divider] > [data-split-grip] {
+  display: block;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  border-radius: 999px;
+  background: transparent;
+  pointer-events: none;
+  transition: background var(--dur-fast) var(--ease);
+}
+:root[data-floating='on'] [data-split-divider][aria-orientation='vertical'] > [data-split-grip] {
+  width: 2px;
+  height: 36px;
+}
+:root[data-floating='on'] [data-split-divider][aria-orientation='horizontal'] > [data-split-grip] {
+  width: 36px;
+  height: 2px;
+}
+:root[data-floating='on'] [data-split-divider]:hover > [data-split-grip] {
+  background: var(--color-accent-line);
+}
+
+/* a browser page is a native view with square corners: inside a group island its host stops one inner corner radius
+   above the island's bottom edge, so neither the live page nor its still picture covers the rounded corners. */
+:root[data-floating='on'] [data-island='tab-group'] [data-browser-fill-host] {
+  bottom: calc(var(--float-radius) - 1px);
 }
 
 /* floating-panels:end */

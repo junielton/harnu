@@ -221,15 +221,17 @@ export function groupsInOrder(l: TabLayout): TabGroup[] {
 
 /**
  * Whether a group of `size` px can split in `direction` with both halves at least 280px wide (`row`) or 160px tall
- * (`column`). Only the divided side counts: a split never makes the other one smaller.
+ * (`column`), and `gap` px between them (the floating gap, tabs shell S-12). Only the divided side counts: a split
+ * never makes the other one smaller.
  */
 export function canSplit(
   size: { width: number; height: number },
-  direction: SplitDirection
+  direction: SplitDirection,
+  gap = 0
 ): boolean {
   return direction === 'row'
-    ? size.width >= 2 * MIN_GROUP_WIDTH
-    : size.height >= 2 * MIN_GROUP_HEIGHT
+    ? size.width >= 2 * MIN_GROUP_WIDTH + gap
+    : size.height >= 2 * MIN_GROUP_HEIGHT + gap
 }
 
 /** Every broken invariant, in words; an empty list is a valid layout. */

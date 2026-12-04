@@ -1814,7 +1814,10 @@ onUnmounted(() => {
             (T80) share the row with the helper stack instead of the two
             being mutually exclusive takeovers.
           -->
-          <div class="relative flex min-w-0 min-h-0 flex-1 flex-col" data-lm data-island="session">
+          <!-- Tabs shell S-12: not an island itself. With Floating panels on each tab group is one, and the cover
+               layer below is one when it is drawn; this box keeps its size in every state, so no terminal under a
+               cover is ever resized by one. -->
+          <div class="relative flex min-w-0 min-h-0 flex-1 flex-col" data-lm>
             <!--
               BUG-103: a session host renders UNCONDITIONALLY here (never `v-if`). Every takeover below used
               to outrank the terminal in a `v-else-if` chain, so the component (and the background
@@ -1858,7 +1861,11 @@ onUnmounted(() => {
               S-10, AC-38), and above the Folder View it carries the folder's + and dots menus (G-3). It lives here,
               over the groups' host, never in its flow: the covered terminals keep their size when it comes and goes.
             -->
-            <div v-if="windowStrip || coverShown" class="absolute inset-0 flex flex-col">
+            <div
+              v-if="windowStrip || coverShown"
+              class="absolute inset-0 flex flex-col"
+              data-island="session"
+            >
               <TabWindowStrip
                 v-if="folderStrip || (!tabsForeground && (isMac || layout.sidebarCollapsed))"
                 :folder="folderStrip ? (tabsFolder ?? undefined) : undefined"
@@ -1884,6 +1891,7 @@ onUnmounted(() => {
             <div
               v-if="sessions.shelvedRestoringLabel"
               class="absolute inset-0 flex items-center justify-center bg-bg"
+              data-island="session"
               data-test="shelved-restoring-pane"
               role="status"
             >

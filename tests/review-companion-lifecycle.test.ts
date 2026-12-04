@@ -195,7 +195,7 @@ describe('T245 — the companion PTY, from spawn to dispose', () => {
     )
     // A plain object, not the Pinia reactive Proxy: `ptyCreate` crosses
     // structured-clone IPC, which cannot clone a Proxy, and the failure presents
-    // as "Helper failed to start" with a blank pane.
+    // as "Terminal failed to start" with a blank pane.
     expect(Object.getPrototypeOf(spawn.reviewCorrective as object)).toBe(Object.prototype)
     // And Harnu still never speaks first: no user turn, in either channel.
     expect(ptyWrite).not.toHaveBeenCalled()

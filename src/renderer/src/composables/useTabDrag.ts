@@ -20,6 +20,7 @@ import { dropTabOf, restoreLayoutOf } from '../lib/tab-sync'
 import { holdPageFreeze } from '../lib/page-freeze'
 import { useTabsStore } from '../stores/tabs'
 import type { TabLayout } from '../lib/tab-layout'
+import { floatGapPx } from '../lib/float-gap'
 
 /** How far the pointer travels, in px, before a press on a tab becomes a drag. */
 export const DRAG_START_PX = 6
@@ -115,7 +116,7 @@ function targetAt(s: TabDragState, x: number, y: number): DropTarget | null {
     const r = sizes.get(groupId)
     if (!r) return false
     const size = { width: r.right - r.left, height: r.bottom - r.top }
-    return canSplit(size, edge === 'left' || edge === 'right' ? 'row' : 'column')
+    return canSplit(size, edge === 'left' || edge === 'right' ? 'row' : 'column', floatGapPx())
   }
   return dropTargetAt(geometry, { x, y }, { tabId: s.tabId, fromGroupId: s.fromGroupId, sizeOk })
 }

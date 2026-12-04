@@ -339,7 +339,7 @@ export const useHelpersStore = defineStore('helpers', () => {
 
   /**
    * Handlers notified when a helper pane is genuinely removed — the X button
-   * (`removeHelper`), the stale-session toast's "Remove helper" action (also
+   * (`removeHelper`), the stale-session toast's "Close tab" action (also
    * `removeHelper`), or a worktree-removal cascade (`dropWorktreeFromMemory`).
    * `HelperPane.vue` registers one here to dispose the matching live terminal
    * (kill PTY + dispose xterm), since its own `onBeforeUnmount` now only
@@ -1394,7 +1394,7 @@ export const useHelpersStore = defineStore('helpers', () => {
    * Watch a freshly-spawned helper's PTY for exit. Two outcomes:
    *
    *  - **Early exit (< 2 s)** — surface a sticky `danger` "stale session"
-   *    toast with a "Remove helper" action and KEEP the pane open so the user
+   *    toast with a "Close tab" action and KEEP the pane open so the user
    *    can read whatever it printed. `claude --resume <uuid>` exiting that
    *    fast almost always means the uuid is unknown to Claude (the JSONL was
    *    deleted, the project re-slugged, etc.), so we don't silently vanish it.

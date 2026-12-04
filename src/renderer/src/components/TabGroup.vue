@@ -189,6 +189,7 @@ function onSplit(down: boolean): void {
     v-if="group"
     class="relative flex h-full min-h-0 w-full min-w-0 flex-col bg-bg outline-none"
     data-dsqa-part="tab-group"
+    data-island="tab-group"
     :data-group-id="groupId"
     :data-active="active ? '' : undefined"
     :data-maximized="maximized ? '' : undefined"

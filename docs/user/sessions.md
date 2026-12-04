@@ -94,7 +94,7 @@ The main area shows your sessions as **tabs**. Each folder has its own layout of
 
 - **Tabs.** Click a tab to show its session. The group you are working in marks its active tab with a thin accent line along the top; the active tab of every other group keeps its lighter background without the line, so you can tell at a glance where your keys go. From the keyboard, `Tab` reaches the active tab of a strip, the left and right arrow keys move to the other tabs, and `Home` and `End` jump to the first and the last; the keys stay on the strip until you press `Enter`, which sends them to the session, and they never also move the sidebar's keyboard cursor. A click on a tab sends your keys straight to its session, so you can type at once. The small `x` closes the tab: the session **keeps running**, and its row in the sidebar opens it again (`Cmd/Ctrl+W` closes the active tab the same way). The `x` is always there on the active tab and appears on the others when you point at them; nothing in the strip moves when you do.
 - **Split.** The split button at the right end of a strip opens a new group **to the right** and moves the active tab there; hold **Shift** to open it **below**. With a single tab the new group opens empty. A group never gets smaller than 280 by 160 pixels: a split that would break that is refused with a short notice, a divider stops there, and a window too small for all your groups scrolls instead of squeezing one of them.
-- **Resize.** Drag the line between two groups; double-click it to share the space half and half again.
+- **Resize.** Drag the line between two groups (with [Floating panels](settings.md#floating-panels) on, the gap between them); double-click it to share the space half and half again.
 - **Maximize.** Double-click the empty part of a strip, or press `Cmd/Ctrl+Shift+M`, to let that group fill the main area (on macOS the empty part of a top strip is the window's title bar, so there use the shortcut; see below). Do it again to bring the others back; opening a session whose tab is in another group brings them back too.
 - **Many tabs.** Tabs shrink to a minimum width, then the strip scrolls sideways (the mouse wheel scrolls it too) and brings the active tab into view when you pick it, when its group gets narrower and when Harnu starts again; if you scroll the strip by hand, it stays where you put it until then. `+`, the split button and the dots never scroll away.
 - **Rename.** Double-click a session tab's title to rename the session in place: type, then press `Enter` (or click elsewhere) to keep it, or `Esc` to put the old name back. **Rename** in the session's right-click menu in the sidebar and the `session.rename` shortcut do the same on the tab. A terminal's title can't be renamed.
@@ -196,7 +196,7 @@ can jump straight to it. Hold **Option** (**Alt** on Windows and Linux) or
 **Ctrl** and the paths under your pointer become clickable; click one and Harnu
 opens the **Browse files** pane, expands the folders down to that file,
 highlights it, and opens it in a viewer pane. Clicking a folder this way reveals
-and expands it instead. It works the same in the helper-pane terminals next to a
+and expands it instead. It works the same in a terminal tab next to a
 session. (On a Mac, Ctrl+click is the system right-click, so use Option there.)
 
 Nothing underlines until you hold the modifier, so it stays out of your way while

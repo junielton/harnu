@@ -4,12 +4,15 @@
  * leaves are tab groups. Rendered recursively: the root call passes only the folder, each split renders its two sides
  * with a divider between them. A divider drags (never under 280px by 160px for any group) and resets with a double
  * click. A maximized group is drawn over the whole area while the others stay mounted under it, covered, so their
- * sessions stay on screen and keep their size.
+ * sessions stay on screen and keep their size. With Floating panels on (S-12) each group is an island and the divider
+ * is the `--float-gap` between two of them, counted as real space by every minimum and clamp.
  */
 import { computed, nextTick, ref, watch } from 'vue'
 import { useTabsStore } from '../stores/tabs'
 import { resizeSplit, type LayoutNode } from '../lib/tab-layout'
 import { clampDividerRatio, minSizeOf } from '../lib/tab-groups'
+import { dividerPx } from '../lib/float-gap'
+import { useSettingsStore } from '../stores/settings'
 import TabGroup from './TabGroup.vue'
 import TabPaneLayer from './TabPaneLayer.vue'
 import TabDropOverlay from './TabDropOverlay.vue'
@@ -23,6 +26,10 @@ const props = defineProps<{
 }>()
 
 const tabs = useTabsStore()
+const settings = useSettingsStore()
+
+/** How thick a divider is drawn: 1px, or the floating gap (read from its token) while the setting is on. */
+const divider = computed(() => (settings.floatingPanels ? dividerPx() : 1))
 
 const layout = computed(() => tabs.layoutOf(props.folder))
 const isRoot = computed(() => props.node === undefined)
@@ -76,7 +83,7 @@ const ratio = computed(() =>
  * minimums do not fit, every group keeps its size and the layout scrolls.
  */
 function sideStyle(share: number, node: LayoutNode): Record<string, string> {
-  const min = minSizeOf(node)
+  const min = minSizeOf(node, divider.value)
   return { flex: `${share} 1 0`, minWidth: `${min.width}px`, minHeight: `${min.height}px` }
 }
 
@@ -88,7 +95,12 @@ function axisOf(node: LayoutNode): 'width' | 'height' {
 function clampedAt(node: LayoutNode, raw: number, total: number): number {
   if (node.type !== 'split') return raw
   const axis = axisOf(node)
-  return clampDividerRatio(raw, total, minSizeOf(node.first)[axis], minSizeOf(node.second)[axis])
+  return clampDividerRatio(
+    raw,
+    total,
+    minSizeOf(node.first, divider.value)[axis],
+    minSizeOf(node.second, divider.value)[axis]
+  )
 }
 
 function onDividerDown(ev: MouseEvent): void {
@@ -98,11 +110,15 @@ function onDividerDown(ev: MouseEvent): void {
   ev.preventDefault()
   const row = node.direction === 'row'
   const box = el.getBoundingClientRect()
-  const total = (row ? box.width : box.height) - 1
+  // The divider as drawn: 1px, or the floating gap (S-12). The two sides share what is left.
+  const bar = (ev.currentTarget as HTMLElement).getBoundingClientRect()
+  const total = row ? box.width - bar.width : box.height - bar.height
   if (total <= 0) return
   const start = row ? box.left : box.top
+  // Where in the hit area it was grabbed: kept, so the divider follows the pointer 1:1 from the first move.
+  const grab = row ? ev.clientX - bar.left : ev.clientY - bar.top
   const move = (e: MouseEvent): void => {
-    const pos = (row ? e.clientX : e.clientY) - start
+    const pos = (row ? e.clientX : e.clientY) - grab - start
     dragRatio.value = clampedAt(node, pos / total, total)
   }
   const up = (): void => {
@@ -117,12 +133,13 @@ function onDividerDown(ev: MouseEvent): void {
 }
 
 /** Double click: back to half and half, or as near as both sides' minimum allows. */
-function onDividerReset(): void {
+function onDividerReset(ev: MouseEvent): void {
   const node = current.value
   const el = splitEl.value
   if (node.type !== 'split' || !el) return
   const box = el.getBoundingClientRect()
-  const total = (node.direction === 'row' ? box.width : box.height) - 1
+  const bar = (ev.currentTarget as HTMLElement).getBoundingClientRect()
+  const total = node.direction === 'row' ? box.width - bar.width : box.height - bar.height
   tabs.update(props.folder, (l) => resizeSplit(l, node.id, clampedAt(node, 0.5, total)))
 }
 </script>
@@ -132,7 +149,7 @@ function onDividerReset(): void {
   <div
     v-if="isRoot"
     ref="rootEl"
-    class="relative flex min-h-0 min-w-0 flex-1 overflow-auto"
+    class="scrollable relative flex min-h-0 min-w-0 flex-1 overflow-auto"
     :class="{ 'invisible pointer-events-none': covered }"
     :inert="covered || undefined"
     data-tab-layout
@@ -177,8 +194,10 @@ function onDividerReset(): void {
       @dblclick="onDividerReset"
     >
       <!-- The 6px hit area around the 1px line, above both neighbours. It stops 3px short of each end, so where it
-           meets the divider of an outer split (a T junction) the outer divider is the one grabbed. -->
+           meets the divider of an outer split (a T junction) the outer divider is the one grabbed. With Floating
+           panels on it is the gap plus one border pixel of each island (main.css). -->
       <div
+        data-split-hit
         class="absolute z-10"
         :class="
           current.direction === 'row'
@@ -186,6 +205,8 @@ function onDividerReset(): void {
             : 'inset-x-[3px] -top-[3px] h-1.5'
         "
       />
+      <!-- The floating grip, shown on hover in the gap (S-12); never drawn with the setting off. -->
+      <div data-split-grip class="hidden" aria-hidden="true" />
     </div>
     <div
       class="flex min-h-0 min-w-0 overflow-hidden transition-none"

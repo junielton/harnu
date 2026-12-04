@@ -4210,9 +4210,14 @@ pane is a tab of a group too (next section); the helper stack is gone.
   Each side of a split has a `min-width`/`min-height` equal to the smallest box its own groups fit in, at any
   depth, so an outer divider or a smaller window shrinks a nested split only down to its groups' minimums,
   whatever its saved ratio. When the main area is smaller than every minimum together (the 800×500 window with
-  three groups stacked), every group keeps its 280×160 and the layout area scrolls (`overflow: auto`).
-- **Floating panels** draw the same: the group dividers keep their 1px line (they are not floating islands'
-  gaps), and the floating separator rules skip `[data-split-divider]`.
+  three groups stacked), every group keeps its 280×160 and the layout area scrolls (`overflow: auto`) with the
+  app's `.scrollable` bar (thin, nothing drawn at rest, a `--border-2` thumb on hover) in every theme, with
+  Floating panels on or off; never the system bar, whose light track showed in the dark themes (S-12 delta 1).
+- **Floating panels** (tabs shell S-12): each group is an island of its own (`data-island="tab-group"`, see
+  "Floating panels layout" below). The group divider becomes the `--float-gap` between two islands, with no line at
+  rest and the floating grip on hover; it drags, resets and clamps exactly as above, the gap counted as real space:
+  every minimum, clamp and split check counts the divider at its drawn thickness (1px off, `--float-gap` on). A
+  saved ratio is a share of the space without the divider, so turning the setting on or off never changes it.
 - **Gone with this slice:** the split orientation setting and its Topbar toggle (T627), the stacked helper
   stack, and tucking the session away (T790). Free splits replace them.
 
@@ -4505,8 +4510,9 @@ it does without this section: the setting adds no pixel to the default layout.
   AND between an island and the window edge (top, left, right, and the bottom edge above the
   footer). The row of columns carries `padding: var(--float-gap)`. **One token moves every gap**:
   the frame padding, the gaps in the sidebar stack, the
-  column dividers and the helper-pane gap
-  all read `--float-gap`. Nothing hardcodes a pixel value.
+  column dividers and the gaps between tab groups
+  all read `--float-gap` (the renderer reads the same token, `lib/float-gap.ts`, for the minimums of the groups).
+  Nothing hardcodes a pixel value.
 - **Radius.** Every island is rounded with `--float-radius` (4px), a token of its own that sits next
   to `--float-gap`. The global `--radius` stays 7px, so buttons, inputs, popovers and every surface
   inside an island are unchanged. `--radius-sm` (5px) is used only for surfaces **inside** an
@@ -4521,30 +4527,39 @@ it does without this section: the setting adds no pixel to the default layout.
   of `data-island`. Because it sits inside the island's 1px top border, a head is
   `calc(var(--float-band) - 1px)` tall, so its inner rule stays where the band ends.
 - **Island background.** Sidebar-family islands (Return here, the folder list with its toolbar, dock,
-  the dock sections) paint `--sidebar`; content-family islands (the session
-  area, every helper pane) paint `--bg`.
+  the dock sections) paint `--sidebar`; content-family islands (every tab group, and the cover over them) paint
+  `--bg`.
 
 ##### Islands and the grid
 
 One grid, two columns since the sidebar redesign removed the Fleet rail. The sidebar column is a stack of islands; the
-middle column is a row holding the session area and the helper stack.
+middle column holds the tab groups of the folder on screen, each an island (tabs shell S-12). The middle column itself
+is **not** an island around them: no border, no padding, no fill of its own, so the groups' outer edges are where its
+edges are.
 
 | Column  | Island, top to bottom (`data-island`)                                                                                       |
 | ------- | --------------------------------------------------------------------------------------------------------------------------- |
 | Sidebar | `sidebar-list` (toolbar head + Needs attention + folder list) · [`sidebar-needs-you`] · [`sidebar-return`] · `sidebar-dock` |
-| Middle  | `session` (the tab groups) and each helper pane (`helper-pane`)                                                             |
+| Middle  | each tab group (`tab-group`); a cover drawn instead of them is one island (`session`), see below                            |
 
 - **Top band.** `sidebar-toolbar` is the **band**: `--float-band` (42px) tall (y = gap … gap + 42),
   marked `data-island-band`. It is the head of its list island (see "Joined heads"), not an island
   of its own. The middle column has no band: its tab strips are 30px (§6 "Tab groups").
-- **Below the band.** Under the joined head the list simply continues. In the middle column the session
-  area is the first island, right under the frame's top gap.
+- **Below the band.** Under the joined head the list simply continues. In the middle column the top groups start right
+  under the frame's top gap.
+- **The strip is the head of its group's island.** The group island has its own 1px `--border` and `--float-radius`
+  corners and clips its content (`overflow: hidden`), so the strip's `--sidebar` fill and the 2px `--accent` bar of
+  the active tab follow the rounded top corners; the strip keeps its own 1px bottom rule as the inner divider.
 - **Columns are separated by the dividers.** The vertical dividers are exactly
   `--float-gap` wide (4px; the column dividers carry `data-float-divider`, and the floating
   rule sets their width/height from the token), so the divider **is** the gap and the drag handle at
-  once. With the layout off they keep the 6px `w-1.5` / `h-1.5` hit area. Between two helper panes the gap is `--float-gap` as well
-  (a flex gap). The dividers between tab groups are not columns: they keep their 1px line (§6 "Tab groups").
-- **Main is not one box.** The session area and each helper pane float on their own.
+  once. With the layout off they keep the 6px `w-1.5` / `h-1.5` hit area. The divider between two tab groups, side by
+  side or one above the other, at any depth of splits, is the same `--float-gap` (`data-split-divider`).
+- **Main is not one box.** Each tab group floats on its own.
+- **Covers are one island.** What draws over or instead of the groups — the window strip, the Folder View, a
+  full-area view, onboarding, the empty state and the "Restoring worktree" pane — is ONE island over the whole middle
+  column (`data-island="session"` on the cover layer). The groups stay laid out under it at their size (BUG-103); the
+  island border is drawn by the cover itself, so a cover coming or going resizes no terminal.
 - **Bottom edge.** The lowest island of every column ends `--float-gap` above the footer.
 
 ##### Dividers in the floating layout
@@ -4553,8 +4568,14 @@ middle column is a row holding the session area and the helper stack.
   drag, double-click reset all unchanged); it sits **in the gap**.
 - **On hover** a short **grip** appears centered in the gap: **2px × 36px**, fully rounded
   (`999px`), `--accent-line`, with the `--dur-fast` / `--ease` color transition.
-- A helper pane's header keeps acting as the resize handle between panes (unchanged); its
-  top-edge hover line is not drawn between floating islands (the gap and the grip carry it).
+- **Between tab groups** the hit area is the gap plus the 1px border of each neighbour (`calc(var(--float-gap) +
+2px)`, 6px with the 4px token), so it is as easy to grab as the 6px of the flat layout, and it still stops 3px short
+  of each end (T junctions). It never reaches a scrollbar, a tab or a terminal cell, which all sit inside the
+  borders. The grip is its own child (`data-split-grip`), hidden with the layout off. A drag keeps the offset at which
+  the hit area was grabbed, so the divider follows the pointer 1:1 from the first move.
+- **A browser page** is a native view with square corners. Inside a group island the page's host stops
+  `calc(var(--float-radius) - 1px)` above the island's inner bottom edge, so neither the live page nor its still
+  picture covers the rounded corners or the border.
 
 ##### Footer exception
 
@@ -4597,10 +4618,14 @@ and Settings today, and it must accept more sections later without a layout chan
 
 A divider that disappears must never take the gap with it. With the switch on:
 
-| State               | What supplies the `--float-gap`                                                    |
-| ------------------- | ---------------------------------------------------------------------------------- |
-| Sidebar collapsed   | The row's own padding is the gap to the window edge (the divider is not rendered). |
-| Helper stack closed | The session area simply spans the middle column.                                   |
+| State             | What supplies the `--float-gap`                                                    |
+| ----------------- | ---------------------------------------------------------------------------------- |
+| Sidebar collapsed | The row's own padding is the gap to the window edge (the divider is not rendered). |
+| One group         | The one island spans the middle column.                                            |
+| An empty group    | An island like any other: its strip, an empty body.                                |
+| A maximized group | One island over the whole middle column; the groups under it stay laid out.        |
+| Expand to window  | As maximized, with the sidebar column gone: the row's padding is the left gap.     |
+| A cover           | The cover layer is one island over the whole middle column (see "Islands").        |
 
 ##### Motion
 

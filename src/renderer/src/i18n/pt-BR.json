@@ -176,7 +176,7 @@
     "terminal": "Terminal"
   },
   "helperStack": {
-    "paneLabel": "Painel auxiliar"
+    "paneLabel": "Terminal"
   },
   "agentTerminal": {
     "connectedTo": "Conectado a {session}",
@@ -195,14 +195,14 @@
     "goToSession": "Ir para a sessão"
   },
   "helperPane": {
-    "close": "Fechar painel",
+    "close": "Fechar a caixa de comentário",
     "expand": "Expandir para a janela",
     "exitExpand": "Sair da visão expandida",
-    "spawnFailed": "Falha ao iniciar painel",
+    "spawnFailed": "Falha ao iniciar o terminal",
     "processExited": "Processo encerrado",
     "staleSession": {
-      "title": "Sessão do painel não existe mais",
-      "remove": "Remover painel"
+      "title": "A sessão desta aba não existe mais",
+      "remove": "Fechar aba"
     },
     "agentAlert": {
       "title": "{n} painéis novos",
@@ -1491,7 +1491,7 @@
       },
       "expandHides": {
         "label": "Expandir esconde",
-        "hint": "O que sai da frente quando um painel auxiliar é expandido para a janela. Tudo também esconde a barra lateral; Só a sessão esconde apenas a sessão.",
+        "hint": "O que sai da frente quando você expande um grupo para a janela. Tudo também esconde a barra lateral; Só a sessão deixa a barra lateral onde está.",
         "everything": "Tudo",
         "sessionOnly": "Só a sessão"
       }
