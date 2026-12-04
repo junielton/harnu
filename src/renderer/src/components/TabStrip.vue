@@ -551,7 +551,9 @@ const showSidebarTitle = computed(() =>
     </button>
     <!-- The tabs, the `+` and the drag room share the strip's free width. It is a size container, so a tab's cap
          reads that width (`cqw`) instead of a percentage, which the list's natural width would ignore and leave a
-         gap before the `+` behind a long, truncated title. -->
+         gap before the `+` behind a long, truncated title. The tab's cap keeps 52px of it free: the `+` (4px gap +
+         22px button), the drag room's 24px minimum on a top strip, and 2px of slack for subpixel widths. Change one
+         of those and change the 52 with it. -->
     <div
       class="flex min-w-0 flex-1 items-center self-stretch [container-type:inline-size]"
       data-strip-tabs-area

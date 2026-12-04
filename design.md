@@ -4180,7 +4180,8 @@ pane is a tab of a group too (next section); the helper stack is gone.
   **Width:** at least **96px**, at most **240px**: the minimum the spec's "Tabs shrink to a minimum width" asks
   for, which the mockup leaves free. A tab is never wider than the strip's free room less the `+`
   (`max-width: min(240px, calc(100cqw - 52px))`, read off the tab area, a size container holding the list, the `+` and
-  the drag room), so in a 280px group the active tab, the mission tab included, still shows its glyph and its title
+  the drag room; 52px = the `+`'s 4px gap and 22px button, the drag room's 24px minimum on a top strip and 2px of
+  slack for subpixel widths), so in a 280px group the active tab, the mission tab included, still shows its glyph and its title
   truncates. Never a percentage: the list ignores it when it measures its natural width, which left a gap before the
   `+` behind a long, truncated title. The `+` always sits 4px after the last tab.
 - **Close button:** a 16px square, `--radius-xs`, an 11px `x`, `--text-3`; hover `--border-2` fill and `--text`.
