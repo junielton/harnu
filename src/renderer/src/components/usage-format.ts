@@ -60,6 +60,18 @@ export function footerPctClass(pct: number): string {
   return 'text-text-2'
 }
 
+/**
+ * Text color for the footer's context % chip: the HUD tone (`text-text-2`)
+ * below 80%, `text-warning` (yellow) from 80%, `text-red` from 95%. The
+ * percentage is of the session's real context window (200k or 1M), so this
+ * color is the only context warning the footer shows.
+ */
+export function footerContextClass(pct: number): string {
+  if (pct >= 95) return 'text-red'
+  if (pct >= 80) return 'text-warning'
+  return 'text-text-2'
+}
+
 /** Compact human duration for a reset countdown: `57m`, `1h`, `4d`, `<1m`. */
 export function humanizeDuration(ms: number): string {
   if (ms <= 0) return '0m'

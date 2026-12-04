@@ -26,6 +26,7 @@
  */
 
 import { deriveStagnation, type StagnationVerdict } from './stall-detect'
+import { modelGeneration } from '../shared/model-name'
 
 export type { StagnationVerdict } from './stall-detect'
 
@@ -291,9 +292,18 @@ export const DEFAULT_CONTEXT_WINDOW = 200_000
 /** Context window for a `[1m]`-suffixed model (tokens). */
 export const LARGE_CONTEXT_WINDOW = 1_000_000
 
-/** Context window for a model id: 1M for a `[1m]` suffix, else 200k (T91 §5). */
+/** First Claude generation whose models run on a 1M context window by default. */
+const LARGE_WINDOW_GENERATION = 5
+
+/**
+ * Context window for a model id (T91 §5): 1M for a `[1m]` suffix or a Claude 5+
+ * model (`claude-opus-5-5`), else 200k.
+ */
 export function contextWindowForModel(model: string | null | undefined): number {
-  if (typeof model === 'string' && /\[1m\]/i.test(model)) return LARGE_CONTEXT_WINDOW
+  if (typeof model !== 'string') return DEFAULT_CONTEXT_WINDOW
+  if (/\[1m\]/i.test(model)) return LARGE_CONTEXT_WINDOW
+  const gen = modelGeneration(model)
+  if (gen !== null && gen >= LARGE_WINDOW_GENERATION) return LARGE_CONTEXT_WINDOW
   return DEFAULT_CONTEXT_WINDOW
 }
 
@@ -360,7 +370,12 @@ export function computeCtxPct(entries: readonly TranscriptEntry[]): CtxUsage | n
     }
   }
   if (used === null) return null
-  const contextWindow = contextWindowForModel(model)
+  // More tokens in use than a 200k window holds means the session runs on 1M,
+  // whatever the model id says (the 1M beta adds no marker to the id).
+  const contextWindow = Math.max(
+    contextWindowForModel(model),
+    used > DEFAULT_CONTEXT_WINDOW ? LARGE_CONTEXT_WINDOW : 0
+  )
   const pct = Math.max(0, Math.min(100, Math.round((used / contextWindow) * 100)))
   return { pct, usedTokens: used, contextWindow }
 }

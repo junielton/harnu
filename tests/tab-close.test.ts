@@ -260,6 +260,126 @@ describe('closing a session tab (AC-21)', () => {
     expect(sessions.selectedId).toBe('s1')
     expect(env.api.ptyDestroy).not.toHaveBeenCalled()
   })
+
+  it('the first close of a running session says it keeps running, once', async () => {
+    localStorage.clear()
+    const { host, groups, sync, sessions, tabs } = await load()
+    const { useUiStore } = await import('../src/renderer/src/stores/ui')
+    const ui = useUiStore()
+    const hints = () => ui.toasts.filter((t) => t.title === 'Still running in the background')
+
+    // A session with nothing running closes silently and does not use up the hint.
+    sessions.select('s2')
+    await settle(10)
+    sync.closeTabOf(FOLDER, groups.sessionTabOf(tabs.layoutOf(FOLDER), 's2')!.id)
+    await settle(10)
+    expect(hints()).toHaveLength(0)
+
+    // A running session: the first close shows the hint.
+    sessions.select('s1')
+    await settle(10)
+    const layout = tabs.layoutOf(FOLDER)
+    const hostId = groups.hostIdFor(FOLDER, layout.activeGroupId)
+    host.registerHost(hostId, hostEl(100, 30), { focusRegionId: hostId, primary: true })
+    await host.showInHost(hostId, 's1')
+    expect(sessions.isSessionLive('s1')).toBe(true)
+    sync.closeTabOf(FOLDER, groups.sessionTabOf(layout, 's1')!.id)
+    await settle(10)
+    expect(hints()).toHaveLength(1)
+    expect(hints()[0]!.kind).toBe('info')
+
+    // Closing it again shows nothing more, also after a restart (the flag is on disk).
+    sessions.select('s1')
+    await settle(10)
+    sync.closeTabOf(FOLDER, groups.sessionTabOf(tabs.layoutOf(FOLDER), 's1')!.id)
+    await settle(10)
+    expect(hints()).toHaveLength(1)
+    const mod = await import('../src/renderer/src/lib/closed-session-hint')
+    mod.resetClosedSessionHintForTests()
+    mod.maybeShowClosedSessionHint(true)
+    expect(hints()).toHaveLength(1)
+  })
+
+  it('the hint never stands over a browser page', async () => {
+    localStorage.clear()
+    const { host, groups, sync, sessions, tabs } = await load()
+    const { useUiStore } = await import('../src/renderer/src/stores/ui')
+    const { useHelpersStore } = await import('../src/renderer/src/stores/helpers')
+    const { installPaneTabSync, ensurePanes } =
+      await import('../src/renderer/src/lib/pane-tab-sync')
+    const { CLOSED_SESSION_HINT_KEY } = await import('../src/renderer/src/lib/closed-session-hint')
+    installPaneTabSync()
+    await ensurePanes(FOLDER)
+    const ui = useUiStore()
+    const helpers = useHelpersStore()
+    const hints = () => ui.toasts.filter((t) => t.title === 'Still running in the background')
+    const runInFront = async (id: string): Promise<void> => {
+      sessions.select(id)
+      await settle(10)
+      const l = tabs.layoutOf(FOLDER)
+      const hostId = groups.hostIdFor(FOLDER, l.activeGroupId)
+      host.registerHost(hostId, hostEl(100, 30), { focusRegionId: hostId, primary: true })
+      await host.showInHost(hostId, id)
+      expect(sessions.isSessionLive(id)).toBe(true)
+    }
+
+    // A close that leaves a page on screen shows nothing and keeps the hint for later.
+    await runInFront('s1')
+    const page = helpers.addBrowserHelper(FOLDER, { paneId: 'b-1', url: 'http://localhost:5173/' })
+    await settle(10)
+    expect(tabs.layoutOf(FOLDER).tabs[page]?.kind).toBe('browser')
+    sync.closeTabOf(FOLDER, groups.sessionTabOf(tabs.layoutOf(FOLDER), 's1')!.id)
+    await settle(10)
+    expect(hints()).toHaveLength(0)
+    expect(localStorage.getItem(CLOSED_SESSION_HINT_KEY)).toBeNull()
+
+    // With no page in front (s2 comes up after the close, not the page), the next close shows it.
+    sessions.select('s2')
+    await settle(10)
+    await runInFront('s1')
+    sync.closeTabOf(FOLDER, groups.sessionTabOf(tabs.layoutOf(FOLDER), 's1')!.id)
+    await settle(10)
+    expect(hints()).toHaveLength(1)
+
+    // A page that comes on screen while the hint is up takes it down at once.
+    sync.focusTabOf(FOLDER, page)
+    await settle(10)
+    expect(hints()).toHaveLength(0)
+
+    // A hint the page took down was never read, so it is not used up: a later close shows it again.
+    expect(localStorage.getItem(CLOSED_SESSION_HINT_KEY)).toBeNull()
+    const { maybeShowClosedSessionHint } =
+      await import('../src/renderer/src/lib/closed-session-hint')
+    maybeShowClosedSessionHint(true, () => false)
+    expect(hints()).toHaveLength(1)
+    expect(localStorage.getItem(CLOSED_SESSION_HINT_KEY)).toBe('1')
+  })
+
+  it('a hint the operator closed stays used up when a page shows later', async () => {
+    localStorage.clear()
+    await load()
+    const { ref } = await import('vue')
+    const { useUiStore } = await import('../src/renderer/src/stores/ui')
+    const mod = await import('../src/renderer/src/lib/closed-session-hint')
+    mod.resetClosedSessionHintForTests()
+    const ui = useUiStore()
+    const hints = () => ui.toasts.filter((t) => t.title === 'Still running in the background')
+    const page = ref(false)
+
+    mod.maybeShowClosedSessionHint(true, () => page.value)
+    expect(hints()).toHaveLength(1)
+
+    // The operator reads it and closes it with its X, then a page comes on screen within the 10 s.
+    ui.dismissToast(hints()[0]!.id)
+    page.value = true
+    await settle(10)
+
+    // They read it, so it is used up: the flag stays and a later close shows nothing.
+    expect(localStorage.getItem(mod.CLOSED_SESSION_HINT_KEY)).toBe('1')
+    page.value = false
+    mod.maybeShowClosedSessionHint(true, () => page.value)
+    expect(hints()).toHaveLength(0)
+  })
 })
 
 /**
