@@ -46,6 +46,8 @@ import {
 import { resolveKeybindings, type ResolvedKeybindings } from '../src/main/keybindings-core'
 
 let resolved: ResolvedKeybindings
+const nextTab = vi.fn()
+let nextTabCan = true
 const back = vi.fn()
 const forward = vi.fn()
 let menuFire: ((id: string) => void) | null = null
@@ -62,7 +64,14 @@ beforeAll(() => {
   useShortcuts(
     [
       { id: 'nav.back', scope: 'global', keys: 'Alt+ArrowLeft', handler: back },
-      { id: 'nav.forward', scope: 'global', keys: 'Alt+ArrowRight', handler: forward }
+      { id: 'nav.forward', scope: 'global', keys: 'Alt+ArrowRight', handler: forward },
+      {
+        id: 'tab.next',
+        scope: 'global',
+        keys: 'Ctrl+PageDown',
+        handler: nextTab,
+        enabled: () => nextTabCan
+      }
     ],
     () => resolved
   )
@@ -215,5 +224,31 @@ describe('AC-45 — onNavKeydown is gone; the shield is the one capture handler'
   it('the nav registrations read kb() instead of a literal chord', () => {
     expect(app).toMatch(/id: 'nav\.back',[\s\S]*?keys: kb\('nav\.back'\)/)
     expect(app).toMatch(/id: 'nav\.forward',[\s\S]*?keys: kb\('nav\.forward'\)/)
+  })
+})
+
+describe('shield — a tab key with nothing to do (tabs shell S-11)', () => {
+  const PAGE_DOWN = { key: 'PageDown', code: 'PageDown', ctrlKey: true }
+
+  afterEach(() => {
+    nextTabCan = true
+    nextTab.mockClear()
+  })
+
+  it('takes Ctrl+PageDown from the terminal when the group has another tab', () => {
+    installShield()
+    const e = press(PAGE_DOWN)
+    expect(terminalSaw).not.toHaveBeenCalled()
+    expect(e.defaultPrevented).toBe(true)
+    expect(nextTab).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves Ctrl+PageDown to the terminal when the group has one tab', () => {
+    nextTabCan = false
+    installShield()
+    const e = press(PAGE_DOWN)
+    expect(terminalSaw).toHaveBeenCalledTimes(1)
+    expect(e.defaultPrevented).toBe(false)
+    expect(nextTab).not.toHaveBeenCalled()
   })
 })

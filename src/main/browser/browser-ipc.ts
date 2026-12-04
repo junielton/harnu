@@ -48,7 +48,9 @@ function toRect(v: unknown): BrowserRect | null {
 }
 
 function toOverlay(v: unknown): BrowserOverlayRect | null {
-  return v === 'fullscreen' ? 'fullscreen' : toRect(v)
+  if (v === 'fullscreen') return 'fullscreen'
+  const rect = toRect(v)
+  return rect && isRecord(v) && v.passive === true ? { ...rect, passive: true } : rect
 }
 
 export function registerBrowserIpc(getWindow: () => BrowserWindow | null): void {
@@ -186,7 +188,9 @@ export function registerBrowserIpc(getWindow: () => BrowserWindow | null): void 
     const overlays = payload.map(toOverlay).filter((o): o is BrowserOverlayRect => o !== null)
     host().setOverlays(overlays)
   })
-  onApp('browser:drag', (active: unknown) => host().setDragActive(active === true))
+  onApp('browser:drag', (active: unknown, settle: unknown) =>
+    host().setDragActive(active === true, settle === true)
+  )
   onApp('browser:freezePainted', (paneId: unknown) => {
     if (isPaneId(paneId)) host().freezePainted(paneId)
   })
@@ -227,9 +231,13 @@ export function registerBrowserIpc(getWindow: () => BrowserWindow | null): void 
   })
   // A strip menu opened with the mouse asks which page had the keyboard, and gives it back on Esc (tabs shell S-10).
   handleApp('browser:keyboardAtClick', () => host().keyboardAtLastClick())
+  // A page takes the keyboard: F6 walked into its group (S-11, AC-42), or a closing menu gives it back (S-10). Without
+  // a tab id, the pane's active tab.
   handleApp('browser:focusPage', (payload: unknown) =>
-    isRecord(payload) && isPaneId(payload.paneId) && isTabId(payload.tabId)
-      ? host().focusPage(payload.paneId, payload.tabId)
+    isRecord(payload) &&
+    isPaneId(payload.paneId) &&
+    (payload.tabId === undefined || isTabId(payload.tabId))
+      ? host().focusPage(payload.paneId, payload.tabId as string | undefined)
       : false
   )
   handleApp('browser:devtools', (paneId: unknown) => {

@@ -465,6 +465,46 @@ export function splitGroup(
   return l
 }
 
+export type GroupEdge = 'left' | 'right' | 'top' | 'bottom'
+
+/**
+ * A tab dropped on an edge of a group (tabs shell S-11): it leaves its group (an emptied group goes) and becomes the
+ * only tab of a new group on that side of `targetGroupId`, which becomes the active group. A tab dropped on an edge of
+ * its own one-tab group, or an unknown tab or group, leaves the layout as it is.
+ */
+export function moveTabToEdge(
+  layout: TabLayout,
+  tabId: string,
+  targetGroupId: string,
+  edge: GroupEdge
+): TabLayout {
+  const from = groupOf(layout, tabId)
+  if (!from || !layout.groups[targetGroupId]) return layout
+  if (from.id === targetGroupId && from.tabOrder.length === 1) return layout
+  const l = clone(layout)
+  detach(groupOf(l, tabId)!, tabId)
+  const newId = mint('g', (x) => x in l.groups)
+  const fresh: TabGroup = { id: newId, tabOrder: [tabId], activeTabId: null, recentTabIds: [] }
+  touch(fresh, tabId)
+  l.groups[newId] = fresh
+  const taken = new Set(splitIds(l.root))
+  const before = edge === 'left' || edge === 'top'
+  const targetLeaf: LayoutNode = { type: 'group', groupId: targetGroupId }
+  const newLeaf: LayoutNode = { type: 'group', groupId: newId }
+  l.root = replaceLeaf(l.root, targetGroupId, {
+    type: 'split',
+    id: mint('s', (x) => taken.has(x)),
+    direction: edge === 'left' || edge === 'right' ? 'row' : 'column',
+    ratio: DEFAULT_RATIO,
+    first: before ? newLeaf : targetLeaf,
+    second: before ? targetLeaf : newLeaf
+  })
+  l.activeGroupId = newId
+  // The group the tab came from goes when the move emptied it (it is never the target: that one had other tabs).
+  dropIfEmpty(l, from.id)
+  return l
+}
+
 function setRatio(layout: TabLayout, splitId: string, ratio: number): TabLayout {
   if (!splitIds(layout.root).includes(splitId)) return layout
   const l = clone(layout)

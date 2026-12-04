@@ -139,6 +139,14 @@
     "splitTooSmallBody": "Each group needs at least 280 by 160 pixels. Make the window or this group larger first.",
     "unsavedClose": "This file has unsaved changes",
     "unsavedDiscard": "Discard and close",
+    "reopenNewShell": "A new shell took the closed one's place",
+    "reopenNewShellBody": "A shell that closed does not come back: this one starts fresh in the same folder.",
+    "menu": {
+      "close": "Close",
+      "closeOthers": "Close others",
+      "splitRight": "Split right",
+      "splitDown": "Split down"
+    },
     "pane": {
       "terminal": "Terminal",
       "terminalN": "Terminal {n}",
@@ -1770,6 +1778,13 @@
       "pane_toggleMaximize": "Maximize or restore the focused pane",
       "pane_expandToWindow": "Expand the focused pane to the window",
       "pane_close": "Close the focused pane",
+      "tab_next": "Next tab",
+      "tab_prev": "Previous tab",
+      "tab_close": "Close tab",
+      "tab_reopen": "Reopen closed tab",
+      "tab_splitRight": "Split right",
+      "tab_splitDown": "Split down",
+      "tab_newMenu": "New tab menu",
       "terminal_toggle": "Toggle the terminal pane",
       "app_reload": "Reload the window",
       "app_devtools": "Toggle DevTools",

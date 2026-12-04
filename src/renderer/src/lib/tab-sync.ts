@@ -30,6 +30,7 @@ import { focusedSession, hostIdFor, sessionShownBy, sessionTabOf } from './tab-g
 import { isPaneTab } from './pane-tabs'
 import { isViewTab } from './view-tab-layout'
 import { closePaneTab, placeAgentSessionTab } from './pane-tab-sync'
+import { applyDrop, type DropTarget } from './tab-drop'
 import { focusHost } from './session-host'
 import { focusRegion } from '../composables/useTerminalFocus'
 
@@ -186,18 +187,18 @@ function afterTabsGone(
   if (folderOnScreen(sessions) !== folder) return
   const selected = sessions.selectedId
   const front = before.groups[before.activeGroupId]?.activeTabId
-  let moved = false
+  // The tab the operator was on went: what comes up takes the keyboard, whether a session was focused or not.
+  let moved = !!front && removed.includes(front)
   if (!selected) {
     // No session was focused (every group showed something else): one that comes up anywhere is the one shown.
     followLayout(folder)
   } else if (sessionTabOf(before, selected) && !sessionTabOf(after, selected)) {
     followLayout(folder)
     moved = true
-  } else if (front && removed.includes(front)) {
+  } else if (moved) {
     const shown = sessionShownBy(after, after.activeGroupId)
     if (shown && exists(sessions)(shown) && sessions.selectedId !== shown)
       sessions.selectShown(shown)
-    moved = true
   }
   void nextTick(() => keepKeyboard(folder, moved))
 }
@@ -209,17 +210,25 @@ const groupElement = (groupId: string): HTMLElement | undefined =>
 
 /**
  * Put the keyboard on what the active group shows when it went with a tab (S-9: never on nothing), or, with `moved`,
- * when the close moved the operator to another tab while the keyboard is still outside the active group. It never
- * goes to the terminal of a session that is not the focused one: the group itself takes it then.
+ * when the close moved the operator to another tab. One path whoever closed the tab (S-11 delta 2, AC-41):
+ * `focusFrontOf`, the same as the tab keys, so a page in front is asked for the keyboard too. "The keyboard is still in
+ * the group" is no reason to stop: a page that held the keyboard leaves `activeElement` on its pane's container. It
+ * never goes to the terminal of a session that is not the focused one: the group itself takes it then. A close that
+ * moved nothing (a tab behind, another group's tab: an agent closing its own page, AC-27) leaves the keyboard alone.
  */
 function keepKeyboard(folder: string, moved: boolean): void {
   const sessions = useSessionsStore()
   if (folderOnScreen(sessions) !== folder) return
-  const layout = useTabsStore().layoutOf(folder)
-  const groupId = layout.activeGroupId
   const el = document.activeElement
   const lost = !el || el === document.body || !el.isConnected
-  if (!lost && !(moved && !groupElement(groupId)?.contains(el))) return
+  if (!lost && !moved) return
+  void focusFrontOf(folder)
+}
+
+/** The keyboard to what the active group shows: a pane or view's region, the focused session's terminal, or the group. */
+function focusFront(folder: string, layout: TabLayout): void {
+  const sessions = useSessionsStore()
+  const groupId = layout.activeGroupId
   const front = layout.groups[groupId]?.activeTabId
   const tab = front ? layout.tabs[front] : undefined
   if (front && tab && (isPaneTab(tab) || isViewTab(tab)) && focusRegion(front)) return
@@ -228,6 +237,52 @@ function keepKeyboard(folder: string, moved: boolean): void {
     if (groupElement(groupId)?.contains(document.activeElement)) return
   }
   groupElement(groupId)?.focus({ preventScroll: true })
+}
+
+/**
+ * After a tab key showed another tab (tabs shell S-11): the keyboard goes to what the active group shows now. When a
+ * browser page held it, the app takes it back from the page first: `fromPage` is the page the key came from (the app's
+ * document keeps saying it has the focus while a page holds the keyboard, so `document.hasFocus()` alone misses it).
+ */
+export async function focusFrontOf(folder: string, fromPage: string | null = null): Promise<void> {
+  const tabs = useTabsStore()
+  if (!tabs.layouts[folder]) return
+  if (!document.hasFocus() || fromPage !== null) await window.api?.browserFocusApp?.()
+  await nextTick()
+  const layout = tabs.layoutOf(folder)
+  focusFront(folder, layout)
+  // A page shown now takes the keyboard (AC-42), as F6 into its group does.
+  const front = layout.groups[layout.activeGroupId]?.activeTabId
+  if (front && layout.tabs[front]?.kind === 'browser') await focusPageWhenShown(folder, front)
+}
+
+/**
+ * S-11 delta 1 (AC-41): the page that held the keyboard went away (closed, hidden, its folder left), and main gave the
+ * keyboard back to the app's window. It goes on to what the folder on screen shows, a page included; with nothing
+ * shown it stays on the window, where the app's keys still work.
+ */
+export async function keyboardBackFromPage(): Promise<void> {
+  const folder = folderOnScreen(useSessionsStore())
+  if (folder) await focusFrontOf(folder)
+}
+
+/** How many times, and how far apart, a page just shown is asked to take the keyboard. */
+const PAGE_FOCUS_TRIES = 10
+const PAGE_FOCUS_GAP_MS = 32
+
+/**
+ * Give page `paneId` the keyboard. A page just shown reports its place to main a frame or two later, and main refuses
+ * it the keyboard until then: ask again, until it takes it or another tab is in front.
+ */
+async function focusPageWhenShown(folder: string, paneId: string): Promise<void> {
+  const tabs = useTabsStore()
+  for (let i = 0; i < PAGE_FOCUS_TRIES; i++) {
+    if ((await window.api?.browserFocusPage?.(paneId)) !== false) return
+    await new Promise((resolve) => setTimeout(resolve, PAGE_FOCUS_GAP_MS))
+    if (!tabs.layouts[folder]) return
+    const l = tabs.layoutOf(folder)
+    if (l.groups[l.activeGroupId]?.activeTabId !== paneId) return
+  }
 }
 
 const watching = new WeakSet<object>()
@@ -285,4 +340,89 @@ export function splitGroupOf(
   if (after === before) return 'nothing'
   if (sessionShownBy(after, after.activeGroupId)) followLayout(folder)
   return 'split'
+}
+
+/**
+ * Split the group of `groupId` on screen (its split button, a tab's menu): measures the group and, when the split
+ * left the new group empty, gives that group the keyboard, since the control that asked may be gone with the old one.
+ */
+export function splitGroupOnScreen(
+  folder: string,
+  groupId: string,
+  direction: SplitDirection
+): 'split' | 'too-small' | 'nothing' {
+  // Group ids repeat from folder to folder: look in this folder's layout.
+  const inFolder = (id: string): HTMLElement | undefined =>
+    [...document.querySelectorAll<HTMLElement>('[data-tab-layout] [data-group-id]')].find(
+      (g) =>
+        g.dataset.groupId === id &&
+        g.closest<HTMLElement>('[data-tab-layout]')?.dataset.folder === folder
+    )
+  const box = inFolder(groupId)?.getBoundingClientRect()
+  const size = { width: box?.width ?? 0, height: box?.height ?? 0 }
+  const result = splitGroupOf(folder, groupId, direction, size)
+  if (result === 'split') {
+    const layout = useTabsStore().layoutOf(folder)
+    const fresh = layout.activeGroupId
+    if (!sessionShownBy(layout, fresh)) {
+      void nextTick(() => inFolder(fresh)?.focus({ preventScroll: true }))
+    }
+  }
+  return result
+}
+
+/** A tab's menu, Split right or Split down: the tab is shown, then its group splits and the tab takes the new group. */
+export function splitTabOf(
+  folder: string,
+  tabId: string,
+  direction: SplitDirection
+): 'split' | 'too-small' | 'nothing' {
+  const tabs = useTabsStore()
+  if (!tabs.layouts[folder]?.tabs[tabId]) return 'nothing'
+  const group = Object.values(tabs.layoutOf(folder).groups).find((g) => g.tabOrder.includes(tabId))
+  if (!group) return 'nothing'
+  focusTabOf(folder, tabId)
+  return splitGroupOnScreen(folder, group.id, direction)
+}
+
+/**
+ * A tab's menu, Close others: every other tab of its group closes the way its own X closes it (a pane's own close,
+ * a view's memory, the one rule after a close), and the tab is shown.
+ */
+export function closeOtherTabsOf(folder: string, tabId: string): void {
+  const tabs = useTabsStore()
+  if (!tabs.layouts[folder]?.tabs[tabId]) return
+  const group = Object.values(tabs.layoutOf(folder).groups).find((g) => g.tabOrder.includes(tabId))
+  if (!group) return
+  focusTabOf(folder, tabId)
+  for (const other of [...group.tabOrder]) if (other !== tabId) closeTabOf(folder, other)
+}
+
+/**
+ * Put back the layout `layout` of `folder` (a tab drag that ended without a drop, AC-40), and the focused session with
+ * it unless `follow` is false (the layout went away or was covered: the operator is elsewhere). Only a layout of the
+ * same tabs comes back: one that lost or gained a tab meanwhile is left as it is.
+ */
+export function restoreLayoutOf(folder: string, layout: TabLayout, follow = true): void {
+  const tabs = useTabsStore()
+  if (!tabs.layouts[folder]) return
+  const now = tabs.layoutOf(folder)
+  const same = (a: TabLayout, b: TabLayout): boolean =>
+    Object.keys(a.tabs).sort().join() === Object.keys(b.tabs).sort().join()
+  if (!same(now, layout)) return
+  tabs.update(folder, () => layout)
+  if (follow) followLayout(folder)
+}
+
+/**
+ * Drop a dragged tab (tabs shell S-11, AC-39): between two tabs of a strip, into a group, or on an edge of a group,
+ * which splits it. The tab is the same tab wherever it lands: its shell, page and unsaved edits stay. A drop that
+ * changes nothing saves nothing. A session the drop shows in the active group becomes the focused one.
+ */
+export function dropTabOf(folder: string, tabId: string, target: DropTarget): void {
+  const tabs = useTabsStore()
+  if (!tabs.layouts[folder]?.tabs[tabId]) return
+  const before = tabs.layoutOf(folder)
+  const after = tabs.update(folder, (l) => applyDrop(l, tabId, target))
+  if (after !== before && sessionShownBy(after, after.activeGroupId)) followLayout(folder)
 }

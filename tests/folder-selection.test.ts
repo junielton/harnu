@@ -581,6 +581,8 @@ describe('T298 AC-1: the exported open* view functions match the canonical regis
    */
   const KNOWN_NON_VIEW_OPENERS = new Set<string>([
     'openDialog',
+    // Tabs shell S-11: a tab's right-click menu.
+    'openTabMenu',
     'openSettings',
     'openClaudeBoot',
     'openNewSession',

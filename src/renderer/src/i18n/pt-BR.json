@@ -139,6 +139,14 @@
     "splitTooSmallBody": "Cada grupo precisa de pelo menos 280 por 160 pixels. Aumente a janela ou este grupo antes.",
     "unsavedClose": "Este arquivo tem alterações não salvas",
     "unsavedDiscard": "Descartar e fechar",
+    "reopenNewShell": "Um novo shell tomou o lugar do que fechou",
+    "reopenNewShellBody": "Um shell que fechou não volta: este começa do zero na mesma pasta.",
+    "menu": {
+      "close": "Fechar",
+      "closeOthers": "Fechar as outras",
+      "splitRight": "Dividir à direita",
+      "splitDown": "Dividir para baixo"
+    },
     "pane": {
       "terminal": "Terminal",
       "terminalN": "Terminal {n}",
@@ -1770,6 +1778,13 @@
       "pane_toggleMaximize": "Maximizar ou restaurar o painel focado",
       "pane_expandToWindow": "Expandir o painel focado para a janela",
       "pane_close": "Fechar o painel focado",
+      "tab_next": "Próxima aba",
+      "tab_prev": "Aba anterior",
+      "tab_close": "Fechar aba",
+      "tab_reopen": "Reabrir aba fechada",
+      "tab_splitRight": "Dividir à direita",
+      "tab_splitDown": "Dividir para baixo",
+      "tab_newMenu": "Menu de nova aba",
       "terminal_toggle": "Alternar o painel do terminal",
       "app_reload": "Recarregar a janela",
       "app_devtools": "Alternar o DevTools",

@@ -9,7 +9,7 @@
  * `TabViewShell`, with the folder and params its own tab holds. A view that is not on screen is `concealed`: it stops
  * its timers and its polling.
  */
-import { computed, type Component } from 'vue'
+import { computed, onBeforeUnmount, watch, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useHelpersStore, type AnyHelperPane } from '../stores/helpers'
 import { useTabsStore } from '../stores/tabs'
@@ -18,6 +18,7 @@ import { paneComponents } from '../lib/pane-components'
 import { hasCanvasSuffix } from '../lib/canvas-suffix'
 import { markTabSeen, tabBodyOf } from '../lib/pane-tab-sync'
 import { isViewTab, viewOfTab, type ViewProps, type ViewTabKind } from '../lib/view-tab-layout'
+import { createScrollKeeper } from '../lib/keep-scroll'
 import TabViewShell from './TabViewShell.vue'
 import RoadmapBoard from './RoadmapBoard.vue'
 import PrStackCanvas from './PrStackCanvas.vue'
@@ -101,6 +102,47 @@ const placedViews = computed<PlacedView[]>(() =>
   Object.values(layout.value.tabs)
     .filter(isViewTab)
     .map((tab) => ({ tabId: tab.id, view: viewOfTab(tab, props.folder)!, ...placeOf(tab.id) }))
+)
+
+/*
+ * Tabs shell S-11: a pane or view moved to another group, hidden by a maximize, or resized keeps its scroll. The
+ * DOM drops the scroll of a node it moves or hides, so it is recorded before each placement change and put back
+ * after it (and once more a frame later, for content that lays out late).
+ */
+const keeper = createScrollKeeper()
+const placement = computed(() => [
+  ...placed.value.map((p) => [p.pane.id, p.body, p.shown]),
+  ...placedViews.value.map((v) => [v.tabId, v.body, v.shown]),
+  maximizedId.value,
+  tabs.expandedGroupOf(props.folder),
+  props.covered,
+  JSON.stringify(layout.value.root)
+])
+function scrollRoots(): Map<string, Element> {
+  const ids = new Set([
+    ...placed.value.map((p) => p.pane.id),
+    ...placedViews.value.map((v) => v.tabId)
+  ])
+  const out = new Map<string, Element>()
+  for (const el of document.querySelectorAll<HTMLElement>('[data-tab-pane][data-pane-id]')) {
+    const id = el.dataset.paneId!
+    if (ids.has(id)) out.set(id, el)
+  }
+  return out
+}
+const onScroll = (ev: Event): void => {
+  if (ev.target instanceof Element) keeper.note(ev.target)
+}
+document.addEventListener('scroll', onScroll, { capture: true, passive: true })
+onBeforeUnmount(() => document.removeEventListener('scroll', onScroll, { capture: true }))
+watch(placement, () => keeper.before(scrollRoots()), { flush: 'pre' })
+watch(
+  placement,
+  () => {
+    keeper.after(scrollRoots())
+    requestAnimationFrame(() => keeper.after(scrollRoots()))
+  },
+  { flush: 'post' }
 )
 
 /** markdown-read deny code → i18n subkey under `markdownPane.error` (mirrors MarkdownPane's own map). */

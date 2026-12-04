@@ -151,17 +151,59 @@ describe('the keyboard goes back to a page the Fleet panel covered (AC-17)', () 
  * the keyboard at the click, and focuses it again on the menu's word.
  */
 describe('the keyboard goes back to the page that had it at the click (S-10 strip menus)', () => {
-  it('names the page that held the keyboard when the mouse went down in the app, and none when the app held it', () => {
+  /*
+   * S-11 delta 1, item 7: in the real app Chromium has already moved the keyboard to the app when the click event
+   * runs, so `isFocused()` is false there. The page's own focus and blur say which page had it.
+   */
+  const pageLosesKeyboard = (r: ReturnType<typeof rig>): void => {
+    r.page.isFocused = () => false
+    r.page.emit('blur')
+  }
+
+  it('names the page that held the keyboard until the click took it, though the page is no longer focused then', () => {
     const r = rig()
+    r.page.emit('focus')
+    pageLosesKeyboard(r)
     click(600, 10)
     expect(r.host.keyboardAtLastClick()).toEqual({ paneId: 'bp-1', tabId: expect.any(String) })
+  })
+
+  it('names none when the app held the keyboard, or the page lost it long before the click', async () => {
+    const r = rig()
+    // Never focused: the app has the keyboard.
     r.page.isFocused = () => false
+    click(600, 10)
+    expect(r.host.keyboardAtLastClick()).toBeNull()
+    // Focused, then the operator went to a terminal; a click much later names nothing.
+    r.page.emit('focus')
+    pageLosesKeyboard(r)
+    await r.advance(5_000)
+    click(600, 10)
+    expect(r.host.keyboardAtLastClick()).toBeNull()
+  })
+
+  it('forgets the click after a moment: a layer opened later by a key gives nothing back to that page', async () => {
+    const r = rig()
+    r.page.emit('focus')
+    pageLosesKeyboard(r)
+    click(600, 10)
+    await r.advance(2_000)
+    expect(r.host.keyboardAtLastClick()).toBeNull()
+  })
+
+  it('names none once the page that had it is closed', () => {
+    const r = rig()
+    r.page.emit('focus')
+    pageLosesKeyboard(r)
+    r.host.destroy('bp-1')
     click(600, 10)
     expect(r.host.keyboardAtLastClick()).toBeNull()
   })
 
   it('focuses the page again, or at its thaw when the menu still covers it', async () => {
     const r = rig()
+    r.page.emit('focus')
+    pageLosesKeyboard(r)
     click(600, 10)
     const held = r.host.keyboardAtLastClick()!
     expect(r.host.focusPage(held.paneId, held.tabId)).toBe(true)

@@ -177,6 +177,11 @@ export interface MenuState {
   /** Anchor coordinates (viewport). */
   x: number
   y: number
+  /**
+   * Opened on a tab (tabs shell S-11): the menu leads with that tab's entries, then the session's when the tab shows
+   * one (`sessionId`).
+   */
+  tab?: { folder: string; groupId: string; tabId: string }
 }
 
 /**
@@ -769,6 +774,25 @@ export const useUiStore = defineStore('ui', () => {
     menu.value = { open: true, sessionId: opts.sessionId, x: opts.x, y: opts.y }
   }
 
+  /** The menu of a tab (a right click on it, tabs shell S-11); `sessionId` when the tab shows a session. */
+  function openTabMenu(opts: {
+    folder: string
+    groupId: string
+    tabId: string
+    sessionId: string | null
+    x: number
+    y: number
+  }): void {
+    openMenu({ sessionId: opts.sessionId ?? '', x: opts.x, y: opts.y })
+    menu.value = {
+      open: true,
+      sessionId: opts.sessionId,
+      x: opts.x,
+      y: opts.y,
+      tab: { folder: opts.folder, groupId: opts.groupId, tabId: opts.tabId }
+    }
+  }
+
   function closeMenu(): void {
     menu.value = { open: false, sessionId: null, x: 0, y: 0 }
   }
@@ -1254,6 +1278,7 @@ export const useUiStore = defineStore('ui', () => {
     openMemoryLocation,
     closeDialog,
     openMenu,
+    openTabMenu,
     closeMenu,
     openFolderMenu,
     closeFolderMenu,

@@ -25,7 +25,7 @@ import { isMac, macWindowControlsInset } from '../lib/platform'
 import { useLayoutStore } from '../stores/layout'
 import { useSettingsStore } from '../stores/settings'
 import { focusHost } from '../lib/session-host'
-import { closeTabOf, focusGroupOf, focusTabOf, splitGroupOf } from '../lib/tab-sync'
+import { closeTabOf, focusGroupOf, focusTabOf, splitGroupOnScreen } from '../lib/tab-sync'
 import { registerTabBody, reportShownTab } from '../lib/pane-tab-sync'
 import { isPaneTab } from '../lib/pane-tabs'
 import { isViewTab } from '../lib/view-tab-layout'
@@ -80,8 +80,6 @@ const cloud = computed(
     !!shownSession.value &&
     isCloudStub(shownSession.value, sessions.isSessionLive(shownSession.value.sessionId))
 )
-
-const rootEl = ref<HTMLElement | null>(null)
 
 /** The body a side pane's tab is drawn in (tabs shell S-6): the pane layer teleports the pane here. */
 const bodyEl = ref<HTMLElement | null>(null)
@@ -175,22 +173,8 @@ function onGroupEvent(e: Event): void {
 }
 
 function onSplit(down: boolean): void {
-  const box = rootEl.value?.getBoundingClientRect()
-  const size = { width: box?.width ?? 0, height: box?.height ?? 0 }
-  const area = rootEl.value?.closest('[data-tab-layout]')
-  const result = splitGroupOf(props.folder, props.groupId, down ? 'column' : 'row', size)
-  if (result === 'split') {
-    // The button clicked may be gone with the group that split: an empty new group takes the keyboard (a new group
-    // with a tab shows its session, whose terminal takes it).
-    const fresh = layout.value.activeGroupId
-    if (!sessionShownBy(layout.value, fresh)) {
-      void nextTick(() =>
-        [...(area?.querySelectorAll<HTMLElement>('[data-group-id]') ?? [])]
-          .find((el) => el.dataset.groupId === fresh)
-          ?.focus({ preventScroll: true })
-      )
-    }
-  } else if (result === 'too-small') {
+  const result = splitGroupOnScreen(props.folder, props.groupId, down ? 'column' : 'row')
+  if (result === 'too-small') {
     ui.pushToast({
       kind: 'info',
       title: t('tabs.splitTooSmall'),
@@ -203,7 +187,6 @@ function onSplit(down: boolean): void {
 <template>
   <section
     v-if="group"
-    ref="rootEl"
     class="relative flex h-full min-h-0 w-full min-w-0 flex-col bg-bg outline-none"
     data-dsqa-part="tab-group"
     :data-group-id="groupId"

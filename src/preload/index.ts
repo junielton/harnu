@@ -2746,8 +2746,12 @@ const api = {
   /** Every app layer that can overlap a pane (menus, dialogs, toasts, ...): rects or 'fullscreen'. */
   browserOverlays: (overlays: BrowserOverlayRect[]): void =>
     ipcRenderer.send('browser:overlays', overlays),
-  /** A splitter, pane or sidebar drag started or ended: freeze every visible view meanwhile. */
-  browserDrag: (active: boolean): void => ipcRenderer.send('browser:drag', active),
+  /**
+   * A splitter, pane or sidebar drag started or ended: freeze every visible view meanwhile. `settle` on the end (a tab
+   * drop moved pages): each page stays a picture until its new place is reported.
+   */
+  browserDrag: (active: boolean, settle = false): void =>
+    ipcRenderer.send('browser:drag', active, settle),
   /** The frozen image is on screen; main may hide the native view now. */
   browserFreezePainted: (paneId: string): void => ipcRenderer.send('browser:freezePainted', paneId),
   /** The canonical chords the renderer binds in the global and browser scopes. */
@@ -2771,8 +2775,11 @@ const api = {
   /** The page that held the keyboard when the mouse last went down in the app, or `null` (tabs shell S-10). */
   browserKeyboardAtClick: (): Promise<{ paneId: string; tabId: string } | null> =>
     ipcRenderer.invoke('browser:keyboardAtClick'),
-  /** Give that page the keyboard again (now, or when the closing overlay stops covering it). */
-  browserFocusPage: (paneId: string, tabId: string): Promise<boolean> =>
+  /**
+   * Give a page the keyboard: F6 into its group (tabs shell S-11), or back after a menu closes (S-10). Without `tabId`,
+   * the pane's active tab. Now, or when the closing overlay stops covering it.
+   */
+  browserFocusPage: (paneId: string, tabId?: string): Promise<boolean> =>
     ipcRenderer.invoke('browser:focusPage', { paneId, tabId }),
   browserDismissFlag: (paneId: string): Promise<boolean> =>
     ipcRenderer.invoke('browser:dismissFlag', paneId),
@@ -2842,6 +2849,18 @@ const api = {
     subscribe('browser:freeze', cb),
   onBrowserUnfreeze: (cb: (p: { paneId: string }) => void): (() => void) =>
     subscribe('browser:unfreeze', cb),
+  /** Tabs shell S-11: the page that holds the keyboard now, from its own focus and blur (`null`: none). */
+  onBrowserKeyboard: (
+    cb: (p: { paneId: string | null; tabId: string | null }) => void
+  ): (() => void) => subscribe('browser:keyboard', cb),
+  /** Tabs shell S-11: the window lost the focus during a drag; end it without a drop. */
+  onBrowserDragCancel: (cb: () => void): (() => void) => subscribe('browser:dragCancel', cb),
+  /** Tabs shell S-11: the operator pressed the mouse in a page (never an agent's click). */
+  onBrowserPagePointerDown: (cb: (p: { paneId: string }) => void): (() => void) =>
+    subscribe('browser:pagePointerDown', cb),
+  /** S-11 delta 1: the page that held the keyboard went away, and the app's window took it back. */
+  onBrowserKeyboardBack: (cb: (p: { paneId: string }) => void): (() => void) =>
+    subscribe('browser:keyboardBack', cb),
   onBrowserChord: (cb: (p: { paneId: string; chord: string }) => void): (() => void) =>
     subscribe('browser:chord', cb),
   onBrowserActivity: (

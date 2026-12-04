@@ -360,13 +360,96 @@ export function buildAppMenu(
       ]
     },
 
-    // Standard Window menu via the `windowMenu` role on macOS (Minimize/Zoom/
-    // Front etc.). On Linux/Windows the role still produces a usable Minimize/
-    // Close item set, which is fine.
-    { role: 'windowMenu', label: '&Window' }
+    // Tabs shell S-11 (note 1): the Window menu is built here rather than with the `windowMenu` role, whose Linux and
+    // Windows form adds Close on Ctrl+W: real Ctrl+W ran both File › Close Session and that item, and quit the app.
+    // The window closes by its own button and by Quit. On macOS the `window` role keeps it the system's window menu
+    // (the list of open windows, the tiling items); it adds no keys.
+    {
+      label: '&Window',
+      ...(isMac ? { role: 'window' as const } : {}),
+      submenu: isMac
+        ? [{ role: 'minimize' }, { role: 'zoom' }, { type: 'separator' }, { role: 'front' }]
+        : [{ role: 'minimize' }]
+    }
   ]
 
-  return Menu.buildFromTemplate(template)
+  return Menu.buildFromTemplate(withUniqueAccelerators(template, isMac))
+}
+
+/**
+ * The keys Electron gives a role item, which its template does not show (Electron's `menu-item-roles.ts`), for the
+ * roles this menu uses. `editMenu` stands for the items it expands to.
+ */
+function roleChords(role: string, mac: boolean): string[] {
+  const keys: Record<string, string[]> = {
+    hide: mac ? ['Command+H'] : [],
+    hideothers: mac ? ['Command+Alt+H'] : [],
+    minimize: ['CommandOrControl+M'],
+    editmenu: [
+      'CommandOrControl+Z',
+      mac
+        ? 'Shift+CommandOrControl+Z'
+        : process.platform === 'win32'
+          ? 'Control+Y'
+          : 'Shift+CommandOrControl+Z',
+      'CommandOrControl+X',
+      'CommandOrControl+C',
+      'CommandOrControl+V',
+      ...(mac ? ['Shift+CommandOrControl+V'] : []),
+      'CommandOrControl+A'
+    ]
+  }
+  return keys[role.toLowerCase()] ?? []
+}
+
+/** One spelling per chord: modifiers in a fixed order, `CmdOrCtrl` resolved for the platform. */
+function chordKey(accelerator: string, mac: boolean): string {
+  const parts = accelerator.split('+')
+  const key = parts.pop()!.toUpperCase()
+  const mods = new Set<string>()
+  for (const m of parts.map((x) => x.toLowerCase())) {
+    if (m === 'commandorcontrol' || m === 'cmdorctrl') mods.add(mac ? 'cmd' : 'ctrl')
+    else if (m === 'command' || m === 'cmd') mods.add('cmd')
+    else if (m === 'control' || m === 'ctrl') mods.add('ctrl')
+    else if (m === 'option') mods.add('alt')
+    else mods.add(m)
+  }
+  return [...[...mods].sort(), key].join('+')
+}
+
+/**
+ * No two items of the app menu share keys (tabs shell S-11, note 1): two items on one chord both run. The keys of a
+ * role item (copy, paste, minimize…) keep them; an item of ours whose chord is already taken (by a role or an item
+ * before it, in menu order) loses its menu accelerator, and its renderer binding still answers the key.
+ */
+export function withUniqueAccelerators(
+  template: MenuItemConstructorOptions[],
+  mac: boolean
+): MenuItemConstructorOptions[] {
+  const taken = new Set<string>()
+  const roles = (items: MenuItemConstructorOptions[]): void => {
+    for (const it of items) {
+      if (it.role) for (const k of roleChords(it.role, mac)) taken.add(chordKey(k, mac))
+      if (Array.isArray(it.submenu)) roles(it.submenu as MenuItemConstructorOptions[])
+    }
+  }
+  roles(template)
+  const ours = (items: MenuItemConstructorOptions[]): MenuItemConstructorOptions[] =>
+    items.map((it) => {
+      let out = it
+      if (it.accelerator && !it.role) {
+        const k = chordKey(String(it.accelerator), mac)
+        if (taken.has(k)) {
+          console.warn(`[menu] "${it.label}" loses ${it.accelerator}: another item has it`)
+          const { accelerator: _drop, ...rest } = it
+          out = rest
+        } else taken.add(k)
+      }
+      if (Array.isArray(out.submenu))
+        out = { ...out, submenu: ours(out.submenu as MenuItemConstructorOptions[]) }
+      return out
+    })
+  return ours(template)
 }
 
 /**

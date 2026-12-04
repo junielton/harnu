@@ -919,3 +919,147 @@ describe('where the keyboard goes from a tab', () => {
     env.wrapper.unmount()
   })
 })
+
+describe('drags, edge drops and reopen in the random walk (tabs shell S-11)', () => {
+  it('a long random walk of drags, edge drops, cut drags and reopens keeps every tab the same tab', async () => {
+    const base = api.api as unknown as Record<string, unknown>
+    base.markdownRead = vi.fn(async (path: string) => ({
+      ok: true,
+      path,
+      kind: 'text',
+      content: '# notes'
+    }))
+    ;(window as unknown as { api: unknown }).api = new Proxy(base, {
+      get: (t, k: string) =>
+        k in t ? t[k] : k.startsWith('on') ? () => () => {} : vi.fn(async () => null)
+    })
+    firstWrapper.clear()
+    firstTerminal.clear()
+    wrapperVisit = null
+    const env = await boot()
+    const { sessions, tabs, sync } = env
+    const { installPaneTabSync } = await import('../src/renderer/src/lib/pane-tab-sync')
+    const { useHelpersStore } = await import('../src/renderer/src/stores/helpers')
+    const reopen = await import('../src/renderer/src/lib/tab-reopen')
+    installPaneTabSync()
+    reopen.forgetClosedTabs()
+    reopen.watchClosedTabs()
+    const helpers = useHelpersStore()
+
+    let seed = 20261203
+    const rand = (n: number): number => {
+      seed = (seed + 0x6d2b79f5) | 0
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+      return ((t ^ (t >>> 14)) >>> 0) % n
+    }
+    const pick = <T>(xs: T[]): T => xs[rand(xs.length)]!
+    const steps: string[] = []
+    const folderNow = (): string => sync.folderOnScreen(sessions) ?? A
+    const name = (folder: string, id: string): string => {
+      const t = tabs.layouts[folder]?.tabs[id]
+      return t ? `${t.kind}:${t.target ?? t.id}` : id
+    }
+    const area = { x: 0, y: 0, width: 10, height: 10 }
+    const edges = ['left', 'right', 'top', 'bottom'] as const
+    let reopened = 0
+    let n = 0
+
+    sessions.select('a1')
+    await settle()
+    try {
+      for (let i = 0; i < 160; i++) {
+        const folder = folderNow()
+        const layout = tabs.layouts[folder]
+        const groupIds = layout ? Object.keys(layout.groups) : []
+        const tabIds = layout ? Object.keys(layout.tabs) : []
+        const op = rand(10)
+        if (op === 0 || !layout) {
+          const id = pick(SESSIONS[folder]!)
+          steps.push(`open ${id}`)
+          sessions.select(id)
+        } else if (op === 1) {
+          steps.push('open terminal pane')
+          helpers.addShellHelper(folder, folder)
+        } else if (op === 2) {
+          const file = `${folder}/notes-${rand(3)}.md`
+          steps.push(`open file ${file}`)
+          helpers.addMarkdownHelper(folder, file, folder)
+        } else if (op === 3) {
+          const paneId = `bp-${++n}`
+          steps.push(`open browser pane ${paneId}`)
+          helpers.addBrowserHelper(folder, {
+            paneId,
+            name: paneId,
+            url: 'http://localhost:5173/',
+            openedBy: 'operator',
+            partition: 'operator',
+            ownerSessionId: null
+          })
+        } else if ((op === 4 || op === 5) && tabIds.length && groupIds.length) {
+          const t = pick(tabIds)
+          const g = pick(groupIds)
+          const target =
+            op === 4
+              ? rand(2)
+                ? { kind: 'center' as const, groupId: g, area }
+                : {
+                    kind: 'strip' as const,
+                    groupId: g,
+                    index: rand(4),
+                    line: { x: 0, top: 0, bottom: 1 }
+                  }
+              : { kind: 'edge' as const, groupId: g, edge: pick([...edges]), area }
+          steps.push(`drag ${name(folder, t)} to ${target.kind} of ${g}`)
+          sync.focusTabOf(folder, t)
+          await settle(5)
+          sync.dropTabOf(folder, t, target)
+        } else if (op === 6 && tabIds.length) {
+          const t = pick(tabIds)
+          const before = tabs.layoutOf(folder)
+          steps.push(`cut drag of ${name(folder, t)}`)
+          sync.focusTabOf(folder, t)
+          await settle(5)
+          sync.restoreLayoutOf(folder, before)
+        } else if (op === 7 && tabIds.length) {
+          const t = pick(tabIds)
+          steps.push(`close ${name(folder, t)}`)
+          sync.closeTabOf(folder, t)
+        } else if (op === 8) {
+          steps.push('reopen')
+          if ((await reopen.reopenClosedTab(folder)) !== 'nothing') reopened++
+        } else {
+          const other = folder === A ? B : A
+          const id = pick(SESSIONS[other]!)
+          steps.push(`switch folder: open ${id}`)
+          sessions.select(id)
+        }
+        await settle(10)
+        for (const [f, l] of Object.entries(tabs.layouts)) {
+          for (const t of Object.values(l.tabs)) {
+            if (t.kind !== 'terminal') continue
+            const pane = helpers.byWorktree.get(f)?.panes.find((p) => p.id === t.id)
+            if (!pane) {
+              throw new Error(
+                `after step ${i + 1}:\n  ${steps.join('\n  ')}\n=> terminal tab ${t.id} has no pane`
+              )
+            }
+          }
+        }
+        const bad = [
+          ...violations(env, api.ptyOf, api.api.ptyWrite),
+          ...paneViolations(env, api.ptyOf, api.api.ptyWrite)
+        ]
+        if (bad.length) {
+          throw new Error(`after step ${i + 1}:\n  ${steps.join('\n  ')}\n=> ${bad.join('; ')}`)
+        }
+      }
+      expect(steps.some((s) => s.startsWith('drag') && s.includes('edge'))).toBe(true)
+      expect(steps.some((s) => s.startsWith('cut drag'))).toBe(true)
+      expect(reopened).toBeGreaterThan(0)
+    } finally {
+      env.wrapper.unmount()
+      await settle(10)
+    }
+  }, 180_000)
+})

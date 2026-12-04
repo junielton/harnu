@@ -113,3 +113,51 @@ describe('placeTooltip', () => {
     )
   })
 })
+
+/**
+ * Tabs shell S-11 delta 4, item 1: a tooltip is passive, so it draws under the page that holds the keyboard. It must
+ * still be read: when the place it would take lies over that page, it goes where there is no page; with no room on
+ * either side it reports the room there is, so the layer can widen it or end it in an ellipsis. With no page in the
+ * way, the place is as before.
+ */
+describe('placeTooltip around the page that holds the keyboard', () => {
+  const viewport = { width: 1000, height: 800 }
+  const tip = { width: 100, height: 24 }
+  /** A page right under a toolbar button. */
+  const page = { left: 0, top: 120, width: 1000, height: 600 }
+  const button = { left: 200, top: 90, width: 24, height: 24 }
+
+  it('a toolbar button over the page shows its tooltip above', () => {
+    const p = placeTooltip(button, tip, viewport, [page])
+    expect(p.side).toBe('top')
+    expect(p.y + tip.height).toBeLessThanOrEqual(button.top)
+    expect(p.room).toBeUndefined()
+  })
+
+  it('a page that is not in the way changes nothing', () => {
+    const aside = { left: 600, top: 120, width: 400, height: 600 }
+    expect(placeTooltip(button, tip, viewport, [aside])).toEqual(
+      placeTooltip(button, tip, viewport)
+    )
+    expect(placeTooltip(button, tip, viewport, [])).toEqual(placeTooltip(button, tip, viewport))
+  })
+
+  it('with no room whole on either side, it takes the larger room and says how tall it is', () => {
+    // A tab at the top of the window, a page 40 px under it: a tall tooltip fits neither side.
+    const tab = { left: 200, top: 4, width: 120, height: 28 }
+    const below = { left: 0, top: 78, width: 1000, height: 600 }
+    const p = placeTooltip(tab, { width: 300, height: 58 }, viewport, [below])
+    expect(p.side).toBe('bottom')
+    expect(p.y).toBe(tab.top + tab.height + GAP_PX)
+    expect(p.room).toBe(below.top - p.y)
+  })
+
+  it('a tooltip that fits the room left above the page is placed whole there', () => {
+    const tab = { left: 200, top: 4, width: 120, height: 28 }
+    const below = { left: 0, top: 78, width: 1000, height: 600 }
+    const p = placeTooltip(tab, { width: 600, height: 24 }, viewport, [below])
+    expect(p.side).toBe('bottom')
+    expect(p.y + 24).toBeLessThanOrEqual(below.top)
+    expect(p.room).toBeUndefined()
+  })
+})

@@ -2784,7 +2784,7 @@ peek are different things and keep their own names.
 
 ### Session name
 
-Every surface that names a session — sidebar row, top bar, Needs attention row, triage
+Every surface that names a session — sidebar row, session tab, Needs attention row, triage
 and `RETURN HERE` rows, Approval Inbox, jump palette, `⌘K` palette, footer,
 folder view, cloud panel, mission dropdown, notifications — resolves it
 through **one** function, `sessionTitle()` (`lib/session-label.ts`, BUG-78), so
@@ -2804,13 +2804,13 @@ Nothing left → empty, and each surface appends **its own** fallback:
 
 | Surface                                                | Fallback                       |
 | ------------------------------------------------------ | ------------------------------ |
-| Sidebar row, Needs attention row                       | `session.unnamed` ("Untitled") |
+| Sidebar row, session tab, Needs attention row          | `session.unnamed` ("Untitled") |
 | Triage queue, `RETURN HERE` row, footer                | `session.newPlaceholder`       |
 | Jump palette, `⌘K` palette, folder view, OS/toast body | the session id                 |
-| Top bar, Approval Inbox, cloud panel, recents          | none (empty)                   |
+| Approval Inbox, cloud panel, recents                   | none (empty)                   |
 | Spoken notification                                    | none — **never** the id        |
 
-The top bar's and sidebar's **folder-terminal** label ("Terminal") is decided
+The session tab's and sidebar's **folder-terminal** label ("Terminal") is decided
 before the session name — a terminal is not a Claude session. The sidebar
 filter matches a session by this name too, so every label you see is
 searchable.
@@ -4281,6 +4281,91 @@ The Topbar is gone (spec "Where the Topbar goes", approved screen `shell` states
   opens comes on screen. The Folder View keeps its own buttons. With no folder, or under a full-area view, the
   window strip has only the show-sidebar button and the drag area.
 
+#### Tab drag, tab menu and tab keys (tabs shell S-11)
+
+Tabs move by hand and by key (spec "Moving tabs", "Keyboard"). A moved tab is the same tab: its shell, page, scroll
+and unsaved edits come along.
+
+- **Tab drag** (`composables/useTabDrag.ts`, `lib/tab-drop.ts`, `TabDropOverlay.vue`): a left press on a tab arms a
+  drag; it starts once the pointer travels **6px**, so a click stays a click. While it drags, the tab stays in its
+  place at **50%** opacity and the pointer is `grabbing` everywhere. The landing place is drawn above everything
+  (`z-[60]`, `pointer-events: none`), browser pages included (each page is a still picture during the drag):
+  - **between two tabs of a strip:** a 2px `--accent` line, the strip's height, at the gap (a scrolled strip counts
+    only the tabs it shows);
+  - **an edge of a group's body** (the outer **20%** of its width or height): `--accent-soft` fill and a 1px
+    `--accent-line` border, `--radius-sm`, over the half the new group takes; an edge whose split would leave a group
+    under 280×160 is not offered, nor an edge of a maximized or expanded group (the area it shows is not the room a
+    split would have);
+  - **the centre of a body:** the same box over the whole body; the tab joins that group last.
+    Release drops it. **Esc**, a release outside the window, the window losing the focus, the dragged tab closing
+    (a key, an agent) and the layout going away or being covered (another folder, a takeover, the Folder View) end the
+    drag with nothing changed and nothing drawn, and the pages come back live. After a drop each page stays a picture
+    until its new place is reported (at most **200ms**), so no page shows live at the place it left. Pages stay still
+    pictures while any of their holders runs (a splitter drag, a layout motion, a tab drag: `lib/page-freeze.ts`); one
+    ending never thaws the pages under another. An end the layout caused leaves the
+    selection alone: the folder the operator went to stays on screen. The overlay draws no motion: it moves with the
+    pointer.
+- **Middle click** on a tab closes it, like its X; the press and the release are kept from the page, so nothing is
+  pasted and no autoscroll starts. While the tab's title is being renamed, its field is a text field: a press there
+  selects text and never drags the tab, and a middle click there pastes into it and never closes the tab.
+- **Tab menu** (right click on a tab, `SessionMenu.vue` `tabEntries`, the §6 Context menu): **Close**,
+  **Close others** (only when the group has other tabs), a separator, **Split right**, **Split down**, **Expand to
+  window** (or **Exit expand**: the old side pane entry, same words and setting). Rows show their chord when bound;
+  the chord sits on the label's baseline (`align-self: baseline`), every context menu row alike.
+  A session's tab adds its session's entries after a separator, less **Open in new tab** (it is in a tab already)
+  and **Roadmap board** (the strip's dots menu has it); **Remote control** and **Promote to orchestrator** show their
+  long explanation as the row's tooltip (`title`) instead of a wrapped block under the label. The session's menu in
+  the sidebar keeps all three as they were. Split from the menu moves the tab right-clicked into the new group. A tab
+  whose session no longer exists shows only the tab's entries. A context menu never starts or ends with a separator,
+  nor shows two in a row: an entry left out takes its divider with it.
+- **Tab keys** (`composables/useTabShortcuts.ts`, `lib/tab-keys.ts`, shielded so a terminal and a page hand them on):
+  **Next tab** `Ctrl+PageDown`, **Previous tab** `Ctrl+PageUp` (wrap within the active group, and the tab reached
+  takes the keyboard, also when the key came from a page: the app takes it back from the page first, and a page
+  reached gets it as soon as main sees it shown; with one tab in the group they have nothing to do and the key goes on to the terminal, so vim
+  and less keep it), **Close tab** `Cmd/Ctrl+Shift+W`, **Reopen closed tab** `Cmd/Ctrl+Shift+T`; **Split right**,
+  **Split down** and **New tab menu** exist unbound. `Ctrl+W` keeps closing the session's tab (and in a page, the
+  page's own tab); it never closes the window: no two items of the app menu share keys (`menu.ts`
+  `withUniqueAccelerators`), and the Window menu holds only Minimize on Linux and Windows. On macOS it is the
+  system's window menu (Minimize, Zoom, Bring All to Front, the list of windows and the tiling items).
+- **Reopen** (`lib/tab-reopen.ts`): the last **30** closed tabs per folder, newest first, come back in their group
+  (when it still exists) at their place. A tab whose target is open already is focused instead; a session is never
+  started twice, and an archived one stays archived (it is skipped). A view comes back as it was (a Review with its
+  PR, card and folder). A tab that cannot come back (its page would not open) is skipped and the one closed before it
+  comes back; a file deleted since opens as the file pane's "not found". Reopens run one after another, so a key held
+  down brings each tab back to its own place. A closed shell comes back as a **new shell** in the same folder, with an
+  info toast saying so.
+- **F6 and pages:** F6 / Shift+F6 hand a browser page the keyboard when its group's turn comes and take it back when
+  they leave it; the operator's click in a page makes its group the active one. An agent's click in a page never
+  does (it arrives as the same mouse event, so it is told apart by the agent input run it belongs to): the keyboard
+  stays where the operator is typing.
+- **A page that goes:** when the page that holds the keyboard is closed (its `x`, a key, middle click, its menu,
+  `Ctrl+W` inside the page, or the page going from main) or hidden (another tab in front, another folder), the
+  keyboard goes to what the layout now shows in front, a session's terminal, a file, a view or another page, and to
+  the app's window when nothing is shown. One path for every closer (`focusFrontOf`, as the tab keys): a close of the
+  tab in front always hands the keyboard on, even when the app still points at the closed page's container. A page
+  that did not hold the keyboard takes nothing from anyone when it goes, so an agent closing its own page moves no
+  focus.
+- **Only a person moves the active group:** while a page holds the keyboard the app keeps no element focused. Main
+  says which page took it, and the app lets go of what it had: at once, or at its document's own blur when main's word
+  came first (`lib/page-keyboard.ts`). So the window getting the keyboard back by itself (a page closed by its `x` or a
+  key, Alt+Tab) focuses nothing in another group and moves no group. A click, Tab, F6 or a key the app handles moves
+  the keyboard and the active group.
+- **A shortcut pressed in a page:** main forwards every chord the app binds, so any command runs from a page. When the
+  command moves the app's focus to something that takes typing (the jump palette, the command palette, a rename) or
+  into a layer (Settings, the Mission dropdown, any dialog, menu or listbox), the app takes the keyboard from the page;
+  Esc that closes that layer (the outermost one) gives it back to the page (`lib/page-chord-keyboard.ts`, through
+  `useKeyboardReturn`). A command that focuses nothing (reload, zoom, back) leaves the page its keyboard.
+- **The next page after a key close:** the renderer asks the page now in front for the keyboard a frame before it
+  reports that page's place; main keeps that ask (for 500 ms, withdrawn when the app takes the keyboard) and focuses
+  the page the moment it is shown, so letters typed at once after `Ctrl+W` reach it. Nothing replays keys.
+- **Menus give the keyboard back:** Esc on a strip menu, on a tab or sidebar session menu, or on the Mission dropdown
+  (and a strip menu's own button, or the mission pill) gives the keyboard back to what had it when it opened: an
+  element of the app, a terminal, or the page a click or a forwarded key took it from (`composables/useKeyboardReturn.ts`; main knows which
+  page had it from the page's own focus and blur, never from the click). A right click on a tab or a session row does
+  not take the focus first. Choosing an entry goes where the entry says.
+- **Scroll:** a pane or view keeps its scroll (the board's sideways scroll, Review's list) across a split, a move,
+  a resize and a maximize (`lib/keep-scroll.ts`); a terminal keeps its own scrollback.
+
 #### Side panes as tabs (tabs shell S-6)
 
 Every side pane is a **tab of a group**: terminal, browser, file (markdown), canvas, memory, explorer, walk, walks
@@ -4993,6 +5078,18 @@ No new colour or motion: the swap is instant (no fade, so a menu opening never f
 overlap a pane registers with the native-overlay composable: context menus, dialogs, popovers, palettes, toasts,
 and the pane's own ⋯ menu. A **parked** view (spec §2.3, a 1×1 view in the window's
 bottom-right corner) registers the same way and is hidden while an overlay intersects that corner.
+
+**A page with no picture yet** (tabs shell S-11 delta 3). A page that comes on screen while a layer already
+covers it, or that is still loading when a layer opens over it, has nothing to show: main hides it at once and
+the host shows the group's own background (`bg-bg`) in its place, then its picture when the capture gives one.
+It comes back live when the layer closes. A live page a layer opens over keeps its place until its picture is
+painted, so it never blinks.
+
+**Tooltips are passive layers** (tabs shell S-11 delta 3). A layer with `role="tooltip"` at the body (the app
+tooltip, the session and folder hover previews, a mission dot's label) never takes the keyboard: a page that holds
+the keyboard is not frozen for one, and the tooltip draws under that page where they overlap. Over a page nobody
+types in it freezes the page as any layer does, so it shows whole; a click on that page's picture, or anything that
+gives the page the keyboard, thaws it at once instead of waiting for the tooltip to close.
 
 **The keyboard under a frozen frame** (tabs shell S-4, measured 2026-12-03). A hidden view cannot hold the
 keyboard: while a page is frozen no webContents has the focus, so keys typed then are **dropped**, never
@@ -6660,6 +6757,9 @@ of a node reads as "not yet a node".
 - Shadow: `0 12px 32px rgba(0,0,0,0.45), 0 2px 8px rgba(0,0,0,0.3)`
 - Minimum width: 200px (240px if it contains long items)
 - Optional header (label + target name) with border-bottom
+- Always fits the window: at most the window's height less 8px each side (`max-height`), kept 8px from the top
+  and the bottom; a longer menu scrolls inside itself (`overflow-y: auto`) with its first row on screen. A wheel
+  over the menu scrolls it; a wheel anywhere else closes it.
 
 Each item:
 
@@ -7067,10 +7167,19 @@ plain `title` (and `aria-label`); nothing per component opts in.
 - **Timing:** opens after 250ms of rest; once a tooltip has closed, the next one within 500ms opens at
   once (scanning a toolbar). Keyboard focus that is `:focus-visible` shows it with the same delay.
   Pointer down, a key press, wheel, scroll or window blur hides it. Touch never shows it.
+- **Drags:** none opens while a mouse button is held (a press that may become a drag) or while a tab drag
+  runs, and one that is showing closes when a tab drag starts or a native drag (`dragstart`) begins.
 - **Native suppression:** while hovered, the anchor's `title` moves to `data-harnu-title` and comes back
   on leave, so the native tooltip never doubles it and the markup reads as written at rest.
 - **Placement:** centered below the anchor with a 6px gap; flips above when it would leave the window;
   clamped 8px from either edge.
+- **Beside a live page:** the tooltip is passive, so the browser page that holds the keyboard is not
+  frozen for it and its native view would draw over it. When the usual place lies over that page, the
+  tooltip takes the other side of the anchor (above, for a page's toolbar). With no room whole on either
+  side it takes the larger room: first as wide as the window allows (less the 8px edges), then cut to the
+  lines that fit and ended in an ellipsis. A page that does not hold the keyboard freezes under the
+  tooltip as before, and with no page in the way the place is unchanged. Never a layout shift: only the
+  tooltip moves.
 - **Visual:** bg `--surface`, 1px `--border-2`, radius `--radius-sm`, padding `4px 8px`, Caption type
   (11/16) in `--text-2`, `--shadow-pop`, max width 320px, wraps and honors `\n`. Enters with
   `.anim-overlay-fade`, no exit animation. `pointer-events: none`, z-index 90 (above toasts at 80).
@@ -7748,9 +7857,12 @@ doors" below).
   dropdown). **Initial focus:** the next step's button (or Approve / Allow when that card is a staged
   Done when or a request to join); when nothing is owed, the dropdown itself (`tabindex="-1"`).
 - **Focus trap:** Tab and Shift+Tab cycle inside the dropdown (a `role="dialog"`, not modal: the page
-  behind stays visible and is not dimmed). Esc closes it and **returns focus where it was** when it opened (the
-  pill, a terminal, a file, a page); only when nothing had the focus does it go to the pill. The pill sits in a tab
-  strip, so focusing it from elsewhere would make its group the active one.
+  behind stays visible and is not dimmed). Esc, or the pill closing it, **returns focus where it was** when it
+  opened (a terminal, a file, a page, or the pill when the keyboard opened it from there); only when nothing had the
+  focus does it go to the pill. A click on the pill does not take the focus on mousedown, as a strip menu's trigger
+  does not: the pill sits in a tab strip, so focusing it from elsewhere would make its group the active one. A click
+  outside on nothing that takes the focus also gives the keyboard back, a page included; a click on something that
+  takes the focus leaves it there.
 - **Dialogs** (close) are teleported after the dropdown, so at the same `--z-dialog` layer they sit above it; the dropdown becomes `inert` and dimmed; Esc closes the
   dialog first and returns focus to the button that opened it. Initial focus in a dialog: Cancel.
 - **The tree** is `role="tree"`: Up / Down move between visible rows, Right / Left open / close a milestone

@@ -444,6 +444,9 @@ export function createShieldListener(
       ) {
         continue
       }
+      // A binding with nothing to do right now (next tab in a group of one) leaves the key to the terminal.
+      const binding = globalBinding(d.id)
+      if (binding?.enabled && !binding.enabled()) return
       e.stopPropagation()
       if (d.menu && !isMac) return
       e.preventDefault()
