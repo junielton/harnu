@@ -29,6 +29,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Fixed
 
+- **Session from a tab strip's `+` menu opens the session.** Choosing **Session** in a strip's `+` menu and pressing Start in the New session dialog created the session but left the previous one on screen, so the new one seemed never to open. It now opens and is selected, as with `Cmd/Ctrl+N`.
 - **New session always shows you a session.** When the folder already had a New session you had not typed into yet, pressing New session could do nothing, for example when that session's tab sat in another group. It now brings that session's tab forward, or opens a tab for it if you had closed it.
 - **The `+` sits right after the last tab.** A tab with a long, truncated title no longer leaves an empty gap before the strip's `+`. In a narrow group the active tab still fits and shows its icon.
 - **The Fleet panel fits its content.** It still keeps its height while your pointer is over it, so nothing jumps under the pointer, but once the pointer leaves it shrinks to the cards it lists instead of keeping a tall, empty space.

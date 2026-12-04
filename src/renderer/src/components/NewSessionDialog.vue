@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { X, ChevronRight } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import { useUiStore } from '../stores/ui'
@@ -42,10 +42,15 @@ async function refreshInherited(): Promise<void> {
   inherited.value = await boot.getResolved(folderPath.value)
 }
 
-function start(): void {
+async function start(): Promise<void> {
   const path = folderPath.value
+  const override = config.value
   ui.closeDialog()
-  if (path) sessions.createNewSession(path, config.value)
+  // Closing hands focus back to where it was when the dialog opened — often the terminal of the session on screen
+  // (a strip `+` menu gives it back there before opening this dialog). Focus landing inside a terminal selects its
+  // session, so selecting the new one first would be undone right away. Launch once the focus is back.
+  await nextTick()
+  if (path) sessions.createNewSession(path, override)
 }
 
 function cancel(): void {
