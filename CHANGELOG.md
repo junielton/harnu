@@ -15,7 +15,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 ### Added
 
 - **Questions are in Needs you.** A session that asks you something now has a row in the sidebar's **Needs you** section, under the agent confirms and tool calls: the question, its folder and session. Click it to open the session and answer. The section's count and age include these rows, and a session never shows twice: while Harnu holds a tool call for it, only that row shows.
-- **Preview tabs for files, like VS Code.** A single click on a file in the Explorer now opens it in a preview tab, its name in italics; the next file you click replaces it, so browsing a folder no longer fills the strip with tabs. Double-click the file or its tab, or start editing it, to keep it open. Each group has one preview tab. Files from the Explorer's search (File…), transcript links and an agent's `open_file` still open normal tabs, so they never replace what you are previewing.
+- **Preview tabs for files, like VS Code.** A single click on a file in the Explorer now opens it in a preview tab, its name in italics; the next file you click replaces it, so browsing a folder no longer fills the strip with tabs. Double-click the file or its tab, or start editing it, to keep it open. Each group has one preview tab. When the Explorer is the tab on screen, the preview opens in the group beside it (or a new one), so the Explorer stays in view and you can keep clicking through files. Files from the Explorer's search (File…), transcript links and an agent's `open_file` still open normal tabs, so they never replace what you are previewing.
 
 ### Changed
 
