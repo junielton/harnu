@@ -1,10 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch, type ComponentPublicInstance } from 'vue'
 import {
-  Archive,
   Bot,
-  Clock,
-  Plus,
   Recycle,
   RotateCcw,
   ChevronRight,
@@ -19,8 +16,6 @@ import {
   GitFork,
   GraduationCap,
   LayoutList,
-  Library,
-  NotebookPen,
   NotebookText,
   KanbanSquare,
   PencilLine,
@@ -29,27 +24,22 @@ import {
   SlidersHorizontal,
   Sparkles,
   SquareTerminal,
-  Target,
   Globe,
   Tag,
   Trash2,
   Unlink,
-  GitPullRequest,
   Code2,
-  FolderOpen,
-  ExternalLink
+  FolderOpen
 } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import { useUiStore } from '../stores/ui'
 import { useSessionsStore } from '../stores/sessions'
-import { useHelpersStore } from '../stores/helpers'
 import { useModesStore } from '../stores/modes'
 import { useKeybindingsStore } from '../stores/keybindings'
 import type { ShortcutActionId } from '../../../main/keybindings-core'
 import { useFolderMenuActions, type FolderAction } from '../composables/useFolderMenuActions'
 import { useFolderActions } from '../composables/useFolderActions'
 import { useEditorButton } from '../composables/useEditorButton'
-import { githubPullsUrlOf, probeGithubPulls } from '../lib/github-pulls'
 
 /**
  * Lucide glyph by icon name (T138: the documented subset an extension's
@@ -83,20 +73,18 @@ const MODE_ICONS: Record<string, typeof EyeOff> = {
 const ui = useUiStore()
 const keybindings = useKeybindingsStore()
 const sessions = useSessionsStore()
-const helpers = useHelpersStore()
 const modes = useModesStore()
 const { t } = useI18n()
 // T486 §3.4: the items' functions, shared with their keybindings (AC-37).
 const folderActions = useFolderMenuActions()
-// Tabs shell S-10: the Topbar's Open in editor, Open folder and Pull requests on GitHub act on this menu's folder.
+// Tabs shell S-10: Open in editor and Open folder act on this menu's folder.
 const outside = useFolderActions()
 const editorButton = useEditorButton()
 
 /**
- * WORKTREE.md creator (T87). Probed when the menu opens so the item reads
- * "Create" (no manifest) vs "Open" (one exists) — the label is cosmetic; the
- * create IPC is idempotent, so acting on a stale "Create" only opens the existing
- * manifest, never clobbers it. `null` = not-yet-probed (default to Create).
+ * WORKTREE.md creator (T87). Probed when the menu opens: Worktree ▸ shows Create WORKTREE.md only while the repo
+ * has no manifest (T4: there is no "Open WORKTREE.md" row). The create IPC is idempotent, so acting on a stale
+ * "Create" only opens the existing manifest, never clobbers it. `null` = not yet probed (no Create row).
  */
 const worktreeMdState = ref<{ path: string; exists: boolean; repoRoot: string } | null>(null)
 
@@ -185,22 +173,16 @@ interface MenuItem {
  * open this menu's folder, not the active one, so they carry no hint.
  */
 const SHORTCUT_OF: Record<string, ShortcutActionId> = {
-  'new-session': 'session.newInFolder',
-  'toggle-older': 'folder.toggleOlder',
-  'toggle-archived': 'folder.toggleArchived',
   'rename-repo': 'repoGroup.rename',
   'reset-repo-name': 'repoGroup.resetName',
   'cleanup-repo': 'repoGroup.cleanup',
-  'new-terminal': 'folder.newFolderTerminal',
   rename: 'folder.rename',
   'alias-from-branch': 'folder.toggleBranchAlias',
   boot: 'folder.bootOptions',
   'project-memory': 'folder.projectMemory',
-  'notes-today': 'notes.openToday',
   'notes-all': 'notes.open',
   'open-in-editor': 'folder.openInEditor',
   'open-folder': 'folder.openInFileManager',
-  'github-pulls': 'folder.openGithubPulls',
   'memory-location': 'folder.memoryLocation',
   'new-folder': 'folder.newSubfolder',
   'open-subfolder': 'folder.openSubfolder',
@@ -228,6 +210,14 @@ const flyoutFocusedIndex = ref(0)
 const flyoutRootRef = ref<HTMLElement | null>(null)
 /** Measured flyout size, used by `flyoutMirrored` below (viewport-edge mirroring). */
 const flyoutMeasuredSize = ref<{ width: number; height: number } | null>(null)
+/**
+ * T4: the one nested level (design.md §6 "Submenu"): a flyout row with `children` (Worktree ▸ Set parent folder ▸)
+ * opens a second flyout. Its id, roving focus, node and measured size, like the first level's.
+ */
+const openSubFlyout = ref<string | null>(null)
+const subFocusedIndex = ref(0)
+const subFlyoutRootRef = ref<HTMLElement | null>(null)
+const subMeasuredSize = ref<{ width: number; height: number } | null>(null)
 
 /** Whether the menu's target project is currently manually hidden. */
 const isHidden = computed<boolean>(() => {
@@ -371,34 +361,41 @@ function folderLabel(path: string): string {
   return f?.alias || path.replace(/\/+$/, '').split('/').pop() || path
 }
 
-const peekEntries = computed<MenuItem[]>(() => {
+/**
+ * Show hidden sessions (T4, design.md §6 "Four menus, one job each"): one row reveals the folder's older AND archived
+ * sessions together, and hides both again. Absent while there is nothing to reveal and nothing is revealed. The two
+ * chords (`folder.toggleOlder`, `folder.toggleArchived`) still act on one group each.
+ */
+const showHiddenEntries = computed<MenuItem[]>(() => {
   const path = menuState.value.projectPath
   const folder = path && sessions.findFolderByPath(path)
   if (!folder) return []
   const older = sessions.isOlderRevealed(folder.path)
   const archived = sessions.isArchivedRevealed(folder.path)
-  const items: MenuItem[] = []
-  if (older || folderActions.visible('toggleOlder', folder.path)) {
-    items.push({
-      id: 'toggle-older',
-      label: older
-        ? t('sidebar.hideOlder')
-        : t('folderMenu.showOlder', { n: sessions.olderSessionCount(folder) }),
-      icon: Clock,
-      onSelect: folderActions.run.toggleOlder
-    })
-  }
-  if (archived || folderActions.visible('toggleArchived', folder.path)) {
-    items.push({
-      id: 'toggle-archived',
-      label: archived
-        ? t('sidebar.hideArchived')
-        : t('folderMenu.showArchived', { n: sessions.archivedSessionCount(folder) }),
-      icon: Archive,
-      onSelect: folderActions.run.toggleArchived
-    })
-  }
-  return items
+  const canOlder = folderActions.visible('toggleOlder', folder.path)
+  const canArchived = folderActions.visible('toggleArchived', folder.path)
+  const revealed = older || archived
+  if (!revealed && !canOlder && !canArchived) return []
+  const n =
+    (canOlder ? sessions.olderSessionCount(folder) : 0) +
+    (canArchived ? sessions.archivedSessionCount(folder) : 0)
+  return [
+    {
+      id: 'show-hidden',
+      label: revealed ? t('folderMenu.hideHidden') : t('folderMenu.showHidden', { n }),
+      icon: revealed ? EyeOff : Eye,
+      onSelect: (projectPath: string): void => {
+        // Revealed: hide every group that is shown. Not revealed: show every group that has something.
+        if (revealed) {
+          if (older) folderActions.run.toggleOlder(projectPath)
+          if (archived) folderActions.run.toggleArchived(projectPath)
+          return
+        }
+        if (canOlder) folderActions.run.toggleOlder(projectPath)
+        if (canArchived) folderActions.run.toggleArchived(projectPath)
+      }
+    }
+  ]
 })
 
 const repoEntries = computed<MenuItem[]>(() => {
@@ -431,268 +428,69 @@ const repoEntries = computed<MenuItem[]>(() => {
   return items
 })
 
-const canFocus = computed(() => {
-  const path = menuState.value.projectPath
-  return !!path && !sessions.isInFocus(path) && !sessions.manuallyHiddenPaths.has(path)
+/**
+ * Worktree ▸ (T4): the git checkout's own rows. New worktree… opens the plan/preview dialog (`NewWorktreeDialog`).
+ * Create WORKTREE.md (T87) shows only while the repo has no manifest (there is no "Open WORKTREE.md": the Explorer
+ * opens it); the create IPC is idempotent, so it never clobbers one. Set parent folder ▸ (T191) is the nested flyout of
+ * sibling worktrees (no candidates ⇒ no row, never an empty flyout); Clear parent folder only when one is set.
+ */
+const worktreeChildren = computed<MenuItem[]>(() => {
+  if (!isGitFolder.value) return []
+  const items: MenuItem[] = []
+  if (shows('newWorktree')) {
+    items.push({
+      id: 'new-worktree',
+      label: t('folderMenu.newWorktree'),
+      icon: GitBranch,
+      onSelect: folderActions.run.newWorktree
+    })
+  }
+  if (shows('worktreeMd')) {
+    if (worktreeMdState.value?.exists === false) {
+      items.push({
+        id: 'worktree-md',
+        label: t('folderMenu.createWorktreeMd'),
+        icon: FileCog,
+        onSelect: folderActions.run.worktreeMd
+      })
+    }
+    items.push({
+      id: 'worktree-md-agent',
+      label: t('folderMenu.askAgentWorktreeMd'),
+      icon: Sparkles,
+      onSelect: folderActions.run.askAgentWorktreeMd
+    })
+  }
+  if (bornFromCandidates.value.length > 0) {
+    items.push({
+      id: 'set-parent-folder',
+      label: t('folderMenu.setParentFolder'),
+      icon: GitFork,
+      children: bornFromCandidates.value.map((c) => ({
+        id: `parent-${c.path}`,
+        label: c.alias,
+        icon: GitBranch,
+        onSelect: (projectPath: string): Promise<void> => onSetParentFolder(projectPath, c.path)
+      }))
+    })
+  }
+  if (currentBornFrom.value) {
+    items.push({
+      id: 'clear-parent-folder',
+      label: t('folderMenu.clearParentFolder'),
+      icon: Unlink,
+      onSelect: (projectPath: string): Promise<void> => onSetParentFolder(projectPath, null)
+    })
+  }
+  return items
 })
 
-const entries = computed<MenuItem[]>(() => [
-  {
-    id: 'new-session',
-    label: t('sidebar.newSession'),
-    icon: Plus,
-    onSelect: (path) => {
-      sessions.revealCheckout(path)
-      ui.openNewSession(path)
-    }
-  },
-  ...peekEntries.value,
-  // Focus on one folder (design.md §6 "Sidebar tree → Focus"): not for the folder already
-  // focused, nor for a hidden one, which the list does not draw.
-  ...(canFocus.value
-    ? [
-        {
-          id: 'focus-folder',
-          label: t('folderMenu.focus'),
-          icon: Target,
-          onSelect: (path: string): void => sessions.enterFocus(path)
-        } satisfies MenuItem
-      ]
-    : []),
-  ...repoEntries.value,
-  {
-    id: 'new-terminal',
-    separatorBefore: true,
-    label: t('folderMenu.newTerminal'),
-    icon: SquareTerminal,
-    onSelect: folderActions.run.newFolderTerminal
-  },
-  // T123: boots a session ALREADY carrying a role's contract (Modes ▸ Learning).
-  // Sibling of "New terminal" — both create a session; this one picks WHICH KIND
-  // of session is born. T138: the list itself (builtins ∪ extension-contributed
-  // modes) comes from `modes:list` via the modes store, not a compile-time import.
-  {
-    id: 'modes',
-    label: t('folderMenu.modes.label'),
-    icon: GraduationCap,
-    children: modes.modes.map((m) => ({
-      id: `mode-${m.id}`,
-      label: m.labelKey ? t(m.labelKey) : (m.label ?? m.id),
-      icon: MODE_ICONS[m.icon] ?? GraduationCap,
-      // T138: origin badge — an extension-contributed mode must never be
-      // indistinguishable from a builtin one (ADR-0002 §2.2).
-      badge:
-        m.origin === 'extension'
-          ? { icon: Puzzle, title: t('folderMenu.modes.customBadge', { name: m.extensionLabel }) }
-          : undefined,
-      onSelect: (projectPath: string) => {
-        sessions.createNewSession(projectPath, undefined, m.id)
-      }
-    }))
-  },
-  // T52 identity: rename the sidebar label + opt into branch-as-label. Always
-  // available (every folder can have an alias), just below New terminal.
-  {
-    id: 'rename',
-    label: t('folderMenu.rename'),
-    icon: PencilLine,
-    onSelect: folderActions.run.rename
-  },
-  {
-    id: 'alias-from-branch',
-    label: isAliasFromBranch.value ? t('folderMenu.useFolderName') : t('folderMenu.useBranchName'),
-    icon: Tag,
-    onSelect: folderActions.run.toggleBranchAlias
-  },
-  {
-    id: 'boot',
-    label: t('folderMenu.bootOptions'),
-    icon: SlidersHorizontal,
-    onSelect: folderActions.run.bootOptions
-  },
-  // T79 S3: open this repo's project memory (hot/decisions/timeline) in the split.
-  // Always available — every folder has memory (repo-shared, or folder-local when
-  // outside a git repo, §3.1).
-  {
-    id: 'project-memory',
-    label: t('folderMenu.projectMemory'),
-    icon: NotebookText,
-    onSelect: folderActions.run.projectMemory
-  },
-  // T89: per-project override for WHERE this repo's memory is stored (in-project
-  // vs a central root), with the assisted "move existing memory now" migration.
-  // The override lives only in Harnu's config, never in the repo.
-  {
-    id: 'memory-location',
-    label: t('folderMenu.memoryLocation'),
-    icon: FolderCog,
-    onSelect: folderActions.run.memoryLocation
-  },
-  // Tabs shell S-10: the Topbar's ways out of Harnu live here, on this menu's folder. Pull requests on GitHub runs
-  // only for a folder with a GitHub origin (read when the menu opens, kept once read).
-  {
-    id: 'open-in-editor',
-    separatorBefore: true,
-    label: editorButton.label.value,
-    icon: Code2,
-    onSelect: (projectPath: string): Promise<void> => outside.openInEditor(projectPath)
-  },
-  {
-    id: 'open-folder',
-    label: t('folderMenu.openFolder'),
-    icon: FolderOpen,
-    onSelect: (projectPath: string): void => outside.openInFileManager(projectPath)
-  },
-  // Always drawn, so a late answer moves no row: disabled until the origin is read, and for good when the
-  // folder's origin is not on GitHub.
-  (() => {
-    const projectPath = menuState.value.projectPath
-    const url = projectPath ? githubPullsUrlOf(projectPath) : undefined
-    return {
-      id: 'github-pulls',
-      label: t('folderMenu.githubPulls'),
-      icon: ExternalLink,
-      disabled: !url,
-      title: url === null ? t('folderMenu.githubPullsNone') : undefined,
-      onSelect: (path: string): Promise<void> => outside.openGithubPulls(path)
-    } satisfies MenuItem
-  })(),
-  // Quick notes: a daily scratch note per repo. Both act on THIS menu's folder (it is selected
-  // first), and each row shows the CURRENT binding of its command.
-  {
-    id: 'notes',
-    label: t('folderMenu.notes.label'),
-    icon: NotebookPen,
-    children: [
-      {
-        id: 'notes-today',
-        label: t('folderMenu.notes.today'),
-        icon: NotebookPen,
-        onSelect: folderActions.run.notesToday
-      },
-      {
-        id: 'notes-all',
-        label: t('folderMenu.notes.all'),
-        icon: LayoutList,
-        onSelect: folderActions.run.notesAll
-      }
-    ]
-  },
-  // T80 S1: open the per-repo Roadmap Kanban board (a wide main-pane view over
-  // `.harnu/memory/roadmap/`). Its own block; available for any folder (the memory
-  // resolves to the repo's main checkout, or folder-local outside a repo).
-  {
-    id: 'roadmap',
-    label: t('folderMenu.roadmapBoard'),
-    icon: KanbanSquare,
-    separatorBefore: true,
-    onSelect: (projectPath: string): void => ui.openRoadmap(projectPath, folderLabel(projectPath))
-  },
-  // T198: the PR Stack Canvas — the merge chain of this repo's open PRs. Sits
-  // with the board because both are per-repo main-pane views over the same
-  // project, read from opposite ends: the board is what we intend to do, the
-  // canvas is what is already in flight on GitHub.
-  {
-    id: 'prStack',
-    label: t('folderMenu.prStack'),
-    icon: GitPullRequest,
-    onSelect: (projectPath: string): void => ui.openPrStack(projectPath, folderLabel(projectPath))
-  },
-  // Guided walks S-4: the Walks library, a pane in the split (like Project memory: it attaches to the selected
-  // worktree's stack, else to this folder's own). The walks are the repo's, whichever worktree opens it.
-  {
-    id: 'walks',
-    label: t('folderMenu.walks'),
-    icon: Library,
-    onSelect: (projectPath: string): void =>
-      void helpers.addWalksHelper(sessions.selectedSession?.projectPath || projectPath)
-  },
-  // T69: create-or-open a subfolder + pin it, replacing the "leave Harnu and run
-  // `harnu .`" round-trip. Their own block (separator above), always available
-  // (any folder can host subfolders). Both open a non-destructive dialog.
-  {
-    id: 'new-folder',
-    label: t('folderMenu.newFolder'),
-    icon: FolderPlus,
-    separatorBefore: true,
-    onSelect: folderActions.run.newSubfolder
-  },
-  {
-    id: 'open-subfolder',
-    label: t('folderMenu.openSubfolder'),
-    icon: FolderSearch,
-    onSelect: folderActions.run.openSubfolder
-  },
-  // Non-destructive: only inside a git repo. Its own block (separator above),
-  // opens the plan/preview dialog (`NewWorktreeDialog`) — never runs anything
-  // itself. See design.md §6 → "New worktree".
-  ...(shows('newWorktree')
-    ? [
-        {
-          id: 'new-worktree',
-          label: t('folderMenu.newWorktree'),
-          icon: GitBranch,
-          separatorBefore: true,
-          onSelect: folderActions.run.newWorktree
-        } satisfies MenuItem
-      ]
-    : []),
-  // T87: create/open the repo's WORKTREE.md manifest (option B heuristic scaffold),
-  // plus the option-C "ask an agent" secondary. Its own block, git-only. The
-  // primary label flips Create↔Open on the existence probe; the create IPC is
-  // idempotent so it never clobbers an existing manifest.
-  ...(shows('worktreeMd')
-    ? [
-        {
-          id: 'worktree-md',
-          label: worktreeMdState.value?.exists
-            ? t('folderMenu.openWorktreeMd')
-            : t('folderMenu.createWorktreeMd'),
-          icon: FileCog,
-          separatorBefore: true,
-          onSelect: folderActions.run.worktreeMd
-        } satisfies MenuItem,
-        {
-          id: 'worktree-md-agent',
-          label: t('folderMenu.askAgentWorktreeMd'),
-          icon: Sparkles,
-          onSelect: folderActions.run.askAgentWorktreeMd
-        } satisfies MenuItem
-      ]
-    : []),
-  // T191: manual override for the `bornFrom` lineage edge — a submenu of
-  // sibling worktrees in the same repo (empty candidates ⇒ no entry, never an
-  // empty flyout), plus "Clear parent folder" only when one is already set.
-  ...(isGitFolder.value && bornFromCandidates.value.length > 0
-    ? [
-        {
-          id: 'set-parent-folder',
-          label: t('folderMenu.setParentFolder'),
-          icon: GitFork,
-          children: bornFromCandidates.value.map((c) => ({
-            id: `parent-${c.path}`,
-            label: c.alias,
-            icon: GitBranch,
-            onSelect: (projectPath: string): Promise<void> => onSetParentFolder(projectPath, c.path)
-          }))
-        } satisfies MenuItem
-      ]
-    : []),
-  ...(isGitFolder.value && currentBornFrom.value
-    ? [
-        {
-          id: 'clear-parent-folder',
-          label: t('folderMenu.clearParentFolder'),
-          icon: Unlink,
-          onSelect: (projectPath: string): Promise<void> => onSetParentFolder(projectPath, null)
-        } satisfies MenuItem
-      ]
-    : []),
+/** Agent access ▸ (T4): every switch of what agents may do in this folder, each keeping its on/off label flip. */
+const agentAccessChildren = computed<MenuItem[]>(() => [
   {
     id: 'agent-control',
     label: isAgentDenied.value ? t('folderMenu.unblockAgent') : t('folderMenu.blockAgent'),
     icon: Bot,
-    separatorBefore: true,
     onSelect: onToggleAgent
   },
   {
@@ -715,8 +513,7 @@ const entries = computed<MenuItem[]>(() => [
         } satisfies MenuItem
       ]
     : []),
-  // T344: per EXACT folder, never inherited — shown for every folder,
-  // worktree or not (see `orchestratorDefaultPaths`'s own doc comment).
+  // T344: per EXACT folder, never inherited — shown for every folder, worktree or not.
   {
     id: 'orchestrator-default',
     label: isOrchestratorDefaultOn.value
@@ -725,8 +522,7 @@ const entries = computed<MenuItem[]>(() => [
     icon: Crown,
     onSelect: folderActions.run.toggleOrchestratorDefault
   },
-  // T481: per EXACT folder, never inherited — same rule as the entry above. Lets agents
-  // `read_terminal` the shells the operator opens here; says nothing about typing.
+  // T481: per EXACT folder, never inherited. Lets agents `read_terminal` the shells the operator opens here.
   {
     id: 'terminal-read',
     label: isTerminalReadOn.value
@@ -749,22 +545,161 @@ const entries = computed<MenuItem[]>(() => [
     label: t('folderMenu.trustedHosts'),
     icon: ShieldCheck,
     onSelect: (projectPath: string): void => ui.openTrustedHosts(projectPath)
+  }
+])
+
+/**
+ * The folder menu (T4, design.md §6 "Four menus, one job each"): the open actions on top, then the folder's views and
+ * makers, then the three settings flyouts, then the repo-group rows and Hide, and Remove worktree last. New session,
+ * New terminal, Today's note, PR Stack, Walks and Pull requests on GitHub live in the strip's `+` and dots; Focus is
+ * the folder header's hover button.
+ */
+const entries = computed<MenuItem[]>(() => [
+  // Tabs shell S-10: the ways out of Harnu, on this menu's folder.
+  {
+    id: 'open-in-editor',
+    label: editorButton.label.value,
+    icon: Code2,
+    onSelect: (projectPath: string): Promise<void> => outside.openInEditor(projectPath)
   },
+  {
+    id: 'open-folder',
+    label: t('folderMenu.openFolder'),
+    icon: FolderOpen,
+    onSelect: (projectPath: string): void => outside.openInFileManager(projectPath)
+  },
+  // T52 identity: rename the sidebar label + opt into branch-as-label. Every folder can have an alias.
+  {
+    id: 'rename',
+    label: t('folderMenu.rename'),
+    icon: PencilLine,
+    onSelect: folderActions.run.rename
+  },
+  {
+    id: 'alias-from-branch',
+    label: isAliasFromBranch.value ? t('folderMenu.useFolderName') : t('folderMenu.useBranchName'),
+    icon: Tag,
+    onSelect: folderActions.run.toggleBranchAlias
+  },
+  ...showHiddenEntries.value,
+  // T80 S1: the per-repo Roadmap Kanban board (a wide main-pane view over `.harnu/memory/roadmap/`). Also in the dots.
+  {
+    id: 'roadmap',
+    label: t('folderMenu.roadmapBoard'),
+    icon: KanbanSquare,
+    separatorBefore: true,
+    onSelect: (projectPath: string): void => ui.openRoadmap(projectPath, folderLabel(projectPath))
+  },
+  // Quick notes: the picker of this folder's notes (today's note is in the strip's `+`).
+  {
+    id: 'notes-all',
+    label: t('folderMenu.notes.all'),
+    icon: LayoutList,
+    onSelect: folderActions.run.notesAll
+  },
+  // T123: boots a session ALREADY carrying a role's contract (Modes ▸ Learning). T138: the list itself (builtins ∪
+  // extension-contributed modes) comes from `modes:list` via the modes store, not a compile-time import.
+  {
+    id: 'modes',
+    label: t('folderMenu.modes.label'),
+    icon: GraduationCap,
+    children: modes.modes.map((m) => ({
+      id: `mode-${m.id}`,
+      label: m.labelKey ? t(m.labelKey) : (m.label ?? m.id),
+      icon: MODE_ICONS[m.icon] ?? GraduationCap,
+      // T138: origin badge — an extension-contributed mode must never be
+      // indistinguishable from a builtin one (ADR-0002 §2.2).
+      badge:
+        m.origin === 'extension'
+          ? { icon: Puzzle, title: t('folderMenu.modes.customBadge', { name: m.extensionLabel }) }
+          : undefined,
+      onSelect: (projectPath: string) => {
+        sessions.createNewSession(projectPath, undefined, m.id)
+      }
+    }))
+  },
+  // T69: create-or-open a subfolder + pin it. Both open a non-destructive dialog.
+  {
+    id: 'subfolder',
+    label: t('folderMenu.subfolder'),
+    icon: FolderPlus,
+    children: [
+      {
+        id: 'new-folder',
+        label: t('folderMenu.newFolder'),
+        icon: FolderPlus,
+        onSelect: folderActions.run.newSubfolder
+      },
+      {
+        id: 'open-subfolder',
+        label: t('folderMenu.openSubfolder'),
+        icon: FolderSearch,
+        onSelect: folderActions.run.openSubfolder
+      }
+    ]
+  },
+  ...(worktreeChildren.value.length > 0
+    ? [
+        {
+          id: 'worktree',
+          label: t('folderMenu.worktree'),
+          icon: GitBranch,
+          separatorBefore: true,
+          children: worktreeChildren.value
+        } satisfies MenuItem
+      ]
+    : []),
+  {
+    id: 'agent-access',
+    label: t('folderMenu.agentAccess'),
+    icon: Bot,
+    separatorBefore: worktreeChildren.value.length === 0,
+    children: agentAccessChildren.value
+  },
+  // T79 S3 / T89: open this repo's project memory, and choose where it is stored; the folder's Claude Boot.
+  {
+    id: 'folder-settings',
+    label: t('folderMenu.folderSettings'),
+    icon: FolderCog,
+    children: [
+      {
+        id: 'boot',
+        label: t('folderMenu.bootOptions'),
+        icon: SlidersHorizontal,
+        onSelect: folderActions.run.bootOptions
+      },
+      {
+        id: 'project-memory',
+        label: t('folderMenu.projectMemory'),
+        icon: NotebookText,
+        onSelect: folderActions.run.projectMemory
+      },
+      {
+        id: 'memory-location',
+        label: t('folderMenu.memoryLocation'),
+        icon: FolderCog,
+        onSelect: folderActions.run.memoryLocation
+      }
+    ]
+  },
+  ...repoEntries.value,
   isHidden.value
     ? {
         id: 'unhide',
         label: t('folderMenu.unhide'),
         icon: Eye,
+        separatorBefore: repoEntries.value.length === 0,
         onSelect: folderActions.run.toggleHidden
       }
     : {
         id: 'hide',
         label: t('folderMenu.hide'),
         icon: EyeOff,
+        separatorBefore: repoEntries.value.length === 0,
         onSelect: folderActions.run.toggleHidden
       },
   // Destructive: only for a LINKED worktree (never the main worktree). Its own
-  // block, separated above, styled in `--red` (design.md §6 — Item destrutivo).
+  // block, separated above, styled in `--red`, never in a flyout (design.md §6).
   ...(shows('removeWorktree')
     ? [
         {
@@ -825,6 +760,38 @@ const flyoutMirrored = computed<boolean>(() => {
   return parentRight + 2 + flyoutMeasuredSize.value.width > window.innerWidth - margin
 })
 
+/**
+ * Whether the second-level flyout opens to the left: always when its parent flyout mirrored (unless it has no room
+ * there), otherwise when it would cross the window's right edge.
+ */
+const subFlyoutMirrored = computed<boolean>(() => {
+  if (!subMeasuredSize.value || !flyoutRootRef.value) return flyoutMirrored.value
+  const margin = 8
+  const rect = flyoutRootRef.value.getBoundingClientRect()
+  const width = subMeasuredSize.value.width
+  if (flyoutMirrored.value) return rect.left - 2 - width >= margin
+  return rect.right + 2 + width > window.innerWidth - margin
+})
+
+/** The rows of the open first-level flyout, and of the open second-level one. */
+const flyoutChildren = computed<MenuItem[]>(
+  () => entries.value.find((it) => it.id === openFlyout.value)?.children ?? []
+)
+const subFlyoutChildren = computed<MenuItem[]>(
+  () => flyoutChildren.value.find((it) => it.id === openSubFlyout.value)?.children ?? []
+)
+
+function setSubFlyoutRef(el: Element | ComponentPublicInstance | null): void {
+  subFlyoutRootRef.value = (el as HTMLElement | null) ?? null
+}
+
+async function measureSubFlyout(id: string): Promise<void> {
+  await nextTick()
+  if (openSubFlyout.value !== id || !subFlyoutRootRef.value) return
+  const rect = subFlyoutRootRef.value.getBoundingClientRect()
+  subMeasuredSize.value = { width: rect.width, height: rect.height }
+}
+
 /** Function ref for the currently-open flyout's DOM node (only one open at a time). */
 function setFlyoutRef(el: Element | ComponentPublicInstance | null): void {
   flyoutRootRef.value = (el as HTMLElement | null) ?? null
@@ -857,9 +824,29 @@ function onWindowKeydown(e: KeyboardEvent): void {
   // instead of the parent menu's roving focus — the top-level `entries` nav
   // below is paused until the flyout closes (`ArrowLeft`) or a child activates
   // (`Enter`, which also closes the whole menu via `activate`).
+  // T4: the second level first — its keys are its own until `ArrowLeft` closes it back to its row.
+  if (openSubFlyout.value) {
+    const children = subFlyoutChildren.value
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      if (children.length === 0) return
+      const dir = e.key === 'ArrowDown' ? 1 : -1
+      subFocusedIndex.value = (subFocusedIndex.value + dir + children.length) % children.length
+      focusSubFlyoutItem()
+    } else if (e.key === 'Enter') {
+      e.preventDefault()
+      const child = children[subFocusedIndex.value]
+      const projectPath = menuState.value.projectPath
+      if (child && projectPath) activate(child, projectPath)
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault()
+      closeSubFlyout()
+    }
+    return
+  }
+
   if (openFlyout.value) {
-    const openEntry = entries.value.find((it) => it.id === openFlyout.value)
-    const children = openEntry?.children ?? []
+    const children = flyoutChildren.value
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
       if (children.length === 0) return
@@ -867,11 +854,18 @@ function onWindowKeydown(e: KeyboardEvent): void {
       flyoutFocusedIndex.value =
         (flyoutFocusedIndex.value + dir + children.length) % children.length
       focusFlyoutItem()
+    } else if (e.key === 'ArrowRight') {
+      const child = children[flyoutFocusedIndex.value]
+      if (child?.children) {
+        e.preventDefault()
+        openSubFlyoutForKeyboard(child.id)
+      }
     } else if (e.key === 'Enter') {
       e.preventDefault()
       const child = children[flyoutFocusedIndex.value]
       const projectPath = menuState.value.projectPath
-      if (child && projectPath) activate(child, projectPath)
+      if (child?.children) openSubFlyoutForKeyboard(child.id)
+      else if (child && projectPath) activate(child, projectPath)
     } else if (e.key === 'ArrowLeft') {
       e.preventDefault()
       closeFlyout()
@@ -941,6 +935,27 @@ function openFlyoutForKeyboard(id: string): void {
   void nextTick(() => focusFlyoutItem())
 }
 
+/** Roving-focus counterpart of `focusFlyoutItem`, scoped to the second-level flyout. */
+function focusSubFlyoutItem(): void {
+  if (!subFlyoutRootRef.value) return
+  const el = subFlyoutRootRef.value.querySelector<HTMLElement>(
+    `[data-sub-flyout-index="${subFocusedIndex.value}"]`
+  )
+  el?.focus()
+}
+
+/** Open a flyout row's own flyout from the keyboard and focus its first row. */
+function openSubFlyoutForKeyboard(id: string): void {
+  openSubFlyout.value = id
+  void nextTick(() => focusSubFlyoutItem())
+}
+
+/** Close the second-level flyout and return focus to its row in the first-level flyout (`ArrowLeft`). */
+function closeSubFlyout(): void {
+  openSubFlyout.value = null
+  focusFlyoutItem()
+}
+
 /** Close the open flyout and return focus to its parent row (`ArrowLeft`). */
 function closeFlyout(): void {
   openFlyout.value = null
@@ -965,12 +980,28 @@ watch(focusedIndex, () => {
 // size (for `flyoutMirrored`, CRITICAL 2) once it renders.
 watch(openFlyout, (id) => {
   flyoutFocusedIndex.value = 0
+  openSubFlyout.value = null
   if (!id) {
     flyoutMeasuredSize.value = null
     flyoutRootRef.value = null
     return
   }
   void measureFlyout(id)
+})
+
+// Moving focus inside the first-level flyout closes the second level, like the top level does for the first.
+watch(flyoutFocusedIndex, () => {
+  openSubFlyout.value = null
+})
+
+watch(openSubFlyout, (id) => {
+  subFocusedIndex.value = 0
+  if (!id) {
+    subMeasuredSize.value = null
+    subFlyoutRootRef.value = null
+    return
+  }
+  void measureSubFlyout(id)
 })
 
 watch(
@@ -980,10 +1011,9 @@ watch(
       focusedIndex.value = 0
       openFlyout.value = null
       measuredSize.value = null
-      // T87: probe for an existing WORKTREE.md so the item reads Create vs Open.
+      // T87: probe for an existing WORKTREE.md, so Worktree ▸ shows Create only while there is none.
       // Git-only; harmless if it resolves after the menu closes (guarded inside).
       const gitPath = menuState.value.projectPath
-      if (gitPath) void probeGithubPulls(gitPath)
       if (isGitFolder.value && gitPath) void probeWorktreeMd(gitPath)
       else worktreeMdState.value = null
       // T191: candidate mothers for "Set parent folder" — git-only, same gate.
@@ -1054,7 +1084,7 @@ onBeforeUnmount(() => {
             <span class="flex-1 truncate">{{ entry.label }}</span>
             <ChevronRight :size="12" :stroke-width="1.6" class="shrink-0 text-text-3" />
           </button>
-          <!-- Flyout (design.md §6 — Submenu): mesmo card do menu pai. Mirrors to the
+          <!-- Flyout (design.md §6 — Submenu): the same card as the parent menu. Mirrors to the
                LEFT when it wouldn't fit at the right viewport edge (`flyoutMirrored`,
                measured the same way the parent menu clamps itself via `clamped`). -->
           <div
@@ -1073,37 +1103,100 @@ onBeforeUnmount(() => {
                 : { left: '100%', marginLeft: '2px' }
             "
             role="menu"
+            :data-flyout="entry.id"
           >
-            <button
-              v-for="(child, cidx) in entry.children"
-              :key="child.id"
-              role="menuitem"
-              tabindex="-1"
-              :data-flyout-index="cidx"
-              :data-menu-item="child.id"
-              class="flex w-full items-center text-left text-text-2 transition hover:bg-surface-2 hover:text-text focus:bg-surface-2 focus:text-text focus:outline-none"
-              style="gap: 9px; padding: 6px 8px; font-size: 12px; border-radius: 4px"
-              @click="menuState.projectPath && activate(child, menuState.projectPath)"
-            >
-              <component :is="child.icon" :size="13" :stroke-width="1.6" class="shrink-0" />
-              <span class="flex-1 truncate">{{ child.label }}</span>
-              <span
-                v-if="child.badge"
-                class="flex shrink-0 items-center justify-center rounded-full bg-surface"
-                style="width: 14px; height: 14px"
-                :title="child.badge.title"
-                :aria-label="child.badge.title"
+            <template v-for="(child, cidx) in entry.children" :key="child.id">
+              <!-- T4: a flyout row with children opens the one nested level (design.md §6 — Submenu). -->
+              <div
+                v-if="child.children"
+                class="relative"
+                :data-menu-item="child.id"
+                @mouseenter="openSubFlyout = child.id"
+                @mouseleave="openSubFlyout = null"
               >
-                <component :is="child.badge.icon" :size="9" :stroke-width="2" class="text-text-3" />
-              </span>
-              <span
-                v-if="shortcutFor(child.id)"
-                data-menu-shortcut
-                class="font-mono text-text-4 tabular-nums"
-                style="font-size: 10.5px; letter-spacing: 0.02em"
-                >{{ shortcutFor(child.id) }}</span
+                <button
+                  role="menuitem"
+                  :aria-haspopup="true"
+                  :aria-expanded="openSubFlyout === child.id"
+                  tabindex="-1"
+                  :data-flyout-index="cidx"
+                  class="flex w-full items-center text-left text-text-2 transition hover:bg-surface-2 hover:text-text focus:bg-surface-2 focus:text-text focus:outline-none"
+                  style="gap: 9px; padding: 6px 8px; font-size: 12px; border-radius: 4px"
+                  @click="openSubFlyout = child.id"
+                >
+                  <component :is="child.icon" :size="13" :stroke-width="1.6" class="shrink-0" />
+                  <span class="flex-1 truncate">{{ child.label }}</span>
+                  <ChevronRight :size="12" :stroke-width="1.6" class="shrink-0 text-text-3" />
+                </button>
+                <div
+                  v-if="openSubFlyout === child.id"
+                  :ref="setSubFlyoutRef"
+                  class="anim-fade-in absolute top-0 z-10 border border-border bg-surface"
+                  style="
+                    min-width: 160px;
+                    padding: 4px;
+                    border-radius: var(--radius);
+                    box-shadow: var(--shadow-pop);
+                  "
+                  :style="
+                    subFlyoutMirrored
+                      ? { right: '100%', marginRight: '2px' }
+                      : { left: '100%', marginLeft: '2px' }
+                  "
+                  role="menu"
+                  :data-sub-flyout="child.id"
+                >
+                  <button
+                    v-for="(leaf, lidx) in child.children"
+                    :key="leaf.id"
+                    role="menuitem"
+                    tabindex="-1"
+                    :data-sub-flyout-index="lidx"
+                    :data-menu-item="leaf.id"
+                    class="flex w-full items-center text-left text-text-2 transition hover:bg-surface-2 hover:text-text focus:bg-surface-2 focus:text-text focus:outline-none"
+                    style="gap: 9px; padding: 6px 8px; font-size: 12px; border-radius: 4px"
+                    @click="menuState.projectPath && activate(leaf, menuState.projectPath)"
+                  >
+                    <component :is="leaf.icon" :size="13" :stroke-width="1.6" class="shrink-0" />
+                    <span class="flex-1 truncate">{{ leaf.label }}</span>
+                  </button>
+                </div>
+              </div>
+              <button
+                v-else
+                role="menuitem"
+                tabindex="-1"
+                :data-flyout-index="cidx"
+                :data-menu-item="child.id"
+                class="flex w-full items-center text-left text-text-2 transition hover:bg-surface-2 hover:text-text focus:bg-surface-2 focus:text-text focus:outline-none"
+                style="gap: 9px; padding: 6px 8px; font-size: 12px; border-radius: 4px"
+                @click="menuState.projectPath && activate(child, menuState.projectPath)"
               >
-            </button>
+                <component :is="child.icon" :size="13" :stroke-width="1.6" class="shrink-0" />
+                <span class="flex-1 truncate">{{ child.label }}</span>
+                <span
+                  v-if="child.badge"
+                  class="flex shrink-0 items-center justify-center rounded-full bg-surface"
+                  style="width: 14px; height: 14px"
+                  :title="child.badge.title"
+                  :aria-label="child.badge.title"
+                >
+                  <component
+                    :is="child.badge.icon"
+                    :size="9"
+                    :stroke-width="2"
+                    class="text-text-3"
+                  />
+                </span>
+                <span
+                  v-if="shortcutFor(child.id)"
+                  data-menu-shortcut
+                  class="font-mono text-text-4 tabular-nums"
+                  style="font-size: 10.5px; letter-spacing: 0.02em"
+                  >{{ shortcutFor(child.id) }}</span
+                >
+              </button>
+            </template>
           </div>
         </div>
         <button

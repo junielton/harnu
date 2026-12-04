@@ -108,9 +108,9 @@ describe('the + menu of a strip (AC-37)', () => {
   it('file opens through the explorer search', async () => {
     const { env: e, right } = await twoGroups()
 
-    // The `+` menu of the group on the right, which is not the active one: its four rows, in the approved order.
+    // The `+` menu of the group on the right, which is not the active one: its five rows, in the approved order.
     const rows = await openStripMenu(stripOf(right), 'new')
-    expect(rows).toEqual(['new-session', 'terminal', 'browser', 'file'])
+    expect(rows).toEqual(['new-session', 'terminal', 'browser', 'file', 'today-note'])
 
     // File… opens the Explorer tab in that group, focused, with its search asked to take the keyboard.
     await pickMenuItem('file')
@@ -153,7 +153,7 @@ describe('the + menu of a strip (AC-37)', () => {
     expect(layout.groups[fileGroup]!.activeTabId).toBe(files[0]!.id)
   })
 
-  it('the dots hold the six views of the folder, in order', async () => {
+  it('the dots hold the five views of the folder, then the two ways out of Harnu (T4)', async () => {
     const { right } = await twoGroups()
     expect(await openStripMenu(stripOf(right), 'views')).toEqual([
       'roadmap',
@@ -161,7 +161,8 @@ describe('the + menu of a strip (AC-37)', () => {
       'review',
       'walks',
       'explorer',
-      'today-note'
+      'open-in-editor',
+      'github-pulls'
     ])
   })
 })

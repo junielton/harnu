@@ -8,10 +8,8 @@ import {
   Crown,
   Edit3,
   ExternalLink,
-  Eye,
   FileText,
   Hash,
-  KanbanSquare,
   Maximize2,
   Minimize2,
   RotateCcw,
@@ -102,13 +100,10 @@ interface MenuToggle {
   kind: 'toggle'
   label: string
   icon: typeof Edit3
+  /** A one-line note after the label (design.md §6: never a wrapped paragraph). */
   hint?: string
-  /**
-   * When set, the `hint` renders as a wrapped block beneath the label instead of
-   * a single truncated line — used for the Remote Control disclosure, a full
-   * trust-model paragraph that must be readable before the user enables it.
-   */
-  hintWrap?: boolean
+  /** The row's tooltip: the toggle's full explanation (T4, Promote to orchestrator). */
+  tooltip?: string
   isOn: (sessionId: string) => boolean
   onToggle: (sessionId: string) => void
 }
@@ -139,40 +134,15 @@ function onRename(sessionId: string): void {
   void nextTick(() => ui.triggerRenameFocus())
 }
 
-/** A folder's display label (alias, else basename) — the board header title. */
-function folderLabel(path: string): string {
-  const f = sessions.findFolderByPath(path)
-  return f?.alias || path.replace(/\/+$/, '').split('/').pop() || path
-}
-
-/**
- * Open the per-repo Roadmap board scoped to the MENU'S TARGET session's own
- * folder — not `sessions.selectedSession`. The whole point of this entry is
- * that it must work from a right-click on a session that isn't the currently
- * active one (T149), so we resolve `target.projectPath` fresh here, same as
- * the shared session actions do.
- */
-function onRoadmap(sessionId: string): void {
-  const target = sessions.allSessions.find((s) => s.sessionId === sessionId)
-  if (!target || !target.projectPath) return
-  ui.openRoadmap(target.projectPath, folderLabel(target.projectPath))
-}
-
-function isNoFlickerOn(sessionId: string): boolean {
-  return sessions.getPrefs(sessionId).noFlicker === true
-}
-
 /**
  * Flip Claude Code's own Remote Control (`--remote-control`, the phone bridge)
  * for this session. Enabling marks the session's boot config with the
  * operator-only flag and RESTARTS it (kill + `claude --resume`), exactly the
  * Restart-session mechanism, so it relaunches with the flag — see
- * `setSessionRemoteControl` in the store. The disclosure paragraph
- * (`remoteControl.disclosure`) renders inline as the toggle's wrapped hint so
- * the trust model is visible BEFORE the user enables it: reads (chat + tool
- * results) can be pulled off-device to the phone, but mutations still require
- * the desk confirm overlay (which never reaches the phone → unanswered denies).
- * The restart is non-destructive (the conversation resumes from the JSONL), so
+ * `setSessionRemoteControl` in the store. The row carries no explanation (T4,
+ * operator 2026-12-04); the trust model is unchanged: reads (chat + tool results)
+ * can be pulled off-device to the phone, but mutations still require the desk
+ * confirm overlay (which never reaches the phone → unanswered denies). The restart is non-destructive (the conversation resumes from the JSONL), so
  * we surface the same `restarted` toast as Restart-session — the only otherwise
  * invisible signal that the relaunch took effect.
  */
@@ -192,9 +162,10 @@ function isRemoteControlOn(sessionId: string): boolean {
  * real id + folder and RESTARTS it (kill + `claude --resume`), exactly the
  * Restart-session mechanism, so it relaunches with `docs/harnu-orchestrator.md`
  * prepended to its `--append-system-prompt` — the T55 preamble mechanism,
- * resolved fresh from the guard's armed state at every spawn (`pty.ts`). The
- * disclosure paragraph (`orchestrator.disclosure`) renders inline as the
- * toggle's wrapped hint so the role is visible BEFORE the user promotes.
+ * resolved fresh from the guard's armed state at every spawn (`pty.ts`). The row
+ * shows a one-line hint (`orchestrator.disclosureShort`) and carries the full role
+ * statement (`orchestrator.disclosure`) as its tooltip, so the role is readable
+ * BEFORE the user promotes (T4).
  * Disabling disarms the guard and restarts again to drop the contract. The
  * restart is non-destructive, so we surface the same `restarted` toast as
  * Restart-session / Remote Control.
@@ -227,7 +198,6 @@ const ACTION_OF: Record<string, SessionAction> = {
   'copy-transcript-path': 'copyTranscriptPath',
   'copy-resume-command': 'copyResumeCommand',
   'copy-context-digest': 'copyContextDigest',
-  'no-flicker': 'toggleNoFlicker',
   archive: 'toggleArchived',
   unarchive: 'toggleArchived',
   delete: 'delete'
@@ -238,16 +208,19 @@ const ACTION_OF: Record<string, SessionAction> = {
  * a synthetic hides them (Remote Control and Orchestrator restart via
  * `claude --resume`; the separators would dangle).
  */
-const NEEDS_TRANSCRIPT = new Set(['remote-control', 'orchestrator', 'sep-copy', 'sep-1'])
+const NEEDS_TRANSCRIPT = new Set([
+  'remote-control',
+  'orchestrator',
+  'sep-copy',
+  'sep-toggles',
+  'sep-1'
+])
 
 /**
- * Session entries a session's TAB menu leaves out (design.md §6 "Tab menu"): the session is in a tab already, and the
- * Roadmap board is in the strip's dots menu. The sidebar's session menu keeps them.
+ * Session entries a session's TAB menu leaves out (design.md §6 "Tab menu"): the session is in a tab already. The
+ * sidebar's session menu keeps it.
  */
-const NOT_IN_TAB = new Set(['open-in-new-tab', 'roadmap'])
-
-/** In a tab's menu a toggle's long explanation is its row's tooltip, so the menu stays short; the sidebar wraps it. */
-const hintAsTooltip = computed(() => menuState.value.tab != null)
+const NOT_IN_TAB = new Set(['open-in-new-tab'])
 
 /**
  * The entries of a tab's own menu (tabs shell S-11, design.md §6 "Tab menu"): Close, Close others when the group has
@@ -391,32 +364,15 @@ const sessionEntries = computed<MenuEntry[]>(() => {
     item('copy-transcript-path', t('actions.copyTranscriptPath'), FileText),
     item('copy-resume-command', t('actions.copyResumeCommand'), SquareTerminal),
     item('copy-context-digest', t('actions.copyContextDigest'), Copy),
-    { id: 'sep-roadmap', kind: 'separator' },
-    {
-      id: 'roadmap',
-      kind: 'item',
-      label: t('sessionMenu.roadmapBoard'),
-      icon: KanbanSquare,
-      onSelect: onRoadmap
-    },
-    {
-      id: 'no-flicker',
-      kind: 'toggle',
-      label: t('actions.noFlicker'),
-      icon: Eye,
-      hint: t('sessionMenu.noFlickerRestartHint'),
-      isOn: isNoFlickerOn,
-      onToggle: actions.run.toggleNoFlicker
-    },
+    // T4: no Roadmap board (the folder menu and the strip's dots have it) and no No flicker mode (its chord,
+    // `session.toggleNoFlicker`, still toggles it). Remote control carries no explanation; Promote to orchestrator a
+    // one-line hint, its full statement as the tooltip.
+    { id: 'sep-toggles', kind: 'separator' },
     {
       id: 'remote-control',
       kind: 'toggle',
       label: t('remoteControl.toggle'),
       icon: Smartphone,
-      // Full trust-model disclosure, rendered as a wrapped block so it's
-      // readable BEFORE the user enables Remote Control (design.md §6).
-      hint: t('remoteControl.disclosure'),
-      hintWrap: true,
       isOn: isRemoteControlOn,
       onToggle: onToggleRemoteControl
     },
@@ -425,10 +381,8 @@ const sessionEntries = computed<MenuEntry[]>(() => {
       kind: 'toggle',
       label: t('sessionMenu.orchestrator'),
       icon: Crown,
-      // Role disclosure, rendered as a wrapped block so it's readable BEFORE
-      // the user promotes (design.md §6).
-      hint: t('orchestrator.disclosure'),
-      hintWrap: true,
+      hint: t('orchestrator.disclosureShort'),
+      tooltip: t('orchestrator.disclosure'),
       isOn: isOrchestratorOn,
       onToggle: onToggleOrchestrator
     },
@@ -675,9 +629,8 @@ onBeforeUnmount(() => {
         <!--
           Toggle row — `kind === 'toggle'`. Clicking flips the per-session pref
           and intentionally KEEPS THE MENU OPEN (see `activate()` in the
-          <script>), so the user can see the check appear in place. The hint
-          text spells out that the env var (CLAUDE_CODE_NO_FLICKER) is only
-          read by `claude` at spawn time — the running session is unaffected.
+          <script>), so the user can see the check appear in place. A one-line
+          hint may follow the label; a longer explanation is the row's tooltip.
         -->
         <button
           v-else
@@ -686,46 +639,23 @@ onBeforeUnmount(() => {
           :aria-checked="menuState.sessionId ? entry.isOn(menuState.sessionId) : false"
           :data-menu-index="interactiveItems.indexOf(entry)"
           :data-menu-id="entry.id"
-          class="flex w-full text-left text-text-2 transition hover:bg-surface-2 hover:text-text focus:bg-surface-2 focus:text-text focus:outline-none"
-          :title="entry.hintWrap && hintAsTooltip ? entry.hint : undefined"
-          :class="entry.hintWrap && !hintAsTooltip ? 'items-start' : 'items-center'"
+          class="flex w-full items-center text-left text-text-2 transition hover:bg-surface-2 hover:text-text focus:bg-surface-2 focus:text-text focus:outline-none"
+          :title="entry.tooltip"
           style="gap: 9px; padding: 6px 8px; font-size: 12px; border-radius: 4px; outline: none"
           @click="menuState.sessionId && activate(entry, menuState.sessionId)"
         >
-          <component
-            :is="entry.icon"
-            :size="13"
-            :stroke-width="1.6"
-            class="shrink-0"
-            :style="entry.hintWrap && !hintAsTooltip ? 'margin-top: 1.5px' : undefined"
-          />
-          <span class="flex min-w-0 flex-1 flex-col" style="gap: 2px">
-            <span class="flex min-w-0 items-baseline" style="gap: 6px">
-              <span class="truncate">{{ entry.label }}</span>
-              <span
-                v-if="entry.hint && !entry.hintWrap"
-                class="truncate text-text-3"
-                style="font-size: 10.5px"
-                >{{ entry.hint }}</span
-              >
-            </span>
-            <!--
-              Wrapped disclosure (Remote Control) — full trust-model paragraph,
-              visible before the user enables the toggle (design.md §6).
-            -->
-            <span
-              v-if="entry.hint && entry.hintWrap && !hintAsTooltip"
-              class="text-text-3"
-              style="font-size: 10.5px; line-height: 1.45; max-width: 240px"
-              >{{ entry.hint }}</span
-            >
+          <component :is="entry.icon" :size="13" :stroke-width="1.6" class="shrink-0" />
+          <span class="flex min-w-0 flex-1 items-baseline" style="gap: 6px">
+            <span class="truncate">{{ entry.label }}</span>
+            <span v-if="entry.hint" class="truncate text-text-3" style="font-size: 10.5px">{{
+              entry.hint
+            }}</span>
           </span>
           <Check
             v-if="menuState.sessionId && entry.isOn(menuState.sessionId)"
             :size="13"
             :stroke-width="1.8"
             class="shrink-0 text-accent"
-            :style="entry.hintWrap && !hintAsTooltip ? 'margin-top: 1.5px' : undefined"
           />
           <span v-else aria-hidden="true" class="shrink-0" style="width: 13px; height: 13px" />
         </button>

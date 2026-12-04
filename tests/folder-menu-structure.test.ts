@@ -1,0 +1,341 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { i18n } from '@renderer/i18n'
+import FolderMenu from '../src/renderer/src/components/FolderMenu.vue'
+import { useSessionsStore } from '../src/renderer/src/stores/sessions'
+import { useUiStore } from '../src/renderer/src/stores/ui'
+import type { FolderEntry } from '../src/preload'
+
+/**
+ * T4 (spec `docs/specs/2026-12-04-folder-session-menu-cleanup/spec.md`, design.md §6 "Four menus, one job each"): the
+ * folder menu's GROUPING, which the action tests do not pin. The target is the fullest case: a linked git worktree
+ * with older and archived sessions, a parent folder set, sibling worktrees to pick from and no WORKTREE.md yet.
+ */
+
+const MAIN = '/repos/app'
+const WT = '/repos/app-wt'
+const SIB = '/repos/app-other'
+
+function session(id: string, projectPath: string, modified: string) {
+  return {
+    sessionId: id,
+    summary: id,
+    firstPrompt: '',
+    modified,
+    status: 'idle',
+    taskState: 'idle',
+    fullPath: `/home/u/.claude/projects/x/${id}.jsonl`,
+    resumable: true,
+    projectPath
+  }
+}
+
+const NOW = new Date().toISOString()
+const OLD = '2020-01-01T00:00:00.000Z'
+
+const DISK = [
+  {
+    path: MAIN,
+    alias: 'app',
+    gitBranch: 'main',
+    repoId: 'R',
+    isMainWorktree: true,
+    sessions: [session('m1', MAIN, NOW)]
+  },
+  {
+    path: WT,
+    alias: 'app-wt',
+    gitBranch: 'feat/x',
+    repoId: 'R',
+    isMainWorktree: false,
+    sessions: [
+      session('w1', WT, NOW),
+      ...Array.from({ length: 12 }, (_, i) => session(`old-${i}`, WT, OLD)),
+      session('w-arch', WT, NOW)
+    ]
+  },
+  {
+    path: SIB,
+    alias: 'app-other',
+    gitBranch: 'feat/y',
+    repoId: 'R',
+    isMainWorktree: false,
+    sessions: [session('o1', SIB, NOW)]
+  }
+] as unknown as FolderEntry[]
+
+let worktreeMdExists = false
+const known: Record<string, unknown> = {
+  foldersLoad: vi.fn(async () => DISK),
+  userProjectsList: vi.fn(async () => ({
+    projects: [{ path: WT, bornFrom: MAIN }],
+    hiddenPaths: []
+  })),
+  orchestratorListArmed: vi.fn(async () => []),
+  probeGit: vi.fn(async () => []),
+  getPathForFile: vi.fn(() => null),
+  worktreeMdProbe: vi.fn(async () => ({
+    manifestPath: `${MAIN}/WORKTREE.md`,
+    exists: worktreeMdExists,
+    repoRoot: MAIN
+  })),
+  userProjectsListBornFromCandidates: vi.fn(async () => [{ path: SIB, alias: 'app-other' }]),
+  githubPullsUrl: vi.fn(async () => null),
+  userProjectsSetBornFrom: vi.fn(async () => undefined)
+}
+
+let wrapper: VueWrapper | null = null
+
+beforeEach(async () => {
+  setActivePinia(createPinia())
+  localStorage.clear()
+  worktreeMdExists = false
+  ;(window as unknown as { api: unknown }).api = new Proxy(known, {
+    get: (target, key: string) => target[key] ?? vi.fn(async () => undefined)
+  })
+  const store = useSessionsStore()
+  await store.reloadModel()
+  store.archiveSession('w-arch')
+})
+
+afterEach(() => {
+  wrapper?.unmount()
+  wrapper = null
+  document.body.innerHTML = ''
+})
+
+async function openMenu(path = WT, groupKey?: string): Promise<void> {
+  wrapper = mount(FolderMenu, { attachTo: document.body, global: { plugins: [i18n] } })
+  useUiStore().openFolderMenu({ projectPath: path, x: 10, y: 10, groupKey } as never)
+  await flushPromises()
+}
+
+/** The top level's rows in order, a divider as `|`. */
+function topLevel(): string[] {
+  const menu = document.querySelector<HTMLElement>('[role="menu"]')!
+  const out: string[] = []
+  for (const el of menu.children) {
+    if (el.getAttribute('role') === 'separator') out.push('|')
+    else out.push((el as HTMLElement).dataset.menuItem ?? '?')
+  }
+  return out
+}
+
+/** Hover a top-level flyout row open and return its rows (a nested row by its own id). */
+async function flyout(id: string): Promise<string[]> {
+  document
+    .querySelector<HTMLElement>(`[role="menu"] > [data-menu-item="${id}"]`)!
+    .dispatchEvent(new MouseEvent('mouseenter'))
+  await flushPromises()
+  const el = document.querySelector<HTMLElement>(`[data-flyout="${id}"]`)!
+  return [...el.children].map((c) => (c as HTMLElement).dataset.menuItem ?? '?')
+}
+
+const label = (id: string): string =>
+  document
+    .querySelector<HTMLElement>(`[data-menu-item="${id}"]`)
+    ?.querySelector('.flex-1')
+    ?.textContent?.trim() ?? ''
+
+describe('folder menu grouping (T4)', () => {
+  it('open actions on top, then views, then the settings flyouts, Hide, and Remove worktree last', async () => {
+    await openMenu()
+    expect(topLevel()).toEqual([
+      'open-in-editor',
+      'open-folder',
+      'rename',
+      'alias-from-branch',
+      'show-hidden',
+      '|',
+      'roadmap',
+      'notes-all',
+      'modes',
+      'subfolder',
+      '|',
+      'worktree',
+      'agent-access',
+      'folder-settings',
+      '|',
+      'hide',
+      '|',
+      'remove-worktree'
+    ])
+    // AC-9: the fullest case stays at 14 rows.
+    expect(topLevel().filter((r) => r !== '|')).toHaveLength(14)
+  })
+
+  it('removed rows: no New session, New terminal, Focus, Show older/archived, Notes, PR Stack, Walks, GitHub, top-level New worktree', async () => {
+    await openMenu()
+    const ids = topLevel()
+    for (const gone of [
+      'new-session',
+      'new-terminal',
+      'focus-folder',
+      'toggle-older',
+      'toggle-archived',
+      'notes',
+      'prStack',
+      'walks',
+      'github-pulls',
+      'new-worktree'
+    ]) {
+      expect(ids, gone).not.toContain(gone)
+    }
+  })
+
+  it('show hidden aggregates older and archived: one row reveals both, its revealed label hides both', async () => {
+    const store = useSessionsStore()
+    const folder = store.findFolderByPath(WT)!
+    const n = store.olderSessionCount(folder) + store.archivedSessionCount(folder)
+    expect(store.olderSessionCount(folder)).toBeGreaterThan(0)
+    expect(store.archivedSessionCount(folder)).toBe(1)
+    await openMenu()
+    expect(label('show-hidden')).toBe(`Show hidden sessions (${n})`)
+    document.querySelector<HTMLElement>('[data-menu-item="show-hidden"]')!.click()
+    await flushPromises()
+    expect(store.isOlderRevealed(WT)).toBe(true)
+    expect(store.isArchivedRevealed(WT)).toBe(true)
+
+    useUiStore().openFolderMenu({ projectPath: WT, x: 10, y: 10 })
+    await flushPromises()
+    expect(label('show-hidden')).toBe('Hide them again')
+    document.querySelector<HTMLElement>('[data-menu-item="show-hidden"]')!.click()
+    await flushPromises()
+    expect(store.isOlderRevealed(WT)).toBe(false)
+    expect(store.isArchivedRevealed(WT)).toBe(false)
+  })
+
+  it('show hidden is absent with nothing to reveal and nothing revealed', async () => {
+    await openMenu(SIB)
+    expect(topLevel()).not.toContain('show-hidden')
+  })
+
+  it('agent access and folder settings hold their rows, none of them on the top level', async () => {
+    await openMenu()
+    expect(await flyout('agent-access')).toEqual([
+      'agent-control',
+      'intercept',
+      'orchestrator-default',
+      'terminal-read',
+      'browser-read',
+      'trusted-hosts'
+    ])
+    expect(await flyout('folder-settings')).toEqual(['boot', 'project-memory', 'memory-location'])
+    const top = topLevel()
+    for (const id of ['agent-control', 'intercept', 'boot', 'project-memory', 'memory-location']) {
+      expect(top, id).not.toContain(id)
+    }
+  })
+
+  it('auto-organize is in agent access on the main checkout only, keeping its label flip', async () => {
+    await openMenu(MAIN)
+    expect(await flyout('agent-access')).toContain('auto-organize')
+    expect(label('auto-organize')).toBe(i18n.global.t('folderMenu.autoOrganizeOff'))
+  })
+
+  it('worktree holds New worktree, Create WORKTREE.md while missing, Ask an agent, Set parent ▸, Clear parent', async () => {
+    await openMenu()
+    expect(await flyout('worktree')).toEqual([
+      'new-worktree',
+      'worktree-md',
+      'worktree-md-agent',
+      'set-parent-folder',
+      'clear-parent-folder'
+    ])
+    expect(label('worktree-md')).toBe('Create WORKTREE.md')
+  })
+
+  it('no row opens an existing WORKTREE.md', async () => {
+    worktreeMdExists = true
+    await openMenu()
+    const rows = await flyout('worktree')
+    expect(rows).not.toContain('worktree-md')
+    expect(rows).toContain('worktree-md-agent')
+    expect(document.body.textContent).not.toContain('Open WORKTREE.md')
+  })
+
+  it('worktree is not shown outside a git repo', async () => {
+    const store = useSessionsStore()
+    store.folders.push({ path: '/plain/notes', alias: 'notes', sessions: [] } as never)
+    await openMenu('/plain/notes')
+    expect(topLevel()).not.toContain('worktree')
+    // Agent access then opens the block.
+    const top = topLevel()
+    expect(top[top.indexOf('agent-access') - 1]).toBe('|')
+  })
+
+  it('subfolder groups New subfolder and Open subfolder', async () => {
+    await openMenu()
+    expect(await flyout('subfolder')).toEqual(['new-folder', 'open-subfolder'])
+  })
+})
+
+describe('the nested flyout (T4, design.md §6 "Submenu")', () => {
+  // One key per task, as a person presses them: the menu's watchers run between presses.
+  const key = async (k: string): Promise<void> => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }))
+    await flushPromises()
+  }
+
+  it('Worktree ▸ Set parent folder ▸ opens with → and Enter, walks with ↑/↓, closes with ←, and picks', async () => {
+    await openMenu()
+    const top = [...document.querySelectorAll<HTMLElement>('[data-menu-index]')]
+    const worktreeIndex = top.findIndex(
+      (el) => el.parentElement?.getAttribute('data-menu-item') === 'worktree'
+    )
+    for (let i = 0; i < worktreeIndex; i++) await key('ArrowDown')
+    await key('ArrowRight')
+    await flushPromises()
+    expect(document.querySelector('[data-flyout="worktree"]')).not.toBeNull()
+    // Down to Set parent folder (the fourth row), then into its flyout.
+    await key('ArrowDown')
+    await key('ArrowDown')
+    await key('ArrowDown')
+    await key('Enter')
+    await flushPromises()
+    const sub = document.querySelector<HTMLElement>('[data-sub-flyout="set-parent-folder"]')
+    expect(sub).not.toBeNull()
+    expect(document.activeElement?.getAttribute('data-menu-item')).toBe(`parent-${SIB}`)
+    // ← closes only the second level, back to its row.
+    await key('ArrowLeft')
+    await flushPromises()
+    expect(document.querySelector('[data-sub-flyout="set-parent-folder"]')).toBeNull()
+    expect(document.querySelector('[data-flyout="worktree"]')).not.toBeNull()
+    await key('ArrowRight')
+    await flushPromises()
+    await key('Enter')
+    await flushPromises()
+    expect(window.api.userProjectsSetBornFrom).toHaveBeenCalledWith(WT, SIB)
+    expect(useUiStore().folderMenu.open).toBe(false)
+  })
+
+  it('mirrors left when it does not fit at the right edge', async () => {
+    const original = HTMLElement.prototype.getBoundingClientRect
+    const width = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { value: 1100, configurable: true })
+    // The first-level flyout ends 100px from the window's right edge; the second level is 200px wide.
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement): DOMRect {
+      if (this.dataset.subFlyout) return { left: 0, right: 200, width: 200, height: 50 } as DOMRect
+      if (this.dataset.flyout) return { left: 700, right: 1000, width: 300, height: 100 } as DOMRect
+      return { left: 0, right: 200, top: 0, bottom: 0, width: 200, height: 0 } as DOMRect
+    }
+    try {
+      await openMenu()
+      await flyout('worktree')
+      document
+        .querySelector<HTMLElement>(
+          '[data-flyout="worktree"] > [data-menu-item="set-parent-folder"]'
+        )!
+        .dispatchEvent(new MouseEvent('mouseenter'))
+      await flushPromises()
+      await flushPromises()
+      const sub = document.querySelector<HTMLElement>('[data-sub-flyout="set-parent-folder"]')!
+      expect(sub.style.right).toBe('100%')
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = original
+      Object.defineProperty(window, 'innerWidth', { value: width, configurable: true })
+    }
+  })
+})

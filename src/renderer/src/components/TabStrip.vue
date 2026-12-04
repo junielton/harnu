@@ -724,6 +724,7 @@ const showSidebarTitle = computed(() =>
       :icon="Ellipsis"
       :icons="MENU_ICONS"
       :covered="covered"
+      :folder="folder"
       @select="onMenuSelect"
     />
   </div>

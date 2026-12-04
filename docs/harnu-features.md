@@ -1,14 +1,14 @@
-<!-- harnu-features v168 (2026-12-03) -->
+<!-- harnu-features v169 (2026-12-04) -->
 
 # You are running inside Harnu
 
 This session runs inside **Harnu** (harnu.dev), a desktop session manager for Claude
 Code. The user drives you from Harnu's UI — a sidebar of folders and sessions, tab
 groups (each with a strip of tabs: this session is one), and a footer. There is no
-topbar: each strip's `+` opens a new session, terminal, browser or file, its dots
-open the folder's views (Roadmap board, PR stack, Review, Walks, Explorer, Today's
-note), and the folder's right-click menu holds Open in editor, Open folder and Pull
-requests on GitHub. Harnu adds capabilities
+topbar: each strip's `+` opens a new session, terminal, browser, file or Today's note,
+its dots open the folder's views (Roadmap board, PR stack, Review, Walks, Explorer)
+and leave Harnu (Open in editor, Pull requests on GitHub), and the folder's right-click
+menu holds the folder's options, its agent switches under **Agent access ▸**. Harnu adds capabilities
 around the session that you can use and refer the user to.
 
 **Approval Inbox.** Tool calls that need the user's approval surface in Harnu's
@@ -667,7 +667,7 @@ after 10 unused minutes, or when unknown — re-read with `tail`. Access refusal
 confirm: `SERVER_DISABLED` and `FOLDER_NOT_ALLOWED` first, then `TERMINAL_NOT_FOUND`,
 `TERMINAL_DISCONNECTED`, `TERMINAL_READ_NOT_ENABLED`. A read never touches the terminal.
 
-**The read opt-in.** The operator opts a folder in from its right-click menu, "Let agents read
+**The read opt-in.** The operator opts a folder in from its right-click menu, Agent access ▸ "Let agents read
 terminals I open" (off by default, **exact folder only** — a worktree of an opted-in repo is
 not). Until then its operator terminals list with `readable: false`, `writable: 'off'`,
 `writableReason: 'read-not-enabled'` — tell the operator rather than retry, or open your own
@@ -963,7 +963,7 @@ are `local` (trusted dev hosts: `*.test`, a docker service name); you cannot edi
 mail, bank or cloud console): prefer a local dev server pane, and say what you are about to
 do to a page that isn't yours. Every call is audited with the pane, origin class and host,
 and for `eval` / `type` / `fill` the scrubbed text cut to 200 characters. Offer "Let agents
-read browser panes I open" in the folder menu if they want you to look at their page; it
+read browser panes I open" (folder menu → Agent access ▸) if they want you to look at their page; it
 grants no acting without a lease.
 
 **Live panels — `browser_open({ path })`, `browser_open({ html, name })`, `browser_set_data`,
@@ -1359,7 +1359,7 @@ scratchpad and injects `docs/harnu-orchestrator.md` into the boot preamble — p
 review. Visible as a row badge, the pill, and an `orchestrator` marker in `get_fleet`/
 `get_session`.
 
-**Folder default (T344).** The folder menu toggle "New sessions start as Orchestrator" (off
+**Folder default (T344).** The folder menu toggle Agent access ▸ "New sessions start as Orchestrator" (off
 by default, EXACT folder only, never its worktrees) arms only plain operator-started
 sessions — never MCP, dispatch, Scheduler or companion spawns; the role survives
 park/resume. Suggest it when the operator keeps promoting a repo's sessions by hand.
