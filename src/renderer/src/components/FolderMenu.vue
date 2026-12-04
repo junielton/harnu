@@ -363,8 +363,10 @@ function folderLabel(path: string): string {
 
 /**
  * Show hidden sessions (T4, design.md §6 "Four menus, one job each"): one row reveals the folder's older AND archived
- * sessions together, and hides both again. Absent while there is nothing to reveal and nothing is revealed. The two
- * chords (`folder.toggleOlder`, `folder.toggleArchived`) still act on one group each.
+ * sessions together, and hides both again. The two chords (`folder.toggleOlder`, `folder.toggleArchived`) still act
+ * on one group each, so a group can be shown while the other is hidden: the row offers Show hidden sessions while any
+ * group with sessions is still hidden ({n} counts only those), and Hide them again once nothing is left to show.
+ * Absent while there is nothing to reveal and nothing is revealed.
  */
 const showHiddenEntries = computed<MenuItem[]>(() => {
   const path = menuState.value.projectPath
@@ -372,27 +374,27 @@ const showHiddenEntries = computed<MenuItem[]>(() => {
   if (!folder) return []
   const older = sessions.isOlderRevealed(folder.path)
   const archived = sessions.isArchivedRevealed(folder.path)
-  const canOlder = folderActions.visible('toggleOlder', folder.path)
-  const canArchived = folderActions.visible('toggleArchived', folder.path)
-  const revealed = older || archived
-  if (!revealed && !canOlder && !canArchived) return []
+  const hiddenOlder = !older && folderActions.visible('toggleOlder', folder.path)
+  const hiddenArchived = !archived && folderActions.visible('toggleArchived', folder.path)
+  const toShow = hiddenOlder || hiddenArchived
+  if (!toShow && !older && !archived) return []
   const n =
-    (canOlder ? sessions.olderSessionCount(folder) : 0) +
-    (canArchived ? sessions.archivedSessionCount(folder) : 0)
+    (hiddenOlder ? sessions.olderSessionCount(folder) : 0) +
+    (hiddenArchived ? sessions.archivedSessionCount(folder) : 0)
   return [
     {
       id: 'show-hidden',
-      label: revealed ? t('folderMenu.hideHidden') : t('folderMenu.showHidden', { n }),
-      icon: revealed ? EyeOff : Eye,
+      label: toShow ? t('folderMenu.showHidden', { n }) : t('folderMenu.hideHidden'),
+      icon: toShow ? Eye : EyeOff,
       onSelect: (projectPath: string): void => {
-        // Revealed: hide every group that is shown. Not revealed: show every group that has something.
-        if (revealed) {
-          if (older) folderActions.run.toggleOlder(projectPath)
-          if (archived) folderActions.run.toggleArchived(projectPath)
+        // Something still hidden: show it and leave what is shown. Nothing left: hide every group that is shown.
+        if (toShow) {
+          if (hiddenOlder) folderActions.run.toggleOlder(projectPath)
+          if (hiddenArchived) folderActions.run.toggleArchived(projectPath)
           return
         }
-        if (canOlder) folderActions.run.toggleOlder(projectPath)
-        if (canArchived) folderActions.run.toggleArchived(projectPath)
+        if (older) folderActions.run.toggleOlder(projectPath)
+        if (archived) folderActions.run.toggleArchived(projectPath)
       }
     }
   ]

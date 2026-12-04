@@ -207,6 +207,28 @@ describe('folder menu grouping (T4)', () => {
     expect(store.isArchivedRevealed(WT)).toBe(false)
   })
 
+  it('show hidden keeps offering the group a chord left hidden, and counts only that group', async () => {
+    const store = useSessionsStore()
+    const folder = store.findFolderByPath(WT)!
+    // `folder.toggleOlder` revealed the older ones alone; the archived one is still hidden.
+    store.toggleRevealOlder(WT)
+    expect(store.isOlderRevealed(WT)).toBe(true)
+    expect(store.isArchivedRevealed(WT)).toBe(false)
+    await openMenu()
+    expect(label('show-hidden')).toBe(
+      `Show hidden sessions (${store.archivedSessionCount(folder)})`
+    )
+    document.querySelector<HTMLElement>('[data-menu-item="show-hidden"]')!.click()
+    await flushPromises()
+    // It reveals what was hidden and leaves the older ones shown.
+    expect(store.isOlderRevealed(WT)).toBe(true)
+    expect(store.isArchivedRevealed(WT)).toBe(true)
+
+    useUiStore().openFolderMenu({ projectPath: WT, x: 10, y: 10 })
+    await flushPromises()
+    expect(label('show-hidden')).toBe('Hide them again')
+  })
+
   it('show hidden is absent with nothing to reveal and nothing revealed', async () => {
     await openMenu(SIB)
     expect(topLevel()).not.toContain('show-hidden')
