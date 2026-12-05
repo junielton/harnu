@@ -30,6 +30,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **A shorter session menu.** The session menu no longer has Roadmap board (use the folder menu or the strip's dots) or No flicker mode (still a command you can give a shortcut). Remote control shows no explanation under it, and Promote to orchestrator shows a one-line hint with the full explanation on hover.
 - **Clicking a file's name in the Explorer opens it.** Before, only the eye icon did; the eye still works and opens the same preview tab.
 
+### Changed
+
+- Your first folders show sooner on launch. Harnu reads just the start of each recent transcript to list them, then finishes reading those transcripts right after, so the title and details of a recent session that is not open can update a moment after its row appears. Sessions that are running are read in full from the start, so their status is right from the first rows
+
 ### Fixed
 
 - **Session from a tab strip's `+` menu opens the session.** Choosing **Session** in a strip's `+` menu and pressing Start in the New session dialog created the session but left the previous one on screen, so the new one seemed never to open. It now opens and is selected, as with `Cmd/Ctrl+N`.
