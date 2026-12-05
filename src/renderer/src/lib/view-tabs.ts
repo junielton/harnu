@@ -35,6 +35,14 @@ export async function openViewTabOf(
   const repointed = !!before && JSON.stringify(before.payload) !== JSON.stringify(input.payload)
   tabs.update(hostFolder, (l) => openViewTab(l, input))
   if (kind === 'review' && repointed) useUiStore().reviewClosed(hostFolder)
+  // The board needs the room: in a split folder its group fills the main area, as `pane.toggleMaximize` would, and
+  // the same toggle brings the split back. A single group already fills it.
+  if (kind === 'roadmap') {
+    const layout = tabs.layoutOf(hostFolder)
+    const board = viewTabOf(layout, 'roadmap')
+    const group = board && Object.values(layout.groups).find((g) => g.tabOrder.includes(board.id))
+    if (group && Object.keys(layout.groups).length > 1) tabs.maximize(hostFolder, group.id)
+  }
 }
 
 /** Close the tab of view `kind` in `hostFolder`'s layout. A Review that closes ends its folder's companion. */
