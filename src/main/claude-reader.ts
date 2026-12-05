@@ -1,4 +1,3 @@
-import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { promises as fs, createReadStream, existsSync, type Dirent, type Stats } from 'node:fs'
 import type { FileHandle } from 'node:fs/promises'
@@ -14,6 +13,7 @@ import {
   type TranscriptState,
   type StagnationVerdict
 } from './transcript-truth'
+import { claudeProjectsRoot } from './providers/claude/paths'
 
 /**
  * Session lifecycle status. Mirrors `SessionStatus` in
@@ -2000,7 +2000,7 @@ export async function scanFoldersStreamed(
   opts: ReadOptions,
   hooks: ScanStreamHooks = {}
 ): Promise<StreamedScan> {
-  const rootDir = opts.rootDir ?? join(homedir(), '.claude', 'projects')
+  const rootDir = opts.rootDir ?? claudeProjectsRoot()
 
   let dirents: Dirent[]
   try {

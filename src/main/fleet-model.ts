@@ -1,6 +1,4 @@
 import { existsSync } from 'node:fs'
-import { homedir } from 'node:os'
-import { join } from 'node:path'
 import {
   completeHeadSession,
   isSessionLive,
@@ -26,6 +24,7 @@ import {
   type FleetState
 } from './fleet-model-core'
 import { operatorTyping } from '../shared/operator-input'
+import { claudeProjectsRoot } from './providers/claude/paths'
 
 /**
  * Central in-memory fleet model (T123 spec §5.1 W1 / Task A brief).
@@ -72,7 +71,7 @@ import { operatorTyping } from '../shared/operator-input'
  * keeps owning the actual disk-scanning mechanics.
  */
 
-const DEFAULT_ROOT = join(homedir(), '.claude', 'projects')
+const DEFAULT_ROOT = claudeProjectsRoot()
 
 /** Debounce window for coalescing a burst of watcher events into one rescan. */
 const DEBOUNCE_MS = 250

@@ -63,6 +63,7 @@ import {
   createSystemCards,
   createTriggers
 } from './triggers'
+import { claudeProjectsRoot } from '../providers/claude/paths'
 
 const STATE_FILE = 'your-move.json'
 const PREFS_FILE = 'your-move-prefs.json'
@@ -100,7 +101,7 @@ function promptPath(name: string): string {
 
 /** `~/.claude/projects/<slug>/<id>.jsonl`, found by id: the renderer never names a path. */
 const transcripts = createTranscriptLocator({
-  root: path.join(os.homedir(), '.claude', 'projects'),
+  root: claudeProjectsRoot(),
   fs: { readdir: (dir) => fs.readdir(dir) },
   now: () => Date.now()
 })

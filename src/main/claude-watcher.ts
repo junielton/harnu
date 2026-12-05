@@ -34,7 +34,6 @@ import type { BrowserWindow } from 'electron'
 import { createReadStream, promises as fs, type Stats } from 'node:fs'
 import { StringDecoder } from 'node:string_decoder'
 import * as path from 'node:path'
-import * as os from 'node:os'
 import chokidar, { type FSWatcher } from 'chokidar'
 import {
   deriveTurnState,
@@ -47,8 +46,9 @@ import {
 import { deriveStagnation } from './stall-detect'
 import { firstRealPrompt } from './claude-reader-derive'
 import type { SlugChangeClass } from './fleet-model'
+import { claudeProjectsRoot } from './providers/claude/paths'
 
-const DEFAULT_ROOT = path.join(os.homedir(), '.claude', 'projects')
+const DEFAULT_ROOT = claudeProjectsRoot()
 
 // ---------------------------------------------------------------------------
 // Public surface

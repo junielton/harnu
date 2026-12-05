@@ -41,6 +41,7 @@ import { homedir } from 'node:os'
 import * as path from 'node:path'
 import { addTaskEventObserver, type HookTaskEvent } from './hook-bridge'
 import { hasHookEntry, mergeHookEntry, removeHookEntry } from './mcp/settings-local'
+import { claudeProjectsRoot } from './providers/claude/paths'
 
 /** The hook event + matcher the guard registers under (spec §1.3). */
 export const GUARD_HOOK_EVENT = 'PreToolUse'
@@ -409,9 +410,7 @@ async function listExistingSessionIds(root: string): Promise<Set<string> | null>
  * means "can't verify", and disarming a still-active orchestrator session on a
  * mere scan failure would defeat the guard's whole purpose for no benefit.
  */
-export async function sweepOnBoot(
-  root: string = path.join(homedir(), '.claude', 'projects')
-): Promise<void> {
+export async function sweepOnBoot(root: string = claudeProjectsRoot()): Promise<void> {
   const map = await readArmed()
   if (Object.keys(map).length === 0) return
   const existing = await listExistingSessionIds(root)

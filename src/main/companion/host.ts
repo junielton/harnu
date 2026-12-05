@@ -78,6 +78,7 @@ import { cliGate } from './version-gate'
 import type { SpawnOwner } from './session-table'
 import surface from '../../../resources/companion/api-surface.json'
 import { runFile } from '../spawn-runner'
+import { claudeProjectsRoot } from '../providers/claude/paths'
 
 export type { CompanionBus, CompanionDiagnostics, CompanionHostFacade } from './host-core'
 
@@ -405,7 +406,7 @@ export async function registerCompanionHost(getWindow: () => BrowserWindow | nul
       // Fail closed: until `pty.ts` is loaded every claim is treated as a Harnu session.
       sessionOwnedByHarnu: (sid) => sessionOwned?.(sid) ?? true,
       corroborates: createCorroborator({
-        projectsDir: () => join(homedir(), '.claude', 'projects'),
+        projectsDir: claudeProjectsRoot,
         registryDir: sessionsRegistryDir
       }).corroborates,
       now: () => performance.now(),
