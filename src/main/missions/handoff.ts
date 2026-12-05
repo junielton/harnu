@@ -26,6 +26,7 @@
  * the v3 file. Electron-free.
  */
 
+import { isBareSessionUuid } from '../../shared/session-id'
 import * as path from 'node:path'
 import { repoRoot } from '../data-dir'
 import { guardMission, leaderOf, openEntry, type Actor, type Standing } from './guard'
@@ -327,9 +328,6 @@ const refusal = (code: HandoffCode, message: string, started?: string): HandoffR
   ...(started !== undefined ? { started } : {})
 })
 
-/** A real Claude session id. A `synthetic-…` id, or any other text, is never written to a record. */
-const REAL_SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-
 /** The hand-offs under way, one per mission: a second press while one runs starts nothing. */
 const inFlight = new Set<string>()
 
@@ -417,7 +415,7 @@ export async function handOff(
       )
     }
     const newId = started.sessionId
-    if (!REAL_SESSION_ID.test(newId)) {
+    if (!isBareSessionUuid(newId)) {
       return refusal(
         'BAD_ARGS',
         'the new session has no real id yet. Nothing changed; try the hand-off again.'

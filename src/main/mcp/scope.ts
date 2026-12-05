@@ -33,6 +33,7 @@
  * server's; this module only says who a credential is and what that caller may do.
  */
 
+import { isBareSessionUuid } from '../../shared/session-id'
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import * as path from 'node:path'
 import { mcpToolName } from './config-file'
@@ -106,7 +107,6 @@ export function scopedAllowedTools(scope: Scope): string[] {
 // ---- The credential --------------------------------------------------------------------
 
 const PREFIX = 'scp_'
-const SESSION_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 function canonical(scope: Scope): string {
   return JSON.stringify(
@@ -158,7 +158,7 @@ export function verifyScopedBearer(secret: string, presented: string): Scope | n
   if ((raw.role !== 'worker' && raw.role !== 'verifier') || !sessionId || !missionId || !stepId) {
     return null
   }
-  if (!SESSION_UUID.test(sessionId)) return null
+  if (!isBareSessionUuid(sessionId)) return null
   return { role: raw.role, sessionId, folder, missionId, stepId }
 }
 

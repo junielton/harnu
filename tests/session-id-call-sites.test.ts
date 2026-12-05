@@ -12,12 +12,19 @@
  * - loose companion sid: 8..64 characters of hex digits and dashes, either case.
  * A provider-qualified id (`claude:<uuid>`) is rejected by all three, exactly as before.
  */
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { matchTmpImagePath } from '../src/main/claude-tmp-images-core'
 import { findTmpImageDirs } from '../src/main/claude-tmp-images'
 import { resolveImagePath, listImages } from '../src/main/image-cache'
 import { mintScopedBearer, verifyScopedBearer } from '../src/main/mcp/scope'
 import { restorePane } from '../src/main/browser/restore-plan'
+import {
+  isBareCompanionSid,
+  isBareSessionUuid,
+  isBareSessionUuidOrSynthetic,
+  parseSessionId
+} from '../src/shared/session-id'
 
 // ---- The frozen oracles (verbatim copies of the pre-B4 definitions) ----------------------
 
@@ -219,20 +226,112 @@ describe('browser/restore-plan: the pane owner (UUID or synthetic, typeof-guarde
   })
 })
 
-// ---- Pre-refactor only: the oracles are verbatim copies of the live definitions -----------
-import { readFileSync } from 'node:fs'
-describe('the oracles are the live definitions (pre-B4 snapshot)', () => {
-  const src = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8')
-  it.each([
-    ['src/main/mcp/tool-handlers.ts', LEGACY_STRICT],
-    ['src/main/mcp/scope.ts', LEGACY_STRICT],
-    ['src/main/missions/handoff.ts', LEGACY_STRICT],
-    ['src/main/pty.ts', LEGACY_STRICT],
-    ['src/main/companion/external-binding.ts', LEGACY_STRICT],
-    ['src/main/claude-tmp-images-core.ts', LEGACY_STRICT],
-    ['src/main/browser/restore-plan.ts', LEGACY_WITH_SYNTHETIC],
-    ['src/main/companion/review-selection-ipc.ts', LEGACY_COMPANION_SID]
-  ] as const)('%s', (path, re) => {
-    expect(src(path)).toContain(`/${re.source}/${re.flags}`)
+// ---- The parser's predicates answer exactly what the oracles answered ---------------------
+
+describe('each predicate equals its frozen oracle', () => {
+  const corpus = [...TABLE.map((r) => r.id), ...randomCorpus(5000)]
+  const pairs = [
+    ['isBareSessionUuid', isBareSessionUuid, LEGACY_STRICT],
+    ['isBareSessionUuidOrSynthetic', isBareSessionUuidOrSynthetic, LEGACY_WITH_SYNTHETIC],
+    ['isBareCompanionSid', isBareCompanionSid, LEGACY_COMPANION_SID]
+  ] as const
+  it.each(pairs)('%s on the curated and random corpus', (_name, predicate, oracle) => {
+    const diffs = corpus.filter((id) => predicate(id) !== oracle.test(id))
+    expect(diffs).toEqual([])
+  })
+  it.each(pairs)('%s on the curated table', (name, predicate) => {
+    const key =
+      name === 'isBareSessionUuid'
+        ? 'strict'
+        : name === 'isBareCompanionSid'
+          ? 'loose'
+          : 'synthetic'
+    for (const row of TABLE) expect(predicate(row.id), row.id).toBe(row[key])
+  })
+  it.each(pairs)('%s converts a non-string as RegExp.test did', (_name, predicate, oracle) => {
+    for (const { value } of COERCED) expect(predicate(value)).toBe(oracle.test(value as string))
+    expect(() => oracle.test(Symbol('x') as unknown as string)).toThrow(TypeError)
+    expect(() => predicate(Symbol('x'))).toThrow(TypeError)
+  })
+})
+
+describe('parseSessionId', () => {
+  it('reads a bare UUID as claude', () => {
+    expect(parseSessionId(U)).toEqual({
+      provider: 'claude',
+      nativeId: U,
+      qualified: false,
+      shape: 'uuid'
+    })
+  })
+  it('reads a synthetic row id as a bare claude id', () => {
+    expect(parseSessionId(`synthetic-${U}`)).toEqual({
+      provider: 'claude',
+      nativeId: `synthetic-${U}`,
+      qualified: false,
+      shape: 'synthetic'
+    })
+  })
+  it('understands the qualified form', () => {
+    expect(parseSessionId(`claude:${U}`)).toEqual({
+      provider: 'claude',
+      nativeId: U,
+      qualified: true,
+      shape: 'uuid'
+    })
+    expect(parseSessionId(`copilot:${UPPER}`)).toEqual({
+      provider: 'copilot',
+      nativeId: UPPER,
+      qualified: true,
+      shape: 'uuid'
+    })
+    expect(parseSessionId('opencode:ses_abc')).toEqual({
+      provider: 'opencode',
+      nativeId: 'ses_abc',
+      qualified: true,
+      shape: 'other'
+    })
+  })
+  it('splits at the first colon', () => {
+    expect(parseSessionId('a:b:c')).toMatchObject({
+      provider: 'a',
+      nativeId: 'b:c',
+      qualified: true
+    })
+  })
+  it.each(['', ':x', 'claude:', 'Claude:x', '1abc:x', 'a b:x'])('returns null for %j', (raw) => {
+    expect(parseSessionId(raw)).toBeNull()
+  })
+  it('keeps any other bare text as an "other" claude id', () => {
+    expect(parseSessionId('deadbeef')).toEqual({
+      provider: 'claude',
+      nativeId: 'deadbeef',
+      qualified: false,
+      shape: 'other'
+    })
+  })
+})
+
+// ---- One home: no session-id regex is defined in the main process any more -----------------
+
+describe('the main process has no session-id regex of its own', () => {
+  const SITES = [
+    'src/main/mcp/tool-handlers.ts',
+    'src/main/mcp/scope.ts',
+    'src/main/missions/handoff.ts',
+    'src/main/pty.ts',
+    'src/main/companion/external-binding.ts',
+    'src/main/browser/restore-plan.ts',
+    'src/main/companion/review-selection-ipc.ts',
+    'src/main/claude-tmp-images-core.ts',
+    'src/main/claude-tmp-images.ts',
+    'src/main/image-cache.ts'
+  ]
+  const src = (p: string): string => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8')
+  it.each(SITES)('%s calls the shared parser', (path) => {
+    const text = src(path)
+    expect(text).not.toContain('[0-9a-f]{8}')
+    expect(text).not.toContain('[0-9a-fA-F-]{8,64}')
+    expect(text).toMatch(/from '(\.\.\/)+shared\/session-id'/)
   })
 })
