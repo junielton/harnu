@@ -109,6 +109,7 @@ import {
   screenModelFor,
   setScreenModel
 } from './terminal-screen'
+import type { SpawnKind } from '../shared/spawn-kind'
 
 /**
  * Resolve a requested cwd to a directory that actually exists on disk.
@@ -298,9 +299,9 @@ const SESSION_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-
  * and what args/env we apply. `'shell'` is the legacy back-compat behavior
  * (defaults to `$SHELL`). The three `'claude-*'` kinds use the resolved `claude`
  * CLI from `./claude-cli` and either launch fresh (`claude`) or resume a
- * specific session by uuid (`claude --resume <uuid>`).
+ * specific session by uuid (`claude --resume <uuid>`). Declared once in `src/shared/spawn-kind.ts`.
  */
-export type PtyKind = 'shell' | 'claude-new' | 'claude-resume' | 'claude-fork'
+export type PtyKind = SpawnKind
 
 /**
  * Why a `pty:exit` fired (BUG-70 §3). `'park'` means the process was killed to

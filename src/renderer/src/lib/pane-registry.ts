@@ -1,5 +1,6 @@
 import type { AnyHelperPane } from '../stores/helpers'
 import type { HelperPane } from '../../../preload'
+import type { SpawnKind } from '../../../shared/spawn-kind'
 
 /**
  * T121 — one-place pane registration. Data-only (no Vue component imports):
@@ -12,9 +13,8 @@ import type { HelperPane } from '../../../preload'
  */
 
 /** PTY kind requested from main for pane types the xterm-backed `HelperPane.vue`
- * renders. Mirrors `main/pty.ts`'s `PtyKind` (kept as a local literal union
- * rather than importing main code across the process boundary). */
-export type HelperPtyKind = 'shell' | 'claude-new' | 'claude-resume' | 'claude-fork'
+ * renders. The same type as `main/pty.ts`'s `PtyKind`, from `src/shared/spawn-kind.ts`. */
+export type HelperPtyKind = SpawnKind
 
 export interface PaneRegistryEntry {
   /** Whether this pane type survives a `helpers.json` write. */

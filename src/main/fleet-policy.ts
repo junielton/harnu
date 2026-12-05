@@ -8,8 +8,10 @@
  * Spec: docs/specs/T119-session-hibernation.md §3.
  */
 
-/** Mirrors `PtyKind` in pty.ts. Duplicated rather than imported to keep this module a leaf. */
-export type FleetKind = 'shell' | 'claude-new' | 'claude-resume' | 'claude-fork'
+import type { SpawnKind } from '../shared/spawn-kind'
+
+/** `PtyKind` in pty.ts, from the shared type-only module so this module stays a leaf. */
+export type FleetKind = SpawnKind
 
 /** Mirrors `TaskState` in hook-state.ts, plus `null` for "no hook has arrived yet". */
 export type FleetTaskState =

@@ -43,6 +43,7 @@ import type {
   BrowserTabNewOptions,
   BrowserTabResult
 } from '../shared/browser-tabs'
+import type { SpawnKind } from '../shared/spawn-kind'
 import type { ReviewCorrective } from '../main/review-corrective'
 import type { ResponderMode } from '../main/responder-dispatch'
 import type { ShadowEntry } from '../main/responder-registry'
@@ -591,12 +592,11 @@ export type {
 } from '../main/push'
 
 /**
- * What the spawned process is. Mirrors `PtyKind` in `src/main/pty.ts`. The
- * renderer never imports from `src/main`, so the type is duplicated here as
- * the wire format — kept narrow and string-literal so the IPC payload is
- * type-checked on both sides.
+ * What the spawned process is: the `pty:create` wire format, the same type as
+ * `PtyKind` in `src/main/pty.ts`. Both import it from `src/shared/spawn-kind.ts`,
+ * so the IPC payload is type-checked on both sides.
  */
-type PtyKind = 'shell' | 'claude-new' | 'claude-resume' | 'claude-fork'
+type PtyKind = SpawnKind
 
 interface PtyCreateOpts {
   cwd?: string

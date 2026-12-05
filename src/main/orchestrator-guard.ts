@@ -42,6 +42,7 @@ import * as path from 'node:path'
 import { addTaskEventObserver, type HookTaskEvent } from './hook-bridge'
 import { hasHookEntry, mergeHookEntry, removeHookEntry } from './mcp/settings-local'
 import { claudeProjectsRoot } from './providers/claude/paths'
+import type { SpawnKind } from '../shared/spawn-kind'
 
 /** The hook event + matcher the guard registers under (spec §1.3). */
 export const GUARD_HOOK_EVENT = 'PreToolUse'
@@ -485,7 +486,7 @@ export function shouldDisarmOnEvent(event: string): boolean {
  * `claude -p` directly, bypassing `pty:create` entirely.
  */
 export function shouldArmAtSpawn(input: {
-  kind: 'shell' | 'claude-new' | 'claude-resume' | 'claude-fork'
+  kind: SpawnKind
   agentControlled: boolean
   readOnly: boolean
   spawnedBy?: 'operator' | 'agent'
