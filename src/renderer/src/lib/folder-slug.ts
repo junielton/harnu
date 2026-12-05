@@ -20,25 +20,14 @@ export function decodeSlugToPath(slug: string): string | null {
   return '/' + slug.slice(1).replace(/-/g, '/')
 }
 
+import { encodePathToSlug } from '../../../shared/claude-slug'
+
 /**
- * Encode an absolute path into the Claude project slug it is stored under
- * (`~/.claude/projects/<slug>/`). The **faithful forward direction** — unlike
- * {@link decodeSlugToPath}, which is irreversibly lossy.
- *
- * Claude derives the slug by replacing **every non-alphanumeric character** of
- * the cwd with `-`: `/`, `.`, `@`, spaces, underscores and any existing `-` all
- * collapse to `-`; case is preserved. Confirmed empirically against every real
- * slug dir on this machine — `/`, `.`, `@` and space were each observed mapping
- * to `-` (e.g. `/home/u/example.com.br/www` → `-home-u-example-com-br-www`,
- * `…/.claude/skills` → `…--claude-skills`), with zero mismatches across 49 dirs.
- *
- * Because the mapping is many-to-one (`a-b`, `a/b` and `a.b` all encode to
- * `a-b`), it can only be used to test a *known* candidate path against a slug —
- * never to recover the path from the slug.
+ * Encode an absolute path into the Claude project slug it is stored under — the **faithful
+ * forward direction**, unlike {@link decodeSlugToPath}. One implementation shared with the main
+ * process (`src/shared/claude-slug.ts`, T545 B2).
  */
-export function encodePathToSlug(path: string): string {
-  return path.replace(/[^a-zA-Z0-9]/g, '-')
-}
+export { encodePathToSlug }
 
 /**
  * Recover the owning slug from a session's JSONL `fullPath`

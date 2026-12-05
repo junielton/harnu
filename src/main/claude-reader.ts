@@ -5,6 +5,7 @@ import { createInterface } from 'node:readline'
 import { firstRealPrompt, rootRepoPath, stripMetaWrappers } from './claude-reader-derive'
 import { buildFolderEntries, type FolderEntry, type GitMeta } from './folder-model'
 import { probeGitMetaBatch } from './git-probe'
+import { encodePathToSlug } from '../shared/claude-slug'
 import {
   deriveTranscriptTruth,
   isNoiseEntry,
@@ -1910,11 +1911,6 @@ export const FIRST_CHUNK_SLUGS = 20
 /** Every later chunk holds this many slugs (D-4). */
 export const CHUNK_SLUGS = 50
 
-/** The directory name Claude Code gives a cwd: every non-alphanumeric character becomes `-`. */
-export function pathToSlug(path: string): string {
-  return path.replace(/[^a-zA-Z0-9]/g, '-')
-}
-
 export interface ScanStreamHooks {
   /** Absolute folder paths the operator pinned: their slugs go first. */
   pinnedPaths?: string[]
@@ -1970,7 +1966,7 @@ async function orderSlugs(
   const present = new Set(slugs)
   const pinned: string[] = []
   for (const p of pinnedPaths) {
-    const slug = pathToSlug(p)
+    const slug = encodePathToSlug(p)
     if (present.has(slug) && !pinned.includes(slug)) pinned.push(slug)
   }
   const pinnedSet = new Set(pinned)

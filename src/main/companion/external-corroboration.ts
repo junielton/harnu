@@ -14,17 +14,13 @@
 
 import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
+import { encodePathToSlug } from '../../shared/claude-slug'
 
 export interface CorroborationDeps {
   /** `~/.claude/projects` */
   projectsDir(): string
   /** `~/.claude/sessions` */
   registryDir(): string
-}
-
-/** Claude Code names a project directory after its cwd with every non-alphanumeric as `-`. */
-export function slugOfCwd(cwd: string): string {
-  return cwd.replace(/[^A-Za-z0-9]/g, '-')
 }
 
 const trimTrailingSep = (p: string): string => (p.length > 1 ? p.replace(/[/\\]+$/, '') : p)
@@ -46,7 +42,7 @@ export function createCorroborator(deps: CorroborationDeps): {
 } {
   async function viaTranscript(sid: string, cwd: string): Promise<boolean> {
     // Both spellings: the slug of the cwd as sent, and of its trailing-separator-free form.
-    const slugs = new Set([slugOfCwd(cwd), slugOfCwd(trimTrailingSep(cwd))])
+    const slugs = new Set([encodePathToSlug(cwd), encodePathToSlug(trimTrailingSep(cwd))])
     for (const slug of slugs) {
       try {
         const st = await fs.stat(join(deps.projectsDir(), slug, `${sid}.jsonl`))
