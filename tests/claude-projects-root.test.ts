@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { realTmpdir } from './helpers/tmp'
@@ -64,5 +65,31 @@ describe('callers with no root of their own read ~/.claude/projects', () => {
     const scan = await scanFoldersStreamed({})
     expect(scan.ok).toBe(true)
     expect(scan.folders.map((f) => f.path)).toContain(CWD)
+  })
+})
+
+describe('claudeProjectsRoot', () => {
+  it('is ~/.claude/projects, read from the home directory on each call', async () => {
+    const { claudeProjectsRoot } = await import('../src/main/providers/claude/paths')
+    expect(claudeProjectsRoot()).toBe(root)
+    const saved = h.home
+    h.home = '/elsewhere'
+    try {
+      expect(claudeProjectsRoot()).toBe(join('/elsewhere', '.claude', 'projects'))
+    } finally {
+      h.home = saved
+    }
+  })
+
+  it('is the only place under src/main that builds the projects root', () => {
+    const files = execFileSync('git', ['ls-files', 'src/main'], { encoding: 'utf8' })
+      .split('\n')
+      .filter((f) => f.endsWith('.ts'))
+    const builds =
+      /['"]\.claude['"]\s*,\s*['"]projects['"]|['"`][^'"`\n]*\.claude\/projects['"`]\s*\)/
+    const offenders = files.filter(
+      (f) => f !== 'src/main/providers/claude/paths.ts' && builds.test(readFileSync(f, 'utf8'))
+    )
+    expect(offenders).toEqual([])
   })
 })

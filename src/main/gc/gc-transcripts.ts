@@ -8,9 +8,9 @@
 // real probe is `fsTranscriptProbe`. It never changes what the sidebar lists.
 
 import { promises as fs } from 'node:fs'
-import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { WorktreeBundle } from './bundle-core'
+import { claudeProjectsRoot } from '../providers/claude/paths'
 
 export interface TranscriptProbe {
   listProjectDirs(): Promise<string[]>
@@ -195,7 +195,7 @@ const HEAD_BYTES = 64 * 1024
 /** A transcript's folder never changes as it grows, so a read answer is kept for the session. */
 const cwdCache = new Map<string, string>()
 
-export function fsTranscriptProbe(root = join(homedir(), '.claude', 'projects')): TranscriptProbe {
+export function fsTranscriptProbe(root = claudeProjectsRoot()): TranscriptProbe {
   return {
     listProjectDirs: async () => {
       try {

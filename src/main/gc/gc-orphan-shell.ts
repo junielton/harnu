@@ -5,14 +5,13 @@
 // pure parts never loads the PTY layer.
 
 import { promises as fs } from 'node:fs'
-import { homedir } from 'node:os'
-import * as path from 'node:path'
 import { fsOrphanProbe, fsPathExistence, planOrphanTranscripts } from './gc-orphan-transcripts'
 import { evidenceFromGit, proveGone } from './gc-orphan-proof'
 import { readRemovedFolders } from './gc-removed-folders'
 import { digestOrphans, fsOrphanSessions, inspectOrphanTranscript } from './gc-orphan-digest'
 import type { OrphanTranscriptItem } from './gc-orphan-transcripts'
 import { runFile as runGit } from '../spawn-runner'
+import { claudeProjectsRoot } from '../providers/claude/paths'
 
 export interface OrphanSourceContext {
   /** Every folder Harnu knows (sidebar, pinned, hidden, repos, worktrees), existing or not. */
@@ -62,7 +61,7 @@ async function withDigests(
             () => false
           )
       },
-      sessionsOf: fsOrphanSessions(path.join(homedir(), '.claude', 'projects')),
+      sessionsOf: fsOrphanSessions(claudeProjectsRoot()),
       inspect: inspectOrphanTranscript,
       hasDigest: orphanHasDigest,
       digest: digestOrphanTranscript

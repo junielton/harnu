@@ -10,7 +10,6 @@
 // the thin real-filesystem shell, tested against a fake HOME in tests/gc-orphans-transcripts.test.ts.
 
 import { promises as fs } from 'node:fs'
-import { homedir } from 'node:os'
 import * as path from 'node:path'
 import { cwdFromTranscriptHead, slugOfPath } from './gc-transcripts'
 import type { GcExpected } from './gc-wire'
@@ -77,6 +76,7 @@ export interface OrphanProbe {
 
 export type { Existence } from './gc-orphan-existence'
 import type { Existence } from './gc-orphan-existence'
+import { claudeProjectsRoot } from '../providers/claude/paths'
 export { fsPathExistence } from './gc-orphan-existence'
 
 export interface OrphanInput {
@@ -309,7 +309,7 @@ async function cwdOfFile(
 }
 
 export function fsOrphanProbe(
-  root = path.join(homedir(), '.claude', 'projects'),
+  root = claudeProjectsRoot(),
   /** Test seam: called whenever a transcript head is actually read from disk. */
   opts: { onHeadRead?: (file: string) => void } = {}
 ): OrphanProbe {

@@ -26,6 +26,7 @@ import {
   type UsageScanWorkerData
 } from './usage-scan-worker'
 import type { MeasuredProject } from './companion/turn-ledger'
+import { claudeProjectsRoot } from './providers/claude/paths'
 
 /**
  * Real cost-engine shell (T47 P5). The scan of `~/.claude/projects/**\/*.jsonl` (every session's main
@@ -40,7 +41,7 @@ import type { MeasuredProject } from './companion/turn-ledger'
 
 function scanRoots(): UsageScanRoots {
   return {
-    projectsRoot: join(homedir(), '.claude', 'projects'),
+    projectsRoot: claudeProjectsRoot(),
     cacheDir: join(homedir(), '.claude', 'om2tab', 'usage-history')
   }
 }

@@ -1,8 +1,8 @@
 import { ipcMain } from 'electron'
 import { promises as fs } from 'node:fs'
-import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { readSessionTail, type SessionTurn } from './claude-reader'
+import { claudeProjectsRoot } from './providers/claude/paths'
 
 /**
  * Session-level write operations on Claude's `~/.claude/projects/` tree. v1
@@ -42,7 +42,7 @@ export interface DigestResult {
   error?: string
 }
 
-const PROJECTS_ROOT = join(homedir(), '.claude', 'projects')
+const PROJECTS_ROOT = claudeProjectsRoot()
 
 /**
  * Defense-in-depth: only allow deletions of files that resolve under the

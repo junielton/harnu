@@ -12,7 +12,6 @@
  */
 
 import { randomUUID } from 'node:crypto'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { Notification, app, ipcMain, shell, type BrowserWindow } from 'electron'
 import { removeGhostFoldersUnder } from '../user-projects'
@@ -142,6 +141,7 @@ import {
 } from './gc-exhaust-shell'
 import { NO_ARCHIVES } from './archives-core'
 import { NO_TRASH } from './trash-core'
+import { claudeProjectsRoot } from '../providers/claude/paths'
 
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err))
 
@@ -312,7 +312,7 @@ export async function registerGcHandlers(
   /** Stack leftovers per a gather that starts now (checked right before docker is asked). */
   const freshStackLeftovers = async (): Promise<StackLeftoverItem[]> =>
     (await gatherFresh()).stackLeftovers
-  const transcriptsRoot = path.join(os.homedir(), '.claude', 'projects')
+  const transcriptsRoot = claudeProjectsRoot()
 
   const queue = createJobQueue({
     newId: () => randomUUID(),

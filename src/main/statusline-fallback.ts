@@ -1,7 +1,7 @@
-import { homedir } from 'node:os'
-import { basename, join, relative, resolve, isAbsolute } from 'node:path'
+import { basename, relative, resolve, isAbsolute } from 'node:path'
 import { open, stat } from 'node:fs/promises'
 import { deriveTranscriptFallback, parseJsonlTail } from './statusline-fallback-core'
+import { claudeProjectsRoot } from './providers/claude/paths'
 
 /**
  * File-reading shell for the footer's transcript fallback (BUG-196 AC-1). Reads only the tail of a
@@ -19,7 +19,7 @@ export interface TranscriptFallbackResult {
   atMs: number
 }
 
-const PROJECTS_ROOT = join(homedir(), '.claude', 'projects')
+const PROJECTS_ROOT = claudeProjectsRoot()
 
 /**
  * The renderer names a transcript by session id + path. Only a `<sessionId>.jsonl` inside the
