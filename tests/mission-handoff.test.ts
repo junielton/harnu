@@ -869,8 +869,11 @@ describe('nothing releases a session but the hand-off', () => {
       /\b(process\.(on|once)|onExit|onDidExit|SessionEnd|node-pty|killAllPtys)\b|['"`]exit['"`]|from\s+['"][^'"]*(pty|hook-bridge|hibernation)/
     )
     const imports = [...code.matchAll(/from\s+'([^']+)'/g)].map((m) => m[1])
+    // `../../shared/session-id` is the pure session-id parser (T545 B4): no Node or Electron import.
     for (const spec of imports) {
-      expect(spec, spec).toMatch(/^\.\.\/data-dir$|^\.\/[a-z-]+$|^node:path$/)
+      expect(spec, spec).toMatch(
+        /^\.\.\/data-dir$|^\.\.\/\.\.\/shared\/session-id$|^\.\/[a-z-]+$|^node:path$/
+      )
     }
   })
 

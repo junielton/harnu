@@ -14,6 +14,7 @@
  * back as a stable reason **code** with the next steps the operator has; `main` writes no sentence.
  */
 
+import { isBareCompanionSid } from '../../shared/session-id'
 import { ipcMain, type BrowserWindow } from 'electron'
 import { parseUnifiedDiff, type DiffRow } from '../review-core'
 import { enqueue as channelEnqueue } from './command-channel'
@@ -86,8 +87,6 @@ export interface SelectionDeps extends GitDeps {
   tracker: Pick<SelectionTracker, 'track'>
   log?(message: string): void
 }
-
-const COMPANION_SID_RE = /^[0-9a-fA-F-]{8,64}$/
 
 type Rec = Record<string, unknown>
 const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -184,7 +183,7 @@ export async function sendSelection(
   }
   const sid = (raw as Rec).companionSid
   if (sid === null || sid === undefined || sid === '') return failure('no-companion')
-  if (typeof sid !== 'string' || !COMPANION_SID_RE.test(sid)) {
+  if (typeof sid !== 'string' || !isBareCompanionSid(sid)) {
     return failure('BAD_ARGS', { detail: 'companion-sid' })
   }
   // The renderer addresses the companion by the id it was spawned with; after /clear the binding

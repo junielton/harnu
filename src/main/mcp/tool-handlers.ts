@@ -13,6 +13,7 @@
  * one function here, added to {@link TOOL_HANDLERS}. Nothing else changes.
  */
 
+import { isBareSessionUuid } from '../../shared/session-id'
 import * as path from 'node:path'
 import * as os from 'node:os'
 import { promises as fs, constants as fsConstants } from 'node:fs'
@@ -1089,7 +1090,7 @@ function declaredCaller(
   args: Record<string, unknown>
 ): { ok: true; sessionId: string | undefined } | { ok: false; error: string } {
   const sessionId = strField(args, 'sessionId')
-  if (sessionId !== undefined && !SESSION_UUID_RE.test(sessionId)) {
+  if (sessionId !== undefined && !isBareSessionUuid(sessionId)) {
     return { ok: false, error: badSessionIdMessage('sessionId', sessionId) }
   }
   return { ok: true, sessionId }
@@ -3731,9 +3732,6 @@ const yourMoveHandler: Handler = async (args) => {
 // still held in a v3 file answers the same verbs: the store reads it in memory and the first write
 // converts it by copy (spec "Design · Compatibility with records written by v3").
 
-/** A Claude session UUID — the id shape `get_fleet` keys sessions by. */
-const SESSION_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-
 function badSessionIdMessage(field: string, value: string): string {
   return `BAD_SESSION_ID: ${field} "${value}" is not a Claude session UUID — pass the session's transcript id (the uuid get_fleet reports, never a synthetic-… id). Mission leaders and session links are matched by that id; any other shape silently never matches.`
 }
@@ -4412,7 +4410,7 @@ function actorOf(
         'BAD_ARGS: sessionId is required — pass your own Claude session UUID (the transcript id get_fleet reports). A v4 mission answers the sessions attached to it, so it has to know which one is asking. It is self-declared, not authenticated.'
     }
   }
-  if (!SESSION_UUID_RE.test(sessionId)) {
+  if (!isBareSessionUuid(sessionId)) {
     return { ok: false, error: badSessionIdMessage('sessionId', sessionId) }
   }
   return { ok: true, actor: { kind: 'session', sessionId } }

@@ -1,8 +1,9 @@
 import { join } from 'node:path'
 import { readdir, realpath } from 'node:fs/promises'
-import { IMAGE_NAME_RE, UUID_RE, matchTmpImagePath } from './claude-tmp-images-core'
+import { isBareSessionUuid } from '../shared/session-id'
+import { IMAGE_NAME_RE, matchTmpImagePath } from './claude-tmp-images-core'
 
-export { IMAGE_NAME_RE, UUID_RE, matchTmpImagePath } from './claude-tmp-images-core'
+export { IMAGE_NAME_RE, matchTmpImagePath } from './claude-tmp-images-core'
 export type { TmpImageMatch } from './claude-tmp-images-core'
 
 /**
@@ -60,7 +61,7 @@ export async function confirmTmpImageSource(abs: string, root: string): Promise<
  * `<realRoot>/<slug>/<uuid>/images` (symlink escape) is dropped. Never throws.
  */
 export async function findTmpImageDirs(root: string, uuid: string): Promise<string[]> {
-  if (!UUID_RE.test(uuid)) return []
+  if (!isBareSessionUuid(uuid)) return []
   let slugs: string[]
   let realRoot: string
   try {
@@ -92,7 +93,7 @@ export async function resolveTmpImageFile(
   uuid: string,
   name: string
 ): Promise<string | null> {
-  if (typeof uuid !== 'string' || !UUID_RE.test(uuid)) return null
+  if (typeof uuid !== 'string' || !isBareSessionUuid(uuid)) return null
   if (typeof name !== 'string' || !IMAGE_NAME_RE.test(name)) return null
   for (const dir of await findTmpImageDirs(root, uuid)) {
     const real = await confirmTmpImageSource(join(dir, name), root)

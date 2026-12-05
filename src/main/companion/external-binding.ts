@@ -11,6 +11,7 @@
  * Electron-free: the facade, the switch, the clock and the watchers' answer are injected.
  */
 
+import { isBareSessionUuid } from '../../shared/session-id'
 import { isAbsolute } from 'node:path'
 import { posix, win32 } from 'node:path'
 import type { AuditRecord } from './audit-core'
@@ -36,8 +37,6 @@ export const EXTERNAL_COMMANDS: ReadonlySet<string> = new Set([
 ])
 
 export const externalCommandAllowed = (name: string): boolean => EXTERNAL_COMMANDS.has(name)
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /** Retry hint for a tokenless hello over the bound: long enough not to spin, short enough to recover. */
 const SLOW_DOWN_RETRY_MS = 5_000
@@ -131,7 +130,7 @@ export function createExternalBinding(deps: ExternalBindingDeps): ExternalBindin
     // 1. Off means off: the key, or the kill switch / CLI gate through the mode.
     if (!deps.isOn() || deps.mode() === 'off') return { ok: false, code: 'FEATURE_DISABLED' }
     // SEC-3c: a claim is untrusted input.
-    if (!UUID.test(req.sid))
+    if (!isBareSessionUuid(req.sid))
       return { ok: false, code: 'BAD_ENVELOPE', message: 'sid is not a uuid' }
     if (!isAbsolutePath(req.cwd)) {
       return { ok: false, code: 'BAD_ENVELOPE', message: 'cwd must be absolute' }
