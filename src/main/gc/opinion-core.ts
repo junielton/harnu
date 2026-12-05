@@ -8,6 +8,7 @@
 // describes has no tool that could.
 
 import { OBSERVE_TOOLS_DENY, newWorker, tickArgv, type Effort } from '../scheduler-core'
+import { CLAUDE_HEADLESS_FLAG, headlessFlag } from '../claude-headless'
 
 export type OpinionVerdict = 'safe' | 'keep' | 'unsure'
 
@@ -776,17 +777,19 @@ export function opinionArgv(a: {
   // `tickArgv` ends with `-- <prompt>`. The prompt does not go in argv: one argv string over 128 KB
   // fails with E2BIG on Linux, and a batch can be larger. It is written to the process's stdin,
   // which `claude -p` reads with these flags (checked against the real CLI with a 195 KB prompt).
-  const flags = base.slice(0, base.lastIndexOf('--'))
+  const flags = base.slice(0, base.lastIndexOf(CLAUDE_HEADLESS_FLAG.endOfOptions))
   return [
     ...withFlagValue(
       // `tickArgv` already offers the observe roster through `--tools`; the advisor's narrower roster
       // below must be the only one, or the CLI would see two `--tools` flags.
-      withoutFlag(withoutFlag(flags, '--allowedTools'), '--tools'),
-      '--disallowedTools',
+      withoutFlag(
+        withoutFlag(flags, CLAUDE_HEADLESS_FLAG.allowedTools),
+        CLAUDE_HEADLESS_FLAG.tools
+      ),
+      CLAUDE_HEADLESS_FLAG.disallowedTools,
       [...OPINION_TOOLS_DENY, ...dataDirRules(a.dataDirs ?? [])].join(',')
     ),
-    '--tools',
-    OPINION_BUILTIN_TOOLS.join(',')
+    ...headlessFlag.tools(OPINION_BUILTIN_TOOLS)
   ]
 }
 

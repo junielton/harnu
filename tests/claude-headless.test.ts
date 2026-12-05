@@ -1,0 +1,67 @@
+import { describe, it, expect } from 'vitest'
+import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+import { headlessArgv, headlessFlag } from '../src/main/claude-headless'
+
+describe('headlessArgv layout', () => {
+  it('prompt on stdin: -p, model, flags', () => {
+    expect(headlessArgv({ model: 'haiku', prompt: { at: 'stdin' } })).toEqual([
+      '-p',
+      '--model',
+      'haiku'
+    ])
+  })
+
+  it('prompt after -p, before the model', () => {
+    expect(
+      headlessArgv({
+        model: 'haiku',
+        prompt: { at: 'print', text: '/usage' },
+        flags: headlessFlag.appendSystemPrompt('SYS')
+      })
+    ).toEqual(['-p', '/usage', '--model', 'haiku', '--append-system-prompt', 'SYS'])
+  })
+
+  it('prompt last, after --, with effort and flags in the given order', () => {
+    expect(
+      headlessArgv({
+        model: 'opus',
+        effort: 'high',
+        prompt: { at: 'end', text: '--not-a-flag' },
+        flags: [...headlessFlag.outputFormat('json'), ...headlessFlag.tools(['Read', 'Grep'])]
+      })
+    ).toEqual([
+      '-p',
+      '--model',
+      'opus',
+      '--effort',
+      'high',
+      '--output-format',
+      'json',
+      '--tools',
+      'Read,Grep',
+      '--',
+      '--not-a-flag'
+    ])
+  })
+
+  it('an empty tools list is an empty value, which loads no tool', () => {
+    expect(headlessFlag.tools([])).toEqual(['--tools', ''])
+  })
+})
+
+describe('one headless entry point', () => {
+  // `claude-args.ts` builds the INTERACTIVE launch (PTY sessions), not a headless run, and stays
+  // out of this rule until T545 Track C.
+  const ALLOWED = new Set(['src/main/claude-headless.ts', 'src/main/claude-args.ts'])
+
+  it('no other main-process file spells the headless model/effort/output flags', () => {
+    const files = execFileSync('git', ['ls-files', 'src/main'], { encoding: 'utf8' })
+      .split('\n')
+      .filter((f) => f.endsWith('.ts') && !ALLOWED.has(f))
+    const offenders = files.filter((f) =>
+      /['"`](--model|--effort|--output-format)['"`]/.test(readFileSync(f, 'utf8'))
+    )
+    expect(offenders).toEqual([])
+  })
+})

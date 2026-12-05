@@ -9,6 +9,7 @@
  */
 
 import { z } from 'zod'
+import { headlessArgv, headlessFlag } from '../claude-headless'
 import { CARD_KINDS, type JudgeNew, type Verdict } from './core'
 
 export const GATE_V1_SHA256 = '873be6bd858a8e8fe71712ad2744ddaf4c4dda423af077dec9cb18b265d4e310'
@@ -20,24 +21,20 @@ export const ENRICH_V1_SHA256 = '3267c57bac7d82e85aa7bb003fb0d0dbcf1cc3cbb2ba5ba
  * `CLAUDE_CODE_DISABLE_*` environment variables.
  */
 export function buildJudgeArgs(gatePath: string): string[] {
-  return [
-    '-p',
-    '--model',
-    'haiku',
-    '--effort',
-    'low',
-    '--no-session-persistence',
-    '--setting-sources',
-    '',
-    '--strict-mcp-config',
-    '--disable-slash-commands',
-    '--tools',
-    '',
-    '--system-prompt-file',
-    gatePath,
-    '--output-format',
-    'json'
-  ]
+  return headlessArgv({
+    model: 'haiku',
+    effort: 'low',
+    prompt: { at: 'stdin' },
+    flags: [
+      ...headlessFlag.noSessionPersistence(),
+      ...headlessFlag.settingSources(''),
+      ...headlessFlag.strictMcpConfig(),
+      ...headlessFlag.disableSlashCommands(),
+      ...headlessFlag.tools([]),
+      ...headlessFlag.systemPromptFile(gatePath),
+      ...headlessFlag.outputFormat('json')
+    ]
+  })
 }
 
 /** `max(1, min(4, floor(cores / 2)))`: the judge never takes more than half the machine. */
