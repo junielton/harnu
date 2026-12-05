@@ -1,5 +1,6 @@
 import { isForkSynthetic, type Session, type SpawnOrigin } from '../stores/sessions'
 import type { ClaudeBootConfig } from '../../../preload'
+import type { SpawnKind as SharedSpawnKind } from '../../../shared/spawn-kind'
 
 /**
  * Pure spawn-decision for `TerminalPane` — given the selected session entry,
@@ -8,7 +9,8 @@ import type { ClaudeBootConfig } from '../../../preload'
  * spawn decision is unit-testable without mounting xterm (`tests/spawn-spec.test.ts`).
  */
 
-export type SpawnKind = 'shell' | 'claude-new' | 'claude-resume' | 'claude-fork'
+/** What to start: declared once in `src/shared/spawn-kind.ts`. */
+export type SpawnKind = SharedSpawnKind
 
 export interface SpawnSpec {
   kind: SpawnKind

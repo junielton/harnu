@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { resolve } from 'node:path'
+import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { join, relative, resolve } from 'node:path'
 import ts from 'typescript'
 
 /**
@@ -104,5 +105,26 @@ describe('spawn kind union (T545 B3)', () => {
   })
   it('renderer pane-registry.ts HelperPtyKind', () => {
     expect(aliasMembers(FILES.paneRegistry, 'HelperPtyKind')).toEqual(EXPECTED)
+  })
+})
+
+/** Every `.ts` / `.vue` file under `src/`. */
+function sourceFiles(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const full = join(dir, name)
+    if (statSync(full).isDirectory()) return sourceFiles(full)
+    return /\.(ts|vue)$/.test(name) ? [full] : []
+  })
+}
+
+describe('spawn kind is declared once (T545 B3)', () => {
+  it('no file under src/ but src/shared/spawn-kind.ts spells the union out', () => {
+    // Any member list of these four literals, in any order, joined by `|`.
+    const literal = `'(?:shell|claude-new|claude-resume|claude-fork)'`
+    const union = new RegExp(`${literal}(?:\\s*\\|\\s*${literal}){3}`)
+    const hits = sourceFiles(resolve(ROOT, 'src'))
+      .filter((f) => union.test(readFileSync(f, 'utf8')))
+      .map((f) => relative(ROOT, f).split('\\').join('/'))
+    expect(hits).toEqual([FILES.shared])
   })
 })
