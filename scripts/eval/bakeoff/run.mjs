@@ -43,6 +43,7 @@ const ROUND_SPLIT = new Set(['resume', 'report'])
 const VALUE_FLAGS = {
   '--split': 'split',
   '--after': 'after',
+  '--goal': 'goal',
   '--problems': 'problems',
   '--skill-ref': 'skillRef',
   '--repeats': 'repeats',
@@ -64,6 +65,7 @@ const INTEGER_FIELDS = ['repeats', 'judges', 'budget', 'jobs']
 const RUN_DEFAULTS = {
   split: 'dev',
   after: null,
+  goal: null,
   problems: null,
   withTlc: false,
   skillRef: 'HEAD',

@@ -72,6 +72,29 @@ async function checkDevAccepted(args, roots) {
   return null
 }
 
+const GOAL_TOKENS = 'tokens'
+const GOAL_RECORD = 'record:'
+
+/**
+ * The goal `--goal` declares: `tokens`, or `record:<evidence>` with the evidence on one line.
+ *
+ * @param {string | null | undefined} value
+ * @returns {null | { kind: 'tokens' } | { kind: 'record', evidence: string }
+ *   | { code: string, message: string }}
+ */
+export function parseGoal(value) {
+  if (value === null || value === undefined) return null
+  if (value === GOAL_TOKENS) return { kind: 'tokens' }
+  const evidence = value.startsWith(GOAL_RECORD) ? value.slice(GOAL_RECORD.length).trim() : ''
+  if (evidence !== '' && !/[\r\n]/.test(evidence)) return { kind: 'record', evidence }
+  return coded('BAD_GOAL', '--goal must be tokens or record:<evidence>, the evidence on one line.')
+}
+
+/** A holdout round's goal is its dev round's; a dev round made before goals has none. */
+function goalOfDevRound(roots, devRoundId) {
+  return readJsonOrNull(join(repoRoundDir(roots, devRoundId), 'round.json'))?.goal ?? null
+}
+
 /**
  * Everything `run` can refuse without spending a token, so `main` calls it before the probes.
  *
@@ -80,9 +103,15 @@ async function checkDevAccepted(args, roots) {
  * @returns {Promise<null | { code: string, message: string }>}
  */
 export async function preflightRun(args, ctx) {
-  if (args.split !== 'holdout') return null
+  if (args.split !== 'holdout') {
+    const goal = parseGoal(args.goal)
+    return isCoded(goal) ? goal : null
+  }
   if (args.problems !== null && args.problems !== undefined) {
     return coded('PROBLEMS_ON_HOLDOUT', '--problems is refused with --split holdout.')
+  }
+  if (args.goal !== null && args.goal !== undefined) {
+    return coded('GOAL_ON_HOLDOUT', 'A holdout round takes its goal from the --after dev round.')
   }
   return checkDevAccepted(args, ctx.roots)
 }
@@ -214,6 +243,7 @@ function saveRound(round) {
     judges: round.judges,
     models: round.models,
     pins: round.pins,
+    goal: round.goal,
     budget: { cap: round.cap, spent: round.spent },
     problems: isHoldout
       ? []
@@ -479,6 +509,7 @@ export async function runCommand(args, ctx) {
       judges: args.judges,
       models: ctx.models,
       pins,
+      goal: split === 'holdout' ? goalOfDevRound(roots, args.after) : parseGoal(args.goal),
       problems: validated.map((p) => ({ ...p, contentHash: contentHash(p.dir) })),
       unitsRoot: root,
       roundFile: join(repoRoundDir(roots, roundId), 'round.json'),
@@ -511,6 +542,9 @@ export async function resumeCommand(args, ctx) {
   const { roots } = ctx
   const roundId = args.positional[0]
   if (!roundId) return coded('USAGE', 'resume needs a round id.')
+  if (args.goal !== undefined) {
+    return coded('GOAL_FIXED', 'A round keeps the goal it started with; resume takes no --goal.')
+  }
   const saved = readJsonOrNull(join(repoRoundDir(roots, roundId), 'round.json'))
   if (saved === null) return coded('ROUND_NOT_FOUND', `No round ${roundId}.`)
 
@@ -550,6 +584,7 @@ export async function resumeCommand(args, ctx) {
       judges: saved.judges,
       models: saved.models,
       pins: saved.pins,
+      goal: saved.goal ?? null,
       problems,
       unitsRoot: unitsRoot(roots, saved.split, roundId),
       roundFile: join(repoRoundDir(roots, roundId), 'round.json'),

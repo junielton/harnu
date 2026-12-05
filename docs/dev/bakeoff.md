@@ -130,6 +130,19 @@ npm run eval:bakeoff -- compare <C> <D>
 `compare.json` accepted on dev and `--skill-ref` is its baseline or candidate sha. A skill change is
 accepted only when the dev comparison and then the holdout comparison are both accepted.
 
+**Declare the goal before the candidate round** when the hidden-test pass rate has no room left to
+show a gain (see [A declared goal](#a-declared-goal) below):
+
+```bash
+nice -n 19 npm run eval:bakeoff -- run --skill-ref <candidate sha> --goal tokens                          # → round B
+nice -n 19 npm run eval:bakeoff -- run --skill-ref <candidate sha> --goal 'record:docs/specs/<dir>/spec.md AC-7'
+```
+
+The goal is written to `round.json` before any unit starts. `resume` keeps it and refuses `--goal`
+(`GOAL_FIXED`); `compare` reads it from the candidate round and has no flag to change it
+(`GOAL_FIXED`). A holdout round takes the goal of its `--after` dev round and refuses `--goal`
+(`GOAL_ON_HOLDOUT`).
+
 ### Resuming a round
 
 A round stops early in three ways, and `resume` continues each one, rerunning only the units with
@@ -282,6 +295,30 @@ that did not finish is `incomplete` (exit 1).
 The rule is **deliberately coarse**: it is not a statistical test. With 2 repeats a spread is
 two points of data, and the 2-point floor keeps a lucky pair of runs from passing as a gain. A
 small real improvement can be rejected; that is the intended trade.
+
+### A declared goal
+
+Once the baseline scores near 100% on hidden tests, no change can gain more than the 2-point floor,
+so the rule above can still show damage but no longer improvement. A candidate round started with
+`--goal` is judged on that goal instead (amendment of 2026-12-02):
+
+1. **No regression**, for `harnu-spec`, on hidden-test pass rate, coverage, contradictions and
+   decisions left. Each may get worse by at most its tolerance, the larger of the two rounds' mean
+   per-problem spread and a floor: 2 points for the two percentages, 0.5 for the two judge counts.
+   Those are means over problems, repeats and judges (6 × 2 × 3 on dev), so one judge counting one
+   item differently moves them by about 0.03; a floor of 1 would let a skill with 2.6 times the
+   baseline's contradictions (mean 0.61, spread 0.44) pass, while 0.5 stays just above that spread.
+2. **The goal is met.**
+   - `--goal tokens`: tokens per run, total (spec and build), fall by more than the larger of the
+     two spreads.
+   - `--goal 'record:<evidence>'`: the improvement is not a number the harness has. The line names
+     the evidence (a spec path and an AC id, say). `compare` checks no regression only and prints that
+     the evidence must be settled by a blind verifier before the change is accepted.
+
+`compare` then prints each measure with both means, its tolerance and `ok` or `worse`, the goal
+line, and the verdict; `compare.json` carries the goal. Every problem both rounds share (same id, same content hash) counts, the pass rate included: each measure must have a value on every one of them in both rounds. A measure without one on any shared problem counts as worse, and its line says on how many problems it is missing, a count and never a name (`coverage: missing on 1 of 6 problems, worse`); under `--goal tokens` a missing `tokensTotal` means the goal is not met (`goal tokens: missing on 1 of 6 problems, missed`). This happens when every judge fails on a problem, or on an empty spec. The holdout comparison applies the same no-regression list, and with `--goal tokens` its
+token mean must not rise beyond its tolerance either; its output stays aggregates only. A candidate
+round without a goal, and every round made before goals existed, keeps the rule above unchanged.
 
 ### What a round costs
 
