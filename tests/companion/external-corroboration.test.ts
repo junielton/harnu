@@ -3,9 +3,9 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   createCorroborator,
-  parseRegistryCwd,
-  slugOfCwd
+  parseRegistryCwd
 } from '../../src/main/companion/external-corroboration'
+import { encodePathToSlug as slugOfCwd } from '../../src/shared/claude-slug'
 import { realTmpdir } from '../helpers/tmp'
 
 const SID = '22222222-2222-4222-8222-222222222222'

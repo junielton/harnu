@@ -11,6 +11,7 @@ import { promises as fs } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { WorktreeBundle } from './bundle-core'
 import { claudeProjectsRoot } from '../providers/claude/paths'
+import { encodePathToSlug } from '../../shared/claude-slug'
 
 export interface TranscriptProbe {
   listProjectDirs(): Promise<string[]>
@@ -63,9 +64,9 @@ export interface TranscriptScan {
   rootUnreadable: boolean
 }
 
-/** The folder name Claude gives a project directory: every non-alphanumeric becomes a dash. */
+/** The slug of a folder path with its trailing separators stripped first (`/ws/app/` = `/ws/app`). */
 export function slugOfPath(p: string): string {
-  return p.replace(/[\\/]+$/, '').replace(/[^A-Za-z0-9]/g, '-')
+  return encodePathToSlug(p.replace(/[\\/]+$/, ''))
 }
 
 /**

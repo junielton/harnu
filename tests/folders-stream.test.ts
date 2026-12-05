@@ -1,11 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
-import {
-  __resetHeaderCacheForTests,
-  pathToSlug,
-  type FoldersChunk
-} from '../src/main/claude-reader'
+import { __resetHeaderCacheForTests, type FoldersChunk } from '../src/main/claude-reader'
+import { encodePathToSlug as pathToSlug } from '../src/shared/claude-slug'
 import {
   getFleetFolders,
   openFoldersStream,
