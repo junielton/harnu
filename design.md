@@ -3152,8 +3152,11 @@ Memory** (`.harnu/memory/roadmap/`, T79): **1 card = 1 `.md` file with frontmatt
 repo**, opened from the folder's Context menu (`Roadmap board`, `kanban-square` icon)
 **or from the dots of a tab strip** (**Roadmap board**, acting on that strip's
 folder; §6 "Tab strip menus, rename, mission pill and window duties"). It is **not** a sidebar mode of any kind. It sits
-**outside the floating-surfaces mutex** (it's a content view, not an overlay); **Esc**
-and **selecting a session** close it (reveal the terminal). Sibling of the future Memory
+**outside the floating-surfaces mutex** (it's a content view, not an overlay). It is a **tab** of
+its folder (tabs shell S-8): Esc does not close it, its tab's `x` does. **Opened in a split folder,
+its group is maximized** (the "Maximize" of the tabs shell: `pane.toggleMaximize` or a double
+click on the strip's empty part restores the split), so the columns get the whole main area; with a
+single group nothing changes. Sibling of the future Memory
 pane on the same project surface.
 
 **Board header: `TakeoverShell` chrome (T300/U3, see "TakeoverShell — shared chrome"

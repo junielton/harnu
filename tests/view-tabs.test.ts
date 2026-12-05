@@ -360,6 +360,51 @@ describe('view tabs (AC-29)', () => {
   })
 })
 
+describe('the Roadmap board opens maximized', () => {
+  it('fills the main area when the folder is split, and leaves a single group alone', async () => {
+    const env = await boot()
+    const { sessions, tabs, ui, sync } = env
+    try {
+      sessions.select('a1')
+      await settle()
+      // One group: nothing to maximize over.
+      ui.openRoadmap(A, 'acme')
+      await settle()
+      expect(tabs.maximizedGroupOf(A)).toBeNull()
+
+      // Split: the board moves to the new group. Focus the session, then ask for the board again.
+      const sessionTab = env.groupsLib.sessionTabOf(tabs.layoutOf(A), 'a1')!
+      expect(sync.splitGroupOf(A, 'g-1', 'row', BIG)).toBe('split')
+      await settle()
+      const roadmap = tabsOfKind(env, A, 'roadmap')[0]!
+      const boardGroup = groupOf(env, A, roadmap.id)!.id
+      expect(boardGroup).not.toBe('g-1')
+      sync.focusTabOf(A, sessionTab.id)
+      await settle()
+      expect(tabs.maximizedGroupOf(A)).toBeNull()
+
+      ui.openRoadmap(A, 'acme')
+      await settle()
+      expect(tabs.layoutOf(A).activeGroupId).toBe(boardGroup)
+      expect(tabs.maximizedGroupOf(A)).toBe(boardGroup)
+
+      // The maximize toggle brings the split back.
+      tabs.toggleMaximize(A, boardGroup)
+      expect(tabs.maximizedGroupOf(A)).toBeNull()
+
+      // The PR stack does not maximize.
+      sync.focusTabOf(A, sessionTab.id)
+      await settle()
+      ui.openPrStack(A, 'acme')
+      await settle()
+      expect(tabs.maximizedGroupOf(A)).toBeNull()
+    } finally {
+      env.wrapper.unmount()
+      await settle()
+    }
+  })
+})
+
 describe('view tabs (AC-30)', () => {
   it('a view keeps its own folder', async () => {
     const env = await boot()

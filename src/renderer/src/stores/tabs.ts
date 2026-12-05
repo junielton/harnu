@@ -226,6 +226,11 @@ export const useTabsStore = defineStore('tabs', () => {
     }
   }
 
+  /** Make `groupId` fill the main area; unlike `toggleMaximize`, never brings the other groups back. */
+  function maximize(folder: string, groupId: string): void {
+    if (layouts.value[folder]?.groups[groupId]) maximized.value[folder] = groupId
+  }
+
   /**
    * Expand to window (tabs shell S-6, `pane.expandToWindow`): one group of a folder drawn over the whole layout, as a
    * maximized one, and the sidebar hidden when the "Expand hides" setting says so. One at a time per folder.
@@ -280,6 +285,7 @@ export const useTabsStore = defineStore('tabs', () => {
     releaseFolderView,
     isFolderViewHeld,
     maximizedGroupOf,
+    maximize,
     toggleMaximize,
     expandedGroupOf,
     toggleExpand,

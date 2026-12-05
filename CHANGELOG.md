@@ -10,6 +10,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-05
+
+### Changed
+
+- **The Roadmap board opens with room to breathe.** When the folder is split into several groups, opening the board now fills the main area with its group, so you see every column instead of a narrow slice. Press `Cmd/Ctrl+Shift+M`, or double-click the empty part of its strip, to bring the split back.
+
 ## 2026-12-04
 
 ### Added
