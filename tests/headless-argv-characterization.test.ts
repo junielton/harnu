@@ -1,7 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { mkRealTmp } from './helpers/tmp'
 
 /**
  * T545 B5 characterization: the exact argv of every headless `claude -p` run Harnu starts, pinned
@@ -277,7 +275,7 @@ describe('spawned in place', () => {
   beforeEach(() => {
     h.runFile.mockClear()
     ipc.clear()
-    h.home = mkdtempSync(join(tmpdir(), 'harnu-b5-'))
+    h.home = mkRealTmp('harnu-b5-')
     vi.resetModules()
   })
 
