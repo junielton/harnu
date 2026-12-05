@@ -5,7 +5,7 @@
  * with **every non-alphanumeric character** replaced by `-`: `/`, `\`, `.`, `@`, spaces,
  * underscores and any existing `-` all become `-`; case is preserved. Confirmed against real slug
  * directories (`/home/u/example.com.br/www` → `-home-u-example-com-br-www`, `…/.claude/skills` →
- * `…--claude-skills`). The match is per UTF-16 code unit, so a character outside the BMP becomes
+ * `…--claude-skills`). The match is per JavaScript string code unit, so a character outside the BMP becomes
  * two dashes.
  *
  * The mapping is many-to-one (`a-b`, `a/b` and `a.b` all encode to `a-b`): use it to test a known

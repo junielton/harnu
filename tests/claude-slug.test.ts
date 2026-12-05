@@ -34,7 +34,7 @@ const TABLE: Array<[string, string, string]> = [
   // an already-dashed path, and case kept
   ['/home/u/card-PROJ-231', '-home-u-card-PROJ-231', '-home-u-card-PROJ-231'],
   ['-home-u-proj', '-home-u-proj', '-home-u-proj'],
-  // unicode: one dash per UTF-16 code unit (no `u` flag), so an astral character gives two
+  // unicode: one dash per JavaScript string code unit (no `u` flag), so an astral character gives two
   ['/home/u/café', '-home-u-caf-', '-home-u-caf-'],
   ['/home/u/日本', '-home-u---', '-home-u---'],
   ['/home/u/😀x', '-home-u---x', '-home-u---x']
