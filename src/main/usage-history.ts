@@ -29,6 +29,7 @@ import { PLAN_TIERS, PLAN_QUOTA_AS_OF, type PlanTier } from './plan-tiers'
 import { USAGE_CHAT_SYSTEM, buildUsageChatPrompt, parseUsageChatAnswer } from './usage-history-chat'
 import { buildUsageCostSummary } from './usage-cost'
 import { runFile, type RunFilePromise } from './spawn-runner'
+import { headlessArgv, headlessFlag } from './claude-headless'
 
 /**
  * Usage-history + BI shell (issue #19). Persists the per-turn statusLine
@@ -423,7 +424,11 @@ function runChat(prompt: string, model: string): Promise<{ ok: boolean; stdout?:
       const bin = (await resolveClaudePath()) ?? 'claude'
       const run = runFile(
         bin,
-        ['-p', prompt, '--model', model, '--append-system-prompt', USAGE_CHAT_SYSTEM],
+        headlessArgv({
+          model,
+          prompt: { at: 'print', text: prompt },
+          flags: headlessFlag.appendSystemPrompt(USAGE_CHAT_SYSTEM)
+        }),
         {
           cwd: homedir(),
           env: sanitizeSpawnEnv(process.env, { execPath: process.execPath }),

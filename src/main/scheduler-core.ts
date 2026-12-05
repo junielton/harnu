@@ -17,6 +17,7 @@
  */
 
 import { injectHookSettings } from './hook-settings-blob'
+import { headlessArgv, headlessFlag } from './claude-headless'
 import { MCP_TOOLS } from './mcp/tool-catalog'
 import { ALLOWED_TOOLS_RULES, MCP_SERVER_NAMES, mcpToolName } from './mcp/config-file'
 
@@ -508,27 +509,27 @@ export function tickArgv(worker: Worker, ctx: TickContext): string[] {
       ? `Last run: ${ctx.lastResult}\n\n${workerPrompt}`
       : workerPrompt
 
-  const argv: string[] = ['-p', '--model', worker.model, '--effort', worker.effort]
+  const flags: string[] = []
 
-  if (ctx.companionPluginDir) argv.push('--plugin-dir', ctx.companionPluginDir)
-  if (ctx.pluginDir) argv.push('--plugin-dir', ctx.pluginDir)
+  if (ctx.companionPluginDir) flags.push(...headlessFlag.pluginDir(ctx.companionPluginDir))
+  if (ctx.pluginDir) flags.push(...headlessFlag.pluginDir(ctx.pluginDir))
 
   // Born lean: the user's MCP servers and settings are dropped, and the Harnu
   // preamble is never injected — it describes UI a headless tick cannot use.
-  argv.push('--strict-mcp-config')
-  if (ctx.mcpConfigPath) argv.push('--mcp-config', ctx.mcpConfigPath)
-  argv.push('--setting-sources', '')
-  argv.push('--no-session-persistence')
+  flags.push(...headlessFlag.strictMcpConfig())
+  if (ctx.mcpConfigPath) flags.push(...headlessFlag.mcpConfig(ctx.mcpConfigPath))
+  flags.push(...headlessFlag.settingSources(''))
+  flags.push(...headlessFlag.noSessionPersistence())
   // Always `json` (BUG-115). The alternative branch selected `stream-json` for
   // a `keepTranscript` field nothing ever consumed — no transcript was written
   // anywhere — while `runFromResult` parses the LAST line of stdout as the
   // whole document, which for a stream is one event, not the result. A flag
   // that only made the reader wrong is not an option worth keeping.
-  argv.push('--output-format', 'json')
+  flags.push(...headlessFlag.outputFormat('json'))
 
   if (worker.mode === 'act') {
-    argv.push('--permission-mode', 'bypassPermissions')
-    if (ctx.mcpConfigPath) argv.push('--allowedTools', ALLOWED_TOOLS_RULES.join(','))
+    flags.push(...headlessFlag.permissionMode('bypassPermissions'))
+    if (ctx.mcpConfigPath) flags.push(...headlessFlag.allowedTools(ALLOWED_TOOLS_RULES))
   } else {
     // `extraReadCommands` is deliberately not consulted: observe has no shell (BUG-164).
     // Only the literal `true` opts in to the network (BUG-166).
@@ -538,28 +539,33 @@ export function tickArgv(worker: Worker, ctx: TickContext): string[] {
     ]
     const allow = [...builtIns]
     // The built-in tool set is an allowlist, not "everything minus a deny list".
-    argv.push('--tools', builtIns.join(','))
+    flags.push(...headlessFlag.tools(builtIns))
     if (ctx.mcpConfigPath) allow.push(...OBSERVE_MCP_ALLOW)
-    argv.push('--allowedTools', allow.join(','))
+    flags.push(...headlessFlag.allowedTools(allow))
     // Denying the non-allowed Harnu verbs by name, not just leaving them unallowed, drops them
     // from the roster the CLI shows the model: an unallowed verb is otherwise still listed and
     // only refused when called.
     const deny = [...OBSERVE_TOOLS_DENY]
     if (worker.allowNetwork !== true) deny.push(...OBSERVE_NETWORK_TOOLS)
     if (ctx.mcpConfigPath) deny.push(...OBSERVE_MCP_DENY)
-    argv.push('--disallowedTools', deny.join(','))
+    flags.push(...headlessFlag.disallowedTools(deny))
   }
 
   if (worker.systemPrompt)
-    argv.push('--system-prompt', migrateLegacySkillMentions(worker.systemPrompt))
+    flags.push(...headlessFlag.systemPrompt(migrateLegacySkillMentions(worker.systemPrompt)))
 
-  // Emitted last, after a `--` end-of-options separator: `prompt` is free text
-  // an operator can edit to anything, and `-p` takes no value, so it lands as
-  // a bare positional. Without `--` a prompt that happens to equal a real flag
-  // (e.g. `--dangerously-skip-permissions`) is parsed as that flag instead of
-  // literal text — confirmed against the live `claude` binary. Same fix as
-  // `claude-args.ts`'s `prePrompt` (`OPTIONS_END`).
-  argv.push('--', prompt)
+  // The prompt goes last, after a `--` end-of-options separator (`at: 'end'`):
+  // `prompt` is free text an operator can edit to anything, and `-p` takes no
+  // value, so it lands as a bare positional. Without `--` a prompt that happens
+  // to equal a real flag (e.g. `--dangerously-skip-permissions`) is parsed as
+  // that flag instead of literal text — confirmed against the live `claude`
+  // binary. Same fix as `claude-args.ts`'s `prePrompt` (`OPTIONS_END`).
+  const argv = headlessArgv({
+    model: worker.model,
+    effort: worker.effort,
+    prompt: { at: 'end', text: prompt },
+    flags
+  })
 
   // Harnu's own hooks, injected as an inline `--settings` source (BUG-111). A
   // tick runs with `--setting-sources ''`, which drops the user's
