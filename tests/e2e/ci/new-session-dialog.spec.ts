@@ -1,6 +1,6 @@
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
 import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { realTmpdir } from '../../helpers/tmp'
 import { join } from 'node:path'
 import { launchApp } from './fixtures/launch-app'
 import { TEST_SHELL_ENV, quitApp, removeHome } from './fixtures/app-lifecycle'
@@ -28,7 +28,7 @@ let app: ElectronApplication
 let page: Page
 
 function seed(): void {
-  home = mkdtempSync(join(tmpdir(), 'harnu-new-session-dialog-'))
+  home = mkdtempSync(join(realTmpdir(), 'harnu-new-session-dialog-'))
   bin = join(home, 'bin')
   mkdirSync(bin, { recursive: true })
   const path = join(home, 'Workspace', 'org', 'api-gateway')
