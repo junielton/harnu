@@ -10,7 +10,6 @@ import {
   rmSync,
   statSync
 } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import {
   computeScorecard,
@@ -31,6 +30,7 @@ import {
   validateQuestions
 } from '../scripts/memory-bench-core.mjs'
 import { queryMemory, readMemoryOverview } from '../src/main/mcp/memory-store'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * The memory efficiency benchmark (T620, spec docs/specs/2026-11-04-memory-benchmark/spec.md).
@@ -244,7 +244,7 @@ describe('memory-bench CLI', () => {
   })
 
   it('AC-5: never writes into a read-only memory dir and caps concurrency at half the CPUs', async () => {
-    const tmp = mkdtempSync(join(tmpdir(), 'memory-bench-ro-'))
+    const tmp = mkdtempSync(join(realTmpdir(), 'memory-bench-ro-'))
     const dir = join(tmp, 'memory')
     cpSync(MEM, dir, { recursive: true })
     const walk = (d: string): string[] =>

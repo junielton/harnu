@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
 import { promises as fs } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
-import * as os from 'node:os'
 import { join } from 'node:path'
 import {
   CATCH_UP_LIMIT,
@@ -20,6 +19,7 @@ import { readTranscriptFacts } from '../src/main/mcp/digest-io'
 import { emptyFacts, type TranscriptFacts } from '../src/main/mcp/digest-transcript'
 import { deriveTranscriptTruth } from '../src/main/transcript-truth'
 import { fixtureSession, transcriptLines } from './helpers/memory-u1-fixture'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * Memory U1 S-4: the digest engine's persisted state (spec "The persisted state") and the
@@ -33,7 +33,7 @@ const HEAD = 'b'.repeat(40)
 let tmp: string
 
 beforeAll(async () => {
-  tmp = await mkdtemp(join(os.tmpdir(), 'digest-state-'))
+  tmp = await mkdtemp(join(realTmpdir(), 'digest-state-'))
 })
 
 afterAll(async () => {

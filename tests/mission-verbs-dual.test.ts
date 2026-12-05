@@ -21,7 +21,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createHash } from 'node:crypto'
 import { promises as fs, readdirSync, readFileSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { toolByName } from '../src/main/mcp/tool-catalog'
 import { buildPlanInput } from '../src/main/mcp/plan-input'
@@ -29,6 +28,7 @@ import { parseToolInput } from '../src/main/mcp/validate'
 import { readMissionRecord } from '../src/main/missions/record-store'
 import { runV4 } from '../src/main/missions/verbs'
 import type { StepInput } from '../src/main/missions/state'
+import { realTmpdir } from './helpers/tmp'
 
 const h = vi.hoisted(() => ({ userDataDir: '' }))
 
@@ -70,15 +70,15 @@ let handlers: Record<string, Handler>
 let setInputs: (fn: ((root: string) => Record<string, StepInput>) | null) => void
 
 beforeAll(async () => {
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-dual-ud-'))
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-dual-ud-'))
   const mod = await import('../src/main/mcp/tool-handlers')
   handlers = Object.fromEntries(mod.WIRED_TOOLS.map((t) => [t.op, t.handler as unknown as Handler]))
   setInputs = (fn) => mod._setStepInputsForTest(fn ? async (root) => fn(root) : null)
 })
 
 beforeEach(async () => {
-  repo = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-dual-repo-'))
-  other = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-dual-other-'))
+  repo = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-dual-repo-'))
+  other = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-dual-other-'))
   setInputs(() => ({}))
 })
 

@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtemp, mkdir, writeFile, symlink, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   claudeTmpRoot,
@@ -12,9 +11,10 @@ import {
 import { listImages, readImageDataUrl } from '../src/main/image-cache'
 import { resolveCardAssetSource } from '../src/main/roadmap-core'
 import { planCanvasAssets } from '../src/main/mcp/canvas-ops'
+import { realTmpdir } from './helpers/tmp'
 
 // BUG-149 — Claude CLI moved pasted images to
-// `<os.tmpdir()>/claude-<uid>/<slug>/<session-uuid>/images/<n>.png`. The root is
+// `<realTmpdir()>/claude-<uid>/<slug>/<session-uuid>/images/<n>.png`. The root is
 // shared with every session's scratchpad, so the allowlist accepts ONLY that
 // exact shape (lesson security/001) — never the whole tree.
 
@@ -117,7 +117,7 @@ describe('real-fs behaviour', () => {
   let imagesDir: string
 
   beforeEach(async () => {
-    base = await mkdtemp(join(tmpdir(), 'bug149-'))
+    base = await mkdtemp(join(realTmpdir(), 'bug149-'))
     root = join(base, 'claude-1000')
     home = join(base, 'home')
     imagesDir = join(root, SLUG, UUID, 'images')

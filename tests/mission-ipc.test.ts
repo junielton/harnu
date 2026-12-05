@@ -10,10 +10,10 @@
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { buildMissionRecordContent, type MissionV4 } from '../src/main/missions/model'
 import { v3MissionObject, writeV3Mission } from './helpers/v3-mission-file'
+import { realTmpdir } from './helpers/tmp'
 
 const h = vi.hoisted(() => ({
   userDataDir: '',
@@ -107,8 +107,8 @@ let root: string
 let ipc: typeof import('../src/main/mission-ipc')
 
 beforeEach(async () => {
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-mission-ipc-ud-'))
-  root = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-mission-ipc-'))
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-mission-ipc-ud-'))
+  root = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-mission-ipc-'))
   h.roots = []
   vi.resetModules()
   ipc = await import('../src/main/mission-ipc')
@@ -170,7 +170,7 @@ describe('listMissionViews', () => {
 describe('listMissionViews — one entry per mission id', () => {
   /** A second repo root: a temp dir with a `.git` directory, like a separate clone. */
   async function cloneRoot(): Promise<string> {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-mission-ipc-clone-'))
+    const dir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-mission-ipc-clone-'))
     await fs.mkdir(path.join(dir, '.git'))
     return fs.realpath(dir)
   }
@@ -227,7 +227,7 @@ describe('listMissionViews — one entry per mission id', () => {
 
   it('two spellings of one directory are one root', async () => {
     writeV3Mission(root, mission('mnt-0000d004', {}, root))
-    const alias = path.join(await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-mission-ipc-ln-')), 'l')
+    const alias = path.join(await fs.mkdtemp(path.join(realTmpdir(), 'harnu-mission-ipc-ln-')), 'l')
     await fs.symlink(root, alias)
     const { shadowed } = await ipc.listMissionViews([root, alias])
     expect(shadowed).toEqual([])
@@ -502,7 +502,7 @@ describe('the hand-off and the summary route on the app (S-16b)', () => {
 
 describe('mission:pathKinds — the dropdown’s read-only existence check (S-4)', () => {
   it('says file, dir or missing for each absolute path, and reads nothing else', async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-pathkinds-'))
+    const dir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-pathkinds-'))
     try {
       h.roots = [dir]
       const file = path.join(dir, 'report.md')
@@ -532,8 +532,8 @@ describe('mission:pathKinds — the dropdown’s read-only existence check (S-4)
   // Carried fix from S-4 (pathKinds confinement): the renderer is untrusted, so the channel looks only inside
   // the folders Harnu knows, the same roots `markdown:read` is confined to.
   it('answers missing for a path outside every known root, and never stats it', async () => {
-    const inside = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-pathkinds-in-'))
-    const outside = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-pathkinds-out-'))
+    const inside = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-pathkinds-in-'))
+    const outside = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-pathkinds-out-'))
     const stat = vi.spyOn(fs, 'stat')
     try {
       h.roots = [inside]
@@ -563,7 +563,7 @@ describe('mission:pathKinds — the dropdown’s read-only existence check (S-4)
   })
 
   it('still answers file or dir inside a known root, including a mission’s own worktrees', async () => {
-    const repo = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-pathkinds-repo-'))
+    const repo = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-pathkinds-repo-'))
     try {
       h.roots = [repo]
       const worktree = path.join(repo, '.claude', 'worktrees', 'card-score-proofs')

@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import * as os from 'node:os'
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
@@ -23,13 +22,14 @@ import { useSettingsStore } from '../src/renderer/src/stores/settings'
 // `src/main/settings.ts` imports `electron` at module top; stub it so its pure
 // `sanitizePatch` is importable without an Electron runtime.
 vi.mock('electron', () => ({
-  app: { getPath: (): string => os.tmpdir() },
+  app: { getPath: (): string => realTmpdir() },
   dialog: {},
   shell: {},
   ipcMain: { handle: (): void => {} }
 }))
 
 import { sanitizePatch } from '../src/main/settings'
+import { realTmpdir } from './helpers/tmp'
 
 const none = (): (() => void) => () => {}
 

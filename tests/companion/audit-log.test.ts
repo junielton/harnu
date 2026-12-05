@@ -1,9 +1,9 @@
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, existsSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { appendAudit, configureAuditDir } from '../../src/main/companion/audit-log'
 import { AUDIT_MAX_BYTES, type BindingAuditRecord } from '../../src/main/companion/audit-core'
+import { realTmpdir } from '../helpers/tmp'
 
 let dir: string
 const rec = (n: number): BindingAuditRecord => ({
@@ -17,7 +17,7 @@ const rec = (n: number): BindingAuditRecord => ({
 })
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'hc-audit-'))
+  dir = mkdtempSync(join(realTmpdir(), 'hc-audit-'))
   configureAuditDir(dir)
 })
 afterEach(() => {

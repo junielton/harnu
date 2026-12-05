@@ -17,7 +17,6 @@ import {
   rmSync,
   writeFileSync
 } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createWalkService, type WalkRuntime } from '../src/main/walk/walk-service'
 import { createWalkProbe } from '../src/main/walk/walk-links'
@@ -25,6 +24,7 @@ import { buildMissionRecordContent, type MissionV4 } from '../src/main/missions/
 import { readMissionRecord } from '../src/main/missions/record-store'
 import { planSettle } from '../src/shared/walk-settle'
 import type { Run, RunCheck } from '../src/shared/walk-machine'
+import { realTmpdir } from './helpers/tmp'
 
 const ID = 'mnt-aaaaaaaa'
 const LEADER = '3f1c9a52-7d4e-4b8a-9c21-5e6a0b7d8f10'
@@ -32,7 +32,7 @@ const T0 = '2026-11-18T09:00:00Z'
 
 let root: string
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), 'walk-settle-')))
+  root = realpathSync(mkdtempSync(join(realTmpdir(), 'walk-settle-')))
 })
 afterEach(() => rmSync(root, { recursive: true, force: true }))
 

@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 
 /**
@@ -26,6 +25,7 @@ vi.mock('../src/main/claude-reader', () => ({
 
 import { addUserProject, hideUserProject, readUserProjects } from '../src/main/user-projects'
 import { removeGhostFolder } from '../src/main/user-projects'
+import { realTmpdir } from './helpers/tmp'
 
 // A path that doesn't exist on disk anywhere on the test runner.
 const GONE = '/nonexistent/BUG-56/ghost-folder'
@@ -34,8 +34,8 @@ let LIVE_DIR: string
 
 describe('removeGhostFolder', () => {
   beforeEach(async () => {
-    h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-ghostfolder-'))
-    LIVE_DIR = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-ghostfolder-live-'))
+    h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-ghostfolder-'))
+    LIVE_DIR = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-ghostfolder-live-'))
     h.known = []
   })
   afterEach(async () => {

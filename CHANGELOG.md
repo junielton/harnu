@@ -37,6 +37,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **The `+` sits right after the last tab.** A tab with a long, truncated title no longer leaves an empty gap before the strip's `+`. In a narrow group the active tab still fits and shows its icon.
 - **The Fleet panel fits its content.** It still keeps its height while your pointer is over it, so nothing jumps under the pointer, but once the pointer leaves it shrinks to the cards it lists instead of keeping a tall, empty space.
 - **The footer names Mythos sessions.** A Claude Mythos session now shows as "Mythos 5.2" next to the context %, instead of its raw model id.
+- **Turning off agent access on a folder reached through a symlink now ends the agent's typing approval.** For a folder such as `~/code` that links to another disk, turning off "Let agents read terminals I open" or "Let agents read browser panes I open", blocking the folder or removing it could leave an approval you had already given in place. It now ends, as it always did for other folders.
+- **Agent calls that name a folder through a symlink are judged where the folder really is.** With "Ask before agent actions" on, a call naming a known folder through a symlink is no longer refused as outside your workspace, a block on the folder covers that spelling too, and a symlink inside a known folder that points somewhere else is refused.
+- **A diagram changed the moment it opens shows the change on macOS.** A canvas written by an agent right as its pane opened could miss that write on a Mac, and your next Save could undo it. The pane now picks it up.
+- **Cleanup shows folder names in their own case on macOS.** A worktree nested inside another one is listed with its real spelling instead of in lowercase.
 - **`Cmd+W` closes what you are working in on macOS, a terminal included.** It used to do nothing while a session or terminal had the keyboard, which is most of the time. Now it closes that tab; a session keeps running in the background. On Linux and Windows a terminal keeps `Ctrl+W` for deleting a word, and `Ctrl+Shift+W` closes the tab from there.
 
 ## 2026-12-03

@@ -14,8 +14,8 @@ import {
   symlinkSync,
   writeFileSync
 } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
+import { realTmpdir } from './helpers/tmp'
 
 const FAKE = resolve(__dirname, 'fixtures/eval-bakeoff/fake-claude.mjs')
 const LISTING_FAKE = resolve(__dirname, 'fixtures/eval-bakeoff/s3/listing-claude.mjs')
@@ -104,7 +104,7 @@ let promptLog: string
 let scenarioPath: string
 
 beforeEach(() => {
-  tmp = realpathSync(mkdtempSync(join(tmpdir(), 'bakeoff-s3-')))
+  tmp = realpathSync(mkdtempSync(join(realTmpdir(), 'bakeoff-s3-')))
   projects = join(tmp, 'projects')
   log = join(tmp, 'invocations.jsonl')
   promptLog = join(tmp, 'prompts.jsonl')

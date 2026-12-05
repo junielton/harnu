@@ -11,10 +11,10 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { spawnSync } from 'node:child_process'
 import { existsSync, promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { createRequire } from 'node:module'
 import { buildSync } from 'esbuild'
+import { realTmpdir } from './helpers/tmp'
 
 const require_ = createRequire(import.meta.url)
 const repoRoot = path.resolve(__dirname, '..')
@@ -43,7 +43,7 @@ function underElectron(script: string, dir: string): { status: number | null; ou
 
 describe.skipIf(!canRun)('recursive removal under Electron (asar patch)', () => {
   beforeAll(async () => {
-    tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-asar-'))
+    tmp = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-asar-'))
     const entry = path.join(tmp, 'entry.ts')
     bundle = path.join(tmp, 'entry.cjs')
     await fs.writeFile(

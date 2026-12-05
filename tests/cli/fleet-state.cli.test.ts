@@ -1,7 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- the raw probe rows are loose JSON the test only reads */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { WireEvent } from '../../src/main/companion/contract'
@@ -24,6 +23,7 @@ import {
   type RunOptions,
   type RunResult
 } from './support/run-claude'
+import { realTmpdir } from '../helpers/tmp'
 
 // P1W5 L4: a real `claude` with the mod, against the real host server and the real task-state
 // adapter over the real hub. Gated like every real-CLI suite (`HARNU_WITH_CLI=1`).
@@ -88,7 +88,7 @@ async function realHost() {
     await host.close()
     rmSync(join(dir, '..'), { recursive: true, force: true })
   })
-  const out = join(mkdtempSync(join(tmpdir(), 'hc-fs-notes-')), 'raw.json')
+  const out = join(mkdtempSync(join(realTmpdir(), 'hc-fs-notes-')), 'raw.json')
   cleanups.push(() => rmSync(join(out, '..'), { recursive: true, force: true }))
   return {
     host,
@@ -116,7 +116,7 @@ async function run(opts: RunOptions): Promise<RunResult> {
 }
 
 function evidence(name: string, body: unknown): void {
-  const dir = process.env.HARNU_EVIDENCE_DIR ?? tmpdir()
+  const dir = process.env.HARNU_EVIDENCE_DIR ?? realTmpdir()
   mkdirSync(dir, { recursive: true })
   const file = join(dir, `p1w5-${name}.json`)
   writeFileSync(file, JSON.stringify(body, null, 2))
@@ -254,7 +254,7 @@ async function turn(
 ) {
   const api = await startFakeApi(script)
   cleanups.push(() => api.stop())
-  const root = mkdtempSync(join(tmpdir(), 'hc-fs-turn-'))
+  const root = mkdtempSync(join(realTmpdir(), 'hc-fs-turn-'))
   cleanups.push(() => rmSync(root, { recursive: true, force: true }))
   const r = await run({
     prompt,

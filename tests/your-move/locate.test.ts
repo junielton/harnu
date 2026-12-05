@@ -1,8 +1,8 @@
 import { mkdir, mkdtemp, readdir, access, rm, writeFile } from 'node:fs/promises'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createTranscriptLocator, type LocatorFs } from '../../src/main/your-move/locate'
+import { realTmpdir } from '../helpers/tmp'
 
 const SLUGS = 40
 const SESSIONS = 60
@@ -25,7 +25,7 @@ const idOf = (i: number): string => `sess-${String(i).padStart(4, '0')}`
 const locator = () => createTranscriptLocator({ root, fs: countingFs, now: () => clock })
 
 beforeEach(async () => {
-  root = await mkdtemp(path.join(os.tmpdir(), 'your-move-locate-'))
+  root = await mkdtemp(path.join(realTmpdir(), 'your-move-locate-'))
   calls = 0
   clock = 1_000_000
   for (let m = 0; m < SLUGS; m++) await mkdir(slugDir(m))

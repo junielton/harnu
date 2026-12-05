@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { promises as fs, mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import {
@@ -14,6 +13,7 @@ import { writeCanvasFile } from '../src/main/canvas-write'
 import { readCanvasFile } from '../src/main/canvas-read'
 import { __resetCanvasWatchStateForTests } from '../src/main/canvas-watch'
 import type { CanvasDocument } from '../src/main/canvas-core'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * T218 U6 — asset externalisation, against a REAL temp directory.
@@ -71,7 +71,7 @@ const BASE_DOC: CanvasDocument = {
 }
 
 beforeEach(async () => {
-  dir = mkdtempSync(join(tmpdir(), 'harnu-canvas-assets-'))
+  dir = mkdtempSync(join(realTmpdir(), 'harnu-canvas-assets-'))
   ;(globalThis as Record<string, unknown>).__TEST_ROOT__ = dir
   canvasDir = join(dir, '.harnu', 'out', 'canvas')
   assetsDir = join(canvasDir, 'assets')
@@ -149,7 +149,7 @@ describe('U6-1 — a pasted image is externalised; the canvas file holds no data
 // ── U6-3 — the source jail ────────────────────────────────────────────────
 describe('U6-3 — the source jail refuses a path outside the two roots', () => {
   it('refuses an absolute path elsewhere on the machine, and writes nothing', async () => {
-    const outside = join(tmpdir(), 'harnu-not-a-root-secret.png')
+    const outside = join(realTmpdir(), 'harnu-not-a-root-secret.png')
     await fs.writeFile(outside, PNG)
     try {
       const res = await attachCanvasAssets(canvas, [{ kind: 'path', path: outside }])
@@ -185,9 +185,10 @@ describe('U6-3 — the source jail refuses a path outside the two roots', () => 
   })
 
   it('refuses a canvas path outside the known Harnu folders', async () => {
-    const res = await attachCanvasAssets(join(tmpdir(), 'elsewhere', 'board.harnucanvas.json'), [
-      bytes()
-    ])
+    const res = await attachCanvasAssets(
+      join(realTmpdir(), 'elsewhere', 'board.harnucanvas.json'),
+      [bytes()]
+    )
     expect(res.ok).toBe(false)
     if (!res.ok) expect(res.code).toBe('outside-roots')
   })

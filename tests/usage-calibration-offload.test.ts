@@ -1,9 +1,9 @@
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createTurnLedger, turnLedgerDir } from '../src/main/companion/turn-ledger'
+import { realTmpdir } from './helpers/tmp'
 
 // A dashboard load calibrates the scanned cost with the companion turn ledger. A real ledger is tens of
 // megabytes, and reading it on the thread that carries keystrokes froze the app.
@@ -27,8 +27,8 @@ const PROJECT = '/tmp/example-web'
 const MODEL = 'claude-haiku-4-5-20251001'
 
 beforeEach(async () => {
-  h.home = mkdtempSync(join(tmpdir(), 'harnu-cal-'))
-  userData = mkdtempSync(join(tmpdir(), 'harnu-cal-ud-'))
+  h.home = mkdtempSync(join(realTmpdir(), 'harnu-cal-'))
+  userData = mkdtempSync(join(realTmpdir(), 'harnu-cal-ud-'))
   mkdirSync(join(h.home, '.claude', 'projects', '-tmp-example-web'), { recursive: true })
   mkdirSync(turnLedgerDir(userData), { recursive: true })
   vi.resetModules()

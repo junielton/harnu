@@ -1,5 +1,4 @@
 import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -13,6 +12,7 @@ import {
   turnLedgerDir
 } from '../src/main/companion/turn-ledger'
 import type { CalibrationSkip } from '../src/main/usage-cost-core'
+import { realTmpdir } from './helpers/tmp'
 
 // The calibrated totals did not change when the ledger moved off the main thread: the same transcripts
 // and the same ledger, priced by the previous code and by this one.
@@ -37,8 +37,8 @@ const PROJECTS = ['/tmp/example-web', '/tmp/api-gateway', '/tmp/portal', '/tmp/w
 const isActive = (p: string): boolean => p !== '/tmp/portal'
 
 beforeEach(async () => {
-  h.home = mkdtempSync(join(tmpdir(), 'harnu-par-'))
-  userData = mkdtempSync(join(tmpdir(), 'harnu-par-ud-'))
+  h.home = mkdtempSync(join(realTmpdir(), 'harnu-par-'))
+  userData = mkdtempSync(join(realTmpdir(), 'harnu-par-ud-'))
   mkdirSync(turnLedgerDir(userData), { recursive: true })
   vi.resetModules()
   mod = await import('../src/main/usage-cost')

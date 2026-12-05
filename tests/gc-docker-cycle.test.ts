@@ -5,7 +5,6 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { createCycleState, runGcCycle, type GcCycleDeps } from '../src/main/gc/gc-cycle'
 import {
@@ -25,6 +24,7 @@ import type { CycleRecord, DockerCycleRecord } from '../src/main/gc/gc-wire'
 import { withLockFile } from '../src/main/gc/repo-lock-shell'
 import { runShelveCycle, type ShelveCycleDeps } from '../src/main/gc/shelve-cycle'
 import { bundle, DAY, NOW, reapItem } from './gc-fixtures'
+import { realTmpdir } from './helpers/tmp'
 
 const action = (n: number): DockerAction => ({
   kind: 'prune-network',
@@ -226,7 +226,7 @@ describe('runDockerCycle: cap, streak, kill switch (AC-4)', () => {
 describe('runDockerCycle: one Docker slot across two Harnu instances', () => {
   let root: string
   beforeEach(() => {
-    root = mkdtempSync(path.join(os.tmpdir(), 'harnu-dcycle-'))
+    root = mkdtempSync(path.join(realTmpdir(), 'harnu-dcycle-'))
   })
   afterEach(() => rmSync(root, { recursive: true, force: true }))
 

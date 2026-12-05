@@ -1,10 +1,10 @@
 import { test, expect, type ElectronApplication, type Locator, type Page } from '@playwright/test'
 import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PNG } from 'pngjs'
 import { launchApp } from './fixtures/launch-app'
 import { TEST_SHELL_ENV, quitApp, removeHome, waitForPrompt } from './fixtures/app-lifecycle'
+import { realTmpdir } from '../../helpers/tmp'
 
 /**
  * A terminal shown again after its group changed size while it was hidden (S-12 delta 3). xterm 6 pauses its renderer
@@ -87,7 +87,7 @@ function seedFolder(name: Name): string {
 }
 
 function seed(): string {
-  home = mkdtempSync(join(tmpdir(), 'harnu-terminal-reattach-'))
+  home = mkdtempSync(join(realTmpdir(), 'harnu-terminal-reattach-'))
   const bin = join(home, 'bin')
   mkdirSync(bin, { recursive: true })
   const paths = FOLDERS.map((name) => seedFolder(name))

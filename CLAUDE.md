@@ -152,7 +152,10 @@ honest form. Never invent a measurement to replace one you scrubbed.
   token to the allowlist; never narrow a pattern to silence a hit, and never delete the
   gate. Making a pattern catch _more_ is always fair game — the two key gates match the
   same digit range in either case precisely so a slugified key cannot slip past the
-  uppercase one.
+  uppercase one. The one sanctioned exception: the gate removes every whole UUID from a
+  line before the key patterns run, because two adjacent UUID groups (four hex letters, then four digits)
+  have a key's shape and a UUID can never be a tracker key. The patterns run as JavaScript
+  regexes over `git ls-files`, so macOS and Linux match the same tokens.
 - The identifiers that were committed before this convention existed were scrubbed from
   `HEAD`, and the public repository was then started without that history, so none of them
   were published. The record is [`docs/adr/0017-client-identifier-scrub-without-history-rewrite.md`](docs/adr/0017-client-identifier-scrub-without-history-rewrite.md).

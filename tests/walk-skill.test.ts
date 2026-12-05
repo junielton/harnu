@@ -20,6 +20,7 @@ import {
   parseSkillFrontmatter,
   resolveSkillEnabled
 } from '../src/main/bundled-skills-core'
+import { realTmpdir } from './helpers/tmp'
 
 const REPO = path.resolve(import.meta.dirname, '..')
 const SKILLS = path.join(REPO, 'resources', 'skills')
@@ -59,8 +60,8 @@ async function load(): Promise<typeof import('../src/main/bundled-skills')> {
 }
 
 beforeEach(async () => {
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'walk-skill-ud-'))
-  h.home = await fs.mkdtemp(path.join(os.tmpdir(), 'walk-skill-home-'))
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'walk-skill-ud-'))
+  h.home = await fs.mkdtemp(path.join(realTmpdir(), 'walk-skill-home-'))
   h.appPath = REPO // the REAL resources/skills tree
   h.handlers.clear()
 })

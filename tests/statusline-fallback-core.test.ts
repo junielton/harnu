@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { deriveTranscriptFallback, parseJsonlTail } from '../src/main/statusline-fallback-core'
+import { realTmpdir } from './helpers/tmp'
 
 const assistant = (
   over: Record<string, unknown> = {},
@@ -103,10 +104,9 @@ describe('readTranscriptFallback (shell)', () => {
 
   it('reads the tail of a real file and substitutes the mtime for a missing timestamp', async () => {
     const { mkdtempSync, mkdirSync, writeFileSync, rmSync, statSync } = await import('node:fs')
-    const { tmpdir } = await import('node:os')
     const { join } = await import('node:path')
     const { readTranscriptFallback } = await import('../src/main/statusline-fallback')
-    const root = mkdtempSync(join(tmpdir(), 'harnu-fb-'))
+    const root = mkdtempSync(join(realTmpdir(), 'harnu-fb-'))
     try {
       const sid = '22222222-2222-4222-8222-222222222222'
       mkdirSync(join(root, 'proj'))

@@ -9,7 +9,6 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { promises as fs, realpathSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
@@ -71,6 +70,7 @@ import {
   parseMissionRecordFile,
   readMissionRecordLog
 } from '../src/main/missions/model'
+import { realTmpdir } from './helpers/tmp'
 
 const LEADER = '11111111-2222-4333-8444-555555555555'
 const OTHER_LEADER = '22222222-3333-4444-8555-666666666666'
@@ -93,7 +93,7 @@ interface Repo {
   wt: string
 }
 async function repo(): Promise<Repo> {
-  const base = realpathSync(await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-rbverb-')))
+  const base = realpathSync(await fs.mkdtemp(path.join(realTmpdir(), 'harnu-rbverb-')))
   const origin = path.join(base, 'origin.git')
   const main = path.join(base, 'main')
   const wt = path.join(base, 'wt')
@@ -189,7 +189,7 @@ beforeAll(async () => {
     GIT_CONFIG_GLOBAL: '/dev/null',
     GIT_CONFIG_SYSTEM: '/dev/null'
   })
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-rbverb-ud-'))
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-rbverb-ud-'))
   await registerMcpServer(() => null, {
     bridge: { dispatch: async () => ({}) } as never,
     confirm: createConfirmCore({
@@ -454,7 +454,7 @@ describe("Delta 1 — only the step's OWN worktree is rebased (path trust)", () 
   it("fails CLOSED when the mission's own repository cannot be identified", async () => {
     const r = await repo()
     // A "repo" whose .git is an empty directory: missionRoot finds it, git cannot read it.
-    const fake = path.join(await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-rbverb-fake-')), 'main')
+    const fake = path.join(await fs.mkdtemp(path.join(realTmpdir(), 'harnu-rbverb-fake-')), 'main')
     await fs.mkdir(path.join(fake, '.git'), { recursive: true })
     const id = await mission(r, r.wt, 1, fake)
     const head = git(r.wt, 'rev-parse', 'HEAD')

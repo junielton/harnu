@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 
 /**
@@ -29,6 +28,7 @@ import {
   saveEndpoint,
   deleteEndpoint
 } from '../src/main/claude-config'
+import { realTmpdir } from './helpers/tmp'
 
 /** Thin helper: most assertions only care about the argv, not the env. */
 async function args(
@@ -40,7 +40,7 @@ async function args(
 }
 
 async function tmpDir(prefix: string): Promise<string> {
-  return fs.mkdtemp(path.join(os.tmpdir(), prefix))
+  return fs.mkdtemp(path.join(realTmpdir(), prefix))
 }
 
 beforeEach(async () => {

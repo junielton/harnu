@@ -8,8 +8,8 @@
  */
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
+import { realTmpdir } from './helpers/tmp'
 
 type IpcHandler = (event: unknown, ...args: never[]) => Promise<unknown>
 
@@ -87,7 +87,7 @@ const readFile = async (): Promise<{
 
 describe('BUG-166 — boot migration to allowNetwork: false', () => {
   beforeEach(async () => {
-    h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-net-mig-'))
+    h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-net-mig-'))
     await fs.writeFile(
       path.join(h.userDataDir, 'schedulers.json'),
       JSON.stringify({
@@ -183,7 +183,7 @@ describe('BUG-166 — boot migration to allowNetwork: false', () => {
 
 describe('BUG-166 delta 1 — the notice survives a bridge that is not ready yet', () => {
   beforeEach(async () => {
-    h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-net-mig-'))
+    h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-net-mig-'))
     await fs.writeFile(
       path.join(h.userDataDir, 'schedulers.json'),
       JSON.stringify({

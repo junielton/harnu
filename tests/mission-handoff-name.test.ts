@@ -7,7 +7,6 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import {
   HANDOFF_INSTRUCTION,
@@ -17,6 +16,7 @@ import {
   type HandoffStart
 } from '../src/main/missions/handoff'
 import { buildMissionRecordContent, type MissionV4 } from '../src/main/missions/model'
+import { realTmpdir } from './helpers/tmp'
 
 const LEADER = '3f1c9a52-7d4e-4b8a-9c21-5e6a0b7d8f10'
 const NEW_ONE = '9d2e7a10-5c3b-4f68-8a14-2b9e6c0d7f31'
@@ -48,7 +48,7 @@ const record = (over: Partial<MissionV4> = {}): MissionV4 => ({
 
 let root = ''
 beforeEach(() => {
-  root = mkdtempSync(path.join(os.tmpdir(), 'harnu-handoff-name-'))
+  root = mkdtempSync(path.join(realTmpdir(), 'harnu-handoff-name-'))
   const dir = path.join(root, '.harnu', 'missions-v4')
   mkdirSync(dir, { recursive: true })
   writeFileSync(

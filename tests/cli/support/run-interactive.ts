@@ -1,9 +1,10 @@
 import { execFile, spawn } from 'node:child_process'
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { homedir, tmpdir } from 'node:os'
+import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { renderCoords } from '../../../scripts/ci/render-coords.mjs'
+import { realTmpdir } from '../../helpers/tmp'
 
 const run = promisify(execFile)
 
@@ -92,7 +93,7 @@ let counter = 0
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
 export async function startInteractive(opts: InteractiveOptions): Promise<Interactive> {
-  const work = opts.reuseWork ?? (await mkdtemp(join(tmpdir(), 'harnu-lv-')))
+  const work = opts.reuseWork ?? (await mkdtemp(join(realTmpdir(), 'harnu-lv-')))
   const home = join(work, 'home')
   const configDir = join(home, '.claude')
   const cwd = join(work, 'cwd')

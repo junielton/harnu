@@ -1,6 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import {
   appendTombstone,
@@ -16,6 +15,7 @@ import {
   shellQuote
 } from '../src/main/containers/containers-journal'
 import type { Tombstone } from '../src/main/containers/containers-wire'
+import { realTmpdir } from './helpers/tmp'
 
 function tomb(at: number, over: Partial<Tombstone> = {}): Tombstone {
   return {
@@ -308,7 +308,7 @@ describe('composeUpCommand (U3.4 AC-2)', () => {
 
 describe('journal file', () => {
   it('lives at <userData>/containers-log.jsonl and appends one line per tombstone', async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-containers-journal-'))
+    const dir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-containers-journal-'))
     dirs.push(dir)
     const file = journalFile(path.join(dir, 'nested'))
     expect(path.basename(file)).toBe('containers-log.jsonl')

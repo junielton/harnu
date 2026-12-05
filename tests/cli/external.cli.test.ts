@@ -1,6 +1,5 @@
 import { execFile } from 'node:child_process'
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
@@ -17,6 +16,7 @@ import {
   startInteractive,
   type Interactive
 } from './support/run-interactive'
+import { realTmpdir } from '../helpers/tmp'
 
 // P4W3 L4 and live-verify: a real interactive `claude` (in tmux, hermetic HOME, no credentials)
 // against the REAL host. Gated like every real-CLI suite: `HARNU_WITH_CLI=1`. The CLI under test
@@ -219,7 +219,7 @@ suite('an outside session against the real host (P4W3 L4, live-verify)', () => {
   it('Harnu absent is a no-op (AC-P4W3-15)', async () => {
     // The switch is on and Harnu is not running: the rendezvous file does not exist.
     const s = await session({
-      rendezvous: join(mkdtempSync(join(tmpdir(), 'harnu-absent-')), 'endpoint.json'),
+      rendezvous: join(mkdtempSync(join(realTmpdir(), 'harnu-absent-')), 'endpoint.json'),
       viaSettingsEnv: true
     })
     await s.waitDebug(/harnu-companion@inline session\.start settled/)

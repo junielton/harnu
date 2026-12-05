@@ -14,10 +14,10 @@
 import { describe, it, expect } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { MCP_TOOLS } from '../src/main/mcp/tool-catalog'
 import { WIRED_TOOLS } from '../src/main/mcp/tool-handlers'
+import { realTmpdir } from './helpers/tmp'
 
 const ROOT = path.resolve(__dirname, '..')
 
@@ -67,7 +67,7 @@ describe('AC-92 — no campaign module, no campaign verb, no name of either rema
 
   it('the guard goes red when each string is planted in a throwaway repo', () => {
     // A throwaway repo (never this one): one tracked file per planted string.
-    const dir = mkdtempSync(path.join(os.tmpdir(), 'harnu-s39-fault-'))
+    const dir = mkdtempSync(path.join(realTmpdir(), 'harnu-s39-fault-'))
     execFileSync('git', ['init', '-q'], { cwd: dir })
     const planted: Record<string, string> = {
       'a.ts': `import { x } from '../${MODULES[0]}'\n`,

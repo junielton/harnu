@@ -8,11 +8,11 @@ import {
   utimesSync,
   writeFileSync
 } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CompanionMode } from '../../src/main/companion/mode'
 import { createParityLedger, type LedgerDeps } from '../../src/main/companion/parity-ledger'
+import { realTmpdir } from '../helpers/tmp'
 
 let dir: string
 let mode: CompanionMode
@@ -34,7 +34,7 @@ const file = (stream: string, gen = ''): string =>
   join(dir, 'parity', `${stream}${gen ? `.${gen}` : ''}.ndjson`)
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'hc-pl-'))
+  dir = mkdtempSync(join(realTmpdir(), 'hc-pl-'))
   mode = 'shadow'
   owner = 'legacy'
 })

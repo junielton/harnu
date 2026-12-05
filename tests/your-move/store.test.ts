@@ -1,14 +1,14 @@
 import { promises as fsp } from 'node:fs'
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { emptyState, type YourMoveCard } from '../../src/main/your-move/core'
 import { openYourMoveStore } from '../../src/main/your-move/store'
+import { realTmpdir } from '../helpers/tmp'
 
 let dir: string
 beforeEach(async () => {
-  dir = await mkdtemp(path.join(os.tmpdir(), 'your-move-store-'))
+  dir = await mkdtemp(path.join(realTmpdir(), 'your-move-store-'))
 })
 afterEach(async () => {
   await rm(dir, { recursive: true, force: true })

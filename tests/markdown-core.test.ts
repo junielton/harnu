@@ -1,5 +1,4 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { promises as fs } from 'node:fs'
 import {
@@ -244,7 +243,7 @@ describe('isProseExt — rendering split (Cluster G no longer an admission gate)
 const h = vi.hoisted(() => ({ root: '' }))
 
 vi.mock('electron', () => ({
-  app: { getPath: (): string => os.tmpdir() },
+  app: { getPath: (): string => realTmpdir() },
   dialog: {},
   shell: {},
   BrowserWindow: class {},
@@ -260,9 +259,10 @@ vi.mock('../src/main/claude-reader', () => ({
 }))
 
 import { readMarkdownFile, checkMarkdownReadAllowed } from '../src/main/markdown-read'
+import { realTmpdir } from './helpers/tmp'
 
 beforeEach(async () => {
-  h.root = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-mdcore-'))
+  h.root = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-mdcore-'))
 })
 afterEach(async () => {
   await fs.rm(h.root, { recursive: true, force: true }).catch(() => {})

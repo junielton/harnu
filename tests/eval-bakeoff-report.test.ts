@@ -21,10 +21,10 @@ import {
   symlinkSync,
   writeFileSync
 } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { assignLabels } from '../scripts/eval/bakeoff/anonymize.mjs'
 import { contentHash } from '../scripts/eval/bakeoff/corpus.mjs'
+import { realTmpdir } from './helpers/tmp'
 
 const REAL_ROOT = resolve(__dirname, '..')
 const REAL_HARNESS = join(REAL_ROOT, 'scripts/eval/bakeoff')
@@ -196,7 +196,7 @@ const cli = (args: string[], env: NodeJS.ProcessEnv = {}, checkout = repo): Prom
   finished(spawnCli(tmp, checkout, args, env))
 
 beforeAll(async () => {
-  template = realpathSync(mkdtempSync(join(tmpdir(), 'bakeoff-s6-template-')))
+  template = realpathSync(mkdtempSync(join(realTmpdir(), 'bakeoff-s6-template-')))
   const root = join(template, 'repo')
   const harness = join(root, 'scripts/eval/bakeoff')
   cpSync(REAL_HARNESS, harness, { recursive: true })
@@ -238,7 +238,7 @@ afterAll(() => {
 })
 
 beforeEach(() => {
-  tmp = realpathSync(mkdtempSync(join(tmpdir(), 'bakeoff-s6-')))
+  tmp = realpathSync(mkdtempSync(join(realTmpdir(), 'bakeoff-s6-')))
   for (const name of ['repo', 'cache', 'work', 'holdout']) {
     cpSync(join(template, name), join(tmp, name), { recursive: true, verbatimSymlinks: true })
   }

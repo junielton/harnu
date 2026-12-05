@@ -82,13 +82,38 @@ describe('external:openInEditor', () => {
     })
   })
 
-  it('a GUI preset launches its own binary, falling through candidates (AC-2)', async () => {
-    setting = { id: 'zed' }
-    installed.add('zeditor') // `zed` is missing, the distro-named binary exists
-    expect(await openInEditor('/w/proj')).toEqual({ ok: true, mode: 'gui' })
-    expect(spawnCalls.map((c) => c.cmd)).toEqual(['zed', 'zeditor'])
-    expect(spawnCalls[1].args).toEqual(['/w/proj'])
-  })
+  // The handler plans for `process.platform`, and the candidates differ per platform.
+  const onPlatform = async (platform: NodeJS.Platform, run: () => Promise<void>): Promise<void> => {
+    const real = Object.getOwnPropertyDescriptor(process, 'platform')!
+    Object.defineProperty(process, 'platform', { value: platform })
+    try {
+      await run()
+    } finally {
+      Object.defineProperty(process, 'platform', real)
+    }
+  }
+
+  it('a GUI preset launches its own binary, falling through candidates (AC-2)', () =>
+    onPlatform('linux', async () => {
+      setting = { id: 'zed' }
+      installed.add('zeditor') // `zed` is missing, the distro-named binary exists
+      expect(await openInEditor('/w/proj')).toEqual({ ok: true, mode: 'gui' })
+      expect(spawnCalls.map((c) => c.cmd)).toEqual(['zed', 'zeditor'])
+      expect(spawnCalls[1].args).toEqual(['/w/proj'])
+    }))
+
+  it('on macOS a GUI preset falls through to the Homebrew path', () =>
+    onPlatform('darwin', async () => {
+      setting = { id: 'zed' }
+      installed.add('/opt/homebrew/bin/zed')
+      expect(await openInEditor('/w/proj')).toEqual({ ok: true, mode: 'gui' })
+      expect(spawnCalls.map((c) => c.cmd)).toEqual([
+        'zed',
+        '/usr/local/bin/zed',
+        '/opt/homebrew/bin/zed'
+      ])
+      expect(spawnCalls[2].args).toEqual(['/w/proj'])
+    }))
 
   it('custom `foo --bar {path}` spawns foo with argv [--bar, <path>], no shell (AC-4)', async () => {
     setting = { id: 'custom', customCommand: 'foo --bar {path}' }

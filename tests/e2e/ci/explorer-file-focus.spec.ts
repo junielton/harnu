@@ -1,9 +1,9 @@
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
 import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { launchApp } from './fixtures/launch-app'
 import { TEST_SHELL_ENV, quitApp, removeHome } from './fixtures/app-lifecycle'
+import { realTmpdir } from '../../helpers/tmp'
 
 /**
  * Tabs shell S-10, AC-37 ("File… opens the Explorer with its search focused"), in the built app: after File… the
@@ -27,7 +27,7 @@ let page: Page
 const gateway = (): string => join(home, 'Workspace', 'org', 'api-gateway')
 
 function seed(): void {
-  home = mkdtempSync(join(tmpdir(), 'harnu-explorer-focus-'))
+  home = mkdtempSync(join(realTmpdir(), 'harnu-explorer-focus-'))
   const bin = join(home, 'bin')
   mkdirSync(bin, { recursive: true })
   mkdirSync(gateway(), { recursive: true })

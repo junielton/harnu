@@ -2,11 +2,11 @@ import { test, expect, type ElectronApplication, type Locator, type Page } from 
 import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PNG } from 'pngjs'
 import { launchApp } from './fixtures/launch-app'
 import { TEST_SHELL_ENV, quitApp, removeHome } from './fixtures/app-lifecycle'
+import { realTmpdir } from '../../helpers/tmp'
 
 /**
  * Tabs shell S-12 (spec "Floating panels setting · Each group is an island"; AC-44, AC-45). With Floating panels on,
@@ -34,7 +34,7 @@ let page: Page
 const folder = (name: string): string => join(home, 'Workspace', 'org', name)
 
 function seed(): void {
-  home = mkdtempSync(join(tmpdir(), 'harnu-floating-groups-'))
+  home = mkdtempSync(join(realTmpdir(), 'harnu-floating-groups-'))
   const bin = join(home, 'bin')
   mkdirSync(bin, { recursive: true })
   const path = folder('api-gateway')

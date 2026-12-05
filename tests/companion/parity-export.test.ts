@@ -1,10 +1,10 @@
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 // @ts-expect-error a plain .mjs script with no declaration file
 import { scrubRecord } from '../../scripts/dev/companion-parity-export.mjs'
+import { realTmpdir } from '../helpers/tmp'
 
 const dirs: string[] = []
 afterEach(() => {
@@ -40,7 +40,7 @@ describe('companion-parity-export', () => {
   })
 
   it('writes the fixture, oldest generation first', () => {
-    const ud = mkdtempSync(join(tmpdir(), 'hc-pe-'))
+    const ud = mkdtempSync(join(realTmpdir(), 'hc-pe-'))
     dirs.push(ud)
     const parity = join(ud, 'companion', 'parity')
     mkdirSync(parity, { recursive: true })

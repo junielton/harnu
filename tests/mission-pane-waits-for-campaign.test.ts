@@ -7,10 +7,10 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { CHAPTERS_TWO_PRODUCERS, writeCampaign13 } from './fixtures/missions-v4-campaign-13/build'
 import { buildPaneTree } from '../src/renderer/src/lib/mission-pane-view'
+import { realTmpdir } from './helpers/tmp'
 
 const h = vi.hoisted(() => ({ userDataDir: '' }))
 vi.mock('electron', () => ({
@@ -39,8 +39,8 @@ const noFacts = {
 
 let root = ''
 beforeEach(async () => {
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-oi4-ud-'))
-  root = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-oi4-'))
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-oi4-ud-'))
+  root = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-oi4-'))
   vi.resetModules()
 })
 afterEach(async () => {

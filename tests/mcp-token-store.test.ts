@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 
 import {
@@ -9,6 +8,7 @@ import {
   writeStore,
   rotateToken
 } from '../src/main/mcp/token-store'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * BUG-35 / ADR-0004 — the control server used to mint a fresh `randomUUID()`
@@ -21,7 +21,7 @@ describe('mcp token store', () => {
   let dir: string
 
   beforeEach(async () => {
-    dir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-mcp-token-'))
+    dir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-mcp-token-'))
   })
 
   afterEach(async () => {

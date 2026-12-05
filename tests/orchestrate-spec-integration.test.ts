@@ -27,7 +27,6 @@
  */
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import * as path from 'node:path'
 import { expect, it } from 'vitest'
 import type { z } from 'zod'
@@ -40,6 +39,7 @@ import {
 } from '../resources/skills/skills/spec/scripts/spec-derive-core.mjs'
 import { toolByName } from '../src/main/mcp/tool-catalog'
 import { CAPS, checkBlockerReason, checkTitleEdge } from '../src/main/missions/contract'
+import { realTmpdir } from './helpers/tmp'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..')
 const SKILL_BASE = path.join(REPO_ROOT, 'resources', 'skills', 'skills', 'orchestrate-delivery')
@@ -344,7 +344,7 @@ it('phase 2 runs the planner and hands the card map to a unit', () => {
   // The planner the text names, run the way the text runs it: create, then a second pass is
   // empty; an AC change is an update that swaps only the marked span, then a third pass is empty.
   const cli = path.join(SKILL_BASE, '..', 'spec', 'scripts', 'spec-derive.mjs')
-  const tmp = mkdtempSync(path.join(tmpdir(), 'orch-spec-'))
+  const tmp = mkdtempSync(path.join(realTmpdir(), 'orch-spec-'))
   try {
     const boardFile = path.join(tmp, 'board.json')
     writeFileSync(boardFile, '[]')

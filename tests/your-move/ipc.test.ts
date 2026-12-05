@@ -4,8 +4,8 @@
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdtemp, rm } from 'node:fs/promises'
-import * as os from 'node:os'
 import * as path from 'node:path'
+import { realTmpdir } from '../helpers/tmp'
 
 const h = vi.hoisted(() => ({
   userData: '',
@@ -72,7 +72,7 @@ beforeAll(async () => {
 
 let dir: string
 beforeEach(async () => {
-  dir = await mkdtemp(path.join(os.tmpdir(), 'your-move-ipc-'))
+  dir = await mkdtemp(path.join(realTmpdir(), 'your-move-ipc-'))
   h.userData = dir
   h.handlers.clear()
   h.observed = 0

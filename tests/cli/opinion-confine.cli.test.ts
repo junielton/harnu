@@ -1,9 +1,9 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { advisorEnv, opinionArgv } from '../../src/main/gc/opinion-core'
+import { realTmpdir } from '../helpers/tmp'
 
 // What the advisor can READ against the real CLI (T444 delta 4, item 2). With no blanket allow rule the
 // CLI confines Read, Grep and Glob to the folder it runs in and refuses everything else, symlinks out
@@ -76,7 +76,7 @@ describe.skipIf(!LIVE)(
   'the advisor session against the real CLI: reads outside its folder were refused in these cases',
   () => {
     it('reads inside, and was refused outside, in these five checks (Read, Grep, Glob and a symlink out)', async () => {
-      const root = mkdtempSync(join(tmpdir(), 'harnu-advisor-confine-'))
+      const root = mkdtempSync(join(realTmpdir(), 'harnu-advisor-confine-'))
       try {
         const inside = join(root, 'inside')
         const outside = join(root, 'outside')

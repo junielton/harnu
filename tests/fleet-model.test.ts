@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { scanFolders } from '../src/main/claude-reader'
 import {
@@ -24,6 +23,7 @@ import {
   __flushCompletionForTests
 } from '../src/main/fleet-model'
 import type { FolderEntry } from '../src/main/folder-model'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * Integration net for the central fleet model's shell (T123 spec §5.1 W1,
@@ -55,7 +55,7 @@ describe('fleet-model — central in-memory fleet (T123 §5.1 W1)', () => {
   let root: string
 
   beforeEach(async () => {
-    root = await fs.mkdtemp(join(tmpdir(), 'harnu-fleet-model-'))
+    root = await fs.mkdtemp(join(realTmpdir(), 'harnu-fleet-model-'))
     await __resetFleetModelForTests()
     __setRootDirForTests(root)
     __setDebounceMsForTests(5)
@@ -622,7 +622,7 @@ describe('fleet-model — central in-memory fleet (T123 §5.1 W1)', () => {
 describe('fleet-model — head-only completion (S-1, AC-9)', () => {
   let root: string
   beforeEach(async () => {
-    root = await fs.mkdtemp(join(tmpdir(), 'harnu-fleet-model-completion-'))
+    root = await fs.mkdtemp(join(realTmpdir(), 'harnu-fleet-model-completion-'))
     await __resetFleetModelForTests()
     __setRootDirForTests(root)
   })
@@ -698,7 +698,7 @@ describe('fleet-model — the boot stream never unseals the model (S-2 AC-12)', 
   let root: string
 
   beforeEach(async () => {
-    root = await fs.mkdtemp(join(tmpdir(), 'harnu-fleet-sealed-'))
+    root = await fs.mkdtemp(join(realTmpdir(), 'harnu-fleet-sealed-'))
     await __resetFleetModelForTests()
     __setRootDirForTests(root)
     __setCompletionDepsForTests({ autoStart: false })

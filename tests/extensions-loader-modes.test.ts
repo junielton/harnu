@@ -1,6 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { buildExtensionRegistry } from '../src/main/extensions/extension-registry'
 import {
@@ -8,6 +7,7 @@ import {
   resolveModeContract,
   __setRegistryForTest
 } from '../src/main/extensions/extensions-loader'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * T138 — the shell's merge (builtins ∪ extension modes) and the on-demand
@@ -60,7 +60,7 @@ describe('listSessionModes / resolveModeContract', () => {
   })
 
   it('reads an extension mode doc file fresh from disk', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'harnu-ext-mode-'))
+    const dir = mkdtempSync(join(realTmpdir(), 'harnu-ext-mode-'))
     try {
       writeFileSync(join(dir, 'reviewer.md'), 'Be a strict reviewer.')
       const reg = buildExtensionRegistry([

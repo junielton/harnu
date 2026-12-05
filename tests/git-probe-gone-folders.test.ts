@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import * as path from 'node:path'
 
 /**
@@ -14,6 +13,7 @@ const runFileMock = vi.hoisted(() => vi.fn())
 vi.mock('../src/main/spawn-runner', () => ({ runFile: runFileMock }))
 
 import { clearGitProbeCache, probeGitMeta, probeGitMetaBatch } from '../src/main/git-probe'
+import { realTmpdir } from './helpers/tmp'
 
 const MAX_CONCURRENCY = 8
 
@@ -25,7 +25,7 @@ function gitFails(): Promise<never> {
 let root: string
 
 beforeEach(() => {
-  root = mkdtempSync(path.join(tmpdir(), 'harnu-git-probe-'))
+  root = mkdtempSync(path.join(realTmpdir(), 'harnu-git-probe-'))
   runFileMock.mockReset()
   clearGitProbeCache()
 })

@@ -1,5 +1,4 @@
 import { cp, mkdtemp, readFile, readdir, rm, stat, writeFile, mkdir } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderCoords as renderCoordsMjs } from '../../scripts/ci/render-coords.mjs'
@@ -19,6 +18,7 @@ vi.mock('electron', () => ({
 }))
 
 import { createStager } from '../../src/main/companion/staging'
+import { realTmpdir } from '../helpers/tmp'
 
 const REPO_COMPANION = resolve(import.meta.dirname, '..', '..', 'resources', 'companion')
 
@@ -234,7 +234,7 @@ describe('the stager (real fs, temp dirs)', () => {
     })
 
   beforeEach(async () => {
-    work = await mkdtemp(join(tmpdir(), 'harnu-stage-'))
+    work = await mkdtemp(join(realTmpdir(), 'harnu-stage-'))
     userData = join(work, 'userData')
     source = join(work, 'resources-companion')
     await mkdir(userData, { recursive: true })

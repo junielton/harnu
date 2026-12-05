@@ -27,10 +27,10 @@ import {
   statSync,
   writeFileSync
 } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { readMissionRecord } from '../src/main/missions/record-store'
 import { deriveProgress } from '../src/main/missions/progress'
+import { realTmpdir } from './helpers/tmp'
 
 const OWNER = '3f1c9a52-7d4e-4b8a-9c21-5e6a0b7d8f10'
 const VERIFIER = 'c4e6a8b0-5d7f-4c9a-a1b3-6e8a0c2e4f60'
@@ -163,7 +163,7 @@ function snapshot(dir: string): Record<string, { sha: string; mtimeNs: bigint }>
 
 let root = ''
 beforeEach(() => {
-  root = mkdtempSync(path.join(os.tmpdir(), 'harnu-campaign-read-'))
+  root = mkdtempSync(path.join(realTmpdir(), 'harnu-campaign-read-'))
   const f = fixture()
   mkdirSync(path.join(root, '.harnu', 'campaigns'), { recursive: true })
   mkdirSync(path.join(root, '.harnu', 'missions'), { recursive: true })

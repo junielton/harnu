@@ -67,6 +67,7 @@ import { ackIsSuccess, asRecord, errorResult, steerError, textResult } from './t
 import { stashApproval } from './approval-stash'
 import { createAuditPersister } from './audit-persist'
 import { assemblePolicy } from './policy-assemble'
+import { realPathLookup } from './real-paths'
 import {
   readMcpEnabled,
   writeMcpEnabled,
@@ -136,7 +137,11 @@ import { pushShadowEntry } from '../responder-registry'
 import type { CommandBridge } from '../command-bridge'
 import type { FolderEntry } from '../folder-model'
 import { scanFolders } from '../claude-reader'
-import { readUserProjects, setUserProjectInheritAgentControl } from '../user-projects'
+import {
+  normalizePath as realFolderPath,
+  readUserProjects,
+  setUserProjectInheritAgentControl
+} from '../user-projects'
 import { setMcpArgsProvider, setScopedMcpArgsProvider } from '../pty'
 import { gateTerminalOp, type TerminalGateState } from '../terminal-gate-core'
 import { resolveTerminalGate } from '../terminal-gate'
@@ -1225,6 +1230,17 @@ async function runToolCall(
     gateFolder = folderForWorkerId(strField(args, 'id') ?? '')
   }
 
+  // The gate judges a folder on its real path (a symlinked spelling of a known folder is inside
+  // it); `realPathLookup` reads it here so `planToolCall` stays pure.
+  const realFolder = await realPathLookup(
+    [
+      gateFolder,
+      strField(args, 'folder'),
+      strField(args, 'repoPath'),
+      strField(args, 'worktreePath')
+    ],
+    os.homedir()
+  )
   const plan = planToolCall({
     tool: def.name,
     input: buildPlanInput(def.op, args, gateFolder),
@@ -1234,7 +1250,8 @@ async function runToolCall(
     inheritOnce: snapshotInheritOnce(), // T72: worktrees allowed "Only this" this session
     homeDir: os.homedir(),
     ...(terminal ? { terminal } : {}), // T474 B4: the terminal a terminal verb addresses
-    ...(browser ? { browser } : {}) // T564 U1: the browser pane a browser verb addresses
+    ...(browser ? { browser } : {}), // T564 U1: the browser pane a browser verb addresses
+    realFolder
   })
   appendAudit(plan.auditRecord)
   auditPersister.schedule()
@@ -1668,7 +1685,9 @@ async function grantTerminalLease(
   if (isFolderDenied(rec.folder, denyFolders, os.homedir())) {
     return steerError('FOLDER_NOT_ALLOWED', folder)
   }
-  terminalLeases.grant(terminalId, rec.folder, rec.ptyId)
+  // Keyed by the folder's real path, the spelling the opt-in, the block and the folder removal
+  // revoke under: a folder reached through a symlink must not keep a lease they cannot find.
+  terminalLeases.grant(terminalId, await realFolderPath(rec.folder), rec.ptyId)
   appendAudit({
     ts: Date.now(),
     tool: 'send_terminal',
@@ -1788,7 +1807,8 @@ async function grantBrowserLease(
   if (isFolderDenied(rec.folder, denyFolders, os.homedir())) {
     return steerError('FOLDER_NOT_ALLOWED', folder)
   }
-  browserLeases.grant(paneId, rec.folder, token)
+  // Keyed by the folder's real path, like a terminal lease (see `send_terminal` above).
+  browserLeases.grant(paneId, await realFolderPath(rec.folder), token)
   appendAudit({
     ts: Date.now(),
     tool: op,

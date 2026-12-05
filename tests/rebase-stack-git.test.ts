@@ -16,10 +16,10 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync, existsSync, realpathSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { rebaseStackV4, type RebaseV4Result } from '../src/main/missions/rebase'
 import type { MissionV4 } from '../src/main/missions/model'
+import { realTmpdir } from './helpers/tmp'
 
 const ENV = {
   ...process.env,
@@ -61,7 +61,7 @@ interface Fixture {
 }
 
 function fixture(): Fixture {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), 'harnu-rebase-')))
+  const base = realpathSync(mkdtempSync(join(realTmpdir(), 'harnu-rebase-')))
   const origin = join(base, 'origin.git')
   const main = join(base, 'main')
   const wt = join(base, 'wt-step-1')
@@ -263,7 +263,7 @@ describe('AC-5a.2 — refusals that change nothing', () => {
   })
 
   it('NO_STEP_WORKTREE: a linked path that is not a git checkout is no worktree', async () => {
-    const res = await rebaseStack({ worktree: tmpdir(), onto: 'main' })
+    const res = await rebaseStack({ worktree: realTmpdir(), onto: 'main' })
     expect(res).toMatchObject({ ok: false, error: expect.stringMatching(/^NO_STEP_WORKTREE: /) })
   })
 })

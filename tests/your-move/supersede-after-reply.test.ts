@@ -4,7 +4,6 @@
  * work closes nothing, and anything unknown keeps the card.
  */
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { YourMoveCard } from '../../src/main/your-move/core'
@@ -18,13 +17,14 @@ import type { EnrichOutcome, JudgeOutcome } from '../../src/main/your-move/judge
 import { createOperatorGate } from '../../src/main/your-move/operator'
 import { openYourMoveStore, type YourMoveStore } from '../../src/main/your-move/store'
 import type { ReadResult } from '../../src/main/your-move/transcript'
+import { realTmpdir } from '../helpers/tmp'
 
 const DAY = 86_400_000
 const NOW = Date.UTC(2026, 10, 24, 12)
 
 let dir: string
 beforeEach(async () => {
-  dir = await mkdtemp(path.join(os.tmpdir(), 'your-move-reply-'))
+  dir = await mkdtemp(path.join(realTmpdir(), 'your-move-reply-'))
 })
 afterEach(async () => {
   await rm(dir, { recursive: true, force: true })

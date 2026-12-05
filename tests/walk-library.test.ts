@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mkdtempSync, readFileSync, realpathSync, rmSync, existsSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createWalkStore, type WalkStore } from '../src/main/walk/walk-store'
 import { done, endRun, startRun, type Run } from '../src/shared/walk-machine'
@@ -14,9 +13,10 @@ vi.mock('electron', () => ({
   ipcMain: { handle: vi.fn(), on: vi.fn() },
   BrowserWindow: class {},
   shell: { openExternal: vi.fn() },
-  app: { isPackaged: false, getPath: () => tmpdir() }
+  app: { isPackaged: false, getPath: () => realTmpdir() }
 }))
 import { deleteWalk, libraryList } from '../src/main/walk/walk-ipc'
+import { realTmpdir } from './helpers/tmp'
 
 // ---- words: the real en.json, so a missing key fails here --------------------------------------
 
@@ -58,7 +58,7 @@ let root: string
 let clock = at(1)
 let store: WalkStore
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), 'walk-library-')))
+  root = realpathSync(mkdtempSync(join(realTmpdir(), 'walk-library-')))
   store = createWalkStore(root, { now: () => clock })
 })
 afterEach(() => rmSync(root, { recursive: true, force: true }))

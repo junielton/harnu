@@ -1,6 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   parseRegistryEntry,
@@ -8,6 +7,7 @@ import {
   startSessionRegistryWatcher,
   type SessionRegistryWire
 } from '../src/main/session-registry-watch'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * T92 PID session-registry overlay (`~/.claude/sessions/<pid>.json`). The pure
@@ -81,14 +81,14 @@ describe('startSessionRegistryWatcher (effect)', () => {
   it('feature gate: an absent sessions dir → silent no-op handle, never emits', () => {
     const sent: SessionRegistryWire[] = []
     const handle = startSessionRegistryWatcher((_c, p) => sent.push(p), {
-      dir: join(tmpdir(), 'harnu-no-such-dir-xyz-t92')
+      dir: join(realTmpdir(), 'harnu-no-such-dir-xyz-t92')
     })
     cleanup = () => void handle.close()
     expect(sent).toHaveLength(0)
   })
 
   it('emits the mapped task-state for a file present at startup (initial scan)', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'harnu-sessions-'))
+    const dir = mkdtempSync(join(realTmpdir(), 'harnu-sessions-'))
     writeFileSync(join(dir, '1033129.json'), JSON.stringify({ ...SAMPLE, status: 'busy' }))
 
     const events: SessionRegistryWire[] = []
@@ -116,7 +116,7 @@ describe('startSessionRegistryWatcher (effect)', () => {
   })
 
   it('stp-6 AC-5: the boot seed sent before any renderer listened stays readable as a snapshot', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'harnu-sessions-'))
+    const dir = mkdtempSync(join(realTmpdir(), 'harnu-sessions-'))
     writeFileSync(join(dir, '1033129.json'), JSON.stringify({ ...SAMPLE, status: 'busy' }))
     writeFileSync(
       join(dir, '1033130.json'),

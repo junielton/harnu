@@ -1,5 +1,4 @@
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { MissionListResult } from '../../src/main/mission-ipc'
@@ -18,6 +17,7 @@ import {
   type DraftView,
   type RecordViews
 } from '../../src/main/your-move/source-mission'
+import { realTmpdir } from '../helpers/tmp'
 
 const ROOT = '/org/proj/www'
 
@@ -395,7 +395,7 @@ describe('an unreadable record file is named to the app, never skipped silently'
     )
   }
   beforeEach(() => {
-    root = mkdtempSync(path.join(os.tmpdir(), 'harnu-ym-unreadable-'))
+    root = mkdtempSync(path.join(realTmpdir(), 'harnu-ym-unreadable-'))
     mkdirSync(path.join(root, '.git'))
   })
   afterEach(() => rmSync(root, { recursive: true, force: true }))

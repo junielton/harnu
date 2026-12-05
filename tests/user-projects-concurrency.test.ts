@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 
 /**
@@ -16,13 +15,14 @@ vi.mock('electron', () => ({
 }))
 
 import { addUserProject, setUserProjectAlias, readUserProjects } from '../src/main/user-projects'
+import { realTmpdir } from './helpers/tmp'
 
 const A = '/repos/app-a'
 const B = '/repos/app-b'
 
 describe('user-projects concurrency (BUG-41)', () => {
   beforeEach(async () => {
-    h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-upconcurrency-'))
+    h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-upconcurrency-'))
   })
   afterEach(async () => {
     await fs.rm(h.userDataDir, { recursive: true, force: true })

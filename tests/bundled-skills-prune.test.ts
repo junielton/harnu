@@ -9,7 +9,6 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import {
   folderStageKey,
@@ -17,6 +16,7 @@ import {
   STAGING_GRACE_MS,
   STAGING_JUST_STAGED_MS
 } from '../src/main/bundled-skills-core'
+import { realTmpdir } from './helpers/tmp'
 
 const h = vi.hoisted(() => ({ userDataDir: '', appPath: '' }))
 
@@ -119,8 +119,8 @@ describe('pruneStagedSkills (shell, real filesystem)', () => {
   let root: string
 
   beforeEach(async () => {
-    h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-prune-ud-'))
-    h.appPath = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-prune-app-'))
+    h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-prune-ud-'))
+    h.appPath = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-prune-app-'))
     root = path.join(h.userDataDir, 'skills')
     await fs.mkdir(root, { recursive: true })
     const base = path.join(h.appPath, 'resources', 'skills')

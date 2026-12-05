@@ -8,7 +8,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import * as fsp from 'node:fs/promises'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { createForcedGcOps } from '../src/main/gc/gc-forced-ops'
 import { refusalFor } from '../src/main/gc/autopilot-core'
@@ -21,6 +20,7 @@ import { canUnregister, removeWorktreeAdmin } from '../src/main/reaper/worktree-
 import { bundleRemovability } from '../src/renderer/src/lib/gc-removability'
 import { bundle, DAY, NOW, reapItem } from './gc-fixtures'
 import { formatArchiveStamp } from '../src/main/reaper/archive-core'
+import { realTmpdir } from './helpers/tmp'
 
 const git = (cwd: string, ...args: string[]): string =>
   execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' })
@@ -32,7 +32,7 @@ let wt: string
 let head: string
 
 beforeEach(() => {
-  root = mkdtempSync(path.join(os.tmpdir(), 'harnu-nde-a-'))
+  root = mkdtempSync(path.join(realTmpdir(), 'harnu-nde-a-'))
   repo = path.join(root, 'org', 'proj', 'www')
   mkdirSync(repo, { recursive: true })
   git(repo, 'init', '-q', '-b', 'main')

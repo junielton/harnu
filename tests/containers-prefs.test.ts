@@ -1,6 +1,5 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import {
   defaultPrefs,
@@ -9,6 +8,7 @@ import {
   readPrefs,
   writePrefs
 } from '../src/main/containers/containers-prefs'
+import { realTmpdir } from './helpers/tmp'
 
 const dirs: string[] = []
 afterEach(async () => {
@@ -17,7 +17,7 @@ afterEach(async () => {
 })
 
 async function tmp(): Promise<string> {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-containers-prefs-'))
+  const dir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-containers-prefs-'))
   dirs.push(dir)
   return dir
 }

@@ -10,13 +10,13 @@
  */
 
 import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { clearGitProbeCache, probeGitMeta } from '../../src/main/git-probe'
 import { startSpawnRunner, stopSpawnRunner } from '../../src/main/spawn-runner'
 import { forkedHelperFactory } from '../support/spawn-helper-fork'
+import { realTmpdir } from '../helpers/tmp'
 
 /** The main process of the packaged build sat at about this RSS in the profile that opened BUG-266. */
 const TARGET_RSS_MB = 460
@@ -33,7 +33,7 @@ beforeAll(async () => {
   startSpawnRunner(forkedHelperFactory)
   await new Promise((r) => setTimeout(r, 300))
   while (rssMb() < TARGET_RSS_MB) ballast.push(Buffer.alloc(8 << 20, (ballast.length & 255) + 1))
-  root = await mkdtemp(join(tmpdir(), 'harnu-spawn-issue-'))
+  root = await mkdtemp(join(realTmpdir(), 'harnu-spawn-issue-'))
 })
 afterAll(async () => {
   stopSpawnRunner()

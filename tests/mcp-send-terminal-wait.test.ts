@@ -147,9 +147,9 @@ async function spawnAgent(): Promise<{ id: string; proc: (typeof h.procs)[number
 }
 
 beforeAll(async () => {
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-send-ud-'))
-  h.open = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-send-open-'))
-  blocked = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-send-blocked-'))
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-send-ud-'))
+  h.open = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-send-open-'))
+  blocked = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-send-blocked-'))
   h.denied = [blocked]
   const pty = await import('../src/main/pty')
   pty.registerPtyHandlers(() => null)
@@ -174,6 +174,7 @@ afterEach(() => {
 })
 
 import { disconnectTerminal } from '../src/main/terminal-gate'
+import { realTmpdir } from './helpers/tmp'
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 const firstWrite = (proc: (typeof h.procs)[number]): Promise<void> =>

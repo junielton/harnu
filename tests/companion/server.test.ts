@@ -274,9 +274,17 @@ describe('transport-level refusals', () => {
     expect((await rig.send('hello', hello, { path: '/mcp' })).status).toBe(404)
     expect((await rig.send('hello', '', { method: 'GET' })).status).toBe(405)
     expect((await rig.send('hello', '', { method: 'GET', bearer: 'wrong' })).status).toBe(405) // route and method come before the token
+    // A body over the cap is answered 413 and the server stops reading, so a client still
+    // writing may be cut off (EPIPE on macOS, whose socket buffer is small) before it reads the
+    // reply. Either outcome is fine for the client; the server's stats prove it answered 413.
+    const refusedTooLarge = async (sent: Promise<Reply>): Promise<void> => {
+      const before = rig.stats.filter((s) => s.status === 413).length
+      const r = await sent.catch((e: NodeJS.ErrnoException) => e)
+      expect([413, 'EPIPE', 'ECONNRESET']).toContain(r instanceof Error ? r.code : r.status)
+      expect(rig.stats.filter((s) => s.status === 413).length).toBe(before + 1)
+    }
     // a declared 2 MiB body
-    const big = await rig.send('events', Buffer.alloc(2 * 1024 * 1024, 0x61))
-    expect(big.status).toBe(413)
+    await refusedTooLarge(rig.send('events', Buffer.alloc(2 * 1024 * 1024, 0x61)))
     // a declared length over the cap is refused before the body is read
     const declared = await rig
       .send('events', 'x', { headers: { 'content-length': '2097152' } })
@@ -284,7 +292,7 @@ describe('transport-level refusals', () => {
     void declared // the client may be cut off mid-request; the next assertion is the one that matters
     // an actual body over the cap with no declared length
     const chunks = Array.from({ length: 3 }, () => Buffer.alloc(512 * 1024, 0x61))
-    expect((await post(rig.ep, 'events', { chunked: chunks })).status).toBe(413)
+    await refusedTooLarge(post(rig.ep, 'events', { chunked: chunks }))
     // over unix the Host must be `harnu`
     expect((await rig.send('hello', hello, { headers: { host: 'evil.example' } })).status).toBe(403)
     // the server is unharmed

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { afterAll, describe, it, expect, vi } from 'vitest'
 import type { MenuItemConstructorOptions } from 'electron'
 
 /**
@@ -14,6 +14,17 @@ vi.mock('electron', () => ({
   app: { name: 'Harnu', quit: () => {} },
   BrowserWindow: class {}
 }))
+
+// Pinned to Linux before `menu.ts` loads: its module-level `isMac` would otherwise follow the
+// machine running the suite. The macOS rules have their own cases, which re-import the module.
+const realPlatform = vi.hoisted(() => {
+  const descriptor = Object.getOwnPropertyDescriptor(process, 'platform')!
+  Object.defineProperty(process, 'platform', { value: 'linux' })
+  return descriptor
+})
+afterAll(() => {
+  Object.defineProperty(process, 'platform', realPlatform)
+})
 
 import { accel, buildAppMenu } from '../src/main/menu'
 import { resolveKeybindings } from '../src/main/keybindings-core'

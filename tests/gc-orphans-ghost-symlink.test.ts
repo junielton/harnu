@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 
 /**
@@ -31,14 +30,15 @@ import {
   readUserProjects,
   removeGhostFoldersUnder
 } from '../src/main/user-projects'
+import { realTmpdir } from './helpers/tmp'
 
 describe('reconciling a worktree reached through a symlink', () => {
   let root: string
   let real: string
   let link: string
   beforeEach(() => {
-    h.userData = mkdtempSync(path.join(os.tmpdir(), 'harnu-ghostlink-ud-'))
-    root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'harnu-ghostlink-')))
+    h.userData = mkdtempSync(path.join(realTmpdir(), 'harnu-ghostlink-ud-'))
+    root = realpathSync(mkdtempSync(path.join(realTmpdir(), 'harnu-ghostlink-')))
     real = path.join(root, 'real')
     link = path.join(root, 'link')
     mkdirSync(real)

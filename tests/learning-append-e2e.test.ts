@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { appendMemoryEntry } from '../src/main/mcp/memory-store'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * End-to-end proof for the T123 Critical: the `memory_append` WRITE PATH — not just the
@@ -23,7 +23,7 @@ describe('memory_append write path — learning/* pages (T123)', () => {
   ]
 
   it('writes every page the teacher contract prescribes', async () => {
-    const memoryDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-learn-'))
+    const memoryDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-learn-'))
     try {
       for (const page of PAGES) {
         const res = await appendMemoryEntry({
@@ -45,7 +45,7 @@ describe('memory_append write path — learning/* pages (T123)', () => {
   })
 
   it('still refuses traversal and a nested record path', async () => {
-    const memoryDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-learn-'))
+    const memoryDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-learn-'))
     try {
       for (const bad of ['learning/../../etc/passwd', 'learning/records/0001-x']) {
         const res = await appendMemoryEntry({

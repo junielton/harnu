@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 
 /**
@@ -53,6 +52,7 @@ import {
   startCanvasWatch
 } from '../src/main/canvas-watch'
 import { writeCanvasFile } from '../src/main/canvas-write'
+import { realTmpdir } from './helpers/tmp'
 
 let dir: string
 let file: string
@@ -67,7 +67,7 @@ async function eventually(cond: () => boolean): Promise<void> {
 }
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'harnu-canvas-ready-fake-'))
+  dir = mkdtempSync(join(realTmpdir(), 'harnu-canvas-ready-fake-'))
   mkdirSync(join(dir, '.harnu', 'out', 'canvas'), { recursive: true })
   file = join(dir, '.harnu', 'out', 'canvas', 'board.harnucanvas.json')
   writeFileSync(file, JSON.stringify({ capycanvas: 1, meta: {}, nodes: [], edges: [] }), 'utf8')

@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { promises as fs, mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { readCanvasFile } from '../src/main/canvas-read'
@@ -22,6 +21,7 @@ import { readCanvasPalette } from '../src/renderer/src/components/canvas/canvas-
 import type { CanvasPalette } from '../src/renderer/src/components/canvas/canvas-theme'
 import type { Graph } from '@antv/x6'
 import { installJsdomSvgShim, svgHost } from './helpers/jsdom-svg'
+import { realTmpdir } from './helpers/tmp'
 
 installJsdomSvgShim()
 
@@ -331,7 +331,7 @@ describe('arrow styles survive a pane Save (T536 U5)', () => {
 })
 
 beforeEach(async () => {
-  dir = mkdtempSync(join(tmpdir(), 'harnu-canvas-u3-'))
+  dir = mkdtempSync(join(realTmpdir(), 'harnu-canvas-u3-'))
   file = join(dir, '.harnu', 'out', 'canvas', 'board.harnucanvas.json')
   ;(globalThis as Record<string, unknown>).__TEST_ROOT__ = dir
   __resetCanvasWatchStateForTests()

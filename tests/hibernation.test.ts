@@ -2,7 +2,6 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { dataDirReady, setLazyDataDirMigration } from '../src/main/data-dir'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   markHibernated,
@@ -35,6 +34,7 @@ import {
   reportedUnreadableMissionFiles,
   resetUnreadableMissionFiles
 } from '../src/main/missions/store'
+import { realTmpdir } from './helpers/tmp'
 
 /** What a v3 mission file holds, as far as these cases read it (the frozen reader parses the whole). */
 type StepLink = { kind: 'session' | 'worktree' | 'card' | 'pr'; ref: string }
@@ -234,7 +234,7 @@ describe('hibernation — mission owners with live children (T363)', () => {
   let repo: string
 
   beforeEach(async () => {
-    repo = await mkdtemp(join(tmpdir(), 'harnu-t363-'))
+    repo = await mkdtemp(join(realTmpdir(), 'harnu-t363-'))
     await mkdir(join(repo, '.git'), { recursive: true })
   })
 
@@ -414,7 +414,7 @@ describe('hibernation — mission owners with live children (T363)', () => {
     const wtGitDir = join(repo, '.git', 'worktrees', 'owner-wt')
     await mkdir(wtGitDir, { recursive: true })
     await writeFile(join(wtGitDir, 'commondir'), '../..\n')
-    const wt = await mkdtemp(join(tmpdir(), 'harnu-t363-wt-'))
+    const wt = await mkdtemp(join(realTmpdir(), 'harnu-t363-wt-'))
     try {
       await writeFile(join(wt, '.git'), `gitdir: ${wtGitDir}\n`)
       const fleet = await stamp([cold(OWNER, 600, wt), cold(CHILD, 1, join(wt, 'src'))])
@@ -488,7 +488,7 @@ describe('hibernation — an unreadable mission file is named to the app (S-40)'
 
   beforeEach(async () => {
     resetUnreadableMissionFiles()
-    repo = await mkdtemp(join(tmpdir(), 'harnu-s40-hib-'))
+    repo = await mkdtemp(join(realTmpdir(), 'harnu-s40-hib-'))
     await mkdir(join(repo, '.git'), { recursive: true })
     await mkdir(join(repo, '.harnu', 'missions-v4'), { recursive: true })
   })

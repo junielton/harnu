@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mkdtempSync, mkdirSync, rmSync, symlinkSync, realpathSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 
@@ -48,6 +47,7 @@ import {
   bundle,
   snapshot
 } from './gc-snapshot-fixtures'
+import { realTmpdir } from './helpers/tmp'
 
 const handler = WIRED_TOOLS.find((t) => t.op === 'release_worktree')!.handler!
 
@@ -406,7 +406,7 @@ describe('release_worktree handler (T445)', () => {
       let repoReal: string
       let wtReal: string
       beforeEach(() => {
-        dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'harnu-release-')))
+        dir = realpathSync(mkdtempSync(path.join(realTmpdir(), 'harnu-release-')))
         repoReal = path.join(dir, 'real', 'www')
         wtReal = path.join(dir, 'real', 'trees', 'PROJ-1-x')
         mkdirSync(repoReal, { recursive: true })

@@ -1,10 +1,10 @@
 import { mkdtemp, mkdir, rm } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { OPINION_BUILTIN_TOOLS, opinionArgv } from '../../src/main/gc/opinion-core'
 import { WITH_CLI } from './support/run-claude'
+import { realTmpdir } from '../helpers/tmp'
 
 // The advisor's session against the real CLI (T444 delta 3): the tool roster the model is offered is
 // exactly Glob, Grep and Read. `--allowedTools`/`--disallowedTools` alone leave the built-ins
@@ -15,7 +15,7 @@ import { WITH_CLI } from './support/run-claude'
 // Gated like every real-CLI suite: `HARNU_WITH_CLI=1`.
 
 async function initTools(argv: string[]): Promise<string[]> {
-  const work = await mkdtemp(join(tmpdir(), 'harnu-advisor-tools-'))
+  const work = await mkdtemp(join(realTmpdir(), 'harnu-advisor-tools-'))
   try {
     for (const d of ['home', 'cfg', 'cwd']) await mkdir(join(work, d))
     const flags = argv.map((a) => (a === 'json' ? 'stream-json' : a))

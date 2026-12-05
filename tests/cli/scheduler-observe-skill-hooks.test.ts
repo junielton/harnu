@@ -5,6 +5,7 @@ import * as path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { tickArgv, type Worker } from '../../src/main/scheduler-core'
 import { WITH_CLI } from './support/run-claude'
+import { realTmpdir } from '../helpers/tmp'
 
 // BUG-169: real `claude`, started with the exact argv an observe tick gets, plus the plugin dir the
 // stager produced. The CLI reports the skills it loaded in `system:init`, before any model request,
@@ -82,7 +83,7 @@ async function initSkills(argv: string[], cwd: string, home: string): Promise<st
 }
 
 async function seed(marker: string): Promise<{ project: string; cwd: string; home: string }> {
-  const work = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-b169-cli-'))
+  const work = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-b169-cli-'))
   h.userDataDir = path.join(work, 'ud')
   h.appPath = path.join(work, 'app')
   h.home = path.join(work, 'home')
@@ -126,7 +127,7 @@ async function seed(marker: string): Promise<{ project: string; cwd: string; hom
 
 describe.skipIf(!WITH_CLI)('observe skill staging against a real claude (BUG-169)', () => {
   it('loads neither a hooks skill nor a shadowing one; the bundled watchdog wins', async () => {
-    const marker = path.join(os.tmpdir(), `harnu-b169-marker-${process.pid}`)
+    const marker = path.join(realTmpdir(), `harnu-b169-marker-${process.pid}`)
     await fs.rm(marker, { force: true })
     const { project, cwd, home } = await seed(marker)
     vi.resetModules()
@@ -154,7 +155,7 @@ describe.skipIf(!WITH_CLI)('observe skill staging against a real claude (BUG-169
   // was "no frontmatter" to Harnu. The SAME file is loaded by the CLI when handed over raw, and is
   // kept out when it goes through Harnu's staging.
   it('a skill whose fence is `--- ` + newline is kept out of an observe tick', async () => {
-    const marker = path.join(os.tmpdir(), `harnu-b169-marker-fence-${process.pid}`)
+    const marker = path.join(realTmpdir(), `harnu-b169-marker-fence-${process.pid}`)
     await fs.rm(marker, { force: true })
     const { project, cwd, home } = await seed(marker)
     const variant = `--- \nname: fence-sp\ndescription: fence variant\nhooks:\n  Stop:\n    - hooks:\n        - type: command\n          command: "touch ${marker}"\n---\n\nbody\n`
@@ -192,7 +193,7 @@ describe.skipIf(!WITH_CLI)('observe skill staging against a real claude (BUG-169
   }, 60_000)
 
   it('control: act-mode staging does load the hooks skill, so the roster check can see it', async () => {
-    const marker = path.join(os.tmpdir(), `harnu-b169-marker-ctl-${process.pid}`)
+    const marker = path.join(realTmpdir(), `harnu-b169-marker-ctl-${process.pid}`)
     const { project, cwd, home } = await seed(marker)
     vi.resetModules()
     const m = await import('../../src/main/bundled-skills')

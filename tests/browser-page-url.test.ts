@@ -5,7 +5,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { promises as fsp } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import {
   MAX_PAGE_HTML_BYTES,
@@ -25,6 +24,7 @@ import {
   type JailFs,
   type PageFolder
 } from '../src/main/browser/page-url'
+import { realTmpdir } from './helpers/tmp'
 
 let root: string
 let outside: string
@@ -33,7 +33,7 @@ let id: string
 const fs: JailFs = { realpath: (p) => fsp.realpath(p), stat: (p) => fsp.stat(p) }
 
 beforeAll(() => {
-  const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'harnu-page-url-')))
+  const base = realpathSync(mkdtempSync(path.join(realTmpdir(), 'harnu-page-url-')))
   root = path.join(base, 'proj')
   outside = path.join(base, 'secret')
   mkdirSync(path.join(root, 'docs'), { recursive: true })

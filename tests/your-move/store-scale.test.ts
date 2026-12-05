@@ -9,12 +9,12 @@
  */
 import { promises as fsp } from 'node:fs'
 import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { pruneClosed, type YourMoveCard, type YourMoveState } from '../../src/main/your-move/core'
 import { sweepStaleCards } from '../../src/main/your-move/hygiene'
 import { openYourMoveStore, type YourMoveStore } from '../../src/main/your-move/store'
+import { realTmpdir } from '../helpers/tmp'
 
 const TOTAL = 10_000
 const OPEN = 7_000
@@ -25,7 +25,7 @@ const SAMPLES = 7
 let dir: string
 let file: string
 beforeEach(async () => {
-  dir = await mkdtemp(path.join(os.tmpdir(), 'your-move-scale-'))
+  dir = await mkdtemp(path.join(realTmpdir(), 'your-move-scale-'))
   file = path.join(dir, 'your-move.json')
 })
 afterEach(async () => {

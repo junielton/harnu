@@ -1,8 +1,8 @@
 import { spawn } from 'node:child_process'
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { renderCoords } from '../../../scripts/ci/render-coords.mjs'
+import { realTmpdir } from '../../helpers/tmp'
 
 /**
  * Hermetic launcher for the real-CLI suites (P1W2 §7.9, QA-8): temp HOME, temp
@@ -85,7 +85,7 @@ export function assertCleanLoad(debug: string): void {
 }
 
 export async function runClaude(opts: RunOptions = {}): Promise<RunResult> {
-  const work = await mkdtemp(join(tmpdir(), 'harnu-cli-'))
+  const work = await mkdtemp(join(realTmpdir(), 'harnu-cli-'))
   const home = join(work, 'home')
   const cwd = join(work, 'cwd')
   await mkdir(home, { recursive: true })

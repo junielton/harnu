@@ -6,7 +6,6 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 
 vi.mock('electron', () => ({
@@ -43,6 +42,7 @@ import {
   scanInput,
   stackRow
 } from './containers-fixtures'
+import { realTmpdir } from './helpers/tmp'
 
 const zombie = (id: string): StackRow => stackRow({ id, verdict: 'zombie' })
 const pending = (id: string): StackRow =>
@@ -81,7 +81,7 @@ let dir = ''
 const services: ContainersService[] = []
 
 beforeEach(async () => {
-  dir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-containers-zombies-'))
+  dir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-containers-zombies-'))
 })
 
 afterEach(async () => {

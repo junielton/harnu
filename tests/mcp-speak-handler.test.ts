@@ -1,8 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import * as os from 'node:os'
 
 vi.mock('electron', () => ({
-  app: { getPath: (): string => os.tmpdir(), isPackaged: false, getAppPath: () => process.cwd() },
+  app: { getPath: (): string => realTmpdir(), isPackaged: false, getAppPath: () => process.cwd() },
   dialog: {},
   shell: {},
   BrowserWindow: class {},
@@ -31,6 +30,7 @@ import { WIRED_TOOLS } from '../src/main/mcp/tool-handlers'
 import { __resetSpeakRateForTests } from '../src/main/mcp/speak-rate-registry'
 import { SPEAK_RATE_LIMIT } from '../src/main/speech-gate-core'
 import { SPEAK_MAX_CHARS } from '../src/main/speech-text'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * T238 — `speak` driven through the REAL wired handler.

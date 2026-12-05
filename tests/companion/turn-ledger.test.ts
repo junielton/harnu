@@ -8,7 +8,7 @@ import {
   existsSync,
   readdirSync
 } from 'node:fs'
-import { homedir, tmpdir } from 'node:os'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
@@ -19,12 +19,13 @@ import {
   turnLedgerDir,
   turnLedgerFile
 } from '../../src/main/companion/turn-ledger'
+import { realTmpdir } from '../helpers/tmp'
 
 const SID = '11111111-1111-4111-8111-111111111111'
 const T = Date.UTC(2026, 9, 6, 12, 0, 0)
 const dirs: string[] = []
 const mk = (): string => {
-  const d = mkdtempSync(join(tmpdir(), 'harnu-tl-'))
+  const d = mkdtempSync(join(realTmpdir(), 'harnu-tl-'))
   dirs.push(d)
   return d
 }

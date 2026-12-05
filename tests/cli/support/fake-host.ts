@@ -1,7 +1,7 @@
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http'
 import { mkdtemp, rm, writeFile, rename } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { realTmpdir } from '../../helpers/tmp'
 
 /**
  * A stand-in for Harnu's companion host (P1W2 §7.9): an HTTP server on a Unix socket in a temp
@@ -41,7 +41,7 @@ export interface FakeHost {
 export async function startFakeHost(
   script: FakeScript = () => ({ kind: 'ok' })
 ): Promise<FakeHost> {
-  const dir = await mkdtemp(join(tmpdir(), 'harnu-fh-'))
+  const dir = await mkdtemp(join(realTmpdir(), 'harnu-fh-'))
   const socketPath = join(dir, 'c.sock')
   const endpointPath = join(dir, 'endpoint.json')
   const requests: RecordedRequest[] = []

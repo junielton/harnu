@@ -9,7 +9,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { createDryReprobe } from '../src/main/gc/gc-forced-ops'
 import { submitManualClean, type ManualCleanDeps } from '../src/main/gc/gc-manual'
@@ -25,6 +24,7 @@ import {
 } from '../src/main/reaper/archive-shell'
 import { bundle, NOW, reapItem } from './gc-fixtures'
 import { TIP, WT, worldFor } from './helpers/gc-world'
+import { realTmpdir } from './helpers/tmp'
 
 const LIMIT_MESSAGE =
   "reflog-limit: this worktree's history holds 501 separate lines of commits that no branch, tag or ref reaches (one tip each), more than the 500 tips Harnu keeps for one removal. Nothing was removed."
@@ -179,7 +179,7 @@ describe('checkReflog is the archiver’s own count, read-only', () => {
   let wt: string
 
   beforeEach(() => {
-    root = mkdtempSync(path.join(os.tmpdir(), 'harnu-e3-'))
+    root = mkdtempSync(path.join(realTmpdir(), 'harnu-e3-'))
     repo = path.join(root, 'repo')
     mkdirSync(repo)
     git(repo, 'init', '-q', '-b', 'main')

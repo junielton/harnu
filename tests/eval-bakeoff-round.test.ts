@@ -18,10 +18,11 @@ import {
   symlinkSync,
   writeFileSync
 } from 'node:fs'
-import { availableParallelism, tmpdir } from 'node:os'
+import { availableParallelism } from 'node:os'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { assignLabels } from '../scripts/eval/bakeoff/anonymize.mjs'
 import { loadCorpus } from '../scripts/eval/bakeoff/corpus.mjs'
+import { realTmpdir } from './helpers/tmp'
 
 const REAL_ROOT = resolve(__dirname, '..')
 const REAL_HARNESS = join(REAL_ROOT, 'scripts/eval/bakeoff')
@@ -116,8 +117,9 @@ function git(cwd: string, ...args: string[]): string {
   ).trim()
 }
 
+// `ps -o nice=` and not a bare `nice`: BSD `nice` with no arguments prints usage, not the niceness.
 const COMMAND_PROBE =
-  'printf \'%s|%s|%s|%s\\n\' "$(nice)" "$GOMAXPROCS" "$PYTEST_ADDOPTS" "$npm_config_jobs" >> "${S5_COMMAND_LOG:-/dev/null}"'
+  'printf \'%s|%s|%s|%s\\n\' "$(ps -o nice= -p $$ | tr -d \' \')" "$GOMAXPROCS" "$PYTEST_ADDOPTS" "$npm_config_jobs" >> "${S5_COMMAND_LOG:-/dev/null}"'
 
 /** A corpus problem: the dry-run fixture under another id and split. */
 function addProblem(
@@ -183,7 +185,7 @@ const cli = (args: string[], env: NodeJS.ProcessEnv = {}): Promise<Cli> =>
   finished(spawnCli(tmp, args, env))
 
 beforeAll(async () => {
-  template = realpathSync(mkdtempSync(join(tmpdir(), 'bakeoff-s5-template-')))
+  template = realpathSync(mkdtempSync(join(realTmpdir(), 'bakeoff-s5-template-')))
   const root = join(template, 'repo')
   const harness = join(root, 'scripts/eval/bakeoff')
   cpSync(REAL_HARNESS, harness, { recursive: true })
@@ -227,7 +229,7 @@ afterAll(() => {
 })
 
 beforeEach(() => {
-  tmp = realpathSync(mkdtempSync(join(tmpdir(), 'bakeoff-s5-')))
+  tmp = realpathSync(mkdtempSync(join(realTmpdir(), 'bakeoff-s5-')))
   for (const name of ['repo', 'cache', 'work', 'holdout']) {
     cpSync(join(template, name), join(tmp, name), { recursive: true, verbatimSymlinks: true })
   }

@@ -9,10 +9,10 @@ import {
   utimesSync,
   writeFileSync
 } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createUsageScanner, type UsageScanner } from '../src/main/usage-scan-worker'
+import { realTmpdir } from './helpers/tmp'
 
 // Transcripts are append-only JSONL. A file that only grew must be parsed from where the last scan
 // stopped, and the numbers must be the ones a scan from scratch would give.
@@ -29,7 +29,7 @@ const pathOf = (rel: string): string => join(projects(), rel)
 
 beforeEach(() => {
   vi.setSystemTime(NOW)
-  root = mkdtempSync(join(tmpdir(), 'harnu-incr-'))
+  root = mkdtempSync(join(realTmpdir(), 'harnu-incr-'))
   mkdirSync(projects(), { recursive: true })
 })
 

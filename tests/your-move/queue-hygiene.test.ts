@@ -3,7 +3,6 @@
  * applies A, B, C and D to what is already on disk, through the store's own `transact`.
  */
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { WaitingItemV4 } from '../../src/main/missions/waiting'
@@ -12,6 +11,7 @@ import { cleanupQueue, folderPresence, sweepStaleCards } from '../../src/main/yo
 import type { TranscriptLookup } from '../../src/main/your-move/locate'
 import type { DraftView, RecordViews } from '../../src/main/your-move/source-mission'
 import { openYourMoveStore, type YourMoveStore } from '../../src/main/your-move/store'
+import { realTmpdir } from '../helpers/tmp'
 
 const DAY = 86_400_000
 const NOW = Date.UTC(2026, 10, 24, 12)
@@ -20,7 +20,7 @@ const GONE = '/org/proj/removed-worktree'
 
 let dir: string
 beforeEach(async () => {
-  dir = await mkdtemp(path.join(os.tmpdir(), 'your-move-hygiene-'))
+  dir = await mkdtemp(path.join(realTmpdir(), 'your-move-hygiene-'))
 })
 afterEach(async () => {
   await rm(dir, { recursive: true, force: true })

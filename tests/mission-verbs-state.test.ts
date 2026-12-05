@@ -23,7 +23,6 @@ import {
   statSync,
   writeFileSync
 } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import {
   buildMissionRecordContent,
@@ -44,6 +43,7 @@ import {
   settleCriterion,
   stageDoneWhen
 } from '../src/main/missions/verbs-state'
+import { realTmpdir } from './helpers/tmp'
 
 const FIXTURES = path.join(__dirname, 'fixtures', 'missions-v4-compat')
 
@@ -142,7 +142,7 @@ function must<T extends { ok: boolean }>(r: T): Extract<T, { ok: true }> {
 const codeOf = (r: { ok: boolean; code?: string }): string => (r.ok ? 'ok' : (r.code as string))
 
 beforeEach(() => {
-  root = mkdtempSync(path.join(os.tmpdir(), 'harnu-verbs-state-'))
+  root = mkdtempSync(path.join(realTmpdir(), 'harnu-verbs-state-'))
 })
 afterEach(() => {
   rmSync(root, { recursive: true, force: true })

@@ -1,9 +1,9 @@
 import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createJudgeRunner } from '../../src/main/your-move/judge'
 import { buildJudgeArgs } from '../../src/main/your-move/gate'
+import { realTmpdir } from '../helpers/tmp'
 
 const OK = JSON.stringify({
   is_error: false,
@@ -21,7 +21,7 @@ const ENRICHED = JSON.stringify({
 let dir: string
 let bin: string
 beforeEach(async () => {
-  dir = await mkdtemp(path.join(os.tmpdir(), 'your-move-judge-'))
+  dir = await mkdtemp(path.join(realTmpdir(), 'your-move-judge-'))
   bin = path.join(dir, 'fake-claude')
   // A stand-in for the `claude` binary, driven by files in FAKE_DIR.
   await writeFile(

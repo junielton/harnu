@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 
 /**
@@ -28,6 +27,7 @@ vi.mock('../src/main/claude-reader', () => ({
 import { addUserProject, hideUserProject, readUserProjects } from '../src/main/user-projects'
 import { removeWorktree, registerWorktreeHandlers } from '../src/main/worktree-ipc'
 import { readRemovedFolders } from '../src/main/gc/gc-removed-folders'
+import { realTmpdir } from './helpers/tmp'
 
 const git = (cwd: string, ...args: string[]): string =>
   execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }).trim()
@@ -38,10 +38,10 @@ describe('removing a worktree leaves no ghost row under it', () => {
   let wt: string
 
   beforeEach(async () => {
-    h.userData = mkdtempSync(path.join(os.tmpdir(), 'harnu-ghost2-ud-'))
+    h.userData = mkdtempSync(path.join(realTmpdir(), 'harnu-ghost2-ud-'))
     h.known = []
     h.sent = []
-    root = mkdtempSync(path.join(os.tmpdir(), 'harnu-ghost2-'))
+    root = mkdtempSync(path.join(realTmpdir(), 'harnu-ghost2-'))
     repo = path.join(root, 'repo')
     mkdirSync(repo)
     execFileSync('git', ['init', '-q', '-b', 'main', repo])
@@ -114,10 +114,10 @@ describe('Harnu records a removal only when it really removed the folder (delta-
   let repo: string
   let wt: string
   beforeEach(() => {
-    h.userData = mkdtempSync(path.join(os.tmpdir(), 'harnu-ledger4-ud-'))
+    h.userData = mkdtempSync(path.join(realTmpdir(), 'harnu-ledger4-ud-'))
     h.known = []
     h.sent = []
-    root = mkdtempSync(path.join(os.tmpdir(), 'harnu-ledger4-'))
+    root = mkdtempSync(path.join(realTmpdir(), 'harnu-ledger4-'))
     repo = path.join(root, 'repo')
     mkdirSync(repo)
     execFileSync('git', ['init', '-q', '-b', 'main', repo])

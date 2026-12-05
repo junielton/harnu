@@ -6,19 +6,19 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 
 const hoisted = vi.hoisted(() => ({ userData: '' }))
 vi.mock('electron', () => ({ app: { getPath: () => hoisted.userData } }))
 
 import { getHelpersForWorktree, readHelpers } from '../src/main/helpers-store'
+import { realTmpdir } from './helpers/tmp'
 
 let folder = ''
 
 beforeEach(async () => {
-  hoisted.userData = await fs.mkdtemp(path.join(os.tmpdir(), 'helpers-unreadable-'))
-  folder = await fs.mkdtemp(path.join(os.tmpdir(), 'helpers-folder-'))
+  hoisted.userData = await fs.mkdtemp(path.join(realTmpdir(), 'helpers-unreadable-'))
+  folder = await fs.mkdtemp(path.join(realTmpdir(), 'helpers-folder-'))
   vi.spyOn(console, 'warn').mockImplementation(() => undefined)
 })
 

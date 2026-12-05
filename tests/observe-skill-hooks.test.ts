@@ -14,6 +14,7 @@ import { promises as fs } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { skillDeclaresHooks, skillFrontmatterVerdict } from '../src/main/bundled-skills-core'
+import { realTmpdir } from './helpers/tmp'
 
 const h = vi.hoisted(() => ({ userDataDir: '', appPath: '', home: '' }))
 
@@ -139,7 +140,7 @@ describe('skillDeclaresHooks', () => {
 })
 
 async function tmpDir(prefix: string): Promise<string> {
-  return fs.mkdtemp(path.join(os.tmpdir(), prefix))
+  return fs.mkdtemp(path.join(realTmpdir(), prefix))
 }
 
 async function writeSkill(root: string, name: string, body: string, extra = ''): Promise<void> {
@@ -427,7 +428,10 @@ describe('observe resolution — case variants of a bundled name (BUG-169 delta 
       expect(await read(out.staged!.dir, 'skills', 'status', 'SKILL.md')).toContain(
         'bundled status'
       )
-      expect(await exists(path.join(out.staged!.dir, 'skills', 'Status'))).toBe(false)
+      // The exact names on disk, not `exists`: a case-insensitive filesystem (APFS) finds
+      // `skills/Status` whenever `skills/status` is there.
+      expect(await fs.readdir(path.join(out.staged!.dir, 'skills'))).not.toContain('Status')
+      expect(await fs.readdir(path.join(out.staged!.dir, 'skills'))).toContain('status')
     }
   )
 

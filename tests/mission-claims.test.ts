@@ -7,7 +7,6 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 
 const h = vi.hoisted(() => ({ writes: 0 }))
@@ -35,6 +34,7 @@ import { criterionSettlement } from '../src/main/missions/state'
 import { settleCriterion } from '../src/main/missions/verbs-state'
 import { acceptClaim, acceptClaims, markCriterion, runDoor } from '../src/main/missions/doors'
 import { missionGet } from '../src/main/missions/verbs-read'
+import { realTmpdir } from './helpers/tmp'
 
 const LEADER = '3f1c9a52-7d4e-4b8a-9c21-5e6a0b7d8f10'
 const BUILDER = '8a2d4c6e-1b3f-4a5c-9d7e-2f4a6c8e0b1d'
@@ -130,7 +130,7 @@ const claim = (
 const SEEN = 'Opened the page at 390px and read the whole report'
 
 beforeEach(() => {
-  root = mkdtempSync(path.join(os.tmpdir(), 'harnu-claims-'))
+  root = mkdtempSync(path.join(realTmpdir(), 'harnu-claims-'))
   h.writes = 0
 })
 

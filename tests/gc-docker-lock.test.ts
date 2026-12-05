@@ -3,14 +3,14 @@
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { dockerLockPath, withLockFile } from '../src/main/gc/repo-lock-shell'
+import { realTmpdir } from './helpers/tmp'
 
 let root: string
 let file: string
 beforeEach(() => {
-  root = mkdtempSync(path.join(os.tmpdir(), 'harnu-dlock-'))
+  root = mkdtempSync(path.join(realTmpdir(), 'harnu-dlock-'))
   file = path.join(root, 'docker.lock')
 })
 afterEach(() => rmSync(root, { recursive: true, force: true }))

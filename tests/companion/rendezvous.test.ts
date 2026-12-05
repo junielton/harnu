@@ -1,6 +1,5 @@
 import { createServer, type Server } from 'node:net'
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
@@ -13,12 +12,13 @@ import {
   writeEndpoint
 } from '../../src/main/companion/rendezvous'
 import { SOCKET_PATH_MAX_BYTES, type EndpointFile } from '../../src/main/companion/contract'
+import { realTmpdir } from '../helpers/tmp'
 
 let dir: string
 const servers: Server[] = []
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'hc-rdv-'))
+  dir = mkdtempSync(join(realTmpdir(), 'hc-rdv-'))
 })
 afterEach(async () => {
   await Promise.all(servers.splice(0).map((s) => new Promise((r) => s.close(() => r(null)))))

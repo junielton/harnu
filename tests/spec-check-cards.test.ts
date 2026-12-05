@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import {
   acHash,
@@ -9,6 +8,7 @@ import {
   parseCard,
   parseSpec
 } from '../resources/skills/skills/spec/scripts/spec-check-core.mjs'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * `spec check --cards` (T601 S-2): card-versus-spec drift. Every board card whose `spec:` names
@@ -132,7 +132,9 @@ it('reports diverged, invented and missing ACs and never grades', () => {
   expect(rules.sort()).toEqual(['hash-diverged', 'missing-ac', 'unknown-ac'])
   expect(out.filter((l) => /^.+:\d+ info: .*AC-C/.test(l))).toHaveLength(2)
   expect(out.some((l) => l.includes('other-spec-card') || l.includes('no-spec-card'))).toBe(false)
-  for (const l of [...out, ...res.stderr.trim().split('\n')]) expect(l).not.toMatch(VERDICT_RE)
+  // The checkout's own path is no output of the lint: a folder named `…-pass-on-macos` is not a grade.
+  for (const l of [...out, ...res.stderr.trim().split('\n')])
+    expect(l.split(ROOT).join('<repo>')).not.toMatch(VERDICT_RE)
 
   // Without --cards the spec alone is linted and is clean.
   const plain = run([SPEC])
@@ -148,7 +150,7 @@ it('reports diverged, invented and missing ACs and never grades', () => {
 })
 
 it('--cards defaults to the roadmap of the main checkout, seen from a worktree', () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'spec-check-cards-')))
+  const dir = realpathSync(mkdtempSync(join(realTmpdir(), 'spec-check-cards-')))
   const git = (cwd: string, ...args: string[]) =>
     execFileSync('git', args, { cwd, stdio: ['ignore', 'pipe', 'ignore'] })
   try {

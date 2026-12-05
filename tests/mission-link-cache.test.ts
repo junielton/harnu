@@ -5,8 +5,8 @@
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
+import { realTmpdir } from './helpers/tmp'
 
 const h = vi.hoisted(() => ({ userDataDir: '' }))
 
@@ -25,7 +25,7 @@ async function sidecarJson(): Promise<{
 }
 
 beforeEach(async () => {
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-linkcache-'))
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-linkcache-'))
   vi.resetModules()
   cache = await import('../src/main/mission-link-cache')
   await cache.ensureLinkCacheLoaded()
@@ -172,7 +172,7 @@ describe('mission link cache', () => {
   it('a late write lands in the sidecar it was loaded from, never a userData set afterwards', async () => {
     const first = sidecar()
     cache.rememberResolved('/r', 'pr', '7', { state: 'OPEN', prNumber: 7 }, 'T1')
-    h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-linkcache-moved-'))
+    h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-linkcache-moved-'))
     await cache.flushLinkCache()
     await expect(fs.stat(sidecar())).rejects.toThrow()
     expect(JSON.parse(await fs.readFile(first, 'utf8')).entries).not.toEqual({})

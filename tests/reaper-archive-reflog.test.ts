@@ -6,7 +6,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import {
   REFLOG_REF_LIMIT,
@@ -15,6 +14,7 @@ import {
   defaultReflogIo,
   type ReflogIo
 } from '../src/main/reaper/archive-shell'
+import { realTmpdir } from './helpers/tmp'
 
 vi.setConfig({ testTimeout: 180_000 })
 
@@ -26,7 +26,7 @@ let repo: string
 let tree: string
 
 beforeAll(() => {
-  root = mkdtempSync(path.join(os.tmpdir(), 'harnu-reflog-scale-'))
+  root = mkdtempSync(path.join(realTmpdir(), 'harnu-reflog-scale-'))
   repo = path.join(root, 'repo')
   mkdirSync(repo)
   git(repo, 'init', '-q', '-b', 'main')

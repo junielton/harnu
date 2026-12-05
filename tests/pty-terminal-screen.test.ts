@@ -9,9 +9,9 @@
  */
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { Terminal } from '@xterm/headless'
+import { realTmpdir } from './helpers/tmp'
 
 interface FakeProc {
   write: ReturnType<typeof vi.fn>
@@ -122,8 +122,8 @@ const settle = async (id = 'h-a'): Promise<void> => {
 const replies = (proc: FakeProc): string[] => proc.write.mock.calls.map((c) => c[0] as string)
 
 beforeAll(async () => {
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-term-screen-ud-'))
-  cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-term-screen-cwd-'))
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-term-screen-ud-'))
+  cwd = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-term-screen-cwd-'))
   pty = await import('../src/main/pty')
   registry = (await import('../src/main/terminal-registry')).terminalRegistry
   screen = await import('../src/main/terminal-screen')

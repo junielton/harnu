@@ -1,8 +1,8 @@
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
 import { launchApp } from './fixtures/launch-app'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { realTmpdir } from '../../helpers/tmp'
 
 /**
  * Sidebar redesign S-5 — the "All folders" back row of Focus (design.md §6 "Sidebar
@@ -37,7 +37,7 @@ let app: ElectronApplication
 let page: Page
 
 function seed(): string {
-  const home = mkdtempSync(join(tmpdir(), 'harnu-focus-back-'))
+  const home = mkdtempSync(join(realTmpdir(), 'harnu-focus-back-'))
   const projects = NAMES.map((name, index) => {
     const path = join(home, 'Workspace', 'org', name)
     mkdirSync(path, { recursive: true })

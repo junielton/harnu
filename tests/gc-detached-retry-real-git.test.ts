@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import * as fsp from 'node:fs/promises'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { createDryReprobe, createForcedGcOps } from '../src/main/gc/gc-forced-ops'
 import type { GcShellDeps } from '../src/main/gc/gc-shell'
@@ -26,6 +25,7 @@ import {
 import type { ExecutorDeps } from '../src/main/reaper/executor-core'
 import { canUnregister, removeWorktreeAdmin } from '../src/main/reaper/worktree-admin-shell'
 import { bundle, NOW, reapItem } from './gc-fixtures'
+import { realTmpdir } from './helpers/tmp'
 
 const HOUR = 3_600_000
 const DAY = 24 * HOUR
@@ -71,7 +71,7 @@ let wt: string
 let head: string
 
 beforeEach(() => {
-  root = mkdtempSync(path.join(os.tmpdir(), 'harnu-e6-'))
+  root = mkdtempSync(path.join(realTmpdir(), 'harnu-e6-'))
   repo = path.join(root, 'org', 'proj', 'www')
   mkdirSync(repo, { recursive: true })
   git(repo, 'init', '-q', '-b', 'main')

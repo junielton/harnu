@@ -1,10 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createBridgeRuntime, createWalkService } from '../src/main/walk/walk-service'
 import { createWalkProbe } from '../src/main/walk/walk-links'
 import { liveTerminalPtyId } from '../src/renderer/src/lib/live-pty-resolver'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * A turn sent to a live session whose `claude` process died without being parked must NOT be marked delivered
@@ -15,7 +15,7 @@ import { liveTerminalPtyId } from '../src/renderer/src/lib/live-pty-resolver'
 
 let root: string
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), 'walk-dead-peer-')))
+  root = realpathSync(mkdtempSync(join(realTmpdir(), 'walk-dead-peer-')))
 })
 afterEach(() => rmSync(root, { recursive: true, force: true }))
 

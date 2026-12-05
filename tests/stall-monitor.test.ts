@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { startStallMonitor, type StallMonitor } from '../src/main/monitor/stall-monitor'
 import type { IpcMainLike } from '../src/main/monitor/stall-owner'
+import { realTmpdir } from './helpers/tmp'
 
 /** The real monitor on the real event loop: what AC-1 and AC-2 of T697 are about. */
 
@@ -31,7 +31,7 @@ afterEach(async () => {
 async function start(
   over: Partial<Parameters<typeof startStallMonitor>[0]> = {}
 ): Promise<StallMonitor> {
-  dir = await mkdtemp(join(tmpdir(), 'harnu-stall-'))
+  dir = await mkdtemp(join(realTmpdir(), 'harnu-stall-'))
   monitor = startStallMonitor({ logDir: dir, patchTimers: false, watchdog: false, ...over })
   return monitor
 }

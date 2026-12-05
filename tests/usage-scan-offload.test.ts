@@ -1,8 +1,8 @@
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { realTmpdir } from './helpers/tmp'
 
 // The usage scan must not run on the thread that carries keystrokes: a stale multi-hundred-MB corpus used
 // to freeze the whole app while the dashboard loaded.
@@ -23,7 +23,7 @@ const projects = (): string => join(h.home, '.claude', 'projects')
 const cacheDir = (): string => join(h.home, '.claude', 'om2tab', 'usage-history')
 
 beforeEach(async () => {
-  h.home = mkdtempSync(join(tmpdir(), 'harnu-scan-'))
+  h.home = mkdtempSync(join(realTmpdir(), 'harnu-scan-'))
   mkdirSync(projects(), { recursive: true })
   vi.resetModules()
   mod = await import('../src/main/usage-cost')
@@ -151,7 +151,7 @@ describe('usage scan totals', () => {
     const here = await snapshot()
     // The same files in a second home, so the worker scans from nothing instead of this thread's cache.
     const first = h.home
-    h.home = mkdtempSync(join(tmpdir(), 'harnu-scan-'))
+    h.home = mkdtempSync(join(realTmpdir(), 'harnu-scan-'))
     rmSync(first, { recursive: true, force: true, maxRetries: 5 })
     writeFixture(at)
     vi.resetModules()

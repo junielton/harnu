@@ -1,11 +1,11 @@
 // The switch as the pane drives it: every path is a throwaway temp directory.
 import { promises as fs } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createCompanionHost } from '../../src/main/companion/host-core'
 import { createExternalHost, type ExternalHost } from '../../src/main/companion/external-host'
 import { fakeMode } from './support/host-rig'
+import { realTmpdir } from '../helpers/tmp'
 
 let root: string
 let settingsPath: string
@@ -46,7 +46,7 @@ async function make(): Promise<ExternalHost> {
 }
 
 beforeEach(async () => {
-  root = await fs.mkdtemp(join(tmpdir(), 'harnu-p4w3-host-'))
+  root = await fs.mkdtemp(join(realTmpdir(), 'harnu-p4w3-host-'))
   settingsPath = join(root, 'home', '.claude', 'settings.json')
   dir = join(root, 'userData', 'companion', 'staged', 'abc')
   await fs.mkdir(join(root, 'home', '.claude'), { recursive: true })

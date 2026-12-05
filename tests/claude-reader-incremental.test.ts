@@ -1,7 +1,6 @@
 // tests/claude-reader-incremental.test.ts
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { promises as fs } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   scanFolders,
@@ -11,6 +10,7 @@ import {
   __resetSubagentHeaderCacheForTests,
   __scrapeHeaderWithStatForTests
 } from '../src/main/claude-reader'
+import { realTmpdir } from './helpers/tmp'
 
 const SID = 'bbbb0000-0000-4000-8000-000000000001'
 const CWD = '/w/Inc'
@@ -42,7 +42,7 @@ describe('claude-reader — incremental header (AC-16)', () => {
   let file: string
   beforeEach(async () => {
     __resetHeaderCacheForTests()
-    root = await fs.mkdtemp(join(tmpdir(), 'harnu-inc-'))
+    root = await fs.mkdtemp(join(realTmpdir(), 'harnu-inc-'))
     await fs.mkdir(join(root, '-w-Inc'), { recursive: true })
     file = join(root, '-w-Inc', `${SID}.jsonl`)
     await fs.writeFile(file, [userL('first prompt'), asstL('r1')].join('\n') + '\n')

@@ -9,7 +9,6 @@ import {
   existsSync,
   realpathSync
 } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createWalkStore, walksDir } from '../src/main/walk/walk-store'
 
@@ -28,6 +27,7 @@ vi.mock('../src/main/mcp/atomic-write', async (orig) => {
 })
 import { startRun, done, newRun, type Run } from '../src/shared/walk-machine'
 import type { WalkScript } from '../src/shared/walk-schema'
+import { realTmpdir } from './helpers/tmp'
 
 const script = (title = 'Search box'): WalkScript =>
   ({
@@ -64,7 +64,7 @@ const git = (cwd: string, ...args: string[]): void => {
 
 let root: string
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), 'walk-store-')))
+  root = realpathSync(mkdtempSync(join(realTmpdir(), 'walk-store-')))
 })
 afterEach(() => rmSync(root, { recursive: true, force: true }))
 

@@ -12,6 +12,7 @@ import { execFileSync } from 'node:child_process'
 import { promises as fs } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
+import { realTmpdir } from './helpers/tmp'
 
 const h = vi.hoisted(() => ({
   userDataDir: '',
@@ -90,8 +91,8 @@ let cwd: string
 let pty: typeof import('../src/main/pty')
 
 beforeAll(async () => {
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-pty-shelved-ud-'))
-  cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-pty-shelved-cwd-'))
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-pty-shelved-ud-'))
+  cwd = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-pty-shelved-cwd-'))
   pty = await import('../src/main/pty')
   pty.registerPtyHandlers(() => null)
 })

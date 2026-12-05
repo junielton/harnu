@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { promises as fs, mkdtempSync } from 'node:fs'
 import * as path from 'node:path'
-import * as os from 'node:os'
 
 /**
  * The `<userData>` the store writes into. Minted before the electron mock so the
@@ -28,6 +27,7 @@ import {
   writeSpeechCommand
 } from '../src/main/speech'
 import { resolveAgentSpeechEnabled } from '../src/main/speech-gate-core'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * T238 — the agent-speech gate's STORE, exercised against a real
@@ -55,7 +55,7 @@ async function onDisk(): Promise<Record<string, unknown>> {
 }
 
 beforeAll(() => {
-  USER_DATA.dir = mkdtempSync(path.join(os.tmpdir(), 'harnu-voice-prefs-'))
+  USER_DATA.dir = mkdtempSync(path.join(realTmpdir(), 'harnu-voice-prefs-'))
 })
 
 afterAll(async () => {

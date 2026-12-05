@@ -14,9 +14,9 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { v3MissionObject, v3MissionsDir, writeV3Mission } from './helpers/v3-mission-file'
+import { realTmpdir } from './helpers/tmp'
 
 const h = vi.hoisted(() => ({ userDataDir: '', syncCalls: [] as string[] }))
 
@@ -84,8 +84,8 @@ function seed(count: number, logBytes: number): void {
 
 beforeEach(async () => {
   vi.resetModules()
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-scale-ud-'))
-  root = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-scale-'))
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-scale-ud-'))
+  root = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-scale-'))
   await fs.mkdir(path.join(root, '.git'), { recursive: true })
 })
 

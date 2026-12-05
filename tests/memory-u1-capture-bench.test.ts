@@ -2,7 +2,6 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { execFile } from 'node:child_process'
 import { promises as fs } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
-import * as os from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import {
@@ -32,6 +31,7 @@ import {
   type FixtureSession,
   type MemoryU1Home
 } from './helpers/memory-u1-fixture'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * Memory U1 S-2 to S-4: the replay. The real engine, with the real reader and git probe, digests every
@@ -90,7 +90,7 @@ async function digested(memoryDir: string, ids: string[]): Promise<string[]> {
 }
 
 beforeAll(async () => {
-  tmp = await mkdtemp(join(os.tmpdir(), 'memory-u1-'))
+  tmp = await mkdtemp(join(realTmpdir(), 'memory-u1-'))
   fx = await buildMemoryU1Home(tmp)
   const folderOf = (s: FixtureSession): string =>
     s.folder === 'repo' ? fx.repo : s.folder === 'plain' ? fx.plain : fx.gone

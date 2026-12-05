@@ -21,9 +21,9 @@ import {
   symlinkSync,
   writeFileSync
 } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { realTmpdir } from './helpers/tmp'
 
 const FIXTURE = resolve(__dirname, 'fixtures/eval-bakeoff/s1/good-problem')
 const PATHS_MODULE = resolve(__dirname, '../scripts/eval/bakeoff/paths.mjs')
@@ -31,7 +31,7 @@ const PATHS_MODULE = resolve(__dirname, '../scripts/eval/bakeoff/paths.mjs')
 let tmp: string
 
 beforeEach(() => {
-  tmp = realpathSync(mkdtempSync(join(tmpdir(), 'bakeoff-s1-')))
+  tmp = realpathSync(mkdtempSync(join(realTmpdir(), 'bakeoff-s1-')))
 })
 
 afterEach(() => {
@@ -465,8 +465,9 @@ function logNiceCalls(): string {
   return log
 }
 
+// `ps -o nice=` and not a bare `nice`: BSD `nice` with no arguments prints usage, not the niceness.
 const SETUP_PROBE =
-  'nice > probe-nice; printf "%s|%s|%s" "$GOMAXPROCS" "$PYTEST_ADDOPTS" "$npm_config_jobs" > probe-env'
+  'ps -o nice= -p $$ > probe-nice; printf "%s|%s|%s" "$GOMAXPROCS" "$PYTEST_ADDOPTS" "$npm_config_jobs" > probe-env'
 
 it('checkout pins the commit, drops the remote and reuses the mirror', async () => {
   const { checkoutTarget } = await import('../scripts/eval/bakeoff/checkout.mjs')

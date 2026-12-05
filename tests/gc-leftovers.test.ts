@@ -1,6 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   leftBehind,
@@ -26,6 +25,7 @@ import {
   type InspectedContainer
 } from '../src/main/containers/containers-core'
 import { bundle, NOW } from './gc-fixtures'
+import { realTmpdir } from './helpers/tmp'
 
 // D1 (2026-10-08): worktree cleanup never removes a volume. What it leaves behind has to
 // show up as an orphan volume for the operator to decide on. After the stack's containers are
@@ -77,7 +77,7 @@ describe('the remembered folders', () => {
   })
 
   it('survives a missing, empty or junk file', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'gc-left-'))
+    const dir = mkdtempSync(join(realTmpdir(), 'gc-left-'))
     try {
       expect(readLeftovers(join(dir, 'none.json'))).toEqual({ version: 1, projects: {} })
       writeFileSync(join(dir, 'junk.json'), '{"projects": 7}')
@@ -90,7 +90,7 @@ describe('the remembered folders', () => {
   })
 
   it('round-trips through the file', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'gc-left-'))
+    const dir = mkdtempSync(join(realTmpdir(), 'gc-left-'))
     try {
       const file = withLeftovers({ version: 1, projects: {} }, [{ project: 'p', dir: '/a' }])
       writeLeftovers(join(dir, 'l.json'), file)

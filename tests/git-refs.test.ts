@@ -7,9 +7,9 @@
 import { describe, it, expect, beforeAll } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { UNSURE, readHead, readRef, readSymbolicRef, resolveGitDirs } from '../src/main/git/refs'
+import { realTmpdir } from './helpers/tmp'
 
 const git = (cwd: string, ...args: string[]): string =>
   execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }).trim()
@@ -24,7 +24,7 @@ let rootSha = ''
 let childSha = ''
 
 beforeAll(async () => {
-  root = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-gitrefs-'))
+  root = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-gitrefs-'))
   main = path.join(root, 'main')
   linked = path.join(root, 'linked')
   await fs.mkdir(main)

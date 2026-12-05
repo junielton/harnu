@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { openSessionArchive } from '../src/main/session-archive-core'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * T655 — the main-process archive store.
@@ -17,7 +17,7 @@ let dir: string
 let file: string
 
 beforeEach(() => {
-  dir = mkdtempSync(path.join(os.tmpdir(), 'harnu-archive-'))
+  dir = mkdtempSync(path.join(realTmpdir(), 'harnu-archive-'))
   file = path.join(dir, 'archived-sessions.json')
 })
 

@@ -2,11 +2,11 @@ import { test, expect, type ElectronApplication, type Page } from '@playwright/t
 import { createServer, type Server } from 'node:http'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { launchApp } from './fixtures/launch-app'
 import { TEST_SHELL_ENV, quitApp, removeHome, waitForPrompt } from './fixtures/app-lifecycle'
+import { realTmpdir } from '../../helpers/tmp'
 
 /**
  * Tabs shell S-4 (spec "The Fleet" → "Opens by itself", "Keyboard focus"; AC-16, AC-17). The Fleet panel
@@ -48,7 +48,7 @@ let base = ''
 const folder = (name: string): string => join(home, 'Workspace', 'org', name)
 
 function seed(): void {
-  home = mkdtempSync(join(tmpdir(), 'harnu-fleet-arrival-'))
+  home = mkdtempSync(join(realTmpdir(), 'harnu-fleet-arrival-'))
   const sessions: Record<string, string[]> = { 'api-gateway': [OWN], 'web-api': AWAY, portal: [] }
   const projects = Object.entries(sessions).map(([name, ids]) => {
     const path = folder(name)

@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mkdtempSync, readFileSync, realpathSync, rmSync, existsSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   back,
@@ -40,9 +39,10 @@ vi.mock('electron', () => ({
   ipcMain: { handle: vi.fn(), on: vi.fn() },
   BrowserWindow: class {},
   shell: { openExternal: vi.fn() },
-  app: { isPackaged: false, getPath: () => tmpdir() }
+  app: { isPackaged: false, getPath: () => realTmpdir() }
 }))
 import { rerunSavedWalk } from '../src/main/walk/walk-ipc'
+import { realTmpdir } from './helpers/tmp'
 
 // ---- words: the real en.json, so a missing key fails here --------------------------------------
 
@@ -459,7 +459,7 @@ describe('walk view', () => {
     expect(nv.closeout?.nothingOwed).toBe(true)
 
     // the SAME text goes to the session as one `closed` turn
-    const root = realpathSync(mkdtempSync(join(tmpdir(), 'walk-view-')))
+    const root = realpathSync(mkdtempSync(join(realTmpdir(), 'walk-view-')))
     try {
       const turns: UserTurnPayload[] = []
       const runtime: WalkRuntime = {
@@ -715,7 +715,7 @@ describe('walk view', () => {
   describe('re-run offer', () => {
     let root: string
     beforeEach(() => {
-      root = realpathSync(mkdtempSync(join(tmpdir(), 'walk-rerun-')))
+      root = realpathSync(mkdtempSync(join(realTmpdir(), 'walk-rerun-')))
     })
     afterEach(() => rmSync(root, { recursive: true, force: true }))
 

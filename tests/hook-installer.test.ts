@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
 import {
   buildHookConfig,
   mergeHooks,
@@ -13,6 +12,7 @@ import {
   uninstallHooks
 } from '../src/main/hook-installer'
 import { readClaudeSettings } from '../src/main/claude-settings'
+import { realTmpdir } from './helpers/tmp'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -96,7 +96,7 @@ describe('install / uninstall round-trip (temp settings.json)', () => {
   let dir: string
   let path: string
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), 'harnu-hooks-'))
+    dir = mkdtempSync(join(realTmpdir(), 'harnu-hooks-'))
     path = join(dir, 'settings.json')
   })
   afterEach(() => rmSync(dir, { recursive: true, force: true }))
@@ -163,7 +163,7 @@ describe('Harnu sentinel + legacy (_capy / _om2tab) migration', () => {
   let dir: string
   let path: string
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), 'harnu-hooks-'))
+    dir = mkdtempSync(join(realTmpdir(), 'harnu-hooks-'))
     path = join(dir, 'settings.json')
   })
   afterEach(() => rmSync(dir, { recursive: true, force: true }))

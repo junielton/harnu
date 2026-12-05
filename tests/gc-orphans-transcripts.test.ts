@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import {
   fsOrphanProbe,
@@ -21,6 +20,7 @@ import { createCycleState } from '../src/main/gc/gc-cycle'
 import { createJobQueue } from '../src/main/gc/gc-jobs-core'
 import { defaultGcPrefs } from '../src/main/gc/gc-prefs'
 import { NOW } from './gc-fixtures'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * AC-D1 (unit D): transcripts whose folder no longer exists, and that no live or parked session
@@ -215,7 +215,7 @@ describe('against a fake HOME/.claude/projects', () => {
   let root: string
   let aliveDir: string
   beforeEach(() => {
-    home = mkdtempSync(path.join(os.tmpdir(), 'harnu-orphan-home-'))
+    home = mkdtempSync(path.join(realTmpdir(), 'harnu-orphan-home-'))
     root = path.join(home, '.claude', 'projects')
     mkdirSync(root, { recursive: true })
     aliveDir = path.join(home, 'work', 'alive')
@@ -291,7 +291,7 @@ describe('against a fake HOME/.claude/projects', () => {
       await expect(trashTranscriptSlug(root, bad, trash)).rejects.toThrow()
     }
     // A symlinked project folder is never followed out of the root.
-    symlinkSync(os.tmpdir(), path.join(root, 'link'))
+    symlinkSync(realTmpdir(), path.join(root, 'link'))
     await expect(trashTranscriptSlug(root, 'link', trash)).rejects.toThrow()
     expect(trashed).toHaveLength(1)
   })

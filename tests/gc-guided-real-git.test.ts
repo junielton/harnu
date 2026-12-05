@@ -5,11 +5,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { cpSync as copyDir } from 'node:fs'
 import { createGitGuided } from '../src/main/gc/gc-guided'
 import { canUnregister } from '../src/main/reaper/worktree-admin-shell'
+import { realTmpdir } from './helpers/tmp'
 
 const git = async (repo: string, args: string[]): Promise<string> =>
   execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' })
@@ -19,7 +19,7 @@ let repo = ''
 let wt = ''
 
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'harnu-guided-git-')))
+  root = realpathSync(mkdtempSync(path.join(realTmpdir(), 'harnu-guided-git-')))
   repo = path.join(root, 'repo')
   wt = path.join(root, 'wt')
   mkdirSync(repo)

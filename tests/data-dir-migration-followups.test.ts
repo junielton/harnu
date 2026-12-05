@@ -9,7 +9,6 @@ import {
   chmodSync,
   statSync
 } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { migrateDataDir } from '../src/main/migrations/data-dir'
@@ -30,6 +29,7 @@ import {
   type NoticeDeps
 } from '../src/main/migrations/data-dir-boot'
 import type { DataDirOutcome } from '../src/main/migrations/data-dir'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * U9 / AC-4 — the follow-ups to the first-boot copy:
@@ -74,7 +74,7 @@ vi.mock('electron', () => ({
 
 const roots: string[] = []
 function tmpRepo(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'harnu-u9-'))
+  const dir = mkdtempSync(join(realTmpdir(), 'harnu-u9-'))
   roots.push(dir)
   return dir
 }

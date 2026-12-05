@@ -8,7 +8,6 @@
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import {
   ackRecovery,
@@ -20,6 +19,7 @@ import {
   type PrepJournal,
   type RecoveryDeps
 } from '../src/main/gc/gc-prep-journal'
+import { realTmpdir } from './helpers/tmp'
 
 /** The next run's journal over the same file: what was left `pending` is an orphan to it. */
 const boot = (): PrepJournal => createPrepJournal(file, 'boot')
@@ -27,7 +27,7 @@ const boot = (): PrepJournal => createPrepJournal(file, 'boot')
 let dir = ''
 let file = ''
 beforeEach(() => {
-  dir = mkdtempSync(path.join(os.tmpdir(), 'harnu-prep-journal-'))
+  dir = mkdtempSync(path.join(realTmpdir(), 'harnu-prep-journal-'))
   file = path.join(dir, 'gc-prep-journal.json')
 })
 afterEach(() => rmSync(dir, { recursive: true, force: true }))

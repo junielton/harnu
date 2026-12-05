@@ -9,8 +9,8 @@
  */
 import { describe, it, expect, beforeAll, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
+import { realTmpdir } from './helpers/tmp'
 
 const h = vi.hoisted(() => ({
   handlers: new Map<string, (...args: unknown[]) => unknown>(),
@@ -88,8 +88,8 @@ const MINTED_ID = '7c1a9e35-2b44-4d8f-a6e0-5d3b9f2c4a18'
 let cwd: string
 
 beforeAll(async () => {
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-pty-golden-ud-'))
-  cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-pty-golden-cwd-'))
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-pty-golden-ud-'))
+  cwd = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-pty-golden-cwd-'))
   const pty = await import('../src/main/pty')
   pty.registerPtyHandlers(() => null)
 })

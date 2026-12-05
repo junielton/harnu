@@ -7,6 +7,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
+import { realTmpdir } from './helpers/tmp'
 
 const h = vi.hoisted(() => ({ userDataDir: '', appPath: '', home: '' }))
 
@@ -70,9 +71,9 @@ const hookFile = (dir: string): string => path.join(dir, 'hooks', 'hooks.json')
 const agentFile = (dir: string): string => path.join(dir, 'agents', 'doc-reader.md')
 
 beforeEach(async () => {
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-dr-ud-'))
-  h.appPath = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-dr-app-'))
-  h.home = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-dr-home-'))
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-dr-ud-'))
+  h.appPath = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-dr-app-'))
+  h.home = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-dr-home-'))
   await seed(h.appPath)
 })
 
@@ -152,7 +153,7 @@ describe('staging the doc-reader', () => {
   it("bakes the folder's own threshold into the hook URL", async () => {
     await setGlobal({ 'doc-reader': true })
     const m = await load()
-    const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-dr-folder-'))
+    const folder = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-dr-folder-'))
     const { setUserProjectDocReaderMinLines } = await import('../src/main/user-projects')
     await setUserProjectDocReaderMinLines(folder, 600)
     const staged = await m.stageSkillsForFolder(folder)

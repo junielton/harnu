@@ -1,5 +1,4 @@
 import { appendFile, mkdtemp, rm, stat, unlink, writeFile } from 'node:fs/promises'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HookTaskEvent } from '../../src/main/detect/task-state-hub'
@@ -16,6 +15,7 @@ import {
 } from '../../src/main/your-move/source-gate'
 import { openYourMoveStore, type YourMoveStore } from '../../src/main/your-move/store'
 import { readFrom } from '../../src/main/your-move/transcript'
+import { realTmpdir } from '../helpers/tmp'
 
 const h = vi.hoisted(() => ({ userDataDir: '' }))
 vi.mock('electron', () => ({
@@ -29,7 +29,7 @@ vi.mock('../../src/main/claude-reader', () => ({
 let dir: string
 let store: YourMoveStore
 beforeEach(async () => {
-  dir = await mkdtemp(path.join(os.tmpdir(), 'your-move-gate-'))
+  dir = await mkdtemp(path.join(realTmpdir(), 'your-move-gate-'))
   h.userDataDir = dir
   store = await openYourMoveStore(path.join(dir, 'your-move.json'))
 })

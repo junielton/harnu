@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 
 /**
@@ -26,6 +25,7 @@ import {
   setUserProjectOrchestratorDefault,
   addUserProject
 } from '../src/main/user-projects'
+import { realTmpdir } from './helpers/tmp'
 
 const REPO = '/repos/app'
 const WORKTREE = '/repos/app/.claude/worktrees/wt'
@@ -33,7 +33,7 @@ const UNRELATED_FOLDER = '/repos/standalone'
 
 describe('getUserProjectOrchestratorDefault / setUserProjectOrchestratorDefault (T344)', () => {
   beforeEach(async () => {
-    h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-uporchdefault-'))
+    h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-uporchdefault-'))
   })
   afterEach(async () => {
     await fs.rm(h.userDataDir, { recursive: true, force: true })

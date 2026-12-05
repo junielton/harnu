@@ -25,7 +25,6 @@
 
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { z } from 'zod'
 import { MCP_OPS, toolByName, type McpOp } from '../src/main/mcp/tool-catalog'
@@ -38,6 +37,7 @@ import {
 } from '../src/main/missions/model'
 
 import type { StepInput } from '../src/main/missions/state'
+import { realTmpdir } from './helpers/tmp'
 
 const h = vi.hoisted(() => ({ userDataDir: '' }))
 
@@ -395,14 +395,17 @@ let setInputs: (fn: ((root: string) => Record<string, StepInput>) | null) => voi
 let detachedWorktree = ''
 
 beforeAll(async () => {
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-contract-ud-'))
-  const repo = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-contract-repo-'))
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-contract-ud-'))
+  const repo = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-contract-repo-'))
   await fs.mkdir(path.join(repo, '.git', 'worktrees', 'wt'), { recursive: true })
   await fs.writeFile(path.join(repo, '.git', 'worktrees', 'wt', 'commondir'), '../..\n', 'utf8')
   state.folder = repo
   // A linked worktree OUTSIDE the main checkout's tree: blocking the main checkout
   // does not block this path by prefix, only by what it resolves to.
-  detachedWorktree = path.join(await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-contract-wt-')), 'wt')
+  detachedWorktree = path.join(
+    await fs.mkdtemp(path.join(realTmpdir(), 'harnu-contract-wt-')),
+    'wt'
+  )
   await fs.mkdir(detachedWorktree)
   await fs.writeFile(
     path.join(detachedWorktree, '.git'),

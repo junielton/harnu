@@ -5,10 +5,9 @@ import { setActivePinia, createPinia } from 'pinia'
 import { nextTick } from 'vue'
 import { promises as fs, mkdirSync } from 'node:fs'
 import * as path from 'node:path'
-import * as os from 'node:os'
 
 vi.mock('electron', () => ({
-  app: { getPath: (): string => os.tmpdir(), isPackaged: false, getAppPath: () => process.cwd() },
+  app: { getPath: (): string => realTmpdir(), isPackaged: false, getAppPath: () => process.cwd() },
   dialog: {},
   shell: {},
   BrowserWindow: class {},
@@ -37,6 +36,7 @@ import {
 import { i18n } from '@renderer/i18n'
 import { installJsdomSvgShim } from './helpers/jsdom-svg'
 import { waitFor } from './helpers/canvas-pane-harness'
+import { realTmpdir } from './helpers/tmp'
 
 installJsdomSvgShim()
 
@@ -166,7 +166,7 @@ async function operatorSaves(root: Element): Promise<void> {
 }
 
 beforeEach(async () => {
-  folder = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-bug210-'))
+  folder = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-bug210-'))
   ;(globalThis as Record<string, unknown>).__TEST_ROOT__ = folder
   canvasPath = path.join(folder, '.harnu', 'out', 'canvas', 'board.harnucanvas.json')
   mkdirSync(path.dirname(canvasPath), { recursive: true })

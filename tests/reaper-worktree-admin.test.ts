@@ -11,13 +11,13 @@ import {
   symlinkSync,
   cpSync
 } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { canUnregister, removeWorktreeAdmin } from '../src/main/reaper/worktree-admin-shell'
 import { cleanItem, type ExecutorDeps } from '../src/main/reaper/executor-core'
 import type { ReapItem } from '../src/main/reaper/reaper-core'
 import { promises as fsp } from 'node:fs'
+import { realTmpdir } from './helpers/tmp'
 
 const run = promisify(execFile)
 const git = async (cwd: string, args: string[]): Promise<string> =>
@@ -28,7 +28,7 @@ let root: string
 let repo: string
 
 beforeEach(async () => {
-  root = mkdtempSync(join(tmpdir(), 'gc-admin-'))
+  root = mkdtempSync(join(realTmpdir(), 'gc-admin-'))
   repo = join(root, 'repo')
   mkdirSync(repo)
   await git(repo, ['init', '-q', '-b', 'main'])

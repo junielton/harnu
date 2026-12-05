@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 
 /**
@@ -23,6 +22,7 @@ import {
   setUserProjectInheritAgentControl,
   addUserProject
 } from '../src/main/user-projects'
+import { realTmpdir } from './helpers/tmp'
 
 // A path that doesn't exist on disk → `normalizePath` returns it verbatim
 // (realpath fails, falls back to the resolved string), so assertions are stable.
@@ -30,7 +30,7 @@ const P = '/repos/app'
 
 describe('setUserProjectAlias (T52 rename)', () => {
   beforeEach(async () => {
-    h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-upalias-'))
+    h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-upalias-'))
   })
   afterEach(async () => {
     await fs.rm(h.userDataDir, { recursive: true, force: true })
@@ -65,7 +65,7 @@ describe('setUserProjectAlias (T52 rename)', () => {
 
 describe('setUserProjectAliasFromBranch (T52 auto-alias opt-in)', () => {
   beforeEach(async () => {
-    h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-upflag-'))
+    h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-upflag-'))
   })
   afterEach(async () => {
     await fs.rm(h.userDataDir, { recursive: true, force: true })
@@ -87,7 +87,7 @@ describe('setUserProjectAliasFromBranch (T52 auto-alias opt-in)', () => {
 describe('setUserProjectInheritAgentControl (T72 "Sempre" marker — load-bearing)', () => {
   const WT = '/repos/app/.claude/worktrees/wt'
   beforeEach(async () => {
-    h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-upinherit-'))
+    h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-upinherit-'))
   })
   afterEach(async () => {
     await fs.rm(h.userDataDir, { recursive: true, force: true })

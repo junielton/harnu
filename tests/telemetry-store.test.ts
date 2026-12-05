@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { FleetTelemetry, SessionTelemetry } from '../src/main/statusline-parse'
 import { createTelemetryStore, type TelemetryPayload } from '../src/main/telemetry-store'
 import type { CompanionPart } from '../src/main/telemetry-compose-core'
+import { realTmpdir } from './helpers/tmp'
 
 // AC-P1W6-10: the companion path must never reach settings.json, so these two are spies the whole
 // file long. The store imports neither; the spies prove it stays that way.
@@ -214,7 +214,7 @@ describe('telemetry store', () => {
   })
 
   it('persists the composed map and restores it, TTL-filtered', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'harnu-ts-'))
+    const dir = mkdtempSync(join(realTmpdir(), 'harnu-ts-'))
     dirs.push(dir)
     const path = join(dir, 'telemetry-cache.json')
     const a = rig({ cachePath: path })
@@ -279,7 +279,7 @@ describe('telemetry store', () => {
     })
 
     it('hydrate keeps an expired record as last-known and still drops one past the retention', async () => {
-      const dir = mkdtempSync(join(tmpdir(), 'harnu-ts-'))
+      const dir = mkdtempSync(join(realTmpdir(), 'harnu-ts-'))
       dirs.push(dir)
       const path = join(dir, 'telemetry-cache.json')
       writeFileSync(
@@ -297,7 +297,7 @@ describe('telemetry store', () => {
     })
 
     it('persists expired records so a restart still knows them', () => {
-      const dir = mkdtempSync(join(tmpdir(), 'harnu-ts-'))
+      const dir = mkdtempSync(join(realTmpdir(), 'harnu-ts-'))
       dirs.push(dir)
       const path = join(dir, 'telemetry-cache.json')
       const s = rig({ cachePath: path })
@@ -308,7 +308,7 @@ describe('telemetry store', () => {
   })
 
   it('flushSync writes the cache for the next launch', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'harnu-ts-'))
+    const dir = mkdtempSync(join(realTmpdir(), 'harnu-ts-'))
     dirs.push(dir)
     const path = join(dir, 'telemetry-cache.json')
     const s = rig({ cachePath: path })

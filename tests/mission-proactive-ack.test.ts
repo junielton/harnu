@@ -9,10 +9,10 @@
  */
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest'
 import { promises as fs, readdirSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { toolByName } from '../src/main/mcp/tool-catalog'
 import type { MissionV4 } from '../src/main/missions/model'
+import { realTmpdir } from './helpers/tmp'
 
 const h = vi.hoisted(() => ({ userDataDir: '', created: 0 }))
 
@@ -69,11 +69,11 @@ let repo = ''
 let handlers: Record<string, Handler>
 
 beforeAll(async () => {
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-proactive-ud-'))
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-proactive-ud-'))
 })
 
 beforeEach(async () => {
-  repo = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-proactive-repo-'))
+  repo = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-proactive-repo-'))
   h.created = 0
   // A fresh module graph per test: the per-session count lives in the module and resets at boot.
   vi.resetModules()

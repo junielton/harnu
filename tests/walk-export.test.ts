@@ -9,12 +9,12 @@ import {
   rmSync,
   writeFileSync
 } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { createWalkStore, type WalkStore } from '../src/main/walk/walk-store'
 import { exportWalk } from '../src/main/walk/walk-export'
 import { done, endRun, fail, skip, startRun, type Run } from '../src/shared/walk-machine'
 import type { WalkScript } from '../src/shared/walk-schema'
+import { realTmpdir } from './helpers/tmp'
 
 // AC-23: Export writes the walk as Markdown, never overwrites a file, and copies the script's images (D-13).
 
@@ -78,7 +78,7 @@ const script = {
 let root: string
 let store: WalkStore
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), 'walk-export-')))
+  root = realpathSync(mkdtempSync(join(realTmpdir(), 'walk-export-')))
   store = createWalkStore(root, { now: () => Date.parse('2026-11-16T12:00:00Z') })
 })
 afterEach(() => rmSync(root, { recursive: true, force: true }))

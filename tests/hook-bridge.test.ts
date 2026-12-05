@@ -1,7 +1,6 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import { request } from 'node:http'
 import { mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 // BUG-54: the terminal-ledger integration test below persists through
@@ -22,6 +21,7 @@ import {
   handleHookTaskEvent,
   getRestorableTerminalEntries
 } from '../src/main/terminal-ledger'
+import { realTmpdir } from './helpers/tmp'
 
 /** POST JSON to the local bridge and resolve with the status + raw response body. */
 function post(
@@ -208,7 +208,7 @@ describe('handleBridgeEvent — dropping a late event for a parked session (T178
 
 describe('terminal ledger integration (BUG-54)', () => {
   beforeEach(async () => {
-    userDataDir = mkdtempSync(join(tmpdir(), 'harnu-terminal-ledger-'))
+    userDataDir = mkdtempSync(join(realTmpdir(), 'harnu-terminal-ledger-'))
     await initTerminalLedger() // fresh empty ledger — the tmpdir has no file yet
   })
 

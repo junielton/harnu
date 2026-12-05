@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   ensureDataDir,
@@ -9,6 +8,7 @@ import {
   mkdirDataDir,
   resetDataDirExcludeCache
 } from '../src/main/data-dir'
+import { realTmpdir } from './helpers/tmp'
 
 const git = (cwd: string, ...args: string[]): string =>
   execFileSync('git', args, {
@@ -32,7 +32,7 @@ describe('ensureDataDirExcluded', () => {
 
   beforeEach(async () => {
     resetDataDirExcludeCache()
-    tmp = await realpath(await mkdtemp(join(tmpdir(), 'data-dir-exclude-')))
+    tmp = await realpath(await mkdtemp(join(realTmpdir(), 'data-dir-exclude-')))
     main = join(tmp, 'main')
     linked = join(tmp, 'linked')
     await mkdir(main)
@@ -150,7 +150,7 @@ describe('ensureDataDir / mkdirDataDir', () => {
 
   beforeEach(async () => {
     resetDataDirExcludeCache()
-    tmp = await realpath(await mkdtemp(join(tmpdir(), 'data-dir-mk-')))
+    tmp = await realpath(await mkdtemp(join(realTmpdir(), 'data-dir-mk-')))
     repo = join(tmp, 'repo')
     await mkdir(repo)
     git(repo, 'init', '-q')

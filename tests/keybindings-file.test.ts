@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   KEYBINDINGS_FILENAME,
@@ -11,6 +10,7 @@ import {
   loadResolvedKeybindingsSync,
   writeKeybindingsBody
 } from '../src/main/keybindings-file'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * `keybindings-file.ts` is the pure-node (fs only) half of the T1 P2 override
@@ -24,7 +24,7 @@ import {
 let dir: string
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'harnu-keybindings-'))
+  dir = mkdtempSync(join(realTmpdir(), 'harnu-keybindings-'))
 })
 
 afterEach(() => {
@@ -155,7 +155,7 @@ describe('writeKeybindingsBody', () => {
 
   it('follows a symlink to its target instead of replacing the link (dotfiles case)', async () => {
     const { symlinkSync, lstatSync } = await import('node:fs')
-    const realDir = mkdtempSync(join(tmpdir(), 'harnu-dotfiles-'))
+    const realDir = mkdtempSync(join(realTmpdir(), 'harnu-dotfiles-'))
     try {
       const real = join(realDir, 'keybindings.json')
       const link = join(dir, 'keybindings.json')

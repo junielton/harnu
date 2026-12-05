@@ -116,6 +116,7 @@ import { buildPlanInput } from '../src/main/mcp/plan-input'
 import { _resetIdempotencyRegistry } from '../src/main/mcp/idempotency-registry'
 import { _resetInflightRegistry } from '../src/main/mcp/inflight-session-registry'
 import { OBSERVE_MCP_ALLOW, OBSERVE_MCP_DENY } from '../src/main/scheduler-core'
+import { realTmpdir } from './helpers/tmp'
 
 const def = (op: string): (typeof WIRED_TOOLS)[number] => WIRED_TOOLS.find((t) => t.op === op)!
 const sendDef = def('send_terminal')
@@ -172,9 +173,9 @@ async function openOperatorShell(
 const writesOf = (proc: (typeof h.procs)[number]): string[] => proc.writes.map((w) => w.data)
 
 beforeAll(async () => {
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-send-ud-'))
-  h.open = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-send-open-'))
-  blocked = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-send-blocked-'))
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-send-ud-'))
+  h.open = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-send-open-'))
+  blocked = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-send-blocked-'))
   h.denied = [blocked]
   const pty = await import('../src/main/pty')
   pty.registerPtyHandlers(() => null)

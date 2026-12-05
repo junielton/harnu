@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { promises as fs } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { resolvePaths, MAX_RESOLVE_CANDIDATES } from '../src/main/explorer-ipc'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * `explorer:resolve` is the gate that decides whether a path printed in a
@@ -14,7 +14,7 @@ import { resolvePaths, MAX_RESOLVE_CANDIDATES } from '../src/main/explorer-ipc'
 let root: string
 
 beforeAll(async () => {
-  root = await fs.mkdtemp(join(tmpdir(), 'harnu-resolve-'))
+  root = await fs.mkdtemp(join(realTmpdir(), 'harnu-resolve-'))
   await fs.mkdir(join(root, 'src', 'main'), { recursive: true })
   await fs.writeFile(join(root, 'src', 'main', 'pty.ts'), 'x')
   for (const name of ['a', 'b', 'c', 'd', 'e']) {

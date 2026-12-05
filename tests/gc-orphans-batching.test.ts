@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { submitManualClean, type ManualCleanDeps } from '../src/main/gc/gc-manual'
 import {
@@ -18,6 +17,7 @@ import { createCycleState } from '../src/main/gc/gc-cycle'
 import { createJobQueue } from '../src/main/gc/gc-jobs-core'
 import { defaultGcPrefs } from '../src/main/gc/gc-prefs'
 import { NOW } from './gc-fixtures'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * Delta-1 item 8: a batch of N ids costs ONE fresh look, not N full gathers; and a transcript's
@@ -190,7 +190,7 @@ describe('one fresh look per batch', () => {
 describe('transcript heads are read once while the file is unchanged', () => {
   let root: string
   beforeEach(() => {
-    root = mkdtempSync(path.join(os.tmpdir(), 'harnu-heads-'))
+    root = mkdtempSync(path.join(realTmpdir(), 'harnu-heads-'))
     mkdirSync(path.join(root, 'slug-a'))
     writeFileSync(
       path.join(root, 'slug-a', 's1.jsonl'),

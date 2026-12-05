@@ -1,5 +1,4 @@
 import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import surface from '../../resources/companion/api-surface.json'
@@ -29,6 +28,7 @@ import {
   type RunOptions,
   type RunResult
 } from './support/run-claude'
+import { realTmpdir } from '../helpers/tmp'
 
 // P1W4 L4: a real `claude` with the mod, against the real host, the real enable policy, the real
 // arbiter and the real status assembly. Gated like every real-CLI suite (`HARNU_WITH_CLI=1`).
@@ -48,7 +48,7 @@ async function run(opts: RunOptions): Promise<RunResult> {
 
 describe.skipIf(!WITH_CLI)('Harnu mod state against a real claude (L4)', () => {
   it('live after hello', async () => {
-    const userData = mkdtempSync(join(tmpdir(), 'hc-cs-'))
+    const userData = mkdtempSync(join(realTmpdir(), 'hc-cs-'))
     cleanups.push(() => rmSync(userData, { recursive: true, force: true }))
     setCompanionPrefsPath(join(userData, 'companion-prefs.json'))
     // The kill switch is on (the default) and the disclosure was shown: the injection decision.

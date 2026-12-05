@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { realTmpdir } from './helpers/tmp'
 
 // The cost scan's shell with a temp HOME: a covered session-day's price becomes the CLI's own
 // total, an uncovered one stays the scan's (spec P1W6 §7.5, ARB-8).
@@ -42,7 +42,7 @@ function transcript(sid: string, cwd: string): string {
 let mod: typeof import('../src/main/usage-cost')
 
 beforeEach(async () => {
-  h.home = mkdtempSync(join(tmpdir(), 'harnu-uc-'))
+  h.home = mkdtempSync(join(realTmpdir(), 'harnu-uc-'))
   const dir = join(h.home, '.claude', 'projects', '-tmp-example-project')
   mkdirSync(dir, { recursive: true })
   writeFileSync(join(dir, `${SID}.jsonl`), transcript(SID, '/tmp/example-project'))

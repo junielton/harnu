@@ -4,15 +4,29 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
  * Manual-verification-as-a-test for T127 S1's done criterion: "a manual
  * `monitor:start` produces `monitor:sample` pushes and `monitor:heap`
  * heartbeats." Exercises `sampler.ts`'s real imperative shell (the actual
- * `/proc` walk on this Linux CI box, the real `explainFleet`/`aggregateSubtree`
+ * `/proc` walk on a Linux box, the real `explainFleet`/`aggregateSubtree`
  * pure cores) with only `electron`, `pty.ts`, and `hibernation.ts` doubled —
  * same harness shape as `tests/usage-poller.test.ts`.
  */
 
 const h = vi.hoisted(() => ({
   ipcHandlers: new Map<string, (...args: unknown[]) => unknown>(),
-  ipcListeners: new Map<string, (...args: unknown[]) => unknown>()
+  ipcListeners: new Map<string, (...args: unknown[]) => unknown>(),
+  /**
+   * Replaces `readThreadCpu` while set. That read is Linux `/proc` and is null on macOS, so a
+   * case about which branch the renderer takes pins the answer instead of the machine's.
+   */
+  threadCpu: null as null | (() => { utime: number; stime: number } | null)
 }))
+
+vi.mock('../src/main/monitor/proc-linux', async (orig) => {
+  const real = await orig<typeof import('../src/main/monitor/proc-linux')>()
+  return {
+    ...real,
+    readThreadCpu: (pid: number, tid: number) =>
+      h.threadCpu ? h.threadCpu() : real.readThreadCpu(pid, tid)
+  }
+})
 
 vi.mock('electron', () => ({
   app: {
@@ -181,7 +195,12 @@ describe('the stall monitor in the sample (T697)', () => {
     stop: async () => undefined
   }
 
+  afterEach(() => {
+    h.threadCpu = null
+  })
+
   it('carries both threads, with the main thread measured and the renderer read from its own thread CPU', async () => {
+    h.threadCpu = () => ({ utime: 10, stime: 5 })
     const { setStallMonitor } = await import('../src/main/monitor/stall-registry')
     setStallMonitor(stub)
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -191,6 +210,19 @@ describe('the stall monitor in the sample (T697)', () => {
     const [, payload] = send.mock.calls.find(([c]) => c === 'monitor:sample') ?? []
     expect(payload.stalls.main).toMatchObject({ over50: 2, busyPct: 37.4, busyApprox: false })
     expect(payload.stalls.renderer).toMatchObject({ over250: 1, busyApprox: false })
+    setStallMonitor(null)
+  })
+
+  it('falls back to the stalled share when the renderer thread cannot be read (macOS)', async () => {
+    h.threadCpu = () => null
+    const { setStallMonitor } = await import('../src/main/monitor/stall-registry')
+    setStallMonitor(stub)
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    mod.registerMonitorHandlers(getWindow as any)
+    send.mockClear()
+    await h.ipcHandlers.get('monitor:start')?.()
+    const [, payload] = send.mock.calls.find(([c]) => c === 'monitor:sample') ?? []
+    expect(payload.stalls.renderer).toMatchObject({ over250: 1, busyApprox: true })
     setStallMonitor(null)
   })
 

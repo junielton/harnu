@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { submitManualClean, type ManualCleanDeps } from '../src/main/gc/gc-manual'
 import { expectedOf } from '../src/main/gc/gc-confirm'
@@ -21,6 +20,7 @@ import { runBatch, type GcOps } from '../src/main/gc/pipeline-core'
 import type { WorktreeBundle } from '../src/main/gc/bundle-core'
 import type { ExecutorDeps } from '../src/main/reaper/executor-core'
 import { bundle, NOW, reapItem } from './gc-fixtures'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * AC-D5 (unit D): "Also delete the branch on the remote". Off by default; offered only for a
@@ -200,7 +200,7 @@ describe('against a real bare remote', () => {
   const WT = '/ws/wt/feat-x'
 
   beforeEach(() => {
-    root = mkdtempSync(path.join(os.tmpdir(), 'harnu-remote-delete-'))
+    root = mkdtempSync(path.join(realTmpdir(), 'harnu-remote-delete-'))
     remote = path.join(root, 'origin.git')
     repo = path.join(root, 'repo')
     mkdirSync(remote)

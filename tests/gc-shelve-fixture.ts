@@ -1,5 +1,5 @@
 // Shared throwaway-repo fixture for the shelve engine's real-git tests (U2.1). Every test builds its
-// own repository under os.tmpdir(); nothing here touches the Harnu repo's refs or stash.
+// own repository under realTmpdir(); nothing here touches the Harnu repo's refs or stash.
 
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -15,8 +15,8 @@ import {
   symlinkSync,
   writeFileSync
 } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
+import { realTmpdir } from './helpers/tmp'
 
 export const git = (cwd: string, ...args: string[]): string =>
   execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }).trim()
@@ -36,7 +36,7 @@ export const IGNORED_BYTES = Buffer.byteLength(ENV_BODY) + Buffer.byteLength(SHO
 
 /** A repo on `main` with a linked worktree on `feat/x`, already carrying {@link dirty} state. */
 export function makeFixture(): Fixture {
-  const root = mkdtempSync(path.join(os.tmpdir(), 'harnu-shelve-'))
+  const root = mkdtempSync(path.join(realTmpdir(), 'harnu-shelve-'))
   const repo = path.join(root, 'repo')
   mkdirSync(repo)
   git(repo, 'init', '-q', '-b', 'main')

@@ -19,6 +19,7 @@ import { remoteDeleteRefusal, type RemoteFacts, type RemotePolicy } from './gc-r
 import {
   AS_GIVEN,
   canonicalPathKey,
+  canonicalPathSpelling,
   containerFolderPaths,
   containerFolders,
   relatesTo,
@@ -164,7 +165,8 @@ export function parseWorktreeList(porcelain: string): string[] {
  * Reads the real path of each distinct path once (lexically resolved first, so `..` is
  * taken as written, as Compose and the shell take it) and returns a synchronous lookup for
  * the pure comparisons. A path whose realpath fails, or one that was never read, comes back
- * unresolved with its lexical key: it may be an alias of anything, which the callers refuse.
+ * unresolved with its lexical spelling: it may be an alias of anything, which the callers refuse.
+ * The path keeps its own case; compare through `canonicalPathKey`, which folds it.
  */
 export async function resolveRealPaths(
   paths: Iterable<string>,
@@ -172,7 +174,7 @@ export async function resolveRealPaths(
 ): Promise<CanonicalPath> {
   const platform = process.platform
   const lexical = (p: string): { path: string; resolved: boolean } => ({
-    path: canonicalPathKey(p, platform),
+    path: canonicalPathSpelling(p, platform),
     resolved: false
   })
   const byLexical = new Map<string, Promise<{ path: string; resolved: boolean }>>()
@@ -181,7 +183,7 @@ export async function resolveRealPaths(
     let pending = byLexical.get(target)
     if (!pending) {
       pending = realpath(target).then(
-        (real) => ({ path: canonicalPathKey(real, platform), resolved: true }),
+        (real) => ({ path: canonicalPathSpelling(real, platform), resolved: true }),
         () => lexical(p)
       )
       byLexical.set(target, pending)

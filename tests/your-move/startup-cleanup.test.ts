@@ -5,9 +5,9 @@
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import type { CardView, YourMoveCard } from '../../src/main/your-move/core'
+import { realTmpdir } from '../helpers/tmp'
 
 const h = vi.hoisted(() => ({
   userData: '',
@@ -88,7 +88,7 @@ beforeAll(async () => {
 
 let dir: string
 beforeEach(async () => {
-  dir = await mkdtemp(path.join(os.tmpdir(), 'your-move-startup-'))
+  dir = await mkdtemp(path.join(realTmpdir(), 'your-move-startup-'))
   h.userData = dir
   h.handlers.clear()
   const human = path.join(dir, 'human.jsonl')

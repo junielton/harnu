@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { promises as fs, readFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   scanFolders,
@@ -22,6 +21,7 @@ import {
   __flushCompletionForTests
 } from '../src/main/fleet-model'
 import { createTypingSignal } from '../src/shared/operator-input'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * S-1 tiered scrape (spec 2026-12-01-fast-cold-boot, AC-1..AC-6). Real fixture roots, like
@@ -38,7 +38,7 @@ let live: string[] // real directories used as an existing cwd
 beforeEach(async () => {
   __resetHeaderCacheForTests()
   await __resetFleetModelForTests()
-  root = await fs.mkdtemp(join(tmpdir(), 'harnu-tiered-'))
+  root = await fs.mkdtemp(join(realTmpdir(), 'harnu-tiered-'))
   live = []
 })
 afterEach(async () => {
@@ -48,7 +48,7 @@ afterEach(async () => {
 })
 
 async function existingCwd(): Promise<string> {
-  const d = await fs.mkdtemp(join(tmpdir(), 'harnu-tiered-cwd-'))
+  const d = await fs.mkdtemp(join(realTmpdir(), 'harnu-tiered-cwd-'))
   live.push(d)
   return d
 }
@@ -445,7 +445,7 @@ describe('tiered scrape — git meta (AC-4 clarification, stp-3 delta 1)', () =>
 describe('tiered scrape — the completion job (AC-5)', () => {
   const SIDS = [SID_A, SID_B, SID_C]
   async function bootWithHeadOnly(): Promise<{ cwds: string[] }> {
-    const cwds = SIDS.map((_, i) => join(tmpdir(), `harnu-tiered-job-${process.pid}-${i}`))
+    const cwds = SIDS.map((_, i) => join(realTmpdir(), `harnu-tiered-job-${process.pid}-${i}`))
     for (const [i, sid] of SIDS.entries())
       await writeFx({ slug: `-j-${i}`, sid, cwd: cwds[i], pad: 150_000, ageDays: 30 + i })
     // a subagent of the first session, so completion has something to attach

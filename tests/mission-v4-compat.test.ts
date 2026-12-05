@@ -28,7 +28,6 @@ import {
   statSync,
   writeFileSync
 } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import {
   buildMissionRecordContent,
@@ -76,6 +75,7 @@ import {
   runDoor
 } from '../src/main/missions/doors'
 import { attachDispatchedWorker, attachFromPicker, endSession } from '../src/main/missions/sessions'
+import { realTmpdir } from './helpers/tmp'
 
 const FIXTURES = path.join(__dirname, 'fixtures', 'missions-v4-compat')
 
@@ -128,7 +128,7 @@ const ALL_V3_IDS = (root: string): string[] => [
 
 let root = ''
 beforeEach(() => {
-  root = mkdtempSync(path.join(os.tmpdir(), 'harnu-v4-compat-'))
+  root = mkdtempSync(path.join(realTmpdir(), 'harnu-v4-compat-'))
   cpSync(path.join(FIXTURES, 'missions'), path.join(root, '.harnu', 'missions'), {
     recursive: true
   })
@@ -695,7 +695,7 @@ describe('no v4 write path touches a v3 file', () => {
 
     for (const [name, run] of PATHS) {
       it(`leaves every v3 byte and sha256 unchanged: ${name}`, async () => {
-        const fresh = mkdtempSync(path.join(os.tmpdir(), 'harnu-v4-rollup-'))
+        const fresh = mkdtempSync(path.join(realTmpdir(), 'harnu-v4-rollup-'))
         try {
           cpSync(path.join(FIXTURES, 'missions'), path.join(fresh, '.harnu', 'missions'), {
             recursive: true
@@ -1308,7 +1308,7 @@ describe('conversion is idempotent', () => {
   })
 
   it('is deterministic: two repos holding the same v3 files get byte-identical v4 records', async () => {
-    const other = mkdtempSync(path.join(os.tmpdir(), 'harnu-v4-compat-'))
+    const other = mkdtempSync(path.join(realTmpdir(), 'harnu-v4-compat-'))
     try {
       cpSync(path.join(root, '.harnu'), path.join(other, '.harnu'), { recursive: true })
       const a = await updateMissionRecord(root, CHAPTER_1, (record, log) => ({ record, log }))
@@ -1824,7 +1824,7 @@ describe('verbs on a v3 record', () => {
   let setInputs: (fn: (() => Record<string, never>) | null) => void
 
   beforeEach(async () => {
-    s40.userDataDir = mkdtempSync(path.join(os.tmpdir(), 'harnu-s40-ud-'))
+    s40.userDataDir = mkdtempSync(path.join(realTmpdir(), 'harnu-s40-ud-'))
     const mod = await import('../src/main/mcp/tool-handlers')
     wired = Object.fromEntries(mod.WIRED_TOOLS.map((t) => [t.op, t.handler as unknown as Wired]))
     setInputs = (fn) => mod._setStepInputsForTest(fn ? async () => fn() : null)

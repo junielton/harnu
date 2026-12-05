@@ -12,10 +12,10 @@
  */
 
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { V3Mission } from '../../../src/main/missions/v3-read'
 import { buildV3MissionFile, v3MissionPath } from '../../helpers/v3-mission-file'
+import { realTmpdir } from '../../helpers/tmp'
 
 /** The shape of a v3 mission file: what an old repo still holds, and what the record store reads in memory. */
 type Mission = V3Mission
@@ -90,7 +90,7 @@ async function writeAll(files: string[], body: string): Promise<void> {
 }
 
 export async function buildScaleFixture(spec: ScaleSpec): Promise<ScaleFixture> {
-  const root = await mkdtemp(join(tmpdir(), 'harnu-perf-'))
+  const root = await mkdtemp(join(realTmpdir(), 'harnu-perf-'))
   const home = join(root, 'home')
   const projectsRoot = join(home, '.claude', 'projects')
   const slugs = Array.from({ length: spec.slugs }, (_, i) => slugOf(i))

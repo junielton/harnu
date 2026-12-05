@@ -5,8 +5,8 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { promises as fs, readFileSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
+import { realTmpdir } from './helpers/tmp'
 
 const h = vi.hoisted(() => ({
   userData: '',
@@ -71,7 +71,7 @@ const call = async <T>(ch: string, ...args: unknown[]): Promise<T> =>
   (await h.handlers.get(ch)!({}, ...args)) as T
 
 beforeEach(async () => {
-  h.userData = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-ghbudget-'))
+  h.userData = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-ghbudget-'))
   h.handlers.clear()
   h.sent.length = 0
   h.probeBody = body(4000)

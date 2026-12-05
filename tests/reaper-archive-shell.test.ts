@@ -12,9 +12,9 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { archiveReflog, archiveTip, archiveWip } from '../src/main/reaper/archive-shell'
+import { realTmpdir } from './helpers/tmp'
 
 const run = promisify(execFile)
 const git = async (cwd: string, args: string[]): Promise<string> =>
@@ -29,7 +29,7 @@ let root: string
 
 /** A repo on `feat/x` carrying tracked edits, untracked files, and ignored build output. */
 async function seedRepo(): Promise<void> {
-  root = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-t254-'))
+  root = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-t254-'))
   repo = path.join(root, 'repo')
   await fs.mkdir(repo)
   await git(repo, ['init', '-q', '-b', 'main'])
@@ -162,7 +162,7 @@ describe('archiveWip against a linked worktree (the production shape)', () => {
   let wt: string
 
   beforeAll(async () => {
-    root2 = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-t254-wt-'))
+    root2 = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-t254-wt-'))
     repo2 = path.join(root2, 'repo')
     await fs.mkdir(repo2)
     await git(repo2, ['init', '-q', '-b', 'main'])
@@ -229,7 +229,7 @@ describe('archiveReflog — commits only the detached HEAD reflog reaches (delta
   const PREFIX = 'refs/archive/detached/wt-x/reflog'
 
   beforeAll(async () => {
-    rootR = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-reflog-'))
+    rootR = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-reflog-'))
     repoR = path.join(rootR, 'repo')
     await fs.mkdir(repoR)
     await git(repoR, ['init', '-q', '-b', 'main'])

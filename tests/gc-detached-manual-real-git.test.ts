@@ -10,7 +10,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import * as fsp from 'node:fs/promises'
-import * as os from 'node:os'
 import * as path from 'node:path'
 
 const h = vi.hoisted(() => ({
@@ -106,6 +105,7 @@ import { buildGcModel, cleanRequestFor } from '../src/renderer/src/lib/gc-model'
 import type { GcSnapshot } from '../src/main/gc/gc-wire'
 import { NOW, DAY } from './gc-fixtures'
 import { formatArchiveStamp } from '../src/main/reaper/archive-core'
+import { realTmpdir } from './helpers/tmp'
 
 vi.setConfig({ testTimeout: 60_000 })
 
@@ -251,7 +251,7 @@ const gatherBundle = async (): Promise<WorktreeBundle> =>
   (await gatherGc(prefs, NOW)).bundles.find((b) => b.item.id === itemId)!
 
 beforeEach(async () => {
-  root = mkdtempSync(path.join(os.tmpdir(), 'harnu-nde-a-manual-'))
+  root = mkdtempSync(path.join(realTmpdir(), 'harnu-nde-a-manual-'))
   h.userData = path.join(root, 'userdata')
   repo = path.join(root, 'org', 'proj', 'www')
   mkdirSync(h.userData, { recursive: true })
@@ -370,7 +370,7 @@ describe('a detached worktree through the real scan and the real gc:clean entry 
     git(wt, 'add', '-A')
     git(wt, ...ID, 'commit', '-q', '-m', 'second')
     execFileSync('git', ['-C', wt, ...ID, 'rebase', '-q', '-i', 'HEAD~1'], {
-      env: { ...process.env, GIT_SEQUENCE_EDITOR: 'sed -i s/^pick/edit/' }
+      env: { ...process.env, GIT_SEQUENCE_EDITOR: "perl -i -pe 's/^pick/edit/'" }
     })
     await scanDetached()
     const b = await gatherBundle()

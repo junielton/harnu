@@ -2,9 +2,9 @@ import { test, expect, type ElectronApplication, type Locator, type Page } from 
 import { launchApp } from './fixtures/launch-app'
 import { connectMcp, type McpClient } from './fixtures/mcp-client'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { realTmpdir } from '../../helpers/tmp'
 
 /**
  * T536 U1 + U2 + U3 — every canvas tool, driven with REAL mouse input in the BUILT app (spec
@@ -117,8 +117,8 @@ const idOf: Record<string, string> = {}
 
 test.describe('canvas tools in the built app (T536 U1 + U2 + U3 + U4, spec §9.3)', () => {
   test.beforeAll(async () => {
-    userData = mkdtempSync(join(tmpdir(), 'harnu-ci-canvas-'))
-    folder = mkdtempSync(join(tmpdir(), 'harnu-ci-board-'))
+    userData = mkdtempSync(join(realTmpdir(), 'harnu-ci-canvas-'))
+    folder = mkdtempSync(join(realTmpdir(), 'harnu-ci-board-'))
     seedTranscript(userData, folder)
     app = await launchApp({ userData })
     await app

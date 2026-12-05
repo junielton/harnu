@@ -17,7 +17,6 @@
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
@@ -78,6 +77,7 @@ vi.mock('../src/main/pr-stack', async (importOriginal) => ({
 
 import { registerMcpServer, closeMcpServer } from '../src/main/mcp/server'
 import { createConfirmCore } from '../src/main/mcp/confirm-core'
+import { realTmpdir } from './helpers/tmp'
 const OWNER = '11111111-2222-4333-8444-555555555555'
 // A session leads one mission at a time (a second create answers the first), so each case that
 // creates a mission has its own leader.
@@ -126,19 +126,19 @@ const ok = async (
 
 /** A main checkout (`.git` dir) and a linked worktree OUTSIDE its tree (`.git` file → commondir). */
 async function fakeRepo(): Promise<{ main: string; worktree: string }> {
-  const base = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-campaign-repo-'))
+  const base = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-campaign-repo-'))
   const repo = path.join(base, 'main')
   const wtGitDir = path.join(repo, '.git', 'worktrees', 'wt')
   await fs.mkdir(wtGitDir, { recursive: true })
   await fs.writeFile(path.join(wtGitDir, 'commondir'), '../..\n', 'utf8')
-  const wt = path.join(await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-campaign-wt-')), 'wt')
+  const wt = path.join(await fs.mkdtemp(path.join(realTmpdir(), 'harnu-campaign-wt-')), 'wt')
   await fs.mkdir(wt)
   await fs.writeFile(path.join(wt, '.git'), `gitdir: ${wtGitDir}\n`, 'utf8')
   return { main: repo, worktree: wt }
 }
 
 beforeAll(async () => {
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-campaign-ud-'))
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-campaign-ud-'))
   ;({ main } = await fakeRepo())
   ;({ main: blockedMain } = await fakeRepo())
   h.denied = [blockedMain]

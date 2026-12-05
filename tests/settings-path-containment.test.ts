@@ -1,5 +1,4 @@
 import { describe, it, expect, vi } from 'vitest'
-import * as os from 'node:os'
 import * as path from 'node:path'
 
 /**
@@ -12,13 +11,14 @@ import * as path from 'node:path'
 // settings.ts imports `electron` at module top; stub it so the pure helpers are
 // importable without an Electron runtime.
 vi.mock('electron', () => ({
-  app: { getPath: (): string => os.tmpdir() },
+  app: { getPath: (): string => realTmpdir() },
   dialog: {},
   shell: {},
   ipcMain: { handle: (): void => {} }
 }))
 
 import { isPathWithinRoot, isPathAllowed, sanitizePatch } from '../src/main/settings'
+import { realTmpdir } from './helpers/tmp'
 
 describe('settings path containment', () => {
   const root = path.resolve('/home/user/.config/Harnu')

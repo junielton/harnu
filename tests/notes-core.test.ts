@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   isValidNoteDate,
@@ -11,6 +10,7 @@ import {
   notesDirFor,
   openNote
 } from '../src/main/notes-core'
+import { realTmpdir } from './helpers/tmp'
 
 function git(cwd: string, ...args: string[]): void {
   execFileSync('git', args, { cwd, stdio: 'ignore' })
@@ -41,7 +41,7 @@ describe('notes-core fs', () => {
   let worktree: string
 
   beforeEach(async () => {
-    tmp = await realpath(await mkdtemp(join(tmpdir(), 'notes-core-')))
+    tmp = await realpath(await mkdtemp(join(realTmpdir(), 'notes-core-')))
     main = join(tmp, 'main')
     worktree = join(tmp, 'wt')
     await mkdir(main)

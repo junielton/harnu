@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtempSync, readdirSync, rmSync, realpathSync, mkdirSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   WALK_TURN_KINDS,
@@ -17,6 +16,7 @@ import {
 } from '../src/main/walk/walk-service'
 import { createWalkProbe } from '../src/main/walk/walk-links'
 import type { DeliveryOutcome, UserTurnPayload } from '../src/main/browser/page-delivery'
+import { realTmpdir } from './helpers/tmp'
 
 const base = (over: Partial<TurnInput> = {}): TurnInput => ({
   kind: 'done',
@@ -45,7 +45,7 @@ const EMOJI = /\p{Extended_Pictographic}|\p{Regional_Indicator}/u
 
 let root: string
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), 'walk-turn-')))
+  root = realpathSync(mkdtempSync(join(realTmpdir(), 'walk-turn-')))
 })
 afterEach(() => rmSync(root, { recursive: true, force: true }))
 

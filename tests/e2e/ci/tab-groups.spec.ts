@@ -1,9 +1,9 @@
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { launchApp } from './fixtures/launch-app'
 import { TEST_SHELL_ENV, quitApp, removeHome } from './fixtures/app-lifecycle'
+import { realTmpdir } from '../../helpers/tmp'
 
 /**
  * Tabs shell S-5 (spec "Tabs", "Splits and sizes", "Saved layout"; AC-19, AC-20, AC-22, AC-23). The main area
@@ -46,7 +46,7 @@ const folder = (name: string): string => join(home, 'Workspace', 'org', name)
 const callLog = (): string => join(home, 'claude-calls.log')
 
 function seed(): void {
-  home = mkdtempSync(join(tmpdir(), 'harnu-tab-groups-'))
+  home = mkdtempSync(join(realTmpdir(), 'harnu-tab-groups-'))
   bin = join(home, 'bin')
   mkdirSync(bin, { recursive: true })
   const sessions: Record<string, string[]> = {

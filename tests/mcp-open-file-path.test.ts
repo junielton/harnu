@@ -1,10 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { promises as fs, writeFileSync } from 'node:fs'
 import * as path from 'node:path'
-import * as os from 'node:os'
 
 vi.mock('electron', () => ({
-  app: { getPath: (): string => os.tmpdir(), isPackaged: false, getAppPath: () => process.cwd() },
+  app: { getPath: (): string => realTmpdir(), isPackaged: false, getAppPath: () => process.cwd() },
   dialog: {},
   shell: {},
   BrowserWindow: class {},
@@ -21,6 +20,7 @@ vi.mock('../src/main/markdown-read', async (importOriginal) => {
 
 import type { CommandBridge } from '../src/main/command-bridge'
 import { WIRED_TOOLS } from '../src/main/mcp/tool-handlers'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * Tabs shell S-7 — one file, one tab. `open_file` hands the renderer the file's normalised path, so the same file
@@ -32,7 +32,7 @@ const openFileHandler = WIRED_TOOLS.find((t) => t.op === 'open_file')!.handler!
 let folder: string
 
 beforeEach(async () => {
-  folder = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-open-file-')))
+  folder = await fs.realpath(await fs.mkdtemp(path.join(realTmpdir(), 'harnu-open-file-')))
   ;(globalThis as Record<string, unknown>).__TEST_ROOT__ = folder
   writeFileSync(path.join(folder, 'e.md'), '# e\n')
 })

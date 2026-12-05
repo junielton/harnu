@@ -5,7 +5,6 @@
  */
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 
 const h = vi.hoisted(() => ({
@@ -55,6 +54,7 @@ import {
   operatorTyping
 } from '../src/shared/operator-input'
 import * as rendererInput from '../src/renderer/src/lib/operator-input'
+import { realTmpdir } from './helpers/tmp'
 
 let cwd: string
 let pty: typeof import('../src/main/pty')
@@ -65,8 +65,8 @@ const deps = (): Parameters<typeof import('../src/main/pty').createPty>[1] => ({
 })
 
 beforeAll(async () => {
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-typing-ud-'))
-  cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-typing-cwd-'))
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-typing-ud-'))
+  cwd = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-typing-cwd-'))
   pty = await import('../src/main/pty')
   pty.registerPtyHandlers(() => null)
 })

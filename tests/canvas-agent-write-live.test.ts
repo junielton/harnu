@@ -5,10 +5,9 @@ import { setActivePinia, createPinia } from 'pinia'
 import { nextTick } from 'vue'
 import { promises as fs, mkdirSync } from 'node:fs'
 import * as path from 'node:path'
-import * as os from 'node:os'
 
 vi.mock('electron', () => ({
-  app: { getPath: (): string => os.tmpdir(), isPackaged: false, getAppPath: () => process.cwd() },
+  app: { getPath: (): string => realTmpdir(), isPackaged: false, getAppPath: () => process.cwd() },
   dialog: {},
   shell: {},
   BrowserWindow: class {},
@@ -36,6 +35,7 @@ import {
 } from '../src/main/canvas-watch'
 import { i18n } from '@renderer/i18n'
 import { installJsdomSvgShim } from './helpers/jsdom-svg'
+import { realTmpdir } from './helpers/tmp'
 
 installJsdomSvgShim()
 
@@ -141,7 +141,7 @@ const staleBanner = (root: Element): boolean =>
   root.querySelector('[data-testid="diagram-stale-banner"]') !== null
 
 beforeEach(async () => {
-  folder = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-bug202-'))
+  folder = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-bug202-'))
   ;(globalThis as Record<string, unknown>).__TEST_ROOT__ = folder
   canvasPath = path.join(folder, '.harnu', 'out', 'canvas', 'board.harnucanvas.json')
   mkdirSync(path.dirname(canvasPath), { recursive: true })

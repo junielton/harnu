@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /**
@@ -13,7 +12,7 @@ import { join } from 'node:path'
 const h = vi.hoisted(() => ({ roots: [] as string[] }))
 
 vi.mock('electron', () => ({
-  app: { getPath: (): string => tmpdir() },
+  app: { getPath: (): string => realTmpdir() },
   dialog: {},
   shell: {},
   BrowserWindow: class {},
@@ -32,6 +31,7 @@ import { isNotesFilePath, notesDirFor } from '../src/main/notes-core'
 import { markdownGate, readMarkdownFile } from '../src/main/markdown-read'
 import { writeMarkdownFile } from '../src/main/markdown-write'
 import { clearRootCache } from '../src/main/data-dir'
+import { realTmpdir } from './helpers/tmp'
 
 function git(cwd: string, ...args: string[]): void {
   execFileSync('git', args, { cwd, stdio: 'ignore' })
@@ -46,7 +46,7 @@ describe('notes gate rule', () => {
 
   beforeEach(async () => {
     clearRootCache()
-    tmp = await realpath(await mkdtemp(join(tmpdir(), 'notes-gate-')))
+    tmp = await realpath(await mkdtemp(join(realTmpdir(), 'notes-gate-')))
     main = join(tmp, 'main')
     wt = join(tmp, 'wt')
     await mkdir(main)

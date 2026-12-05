@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { readFileSync, writeFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   buildHookConfig,
@@ -13,6 +12,7 @@ import {
   removeOwnHooksSync,
   SENTINEL
 } from '../src/main/hook-installer'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * Self-healing reconciliation of Capy's observer hooks in the global
@@ -240,7 +240,7 @@ describe('installHooks / uninstallHooks / removeOwnHooksSync (file I/O)', () => 
   let path: string
   beforeEach(() => {
     path = join(
-      tmpdir(),
+      realTmpdir(),
       `harnu-reconcile-${process.pid}-${Math.random().toString(36).slice(2)}.json`
     )
   })
@@ -304,7 +304,9 @@ describe('installHooks / uninstallHooks / removeOwnHooksSync (file I/O)', () => 
   })
 
   it('removeOwnHooksSync never throws on a missing/garbage file', () => {
-    expect(() => removeOwnHooksSync('mine', join(tmpdir(), 'harnu-nope-xyz.json'))).not.toThrow()
+    expect(() =>
+      removeOwnHooksSync('mine', join(realTmpdir(), 'harnu-nope-xyz.json'))
+    ).not.toThrow()
     writeFileSync(path, 'not json {')
     expect(() => removeOwnHooksSync('mine', path)).not.toThrow()
   })

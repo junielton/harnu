@@ -5,7 +5,6 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import {
   createMissionStateFeed,
@@ -17,6 +16,7 @@ import {
 } from '../../src/main/missions/store'
 import { MISSION_DEBOUNCE_MS, MISSION_POLL_MS } from '../../src/main/companion/contract'
 import type { BindingView } from '../../src/main/companion/session-table'
+import { realTmpdir } from '../helpers/tmp'
 
 const SID = '19cc0181-9f04-41a9-b93a-18231ee36b64'
 
@@ -341,7 +341,7 @@ describe('readViewsFromRecords — an unreadable record file is named to the app
 
   beforeEach(() => {
     resetUnreadableMissionFiles()
-    root = mkdtempSync(path.join(os.tmpdir(), 'harnu-s40-companion-'))
+    root = mkdtempSync(path.join(realTmpdir(), 'harnu-s40-companion-'))
     mkdirSync(path.join(root, '.git'))
     mkdirSync(path.join(root, '.harnu', 'missions'), { recursive: true })
     writeFileSync(

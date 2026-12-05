@@ -7,13 +7,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import type { PrFacts } from '../src/main/reaper/reaper-core'
 import type { LocalBranchRef } from '../src/main/reaper/scan-core'
 
 vi.mock('electron', () => ({
-  app: { getPath: (): string => os.tmpdir(), isPackaged: false },
+  app: { getPath: (): string => realTmpdir(), isPackaged: false },
   ipcMain: { handle: (): void => {}, on: (): void => {} }
 }))
 // scanner-shell pulls in the PTY layer and the fleet model; the probe needs neither.
@@ -22,6 +21,7 @@ vi.mock('../src/main/fleet-model', () => ({ getFleetFolders: async () => [] }))
 vi.mock('../src/main/hook-bridge', () => ({ getTaskStates: () => new Map() }))
 
 import { probeMergedPrContainment } from '../src/main/reaper/scanner-shell'
+import { realTmpdir } from './helpers/tmp'
 
 let repo = ''
 
@@ -57,7 +57,7 @@ function pr(over: Partial<PrFacts>): PrFacts {
 const ABSENT = 'f'.repeat(40)
 
 beforeEach(() => {
-  repo = mkdtempSync(path.join(os.tmpdir(), 'harnu-u1-probe-'))
+  repo = mkdtempSync(path.join(realTmpdir(), 'harnu-u1-probe-'))
   execFileSync('git', ['init', '-q', '-b', 'main', repo])
   commit('base.txt', 'c0')
 })

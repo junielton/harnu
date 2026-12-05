@@ -2,12 +2,12 @@ import { test, expect, type ElectronApplication, type Page } from '@playwright/t
 import { createServer, type Server } from 'node:http'
 import { execFile, execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { launchApp } from './fixtures/launch-app'
 import { TEST_SHELL_ENV, quitApp, removeHome, waitForPrompt } from './fixtures/app-lifecycle'
 import { connectMcp, type McpClient } from './fixtures/mcp-client'
+import { realTmpdir } from '../../helpers/tmp'
 
 /**
  * Tabs shell S-7 (spec "Tabs" → "Opened by an agent", D-2; AC-27). What an agent opens never takes the focus, never
@@ -49,7 +49,7 @@ let mcp: McpClient
 const folder = (name: string): string => join(home, 'Workspace', 'org', name)
 
 function seed(): void {
-  home = mkdtempSync(join(tmpdir(), 'harnu-agent-tabs-'))
+  home = mkdtempSync(join(realTmpdir(), 'harnu-agent-tabs-'))
   bin = join(home, 'bin')
   mkdirSync(bin, { recursive: true })
   const projects = Object.entries({ 'api-gateway': GATEWAY, 'web-api': WEB, portal: PORTAL }).map(

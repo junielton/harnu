@@ -5,8 +5,8 @@
  */
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
+import { realTmpdir } from '../helpers/tmp'
 
 const h = vi.hoisted(() => ({ userDataDir: '', channels: new Map<string, unknown>() }))
 
@@ -40,8 +40,8 @@ const list = (folders: unknown): Promise<{ views: unknown[] }> =>
   )
 
 beforeAll(async () => {
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-mission-observer-ud-'))
-  folder = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-mission-observer-'))
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-mission-observer-ud-'))
+  folder = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-mission-observer-'))
   ipc = await import('../../src/main/mission-ipc')
   ipc.registerMissionIpc()
 })

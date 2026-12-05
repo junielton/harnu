@@ -7,10 +7,10 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import { rebaseStackV4, type RebaseV4Deps } from '../src/main/missions/rebase'
 import type { MissionV4, StepV4 } from '../src/main/missions/model'
+import { realTmpdir } from './helpers/tmp'
 
 const LEADER = '11111111-2222-4333-8444-555555555555'
 const BUILDER = '66666666-7777-4888-8999-000000000000'
@@ -63,7 +63,7 @@ const deps = (others: MissionV4[] = [], executedIn: Record<string, string> = {})
 })
 
 beforeAll(() => {
-  tmp = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'harnu-rebase-leader-')))
+  tmp = realpathSync(mkdtempSync(path.join(realTmpdir(), 'harnu-rebase-leader-')))
   origin = path.join(tmp, 'origin.git')
   root = path.join(tmp, 'repo')
   git(tmp, 'init', '-q', '--bare', '-b', 'main', origin)

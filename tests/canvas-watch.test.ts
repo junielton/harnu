@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   canvasRefCount,
@@ -19,6 +18,7 @@ import {
 } from '../src/main/canvas-watch'
 import { writeCanvasFile } from '../src/main/canvas-write'
 import type { CanvasDocument } from '../src/main/canvas-core'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * T218 U1 — the canvas watcher. Mirrors tests/markdown-watch.test.ts: the ref
@@ -241,7 +241,7 @@ describe('U1-8 change notification (§4, §7.3)', () => {
   }
 
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), 'harnu-canvas-watch-'))
+    dir = mkdtempSync(join(realTmpdir(), 'harnu-canvas-watch-'))
     mkdirSync(join(dir, '.harnu', 'out', 'canvas'), { recursive: true })
     file = join(dir, '.harnu', 'out', 'canvas', 'board.harnucanvas.json')
     writeFileSync(file, JSON.stringify({ capycanvas: 1, meta: {}, nodes: [], edges: [] }), 'utf8')
@@ -271,7 +271,7 @@ describe('U1-8 change notification (§4, §7.3)', () => {
 
   it('a change outside the known roots returns "outside-roots"', async () => {
     win()
-    const outside = join(tmpdir(), 'harnu-canvas-outside.harnucanvas.json')
+    const outside = join(realTmpdir(), 'harnu-canvas-outside.harnucanvas.json')
     writeFileSync(outside, '{}', 'utf8')
     addCanvasRef(outside)
     expect(await notifyCanvasChanged(outside)).toBe('outside-roots')
@@ -409,7 +409,7 @@ describe('startCanvasWatch readiness (BUG-210)', () => {
   let sent: { ch: string; p: unknown }[]
 
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), 'harnu-canvas-ready-'))
+    dir = mkdtempSync(join(realTmpdir(), 'harnu-canvas-ready-'))
     mkdirSync(join(dir, '.harnu', 'out', 'canvas'), { recursive: true })
     file = join(dir, '.harnu', 'out', 'canvas', 'board.harnucanvas.json')
     writeFileSync(file, JSON.stringify({ capycanvas: 1, meta: {}, nodes: [], edges: [] }), 'utf8')
@@ -454,7 +454,7 @@ describe('startCanvasWatch readiness (BUG-210)', () => {
   })
 
   it('a path outside the known roots is refused without registering a ref', async () => {
-    const outside = join(tmpdir(), 'harnu-canvas-outside-ready.harnucanvas.json')
+    const outside = join(realTmpdir(), 'harnu-canvas-outside-ready.harnucanvas.json')
     await startCanvasWatch(outside)
     expect(canvasRefCount(outside)).toBe(0)
   })

@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createStallLog } from '../src/main/monitor/stall-log'
 import type { StallRecord } from '../src/main/monitor/stall-core'
+import { realTmpdir } from './helpers/tmp'
 
 const rec = (atMs: number, owner: string): StallRecord => ({
   atMs,
@@ -20,7 +20,7 @@ afterEach(async () => {
 
 describe('stall log boot load', () => {
   it('keeps a record appended while the previous run is being loaded', async () => {
-    dir = await mkdtemp(join(tmpdir(), 'stall-log-'))
+    dir = await mkdtemp(join(realTmpdir(), 'stall-log-'))
     const now = Date.now()
     const old = rec(now - 60_000, 'job:from-last-run')
     await writeFile(join(dir, 'stalls.jsonl'), JSON.stringify(old) + '\n')

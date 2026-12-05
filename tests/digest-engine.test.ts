@@ -23,6 +23,7 @@ import {
 } from '../src/main/mcp/digest-core'
 import { gatherGitEvidence } from '../src/main/mcp/digest-io'
 import { deriveTranscriptTruth } from '../src/main/transcript-truth'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * Every `git` command `digest-io.ts` spawns, recorded by wrapping `execFile`'s promisified
@@ -204,7 +205,7 @@ describe('createDigestEngine', () => {
 
   it('writes a non-git digest', async () => {
     // A real folder outside any git work tree, probed by the real git probe.
-    const plain = await mkdtemp(join(os.tmpdir(), 'memory-u1-plain-'))
+    const plain = await mkdtemp(join(realTmpdir(), 'memory-u1-plain-'))
     try {
       const f = fakes({
         resolveSession: vi.fn(async (id: string) => ({

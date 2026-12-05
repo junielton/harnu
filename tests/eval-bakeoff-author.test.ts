@@ -15,10 +15,10 @@ import {
   rmSync,
   writeFileSync
 } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Readable } from 'node:stream'
+import { realTmpdir } from './helpers/tmp'
 
 const REPO = resolve(__dirname, '..')
 const AUTHOR_MODULE = resolve(REPO, 'scripts/eval/bakeoff/author.mjs')
@@ -62,7 +62,7 @@ const DENY_TERMS = ['harnu:spec', 'Goldfish', 'Elephant', 'spec-check']
 let tmp: string
 
 beforeEach(() => {
-  tmp = realpathSync(mkdtempSync(join(tmpdir(), 'bakeoff-s7-')))
+  tmp = realpathSync(mkdtempSync(join(realTmpdir(), 'bakeoff-s7-')))
 })
 
 afterEach(() => {

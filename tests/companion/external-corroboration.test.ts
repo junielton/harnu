@@ -1,5 +1,4 @@
 import { promises as fs } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
@@ -7,6 +6,7 @@ import {
   parseRegistryCwd,
   slugOfCwd
 } from '../../src/main/companion/external-corroboration'
+import { realTmpdir } from '../helpers/tmp'
 
 const SID = '22222222-2222-4222-8222-222222222222'
 const CWD = '/home/example/work/example-web'
@@ -14,7 +14,7 @@ let root: string
 let c: ReturnType<typeof createCorroborator>
 
 beforeEach(async () => {
-  root = await fs.mkdtemp(join(tmpdir(), 'harnu-p4w3-corr-'))
+  root = await fs.mkdtemp(join(realTmpdir(), 'harnu-p4w3-corr-'))
   await fs.mkdir(join(root, 'projects'), { recursive: true })
   await fs.mkdir(join(root, 'sessions'), { recursive: true })
   c = createCorroborator({

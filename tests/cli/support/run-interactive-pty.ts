@@ -1,8 +1,8 @@
 import { createRequire } from 'node:module'
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { renderCoords } from '../../../scripts/ci/render-coords.mjs'
+import { realTmpdir } from '../../helpers/tmp'
 
 /**
  * A real interactive `claude` on a pseudo-terminal, hermetic like `runClaude` (P2W1 §7.9, QA-8):
@@ -63,7 +63,7 @@ export async function startInteractive(opts: InteractiveOptions): Promise<Intera
       o: { name: string; cols: number; rows: number; cwd: string; env: Record<string, string> }
     ): Pty
   }
-  const work = await mkdtemp(join(tmpdir(), 'harnu-ix-'))
+  const work = await mkdtemp(join(realTmpdir(), 'harnu-ix-'))
   const home = join(work, 'home')
   const cwd = join(work, 'cwd')
   await mkdir(join(home, '.claude'), { recursive: true })
