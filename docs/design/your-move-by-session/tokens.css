@@ -1,0 +1,147 @@
+/* Theme tokens: default dark, Catppuccin Mocha and Light, generated from src/renderer/src/styles/themes.css (origin/rc/sidebar-redesign). */
+:root {
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --font-mono:
+    'JetBrainsMono Nerd Font Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+:root,
+.th-dark {
+  --color-bg: #17120e;
+  --color-sidebar: #211c18;
+  --color-surface: #251f1b;
+  --color-surface-2: #29231f;
+  --color-border: #302a25;
+  --color-border-2: #38312c;
+  --color-text: #faf8f6;
+  --color-text-2: #ada59d;
+  --color-text-3: #948b80;
+  --color-text-4: #8e867e;
+  --color-text-disabled: #4a423c;
+  --color-accent: #8090b4;
+  --color-accent-soft: rgba(128, 144, 180, 0.12);
+  --color-accent-line: rgba(128, 144, 180, 0.35);
+  --color-accent-ink: #17120e;
+  --color-green: #7a9455;
+  --color-green-soft: rgba(122, 148, 85, 0.18);
+  --color-red: #d1717c;
+  --color-red-soft: rgba(209, 113, 124, 0.1);
+  --color-warning: #c08a3e;
+  --color-green-line: rgba(122, 148, 85, 0.35);
+  --color-red-line: rgba(209, 113, 124, 0.3);
+  --color-warning-soft: rgba(192, 138, 62, 0.1);
+  --color-warning-line: rgba(192, 138, 62, 0.3);
+  --radius-sm: 5px;
+  --radius: 7px;
+  --radius-lg: 10px;
+  --fv-rail-list-max-h: 280px;
+  --gc-panel-w: 320px;
+  --gc-dialog-w: min(720px, 90vw);
+  --dialog-max-h: 84vh;
+  --color-scrim: rgba(0, 0, 0, 0.55);
+  --color-scrim-strong: rgba(0, 0, 0, 0.82);
+  --dialog-w-sm: 480px;
+  --dialog-w-md: 560px;
+  --dialog-w-lg: 720px;
+  --dialog-w-xl: 940px;
+  --z-dialog: 60;
+  --z-dialog-raised: 65;
+  --z-palette: 70;
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-fast: 100ms;
+  --dur: 140ms;
+  --dur-slow: 220ms;
+  --shadow-pop:
+    0 1px 0 rgba(255, 255, 255, 0.02) inset, 0 12px 32px rgba(0, 0, 0, 0.45),
+    0 2px 8px rgba(0, 0, 0, 0.3);
+}
+.th-catppuccin-mocha {
+  --color-bg: #1e1e2e;
+  --color-sidebar: #181825;
+  --color-surface: #313244;
+  --color-surface-2: #45475a;
+  --color-border: #45475a;
+  --color-border-2: #585b70;
+  --color-text: #cdd6f4;
+  --color-text-2: #bac2de;
+  --color-text-3: #9399b2;
+  --color-text-4: #7f849c;
+  --color-text-disabled: #6c7086;
+  --color-accent: #fab387;
+  --color-accent-soft: rgba(250, 179, 135, 0.12);
+  --color-accent-line: rgba(250, 179, 135, 0.35);
+  --color-accent-ink: #1e1e2e;
+  --color-green: #a6e3a1;
+  --color-green-soft: rgba(166, 227, 161, 0.18);
+  --color-red: #f38ba8;
+  --color-red-soft: rgba(243, 139, 168, 0.1);
+  --color-warning: #f9e2af;
+  --color-green-line: rgba(166, 227, 161, 0.35);
+  --color-red-line: rgba(243, 139, 168, 0.3);
+  --color-warning-soft: rgba(249, 226, 175, 0.1);
+  --color-warning-line: rgba(249, 226, 175, 0.3);
+  --diff-add-word: rgba(166, 227, 161, 0.34);
+  --diff-del-word: rgba(243, 139, 168, 0.26);
+  --term-ansi-black: #45475a;
+  --term-ansi-red: #f38ba8;
+  --term-ansi-green: #a6e3a1;
+  --term-ansi-yellow: #f9e2af;
+  --term-ansi-blue: #89b4fa;
+  --term-ansi-magenta: #f5c2e7;
+  --term-ansi-cyan: #94e2d5;
+  --term-ansi-white: #bac2de;
+  --term-ansi-bright-black: #585b70;
+  --term-ansi-bright-red: #f38ba8;
+  --term-ansi-bright-green: #a6e3a1;
+  --term-ansi-bright-yellow: #f9e2af;
+  --term-ansi-bright-blue: #89b4fa;
+  --term-ansi-bright-magenta: #f5c2e7;
+  --term-ansi-bright-cyan: #94e2d5;
+  --term-ansi-bright-white: #a6adc8;
+}
+.th-light {
+  --color-bg: #fafafa;
+  --color-sidebar: #ffffff;
+  --color-surface: #f4f4f5;
+  --color-surface-2: #ececef;
+  --color-border: #e4e4e7;
+  --color-border-2: #d4d4d8;
+  --color-canvas: #ececef;
+  --color-rail-working: #55a06c;
+  --color-bar-selected: #1d4ed8;
+  --color-text: #18181b;
+  --color-text-2: #3f3f46;
+  --color-text-3: #52525b;
+  --color-text-4: #696972;
+  --color-text-disabled: #d4d4d8;
+  --color-accent: #c2410c;
+  --color-accent-soft: rgba(194, 65, 12, 0.1);
+  --color-accent-line: rgba(194, 65, 12, 0.3);
+  --color-accent-ink: #fff7ed;
+  --color-green: #16a34a;
+  --color-green-soft: rgba(22, 163, 74, 0.15);
+  --color-red: #dc2626;
+  --color-red-soft: rgba(220, 38, 38, 0.1);
+  --color-warning: #926100;
+  --color-green-line: rgba(22, 163, 74, 0.35);
+  --color-red-line: rgba(220, 38, 38, 0.3);
+  --color-warning-soft: rgba(146, 97, 0, 0.1);
+  --color-warning-line: rgba(146, 97, 0, 0.3);
+  --diff-add-word: rgba(22, 163, 74, 0.3);
+  --diff-del-word: rgba(220, 38, 38, 0.22);
+  --term-ansi-black: #18181b;
+  --term-ansi-red: #dc2626;
+  --term-ansi-green: #16a34a;
+  --term-ansi-yellow: #ca8a04;
+  --term-ansi-blue: #2563eb;
+  --term-ansi-magenta: #9333ea;
+  --term-ansi-cyan: #0891b2;
+  --term-ansi-white: #71717a;
+  --term-ansi-bright-black: #3f3f46;
+  --term-ansi-bright-red: #ef4444;
+  --term-ansi-bright-green: #22c55e;
+  --term-ansi-bright-yellow: #eab308;
+  --term-ansi-bright-blue: #3b82f6;
+  --term-ansi-bright-magenta: #a855f7;
+  --term-ansi-bright-cyan: #06b6d4;
+  --term-ansi-bright-white: #18181b;
+}
