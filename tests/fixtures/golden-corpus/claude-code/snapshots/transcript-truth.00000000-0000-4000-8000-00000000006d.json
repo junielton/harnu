@@ -1,0 +1,543 @@
+{
+  "lines": 111,
+  "steps": [
+    {
+      "line": 1,
+      "type": "ai-title",
+      "truth": {
+        "transcriptState": "unknown",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": ""
+        },
+        "awaySummary": "",
+        "ctx": null,
+        "stagnation": {
+          "stagnant": false,
+          "calls": 0,
+          "distinct": 0,
+          "topTarget": "",
+          "topCount": 0
+        }
+      }
+    },
+    {
+      "line": 13,
+      "type": "user",
+      "truth": {
+        "transcriptState": "working",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": ""
+        },
+        "awaySummary": "",
+        "ctx": null,
+        "stagnation": {
+          "stagnant": false,
+          "calls": 0,
+          "distinct": 0,
+          "topTarget": "",
+          "topCount": 0
+        }
+      }
+    },
+    {
+      "line": 26,
+      "type": "assistant",
+      "truth": {
+        "transcriptState": "working",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": ""
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 72608,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 0,
+          "distinct": 0,
+          "topTarget": "",
+          "topCount": 0
+        }
+      }
+    },
+    {
+      "line": 27,
+      "type": "assistant",
+      "truth": {
+        "transcriptState": "working",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": ""
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 72608,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 1,
+          "distinct": 1,
+          "topTarget": "Bash: echo t542-probe",
+          "topCount": 1
+        }
+      }
+    },
+    {
+      "line": 35,
+      "type": "assistant",
+      "truth": {
+        "transcriptState": "idle",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": ""
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 72812,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 1,
+          "distinct": 1,
+          "topTarget": "Bash: echo t542-probe",
+          "topCount": 1
+        }
+      }
+    },
+    {
+      "line": 40,
+      "type": "user",
+      "truth": {
+        "transcriptState": "working",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": ""
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 72812,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 1,
+          "distinct": 1,
+          "topTarget": "Bash: echo t542-probe",
+          "topCount": 1
+        }
+      }
+    },
+    {
+      "line": 42,
+      "type": "assistant",
+      "truth": {
+        "transcriptState": "working",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": ""
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 72893,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 2,
+          "distinct": 2,
+          "topTarget": "Bash: echo t542-probe",
+          "topCount": 1
+        }
+      }
+    },
+    {
+      "line": 49,
+      "type": "assistant",
+      "truth": {
+        "transcriptState": "idle",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": ""
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 73496,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 2,
+          "distinct": 2,
+          "topTarget": "Bash: echo t542-probe",
+          "topCount": 1
+        }
+      }
+    },
+    {
+      "line": 54,
+      "type": "user",
+      "truth": {
+        "transcriptState": "working",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": ""
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 73496,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 2,
+          "distinct": 2,
+          "topTarget": "Bash: echo t542-probe",
+          "topCount": 1
+        }
+      }
+    },
+    {
+      "line": 56,
+      "type": "assistant",
+      "truth": {
+        "transcriptState": "idle",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": ""
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 74067,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 2,
+          "distinct": 2,
+          "topTarget": "Bash: echo t542-probe",
+          "topCount": 1
+        }
+      }
+    },
+    {
+      "line": 61,
+      "type": "user",
+      "truth": {
+        "transcriptState": "working",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": ""
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 74067,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 2,
+          "distinct": 2,
+          "topTarget": "Bash: echo t542-probe",
+          "topCount": 1
+        }
+      }
+    },
+    {
+      "line": 63,
+      "type": "assistant",
+      "truth": {
+        "transcriptState": "working",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": ""
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 74134,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 3,
+          "distinct": 3,
+          "topTarget": "Bash: echo t542-probe",
+          "topCount": 1
+        }
+      }
+    },
+    {
+      "line": 70,
+      "type": "assistant",
+      "truth": {
+        "transcriptState": "idle",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": ""
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 74252,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 3,
+          "distinct": 3,
+          "topTarget": "Bash: echo t542-probe",
+          "topCount": 1
+        }
+      }
+    },
+    {
+      "line": 75,
+      "type": "user",
+      "truth": {
+        "transcriptState": "working",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": ""
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 74252,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 3,
+          "distinct": 3,
+          "topTarget": "Bash: echo t542-probe",
+          "topCount": 1
+        }
+      }
+    },
+    {
+      "line": 81,
+      "type": "last-prompt",
+      "truth": {
+        "transcriptState": "working",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": "Use the Bash tool to run exactly this command: echo t542-probe . Then reply with the single word: done"
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 74252,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 0,
+          "distinct": 0,
+          "topTarget": "",
+          "topCount": 0
+        }
+      }
+    },
+    {
+      "line": 88,
+      "type": "api-request-shape",
+      "truth": {
+        "transcriptState": "working",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": "Use the Bash tool to run exactly this command: echo t542-probe . Then reply with the single word: done"
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 74252,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 3,
+          "distinct": 3,
+          "topTarget": "Bash: echo t542-probe",
+          "topCount": 1
+        }
+      }
+    },
+    {
+      "line": 89,
+      "type": "api-request-blob",
+      "truth": {
+        "transcriptState": "working",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": "Use the Bash tool to run exactly this command: echo t542-probe . Then reply with the single word: done"
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 74252,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 0,
+          "distinct": 0,
+          "topTarget": "",
+          "topCount": 0
+        }
+      }
+    },
+    {
+      "line": 97,
+      "type": "api-request",
+      "truth": {
+        "transcriptState": "working",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": "Use the Bash tool to run exactly this command: echo t542-probe . Then reply with the single word: done"
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 74252,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 3,
+          "distinct": 3,
+          "topTarget": "Bash: echo t542-probe",
+          "topCount": 1
+        }
+      }
+    },
+    {
+      "line": 98,
+      "type": "last-prompt",
+      "truth": {
+        "transcriptState": "working",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": "Use the Bash tool to run exactly this command: echo t542-probe . Then reply with the single word: done"
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 74252,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 0,
+          "distinct": 0,
+          "topTarget": "",
+          "topCount": 0
+        }
+      }
+    },
+    {
+      "line": 105,
+      "type": "assistant",
+      "truth": {
+        "transcriptState": "idle",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": "Use the Bash tool to run exactly this command: echo t542-probe . Then reply with the single word: done"
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 8,
+          "usedTokens": 77642,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 3,
+          "distinct": 3,
+          "topTarget": "Bash: echo t542-probe",
+          "topCount": 1
+        }
+      }
+    },
+    {
+      "line": 109,
+      "type": "last-prompt",
+      "truth": {
+        "transcriptState": "idle",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": "Use the Bash tool to run exactly this command: echo t542-probe . Then reply with the single word: done"
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 8,
+          "usedTokens": 77642,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 0,
+          "distinct": 0,
+          "topTarget": "",
+          "topCount": 0
+        }
+      }
+    }
+  ]
+}

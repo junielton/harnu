@@ -1,0 +1,899 @@
+{
+  "lines": 133,
+  "steps": [
+    {
+      "line": 1,
+      "type": "last-prompt",
+      "truth": {
+        "transcriptState": "unknown",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "",
+          "taskSummary": "",
+          "lastPrompt": ""
+        },
+        "awaySummary": "",
+        "ctx": null,
+        "stagnation": {
+          "stagnant": false,
+          "calls": 0,
+          "distinct": 0,
+          "topTarget": "",
+          "topCount": 0
+        }
+      }
+    },
+    {
+      "line": 11,
+      "type": "user",
+      "truth": {
+        "transcriptState": "working",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "",
+          "taskSummary": "",
+          "lastPrompt": ""
+        },
+        "awaySummary": "",
+        "ctx": null,
+        "stagnation": {
+          "stagnant": false,
+          "calls": 0,
+          "distinct": 0,
+          "topTarget": "",
+          "topCount": 0
+        }
+      }
+    },
+    {
+      "line": 28,
+      "type": "last-prompt",
+      "truth": {
+        "transcriptState": "working",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "",
+          "taskSummary": "",
+          "lastPrompt": "Use the Bash tool to run exactly this command: echo t542-probe . Then reply with the single word: done"
+        },
+        "awaySummary": "",
+        "ctx": null,
+        "stagnation": {
+          "stagnant": false,
+          "calls": 0,
+          "distinct": 0,
+          "topTarget": "",
+          "topCount": 0
+        }
+      }
+    },
+    {
+      "line": 34,
+      "type": "ai-title",
+      "truth": {
+        "transcriptState": "working",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": "Use the Bash tool to run exactly this command: echo t542-probe . Then reply with the single word: done"
+        },
+        "awaySummary": "",
+        "ctx": null,
+        "stagnation": {
+          "stagnant": false,
+          "calls": 0,
+          "distinct": 0,
+          "topTarget": "",
+          "topCount": 0
+        }
+      }
+    },
+    {
+      "line": 36,
+      "type": "assistant",
+      "truth": {
+        "transcriptState": "working",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": "Use the Bash tool to run exactly this command: echo t542-probe . Then reply with the single word: done"
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 72608,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 0,
+          "distinct": 0,
+          "topTarget": "",
+          "topCount": 0
+        }
+      }
+    },
+    {
+      "line": 37,
+      "type": "assistant",
+      "truth": {
+        "transcriptState": "working",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": "Use the Bash tool to run exactly this command: echo t542-probe . Then reply with the single word: done"
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 72608,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 1,
+          "distinct": 1,
+          "topTarget": "Bash: echo t542-probe",
+          "topCount": 1
+        }
+      }
+    },
+    {
+      "line": 44,
+      "type": "api-request-blob",
+      "truth": {
+        "transcriptState": "working",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": "Use the Bash tool to run exactly this command: echo t542-probe . Then reply with the single word: done"
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 72608,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 0,
+          "distinct": 0,
+          "topTarget": "",
+          "topCount": 0
+        }
+      }
+    },
+    {
+      "line": 45,
+      "type": "api-request",
+      "truth": {
+        "transcriptState": "working",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": "Use the Bash tool to run exactly this command: echo t542-probe . Then reply with the single word: done"
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 72608,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 1,
+          "distinct": 1,
+          "topTarget": "Bash: echo t542-probe",
+          "topCount": 1
+        }
+      }
+    },
+    {
+      "line": 47,
+      "type": "last-prompt",
+      "truth": {
+        "transcriptState": "working",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": "Use the Bash tool to run exactly this command: echo t542-probe . Then reply with the single word: done"
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 72608,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 0,
+          "distinct": 0,
+          "topTarget": "",
+          "topCount": 0
+        }
+      }
+    },
+    {
+      "line": 54,
+      "type": "assistant",
+      "truth": {
+        "transcriptState": "idle",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": "Use the Bash tool to run exactly this command: echo t542-probe . Then reply with the single word: done"
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 72812,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 1,
+          "distinct": 1,
+          "topTarget": "Bash: echo t542-probe",
+          "topCount": 1
+        }
+      }
+    },
+    {
+      "line": 59,
+      "type": "file-history-snapshot",
+      "truth": {
+        "transcriptState": "idle",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": "Use the Bash tool to run exactly this command: echo t542-probe . Then reply with the single word: done"
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 72812,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 0,
+          "distinct": 0,
+          "topTarget": "",
+          "topCount": 0
+        }
+      }
+    },
+    {
+      "line": 60,
+      "type": "user",
+      "truth": {
+        "transcriptState": "working",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": "Use the Bash tool to run exactly this command: echo t542-probe . Then reply with the single word: done"
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 72812,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 1,
+          "distinct": 1,
+          "topTarget": "Bash: echo t542-probe",
+          "topCount": 1
+        }
+      }
+    },
+    {
+      "line": 62,
+      "type": "api-request-blob",
+      "truth": {
+        "transcriptState": "working",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": "Use the Bash tool to run exactly this command: echo t542-probe . Then reply with the single word: done"
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 72812,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 0,
+          "distinct": 0,
+          "topTarget": "",
+          "topCount": 0
+        }
+      }
+    },
+    {
+      "line": 63,
+      "type": "api-request",
+      "truth": {
+        "transcriptState": "working",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": "Use the Bash tool to run exactly this command: echo t542-probe . Then reply with the single word: done"
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 72812,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 1,
+          "distinct": 1,
+          "topTarget": "Bash: echo t542-probe",
+          "topCount": 1
+        }
+      }
+    },
+    {
+      "line": 64,
+      "type": "tools-used",
+      "truth": {
+        "transcriptState": "working",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": "Use the Bash tool to run exactly this command: echo t542-probe . Then reply with the single word: done"
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 72812,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 0,
+          "distinct": 0,
+          "topTarget": "",
+          "topCount": 0
+        }
+      }
+    },
+    {
+      "line": 65,
+      "type": "assistant",
+      "truth": {
+        "transcriptState": "working",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": "Use the Bash tool to run exactly this command: echo t542-probe . Then reply with the single word: done"
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 72893,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 2,
+          "distinct": 2,
+          "topTarget": "Bash: echo t542-probe",
+          "topCount": 1
+        }
+      }
+    },
+    {
+      "line": 71,
+      "type": "api-request-blob",
+      "truth": {
+        "transcriptState": "working",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": "Use the Bash tool to run exactly this command: echo t542-probe . Then reply with the single word: done"
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 72893,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 0,
+          "distinct": 0,
+          "topTarget": "",
+          "topCount": 0
+        }
+      }
+    },
+    {
+      "line": 72,
+      "type": "api-request",
+      "truth": {
+        "transcriptState": "working",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": "Use the Bash tool to run exactly this command: echo t542-probe . Then reply with the single word: done"
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 72893,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 2,
+          "distinct": 2,
+          "topTarget": "Bash: echo t542-probe",
+          "topCount": 1
+        }
+      }
+    },
+    {
+      "line": 74,
+      "type": "last-prompt",
+      "truth": {
+        "transcriptState": "working",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": "Use the Agent tool to launch one general-purpose subagent that reads package.json in this folder and reports the value of its \"name\" field. Then reply with that value only."
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 72893,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 0,
+          "distinct": 0,
+          "topTarget": "",
+          "topCount": 0
+        }
+      }
+    },
+    {
+      "line": 81,
+      "type": "assistant",
+      "truth": {
+        "transcriptState": "idle",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": "Use the Agent tool to launch one general-purpose subagent that reads package.json in this folder and reports the value of its \"name\" field. Then reply with that value only."
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 73496,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 2,
+          "distinct": 2,
+          "topTarget": "Bash: echo t542-probe",
+          "topCount": 1
+        }
+      }
+    },
+    {
+      "line": 86,
+      "type": "tools-used",
+      "truth": {
+        "transcriptState": "idle",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": "Use the Agent tool to launch one general-purpose subagent that reads package.json in this folder and reports the value of its \"name\" field. Then reply with that value only."
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 73496,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 0,
+          "distinct": 0,
+          "topTarget": "",
+          "topCount": 0
+        }
+      }
+    },
+    {
+      "line": 87,
+      "type": "queue-operation",
+      "truth": {
+        "transcriptState": "idle",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": "Use the Agent tool to launch one general-purpose subagent that reads package.json in this folder and reports the value of its \"name\" field. Then reply with that value only."
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 73496,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 2,
+          "distinct": 2,
+          "topTarget": "Bash: echo t542-probe",
+          "topCount": 1
+        }
+      }
+    },
+    {
+      "line": 89,
+      "type": "user",
+      "truth": {
+        "transcriptState": "working",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": "Use the Agent tool to launch one general-purpose subagent that reads package.json in this folder and reports the value of its \"name\" field. Then reply with that value only."
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 73496,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 2,
+          "distinct": 2,
+          "topTarget": "Bash: echo t542-probe",
+          "topCount": 1
+        }
+      }
+    },
+    {
+      "line": 91,
+      "type": "api-request-blob",
+      "truth": {
+        "transcriptState": "working",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": "Use the Agent tool to launch one general-purpose subagent that reads package.json in this folder and reports the value of its \"name\" field. Then reply with that value only."
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 73496,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 0,
+          "distinct": 0,
+          "topTarget": "",
+          "topCount": 0
+        }
+      }
+    },
+    {
+      "line": 92,
+      "type": "api-request",
+      "truth": {
+        "transcriptState": "working",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": "Use the Agent tool to launch one general-purpose subagent that reads package.json in this folder and reports the value of its \"name\" field. Then reply with that value only."
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 73496,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 2,
+          "distinct": 2,
+          "topTarget": "Bash: echo t542-probe",
+          "topCount": 1
+        }
+      }
+    },
+    {
+      "line": 93,
+      "type": "assistant",
+      "truth": {
+        "transcriptState": "idle",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": "Use the Agent tool to launch one general-purpose subagent that reads package.json in this folder and reports the value of its \"name\" field. Then reply with that value only."
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 74067,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 2,
+          "distinct": 2,
+          "topTarget": "Bash: echo t542-probe",
+          "topCount": 1
+        }
+      }
+    },
+    {
+      "line": 98,
+      "type": "cost-state",
+      "truth": {
+        "transcriptState": "idle",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": "Use the Agent tool to launch one general-purpose subagent that reads package.json in this folder and reports the value of its \"name\" field. Then reply with that value only."
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 74067,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 0,
+          "distinct": 0,
+          "topTarget": "",
+          "topCount": 0
+        }
+      }
+    },
+    {
+      "line": 104,
+      "type": "user",
+      "truth": {
+        "transcriptState": "working",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": "Use the Agent tool to launch one general-purpose subagent that reads package.json in this folder and reports the value of its \"name\" field. Then reply with that value only."
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 74067,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 2,
+          "distinct": 2,
+          "topTarget": "Bash: echo t542-probe",
+          "topCount": 1
+        }
+      }
+    },
+    {
+      "line": 107,
+      "type": "assistant",
+      "truth": {
+        "transcriptState": "working",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": "Use the Agent tool to launch one general-purpose subagent that reads package.json in this folder and reports the value of its \"name\" field. Then reply with that value only."
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 74134,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 3,
+          "distinct": 3,
+          "topTarget": "Bash: echo t542-probe",
+          "topCount": 1
+        }
+      }
+    },
+    {
+      "line": 113,
+      "type": "api-request-blob",
+      "truth": {
+        "transcriptState": "working",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": "Use the Agent tool to launch one general-purpose subagent that reads package.json in this folder and reports the value of its \"name\" field. Then reply with that value only."
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 74134,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 0,
+          "distinct": 0,
+          "topTarget": "",
+          "topCount": 0
+        }
+      }
+    },
+    {
+      "line": 114,
+      "type": "api-request",
+      "truth": {
+        "transcriptState": "working",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": "Use the Agent tool to launch one general-purpose subagent that reads package.json in this folder and reports the value of its \"name\" field. Then reply with that value only."
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 74134,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 3,
+          "distinct": 3,
+          "topTarget": "Bash: echo t542-probe",
+          "topCount": 1
+        }
+      }
+    },
+    {
+      "line": 116,
+      "type": "assistant",
+      "truth": {
+        "transcriptState": "idle",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": "Use the Agent tool to launch one general-purpose subagent that reads package.json in this folder and reports the value of its \"name\" field. Then reply with that value only."
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 74252,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 3,
+          "distinct": 3,
+          "topTarget": "Bash: echo t542-probe",
+          "topCount": 1
+        }
+      }
+    },
+    {
+      "line": 121,
+      "type": "last-prompt",
+      "truth": {
+        "transcriptState": "idle",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": "Use the Bash tool to run exactly this command: echo t542-resumed . Then reply with the single word: done"
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 74252,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 0,
+          "distinct": 0,
+          "topTarget": "",
+          "topCount": 0
+        }
+      }
+    },
+    {
+      "line": 132,
+      "type": "queue-operation",
+      "truth": {
+        "transcriptState": "idle",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": "Use the Bash tool to run exactly this command: echo t542-resumed . Then reply with the single word: done"
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 74252,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 3,
+          "distinct": 3,
+          "topTarget": "Bash: echo t542-probe",
+          "topCount": 1
+        }
+      }
+    },
+    {
+      "line": 133,
+      "type": "system",
+      "truth": {
+        "transcriptState": "unknown",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "T542-probe echo command",
+          "taskSummary": "",
+          "lastPrompt": "Use the Bash tool to run exactly this command: echo t542-resumed . Then reply with the single word: done"
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 7,
+          "usedTokens": 74252,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 3,
+          "distinct": 3,
+          "topTarget": "Bash: echo t542-probe",
+          "topCount": 1
+        }
+      }
+    }
+  ]
+}

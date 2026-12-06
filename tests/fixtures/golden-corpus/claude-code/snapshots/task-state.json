@@ -1,0 +1,255 @@
+[
+  {
+    "hookEventName": "SessionStart",
+    "matcher": "startup",
+    "sessionId": "00000000-0000-4000-8000-000000000016",
+    "reduce": "idle",
+    "registry": "idle"
+  },
+  {
+    "hookEventName": "UserPromptSubmit",
+    "sessionId": "00000000-0000-4000-8000-000000000016",
+    "reduce": "working",
+    "registry": "working"
+  },
+  {
+    "hookEventName": "PreToolUse",
+    "sessionId": "00000000-0000-4000-8000-000000000016",
+    "reduce": "working",
+    "registry": "working"
+  },
+  {
+    "hookEventName": "PermissionRequest",
+    "sessionId": "00000000-0000-4000-8000-000000000016",
+    "reduce": "needs-input",
+    "registry": "needs-input"
+  },
+  {
+    "hookEventName": "PostToolUse",
+    "sessionId": "00000000-0000-4000-8000-000000000016",
+    "reduce": "working",
+    "registry": "working"
+  },
+  {
+    "hookEventName": "Stop",
+    "sessionId": "00000000-0000-4000-8000-000000000016",
+    "reduce": "idle",
+    "registry": "idle"
+  },
+  {
+    "hookEventName": "SubagentStop",
+    "sessionId": "00000000-0000-4000-8000-000000000016",
+    "agentId": "a0000000000000002",
+    "reduce": "idle",
+    "registry": "idle"
+  },
+  {
+    "hookEventName": "Notification",
+    "matcher": "idle_prompt",
+    "sessionId": "00000000-0000-4000-8000-000000000016",
+    "reduce": "idle",
+    "registry": "idle"
+  },
+  {
+    "hookEventName": "UserPromptSubmit",
+    "sessionId": "00000000-0000-4000-8000-000000000016",
+    "reduce": "working",
+    "registry": "working"
+  },
+  {
+    "hookEventName": "PreToolUse",
+    "sessionId": "00000000-0000-4000-8000-000000000016",
+    "reduce": "working",
+    "registry": "working"
+  },
+  {
+    "hookEventName": "PostToolUse",
+    "sessionId": "00000000-0000-4000-8000-000000000016",
+    "reduce": "working",
+    "registry": "working"
+  },
+  {
+    "hookEventName": "SubagentStart",
+    "sessionId": "00000000-0000-4000-8000-000000000016",
+    "agentId": "a0000000000000001",
+    "reduce": "working",
+    "registry": "working"
+  },
+  {
+    "hookEventName": "Stop",
+    "sessionId": "00000000-0000-4000-8000-000000000016",
+    "reduce": "idle",
+    "registry": "idle"
+  },
+  {
+    "hookEventName": "PreToolUse",
+    "sessionId": "00000000-0000-4000-8000-000000000016",
+    "agentId": "a0000000000000001",
+    "reduce": "working",
+    "registry": "working"
+  },
+  {
+    "hookEventName": "PostToolUse",
+    "sessionId": "00000000-0000-4000-8000-000000000016",
+    "agentId": "a0000000000000001",
+    "reduce": "working",
+    "registry": "working"
+  },
+  {
+    "hookEventName": "SubagentStop",
+    "sessionId": "00000000-0000-4000-8000-000000000016",
+    "agentId": "a0000000000000003",
+    "reduce": "working",
+    "registry": "working"
+  },
+  {
+    "hookEventName": "SubagentStop",
+    "sessionId": "00000000-0000-4000-8000-000000000016",
+    "agentId": "a0000000000000001",
+    "reduce": "working",
+    "registry": "working"
+  },
+  {
+    "hookEventName": "UserPromptSubmit",
+    "sessionId": "00000000-0000-4000-8000-000000000016",
+    "reduce": "working",
+    "registry": "working"
+  },
+  {
+    "hookEventName": "Stop",
+    "sessionId": "00000000-0000-4000-8000-000000000016",
+    "reduce": "idle",
+    "registry": "idle"
+  },
+  {
+    "hookEventName": "SubagentStop",
+    "sessionId": "00000000-0000-4000-8000-000000000016",
+    "agentId": "a0000000000000004",
+    "reduce": "idle",
+    "registry": "idle"
+  },
+  {
+    "hookEventName": "SessionEnd",
+    "matcher": "prompt_input_exit",
+    "sessionId": "00000000-0000-4000-8000-000000000016",
+    "reduce": "completed",
+    "registry": "completed"
+  },
+  {
+    "hookEventName": "SessionStart",
+    "matcher": "resume",
+    "sessionId": "00000000-0000-4000-8000-000000000016",
+    "reduce": "idle",
+    "registry": "idle"
+  },
+  {
+    "hookEventName": "UserPromptSubmit",
+    "sessionId": "00000000-0000-4000-8000-000000000016",
+    "reduce": "working",
+    "registry": "working"
+  },
+  {
+    "hookEventName": "PreToolUse",
+    "sessionId": "00000000-0000-4000-8000-000000000016",
+    "reduce": "working",
+    "registry": "working"
+  },
+  {
+    "hookEventName": "PermissionRequest",
+    "sessionId": "00000000-0000-4000-8000-000000000016",
+    "reduce": "needs-input",
+    "registry": "needs-input"
+  },
+  {
+    "hookEventName": "Notification",
+    "matcher": "permission_prompt",
+    "sessionId": "00000000-0000-4000-8000-000000000016",
+    "reduce": "needs-input",
+    "registry": "needs-input"
+  },
+  {
+    "hookEventName": "PostToolUse",
+    "sessionId": "00000000-0000-4000-8000-000000000016",
+    "reduce": "working",
+    "registry": "working"
+  },
+  {
+    "hookEventName": "Stop",
+    "sessionId": "00000000-0000-4000-8000-000000000016",
+    "reduce": "idle",
+    "registry": "idle"
+  },
+  {
+    "hookEventName": "SubagentStop",
+    "sessionId": "00000000-0000-4000-8000-000000000016",
+    "agentId": "a0000000000000005",
+    "reduce": "idle",
+    "registry": "idle"
+  },
+  {
+    "hookEventName": "SessionEnd",
+    "matcher": "prompt_input_exit",
+    "sessionId": "00000000-0000-4000-8000-000000000016",
+    "reduce": "completed",
+    "registry": "completed"
+  },
+  {
+    "hookEventName": "SessionStart",
+    "matcher": "fork",
+    "sessionId": "00000000-0000-4000-8000-00000000006d",
+    "reduce": "idle",
+    "registry": "idle"
+  },
+  {
+    "hookEventName": "UserPromptSubmit",
+    "sessionId": "00000000-0000-4000-8000-00000000006d",
+    "reduce": "working",
+    "registry": "working"
+  },
+  {
+    "hookEventName": "Stop",
+    "sessionId": "00000000-0000-4000-8000-00000000006d",
+    "reduce": "idle",
+    "registry": "idle"
+  },
+  {
+    "hookEventName": "SessionEnd",
+    "matcher": "other",
+    "sessionId": "00000000-0000-4000-8000-00000000006d",
+    "reduce": "completed",
+    "registry": "completed"
+  },
+  {
+    "hookEventName": "SessionStart",
+    "matcher": "fork",
+    "sessionId": "00000000-0000-4000-8000-000000000001",
+    "reduce": "idle",
+    "registry": "idle"
+  },
+  {
+    "hookEventName": "UserPromptSubmit",
+    "sessionId": "00000000-0000-4000-8000-000000000001",
+    "reduce": "working",
+    "registry": "working"
+  },
+  {
+    "hookEventName": "Stop",
+    "sessionId": "00000000-0000-4000-8000-000000000001",
+    "reduce": "idle",
+    "registry": "idle"
+  },
+  {
+    "hookEventName": "SubagentStop",
+    "sessionId": "00000000-0000-4000-8000-000000000001",
+    "agentId": "a0000000000000006",
+    "reduce": "idle",
+    "registry": "idle"
+  },
+  {
+    "hookEventName": "SessionEnd",
+    "matcher": "prompt_input_exit",
+    "sessionId": "00000000-0000-4000-8000-000000000001",
+    "reduce": "completed",
+    "registry": "completed"
+  }
+]
