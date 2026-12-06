@@ -59,6 +59,10 @@ const UNCOVERED: Record<string, [number, string]> = {
     1,
     `one pass a minute over the open missions only (none open: it reads the mission files and stops), each mission the same work as one mission:list read through the same caches at the same concurrency of 4, then for a repo that has a missions-v4 directory one listing and the facts of each open v4 record (one pull request join per record through the same caches, no spawn of its own; a repo with none costs one directory check); ${FOLLOW_UP}`
   ],
+  'scheduler-ipc.ts': [
+    1,
+    `one check every 10 minutes: it lists the Scheduler workers and matches their prompts, no child process; ${FOLLOW_UP}`
+  ],
   'scheduler-shell.ts': [1, `scheduler ticker over every worker; ${FOLLOW_UP}`],
   'containers/containers-ipc.ts': [1, `docker scan (child processes); ${FOLLOW_UP}`],
   'gc/capacity-watcher.ts': [1, `docker network capacity (child processes); ${FOLLOW_UP}`],
