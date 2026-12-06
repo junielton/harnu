@@ -14609,7 +14609,7 @@ border-border bg-surface-2`, `padding: 7px 10px`, 8px gap, 4px between rows) hol
    - a native checkbox (`accent-color: var(--color-accent)`), **ticked when the dialog opens**;
    - the worker name (12.5px / 500, `--color-text`, ellipsis);
    - under it one caption line, 11px `--color-text-4`, parts joined by `·`: the folder basename
-     (mono, full path in `title`), `automations.review.every` ("every {n} min"),
+     (mono, full path in `title`; the only part that truncates, so the rest always shows), `automations.review.every` ("every {n} min"),
      `automations.review.runs` ("{n} runs in 7 days", pluralised), then the mission state:
      `automations.review.missionOpen` ("mission still open", `--color-text-3`) or
      `automations.review.missionsClosed` ("all missions closed"); nothing when it could not be read.
