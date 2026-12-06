@@ -1,0 +1,39 @@
+{
+  "model": {
+    "providerID": "mock",
+    "model": "m1"
+  },
+  "providers": {
+    "mock": {
+      "name": "Mock",
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": {
+        "baseURL": "http://127.0.0.1:47900/v1",
+        "apiKey": "x"
+      },
+      "models": {
+        "m1": {
+          "name": "Mock 1",
+          "capabilities": {
+            "tools": true
+          },
+          "cost": {
+            "input": 1,
+            "output": 2
+          },
+          "limit": {
+            "context": 100000,
+            "output": 4000
+          }
+        }
+      }
+    }
+  },
+  "permissions": [
+    {
+      "action": "edit",
+      "resource": "*",
+      "effect": "allow"
+    }
+  ]
+}

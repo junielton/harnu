@@ -1,0 +1,180 @@
+{
+  "ranAt": "2026-12-06T14:53:44.828Z",
+  "opencode": "2.4.5",
+  "durationS": 26.3,
+  "results": {
+    "1": {
+      "pass": true,
+      "held": 13,
+      "replayed": 13,
+      "heldSeqs": [0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11],
+      "ordered": true,
+      "sawApproval": true,
+      "tuiCreatesMintedId": "no (GET /api/session/{sessionID} -> 404 {\"_tag\":\"SessionNotFoundError\",\"sessionID\":\"ses_t543mxbyocwkb\",\"message\":\"Session not found: ses_t543mxbyocwkb\"})"
+    },
+    "2": {
+      "pass": true,
+      "tuiShowedPrompt": true,
+      "tuiDroppedAfterHarnuAnswer": true,
+      "reverseResolvedBy": "provider-ui",
+      "lateHarnuAnswer": "already-settled",
+      "tuiAnswerTookEffect": true,
+      "rttMs": {
+        "n": 15,
+        "min": 0.9,
+        "p50": 1.3,
+        "max": 5
+      },
+      "toolCalledToAskedMs": 0.4
+    },
+    "3": {
+      "pass": true,
+      "states": [
+        "working<-session.execution.started",
+        "needs-input<-permission.asked",
+        "working<-permission.replied",
+        "idle<-session.execution.succeeded",
+        "working<-session.execution.started",
+        "idle<-session.execution.interrupted"
+      ]
+    },
+    "4": {
+      "pass": true,
+      "turnCompletedUsage": {
+        "tokens": {
+          "input": 547,
+          "output": 21,
+          "reasoning": 0,
+          "cache": {
+            "read": 0,
+            "write": 0
+          }
+        },
+        "cost": 0.000589
+      },
+      "usageEventsInTurn": 3,
+      "sessionTotals": {
+        "tokens": {
+          "input": 547,
+          "output": 21,
+          "reasoning": 0,
+          "cache": {
+            "read": 0,
+            "write": 0
+          }
+        },
+        "cost": 0.000589
+      }
+    },
+    "5": {
+      "pass": true,
+      "serverPidUnchanged": true,
+      "externalClientUnaffected": true,
+      "historyMessages": {
+        "beforePark": 3,
+        "afterWake": 3
+      },
+      "wokenTuiShowsHistory": true,
+      "clientCountVisible": "no endpoint lists connected clients; /api/session/active lists running agents only: {}"
+    },
+    "6": {
+      "pass": true,
+      "liveEvent": {
+        "nativeId": "ses_db4275327ffeFCyos60LrbN0Vd",
+        "cwd": "<spike-dir>/oc-proj"
+      },
+      "listedByGetSession": "ses_db4275327ffeFCyos60LrbN0Vd",
+      "runExit": 0
+    },
+    "7": {
+      "pass": true,
+      "unarmed": {
+        "asked": false,
+        "written": true
+      },
+      "armedOutside": {
+        "asked": false,
+        "written": false
+      },
+      "armedInsideHarnu": {
+        "asked": false,
+        "written": true
+      },
+      "savedRulesPresent": 0,
+      "catchAllAskOnRead": {
+        "tool": "read",
+        "input": ["notes.txt"]
+      },
+      "autoTuiArmed": {
+        "written": false
+      },
+      "toolFailedMessages": [
+        "Permission denied: edit",
+        "The user declined this tool call",
+        "No tool named \"write\" is currently available. Please use a tool from the available tool list."
+      ]
+    }
+  },
+  "harnessEventLoopDelayMs": {
+    "p50": 5.66,
+    "p99": 5.86,
+    "max": 10.54
+  },
+  "endpointsUsed": {
+    "GET /api/event": 2,
+    "GET /api/info": 3,
+    "GET /api/permission/saved": 1,
+    "GET /api/session": 1,
+    "GET /api/session/active": 1,
+    "GET /api/session/{sessionID}": 2,
+    "GET /api/session/{sessionID}/message": 2,
+    "PATCH /api/session/{sessionID}": 3,
+    "POST /api/session": 6,
+    "POST /api/session/{sessionID}/interrupt": 1,
+    "POST /api/session/{sessionID}/permission/{requestID}/reply": 19,
+    "POST /api/session/{sessionID}/prompt": 24
+  },
+  "bufferDropped": 0,
+  "nativeEventTypesSeen": [
+    "agent.updated",
+    "artifact.updated",
+    "command.updated",
+    "integration.updated",
+    "model.updated",
+    "permission.asked",
+    "permission.replied",
+    "plugin.updated",
+    "provider.updated",
+    "reference.updated",
+    "server.connected",
+    "session.agent.selected",
+    "session.created",
+    "session.execution.interrupted",
+    "session.execution.started",
+    "session.execution.succeeded",
+    "session.inbox.delivered",
+    "session.inbox.enqueued",
+    "session.instructions.updated",
+    "session.model.selected",
+    "session.permissions",
+    "session.renamed",
+    "session.step.ended",
+    "session.step.failed",
+    "session.step.first-token",
+    "session.step.started",
+    "session.step.streamed",
+    "session.text.delta",
+    "session.text.ended",
+    "session.text.started",
+    "session.tool.called",
+    "session.tool.failed",
+    "session.tool.input.ended",
+    "session.tool.input.started",
+    "session.tool.success",
+    "session.usage.updated",
+    "session.viewed",
+    "skill.updated",
+    "vcs.branch.updated",
+    "websearch.updated"
+  ]
+}
