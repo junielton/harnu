@@ -9,7 +9,7 @@ export const watchdogReviewRequested = ref(false)
 </script>
 
 <script setup lang="ts">
-import { computed, useId, watch } from 'vue'
+import { computed, nextTick, useId, watch } from 'vue'
 import Dialog from './ui/Dialog.vue'
 import type { WatchdogRow } from '../../../preload'
 
@@ -28,6 +28,7 @@ const ticked = ref<Set<string>>(new Set())
 const busy = ref(false)
 const failed = ref(false)
 const introId = `watchdog-review-intro-${useId()}`
+const rowsEl = ref<HTMLElement | null>(null)
 
 async function load(): Promise<void> {
   rows.value = null
@@ -36,6 +37,10 @@ async function load(): Promise<void> {
     const list = await window.api.schedulerWatchdogRows()
     rows.value = list
     ticked.value = new Set(list.map((r) => r.id))
+    // The rows arrive after the dialog opened, so its own initial focus fell back to the ✕: move it
+    // to the first checkbox, never to Remove.
+    await nextTick()
+    rowsEl.value?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.focus()
   } catch {
     rows.value = []
     ticked.value = new Set()
@@ -102,7 +107,7 @@ const keep = (): Promise<void> => act(() => window.api.schedulerWatchdogsKeep())
     >
       {{ $t('automations.review.loading') }}
     </p>
-    <div v-else class="flex flex-col" style="gap: 4px; margin-top: 10px">
+    <div v-else ref="rowsEl" class="flex flex-col" style="gap: 4px; margin-top: 10px">
       <label
         v-for="r in rows"
         :key="r.id"
