@@ -287,7 +287,7 @@ jobs:
             -d "${{ github.workflow }}/${{ github.job }} failed on main @ ${{ github.sha }} — https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
             "https://ntfy.sh/$NTFY_TOPIC" || true
 
-  # Performance contract (T697, P1/P4/P8): every periodic main-process job and fleet-wide
+  # Performance contract (T697, P1/P4/P8 of docs/dev/performance-contract.md): every periodic main-process job and fleet-wide
   # renderer computed runs against a generated reference fleet (1,000 slugs, 10,000 transcripts,
   # 2,000 known sessions, 60 worktrees, 50 open missions, 15 live sessions) at two sizes, and the
   # job fails on a task over 50 ms or on cost that grows faster than the fixture. Timing needs a
