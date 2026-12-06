@@ -1,10 +1,10 @@
+import { isBareSessionUuid } from '../shared/session-id'
 import { join, resolve, sep } from 'node:path'
 import { readdir, stat, readFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { ipcMain, clipboard, nativeImage } from 'electron'
 import {
   IMAGE_NAME_RE,
-  UUID_RE,
   claudeTmpRoot,
   findTmpImageDirs,
   resolveTmpImageFile
@@ -46,7 +46,7 @@ export function imageCacheRoot(homeDir: string): string {
  * `../../etc/passwd` is rejected before any fs touch.
  */
 export function resolveImagePath(homeDir: string, uuid: string, name: string): string | null {
-  if (typeof uuid !== 'string' || !UUID_RE.test(uuid)) return null
+  if (typeof uuid !== 'string' || !isBareSessionUuid(uuid)) return null
   if (typeof name !== 'string' || !IMAGE_NAME_RE.test(name)) return null
   const root = resolve(imageCacheRoot(homeDir))
   const candidate = resolve(join(root, uuid, name))
@@ -128,7 +128,7 @@ export async function listImages(
   uuid: string,
   tmpRoot?: string | null
 ): Promise<ImageEntry[]> {
-  if (!UUID_RE.test(uuid)) return []
+  if (!isBareSessionUuid(uuid)) return []
   const tmpDirs = tmpRoot ? await findTmpImageDirs(tmpRoot, uuid) : []
   const groups = await Promise.all([
     ...tmpDirs.map((d) => entriesIn(d)),

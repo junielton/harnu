@@ -1,3 +1,4 @@
+import { isBareSessionUuid } from '../shared/session-id'
 import { resolve, sep } from 'node:path'
 
 /**
@@ -7,8 +8,6 @@ import { resolve, sep } from 'node:path'
  * realpath/symlink half lives in `claude-tmp-images.ts`.
  */
 
-/** A session uuid: also the filename of the JSONL transcript (`sessions.ts`). */
-export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 /** Claude's sequential image filename: `1.png`, `2.png`, … — digits only. */
 export const IMAGE_NAME_RE = /^\d+\.png$/i
 
@@ -31,7 +30,8 @@ export function matchTmpImagePath(abs: string, root: string): TmpImageMatch | nu
   if (parts.length !== 4) return null
   const [slug, uuid, images, name] = parts
   if (!slug || slug === '.' || slug === '..') return null
-  if (!UUID_RE.test(uuid)) return null
+  // The uuid segment is a session uuid: also the filename of the JSONL transcript (`sessions.ts`).
+  if (!isBareSessionUuid(uuid)) return null
   if (images !== 'images') return null
   if (!IMAGE_NAME_RE.test(name)) return null
   return { slug, uuid, name }

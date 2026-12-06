@@ -1,3 +1,4 @@
+import { isBareSessionUuid } from '../shared/session-id'
 import { spawn, IPty } from 'node-pty'
 import { randomUUID } from 'crypto'
 import { ipcMain, BrowserWindow } from 'electron'
@@ -285,14 +286,11 @@ function buildRestoreFailedNotice(
   return buildPosixRestoreFailedNotice(cwd, message)
 }
 
-/**
- * A v4-style session uuid (the JSONL filename `claude --resume` looks up). We
- * validate `claudeSessionId` against this before appending it to the `claude`
- * argv (defense-in-depth): the value originates from disk/renderer state, and
- * even though it goes through `spawn`'s argv (not a shell), pinning the shape
- * rejects anything that could confuse the CLI's flag parsing.
- */
-const SESSION_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+// `claudeSessionId` must be a bare session uuid (`isBareSessionUuid`, the JSONL
+// filename `claude --resume` looks up) before it is appended to the `claude`
+// argv (defense-in-depth): the value originates from disk/renderer state, and
+// even though it goes through `spawn`'s argv (not a shell), pinning the shape
+// rejects anything that could confuse the CLI's flag parsing.
 
 /**
  * What the spawned process is. Determines how `pty:create` resolves the binary
@@ -1653,7 +1651,7 @@ export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<
     if (kind === 'claude-new') {
       // A caller-minted uuid (T245) is emitted as `--session-id`; without one
       // this stays a bare `claude` and the CLI mints its own.
-      if (opts.claudeSessionId && !SESSION_UUID_RE.test(opts.claudeSessionId)) {
+      if (opts.claudeSessionId && !isBareSessionUuid(opts.claudeSessionId)) {
         throw new Error(`Invalid claudeSessionId (expected a session uuid)`)
       }
       // T344 AC-2/AC-3: the per-folder "new sessions start as Orchestrator"
@@ -1681,7 +1679,7 @@ export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<
       if (!opts.claudeSessionId) {
         throw new Error('claudeSessionId is required when kind === "claude-resume"')
       }
-      if (!SESSION_UUID_RE.test(opts.claudeSessionId)) {
+      if (!isBareSessionUuid(opts.claudeSessionId)) {
         throw new Error(`Invalid claudeSessionId (expected a session uuid)`)
       }
       base = ['--resume', opts.claudeSessionId]
@@ -1692,7 +1690,7 @@ export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<
       if (!opts.claudeSessionId) {
         throw new Error('claudeSessionId is required when kind === "claude-fork"')
       }
-      if (!SESSION_UUID_RE.test(opts.claudeSessionId)) {
+      if (!isBareSessionUuid(opts.claudeSessionId)) {
         throw new Error(`Invalid claudeSessionId (expected a session uuid)`)
       }
       base = ['--resume', opts.claudeSessionId, '--fork-session']
