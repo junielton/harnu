@@ -18,7 +18,7 @@ Inside: a worker list on the left, **grouped by folder**, and the selected worke
 
 With a few dozen workers across several repos, the list is built to answer "which folder, and is anything wrong?" at a glance. Top to bottom:
 
-- **Search and chips.** The search field ("Filter workers or folders") matches a worker's name, its folder and its prompt. Under it, the chips **Running · Failing · Waiting · Off** each show a live count and filter the list; click one to filter, click it again to clear. **Failing** covers both a worker whose last run failed and one Harnu switched off after repeated failures; **Off** is only the workers you switched off. Folders with nothing left to show disappear while a filter is on. If nothing matches, the list says so and offers **Clear filter**.
+- **Search and chips.** The search field ("Filter workers or folders") matches a worker's name, its folder and its prompt. Under it, the chips **Running · Failing · Waiting · Off** each show a live count and filter the list; click one to filter, click it again to clear. **Failing** covers a worker whose last run failed, a worker Harnu has **paused** (see "When a worker fails" below), and one an older Harnu switched off after repeated failures; **Off** is only the workers you switched off. Folders with nothing left to show disappear while a filter is on. If nothing matches, the list says so and offers **Clear filter**.
 - **Collapse all / Expand all.** The small button to the right of the search folds every folder to its header, or opens them all again.
 - **Up next.** The next four runs due across all your folders — how soon, the worker, and its folder in the folder's colour. A worker that is running shows **now** in green. Click the **Up next** header to fold it to a single line with the very next run. It steps aside while a search or chip is active.
 - **Folders.** Each folder gets a tinted header with its initial, name, how many workers it holds, and a second line with its git branch (when it is a repo), how many workers are on and off, and when the next run is due (or **running now**, or **nothing scheduled**). A red **failing** pill and/or a green **running** pill appear when they apply, and a small bar shows the folder's mix of running, failing, waiting and off workers. Folders always stay in alphabetical order, so the list never reshuffles while workers run or fail — the pills tell you what is happening. Click a header to fold or open that folder. Each folder's colour is picked from your theme's terminal palette and stays the same for that folder.
@@ -103,7 +103,7 @@ A few details worth knowing:
 
 A Claude session working inside Harnu can mint a worker itself, the same way it can already start another session or cut a worktree without asking you first — this is the third layer of the heartbeat an [orchestrating session](agent-control.md#promoting-a-session-to-orchestrator) is expected to set up on its own, instead of relying on you to remember to build one by hand. A worker made this way arrives fully formed and switched **on** in one call, rather than the New worker button's create-then-arm sequence above, because the session already supplied every field at once.
 
-The same `observe`/`act` split below governs what a session can do without stopping to ask you. An `observe` worker — the default — is created directly, no prompt, the same as a session starting another session. An `act` worker is not: minting one unattended would hand the session a second, permanently unsupervised body, so it always stops and asks you first, naming the folder, the cadence and the prompt, before it's created — the same class of ask as a few other especially consequential actions (see [Agent control](agent-control.md)). Either way, once it exists it shows up in this same Scheduler list, indistinguishable from one you built by hand: the same Runs tab, the same three-strikes disable, the same Delete button.
+The same `observe`/`act` split below governs what a session can do without stopping to ask you. An `observe` worker — the default — is created directly, no prompt, the same as a session starting another session. An `act` worker is not: minting one unattended would hand the session a second, permanently unsupervised body, so it always stops and asks you first, naming the folder, the cadence and the prompt, before it's created — the same class of ask as a few other especially consequential actions (see [Agent control](agent-control.md)). Either way, once it exists it shows up in this same Scheduler list, indistinguishable from one you built by hand: the same Runs tab, the same three-strikes pause, the same Delete button.
 
 If the prompt names a skill that resolves to nothing on this machine — a typo, an unknown name, a plugin skill a tick can't load — the session is told so in its own result, and you'll see that skill's chip read **not found** the first time you open it here; the worker still gets created either way. Naming a bundled skill that's merely switched off for the folder is not this case: as above, naming it is an explicit request, so it stages just fine and draws no warning.
 
@@ -127,7 +127,23 @@ Every tick is a real model call, not a cheap poll. A worker set to run "every 5 
 - **Your own hooks do not run inside a tick**, and Harnu's own hooks only observe it — nothing screens the commands a tick runs, in either mode (see above).
 - **At most two workers run at once.** If a third worker comes due while two ticks are already in flight, it's skipped for that check and picked up on the next one roughly 30 seconds later — never queued. A worker whose own previous tick hasn't finished yet is skipped the same way; it never overlaps itself.
 
-Two related, gentler behaviors: a worker whose folder no longer exists at tick time disables itself and tells you why, rather than spawning into a directory that isn't there anymore; and a worker that fails three times in a row disables itself and notifies you, rather than quietly failing 288 times a day. Stopping a run by hand (the Stop button, next to a running worker) never counts toward that three-strikes count — the run is recorded as `stopped`, and the worker stays exactly as enabled as it was.
+A worker whose folder no longer exists at tick time turns itself off and tells you why, rather than spawning into a directory that isn't there anymore.
+
+## When a worker fails: Paused is not Off
+
+Not every failure is the worker's fault, so Harnu sorts each failed run into one of three kinds:
+
+- **Network, GitHub or a usage limit.** No connection, GitHub answering with a 5xx, the API overloaded, your plan's usage limit reached. Nothing is wrong with the worker, so these never count as failures. The worker tries again after 1 minute, then 5, then 15, then every hour (or at the time a usage limit says it resets). Its row reads **retrying in …**. If it is still failing this way after 24 hours, you get one notice.
+- **Signed out.** `gh` or Claude is signed out. Retrying cannot help, so the worker pauses at once and you get one notice naming the command to run (`gh auth login` or `claude auth login`). Every 5 minutes Harnu checks, for free (no model call, no GitHub request), whether you have signed back in, and the worker resumes by itself. Its row reads **paused · signed out**.
+- **The run itself failed.** It ended with an error, or ran past its time limit. These count. The third in a row pauses the worker, with one notice. Its row reads **paused**.
+
+**Harnu never turns a worker off.** The on/off switch is yours. A paused worker stays on, and Harnu is waiting for something before it runs again. Off means you decided it should not run. Every paused row has a **Try again** button (also in the row's hover actions): it lifts the pause, clears the failure count and runs the worker right away. A run that succeeds lifts a pause too.
+
+Stopping a run by hand (the Stop button, next to a running worker) never counts as a failure: the run is recorded as `stopped`, and nothing about the worker changes.
+
+**Workers an older Harnu turned off.** Before this, three failures in a row switched a worker off. A worker that was switched off that way stays off and still reads **disabled · 3 failures**; turn it back on when you are ready.
+
+**Going back to an older Harnu.** The pause is saved next to the worker in `schedulers.json` as an extra field. An older version ignores it and runs the worker on its cadence, as it always did.
 
 ## Network access is opt-in
 
@@ -172,15 +188,17 @@ A card nobody answers for 7 days expires like any other card, and it is not file
 
 ## Deciding how much you want to hear
 
-Harnu's scheduler sends you a notification about **itself** in two cases, always, in every setting: a worker got disabled by its failure streak, and a worker got disabled because its folder disappeared. Those are the machinery telling you it broke, and they are not optional.
+Harnu's scheduler sends you a notification about **itself** in a few cases, always, in every setting: a worker paused after three failed runs, a worker paused because `gh` or Claude is signed out, a worker that has been failing on network or service errors for 24 hours, and a worker turned off because its folder disappeared. Those are the machinery telling you it broke, and they are not optional. Each pause notice is said once: the same notice about the same worker stays silent for 7 days, even if the worker pauses again.
 
 Everything else is the **Notify me** setting on the worker, and it has three states:
 
-- **Silent** — the default. Nothing per tick. You still get the two cases above.
-- **On failure** — additionally, every individual failed tick (`error` or `timeout`). Stopping a run by hand doesn't count — that's your own action, not the worker misbehaving. A skipped beat doesn't either: nothing ran, so there is nothing to report.
+- **Silent** — the default. Nothing per tick. You still get the cases above.
+- **On failure** — additionally, every individual failed tick (`error` or `timeout`), except network, GitHub, usage-limit and sign-in failures, which are not the worker failing. Stopping a run by hand doesn't count — that's your own action, not the worker misbehaving. A skipped beat doesn't either: nothing ran, so there is nothing to report.
 - **Every run** — additionally, every tick that completed, including the successful ones. Bear in mind what a cadence costs in attention as well as money: a 5-minute worker on this setting is 288 notifications a day.
 
 **Why the default is Silent, and why you probably want to leave it there.** A worker's own prompt can already notify you — `notify` is one of the Harnu tools an `observe` tick is allowed to call, and an `act` tick has everything. That is the better channel for anything interesting, because the prompt is the only thing that knows whether _this_ run found something worth interrupting you for. If you both write a prompt that reports its findings and set the worker to **Every run**, you get told twice about the same tick, once with content and once without.
+
+When a prompt reports a finding with `notify`, have it pass a `key` that names the finding (see [Agent control](agent-control.md)): the same key in the same folder is silent for 7 days, so a worker that sees the same open pull request every five minutes says so once.
 
 So the split is: **the prompt owns "tell me when something is interesting"; the scheduler owns "tell me the machinery broke."** Turn this up when you're debugging a worker or watching a new one settle in, and turn it back down once you trust it.
 

@@ -383,6 +383,7 @@ async function createWorker(): Promise<void> {
                 @select="selectWorker(e.worker.id)"
                 @pin="togglePin(e.worker)"
                 @run-now="runNow(e.worker.id)"
+                @try-again="scheduler.tryAgain(e.worker.id)"
                 @stop="stopWorker(e.worker.id)"
                 @delete="deleteWorker(e.worker.id)"
               />

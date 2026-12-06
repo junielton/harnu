@@ -183,6 +183,12 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
     await handler(null, id)
   }
 
+  async function listWorkers(): Promise<Worker[]> {
+    const handler = h.ipcHandlers.get('scheduler:list')
+    if (!handler) throw new Error('scheduler:list not registered')
+    return handler(null) as Promise<Worker[]>
+  }
+
   async function runsFor(id: string): Promise<Array<{ status: string }>> {
     const handler = h.ipcHandlers.get('scheduler:runs')
     if (!handler) throw new Error('scheduler:runs not registered')
@@ -486,13 +492,10 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
     })
 
     /**
-     * The `!disable &&` guard in `completeTick`. A tick that pushes the worker
-     * over the failure limit already fires the auto-disable notice, and that
-     * notice reports this very run with more consequence attached — a second
-     * line about the same tick is exactly the double-notification the setting
-     * exists to prevent.
+     * Automations P1 (AC-3): the third REAL failure in a row pauses the worker — it never turns
+     * it off. The pause notice already reports this very run, so the per-run line stays quiet.
      */
-    it('a tick that auto-disables fires the disable notice and NOT the per-run one', async () => {
+    it('a tick that reaches the limit pauses (enabled stays true) and fires only the pause notice', async () => {
       await tickTo(
         baseDraft(h.userDataDir, { notifyOn: 'failure', failureStreak: 2 }),
         failWith('boom', 1)
@@ -502,11 +505,13 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
       })
       const calls = notifyCalls()
       expect(calls).toHaveLength(1)
-      expect(String(calls[0].description)).toBe('Disabled after 3 consecutive failures.')
+      expect(calls[0].descriptionKey).toBe('scheduler.notice.pausedFailures')
+      expect(String(calls[0].description)).toContain('Try again')
 
-      const listHandler = h.ipcHandlers.get('scheduler:list')
-      const list = (await listHandler?.(null)) as Worker[]
-      expect(list[0].enabled).toBe(false)
+      const list = await listWorkers()
+      expect(list[0].enabled).toBe(true)
+      expect(list[0].failureStreak).toBe(3)
+      expect(list[0].paused?.why).toBe('failures')
     })
 
     // The same tick one failure earlier: no disable, so the per-run line is the
@@ -522,8 +527,155 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
       })
       const calls = notifyCalls()
       expect(calls).toHaveLength(1)
-      expect(String(calls[0].description)).not.toContain('Disabled after')
+      expect(calls[0].descriptionKey).toBeUndefined()
       expect(String(calls[0].description)).toContain('error')
+    })
+  })
+
+  /**
+   * Automations P1 — failures that don't kill workers. Each tick goes through the real runner and
+   * the real store; only the `claude` process is a fake that prints what a real one printed.
+   */
+  describe('failure classes (Automations P1)', () => {
+    const NO_NETWORK = JSON.stringify({
+      type: 'result',
+      subtype: 'success',
+      is_error: true,
+      result: 'API Error: Connection error.',
+      num_turns: 0
+    })
+    const SIGNED_OUT = JSON.stringify({
+      type: 'result',
+      is_error: true,
+      result: 'Not logged in · Please run /login'
+    })
+    const OK_RESULT = JSON.stringify({ type: 'result', is_error: false, result: 'fine' })
+
+    function notices(): Array<Record<string, unknown>> {
+      return bridge.dispatch.mock.calls
+        .filter((c) => (c as unknown as [string])[0] === 'notify.push')
+        .map((c) => (c as unknown as [string, Record<string, unknown>])[1])
+    }
+
+    /** Run `id` once and finish it with `stdout` / `code`; resolves once the outcome is folded in. */
+    async function tickOnce(id: string, stdout: string, code: number): Promise<void> {
+      const child = new FakeChild()
+      const spawnsBefore = h.spawn.mock.calls.length
+      const runsBefore = (await runsFor(id)).length
+      h.spawn.mockReturnValue(child)
+      await runNow(id)
+      await vi.waitFor(() => {
+        if (h.spawn.mock.calls.length === spawnsBefore) throw new Error('not spawned yet')
+      })
+      child.stdout.emit('data', Buffer.from(stdout))
+      child.emit('exit', code)
+      await vi.waitFor(async () => {
+        if ((await runsFor(id)).length === runsBefore) throw new Error('run not recorded yet')
+      })
+      // The run is appended before the worker's new state is saved; let that land too.
+      await new Promise((r) => setTimeout(r, 20))
+    }
+
+    it('AC-1: five network failures leave it enabled, streak 0, on a transient back-off; a success clears it', async () => {
+      const [worker] = await save(baseDraft(h.userDataDir, { notifyOn: 'failure' }))
+      for (let i = 0; i < 5; i++) await tickOnce(worker.id, NO_NETWORK, 1)
+
+      let [w] = await listWorkers()
+      expect(w.enabled).toBe(true)
+      expect(w.failureStreak).toBe(0)
+      expect(w.paused?.why).toBe('transient')
+      expect(w.paused?.attempts).toBe(5)
+      expect(w.paused?.retryAt).toBeGreaterThan(Date.now() + 59 * 60_000)
+      // A transient failure is not the worker failing: no per-run failure notice either.
+      expect(notices()).toEqual([])
+
+      await tickOnce(worker.id, OK_RESULT, 0)
+      ;[w] = await listWorkers()
+      expect(w.paused).toBeUndefined()
+      expect(w.failureStreak).toBe(0)
+    })
+
+    it('AC-2: a signed-out run pauses at once with ONE notice naming the command; the free check resumes it', async () => {
+      const mod = await import('../src/main/scheduler-shell')
+      const [worker] = await save(baseDraft(h.userDataDir))
+      await tickOnce(worker.id, SIGNED_OUT, 1)
+      await tickOnce(worker.id, SIGNED_OUT, 1)
+
+      let [w] = await listWorkers()
+      expect(w.enabled).toBe(true)
+      expect(w.failureStreak).toBe(0)
+      expect(w.paused).toMatchObject({ why: 'sign-in', service: 'claude' })
+      expect(notices()).toHaveLength(1)
+      expect(notices()[0].descriptionKey).toBe('scheduler.notice.pausedSignIn')
+      expect(String(notices()[0].description)).toContain('claude auth login')
+
+      // Still signed out: the check changes nothing.
+      mod.setSignInCheck(async () => false)
+      expect(await mod.checkSignInPauses()).toEqual([])
+      // Signed back in: the next check lifts the pause with no click.
+      mod.setSignInCheck(async () => true)
+      expect(await mod.checkSignInPauses()).toEqual([worker.id])
+      ;[w] = await listWorkers()
+      expect(w.paused).toBeUndefined()
+      expect(w.enabled).toBe(true)
+      mod.setSignInCheck(null)
+    })
+
+    it('AC-3: three real failures pause it with enabled true; Try again clears the pause and runs it', async () => {
+      const [worker] = await save(baseDraft(h.userDataDir))
+      for (let i = 0; i < 3; i++) await tickOnce(worker.id, 'boom', 1)
+      let [w] = await listWorkers()
+      expect(w.enabled).toBe(true)
+      expect(w.paused?.why).toBe('failures')
+
+      const child = new FakeChild()
+      h.spawn.mockReturnValue(child)
+      const spawnsBefore = h.spawn.mock.calls.length
+      const tryAgain = h.ipcHandlers.get('scheduler:tryAgain')
+      if (!tryAgain) throw new Error('scheduler:tryAgain not registered')
+      ;[w] = (await tryAgain(null, worker.id as never)) as Worker[]
+      expect(w.paused).toBeUndefined()
+      expect(w.failureStreak).toBe(0)
+      expect(w.enabled).toBe(true)
+      await vi.waitFor(() => {
+        if (h.spawn.mock.calls.length === spawnsBefore) throw new Error('Try again did not run it')
+      })
+      child.stdout.emit('data', Buffer.from(OK_RESULT))
+      child.emit('exit', 0)
+      await vi.waitFor(async () => {
+        if ((await runsFor(worker.id)).length < 4) throw new Error('run not recorded yet')
+      })
+      await new Promise((r) => setTimeout(r, 20))
+    })
+
+    it('a pause notice under the same key is said once, even after Try again', async () => {
+      const [worker] = await save(baseDraft(h.userDataDir))
+      await tickOnce(worker.id, SIGNED_OUT, 1)
+      const tryAgain = h.ipcHandlers.get('scheduler:tryAgain')
+      const child = new FakeChild()
+      h.spawn.mockReturnValue(child)
+      const spawnsBefore = h.spawn.mock.calls.length
+      await tryAgain?.(null, worker.id as never)
+      await vi.waitFor(() => {
+        if (h.spawn.mock.calls.length === spawnsBefore) throw new Error('not spawned')
+      })
+      child.stdout.emit('data', Buffer.from(SIGNED_OUT))
+      child.emit('exit', 1)
+      await vi.waitFor(async () => {
+        if ((await runsFor(worker.id)).length < 2) throw new Error('run not recorded yet')
+      })
+      await new Promise((r) => setTimeout(r, 20))
+      expect((await listWorkers())[0].paused?.why).toBe('sign-in')
+      expect(notices()).toHaveLength(1)
+    })
+
+    it('a draft from the form never lifts or sets a pause', async () => {
+      const [worker] = await save(baseDraft(h.userDataDir))
+      await tickOnce(worker.id, SIGNED_OUT, 1)
+      await save({ ...worker, paused: undefined, name: 'renamed' })
+      const [w] = await listWorkers()
+      expect(w.name).toBe('renamed')
+      expect(w.paused?.why).toBe('sign-in')
     })
   })
 })

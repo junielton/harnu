@@ -14195,15 +14195,26 @@ min-width 0):
 - Hover: `bg-surface`. Line 1's right edge swaps the state for the actions (below); nothing else about the
   row's geometry moves.
 
-**Five row states, five token pairs:**
+**Six row states, six token pairs:**
 
-| State      | Dot                                                          | Label color | Copy                      |
-| ---------- | ------------------------------------------------------------ | ----------- | ------------------------- |
-| `waiting`  | `--text-4`                                                   | `--text-3`  | `next in {duration}`      |
-| `running`  | `--green` + `.anim-pulse-dot`                                | `--green`   | `running · {elapsed}`     |
-| `failed`   | `--red`                                                      | `--red`     | `failed · {n} in a row`   |
-| `disabled` | `--red` (the SAME `dot-failed`/`st-failed` pair as `failed`) | `--red`     | `disabled · {n} failures` |
-| `off`      | `--text-disabled`                                            | `--text-4`  | `off`                     |
+| State      | Dot                                                          | Label color | Copy                                                                        |
+| ---------- | ------------------------------------------------------------ | ----------- | --------------------------------------------------------------------------- |
+| `waiting`  | `--text-4`                                                   | `--text-3`  | `next in {duration}`                                                        |
+| `running`  | `--green` + `.anim-pulse-dot`                                | `--green`   | `running · {elapsed}`                                                       |
+| `failed`   | `--red`                                                      | `--red`     | `failed · {n} in a row`                                                     |
+| `paused`   | `--warning`                                                  | `--warning` | `paused` · `paused · signed out` · `retrying in {duration}` + **Try again** |
+| `disabled` | `--red` (the SAME `dot-failed`/`st-failed` pair as `failed`) | `--red`     | `disabled · {n} failures`                                                   |
+| `off`      | `--text-disabled`                                            | `--text-4`  | `off`                                                                       |
+
+**`paused` (Automations P1).** Harnu is holding an ARMED worker back: three real failures, a signed-out
+`gh`/Claude, or a transient back-off (no network, GitHub 5xx, a usage limit). The operator's switch stays
+on, so the row is never dimmed and never reads `off`. `--warning`, not `--red`: it is waiting for
+something, not broken. After the label, a **Try again** text button (11px/500 `--accent`, `0 4px`,
+`rounded-sm`, `bg-surface-2` on hover; tooltip "Lift the pause and run this worker now") lifts the pause,
+resets the streak and runs the worker; on hover the row's first action is the same command as a
+`RotateCcw` icon button in place of Run now. `paused` counts under the **Failing** chip and is never in
+Up next, except a transient back-off, whose next try is its `retryAt`. `disabled` remains only for a
+worker an older Harnu switched off after three failures.
 
 **`disabled` reuses `failed`'s exact tokens — no new pair.** A worker auto-disables after N consecutive
 failures (the tick runner's own guard, `card/T294-scheduler-runtime`); the row's copy is what tells the two

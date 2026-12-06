@@ -145,6 +145,12 @@ export const useSchedulerStore = defineStore('scheduler', () => {
     await window.api.schedulerRunNow(id)
   }
 
+  /** Automations P1: lift a pause, reset the streak and run the worker now. */
+  async function tryAgain(id: string): Promise<void> {
+    await flush(id)
+    workers.value = await window.api.schedulerTryAgain(id)
+  }
+
   async function stop(id: string): Promise<void> {
     await window.api.schedulerStop(id)
   }
@@ -176,6 +182,7 @@ export const useSchedulerStore = defineStore('scheduler', () => {
     setPinned,
     remove,
     runNow,
+    tryAgain,
     stop,
     loadRuns,
     loadAllRuns

@@ -21,6 +21,7 @@ import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
 import { atomicWriteFile } from './mcp/atomic-write'
 import { resolveNotifyOn, type Run, type Worker } from './scheduler-core'
+import { normalizePause } from './scheduler-failure-core'
 
 /** Runs kept per worker. ~17 hours of a 5-minute worker. */
 export const RUN_RETENTION = 200
@@ -112,6 +113,9 @@ function normalizeWorker(w: Worker): Worker {
     ...(Array.isArray(w.extraReadCommands) ? { extraReadCommands: w.extraReadCommands } : {}),
     ...(typeof w.systemPrompt === 'string' ? { systemPrompt: w.systemPrompt } : {}),
     failureStreak: typeof w.failureStreak === 'number' ? w.failureStreak : 0,
+    // Automations P1: whitelisted, or the first load after a restart would lift every pause.
+    // A malformed value resolves to no pause.
+    ...(normalizePause(w.paused) ? { paused: normalizePause(w.paused) } : {}),
     ...(w.category === 'steward' && typeof w.missionId === 'string'
       ? { category: 'steward' as const, missionId: w.missionId }
       : {}),

@@ -19,6 +19,8 @@ import * as os from 'node:os'
 import { promises as fs, constants as fsConstants } from 'node:fs'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { app } from 'electron'
+import { noticeKeys } from '../notice-keys'
+import { NOTICE_KEY_MAX } from '../notice-keys-core'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 
 import { MCP_TOOLS, type McpOp, type McpToolDef } from './tool-catalog'
@@ -2051,14 +2053,30 @@ const notifyHandler: Handler = async (args, ctx) => {
   const kindArg = strField(args, 'kind')
   const kind = kindArg && NOTIFICATION_KINDS.has(kindArg) ? kindArg : 'info'
   const sessionId = strField(args, 'sessionId')
+  const key = strField(args, 'key')
+  if (key !== undefined && (key.trim().length === 0 || key.length > NOTICE_KEY_MAX)) {
+    return errorResult(`BAD_ARGS: key must be 1..${NOTICE_KEY_MAX} characters`)
+  }
 
-  const result = await ctx.bridge.dispatch('notify.push', {
-    folderPath: ctx.folder,
-    title,
-    ...(description ? { description } : {}),
-    kind,
-    ...(sessionId ? { sessionId } : {})
-  })
+  // Automations P1 (D-10): the same key in the same folder is silent for 7 days. Claimed before
+  // the dispatch so two calls that land together make one row; released if the dispatch fails,
+  // so a notice that never reached the operator does not silence the next try.
+  const claim = key ? await noticeKeys().claim(ctx.folder, key) : undefined
+  if (claim?.deduped) return textResult({ ok: true, op: 'notify', deduped: true })
+
+  let result: unknown
+  try {
+    result = await ctx.bridge.dispatch('notify.push', {
+      folderPath: ctx.folder,
+      title,
+      ...(description ? { description } : {}),
+      kind,
+      ...(sessionId ? { sessionId } : {})
+    })
+  } catch (err) {
+    await claim?.release()
+    throw err
+  }
   return textResult({ ok: true, op: 'notify', result })
 }
 

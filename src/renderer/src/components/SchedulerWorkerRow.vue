@@ -29,7 +29,7 @@
  */
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Pin, Play, Square, Trash2 } from '@lucide/vue'
+import { Pin, Play, RotateCcw, Square, Trash2 } from '@lucide/vue'
 import { workerState, formatCountdown, formatDuration } from './scheduler-format'
 import type { TickKind } from './scheduler-list'
 import type { RunStatus, Worker } from '../../../preload'
@@ -60,6 +60,7 @@ const emit = defineEmits<{
   select: []
   pin: []
   'run-now': []
+  'try-again': []
   stop: []
   delete: []
 }>()
@@ -85,6 +86,7 @@ const DOT_CLASS: Record<string, string> = {
   running: 'bg-green',
   failed: 'bg-red',
   disabled: 'bg-red',
+  paused: 'bg-warning',
   off: 'bg-text-disabled'
 }
 const TEXT_CLASS: Record<string, string> = {
@@ -92,6 +94,7 @@ const TEXT_CLASS: Record<string, string> = {
   running: 'text-green',
   failed: 'text-red',
   disabled: 'text-red',
+  paused: 'text-warning',
   off: 'text-text-4'
 }
 
@@ -119,6 +122,13 @@ const stateLabel = computed(() => {
       return t('scheduler.row.failedStreak', { n: props.worker.failureStreak })
     case 'disabled':
       return t('scheduler.row.disabledStreak', { n: props.worker.failureStreak })
+    case 'paused': {
+      const p = props.worker.paused
+      if (p?.why === 'transient' && typeof p.retryAt === 'number') {
+        return t('scheduler.row.retryIn', { countdown: formatCountdown(p.retryAt - props.nowMs) })
+      }
+      return p?.why === 'sign-in' ? t('scheduler.row.pausedSignIn') : t('scheduler.row.paused')
+    }
     case 'off':
       return t('scheduler.row.off')
     default:
@@ -177,6 +187,16 @@ const stateLabel = computed(() => {
             :class="[dotClass, state === 'running' ? 'anim-pulse-dot' : '']"
           />
           <span class="whitespace-nowrap">{{ stateLabel }}</span>
+          <button
+            v-if="state === 'paused'"
+            type="button"
+            class="whitespace-nowrap rounded-sm px-1 text-[11px] font-medium text-accent transition-colors hover:bg-surface-2"
+            data-action="try-again"
+            :title="t('scheduler.row.tryAgainHint')"
+            @click.stop="emit('try-again')"
+          >
+            {{ t('scheduler.row.tryAgain') }}
+          </button>
         </div>
 
         <div
@@ -184,7 +204,17 @@ const stateLabel = computed(() => {
           data-row-actions
         >
           <button
-            v-if="!running"
+            v-if="!running && state === 'paused'"
+            type="button"
+            class="flex h-[20px] w-[20px] items-center justify-center rounded-sm text-text-3 transition hover:bg-surface-2 hover:text-text"
+            :aria-label="t('scheduler.row.tryAgain')"
+            :title="t('scheduler.row.tryAgainHint')"
+            @click.stop="emit('try-again')"
+          >
+            <RotateCcw :size="11" :stroke-width="1.6" />
+          </button>
+          <button
+            v-else-if="!running"
             type="button"
             class="flex h-[20px] w-[20px] items-center justify-center rounded-sm text-text-3 transition hover:bg-surface-2 hover:text-text"
             :aria-label="t('scheduler.row.runNow')"
@@ -194,7 +224,7 @@ const stateLabel = computed(() => {
             <Play :size="11" :stroke-width="1.6" />
           </button>
           <button
-            v-else
+            v-else-if="running"
             type="button"
             class="flex h-[20px] w-[20px] items-center justify-center rounded-sm text-text-3 transition hover:bg-surface-2 hover:text-text"
             :aria-label="t('scheduler.row.stop')"

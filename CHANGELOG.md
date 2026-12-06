@@ -31,9 +31,13 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - **A dispatched card moves to Review when its PR opens.** Before, a card stayed In progress after its session opened a pull request, and kept its slot under the In progress limit until you dragged it. Now Harnu moves it to Review with the PR number as evidence, right away when a Claude Code session runs `gh pr create`, and, for a card dispatched to its own worktree, within a couple of minutes for a PR opened anywhere else (the browser, Codex, by hand). Draft PRs count, nothing is ever moved to Done, and the In progress chip has a per-repository switch to turn it off.
 
+- **A notice can be said once.** A session's `notify` call can now carry a `key` that names the news. The same key in the same folder stays silent for 7 days, so a Scheduler worker that sees the same thing every five minutes tells you once instead of every time. Notices without a key behave as before.
+
 ### Changed
 
 - **A delivery no longer sets up a watchdog worker for itself.** The bundled `orchestrate-delivery` skill stops telling the leader to create a Scheduler worker, since Harnu now raises a stalled or parked step on its own. `delivery-watchdog` is still bundled, for a sweep you ask for by hand.
+
+- **Scheduler workers pause instead of turning themselves off.** A worker that loses the network, hits a GitHub outage or reaches your usage limit no longer counts it as a failure: it tries again after 1, 5, 15, then 60 minutes (or when the limit resets), and tells you once if that lasts a day. When `gh` or Claude is signed out, the worker pauses at once, one notice names the command to sign back in, and it resumes by itself within 5 minutes of you doing so. Three real failures in a row now pause the worker instead of switching it off: its row reads **paused**, with a **Try again** button, and its on/off switch stays yours. A worker an older version switched off stays off.
 
 ### Fixed
 

@@ -9,7 +9,8 @@
  * explicit `stop()`.
  *
  * Pure/thin-shell split per ADR-0001: every decision (`dueWorkers`,
- * `tickArgv`, `nextFailureState`) lives in `scheduler-core.ts` and is
+ * `tickArgv`) lives in `scheduler-core.ts` (the failure classes in
+ * `scheduler-failure-core.ts`) and is
  * unit-tested there; `runFromResult` below — reading what the spawned
  * process actually said — is pure too and unit-tested in this file's test.
  * Everything else here (spawn, timers, fs, IPC, notify) is the env-bound
@@ -42,7 +43,6 @@ import {
   capResult,
   dueWorkers,
   newWorker,
-  nextFailureState,
   parseSkillMentions,
   partitionExtraReadCommands,
   pinWorker,
@@ -66,7 +66,19 @@ import {
   saveWorkers,
   type NetworkLossNotice
 } from './scheduler-store'
-import { spawnChild, type SpawnedChild } from './spawn-runner'
+import { runFile, spawnChild, type SpawnedChild } from './spawn-runner'
+import { spawnEnvOnce } from './appimage-env'
+import { runGhAuthCheck } from './gh-runner'
+import { noticeKeys } from './notice-keys'
+import {
+  classifyFailure,
+  nextFailureStep,
+  schedulerNoticeKey,
+  SIGN_IN_CHECK_MS,
+  SIGN_IN_COMMAND,
+  type FailureNotice,
+  type SignInService
+} from './scheduler-failure-core'
 import type { Scope } from './mcp/scope'
 
 /** State pushed to the renderer on every change (`scheduler:changed`). */
@@ -318,21 +330,65 @@ function emitChanged(): void {
   }
 }
 
+/** A notice text the renderer can translate, with the English fallback it shows otherwise. */
+interface NoticeText {
+  text: string
+  key?: string
+  params?: Record<string, string | number>
+}
+
 async function notifySelf(
   worker: Worker,
-  description: string,
-  kind: 'info' | 'warning' = 'warning'
+  description: string | NoticeText,
+  kind: 'info' | 'warning' = 'warning',
+  dedupeKey?: string
 ): Promise<void> {
   if (!bridgeRef) return
+  const body: NoticeText = typeof description === 'string' ? { text: description } : description
+  // Automations P1 (D-10): the scheduler's own notices obey the same seven-day key as `notify`.
+  const claim = dedupeKey
+    ? await noticeKeys()
+        .claim(worker.folder, dedupeKey)
+        .catch(() => undefined)
+    : undefined
+  if (claim?.deduped) return
   try {
     await bridgeRef.dispatch('notify.push', {
       folderPath: worker.folder,
       title: `Scheduler: ${worker.name}`,
-      description,
+      titleKey: 'scheduler.notice.title',
+      description: body.text,
+      ...(body.key ? { descriptionKey: body.key } : {}),
+      params: { name: worker.name, ...(body.params ?? {}) },
       kind
     })
   } catch {
     // Best-effort — a notify failure must never break the tick runner.
+    await claim?.release().catch(() => {})
+  }
+}
+
+/** The notice a failure step owes, as text the renderer can translate (`scheduler.notice.*`). */
+function failureNoticeText(notice: FailureNotice, service: SignInService | undefined): NoticeText {
+  switch (notice) {
+    case 'paused-failures':
+      return {
+        text: 'Paused after 3 failed runs in a row. Fix the cause, then press Try again.',
+        key: 'scheduler.notice.pausedFailures'
+      }
+    case 'paused-sign-in': {
+      const command = SIGN_IN_COMMAND[service ?? 'claude']
+      return {
+        text: `Paused: ${service ?? 'claude'} is signed out. Run \`${command}\` in a terminal; the worker resumes by itself within 5 minutes.`,
+        key: 'scheduler.notice.pausedSignIn',
+        params: { service: service ?? 'claude', command }
+      }
+    }
+    case 'transient-long':
+      return {
+        text: 'Has been failing for 24 hours on network, GitHub or usage-limit errors. It keeps trying every hour.',
+        key: 'scheduler.notice.transientLong'
+      }
   }
 }
 
@@ -388,7 +444,8 @@ async function lastResultFor(workerId: string): Promise<string | undefined> {
 async function completeTick(
   worker: Worker,
   run: Run,
-  skillRejections: readonly string[] = []
+  skillRejections: readonly string[] = [],
+  rawOutput?: string
 ): Promise<void> {
   liveTicks.delete(worker.id)
   // BUG-108 / BUG-164: `observe` has no shell, so an extra read command never reaches
@@ -407,26 +464,48 @@ async function completeTick(
   }
   await appendRun(run)
 
-  const failure = nextFailureState(worker.failureStreak, run.status)
-  const streak = failure.streak
-  const disable = failure.disable
-  if (streak !== worker.failureStreak || disable) {
-    const updated = updateWorker(worker.id, {
-      failureStreak: streak,
-      enabled: disable ? false : worker.enabled
+  // Automations P1: the failure class decides what this tick means (scheduler-failure-core.ts).
+  // Read the CURRENT worker, not the snapshot the tick started with: a Try again or a free
+  // sign-in check may have changed it while the tick ran.
+  const current = workersCache.find((w) => w.id === worker.id) ?? worker
+  const now = Date.now()
+  const cls = classifyFailure({ ...run, output: rawOutput }, now)
+  const step = nextFailureStep({ streak: current.failureStreak, paused: current.paused }, cls, now)
+  const pauseChanged = JSON.stringify(step.paused) !== JSON.stringify(current.paused)
+  if (step.streak !== current.failureStreak || pauseChanged) {
+    updateWorker(worker.id, {
+      failureStreak: step.streak,
+      ...(step.paused ? { paused: step.paused } : { paused: undefined })
     })
+    if (!step.paused) stripPause(worker.id)
     await persistWorkers()
-    if (disable && updated) {
-      await notifySelf(updated, `Disabled after ${streak} consecutive failures.`)
-    }
   }
-  // The auto-disable notice above already reports this very tick, and reports
-  // it with more consequence attached — a second line about the same run would
-  // be the double-notification this setting exists to prevent.
-  if (!disable && shouldNotifyRun(worker, run.status)) {
+  if (step.notice) {
+    await notifySelf(
+      current,
+      failureNoticeText(step.notice, step.paused?.service),
+      'warning',
+      schedulerNoticeKey(worker.id, step.notice)
+    )
+  }
+  // A pause notice already reports this very tick, with more consequence attached — a second
+  // line about the same run would be the double-notification this setting exists to prevent.
+  // A transient failure is not the worker failing, so the per-run failure notice skips it too.
+  const quietRun = step.notice !== undefined || cls.kind === 'transient' || cls.kind === 'sign-in'
+  if (!quietRun && shouldNotifyRun(worker, run.status)) {
     await notifySelf(worker, runNotificationText(run), run.status === 'ok' ? 'info' : 'warning')
   }
   emitChanged()
+}
+
+/** Remove the `paused` key outright, so a lifted pause never reaches the file as `undefined`. */
+function stripPause(id: string): void {
+  workersCache = workersCache.map((w) => {
+    if (w.id !== id || !('paused' in w)) return w
+    const { paused: _p, ...rest } = w
+    void _p
+    return rest
+  })
 }
 
 function finishLiveTick(id: string, exitCode: number | null): void {
@@ -445,7 +524,8 @@ function finishLiveTick(id: string, exitCode: number | null): void {
   } else {
     run = runFromResult(id, live.startedAt, endedAt, live.stdout, exitCode ?? 1)
   }
-  void completeTick(live.worker, run, live.skillRejections)
+  // The tail is enough to classify, and bounds the regex work on a chatty tick.
+  void completeTick(live.worker, run, live.skillRejections, live.stdout.slice(-20_000))
 }
 
 /**
@@ -682,7 +762,7 @@ async function initScheduler(): Promise<void> {
 
   // §4.6: runOnBoot workers fire at startup, staggered so they never land in
   // the same second.
-  const bootWorkers = workersCache.filter((w) => w.enabled && w.runOnBoot)
+  const bootWorkers = workersCache.filter((w) => w.enabled && w.runOnBoot && !w.paused)
   bootWorkers.forEach((w, i) => {
     setTimeout(() => {
       if (!liveTicks.has(w.id)) void startTick(w)
@@ -1324,8 +1404,11 @@ export function registerScheduler(
     // T483: a draft never moves the pin — `scheduler:setPinned` is the only door. The renderer's
     // debounced draft is built from a snapshot, so honoring its `pinnedAt` could undo a pin made
     // after the snapshot was taken.
-    const { pinnedAt: _draftPin, ...draftWithoutPin } = draft
+    const { pinnedAt: _draftPin, paused: _draftPause, ...draftWithoutPin } = draft
     void _draftPin
+    // Automations P1: nor the pause — only the engine and `scheduler:tryAgain` move it, for the
+    // same snapshot reason.
+    void _draftPause
     const merged: Worker = { ...base, ...draftWithoutPin, id }
     if (existingIdx >= 0) workersCache[existingIdx] = merged
     else workersCache = [...workersCache, merged]
@@ -1361,6 +1444,8 @@ export function registerScheduler(
     if (worker) void startTick(worker)
   })
 
+  ipcMain.handle('scheduler:tryAgain', async (_e, id: string): Promise<Worker[]> => tryAgain(id))
+
   ipcMain.handle('scheduler:stop', async (_e, id: string): Promise<void> => {
     await ready
     const live = liveTicks.get(id)
@@ -1377,6 +1462,99 @@ export function registerScheduler(
   tickerHandle = setInterval(() => {
     void tick()
   }, TICK_INTERVAL_MS)
+  signInHandle = setInterval(() => {
+    void checkSignInPauses()
+  }, SIGN_IN_CHECK_MS)
+}
+
+// ---------------------------------------------------------------------------
+// Automations P1: lifting a pause — Try again, and the free sign-in check
+// ---------------------------------------------------------------------------
+
+let signInHandle: ReturnType<typeof setInterval> | null = null
+
+/**
+ * The operator's **Try again**: lift the pause, reset the streak and run the worker now. The
+ * same door for every pause reason. `enabled` is untouched: a worker the operator turned off
+ * stays off, and one the old rule turned off before this existed stays off too.
+ */
+export async function tryAgain(id: string): Promise<Worker[]> {
+  await ready
+  assertStoreLoaded()
+  const target = workersCache.find((w) => w.id === id)
+  if (!target) throw new WorkerNotFoundError(id)
+  updateWorker(id, { failureStreak: 0 })
+  stripPause(id)
+  await persistWorkers()
+  emitChanged()
+  const worker = workersCache.find((w) => w.id === id)
+  if (worker && worker.enabled && !liveTicks.has(id)) void startTick(worker)
+  return workersCache
+}
+
+/**
+ * Whether `service` is signed in, without a model call or a GitHub request: `gh auth token`
+ * reads the stored token, `claude auth status` reads the stored login. Any failure reads as
+ * "still signed out", so a broken check never resumes a worker that cannot run.
+ */
+export async function isSignedIn(service: SignInService): Promise<boolean> {
+  try {
+    if (service === 'gh') {
+      await runGhAuthCheck()
+      return true
+    }
+    const env = await spawnEnvOnce()
+    const claudePath = await resolveClaudePath()
+    if (!claudePath) return false
+    const out = await runFile(claudePath, ['auth', 'status'], { timeout: 15_000, env })
+    return parseClaudeAuthStatus(out.stdout)
+  } catch {
+    return false
+  }
+}
+
+/** `claude auth status` prints JSON with `loggedIn`; anything else is not signed in. */
+export function parseClaudeAuthStatus(stdout: string): boolean {
+  try {
+    return (JSON.parse(stdout) as { loggedIn?: unknown }).loggedIn === true
+  } catch {
+    return false
+  }
+}
+
+/** Test seam for the free check. */
+let signInCheck: (service: SignInService) => Promise<boolean> = isSignedIn
+export function setSignInCheck(fn: ((service: SignInService) => Promise<boolean>) | null): void {
+  signInCheck = fn ?? isSignedIn
+}
+
+/**
+ * Every {@link SIGN_IN_CHECK_MS}: for each worker paused on a sign-in, run the free check once per
+ * service and lift the pause of every worker whose service is back. A lifted worker is due on the
+ * next beat, not after a whole cadence.
+ */
+export async function checkSignInPauses(): Promise<string[]> {
+  if (!storeLoaded) return []
+  const waiting = workersCache.filter((w) => w.paused?.why === 'sign-in')
+  if (waiting.length === 0) return []
+  const services = [...new Set(waiting.map((w) => w.paused?.service ?? 'claude'))]
+  const back = new Set<SignInService>()
+  for (const service of services) if (await signInCheck(service)) back.add(service)
+  if (back.size === 0) return []
+  const resumed: string[] = []
+  for (const w of waiting) {
+    if (!back.has(w.paused?.service ?? 'claude')) continue
+    // Re-read: the pause may have been lifted while the check ran.
+    if (workersCache.find((x) => x.id === w.id)?.paused?.why !== 'sign-in') continue
+    stripPause(w.id)
+    delete lastRunAt[w.id]
+    resumed.push(w.id)
+  }
+  if (resumed.length > 0) {
+    await persistWorkers()
+    emitChanged()
+  }
+  return resumed
 }
 
 /** Test/quit hook — never called by production code paths otherwise. */
@@ -1384,4 +1562,6 @@ export function stopSchedulerTicker(): void {
   noticeEpoch++
   if (tickerHandle) clearInterval(tickerHandle)
   tickerHandle = null
+  if (signInHandle) clearInterval(signInHandle)
+  signInHandle = null
 }

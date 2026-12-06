@@ -20,6 +20,10 @@ import { injectHookSettings } from './hook-settings-blob'
 import { headlessArgv, headlessFlag } from './claude-headless'
 import { MCP_TOOLS } from './mcp/tool-catalog'
 import { ALLOWED_TOOLS_RULES, MCP_SERVER_NAMES, mcpToolName } from './mcp/config-file'
+import { pauseGate, type WorkerPause } from './scheduler-failure-core'
+
+export { FAILURE_STREAK_LIMIT } from './scheduler-failure-core'
+export type { WorkerPause, PauseReason } from './scheduler-failure-core'
 
 /** How much a tick is allowed to do. See the spec §4.4/§4.5. */
 export type WorkerMode = 'observe' | 'act' | 'steward'
@@ -34,7 +38,7 @@ export type RunStatus = 'ok' | 'error' | 'timeout' | 'skipped' | 'stopped'
  * T304 — how much of its own machinery a worker reports (spec §5.3 extended).
  *
  * `silent` is not "no notifications": the two terminal cases the scheduler has
- * always owned — a worker disabled by its failure streak, a worker whose folder
+ * always owned — a worker paused by its failures or a sign-in, a worker whose folder
  * vanished — fire in every state. What the three states select is what happens
  * PER TICK, and the default is deliberately nothing: a 5-minute worker fires
  * 288 times a day, and a notification per tick is a notification nobody reads.
@@ -91,8 +95,14 @@ export interface Worker {
   category?: 'steward'
   /** The mission a retired steward was bound to; set only with `category: 'steward'`. */
   missionId?: string
-  /** Consecutive failures. Three disables the worker. */
+  /** Consecutive real failures (`scheduler-failure-core.ts`). Three pause the worker. */
   failureStreak: number
+  /**
+   * Automations P1: present while Harnu holds the worker back (a sign-in, three real failures, a
+   * transient back-off). It never touches `enabled`, which stays the operator's switch. Optional
+   * and additive, so a file written before it loads, and an older Harnu ignores it.
+   */
+  paused?: WorkerPause
   /**
    * T483: epoch-ms the operator pinned this worker; present = pinned, and the value orders the
    * Pinned group. Pure curation — it never changes whether, when or how the worker runs. Only the
@@ -159,9 +169,6 @@ export function newWorker(id: string): Worker {
 /** Each tick is a full `claude` process; two at once is the machine's budget. */
 export const MAX_CONCURRENT_TICKS = 2
 
-/** Consecutive failures that disable a worker. */
-export const FAILURE_STREAK_LIMIT = 3
-
 /**
  * Epoch-ms at which `worker` next becomes due. A worker with no recorded run is
  * due immediately (`0`), so a worker that is armed for the first time fires on
@@ -199,26 +206,14 @@ export function dueWorkers(
     // which fails, and three of those disable it before anyone finished typing.
     if (w.prompt.trim().length === 0) continue
     if (running.includes(w.id)) continue
-    if (nextRunAt(w, lastRunAt[w.id]) > now) continue
+    // Automations P1: a paused worker waits for its pause to lift; a transient retry whose
+    // time has come runs even when the cadence is not due yet.
+    const gate = pauseGate(w.paused, now)
+    if (gate.blocked) continue
+    if (!gate.due && nextRunAt(w, lastRunAt[w.id]) > now) continue
     out.push(w)
   }
   return out
-}
-
-/**
- * Fold one finished run into the worker's failure streak. `stopped` and
- * `skipped` are deliberately inert: the operator interrupting a tick, or a tick
- * that never started because the previous one was still alive, is not the
- * worker misbehaving, and counting either would disable a healthy worker.
- */
-export function nextFailureState(
-  streak: number,
-  status: RunStatus
-): { streak: number; disable: boolean } {
-  if (status === 'stopped' || status === 'skipped') return { streak, disable: false }
-  if (status === 'ok') return { streak: 0, disable: false }
-  const next = streak + 1
-  return { streak: next, disable: next >= FAILURE_STREAK_LIMIT }
 }
 
 // ── run notifications (T304) ────────────────────────────────────────────────
@@ -241,7 +236,7 @@ export function resolveNotifyOn(worker: Pick<Worker, 'notifyOn'>): NotifyOn {
 /**
  * Whether ONE finished tick should raise a notification of the scheduler's own.
  *
- * Two statuses are inert in every state, for the same reason `nextFailureState`
+ * Two statuses are inert in every state, for the same reason `nextFailureStep`
  * treats them as inert:
  *
  * - `stopped` — the operator pressed Stop. Notifying someone about the thing

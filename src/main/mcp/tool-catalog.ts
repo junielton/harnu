@@ -1809,7 +1809,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   {
     name: 'notify',
     description:
-      "Post a short, persisted notice into the operator's Activity history ('Session says') — visible from ANY session/window without switching back to this one. Use it to surface something that doesn't warrant an approval (progress, a heads-up, a finding) while you keep working. Pass your OWN sessionId if you know it, so the notice can offer a deep-link back to you — the operator can click through, but it never forces a switch.",
+      "Post a short, persisted notice into the operator's Activity history ('Session says') — visible from ANY session/window without switching back to this one. Use it to surface something that doesn't warrant an approval (progress, a heads-up, a finding) while you keep working. Pass your OWN sessionId if you know it, so the notice can offer a deep-link back to you — the operator can click through, but it never forces a switch. Pass a `key` to say the same news once: the same key in the same folder is silent for 7 days and the ACK says `deduped: true`.",
     inputSchema: z.object({
       folder: z
         .string()
@@ -1825,7 +1825,15 @@ export const MCP_TOOLS: McpToolDef[] = [
         .string()
         .min(1)
         .optional()
-        .describe("This session's own id, if known — enables the deep-link back to it.")
+        .describe("This session's own id, if known — enables the deep-link back to it."),
+      key: z
+        .string()
+        .min(1)
+        .max(200)
+        .optional()
+        .describe(
+          'Optional dedupe key, e.g. "pr:org/repo#418:ci-red". The same key in the same folder is silent for 7 days: nothing is posted and the ACK says deduped: true. Without a key the notice is always posted.'
+        )
     }),
     mutates: true,
     op: 'notify',

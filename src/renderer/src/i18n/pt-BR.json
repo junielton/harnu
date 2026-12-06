@@ -4972,7 +4972,12 @@
       "disabledStreak": "desativado · {n} falhas",
       "off": "desligado",
       "pin": "Fixar worker",
-      "unpin": "Desafixar worker"
+      "unpin": "Desafixar worker",
+      "paused": "pausado",
+      "pausedSignIn": "pausado · sem login",
+      "retryIn": "nova tentativa em {countdown}",
+      "tryAgain": "Tentar de novo",
+      "tryAgainHint": "Tirar a pausa e rodar este worker agora"
     },
     "tabs": {
       "runs": "Execuções",
@@ -5071,6 +5076,12 @@
       "searchPlaceholder": "Buscar pastas…",
       "noMatch": "Nenhuma pasta encontrada",
       "chooseAnother": "Escolher outra pasta…"
+    },
+    "notice": {
+      "title": "Scheduler: {name}",
+      "pausedFailures": "Pausado após 3 execuções com falha seguidas. Corrija a causa e clique em Tentar de novo.",
+      "pausedSignIn": "Pausado: {service} está sem login. Rode `{command}` em um terminal; o worker volta sozinho em até 5 minutos.",
+      "transientLong": "Falhando há 24 horas por erros de rede, do GitHub ou de limite de uso. Ele continua tentando a cada hora."
     }
   },
   "mission": {
