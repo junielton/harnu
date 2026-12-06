@@ -248,6 +248,49 @@ export async function hydrateMissionLedger(root: string, missionId: string): Pro
   if (all.length > stored.length) markUnsaved(missionId)
 }
 
+/** A watch finding the observer is about to say: its key (the row's `ref`), its step and its kind. */
+export interface WatchKey {
+  key: string
+  stepId: string
+  /** `stalled` or `parked`: the row's `detail`. */
+  kind: string
+}
+
+/**
+ * Automations P2 S-2 — record the watch keys this mission's ledger does not hold yet, one `watch` row
+ * each, and return them: the ones to say. A key that already has a row (in memory, or in the file, which
+ * is how "said once" survives a restart) is left out. The rows are stored before this returns, so a
+ * crash after the notice cannot make the key new again. A mission id that cannot name a ledger file
+ * records nothing and returns nothing: a key with nowhere to be remembered is never said.
+ */
+export async function recordNewWatchKeys(
+  root: string,
+  missionId: string,
+  keys: readonly WatchKey[],
+  at: string
+): Promise<WatchKey[]> {
+  if (keys.length === 0 || !MISSION_ID_RE.test(missionId)) return []
+  await hydrateMissionLedger(root, missionId)
+  const said = (rows: readonly LedgerRow[]): Set<string> =>
+    new Set(rows.filter((r) => r.kind === 'watch').map((r) => r.ref))
+  const inMemory = said(observedRows(missionId))
+  let fresh = keys.filter(
+    (k, i) => !inMemory.has(k.key) && keys.findIndex((o) => o.key === k.key) === i
+  )
+  // Memory keeps the newest rows only: a key that fell out of it is still in the file.
+  if (fresh.length > 0 && observedRows(missionId).length >= OBSERVED_LEDGER_MAX) {
+    const inFile = said(await readLedgerFile(root, missionId))
+    fresh = fresh.filter((k) => !inFile.has(k.key))
+  }
+  if (fresh.length === 0) return []
+  recordObserved(
+    missionId,
+    fresh.map((k) => ({ at, kind: 'watch' as const, stepId: k.stepId, ref: k.key, detail: k.kind }))
+  )
+  await flushLedgerStore()
+  return fresh
+}
+
 /**
  * The ledger as a reader sees it: the rows written into the mission file and the rows observed,
  * from the repo store, in time order. This is what `mission_get`, `mission_list` and the

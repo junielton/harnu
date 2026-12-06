@@ -12,6 +12,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-06
 
+### Added
+
+- **Harnu tells you when a mission step stalls or sits pushed with no pull request.** While a mission is open, Harnu checks its steps once a minute, with no extra session or watchdog. When a running step's sessions have been quiet for over an hour, or a step's worktree holds commits on a clean tree and no pull request, you get one Activity notice that opens the mission's leader. Each situation is said once, even after a restart; several found at once in one folder make a single notice that leads with the count.
+
 ### Fixed
 
 - **The sidebar starts filling sooner after launch.** Before reading your folders, Harnu puts them in order of recent activity. With many sessions on disk, that step could stall for more than ten seconds behind the rest of startup; it now finishes in under a second, so the first folders appear several seconds earlier.
