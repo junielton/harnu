@@ -6,6 +6,8 @@ import { describe, expect, it } from 'vitest'
 import type { MissionV4, StepV4 } from '../../src/main/missions/model'
 import type { WatchFinding } from '../../src/main/missions/watch'
 import { WAITING_ASK_MAX, WAITING_RANK, waitingListV4 } from '../../src/main/missions/waiting'
+import { emptyState } from '../../src/main/your-move/core'
+import { missionDrafts, reconcileMissions } from '../../src/main/your-move/source-mission'
 
 const MID = 'mnt-0a1b2c3d'
 const AT = '2026-12-06T10:00:00.000Z'
@@ -110,5 +112,35 @@ describe('watch items', () => {
       findings: [stalled('stp-1')]
     })
     expect(list.items).toEqual([])
+  })
+
+  it("Your move files them as the mission's one card, a do card keyed by the step", () => {
+    const list = waitingListV4(mission(), { findings: [stalled('stp-2'), parked('stp-1')] })
+    const view = {
+      root: '/org/proj/www',
+      mission: { id: MID, owner: { sessionId: 'sess-owner-1' } },
+      you: list.items
+    }
+    expect(missionDrafts(view, 'live').map((d) => [d.kind, d.sourceKey])).toEqual([
+      ['do', `${MID}:parked:stp-1`],
+      ['do', `${MID}:stalled:stp-2`]
+    ])
+    let n = 0
+    const state = reconcileMissions(
+      emptyState(),
+      { unreadable: [] },
+      ['/org/proj/www'],
+      'live',
+      () => `card-${++n}`,
+      1_000,
+      new Map([['/org/proj/www', { views: [view], unreadable: false }]])
+    )
+    const open = state.cards.filter((c) => c.closedAt === undefined)
+    expect(open).toHaveLength(1)
+    expect(open[0]).toMatchObject({
+      kind: 'do',
+      sourceKey: `${MID}:parked:stp-1`,
+      ask: 'Step "Ship the importer" has no PR: dispatch the shipper'
+    })
   })
 })
