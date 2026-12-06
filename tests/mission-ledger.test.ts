@@ -63,7 +63,7 @@ function v3File(ledger?: unknown[]): string {
 }
 
 describe('ledger kinds', () => {
-  it('are the events of spec §3.2 plus the T654 owner-transfer row', () => {
+  it('are the events of spec §3.2 plus the T654 owner-transfer row and the automations P2 watch row', () => {
     expect([...LEDGER_KINDS]).toEqual([
       'dispatched',
       'worktree',
@@ -73,7 +73,8 @@ describe('ledger kinds', () => {
       'verified',
       'session-died',
       'compaction',
-      'owner-transfer'
+      'owner-transfer',
+      'watch'
     ])
   })
 })

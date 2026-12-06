@@ -14,9 +14,9 @@
  *
  * The file system and git are injected ({@link ProbeIo}); the real ones are the default.
  */
-import { execFile } from 'node:child_process'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
+import { runFile } from '../spawn-runner'
 import type { WorktreeProbe } from './watch'
 
 /** A worktree is probed at most once in this window unless its `HEAD` or index changed (5 minutes). */
@@ -58,15 +58,16 @@ const realIo: ProbeIo = {
       return null
     }
   },
-  git: (cwd, args) =>
-    new Promise((resolve, reject) => {
-      execFile(
-        'git',
-        [...args],
-        { cwd, timeout: GIT_TIMEOUT_MS, maxBuffer: 1024 * 1024, windowsHide: true },
-        (err, stdout) => (err ? reject(err) : resolve(String(stdout)))
-      )
-    })
+  // Through the one spawn runner (BUG-266), on the git probe lane.
+  git: async (cwd, args) =>
+    (
+      await runFile('git', args, {
+        cwd,
+        timeout: GIT_TIMEOUT_MS,
+        maxBuffer: 1024 * 1024,
+        lane: 'git-probe'
+      })
+    ).stdout
 }
 
 /** The worktree's own git directory: `.git` itself, or the folder a `.git` file points at. */
