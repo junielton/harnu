@@ -14,7 +14,7 @@ import {
   RotateCcw,
   Search,
   X
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import { useHelpersStore, type AnyHelperPane } from '../stores/helpers'
 import { useSessionsStore } from '../stores/sessions'
 import { useUiStore } from '../stores/ui'

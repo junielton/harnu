@@ -938,7 +938,9 @@ it(
       const child = spawn(
         process.execPath,
         [
-          join(REAL_ROOT, 'node_modules/vite-node/vite-node.mjs'),
+          // The `.bin` link npm itself runs: vite-node 5 moved its entry to
+          // `dist/cli.mjs`, and only the link keeps `vite-node` in argv[1].
+          join(REAL_ROOT, 'node_modules/.bin/vite-node'),
           'scripts/eval/bakeoff/run.mjs',
           '--',
           'validate',

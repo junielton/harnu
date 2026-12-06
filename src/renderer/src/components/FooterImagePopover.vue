@@ -11,7 +11,7 @@
  */
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ExternalLink, Folder, Copy, Reply } from 'lucide-vue-next'
+import { ExternalLink, Folder, Copy, Reply } from '@lucide/vue'
 import { useSessionsStore } from '../stores/sessions'
 import { useUiStore } from '../stores/ui'
 import type { SessionImage } from '../composables/useSessionImages'

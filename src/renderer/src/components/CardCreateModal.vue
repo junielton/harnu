@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { X } from 'lucide-vue-next'
+import { X } from '@lucide/vue'
 import SegmentedControl from './ui/SegmentedControl.vue'
 import { KIND_FILTERS } from '../lib/board-filters'
 import { useRoadmapStore } from '../stores/roadmap'

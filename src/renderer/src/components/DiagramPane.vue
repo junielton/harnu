@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch 
 import { useFocusRegion } from '../composables/useTerminalFocus'
 import { forgetDraft, setDraftDirty } from '../lib/unsaved-drafts'
 import { useI18n } from 'vue-i18n'
-import { Minus, Plus, Redo2, RotateCcw, Save, Scan, Shapes, Undo2 } from 'lucide-vue-next'
+import { Minus, Plus, Redo2, RotateCcw, Save, Scan, Shapes, Undo2 } from '@lucide/vue'
 import { ObjectExt, type Cell, type Graph, type Node } from '@antv/x6'
 import CanvasToolbar from './CanvasToolbar.vue'
 import CanvasPropertiesPanel from './CanvasPropertiesPanel.vue'

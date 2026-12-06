@@ -7,7 +7,7 @@
  * tab through the address bar's navigation call.
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { Clock, Server } from 'lucide-vue-next'
+import { Clock, Server } from '@lucide/vue'
 import { START_REFRESH_MS, useBrowserStore } from '../stores/browser'
 import { tabFaviconView } from '../lib/browser-tabs-view'
 

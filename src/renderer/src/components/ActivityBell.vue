@@ -33,7 +33,7 @@ import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useNativeOverlay } from '../composables/useNativeOverlay'
 import { onClickOutside, onKeyStroke } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
-import { Bell, ChevronDown, X } from 'lucide-vue-next'
+import { Bell, ChevronDown, X } from '@lucide/vue'
 import {
   useNotificationsStore,
   type NotificationItem,

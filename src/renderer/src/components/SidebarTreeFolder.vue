@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Columns2, EyeOff, GitBranch, Home } from 'lucide-vue-next'
+import { Columns2, EyeOff, GitBranch, Home } from '@lucide/vue'
 import { useHoverPreview } from '../composables/useHoverPreview'
 import { checkoutLabel, railState, type RailState, type TreeFolder } from '../lib/sidebar-tree'
 import { useSessionsStore, type Folder } from '../stores/sessions'

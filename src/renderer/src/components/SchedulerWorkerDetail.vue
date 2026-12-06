@@ -25,7 +25,7 @@ import {
   ListChecks,
   TriangleAlert,
   ChevronRight
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import { useSchedulerStore } from '../stores/scheduler'
 import { useSessionsStore } from '../stores/sessions'
 import { relativeTime } from '../composables/useRelativeTime'

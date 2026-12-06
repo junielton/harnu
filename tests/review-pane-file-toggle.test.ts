@@ -113,7 +113,7 @@ describe('QA-2 — the file header toggle reads as a control', () => {
 
     const caret = (): ReturnType<typeof header> => header().get('[data-collapse-caret]')
     const iconName = (): string =>
-      /lucide-([a-z-]+?)-icon/.exec(caret().attributes('class') ?? '')?.[1] ?? ''
+      /\blucide-([a-z-]+)/.exec(caret().attributes('class') ?? '')?.[1] ?? ''
     const colourClasses = (): string[] =>
       (caret().attributes('class') ?? '')
         .split(/\s+/)

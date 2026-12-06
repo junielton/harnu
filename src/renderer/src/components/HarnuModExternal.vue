@@ -16,7 +16,7 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ChevronDown, ChevronRight, X } from 'lucide-vue-next'
+import { ChevronDown, ChevronRight, X } from '@lucide/vue'
 import { useFocusTrap } from '../composables/useFocusTrap'
 import { lastSeenText, refusalToast } from '../lib/external-view'
 import { useUiStore } from '../stores/ui'

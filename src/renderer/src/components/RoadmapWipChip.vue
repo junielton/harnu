@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { vKeepInside } from '../lib/keep-inside'
 import { useI18n } from 'vue-i18n'
-import { Minus, Pause, Plus } from 'lucide-vue-next'
+import { Minus, Pause, Plus } from '@lucide/vue'
 import { useRoadmapStore, WIP_LIMIT_BOUNDS } from '../stores/roadmap'
 import { useRoadmapDrainStore } from '../stores/roadmap-drain'
 

@@ -11,7 +11,7 @@
  */
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Ellipsis, PanelLeftOpen, Plus } from 'lucide-vue-next'
+import { Ellipsis, PanelLeftOpen, Plus } from '@lucide/vue'
 import TabStripMenu from './TabStripMenu.vue'
 import { useLayoutStore } from '../stores/layout'
 import { useKeybindingsStore } from '../stores/keybindings'

@@ -22,7 +22,7 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Check, Flag } from 'lucide-vue-next'
+import { Check, Flag } from '@lucide/vue'
 import { glyphOf, stateKeyOf, type DotKind } from '../lib/mission-dropdown-tree'
 
 const props = withDefaults(

@@ -526,9 +526,11 @@ function noCodeProblems({ skill }: Docs): string[] {
   return problems
 }
 
+// Three throwaway git repos, built with synchronous spawns: past 5 s in a loaded
+// full run. Vitest 2 let a synchronous overrun pass; vitest 3+ fails it.
 it('no-code check stops on a path outside the bundle', () => {
   expectCheck('noCode', noCodeProblems)
-})
+}, 20_000)
 
 // ---- AC-38: dispositions on the Approve spec step -------------------------------------------
 

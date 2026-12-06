@@ -15,7 +15,7 @@
  * there is never a second instance to race for these landing zones.
  */
 import { computed } from 'vue'
-import { X } from 'lucide-vue-next'
+import { X } from '@lucide/vue'
 import { useKeybindingsStore } from '../stores/keybindings'
 
 const props = defineProps<{ titleKey: string }>()

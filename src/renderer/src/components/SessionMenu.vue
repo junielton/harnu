@@ -20,7 +20,7 @@ import {
   SquareTerminal,
   Trash2,
   X
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import { useUiStore } from '../stores/ui'
 import { useSessionsStore } from '../stores/sessions'

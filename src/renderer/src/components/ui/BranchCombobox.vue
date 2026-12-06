@@ -12,7 +12,7 @@
  * internal primitive.
  */
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { Check, ChevronDown } from 'lucide-vue-next'
+import { Check, ChevronDown } from '@lucide/vue'
 import type { BranchRef } from '../../../../preload'
 
 const props = withDefaults(

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { CornerDownLeft, Search } from 'lucide-vue-next'
+import { CornerDownLeft, Search } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import { useUiStore } from '../stores/ui'
 import Dialog from './ui/Dialog.vue'

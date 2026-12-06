@@ -13,7 +13,7 @@ import {
   Sparkles,
   Terminal,
   User
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import SegmentedControl from './ui/SegmentedControl.vue'
 import Button from './ui/Button.vue'
 import CardDetailModal from './CardDetailModal.vue'

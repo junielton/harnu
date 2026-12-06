@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Cloud } from 'lucide-vue-next'
+import { Cloud } from '@lucide/vue'
 import { useSessionsStore, type Session } from '../stores/sessions'
 import { sessionTitle } from '../lib/session-label'
 import Button from './ui/Button.vue'

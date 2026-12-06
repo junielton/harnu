@@ -19,7 +19,7 @@
  */
 import { computed, ref, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ArrowRight, Check, Flag, X } from 'lucide-vue-next'
+import { ArrowRight, Check, Flag, X } from '@lucide/vue'
 import { useMissionsStore } from '../stores/missions'
 import { useSessionsStore } from '../stores/sessions'
 import {

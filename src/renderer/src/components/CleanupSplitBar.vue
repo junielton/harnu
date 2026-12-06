@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { CircleCheck, CircleHelp, Container, Lock } from 'lucide-vue-next'
+import { CircleCheck, CircleHelp, Container, Lock } from '@lucide/vue'
 import { formatBytes } from './system-monitor-format'
 import { freedText } from '../lib/gc-freed'
 import { relativeTime } from '../composables/useRelativeTime'

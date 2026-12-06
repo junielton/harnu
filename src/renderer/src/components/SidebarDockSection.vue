@@ -6,7 +6,7 @@
  * already open; whether it is open belongs to the caller, so only an operator gesture opens it.
  */
 import { computed, onBeforeUnmount, ref, useId, watch } from 'vue'
-import { ChevronRight } from 'lucide-vue-next'
+import { ChevronRight } from '@lucide/vue'
 import { formatClock } from '../lib/your-move-view'
 
 const props = defineProps<{

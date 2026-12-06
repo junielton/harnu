@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { X, Trash2 } from 'lucide-vue-next'
+import { X, Trash2 } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import { useUiStore } from '../stores/ui'
 import { useFocusTrap } from '../composables/useFocusTrap'

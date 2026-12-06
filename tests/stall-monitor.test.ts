@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { performance } from 'node:perf_hooks'
+// `performance` is the global, not a `node:perf_hooks` import: under vitest 5 an
+// imported builtin is read through the module runner's interop Proxy, so the busy
+// loop in `hold` would run a `get` trap in node_modules/vitest, and a sampled stack
+// could name that trap as the stall's owner instead of `hold`.
 import { startStallMonitor, type StallMonitor } from '../src/main/monitor/stall-monitor'
 import type { IpcMainLike } from '../src/main/monitor/stall-owner'
 import { realTmpdir } from './helpers/tmp'

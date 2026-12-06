@@ -29,7 +29,7 @@
  */
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Pin, Play, Square, Trash2 } from 'lucide-vue-next'
+import { Pin, Play, Square, Trash2 } from '@lucide/vue'
 import { workerState, formatCountdown, formatDuration } from './scheduler-format'
 import type { TickKind } from './scheduler-list'
 import type { RunStatus, Worker } from '../../../preload'

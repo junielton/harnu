@@ -6,7 +6,7 @@
  */
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ChevronRight } from 'lucide-vue-next'
+import { ChevronRight } from '@lucide/vue'
 import { useSessionsStore, type AttentionEntry } from '../stores/sessions'
 import { useLayoutStore } from '../stores/layout'
 import { sessionTitle } from '../lib/session-label'

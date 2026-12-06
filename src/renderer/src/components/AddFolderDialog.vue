@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { X, Folder as FolderIcon } from 'lucide-vue-next'
+import { X, Folder as FolderIcon } from '@lucide/vue'
 import { useUiStore } from '../stores/ui'
 import { useFocusTrap } from '../composables/useFocusTrap'
 

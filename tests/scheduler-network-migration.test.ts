@@ -151,6 +151,11 @@ describe('BUG-166 — boot migration to allowNetwork: false', () => {
       await fs.readFile(path.join(h.userDataDir, 'schedulers.json'), 'utf8')
     ) as { workers: Array<{ allowNetwork: boolean }> }
     expect(healed.workers.every((w) => w.allowNetwork === false)).toBe(true)
+    // The delivered notice is cleared from disk in the background; the next boot
+    // must start after that write, as in the hand-off test below.
+    await vi.waitFor(async () => {
+      if ((await readFile()).pendingNetworkNotice !== undefined) throw new Error('not cleared yet')
+    })
 
     stop?.()
     const second = await boot()

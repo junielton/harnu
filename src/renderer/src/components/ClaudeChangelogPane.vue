@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { RefreshCw, ExternalLink } from 'lucide-vue-next'
+import { RefreshCw, ExternalLink } from '@lucide/vue'
 import { useClaudeChangelogStore } from '../stores/claudeChangelog'
 
 /**

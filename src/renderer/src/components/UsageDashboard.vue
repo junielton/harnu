@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useNow } from '@vueuse/core'
-import { LayoutDashboard } from 'lucide-vue-next'
+import { LayoutDashboard } from '@lucide/vue'
 import SegmentedControl from './ui/SegmentedControl.vue'
 import Button from './ui/Button.vue'
 import UsageNowStrip from './UsageNowStrip.vue'

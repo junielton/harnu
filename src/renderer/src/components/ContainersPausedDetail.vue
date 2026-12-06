@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useNow } from '@vueuse/core'
-import { ArrowUpRight, Copy, Info, Pause } from 'lucide-vue-next'
+import { ArrowUpRight, Copy, Info, Pause } from '@lucide/vue'
 import { useSessionsStore } from '../stores/sessions'
 import { useContainersCopy } from './containers-copy'
 import { ICON_BTN_CLASS, btnClass, displayPath, formatStamp } from './containers-format'

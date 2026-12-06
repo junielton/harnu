@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Loader2, Recycle } from 'lucide-vue-next'
+import { Loader2, Recycle } from '@lucide/vue'
 import Button from './ui/Button.vue'
 import { formatBytes } from './system-monitor-format'
 import { freedText } from '../lib/gc-freed'

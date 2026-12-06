@@ -9,7 +9,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useNow } from '@vueuse/core'
-import { Github } from 'lucide-vue-next'
+import { Github } from '../lib/brand-icons'
 import { useGithubBudgetStore } from '../stores/github-budget'
 import {
   ageParts,

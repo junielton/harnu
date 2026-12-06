@@ -16,7 +16,7 @@ import {
   MoveRight,
   Square,
   Type
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import { CANVAS_TOOLS, LOCK_KEY, type CanvasTool } from './canvas/canvas-tools'
 
 const props = defineProps<{

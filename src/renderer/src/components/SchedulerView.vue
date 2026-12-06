@@ -43,7 +43,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useNow } from '@vueuse/core'
-import { Clock, Plus } from 'lucide-vue-next'
+import { Clock, Plus } from '@lucide/vue'
 import { useSchedulerStore } from '../stores/scheduler'
 import { useSessionsStore } from '../stores/sessions'
 import SchedulerFolderGroup from './SchedulerFolderGroup.vue'

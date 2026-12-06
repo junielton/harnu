@@ -12,7 +12,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { onClickOutside, onKeyStroke, useNow } from '@vueuse/core'
-import { Github } from 'lucide-vue-next'
+import { Github } from '../lib/brand-icons'
 import { useNativeOverlay } from '../composables/useNativeOverlay'
 import { useGithubBudgetStore } from '../stores/github-budget'
 import { useUiStore } from '../stores/ui'

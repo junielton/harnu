@@ -42,7 +42,7 @@ import {
   Unplug,
   Wind,
   X
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import { browserPayload, useHelpersStore, type AnyHelperPane } from '../stores/helpers'
 import { useFocusRegion } from '../composables/useTerminalFocus'
 import { useBrowserStore } from '../stores/browser'

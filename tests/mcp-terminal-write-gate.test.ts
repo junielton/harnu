@@ -12,6 +12,8 @@ import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vite
 import { promises as fs } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
+// Not faked by `vi.useFakeTimers`: a real delay while `setTimeout` is fake.
+import { setTimeout as realSleep } from 'node:timers/promises'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 
 const h = vi.hoisted(() => ({
@@ -168,6 +170,20 @@ const send = (args: Record<string, unknown>): Promise<CallToolResult> =>
   handleToolCall(sendDef, args)
 const approval = async (id: string): Promise<Record<string, unknown>> =>
   body(await handleToolCall(approvalDef, { approvalId: id }))
+
+/**
+ * Poll a parked approval until it has settled, the way an agent polls `get_approval`. An answer
+ * to a parked confirm is actuated in the background after it settles (an Allow grants the lease,
+ * which resolves real paths on the libuv threadpool), so a read made right after `respond` can
+ * still say `pending`. `vi.waitFor` yields to the real event loop under fake timers too.
+ */
+async function settledApproval(id: string): Promise<Record<string, unknown>> {
+  return vi.waitFor(async () => {
+    const res = await approval(id)
+    expect(res.status).not.toBe('pending')
+    return res
+  })
+}
 
 async function spawnAgent(): Promise<{ id: string; proc: Proc }> {
   const ack = body(await spawnHandler({ folder: h.open }, spawnCtx()))
@@ -506,9 +522,8 @@ describe('AC-B6-3 / AC-B6-9 — Allow never types the call that asked', () => {
       // Minutes later, the operator is back and presses Allow.
       await vi.advanceTimersByTimeAsync(5 * 60_000)
       confirm.respond(wire.id, 'allow')
-      await vi.advanceTimersByTimeAsync(10)
 
-      expect(await approval(approvalId)).toMatchObject({
+      expect(await settledApproval(approvalId)).toMatchObject({
         status: 'allowed',
         result: { ok: false, error: 'TERMINAL_APPROVED_RESEND' }
       })
@@ -516,14 +531,44 @@ describe('AC-B6-3 / AC-B6-9 — Allow never types the call that asked', () => {
       expect(terminalLeases.isActive('h-parked', ptyOf('h-parked'))).toBe(true)
     })
 
+    it('a slow filesystem cannot make the handle read pending after the Allow', async () => {
+      // A parked Allow is actuated in the background once the confirm settles, and the lease
+      // grant resolves the folder's real path on the libuv threadpool (twice). Under a loaded full
+      // suite that took longer than the `get_approval` read that followed it, so the handle still
+      // said `pending`. A 1 ms real delay on every `realpath` makes that ordering deterministic.
+      const proc = await openOperatorShell('h-parked-slowfs')
+      const call = send({ terminalId: 'h-parked-slowfs', input: 'y', keys: ['Enter'] })
+      const wire = await confirmRaisedFake(1)
+      await vi.advanceTimersByTimeAsync(CONFIRM_WINDOW_MS)
+      const approvalId = body(await call).approvalId as string
+
+      const realpath = fs.realpath.bind(fs)
+      const slow = vi.spyOn(fs, 'realpath').mockImplementation((async (p: string) => {
+        await realSleep(1)
+        return realpath(p)
+      }) as typeof fs.realpath)
+      try {
+        confirm.respond(wire.id, 'allow')
+
+        expect(await settledApproval(approvalId)).toMatchObject({
+          status: 'allowed',
+          result: { ok: false, error: 'TERMINAL_APPROVED_RESEND' }
+        })
+      } finally {
+        slow.mockRestore()
+      }
+      expect(proc.writes).toEqual([])
+      expect(terminalLeases.isActive('h-parked-slowfs', ptyOf('h-parked-slowfs'))).toBe(true)
+    })
+
     it('after the parked Allow, the next send_terminal runs under the lease with no new confirm', async () => {
       const proc = await openOperatorShell('h-parked2')
       const call = send({ terminalId: 'h-parked2', input: 'y' })
       const wire = await confirmRaisedFake(1)
       await vi.advanceTimersByTimeAsync(CONFIRM_WINDOW_MS)
-      await call
+      const approvalId = body(await call).approvalId as string
       confirm.respond(wire.id, 'allow')
-      await vi.advanceTimersByTimeAsync(10)
+      expect((await settledApproval(approvalId)).status).toBe('allowed')
       vi.useRealTimers()
 
       expect(body(await send({ terminalId: 'h-parked2', input: 'z' })).ok).toBe(true)
@@ -541,8 +586,7 @@ describe('AC-B6-3 / AC-B6-9 — Allow never types the call that asked', () => {
       await vi.advanceTimersByTimeAsync(CONFIRM_WINDOW_MS)
       const approvalId = body(await call).approvalId as string
       confirm.respond(wire.id, 'allow')
-      await vi.advanceTimersByTimeAsync(10)
-      expect(await approval(approvalId)).toMatchObject({
+      expect(await settledApproval(approvalId)).toMatchObject({
         status: 'allowed',
         result: { error: 'TERMINAL_APPROVED_RESEND' }
       })
@@ -572,8 +616,7 @@ describe('AC-B6-3 / AC-B6-9 — Allow never types the call that asked', () => {
       await vi.advanceTimersByTimeAsync(CONFIRM_WINDOW_MS)
       const approvalId = body(await call).approvalId as string
       confirm.respond(wire.id, 'deny')
-      await vi.advanceTimersByTimeAsync(10)
-      expect(await approval(approvalId)).toMatchObject({
+      expect(await settledApproval(approvalId)).toMatchObject({
         status: 'denied',
         reason: 'TERMINAL_WRITE_DENIED'
       })

@@ -6,7 +6,7 @@
  * already computed (they follow the current search).
  */
 import { useI18n } from 'vue-i18n'
-import { ChevronsDownUp, ChevronsUpDown, Search } from 'lucide-vue-next'
+import { ChevronsDownUp, ChevronsUpDown, Search } from '@lucide/vue'
 import type { StateFilter } from './scheduler-list'
 
 /** Revision 2 dropped the "All" chip: no active chip IS "all", and the active chip clears itself. */

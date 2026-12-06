@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { useSessionsStore } from '../stores/sessions'
 import { sessionTitle } from '../lib/session-label'
 import { useKeybindingsStore } from '../stores/keybindings'
-import { Clock } from 'lucide-vue-next'
+import { Clock } from '@lucide/vue'
 import { relativeTime } from '../composables/useRelativeTime'
 import {
   DESCRIPTOR_BY_ID,

@@ -17,7 +17,7 @@ import {
   House,
   Archive,
   Cloud
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import { useUiStore } from '../stores/ui'
 import { useReaperStore } from '../stores/reaper'
 import { useGcStore } from '../stores/gc'

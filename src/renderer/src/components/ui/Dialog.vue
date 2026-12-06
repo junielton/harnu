@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, customRef, ref, toRef, useId, useSlots, watch } from 'vue'
-import { X } from 'lucide-vue-next'
+import { X } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import { useFocusTrap } from '../../composables/useFocusTrap'
 import { DEFAULT_ESC_IGNORE, useDialogStack } from '../../composables/useDialogStack'

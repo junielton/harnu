@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { X, Folder as FolderIcon, Search, ChevronRight } from 'lucide-vue-next'
+import { X, Folder as FolderIcon, Search, ChevronRight } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import type { SubfolderEntry, ChildFolderEntry } from '../../../preload'
 import { useUiStore } from '../stores/ui'

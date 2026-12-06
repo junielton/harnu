@@ -11,7 +11,7 @@ import {
   Trash2,
   TriangleAlert,
   X
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import type { GcOpinion } from '../../../main/gc/gc-wire'
 import { isDetachedBlock, type GcBlock } from '../lib/gc-model'
 import { haltOf, type BlockJobState, type ItemFailure } from '../lib/gc-jobs'

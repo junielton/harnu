@@ -18,7 +18,7 @@
  */
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Link, Plus, Target } from 'lucide-vue-next'
+import { Link, Plus, Target } from '@lucide/vue'
 import { useMissionsStore } from '../stores/missions'
 import { useSessionsStore } from '../stores/sessions'
 import { writeToSession } from '../lib/terminal-bus'

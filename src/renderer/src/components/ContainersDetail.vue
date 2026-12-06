@@ -18,7 +18,7 @@ import {
   Square,
   TriangleAlert,
   X
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import { useContainersStore } from '../stores/containers'
 import { useSessionsStore } from '../stores/sessions'
 import { useContainersCopy } from './containers-copy'

@@ -33,7 +33,7 @@
  */
 import { computed, customRef, nextTick, onBeforeUnmount, ref, useSlots, watch, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Flag, ListChecks } from 'lucide-vue-next'
+import { Flag, ListChecks } from '@lucide/vue'
 import { useFocusTrap } from '../composables/useFocusTrap'
 import { useKeyboardReturn } from '../composables/useKeyboardReturn'
 import {

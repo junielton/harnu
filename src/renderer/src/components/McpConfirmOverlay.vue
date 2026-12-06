@@ -29,7 +29,7 @@
  * buttons). Tokens-only styling, all copy via $t.
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { Check, Clock, ShieldAlert, X } from 'lucide-vue-next'
+import { Check, Clock, ShieldAlert, X } from '@lucide/vue'
 import { useFocusTrap } from '../composables/useFocusTrap'
 import type { McpConfirmPending } from '../../../preload'
 

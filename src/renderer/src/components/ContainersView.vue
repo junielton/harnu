@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useNow } from '@vueuse/core'
-import { Container, Loader2, Play, RefreshCw, Recycle, Square } from 'lucide-vue-next'
+import { Container, Loader2, Play, RefreshCw, Recycle, Square } from '@lucide/vue'
 import { useContainersStore } from '../stores/containers'
 import { useUiStore } from '../stores/ui'
 import { useContainersCopy } from './containers-copy'

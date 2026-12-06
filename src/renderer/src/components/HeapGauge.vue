@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { MemoryStick } from 'lucide-vue-next'
+import { MemoryStick } from '@lucide/vue'
 import { useMonitorStore } from '../stores/monitor'
 import { useUiStore } from '../stores/ui'
 import { useKeybindingsStore } from '../stores/keybindings'

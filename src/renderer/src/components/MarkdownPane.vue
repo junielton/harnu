@@ -39,7 +39,7 @@ export function __resetMarkdownDraftCacheForTests(): void {
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useFocusRegion } from '../composables/useTerminalFocus'
 import { useI18n } from 'vue-i18n'
-import { Check, Copy, Eye, FileText, Pencil, RotateCcw, Save } from 'lucide-vue-next'
+import { Check, Copy, Eye, FileText, Pencil, RotateCcw, Save } from '@lucide/vue'
 import { useHelpersStore, type AnyHelperPane } from '../stores/helpers'
 import { useUiStore } from '../stores/ui'
 import { useSessionsStore } from '../stores/sessions'

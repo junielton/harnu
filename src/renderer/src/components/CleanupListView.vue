@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { CircleCheck, CircleHelp, Lock } from 'lucide-vue-next'
+import { CircleCheck, CircleHelp, Lock } from '@lucide/vue'
 import type { Bucket } from '../../../main/gc/bundle-core'
 import type { GcBlock, GcModel } from '../lib/gc-model'
 import type { BlockJobState } from '../lib/gc-jobs'

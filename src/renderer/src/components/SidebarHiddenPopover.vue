@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { Folder as FolderIcon, Search } from 'lucide-vue-next'
+import { Folder as FolderIcon, Search } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import { useSessionsStore, type Folder } from '../stores/sessions'
 import { useUiStore } from '../stores/ui'

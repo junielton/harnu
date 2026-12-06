@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ArchiveRestore } from 'lucide-vue-next'
+import { ArchiveRestore } from '@lucide/vue'
 import Sidebar from './components/Sidebar.vue'
 import TerminalPane from './components/TerminalPane.vue'
 import TabWindowStrip from './components/TabWindowStrip.vue'

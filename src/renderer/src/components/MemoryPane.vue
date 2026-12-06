@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useFocusRegion } from '../composables/useTerminalFocus'
 import { useI18n } from 'vue-i18n'
-import { ArrowUpRight, GitBranch, NotebookText, RotateCcw } from 'lucide-vue-next'
+import { ArrowUpRight, GitBranch, NotebookText, RotateCcw } from '@lucide/vue'
 import { useHelpersStore, type AnyHelperPane } from '../stores/helpers'
 import { useMemoryStore } from '../stores/memory'
 import { useSessionsStore } from '../stores/sessions'

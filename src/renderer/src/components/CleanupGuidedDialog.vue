@@ -1,16 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, type ComponentPublicInstance } from 'vue'
 import { useI18n } from 'vue-i18n'
-import {
-  Copy,
-  Loader2,
-  Lock,
-  RotateCcw,
-  ScanSearch,
-  Trash2,
-  TriangleAlert,
-  X
-} from 'lucide-vue-next'
+import { Copy, Loader2, Lock, RotateCcw, ScanSearch, Trash2, TriangleAlert, X } from '@lucide/vue'
 import Button from './ui/Button.vue'
 import { useFocusTrap } from '../composables/useFocusTrap'
 import type { GcGuidance } from '../../../main/gc/gc-wire'

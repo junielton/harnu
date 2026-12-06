@@ -14,7 +14,7 @@ import {
   TriangleAlert,
   X,
   type LucideIcon
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import Button from './ui/Button.vue'
 import { formatBytes } from './system-monitor-format'
 import { useFocusTrap } from '../composables/useFocusTrap'

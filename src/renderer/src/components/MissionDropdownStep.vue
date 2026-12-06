@@ -32,7 +32,7 @@ import {
   GitBranch,
   Link as LinkIcon,
   ListChecks
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import MissionDot from './MissionDot.vue'
 import { useMissionsStore, type V4DoorCall } from '../stores/missions'
 import { useSessionsStore } from '../stores/sessions'

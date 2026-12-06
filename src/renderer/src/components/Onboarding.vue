@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import BrandMark from './BrandMark.vue'
 import FolderDropOverlay from './ui/FolderDropOverlay.vue'
-import { Plus } from 'lucide-vue-next'
+import { Plus } from '@lucide/vue'
 import { useUiStore } from '../stores/ui'
 import { useFolderDrop } from '../composables/useFolderDrop'
 

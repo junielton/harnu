@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { X, TriangleAlert, House, Check, PackageMinus, Loader2, ShieldCheck } from 'lucide-vue-next'
+import { X, TriangleAlert, House, Check, PackageMinus, Loader2, ShieldCheck } from '@lucide/vue'
 import { useReaperStore } from '../stores/reaper'
 import { useFocusTrap } from '../composables/useFocusTrap'
 import { formatBytes } from './system-monitor-format'

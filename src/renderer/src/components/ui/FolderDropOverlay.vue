@@ -12,7 +12,7 @@
  * The host must be `position: relative`. `scrim` names the token to dim
  * against — whichever surface the overlay actually sits on.
  */
-import { ArrowDownToLine } from 'lucide-vue-next'
+import { ArrowDownToLine } from '@lucide/vue'
 import { computed } from 'vue'
 
 const props = withDefaults(defineProps<{ scrim?: 'sidebar' | 'bg' }>(), { scrim: 'sidebar' })

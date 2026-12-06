@@ -24,7 +24,7 @@ import {
   ListFilter,
   TriangleAlert,
   X
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import { useSessionsStore } from '../stores/sessions'
 import { useLayoutStore } from '../stores/layout'
 import { useUiStore } from '../stores/ui'

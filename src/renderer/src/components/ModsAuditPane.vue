@@ -19,7 +19,7 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ChevronDown, ChevronRight, TriangleAlert } from 'lucide-vue-next'
+import { ChevronDown, ChevronRight, TriangleAlert } from '@lucide/vue'
 import { useSessionsStore } from '../stores/sessions'
 import HarnuModExternal from './HarnuModExternal.vue'
 import SegmentedControl from './ui/SegmentedControl.vue'

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { ArrowUpRight, File, Folder, GitPullRequest, Link as LinkIcon } from 'lucide-vue-next'
+import { ArrowUpRight, File, Folder, GitPullRequest, Link as LinkIcon } from '@lucide/vue'
 import type { LinkChip } from '../lib/walk-view'
 import WalkCopy from './WalkCopy.vue'
 
