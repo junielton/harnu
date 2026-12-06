@@ -65,6 +65,7 @@ import {
 import type { FactsDeps } from '../../src/main/missions/facts'
 import type { MissionChildState } from '../../src/main/mcp/fleet-snapshot'
 import type { WorktreeProbe } from '../../src/main/missions/watch'
+import type { YourMoveCard, YourMoveState } from '../../src/main/your-move/core'
 import { realTmpdir } from '../helpers/tmp'
 
 const MIN = 60 * 1000
@@ -314,5 +315,96 @@ describe('one notice', () => {
     const before = readFileSync(file, 'utf8')
     await pass(watch([quiet(WORKER, 61 * MIN)]), NOW)
     expect(readFileSync(file, 'utf8')).toBe(before)
+  })
+})
+
+describe('closed mission', () => {
+  it('after a mission closes, the next pass reads no session or worktree for it, its findings are gone, and its Your move card closes as source-resolved', async () => {
+    const head = 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2'
+    const steps = [
+      step(),
+      step({
+        id: 'stp-2',
+        title: 'Ship the exporter',
+        startedAt: undefined,
+        links: [{ kind: 'worktree', ref: wt }]
+      })
+    ]
+    seed(record({ steps }))
+    const probes = { [wt]: { ref: wt, head, commitsPastBase: 2, clean: true } }
+
+    const open = watch([quiet(WORKER, 61 * MIN)], probes)
+    await pass(open, NOW)
+    expect(open.sessionsAsked.flat()).toContain(WORKER)
+    expect(open.probed).toEqual([wt])
+    expect(
+      ipc
+        .watchFindingsOf(ID)
+        .map((f) => f.kind)
+        .sort()
+    ).toEqual(['parked', 'stalled'])
+
+    // The card Your move filed for the mission while it was open.
+    const { repoRoot } = await import('../../src/main/data-dir')
+    const card: YourMoveCard = {
+      id: 'ym-1',
+      sessionId: LEADER,
+      folder: root,
+      kind: 'do',
+      ask: 'Step "Ship the importer" stalled',
+      source: 'mission',
+      sourceKey: `mission:${ID}:stalled`,
+      lane: 'live',
+      mission: {
+        missionId: ID,
+        root: repoRoot(root),
+        item: {} as NonNullable<YourMoveCard['mission']>['item']
+      },
+      openedAt: NOW,
+      updatedAt: NOW
+    }
+    const state: YourMoveState = { version: 1, cards: [card], cursors: {} }
+
+    // The mission closes.
+    seed(record({ steps, status: 'closed' } as Partial<MissionV4>))
+
+    const closed = watch([quiet(WORKER, 61 * MIN)], probes)
+    await pass(closed, NOW + MIN)
+    expect(closed.sessionsAsked).toEqual([])
+    expect(closed.probed).toEqual([])
+    expect(closed.notices).toEqual([])
+    expect(ipc.watchFindingsOf(ID)).toEqual([])
+
+    const ym = await import('../../src/main/your-move/source-mission')
+    const views = await ym.readRecordViews([root], {
+      readDetail: async () => null,
+      leaderGone: async () => false,
+      now: NOW + MIN
+    })
+    const next = ym.reconcileMissions(
+      state,
+      { unreadable: [] },
+      [repoRoot(root)],
+      'live',
+      () => 'ym-2',
+      NOW + MIN,
+      views
+    )
+    expect(next.cards.find((c) => c.id === 'ym-1')).toMatchObject({
+      closedBy: 'source-resolved'
+    })
+  })
+
+  it('a session-end pass that does not cover the mission keeps its findings', async () => {
+    seed(record())
+    await pass(watch([quiet(WORKER, 61 * MIN)]), NOW)
+    expect(ipc.watchFindingsOf(ID)).toHaveLength(1)
+    const w = watch([quiet(WORKER, 61 * MIN)])
+    await ipc.observeOpenMissions([root], NOW + MIN, {
+      v4Facts: noPrs,
+      watch: w.deps,
+      onlySessions: new Set([HELPER])
+    })
+    expect(ipc.watchFindingsOf(ID)).toHaveLength(1)
   })
 })
