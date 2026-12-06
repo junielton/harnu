@@ -152,6 +152,7 @@ import { registerHelpersHandlers } from './helpers-ipc'
 import { flushTabLayouts, registerTabLayoutsHandlers } from './tab-layouts-store'
 import { registerSessionArchive } from './session-archive-ipc'
 import { registerYourMove, closeYourMove } from './your-move/ipc'
+import { registerWatchdogReview } from './scheduler-ipc'
 import { registerSettingsHandlers, closeSettingsWatcher } from './settings'
 import { registerClaudeConfigHandlers } from './claude-config'
 import { registerPushHandlers } from './push'
@@ -880,6 +881,8 @@ app.whenReady().then(async () => {
   // so a worker's own self-disable notice (streak or vanished folder) goes
   // through the ordinary notify.push path — no new transport.
   registerScheduler(() => mainWindow, cmdBridge.bridge)
+  // Automations phase 2, S-5: offer once to review the old delivery watchdogs; removes nothing alone.
+  registerWatchdogReview()
   // Missions v4 S-27: no mission has a steward any more. Once the Scheduler has loaded, delete the
   // workers and hooks an older Harnu left behind and raise ONE Activity notice naming the missions.
   // Never touches a mission file.

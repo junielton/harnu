@@ -63,6 +63,7 @@ import type { ClaudeStatusSnapshot } from '../main/claude-status-parse'
 import type { ClaudeBootConfig, EndpointProfile } from '../main/claude-args'
 import type { Worker, Run } from '../main/scheduler-core'
 import type { SchedulerState } from '../main/scheduler-shell'
+import type { WatchdogRow } from '../main/your-move/source-watchdogs'
 import type { CompanionDiagnostics } from '../main/companion/host-core'
 import type { CompanionStatus } from '../main/companion/companion-status'
 import type { PingResult as CompanionPingResult } from '../main/companion/companion-ipc'
@@ -579,6 +580,7 @@ export type { ClaudeBootConfig, EndpointProfile } from '../main/claude-args'
 // `claude-args.ts`'s Boot config does.
 export type { Worker, Run, RunStatus, WorkerMode, Effort, NotifyOn } from '../main/scheduler-core'
 export type { SchedulerState } from '../main/scheduler-shell'
+export type { WatchdogRow } from '../main/your-move/source-watchdogs'
 
 // Remote push notifications (remote-push spec): channel registry + send/test.
 export type {
@@ -3560,6 +3562,13 @@ const api = {
   schedulerRunNow: (id: string): Promise<void> => ipcRenderer.invoke('scheduler:runNow', id),
   schedulerStop: (id: string): Promise<void> => ipcRenderer.invoke('scheduler:stop', id),
   schedulerRuns: (id: string): Promise<Run[]> => ipcRenderer.invoke('scheduler:runs', id),
+  // Automations phase 2, S-5: the old delivery watchdogs' review dialog. Remove deletes only the
+  // ids passed that are old watchdogs; Keep removes nothing. Either answers the one Your move offer.
+  schedulerWatchdogRows: (): Promise<WatchdogRow[]> =>
+    ipcRenderer.invoke('scheduler:watchdogs:rows'),
+  schedulerWatchdogsKeep: (): Promise<void> => ipcRenderer.invoke('scheduler:watchdogs:keep'),
+  schedulerWatchdogsRemove: (ids: string[]): Promise<{ removed: string[] }> =>
+    ipcRenderer.invoke('scheduler:watchdogs:remove', ids),
   /** Fires whenever the definitions or the running set change. */
   onSchedulerChanged: (cb: (state: SchedulerState) => void): (() => void) =>
     subscribe('scheduler:changed', cb),
