@@ -120,17 +120,22 @@ const keep = (): Promise<void> => act(() => window.api.schedulerWatchdogsKeep())
         />
         <span class="flex min-w-0 flex-1 flex-col" style="gap: 2px">
           <span class="truncate font-medium text-text" style="font-size: 12.5px">{{ r.name }}</span>
-          <span class="truncate text-text-4" style="font-size: 11px">
-            <span class="font-mono" :title="r.folder">{{ baseName(r.folder) }}</span>
-            · {{ $t('automations.review.every', { n: r.everyMinutes }) }} ·
-            {{ $t('automations.review.runs', { n: r.runsLast7Days }, r.runsLast7Days) }}
-            <template v-if="r.openMission === true">
-              ·
-              <span class="text-text-3">{{ $t('automations.review.missionOpen') }}</span>
-            </template>
-            <template v-else-if="r.openMission === false">
-              · {{ $t('automations.review.missionsClosed') }}
-            </template>
+          <span class="flex min-w-0 items-baseline text-text-4" style="font-size: 11px; gap: 4px">
+            <!-- Only the folder name gives way: cadence, runs and the mission state always show. -->
+            <span class="min-w-0 truncate font-mono" :title="r.folder">{{
+              baseName(r.folder)
+            }}</span>
+            <span class="shrink-0 whitespace-nowrap">
+              · {{ $t('automations.review.every', { n: r.everyMinutes }) }} ·
+              {{ $t('automations.review.runs', { n: r.runsLast7Days }, r.runsLast7Days) }}
+              <template v-if="r.openMission === true">
+                ·
+                <span class="text-text-3">{{ $t('automations.review.missionOpen') }}</span>
+              </template>
+              <template v-else-if="r.openMission === false">
+                · {{ $t('automations.review.missionsClosed') }}
+              </template>
+            </span>
           </span>
         </span>
       </label>
