@@ -4902,7 +4902,7 @@
   },
   "automations": {
     "update": {
-      "row": "{n} old delivery watchdogs are no longer needed",
+      "row": "{n} old delivery watchdog is no longer needed | {n} old delivery watchdogs are no longer needed",
       "why": "Harnu now watches missions by itself, without using Claude",
       "keep": "Keep them",
       "remove": "Remove {n}",
@@ -4910,7 +4910,7 @@
     },
     "review": {
       "title": "Old delivery watchdogs",
-      "intro": "These {n} ran Claude on a timer to watch missions. Harnu now does it by itself and tells you once per problem. Removing one deletes it and its run history, nothing else.",
+      "intro": "This one ran Claude on a timer to watch missions. Harnu now does it by itself and tells you once per problem. Removing it deletes it and its run history, nothing else. | These {n} ran Claude on a timer to watch missions. Harnu now does it by itself and tells you once per problem. Removing one deletes it and its run history, nothing else.",
       "every": "every {n} min",
       "runs": "no runs in 7 days | 1 run in 7 days | {n} runs in 7 days",
       "missionOpen": "mission still open",

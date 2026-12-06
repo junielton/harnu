@@ -52,7 +52,9 @@ const sessionLabel = computed(() => {
 /** A system card renders its own key; the English `ask` stays the fallback for an unknown one. */
 const askText = computed(() => {
   const k = props.card.askKey
-  return k && te(k.key) ? t(k.key, k.params) : props.card.ask
+  return k && te(k.key)
+    ? t(k.key, k.params ?? {}, Number.isFinite(Number(k.params?.n)) ? Number(k.params?.n) : 1)
+    : props.card.ask
 })
 
 /**

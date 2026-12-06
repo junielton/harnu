@@ -41,6 +41,7 @@ import {
   YOUR_MOVE_LIMIT_PER_HOUR,
   emptyState,
   fileFromVerb,
+  upsertStructured,
   type YourMoveState
 } from '../../src/main/your-move/core'
 import {
@@ -518,6 +519,31 @@ describe('remove_folder never closes a Your move card for an agent', () => {
     const res = await removeHandler({}, removeCtx(FOLDER))
     expect(res.isError).toBeUndefined()
     expect(live.removed).toEqual([FOLDER])
+  })
+
+  it('the watchdog offer does not hold its label folder against remove_folder', async () => {
+    await store.transact((s) => ({
+      next: upsertStructured(
+        s,
+        {
+          sessionId: '',
+          folder: FOLDER,
+          kind: 'go_no_go',
+          ask: '1 old delivery watchdog is no longer needed',
+          source: 'watchdogs',
+          sourceKey: 'old-delivery-watchdogs',
+          lane: 'live'
+        },
+        () => 'card-wd',
+        Date.now()
+      ),
+      result: null
+    }))
+    expect(cards()).toHaveLength(1)
+    const res = await removeHandler({}, removeCtx(FOLDER))
+    expect(res.isError).toBeUndefined()
+    expect(live.removed).toEqual([FOLDER])
+    expect(cards()[0].closedAt).toBeUndefined()
   })
 
   it('a folder that still exists keeps its own refusal, not OPEN_CARDS', async () => {

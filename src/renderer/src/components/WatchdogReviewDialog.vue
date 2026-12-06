@@ -27,12 +27,15 @@ const rows = ref<WatchdogRow[] | null>(null)
 const ticked = ref<Set<string>>(new Set())
 const busy = ref(false)
 const failed = ref(false)
+// The rows could not be read: nothing to decide on, so only Close is left.
+const loadFailed = ref(false)
 const introId = `watchdog-review-intro-${useId()}`
 const rowsEl = ref<HTMLElement | null>(null)
 
 async function load(): Promise<void> {
   rows.value = null
   failed.value = false
+  loadFailed.value = false
   try {
     const list = await window.api.schedulerWatchdogRows()
     rows.value = list
@@ -44,6 +47,7 @@ async function load(): Promise<void> {
   } catch {
     rows.value = []
     ticked.value = new Set()
+    loadFailed.value = true
   }
 }
 
@@ -96,7 +100,7 @@ const keep = (): Promise<void> => act(() => window.api.schedulerWatchdogsKeep())
     @close="emit('close')"
   >
     <p :id="introId" class="text-text-2" style="font-size: 12.5px; line-height: 19px">
-      {{ $t('automations.review.intro', { n: rows?.length ?? 0 }) }}
+      {{ $t('automations.review.intro', { n: rows?.length ?? 0 }, rows?.length ?? 0) }}
     </p>
 
     <p
@@ -147,7 +151,7 @@ const keep = (): Promise<void> => act(() => window.api.schedulerWatchdogsKeep())
     </div>
 
     <p
-      v-if="failed"
+      v-if="failed || loadFailed"
       class="bg-red-soft text-red"
       style="font-size: 12px; padding: 7px 10px; margin-top: 10px; border-radius: var(--radius-sm)"
       role="alert"
@@ -167,7 +171,7 @@ const keep = (): Promise<void> => act(() => window.api.schedulerWatchdogsKeep())
           border-radius: var(--radius-sm);
           height: 28px;
         "
-        :disabled="busy"
+        :disabled="busy || loadFailed"
         data-test="watchdog-review-keep"
         @click="keep"
       >
@@ -183,7 +187,7 @@ const keep = (): Promise<void> => act(() => window.api.schedulerWatchdogsKeep())
           border-radius: var(--radius-sm);
           height: 28px;
         "
-        :disabled="busy || tickedCount === 0"
+        :disabled="busy || loadFailed || tickedCount === 0"
         data-test="watchdog-review-remove"
         @click="remove"
       >

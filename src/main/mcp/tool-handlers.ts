@@ -1803,9 +1803,7 @@ const removeFolderHandler: Handler = async (_args, ctx) => {
     const normalized = await normalizeStoredPath(ctx.folder)
     const trim = (p: string): string => (p.length > 1 ? p.replace(/\/+$/, '') : p)
     const spellings = new Set([trim(ctx.folder), trim(normalized)])
-    const holds = guard
-      .state()
-      .cards.some((c) => isQueueVisibleCard(c) && spellings.has(trim(c.folder)))
+    const holds = guard.state().cards.some((c) => holdsTarget(c) && spellings.has(trim(c.folder)))
     const exists = await fs.access(normalized).then(
       () => true,
       () => false
@@ -3474,7 +3472,7 @@ const archiveSessionHandler: Handler = async (args, ctx) => {
         guard
           ? guard
               .state()
-              .cards.filter(isQueueVisibleCard)
+              .cards.filter(holdsTarget)
               .map((c) => c.sessionId)
           : []
       )
@@ -3628,6 +3626,13 @@ const YOUR_MOVE_PREFS_FILE = 'your-move-prefs.json'
 /** A card the operator can see in the queue: open and in the live lane (Observe cards show in no queue). */
 const isQueueVisibleCard = (c: YourMoveCard): boolean =>
   c.closedAt === undefined && c.lane === 'live'
+
+/**
+ * A visible card that holds its folder and session against `remove_folder` and `archive_session`.
+ * The watchdog offer holds nothing: its folder is only a label (the first watchdog's) and it has
+ * no session, so it must not pin them.
+ */
+const holdsTarget = (c: YourMoveCard): boolean => isQueueVisibleCard(c) && c.source !== 'watchdogs'
 
 /**
  * The store to guard against agent actions that would close a card, or null when there is
