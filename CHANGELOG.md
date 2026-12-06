@@ -14,6 +14,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Fixed
 
+- **The macOS download opens again.** The `.dmg` on the GitHub release was built without a valid code signature, so macOS called the downloaded app damaged and refused to open it, while a copy built locally worked. Release builds are now ad-hoc signed. They are still not notarized, so the first launch still needs the Gatekeeper step in the install notes.
 - **The sidebar starts filling sooner after launch.** Before reading your folders, Harnu puts them in order of recent activity. With many sessions on disk, that step could stall for more than ten seconds behind the rest of startup; it now finishes in under a second, so the first folders appear several seconds earlier.
 
 ## 2026-12-05

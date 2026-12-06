@@ -83,6 +83,14 @@ mac:
       arch:
         - x64
         - arm64
+  # Ad-hoc sign ('-') until we have a Developer ID. CI sets CSC_IDENTITY_AUTO_DISCOVERY=false,
+  # and without an explicit identity electron-builder then skips signing entirely: the bundle
+  # ships with only Electron's linker signature (identifier "Electron", no sealed resources,
+  # Info.plist not bound), so `codesign --verify` fails and a downloaded, quarantined copy is
+  # reported as "damaged" on Apple Silicon. A local build signs (or isn't quarantined), which
+  # is why it worked there. Ad-hoc signing needs disable-library-validation under the hardened
+  # runtime; build/entitlements.mac.plist already grants it.
+  identity: '-'
   hardenedRuntime: true
   gatekeeperAssess: false
   entitlements: build/entitlements.mac.plist
