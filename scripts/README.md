@@ -51,7 +51,7 @@ design change triggered them — they are source of truth for the bundled app.
 
 ## `golden-corpus/`
 
-Makes the T542 golden corpus (`tests/fixtures/golden-corpus/claude-code/`):
+Makes the T542 golden corpus (`src/main/providers/claude/contract/corpus/`):
 `capture/drive-claude.py` drives a real Claude Code session in a pseudo-terminal while a hook
 dumps every hook body, and `scrub-claude-corpus.mjs` turns the capture into the scrubbed
 corpus. The corpus README has the exact commands, the Claude Code version and the scrub rules.

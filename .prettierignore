@@ -36,4 +36,4 @@ docs/adr/0027-tab-layout-per-folder.md
 
 # T542 golden corpus: a scrubbed Claude Code capture and its snapshots. The bytes are what the
 # scrub script and the characterization test write; prettier must not reflow them.
-tests/fixtures/golden-corpus
+src/main/providers/claude/contract/corpus

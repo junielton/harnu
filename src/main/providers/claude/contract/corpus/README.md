@@ -2,11 +2,12 @@
 
 A scrubbed, real Claude Code capture and the snapshots of three pure derivations over it. It
 is the characterization test the T545 adapter layer needs before it touches how the fleet
-reader derives state ([spec §8](../../../../docs/specs/T545-agent-adapter-layer.md#8-plan),
-unit A1). Later it becomes the corpus inside Claude's contract directory
-(`providers/claude/contract/`, [spec §5.11](../../../../docs/specs/T545-agent-adapter-layer.md#511-provider-drift)).
+reader derives state ([spec §8](../../../../../../docs/specs/T545-agent-adapter-layer.md#8-plan),
+unit A1). Since T545 C7 it is the corpus inside Claude's contract directory
+(`src/main/providers/claude/contract/`, [spec §5.11](../../../../../../docs/specs/T545-agent-adapter-layer.md#511-provider-drift)),
+moved from `tests/fixtures/golden-corpus/claude-code/` with every snapshot byte for byte.
 
-The test is [`tests/golden-corpus.test.ts`](../../../golden-corpus.test.ts). A snapshot that
+The test is [`tests/golden-corpus.test.ts`](../../../../../../tests/golden-corpus.test.ts). A snapshot that
 moves is a behaviour change: say why in the PR that moves it.
 
 ## What it holds
@@ -69,7 +70,7 @@ snapshot diff.
 ## How it was made
 
 1. **Capture.** From a worktree of this repo, with
-   [`scripts/golden-corpus/capture/drive-claude.py`](../../../../scripts/golden-corpus/capture/drive-claude.py)
+   [`scripts/golden-corpus/capture/drive-claude.py`](../../../../../../scripts/golden-corpus/capture/drive-claude.py)
    and its `hook-dump-settings.json` (a command hook on every event that appends the body to
    `$T542_HOOK_LOG`, and an `ask` rule so `echo` always raises a permission request):
 
@@ -87,12 +88,12 @@ snapshot diff.
    `PermissionRequest` hook. Copy the four transcripts and the session's `subagents/` folder out
    of `~/.claude/projects/<slug>/` once every leg has exited.
 
-2. **Scrub.** [`scripts/golden-corpus/scrub-claude-corpus.mjs`](../../../../scripts/golden-corpus/scrub-claude-corpus.mjs):
+2. **Scrub.** [`scripts/golden-corpus/scrub-claude-corpus.mjs`](../../../../../../scripts/golden-corpus/scrub-claude-corpus.mjs):
 
    ```bash
    node scripts/golden-corpus/scrub-claude-corpus.mjs --src <copied slug folder> \
      --hooks /tmp/t542/hooks.ndjson --src-cwd "$PWD" --src-branch "$(git branch --show-current)" \
-     --out tests/fixtures/golden-corpus/claude-code
+     --out src/main/providers/claude/contract/corpus
    ```
 
    It renames every UUID, `toolu_`/`msg_`/`req_` id and agent id to a sequential fake, the
@@ -112,4 +113,4 @@ snapshot diff.
 
 No `StopFailure`, no compaction (`PreCompact`, `compact_boundary`), no `AskUserQuestion` or
 `ExitPlanMode` wait, no `/rename`, no team or teammate session. A wider corpus is a later
-item ([spec §10](../../../../docs/specs/T545-agent-adapter-layer.md#10-open-questions)).
+item ([spec §10](../../../../../../docs/specs/T545-agent-adapter-layer.md#10-open-questions)).
