@@ -3,8 +3,9 @@ import { randomUUID } from 'node:crypto'
 import {
   parseApprovalBody,
   type PendingApprovalWire,
-  type ApprovalResolvedReason
+  type ApprovalResolvedBy
 } from './approval-parse'
+import { addRouterSink } from './adapter-router'
 import { responderRegistry, rampActionFor, pushShadowEntry } from './responder-registry'
 import type { HookDecision, HookRequest, Resolver } from './responder-dispatch'
 
@@ -30,7 +31,7 @@ const GATED = new Set(['PreToolUse', 'PermissionRequest'])
 
 interface Parked {
   wire: PendingApprovalWire
-  settle: (decision: HookDecision | null, reason: ApprovalResolvedReason) => void
+  settle: (decision: HookDecision | null, by: ApprovalResolvedBy) => void
 }
 
 const pending = new Map<string, Parked>()
@@ -85,11 +86,12 @@ export const approvalResolver: Resolver = {
     })
 
     return new Promise<HookDecision | null>((resolvePromise) => {
-      const settle = (decision: HookDecision | null, reason: ApprovalResolvedReason): void => {
+      const settle = (decision: HookDecision | null, by: ApprovalResolvedBy): void => {
         if (!pending.has(requestId)) return // already settled (race between click + deadline)
         pending.delete(requestId)
         signal.removeEventListener('abort', onAbort)
-        send('hook:approval:resolved', { requestId, reason })
+        // ADR-0028 §3: `approval.resolved { requestId, by }`.
+        send('hook:approval:resolved', { requestId, by })
         resolvePromise(decision)
       }
       const onAbort = (): void => settle(null, 'timeout')
@@ -106,8 +108,22 @@ export const approvalResolver: Resolver = {
 export function respondApproval(requestId: string, decision: 'allow' | 'deny'): boolean {
   const p = pending.get(requestId)
   if (!p) return false
-  p.settle({ permissionDecision: decision, by: 'approval-inbox' }, 'decided')
+  p.settle({ permissionDecision: decision, by: 'approval-inbox' }, 'harnu')
   return true
+}
+
+/**
+ * Settle every parked approval of a session that ended under it as `cancelled` (ADR-0028 §3), with
+ * no decision: the hook it would have answered has nobody left to obey it. Returns how many.
+ */
+export function cancelApprovalsFor(sessionId: string): number {
+  let n = 0
+  for (const [, p] of [...pending]) {
+    if (p.wire.sessionId !== sessionId) continue
+    p.settle(null, 'cancelled')
+    n++
+  }
+  return n
 }
 
 /** Snapshot of the live parked approvals (re-hydrates the renderer queue on reload). */
@@ -120,9 +136,16 @@ export function listPendingApprovals(): PendingApprovalWire[] {
  * request/response channels. Input is validated (lesson security/001): a bad
  * requestId/decision is rejected before touching the parked map.
  */
+let unsubscribeEnded: (() => void) | null = null
+
 export function registerApprovalResolver(opts: { getWindow: () => BrowserWindow | null }): void {
   getWin = opts.getWindow
   responderRegistry.register(approvalResolver)
+  // A session that ended (its process exited, or the CLI said so) takes its requests with it.
+  unsubscribeEnded?.()
+  unsubscribeEnded = addRouterSink(({ address, event }) => {
+    if (event.type === 'session.ended') cancelApprovalsFor(address)
+  })
 
   ipcMain.handle('hook:respond', (_e, payload: { requestId?: unknown; decision?: unknown }) => {
     const requestId = payload?.requestId
@@ -139,6 +162,8 @@ export function registerApprovalResolver(opts: { getWindow: () => BrowserWindow 
 export function closeApprovals(): void {
   for (const [, p] of [...pending]) p.settle(null, 'timeout')
   pending.clear()
+  unsubscribeEnded?.()
+  unsubscribeEnded = null
   responderRegistry.unregister('approval-inbox')
 }
 
