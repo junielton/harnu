@@ -8165,13 +8165,15 @@ are translated **by the kind's identifier**, never taken from the reply:
 | --------------------------- | ------------ | -------------- |
 | `main-failing`              | Fix          | `text-red`     |
 | `unblock`                   | Unblock      | `text-red`     |
+| `parked`                    | Ship         | `text-warning` |
+| `stalled`                   | Stalled      | `text-warning` |
 | `settle`                    | Check        | `text-warning` |
 | `review`                    | Review       | `text-text-3`  |
 | `close`                     | Close        | `text-green`   |
 | `attach`                    | Join         | `text-accent`  |
 
-The button is the compact size. For an item that names one step (`main-failing`, `unblock`, `settle`, a `review`
-of one step) it is **Open step**: it unfolds the step in the tree (and its milestone) and scrolls it into view. A
+The button is the compact size. For an item that names one step (`main-failing`, `unblock`, `parked`, `stalled`,
+`settle`, a `review` of one step) it is **Open step**: it unfolds the step in the tree (and its milestone) and scrolls it into view. A
 `close` item is **Close mission…**, an `attach` item **Allow** / **Deny**, a staged Done when **Approve** /
 **Decline**; a `review` of several steps and anything with no single step to open draws no button.
 

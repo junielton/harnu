@@ -121,7 +121,14 @@ export type WaitingItemV4 =
   | (WaitingBase & { kind: 'main-failing'; stepId: string; pr: string | null })
   | (WaitingBase & { kind: 'unblock'; stepId: string | null; blockerId: string })
   /** Automations P2 S-3: the observer found the step's worktree has commits and no pull request. */
-  | (WaitingBase & { kind: 'parked'; stepId: string; worktree: string; head: string })
+  | (WaitingBase & {
+      kind: 'parked'
+      stepId: string
+      worktree: string
+      head: string
+      /** Commits on the worktree past its base. */
+      commits: number
+    })
   /** Automations P2 S-3: the observer found the step's sessions quiet for over an hour. */
   | (WaitingBase & { kind: 'stalled'; stepId: string; since: string })
   /** Every open claim of the mission, as one item: how many, and the steps they are on. */
@@ -224,6 +231,7 @@ function watchItems(
         stepId: step.id,
         worktree: f.worktree,
         head: f.head,
+        commits: f.commitsPastBase,
         ask: `Step "${step.title}" has no PR: dispatch the shipper`,
         why:
           f.commitsPastBase === 1

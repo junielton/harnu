@@ -439,6 +439,8 @@
       "kind": {
         "main-failing": "Fix",
         "unblock": "Unblock",
+        "parked": "Ship",
+        "stalled": "Stalled",
         "accept": "Accept",
         "rescope": "Done when",
         "settle": "Check",
@@ -658,6 +660,14 @@
         "mainFailing": {
           "ask": "Fix the main branch: it broke after “{title}”",
           "why": "Everything that merges next starts from a broken base"
+        },
+        "parked": {
+          "ask": "Step “{title}” has no PR: dispatch the shipper",
+          "why": "One commit waits in its worktree with no pull request | {n} commits wait in its worktree with no pull request"
+        },
+        "stalled": {
+          "ask": "Step “{title}” has stalled: look at its session",
+          "why": "Its session has been quiet for over an hour"
         },
         "settle": {
           "ask": "Mark done: {text}",
