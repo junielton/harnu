@@ -1,0 +1,73 @@
+[
+  {
+    "path": "/work/harnu/.claude/worktrees/golden-corpus",
+    "alias": "golden-corpus",
+    "sessions": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000001",
+        "fullPath": "<root>/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000001.jsonl",
+        "fileMtime": 1767258332911,
+        "firstPrompt": "Use the Bash tool to run exactly this command: echo t542-probe . Then reply with the single word: done",
+        "summary": "T542-probe echo command",
+        "messageCount": 9,
+        "created": "<birthtime>",
+        "modified": "2026-01-01T09:05:32.911Z",
+        "gitBranch": "test/golden-corpus",
+        "projectPath": "/work/harnu/.claude/worktrees/golden-corpus",
+        "isSidechain": false,
+        "status": "idle",
+        "agents": [],
+        "resumable": true,
+        "bridged": false,
+        "transcriptState": "unknown",
+        "awaySummary": "",
+        "stagnation": {
+          "stagnant": false,
+          "calls": 0,
+          "distinct": 0,
+          "topTarget": "",
+          "topCount": 0
+        },
+        "whatsHappening": "Use the Bash tool to run exactly this command: echo t542-probe . Then reply with the single word: done",
+        "ctxPct": null,
+        "teamName": "",
+        "agentName": "",
+        "derivation": "head"
+      },
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "fullPath": "<root>/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+        "fileMtime": 1767258228798,
+        "firstPrompt": "Use the Bash tool to run exactly this command: echo t542-probe . Then reply with the single word: done",
+        "summary": "T542-probe echo command",
+        "messageCount": 7,
+        "created": "<birthtime>",
+        "modified": "2026-01-01T09:03:48.798Z",
+        "gitBranch": "test/golden-corpus",
+        "projectPath": "/work/harnu/.claude/worktrees/golden-corpus",
+        "isSidechain": false,
+        "status": "idle",
+        "agents": [],
+        "resumable": true,
+        "bridged": false,
+        "transcriptState": "unknown",
+        "awaySummary": "",
+        "stagnation": {
+          "stagnant": false,
+          "calls": 0,
+          "distinct": 0,
+          "topTarget": "",
+          "topCount": 0
+        },
+        "whatsHappening": "Use the Bash tool to run exactly this command: echo t542-probe . Then reply with the single word: done",
+        "ctxPct": null,
+        "teamName": "",
+        "agentName": "",
+        "derivation": "head"
+      }
+    ],
+    "repoId": "/work/harnu/.git",
+    "isMainWorktree": false,
+    "diskExists": false
+  }
+]

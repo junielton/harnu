@@ -1,0 +1,131 @@
+{
+  "lines": 30,
+  "steps": [
+    {
+      "line": 1,
+      "type": "user",
+      "truth": {
+        "transcriptState": "working",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "",
+          "taskSummary": "",
+          "lastPrompt": ""
+        },
+        "awaySummary": "",
+        "ctx": null,
+        "stagnation": {
+          "stagnant": false,
+          "calls": 0,
+          "distinct": 0,
+          "topTarget": "",
+          "topCount": 0
+        }
+      }
+    },
+    {
+      "line": 16,
+      "type": "assistant",
+      "truth": {
+        "transcriptState": "working",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "",
+          "taskSummary": "",
+          "lastPrompt": ""
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 5,
+          "usedTokens": 50294,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 1,
+          "distinct": 1,
+          "topTarget": "Read: /work/harnu/.claude/worktrees/golden-corpus/package.json",
+          "topCount": 1
+        }
+      }
+    },
+    {
+      "line": 27,
+      "type": "api-request-blob",
+      "truth": {
+        "transcriptState": "working",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "",
+          "taskSummary": "",
+          "lastPrompt": ""
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 5,
+          "usedTokens": 50294,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 0,
+          "distinct": 0,
+          "topTarget": "",
+          "topCount": 0
+        }
+      }
+    },
+    {
+      "line": 28,
+      "type": "api-request",
+      "truth": {
+        "transcriptState": "working",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "",
+          "taskSummary": "",
+          "lastPrompt": ""
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 5,
+          "usedTokens": 50294,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 1,
+          "distinct": 1,
+          "topTarget": "Read: /work/harnu/.claude/worktrees/golden-corpus/package.json",
+          "topCount": 1
+        }
+      }
+    },
+    {
+      "line": 29,
+      "type": "assistant",
+      "truth": {
+        "transcriptState": "idle",
+        "titles": {
+          "customTitle": "",
+          "aiTitle": "",
+          "taskSummary": "",
+          "lastPrompt": ""
+        },
+        "awaySummary": "",
+        "ctx": {
+          "pct": 6,
+          "usedTokens": 61107,
+          "contextWindow": 1000000
+        },
+        "stagnation": {
+          "stagnant": false,
+          "calls": 1,
+          "distinct": 1,
+          "topTarget": "Read: /work/harnu/.claude/worktrees/golden-corpus/package.json",
+          "topCount": 1
+        }
+      }
+    }
+  ]
+}

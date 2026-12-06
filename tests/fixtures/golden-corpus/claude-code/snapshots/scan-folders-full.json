@@ -1,0 +1,87 @@
+[
+  {
+    "path": "/work/harnu/.claude/worktrees/golden-corpus",
+    "alias": "golden-corpus",
+    "sessions": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000001",
+        "fullPath": "<root>/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000001.jsonl",
+        "fileMtime": 1767258332911,
+        "firstPrompt": "Use the Bash tool to run exactly this command: echo t542-probe . Then reply with the single word: done",
+        "summary": "T542-probe echo command",
+        "messageCount": 9,
+        "created": "<birthtime>",
+        "modified": "2026-01-01T09:05:32.911Z",
+        "gitBranch": "test/golden-corpus",
+        "projectPath": "/work/harnu/.claude/worktrees/golden-corpus",
+        "isSidechain": false,
+        "status": "idle",
+        "agents": [],
+        "resumable": true,
+        "bridged": false,
+        "transcriptState": "idle",
+        "awaySummary": "",
+        "stagnation": {
+          "stagnant": false,
+          "calls": 0,
+          "distinct": 0,
+          "topTarget": "",
+          "topCount": 0
+        },
+        "whatsHappening": "Use the Bash tool to run exactly this command: echo t542-probe . Then reply with the single word: done",
+        "ctxPct": 7,
+        "teamName": "",
+        "agentName": ""
+      },
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "fullPath": "<root>/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+        "fileMtime": 1767258228798,
+        "firstPrompt": "Use the Bash tool to run exactly this command: echo t542-probe . Then reply with the single word: done",
+        "summary": "T542-probe echo command",
+        "messageCount": 8,
+        "created": "<birthtime>",
+        "modified": "2026-01-01T09:03:48.798Z",
+        "gitBranch": "test/golden-corpus",
+        "projectPath": "/work/harnu/.claude/worktrees/golden-corpus",
+        "isSidechain": false,
+        "status": "idle",
+        "agents": [
+          {
+            "agentId": "a0000000000000001",
+            "parentSessionId": "00000000-0000-4000-8000-000000000016",
+            "fullPath": "<root>/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016/subagents/agent-a0000000000000001.jsonl",
+            "fileMtime": 1767258082315,
+            "agentType": "general-purpose",
+            "description": "Read package.json name field",
+            "skill": "",
+            "plugin": "",
+            "model": "claude-haiku-5-5",
+            "task": "Read the file package.json in the current working directory (/work/harnu/.claude/worktrees/golden-corpus/package.json). ",
+            "status": "done",
+            "created": "<birthtime>",
+            "modified": "2026-01-01T09:01:22.315Z"
+          }
+        ],
+        "resumable": true,
+        "bridged": false,
+        "transcriptState": "unknown",
+        "awaySummary": "",
+        "stagnation": {
+          "stagnant": false,
+          "calls": 3,
+          "distinct": 3,
+          "topTarget": "Bash: echo t542-probe",
+          "topCount": 1
+        },
+        "whatsHappening": "Use the Bash tool to run exactly this command: echo t542-resumed . Then reply with the single word: done",
+        "ctxPct": 7,
+        "teamName": "",
+        "agentName": ""
+      }
+    ],
+    "repoId": "/work/harnu/.git",
+    "isMainWorktree": false,
+    "diskExists": false
+  }
+]

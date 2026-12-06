@@ -48,3 +48,10 @@ design change triggered them — they are source of truth for the bundled app.
 - **Below 32px the chevron is dropped** — solid tile only. See `design.md`
   §1: _"Minimum size: 16px. Below that the chevron loses definition — use the
   solid square with no glyph."_
+
+## `golden-corpus/`
+
+Makes the T542 golden corpus (`tests/fixtures/golden-corpus/claude-code/`):
+`capture/drive-claude.py` drives a real Claude Code session in a pseudo-terminal while a hook
+dumps every hook body, and `scrub-claude-corpus.mjs` turns the capture into the scrubbed
+corpus. The corpus README has the exact commands, the Claude Code version and the scrub rules.

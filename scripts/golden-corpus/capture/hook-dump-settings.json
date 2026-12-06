@@ -1,0 +1,42 @@
+{
+  "permissions": { "ask": ["Bash(echo t542-probe)", "Bash(echo:*)"] },
+  "hooks": {
+    "SessionStart": [
+      { "hooks": [{ "type": "command", "command": "jq -c . >> \"$T542_HOOK_LOG\"" }] }
+    ],
+    "SessionEnd": [
+      { "hooks": [{ "type": "command", "command": "jq -c . >> \"$T542_HOOK_LOG\"" }] }
+    ],
+    "UserPromptSubmit": [
+      { "hooks": [{ "type": "command", "command": "jq -c . >> \"$T542_HOOK_LOG\"" }] }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [{ "type": "command", "command": "jq -c . >> \"$T542_HOOK_LOG\"" }]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [{ "type": "command", "command": "jq -c . >> \"$T542_HOOK_LOG\"" }]
+      }
+    ],
+    "PermissionRequest": [
+      { "hooks": [{ "type": "command", "command": "jq -c . >> \"$T542_HOOK_LOG\"" }] }
+    ],
+    "Notification": [
+      { "hooks": [{ "type": "command", "command": "jq -c . >> \"$T542_HOOK_LOG\"" }] }
+    ],
+    "Stop": [{ "hooks": [{ "type": "command", "command": "jq -c . >> \"$T542_HOOK_LOG\"" }] }],
+    "StopFailure": [
+      { "hooks": [{ "type": "command", "command": "jq -c . >> \"$T542_HOOK_LOG\"" }] }
+    ],
+    "SubagentStart": [
+      { "hooks": [{ "type": "command", "command": "jq -c . >> \"$T542_HOOK_LOG\"" }] }
+    ],
+    "SubagentStop": [
+      { "hooks": [{ "type": "command", "command": "jq -c . >> \"$T542_HOOK_LOG\"" }] }
+    ]
+  }
+}
