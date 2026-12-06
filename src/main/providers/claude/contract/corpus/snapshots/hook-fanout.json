@@ -1,0 +1,1605 @@
+[
+  {
+    "line": 1,
+    "event": "SessionStart",
+    "bridge": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "event": "SessionStart",
+        "matcher": "startup",
+        "ts": 1,
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus"
+        }
+      }
+    ],
+    "renderer": [
+      {
+        "channel": "claude:hook",
+        "payload": {
+          "sessionId": "00000000-0000-4000-8000-000000000016",
+          "taskState": "idle",
+          "event": "SessionStart",
+          "ts": 1,
+          "source": "hook"
+        }
+      }
+    ],
+    "observers": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "taskState": "idle",
+        "event": "SessionStart",
+        "ts": 1,
+        "source": "hook",
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus"
+        }
+      }
+    ]
+  },
+  {
+    "line": 2,
+    "event": "UserPromptSubmit",
+    "bridge": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "event": "UserPromptSubmit",
+        "ts": 2,
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus",
+          "prompt": "Use the Bash tool to run exactly this command: echo t542-probe . Then reply with the single word: done"
+        }
+      }
+    ],
+    "renderer": [
+      {
+        "channel": "claude:hook",
+        "payload": {
+          "sessionId": "00000000-0000-4000-8000-000000000016",
+          "taskState": "working",
+          "event": "UserPromptSubmit",
+          "ts": 2,
+          "source": "hook"
+        }
+      }
+    ],
+    "observers": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "taskState": "working",
+        "event": "UserPromptSubmit",
+        "ts": 2,
+        "source": "hook",
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus",
+          "prompt": "Use the Bash tool to run exactly this command: echo t542-probe . Then reply with the single word: done"
+        }
+      }
+    ]
+  },
+  {
+    "line": 3,
+    "event": "PreToolUse",
+    "bridge": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "event": "PreToolUse",
+        "ts": 3,
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus"
+        }
+      }
+    ],
+    "renderer": [
+      {
+        "channel": "claude:hook",
+        "payload": {
+          "sessionId": "00000000-0000-4000-8000-000000000016",
+          "taskState": "working",
+          "event": "PreToolUse",
+          "ts": 3,
+          "source": "hook"
+        }
+      }
+    ],
+    "observers": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "taskState": "working",
+        "event": "PreToolUse",
+        "ts": 3,
+        "source": "hook",
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus"
+        }
+      }
+    ]
+  },
+  {
+    "line": 4,
+    "event": "PermissionRequest",
+    "bridge": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "event": "PermissionRequest",
+        "ts": 4,
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus"
+        }
+      }
+    ],
+    "renderer": [
+      {
+        "channel": "claude:hook",
+        "payload": {
+          "sessionId": "00000000-0000-4000-8000-000000000016",
+          "taskState": "needs-input",
+          "event": "PermissionRequest",
+          "ts": 4,
+          "source": "hook"
+        }
+      }
+    ],
+    "observers": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "taskState": "needs-input",
+        "event": "PermissionRequest",
+        "ts": 4,
+        "source": "hook",
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus"
+        }
+      }
+    ]
+  },
+  {
+    "line": 5,
+    "event": "PostToolUse",
+    "bridge": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "event": "PostToolUse",
+        "ts": 5,
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus"
+        }
+      }
+    ],
+    "renderer": [
+      {
+        "channel": "claude:hook",
+        "payload": {
+          "sessionId": "00000000-0000-4000-8000-000000000016",
+          "taskState": "working",
+          "event": "PostToolUse",
+          "ts": 5,
+          "source": "hook"
+        }
+      }
+    ],
+    "observers": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "taskState": "working",
+        "event": "PostToolUse",
+        "ts": 5,
+        "source": "hook",
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus"
+        }
+      }
+    ]
+  },
+  {
+    "line": 6,
+    "event": "Stop",
+    "bridge": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "event": "Stop",
+        "ts": 6,
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus",
+          "lastAssistantMessage": "done"
+        }
+      }
+    ],
+    "renderer": [
+      {
+        "channel": "claude:hook",
+        "payload": {
+          "sessionId": "00000000-0000-4000-8000-000000000016",
+          "taskState": "idle",
+          "event": "Stop",
+          "ts": 6,
+          "source": "hook"
+        }
+      }
+    ],
+    "observers": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "taskState": "idle",
+        "event": "Stop",
+        "ts": 6,
+        "source": "hook",
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus",
+          "lastAssistantMessage": "done"
+        }
+      }
+    ]
+  },
+  {
+    "line": 7,
+    "event": "SubagentStop",
+    "bridge": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "event": "SubagentStop",
+        "ts": 7,
+        "agentId": "a0000000000000002",
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus",
+          "lastAssistantMessage": "Stay silent."
+        }
+      }
+    ],
+    "renderer": [
+      {
+        "channel": "claude:hook",
+        "payload": {
+          "sessionId": "00000000-0000-4000-8000-000000000016",
+          "taskState": "idle",
+          "event": "SubagentStop",
+          "ts": 7,
+          "source": "hook"
+        }
+      }
+    ],
+    "observers": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "taskState": "idle",
+        "event": "SubagentStop",
+        "ts": 7,
+        "source": "hook",
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus",
+          "lastAssistantMessage": "Stay silent."
+        },
+        "agentId": "a0000000000000002"
+      }
+    ]
+  },
+  {
+    "line": 8,
+    "event": "Notification",
+    "bridge": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "event": "Notification",
+        "matcher": "idle_prompt",
+        "ts": 8,
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus"
+        }
+      }
+    ],
+    "renderer": [
+      {
+        "channel": "claude:hook",
+        "payload": {
+          "sessionId": "00000000-0000-4000-8000-000000000016",
+          "taskState": "idle",
+          "event": "Notification",
+          "ts": 8,
+          "source": "hook"
+        }
+      }
+    ],
+    "observers": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "taskState": "idle",
+        "event": "Notification",
+        "ts": 8,
+        "source": "hook",
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus"
+        }
+      }
+    ]
+  },
+  {
+    "line": 9,
+    "event": "UserPromptSubmit",
+    "bridge": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "event": "UserPromptSubmit",
+        "ts": 9,
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus",
+          "prompt": "Use the Agent tool to launch one general-purpose subagent that reads package.json in this folder and reports the value of its \"name\" field. Then reply with that value only."
+        }
+      }
+    ],
+    "renderer": [
+      {
+        "channel": "claude:hook",
+        "payload": {
+          "sessionId": "00000000-0000-4000-8000-000000000016",
+          "taskState": "working",
+          "event": "UserPromptSubmit",
+          "ts": 9,
+          "source": "hook"
+        }
+      }
+    ],
+    "observers": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "taskState": "working",
+        "event": "UserPromptSubmit",
+        "ts": 9,
+        "source": "hook",
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus",
+          "prompt": "Use the Agent tool to launch one general-purpose subagent that reads package.json in this folder and reports the value of its \"name\" field. Then reply with that value only."
+        }
+      }
+    ]
+  },
+  {
+    "line": 10,
+    "event": "PreToolUse",
+    "bridge": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "event": "PreToolUse",
+        "ts": 10,
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus"
+        }
+      }
+    ],
+    "renderer": [
+      {
+        "channel": "claude:hook",
+        "payload": {
+          "sessionId": "00000000-0000-4000-8000-000000000016",
+          "taskState": "working",
+          "event": "PreToolUse",
+          "ts": 10,
+          "source": "hook"
+        }
+      }
+    ],
+    "observers": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "taskState": "working",
+        "event": "PreToolUse",
+        "ts": 10,
+        "source": "hook",
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus"
+        }
+      }
+    ]
+  },
+  {
+    "line": 11,
+    "event": "PostToolUse",
+    "bridge": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "event": "PostToolUse",
+        "ts": 11,
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus"
+        }
+      }
+    ],
+    "renderer": [
+      {
+        "channel": "claude:hook",
+        "payload": {
+          "sessionId": "00000000-0000-4000-8000-000000000016",
+          "taskState": "working",
+          "event": "PostToolUse",
+          "ts": 11,
+          "source": "hook"
+        }
+      }
+    ],
+    "observers": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "taskState": "working",
+        "event": "PostToolUse",
+        "ts": 11,
+        "source": "hook",
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus"
+        }
+      }
+    ]
+  },
+  {
+    "line": 12,
+    "event": "SubagentStart",
+    "bridge": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "event": "SubagentStart",
+        "ts": 12,
+        "agentId": "a0000000000000001",
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus"
+        }
+      }
+    ],
+    "renderer": [
+      {
+        "channel": "claude:hook",
+        "payload": {
+          "sessionId": "00000000-0000-4000-8000-000000000016",
+          "taskState": "working",
+          "event": "SubagentStart",
+          "ts": 12,
+          "source": "hook"
+        }
+      }
+    ],
+    "observers": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "taskState": "working",
+        "event": "SubagentStart",
+        "ts": 12,
+        "source": "hook",
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus"
+        },
+        "agentId": "a0000000000000001"
+      }
+    ]
+  },
+  {
+    "line": 13,
+    "event": "Stop",
+    "bridge": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "event": "Stop",
+        "ts": 13,
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus",
+          "lastAssistantMessage": "The subagent is still running. I'll reply with the name once its result comes back."
+        }
+      }
+    ],
+    "renderer": [
+      {
+        "channel": "claude:hook",
+        "payload": {
+          "sessionId": "00000000-0000-4000-8000-000000000016",
+          "taskState": "idle",
+          "event": "Stop",
+          "ts": 13,
+          "source": "hook"
+        }
+      }
+    ],
+    "observers": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "taskState": "idle",
+        "event": "Stop",
+        "ts": 13,
+        "source": "hook",
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus",
+          "lastAssistantMessage": "The subagent is still running. I'll reply with the name once its result comes back."
+        }
+      }
+    ]
+  },
+  {
+    "line": 14,
+    "event": "PreToolUse",
+    "bridge": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "event": "PreToolUse",
+        "ts": 14,
+        "agentId": "a0000000000000001",
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus"
+        }
+      }
+    ],
+    "renderer": [
+      {
+        "channel": "claude:hook",
+        "payload": {
+          "sessionId": "00000000-0000-4000-8000-000000000016",
+          "taskState": "working",
+          "event": "PreToolUse",
+          "ts": 14,
+          "source": "hook"
+        }
+      }
+    ],
+    "observers": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "taskState": "working",
+        "event": "PreToolUse",
+        "ts": 14,
+        "source": "hook",
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus"
+        },
+        "agentId": "a0000000000000001"
+      }
+    ]
+  },
+  {
+    "line": 15,
+    "event": "PostToolUse",
+    "bridge": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "event": "PostToolUse",
+        "ts": 15,
+        "agentId": "a0000000000000001",
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus"
+        }
+      }
+    ],
+    "renderer": [
+      {
+        "channel": "claude:hook",
+        "payload": {
+          "sessionId": "00000000-0000-4000-8000-000000000016",
+          "taskState": "working",
+          "event": "PostToolUse",
+          "ts": 15,
+          "source": "hook"
+        }
+      }
+    ],
+    "observers": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "taskState": "working",
+        "event": "PostToolUse",
+        "ts": 15,
+        "source": "hook",
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus"
+        },
+        "agentId": "a0000000000000001"
+      }
+    ]
+  },
+  {
+    "line": 16,
+    "event": "SubagentStop",
+    "bridge": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "event": "SubagentStop",
+        "ts": 16,
+        "agentId": "a0000000000000003",
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus"
+        }
+      }
+    ],
+    "renderer": [
+      {
+        "channel": "claude:hook",
+        "payload": {
+          "sessionId": "00000000-0000-4000-8000-000000000016",
+          "taskState": "working",
+          "event": "SubagentStop",
+          "ts": 16,
+          "source": "hook"
+        }
+      }
+    ],
+    "observers": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "taskState": "working",
+        "event": "SubagentStop",
+        "ts": 16,
+        "source": "hook",
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus"
+        },
+        "agentId": "a0000000000000003"
+      }
+    ]
+  },
+  {
+    "line": 17,
+    "event": "SubagentStop",
+    "bridge": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "event": "SubagentStop",
+        "ts": 17,
+        "agentId": "a0000000000000001",
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus",
+          "lastAssistantMessage": "harnu"
+        }
+      }
+    ],
+    "renderer": [
+      {
+        "channel": "claude:hook",
+        "payload": {
+          "sessionId": "00000000-0000-4000-8000-000000000016",
+          "taskState": "working",
+          "event": "SubagentStop",
+          "ts": 17,
+          "source": "hook"
+        }
+      }
+    ],
+    "observers": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "taskState": "working",
+        "event": "SubagentStop",
+        "ts": 17,
+        "source": "hook",
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus",
+          "lastAssistantMessage": "harnu"
+        },
+        "agentId": "a0000000000000001"
+      }
+    ]
+  },
+  {
+    "line": 18,
+    "event": "UserPromptSubmit",
+    "bridge": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "event": "UserPromptSubmit",
+        "ts": 18,
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus",
+          "prompt": "<task-notification>\n<task-id>a0000000000000001</task-id>\n<tool-use-id>toolu_000000000000000000000002</tool-use-id>\n<output-file>/tmp/claude/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016/tasks/a0000000000000001.output</output-file>\n<status>completed</status>\n<summary>Agent \"Read package.json name field\" finished</summary>\n<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>\n<result>harnu</result>\n<usage><subagent_tokens>61112</subagent_tokens><tool_uses>1</tool_uses><duration_ms>1889</duration_ms></usage>\n</task-notification>"
+        }
+      }
+    ],
+    "renderer": [
+      {
+        "channel": "claude:hook",
+        "payload": {
+          "sessionId": "00000000-0000-4000-8000-000000000016",
+          "taskState": "working",
+          "event": "UserPromptSubmit",
+          "ts": 18,
+          "source": "hook"
+        }
+      }
+    ],
+    "observers": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "taskState": "working",
+        "event": "UserPromptSubmit",
+        "ts": 18,
+        "source": "hook",
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus",
+          "prompt": "<task-notification>\n<task-id>a0000000000000001</task-id>\n<tool-use-id>toolu_000000000000000000000002</tool-use-id>\n<output-file>/tmp/claude/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016/tasks/a0000000000000001.output</output-file>\n<status>completed</status>\n<summary>Agent \"Read package.json name field\" finished</summary>\n<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>\n<result>harnu</result>\n<usage><subagent_tokens>61112</subagent_tokens><tool_uses>1</tool_uses><duration_ms>1889</duration_ms></usage>\n</task-notification>"
+        }
+      }
+    ]
+  },
+  {
+    "line": 19,
+    "event": "Stop",
+    "bridge": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "event": "Stop",
+        "ts": 19,
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus",
+          "lastAssistantMessage": "harnu"
+        }
+      }
+    ],
+    "renderer": [
+      {
+        "channel": "claude:hook",
+        "payload": {
+          "sessionId": "00000000-0000-4000-8000-000000000016",
+          "taskState": "idle",
+          "event": "Stop",
+          "ts": 19,
+          "source": "hook"
+        }
+      }
+    ],
+    "observers": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "taskState": "idle",
+        "event": "Stop",
+        "ts": 19,
+        "source": "hook",
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus",
+          "lastAssistantMessage": "harnu"
+        }
+      }
+    ]
+  },
+  {
+    "line": 20,
+    "event": "SubagentStop",
+    "bridge": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "event": "SubagentStop",
+        "ts": 20,
+        "agentId": "a0000000000000004",
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus",
+          "lastAssistantMessage": "Stay silent."
+        }
+      }
+    ],
+    "renderer": [
+      {
+        "channel": "claude:hook",
+        "payload": {
+          "sessionId": "00000000-0000-4000-8000-000000000016",
+          "taskState": "idle",
+          "event": "SubagentStop",
+          "ts": 20,
+          "source": "hook"
+        }
+      }
+    ],
+    "observers": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "taskState": "idle",
+        "event": "SubagentStop",
+        "ts": 20,
+        "source": "hook",
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus",
+          "lastAssistantMessage": "Stay silent."
+        },
+        "agentId": "a0000000000000004"
+      }
+    ]
+  },
+  {
+    "line": 21,
+    "event": "SessionEnd",
+    "bridge": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "event": "SessionEnd",
+        "matcher": "prompt_input_exit",
+        "ts": 21,
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus"
+        }
+      }
+    ],
+    "renderer": [
+      {
+        "channel": "claude:hook",
+        "payload": {
+          "sessionId": "00000000-0000-4000-8000-000000000016",
+          "taskState": "completed",
+          "event": "SessionEnd",
+          "ts": 21,
+          "source": "hook"
+        }
+      }
+    ],
+    "observers": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "taskState": "completed",
+        "event": "SessionEnd",
+        "ts": 21,
+        "source": "hook",
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus"
+        }
+      }
+    ]
+  },
+  {
+    "line": 22,
+    "event": "SessionStart",
+    "bridge": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "event": "SessionStart",
+        "matcher": "resume",
+        "ts": 22,
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus"
+        }
+      }
+    ],
+    "renderer": [
+      {
+        "channel": "claude:hook",
+        "payload": {
+          "sessionId": "00000000-0000-4000-8000-000000000016",
+          "taskState": "idle",
+          "event": "SessionStart",
+          "ts": 22,
+          "source": "hook"
+        }
+      }
+    ],
+    "observers": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "taskState": "idle",
+        "event": "SessionStart",
+        "ts": 22,
+        "source": "hook",
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus"
+        }
+      }
+    ]
+  },
+  {
+    "line": 23,
+    "event": "UserPromptSubmit",
+    "bridge": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "event": "UserPromptSubmit",
+        "ts": 23,
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus",
+          "prompt": "Use the Bash tool to run exactly this command: echo t542-resumed . Then reply with the single word: done"
+        }
+      }
+    ],
+    "renderer": [
+      {
+        "channel": "claude:hook",
+        "payload": {
+          "sessionId": "00000000-0000-4000-8000-000000000016",
+          "taskState": "working",
+          "event": "UserPromptSubmit",
+          "ts": 23,
+          "source": "hook"
+        }
+      }
+    ],
+    "observers": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "taskState": "working",
+        "event": "UserPromptSubmit",
+        "ts": 23,
+        "source": "hook",
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus",
+          "prompt": "Use the Bash tool to run exactly this command: echo t542-resumed . Then reply with the single word: done"
+        }
+      }
+    ]
+  },
+  {
+    "line": 24,
+    "event": "PreToolUse",
+    "bridge": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "event": "PreToolUse",
+        "ts": 24,
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus"
+        }
+      }
+    ],
+    "renderer": [
+      {
+        "channel": "claude:hook",
+        "payload": {
+          "sessionId": "00000000-0000-4000-8000-000000000016",
+          "taskState": "working",
+          "event": "PreToolUse",
+          "ts": 24,
+          "source": "hook"
+        }
+      }
+    ],
+    "observers": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "taskState": "working",
+        "event": "PreToolUse",
+        "ts": 24,
+        "source": "hook",
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus"
+        }
+      }
+    ]
+  },
+  {
+    "line": 25,
+    "event": "PermissionRequest",
+    "bridge": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "event": "PermissionRequest",
+        "ts": 25,
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus"
+        }
+      }
+    ],
+    "renderer": [
+      {
+        "channel": "claude:hook",
+        "payload": {
+          "sessionId": "00000000-0000-4000-8000-000000000016",
+          "taskState": "needs-input",
+          "event": "PermissionRequest",
+          "ts": 25,
+          "source": "hook"
+        }
+      }
+    ],
+    "observers": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "taskState": "needs-input",
+        "event": "PermissionRequest",
+        "ts": 25,
+        "source": "hook",
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus"
+        }
+      }
+    ]
+  },
+  {
+    "line": 26,
+    "event": "Notification",
+    "bridge": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "event": "Notification",
+        "matcher": "permission_prompt",
+        "ts": 26,
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus"
+        }
+      }
+    ],
+    "renderer": [
+      {
+        "channel": "claude:hook",
+        "payload": {
+          "sessionId": "00000000-0000-4000-8000-000000000016",
+          "taskState": "needs-input",
+          "event": "Notification",
+          "ts": 26,
+          "source": "hook"
+        }
+      }
+    ],
+    "observers": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "taskState": "needs-input",
+        "event": "Notification",
+        "ts": 26,
+        "source": "hook",
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus"
+        }
+      }
+    ]
+  },
+  {
+    "line": 27,
+    "event": "PostToolUse",
+    "bridge": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "event": "PostToolUse",
+        "ts": 27,
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus"
+        }
+      }
+    ],
+    "renderer": [
+      {
+        "channel": "claude:hook",
+        "payload": {
+          "sessionId": "00000000-0000-4000-8000-000000000016",
+          "taskState": "working",
+          "event": "PostToolUse",
+          "ts": 27,
+          "source": "hook"
+        }
+      }
+    ],
+    "observers": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "taskState": "working",
+        "event": "PostToolUse",
+        "ts": 27,
+        "source": "hook",
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus"
+        }
+      }
+    ]
+  },
+  {
+    "line": 28,
+    "event": "Stop",
+    "bridge": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "event": "Stop",
+        "ts": 28,
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus",
+          "lastAssistantMessage": "done"
+        }
+      }
+    ],
+    "renderer": [
+      {
+        "channel": "claude:hook",
+        "payload": {
+          "sessionId": "00000000-0000-4000-8000-000000000016",
+          "taskState": "idle",
+          "event": "Stop",
+          "ts": 28,
+          "source": "hook"
+        }
+      }
+    ],
+    "observers": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "taskState": "idle",
+        "event": "Stop",
+        "ts": 28,
+        "source": "hook",
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus",
+          "lastAssistantMessage": "done"
+        }
+      }
+    ]
+  },
+  {
+    "line": 29,
+    "event": "SubagentStop",
+    "bridge": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "event": "SubagentStop",
+        "ts": 29,
+        "agentId": "a0000000000000005",
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus"
+        }
+      }
+    ],
+    "renderer": [
+      {
+        "channel": "claude:hook",
+        "payload": {
+          "sessionId": "00000000-0000-4000-8000-000000000016",
+          "taskState": "idle",
+          "event": "SubagentStop",
+          "ts": 29,
+          "source": "hook"
+        }
+      }
+    ],
+    "observers": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "taskState": "idle",
+        "event": "SubagentStop",
+        "ts": 29,
+        "source": "hook",
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus"
+        },
+        "agentId": "a0000000000000005"
+      }
+    ]
+  },
+  {
+    "line": 30,
+    "event": "SessionEnd",
+    "bridge": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000016",
+        "event": "SessionEnd",
+        "matcher": "prompt_input_exit",
+        "ts": 30,
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000016.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus"
+        }
+      }
+    ],
+    "renderer": [
+      {
+        "channel": "claude:liveness",
+        "payload": {
+          "sessionId": "00000000-0000-4000-8000-000000000016",
+          "ts": 30
+        }
+      }
+    ],
+    "observers": []
+  },
+  {
+    "line": 31,
+    "event": "SessionStart",
+    "bridge": [
+      {
+        "sessionId": "00000000-0000-4000-8000-00000000006d",
+        "event": "SessionStart",
+        "matcher": "fork",
+        "ts": 31,
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-00000000006d.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus"
+        }
+      }
+    ],
+    "renderer": [
+      {
+        "channel": "claude:hook",
+        "payload": {
+          "sessionId": "00000000-0000-4000-8000-00000000006d",
+          "taskState": "idle",
+          "event": "SessionStart",
+          "ts": 31,
+          "source": "hook"
+        }
+      }
+    ],
+    "observers": [
+      {
+        "sessionId": "00000000-0000-4000-8000-00000000006d",
+        "taskState": "idle",
+        "event": "SessionStart",
+        "ts": 31,
+        "source": "hook",
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-00000000006d.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus"
+        }
+      }
+    ]
+  },
+  {
+    "line": 32,
+    "event": "UserPromptSubmit",
+    "bridge": [
+      {
+        "sessionId": "00000000-0000-4000-8000-00000000006d",
+        "event": "UserPromptSubmit",
+        "ts": 32,
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-00000000006d.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus",
+          "prompt": "Reply with the single word: forked"
+        }
+      }
+    ],
+    "renderer": [
+      {
+        "channel": "claude:hook",
+        "payload": {
+          "sessionId": "00000000-0000-4000-8000-00000000006d",
+          "taskState": "working",
+          "event": "UserPromptSubmit",
+          "ts": 32,
+          "source": "hook"
+        }
+      }
+    ],
+    "observers": [
+      {
+        "sessionId": "00000000-0000-4000-8000-00000000006d",
+        "taskState": "working",
+        "event": "UserPromptSubmit",
+        "ts": 32,
+        "source": "hook",
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-00000000006d.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus",
+          "prompt": "Reply with the single word: forked"
+        }
+      }
+    ]
+  },
+  {
+    "line": 33,
+    "event": "Stop",
+    "bridge": [
+      {
+        "sessionId": "00000000-0000-4000-8000-00000000006d",
+        "event": "Stop",
+        "ts": 33,
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-00000000006d.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus",
+          "lastAssistantMessage": "forked"
+        }
+      }
+    ],
+    "renderer": [
+      {
+        "channel": "claude:hook",
+        "payload": {
+          "sessionId": "00000000-0000-4000-8000-00000000006d",
+          "taskState": "idle",
+          "event": "Stop",
+          "ts": 33,
+          "source": "hook"
+        }
+      }
+    ],
+    "observers": [
+      {
+        "sessionId": "00000000-0000-4000-8000-00000000006d",
+        "taskState": "idle",
+        "event": "Stop",
+        "ts": 33,
+        "source": "hook",
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-00000000006d.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus",
+          "lastAssistantMessage": "forked"
+        }
+      }
+    ]
+  },
+  {
+    "line": 34,
+    "event": "SessionEnd",
+    "bridge": [
+      {
+        "sessionId": "00000000-0000-4000-8000-00000000006d",
+        "event": "SessionEnd",
+        "matcher": "other",
+        "ts": 34,
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-00000000006d.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus"
+        }
+      }
+    ],
+    "renderer": [
+      {
+        "channel": "claude:hook",
+        "payload": {
+          "sessionId": "00000000-0000-4000-8000-00000000006d",
+          "taskState": "completed",
+          "event": "SessionEnd",
+          "ts": 34,
+          "source": "hook"
+        }
+      }
+    ],
+    "observers": [
+      {
+        "sessionId": "00000000-0000-4000-8000-00000000006d",
+        "taskState": "completed",
+        "event": "SessionEnd",
+        "ts": 34,
+        "source": "hook",
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-00000000006d.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus"
+        }
+      }
+    ]
+  },
+  {
+    "line": 35,
+    "event": "SessionStart",
+    "bridge": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000001",
+        "event": "SessionStart",
+        "matcher": "fork",
+        "ts": 35,
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000001.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus"
+        }
+      }
+    ],
+    "renderer": [
+      {
+        "channel": "claude:hook",
+        "payload": {
+          "sessionId": "00000000-0000-4000-8000-000000000001",
+          "taskState": "idle",
+          "event": "SessionStart",
+          "ts": 35,
+          "source": "hook"
+        }
+      }
+    ],
+    "observers": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000001",
+        "taskState": "idle",
+        "event": "SessionStart",
+        "ts": 35,
+        "source": "hook",
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000001.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus"
+        }
+      }
+    ]
+  },
+  {
+    "line": 36,
+    "event": "UserPromptSubmit",
+    "bridge": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000001",
+        "event": "UserPromptSubmit",
+        "ts": 36,
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000001.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus",
+          "prompt": "Reply with the single word: forked"
+        }
+      }
+    ],
+    "renderer": [
+      {
+        "channel": "claude:hook",
+        "payload": {
+          "sessionId": "00000000-0000-4000-8000-000000000001",
+          "taskState": "working",
+          "event": "UserPromptSubmit",
+          "ts": 36,
+          "source": "hook"
+        }
+      }
+    ],
+    "observers": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000001",
+        "taskState": "working",
+        "event": "UserPromptSubmit",
+        "ts": 36,
+        "source": "hook",
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000001.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus",
+          "prompt": "Reply with the single word: forked"
+        }
+      }
+    ]
+  },
+  {
+    "line": 37,
+    "event": "Stop",
+    "bridge": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000001",
+        "event": "Stop",
+        "ts": 37,
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000001.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus",
+          "lastAssistantMessage": "forked"
+        }
+      }
+    ],
+    "renderer": [
+      {
+        "channel": "claude:hook",
+        "payload": {
+          "sessionId": "00000000-0000-4000-8000-000000000001",
+          "taskState": "idle",
+          "event": "Stop",
+          "ts": 37,
+          "source": "hook"
+        }
+      }
+    ],
+    "observers": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000001",
+        "taskState": "idle",
+        "event": "Stop",
+        "ts": 37,
+        "source": "hook",
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000001.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus",
+          "lastAssistantMessage": "forked"
+        }
+      }
+    ]
+  },
+  {
+    "line": 38,
+    "event": "SubagentStop",
+    "bridge": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000001",
+        "event": "SubagentStop",
+        "ts": 38,
+        "agentId": "a0000000000000006",
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000001.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus"
+        }
+      }
+    ],
+    "renderer": [
+      {
+        "channel": "claude:hook",
+        "payload": {
+          "sessionId": "00000000-0000-4000-8000-000000000001",
+          "taskState": "idle",
+          "event": "SubagentStop",
+          "ts": 38,
+          "source": "hook"
+        }
+      }
+    ],
+    "observers": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000001",
+        "taskState": "idle",
+        "event": "SubagentStop",
+        "ts": 38,
+        "source": "hook",
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000001.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus"
+        },
+        "agentId": "a0000000000000006"
+      }
+    ]
+  },
+  {
+    "line": 39,
+    "event": "SessionEnd",
+    "bridge": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000001",
+        "event": "SessionEnd",
+        "matcher": "prompt_input_exit",
+        "ts": 39,
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000001.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus"
+        }
+      }
+    ],
+    "renderer": [
+      {
+        "channel": "claude:hook",
+        "payload": {
+          "sessionId": "00000000-0000-4000-8000-000000000001",
+          "taskState": "completed",
+          "event": "SessionEnd",
+          "ts": 39,
+          "source": "hook"
+        }
+      }
+    ],
+    "observers": [
+      {
+        "sessionId": "00000000-0000-4000-8000-000000000001",
+        "taskState": "completed",
+        "event": "SessionEnd",
+        "ts": 39,
+        "source": "hook",
+        "payload": {
+          "transcriptPath": "/home/user/.claude/projects/-work-harnu--claude-worktrees-golden-corpus/00000000-0000-4000-8000-000000000001.jsonl",
+          "cwd": "/work/harnu/.claude/worktrees/golden-corpus"
+        }
+      }
+    ]
+  }
+]

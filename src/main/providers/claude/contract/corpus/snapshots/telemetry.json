@@ -1,0 +1,383 @@
+[
+  {
+    "line": 1,
+    "parsed": {
+      "sessionId": "00000000-0000-4000-8000-000000000001",
+      "cwd": "/work/harnu/.claude/worktrees/golden-corpus",
+      "modelId": "claude-haiku-5-5",
+      "modelName": "Haiku 5.5",
+      "costUsd": 0,
+      "linesAdded": 0,
+      "linesRemoved": 0,
+      "durationMs": 270,
+      "contextPercent": null,
+      "contextWindowSize": 1000000,
+      "exceeds200k": false,
+      "effortLevel": "medium",
+      "thinkingEnabled": true,
+      "outputStyle": "default",
+      "pr": null,
+      "rateLimits": {
+        "fiveHour": null,
+        "sevenDay": null
+      },
+      "updatedAtMs": 1767258000000
+    },
+    "fleet": {
+      "totalCostUsd": 0,
+      "sessionCount": 1,
+      "fiveHour": null,
+      "sevenDay": null,
+      "fiveHourAtMs": null,
+      "sevenDayAtMs": null
+    }
+  },
+  {
+    "line": 2,
+    "parsed": {
+      "sessionId": "00000000-0000-4000-8000-000000000001",
+      "cwd": "/work/harnu/.claude/worktrees/golden-corpus",
+      "modelId": "claude-haiku-5-5",
+      "modelName": "Haiku 5.5",
+      "costUsd": 0,
+      "linesAdded": 0,
+      "linesRemoved": 0,
+      "durationMs": 1023,
+      "contextPercent": null,
+      "contextWindowSize": 1000000,
+      "exceeds200k": false,
+      "effortLevel": "medium",
+      "thinkingEnabled": true,
+      "outputStyle": "default",
+      "pr": null,
+      "rateLimits": {
+        "fiveHour": null,
+        "sevenDay": null
+      },
+      "updatedAtMs": 1767258000726
+    },
+    "fleet": {
+      "totalCostUsd": 0,
+      "sessionCount": 1,
+      "fiveHour": null,
+      "sevenDay": null,
+      "fiveHourAtMs": null,
+      "sevenDayAtMs": null
+    }
+  },
+  {
+    "line": 3,
+    "parsed": {
+      "sessionId": "00000000-0000-4000-8000-000000000001",
+      "cwd": "/work/harnu/.claude/worktrees/golden-corpus",
+      "modelId": "claude-haiku-5-5",
+      "modelName": "Haiku 5.5",
+      "costUsd": 0.0001284,
+      "linesAdded": 0,
+      "linesRemoved": 0,
+      "durationMs": 10582,
+      "contextPercent": null,
+      "contextWindowSize": 1000000,
+      "exceeds200k": false,
+      "effortLevel": "medium",
+      "thinkingEnabled": true,
+      "outputStyle": "default",
+      "pr": null,
+      "rateLimits": {
+        "fiveHour": {
+          "usedPercent": 17,
+          "resetsAtMs": 1767270460000
+        },
+        "sevenDay": {
+          "usedPercent": 37,
+          "resetsAtMs": 1767420460000
+        }
+      },
+      "updatedAtMs": 1767258010282
+    },
+    "fleet": {
+      "totalCostUsd": 0.0001284,
+      "sessionCount": 1,
+      "fiveHour": {
+        "usedPercent": 17,
+        "resetsAtMs": 1767270460000
+      },
+      "sevenDay": {
+        "usedPercent": 37,
+        "resetsAtMs": 1767420460000
+      },
+      "fiveHourAtMs": 1767258010282,
+      "sevenDayAtMs": 1767258010282
+    }
+  },
+  {
+    "line": 4,
+    "parsed": {
+      "sessionId": "00000000-0000-4000-8000-000000000001",
+      "cwd": "/work/harnu/.claude/worktrees/golden-corpus",
+      "modelId": "claude-haiku-5-5",
+      "modelName": "Haiku 5.5",
+      "costUsd": 0.00644492,
+      "linesAdded": 0,
+      "linesRemoved": 0,
+      "durationMs": 12756,
+      "contextPercent": 13,
+      "contextWindowSize": 1000000,
+      "exceeds200k": false,
+      "effortLevel": "medium",
+      "thinkingEnabled": true,
+      "outputStyle": "default",
+      "pr": null,
+      "rateLimits": {
+        "fiveHour": {
+          "usedPercent": 17,
+          "resetsAtMs": 1767270460000
+        },
+        "sevenDay": {
+          "usedPercent": 37,
+          "resetsAtMs": 1767420460000
+        }
+      },
+      "updatedAtMs": 1767258012459
+    },
+    "fleet": {
+      "totalCostUsd": 0.00644492,
+      "sessionCount": 1,
+      "fiveHour": {
+        "usedPercent": 17,
+        "resetsAtMs": 1767270460000
+      },
+      "sevenDay": {
+        "usedPercent": 37,
+        "resetsAtMs": 1767420460000
+      },
+      "fiveHourAtMs": 1767258012459,
+      "sevenDayAtMs": 1767258012459
+    }
+  },
+  {
+    "line": 5,
+    "parsed": {
+      "sessionId": "00000000-0000-4000-8000-000000000001",
+      "cwd": "/work/harnu/.claude/worktrees/golden-corpus",
+      "modelId": "claude-haiku-5-5",
+      "modelName": "Haiku 5.5",
+      "costUsd": 0.00702209,
+      "linesAdded": 0,
+      "linesRemoved": 0,
+      "durationMs": 14066,
+      "contextPercent": 13,
+      "contextWindowSize": 1000000,
+      "exceeds200k": false,
+      "effortLevel": "medium",
+      "thinkingEnabled": true,
+      "outputStyle": "default",
+      "pr": null,
+      "rateLimits": {
+        "fiveHour": {
+          "usedPercent": 17,
+          "resetsAtMs": 1767270460000
+        },
+        "sevenDay": {
+          "usedPercent": 37,
+          "resetsAtMs": 1767420460000
+        }
+      },
+      "updatedAtMs": 1767258013767
+    },
+    "fleet": {
+      "totalCostUsd": 0.00702209,
+      "sessionCount": 1,
+      "fiveHour": {
+        "usedPercent": 17,
+        "resetsAtMs": 1767270460000
+      },
+      "sevenDay": {
+        "usedPercent": 37,
+        "resetsAtMs": 1767420460000
+      },
+      "fiveHourAtMs": 1767258013767,
+      "sevenDayAtMs": 1767258013767
+    }
+  },
+  {
+    "line": 6,
+    "parsed": {
+      "sessionId": "00000000-0000-4000-8000-000000000001",
+      "cwd": "/work/harnu/.claude/worktrees/golden-corpus",
+      "modelId": "claude-haiku-5-5",
+      "modelName": "Haiku 5.5",
+      "costUsd": 0.00827136,
+      "linesAdded": 0,
+      "linesRemoved": 0,
+      "durationMs": 77827,
+      "contextPercent": 13,
+      "contextWindowSize": 1000000,
+      "exceeds200k": false,
+      "effortLevel": "medium",
+      "thinkingEnabled": true,
+      "outputStyle": "default",
+      "pr": null,
+      "rateLimits": {
+        "fiveHour": {
+          "usedPercent": 18,
+          "resetsAtMs": 1767270460000
+        },
+        "sevenDay": {
+          "usedPercent": 37,
+          "resetsAtMs": 1767420460000
+        }
+      },
+      "updatedAtMs": 1767258077529
+    },
+    "fleet": {
+      "totalCostUsd": 0.00827136,
+      "sessionCount": 1,
+      "fiveHour": {
+        "usedPercent": 18,
+        "resetsAtMs": 1767270460000
+      },
+      "sevenDay": {
+        "usedPercent": 37,
+        "resetsAtMs": 1767420460000
+      },
+      "fiveHourAtMs": 1767258077529,
+      "sevenDayAtMs": 1767258077529
+    }
+  },
+  {
+    "line": 7,
+    "parsed": {
+      "sessionId": "00000000-0000-4000-8000-000000000001",
+      "cwd": "/work/harnu/.claude/worktrees/golden-corpus",
+      "modelId": "claude-haiku-5-5",
+      "modelName": "Haiku 5.5",
+      "costUsd": 0.01284944,
+      "linesAdded": 0,
+      "linesRemoved": 0,
+      "durationMs": 78513,
+      "contextPercent": 14,
+      "contextWindowSize": 1000000,
+      "exceeds200k": false,
+      "effortLevel": "medium",
+      "thinkingEnabled": true,
+      "outputStyle": "default",
+      "pr": null,
+      "rateLimits": {
+        "fiveHour": {
+          "usedPercent": 18,
+          "resetsAtMs": 1767270460000
+        },
+        "sevenDay": {
+          "usedPercent": 37,
+          "resetsAtMs": 1767420460000
+        }
+      },
+      "updatedAtMs": 1767258078213
+    },
+    "fleet": {
+      "totalCostUsd": 0.01284944,
+      "sessionCount": 1,
+      "fiveHour": {
+        "usedPercent": 18,
+        "resetsAtMs": 1767270460000
+      },
+      "sevenDay": {
+        "usedPercent": 37,
+        "resetsAtMs": 1767420460000
+      },
+      "fiveHourAtMs": 1767258078213,
+      "sevenDayAtMs": 1767258078213
+    }
+  },
+  {
+    "line": 8,
+    "parsed": {
+      "sessionId": "00000000-0000-4000-8000-000000000001",
+      "cwd": "/work/harnu/.claude/worktrees/golden-corpus",
+      "modelId": "claude-haiku-5-5",
+      "modelName": "Haiku 5.5",
+      "costUsd": 0.01538144,
+      "linesAdded": 0,
+      "linesRemoved": 0,
+      "durationMs": 79791,
+      "contextPercent": 14,
+      "contextWindowSize": 1000000,
+      "exceeds200k": false,
+      "effortLevel": "medium",
+      "thinkingEnabled": true,
+      "outputStyle": "default",
+      "pr": null,
+      "rateLimits": {
+        "fiveHour": {
+          "usedPercent": 18,
+          "resetsAtMs": 1767270460000
+        },
+        "sevenDay": {
+          "usedPercent": 37,
+          "resetsAtMs": 1767420460000
+        }
+      },
+      "updatedAtMs": 1767258079497
+    },
+    "fleet": {
+      "totalCostUsd": 0.01538144,
+      "sessionCount": 1,
+      "fiveHour": {
+        "usedPercent": 18,
+        "resetsAtMs": 1767270460000
+      },
+      "sevenDay": {
+        "usedPercent": 37,
+        "resetsAtMs": 1767420460000
+      },
+      "fiveHourAtMs": 1767258079497,
+      "sevenDayAtMs": 1767258079497
+    }
+  },
+  {
+    "line": 9,
+    "parsed": {
+      "sessionId": "00000000-0000-4000-8000-000000000001",
+      "cwd": "/work/harnu/.claude/worktrees/golden-corpus",
+      "modelId": "claude-haiku-5-5",
+      "modelName": "Haiku 5.5",
+      "costUsd": 0.01600283,
+      "linesAdded": 0,
+      "linesRemoved": 0,
+      "durationMs": 82228,
+      "contextPercent": 14,
+      "contextWindowSize": 1000000,
+      "exceeds200k": false,
+      "effortLevel": "medium",
+      "thinkingEnabled": true,
+      "outputStyle": "default",
+      "pr": null,
+      "rateLimits": {
+        "fiveHour": {
+          "usedPercent": 18,
+          "resetsAtMs": 1767270460000
+        },
+        "sevenDay": {
+          "usedPercent": 37,
+          "resetsAtMs": 1767420460000
+        }
+      },
+      "updatedAtMs": 1767258081936
+    },
+    "fleet": {
+      "totalCostUsd": 0.01600283,
+      "sessionCount": 1,
+      "fiveHour": {
+        "usedPercent": 18,
+        "resetsAtMs": 1767270460000
+      },
+      "sevenDay": {
+        "usedPercent": 37,
+        "resetsAtMs": 1767420460000
+      },
+      "fiveHourAtMs": 1767258081936,
+      "sevenDayAtMs": 1767258081936
+    }
+  }
+]
