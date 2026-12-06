@@ -26,6 +26,7 @@ import SweepConfirmDialog from '../../src/renderer/src/components/SweepConfirmDi
 import MissionCloseConfirmDialog from '../../src/renderer/src/components/MissionCloseConfirmDialog.vue'
 import UnsavedChangesDialog from '../../src/renderer/src/components/UnsavedChangesDialog.vue'
 import HarnuModExternal from '../../src/renderer/src/components/HarnuModExternal.vue'
+import WatchdogReviewDialog from '../../src/renderer/src/components/WatchdogReviewDialog.vue'
 import { useReaperStore } from '../../src/renderer/src/stores/reaper'
 import type { DialogRow } from '../../src/renderer/src/lib/gc-model'
 import type { OrphanTranscriptItem, StackLeftoverItem } from '../../src/main/gc/gc-wire'
@@ -413,6 +414,44 @@ const harnuModExternal: SurfaceSpec = {
   }
 }
 
+// ---- WatchdogReviewDialog (old delivery watchdogs, Automations phase 2 S-5) ---------------------------------
+
+const watchdogReview: SurfaceSpec = {
+  file: 'WatchdogReviewDialog.vue',
+  async open(): Promise<OpenedSurface> {
+    installApi({
+      schedulerWatchdogRows: vi.fn(async () => [
+        {
+          id: 'wd-1',
+          name: 'Watchdog: Faster search',
+          folder: '/org/proj/www',
+          everyMinutes: 30,
+          enabled: true,
+          runsLast7Days: 4,
+          openMission: false
+        }
+      ]),
+      schedulerWatchdogsKeep: vi.fn(async () => undefined),
+      schedulerWatchdogsRemove: vi.fn(async () => ({ removed: [] }))
+    })
+    const w = mount(WatchdogReviewDialog, {
+      props: { open: true },
+      global: { plugins: [i18n] },
+      attachTo: document.body
+    })
+    await vi.waitFor(() => {
+      if (!q('[data-test="watchdog-row-check"]')) throw new Error('rows not ready')
+    })
+    // The first checkbox is the initial focus: Remove is never the default.
+    return emitSurface(w, ['close'], {
+      check: () => q('[data-test="watchdog-row-check"]'),
+      cancel: () => q('[data-test="watchdog-review-keep"]'),
+      confirm: () => q('[data-test="watchdog-review-remove"]'),
+      close: () => q('[role="dialog"] header button')
+    })
+  }
+}
+
 export const SURFACES_B: SurfaceSpec[] = [
   cleanupBulk,
   cleanupDockerConfirm,
@@ -424,5 +463,6 @@ export const SURFACES_B: SurfaceSpec[] = [
   harnuModExternal,
   missionClose,
   sweepConfirm,
-  unsavedChanges
+  unsavedChanges,
+  watchdogReview
 ]
