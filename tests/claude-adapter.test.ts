@@ -23,6 +23,7 @@ import { BARE_MANIFEST, createFakeAdapter } from './helpers/fake-adapter'
 import { claudeSurfaceSnapshot, helpRunnerFor } from './helpers/claude-help'
 
 const ID = '0b9d2f64-6c1e-4a52-9d0e-3f6a8c1b7e21'
+const ID2 = '5e1c7a90-2b4d-4f13-8a6e-9c0d1b2e3f45'
 const CWD = '/work/example-web'
 const REQ: LaunchRequest = { harnuSessionId: 'row-1', cwd: CWD }
 
@@ -79,6 +80,15 @@ describe('launch, resume and fork return a process spec', () => {
     const r = await adapter.fork!({ ...REQ, fromNativeId: ID })
     expect(r.spec.args).toEqual(['--resume', ID, '--fork-session'])
     expect(r.nativeId).toBeUndefined()
+  })
+
+  it('fork with a minted id: --session-id after --fork-session, and the id comes back (C4)', async () => {
+    const r = await adapter.fork!({ ...REQ, fromNativeId: ID, nativeId: ID2 })
+    expect(r.spec.args).toEqual(['--resume', ID, '--fork-session', '--session-id', ID2])
+    expect(r.nativeId).toBe(ID2)
+    expect(() =>
+      claudeSessionArgs({ kind: 'fork', fromNativeId: ID, nativeId: 'not-a-uuid' })
+    ).toThrow('Invalid claudeSessionId')
   })
 
   it('the identity argv is the one createPty spawns, and refuses a non-uuid with its message', () => {
@@ -338,5 +348,56 @@ describe('the fake adapter', () => {
     await fake.dispose()
     expect(() => fake.emit(events[0])).toThrow('emit before start')
     expect(fake.calls.map((c) => c.command)).toEqual(['start', 'dispose'])
+  })
+})
+
+describe('the Claude adapter announces the identity it minted (C4, ADR-0028 §2)', () => {
+  const ctxFor = (seen: AdapterEvent[]) => ({
+    emit: (e: AdapterEvent) => seen.push(e),
+    dataDir: '/tmp/x',
+    log: { info: () => {}, warn: () => {}, error: () => {} },
+    runFile: async () => ({ stdout: '', stderr: '' })
+  })
+  const fresh = () =>
+    createClaudeAdapter({
+      resolveCommand: async () => '/usr/bin/claude',
+      resolveVersion: async () => null
+    })
+
+  it('launch, resume and fork each emit session.started then identity.bound', async () => {
+    const a = fresh()
+    const seen: AdapterEvent[] = []
+    await a.start(ctxFor(seen))
+    await a.launch({ ...REQ, nativeId: ID })
+    await a.resume!({ ...REQ, harnuSessionId: 'row-2', nativeId: ID })
+    await a.fork!({ ...REQ, harnuSessionId: 'row-3', fromNativeId: ID, nativeId: ID2 })
+    expect(seen.map((e) => [e.type, e.ref.harnuSessionId, e.ref.nativeId])).toEqual([
+      ['session.started', 'row-1', ID],
+      ['identity.bound', 'row-1', ID],
+      ['session.started', 'row-2', ID],
+      ['identity.bound', 'row-2', ID],
+      ['session.started', 'row-3', ID2],
+      ['identity.bound', 'row-3', ID2]
+    ])
+    expect(isPlainData(seen)).toBe(true)
+  })
+
+  it('announces nothing without a known id, before start, or after dispose', async () => {
+    const a = fresh()
+    const seen: AdapterEvent[] = []
+    await a.launch({ ...REQ, nativeId: ID })
+    await a.start(ctxFor(seen))
+    await a.launch(REQ)
+    await a.fork!({ ...REQ, fromNativeId: ID })
+    await a.dispose()
+    await a.launch({ ...REQ, nativeId: ID })
+    expect(seen).toEqual([])
+  })
+
+  it('reads hooks: foldHook runs the task-state fold, forgetHook drops its memory', () => {
+    const a = fresh()
+    const evs = a.foldHook({ sessionId: ID, event: 'UserPromptSubmit', ts: 7 })
+    expect(evs).toEqual([{ ref: { nativeId: ID }, at: 7, type: 'state.changed', state: 'working' }])
+    a.forgetHook(ID)
   })
 })

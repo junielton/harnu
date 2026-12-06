@@ -5,7 +5,10 @@ import {
   claimFor,
   claimOfKey,
   isClaimedKey,
+  bindIdentity,
+  forgetIdentity,
   replaceAll,
+  replaceIdentityBindings,
   sidClaimedByOther
 } from '../src/renderer/src/lib/identity-claims'
 
@@ -63,5 +66,44 @@ describe('identity claims (CL)', () => {
     expect(sidClaimedByOther('real-a', 'synthetic-z')).toBe(true)
     expect(sidClaimedByOther('real-a', 'synthetic-a')).toBe(false)
     expect(sidClaimedByOther('real-b', 'synthetic-z')).toBe(false) // shadow: legacy as today
+  })
+})
+
+describe('identity.bound bindings (T545 C4)', () => {
+  beforeEach(() => {
+    replaceAll([])
+    replaceIdentityBindings([])
+  })
+
+  it('a binding reads as an acting spawn claim, ahead of the host claims', () => {
+    replaceAll([{ key: 'synthetic-a', sid: 'real-x', cause: 'spawn', act: false }])
+    bindIdentity('synthetic-a', 'real-a')
+    const want = { key: 'synthetic-a', sid: 'real-a', cause: 'spawn', act: true, via: 'identity' }
+    expect(claimOfKey('synthetic-a')).toEqual(want)
+    expect(claimFor('real-a')).toEqual(want)
+    expect(claimedAway('synthetic-a', 'real-other')).toBe(true)
+    expect(claimedAway('synthetic-a', 'real-a')).toBe(false)
+    expect(sidClaimedByOther('real-a', 'synthetic-b')).toBe(true)
+    expect(sidClaimedByOther('real-a', 'synthetic-a')).toBe(false)
+  })
+
+  it('ignores a binding of a row to itself, and forgets a spent one', () => {
+    bindIdentity('real-a', 'real-a')
+    expect(isClaimedKey('real-a')).toBe(false)
+    bindIdentity('synthetic-a', 'real-a')
+    forgetIdentity('synthetic-a')
+    expect(claimFor('real-a')).toBeUndefined()
+  })
+
+  it("replaceIdentityBindings takes main's list and drops malformed entries", () => {
+    bindIdentity('synthetic-old', 'real-old')
+    replaceIdentityBindings([
+      { harnuSessionId: 'synthetic-a', nativeId: 'real-a' },
+      { harnuSessionId: 7, nativeId: 'real-b' },
+      null
+    ])
+    expect(isClaimedKey('synthetic-old')).toBe(false)
+    expect(claimOfKey('synthetic-a')?.sid).toBe('real-a')
+    expect(claimFor('real-b')).toBeUndefined()
   })
 })

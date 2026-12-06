@@ -5,6 +5,14 @@
  * that row (mode `active`, tested CLI, live lease). The sessions store consults it at the
  * existing `session:added` migration. A claim never creates a row and never moves one by itself.
  * It only chooses WHICH of Harnu's own rows becomes a given transcript.
+ *
+ * T545 C4: `identity.bound` (ADR-0028 §2) speaks first. Harnu mints the id of every session it
+ * launches, and the adapter binds the launching row to it before the process exists, so a binding
+ * is an exact claim (`cause: 'spawn'`, `act: true`, `via: 'identity'`) that every lookup below
+ * serves ahead of the host's. Every heuristic binder that already stands aside for an acting claim
+ * (correlation, recency, the resolve window) therefore stands aside for a bound row too. A binding
+ * is consumed when its row migrates ({@link forgetIdentity}); the host's claims govern the row
+ * after that (`/clear`, `/resume`).
  */
 
 export type ClaimCause = 'spawn' | 'clear' | 'resume' | 'unknown'
@@ -15,11 +23,54 @@ export interface IdentityClaim {
   sid: string
   cause: ClaimCause
   act: boolean
+  /** `identity`: an `identity.bound` from the adapter router, not a claim the host pushed. */
+  via?: 'identity'
 }
 
 const CAUSES: ReadonlySet<string> = new Set(['spawn', 'clear', 'resume', 'unknown'])
 
 let current: readonly IdentityClaim[] = []
+
+/** The most bindings kept (one per launch still waiting for its transcript); the oldest goes first. */
+const BINDINGS_CAP = 1024
+/** `identity.bound`: row key → native id, insertion-ordered for the cap. */
+const bound = new Map<string, string>()
+
+const asClaim = (key: string, sid: string): IdentityClaim => ({
+  key,
+  sid,
+  cause: 'spawn',
+  act: true,
+  via: 'identity'
+})
+
+/** Record one `identity.bound`: the row `key` is the session `sid`. */
+export function bindIdentity(key: string, sid: string): void {
+  if (!key || !sid || key === sid) return
+  bound.delete(key)
+  bound.set(key, sid)
+  if (bound.size > BINDINGS_CAP) bound.delete(bound.keys().next().value as string)
+}
+
+/** Replace every binding (the list main holds, on a renderer (re)load). Malformed entries are dropped. */
+export function replaceIdentityBindings(list: readonly unknown[] | null | undefined): void {
+  bound.clear()
+  for (const raw of Array.isArray(list) ? list : []) {
+    const b = raw as { harnuSessionId?: unknown; nativeId?: unknown } | null
+    if (typeof b?.harnuSessionId === 'string' && typeof b.nativeId === 'string')
+      bindIdentity(b.harnuSessionId, b.nativeId)
+  }
+}
+
+/** The row `key` migrated (or closed): its binding is spent. */
+export function forgetIdentity(key: string): void {
+  bound.delete(key)
+}
+
+function boundClaimForSid(sid: string): IdentityClaim | undefined {
+  for (const [key, s] of bound) if (s === sid) return asClaim(key, s)
+  return undefined
+}
 
 function valid(c: unknown): c is IdentityClaim {
   if (typeof c !== 'object' || c === null) return false
@@ -43,14 +94,15 @@ export function allClaims(): readonly IdentityClaim[] {
   return current
 }
 
-/** The claim whose transcript is `sid`. */
+/** The claim whose transcript is `sid`: a binding first, then the host's. */
 export function claimFor(sid: string): IdentityClaim | undefined {
-  return current.find((c) => c.sid === sid)
+  return boundClaimForSid(sid) ?? current.find((c) => c.sid === sid)
 }
 
-/** The claim held by the live row `key`. */
+/** The claim held by the live row `key`: a binding first, then the host's. */
 export function claimOfKey(key: string): IdentityClaim | undefined {
-  return current.find((c) => c.key === key)
+  const sid = bound.get(key)
+  return sid !== undefined ? asClaim(key, sid) : current.find((c) => c.key === key)
 }
 
 export function isClaimedKey(key: string): boolean {
@@ -68,5 +120,7 @@ export function claimedAway(key: string, sid: string): boolean {
 
 /** `sid` is the transcript of an ACTING claim held by a row other than `key`. */
 export function sidClaimedByOther(sid: string, key: string): boolean {
+  const b = boundClaimForSid(sid)
+  if (b && b.key !== key) return true
   return current.some((c) => c.act && c.sid === sid && c.key !== key)
 }

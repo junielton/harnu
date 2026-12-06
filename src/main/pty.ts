@@ -1,4 +1,4 @@
-import { isBareSessionUuid } from '../shared/session-id'
+import { DEFAULT_SESSION_PROVIDER, isBareSessionUuid } from '../shared/session-id'
 import { spawn, IPty } from 'node-pty'
 import { randomUUID } from 'crypto'
 import { ipcMain, BrowserWindow } from 'electron'
@@ -112,6 +112,7 @@ import {
 } from './terminal-screen'
 import type { SpawnKind } from '../shared/spawn-kind'
 import { adapterFor } from './adapter-registry'
+import { routeAdapterEvent } from './adapter-router'
 
 /**
  * Resolve a requested cwd to a directory that actually exists on disk.
@@ -1678,6 +1679,10 @@ export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<
         effectiveClaudeSessionId = effectiveClaudeSessionId ?? randomUUID()
         await arm(effectiveClaudeSessionId, opts.cwd ?? '', 'default')
       }
+      // T545 C4: Harnu mints every native id it launches (ADR-0028 §2, the minted path), so the
+      // adapter binds this row to its session at launch: `identity.bound` replaces the guesswork
+      // of the synthetic-to-real migration.
+      effectiveClaudeSessionId = effectiveClaudeSessionId ?? randomUUID()
       base = (await claudeAdapter.launch({ ...launchReq, nativeId: effectiveClaudeSessionId })).spec
         .args
     } else if (kind === 'claude-resume') {
@@ -1695,8 +1700,14 @@ export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<
         throw new Error('claudeSessionId is required when kind === "claude-fork"')
       }
       if (!claudeAdapter.fork) throw new Error('The Claude adapter cannot fork a session')
-      base = (await claudeAdapter.fork({ ...launchReq, fromNativeId: opts.claudeSessionId })).spec
-        .args
+      // T545 C4: the copy's id is minted here too (`--session-id`), so it binds at launch.
+      base = (
+        await claudeAdapter.fork({
+          ...launchReq,
+          fromNativeId: opts.claudeSessionId,
+          nativeId: randomUUID()
+        })
+      ).spec.args
     }
     // Harnu self-awareness preamble (T55): prepended to the effective
     // --append-system-prompt when the feature is on (composeAppendSystemPrompt),
@@ -2101,6 +2112,18 @@ export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<
           }
         }
         pruneTaskState(exitedKey)
+        // T545 C4: the PTY host is Harnu's, so the router says the session ended and why
+        // (ADR-0028 §3 `session.ended`): a parked request of it is cancelled, for one.
+        if (kind === 'claude-new' || kind === 'claude-resume' || kind === 'claude-fork') {
+          routeAdapterEvent(DEFAULT_SESSION_PROVIDER, {
+            ref: { harnuSessionId: exitedKey },
+            at: Date.now(),
+            type: 'session.ended',
+            reason,
+            ...(evt.exitCode !== undefined ? { exitCode: evt.exitCode } : {}),
+            ...(evt.signal !== undefined && evt.signal !== 0 ? { signal: String(evt.signal) } : {})
+          })
+        }
       }
       sessionIndex.removeByPtyId(id)
     })

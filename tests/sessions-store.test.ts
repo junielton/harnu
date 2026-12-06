@@ -2553,6 +2553,7 @@ describe('useSessionsStore identity claims (T389 P1W3)', () => {
   let cb: Record<string, ((...a: unknown[]) => void) | undefined>
   let disk: FolderEntry[]
   let api: Record<string, ReturnType<typeof vi.fn>>
+  let mainBindings: unknown[] = []
 
   function installWindow(): void {
     cb = {}
@@ -2594,7 +2595,9 @@ describe('useSessionsStore identity claims (T389 P1W3)', () => {
         onSubagentUpdated: on('onSubagentUpdated'),
         onSubagentRemoved: on('onSubagentRemoved'),
         onFleetChanged: on('onFleetChanged'),
-        onCompanionIdentity: on('onCompanionIdentity')
+        onCompanionIdentity: on('onCompanionIdentity'),
+        onIdentityBound: on('onIdentityBound'),
+        identityBindings: vi.fn(async () => mainBindings)
       }
     }
   }
@@ -2637,9 +2640,94 @@ describe('useSessionsStore identity claims (T389 P1W3)', () => {
   })
 
   afterEach(async () => {
-    const { replaceAll } = await import('../src/renderer/src/lib/identity-claims')
+    const { replaceAll, replaceIdentityBindings } =
+      await import('../src/renderer/src/lib/identity-claims')
     replaceAll([])
+    replaceIdentityBindings([])
+    mainBindings = []
     delete (globalThis as unknown as { window?: unknown }).window
+  })
+
+  const boundTo = (key: string, sid: string): void =>
+    cb.onIdentityBound!({ harnuSessionId: key, nativeId: sid, address: sid })
+  const land = async (...sids: string[]): Promise<void> => {
+    disk = [
+      folder(
+        ALPHA,
+        sids.map((sid) =>
+          session({ sessionId: sid, fullPath: `${ALPHA}/${sid}.jsonl`, projectPath: ALPHA })
+        )
+      )
+    ]
+    added(sids[sids.length - 1]!)
+    await flush()
+  }
+
+  it('T545 C4: identity.bound migrates the exact synthetic when its transcript lands', async () => {
+    const store = useSessionsStore()
+    await store.init()
+    const s1 = store.createNewSession(ALPHA)!
+    const synthRow = store.folders.find((f) => f.path === ALPHA)!.sessions[0]!
+    const migrated: [string, string][] = []
+    store.registerMigrateHandler((from, to) => migrated.push([from, to]))
+    boundTo(s1, 'R1')
+    await land('R1')
+    expect(rowsOf(store)).toEqual(['R1'])
+    expect(store.folders.find((f) => f.path === ALPHA)!.sessions[0]).toBe(synthRow)
+    expect(migrated).toEqual([[s1, 'R1']])
+    expect(w().companionIdentityOutcome).toHaveBeenCalledWith({
+      fromKey: s1,
+      sid: 'R1',
+      via: 'identity-bound'
+    })
+  })
+
+  it('T545 C4: a bound synthetic is never taken by another transcript landing in its folder', async () => {
+    const store = useSessionsStore()
+    await store.init()
+    const s1 = store.createNewSession(ALPHA)!
+    const migrated: [string, string][] = []
+    store.registerMigrateHandler((from, to) => migrated.push([from, to]))
+    boundTo(s1, 'R1')
+    await land('OTHER')
+    // An unclaimed transcript shows on the reload that follows the model refresh.
+    cb.onIndexUpdated!({ slug: 'x' })
+    await flushDebounce()
+    expect(migrated).toEqual([])
+    expect(rowsOf(store)).toContain(s1)
+    expect(rowsOf(store)).toContain('OTHER')
+    await land('OTHER', 'R1')
+    expect(migrated).toEqual([[s1, 'R1']])
+    expect(rowsOf(store).sort()).toEqual(['OTHER', 'R1'])
+  })
+
+  it('T545 C4: an identity.bound that arrives after its transcript still binds that row', async () => {
+    const store = useSessionsStore()
+    await store.init()
+    const s1 = store.createNewSession(ALPHA)!
+    // A host claim for another transcript keeps every legacy binder off R1 until the binding comes.
+    push(claim(s1, 'Z'))
+    const migrated: [string, string][] = []
+    store.registerMigrateHandler((from, to) => migrated.push([from, to]))
+    await land('R1')
+    cb.onIndexUpdated!({ slug: 'x' })
+    await flushDebounce()
+    expect(migrated).toEqual([])
+    expect(rowsOf(store).sort()).toEqual(['R1', s1].sort())
+    // The binding outranks the host's claim, and finds R1 already on disk.
+    boundTo(s1, 'R1')
+    await flush()
+    expect(migrated).toEqual([[s1, 'R1']])
+    expect(rowsOf(store)).toEqual(['R1'])
+  })
+
+  it('T545 C4: a reloaded renderer pulls the bindings main holds', async () => {
+    mainBindings = [{ harnuSessionId: 'synthetic-x', nativeId: 'R9', address: 'R9' }]
+    const store = useSessionsStore()
+    await store.init()
+    await flush()
+    const { claimOfKey } = await import('../src/renderer/src/lib/identity-claims')
+    expect(claimOfKey('synthetic-x')?.sid).toBe('R9')
   })
 
   it('claim binds the exact synthetic in place', async () => {

@@ -230,7 +230,9 @@ export function registerCompanionIpc(
     const r = o as Partial<IdentityOutcome> | null
     if (!r || typeof r.fromKey !== 'string' || typeof r.sid !== 'string') return
     if (
-      !['companion', 'agent-correlation', 'collapse', 'resolved-window'].includes(String(r.via))
+      !['companion', 'identity-bound', 'agent-correlation', 'collapse', 'resolved-window'].includes(
+        String(r.via)
+      )
     ) {
       return
     }

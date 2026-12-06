@@ -53,7 +53,8 @@ import type {
   WorktreeProgress,
   ExistingWorkMatch
 } from '../main/worktree-core'
-import type { PendingApprovalWire, ApprovalResolvedReason } from '../main/approval-parse'
+import type { PendingApprovalWire, ApprovalResolvedBy } from '../main/approval-parse'
+import type { IdentityBoundWire } from '../main/adapter-router-ipc'
 import type { NotifyPayload } from '../main/notifications'
 import type { SpeechSayRequest, SpeechSayResult } from '../main/speech'
 import type { KokoroInstallPlan, KokoroProgress, KokoroStatus } from '../main/speech-kokoro-plan'
@@ -550,11 +551,8 @@ export type { StagnationVerdict } from '../main/claude-reader'
 export type { ResponderMode } from '../main/responder-dispatch'
 export type { ShadowEntry } from '../main/responder-registry'
 // Approval Inbox (approval-inbox spec). Pure module shapes.
-export type {
-  PendingApprovalWire,
-  ApprovalKind,
-  ApprovalResolvedReason
-} from '../main/approval-parse'
+export type { PendingApprovalWire, ApprovalKind, ApprovalResolvedBy } from '../main/approval-parse'
+export type { IdentityBoundWire } from '../main/adapter-router-ipc'
 
 export type { ClaudeRelease } from '../main/claude-changelog-parse'
 export type { ClaudeChangelogState } from '../main/claude-changelog-state'
@@ -2431,15 +2429,23 @@ const api = {
   // Stream: a new approval was parked by the resolver (active mode only).
   onApprovalPending: (cb: (a: PendingApprovalWire) => void): (() => void) =>
     subscribe('hook:approval:pending', cb),
-  // Stream: a parked approval left the queue (decided, timed out, or superseded).
+  // Stream: a parked approval left the queue: answered in Harnu, timed out, superseded, or its
+  // session ended under it (ADR-0028 §3 `by`).
   onApprovalResolved: (
-    cb: (p: { requestId: string; reason: ApprovalResolvedReason }) => void
+    cb: (p: { requestId: string; by: ApprovalResolvedBy }) => void
   ): (() => void) => subscribe('hook:approval:resolved', cb),
   // Resolve a parked approval with a decision. { ok: false } = already settled.
   hookRespond: (requestId: string, decision: 'allow' | 'deny'): Promise<{ ok: boolean }> =>
     ipcRenderer.invoke('hook:respond', { requestId, decision }),
   // Snapshot of live parked approvals (re-hydrates the queue on renderer reload).
   approvalsList: (): Promise<PendingApprovalWire[]> => ipcRenderer.invoke('hook:approvals:list'),
+
+  // ---- Adapter router (T545 C4) ----------------------------------------------
+  // Stream: a launched row was bound to its session (`identity.bound`).
+  onIdentityBound: (cb: (b: IdentityBoundWire) => void): (() => void) =>
+    subscribe('adapter:identity-bound', cb),
+  // Every binding main holds (re-hydrates the store's binder on renderer reload).
+  identityBindings: (): Promise<IdentityBoundWire[]> => ipcRenderer.invoke('adapter:bindings'),
 
   // ---- OS notifications (os-notifications spec §6) --------------------------
   // The store decides whether/what to notify (`session-notify.ts`) and fires
