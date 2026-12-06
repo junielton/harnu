@@ -1,0 +1,740 @@
+/* Return here, one row per session: variation A, the approved layout. Pieces copied from design.md and the rc components. */
+.sb,
+.sb * {
+  box-sizing: border-box;
+}
+:where(.sb, .set) :where(button) {
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.sb {
+  width: var(--w, 280px);
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  position: relative;
+  background: var(--color-sidebar);
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
+  font: 13px/1.45 var(--font-sans);
+  container-type: inline-size;
+}
+.sb.full {
+  height: 760px;
+}
+.ic {
+  display: block;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.tr {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sb :focus-visible,
+.set :focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+  border-radius: inherit;
+}
+.tbar {
+  height: 40px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text-4);
+}
+.tree {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  padding: 8px 0;
+}
+.f {
+  height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.f .r {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid var(--color-border-2);
+}
+.f .v {
+  margin-left: auto;
+  font-size: 10.5px;
+  font-weight: 400;
+  color: var(--color-text-4);
+}
+.co {
+  height: 26px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px 0 14px;
+  color: var(--color-text-4);
+  font: 11.5px/1 var(--font-mono);
+}
+.s {
+  height: 26px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px 0 24px;
+  font-size: 12.5px;
+  color: var(--color-text-2);
+  position: relative;
+}
+.s::after {
+  content: '';
+  position: absolute;
+  left: 20px;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--color-border-2);
+}
+.s .b {
+  width: 12px;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.s .b i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-text-4);
+}
+.s .b i.w {
+  background: var(--color-green);
+}
+.s .b i.n {
+  background: var(--color-warning);
+}
+
+.dk {
+  border-top: 1px solid var(--color-border);
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  background: var(--color-sidebar);
+}
+.dk-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  width: 100%;
+  padding: 8px 12px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--color-text-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.dk-head:hover {
+  background: var(--color-surface-2);
+}
+.dk-head b {
+  font-weight: 600;
+  color: var(--color-warning);
+}
+.dk-head .ag {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--color-text-4);
+}
+.dk-head .ic {
+  margin-left: auto;
+  align-self: center;
+  color: var(--color-text-4);
+  transition: transform var(--dur-fast) var(--ease);
+}
+.dk-head[aria-expanded='true'] .ic {
+  transform: rotate(90deg);
+}
+.add {
+  border-top: 1px solid var(--color-border);
+  display: flex;
+  align-items: center;
+  padding: 6px 8px;
+  flex: none;
+}
+.add span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  font-size: 12.5px;
+  color: var(--color-text-2);
+}
+.scrollable {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+.scrollable:hover {
+  scrollbar-color: var(--color-border-2) transparent;
+}
+
+/* ---- the grouped panel (this is the proposal) ---- */
+.ym {
+  --edge: 12px; /* dock row padding, the head's own */
+  --lane: 28px; /* one right lane: age on line 1, count on line 2 */
+  --gut: 0px; /* set from the real scrollbar width so the right edge is the head's right edge */
+  height: 380px; /* min(380px, 45vh): today's cap, now fixed while open (see decisions.md) */
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-gutter: stable;
+  padding: 2px 0 6px;
+  position: relative;
+  /* Anchoring is done in JS: it must also hold when the browser has no anchor node. */
+  overflow-anchor: none;
+}
+.ym .ses {
+  position: relative;
+}
+.ym .l1 {
+  position: sticky;
+  top: -2px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 24px;
+  padding: 6px calc(var(--edge) - var(--gut)) 0 var(--edge);
+  background: var(--color-sidebar);
+}
+/* Folded, the button covers both lines: one target, one tab stop. */
+.ses:not(.open) .l1::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 22px;
+}
+.l1 .tx {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  line-height: 18px;
+}
+.l1 .nm {
+  flex: 1;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--color-text);
+}
+.l1 .fo {
+  flex: none;
+  max-width: 34%;
+  font-size: 11px;
+  color: var(--color-text-3);
+}
+.lane {
+  position: relative;
+  flex: none;
+  width: var(--lane);
+  height: 16px;
+  font-size: 11px;
+  line-height: 16px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-3);
+}
+.lane .t,
+.lane .ic {
+  transition: opacity var(--dur-fast) var(--ease);
+}
+.lane .t {
+  display: block;
+}
+.lane .ic {
+  position: absolute;
+  right: 0;
+  top: 2px;
+  opacity: 0;
+  color: var(--color-text-2);
+}
+:is(.l1:is(:hover, :focus-visible), .is-hover .l1, .is-focus .l1) .lane .t {
+  opacity: 0;
+}
+:is(.l1:is(:hover, :focus-visible), .is-hover .l1, .is-focus .l1) .lane .ic {
+  opacity: 1;
+}
+.ses.open .lane .dn,
+.ses:not(.open) .lane .up {
+  display: none;
+}
+.ask1 {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 0 calc(var(--edge) - var(--gut)) 6px var(--edge);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-text-2);
+}
+.ask1 .q {
+  flex: 1;
+  min-width: 0;
+}
+.ses:not(.open) .ask1 .q {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ses.open .ask1 .q {
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+.cnt {
+  flex: none;
+  width: var(--lane);
+  text-align: right;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-warning);
+}
+/* Row states are the sidebar's own (design.md "Row states"): a left bar and lit text, no fill, no box. */
+.l1::before,
+.row::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 2px;
+  bottom: 2px;
+  width: 2px;
+  background: transparent;
+  pointer-events: none;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+.ses:not(.open) .l1::before {
+  bottom: -20px;
+}
+.l1:hover::before,
+.row:hover::before,
+.is-hover .l1::before {
+  background: var(--color-text-2);
+}
+.l1:focus-visible::before,
+.row:focus-visible::before,
+.is-focus .l1::before {
+  width: 3px;
+  background: var(--color-text);
+}
+.ym :is(.l1, .row):focus-visible {
+  outline: none;
+}
+.ses:is(:has(.l1:hover), :has(.l1:focus-visible), .is-hover, .is-focus) .ask1 .q {
+  color: var(--color-text);
+}
+@media (forced-colors: active) {
+  .ym :is(.l1, .row):focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
+/* Open session: one quiet surface, hairlines above and below painted, not laid out. */
+.ses.open,
+.ses.open .l1 {
+  background: var(--color-surface);
+}
+.ses.open {
+  box-shadow:
+    0 -1px 0 var(--color-border),
+    0 1px 0 var(--color-border);
+}
+.ses:not(.open) .body,
+.ses:not(.open) .rest {
+  display: none;
+}
+.body {
+  padding: 2px calc(var(--edge) - var(--gut)) 10px var(--edge);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.body p {
+  margin: 0;
+}
+.body .cx {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--color-text-2);
+}
+.body .mt {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--color-text-3);
+}
+.bt {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 25px;
+  align-items: center;
+}
+.bt button {
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  border-radius: var(--radius-sm);
+  padding: 3px 8px;
+  font-size: 11.5px;
+  line-height: 17px;
+  color: var(--color-text-2);
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+.bt button:hover {
+  background: var(--color-surface-2);
+  color: var(--color-text);
+}
+.bt button.rec {
+  border-color: var(--color-accent);
+}
+.bt .rc {
+  color: var(--color-accent);
+  font-size: 10.5px;
+}
+.ex {
+  display: flex;
+  gap: 12px;
+  height: 16px;
+}
+.ex button {
+  position: relative;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--color-text-3);
+  transition: color var(--dur-fast) var(--ease);
+}
+.ex button::after {
+  content: '';
+  position: absolute;
+  inset: -4px -4px;
+}
+.ex button:hover {
+  color: var(--color-text);
+}
+.rest {
+  border-top: 1px solid var(--color-border);
+  padding: 4px 0;
+}
+.row {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 6px calc(var(--edge) - var(--gut)) 6px var(--edge);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-text-2);
+}
+.row .q {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.row:is(:hover, :focus-visible) {
+  color: var(--color-text);
+}
+.row[aria-expanded='true'] {
+  color: var(--color-text);
+}
+.row[aria-expanded='true'] .q {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* A dealt-with card keeps its exact height until the pointer and focus leave the panel. */
+.done .q,
+.done .cx,
+.done .mt {
+  color: var(--color-text-4) !important;
+}
+.rcpt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  line-height: 17px;
+  color: var(--color-text-2);
+  min-width: 0;
+}
+.rcpt .ic {
+  color: var(--color-green);
+}
+
+@container (max-width: 239px) {
+  .l1 .fo {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sb *,
+  .set * {
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  .ses.open {
+    outline: 1px solid CanvasText;
+  }
+}
+
+/* ---- Settings dialog, SettingsDialog.vue + YourMovePane.vue ---- */
+.set,
+.set * {
+  box-sizing: border-box;
+}
+.set {
+  width: min(100%, 940px);
+  height: 640px;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-surface);
+  color: var(--color-text);
+  border: 1px solid var(--color-border-2);
+  border-radius: 9px;
+  box-shadow: var(--shadow-pop);
+  font: 13px/1.45 var(--font-sans);
+  overflow: hidden;
+}
+.set header {
+  padding: 14px 18px 10px;
+  border-bottom: 1px solid var(--color-border);
+  font-size: 13.5px;
+  line-height: 20px;
+  font-weight: 600;
+}
+.set .mid {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.set nav {
+  width: 190px;
+  flex: none;
+  border-right: 1px solid var(--color-border);
+  padding: 10px 0;
+}
+.set nav div {
+  padding: 8px 12px;
+  border-left: 2px solid transparent;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--color-text-3);
+}
+.set nav div.on {
+  border-color: var(--color-accent);
+  background: var(--color-surface-2);
+  color: var(--color-text);
+}
+.set .pane {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 14px 18px;
+  scrollbar-gutter: stable;
+}
+.set section {
+  margin-bottom: 16px;
+}
+.set .eb {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-3);
+  margin-bottom: 8px;
+}
+.set .intro {
+  margin: 0 0 14px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--color-text-3);
+}
+.set .lb {
+  font-size: 12px;
+  color: var(--color-text-2);
+  margin-bottom: 6px;
+}
+.set .hint {
+  margin: 3px 0 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--color-text-3);
+}
+.set .seg {
+  display: flex;
+  gap: 4px;
+}
+.set .seg button {
+  height: 28px;
+  padding: 5px 10px;
+  font-size: 12px;
+  line-height: 16px;
+  border-radius: 5px;
+  border: 1px solid var(--color-border);
+  color: var(--color-text-3);
+  background: var(--color-surface);
+}
+.set .seg button.on {
+  background: var(--color-accent-soft);
+  border-color: var(--color-accent-line);
+  color: var(--color-accent);
+}
+.set .btn {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 7px 14px;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 18px;
+  white-space: nowrap;
+  color: var(--color-text-2);
+  text-align: center;
+}
+.set .btn:hover:not(:disabled) {
+  background: var(--color-surface-2);
+}
+.set .btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.set .btn.pri {
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+  border-color: transparent;
+}
+.set .btn.pri:hover {
+  background: var(--color-accent);
+  filter: brightness(1.1);
+}
+.set .rw {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 34px;
+  font-size: 11.5px;
+  color: var(--color-text-3);
+}
+.set .ls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.set .it {
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  border-radius: var(--radius);
+  padding: 8px 10px;
+  color: var(--color-text-2);
+}
+.set .it .h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.set .it .k {
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  font: 10.5px/1.45 var(--font-mono);
+  border-radius: var(--radius-sm);
+  padding: 1px 6px;
+  white-space: nowrap;
+}
+.set .it .w {
+  font-size: 11.5px;
+  color: var(--color-text-3);
+}
+.set .it .e {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--color-text-4);
+  white-space: nowrap;
+}
+.set .it .a {
+  font-size: 12px;
+  margin-top: 4px;
+}
+.set .it.cl {
+  color: var(--color-text-4);
+}
+@media (max-width: 720px) {
+  .set nav {
+    display: none;
+  }
+}
+/* The 11px figures share the 12px ask's baseline; a shorter line box keeps them from growing the line at any dpr. */
+.ask1 .cnt,
+.row .lane {
+  line-height: 14px;
+  height: 14px;
+}
+/* An empty count keeps its width, not its height: an empty box would hang below the baseline. */
+.ask1 .cnt:empty {
+  height: 0;
+  line-height: 0;
+}
+
+/* ---- the screen page around the frame ---- */
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: 13px/1.5 var(--font-sans);
+}
+.stage {
+  padding: 20px;
+}
+.replay {
+  margin-top: 8px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-3);
+  font: 12px/16px var(--font-sans);
+  padding: 5px 10px;
+  cursor: pointer;
+}
+.replay:hover {
+  background: var(--color-surface-2);
+}
+.replay:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
