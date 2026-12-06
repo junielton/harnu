@@ -206,6 +206,15 @@ Missions and delivery plans that an earlier version of Harnu wrote (version 3) a
 - **A file Harnu cannot read.** If a mission file is damaged, Harnu raises one entry in Activity, **A mission file can't be read**, with the names of the files. The mission it holds stays hidden until the file is fixed or removed, and Harnu does not close or re-file anything because of it.
 - **There is no steward any more.** Missions used to get a background helper that did the routine moves; the session that leads the mission does them now. See [Scheduler](scheduler.md).
 
+### Harnu watches the mission for you
+
+While a mission is open, Harnu checks its steps itself, about once a minute, without starting any extra session or watchdog. Two situations become something waiting on you:
+
+- **A step sits with no pull request.** Its worktree holds commits on a clean tree, it has no pull request linked, and nobody is working on it. The card says **Step "…" has no PR: dispatch the shipper**, with how many commits are waiting.
+- **A step has stalled.** It is running, but every session on it (the leader's, when it has none of its own) has been quiet for over an hour. A session that is working, parked, still starting or waiting for your approval does not count as quiet. The card says **Step "…" has stalled: look at its session**.
+
+Both rank right after your blockers and before claims to accept. In the "more waiting" rows they show as **Ship** and **Stalled**, and **Open step** brings the step into view. When one is the next thing the mission owes, it is also the mission's card in **Your move**. Each situation is said once: one Activity notice and the soft **Just so you know** chime, with no reminders after it, even across a restart. The item goes away by itself when the situation changes (a pull request is linked, the session moves) and when the mission closes. Harnu never wakes, messages or dispatches a session because of it: what to do is yours to decide.
+
 ## Elsewhere in Harnu
 
 The same waiting list shows up outside the dropdown:
