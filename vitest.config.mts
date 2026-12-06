@@ -78,16 +78,23 @@ export default defineConfig({
         'src/renderer/src/stores/command-dispatch.ts', // onRendererCommand ↔ router/store
         'src/renderer/src/lib/speech-kokoro-worker.ts' // BUG-117: `self`/`postMessage` Worker entry — no jsdom Worker in this project's `node`-environment tests; the request/response logic it wires up is pure in speech-kokoro-worker-core.ts (tested)
       ],
-      // Ratchet floor (T05) — pinned ~3pts below what was measured on 2026-07-02
-      // (lines/statements 66.4%, functions 76.8%, branches 90.5%) with anti-flake
-      // slack. Vitest FAILS `--coverage` below these; CI runs
+      // Ratchet floor (T05) — each pinned ~3pts below the measured total (rounded
+      // down) as anti-flake slack. Vitest FAILS `--coverage` below these; CI runs
       // `test:coverage`, so a shell that melts to 0% trips the gate.
       // Raise it via manual ratchet (autoUpdate:false) in a PR, never lower it silently.
+      //
+      // Recalibrated 2026-12-06 for the vitest 2 → 5 upgrade. coverage-v8 4.0+
+      // remaps with an AST instead of v8-to-istanbul, so the same 814 files count
+      // differently (fewer lines, more functions). Measured on the same tree:
+      //   vitest 2.1.9: lines 90.46, statements 90.46, functions 91.69, branches 90.99
+      //   vitest 5.1.2: lines 89.20, statements 87.16, functions 85.18, branches 82.99
+      // The old floors (63/63/73/87, from the 2026-07-02 measurement of 66.4/66.4/
+      // 76.8/90.5) are replaced by the 5.1.2 measurement minus the same ~3pts.
       thresholds: {
-        lines: 63,
-        statements: 63,
-        functions: 73,
-        branches: 87,
+        lines: 86,
+        statements: 84,
+        functions: 82,
+        branches: 79,
         autoUpdate: false
       }
     }
