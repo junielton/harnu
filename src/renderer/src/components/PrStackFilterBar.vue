@@ -11,7 +11,7 @@
 import { vKeepInside } from '../lib/keep-inside'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Check, ChevronDown, Search, X } from 'lucide-vue-next'
+import { Check, ChevronDown, Search, X } from '@lucide/vue'
 import { usePrStackStore } from '../stores/pr-stack'
 import {
   QUALIFIER_KEYS,

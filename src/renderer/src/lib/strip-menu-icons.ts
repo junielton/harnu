@@ -12,7 +12,7 @@ import {
   NotebookPen,
   Terminal,
   type LucideIcon
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import type { StripMenuItemId } from './strip-menus'
 
 /**

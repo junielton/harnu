@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { Pause, RadioTower, X } from 'lucide-vue-next'
+import { Pause, RadioTower, X } from '@lucide/vue'
 import Button from './ui/Button.vue'
 
 /**

@@ -9,7 +9,7 @@ import {
   Sparkles,
   Trash2,
   TriangleAlert
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import type { GcOpinion } from '../../../main/gc/gc-wire'
 import type { GcBlock } from '../lib/gc-model'
 import type { BlockJobState, ItemFailure } from '../lib/gc-jobs'

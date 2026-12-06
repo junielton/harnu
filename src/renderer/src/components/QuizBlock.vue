@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Check, X } from 'lucide-vue-next'
+import { Check, X } from '@lucide/vue'
 import type { QuizAnswer, QuizSpec } from '../lib/lesson-blocks'
 
 /**

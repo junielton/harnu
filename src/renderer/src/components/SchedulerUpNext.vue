@@ -8,7 +8,7 @@
  */
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ChevronDown } from 'lucide-vue-next'
+import { ChevronDown } from '@lucide/vue'
 import { formatCountdown } from './scheduler-format'
 import { folderHue, upNextSummaryOf, type UpNextItem } from './scheduler-list'
 

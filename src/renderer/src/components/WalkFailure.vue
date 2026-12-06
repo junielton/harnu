@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Image as ImageIcon, X } from 'lucide-vue-next'
+import { Image as ImageIcon, X } from '@lucide/vue'
 import { canSendFailure } from '../lib/walk-view'
 import { useWalkStore } from '../stores/walk'
 

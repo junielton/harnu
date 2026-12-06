@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { Cpu, MemoryStick, Moon } from 'lucide-vue-next'
+import { Cpu, MemoryStick, Moon } from '@lucide/vue'
 import { formatBytes, formatPct1, type MonitorTotals } from './system-monitor-format'
 
 /**

@@ -13,7 +13,7 @@
  */
 import { computed, onMounted, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Send } from 'lucide-vue-next'
+import { Send } from '@lucide/vue'
 import { useSessionsStore } from '../stores/sessions'
 import { writeToSession } from '../lib/terminal-bus'
 import { askMessage, sessionNameOf, writeIntoSession } from '../lib/mission-pane-view'

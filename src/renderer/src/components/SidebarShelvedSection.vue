@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Archive, ArchiveRestore, ChevronRight, Recycle } from 'lucide-vue-next'
+import { Archive, ArchiveRestore, ChevronRight, Recycle } from '@lucide/vue'
 import { useSessionsStore } from '../stores/sessions'
 import type { Folder, Session } from '../stores/sessions'
 import type { FolderGroup, ShelvedMember } from '../stores/folder-zones'

@@ -77,7 +77,7 @@ import {
   Terminal as TerminalIcon,
   Unlock,
   type LucideIcon
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import {
   registerFocusedPane,
   unregisterFocusedPane,

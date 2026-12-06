@@ -14,7 +14,7 @@
  */
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { AlertTriangle, Check } from 'lucide-vue-next'
+import { AlertTriangle, Check } from '@lucide/vue'
 import { missionNumbers, missionPillText } from '../lib/mission-pane-view'
 import { useMissionsStore } from '../stores/missions'
 import { useUiStore } from '../stores/ui'

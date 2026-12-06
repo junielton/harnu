@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ChevronDown, ChevronLeft } from 'lucide-vue-next'
+import { ChevronDown, ChevronLeft } from '@lucide/vue'
 import type { PastRunView } from '../lib/walk-view'
 
 /**

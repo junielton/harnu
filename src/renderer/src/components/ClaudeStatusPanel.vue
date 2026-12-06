@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ExternalLink } from 'lucide-vue-next'
+import { ExternalLink } from '@lucide/vue'
 import { useClaudeStatusStore } from '../stores/claude-status'
 import { severityDotClass, severityTextClass, severityLabelKey } from './claude-status-format'
 import type { StatusIncident } from '../../../preload'

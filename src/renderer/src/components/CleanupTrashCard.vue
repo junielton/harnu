@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Trash2 } from 'lucide-vue-next'
+import { Trash2 } from '@lucide/vue'
 import Button from './ui/Button.vue'
 import { formatBytes } from './system-monitor-format'
 import type { GcTrashCard } from '../../../main/gc/gc-wire'

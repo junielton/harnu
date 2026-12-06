@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick } from 'vue'
-import { BotOff, Columns2, Crown, EyeOff, PanelRight, Target } from 'lucide-vue-next'
+import { BotOff, Columns2, Crown, EyeOff, PanelRight, Target } from '@lucide/vue'
 import { useHoverPreview } from '../composables/useHoverPreview'
 import { checkoutLabel, treeHeaderCursor, type TreeFolder } from '../lib/sidebar-tree'
 import { useHelpersStore } from '../stores/helpers'

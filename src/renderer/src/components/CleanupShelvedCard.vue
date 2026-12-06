@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ArchiveRestore, Copy, Folder, GitBranch } from 'lucide-vue-next'
+import { ArchiveRestore, Copy, Folder, GitBranch } from '@lucide/vue'
 import Button from './ui/Button.vue'
 import { formatBytes } from './system-monitor-format'
 import { relativeTime } from '../composables/useRelativeTime'

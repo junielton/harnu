@@ -7,7 +7,7 @@
  * and its per-repo persistence (E9); this component only renders + emits.
  */
 import { useI18n } from 'vue-i18n'
-import { Search } from 'lucide-vue-next'
+import { Search } from '@lucide/vue'
 import SegmentedControl from './ui/SegmentedControl.vue'
 import ToggleSwitch from './ui/ToggleSwitch.vue'
 import Button from './ui/Button.vue'

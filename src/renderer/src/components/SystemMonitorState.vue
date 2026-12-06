@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Moon } from 'lucide-vue-next'
+import { Moon } from '@lucide/vue'
 import type { CompanionState } from '../../../main/companion/companion-state-core'
 import { monitorCell } from '../lib/companion-view'
 import { formatIdle, isNoteworthyLiveReason } from './system-monitor-format'

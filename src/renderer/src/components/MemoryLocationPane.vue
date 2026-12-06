@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { FolderOpen, TriangleAlert } from 'lucide-vue-next'
+import { FolderOpen, TriangleAlert } from '@lucide/vue'
 import SegmentedControl from './ui/SegmentedControl.vue'
 import SettingHint from './ui/SettingHint.vue'
 import type { MemoryLocationConfig } from '../../../preload'

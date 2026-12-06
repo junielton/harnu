@@ -13,13 +13,13 @@ import {
   CircleDot,
   Copy,
   ExternalLink,
-  Figma,
   FileText,
   GitPullRequest,
   Globe,
   Reply,
   SquareCheck
-} from 'lucide-vue-next'
+} from '@lucide/vue'
+import { Figma } from '../lib/brand-icons'
 import type { Component } from 'vue'
 import type { FolderLinkGroup, SessionLink } from '../../../preload'
 import { useSessionsStore } from '../stores/sessions'

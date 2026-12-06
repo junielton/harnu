@@ -12,7 +12,7 @@ import {
   Sparkles,
   Trash2,
   X
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import MarkdownRenderer from './MarkdownRenderer.vue'
 import {
   buildAnswerAppend,

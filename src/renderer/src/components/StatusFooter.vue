@@ -59,7 +59,7 @@ import {
   ChartColumn,
   Crown,
   Server
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import { useUsageStore } from '../stores/usage'
 import { useSessionsStore } from '../stores/sessions'
 import { sessionTitle } from '../lib/session-label'

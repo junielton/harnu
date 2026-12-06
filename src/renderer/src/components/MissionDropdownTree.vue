@@ -33,7 +33,7 @@
  */
 import { computed, nextTick, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ChevronDown, ChevronRight, ListChecks, MessageSquare } from 'lucide-vue-next'
+import { ChevronDown, ChevronRight, ListChecks, MessageSquare } from '@lucide/vue'
 import MissionDot from './MissionDot.vue'
 import MissionDropdownAsk from './MissionDropdownAsk.vue'
 import MissionDropdownStep from './MissionDropdownStep.vue'

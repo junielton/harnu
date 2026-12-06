@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Trash2, GitBranch, Archive, Cloud, MessagesSquare, TriangleAlert } from 'lucide-vue-next'
+import { Trash2, GitBranch, Archive, Cloud, MessagesSquare, TriangleAlert } from '@lucide/vue'
 import { useReaperStore } from '../stores/reaper'
 import { formatBytes } from './system-monitor-format'
 import { identText, identTitle } from './cleanup-ident'

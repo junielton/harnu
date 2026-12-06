@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { TriangleAlert } from 'lucide-vue-next'
+import { TriangleAlert } from '@lucide/vue'
 import Button from './ui/Button.vue'
 import type { GcRecoveryAction, GcRecoveryItem } from '../../../main/gc/gc-wire'
 

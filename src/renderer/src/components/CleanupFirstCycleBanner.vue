@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { Recycle } from 'lucide-vue-next'
+import { Recycle } from '@lucide/vue'
 import Button from './ui/Button.vue'
 import { formatBytes } from './system-monitor-format'
 

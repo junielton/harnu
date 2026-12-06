@@ -11,7 +11,7 @@ import {
   KanbanSquare,
   Plus,
   Terminal
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import type { FolderGitStatus, RoadmapPeekResult } from '../../../preload'
 import { useSessionsStore } from '../stores/sessions'
 import { useUiStore } from '../stores/ui'

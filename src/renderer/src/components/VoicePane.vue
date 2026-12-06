@@ -41,7 +41,7 @@ import {
   Volume2,
   VolumeX,
   X
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import { useVoiceStore } from '../stores/voice'
 import { useSessionsStore } from '../stores/sessions'
 import { speech, speechErrorMessageKey } from '../lib/speech'

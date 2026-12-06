@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Play, Plug, ListChecks } from 'lucide-vue-next'
+import { Play, Plug, ListChecks } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import WalkValue from './WalkValue.vue'
 

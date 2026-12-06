@@ -7,7 +7,7 @@
  */
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { RotateCw, Unplug } from 'lucide-vue-next'
+import { RotateCw, Unplug } from '@lucide/vue'
 import {
   loadErrorKind,
   loadErrorTarget,

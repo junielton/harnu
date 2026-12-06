@@ -16,7 +16,7 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { onKeyStroke } from '@vueuse/core'
-import { ChevronLeft, ChevronRight, X, ExternalLink, Folder, Copy, Reply } from 'lucide-vue-next'
+import { ChevronLeft, ChevronRight, X, ExternalLink, Folder, Copy, Reply } from '@lucide/vue'
 import { useSessionsStore } from '../stores/sessions'
 import { useUiStore } from '../stores/ui'
 import type { SessionImage } from '../composables/useSessionImages'

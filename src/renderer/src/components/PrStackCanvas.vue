@@ -22,7 +22,7 @@ import {
   Brush,
   ChevronUp,
   ChevronDown
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import { useUiStore } from '../stores/ui'
 import { STANDALONE_VIEW_HEADER, VIEW_HEADER } from '../lib/view-tab-layout'
 import { usePrStackStore } from '../stores/pr-stack'

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Bookmark, PackageMinus, SquareCheck, Sparkles, Trash2 } from 'lucide-vue-next'
+import { Bookmark, PackageMinus, SquareCheck, Sparkles, Trash2 } from '@lucide/vue'
 import Button from './ui/Button.vue'
 import { formatBytes } from './system-monitor-format'
 import { guideCauseKey } from './cleanup-gc-copy'

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Cpu, Info, TriangleAlert } from 'lucide-vue-next'
+import { Cpu, Info, TriangleAlert } from '@lucide/vue'
 import { useUiStore } from '../stores/ui'
 import { useMonitorStore } from '../stores/monitor'
 import { useSessionsStore } from '../stores/sessions'

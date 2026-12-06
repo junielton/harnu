@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { Check, ChevronRight, GitBranch, Sparkles, X } from 'lucide-vue-next'
+import { Check, ChevronRight, GitBranch, Sparkles, X } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import { useUiStore } from '../stores/ui'
 import { useFocusTrap } from '../composables/useFocusTrap'

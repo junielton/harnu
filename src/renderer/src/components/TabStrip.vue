@@ -32,7 +32,7 @@ import {
   Ellipsis,
   PanelLeftOpen,
   type LucideIcon
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import AgentConnectionChip from './AgentConnectionChip.vue'
 import MissionPill from './MissionPill.vue'
 import TabStripMenu from './TabStripMenu.vue'

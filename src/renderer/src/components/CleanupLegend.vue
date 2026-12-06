@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { CircleCheck, CircleHelp, Lock } from 'lucide-vue-next'
+import { CircleCheck, CircleHelp, Lock } from '@lucide/vue'
 
 /**
  * The legend row under the split bar (design.md "Workspace GC — unified Cleanup / Page anatomy" 5): the

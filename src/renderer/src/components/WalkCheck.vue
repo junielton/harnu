@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Eye, Loader2, Sparkles, Terminal, ZoomIn } from 'lucide-vue-next'
+import { Eye, Loader2, Sparkles, Terminal, ZoomIn } from '@lucide/vue'
 import type { CheckView, LinkChip } from '../lib/walk-view'
 import WalkCode from './WalkCode.vue'
 import WalkLink from './WalkLink.vue'

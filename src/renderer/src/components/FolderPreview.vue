@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { GitBranch } from 'lucide-vue-next'
+import { GitBranch } from '@lucide/vue'
 import type { FolderGitStatus } from '../../../preload'
 import { useUiStore } from '../stores/ui'
 import { useSessionsStore } from '../stores/sessions'

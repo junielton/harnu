@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ChevronDown, ChevronRight } from 'lucide-vue-next'
+import { ChevronDown, ChevronRight } from '@lucide/vue'
 import type { CompanionState } from '../../../main/companion/companion-state-core'
 import SystemMonitorActions from './SystemMonitorActions.vue'
 import SystemMonitorAvatar from './SystemMonitorAvatar.vue'

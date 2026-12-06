@@ -4,7 +4,7 @@
  * (compact)"): progress, then the owed count behind the alert icon ("2/5 · ⚠ 7"). No words: the
  * full sentence is the chip's `title` and accessible name, so this overlay is hidden from them.
  */
-import { TriangleAlert } from 'lucide-vue-next'
+import { TriangleAlert } from '@lucide/vue'
 import { TONE_TEXT_CLASS } from '../lib/mission-view'
 import type { ChipModel } from '../stores/missions'
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronRight } from 'lucide-vue-next'
+import { ChevronRight } from '@lucide/vue'
 import type { RoadmapView } from '../lib/walk-view'
 import WalkValue from './WalkValue.vue'
 

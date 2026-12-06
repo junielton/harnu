@@ -27,7 +27,7 @@ import {
   TriangleAlert,
   Users,
   X
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 
 /**
  * The rows of one checkout: its sessions, agents, teammates and terminals. The

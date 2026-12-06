@@ -19,7 +19,7 @@
  * buttons. Tokens-only styling; all copy via `$t`.
  */
 import { reactive, ref } from 'vue'
-import { Check, ChevronDown, ChevronRight, X } from 'lucide-vue-next'
+import { Check, ChevronDown, ChevronRight, X } from '@lucide/vue'
 import { useSessionsStore } from '../stores/sessions'
 import type { McpConfirmPending } from '../../../preload'
 

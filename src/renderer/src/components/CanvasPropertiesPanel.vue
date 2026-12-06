@@ -17,7 +17,7 @@ import {
   Palette,
   Square,
   SquareRoundCorner
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import {
   CANVAS_STYLE_VALUES,
   MIXED,

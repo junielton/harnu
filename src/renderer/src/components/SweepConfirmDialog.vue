@@ -12,7 +12,7 @@ import {
   Check,
   FileQuestion,
   Loader2
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import { useReaperStore } from '../stores/reaper'
 import { useFocusTrap } from '../composables/useFocusTrap'
 import { formatBytes } from './system-monitor-format'

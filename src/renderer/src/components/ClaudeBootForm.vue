@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { TriangleAlert, Server } from 'lucide-vue-next'
+import { TriangleAlert, Server } from '@lucide/vue'
 import SegmentedControl from './ui/SegmentedControl.vue'
 import { useClaudeBootStore } from '../stores/claudeBoot'
 import { useUiStore } from '../stores/ui'

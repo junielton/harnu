@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Plus, Trash2, Send, Smartphone, Webhook } from 'lucide-vue-next'
+import { Plus, Trash2, Send, Smartphone, Webhook } from '@lucide/vue'
 import { usePushStore } from '../stores/push'
 import ToggleSwitch from './ui/ToggleSwitch.vue'
 import SegmentedControl from './ui/SegmentedControl.vue'

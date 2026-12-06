@@ -17,7 +17,7 @@ import {
   Target,
   X,
   ZoomIn
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import { useFocusRegion } from '../composables/useTerminalFocus'
 import {
   keepPaneFocusOnPointer,

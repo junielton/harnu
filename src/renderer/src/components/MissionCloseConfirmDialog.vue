@@ -26,7 +26,7 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Check, Trash2, TriangleAlert, X } from 'lucide-vue-next'
+import { Check, Trash2, TriangleAlert, X } from '@lucide/vue'
 import { useFocusTrap } from '../composables/useFocusTrap'
 import type { EndChoice, EndWarning } from '../lib/mission-view'
 import type { CloseMatter } from '../lib/mission-pane-view'

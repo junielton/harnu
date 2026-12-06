@@ -25,7 +25,7 @@ import {
   Settings,
   TriangleAlert,
   X
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import FolderDropOverlay from './ui/FolderDropOverlay.vue'
 import { useFolderDrop } from '../composables/useFolderDrop'
 import { useSidebarActions } from '../composables/useSidebarActions'

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { RotateCcw, Delete, Search } from 'lucide-vue-next'
+import { RotateCcw, Delete, Search } from '@lucide/vue'
 import SettingHint from './ui/SettingHint.vue'
 import { useKeybindingsStore } from '../stores/keybindings'
 import { isMac } from '../lib/platform'

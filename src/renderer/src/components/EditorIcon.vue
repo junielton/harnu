@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Code } from 'lucide-vue-next'
+import { Code } from '@lucide/vue'
 import { EDITOR_MARK_VIEWBOX, editorMarkPath } from '../lib/editor-marks'
 
 /**

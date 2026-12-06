@@ -99,7 +99,7 @@ export const CHOOSE_ANOTHER_KEY = '__choose-another-folder__'
  * combobox pattern (aria-activedescendant etc.).
  */
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { Check, ChevronDown, Folder as FolderIcon } from 'lucide-vue-next'
+import { Check, ChevronDown, Folder as FolderIcon } from '@lucide/vue'
 
 const props = withDefaults(
   defineProps<{

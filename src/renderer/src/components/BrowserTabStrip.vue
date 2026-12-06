@@ -7,7 +7,7 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ChevronDown, Copy, Globe, PanelRight, Plus, RotateCw, X } from 'lucide-vue-next'
+import { ChevronDown, Copy, Globe, PanelRight, Plus, RotateCw, X } from '@lucide/vue'
 import { useNativeOverlay } from '../composables/useNativeOverlay'
 import {
   TAB_MENU_ACTIONS,

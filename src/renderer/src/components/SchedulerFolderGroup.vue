@@ -16,7 +16,7 @@
  */
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ChevronDown, GitBranch } from 'lucide-vue-next'
+import { ChevronDown, GitBranch } from '@lucide/vue'
 import { formatCountdown } from './scheduler-format'
 import type { FolderGroup } from './scheduler-list'
 

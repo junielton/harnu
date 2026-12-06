@@ -10,7 +10,7 @@ import {
   ListChecks,
   Lock,
   TriangleAlert
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import type { Bucket } from '../../../main/gc/bundle-core'
 import { layoutMap, TM, type Rect } from '../lib/gc-treemap'
 import { isCheckable, type GcBlock, type GcModel, type RepoRegion } from '../lib/gc-model'

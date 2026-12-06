@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
-import { Check, Loader2, TriangleAlert } from 'lucide-vue-next'
+import { Check, Loader2, TriangleAlert } from '@lucide/vue'
 import { useNow } from '@vueuse/core'
 import { useContainersStore } from '../stores/containers'
 import { useFocusTrap } from '../composables/useFocusTrap'

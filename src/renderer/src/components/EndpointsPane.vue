@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Plus, Trash2, Server } from 'lucide-vue-next'
+import { Plus, Trash2, Server } from '@lucide/vue'
 import { useClaudeBootStore } from '../stores/claudeBoot'
 import type { EndpointProfile } from '../../../preload'
 

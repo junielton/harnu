@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowUpRight, Library, Target } from 'lucide-vue-next'
+import { ArrowUpRight, Library, Target } from '@lucide/vue'
 import type { CloseoutView } from '../lib/walk-view'
 import WalkCode from './WalkCode.vue'
 import { useI18n } from 'vue-i18n'

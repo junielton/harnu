@@ -36,7 +36,7 @@ import {
   MessageSquare,
   RefreshCw,
   TextSelect
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import { REVIEW_VERDICTS, type ReviewVerdict } from '../../../main/review-submit-core'
 import { useUiStore } from '../stores/ui'
 import { useHelpersStore } from '../stores/helpers'

@@ -6,7 +6,7 @@
  * `$t`; colors are tokens only (`bg-green-soft`/`text-green`, `bg-red-soft`/`text-red`).
  */
 import { computed } from 'vue'
-import { Check, X } from 'lucide-vue-next'
+import { Check, X } from '@lucide/vue'
 import { useCompanionStore } from '../stores/companion'
 import { useSessionsStore } from '../stores/sessions'
 import { toolSummary } from '../../../main/approval-parse'

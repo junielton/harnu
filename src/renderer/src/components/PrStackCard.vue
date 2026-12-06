@@ -25,7 +25,7 @@ import {
   TriangleAlert,
   Copy,
   MessageSquare
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import type { Lod, PrNode } from '../../../main/pr-stack-core'
 import {
   shortAgo,
