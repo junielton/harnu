@@ -2,10 +2,24 @@
  * Automations P2 S-3 · AC-7 — the observer's stalled and parked findings are waiting items: they rank after
  * `unblock` and before `accept`, the parked one first, and each `ask` names the step and the action.
  */
-import { describe, expect, it } from 'vitest'
-import type { MissionV4, StepV4 } from '../../src/main/missions/model'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import * as path from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { clearRootCache } from '../../src/main/data-dir'
+import {
+  buildMissionRecordContent,
+  type MissionV4,
+  type StepV4
+} from '../../src/main/missions/model'
+import { missionGet } from '../../src/main/missions/verbs-read'
 import type { WatchFinding } from '../../src/main/missions/watch'
-import { WAITING_ASK_MAX, WAITING_RANK, waitingListV4 } from '../../src/main/missions/waiting'
+import {
+  setWatchFindingsReader,
+  WAITING_ASK_MAX,
+  WAITING_RANK,
+  waitingListV4
+} from '../../src/main/missions/waiting'
+import { realTmpdir } from '../helpers/tmp'
 import { emptyState } from '../../src/main/your-move/core'
 import { missionDrafts, reconcileMissions } from '../../src/main/your-move/source-mission'
 
@@ -142,5 +156,37 @@ describe('watch items', () => {
       sourceKey: `${MID}:parked:stp-1`,
       ask: 'Step "Ship the importer" has no PR: dispatch the shipper'
     })
+  })
+})
+
+describe('mission_get carries the watch items', () => {
+  let root = ''
+  afterEach(() => {
+    setWatchFindingsReader(null)
+    if (root !== '') rmSync(root, { recursive: true, force: true })
+  })
+
+  it('the findings the observer registered reach the waiting list with no input passed', () => {
+    setWatchFindingsReader((id) => (id === MID ? [parked('stp-1')] : []))
+    expect(waitingListV4(mission()).items.map((i) => i.kind)).toEqual(['parked'])
+    // An explicit input wins over the reader.
+    expect(waitingListV4(mission(), { findings: [] }).items).toEqual([])
+  })
+
+  it("mission_get's waiting and next name a stalled and a parked step", async () => {
+    clearRootCache()
+    root = mkdtempSync(path.join(realTmpdir(), 'harnu-watch-waiting-'))
+    const dir = path.join(root, '.harnu', 'missions-v4')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(path.join(dir, `${MID}-a-mission.md`), buildMissionRecordContent(mission(), ''))
+    setWatchFindingsReader((id) => (id === MID ? [stalled('stp-2'), parked('stp-1')] : []))
+    const r = await missionGet(root, { kind: 'operator' }, { missionId: MID })
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(r.waiting.items.map((i) => [i.kind, 'stepId' in i ? i.stepId : null])).toEqual([
+      ['parked', 'stp-1'],
+      ['stalled', 'stp-2']
+    ])
+    expect(r.next).toMatchObject({ kind: 'parked', stepId: 'stp-1' })
   })
 })
