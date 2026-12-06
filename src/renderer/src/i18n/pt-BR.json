@@ -4892,7 +4892,7 @@
   },
   "automations": {
     "update": {
-      "row": "{n} watchdogs de entrega antigos não são mais necessários",
+      "row": "{n} watchdog de entrega antigo não é mais necessário | {n} watchdogs de entrega antigos não são mais necessários",
       "why": "O Harnu agora acompanha as missões sozinho, sem usar o Claude",
       "keep": "Manter",
       "remove": "Remover {n}",
@@ -4900,7 +4900,7 @@
     },
     "review": {
       "title": "Watchdogs de entrega antigos",
-      "intro": "Estes {n} rodavam o Claude periodicamente para acompanhar missões. O Harnu agora faz isso sozinho e avisa uma vez por problema. Remover um apaga ele e o histórico de execuções, nada mais.",
+      "intro": "Este rodava o Claude periodicamente para acompanhar missões. O Harnu agora faz isso sozinho e avisa uma vez por problema. Removê-lo apaga o watchdog e o histórico de execuções, nada mais. | Estes {n} rodavam o Claude periodicamente para acompanhar missões. O Harnu agora faz isso sozinho e avisa uma vez por problema. Remover um apaga ele e o histórico de execuções, nada mais.",
       "every": "a cada {n} min",
       "runs": "nenhuma execução em 7 dias | 1 execução em 7 dias | {n} execuções em 7 dias",
       "missionOpen": "missão ainda aberta",

@@ -107,7 +107,9 @@ export function oldWatchdogs<W extends Pick<WatchdogWorker, 'prompt'>>(workers: 
 
 /** The English text of the card; the queue renders `askKey` through `$t`. */
 export function watchdogAsk(n: number): string {
-  return `${n} old delivery watchdogs are no longer needed`
+  return n === 1
+    ? '1 old delivery watchdog is no longer needed'
+    : `${n} old delivery watchdogs are no longer needed`
 }
 
 const isOpenOffer = (s: YourMoveState): YourMoveCard | undefined =>

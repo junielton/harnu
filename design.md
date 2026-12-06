@@ -14616,7 +14616,9 @@ border-border bg-surface-2`, `padding: 7px 10px`, 8px gap, 4px between rows) hol
 3. **Loading / failure** — while rows load, one `--color-text-3` line `automations.review.loading` ("Reading the
    watchdogs…"); a failed Keep or Remove shows `automations.review.failed` ("That did not finish.
    Check the Scheduler list, then try again.") in a `bg-red-soft text-red` block (`padding: 7px
-10px`, `--radius-sm`) and the dialog stays open.
+10px`, `--radius-sm`) and the dialog stays open. If the rows cannot be read at all, the same block
+   shows, **Keep them** and **Remove** are disabled and only the ✕ closes the dialog: there is
+   nothing to decide on, and Keep would answer the offer for watchdogs nobody saw.
 
 **Footer**, dismiss left of commit:
 
