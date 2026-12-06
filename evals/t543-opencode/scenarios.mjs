@@ -159,8 +159,7 @@ async function check2() {
     const mark = events.length
     await prompt(id, writeCall(`c2-${i}.txt`, 'allowed'))
     const req = await waitFor(
-      (e, j) =>
-        events.indexOf(e) >= mark && e.type === 'approval.requested' && e.harnuSessionId === h,
+      (e) => events.indexOf(e) >= mark && e.type === 'approval.requested' && e.harnuSessionId === h,
       15000,
       'c2 asked'
     )

@@ -37,7 +37,9 @@ const server = http.createServer((req, res) => {
     let j = {}
     try {
       j = JSON.parse(body || '{}')
-    } catch {}
+    } catch {
+      /* not JSON: treat as an empty request */
+    }
     const msgs = j.messages || []
     const tools = (j.tools || []).map((t) => t.function?.name || t.name)
     const last = msgs[msgs.length - 1] || {}
