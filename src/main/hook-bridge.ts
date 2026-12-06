@@ -230,6 +230,13 @@ export function startHookServer(
         }
 
         const sessionId = String(body.session_id ?? body.sessionId ?? '')
+        // T5: the `gh pr create` fast path. Answered at once and kept out of the fleet fold
+        // (a PostToolUse is not a state change); the card move runs after the answer.
+        if (event === 'PostToolUse' && tag === 'pr_create') {
+          respond(200, '{}')
+          if (sessionId && prCreateHandler) void prCreateHandler(body).catch(() => {})
+          return
+        }
         let matcher: string | undefined = tag && tag !== '_' ? tag : undefined
         if (!matcher) {
           if (event === 'SessionEnd' && typeof body.reason === 'string') matcher = body.reason
@@ -481,6 +488,15 @@ export function setMissionSummaryHandler(
   fn: ((body: Record<string, unknown>) => Promise<string>) | null
 ): void {
   missionSummaryHandler = fn
+}
+
+let prCreateHandler: ((body: Record<string, unknown>) => Promise<unknown>) | null = null
+
+/** T5: who handles a `PostToolUse` / `Bash` payload (the roadmap PR watch); `null` drops them. */
+export function setPrCreateHandler(
+  fn: ((body: Record<string, unknown>) => Promise<unknown>) | null
+): void {
+  prCreateHandler = fn
 }
 
 export async function registerHookBridge(getWindow: () => BrowserWindow | null): Promise<void> {

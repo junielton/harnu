@@ -106,6 +106,19 @@ When the limit is full and approved cards are waiting, the chip turns warning-co
 
 Click the chip to see which cards are holding the slots and to change the limit with the − and + buttons (1 to 10). The limit is per repository, and a worktree under `.claude/worktrees/` shares its repository's value.
 
+## A card moves to Review when its PR opens
+
+When a dispatched card's branch gets an open pull request, Harnu moves the card from **In progress** to **Review** by itself and adds the PR number to the card's evidence (`pr:#48`). That frees its slot under the In progress limit, so a batch paused at the limit starts the next card. You get one line in the Activity bell saying which card moved and why.
+
+Harnu notices the PR in two ways:
+
+- **Right away**, when a Claude Code session that Harnu dispatched runs `gh pr create` itself.
+- **Within a couple of minutes** for any other PR on the card's branch: one opened in the browser, by Codex or another agent, or by hand. Harnu checks GitHub every 2 minutes (every 10 minutes when your GitHub budget runs low, and not at all while it is used up). It only checks repositories that have an In progress card with a branch, so a quiet repository costs nothing.
+
+A draft PR counts. A PR that is closed without merging does not move the card back; it waits in Review for you. A card in any column other than In progress is never touched, and nothing ever moves a card to **Done**: that is still your Close.
+
+To turn it off for a repository, click the In progress chip and switch off **Move cards to Review when a PR opens**. It is on by default, set per repository, and a worktree shares its repository's choice. Moving a card to Review yourself works either way.
+
 ## Model routing
 
 Which model and effort level a card actually launches with comes from a routing table you configure yourself, per card kind (scout / bug / feature / chore get one set of defaults, review gets another), reachable from a folder's launch settings. A session can suggest a model or effort when it proposes a card or a dispatch batch, but that's only ever a hint shown to you — the table you've configured is what actually decides what launches. Once a card has been dispatched, it records which model/effort it actually ran with, so you can always check what really happened rather than relying on the suggestion.

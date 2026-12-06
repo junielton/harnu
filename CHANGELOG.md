@@ -29,6 +29,8 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - **Harnu offers, once, to remove the old delivery watchdogs.** Scheduler workers that run `/harnu:delivery-watchdog` are no longer needed now that Harnu watches missions itself, but they keep running until you decide. When you have any and Your move is Live, one card says how many there are. **Keep them** closes it and removes nothing; **Review** opens a dialog over the Scheduler listing each one with its folder, cadence, runs in the last 7 days and whether its folder still has an open mission, all ticked. **Remove {n}** deletes only the ticked ones, with their run history. Either answer is final: the card is not offered again.
 
+- **A dispatched card moves to Review when its PR opens.** Before, a card stayed In progress after its session opened a pull request, and kept its slot under the In progress limit until you dragged it. Now Harnu moves it to Review with the PR number as evidence, right away when a Claude Code session runs `gh pr create`, and within a couple of minutes for a PR opened anywhere else (the browser, Codex, by hand). Draft PRs count, nothing is ever moved to Done, and the In progress chip has a per-repository switch to turn it off.
+
 ### Changed
 
 - **A delivery no longer sets up a watchdog worker for itself.** The bundled `orchestrate-delivery` skill stops telling the leader to create a Scheduler worker, since Harnu now raises a stalled or parked step on its own. `delivery-watchdog` is still bundled, for a sweep you ask for by hand.

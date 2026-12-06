@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { Minus, Pause, Plus } from '@lucide/vue'
 import { useRoadmapStore, WIP_LIMIT_BOUNDS } from '../stores/roadmap'
 import { useRoadmapDrainStore } from '../stores/roadmap-drain'
+import ToggleSwitch from './ui/ToggleSwitch.vue'
 
 /**
  * Board header WIP chip (design.md §6, BUG-197). Shows the LIVE In Progress count
@@ -67,6 +68,7 @@ watch(open, (isOpen) => {
     document.addEventListener('pointerdown', onDocPointer)
     document.addEventListener('keydown', onKey)
     void roadmap.refreshWip()
+    void loadReviewOnPrOpen()
   } else {
     document.removeEventListener('pointerdown', onDocPointer)
     document.removeEventListener('keydown', onKey)
@@ -83,6 +85,31 @@ function step(delta: number): void {
 }
 function reset(): void {
   void roadmap.setWipLimit(WIP_LIMIT_BOUNDS.default)
+}
+
+/**
+ * T5: the per-repo "Move cards to Review when a PR opens" switch (on by default). Read when the
+ * panel opens; a write answers with the effective value, which the switch then shows.
+ */
+const reviewOnPrOpen = ref(true)
+async function loadReviewOnPrOpen(): Promise<void> {
+  const path = roadmap.folderPath
+  if (!path || typeof window.api?.userProjectsGetReviewOnPrOpen !== 'function') return
+  try {
+    reviewOnPrOpen.value = await window.api.userProjectsGetReviewOnPrOpen(path)
+  } catch {
+    /* keep what is shown */
+  }
+}
+async function setReviewOnPrOpen(enabled: boolean): Promise<void> {
+  const path = roadmap.folderPath
+  reviewOnPrOpen.value = enabled
+  if (!path) return
+  try {
+    reviewOnPrOpen.value = await window.api.userProjectsSetReviewOnPrOpen(path, enabled)
+  } catch {
+    reviewOnPrOpen.value = !enabled
+  }
 }
 
 const holderTitle = (slug: string): string =>
@@ -169,6 +196,20 @@ const holderTitle = (slug: string): string =>
         {{ $t('roadmap.wipChip.reset', { default: WIP_LIMIT_BOUNDS.default }) }}
       </button>
       <p class="mt-2 text-[11px] text-text-4">{{ $t('roadmap.wipChip.hint') }}</p>
+      <div
+        class="mt-2 flex items-center gap-2 border-t border-border pt-2"
+        :title="$t('roadmap.wipChip.reviewOnPrOpenHint')"
+      >
+        <span class="min-w-0 text-text-3">{{ $t('roadmap.wipChip.reviewOnPrOpen') }}</span>
+        <span class="ml-auto inline-flex">
+          <ToggleSwitch
+            :model-value="reviewOnPrOpen"
+            :aria-label="$t('roadmap.wipChip.reviewOnPrOpen')"
+            data-testid="wip-review-on-pr"
+            @update:model-value="setReviewOnPrOpen"
+          />
+        </span>
+      </div>
     </div>
   </span>
 </template>

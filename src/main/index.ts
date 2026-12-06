@@ -122,6 +122,8 @@ import {
   setUserProjectAutoOrganize,
   getUserProjectWipLimit,
   setUserProjectWipLimit,
+  getUserProjectReviewOnPrOpen,
+  setUserProjectReviewOnPrOpen,
   getUserProjectOrchestratorDefault,
   setUserProjectOrchestratorDefault,
   setUserProjectTerminalRead,
@@ -160,6 +162,7 @@ import { registerClaudeSettingsHandlers } from './claude-settings-ipc'
 import { registerUsageHandlers, closeUsagePoller } from './usage'
 import {
   registerHookBridge,
+  setPrCreateHandler,
   closeHookBridge,
   hookSettingsBlobJson,
   getHookBridgeEndpoint,
@@ -240,6 +243,13 @@ import { companionSpawnProvider } from './companion/spawn-inject'
 import { gcStagedDirs } from './companion/staging'
 import { registerPrStack } from './pr-stack'
 import { registerGithubBudget, stopGithubBudget } from './github-budget'
+import {
+  defaultPrWatchDeps,
+  handlePrCreateHook,
+  registerRoadmapPrWatch,
+  setReviewMoveNotifier,
+  stopRoadmapPrWatch
+} from './roadmap-pr-watch'
 import {
   answerMissionSummaryHook,
   registerMissionIpc,
@@ -763,6 +773,8 @@ app.whenReady().then(async () => {
       // Missions v4 S-16b: the summary a `SessionStart` (compact) hook in every spawned session fetches
       // after a compaction. It prints something only for the open leader of an open v4 mission.
       setMissionSummaryHandler(answerMissionSummaryHook)
+      // T5: a `gh pr create` in a dispatched session moves its card to Review at once.
+      setPrCreateHandler((body) => handlePrCreateHook(body, defaultPrWatchDeps()))
     })
     .catch((err) => console.error('[hook-bridge] register failed', err))
   // Harnu mod host (T389). Dark by default: it only listens when the developer mode file asks for
@@ -884,6 +896,10 @@ app.whenReady().then(async () => {
   registerScheduler(() => mainWindow, cmdBridge.bridge)
   // Automations phase 2, S-5: offer once to review the old delivery watchdogs; removes nothing alone.
   registerWatchdogReview()
+  // T5: a dispatched card moves to Review when a PR opens for its branch; each move is one
+  // Activity line, so the operator sees why a card moved without them.
+  setReviewMoveNotifier((n) => cmdBridge.bridge.dispatch('notify.push', n))
+  registerRoadmapPrWatch()
   // Missions v4 S-27: no mission has a steward any more. Once the Scheduler has loaded, delete the
   // workers and hooks an older Harnu left behind and raise ONE Activity notice naming the missions.
   // Never touches a mission file.
@@ -1224,6 +1240,17 @@ app.whenReady().then(async () => {
       return getUserProjectWipLimit(targetPath)
     }
   )
+  // T5: the per-repo "Move cards to Review when a PR opens" switch (on by default).
+  ipcMain.handle('userProjects:getReviewOnPrOpen', async (_e, targetPath: string) => {
+    return getUserProjectReviewOnPrOpen(targetPath)
+  })
+  ipcMain.handle(
+    'userProjects:setReviewOnPrOpen',
+    async (_e, { targetPath, enabled }: { targetPath: string; enabled: boolean }) => {
+      await setUserProjectReviewOnPrOpen(targetPath, enabled === true)
+      return getUserProjectReviewOnPrOpen(targetPath)
+    }
+  )
   // T191: the folder menu's "Set parent folder" / "Clear parent folder" — the
   // manual override for the `bornFrom` lineage edge (write-time guards apply
   // only to the birth-time path; this is an explicit human choice).
@@ -1378,6 +1405,7 @@ app.whenReady().then(async () => {
 
 app.on('before-quit', async (event) => {
   stopGithubBudget()
+  stopRoadmapPrWatch()
   // T579: ask first when agents are mid-turn. Cancel keeps everything alive (nothing below runs).
   guardQuit(event, () => mainWindow)
   if (event.defaultPrevented) return

@@ -143,6 +143,13 @@ export interface UserProject {
    */
   wipLimit?: number
   /**
+   * T5: "Move cards to Review when a PR opens" — whether Harnu moves a
+   * dispatched In Progress card to Review once a PR is open for its
+   * `executedIn` branch (the PR poll and the `gh pr create` hook). Absent = on.
+   * Per repo like {@link wipLimit}: a canonical worktree shares its parent's.
+   */
+  reviewOnPrOpen?: boolean
+  /**
    * T191: the folder whose session asked for this worktree to be cut — the
    * orchestrator. Absolute, normalized path. Optional + fail-safe: absent means
    * no mother, and the folder renders flat in the sidebar. Recorded ONLY when the
@@ -846,6 +853,67 @@ export async function setUserProjectWipLimit(
     const next: UserProjectsFile = {
       version: 1,
       projects: file.projects.map((p, i) => (i === idx ? { ...p, wipLimit: value } : p)),
+      hiddenPaths: file.hiddenPaths ?? []
+    }
+    await writeUserProjects(next)
+    return next
+  })
+}
+
+/**
+ * T5: whether cards of `targetPath`'s repo move to Review when their PR opens.
+ * Its own explicit value, else its parent repo's (canonical worktree), else on.
+ */
+export async function getUserProjectReviewOnPrOpen(targetPath: string): Promise<boolean> {
+  const file = await readUserProjects()
+  const normalizedPath = await normalizePath(targetPath)
+  const own = file.projects.find((p) => p.path === normalizedPath)
+  if (typeof own?.reviewOnPrOpen === 'boolean') return own.reviewOnPrOpen
+
+  const parentRepo = canonicalWorktreeParentRepo(normalizedPath)
+  if (parentRepo) {
+    const normalizedParent = await normalizePath(parentRepo)
+    const main = file.projects.find((p) => p.path === normalizedParent)
+    if (typeof main?.reviewOnPrOpen === 'boolean') return main.reviewOnPrOpen
+  }
+  return true
+}
+
+/**
+ * T5: set the per-repo "Move cards to Review when a PR opens" switch. Like
+ * {@link setUserProjectWipLimit}, a canonical worktree writes its PARENT's
+ * record, and a missing record is created. Idempotent.
+ */
+export async function setUserProjectReviewOnPrOpen(
+  targetPath: string,
+  enabled: boolean
+): Promise<UserProjectsFile> {
+  return withFileLock(userProjectsPath(), async () => {
+    const file = await readUserProjects()
+    const requested = await normalizePath(targetPath)
+    const parent = canonicalWorktreeParentRepo(requested)
+    const normalizedPath = parent ? await normalizePath(parent) : requested
+    const idx = file.projects.findIndex((p) => p.path === normalizedPath)
+    if (idx === -1) {
+      const created: UserProject = {
+        path: normalizedPath,
+        alias: path.basename(normalizedPath),
+        addedAt: new Date().toISOString(),
+        worktrees: [],
+        reviewOnPrOpen: enabled
+      }
+      const next: UserProjectsFile = {
+        version: 1,
+        projects: [...file.projects, created],
+        hiddenPaths: (file.hiddenPaths ?? []).filter((p) => p !== normalizedPath)
+      }
+      await writeUserProjects(next)
+      return next
+    }
+    if (file.projects[idx].reviewOnPrOpen === enabled) return file // unchanged
+    const next: UserProjectsFile = {
+      version: 1,
+      projects: file.projects.map((p, i) => (i === idx ? { ...p, reviewOnPrOpen: enabled } : p)),
       hiddenPaths: file.hiddenPaths ?? []
     }
     await writeUserProjects(next)

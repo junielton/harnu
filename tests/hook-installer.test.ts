@@ -23,6 +23,7 @@ describe('buildHookConfig', () => {
       [
         'Notification',
         'PermissionRequest',
+        'PostToolUse',
         'PreCompact',
         'PreToolUse',
         'SessionEnd',
@@ -41,6 +42,15 @@ describe('buildHookConfig', () => {
     expect(handler.type).toBe('http')
     expect(handler.url).toBe('http://127.0.0.1:54231/hook/tok/Stop/_')
     expect(handler[SENTINEL]).toBeDefined()
+  })
+
+  it('T5: PostToolUse is narrow — Bash only, tagged pr_create', () => {
+    const cfg = buildHookConfig(7, 'tok')
+    expect(cfg.PostToolUse).toHaveLength(1)
+    expect(cfg.PostToolUse[0].matcher).toBe('Bash')
+    expect((cfg.PostToolUse[0].hooks[0] as any).url).toBe(
+      'http://127.0.0.1:7/hook/tok/PostToolUse/pr_create'
+    )
   })
 
   it('encodes the Notification type into the url path so the bridge can read it', () => {

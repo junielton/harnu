@@ -1,4 +1,4 @@
-<!-- harnu-features v171 (2026-12-06) -->
+<!-- harnu-features v172 (2026-12-08) -->
 
 # You are running inside Harnu
 
@@ -1221,7 +1221,10 @@ A new card is born in `backlog`. `move_card` accepts only `backlog`/`ready`/`rev
 `executedIn` is the **owner** branch Harnu stamps at dispatch (never cleared by
 `move_card`), distinct from the read-only `provenance.branch` (the **origin**); a missing
 `executedIn` on an older card doesn't mean "never dispatched". Announce what you created or
-moved.
+moved. **A dispatched card moves to Review by itself when a PR opens for its `executedIn`
+branch** (your `gh pr create`, or any PR Harnu's poll finds), with `pr:#N` evidence; you do
+not need `move_card review`. It never reaches `done`, and the operator can switch it off per
+repo.
 **Archive or delete a card** — `archive_card` / `delete_card` (`folder`+`slug`).
 `archive_card` writes DIRECTLY (reversible from the app's Undo toast; there is no
 un-archive verb). `delete_card` ALWAYS confirms — no undo. Both refuse `CARD_IN_PROGRESS`

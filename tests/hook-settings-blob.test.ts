@@ -34,6 +34,7 @@ describe('buildHookSettingsBlob', () => {
     expect(Object.keys(blob.hooks).sort()).toEqual(
       [
         'Notification',
+        'PostToolUse',
         'SessionEnd',
         'SessionStart',
         'Stop',
@@ -44,7 +45,10 @@ describe('buildHookSettingsBlob', () => {
     // never the high-frequency / decision-carrying events (those stay global-only)
     expect(blob.hooks.PreToolUse).toBeUndefined()
     expect(blob.hooks.PermissionRequest).toBeUndefined()
-    expect(blob.hooks.PostToolUse).toBeUndefined()
+    // T5: the one PostToolUse is narrow — Bash only, read by the `gh pr create` fast path.
+    expect(blob.hooks.PostToolUse).toHaveLength(1)
+    expect(blob.hooks.PostToolUse[0].matcher).toBe('Bash')
+    expect(blob.hooks.PostToolUse[0].hooks[0].url).toMatch(/\/PostToolUse\/pr_create$/)
   })
 
   it('every observer handler is an http hook at the bridge URL with the 5s timeout', () => {
