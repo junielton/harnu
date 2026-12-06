@@ -7,6 +7,8 @@
  * lives here; the imperative shell that spawns `claude` lives in `haiku.ts`.
  */
 
+import { headlessArgv, headlessFlag } from './claude-headless'
+
 const TITLE_MAX = 60
 const SUMMARY_MAX = 120
 
@@ -30,9 +32,11 @@ export function deriveAutonamePrompt(firstUserText: string): string {
  * (that would force API-key auth and ignore subscription OAuth — see usage.ts).
  */
 export function buildHaikuArgs(prompt: string, system?: string): string[] {
-  const args = ['-p', prompt, '--model', 'haiku']
-  if (system) args.push('--append-system-prompt', system)
-  return args
+  return headlessArgv({
+    model: 'haiku',
+    prompt: { at: 'print', text: prompt },
+    flags: system ? headlessFlag.appendSystemPrompt(system) : []
+  })
 }
 
 export interface AutonameResult {

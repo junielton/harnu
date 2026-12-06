@@ -5,6 +5,7 @@ import { resolveClaudePath } from './claude-cli'
 import { sanitizeSpawnEnv } from './appimage-env'
 import { planUsagePollAllowed, reportPlanUsagePoll } from './companion/ingest/plan-usage-gate'
 import { runFile, type RunFilePromise } from './spawn-runner'
+import { headlessArgv } from './claude-headless'
 
 /**
  * Plan-usage poller (plan-usage-widget spec). Spawns the official Claude Code
@@ -42,12 +43,16 @@ async function runUsageOnce(): Promise<UsageRunOutcome> {
   // LD_LIBRARY_PATH/PATH into the child unless scrubbed.
   const bin = (await resolveClaudePath()) ?? 'claude'
   return new Promise((resolve) => {
-    const run = runFile(bin, ['-p', '/usage', '--model', 'haiku'], {
-      cwd: homedir(),
-      env: sanitizeSpawnEnv(process.env, { execPath: process.execPath }),
-      timeout: SPAWN_TIMEOUT_MS,
-      maxBuffer: 1 << 20
-    })
+    const run = runFile(
+      bin,
+      headlessArgv({ model: 'haiku', prompt: { at: 'print', text: '/usage' } }),
+      {
+        cwd: homedir(),
+        env: sanitizeSpawnEnv(process.env, { execPath: process.execPath }),
+        timeout: SPAWN_TIMEOUT_MS,
+        maxBuffer: 1 << 20
+      }
+    )
     inFlightChild = run
     run.then(
       ({ stdout }) => {
