@@ -63,7 +63,10 @@ const UNCOVERED: Record<string, [number, string]> = {
     1,
     `one check every 10 minutes: it lists the Scheduler workers and matches their prompts, no child process; ${FOLLOW_UP}`
   ],
-  'scheduler-shell.ts': [1, `scheduler ticker over every worker; ${FOLLOW_UP}`],
+  'scheduler-shell.ts': [
+    2,
+    `scheduler ticker over every worker, and a sign-in check that reads only the workers paused for sign-in (none paused: it stops at once) with one free check per service; ${FOLLOW_UP}`
+  ],
   'containers/containers-ipc.ts': [1, `docker scan (child processes); ${FOLLOW_UP}`],
   'gc/capacity-watcher.ts': [1, `docker network capacity (child processes); ${FOLLOW_UP}`],
   'reaper/reaper-ipc.ts': [
