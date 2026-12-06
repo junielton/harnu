@@ -111,6 +111,7 @@ import {
   setScreenModel
 } from './terminal-screen'
 import type { SpawnKind } from '../shared/spawn-kind'
+import { adapterFor } from './adapter-registry'
 
 /**
  * Resolve a requested cwd to a directory that actually exists on disk.
@@ -1618,11 +1619,14 @@ export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<
       )
     }
     command = claudePath
-    // App-managed base args per kind. User "Claude Boot" options (global +
+    // App-managed base args per kind: the session-identity argv of the Claude adapter's
+    // launch/resume/fork process spec (T545 C2). User "Claude Boot" options (global +
     // per-folder, resolved from `claude-boot.json` by cwd) are appended after
     // these by `resolveClaudeBootArgs`, which also strips any session-breaking
     // flags from the user's free-form escape hatch (see `claude-args.ts`).
     let base: string[]
+    const claudeAdapter = adapterFor()
+    const launchReq = { harnuSessionId: opts.sessionKey ?? id, cwd: opts.cwd ?? '' }
     // T344: the effective claudeSessionId for THIS spawn — normally just
     // `opts.claudeSessionId`, but the folder-default arm-at-spawn path
     // (below) may mint one when the caller didn't supply any, so the
@@ -1674,15 +1678,15 @@ export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<
         effectiveClaudeSessionId = effectiveClaudeSessionId ?? randomUUID()
         await arm(effectiveClaudeSessionId, opts.cwd ?? '', 'default')
       }
-      base = effectiveClaudeSessionId ? ['--session-id', effectiveClaudeSessionId] : []
+      base = (await claudeAdapter.launch({ ...launchReq, nativeId: effectiveClaudeSessionId })).spec
+        .args
     } else if (kind === 'claude-resume') {
       if (!opts.claudeSessionId) {
         throw new Error('claudeSessionId is required when kind === "claude-resume"')
       }
-      if (!isBareSessionUuid(opts.claudeSessionId)) {
-        throw new Error(`Invalid claudeSessionId (expected a session uuid)`)
-      }
-      base = ['--resume', opts.claudeSessionId]
+      if (!claudeAdapter.resume) throw new Error('The Claude adapter cannot resume a session')
+      base = (await claudeAdapter.resume({ ...launchReq, nativeId: opts.claudeSessionId })).spec
+        .args
     } else {
       // kind === 'claude-fork' — spawn claude --resume <orig> --fork-session.
       // Claude loads the source session's full history-to-disk, then on first
@@ -1690,10 +1694,9 @@ export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<
       if (!opts.claudeSessionId) {
         throw new Error('claudeSessionId is required when kind === "claude-fork"')
       }
-      if (!isBareSessionUuid(opts.claudeSessionId)) {
-        throw new Error(`Invalid claudeSessionId (expected a session uuid)`)
-      }
-      base = ['--resume', opts.claudeSessionId, '--fork-session']
+      if (!claudeAdapter.fork) throw new Error('The Claude adapter cannot fork a session')
+      base = (await claudeAdapter.fork({ ...launchReq, fromNativeId: opts.claudeSessionId })).spec
+        .args
     }
     // Harnu self-awareness preamble (T55): prepended to the effective
     // --append-system-prompt when the feature is on (composeAppendSystemPrompt),

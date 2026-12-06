@@ -1,0 +1,106 @@
+/**
+ * The feature-to-capability table of ADR-0028 §8, as one pure function (T545 C2).
+ *
+ * Every feature above the adapter line reads its gate here instead of asking which provider a
+ * session runs. A feature whose flag is off is hidden, refused, or reads `unknown`; it never shows a
+ * confident wrong answer (RFC §5.6). `whenOff` names the right-hand column of the table, so D2 can
+ * implement each behaviour against one value. `tests/capability-gates.test.ts` holds one case per
+ * row that turns the flag off.
+ *
+ * Not here: the Config tab, which reads the adapter's config descriptor (RFC §5.13). The manifest of
+ * §9 has no such field, so the row lands with that descriptor.
+ */
+import type { CapabilityManifest, Posture, ProviderId } from './agent-adapter'
+import { DEFAULT_SESSION_PROVIDER } from './session-id'
+
+/** What a feature does when its flag is off: the right-hand column of the table. */
+export type WhenOff =
+  | 'hidden'
+  | 'unknown'
+  | 'refused'
+  | 'never-parked'
+  | 'approvals-in-client'
+  | 'own-sessions-only'
+  | 'not-delivered'
+  | 'not-registered'
+  | 'no-children'
+
+export type Gate = { on: true } | { on: false; whenOff: WhenOff }
+
+export interface CapabilityGates {
+  /** Fork menu item, fork from a card. */
+  fork: Gate
+  /** Hibernation (park and wake), resume after restart. */
+  resume: Gate
+  /** Task-state dot after a restart, before any live event. */
+  taskStateAfterRestart: Gate
+  /** The "no signal" deadline: always declared, so a number, never a gate. */
+  noSignalDeadlineMs: number
+  approvalInbox: Gate
+  /** `orchestrator_arm` and the orchestrator guard. */
+  orchestratorGuard: Gate
+  sentinelAutoDeny: Gate
+  observeWorker: Gate
+  actWorker: Gate
+  /** Usage panels, footer cost and context. */
+  usagePanels: Gate
+  /** Per-model usage history, plan cockpit. */
+  usageHistory: Gate
+  activeElsewhere: Gate
+  /** `message_session`, `deliverMessage`. */
+  messageSession: Gate
+  environmentDoc: Gate
+  mcpVerbs: Gate
+  subagentChildren: Gate
+  /** The effort field of the launch form. */
+  effortField: Gate
+  /** The model field: a list, or free text. Always shown; its choices come from the adapter. */
+  modelChoices: string[] | 'free-text'
+  /** The postures the permission field lists; any other is hidden. */
+  postures: Posture[]
+  companionMod: Gate
+  bundledSkills: Gate
+  modsAudit: Gate
+  statusLine: Gate
+}
+
+/**
+ * Providers that may run an `act` Scheduler worker, until RFC §10 item 12 decides otherwise:
+ * only the provider a bare session id means (Claude).
+ */
+const ACT_WORKER_PROVIDERS: readonly ProviderId[] = [DEFAULT_SESSION_PROVIDER]
+
+const ON: Gate = { on: true }
+const gate = (on: boolean, whenOff: WhenOff): Gate => (on ? ON : { on: false, whenOff })
+
+export function capabilityGates(m: CapabilityManifest): CapabilityGates {
+  return {
+    fork: gate(m.fork, 'hidden'),
+    resume: gate(m.resume, 'never-parked'),
+    taskStateAfterRestart: gate(m.transcriptTruth, 'unknown'),
+    noSignalDeadlineMs: m.liveness.firstEventMs,
+    approvalInbox: gate(m.answersApprovals, 'approvals-in-client'),
+    orchestratorGuard: gate(m.toolCallGate !== 'none', 'refused'),
+    sentinelAutoDeny: gate(m.toolCallGate === 'per-call', 'hidden'),
+    observeWorker: gate(
+      m.headless && m.toolRestriction === 'allowlist' && m.toolRestrictionExact,
+      'refused'
+    ),
+    actWorker: gate(ACT_WORKER_PROVIDERS.includes(m.provider), 'refused'),
+    usagePanels: gate(m.usage !== 'none', 'hidden'),
+    usageHistory: gate(m.usage === 'history', 'hidden'),
+    activeElsewhere: gate(m.externalSessions !== 'none', 'own-sessions-only'),
+    messageSession: gate(m.receivesMessages, 'refused'),
+    // `replace` reads as `none` (ADR-0028 §9).
+    environmentDoc: gate(m.instructionInjection === 'append', 'not-delivered'),
+    mcpVerbs: gate(m.mcpRegistration === 'launch', 'not-registered'),
+    subagentChildren: gate(m.subagents === 'children', 'no-children'),
+    effortField: gate(m.launch.effort, 'hidden'),
+    modelChoices: m.launch.models,
+    postures: [...m.launch.postures],
+    companionMod: gate(m.extensions.includes('companion-mod'), 'hidden'),
+    bundledSkills: gate(m.extensions.includes('bundled-skills'), 'hidden'),
+    modsAudit: gate(m.extensions.includes('mods-audit'), 'hidden'),
+    statusLine: gate(m.extensions.includes('status-line'), 'hidden')
+  }
+}
