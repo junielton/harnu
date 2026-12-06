@@ -1,5 +1,5 @@
 /**
- * The reference fleet for the perf suite (T697, performance contract P8).
+ * The reference fleet for the perf suite (T697, P8 of docs/dev/performance-contract.md).
  *
  * Built in a temp dir, never committed: a generated `$HOME` with `~/.claude/projects/<slug>/<id>.jsonl`
  * transcripts, a main checkout with linked worktrees and open mission files, and the id lists a

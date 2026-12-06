@@ -1,6 +1,6 @@
 /**
  * The stall monitor of the Electron main thread, plus the one aggregate and the one log both
- * threads feed (T697, performance contract P1/P9). Pure node: electron-bound wiring (the IPC
+ * threads feed (T697, P1/P9 of docs/dev/performance-contract.md). Pure node: electron-bound wiring (the IPC
  * channels, the window) lives in `sampler.ts`.
  *
  * What runs on the main thread, all of it measured under the 1% overhead limit:

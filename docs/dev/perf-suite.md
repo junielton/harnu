@@ -3,7 +3,8 @@
 A keystroke and its echo cross two JavaScript threads. Anything that holds either one for more than
 50 ms freezes typing in every session, and the bugs that did it (BUG-117, BUG-240, BUG-261) were all
 correct, tested features whose cost only showed at real scale. Two guards exist so the next one is
-named by the app and stopped by CI.
+named by the app and stopped by CI. The rules they enforce (P1, P3, P4, P8, P9 and the rest) are written
+down in [`performance-contract.md`](performance-contract.md).
 
 ## The in-app stall monitor
 

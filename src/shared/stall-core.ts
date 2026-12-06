@@ -1,5 +1,5 @@
 /**
- * Stall monitor, pure core (T697, performance contract P1/P9).
+ * Stall monitor, pure core (T697, P1/P9 of docs/dev/performance-contract.md).
  *
  * A keystroke and its echo cross two JavaScript threads (the renderer main thread and the
  * Electron main thread). A *stall* is one uninterrupted run of busy event loop longer than

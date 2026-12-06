@@ -5,7 +5,7 @@
  * reference fleet of T697 (1,000 slugs, 10,000 transcripts) and measures the MAIN event loop while it
  * works, with simulated keystrokes arriving during the completion:
  *
- *  - the p99 event-loop delay stays under 50 ms (the typing path's budget, performance contract P1);
+ *  - the p99 event-loop delay stays under 50 ms (the typing path's budget, P1 of docs/dev/performance-contract.md);
  *  - a probe that behaves like an IPC request (a `MessageChannel` round trip, queued on the same loop
  *    as `ipcMain.handle`) answers within 100 ms the whole time.
  *

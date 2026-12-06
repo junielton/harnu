@@ -1,5 +1,5 @@
 /**
- * Measures one job or computed against the scale fixture (T697, performance contract P1/P4/P8).
+ * Measures one job or computed against the scale fixture (T697, P1/P4/P8 of docs/dev/performance-contract.md).
  *
  * A job is measured with the SAME probe the product runs (`startLoopProbe` + the busy-run tracker),
  * so "a stall over 50 ms" means the same thing in CI and in the System Monitor: the longest run of

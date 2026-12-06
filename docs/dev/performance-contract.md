@@ -1,0 +1,225 @@
+# The performance contract (T698)
+
+A keystroke and its echo cross two JavaScript threads: the renderer thread and the Electron main thread.
+Anything that holds either one freezes typing in **every** session, not just the one doing the work. This has
+shipped several times (BUG-117, BUG-240, BUG-261, BUG-262, BUG-265, BUG-266), each time from a feature that was
+correct, tested and reviewed, and whose cost only showed at real scale.
+
+This page is the contract that keeps it from shipping again. Until now the contract existed only as rule
+numbers (`P1`, `P3`, `P4`, `P8`, `P9`) cited in the stall monitor and the perf suite (T697). Every rule below
+has a number, a one-line rule, the measurement that made it necessary, how it is checked, and what an agent
+adapter (T545, spec `docs/specs/T545-agent-adapter-layer.md` §5.12, "Runtime cost") must do to comply. Section
+numbers written "spec §5.x" below refer to that spec.
+
+**Why it lives here.** `docs/dev/` already holds the two pages that implement it: [`perf-suite.md`](perf-suite.md)
+(the stall monitor and the scale-fixture suite, T697) and [`spawn-runner.md`](spawn-runner.md) (BUG-266). A
+spec under `docs/specs/` describes one change and is frozen once it lands; this contract binds every future
+change, so it sits with the developer docs it is enforced by, and the specs link to it.
+
+**Status words used below.**
+
+- _Enforced_: a test, CI job or gate fails when the rule is broken.
+- _Observed_: the app measures and names violations (the System Monitor), but nothing fails a build.
+- _Not checked yet_: the rule stands, but no test or monitor catches a violation. Review is the only guard.
+
+## The rules
+
+### P1 · No task over 50 ms on the main thread or the renderer thread
+
+**Rule.** No uninterrupted busy run of 50 ms or more on the Electron main thread or the renderer thread,
+whether it is one long task or a flood of short ones that never lets the loop go idle.
+
+**Why.** At 50 ms a held key visibly stutters. BUG-240 (2026-11-02, packaged AppImage, one waiting session):
+the main thread was busy 8.3 s of 15.3 s, stalled 116 times over 16 ms and 20 times over 100 ms, and lost
+about 27 % of key repeats, almost all of it inside the synchronous part of `child_process.spawn`. BUG-261:
+a background reader probed every project directory per session (879 directories on the reporting machine)
+and held the main thread for about 20 s of every minute, as tens of thousands of tiny `fs.access`
+completions, none of them long on its own. BUG-117: Kokoro voice synthesis ran ONNX inference on the
+renderer thread and froze every session's terminal for each utterance.
+
+**Threshold.** `STALL_THRESHOLD_MS = 50` in `src/shared/stall-core.ts` (the System Monitor also buckets
+stalls at 100 and 250 ms, `STALL_BUCKETS_MS`). The perf suite adds a second limit per job run,
+`CPU_BUDGET_MS = 250` (`tests/perf/support/harness.ts`): a job that yields between every await never has a
+50 ms task, yet can still burn seconds of the thread, which is the BUG-261 shape.
+
+**How it is checked.**
+
+- _Observed_ in the app: the stall monitor (`src/main/monitor/`, `src/renderer/src/lib/stall-observer.ts`)
+  records every stall on both threads to `stalls.jsonl` and the System Monitor's Responsiveness section.
+- _Enforced_ in CI: the `perf` job (`npm run test:perf`, `tests/perf/scale.perf.ts`) runs every periodic
+  main-process job and fleet-wide renderer computed on the reference fleet (P8) with the same busy-run probe
+  the app uses, and fails on a busy run over 50 ms or a run over 250 ms of CPU.
+- _Enforced_ for boot: `tests/perf/cold-boot.perf.ts` keeps the p99 event-loop delay under 50 ms while the
+  boot scan runs, and an IPC-shaped probe answers within 100 ms throughout.
+
+**An adapter must** keep every synchronous segment of its own code (event parsing, discovery, hook handling,
+protocol decoding) under the budget at reference scale, yield in long loops, and add a perf case for any job
+whose cost grows with the fleet. Heavy computation goes to a worker, never onto either thread.
+
+### P3 · Every periodic job has a perf decision
+
+**Rule.** Every `setInterval` in `src/main` is either measured by a perf case or listed with the written reason
+it is not measured yet.
+
+**Why.** The jobs that froze typing (BUG-261's Your move gate tick and mid-turn sweep, BUG-262's renderer
+fleet recomputes) were periodic background work that nobody had measured at scale. A list of measured jobs
+that someone has to remember to update rots; a test that fails on a new timer does not.
+
+**How it is checked.** _Enforced_: `tests/perf/timer-coverage.perf.ts` (in the `perf` job) counts the timers in
+each file under `src/main`. A new timer, or a second one in a listed file, fails until the same diff either
+adds a case to `tests/perf/cases.ts` (`COVERED`) or lists the file in `UNCOVERED` with a reason. Timers whose
+cost cannot grow with the fleet are listed as such (`updater.ts`, `usage.ts`, `claude-status.ts` and others).
+A per-job registry is planned to replace the file-level list; it does not exist yet.
+
+**An adapter must** declare each periodic job it starts (a drift watcher, a discovery poll, a protocol
+keep-alive) in the same diff, with a perf case if its cost depends on the number of sessions, folders or
+transcripts. Prefer events to polling: an adapter that needs no timer needs no decision.
+
+### P4 · A job's cost grows no faster than the fleet
+
+**Rule.** Each job is measured by its filesystem calls and wall time, and its cost may not grow faster than the
+data it works on: no loop inside a loop over the fleet.
+
+**Why.** BUG-261 was a quadratic: one probe of every slug for every session. At the size of a small test
+fixture it was invisible; at 879 directories it was 20 s a minute. A timing alone cannot catch this reliably
+on a shared CI runner (an async job's timing swings by 4x between identical runs), but a call count is exact.
+
+**Threshold.** `GROWTH_TOLERANCE = 1.5` (`tests/perf/support/harness.ts`): each case runs at 0.25x and 1x of the
+reference fleet, and fails when its filesystem calls, its reads of fleet fields, or (when it has no counter)
+its time grow more than 1.5x faster than the fixture. Time ratios are only read above `NOISE_FLOOR_MS = 8`;
+filesystem ratios above `FS_FLOOR = 200` calls. These rules are pinned by `tests/perf/growth.test.ts`.
+
+**How it is checked.** _Enforced_ in the `perf` job: `tests/perf/support/fs-counter.ts` counts every `fs` and
+`fs.promises` call a job makes, and the harness compares the two sizes. Raising the floor or the tolerance is
+not how to fix a failing case.
+
+**An adapter must** keep discovery and lookups incremental (see P11 and P12), and give every job that touches
+the filesystem a perf case so its call count is on record.
+
+### P8 · Everything is measured on the reference fleet
+
+**Rule.** Performance is judged against a fixed, generated reference fleet the size of a real heavy user's, not
+against a toy fixture.
+
+**Why.** Every bug in this contract passed its own tests on small fixtures. The reference scale is what the real
+fleet measured on 2026-11-11 (the input-lag investigation behind BUG-261 and BUG-262).
+
+**Threshold.** `REFERENCE_SCALE` in `tests/perf/support/scale-fixture.ts`: 1,000 slugs, 10,000 transcripts,
+2,000 known sessions, 60 worktrees, 50 open missions, 15 live sessions. It is built in a temp dir,
+deterministically, and never committed.
+
+**How it is checked.** _Enforced_: every case in the `perf` job (`scale.perf.ts`, `fleet-store.perf.ts`,
+`fleet-palette.perf.ts`, `cold-boot.perf.ts`) runs on this fixture. The fixture is Claude-shaped today: it
+generates `~/.claude/projects/<slug>/<id>.jsonl` transcripts only.
+
+**An adapter must** be measured on the reference fleet before its feature flag is lifted (spec §5.12, plan
+item D8): its task times, how often it runs, and what its cost scales with. That needs the fixture to generate
+the adapter's own session store as well; extending it is part of the adapter's work. The Claude adapter must
+match today's numbers.
+
+### P9 · A stall names its owner
+
+**Rule.** When a task breaks P1, the app says what it was: an IPC channel, a timer, a store action, a
+component, or a sampled stack.
+
+**Why.** BUG-261 took a separate investigation (CPU profiles of the packaged app) to find, because the app
+could only say "typing is slow". With an owner on every stall, the cost is found in minutes.
+
+**How it is checked.** _Observed_: on the main thread, `withOwner` wraps every IPC handler (`ipc:<channel>`)
+and interval callback (`timer:<name>`) at startup (`src/main/monitor/stall-owner.ts`), and a watchdog worker
+samples the stack of a stall nobody owns (`stall-watchdog.ts`). On the renderer, Pinia actions
+(`store:<id>.<action>`), component renders (`component:<Name>`) and preload IPC event callbacks
+(`event:<channel>`) are owners (`stall-observer.ts`). The decisions are unit tested
+(`src/shared/stall-core.ts` and its tests). The monitor's own cost is held under 1 % of each thread,
+_enforced_ by `tests/perf/monitor-overhead.perf.ts`.
+
+**An adapter must** run its work under an owner that names the adapter (for example `adapter:<provider>.<job>`),
+so a stall from a second provider is never reported as Claude's or as unowned. The owner naming scheme for
+adapters is not set yet; the ADR for T545 should fix it.
+
+### Numbers not cited anywhere: P2, P5, P6, P7
+
+The code cites P1, P3, P4, P8 and P9 only. No file in the repository, its project memory or the T697 pull
+request (#272) records what P2, P5, P6 and P7 said. They are left unassigned rather than reconstructed; a
+future rule may take one of them only with its own entry on this page.
+
+### P10 · No synchronous I/O after boot
+
+**Rule.** No synchronous `fs` call and no synchronous child-process call on the main thread outside boot and
+quit.
+
+**Why.** A synchronous call blocks the thread for as long as the disk or the child takes, which the thread
+cannot bound. BUG-240 and BUG-266 measured the synchronous part of `child_process.spawn` alone at 7 to 14 ms
+median and up to 374 ms in the live app (`spawn-runner.md`).
+
+**How it is checked.** _Not checked yet_ as a rule of its own: no gate rejects a `readFileSync` added to a
+runtime path. P1 catches the ones slow enough to stall at reference scale, and P11's gate removes the
+synchronous child-process calls from `src/main` entirely.
+
+**An adapter must** use `fs.promises` for every read and write after boot, including reading a provider's
+config file (spec §5.13).
+
+### P11 · One spawn runner
+
+**Rule.** Every child process goes through the shared spawn runner (`src/main/spawn-runner.ts`: `runFile` and
+`spawnChild`, with a concurrency limit per lane), which hands the fork to a helper process. Nothing else in
+`src/main` imports `child_process`.
+
+**Why.** BUG-266: `spawn()` is a `fork()` of the calling process, and its cost grows with the parent's memory.
+In the packaged app one `claude -p` held the main thread for 374 ms and one git probe for 267 ms; handing the
+call to a helper costs the main thread about 0.1 ms (`spawn-runner.md`). BUG-240 was the same cost multiplied
+by a storm of git calls.
+
+**How it is checked.** _Enforced_: `tests/spawn-runner-no-direct-spawn.test.ts` fails on any `child_process`
+import in `src/main` outside `spawn-runner.ts` and `spawn-helper.ts`; `tests/gh-runner-no-direct-spawn.test.ts`
+does the same for `gh` outside `gh-runner.ts`; `tests/perf/spawn-issue.perf.ts` (in the `perf` job) times
+20 spawns at the main process's size and fails if forking from the calling thread comes back. The PTY path
+(node-pty) is out of scope until the services host (T696).
+
+**An adapter must** never import `child_process`. A provider CLI probe, a `-p` run or a protocol client process
+goes through `runFile` or `spawnChild`. `launch`, `resume` and `fork` return a process spec and do not own the
+PTY (spec §5.12, "Ready to leave the main thread").
+
+### P12 · Probes are cached per CLI version
+
+**Rule.** A capability probe of a provider CLI (spec §5.11) runs once per installed CLI version, never per
+session and never per tick, and its result is cached.
+
+**Why.** A probe is a child process (P11) and usually a slow one. Run per session or per tick it repeats the
+BUG-240 spawn storm, multiplied by the number of providers.
+
+**How it is checked.** _Not checked yet._ No probe of this kind exists in the code today; it arrives with the
+adapter layer (T545 Track D).
+
+**An adapter must** key its probe cache by the CLI's resolved path and version, refresh it only when the version
+changes or on an explicit user request, and read "installed" from that cache (spec §5.14: opening the client
+picker runs no process).
+
+### P13 · Discovery is incremental, and lookups go through the fleet index
+
+**Rule.** Listing sessions and discovering external sessions work from what changed, never a scan of the whole
+session store on each call. Resolving a session by id uses the id-to-transcript index, never a directory probe.
+
+**Why.** BUG-261 was a directory probe per lookup. Its fix is `createTranscriptLocator`
+(`src/main/your-move/locate.ts`): one listing of every slug builds an id-to-slug index, and found and missing
+ids are remembered. BUG-265 was the renderer form of the same mistake: one event for one session re-ran every
+computed that reads the fleet.
+
+**How it is checked.** _Enforced_ through P4 for every job that has a perf case (the locator is driven by
+`tests/perf/cases.ts`), and for the renderer by `READS_PER_EVENT = 64` (`tests/perf/store-cases.ts`): one
+session event may cost at most 64 reads of session fields, at both fixture sizes. A job with no perf case is
+_not checked yet_.
+
+**An adapter must** watch or tail its provider's session store instead of rescanning it, and resolve ids through
+the fleet index with its provider-qualified key (spec §5.5). In the renderer, per-session verdicts use
+`lib/keyed-computeds.ts`, one cached computed per session.
+
+## How to use this page
+
+- **Adding a periodic job or a fleet-wide computed:** add a perf case (P3, P4) and run `npm run test:perf`.
+- **A case fails:** fix the job. Do not raise a threshold. If the fix belongs to a separate card, list the
+  case in `tests/perf/support/known-offenders.ts` with that card; the list is empty today.
+- **Changing a rule or a threshold:** change this page in the same pull request as the code, and cite the
+  measurement that justifies the new number.
+- **Writing an adapter (T545):** every rule above applies from its first line of code, and its flag stays
+  down until it has been measured on the reference fleet (P8).

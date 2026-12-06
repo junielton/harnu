@@ -1,5 +1,5 @@
 /**
- * Owner attribution for the main-process stall monitor (T697, P9: a stall names its owner).
+ * Owner attribution for the main-process stall monitor (T697, P9 of docs/dev/performance-contract.md: a stall names its owner).
  *
  * `withOwner(name, kind, fn)` times a synchronous segment and records it in the shared span ring;
  * a stall asks the ring which owner overlapped it the most. Two instruments install it everywhere

@@ -1,5 +1,5 @@
 /**
- * Counts filesystem calls made while a job runs (performance contract P4: "counts fs calls and wall
+ * Counts filesystem calls made while a job runs (docs/dev/performance-contract.md P4: "counts fs calls and wall
  * time per job"). Unlike a timing, a call count is exact: the same job over the same fixture makes
  * the same number of calls on any machine, so a probe of every slug for every session is caught as
  * the quadratic it is, with no noise.

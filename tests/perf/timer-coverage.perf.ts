@@ -1,5 +1,5 @@
 /**
- * Every `setInterval` in `src/main` has a perf decision (T697, performance contract P3/P8).
+ * Every `setInterval` in `src/main` has a perf decision (T697, P3/P8 of docs/dev/performance-contract.md).
  *
  * A periodic job is either measured by a case in `cases.ts` (`COVERED`) or listed in `UNCOVERED` with
  * the reason it is not yet. Adding a timer, or a second one in a listed file, fails this test until
