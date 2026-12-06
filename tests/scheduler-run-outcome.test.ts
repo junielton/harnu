@@ -77,6 +77,46 @@ describe('runFromResult', () => {
   })
 })
 
+// Module mocks for the runner suite below. Vitest 5 refuses `vi.mock` /
+// `vi.hoisted` inside a `describe`; they were always hoisted to the top of
+// the file, so declaring them here changes nothing about what they mock.
+const h = vi.hoisted(() => ({
+  spawn: vi.fn(),
+  ipcHandlers: new Map<string, (e: unknown, ...args: never[]) => Promise<unknown>>(),
+  userDataDir: '',
+  hookBlob: null as string | null,
+  // BUG-169: what the (mocked) skill stager reports for the tick being run.
+  stageRejected: [] as Array<{ mention: string; reason: 'hooks' }>,
+  stageModes: [] as string[]
+}))
+
+vi.mock('../src/main/spawn-runner', () => ({ spawnChild: h.spawn }))
+// BUG-111 — the runner asks the Hook Bridge for Harnu's inline hook settings.
+// Mocked at the module seam (like `claude-cli` below) rather than by widening
+// the spawn-runner mock: importing the real bridge drags in `git-probe.ts`, which needs a
+// `runFile` this suite deliberately does not provide.
+vi.mock('../src/main/hook-bridge', () => ({
+  hookSettingsBlobJson: () => h.hookBlob
+}))
+vi.mock('electron', () => ({
+  ipcMain: {
+    handle: (ch: string, cb: (e: unknown, ...args: never[]) => Promise<unknown>) =>
+      h.ipcHandlers.set(ch, cb)
+  },
+  app: { getPath: () => h.userDataDir },
+  BrowserWindow: class {}
+}))
+vi.mock('../src/main/claude-cli', () => ({
+  resolveClaudePath: vi.fn(async () => '/usr/bin/claude')
+}))
+vi.mock('../src/main/bundled-skills', () => ({
+  stageSkillsForFolder: vi.fn(async () => null),
+  stageSkillsForTick: vi.fn(async (_folder: string, _mentions: string[], mode: string) => {
+    h.stageModes.push(mode)
+    return { staged: null, rejected: h.stageRejected }
+  })
+}))
+
 /**
  * AC-6 / AC-7 — the runner's live-process behaviors: kill-at-timeout,
  * stop()-kill, and the vanished-folder disable-and-never-spawn rule. These
@@ -93,43 +133,6 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
     stderr = new EventEmitter()
     kill = vi.fn()
   }
-
-  const h = vi.hoisted(() => ({
-    spawn: vi.fn(),
-    ipcHandlers: new Map<string, (e: unknown, ...args: never[]) => Promise<unknown>>(),
-    userDataDir: '',
-    hookBlob: null as string | null,
-    // BUG-169: what the (mocked) skill stager reports for the tick being run.
-    stageRejected: [] as Array<{ mention: string; reason: 'hooks' }>,
-    stageModes: [] as string[]
-  }))
-
-  vi.mock('../src/main/spawn-runner', () => ({ spawnChild: h.spawn }))
-  // BUG-111 — the runner asks the Hook Bridge for Harnu's inline hook settings.
-  // Mocked at the module seam (like `claude-cli` below) rather than by widening
-  // the spawn-runner mock: importing the real bridge drags in `git-probe.ts`, which needs a
-  // `runFile` this suite deliberately does not provide.
-  vi.mock('../src/main/hook-bridge', () => ({
-    hookSettingsBlobJson: () => h.hookBlob
-  }))
-  vi.mock('electron', () => ({
-    ipcMain: {
-      handle: (ch: string, cb: (e: unknown, ...args: never[]) => Promise<unknown>) =>
-        h.ipcHandlers.set(ch, cb)
-    },
-    app: { getPath: () => h.userDataDir },
-    BrowserWindow: class {}
-  }))
-  vi.mock('../src/main/claude-cli', () => ({
-    resolveClaudePath: vi.fn(async () => '/usr/bin/claude')
-  }))
-  vi.mock('../src/main/bundled-skills', () => ({
-    stageSkillsForFolder: vi.fn(async () => null),
-    stageSkillsForTick: vi.fn(async (_folder: string, _mentions: string[], mode: string) => {
-      h.stageModes.push(mode)
-      return { staged: null, rejected: h.stageRejected }
-    })
-  }))
 
   const bridge = { dispatch: vi.fn(async () => undefined) }
 

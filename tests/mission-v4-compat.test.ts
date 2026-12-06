@@ -1662,7 +1662,8 @@ for (let i = 0; i < Number(count); i++) {
 }
 `
     )
-    const viteNode = path.resolve(__dirname, '..', 'node_modules', 'vite-node', 'vite-node.mjs')
+    // vite-node 5 moved its entry to `dist/cli.mjs`; the `.bin` link is the stable name.
+    const viteNode = path.resolve(__dirname, '..', 'node_modules', '.bin', 'vite-node')
     const run = (tag: string): Promise<void> =>
       new Promise((resolve, reject) => {
         execFile(

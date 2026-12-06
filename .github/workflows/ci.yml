@@ -215,7 +215,7 @@ jobs:
             "https://ntfy.sh/$NTFY_TOPIC" || true
 
   # The Vitest suite, sharded across a matrix (T576). Each shard runs its slice
-  # with coverage and the blob reporter, then uploads `.vitest-reports/`; the
+  # with coverage and the blob reporter, then uploads `.vitest/blob/`; the
   # `coverage` job merges the blobs. The thresholds in vitest.config.mts are the
   # gate for the MERGED report, so a shard — which only sees a quarter of the
   # suite — overrides them to 0 on its own command line and never fails on partial
@@ -264,13 +264,13 @@ jobs:
           --coverage.thresholds.functions=0
           --coverage.thresholds.branches=0
 
-      # `.vitest-reports/` starts with a dot, so the artifact action skips it
+      # `.vitest/blob/` starts with a dot, so the artifact action skips it
       # unless hidden files are included explicitly.
       - name: Upload shard blob
         uses: actions/upload-artifact@v7
         with:
           name: vitest-blob-${{ matrix.shard }}
-          path: .vitest-reports/
+          path: .vitest/blob/
           include-hidden-files: true
           retention-days: 1
           if-no-files-found: error
@@ -346,7 +346,7 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           pattern: vitest-blob-*
-          path: .vitest-reports
+          path: .vitest/blob
           merge-multiple: true
 
       - name: Merge reports and enforce coverage thresholds
