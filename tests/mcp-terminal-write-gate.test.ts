@@ -171,6 +171,20 @@ const send = (args: Record<string, unknown>): Promise<CallToolResult> =>
 const approval = async (id: string): Promise<Record<string, unknown>> =>
   body(await handleToolCall(approvalDef, { approvalId: id }))
 
+/**
+ * Poll a parked approval until it has settled, the way an agent polls `get_approval`. An answer
+ * to a parked confirm is actuated in the background after it settles (an Allow grants the lease,
+ * which resolves real paths on the libuv threadpool), so a read made right after `respond` can
+ * still say `pending`. `vi.waitFor` yields to the real event loop under fake timers too.
+ */
+async function settledApproval(id: string): Promise<Record<string, unknown>> {
+  return vi.waitFor(async () => {
+    const res = await approval(id)
+    expect(res.status).not.toBe('pending')
+    return res
+  })
+}
+
 async function spawnAgent(): Promise<{ id: string; proc: Proc }> {
   const ack = body(await spawnHandler({ folder: h.open }, spawnCtx()))
   return { id: ack.terminalId as string, proc: h.procs[h.procs.length - 1]! }
@@ -508,9 +522,8 @@ describe('AC-B6-3 / AC-B6-9 — Allow never types the call that asked', () => {
       // Minutes later, the operator is back and presses Allow.
       await vi.advanceTimersByTimeAsync(5 * 60_000)
       confirm.respond(wire.id, 'allow')
-      await vi.advanceTimersByTimeAsync(10)
 
-      expect(await approval(approvalId)).toMatchObject({
+      expect(await settledApproval(approvalId)).toMatchObject({
         status: 'allowed',
         result: { ok: false, error: 'TERMINAL_APPROVED_RESEND' }
       })
@@ -536,9 +549,8 @@ describe('AC-B6-3 / AC-B6-9 — Allow never types the call that asked', () => {
       }) as typeof fs.realpath)
       try {
         confirm.respond(wire.id, 'allow')
-        await vi.advanceTimersByTimeAsync(10)
 
-        expect(await approval(approvalId)).toMatchObject({
+        expect(await settledApproval(approvalId)).toMatchObject({
           status: 'allowed',
           result: { ok: false, error: 'TERMINAL_APPROVED_RESEND' }
         })
@@ -554,9 +566,9 @@ describe('AC-B6-3 / AC-B6-9 — Allow never types the call that asked', () => {
       const call = send({ terminalId: 'h-parked2', input: 'y' })
       const wire = await confirmRaisedFake(1)
       await vi.advanceTimersByTimeAsync(CONFIRM_WINDOW_MS)
-      await call
+      const approvalId = body(await call).approvalId as string
       confirm.respond(wire.id, 'allow')
-      await vi.advanceTimersByTimeAsync(10)
+      expect((await settledApproval(approvalId)).status).toBe('allowed')
       vi.useRealTimers()
 
       expect(body(await send({ terminalId: 'h-parked2', input: 'z' })).ok).toBe(true)
@@ -574,8 +586,7 @@ describe('AC-B6-3 / AC-B6-9 — Allow never types the call that asked', () => {
       await vi.advanceTimersByTimeAsync(CONFIRM_WINDOW_MS)
       const approvalId = body(await call).approvalId as string
       confirm.respond(wire.id, 'allow')
-      await vi.advanceTimersByTimeAsync(10)
-      expect(await approval(approvalId)).toMatchObject({
+      expect(await settledApproval(approvalId)).toMatchObject({
         status: 'allowed',
         result: { error: 'TERMINAL_APPROVED_RESEND' }
       })
@@ -605,8 +616,7 @@ describe('AC-B6-3 / AC-B6-9 — Allow never types the call that asked', () => {
       await vi.advanceTimersByTimeAsync(CONFIRM_WINDOW_MS)
       const approvalId = body(await call).approvalId as string
       confirm.respond(wire.id, 'deny')
-      await vi.advanceTimersByTimeAsync(10)
-      expect(await approval(approvalId)).toMatchObject({
+      expect(await settledApproval(approvalId)).toMatchObject({
         status: 'denied',
         reason: 'TERMINAL_WRITE_DENIED'
       })
