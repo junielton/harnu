@@ -18,7 +18,11 @@ const picked = (selector: string): PickedPayload => ({
 })
 
 function rig(
-  over: { pane?: Partial<CommentPaneFacts>; dispatch?: (c: string, p: unknown) => unknown } = {}
+  over: {
+    pane?: Partial<CommentPaneFacts>
+    dispatch?: (c: string, p: unknown) => unknown
+    clipboardFails?: boolean
+  } = {}
 ) {
   let id = 0
   const pins = createPinStore({ now: () => 1, newId: () => `i${++id}` })
@@ -44,7 +48,10 @@ function rig(
       waitForSessionReady: async () => true,
       delay: async () => undefined
     },
-    copyToClipboard: (t) => void clipboard.push(t),
+    copyToClipboard: async (t) => {
+      if (over.clipboardFails) throw new Error('clipboard write rejected')
+      clipboard.push(t)
+    },
     audit: (e) => void audits.push({ verdict: e.verdict, result: e.result })
   }
   const add = (selector: string, comment: string): string => {
@@ -131,6 +138,15 @@ describe('submit', () => {
     expect(r.clipboard).toHaveLength(1)
     expect(r.clipboard[0]).toContain('#1 comment: "please"')
     expect(r.pins.list('p1')[0]!.state).toBe('sent')
+  })
+
+  it('keeps the drafts when the async clipboard write rejects (Electron 44+ clipboard)', async () => {
+    const r = rig({ dispatch: () => ({ held: true }), clipboardFails: true })
+    const id = r.add('#a', 'please')
+    const res = await r.delivery.submit({ paneId: 'p1', which: [id], sessionId: null })
+    expect(res).toMatchObject({ copied: false })
+    expect(r.pins.list('p1')[0]!.state).toBe('draft')
+    expect(r.audits[0]!.result).toContain('COMMENT_HELD_LOST')
   })
 
   it('keeps the drafts when delivery fails', async () => {

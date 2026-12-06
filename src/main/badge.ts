@@ -52,8 +52,9 @@ export function registerBadge(getWindow: () => BrowserWindow | null): void {
       const count = normalizeBadgeCount(raw)
       const strat = badgeStrategy(process.platform)
       if (strat === 'count') {
-        // setBadgeCount returns false where there's no dock/Unity launcher; that's
-        // the support signal (app.isBadgeCountSupported doesn't exist this Electron).
+        // setBadgeCount returns false where the platform shows no count (Electron 44
+        // dropped Unity launcher support on Linux); that's the support signal
+        // (there is no app.isBadgeCountSupported).
         // Discard the boolean — the window title covers the universal case.
         app.setBadgeCount(count)
       } else if (strat === 'overlay') {
