@@ -214,6 +214,10 @@ _not checked yet_.
 the fleet index with its provider-qualified key (spec §5.5). In the renderer, per-session verdicts use
 `lib/keyed-computeds.ts`, one cached computed per session.
 
+A server-shaped adapter subscribes only to the event types it maps (for OpenCode 2, `GET /api/event?types=…`),
+so token streaming in another session on the same server never wakes the main thread (T543 spike,
+[ADR-0028](../adr/0028-agent-adapter-seam.md) §10).
+
 ## How to use this page
 
 - **Adding a periodic job or a fleet-wide computed:** add a perf case (P3, P4) and run `npm run test:perf`.
