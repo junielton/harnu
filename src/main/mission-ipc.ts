@@ -26,7 +26,7 @@ import {
   type RootedMission
 } from './missions/store'
 import type { Mission, MissionDerived, MissionProgress } from './missions/derive'
-import type { WaitingItem } from './missions/waiting'
+import { setWatchFindingsReader, type WaitingItem } from './missions/waiting'
 import { approveDoneWhen, declineDoneWhen, doorReply, runDoor } from './missions/doors'
 import { createMissionObserver, type MissionObserver } from './missions/observer'
 import { singleFlight } from './missions/file-cache'
@@ -733,6 +733,8 @@ const watchFindings = new Map<string, readonly WatchFinding[]>()
 export function watchFindingsOf(missionId: string): readonly WatchFinding[] {
   return watchFindings.get(missionId) ?? []
 }
+// The one waiting list (S-3) reads them from here: mission_get, the dropdown and Your move agree.
+setWatchFindingsReader(watchFindingsOf)
 
 /** The worktree probe of the running app: one cache, so a worktree is probed at most once in 5 minutes. */
 const prober = createWorktreeProber()
