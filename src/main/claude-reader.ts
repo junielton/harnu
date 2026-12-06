@@ -1,5 +1,13 @@
 import { basename, dirname, join } from 'node:path'
-import { promises as fs, createReadStream, existsSync, type Dirent, type Stats } from 'node:fs'
+import {
+  promises as fs,
+  createReadStream,
+  existsSync,
+  readdirSync,
+  statSync,
+  type Dirent,
+  type Stats
+} from 'node:fs'
 import type { FileHandle } from 'node:fs/promises'
 import { createInterface } from 'node:readline'
 import { firstRealPrompt, rootRepoPath, stripMetaWrappers } from './claude-reader-derive'
@@ -1920,36 +1928,35 @@ export interface ScanStreamHooks {
   onDone?: (ok: boolean) => void
 }
 
-/** Slugs ranked at once; each lists its directory and stats its transcripts, so this bounds open handles. */
-const RANK_SLUG_CONCURRENCY = 16
-/** Transcripts statted at once inside one slug (a home-directory slug holds thousands). */
-const RANK_STAT_BATCH = 64
-
 /**
  * When a slug last saw transcript activity: the newest mtime of its top-level `*.jsonl` files. A
  * directory's own mtime only moves when a file is added or removed, so a session that was started weeks
  * ago and is appended to today would look old by it. One `stat` per transcript, no reads. A slug with no
  * transcript (an index-only project) falls back to its directory's mtime; an unreadable one ranks last.
+ *
+ * Synchronous on purpose. The whole ranking pass is a few thousand `stat` calls (23 ms for 4,148
+ * transcripts in 275 slugs, measured 2026-12-06), but at boot it competes with every other startup
+ * task: written as ~300 awaited batches, each batch waited behind that work, and the pass took 14 s
+ * while the first sidebar rows waited for it. One short blocking pass is the cheaper trade.
  */
-async function slugActivityMs(rootDir: string, slug: string): Promise<number> {
+function slugActivityMs(rootDir: string, slug: string): number {
   const dirPath = join(rootDir, slug)
-  const names: string[] = []
+  let entries: Dirent[]
   try {
-    const dir = await fs.opendir(dirPath)
-    for await (const d of dir) if (d.isFile() && d.name.endsWith('.jsonl')) names.push(d.name)
+    entries = readdirSync(dirPath, { withFileTypes: true })
   } catch {
     return 0
   }
   let newest = 0
-  for (let i = 0; i < names.length; i += RANK_STAT_BATCH) {
-    const stats = await Promise.all(
-      names.slice(i, i + RANK_STAT_BATCH).map((n) => fs.stat(join(dirPath, n)).catch(() => null))
-    )
-    for (const st of stats) if (st && st.mtimeMs > newest) newest = st.mtimeMs
+  let transcripts = 0
+  for (const d of entries) {
+    if (!d.isFile() || !d.name.endsWith('.jsonl')) continue
+    transcripts++
+    const st = statSync(join(dirPath, d.name), { throwIfNoEntry: false })
+    if (st && st.mtimeMs > newest) newest = st.mtimeMs
   }
-  if (names.length > 0) return newest
-  const st = await fs.stat(dirPath).catch(() => null)
-  return st ? st.mtimeMs : 0
+  if (transcripts > 0) return newest
+  return statSync(dirPath, { throwIfNoEntry: false })?.mtimeMs ?? 0
 }
 
 /**
@@ -1972,15 +1979,7 @@ async function orderSlugs(
   const pinnedSet = new Set(pinned)
   const rest = slugs.filter((s) => !pinnedSet.has(s))
   const activity = new Map<string, number>()
-  let next = 0
-  await Promise.all(
-    Array.from({ length: Math.min(RANK_SLUG_CONCURRENCY, rest.length) }, async () => {
-      while (next < rest.length) {
-        const slug = rest[next++]
-        activity.set(slug, await slugActivityMs(rootDir, slug))
-      }
-    })
-  )
+  for (const slug of rest) activity.set(slug, slugActivityMs(rootDir, slug))
   rest.sort((a, b) => (activity.get(b) ?? 0) - (activity.get(a) ?? 0))
   return { ordered: [...pinned, ...rest], pinnedCount: pinned.length }
 }
