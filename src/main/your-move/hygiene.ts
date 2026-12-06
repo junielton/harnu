@@ -81,6 +81,8 @@ async function findGone(cards: readonly YourMoveCard[], deps: SweepDeps): Promis
   const sessions = new Map<string, boolean>()
   for (const c of cards) {
     if (c.closedAt !== undefined) continue
+    // The watchdog offer has no session, and its folder is only a label: its own source closes it.
+    if (c.source === 'watchdogs') continue
     let folder = folders.get(c.folder)
     if (folder === undefined) {
       folder = await deps.folder(c.folder).catch((): Presence => 'unknown')
