@@ -512,7 +512,10 @@ describe('tiered scrape — the completion job (AC-5)', () => {
     const fresh = (await scanFoldersUncached({ rootDir: root, fullScrape: true })).flatMap(
       (f) => f.sessions
     )
-    for (const s of after) expect(s).toEqual(fresh.find((x) => x.sessionId === s.sessionId))
+    // The model's rows are the reader's rows plus the provider the fleet model stamps (T545 C3).
+    for (const s of after) {
+      expect(s).toEqual({ ...fresh.find((x) => x.sessionId === s.sessionId), provider: 'claude' })
+    }
     expect(after.find((s) => s.sessionId === SID_A)!.agents).toHaveLength(1)
   })
 

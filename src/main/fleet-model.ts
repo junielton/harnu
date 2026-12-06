@@ -93,6 +93,11 @@ function rootDir(): string {
   return rootDirOverride ?? DEFAULT_ROOT
 }
 
+/** The store the fleet model reads Claude's sessions from (`~/.claude/projects`, or a test's root). */
+export function fleetProjectsRoot(): string {
+  return rootDir()
+}
+
 let state: FleetState = EMPTY_FLEET_STATE
 let cachedFolders: FolderEntry[] | null = null
 let cachedVersion = -1

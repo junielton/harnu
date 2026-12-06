@@ -116,7 +116,11 @@ const FLEET_ROW_KEYS = new Set([
   'inflight',
   'orchestrator',
   'peer',
-  'hibernated'
+  'hibernated',
+  // T545 C3: the session's provider, its `provider:nativeId` and who drives its process.
+  'provider',
+  'qualifiedId',
+  'owner'
 ])
 
 async function fleet(ids: string[]): Promise<{

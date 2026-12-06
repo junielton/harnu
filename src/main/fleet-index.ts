@@ -8,8 +8,7 @@
  */
 
 import { promises as fs } from 'node:fs'
-import { fleetTranscriptPath } from './fleet-model'
-import { claudeProjectsRoot } from './providers/claude/paths'
+import { fleetProjectsRoot, fleetTranscriptPath } from './fleet-model'
 import { createTranscriptLocator, type TranscriptLocator } from './transcript-locator'
 
 let shared: TranscriptLocator | null = null
@@ -17,7 +16,7 @@ let shared: TranscriptLocator | null = null
 /** The main process's transcript locator, created on first use. */
 export function fleetTranscriptLocator(): TranscriptLocator {
   shared ??= createTranscriptLocator({
-    root: claudeProjectsRoot(),
+    root: fleetProjectsRoot(),
     fs: { readdir: (dir) => fs.readdir(dir) },
     now: () => Date.now(),
     indexed: fleetTranscriptPath
