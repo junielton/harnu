@@ -21,8 +21,9 @@ console.log(
 
 /**
  * Dev-mode detection. `app.isPackaged` returned `true` in our electron-vite
- * dev runs (Electron 39 heuristic surprise), and `is.dev` mirrored that, so
- * neither was reliable. We use process.argv instead — the dev script appends
+ * dev runs on Electron 39, and `is.dev` mirrored that, so neither was trusted
+ * (Electron 45 reads `false` for `electron out/main/index.js`, but the argv
+ * check is kept as the one signal). We use process.argv — the dev script appends
  * `--remote-debugging-port=9222`, which only ever runs in dev. Safe because
  * production cmdlines never include that flag.
  */

@@ -51,6 +51,19 @@ export function buildNotificationOptions(
 }
 
 /**
+ * Log a native notification that failed to show. Since Electron 42 macOS
+ * notifications go through `UNNotification`, which refuses an app without a
+ * usable code signature, and Electron reports that as a `failed` event, never a
+ * throw. Without a listener the toast would just not appear, so every
+ * `Notification` Harnu creates goes through here. `tag` names the caller.
+ */
+export function logNotificationFailures(n: Pick<Notification, 'on'>, tag: string): void {
+  n.on('failed', (_event, error) => {
+    console.error(`[${tag}] notification failed to show:`, error)
+  })
+}
+
+/**
  * Wire the `notify:show` channel. Fire-and-forget from the renderer; on click we
  * restore + focus the window and emit `notify:activate` so the store can select
  * the session.
@@ -64,6 +77,7 @@ export function registerNotifications(
       if (!shouldShowNotification(payload, Notification.isSupported())) return
 
       const n = new Notification(buildNotificationOptions(payload, iconPath))
+      logNotificationFailures(n, 'notify')
       n.on('click', () => {
         const win = getWindow()
         if (!win || win.isDestroyed()) return
