@@ -12,6 +12,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-06
 
+### Added
+
+- **Harnu tells you when a mission step stalls or sits pushed with no pull request.** While a mission is open, Harnu checks its steps once a minute, with no extra session or watchdog. When a running step's sessions have been quiet for over an hour, or a step's worktree holds commits on a clean tree and no pull request, you get one Activity notice that opens the mission's leader. Each situation is said once, even after a restart; several found at once in one folder make a single notice that leads with the count.
+
 ### Fixed
 
 - **The macOS download opens again.** The `.dmg` on the GitHub release was built without a valid code signature, so macOS called the downloaded app damaged and refused to open it, while a copy built locally worked. Release builds are now ad-hoc signed. They are still not notarized, so the first launch still needs the Gatekeeper step in the install notes.

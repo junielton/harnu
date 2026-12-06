@@ -242,6 +242,7 @@ import {
   answerMissionSummaryHook,
   registerMissionIpc,
   setMissionHandoffStarter,
+  setMissionWatchNotifier,
   startMissionObserver
 } from './mission-ipc'
 import { bridgeStarter } from './missions/handoff'
@@ -847,6 +848,8 @@ app.whenReady().then(async () => {
   // Missions v4 S-16b: the hand-off door starts its session the way the operator's own dispatch does
   // (`session.dispatchCard` over this bridge, never the agent-controlled `session.create`).
   setMissionHandoffStarter(bridgeStarter(cmdBridge.bridge))
+  // Automations P2 S-2: a stalled or parked mission step raises its one Activity notice over this bridge.
+  setMissionWatchNotifier((notice) => cmdBridge.bridge.dispatch('notify.push', notice))
   // The digest engine (registered above) posts its "Memory digest failed" notice over this bridge.
   setDigestNoticeBridge(cmdBridge.bridge)
   // T474: terminal lifecycle IPC. After the bridge, so its `renderer:ready` listener runs once

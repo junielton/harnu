@@ -23,7 +23,10 @@ export const LEDGER_KINDS = [
   'verified',
   'session-died',
   'compaction',
-  'owner-transfer'
+  'owner-transfer',
+  // Automations P2 S-2: a watch finding (a stalled or parked step) Harnu said once. `ref` is the
+  // finding's key; a key that has a row is never said again, across restarts too.
+  'watch'
 ] as const
 export type LedgerKind = (typeof LEDGER_KINDS)[number]
 

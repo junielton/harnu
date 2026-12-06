@@ -492,14 +492,31 @@ describe('the observer never converts a v3 mission', () => {
     }).toEqual(v3Before)
   })
 
-  it('never looks at a repo with no missions-v4 directory: no listing, no v3 read, nothing created', async () => {
-    seedV3()
+  it('never looks at a repo with no missions-v4 directory and no open mission: no listing, no v3 read, nothing created', async () => {
     const before = tree(root)
     h.listCalls = 0
     h.readCalls = []
     await ipc.observeOpenMissions([root], Date.now(), { v4Facts: found })
     expect(h.listCalls).toBe(0)
     expect(h.readCalls).toEqual([])
+    expect(tree(root)).toEqual(before)
+    expect(existsSync(v4Dir())).toBe(false)
+  })
+
+  it('a repo whose open missions live only in v3 files is listed once for the watch (D-3), and nothing is converted or created', async () => {
+    seedV3()
+    const before = tree(root)
+    h.listCalls = 0
+    h.readCalls = []
+    await ipc.observeOpenMissions([root], Date.now(), {
+      v4Facts: found,
+      watch: { sessions: async () => [], probe: async () => null, notify: () => undefined }
+    })
+    // Automations P2 D-3 (a): the watch reads the converted view of an older mission. One listing,
+    // never a single-record read, no attach, no v4 file and every v3 byte as it was.
+    expect(h.listCalls).toBe(1)
+    expect(h.readCalls).toEqual([])
+    expect(h.attachActors).toEqual([])
     expect(tree(root)).toEqual(before)
     expect(existsSync(v4Dir())).toBe(false)
   })
