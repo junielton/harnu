@@ -7,8 +7,13 @@
  * row, and the wording of an item (`ask`, `why`) is written here and nowhere else.
  *
  * The rank, stated once (spec "Progress, next step and the waiting list", D-14): `main-failing`,
- * `unblock`, `accept` (claims sessions made), `rescope` (an older mission's staged new end, S-40),
- * `settle`, `review`, `close`, `attach`; plan order inside a rank.
+ * `unblock`, `parked` and `stalled` (the observer's watch findings, Automations P2 S-3), `accept` (claims
+ * sessions made), `rescope` (an older mission's staged new end, S-40), `settle`, `review`, `close`,
+ * `attach`; plan order inside a rank.
+ *
+ * The watch findings are the one thing this list takes from outside the record and its input facts: the
+ * observer holds them in memory and registers how to read them ({@link setWatchFindingsReader}), so every
+ * reader of the list sees the same items without passing them along. Until it registers, there are none.
  *
  * Until S-40 a second, v3 list lived here beside it (the operator-owed kinds of Mission v3 §3.12, built
  * from a v3 mission file and its derived signals, with `youSentence` and `youLine`). The v3 handlers and
@@ -185,6 +190,19 @@ export interface WaitingInputV4 {
   findings?: readonly WatchFinding[]
 }
 
+/** How the list reads the observer's current findings for a mission; none until the observer registers. */
+let watchFindingsReader: (missionId: string) => readonly WatchFinding[] = () => []
+
+/**
+ * Automations P2 S-3: the observer (`mission-ipc.ts`) registers how to read the stalled and parked findings it
+ * holds. `null` restores the default (no findings). An explicit `findings` input wins over it.
+ */
+export function setWatchFindingsReader(
+  read: ((missionId: string) => readonly WatchFinding[]) | null
+): void {
+  watchFindingsReader = read ?? (() => [])
+}
+
 /**
  * Automations P2 S-3: the observer's findings as items, `parked` (it names the action) then `stalled`. A finding
  * for a step the record does not hold is dropped.
@@ -332,6 +350,9 @@ function mainFailingItems(steps: readonly { step: StepV4; input: StepInput }[]):
  * - `unblock`: an operator-owned blocker that still shows (a `clearsWhen` fact that holds hides it); a
  *   decision is one of these. The blocker's own `ask` and `unblocks` are the wording. A mission-level
  *   blocker's `clearsWhen` is ignored: the write path refuses it, because a fact belongs to a step.
+ * - `parked`, `stalled` (Automations P2 S-3): one item per step the observer found parked (commits in its
+ *   worktree, no pull request) or stalled (its sessions quiet for over an hour), from `opts.findings` or
+ *   the registered reader. A finding for a step the record does not hold is dropped.
  * - `accept`: ONE item for every open claim ({@link openClaimOf}), whatever its step reads: the claim is a
  *   session's ask. A claimed criterion is listed here only, never under `settle` too.
  * - `settle`: one item per open, unclaimed operator criterion on a started step (not `todo`, not done). A record converted
@@ -496,7 +517,7 @@ export function waitingListV4(mission: MissionV4, opts: WaitingInputV4 = {}): Wa
     }))
 
   const rescope = rescopeItem(mission)
-  const watched = watchItems(mission, opts.findings ?? [])
+  const watched = watchItems(mission, opts.findings ?? watchFindingsReader(mission.id))
   const byKind: Record<WaitingKind, WaitingItemV4[]> = {
     'main-failing': mainFailing,
     unblock,
