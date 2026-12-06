@@ -299,11 +299,14 @@ function v4Problems(skill: string): string[] {
     out.push('the shipper template is missing')
   if (!/Invoke `land-prs`/.test(all) || !/Invoke `\/dtk:review-peer`/.test(all))
     out.push('the lander or reviewer template is missing')
-  // The heartbeat keeps three layers: it solves being woken, not state.
+  // The heartbeat keeps two layers: it solves being woken, not state. Harnu watches the mission
+  // itself (stalled and parked steps), so the leader creates no watchdog worker.
   if (!/notify_when_idle: true/.test(all) || !/push subscription per worker/.test(all))
     out.push('no push subscription per worker')
-  if (!/`\/harnu:delivery-watchdog`/.test(all) || !/`observe` mode/.test(all))
-    out.push('no watchdog worker')
+  if (!/so keep two layers/.test(all)) out.push('the heartbeat is not two layers')
+  if (/`\/harnu:delivery-watchdog`/.test(all) || /`observe` mode/.test(all))
+    out.push('a watchdog worker is asked for')
+  if (!/Harnu itself watches the mission/.test(all)) out.push('the native watch is not named')
   if (!/Arm the ticks yourself, before you report the dispatch/.test(all))
     out.push('the ticks are not armed')
   if (!/On `MISSION_CLOSED`, stop the loop/.test(all))
