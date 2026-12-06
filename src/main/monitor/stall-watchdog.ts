@@ -1,5 +1,5 @@
 /**
- * Stack sampling for a main-thread stall nobody owns (T697, P9).
+ * Stack sampling for a main-thread stall nobody owns (T697, P9 of docs/dev/performance-contract.md).
  *
  * The thread that is stuck cannot say what it is doing, so a worker thread watches a shared
  * heartbeat counter the main thread increments on every probe tick. When the counter has not moved

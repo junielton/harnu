@@ -1,5 +1,5 @@
 /**
- * Renderer-side stall monitor (T697, performance contract P1/P9): the long-task observer of the
+ * Renderer-side stall monitor (T697, P1/P9 of docs/dev/performance-contract.md): the long-task observer of the
  * main window, with the owner of each task where it can be known.
  *
  * Two detectors feed it. The browser reports tasks over 50 ms (`PerformanceObserver` `longtask`, exact),

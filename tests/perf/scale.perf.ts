@@ -1,5 +1,5 @@
 /**
- * The scale-fixture perf suite (T697, performance contract P1/P4/P8).
+ * The scale-fixture perf suite (T697, P1/P4/P8 of docs/dev/performance-contract.md).
  *
  * Runs every case in `cases.ts` against the reference fleet at two sizes and fails when a task is
  * over 50 ms or when cost grows faster than the fixture. Known offenders (`known-offenders.ts`)
