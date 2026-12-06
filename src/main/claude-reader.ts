@@ -14,6 +14,7 @@ import { firstRealPrompt, rootRepoPath, stripMetaWrappers } from './claude-reade
 import { buildFolderEntries, type FolderEntry, type GitMeta } from './folder-model'
 import { probeGitMetaBatch } from './git-probe'
 import { encodePathToSlug } from '../shared/claude-slug'
+import type { ProviderId } from '../shared/agent-adapter'
 import {
   deriveTranscriptTruth,
   isNoiseEntry,
@@ -195,6 +196,14 @@ export interface SessionEntry {
    * are NOT evidence of anything. Absent on a fully scraped session.
    */
   derivation?: 'head'
+  /**
+   * The agent CLI this session belongs to (T545 C3, ADR-0028 §2): `claude` for every row this reader
+   * produces. The reader leaves it unset (it is Claude's transcript reader, and the golden corpus
+   * snapshots its raw output); the fleet model stamps it on every row it holds, so a row read from
+   * the model always carries it. `sessionId` is the provider's native id: the qualified form is
+   * `provider:sessionId`, and a bare id reads as `claude`.
+   */
+  provider?: ProviderId
 }
 
 /**

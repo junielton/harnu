@@ -203,8 +203,9 @@ picker runs no process).
 session store on each call. Resolving a session by id uses the id-to-transcript index, never a directory probe.
 
 **Why.** BUG-261 was a directory probe per lookup. Its fix is `createTranscriptLocator`
-(`src/main/your-move/locate.ts`): one listing of every slug builds an id-to-slug index, and found and missing
-ids are remembered. BUG-265 was the renderer form of the same mistake: one event for one session re-ran every
+(`src/main/transcript-locator.ts`, shared through `src/main/fleet-index.ts`): the fleet model answers for
+every session it lists, one listing of every slug builds an id-to-slug index for the rest, and found and missing
+ids are remembered. Lookups are keyed `provider:nativeId`. BUG-265 was the renderer form of the same mistake: one event for one session re-ran every
 computed that reads the fleet.
 
 **How it is checked.** _Enforced_ through P4 for every job that has a perf case (the locator is driven by

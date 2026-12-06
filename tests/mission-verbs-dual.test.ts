@@ -382,6 +382,35 @@ describe('the caller is built from the transport, and the facts on the server', 
     expect(asked.json.requestId).toMatch(/^atr-\d+$/)
   })
 
+  it('T545 C3: a caller names itself as claude:<uuid> or bare, and the record keeps the bare id', async () => {
+    const id = ok(await call('mission_create', { ...V4_CREATE, sessionId: `claude:${LEADER}` }))
+      .json.id as string
+    const before = readAll(repo, 'missions-v4')
+    // Stored bare: no mission file holds a qualified Claude id, so none is ever migrated.
+    expect(Object.values(before).join('\n')).not.toContain(`claude:${LEADER}`)
+    const viaQualified = ok(
+      await call('mission_get', { missionId: id, sessionId: `claude:${LEADER}` })
+    )
+    const viaBare = ok(await call('mission_get', { missionId: id, sessionId: LEADER }))
+    expect(viaQualified.json.leads).toBe(LEADER)
+    expect(viaBare.json.leads).toBe(LEADER)
+    // Another provider's id is a well-formed name for a session, not attached here: NOT_ATTACHED, never
+    // BAD_SESSION_ID. A qualified id is naming, not authentication.
+    const other = await call('mission_get', { missionId: id, sessionId: `copilot:${STRANGER}` })
+    expect(other.isError).toBe(true)
+    expect(other.text).toMatch(/^NOT_ATTACHED:/)
+    for (const bad of [
+      `claude:not-a-uuid`,
+      `claude:synthetic-${LEADER}`,
+      'copilot:',
+      'copilot:a b'
+    ]) {
+      const r = await call('mission_get', { missionId: id, sessionId: bad })
+      expect(r.isError, bad).toBe(true)
+      expect(r.text, bad).toMatch(/^BAD_SESSION_ID:/)
+    }
+  })
+
   it('the facts a verb reads are computed on the server: inputs and siblingRoots in a call are ignored', async () => {
     const id = await createV4()
     // The server reads nothing merged: the step is open, so the close request is refused …
