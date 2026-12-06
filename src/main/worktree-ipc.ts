@@ -1595,20 +1595,22 @@ async function currentBranch(worktreePath: string): Promise<string | null> {
  * BUG-38: when `worktreePath` has already vanished from disk (deleted by
  * Reaper, a manual `rm -rf`, or a prior partial cleanup), the pre-flight
  * dirty/unpushed probes can't run against it — see {@link resolveWorktreeRemovalPlan}
- * for the decision this delegates to.
+ * for the decision this delegates to. A folder already gone is not an error: it
+ * leaves the sidebar quietly and the result says `alreadyGone`.
  */
 export async function removeWorktree(
   repoPath: string,
   worktreePath: string,
   force: boolean,
   deleteBranch: boolean
-): Promise<void> {
+): Promise<{ alreadyGone: boolean }> {
   // Whether the folder was really there right before the remove (it is the ledger's precondition).
   let existedBefore = false
   try {
     const dirExists = await fileExists(worktreePath)
     existedBefore = dirExists
-    const plan = resolveWorktreeRemovalPlan({ dirExists, force })
+    const repoExists = repoPath === worktreePath ? dirExists : await fileExists(repoPath)
+    const plan = resolveWorktreeRemovalPlan({ dirExists, force, repoExists })
     if (plan.runPreflight) {
       const [dirty, unpushed] = await Promise.all([
         isWorktreeDirty(worktreePath),
@@ -1629,15 +1631,28 @@ export async function removeWorktree(
     // Its Docker stack leaves containers and a network behind: remember the compose projects that
     // run from this folder, while it still exists to be read, so Cleanup can offer them afterwards.
     await (await import('./gc/gc-removed-stacks')).rememberStacksOfFolder(worktreePath)
-    const args = [
-      '-C',
-      repoPath,
-      'worktree',
-      'remove',
-      ...(plan.effectiveForce ? ['--force'] : []),
-      worktreePath
-    ]
-    await runFile('git', args, { windowsHide: true, timeout: GIT_TIMEOUT_MS, maxBuffer: 1 << 20 })
+    if (plan.runGit) {
+      const args = [
+        '-C',
+        repoPath,
+        'worktree',
+        'remove',
+        ...(plan.effectiveForce ? ['--force'] : []),
+        worktreePath
+      ]
+      try {
+        await runFile('git', args, {
+          windowsHide: true,
+          timeout: GIT_TIMEOUT_MS,
+          maxBuffer: 1 << 20
+        })
+      } catch (err) {
+        if (plan.gitFailureIsFatal) throw err
+        // The folder is already gone: git only tidies the repo's stale entry here, and
+        // `git worktree prune` does the same later, so the folder still leaves the sidebar.
+        console.warn(`[worktree-ipc] ${worktreePath} was already gone; git could not tidy it:`, err)
+      }
+    }
     if (deleteBranch && branch) {
       // Best-effort, like the create-path rollback: a failed branch delete (e.g.
       // still checked out elsewhere) must not fail an already-succeeded remove.
@@ -1651,12 +1666,14 @@ export async function removeWorktree(
     throw gitError(err)
   }
   // BUG-56: the directory is now gone (this line is only reached once `git
-  // worktree remove` succeeded) — clean up Harnu's own sidebar bookkeeping so
-  // the folder + its sessions don't linger as a ghost. Best-effort: a failed
-  // cleanup here must not turn an already-succeeded removal into an error.
+  // worktree remove` succeeded, or the folder was already gone) — clean up
+  // Harnu's own sidebar bookkeeping so the folder + its sessions don't linger
+  // as a ghost. Best-effort: a failed cleanup here must not turn an
+  // already-succeeded removal into an error.
   await detachFromSidebar(getWindowRef, worktreePath, { existedBefore }).catch((err) =>
     console.warn(`[worktree-ipc] ghost-folder cleanup failed for ${worktreePath}:`, err)
   )
+  return { alreadyGone: !existedBefore }
 }
 
 /** Module-level window resolver so {@link createWorktree} can adopt without an arg. */

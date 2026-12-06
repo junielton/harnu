@@ -1019,6 +1019,18 @@ export interface WorktreeRemovalPlan {
   effectiveForce: boolean
   /** Whether it's meaningful to read the current branch before removing. */
   readBranch: boolean
+  /**
+   * Whether to run `git worktree remove` at all. False when the worktree is already gone AND the
+   * repo path git would run from is gone too (the sidebar passes the worktree as its own repo), so
+   * git could not even start there: the removal already happened and only the sidebar is left.
+   */
+  runGit: boolean
+  /**
+   * Whether a failed `git worktree remove` fails the call. Only when the folder was there: for a
+   * folder already gone, the git step only tidies the repo's stale entry, so a failure is ignored
+   * and the folder still leaves the sidebar quietly.
+   */
+  gitFailureIsFatal: boolean
 }
 
 /**
@@ -1035,11 +1047,15 @@ export interface WorktreeRemovalPlan {
 export function resolveWorktreeRemovalPlan(input: {
   dirExists: boolean
   force: boolean
+  /** Whether the repo path `git -C` runs from exists. Absent means yes. */
+  repoExists?: boolean
 }): WorktreeRemovalPlan {
   const effectiveForce = input.force || !input.dirExists
   return {
     runPreflight: !effectiveForce,
     effectiveForce,
-    readBranch: input.dirExists
+    readBranch: input.dirExists,
+    runGit: input.dirExists || input.repoExists !== false,
+    gitFailureIsFatal: input.dirExists
   }
 }
