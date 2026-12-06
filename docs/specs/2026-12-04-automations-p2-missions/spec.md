@@ -171,5 +171,10 @@ runs no process and has no clock of its own.
 
 ## Amendments · Deviations
 
-| date | kind | what changed | by  |
-| ---- | ---- | ------------ | --- |
+| date       | kind | what changed                                                             | by          |
+| ---------- | ---- | ------------------------------------------------------------------------ | ----------- |
+| 2026-12-06 | card | S-1 → T6-automations-p2-s-1-the-mission-watch-rules-stalled-parked       | bookkeeping |
+| 2026-12-06 | card | S-2 → T7-automations-p2-s-2-the-mission-observer-runs-the-watch-rules    | bookkeeping |
+| 2026-12-06 | card | S-3 → T8-automations-p2-s-3-stalled-and-parked-steps-in-the-waiting-list | bookkeeping |
+| 2026-12-06 | card | S-4 → T9-automations-p2-s-4-orchestrate-delivery-stops-creating-watchdog | bookkeeping |
+| 2026-12-06 | card | S-5 → T10-automations-p2-s-5-review-and-remove-old-delivery-watchdogs    | bookkeeping |
