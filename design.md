@@ -14576,6 +14576,66 @@ tool-call denial labels (`Edit`, `Bash(git commit)`) stay untranslated, the
 same rule branches and tool names follow everywhere else; every state word,
 hint and button label goes through `$t()`.
 
+### Old watchdogs review dialog (WatchdogReviewDialog.vue)
+
+Automations phase 2, S-5. Harnu's mission observer now raises stalled and parked steps itself, so
+the Scheduler workers that ran `/harnu:delivery-watchdog` (or `/capy:delivery-watchdog`) are no
+longer needed. They keep running until the operator decides; this dialog is where they decide. It
+opens **over the Scheduler takeover**, from the Your move card's **Review** button (the takeover
+opens first, then the dialog). It is never reached any other way, and nothing removes a watchdog
+without its Remove click. **Existing tokens only.**
+
+**The Your move card** (`YourMoveCard.vue`, source `watchdogs`, kind `go_no_go`): the ask is
+`automations.update.row` ("{n} old delivery watchdogs are no longer needed"). It has no session, so
+the session label is replaced by `automations.update.why` ("Harnu now watches missions by itself,
+without using Claude"). Two buttons in the usual card row: **Keep them**
+(`automations.update.keep`) closes the card and removes nothing; **Review**
+(`automations.update.review`) opens the dialog. Both in the card's usual button style. It carries no
+Open session, Not for me or Already handled; a Keep that cannot be saved shows the card's
+`yourMove.exits.failed` line. Filed once: an answered or closed offer is never filed
+again.
+
+**Shell:** the shared `Dialog` (`size="md"`, `layer="dialog"`), title `automations.review.title`
+("Old delivery watchdogs"), no subtitle. Esc, the scrim and the ✕ close the dialog **without
+answering**: the card stays.
+
+**Body, top to bottom:**
+
+1. **Intro** — one `--color-text-2` paragraph, 12.5px / 19px: `automations.review.intro` ("These
+   {n} ran Claude on a timer to watch missions. Harnu now does it by itself and tells you once per
+   problem. Removing one deletes it and its run history, nothing else.").
+2. **Rows**, one per watchdog, in Scheduler order, each a `<label>` row (`rounded-sm border
+border-border bg-surface-2`, `padding: 7px 10px`, 8px gap, 4px between rows) holding:
+   - a native checkbox (`accent-color: var(--color-accent)`), **ticked when the dialog opens**;
+   - the worker name (12.5px / 500, `--color-text`, ellipsis);
+   - under it one caption line, 11px `--color-text-4`, parts joined by `·`: the folder basename
+     (mono, full path in `title`), `automations.review.every` ("every {n} min"),
+     `automations.review.runs` ("{n} runs in 7 days", pluralised), then the mission state:
+     `automations.review.missionOpen` ("mission still open", `--color-text-3`) or
+     `automations.review.missionsClosed` ("all missions closed"); nothing when it could not be read.
+3. **Loading / failure** — while rows load, one `--color-text-3` line `automations.review.loading` ("Reading the
+   watchdogs…"); a failed Keep or Remove shows `automations.review.failed` ("That did not finish.
+   Check the Scheduler list, then try again.") in a `bg-red-soft text-red` block (`padding: 7px
+10px`, `--radius-sm`) and the dialog stays open.
+
+**Footer**, dismiss left of commit:
+
+- **Keep them** (`automations.update.keep`) — ghost (`--color-text-2`, `--color-border` border).
+  Removes nothing, answers the offer, closes the card and the dialog.
+- **Remove {n}** (`automations.update.remove`, `n` = ticked rows) — danger (`--color-red` text,
+  `bg-red-soft`, `border-red/35`). Deletes exactly the ticked rows through the Scheduler's own
+  delete, answers the offer, closes. Disabled at 0 ticked and while running. **Never the initial
+  focus**: the first checkbox is.
+
+Both keep the 28px dialog footer box (`7px 14px`, 12.5 / 500, `--radius-sm`).
+
+**Accessibility:** `role="dialog"`, `aria-modal`, `aria-labelledby` → the title,
+`aria-describedby` → the intro. Each checkbox's accessible name is its worker name.
+
+**Copy:** `automations.update.{row,why,keep,remove,review}` and
+`automations.review.{title,intro,every,runs,missionOpen,missionsClosed,loading,failed}` in `en.json`
+and `pt-BR.json`. Worker names and folder names stay untranslated.
+
 ### Scheduler footer pill (StatusFooter.vue)
 
 > **Tabs shell S-9:** the pill is the footer's **Scheduler** icon (`clock` 13px, 24×20): `text-green` while a tick

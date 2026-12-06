@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { dueWorkers, newWorker, type Worker } from '../../src/main/scheduler-core'
 import { emptyState, type YourMoveState } from '../../src/main/your-move/core'
+import { buttonsFor } from '../../src/renderer/src/lib/your-move-view'
 import {
   createWatchdogReview,
   isOldWatchdog,
@@ -171,5 +172,18 @@ describe('watchdog review', () => {
     await review.check()
     expect(w.openCards()).toHaveLength(0)
     expect(w.cards()[0].closedBy).toBe('source-resolved')
+  })
+})
+
+describe('the watchdog card', () => {
+  it('offers Keep them and Review, and nothing that opens a session', async () => {
+    const w = world([worker('a', '/harnu:delivery-watchdog')])
+    await createWatchdogReview(w.deps).check()
+    const [card] = w.cards()
+    const view = { ...card, answerable: false, optionDeliverable: [] }
+    expect(buttonsFor(view).map((b) => b.action.type)).toEqual([
+      'keep-watchdogs',
+      'review-watchdogs'
+    ])
   })
 })
