@@ -19,6 +19,7 @@
  */
 
 import type { BlockerV4, MissionV4, StepV4, WithUnknownKeys } from './model'
+import type { WatchFinding } from './watch'
 import { deriveProgress, type MissionProgress as MissionProgressV4 } from './progress'
 import {
   activeBlockers,
@@ -52,7 +53,16 @@ export const WAITING_WHY_MAX = 60
  * that wait for the operator), `close` (ready to close), `attach` (a session asks to join).
  */
 export type WaitingKind =
-  'main-failing' | 'unblock' | 'accept' | 'rescope' | 'settle' | 'review' | 'close' | 'attach'
+  | 'main-failing'
+  | 'unblock'
+  | 'parked'
+  | 'stalled'
+  | 'accept'
+  | 'rescope'
+  | 'settle'
+  | 'review'
+  | 'close'
+  | 'attach'
 
 /**
  * Mission v3 §3.12 — one thing the operator owes a mission: the detail of a waiting item, by v3
@@ -82,6 +92,8 @@ export type WaitingItem = MissionYouItem
 export const WAITING_RANK: readonly WaitingKind[] = [
   'main-failing',
   'unblock',
+  'parked',
+  'stalled',
   'accept',
   'rescope',
   'settle',
@@ -103,6 +115,10 @@ interface WaitingBase {
 export type WaitingItemV4 =
   | (WaitingBase & { kind: 'main-failing'; stepId: string; pr: string | null })
   | (WaitingBase & { kind: 'unblock'; stepId: string | null; blockerId: string })
+  /** Automations P2 S-3: the observer found the step's worktree has commits and no pull request. */
+  | (WaitingBase & { kind: 'parked'; stepId: string; worktree: string; head: string })
+  /** Automations P2 S-3: the observer found the step's sessions quiet for over an hour. */
+  | (WaitingBase & { kind: 'stalled'; stepId: string; since: string })
   /** Every open claim of the mission, as one item: how many, and the steps they are on. */
   | (WaitingBase & { kind: 'accept'; count: number; stepIds: string[] })
   /** A re-scope an older mission's owner staged and the operator has not answered: Approve or Decline. */
@@ -165,6 +181,50 @@ export interface WaitingInputV4 {
   progress?: MissionProgressV4
   /** Every step's derived state ({@link deriveStepResults}), when the caller already derived it. */
   results?: StepResults
+  /** The observer's stalled and parked findings for this mission (Automations P2 S-2), in its order. */
+  findings?: readonly WatchFinding[]
+}
+
+/**
+ * Automations P2 S-3: the observer's findings as items, `parked` (it names the action) then `stalled`. A finding
+ * for a step the record does not hold is dropped.
+ */
+function watchItems(
+  mission: MissionV4,
+  findings: readonly WatchFinding[]
+): { parked: WaitingItemV4[]; stalled: WaitingItemV4[] } {
+  const parked: WaitingItemV4[] = []
+  const stalled: WaitingItemV4[] = []
+  for (const f of findings) {
+    const step = mission.steps.find((s) => s.id === f.stepId)
+    if (!step) continue
+    if (f.kind === 'parked') {
+      if (parked.some((i) => i.id === `parked:${step.id}`)) continue
+      parked.push({
+        kind: 'parked',
+        id: `parked:${step.id}`,
+        stepId: step.id,
+        worktree: f.worktree,
+        head: f.head,
+        ask: `Step "${step.title}" has no PR: dispatch the shipper`,
+        why:
+          f.commitsPastBase === 1
+            ? 'One commit waits in its worktree with no pull request'
+            : `${f.commitsPastBase} commits wait in its worktree with no pull request`
+      })
+    } else {
+      if (stalled.some((i) => i.id === `stalled:${step.id}`)) continue
+      stalled.push({
+        kind: 'stalled',
+        id: `stalled:${step.id}`,
+        stepId: step.id,
+        since: f.since,
+        ask: `Step "${step.title}" has stalled: look at its session`,
+        why: 'Its session has been quiet for over an hour'
+      })
+    }
+  }
+  return { parked, stalled }
 }
 
 /** The number a `pr` link names (`256`, `#256`, `org/proj#7`, a pull request URL), or `null`. */
@@ -436,9 +496,12 @@ export function waitingListV4(mission: MissionV4, opts: WaitingInputV4 = {}): Wa
     }))
 
   const rescope = rescopeItem(mission)
+  const watched = watchItems(mission, opts.findings ?? [])
   const byKind: Record<WaitingKind, WaitingItemV4[]> = {
     'main-failing': mainFailing,
     unblock,
+    parked: watched.parked,
+    stalled: watched.stalled,
     accept,
     rescope,
     settle,
