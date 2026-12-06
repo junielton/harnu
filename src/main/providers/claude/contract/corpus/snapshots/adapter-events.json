@@ -1,0 +1,727 @@
+[
+  {
+    "line": 1,
+    "event": "SessionStart",
+    "adapter": [
+      {
+        "provider": "claude",
+        "address": "00000000-0000-4000-8000-000000000016",
+        "event": {
+          "ref": {
+            "nativeId": "00000000-0000-4000-8000-000000000016"
+          },
+          "at": 1,
+          "type": "state.changed",
+          "state": "idle"
+        }
+      }
+    ]
+  },
+  {
+    "line": 2,
+    "event": "UserPromptSubmit",
+    "adapter": [
+      {
+        "provider": "claude",
+        "address": "00000000-0000-4000-8000-000000000016",
+        "event": {
+          "ref": {
+            "nativeId": "00000000-0000-4000-8000-000000000016"
+          },
+          "at": 2,
+          "type": "state.changed",
+          "state": "working"
+        }
+      }
+    ]
+  },
+  {
+    "line": 3,
+    "event": "PreToolUse",
+    "adapter": [
+      {
+        "provider": "claude",
+        "address": "00000000-0000-4000-8000-000000000016",
+        "event": {
+          "ref": {
+            "nativeId": "00000000-0000-4000-8000-000000000016"
+          },
+          "at": 3,
+          "type": "state.changed",
+          "state": "working"
+        }
+      }
+    ]
+  },
+  {
+    "line": 4,
+    "event": "PermissionRequest",
+    "adapter": [
+      {
+        "provider": "claude",
+        "address": "00000000-0000-4000-8000-000000000016",
+        "event": {
+          "ref": {
+            "nativeId": "00000000-0000-4000-8000-000000000016"
+          },
+          "at": 4,
+          "type": "state.changed",
+          "state": "needs-input"
+        }
+      }
+    ]
+  },
+  {
+    "line": 5,
+    "event": "PostToolUse",
+    "adapter": [
+      {
+        "provider": "claude",
+        "address": "00000000-0000-4000-8000-000000000016",
+        "event": {
+          "ref": {
+            "nativeId": "00000000-0000-4000-8000-000000000016"
+          },
+          "at": 5,
+          "type": "state.changed",
+          "state": "working"
+        }
+      }
+    ]
+  },
+  {
+    "line": 6,
+    "event": "Stop",
+    "adapter": [
+      {
+        "provider": "claude",
+        "address": "00000000-0000-4000-8000-000000000016",
+        "event": {
+          "ref": {
+            "nativeId": "00000000-0000-4000-8000-000000000016"
+          },
+          "at": 6,
+          "type": "state.changed",
+          "state": "idle"
+        }
+      }
+    ]
+  },
+  {
+    "line": 7,
+    "event": "SubagentStop",
+    "adapter": [
+      {
+        "provider": "claude",
+        "address": "00000000-0000-4000-8000-000000000016",
+        "event": {
+          "ref": {
+            "nativeId": "00000000-0000-4000-8000-000000000016"
+          },
+          "at": 7,
+          "type": "state.changed",
+          "state": "idle"
+        }
+      }
+    ]
+  },
+  {
+    "line": 8,
+    "event": "Notification",
+    "adapter": [
+      {
+        "provider": "claude",
+        "address": "00000000-0000-4000-8000-000000000016",
+        "event": {
+          "ref": {
+            "nativeId": "00000000-0000-4000-8000-000000000016"
+          },
+          "at": 8,
+          "type": "state.changed",
+          "state": "idle"
+        }
+      }
+    ]
+  },
+  {
+    "line": 9,
+    "event": "UserPromptSubmit",
+    "adapter": [
+      {
+        "provider": "claude",
+        "address": "00000000-0000-4000-8000-000000000016",
+        "event": {
+          "ref": {
+            "nativeId": "00000000-0000-4000-8000-000000000016"
+          },
+          "at": 9,
+          "type": "state.changed",
+          "state": "working"
+        }
+      }
+    ]
+  },
+  {
+    "line": 10,
+    "event": "PreToolUse",
+    "adapter": [
+      {
+        "provider": "claude",
+        "address": "00000000-0000-4000-8000-000000000016",
+        "event": {
+          "ref": {
+            "nativeId": "00000000-0000-4000-8000-000000000016"
+          },
+          "at": 10,
+          "type": "state.changed",
+          "state": "working"
+        }
+      }
+    ]
+  },
+  {
+    "line": 11,
+    "event": "PostToolUse",
+    "adapter": [
+      {
+        "provider": "claude",
+        "address": "00000000-0000-4000-8000-000000000016",
+        "event": {
+          "ref": {
+            "nativeId": "00000000-0000-4000-8000-000000000016"
+          },
+          "at": 11,
+          "type": "state.changed",
+          "state": "working"
+        }
+      }
+    ]
+  },
+  {
+    "line": 12,
+    "event": "SubagentStart",
+    "adapter": [
+      {
+        "provider": "claude",
+        "address": "00000000-0000-4000-8000-000000000016",
+        "event": {
+          "ref": {
+            "nativeId": "00000000-0000-4000-8000-000000000016"
+          },
+          "at": 12,
+          "type": "state.changed",
+          "state": "working"
+        }
+      }
+    ]
+  },
+  {
+    "line": 13,
+    "event": "Stop",
+    "adapter": [
+      {
+        "provider": "claude",
+        "address": "00000000-0000-4000-8000-000000000016",
+        "event": {
+          "ref": {
+            "nativeId": "00000000-0000-4000-8000-000000000016"
+          },
+          "at": 13,
+          "type": "state.changed",
+          "state": "idle"
+        }
+      }
+    ]
+  },
+  {
+    "line": 14,
+    "event": "PreToolUse",
+    "adapter": [
+      {
+        "provider": "claude",
+        "address": "00000000-0000-4000-8000-000000000016",
+        "event": {
+          "ref": {
+            "nativeId": "00000000-0000-4000-8000-000000000016"
+          },
+          "at": 14,
+          "type": "state.changed",
+          "state": "working"
+        }
+      }
+    ]
+  },
+  {
+    "line": 15,
+    "event": "PostToolUse",
+    "adapter": [
+      {
+        "provider": "claude",
+        "address": "00000000-0000-4000-8000-000000000016",
+        "event": {
+          "ref": {
+            "nativeId": "00000000-0000-4000-8000-000000000016"
+          },
+          "at": 15,
+          "type": "state.changed",
+          "state": "working"
+        }
+      }
+    ]
+  },
+  {
+    "line": 16,
+    "event": "SubagentStop",
+    "adapter": [
+      {
+        "provider": "claude",
+        "address": "00000000-0000-4000-8000-000000000016",
+        "event": {
+          "ref": {
+            "nativeId": "00000000-0000-4000-8000-000000000016"
+          },
+          "at": 16,
+          "type": "state.changed",
+          "state": "working"
+        }
+      }
+    ]
+  },
+  {
+    "line": 17,
+    "event": "SubagentStop",
+    "adapter": [
+      {
+        "provider": "claude",
+        "address": "00000000-0000-4000-8000-000000000016",
+        "event": {
+          "ref": {
+            "nativeId": "00000000-0000-4000-8000-000000000016"
+          },
+          "at": 17,
+          "type": "state.changed",
+          "state": "working"
+        }
+      }
+    ]
+  },
+  {
+    "line": 18,
+    "event": "UserPromptSubmit",
+    "adapter": [
+      {
+        "provider": "claude",
+        "address": "00000000-0000-4000-8000-000000000016",
+        "event": {
+          "ref": {
+            "nativeId": "00000000-0000-4000-8000-000000000016"
+          },
+          "at": 18,
+          "type": "state.changed",
+          "state": "working"
+        }
+      }
+    ]
+  },
+  {
+    "line": 19,
+    "event": "Stop",
+    "adapter": [
+      {
+        "provider": "claude",
+        "address": "00000000-0000-4000-8000-000000000016",
+        "event": {
+          "ref": {
+            "nativeId": "00000000-0000-4000-8000-000000000016"
+          },
+          "at": 19,
+          "type": "state.changed",
+          "state": "idle"
+        }
+      }
+    ]
+  },
+  {
+    "line": 20,
+    "event": "SubagentStop",
+    "adapter": [
+      {
+        "provider": "claude",
+        "address": "00000000-0000-4000-8000-000000000016",
+        "event": {
+          "ref": {
+            "nativeId": "00000000-0000-4000-8000-000000000016"
+          },
+          "at": 20,
+          "type": "state.changed",
+          "state": "idle"
+        }
+      }
+    ]
+  },
+  {
+    "line": 21,
+    "event": "SessionEnd",
+    "adapter": [
+      {
+        "provider": "claude",
+        "address": "00000000-0000-4000-8000-000000000016",
+        "event": {
+          "ref": {
+            "nativeId": "00000000-0000-4000-8000-000000000016"
+          },
+          "at": 21,
+          "type": "state.changed",
+          "state": "completed"
+        }
+      },
+      {
+        "provider": "claude",
+        "address": "00000000-0000-4000-8000-000000000016",
+        "event": {
+          "ref": {
+            "nativeId": "00000000-0000-4000-8000-000000000016"
+          },
+          "at": 21,
+          "type": "session.ended",
+          "reason": "completed"
+        }
+      }
+    ]
+  },
+  {
+    "line": 22,
+    "event": "SessionStart",
+    "adapter": [
+      {
+        "provider": "claude",
+        "address": "00000000-0000-4000-8000-000000000016",
+        "event": {
+          "ref": {
+            "nativeId": "00000000-0000-4000-8000-000000000016"
+          },
+          "at": 22,
+          "type": "state.changed",
+          "state": "idle"
+        }
+      }
+    ]
+  },
+  {
+    "line": 23,
+    "event": "UserPromptSubmit",
+    "adapter": [
+      {
+        "provider": "claude",
+        "address": "00000000-0000-4000-8000-000000000016",
+        "event": {
+          "ref": {
+            "nativeId": "00000000-0000-4000-8000-000000000016"
+          },
+          "at": 23,
+          "type": "state.changed",
+          "state": "working"
+        }
+      }
+    ]
+  },
+  {
+    "line": 24,
+    "event": "PreToolUse",
+    "adapter": [
+      {
+        "provider": "claude",
+        "address": "00000000-0000-4000-8000-000000000016",
+        "event": {
+          "ref": {
+            "nativeId": "00000000-0000-4000-8000-000000000016"
+          },
+          "at": 24,
+          "type": "state.changed",
+          "state": "working"
+        }
+      }
+    ]
+  },
+  {
+    "line": 25,
+    "event": "PermissionRequest",
+    "adapter": [
+      {
+        "provider": "claude",
+        "address": "00000000-0000-4000-8000-000000000016",
+        "event": {
+          "ref": {
+            "nativeId": "00000000-0000-4000-8000-000000000016"
+          },
+          "at": 25,
+          "type": "state.changed",
+          "state": "needs-input"
+        }
+      }
+    ]
+  },
+  {
+    "line": 26,
+    "event": "Notification",
+    "adapter": [
+      {
+        "provider": "claude",
+        "address": "00000000-0000-4000-8000-000000000016",
+        "event": {
+          "ref": {
+            "nativeId": "00000000-0000-4000-8000-000000000016"
+          },
+          "at": 26,
+          "type": "state.changed",
+          "state": "needs-input"
+        }
+      }
+    ]
+  },
+  {
+    "line": 27,
+    "event": "PostToolUse",
+    "adapter": [
+      {
+        "provider": "claude",
+        "address": "00000000-0000-4000-8000-000000000016",
+        "event": {
+          "ref": {
+            "nativeId": "00000000-0000-4000-8000-000000000016"
+          },
+          "at": 27,
+          "type": "state.changed",
+          "state": "working"
+        }
+      }
+    ]
+  },
+  {
+    "line": 28,
+    "event": "Stop",
+    "adapter": [
+      {
+        "provider": "claude",
+        "address": "00000000-0000-4000-8000-000000000016",
+        "event": {
+          "ref": {
+            "nativeId": "00000000-0000-4000-8000-000000000016"
+          },
+          "at": 28,
+          "type": "state.changed",
+          "state": "idle"
+        }
+      }
+    ]
+  },
+  {
+    "line": 29,
+    "event": "SubagentStop",
+    "adapter": [
+      {
+        "provider": "claude",
+        "address": "00000000-0000-4000-8000-000000000016",
+        "event": {
+          "ref": {
+            "nativeId": "00000000-0000-4000-8000-000000000016"
+          },
+          "at": 29,
+          "type": "state.changed",
+          "state": "idle"
+        }
+      }
+    ]
+  },
+  {
+    "line": 30,
+    "event": "SessionEnd",
+    "adapter": []
+  },
+  {
+    "line": 31,
+    "event": "SessionStart",
+    "adapter": [
+      {
+        "provider": "claude",
+        "address": "00000000-0000-4000-8000-00000000006d",
+        "event": {
+          "ref": {
+            "nativeId": "00000000-0000-4000-8000-00000000006d"
+          },
+          "at": 31,
+          "type": "state.changed",
+          "state": "idle"
+        }
+      }
+    ]
+  },
+  {
+    "line": 32,
+    "event": "UserPromptSubmit",
+    "adapter": [
+      {
+        "provider": "claude",
+        "address": "00000000-0000-4000-8000-00000000006d",
+        "event": {
+          "ref": {
+            "nativeId": "00000000-0000-4000-8000-00000000006d"
+          },
+          "at": 32,
+          "type": "state.changed",
+          "state": "working"
+        }
+      }
+    ]
+  },
+  {
+    "line": 33,
+    "event": "Stop",
+    "adapter": [
+      {
+        "provider": "claude",
+        "address": "00000000-0000-4000-8000-00000000006d",
+        "event": {
+          "ref": {
+            "nativeId": "00000000-0000-4000-8000-00000000006d"
+          },
+          "at": 33,
+          "type": "state.changed",
+          "state": "idle"
+        }
+      }
+    ]
+  },
+  {
+    "line": 34,
+    "event": "SessionEnd",
+    "adapter": [
+      {
+        "provider": "claude",
+        "address": "00000000-0000-4000-8000-00000000006d",
+        "event": {
+          "ref": {
+            "nativeId": "00000000-0000-4000-8000-00000000006d"
+          },
+          "at": 34,
+          "type": "state.changed",
+          "state": "completed"
+        }
+      },
+      {
+        "provider": "claude",
+        "address": "00000000-0000-4000-8000-00000000006d",
+        "event": {
+          "ref": {
+            "nativeId": "00000000-0000-4000-8000-00000000006d"
+          },
+          "at": 34,
+          "type": "session.ended",
+          "reason": "completed"
+        }
+      }
+    ]
+  },
+  {
+    "line": 35,
+    "event": "SessionStart",
+    "adapter": [
+      {
+        "provider": "claude",
+        "address": "00000000-0000-4000-8000-000000000001",
+        "event": {
+          "ref": {
+            "nativeId": "00000000-0000-4000-8000-000000000001"
+          },
+          "at": 35,
+          "type": "state.changed",
+          "state": "idle"
+        }
+      }
+    ]
+  },
+  {
+    "line": 36,
+    "event": "UserPromptSubmit",
+    "adapter": [
+      {
+        "provider": "claude",
+        "address": "00000000-0000-4000-8000-000000000001",
+        "event": {
+          "ref": {
+            "nativeId": "00000000-0000-4000-8000-000000000001"
+          },
+          "at": 36,
+          "type": "state.changed",
+          "state": "working"
+        }
+      }
+    ]
+  },
+  {
+    "line": 37,
+    "event": "Stop",
+    "adapter": [
+      {
+        "provider": "claude",
+        "address": "00000000-0000-4000-8000-000000000001",
+        "event": {
+          "ref": {
+            "nativeId": "00000000-0000-4000-8000-000000000001"
+          },
+          "at": 37,
+          "type": "state.changed",
+          "state": "idle"
+        }
+      }
+    ]
+  },
+  {
+    "line": 38,
+    "event": "SubagentStop",
+    "adapter": [
+      {
+        "provider": "claude",
+        "address": "00000000-0000-4000-8000-000000000001",
+        "event": {
+          "ref": {
+            "nativeId": "00000000-0000-4000-8000-000000000001"
+          },
+          "at": 38,
+          "type": "state.changed",
+          "state": "idle"
+        }
+      }
+    ]
+  },
+  {
+    "line": 39,
+    "event": "SessionEnd",
+    "adapter": [
+      {
+        "provider": "claude",
+        "address": "00000000-0000-4000-8000-000000000001",
+        "event": {
+          "ref": {
+            "nativeId": "00000000-0000-4000-8000-000000000001"
+          },
+          "at": 39,
+          "type": "state.changed",
+          "state": "completed"
+        }
+      },
+      {
+        "provider": "claude",
+        "address": "00000000-0000-4000-8000-000000000001",
+        "event": {
+          "ref": {
+            "nativeId": "00000000-0000-4000-8000-000000000001"
+          },
+          "at": 39,
+          "type": "session.ended",
+          "reason": "completed"
+        }
+      }
+    ]
+  }
+]

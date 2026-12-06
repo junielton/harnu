@@ -60,6 +60,7 @@ About 390 KB on disk in all. The test runs in about 50 ms.
 | `task-state.json`                | `reduceTaskState` (and the production `TaskStateRegistry` fold) over `hooks.ndjson`, normalized the way `hook-bridge.ts` does |
 | `hook-fanout.json`               | Every `hooks.ndjson` body POSTed to the real hook server, then through the task-state hub: what the renderer's `claude:hook` and the in-main observers receive (T545 C4, [`golden-corpus-events.test.ts`](../../../golden-corpus-events.test.ts)) |
 | `telemetry.json`                 | Every `statusline.ndjson` blob through `parseStatusLineBlob`, and the fleet fold over the blobs seen so far (T545 C4)         |
+| `adapter-events.json`            | The same run as `hook-fanout.json`, read at the router: the `AdapterEvent`s the Claude adapter emitted for each admitted hook, and the address each was routed by (T545 C4) |
 
 Determinism: the test copies `projects/` to a temp root and pins each file's mtime to its last
 `timestamp`, so nothing reads the clock. It replaces the temp root with `<root>` and masks
@@ -134,6 +135,8 @@ from the corpus base time, moves each `resets_at` by the same offset, and keeps 
 
 ## Known gaps
 
-No `StopFailure` (so `provider.error` is covered by unit tests, not by the corpus), no compaction (`PreCompact`, `compact_boundary`), no `AskUserQuestion` or
+No `StopFailure` (so `provider.error` is covered by unit tests, not by the corpus), no
+`telemetry.updated` (the Claude adapter does not map the status line to adapter events yet, so
+`telemetry.json` pins the parser and the fleet fold only), no compaction (`PreCompact`, `compact_boundary`), no `AskUserQuestion` or
 `ExitPlanMode` wait, no `/rename`, no team or teammate session. A wider corpus is a later
 item ([spec §10](../../../../../../docs/specs/T545-agent-adapter-layer.md#10-open-questions)).

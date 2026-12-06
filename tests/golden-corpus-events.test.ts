@@ -12,6 +12,7 @@ import {
   ingest,
   resetHubForTests
 } from '../src/main/detect/task-state-hub'
+import { addRouterSink, type RoutedEvent } from '../src/main/adapter-router'
 import { parseStatusLineBlob, foldFleetTelemetry } from '../src/main/statusline-parse'
 import type { SessionTelemetry } from '../src/main/statusline-parse'
 
@@ -25,6 +26,9 @@ import type { SessionTelemetry } from '../src/main/statusline-parse'
  *    emits enters the task-state hub. The snapshot records what the hub fanned out: the renderer's
  *    `claude:hook` wire and the in-main observers' edge. Committed before the fold moved behind the
  *    Claude adapter, so the move is held to it.
+ *  - **Hook body to adapter events.** The same run, read at the router: the `AdapterEvent`s the
+ *    Claude adapter emitted for each hook the hub admitted, with the address each was routed by
+ *    (`adapter-events.json`).
  *  - **Status line to telemetry.** Every blob of `statusline.ndjson` (a scrubbed capture, see the
  *    corpus README) through `parseStatusLineBlob`, and the fleet fold over the blobs seen so far.
  */
@@ -85,7 +89,10 @@ describe('golden corpus: hook fan-out', () => {
     }
     const observed: Array<Record<string, unknown>> = []
     const unobserve = addTaskEventObserver((ev) => observed.push({ ...ev }))
+    const routed: RoutedEvent[] = []
+    const unroute = addRouterSink((r) => routed.push(r))
     const trace: unknown[] = []
+    const adapterTrace: unknown[] = []
     try {
       for (const [i, body] of bodies.entries()) {
         const event = String(body.hook_event_name ?? '')
@@ -97,6 +104,7 @@ describe('golden corpus: hook fan-out', () => {
         const evs = emitted.slice(before).map((ev) => ({ ...ev, ts: i + 1 }))
         const sentBefore = sent.length
         const observedBefore = observed.length
+        const routedBefore = routed.length
         for (const ev of evs) {
           ingest({ ...ev, source: 'hook' }, () => window as never)
         }
@@ -107,12 +115,15 @@ describe('golden corpus: hook fan-out', () => {
           renderer: sent.slice(sentBefore),
           observers: observed.slice(observedBefore)
         })
+        adapterTrace.push({ line: i + 1, event, adapter: routed.slice(routedBefore) })
       }
     } finally {
+      unroute()
       unobserve()
       await server.close()
     }
     await expect(pretty(trace)).toMatchFileSnapshot(join(SNAPSHOTS, 'hook-fanout.json'))
+    await expect(pretty(adapterTrace)).toMatchFileSnapshot(join(SNAPSHOTS, 'adapter-events.json'))
   })
 })
 
