@@ -1,0 +1,122 @@
+name: Provider drift
+
+# The drift watcher (T545 C7, spec §5.11 layer 3). Once a day it installs the latest Claude Code,
+# reads its surface (`--help`, `plugin --help`, and the hook list of the Agent SDK of the same
+# release), diffs it against the contract's snapshot
+# (`src/main/providers/claude/contract/surface.json`) and files at most two deduplicated issues
+# per version: `provider-break` when something Harnu declares it uses is gone,
+# `provider-new-capability` when something was added. A change outside the declared usage only
+# shows in the run summary. See docs/dev/provider-drift.md.
+#
+# It is never a required check and never runs on a pull request or a push: drift is a report,
+# and a release upstream must not turn main red. A job fails only when the watcher itself cannot
+# run (the CLI did not install, or printed no help).
+#
+# No secret is used. The `probe` job runs code downloaded from npm with a read-only token and no
+# persisted git credentials; only the `report` job, which runs no downloaded code, may write
+# issues.
+on:
+  schedule:
+    - cron: '23 6 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: provider-drift
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: '.nvmrc'
+          cache: npm
+
+      # Only vite-node is needed to run the TypeScript script; skip Electron's postinstall.
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      # Outside the checkout, so nothing it installs can touch the repository's files, and in
+      # two prefixes, because a second `--no-save` install into one prefix prunes the first.
+      # Claude Code's own postinstall links its native binary; the Agent SDK is read, never run.
+      - name: Install the latest Claude Code and Agent SDK
+        run: |
+          mkdir -p "$RUNNER_TEMP/cli" "$RUNNER_TEMP/sdk"
+          npm install --prefix "$RUNNER_TEMP/cli" --no-audit --no-fund --no-save \
+            @anthropic-ai/claude-code@latest
+          npm install --prefix "$RUNNER_TEMP/sdk" --no-audit --no-fund --no-save --ignore-scripts \
+            @anthropic-ai/claude-agent-sdk@latest
+
+      - name: Compare with the contract
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          npx vite-node scripts/provider-drift/claude-drift.ts -- check \
+            --bin "$RUNNER_TEMP/cli/node_modules/.bin/claude" \
+            --sdk "$RUNNER_TEMP/sdk/node_modules/@anthropic-ai/claude-agent-sdk" \
+            --out-dir "$RUNNER_TEMP/drift" \
+            --run-url "$RUN_URL"
+          cat "$RUNNER_TEMP/drift/summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the drift report
+        uses: actions/upload-artifact@v7
+        with:
+          name: claude-drift
+          path: ${{ runner.temp }}/drift
+          retention-days: 30
+
+  report:
+    needs: probe
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Download the drift report
+        uses: actions/download-artifact@v8
+        with:
+          name: claude-drift
+          path: drift
+
+      # One issue per provider, version and kind: an issue whose title already exists, open or
+      # closed, is not filed again, so a closed issue stays closed.
+      - name: File drift issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          count=$(jq 'length' drift/issues.json)
+          if [ "$count" -eq 0 ]; then
+            echo "Nothing to file." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          gh label create provider-break --color B60205 \
+            --description 'A provider release dropped something Harnu uses' 2>/dev/null || true
+          gh label create provider-new-capability --color 0E8A16 \
+            --description 'A provider release added to its surface' 2>/dev/null || true
+          for i in $(seq 0 $((count - 1))); do
+            title=$(jq -r ".[$i].title" drift/issues.json)
+            label=$(jq -r ".[$i].label" drift/issues.json)
+            jq -r ".[$i].body" drift/issues.json > body.md
+            existing=$(gh issue list --state all --limit 200 --label "$label" --json title \
+              --jq "map(select(.title == \"$title\")) | length")
+            if [ "$existing" -gt 0 ]; then
+              echo "Already filed: $title" >> "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+            url=$(gh issue create --title "$title" --label "$label" --body-file body.md)
+            echo "Filed: $url" >> "$GITHUB_STEP_SUMMARY"
+          done
