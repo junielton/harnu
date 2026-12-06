@@ -15,7 +15,13 @@
  * Every dependency is injected: this file reads no file and starts no process itself.
  */
 
-import { closeCards, upsertStructured, type CardLane, type YourMoveState } from './core'
+import {
+  closeCards,
+  upsertStructured,
+  type CardLane,
+  type YourMoveCard,
+  type YourMoveState
+} from './core'
 
 /** The one card's key: there is one offer per install, not one per worker or folder. */
 export const WATCHDOG_SOURCE_KEY = 'old-delivery-watchdogs'
@@ -104,7 +110,7 @@ export function watchdogAsk(n: number): string {
   return `${n} old delivery watchdogs are no longer needed`
 }
 
-const isOpenOffer = (s: YourMoveState) =>
+const isOpenOffer = (s: YourMoveState): YourMoveCard | undefined =>
   s.cards.find(
     (c) =>
       c.closedAt === undefined && c.source === 'watchdogs' && c.sourceKey === WATCHDOG_SOURCE_KEY

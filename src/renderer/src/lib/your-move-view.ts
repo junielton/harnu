@@ -20,6 +20,10 @@ export type CardAction =
   | { type: 'open-link'; url: string }
   | { type: 'open-mission'; missionId: string }
   | { type: 'looks-wrong' }
+  /** The old watchdogs offer (Automations phase 2, S-5): open the review over the Scheduler. */
+  | { type: 'review-watchdogs' }
+  /** The old watchdogs offer: keep them, which removes nothing and answers the offer. */
+  | { type: 'keep-watchdogs' }
 
 export interface CardButton {
   id: string
@@ -157,6 +161,13 @@ function answerButtons(card: CardView): CardButton[] {
  * mission points at the mission; a death, judge-failure or human-gate card has nothing to answer.
  */
 export function buttonsFor(card: CardView): CardButton[] {
+  if (card.source === 'watchdogs') {
+    // The offer has no session to open: Keep them, or Review in the dialog over the Scheduler.
+    return [
+      fixed('keep-watchdogs', 'automations.update.keep', { type: 'keep-watchdogs' }),
+      fixed('review-watchdogs', 'automations.update.review', { type: 'review-watchdogs' })
+    ]
+  }
   if (card.source === 'mission') {
     const buttons = [OPEN_SESSION]
     if (card.mission) {

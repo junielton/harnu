@@ -4900,6 +4900,25 @@
       "headMoved": "A branch se moveu desde que este diff foi lido ({detail}). Você estaria revisando código que não viu, então nada foi enviado. Atualize e leia de novo."
     }
   },
+  "automations": {
+    "update": {
+      "row": "{n} watchdogs de entrega antigos não são mais necessários",
+      "why": "O Harnu agora acompanha as missões sozinho, sem usar o Claude",
+      "keep": "Manter",
+      "remove": "Remover {n}",
+      "review": "Revisar"
+    },
+    "review": {
+      "title": "Watchdogs de entrega antigos",
+      "intro": "Estes {n} rodavam o Claude periodicamente para acompanhar missões. O Harnu agora faz isso sozinho e avisa uma vez por problema. Remover um apaga ele e o histórico de execuções, nada mais.",
+      "every": "a cada {n} min",
+      "runs": "nenhuma execução em 7 dias | 1 execução em 7 dias | {n} execuções em 7 dias",
+      "missionOpen": "missão ainda aberta",
+      "missionsClosed": "todas as missões fechadas",
+      "loading": "Lendo os watchdogs…",
+      "failed": "Isso não terminou. Confira a lista do Scheduler e tente de novo."
+    }
+  },
   "scheduler": {
     "title": "Agendador",
     "close": "Fechar agendador",

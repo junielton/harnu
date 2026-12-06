@@ -4900,6 +4900,25 @@
       "headMoved": "The branch moved since this diff was read ({detail}). You would be reviewing code you have not seen, so nothing was submitted. Refresh and read it again."
     }
   },
+  "automations": {
+    "update": {
+      "row": "{n} old delivery watchdogs are no longer needed",
+      "why": "Harnu now watches missions by itself, without using Claude",
+      "keep": "Keep them",
+      "remove": "Remove {n}",
+      "review": "Review"
+    },
+    "review": {
+      "title": "Old delivery watchdogs",
+      "intro": "These {n} ran Claude on a timer to watch missions. Harnu now does it by itself and tells you once per problem. Removing one deletes it and its run history, nothing else.",
+      "every": "every {n} min",
+      "runs": "no runs in 7 days | 1 run in 7 days | {n} runs in 7 days",
+      "missionOpen": "mission still open",
+      "missionsClosed": "all missions closed",
+      "loading": "Reading the watchdogs…",
+      "failed": "That did not finish. Check the Scheduler list, then try again."
+    }
+  },
   "scheduler": {
     "title": "Scheduler",
     "close": "Close scheduler",
