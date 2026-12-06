@@ -10,6 +10,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-06
+
+### Fixed
+
+- **The sidebar starts filling sooner after launch.** Before reading your folders, Harnu puts them in order of recent activity. With many sessions on disk, that step could stall for more than ten seconds behind the rest of startup; it now finishes in under a second, so the first folders appear several seconds earlier.
+
 ## 2026-12-05
 
 ### Changed
