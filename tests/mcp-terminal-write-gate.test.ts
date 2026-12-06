@@ -12,6 +12,8 @@ import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vite
 import { promises as fs } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
+// Not faked by `vi.useFakeTimers`: a real delay while `setTimeout` is fake.
+import { setTimeout as realSleep } from 'node:timers/promises'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 
 const h = vi.hoisted(() => ({
@@ -514,6 +516,37 @@ describe('AC-B6-3 / AC-B6-9 — Allow never types the call that asked', () => {
       })
       expect(proc.writes).toEqual([])
       expect(terminalLeases.isActive('h-parked', ptyOf('h-parked'))).toBe(true)
+    })
+
+    it('a slow filesystem cannot make the handle read pending after the Allow', async () => {
+      // A parked Allow is actuated in the background once the confirm settles, and the lease
+      // grant resolves the folder's real path on the libuv threadpool (twice). Under a loaded full
+      // suite that took longer than the `get_approval` read that followed it, so the handle still
+      // said `pending`. A 1 ms real delay on every `realpath` makes that ordering deterministic.
+      const proc = await openOperatorShell('h-parked-slowfs')
+      const call = send({ terminalId: 'h-parked-slowfs', input: 'y', keys: ['Enter'] })
+      const wire = await confirmRaisedFake(1)
+      await vi.advanceTimersByTimeAsync(CONFIRM_WINDOW_MS)
+      const approvalId = body(await call).approvalId as string
+
+      const realpath = fs.realpath.bind(fs)
+      const slow = vi.spyOn(fs, 'realpath').mockImplementation((async (p: string) => {
+        await realSleep(1)
+        return realpath(p)
+      }) as typeof fs.realpath)
+      try {
+        confirm.respond(wire.id, 'allow')
+        await vi.advanceTimersByTimeAsync(10)
+
+        expect(await approval(approvalId)).toMatchObject({
+          status: 'allowed',
+          result: { ok: false, error: 'TERMINAL_APPROVED_RESEND' }
+        })
+      } finally {
+        slow.mockRestore()
+      }
+      expect(proc.writes).toEqual([])
+      expect(terminalLeases.isActive('h-parked-slowfs', ptyOf('h-parked-slowfs'))).toBe(true)
     })
 
     it('after the parked Allow, the next send_terminal runs under the lease with no new confirm', async () => {
