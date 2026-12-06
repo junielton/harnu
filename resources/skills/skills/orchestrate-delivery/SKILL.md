@@ -372,17 +372,17 @@ the mission closes. Every tick prompt you arm starts with the one fixed first li
 
 No dispatched step may exist without a live heartbeat over it. On `MISSION_CLOSED`, stop the loop and report: the
 operator ended the mission, and you never open a replacement. The loop dies in ordinary ways (parked under memory
-pressure, the app closed, a compaction, a turn that ended without re-arming), so keep three layers:
+pressure, the app closed, a compaction, a turn that ended without re-arming), so keep two layers:
 
 1. **A push subscription per worker, taken at dispatch:** `SendMessage { to: "<name from ListAgents>",
 notify_when_idle: true }` with no message. One `[Cross-session idle notice]` arrives when it goes idle or exits;
    that is your cue to spawn a tick subagent. Never poll `ListAgents` or ask workers whether they are done. The
    notice can lapse, never lie: re-take it rather than raising the tick rate.
 2. **The loop**, a backstop with slow ticks, since arrival is pushed to you.
-3. **A watchdog on the Scheduler:** a worker in `observe` mode on this repo's folder with the prompt
-   `/harnu:delivery-watchdog`, about 30 minutes, "carry last result" on. It is a smoke alarm, not a sprinkler: it
-   reads the missions, can `notify` and nothing else, and outlives this session. Log the cadence and the worker (or
-   `none`, and why) with `mission_log`.
+
+Harnu itself watches the mission from outside this session: a step whose sessions went quiet shows as `stalled` and a
+step with commits but no PR as `parked`, both on the `waiting` list, so you create no Scheduler worker for it. The
+`delivery-watchdog` skill stays bundled for a sweep the operator asks for by hand.
 
 ### Every tick runs in a fresh subagent
 
@@ -538,7 +538,7 @@ built from `mission_get`, the board and `gh pr list`. Never print two ledgers. T
 
 - `Topology`: single, parallel xN or stacked xN, and the integration branch (or why none)
 - `Plan`: the milestones and steps, and the Done when
-- `Heartbeat`: the loop at its cadence and the watchdog worker (or why none)
+- `Heartbeat`: the loop at its cadence; Harnu watches the mission itself
 - one row per unit, `<card-slug> (branch)`: the one-line summary, `PR #n`, and `criteria n/m settled, k wait on you`
 - `Review findings`: N found, M fixed, the rest noted on the PRs
 - `Delivery report`: the path, and how many criteria are ticked and how many are left for a manual check

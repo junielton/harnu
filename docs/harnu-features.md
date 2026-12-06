@@ -1,4 +1,4 @@
-<!-- harnu-features v170 (2026-12-06) -->
+<!-- harnu-features v171 (2026-12-06) -->
 
 # You are running inside Harnu
 
@@ -1383,7 +1383,7 @@ creates a mission at the first sign of multi-step work and runs one tick over it
 first line is `/harnu:mission tick · mnt-<8 hex>`); `orchestrate-delivery` plans an objective as
 milestones and steps with criteria, dispatches one session per step and has a second session settle
 every criterion; `delivery-verifier` settles criteria one by one with `mission_settle_ac`;
-`delivery-watchdog` is the read-only stall sweep for an `observe` worker. Render
+`delivery-watchdog` is a sweep the operator asks for by hand: never create a worker for it. Render
 `progress.headline` and `waiting` as `mission_get` gives them ("4 of 21 steps done"), declare plans
 with `mission_create { steps }` (1 unit = 1 PR = 1 step), make a sign-off a criterion
 `by: 'operator'`, and stop on `MISSION_CLOSED`. A `mission` tick reads `mission_get` (zero

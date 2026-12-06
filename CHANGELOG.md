@@ -16,6 +16,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - **Harnu tells you when a mission step stalls or sits pushed with no pull request.** While a mission is open, Harnu checks its steps once a minute, with no extra session or watchdog. When a running step's sessions have been quiet for over an hour, or a step's worktree holds commits on a clean tree and no pull request, you get one Activity notice that opens the mission's leader. Each situation is said once, even after a restart; several found at once in one folder make a single notice that leads with the count. The step also waits on you in the Mission dropdown, right after your blockers (**Step "…" has no PR: dispatch the shipper** or **Step "…" has stalled: look at its session**, with **Open step**), and when it is the next thing the mission owes it is the mission's card in Your move. It leaves by itself once the step moves on or the mission closes, and agents see the same item in the mission's waiting list.
 
+### Changed
+
+- **A delivery no longer sets up a watchdog worker for itself.** The bundled `orchestrate-delivery` skill stops telling the leader to create a Scheduler worker, since Harnu now raises a stalled or parked step on its own. `delivery-watchdog` is still bundled, for a sweep you ask for by hand.
+
 ### Fixed
 
 - **The sidebar starts filling sooner after launch.** Before reading your folders, Harnu puts them in order of recent activity. With many sessions on disk, that step could stall for more than ten seconds behind the rest of startup; it now finishes in under a second, so the first folders appear several seconds earlier.
