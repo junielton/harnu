@@ -56,9 +56,9 @@ function mapping(item: WaitingItemV4): { kind: CardKind; suffix: string } {
     // closes and re-files it, and updating Harnu does not re-file what main already had.
     case 'unblock':
       return { kind: 'do', suffix: `blocker:${item.ask}` }
-    case 'main-failing':
     // Automations P2 S-3: a parked or stalled step is something to do (ship it, look at its session). Keyed by
     // the step, so a new commit or new activity refreshes the card instead of filing another.
+    case 'main-failing':
     case 'parked':
     case 'stalled':
       return { kind: 'do', suffix: item.id }
