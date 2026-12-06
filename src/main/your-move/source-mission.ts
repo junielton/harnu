@@ -57,6 +57,10 @@ function mapping(item: WaitingItemV4): { kind: CardKind; suffix: string } {
     case 'unblock':
       return { kind: 'do', suffix: `blocker:${item.ask}` }
     case 'main-failing':
+    // Automations P2 S-3: a parked or stalled step is something to do (ship it, look at its session). Keyed by
+    // the step, so a new commit or new activity refreshes the card instead of filing another.
+    case 'parked':
+    case 'stalled':
       return { kind: 'do', suffix: item.id }
     // A re-scope an older mission staged: Approve or Decline, as before (its key is the one main filed it under).
     case 'rescope':
