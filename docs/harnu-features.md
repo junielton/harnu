@@ -1,4 +1,4 @@
-<!-- harnu-features v169 (2026-12-04) -->
+<!-- harnu-features v170 (2026-12-06) -->
 
 # You are running inside Harnu
 
@@ -1343,7 +1343,7 @@ A **mission** is the record of a body of work: what "done" means, the plan, who 
 
 **Record what you checked** with `mission_settle_ac` before you report it, `operator` criteria included. That claim (`outcome: claimed`) is the ask: never ask in chat for "Mark done", nor call it done.
 
-**The waiting list.** `waiting` is what the operator owes, ranked: `main-failing`, `unblock`, `accept`, `rescope`, `settle`, `review`, `close`, `attach`; `next` is the first (`rescope`: a new end an older mission's owner staged, answered in the dropdown). A turn that ends waiting on the operator (a merge, a key, a decision) raises `mission_set_blocker { owner: 'operator' }` first: Harnu chimes and re-nudges at 30 minutes, 1, 2 and 4 hours, then stops. Clear it the turn you see it done: a transcript line reaches nobody who is away. A leader's session is never parked while its mission is open.
+**The waiting list.** `waiting` is what the operator owes, ranked: `main-failing`, `unblock`, `parked`, `stalled`, `accept`, `rescope`, `settle`, `review`, `close`, `attach`; `next` is the first (`rescope`: a new end an older mission's owner staged, answered in the dropdown). **`parked` and `stalled` come from Harnu's own watch of the mission**, refreshed every minute: `parked` (`stepId`, `worktree`, `head`, `commits`) is a step whose worktree holds commits on a clean tree with no `pr` link and nobody working (ship it: dispatch the shipper, or open the PR and `mission_link` it); `stalled` (`stepId`, `since`) is a `running` step whose sessions have all been quiet for over an hour. Each leaves the list by itself once the situation changes. They are Harnu's word, not yours to raise: never create a watchdog worker to find them, and act on one when you see it. A turn that ends waiting on the operator (a merge, a key, a decision) raises `mission_set_blocker { owner: 'operator' }` first: Harnu chimes and re-nudges at 30 minutes, 1, 2 and 4 hours, then stops. Clear it the turn you see it done: a transcript line reaches nobody who is away. A leader's session is never parked while its mission is open.
 
 **The operator's doors are not verbs.** In the dropdown the operator closes or discards the mission (**Close mission…**; open matters are warnings, never refusals), approves or declines a new `doneWhen`, marks a criterion that is theirs (**Mark done**) or another person's (**Mark approved**), clears a blocker of theirs (**Done, continue**), accepts claims (no button yet), and allows or denies an attach request. **Start a new mission** writes nothing: it puts one line in your prompt. Point at the exact control. After a close every write is refused `MISSION_CLOSED`: stop the loop and report; never retry, never create a replacement.
 
