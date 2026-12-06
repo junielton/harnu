@@ -168,7 +168,10 @@ describe('claims wait for the operator’s Accept (evidence AC-7)', () => {
     } as Partial<MissionV4>)
 
   it('claims rank after unblock', () => {
-    expect(WAITING_RANK.indexOf('accept')).toBe(WAITING_RANK.indexOf('unblock') + 1)
+    // Only the observer's watch kinds (Automations P2 S-3, AC-7) sit between a blocker and the claims.
+    expect(
+      WAITING_RANK.slice(WAITING_RANK.indexOf('unblock'), WAITING_RANK.indexOf('accept') + 1)
+    ).toEqual(['unblock', 'parked', 'stalled', 'accept'])
     const list = waitingListV4(withClaims())
     expect(list.items.map((i) => i.kind).slice(0, 2)).toEqual(['unblock', 'accept'])
     // one item for all of them: how many, and on which steps (plan order)

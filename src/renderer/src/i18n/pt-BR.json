@@ -439,6 +439,8 @@
       "kind": {
         "main-failing": "Corrigir",
         "unblock": "Destravar",
+        "parked": "Entregar",
+        "stalled": "Parado",
         "accept": "Aceitar",
         "rescope": "Pronto quando",
         "settle": "Conferir",
@@ -658,6 +660,14 @@
         "mainFailing": {
           "ask": "Corrija a branch main: ela quebrou depois de “{title}”",
           "why": "Tudo o que for mesclado em seguida parte de uma base quebrada"
+        },
+        "parked": {
+          "ask": "O passo “{title}” está sem PR: despache o shipper",
+          "why": "Um commit espera no worktree sem pull request | {n} commits esperam no worktree sem pull request"
+        },
+        "stalled": {
+          "ask": "O passo “{title}” parou: veja a sessão dele",
+          "why": "A sessão está quieta há mais de uma hora"
         },
         "settle": {
           "ask": "Marque como feito: {text}",

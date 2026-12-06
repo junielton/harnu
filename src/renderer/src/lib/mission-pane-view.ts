@@ -119,6 +119,8 @@ export function progressPercent(done: number, total: number): number {
 export function waitingStepId(item: WaitingItem): string | null {
   switch (item.kind) {
     case 'main-failing':
+    case 'parked':
+    case 'stalled':
     case 'settle':
       return item.stepId
     case 'unblock':
@@ -739,6 +741,8 @@ interface NextCard {
 export const OWED_RANK = [
   'main-failing',
   'unblock',
+  'parked',
+  'stalled',
   'accept',
   'rescope',
   'settle',
@@ -988,6 +992,24 @@ export function waitingText(t: Translate, detail: Detail, item: WaitingItem): Wa
         : {
             ask: t('missionPane.next.text.mainFailing.ask', { title }),
             why: t('missionPane.next.text.mainFailing.why')
+          }
+    }
+    case 'parked': {
+      const title = titleOf(item.stepId)
+      return title === undefined
+        ? raw
+        : {
+            ask: t('missionPane.next.text.parked.ask', { title }),
+            why: t('missionPane.next.text.parked.why', { n: item.commits }, item.commits)
+          }
+    }
+    case 'stalled': {
+      const title = titleOf(item.stepId)
+      return title === undefined
+        ? raw
+        : {
+            ask: t('missionPane.next.text.stalled.ask', { title }),
+            why: t('missionPane.next.text.stalled.why')
           }
     }
     case 'unblock': {
