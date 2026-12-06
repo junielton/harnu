@@ -91,7 +91,12 @@ const MINTED_ID = '7c1a9e35-2b44-4d8f-a6e0-5d3b9f2c4a18'
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 const APP_MCP = ['--mcp-config', '/app/harnu-mcp.json']
-const SCOPED_MCP = ['--mcp-config', '/app/scoped-0600.json', '--allowedTools', 'mcp__harnu__x']
+const SCOPED_MCP = [
+  '--mcp-config',
+  '/app/scoped-credential.json',
+  '--allowedTools',
+  'mcp__harnu__x'
+]
 const HOOK_BLOB = '{"hooks":{"SessionStart":[]}}'
 const PLUGIN = ['--plugin-dir', '/staged/bundled-skills']
 
