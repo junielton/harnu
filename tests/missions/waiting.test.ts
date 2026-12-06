@@ -19,6 +19,8 @@ import {
   WAITING_RANK,
   waitingListV4
 } from '../../src/main/missions/waiting'
+import { i18n } from '../../src/renderer/src/i18n'
+import { OWED_RANK, waitingStepId, waitingText } from '../../src/renderer/src/lib/mission-pane-view'
 import { realTmpdir } from '../helpers/tmp'
 import { emptyState } from '../../src/main/your-move/core'
 import { missionDrafts, reconcileMissions } from '../../src/main/your-move/source-mission'
@@ -188,5 +190,32 @@ describe('mission_get carries the watch items', () => {
       ['stalled', 'stp-2']
     ])
     expect(r.next).toMatchObject({ kind: 'parked', stepId: 'stp-1' })
+  })
+})
+
+describe('the dropdown words the watch items itself', () => {
+  const t = i18n.global.t as never
+  const detail = {
+    steps: [{ id: 'stp-1', title: 'Ship the importer', criteria: [], blockers: [], links: [] }],
+    blockers: []
+  } as never
+
+  it('ranks them as the server does', () => {
+    expect([...OWED_RANK]).toEqual([...WAITING_RANK])
+  })
+
+  it("a parked and a stalled item name their step, open it, and say the action in the reader's words", () => {
+    const list = waitingListV4(mission(), { findings: [parked('stp-1'), stalled('stp-1')] })
+    const [p, s] = list.items
+    expect(waitingStepId(p as never)).toBe('stp-1')
+    expect(waitingStepId(s as never)).toBe('stp-1')
+    expect(waitingText(t, detail, p as never)).toEqual({
+      ask: 'Step “Ship the importer” has no PR: dispatch the shipper',
+      why: '3 commits wait in its worktree with no pull request'
+    })
+    expect(waitingText(t, detail, s as never)).toEqual({
+      ask: 'Step “Ship the importer” has stalled: look at its session',
+      why: 'Its session has been quiet for over an hour'
+    })
   })
 })
