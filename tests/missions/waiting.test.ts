@@ -1,0 +1,114 @@
+/**
+ * Automations P2 S-3 · AC-7 — the observer's stalled and parked findings are waiting items: they rank after
+ * `unblock` and before `accept`, the parked one first, and each `ask` names the step and the action.
+ */
+import { describe, expect, it } from 'vitest'
+import type { MissionV4, StepV4 } from '../../src/main/missions/model'
+import type { WatchFinding } from '../../src/main/missions/watch'
+import { WAITING_ASK_MAX, WAITING_RANK, waitingListV4 } from '../../src/main/missions/waiting'
+
+const MID = 'mnt-0a1b2c3d'
+const AT = '2026-12-06T10:00:00.000Z'
+
+const step = (id: string, title: string): StepV4 =>
+  ({
+    id,
+    title,
+    acs: [{ id: 'ac-1', text: 'A second session checked it', by: 'session' }],
+    links: [],
+    blockers: []
+  }) as unknown as StepV4
+
+function mission(extra: Partial<MissionV4> = {}): MissionV4 {
+  return {
+    schemaVersion: 4,
+    id: MID,
+    title: 'A mission',
+    doneWhen: 'It is done.',
+    status: 'open',
+    milestones: [],
+    steps: [step('stp-1', 'Ship the importer'), step('stp-2', 'x'.repeat(50))],
+    sessions: [],
+    links: [],
+    blockers: [],
+    ...extra
+  } as MissionV4
+}
+
+const stalled = (stepId: string): WatchFinding => ({
+  kind: 'stalled',
+  missionId: MID,
+  stepId,
+  key: `${MID}/${stepId}:stalled@${AT}`,
+  since: AT,
+  sessionIds: ['s-1']
+})
+const parked = (stepId: string): WatchFinding => ({
+  kind: 'parked',
+  missionId: MID,
+  stepId,
+  key: `${MID}/${stepId}:no-pr@abc123`,
+  worktree: '/work/example-web',
+  head: 'abc123',
+  commitsPastBase: 3
+})
+
+describe('watch items', () => {
+  it('rank after unblock and before accept, parked before stalled', () => {
+    const u = WAITING_RANK.indexOf('unblock')
+    const a = WAITING_RANK.indexOf('accept')
+    const p = WAITING_RANK.indexOf('parked')
+    const s = WAITING_RANK.indexOf('stalled')
+    expect(u).toBeGreaterThanOrEqual(0)
+    expect(p).toBe(u + 1)
+    expect(s).toBe(p + 1)
+    expect(a).toBe(s + 1)
+  })
+
+  it('the findings become items in that rank, between a blocker and the close', () => {
+    const m = mission({
+      blockers: [
+        {
+          id: 'blk-1',
+          reason: 'Set HARNU_CORPUS_DIR to the folder with the test files',
+          ask: 'Set HARNU_CORPUS_DIR to the test folder',
+          unblocks: 'The scoring run starts',
+          owner: 'operator'
+        }
+      ] as MissionV4['blockers'],
+      closeRequested: { at: AT, by: 's-1' } as MissionV4['closeRequested']
+    })
+    const list = waitingListV4(m, {
+      findings: [stalled('stp-1'), parked('stp-1'), stalled('stp-2')]
+    })
+    expect(list.items.map((i) => i.kind)).toEqual([
+      'unblock',
+      'parked',
+      'stalled',
+      'stalled',
+      'close'
+    ])
+    expect(list.items[1]).toMatchObject({ kind: 'parked', stepId: 'stp-1', id: 'parked:stp-1' })
+    expect(list.items[1].ask).toBe('Step "Ship the importer" has no PR: dispatch the shipper')
+    expect(list.items[2]).toMatchObject({ kind: 'stalled', stepId: 'stp-1', id: 'stalled:stp-1' })
+    expect(list.items[2].ask).toContain('"Ship the importer"')
+    for (const i of list.items) expect(i.ask.length).toBeLessThanOrEqual(WAITING_ASK_MAX)
+  })
+
+  it('a finding is the next step when nothing ranks above it', () => {
+    const list = waitingListV4(mission(), { findings: [parked('stp-2')] })
+    expect(list.next?.kind).toBe('parked')
+  })
+
+  it('no findings, no watch items; a finding for a step the record lacks is dropped', () => {
+    expect(waitingListV4(mission()).items).toEqual([])
+    expect(waitingListV4(mission(), { findings: [stalled('stp-9')] }).items).toEqual([])
+  })
+
+  it('a closed mission owes nothing, findings or not', () => {
+    const list = waitingListV4(mission({ status: 'closed' } as Partial<MissionV4>), {
+      findings: [stalled('stp-1')]
+    })
+    expect(list.items).toEqual([])
+  })
+})
