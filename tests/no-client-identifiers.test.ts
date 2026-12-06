@@ -82,6 +82,7 @@ const ALLOWED_UPPER_PREFIXES = [
   'PYI', // a PyInstaller log tag (`PYI-3853`), quoted from a public upstream issue in the bake-off corpus
   'TASK', // neutral placeholder, pre-existing
   'UPDATE', // constant names
+  'US', // user-story ids (US-10) in docs/prds/automations.md
   'XYZ', // the "unknown client" placeholder used to describe this gate itself
   'XX' // literal placeholder
 ]
