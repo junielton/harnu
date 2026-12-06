@@ -14,7 +14,9 @@ describe('resolveWorktreeRemovalPlan (BUG-38 — gone-directory removal)', () =>
     expect(resolveWorktreeRemovalPlan({ dirExists: true, force: false })).toEqual({
       runPreflight: true,
       effectiveForce: false,
-      readBranch: true
+      readBranch: true,
+      runGit: true,
+      gitFailureIsFatal: true
     })
   })
 
@@ -22,7 +24,9 @@ describe('resolveWorktreeRemovalPlan (BUG-38 — gone-directory removal)', () =>
     expect(resolveWorktreeRemovalPlan({ dirExists: false, force: false })).toEqual({
       runPreflight: false,
       effectiveForce: true,
-      readBranch: false
+      readBranch: false,
+      runGit: true,
+      gitFailureIsFatal: false
     })
   })
 
@@ -30,7 +34,9 @@ describe('resolveWorktreeRemovalPlan (BUG-38 — gone-directory removal)', () =>
     expect(resolveWorktreeRemovalPlan({ dirExists: true, force: true })).toEqual({
       runPreflight: false,
       effectiveForce: true,
-      readBranch: true
+      readBranch: true,
+      runGit: true,
+      gitFailureIsFatal: true
     })
   })
 
@@ -38,7 +44,29 @@ describe('resolveWorktreeRemovalPlan (BUG-38 — gone-directory removal)', () =>
     expect(resolveWorktreeRemovalPlan({ dirExists: false, force: true })).toEqual({
       runPreflight: false,
       effectiveForce: true,
-      readBranch: false
+      readBranch: false,
+      runGit: true,
+      gitFailureIsFatal: false
     })
+  })
+
+  it('skips git when the folder is gone and git would run from that same gone folder', () => {
+    // The sidebar's Remove worktree passes the worktree as its own repo path: with the
+    // folder deleted, `git -C <folder>` cannot even start, so the folder just leaves the sidebar.
+    expect(
+      resolveWorktreeRemovalPlan({ dirExists: false, force: false, repoExists: false })
+    ).toMatchObject({ runGit: false, gitFailureIsFatal: false })
+  })
+
+  it('still runs git, best-effort, when the folder is gone but the repo is reachable', () => {
+    expect(
+      resolveWorktreeRemovalPlan({ dirExists: false, force: false, repoExists: true })
+    ).toMatchObject({ runGit: true, effectiveForce: true, gitFailureIsFatal: false })
+  })
+
+  it('a present folder always runs git and fails loudly on a git error', () => {
+    expect(
+      resolveWorktreeRemovalPlan({ dirExists: true, force: false, repoExists: true })
+    ).toMatchObject({ runGit: true, gitFailureIsFatal: true })
   })
 })

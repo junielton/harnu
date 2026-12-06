@@ -3121,7 +3121,7 @@ const api = {
     worktreePath: string
     force?: boolean
     deleteBranch?: boolean
-  }): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('worktree:remove', args),
+  }): Promise<{ alreadyGone: boolean }> => ipcRenderer.invoke('worktree:remove', args),
 
   // ---- PR Stack Canvas (T198, UI-only; read-only against GitHub) -----------
   /**

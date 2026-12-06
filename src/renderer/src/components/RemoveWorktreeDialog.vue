@@ -86,13 +86,14 @@ async function remove(): Promise<void> {
     // repoPath === worktreePath: git resolves the shared common-dir from the
     // worktree itself, so `git -C <worktree> worktree remove <worktree>` removes
     // the worktree we're standing on (worktree-ipc.ts#removeWorktree).
-    await window.api.worktreeRemove({
+    const { alreadyGone } = await window.api.worktreeRemove({
       repoPath: tgt.path,
       worktreePath: tgt.path,
       force: force.value,
       deleteBranch: deleteBranch.value
     })
-    ui.pushToast({ kind: 'success', title: t('worktree.remove.toastRemoved') })
+    // A folder somebody already deleted just leaves the sidebar, without a toast.
+    if (!alreadyGone) ui.pushToast({ kind: 'success', title: t('worktree.remove.toastRemoved') })
     ui.closeDialog()
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
