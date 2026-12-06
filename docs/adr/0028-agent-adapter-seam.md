@@ -90,7 +90,10 @@ export type SessionRef =
 - **The minted path is the normal one.** Claude, Copilot (`--session-id`) and OpenCode 2 (`POST /api/session { id }`,
   an id starting `ses`; spike, "The spec's assumptions") all take an id Harnu mints. For them `identity.bound`
   follows `session.started` at once and binding never needs a handshake or a directory-plus-time match. The
-  returned-id path (Codex) stays in the interface and is not exercised by any planned adapter.
+  returned-id path is exercised first by Antigravity CLI (A6): Harnu cannot mint its id, but its hook processes
+  inherit `agy`'s environment, so Harnu sets the row id in an environment variable at spawn and the first hook
+  (`SessionStart`) returns it with `conversationId`. The binding is exact, never directory-plus-time. Codex takes the
+  same path without a hook to carry the variable.
 - **The pre-binding buffer stays**, for the reason the spike found: events reach Harnu before its router has a row
   (a vendor TUI that creates the session itself, a reconnect to a running server). It is per provider, holds at
   most **512 events or 30 s** of events, whichever comes first, and replays them in their source order on
@@ -290,11 +293,12 @@ How this departs from the RFC's command list, and why:
   `launch` to the first adapter event. A missed M shows "no signal" on the row; it never fails, kills or reaps the
   session, and the first event clears it. The values:
 
-| Adapter    | M    | Basis                                                                                                                                                                                                                                                  |
-| ---------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Claude     | 30 s | The first event is the `SessionStart` hook (`hook-installer.ts` installs it). The reaper's own comment puts a real `claude` boot in "low single-digit seconds"; **not measured** for this ADR. 30 s leaves room for a cold npm shim and a slow disk.   |
-| OpenCode 2 | 10 s | The event stream is open before launch, and `session.created` arrived within milliseconds in the spike. A server Harnu starts was listening before the harness's fixed 3 s wait ended (the listen itself was not timed), so 10 s covers a cold server. |
-| Copilot    | 30 s | Provisional, hook-shaped like Claude. Set from a measurement in D1.                                                                                                                                                                                    |
+| Adapter     | M    | Basis                                                                                                                                                                                                                                                  |
+| ----------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Claude      | 30 s | The first event is the `SessionStart` hook (`hook-installer.ts` installs it). The reaper's own comment puts a real `claude` boot in "low single-digit seconds"; **not measured** for this ADR. 30 s leaves room for a cold npm shim and a slow disk.   |
+| OpenCode 2  | 10 s | The event stream is open before launch, and `session.created` arrived within milliseconds in the spike. A server Harnu starts was listening before the harness's fixed 3 s wait ended (the listen itself was not timed), so 10 s covers a cold server. |
+| Copilot     | 30 s | Provisional, hook-shaped like Claude. Set from a measurement in D1.                                                                                                                                                                                    |
+| Antigravity | 30 s | Provisional, hook-shaped. The first event is the `SessionStart` hook, which fires on the first prompt, not when the TUI opens (A6), so for Antigravity M counts from the first prompt. Set from a measurement in its adapter.                          |
 
 The rule for setting M: three times the measured cold-start p99 on the reference fleet (P8), rounded up to 5 s,
 floor 5 s, ceiling 60 s. The ceiling keeps "no signal" visible before `create_session`'s own deadline. Until C5
@@ -467,20 +471,20 @@ export interface CapabilityManifest {
 
 The manifest each planned adapter is expected to declare, with its basis:
 
-| Flag                    | Claude Code        | OpenCode 2.4.5 (spike)                          | Copilot CLI                          |
-| ----------------------- | ------------------ | ----------------------------------------------- | ------------------------------------ |
-| `mintsSessionId`        | true               | true (`POST /api/session { id }`)               | true (`--session-id`), unverified    |
-| `resume` / `fork`       | true / true        | true / true (fork not exercised)                | true / false (TUI only)              |
-| `transcriptTruth`       | true               | true (`outcome`, `time.busy`, `time.idle`)      | false (state from hooks only)        |
-| `usage`                 | `history`          | `live` (session scope; mock model)              | `none` until A4/D1 check             |
-| `toolCallGate`          | `per-call`         | `rules`                                         | `per-call` if A4 confirms            |
-| `toolRestriction`       | `allowlist`, exact | `allowlist`, exactness not verified             | `allowlist`, exactness open (§10.11) |
-| `answersApprovals`      | true               | true (any client)                               | true if A4 confirms (§10.5)          |
-| `externalSessions`      | `all`              | `own-server` (`all` with the opt-in)            | `all` (`~/.copilot/session-state`)   |
-| `receivesMessages`      | true               | false (not examined)                            | false                                |
-| `subagents`             | `children`         | `none` until checked                            | `none` until checked                 |
-| `instructionInjection`  | `append`           | `append` (experimental endpoint, not exercised) | `append` (instructions directory)    |
-| `liveness.firstEventMs` | 30 000             | 10 000                                          | 30 000 (provisional)                 |
+| Flag                    | Claude Code        | OpenCode 2.4.5 (spike)                          | Copilot CLI                          | Antigravity CLI 1.5.25 (A6)                                                           |
+| ----------------------- | ------------------ | ----------------------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------- |
+| `mintsSessionId`        | true               | true (`POST /api/session { id }`)               | true (`--session-id`), unverified    | false (returned `conversationId`, bound through an env var on the first prompt)       |
+| `resume` / `fork`       | true / true        | true / true (fork not exercised)                | true / false (TUI only)              | true / false (`--conversation`; fork only in the TUI or ACP)                          |
+| `transcriptTruth`       | true               | true (`outcome`, `time.busy`, `time.idle`)      | false (state from hooks only)        | false until checked (`transcript.jsonl` has per-step status)                          |
+| `usage`                 | `history`          | `live` (session scope; mock model)              | `none` until A4/D1 check             | `live` candidate (status line JSON, per-step tokens in `transcript.jsonl`), not wired |
+| `toolCallGate`          | `per-call`         | `rules`                                         | `per-call` if A4 confirms            | `per-call` (`PreToolUse` `deny`, probed); fails open on a hook error                  |
+| `toolRestriction`       | `allowlist`, exact | `allowlist`, exactness not verified             | `allowlist`, exactness open (§10.11) | `none` (permission rules and modes only; no exact allowlist)                          |
+| `answersApprovals`      | true               | true (any client)                               | true if A4 confirms (§10.5)          | true (`auto_approve` / `deny`, probed in print mode and the TUI)                      |
+| `externalSessions`      | `all`              | `own-server` (`all` with the opt-in)            | `all` (`~/.copilot/session-state`)   | `all` (global `~/.gemini/antigravity-cli/brain/`), listing by folder not checked      |
+| `receivesMessages`      | true               | false (not examined)                            | false                                | false                                                                                 |
+| `subagents`             | `children`         | `none` until checked                            | `none` until checked                 | `none` until checked                                                                  |
+| `instructionInjection`  | `append`           | `append` (experimental endpoint, not exercised) | `append` (instructions directory)    | `append` (`SessionStart` `injectSteps`, lands as a system message, probed)            |
+| `liveness.firstEventMs` | 30 000             | 10 000                                          | 30 000 (provisional)                 | 30 000 (provisional), counted from the first prompt                                   |
 
 ### 10. Runtime cost
 
@@ -574,10 +578,12 @@ Copilot pre-checks (A4). Question 12 (`act` workers off Claude) stays open and t
   `create_session`), with `docs/harnu-features.md` and its marker bump in that PR. This ADR changes no verb.
 - **What is still unverified** and must be measured or checked by the unit that depends on it: Claude's cold-start
   time (C5), the OpenCode reply `message` field and rule-patch events (OpenCode adapter), OpenCode v2 child sessions
-  (OpenCode adapter), every Copilot cell (A4, D1), and every usage number on a real model.
+  (OpenCode adapter), every Copilot cell (A4, D1), the Antigravity cells A6 did not probe (`transcriptTruth`, `usage`, external listing by
+  folder, and whether the global hook file is subject to folder trust), and every usage number on a real model.
 
 ## Revisit when
 
-- A provider can only report a returned id (Codex): the returned-id path of §2 is exercised for the first time.
+- A provider can only report a returned id (Antigravity, then Codex): the returned-id path of §2 is exercised for the
+  first time, by Antigravity's env-var binding (A6).
 - A provider offers a client-presence signal: the server-lifetime rule of §6 can be reconsidered.
 - The services host (T696) is built: the router and the adapters move with it; the interface must not change.
