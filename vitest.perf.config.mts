@@ -12,7 +12,12 @@ export default defineConfig({
     globals: false,
     reporters: ['default'],
     pool: 'forks',
-    poolOptions: { forks: { singleFork: true } },
+    // Vitest 4 removed `poolOptions`; one fork reused for every file is now
+    // `maxWorkers: 1` + `isolate: false` (the documented `singleFork` mapping).
+    maxWorkers: 1,
+    isolate: false,
+    // Vitest 5 turned `clearMocks` on by default; keep the 2.x behavior.
+    clearMocks: false,
     fileParallelism: false,
     testTimeout: 60_000
   }

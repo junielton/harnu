@@ -12,6 +12,9 @@ export default defineConfig({
     environment: 'node',
     include: ['tests/**/*.test.ts'],
     globals: false,
+    // Vitest 5 turned `clearMocks` on by default (a `vi.clearAllMocks()` before
+    // every test). Keep the 2.x behavior the suite was written against.
+    clearMocks: false,
     reporters: ['default'],
     coverage: {
       provider: 'v8',
