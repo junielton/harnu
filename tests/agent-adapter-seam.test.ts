@@ -8,7 +8,8 @@
  * stops importing must leave the list (C3, C4 and C6 move these behind the adapter).
  *
  * Literals: a comparison of a provider-named expression (`provider`, `providerId`, `x.provider`) to a
- * string literal, in either order, and a `case` literal inside a `switch` on one, fail with their
+ * string literal, in either order, a literal list tested for one (`['claude'].includes(provider)`,
+ * `new Set(['claude']).has(provider)`), and a `case` literal inside a `switch` on one, fail with their
  * file:line, anywhere in `src/` outside `src/main/providers/`.
  */
 import { describe, it, expect } from 'vitest'
@@ -70,6 +71,12 @@ const PROVIDER_EXPR = String.raw`[\w$.?!\]\[)]*\bprovider(?:Id)?\b`
 const OP = String.raw`(?:===|!==|==|!=)`
 const COMPARES_PROVIDER_TO_LITERAL = new RegExp(
   String.raw`${PROVIDER_EXPR}\s*${OP}\s*${LIT}|${LIT}\s*${OP}\s*${PROVIDER_EXPR}`,
+  'i'
+)
+/** A literal list tested for a provider id: `['claude'].includes(p)`, `new Set(['claude']).has(p)`. */
+const LIT_LIST = String.raw`\[\s*${LIT}(?:\s*,\s*${LIT})*\s*,?\s*\]`
+const TESTS_PROVIDER_MEMBERSHIP = new RegExp(
+  String.raw`(?:${LIT_LIST}\s*\.\s*includes|new\s+Set\s*(?:<[^>]*>)?\s*\(\s*${LIT_LIST}\s*\)\s*\.\s*has)\s*\(\s*${PROVIDER_EXPR}\s*\)`,
   'i'
 )
 const SWITCH_ON_PROVIDER = new RegExp(String.raw`switch\s*\(\s*${PROVIDER_EXPR}\s*\)`, 'i')
@@ -140,7 +147,7 @@ describe('no provider id is compared to a literal outside providers/ (ADR-0028 Â
     for (const f of outside()) {
       const lines = code(readFileSync(f, 'utf8'))
       lines.forEach((line, i) => {
-        if (COMPARES_PROVIDER_TO_LITERAL.test(line))
+        if (COMPARES_PROVIDER_TO_LITERAL.test(line) || TESTS_PROVIDER_MEMBERSHIP.test(line))
           offenders.push(`${rel(f)}:${i + 1}: ${line.trim()}`)
       })
       for (const n of providerSwitchCases(lines))
@@ -163,6 +170,14 @@ describe('no provider id is compared to a literal outside providers/ (ADR-0028 Â
     ]) {
       expect(COMPARES_PROVIDER_TO_LITERAL.test(bad), bad).toBe(true)
     }
+    for (const bad of [
+      "if (['claude'].includes(row.provider)) {",
+      "if (['claude', 'opencode'].includes(providerId)) return",
+      "const ok = new Set(['claude']).has(m.provider)",
+      "if (new Set<ProviderId>(['claude']).has(provider)) {}"
+    ]) {
+      expect(TESTS_PROVIDER_MEMBERSHIP.test(bad), bad).toBe(true)
+    }
     expect(
       providerSwitchCases(code("switch (session.provider) {\n  case 'claude':\n    break\n}")),
       'switch case'
@@ -181,6 +196,13 @@ describe('no provider id is compared to a literal outside providers/ (ADR-0028 Â
         code(fine).some((l) => COMPARES_PROVIDER_TO_LITERAL.test(l)),
         fine
       ).toBe(false)
+    }
+    for (const fine of [
+      'ACT_WORKER_PROVIDERS.includes(m.provider)',
+      "if (['claude-new', 'claude-resume'].includes(kind)) {",
+      "if (hiddenChips.has('provider')) {}"
+    ]) {
+      expect(TESTS_PROVIDER_MEMBERSHIP.test(fine), fine).toBe(false)
     }
     expect(providerSwitchCases(code("switch (kind) {\n  case 'claude-new':\n}"))).toEqual([])
   })
