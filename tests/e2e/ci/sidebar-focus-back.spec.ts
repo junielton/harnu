@@ -303,8 +303,14 @@ for (const [locale, width, needs, failed, level, text, full] of CASES) {
     expect(row.label).toBe(full)
     if (needs) expect(row.colors.needs).toBe(row.colors.warning)
     if (failed) expect(row.colors.failed).toBe(row.colors.red)
-    expect(row.colors.label).toBe(row.colors.text3)
-    expect(row.colors.others).toBe(row.colors.text3)
+    // The row eases its colour (transition-colors, --dur-fast) back from the hover colour
+    // after the mouse leaves, so a single read can land mid-transition: wait for rest.
+    await expect
+      .poll(async () => {
+        const { label, others, text3 } = (await drawn()).colors
+        return { label: label === text3, others: others === text3 }
+      })
+      .toEqual({ label: true, others: true })
     expect(
       await page.locator('.sidebar-tree-scroll').evaluate((el) => el.scrollWidth - el.clientWidth)
     ).toBe(0)
