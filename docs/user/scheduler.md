@@ -157,7 +157,7 @@ One thing that is deliberately capped: a run's stored result is truncated at 400
 
 ## Old delivery watchdogs: review and remove them
 
-Before Harnu watched missions by itself, a common setup was a worker whose prompt starts with `/harnu:delivery-watchdog` (or the older `/capy:delivery-watchdog`), checking a folder's deliveries every so often. Harnu's mission observer now raises a stalled step or a step pushed with no pull request on its own, without starting Claude, so those workers spend a Claude run on every tick for nothing.
+Before Harnu watched missions by itself, a common setup was a worker whose prompt starts with `/harnu:delivery-watchdog` (or the older `/capy:delivery-watchdog`), checking a folder's deliveries every so often. Harnu's mission observer now raises a stalled step or a step with commits and no pull request on its own, without starting Claude, so those workers spend a Claude run on every tick for nothing.
 
 **They keep running after the update.** Harnu never pauses, edits or removes one on its own.
 
