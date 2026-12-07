@@ -124,6 +124,21 @@ export interface CardFile {
   content: string
 }
 
+/**
+ * A card file's parsed card, parsed once per file object (BUG-326). The board cache hands back the same
+ * frozen object for a card whose file did not change, so a card is parsed once per version of its file,
+ * however many missions and reads look at it. Shared: callers treat the card as read-only.
+ */
+const parsedCards = new WeakMap<CardFile, RoadmapCard>()
+export function parseCardFile(file: CardFile): RoadmapCard {
+  let card = parsedCards.get(file)
+  if (!card) {
+    card = parseCard(file.content, file.slug)
+    parsedCards.set(file, card)
+  }
+  return card
+}
+
 /** The step a card is looked up for. */
 export interface StepRef {
   missionId: string
@@ -143,12 +158,12 @@ export function findCardByName(cards: readonly CardFile[], name: string): CardFi
   if (!name) return undefined
   const bySlug = cards.find((c) => c.slug === name)
   if (bySlug) return bySlug
-  return cards.find((c) => parseCard(c.content, c.slug).id === name)
+  return cards.find((c) => parseCardFile(c).id === name)
 }
 
 /** The card stamped for this step, if the board has one. */
 export function findStepCard(cards: readonly CardFile[], ref: StepRef): CardFile | undefined {
-  return cards.find((c) => isStampedFor(parseCard(c.content, c.slug), ref))
+  return cards.find((c) => isStampedFor(parseCardFile(c), ref))
 }
 
 /** The key of a step in {@link indexStepCards}: `<mission>/<step>`. */
@@ -171,7 +186,7 @@ export interface StepCardEntry {
 export function indexStepCards(cards: readonly CardFile[]): Map<string, StepCardEntry> {
   const index = new Map<string, StepCardEntry>()
   for (const file of cards) {
-    const card = parseCard(file.content, file.slug)
+    const card = parseCardFile(file)
     if (card.malformed || !card.mission || !card.step) continue
     const key = stepCardKey({ missionId: card.mission, stepId: card.step })
     if (!index.has(key)) index.set(key, { file, card })

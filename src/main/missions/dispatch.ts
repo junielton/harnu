@@ -77,8 +77,8 @@ export interface BoardIo {
 export async function realBoardIo(folder: string): Promise<BoardIo> {
   const ipc = await import('../roadmap-ipc')
   const fs = await import('node:fs')
-  const path = await import('node:path')
   const { withPageFileLock } = await import('../mcp/memory-store')
+  const { readBoardCached } = await import('./board-cache')
   const { roadmapDir, repoKey } = await ipc.resolveRoadmap(folder)
   const fileOf = (slug: string): string | null => ipc.resolveCardFile(roadmapDir, slug)
   const readFile = async (file: string): Promise<string | null> => {
@@ -95,18 +95,12 @@ export async function realBoardIo(folder: string): Promise<BoardIo> {
   }
   return {
     async readAll() {
-      let names: string[] = []
+      // BUG-326: the same cache the mission reads use, so a dispatch reads only the cards that changed.
       try {
-        names = (await fs.promises.readdir(roadmapDir)).filter((n) => n.endsWith('.md'))
+        return [...(await readBoardCached(roadmapDir))]
       } catch {
         return []
       }
-      const out: CardFile[] = []
-      for (const name of names) {
-        const content = await readFile(path.join(roadmapDir, name))
-        if (content !== null) out.push({ slug: name.slice(0, -3), content })
-      }
-      return out
     },
     read,
     async create(slug, content) {
