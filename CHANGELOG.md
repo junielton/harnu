@@ -12,6 +12,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-07
 
+### Changed
+
+- Your first folders show sooner on launch. Harnu reads just the start of each recent transcript to list them, then finishes reading those transcripts right after, so the title and details of a recent session that is not open can update a moment after its row appears. Sessions that are running are read in full from the start, so their status is right from the first rows
+
 ### Fixed
 
 - **Typing no longer stalls while Harnu refreshes missions.** Every mission refresh (the Mission dropdown, an agent listing its missions, the background check every minute) used to read and parse every card of the Roadmap board again, once per mission. On a large board that froze typing and terminal output for up to a few seconds at a time. Harnu now keeps the cards it has read and reads again only the ones that changed on disk, so a refresh with no card changed reads none.
