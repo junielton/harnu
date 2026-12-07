@@ -122,8 +122,6 @@ import {
   setUserProjectAutoOrganize,
   getUserProjectWipLimit,
   setUserProjectWipLimit,
-  getUserProjectReviewOnPrOpen,
-  setUserProjectReviewOnPrOpen,
   getUserProjectOrchestratorDefault,
   setUserProjectOrchestratorDefault,
   setUserProjectTerminalRead,
@@ -245,9 +243,11 @@ import { registerPrStack } from './pr-stack'
 import { registerGithubBudget, stopGithubBudget } from './github-budget'
 import {
   defaultPrWatchDeps,
+  getReviewOnPrOpenFor,
   handlePrCreateHook,
   registerRoadmapPrWatch,
   setReviewMoveNotifier,
+  setReviewOnPrOpenFor,
   stopRoadmapPrWatch
 } from './roadmap-pr-watch'
 import {
@@ -1241,14 +1241,14 @@ app.whenReady().then(async () => {
     }
   )
   // T5: the per-repo "Move cards to Review when a PR opens" switch (on by default).
+  // Keyed by the repo's main checkout, the key the poll and the hook read it by.
   ipcMain.handle('userProjects:getReviewOnPrOpen', async (_e, targetPath: string) => {
-    return getUserProjectReviewOnPrOpen(targetPath)
+    return getReviewOnPrOpenFor(targetPath)
   })
   ipcMain.handle(
     'userProjects:setReviewOnPrOpen',
     async (_e, { targetPath, enabled }: { targetPath: string; enabled: boolean }) => {
-      await setUserProjectReviewOnPrOpen(targetPath, enabled === true)
-      return getUserProjectReviewOnPrOpen(targetPath)
+      return setReviewOnPrOpenFor(targetPath, enabled === true)
     }
   )
   // T191: the folder menu's "Set parent folder" / "Clear parent folder" — the

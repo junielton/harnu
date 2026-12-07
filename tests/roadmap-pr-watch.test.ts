@@ -9,7 +9,14 @@ vi.mock('electron', () => ({
 }))
 vi.mock('../src/main/pty', () => ({ resolveSessionAlias: (k: string): string => k }))
 
-import { handlePrCreateHook, runPrWatchPass, type PrWatchDeps } from '../src/main/roadmap-pr-watch'
+import {
+  getReviewOnPrOpenFor,
+  handlePrCreateHook,
+  runPrWatchPass,
+  setReviewOnPrOpenFor,
+  type PrWatchDeps,
+  type ReviewSwitchDeps
+} from '../src/main/roadmap-pr-watch'
 import type { WatchCard, WatchPr } from '../src/main/roadmap-pr-watch-core'
 
 /**
@@ -180,5 +187,35 @@ describe('handlePrCreateHook', () => {
     const b = makeDeps({ cards: [bound], enabled: async () => false })
     await handlePrCreateHook(body(), b.deps)
     expect(b.moves).toEqual([])
+  })
+})
+
+describe('the Review switch is keyed by the main checkout', () => {
+  // The poll and the hook read the switch for `locate(folder).checkout`, so the panel must read
+  // and write the same key, even for a worktree outside `.claude/worktrees/`.
+  function switchDeps(): { deps: ReviewSwitchDeps; store: Map<string, boolean> } {
+    const store = new Map<string, boolean>()
+    return {
+      store,
+      deps: {
+        checkoutOf: async (folder) => (folder === '/elsewhere/feat-x' ? '/repo' : folder),
+        get: async (key) => store.get(key) ?? true,
+        set: async (key, enabled) => {
+          store.set(key, enabled)
+        }
+      }
+    }
+  }
+
+  it('a board in a worktree writes the main checkout record', async () => {
+    const { deps, store } = switchDeps()
+    expect(await setReviewOnPrOpenFor('/elsewhere/feat-x', false, deps)).toBe(false)
+    expect([...store]).toEqual([['/repo', false]])
+  })
+
+  it('a board in a worktree reads what the main checkout holds', async () => {
+    const { deps, store } = switchDeps()
+    store.set('/repo', false)
+    expect(await getReviewOnPrOpenFor('/elsewhere/feat-x', deps)).toBe(false)
   })
 })

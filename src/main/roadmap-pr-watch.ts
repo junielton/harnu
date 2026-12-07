@@ -24,7 +24,11 @@ import { moveCardToReview, resolveRoadmap } from './roadmap-ipc'
 import { scanRoadmapDir } from './roadmap-watcher'
 import { findPrsForWorktrees } from './pr-stack'
 import { githubReadsPaused, throttleState } from './github-budget-tracker'
-import { getUserProjectReviewOnPrOpen, readUserProjects } from './user-projects'
+import {
+  getUserProjectReviewOnPrOpen,
+  readUserProjects,
+  setUserProjectReviewOnPrOpen
+} from './user-projects'
 import { matchPrLinkToRemote } from './github-remote'
 import { runFile } from './spawn-runner'
 import { resolveSessionAlias } from './pty'
@@ -121,6 +125,47 @@ export function defaultPrWatchDeps(): PrWatchDeps {
       notifier?.(n)
     }
   }
+}
+
+/** How the panel reaches the per-repo switch; injectable for tests. */
+export interface ReviewSwitchDeps {
+  /** The repo's main checkout: the key the poll and the hook read the switch by. */
+  checkoutOf(folder: string): Promise<string>
+  get(checkout: string): Promise<boolean>
+  set(checkout: string, enabled: boolean): Promise<void>
+}
+
+function defaultReviewSwitchDeps(): ReviewSwitchDeps {
+  return {
+    checkoutOf: async (folder) => (await resolveMemoryLocation(folder)).checkout,
+    get: getUserProjectReviewOnPrOpen,
+    set: async (checkout, enabled) => {
+      await setUserProjectReviewOnPrOpen(checkout, enabled)
+    }
+  }
+}
+
+/**
+ * The switch as the WIP chip panel reads it for a board's `folder`. Keyed by the
+ * repo's main checkout, like the poll and the hook, so a board opened in any
+ * worktree (inside `.claude/worktrees/` or not) shows the value that applies.
+ */
+export async function getReviewOnPrOpenFor(
+  folder: string,
+  deps: ReviewSwitchDeps = defaultReviewSwitchDeps()
+): Promise<boolean> {
+  return deps.get(await deps.checkoutOf(folder))
+}
+
+/** Set the switch for `folder`'s repo (its main checkout); returns the new value. */
+export async function setReviewOnPrOpenFor(
+  folder: string,
+  enabled: boolean,
+  deps: ReviewSwitchDeps = defaultReviewSwitchDeps()
+): Promise<boolean> {
+  const checkout = await deps.checkoutOf(folder)
+  await deps.set(checkout, enabled)
+  return deps.get(checkout)
 }
 
 /**
