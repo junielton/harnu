@@ -55,19 +55,31 @@ function runClaude(bin: string, args: string[], home: string): string {
   })
 }
 
-function readHookEvents(sdkDir: string | undefined): {
+export function readHookEvents(sdkDir: string | undefined): {
   events: string[] | null
   source: string | null
 } {
   if (!sdkDir) return { events: null, source: null }
-  const pkg = JSON.parse(readFileSync(join(sdkDir, 'package.json'), 'utf8')) as {
-    name?: string
-    version?: string
-    claudeCodeVersion?: string
+  // A later SDK may move or rename its files. The hook list is then "not compared" (as with no
+  // SDK at all), so the CLI's own drift is still reported instead of the whole run failing.
+  let label = sdkDir
+  try {
+    const pkg = JSON.parse(readFileSync(join(sdkDir, 'package.json'), 'utf8')) as {
+      name?: string
+      version?: string
+      claudeCodeVersion?: string
+    }
+    label = `${pkg.name}@${pkg.version}`
+    const events = parseHookEvents(readFileSync(join(sdkDir, 'sdk.d.ts'), 'utf8'))
+    return {
+      events,
+      source: `${label} (claudeCodeVersion ${pkg.claudeCodeVersion ?? 'unknown'})`
+    }
+  } catch (err) {
+    const why = err instanceof Error ? err.message : String(err)
+    console.warn(`Could not read the Agent SDK's hook list: ${why}`)
+    return { events: null, source: `${label} (hook list unreadable: ${why})` }
   }
-  const events = parseHookEvents(readFileSync(join(sdkDir, 'sdk.d.ts'), 'utf8'))
-  const source = `${pkg.name}@${pkg.version} (claudeCodeVersion ${pkg.claudeCodeVersion ?? 'unknown'})`
-  return { events, source }
 }
 
 function readSurface(bin: string, sdkDir: string | undefined): ClaudeSurface {
@@ -138,4 +150,5 @@ function diffIssuesFor(diff: ReturnType<typeof diffSurface>, runUrl?: string) {
   return diff.from === diff.to && diff.removedDeclared.length === 0 ? [] : driftIssues(diff, runUrl)
 }
 
-main(process.argv.slice(2))
+// Imported by its test, where it must not run.
+if (!process.env.VITEST) main(process.argv.slice(2))
