@@ -17,17 +17,10 @@
  * move keeps every one of them byte for byte.
  */
 
-/** Where the prompt goes. */
-export type HeadlessPrompt =
-  /** Right after `-p`, as its positional value. Only for prompts Harnu writes itself. */
-  | { at: 'print'; text: string }
-  /**
-   * Last, after a `--` end-of-options separator. For free text an operator can edit: without the
-   * `--`, a prompt that equals a real flag is parsed as that flag.
-   */
-  | { at: 'end'; text: string }
-  /** Not in argv: the caller writes it to the child's stdin (`claude -p` reads it from there). */
-  | { at: 'stdin' }
+import type { HeadlessPrompt } from '../shared/agent-adapter'
+
+/** Where the prompt goes. Declared once in `src/shared/agent-adapter.ts` (T545 C2). */
+export type { HeadlessPrompt }
 
 export interface HeadlessSpec {
   model: string

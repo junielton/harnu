@@ -52,6 +52,11 @@ function layerOf(el: Element): HTMLElement | null {
 /** The watch of the last page chord; a new chord ends it. */
 let endWatch: (() => void) | null = null
 
+/** End the open watch, if any, and clear its timers (a test's teardown, so none fires after the DOM is gone). */
+export function endPageChordWatch(): void {
+  endWatch?.()
+}
+
 /** Run a command whose shortcut was pressed in browser page `paneId` (main forwarded the chord). */
 export function runPageChord(paneId: string, run: () => void): void {
   endWatch?.()
