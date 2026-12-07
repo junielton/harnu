@@ -269,7 +269,8 @@ describe('diffSurface and the drift report', () => {
     expect(first[0].fingerprint).not.toBe(first[1].fingerprint)
     for (const issue of first) {
       expect(issue.fingerprint).toMatch(/^[0-9a-f]{16}$/)
-      expect(issue.body).toContain(driftIssueMarker(issue.label, issue.fingerprint))
+      expect(issue.marker).toBe(driftIssueMarker(issue.label, issue.fingerprint))
+      expect(issue.body).toContain(issue.marker)
     }
     const more = release((s) => {
       drop(s)

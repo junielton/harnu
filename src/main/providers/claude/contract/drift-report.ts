@@ -20,9 +20,13 @@ export interface DriftIssue {
   /**
    * A hash of the items this issue reports, not of the version: the diff is always taken
    * against the same snapshot, so every release until it is refreshed shows the same drift.
-   * The workflow skips an issue whose marker an existing one (open or closed) already holds.
    */
   fingerprint: string
+  /**
+   * The hidden line carrying the fingerprint, as it appears in `body`. The workflow searches
+   * existing issues (open or closed) for exactly this string, so it is the only copy of the format.
+   */
+  marker: string
   body: string
 }
 
@@ -68,10 +72,12 @@ export function driftIssues(diff: SurfaceDiff, runUrl?: string): DriftIssue[] {
       'provider-break',
       diff.removedDeclared.map((m) => `${m.kind}:${m.name}`)
     )
+    const marker = driftIssueMarker('provider-break', fp)
     out.push({
       label: 'provider-break',
       title: driftIssueTitle(diff.to, 'provider-break'),
       fingerprint: fp,
+      marker,
       body:
         `Claude Code ${diff.to} no longer lists part of the surface Harnu declares it depends on ` +
         `(snapshot: ${diff.from}).\n\n` +
@@ -80,7 +86,7 @@ export function driftIssues(diff: SurfaceDiff, runUrl?: string): DriftIssue[] {
         `the feature disappears instead of breaking. Check whether the item was renamed, update ` +
         `the code that passes it and the declared usage in \`${CONTRACT}contract.ts\`, then ` +
         `refresh \`surface.json\` (see \`docs/dev/provider-drift.md\`).${run}\n\n` +
-        driftIssueMarker('provider-break', fp)
+        marker
     })
   }
   if (hasAdditions(diff)) {
@@ -89,10 +95,12 @@ export function driftIssues(diff: SurfaceDiff, runUrl?: string): DriftIssue[] {
       ...diff.added.commands.map((x) => `command:${x}`),
       ...diff.added.hookEvents.map((x) => `hook:${x}`)
     ])
+    const marker = driftIssueMarker('provider-new-capability', fp)
     out.push({
       label: 'provider-new-capability',
       title: driftIssueTitle(diff.to, 'provider-new-capability'),
       fingerprint: fp,
+      marker,
       body:
         `Claude Code ${diff.to} adds to the surface recorded for ${diff.from}. Nothing breaks; ` +
         `this is a prompt to look for something Harnu could use.\n\n` +
@@ -100,7 +108,7 @@ export function driftIssues(diff: SurfaceDiff, runUrl?: string): DriftIssue[] {
         section('Commands', diff.added.commands) +
         section('Hook events', diff.added.hookEvents) +
         `\nTo record it, refresh \`${CONTRACT}surface.json\` (see \`docs/dev/provider-drift.md\`).${run}\n\n` +
-        driftIssueMarker('provider-new-capability', fp)
+        marker
     })
   }
   return out
