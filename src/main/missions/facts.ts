@@ -22,10 +22,16 @@
 
 import * as path from 'node:path'
 import { mapLegacyDataPath } from '../data-dir'
-import { parseCard } from '../roadmap-core'
 import type { LinkCacheKind, LinkResolution } from '../mission-link-cache'
 import type { MissionPrJoin } from '../pr-stack'
-import { findCardByName, indexStepCards, stepCardColumn, stepCardKey, type CardFile } from './cards'
+import {
+  findCardByName,
+  indexStepCards,
+  parseCardFile,
+  stepCardColumn,
+  stepCardKey,
+  type CardFile
+} from './cards'
 import { leaderOf } from './guard'
 import type { MissionLink, MissionV4, StepV4 } from './model'
 import type { CardColumn, PrState, ReadFact, StepInput } from './state'
@@ -205,7 +211,7 @@ export async function gatherStepFacts(
     // step names that carries no stamp for it is looked up by name and reads as no card.
     const stamped = index.get(stepCardKey(ref))?.card
     const named = stamped ? undefined : findCardByName(files, step.card)
-    const card = stamped ?? (named ? parseCard(named.content, named.slug) : undefined)
+    const card = stamped ?? (named ? parseCardFile(named) : undefined)
     const column = stepCardColumn(card, ref)
     if (column === undefined) return {}
     return { column, ...(card?.executedIn ? { branch: card.executedIn } : {}) }

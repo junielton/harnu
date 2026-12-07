@@ -49,6 +49,7 @@ import type { FolderEntry } from '../folder-model'
 import type { TaskState, FailureReason } from '../hook-state'
 import { getTaskStates } from '../hook-bridge'
 import { gatherStepInputs } from '../missions/facts'
+import { readBoardCached } from '../missions/board-cache'
 import { getTaskState } from '../detect/task-state-hub'
 import { findBaseCi, findMainCi, findPrsForWorktrees } from '../pr-stack'
 import { getLastKnown, ensureLinkCacheLoaded } from '../mission-link-cache'
@@ -4339,16 +4340,8 @@ export function _setStepInputsForTest(fn: StepInputsFor | null): void {
 export async function realFactsDeps(root: string, waitMs?: number): Promise<FactsDeps> {
   await ensureLinkCacheLoaded()
   return {
-    board: async () => {
-      const { roadmapDir } = await resolveRoadmap(root)
-      const names = (await fs.readdir(roadmapDir)).filter((n) => n.endsWith('.md'))
-      return Promise.all(
-        names.map(async (n) => ({
-          slug: n.slice(0, -3),
-          content: await fs.readFile(path.join(roadmapDir, n), 'utf8')
-        }))
-      )
-    },
+    // BUG-326: through the board cache, so an unchanged card is neither read nor parsed again.
+    board: async () => readBoardCached((await resolveRoadmap(root)).roadmapDir),
     findPrs: (refs) => findPrsForWorktrees(root, refs, { waitMs }),
     findMainCi: (numbers) => findMainCi(root, numbers, { waitMs }),
     findBaseCi: (bases) => findBaseCi(root, bases, { waitMs }),

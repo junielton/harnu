@@ -36,6 +36,7 @@
 import { ipcMain, app } from 'electron'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
+import { noteBoardWrite } from './missions/board-cache'
 import { homedir } from 'node:os'
 import { resolveMemoryLocation, appendMemoryEntry } from './mcp/memory-store'
 import { formatMemoryDate, lintSecrets } from './mcp/memory-core'
@@ -283,6 +284,7 @@ export async function atomicWrite(file: string, content: string): Promise<void> 
   await fs.writeFile(tmp, content, 'utf8')
   try {
     await fs.rename(tmp, file)
+    noteBoardWrite(file)
   } catch (err) {
     await fs.rm(tmp, { force: true }).catch(() => {})
     throw err
@@ -408,6 +410,7 @@ export async function createCardFile(
   try {
     await mkdirDataDir(roadmapDir)
     await fs.writeFile(file, content, { flag: 'wx', encoding: 'utf8' })
+    noteBoardWrite(file)
     return { ok: true, file }
   } catch {
     return { ok: false, code: 'write-failed' }
@@ -480,6 +483,7 @@ export async function archiveCardFile(
     try {
       await mkdirDataDir(archiveDir)
       await safeReplace(file, dest)
+      noteBoardWrite(file)
       return { ok: true }
     } catch (e) {
       const err = e as NodeJS.ErrnoException
@@ -513,6 +517,7 @@ export async function restoreCardFile(
   try {
     await mkdirDataDir(roadmapDir)
     await fs.rename(src, file)
+    noteBoardWrite(file)
   } catch (e) {
     const err = e as NodeJS.ErrnoException
     return { ok: false, code: err.code === 'ENOENT' ? 'not-found' : 'write-failed' }
@@ -538,6 +543,7 @@ export async function deleteCardFile(
   if (!file) return { ok: false, code: 'bad-args' }
   try {
     await fs.unlink(file)
+    noteBoardWrite(file)
   } catch (e) {
     const err = e as NodeJS.ErrnoException
     if (err.code !== 'ENOENT') return { ok: false, code: 'write-failed' }

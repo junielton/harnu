@@ -10,6 +10,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-07
+
+### Fixed
+
+- **Typing no longer stalls while Harnu refreshes missions.** Every mission refresh (the Mission dropdown, an agent listing its missions, the background check every minute) used to read and parse every card of the Roadmap board again, once per mission. On a large board that froze typing and terminal output for up to a few seconds at a time. Harnu now keeps the cards it has read and reads again only the ones that changed on disk, so a refresh with no card changed reads none.
+
 ## 2026-12-06
 
 ### Fixed
