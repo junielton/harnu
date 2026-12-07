@@ -71,8 +71,11 @@ Run workflow). It is not a required check and never runs on a pull request.
 | Something was added                          | `provider-new-capability` issue: the new options, commands, hook events        |
 | Something outside the declared usage is gone | No issue; listed in the run summary                                            |
 
-At most one issue per kind and version. An issue whose title exists, open or closed, is not filed
-again, so closing one is final for that version.
+At most one issue per kind and drift. The diff is always against the same snapshot, so every release
+until it is refreshed shows the same items; each issue body carries a hidden fingerprint of them, and an
+issue with that label and fingerprint, open or closed, is not filed again. A later release with the same
+drift files nothing, and closing an issue is final until the drift itself changes (something else is
+added or dropped).
 
 **No secrets.** The workflow uses only the run's own token. The job that runs code downloaded from npm
 has a read-only token and no stored git credentials; only the `report` job, which runs nothing

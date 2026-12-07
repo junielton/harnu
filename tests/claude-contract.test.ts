@@ -18,6 +18,7 @@ import {
   type ClaudeSurface
 } from '../src/main/providers/claude/contract/surface'
 import {
+  driftIssueMarker,
   driftIssueTitle,
   driftIssues,
   driftSummary
@@ -252,6 +253,30 @@ describe('diffSurface and the drift report', () => {
     const summary = driftSummary(d, null)
     expect(summary).toContain('`--brief`')
     expect(summary).toContain('hooks not compared')
+  })
+
+  it('the same drift in a later release carries the same fingerprint; new drift a new one', () => {
+    const drop = (s: ClaudeSurface): void => {
+      s.options = s.options.filter((o) => o !== '--fork-session')
+      s.options = [...s.options, '--shiny'].sort()
+    }
+    const first = driftIssues(diffSurface(snapshot, release(drop)))
+    const later = release(drop)
+    later.version = '2.1.401'
+    const again = driftIssues(diffSurface(snapshot, later))
+    expect(again.map((i) => i.title)).not.toEqual(first.map((i) => i.title))
+    expect(again.map((i) => i.fingerprint)).toEqual(first.map((i) => i.fingerprint))
+    expect(first[0].fingerprint).not.toBe(first[1].fingerprint)
+    for (const issue of first) {
+      expect(issue.fingerprint).toMatch(/^[0-9a-f]{16}$/)
+      expect(issue.body).toContain(driftIssueMarker(issue.label, issue.fingerprint))
+    }
+    const more = release((s) => {
+      drop(s)
+      s.options = [...s.options, '--shinier'].sort()
+    })
+    const [, added] = driftIssues(diffSurface(snapshot, more))
+    expect(added.fingerprint).not.toBe(first[1].fingerprint)
   })
 
   it('a release whose hook list could not be read reports no hook removal', () => {

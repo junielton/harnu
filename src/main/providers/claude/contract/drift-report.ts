@@ -1,6 +1,7 @@
 /**
  * What the drift watcher writes (T545 C7, spec §5.11 layer 3): a Markdown summary for the run
- * page and at most two issues per version, one per kind, deduplicated by title.
+ * page and at most two issues per version, one per kind, deduplicated by what drifted: each body
+ * carries a fingerprint of its items, so a later release with the same drift files nothing new.
  *
  * | Diff                                     | Result                                  |
  * | ---------------------------------------- | --------------------------------------- |
@@ -10,12 +11,18 @@
  *
  * Pure: the workflow files the issues, this module only words them.
  */
+import { createHash } from 'node:crypto'
 import { hasAdditions, hasBreak, type SurfaceDiff } from './surface'
 
 export interface DriftIssue {
-  /** Stable per provider, version and kind: the workflow skips a title that already exists. */
   title: string
   label: 'provider-break' | 'provider-new-capability'
+  /**
+   * A hash of the items this issue reports, not of the version: the diff is always taken
+   * against the same snapshot, so every release until it is refreshed shows the same drift.
+   * The workflow skips an issue whose marker an existing one (open or closed) already holds.
+   */
+  fingerprint: string
   body: string
 }
 
@@ -35,6 +42,18 @@ export function driftIssueTitle(version: string, label: DriftIssue['label']): st
     : `[provider-drift] Claude Code ${version} adds to its surface`
 }
 
+function fingerprint(label: DriftIssue['label'], items: string[]): string {
+  return createHash('sha256')
+    .update(`claude\n${label}\n${[...items].sort().join('\n')}`)
+    .digest('hex')
+    .slice(0, 16)
+}
+
+/** The hidden line the workflow searches existing issues for. */
+export function driftIssueMarker(label: DriftIssue['label'], fp: string): string {
+  return `<!-- provider-drift:claude:${label}:${fp} -->`
+}
+
 export function driftIssues(diff: SurfaceDiff, runUrl?: string): DriftIssue[] {
   const run = runUrl ? `\n\nRun: ${runUrl}` : ''
   const out: DriftIssue[] = []
@@ -45,9 +64,14 @@ export function driftIssues(diff: SurfaceDiff, runUrl?: string): DriftIssue[] {
           `| ${m.kind} | \`${m.name}\` | ${m.usedBy} | ${m.gates.length ? m.gates.join(', ') : 'none'} |`
       )
       .join('\n')
+    const fp = fingerprint(
+      'provider-break',
+      diff.removedDeclared.map((m) => `${m.kind}:${m.name}`)
+    )
     out.push({
       label: 'provider-break',
       title: driftIssueTitle(diff.to, 'provider-break'),
+      fingerprint: fp,
       body:
         `Claude Code ${diff.to} no longer lists part of the surface Harnu declares it depends on ` +
         `(snapshot: ${diff.from}).\n\n` +
@@ -55,20 +79,28 @@ export function driftIssues(diff: SurfaceDiff, runUrl?: string): DriftIssue[] {
         `On a machine with this version the adapter's probe turns the listed capabilities off, so ` +
         `the feature disappears instead of breaking. Check whether the item was renamed, update ` +
         `the code that passes it and the declared usage in \`${CONTRACT}contract.ts\`, then ` +
-        `refresh \`surface.json\` (see \`docs/dev/provider-drift.md\`).${run}`
+        `refresh \`surface.json\` (see \`docs/dev/provider-drift.md\`).${run}\n\n` +
+        driftIssueMarker('provider-break', fp)
     })
   }
   if (hasAdditions(diff)) {
+    const fp = fingerprint('provider-new-capability', [
+      ...diff.added.options.map((x) => `option:${x}`),
+      ...diff.added.commands.map((x) => `command:${x}`),
+      ...diff.added.hookEvents.map((x) => `hook:${x}`)
+    ])
     out.push({
       label: 'provider-new-capability',
       title: driftIssueTitle(diff.to, 'provider-new-capability'),
+      fingerprint: fp,
       body:
         `Claude Code ${diff.to} adds to the surface recorded for ${diff.from}. Nothing breaks; ` +
         `this is a prompt to look for something Harnu could use.\n\n` +
         section('Options', diff.added.options) +
         section('Commands', diff.added.commands) +
         section('Hook events', diff.added.hookEvents) +
-        `\nTo record it, refresh \`${CONTRACT}surface.json\` (see \`docs/dev/provider-drift.md\`).${run}`
+        `\nTo record it, refresh \`${CONTRACT}surface.json\` (see \`docs/dev/provider-drift.md\`).${run}\n\n` +
+        driftIssueMarker('provider-new-capability', fp)
     })
   }
   return out

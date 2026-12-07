@@ -4,7 +4,7 @@ name: Provider drift
 # reads its surface (`--help`, `plugin --help`, and the hook list of the Agent SDK of the same
 # release), diffs it against the contract's snapshot
 # (`src/main/providers/claude/contract/surface.json`) and files at most two deduplicated issues
-# per version: `provider-break` when something Harnu declares it uses is gone,
+# per drift: `provider-break` when something Harnu declares it uses is gone,
 # `provider-new-capability` when something was added. A change outside the declared usage only
 # shows in the run summary. See docs/dev/provider-drift.md.
 #
@@ -91,8 +91,10 @@ jobs:
           name: claude-drift
           path: drift
 
-      # One issue per provider, version and kind: an issue whose title already exists, open or
-      # closed, is not filed again, so a closed issue stays closed.
+      # One issue per kind and drift: the diff is always against the same snapshot, so each body
+      # carries a fingerprint of its items. An issue whose label and fingerprint marker already
+      # exist, open or closed, is not filed again: the same drift in a later release adds
+      # nothing, and a closed issue stays closed until the drift itself changes.
       - name: File drift issues
         env:
           GH_TOKEN: ${{ github.token }}
@@ -110,11 +112,14 @@ jobs:
           for i in $(seq 0 $((count - 1))); do
             title=$(jq -r ".[$i].title" drift/issues.json)
             label=$(jq -r ".[$i].label" drift/issues.json)
+            fp=$(jq -r ".[$i].fingerprint" drift/issues.json)
             jq -r ".[$i].body" drift/issues.json > body.md
-            existing=$(gh issue list --state all --limit 200 --label "$label" --json title \
-              --jq "map(select(.title == \"$title\")) | length")
+            # Labels and fingerprints are fixed vocabulary and hex, safe inside the jq filter.
+            marker="provider-drift:claude:$label:$fp"
+            existing=$(gh issue list --state all --limit 200 --label "$label" --json body \
+              --jq "map(select(.body | contains(\"$marker\"))) | length")
             if [ "$existing" -gt 0 ]; then
-              echo "Already filed: $title" >> "$GITHUB_STEP_SUMMARY"
+              echo "Already filed (same drift): $title" >> "$GITHUB_STEP_SUMMARY"
               continue
             fi
             url=$(gh issue create --title "$title" --label "$label" --body-file body.md)
