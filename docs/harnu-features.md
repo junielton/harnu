@@ -1222,8 +1222,8 @@ A new card is born in `backlog`. `move_card` accepts only `backlog`/`ready`/`rev
 `move_card`), distinct from the read-only `provenance.branch` (the **origin**); a missing
 `executedIn` on an older card doesn't mean "never dispatched". Announce what you created or
 moved. **A dispatched card moves to Review by itself when a PR opens for its `executedIn`
-branch** (your `gh pr create`, or any PR Harnu's poll finds), with `pr:#N` evidence; you do
-not need `move_card review`. It never reaches `done`, and the operator can switch it off per
+branch** (your `gh pr create`; for a `worktree` card, also any PR Harnu's poll finds), with
+`pr:#N` evidence; you do not need `move_card review`. It never reaches `done`, and the operator can switch it off per
 repo.
 **Archive or delete a card** — `archive_card` / `delete_card` (`folder`+`slug`).
 `archive_card` writes DIRECTLY (reversible from the app's Undo toast; there is no

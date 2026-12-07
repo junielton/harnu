@@ -113,7 +113,9 @@ When a dispatched card's branch gets an open pull request, Harnu moves the card 
 Harnu notices the PR in two ways:
 
 - **Right away**, when a Claude Code session that Harnu dispatched runs `gh pr create` itself.
-- **Within a couple of minutes** for any other PR on the card's branch: one opened in the browser, by Codex or another agent, or by hand. Harnu checks GitHub every 2 minutes (every 10 minutes when your GitHub budget runs low, and not at all while it is used up). It only checks repositories that have an In progress card with a branch, so a quiet repository costs nothing.
+- **Within a couple of minutes** for a card dispatched to its own worktree, whoever opens the PR on that card's branch: the browser, Codex or another agent, or you by hand. Harnu checks GitHub every 2 minutes (every 10 minutes when your GitHub budget runs low, and not at all while it is used up). It only checks repositories that have such a card In progress, so a quiet repository costs nothing.
+
+A card dispatched into the folder itself (the default) works on whatever branch the folder is on, which may already have a PR, or get one from another session. Harnu can't tell whose PR that is, so it moves that card only when its own session runs `gh pr create`. Otherwise, move it to Review yourself.
 
 A draft PR counts. A PR that is closed without merging does not move the card back; it waits in Review for you. A card in any column other than In progress is never touched, and nothing ever moves a card to **Done**: that is still your Close.
 

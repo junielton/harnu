@@ -24,6 +24,8 @@ export interface WatchCard {
   status: string
   executedIn?: string
   session?: string
+  /** The dispatch substrate; unset resolves to `session` (`resolveCardSubstrate`). */
+  substrate?: string
 }
 
 /** Poll cadence at `normal` budget (spec A-6). */
@@ -33,9 +35,17 @@ export const POLL_LOW_MS = 10 * 60_000
 /** How soon a skipped pass (reads paused, budget exhausted) looks again, without calling `gh`. */
 export const POLL_RECHECK_MS = 60_000
 
-/** The cards the poll asks GitHub about: In Progress with an `executedIn` branch. */
+/**
+ * The cards the poll asks GitHub about: In Progress, dispatched to a `worktree`
+ * (a branch Harnu cut for that card alone), with an `executedIn` branch (A-13).
+ * A `session` or `teammate` card runs on whatever branch its folder was on, so an
+ * open PR there may predate the dispatch or belong to another card; the hook,
+ * which is bound to the card's own session, is what moves those.
+ */
 export function candidateCards<C extends WatchCard>(cards: readonly C[]): C[] {
-  return cards.filter((c) => c.status === 'in-progress' && !!c.executedIn)
+  return cards.filter(
+    (c) => c.status === 'in-progress' && !!c.executedIn && c.substrate === 'worktree'
+  )
 }
 
 /**

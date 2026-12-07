@@ -72,8 +72,8 @@ operator can see why a card moved without them.
 A new main-process module, `src/main/roadmap-pr-watch.ts`, run on an interval per repo that has at
 least one `in-progress` card with an `executedIn` branch.
 
-1. Collect the candidate cards from the roadmap dir (status `in-progress`, `executedIn` set). No
-   candidates: no `gh` call at all.
+1. Collect the candidate cards from the roadmap dir (status `in-progress`, `executedIn` set,
+   substrate `worktree`; see A-13). No candidates: no `gh` call at all.
 2. Ask `findPrsForWorktrees(repoPath, { worktrees: [], branches, numbers: [] })`
    (`src/main/pr-stack.ts:609`). It reuses the PR Stack's cached `gh pr list` fetch
    (`fetchPrsCached`, `PR_LIST_LIMIT = 100`) and its budget wrapper, so a repo with the PR Stack
@@ -282,6 +282,12 @@ in. Skipping it changes no other slice.
   that can read Harnu's memory or the child's argv could forge an event, and the worst a forged
   event can do is move an In Progress card to Review.
 
+- A-13. **The poll moves only `worktree` cards.** A `worktree` card's `executedIn` is a branch Harnu
+  cut for that card alone. A `session` or `teammate` card runs on whatever branch its folder was on,
+  so an open PR there may predate the dispatch or belong to another card's session, and the card
+  carries no dispatch time to tell them apart. Those cards move through the hook, which is bound to
+  the card's own session id.
+
 ## Amendments · Deviations
 
 - 2026-12-06: added Source 3 (opt-in GitHub event forwarding), S-5, AC-10 (the old AC-10 is now AC-11), A-11 and A-12 at the
@@ -297,3 +303,7 @@ in. Skipping it changes no other slice.
   - The Activity entry is written by both automatic sources only; the operator's own
     `moveToReview` writes none (they moved it themselves).
   - S-5 (event forwarding) is not built. It is optional and changes no other slice.
+- 2026-12-07 (PR review): the poll considers only cards dispatched to a `worktree` (A-13). With the
+  default `session` substrate, `executedIn` is the folder's current branch, so the poll could move a
+  card for a PR opened before the dispatch or by another card's session. `session` and `teammate`
+  cards now move through the hook alone.

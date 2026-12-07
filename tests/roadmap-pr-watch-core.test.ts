@@ -26,13 +26,24 @@ describe('roadmap PR watch core', () => {
     isDraft
   })
 
-  it('candidates are In Progress cards with an executedIn branch', () => {
+  it('candidates are In Progress worktree cards with an executedIn branch', () => {
     const cards = [
-      { slug: 'a', status: 'in-progress', executedIn: 'card/a' },
-      { slug: 'b', status: 'in-progress' },
-      { slug: 'c', status: 'review', executedIn: 'card/c' }
+      { slug: 'a', status: 'in-progress', executedIn: 'card/a', substrate: 'worktree' },
+      { slug: 'b', status: 'in-progress', substrate: 'worktree' },
+      { slug: 'c', status: 'review', executedIn: 'card/c', substrate: 'worktree' }
     ]
     expect(candidateCards(cards).map((c) => c.slug)).toEqual(['a'])
+  })
+
+  it('a card that runs on the folder branch is never a poll candidate (A-13)', () => {
+    // `session`/`teammate` (or unset, which resolves to `session`) run on whatever branch the
+    // folder was on, so a PR there may predate the dispatch or belong to another card.
+    const cards = [
+      { slug: 's', status: 'in-progress', executedIn: 'main', substrate: 'session' },
+      { slug: 't', status: 'in-progress', executedIn: 'feat/x', substrate: 'teammate' },
+      { slug: 'u', status: 'in-progress', executedIn: 'feat/x' }
+    ]
+    expect(candidateCards(cards)).toEqual([])
   })
 
   it('open PRs on the branch count, drafts included, lowest number first (A-2, A-8)', () => {

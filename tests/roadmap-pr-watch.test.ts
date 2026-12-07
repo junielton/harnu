@@ -55,6 +55,7 @@ const inProgress = (slug: string, extra: Partial<WatchCard> = {}): WatchCard => 
   id: slug.toUpperCase(),
   status: 'in-progress',
   executedIn: `card/${slug}`,
+  substrate: 'worktree',
   ...extra
 })
 
@@ -67,6 +68,16 @@ describe('runPrWatchPass', () => {
     expect(await runPrWatchPass(deps)).toBe(1)
     expect(moves).toEqual([{ slug: 't5', evidence: ['pr:#48'] }])
     expect(notices).toEqual(['Moved T5 to Review — PR #48 opened'])
+  })
+
+  it('a session card on the folder branch is left to the hook: no gh call, no move (A-13)', async () => {
+    const { deps, moves, findCalls } = makeDeps({
+      cards: [inProgress('t5', { substrate: 'session', executedIn: 'main' })],
+      prs: [{ number: 12, branch: 'main', state: 'OPEN', isDraft: false }]
+    })
+    expect(await runPrWatchPass(deps)).toBe(0)
+    expect(findCalls).toEqual([])
+    expect(moves).toEqual([])
   })
 
   it('a closed or merged PR moves nothing', async () => {

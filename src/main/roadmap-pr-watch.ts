@@ -4,8 +4,9 @@
  *
  * Two sources, one writer (`moveCardToReview`, `onlyFrom: 'in-progress'`):
  *
- * 1. The PR poll (source of truth, any agent, PRs opened by hand). Per repo
- *    with an In Progress card that has an `executedIn` branch, it asks the
+ * 1. The PR poll (any agent, PRs opened by hand). Per repo with an In Progress
+ *    `worktree` card that has an `executedIn` branch (a branch Harnu cut for
+ *    that card; A-13), it asks the
  *    PR Stack's cached `gh pr list` join (`findPrsForWorktrees`) for those
  *    branches and moves each card whose branch has an open PR. No candidate
  *    card means no `gh` call; the cadence follows the GitHub budget.
