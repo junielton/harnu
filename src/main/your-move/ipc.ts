@@ -25,13 +25,14 @@ import { onFolderRemoved, readUserProjects } from '../user-projects'
 import {
   cardsPage,
   closeCard,
+  freshCounts,
   HISTORY_PAGE_SIZE,
   pruneClosed,
-  resetCursors,
   type CardView,
   type YourMoveCard
 } from './core'
 import { companionAuditFiles, createAgentOrigins } from './agent-origin'
+import { applySavedCutoff, setPrefs, startFresh, type CutoffDeps } from './cutoff'
 import { createInspector, laneFor, type InspectOutcome, type InspectRequest } from './inspector'
 import { createJudgeRunner, type JudgeRunner } from './judge'
 import { cleanupQueue, folderPresence, shelvedAware, sweepStaleCards } from './hygiene'
@@ -40,9 +41,7 @@ import { closeIneligibleCards, createOperatorGate } from './operator'
 import {
   effectiveMode,
   isFolderDisabled,
-  needsCursorReset,
   readYourMovePrefs,
-  writeYourMovePrefs,
   type YourMoveMode,
   type YourMovePrefs
 } from './prefs'
@@ -86,6 +85,17 @@ export type YourMoveExitResult = { ok: true } | { ok: false; reason: string }
 
 const EXIT_LABELS = ['not-for-me', 'already-handled'] as const
 type ExitLabel = (typeof EXIT_LABELS)[number]
+
+/** What Start fresh would close right now, from how many sessions, and what stays open. */
+export interface YourMoveFreshPreview {
+  close: number
+  sessions: number
+  keep: number
+}
+
+/** What `yourMove:fresh:start` answers: it never throws. */
+export type YourMoveFreshResult =
+  { ok: true; closed: number; keep: number; since: number } | { ok: false; reason: string }
 
 export interface InspectNowResult {
   outcome: InspectOutcome
@@ -195,6 +205,9 @@ export function registerYourMove(getWindow: () => BrowserWindow | null): void {
       const store = await openYourMoveStore(path.join(userData, STATE_FILE))
       await store.transact((s) => ({ next: pruneClosed(s, Date.now()), result: null }))
       prefs = await readYourMovePrefs(prefsPath)
+      // A cutoff saved before a crash closes its cards now (T848). No cutoff closes nothing.
+      const cut = await applySavedCutoff(store, prefs, Date.now())
+      if (cut > 0) console.log(`[your-move] closed ${cut} cards opened before the cutoff`)
       await fs.mkdir(emptyDir, { recursive: true })
       await trimInspections(inspectionsPath)
       unsubscribe = store.onChange(notifyChanged)
@@ -272,8 +285,9 @@ export function registerYourMove(getWindow: () => BrowserWindow | null): void {
         isFolderOff: (folder) => (prefs ? isFolderDisabled(prefs, folder) : false),
         mode,
         midTurnLive: () => prefs?.midTurnLive ?? false,
+        activeSince: () => prefs?.activeSince,
         classify: classifyTranscriptLines,
-        hasOperator: (id, file) => operatorGate.has(id, file),
+        hasOperator: (id, file) => operatorGate.has(id, file, prefs?.activeSince),
         onFailure: (req, reason) => {
           lastFailure = reason
           system?.onInspectFailure(req, reason)
@@ -318,7 +332,7 @@ export function registerYourMove(getWindow: () => BrowserWindow | null): void {
         locate: locateTranscript,
         resolveFolder,
         read: readFrom,
-        hasOperator: (id, file) => operatorGate.has(id, file),
+        hasOperator: (id, file) => operatorGate.has(id, file, prefs?.activeSince),
         states: getTaskStates,
         now: () => Date.now()
       })
@@ -486,19 +500,46 @@ export function registerYourMove(getWindow: () => BrowserWindow | null): void {
     return view(prefs as YourMovePrefs)
   })
 
+  /** The prefs the judge reads are swapped in before the file is written (T848 races). */
+  const cutoffDeps = (store: YourMoveStore): CutoffDeps => ({
+    prefsPath,
+    store,
+    now: () => Date.now(),
+    publish: (p) => {
+      prefs = p
+    }
+  })
+
   ipcMain.handle('yourMove:prefs:set', async (_e, patch: unknown): Promise<YourMovePrefsView> => {
     const store = await ready
     if (!store) return inactiveView()
-    const prev = effectiveMode(prefs as YourMovePrefs)
-    const next = await writeYourMovePrefs(prefsPath, (patch ?? {}) as Partial<YourMovePrefs>)
-    prefs = next
-    // Review Focus 3: days spent Off must never be judged afterwards.
-    if (needsCursorReset(prev, effectiveMode(next))) {
-      await store.transact((s) => ({ next: resetCursors(s), result: null }))
-    }
+    // Leaving Off sets the cutoff, drops every cursor (days spent Off are never judged) and
+    // closes what was opened before it. The pane can never set the cutoff itself.
+    const next = await setPrefs(cutoffDeps(store), patch ?? {})
     // The queue reads the mode too: tell it, or Live shows nothing until a card changes.
     notifyChanged()
     return view(next)
+  })
+
+  ipcMain.handle('yourMove:fresh:preview', async (): Promise<YourMoveFreshPreview> => {
+    const store = await ready
+    if (!store) return { close: 0, sessions: 0, keep: 0 }
+    return freshCounts(store.state(), Date.now())
+  })
+
+  // Start fresh from now: the cutoff moves to this moment and what came before it closes.
+  ipcMain.handle('yourMove:fresh:start', async (): Promise<YourMoveFreshResult> => {
+    const store = await ready
+    if (!store) return { ok: false, reason: 'unavailable' }
+    if (mode() === 'off') return { ok: false, reason: 'off' }
+    try {
+      const out = await startFresh(cutoffDeps(store))
+      const since = out.prefs.activeSince ?? Date.now()
+      return { ok: true, closed: out.closed, keep: freshCounts(store.state(), since).keep, since }
+    } catch (e) {
+      console.error(`[your-move] start fresh not saved: ${(e as Error).message}`)
+      return { ok: false, reason: 'write failed' }
+    }
   })
 
   ipcMain.handle('yourMove:list', async (): Promise<CardView[]> => {

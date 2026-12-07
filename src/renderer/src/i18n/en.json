@@ -3031,6 +3031,20 @@
       },
       "cost": "Each check uses your own Claude quota: about US$ 0.002 and several seconds."
     },
+    "fresh": {
+      "button": "Start fresh from now",
+      "wouldClose": "{n} card would close | {n} cards would close",
+      "cancel": "Cancel",
+      "confirm": "Close {n} card | Close {n} cards",
+      "fromSessions": "from {n} session | from {n} sessions",
+      "done": "Closed {n} card. {keep} still open. | Closed {n} cards. {keep} still open.",
+      "failed": "Not saved: {reason}",
+      "hint": "Closes every card filed before now.",
+      "hintKeep": "Mission and approval cards stay open. | The mission or approval card stays open. | The {n} mission and approval cards stay open.",
+      "hintAfter": "Closed cards stay in the list below for 7 days, and a session that asks again gets a new card.",
+      "doneHint": "Showing cards filed since {since}. The closed ones stay in the list below until {until}.",
+      "off": "Choose Observe or Live first: in Off nothing is filed."
+    },
     "inspect": {
       "label": "Inspect now",
       "button": "Inspect selected session",
@@ -3109,7 +3123,8 @@
       "superseded": "replaced after your reply",
       "expired": "expired",
       "archived": "session archived",
-      "folder-removed": "folder removed"
+      "folder-removed": "folder removed",
+      "fresh-start": "started fresh"
     }
   },
   "cleanup": {

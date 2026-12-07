@@ -12,11 +12,14 @@
  * lands in the transcript as a human entry. Such a session needs a human entry after that first
  * one. A session whose origin is unknown keeps its first entry (recall over noise).
  *
- * The answer is remembered. A yes that rests on a second human message is final; one that rests
- * on the first alone is asked again, in case the origin is learned later. A scan remembers how
- * far it got, so the next ask reads only what was appended since: an agent session with a long transcript is read
- * once, not once per Stop. Memory only: after a restart the first ask scans from the top, and an
- * operator session answers at its first lines.
+ * With a cutoff (`activeSince`, T848) an entry counts only when it was typed at or after it: a
+ * session whose operator last typed before Your move was switched on is not looked at until the
+ * operator types in it again. An entry with no readable timestamp counts (recall over noise).
+ *
+ * A scan remembers how far it got and what it saw (when the first human entry and the newest
+ * later operator entry were typed), so every ask reads only what was appended since the last one,
+ * whatever the cutoff is: an agent session with a long transcript is read once, not once per
+ * Stop. Memory only: after a restart the first ask scans from the top.
  */
 
 import { createReadStream, promises as fs } from 'node:fs'
@@ -25,10 +28,13 @@ import { buildSegment, hasOperatorEntry } from './segment'
 import type { YourMoveStore } from './store'
 
 export interface OperatorGate {
-  /** Does the transcript at `path` hold at least one operator entry? Unreadable counts as no. */
-  has(sessionId: string, path: string): Promise<boolean>
+  /**
+   * Does the transcript at `path` hold an operator entry, typed at or after `since` when one is
+   * given? Unreadable counts as no.
+   */
+  has(sessionId: string, path: string, since?: number): Promise<boolean>
   /** Like `has`, but tells a transcript read to the end with none (`no`) from one that could not be read. */
-  status(sessionId: string, path: string): Promise<'yes' | 'no' | 'unknown'>
+  status(sessionId: string, path: string, since?: number): Promise<'yes' | 'no' | 'unknown'>
   /** When the operator last typed in the transcript; null when never, or it cannot be read. */
   lastReplyAt(path: string): Promise<number | null>
 }
@@ -44,7 +50,7 @@ export function lastReplyIn(lines: readonly Record<string, unknown>[]): number |
   return last
 }
 
-/** Remembered sessions (yes and no, each): the oldest go first. */
+/** Remembered sessions: the oldest go first. */
 const MAX_REMEMBERED = 5_000
 const NEWLINE = 0x0a
 
@@ -56,17 +62,22 @@ interface Progress {
   booted: boolean
   /** ...and it reads as the operator's (it is not a `[Harnu ·` injection). */
   bootIsOperator: boolean
+  /** When the first human entry was typed; +Infinity when it says no readable time. */
+  bootAt: number
+  /**
+   * When the newest operator entry after the first human one was typed: no launch prompt can
+   * explain it. Null when there is none, +Infinity when one says no readable time.
+   */
+  lastAt: number | null
 }
 
-interface Scan extends Progress {
-  /** False when the file could not be opened or read: nothing is known. */
-  ok: boolean
-  /** An operator entry after the first human one: no launch prompt can explain it. */
-  beyondBoot: boolean
-  size: number
+const NOTHING: Progress = {
+  scannedTo: 0,
+  booted: false,
+  bootIsOperator: false,
+  bootAt: Infinity,
+  lastAt: null
 }
-
-const NOTHING: Progress = { scannedTo: 0, booted: false, bootIsOperator: false }
 
 /** A cheap pre-filter: only a line that says `human` can be an operator entry. */
 const HUMAN = Buffer.from('human')
@@ -83,12 +94,20 @@ function humanRecord(line: Buffer): Record<string, unknown> | null {
   }
 }
 
+/** When a transcript line says it was written; +Infinity when it does not say (it is kept). */
+export function entryTime(line: Record<string, unknown>): number {
+  const at = typeof line.timestamp === 'string' ? Date.parse(line.timestamp) : NaN
+  return Number.isNaN(at) ? Infinity : at
+}
+
 /** What a transcript line is, as far as who typed it goes; null when no human entry. */
-function humanLine(line: Buffer): { operator: boolean } | null {
+function humanLine(line: Buffer): { operator: boolean; at: number } | null {
   const record = humanRecord(line)
   if (!record) return null
   const entries = buildSegment([record])
-  return entries.some((e) => e.from === 'human') ? { operator: hasOperatorEntry(entries) } : null
+  return entries.some((e) => e.from === 'human')
+    ? { operator: hasOperatorEntry(entries), at: entryTime(record) }
+    : null
 }
 
 /** The whole lines of `path` from byte `from`, with the bytes each one takes in the file. */
@@ -124,23 +143,28 @@ async function lastReplyAt(path: string): Promise<number | null> {
   return last
 }
 
-/** Scan whole lines from where `at` stopped, up to the first operator entry after the boot one. */
-async function scanFrom(path: string, at: Progress): Promise<Scan> {
-  const out: Scan = { ...at, ok: true, beyondBoot: false, size: 0 }
+/** Scan the whole lines appended since `at` stopped. Null when the file could not be read. */
+async function scanFrom(path: string, at: Progress): Promise<Progress | null> {
+  let size: number
   try {
-    out.size = (await fs.stat(path)).size
+    size = (await fs.stat(path)).size
   } catch {
-    return { ...out, ok: false }
+    return null
   }
-  for await (const [line, bytes] of wholeLines(path, at.scannedTo)) {
+  // A rewritten file: what was said before is not there any more.
+  const out: Progress = size < at.scannedTo ? { ...NOTHING } : { ...at }
+  // Nothing appended: nothing to read.
+  if (size === out.scannedTo) return out
+  for await (const [line, bytes] of wholeLines(path, out.scannedTo)) {
     const entry = humanLine(line)
     out.scannedTo += bytes
     if (!entry) continue
     if (!out.booted) {
       out.booted = true
       out.bootIsOperator = entry.operator
+      out.bootAt = entry.at
     } else if (entry.operator) {
-      return { ...out, beyondBoot: true }
+      out.lastAt = out.lastAt === null ? entry.at : Math.max(out.lastAt, entry.at)
     }
   }
   return out
@@ -152,17 +176,15 @@ export function createOperatorGate(
     agentSpawned?(sessionId: string): Promise<boolean>
   } = {}
 ): OperatorGate {
-  /** Sessions with a human message after their first one: nothing can change that. */
-  const yes = new Set<string>()
-  /** id → how far the others were scanned, and what their first human entry was. */
+  /** id → how far each transcript was scanned and what it held. */
   const progress = new Map<string, Progress>()
   /** One scan per session at a time: a burst of hooks shares it. */
-  const running = new Map<string, Promise<'yes' | 'no' | 'unknown'>>()
+  const running = new Map<string, Promise<Progress | null>>()
 
-  const remember = <V>(map: Map<string, V>, id: string, value: V): void => {
-    map.delete(id)
-    map.set(id, value)
-    if (map.size > MAX_REMEMBERED) map.delete(map.keys().next().value as string)
+  const remember = (id: string, value: Progress): void => {
+    progress.delete(id)
+    progress.set(id, value)
+    if (progress.size > MAX_REMEMBERED) progress.delete(progress.keys().next().value as string)
   }
 
   const isAgent = async (sessionId: string): Promise<boolean> => {
@@ -173,45 +195,46 @@ export function createOperatorGate(
     }
   }
 
-  async function check(sessionId: string, path: string): Promise<'yes' | 'no' | 'unknown'> {
-    const at = progress.get(sessionId) ?? NOTHING
-    let scan: Scan
+  async function scan(sessionId: string, path: string): Promise<Progress | null> {
     try {
-      scan = await scanFrom(path, at)
-      if (scan.ok && scan.size < at.scannedTo) {
-        // a rewritten file: what was said before is not there any more
-        scan = await scanFrom(path, NOTHING)
-      }
+      const next = await scanFrom(path, progress.get(sessionId) ?? NOTHING)
+      // Unreadable now: nothing remembered, asked again at the next trigger.
+      if (next === null) return null
+      remember(sessionId, next)
+      return next
     } catch (e) {
       console.error(`[your-move] operator check failed for ${sessionId}: ${(e as Error).message}`)
-      return 'unknown'
+      return null
     }
-    // Unreadable now: nothing remembered, asked again at the next trigger.
-    if (!scan.ok) return 'unknown'
-    if (scan.beyondBoot) {
-      progress.delete(sessionId)
-      yes.add(sessionId)
-      if (yes.size > MAX_REMEMBERED) yes.delete(yes.values().next().value as string)
-      return 'yes'
-    }
-    const { scannedTo, booted, bootIsOperator } = scan
-    remember(progress, sessionId, { scannedTo, booted, bootIsOperator })
-    if (!bootIsOperator) return 'no'
-    return (await isAgent(sessionId)) ? 'no' : 'yes'
   }
 
-  const status = (sessionId: string, path: string): Promise<'yes' | 'no' | 'unknown'> => {
-    if (yes.has(sessionId)) return Promise.resolve('yes')
+  /** Reads what was appended since the last ask; concurrent asks share one read. */
+  const refresh = (sessionId: string, path: string): Promise<Progress | null> => {
     const live = running.get(sessionId)
     if (live) return live
-    const run = check(sessionId, path).finally(() => running.delete(sessionId))
+    const run = scan(sessionId, path).finally(() => running.delete(sessionId))
     running.set(sessionId, run)
     return run
   }
 
+  const counts = (at: number, since: number | undefined): boolean =>
+    since === undefined || at >= since
+
+  async function status(
+    sessionId: string,
+    path: string,
+    since?: number
+  ): Promise<'yes' | 'no' | 'unknown'> {
+    const p = await refresh(sessionId, path)
+    if (p === null) return 'unknown'
+    if (p.lastAt !== null && counts(p.lastAt, since)) return 'yes'
+    if (!p.bootIsOperator || !counts(p.bootAt, since)) return 'no'
+    return (await isAgent(sessionId)) ? 'no' : 'yes'
+  }
+
   return {
     status,
-    has: async (sessionId, path) => (await status(sessionId, path)) === 'yes',
+    has: async (sessionId, path, since) => (await status(sessionId, path, since)) === 'yes',
     lastReplyAt
   }
 }
