@@ -168,3 +168,164 @@ it('recorded authoring runs pass the gate and the checks', async () => {
     }
   }
 })
+
+// ---- T674 S-1: the non-goal and output-AC rules of the authoring procedure ---------------------
+
+const SKILL_DIR = path.join(REPO_ROOT, 'resources', 'skills', 'skills', 'spec')
+
+interface RuleDocs {
+  skill: string
+  repoTemplate: string
+  skillTemplate: string
+}
+
+const ruleDocs = (): RuleDocs => ({
+  skill: readFileSync(path.join(SKILL_DIR, 'SKILL.md'), 'utf8'),
+  repoTemplate: readFileSync(path.join(REPO_ROOT, 'docs', 'specs', 'TEMPLATE.md'), 'utf8'),
+  skillTemplate: readFileSync(path.join(SKILL_DIR, 'TEMPLATE.md'), 'utf8')
+})
+
+const flatten = (s: string): string => s.replace(/\s+/g, ' ')
+
+/** The text of numbered authoring step `label` (`N. **Label.** …` and its indented lines). */
+function authoringStep(skill: string, label: string): string {
+  const lines = skill.split('\n')
+  const start = lines.findIndex((l) => new RegExp(`^\\d+\\. \\*\\*${label}\\.\\*\\*`).test(l))
+  if (start === -1) return ''
+  const out = [lines[start]]
+  for (let i = start + 1; i < lines.length; i++) {
+    if (/^\s+\S/.test(lines[i]) || lines[i].trim() === '') out.push(lines[i])
+    else break
+  }
+  return flatten(out.join('\n'))
+}
+
+/** From the `**Dispositions.**` paragraph up to the fenced critics.md template that follows it. */
+function dispositions(skill: string): string {
+  const start = skill.indexOf('**Dispositions.**')
+  if (start === -1) return ''
+  const end = skill.indexOf('```', start)
+  return flatten(skill.slice(start, end === -1 ? undefined : end))
+}
+
+const NARROWS =
+  'narrows a slice when it states what a shipped slice does or does not do for an input, mode, flag, error or entry point'
+
+function nonGoalProblems(d: RuleDocs): string[] {
+  const problems: string[] = []
+  const places: [string, string][] = [
+    ['the Decisions step', authoringStep(d.skill, 'Decisions, one at a time')],
+    ['the Dispositions paragraph', dispositions(d.skill)],
+    ['docs/specs/TEMPLATE.md', flatten(d.repoTemplate)],
+    ['the skill TEMPLATE.md', flatten(d.skillTemplate)]
+  ]
+  for (const [where, text] of places) {
+    if (!text) {
+      problems.push(`${where} is missing`)
+      continue
+    }
+    // Item 6: a narrowing non-goal never settles a decision.
+    if (!text.includes(NARROWS)) problems.push(`${where}: no narrowing definition`)
+    if (!/becomes a D-n first/.test(text)) problems.push(`${where}: it does not become a D-n first`)
+    if (!/the non-goal names that D-n in its own sentence/.test(text))
+      problems.push(`${where}: the non-goal does not name its D-n`)
+    // Item 7: siblings.
+    if (
+      !/A D-n asked about one entry point gives each sibling entry point its value, or says "same as <sibling>"/.test(
+        text
+      )
+    )
+      problems.push(`${where}: no sibling rule`)
+  }
+  const [decisions, disp, repoT] = places.map(([, t]) => t)
+  if (!/same `harnu:one-by-one` pass with every other D-n/.test(decisions))
+    problems.push('the Decisions step adds a round trip')
+  if (!/`escalate D-n`, asked in the same `harnu:one-by-one` pass/.test(disp))
+    problems.push('a finding is not escalated in the same one-by-one pass')
+  if (!/`decline NG-n` stays only for a finding about something no slice ships/.test(disp))
+    problems.push('decline NG-n is not limited to what no slice ships')
+  if (!/an open D-n passes, since its slice is gated until the operator answers it/.test(disp))
+    problems.push('an open D-n does not pass readiness')
+  if (!/`decline NG-n` stays only for a finding about something no slice ships/.test(repoT))
+    problems.push('the template does not limit decline NG-n')
+  if (
+    !/A sibling entry point is another command, flag, endpoint or function through which a user reaches the same behaviour/.test(
+      repoT
+    )
+  )
+    problems.push('the template does not define a sibling entry point')
+  return problems
+}
+
+function outputAcProblems(d: RuleDocs): string[] {
+  const step = authoringStep(d.skill, 'Write the bundle')
+  if (!step) return ['no "Write the bundle" step']
+  const want =
+    'An AC about printed or returned text names the stream, the match mode (equals, contains, starts with, ends with) and what else the run emits (progress, banners, warnings, blank lines), unless the match mode is unaffected by that other output, as `contains` is.'
+  return step.includes(want) ? [] : ['the Write-the-bundle step does not frame output ACs']
+}
+
+type Mut = { target: keyof RuleDocs; find: string; replace: string; why: string }
+
+function expectRule(check: (d: RuleDocs) => string[], mutations: Mut[]): void {
+  const docs = ruleDocs()
+  expect(check(docs)).toEqual([])
+  for (const m of mutations) {
+    const text = docs[m.target]
+    expect(text.includes(m.find), `anchor: ${m.find}`).toBe(true)
+    const mutated = { ...docs, [m.target]: text.replace(m.find, m.replace) }
+    expect(check(mutated), `mutation should fail: ${m.why}`).not.toEqual([])
+  }
+}
+
+it('a non-goal never settles a decision', () => {
+  expectRule(nonGoalProblems, [
+    {
+      target: 'skill',
+      find: 'becomes a D-n first, asked in this same',
+      replace: 'is written as a non-goal, asked in this same',
+      why: 'an open question becomes a D-n first'
+    },
+    {
+      target: 'skill',
+      find: '`decline NG-n` stays only for a finding about something no slice ships.',
+      replace: '`decline NG-n` closes any finding.',
+      why: 'decline NG-n only for what no slice ships'
+    },
+    {
+      target: 'skill',
+      find: 'escalate D-n`, asked in the same',
+      replace: 'escalate D-n`, asked in a later',
+      why: 'no extra round trip'
+    },
+    {
+      target: 'skillTemplate',
+      find: 'and the non-goal names that D-n in its',
+      replace: 'and the non-goal may name that D-n in its',
+      why: 'the skill template carries the rule'
+    },
+    {
+      target: 'repoTemplate',
+      find: 'A D-n asked about one entry point gives each sibling entry point its value',
+      replace: 'A D-n asked about one entry point gives its value',
+      why: 'the repo template carries the sibling rule'
+    }
+  ])
+})
+
+it('an output AC names its framing', () => {
+  expectRule(outputAcProblems, [
+    {
+      target: 'skill',
+      find: 'starts\n   with, ends with',
+      replace: 'starts\n   with',
+      why: 'every match mode is listed'
+    },
+    {
+      target: 'skill',
+      find: 'unless the match mode is unaffected by that other output, as `contains` is.',
+      replace: 'always.',
+      why: 'the contains exemption is stated'
+    }
+  ])
+})

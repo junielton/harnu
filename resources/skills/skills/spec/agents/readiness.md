@@ -17,14 +17,24 @@ every choice was made in the spec or is an open D-n the slice is `gated-by:`. Fo
 - An AC whose proof names no file, command or record the executor can produce is a `Blocker`.
 - A slice that needs a format another slice defines, and the spec does not state it, is a `Major`.
 
+Then read every non-goal and every AC about printed or returned text:
+
+- A non-goal narrows a slice when it states what a shipped slice does or does not do for an input, mode, flag, error or entry point. A narrowing non-goal that names no D-n is a `Blocker`.
+- A narrowing non-goal whose D-n question does not cover what it narrows (an input, mode, flag, error or entry point the question never asks about, such as a sibling entry point) is a `Blocker`. An open D-n passes: its slice is gated until the operator answers it.
+- An output AC that the spec's own stated output contradicts (it anchors on the first line while the spec says progress prints first, for example) is a `Blocker`.
+- An output AC that names no stream or no match mode (equals, contains, starts with, ends with), or is anchored on a position in output the spec never describes, is a `Major`.
+
+These are rows of the findings table below; the report has no separate non-goals section.
+
 ## Output
 
-Severity is one of three words:
+Severity is one of two words:
 
 - `Blocker` — an executor cannot build or verify the slice as written; the spec is not approved
   while one is open.
 - `Major` — the spec would mislead an executor or a reviewer, or leaves a request unproven.
-- `Nit` — wording or shape that costs a reader time but changes nothing built.
+
+A finding that changes nothing built is not reported.
 
 ```md
 ## Slices

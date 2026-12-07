@@ -35,7 +35,13 @@ FOUR CONVENTIONS (`spec-check.mjs` of the `harnu:spec` skill reads them; the gat
   gated-by:   a slice bullet listing the open decisions that lock it (`gated-by: D-1`). An open
               D-n becomes an operator blocker that holds only the slices naming it.
   NG-n        each non-goal is a bullet that starts `NG-n` and cites the request atoms it
-              covers, e.g. `- NG-1 No import (R-3)`.
+              covers, e.g. `- NG-1 No import (R-3)`. A non-goal never settles a decision:
+              a non-goal narrows a slice when it states what a shipped slice does or does not do
+              for an input, mode, flag, error or entry point. An open question or a reviewer
+              finding that would be closed that way becomes a D-n first (`escalate D-n` in
+              critics.md, asked with every other D-n), and the non-goal names that D-n in its
+              own sentence. `decline NG-n` stays only for a finding about something no slice
+              ships.
   existing:   a `consumes:` token no slice produces is written `existing:<name>` (a capability
               already in the repo or another spec); any other token must be produced by a slice.
   `card` rows the slice-to-card map is kept as Amendments rows of kind `card` with the text
@@ -112,6 +118,10 @@ keep true. `covers` lists the request atoms it closes.
 Resolve one at a time. An unanswered row stays `open` with its default shown, and it locks only
 the slices whose `gated-by:` names it. A resolved row is also recorded as ONE line in project memory
 (`memory_append` to `decisions`): `D-n · <question> · chosen: <option> · <date>`.
+
+A D-n asked about one entry point gives each sibling entry point its value, or says "same as
+<sibling>". A sibling entry point is another command, flag, endpoint or function through which a
+user reaches the same behaviour. A narrowing non-goal names the D-n that backs it.
 
 | id  | question                                  | options  | default | status |
 | --- | ----------------------------------------- | -------- | ------- | ------ |

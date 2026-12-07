@@ -41,9 +41,9 @@
     },
     {
       "target": "overhead",
-      "pattern": "`Nit`",
+      "pattern": "`Major`",
       "replace": "`Minor`",
-      "why": "the output severities are Blocker, Major and Nit"
+      "why": "the stage personas define Blocker and Major"
     },
     {
       "target": "skill",
@@ -198,6 +198,162 @@
       "find": ", \"badge\"]",
       "replace": "]",
       "why": "watches carry single-word topics too"
+    }
+  ],
+  "recheckWhen": [
+    {
+      "target": "skill",
+      "find": "A stage's reviewers never re-run after a round that ran",
+      "replace": "A stage's reviewers re-run after every round",
+      "why": "a stage's reviewers never re-run after a round that ran"
+    },
+    {
+      "target": "skill",
+      "find": "raised a `Blocker` with disposition `fix`. So",
+      "replace": "raised a `Major`. So",
+      "why": "D-1: a re-check only after a fixed Blocker"
+    },
+    {
+      "target": "skill",
+      "find": "column plus one\nre-check per stage round",
+      "replace": "column twice",
+      "why": "the worst case is the column plus one re-check per stage round"
+    },
+    {
+      "target": "skill",
+      "find": "a re-check is a new row",
+      "replace": "a re-review is a new row",
+      "why": "a re-check is a new row"
+    }
+  ],
+  "recheckFence": [
+    {
+      "target": "skill",
+      "pattern": "\\| re-check +\\| `agents/recheck\\.md` +\\|",
+      "replace": "| re-check | `agents/critic.md` |",
+      "why": "the re-check row names agents/recheck.md"
+    },
+    {
+      "target": "skill",
+      "find": "Stage: <n>\n",
+      "replace": "Stage: <n>\nNotes: <what the author fixed>\n",
+      "why": "the re-check fence adds only Stage and Findings"
+    },
+    {
+      "target": "skill",
+      "find": "the re-check fence adds only\nits `Stage:` and `Findings:` lines",
+      "replace": "the re-check fence adds\nwhat it needs",
+      "why": "the spawning sentence bounds the re-check fence"
+    },
+    {
+      "target": "recheck",
+      "pattern": "\\| 2     \\| critic, overhead, traceability +\\|",
+      "replace": "| 2     | critic                          |",
+      "why": "the stage map names every stage-2 reviewer"
+    },
+    {
+      "target": "recheck",
+      "find": "whose severity is `Blocker` and whose disposition is `fix`",
+      "replace": "whose severity is `Blocker`",
+      "why": "the re-check reads only the fixed Blockers"
+    },
+    {
+      "target": "recheck",
+      "find": "| id  | verdict  | where ",
+      "replace": "| id  | status   | where ",
+      "why": "the first output table is id, verdict, where"
+    }
+  ],
+  "roundOrder": [
+    {
+      "target": "skill",
+      "find": "3. apply every `fix` in one pass;",
+      "replace": "3. apply each `fix`, then run `check`;",
+      "why": "every fix is applied in one pass"
+    },
+    {
+      "target": "skill",
+      "find": "2. log the round with one `mission_log` (none outside Harnu)",
+      "replace": "2. log each disposition with its own `mission_log` (none outside Harnu)",
+      "why": "the round is logged with one mission_log"
+    },
+    {
+      "target": "skill",
+      "find": "`check` runs again before the approval question only if something changed.",
+      "replace": "`check` runs again before the approval question.",
+      "why": "check re-runs only if something changed"
+    },
+    {
+      "target": "skill",
+      "find": "Each round is one `mission_log`",
+      "replace": "Each disposition is one `mission_log`",
+      "why": "one mission_log per round"
+    },
+    {
+      "target": "skill",
+      "find": "\"note\": \"critic round 1: F-2–F-5, 3 fix, 1 contest, 0 escalate, 0 decline; see critics.md\"",
+      "replace": "\"note\": \"F-2 (critic, Major): fix — AC-3\"",
+      "why": "the example note follows the round format"
+    }
+  ],
+  "blockerClose": [
+    {
+      "target": "skill",
+      "find": "A re-check's Findings row is never sent to a reviewer again.",
+      "replace": "A re-check's Findings row goes to the next re-check.",
+      "why": "no third review"
+    },
+    {
+      "target": "skill",
+      "find": "`fix` with its evidence, `contest`, or\n`escalate D-n`.",
+      "replace": "`fix` once the re-check no longer raises it.",
+      "why": "a Blocker closes by its disposition"
+    }
+  ],
+  "severities": [
+    {
+      "target": "critic",
+      "find": "- `Major` — the spec would mislead",
+      "replace": "- `Nit` — wording that costs a reader time.\n- `Major` — the spec would mislead",
+      "why": "no Nits (D-2)"
+    },
+    {
+      "target": "readiness",
+      "find": "A finding that changes nothing built is not reported.",
+      "replace": "",
+      "why": "a finding that changes nothing built is not reported"
+    },
+    {
+      "target": "recheck",
+      "find": "Severity is one word:\n",
+      "replace": "Severity is one word:\n\n- `Major` — the spec would mislead an executor.\n",
+      "why": "the re-check defines Blocker only"
+    }
+  ],
+  "readinessOutput": [
+    {
+      "target": "readiness",
+      "pattern": "(narrowing non-goal that names no D-n is a )`Blocker`",
+      "replace": "$1`Major`",
+      "why": "a narrowing non-goal with no D-n is a Blocker"
+    },
+    {
+      "target": "readiness",
+      "pattern": "(contradicts[^\\n]*)`Blocker`",
+      "replace": "$1`Major`",
+      "why": "a contradicted output AC is a Blocker"
+    },
+    {
+      "target": "readiness",
+      "find": "An open D-n passes: its slice is gated until the operator answers it.",
+      "replace": "An open D-n fails.",
+      "why": "an open D-n passes"
+    },
+    {
+      "target": "readiness",
+      "pattern": "(anchored on a position in output the spec never describes, is a )`Major`",
+      "replace": "$1`Nit`",
+      "why": "an unframed output AC is a Major"
     }
   ]
 }
