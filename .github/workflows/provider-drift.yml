@@ -100,6 +100,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          # A step with no `shell:` runs under `bash -e` without pipefail: a failing
+          # `gh issue list` would hand jq empty input and file the same issue again.
+          set -o pipefail
           count=$(jq 'length' drift/issues.json)
           if [ "$count" -eq 0 ]; then
             echo "Nothing to file." >> "$GITHUB_STEP_SUMMARY"
