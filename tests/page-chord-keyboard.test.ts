@@ -7,7 +7,7 @@
  * page its keyboard.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { runPageChord } from '../src/renderer/src/lib/page-chord-keyboard'
+import { endPageChordWatch, runPageChord } from '../src/renderer/src/lib/page-chord-keyboard'
 
 /** Every `take` the rule makes, so a test sees the page it named (S-11 delta 3: the verifier's G4). */
 const takes = vi.hoisted(() => [] as unknown[][])
@@ -42,6 +42,8 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  // A watch left open keeps timers of up to 1 s; one firing after jsdom is torn down is an unhandled error.
+  endPageChordWatch()
   document.body.innerHTML = ''
   delete (window as unknown as { api?: unknown }).api
 })
