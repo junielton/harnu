@@ -19,7 +19,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Changed
 
-- **Harnu now runs on Electron 45, and needs macOS 13 (Ventura) or later on a Mac.** Electron 39, which Harnu used until now, stopped receiving Chromium security fixes in May, so this brings those fixes back. Electron 45 no longer supports macOS 12 (Monterey), so a Mac on Monterey cannot run this version. If a desktop notification fails to show, Harnu now writes the reason to its log instead of failing silently.
+- **Harnu now runs on Electron 45, and needs macOS 13 (Ventura) or later on a Mac.** Electron 39, which Harnu used until now, stopped receiving Chromium security fixes in May, so this brings those fixes back. Electron 45 no longer supports macOS 12 (Monterey), so a Mac on Monterey cannot run this version. If a desktop notification fails to show, Harnu now writes the reason to its log instead of failing silently. The folder picker (Add folder, and the folder fields in Settings) now opens in your Downloads folder.
 
 ### Fixed
 
