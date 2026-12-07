@@ -307,3 +307,8 @@ in. Skipping it changes no other slice.
   default `session` substrate, `executedIn` is the folder's current branch, so the poll could move a
   card for a PR opened before the dispatch or by another card's session. `session` and `teammate`
   cards now move through the hook alone.
+- 2026-12-07 (PR review): Source 2 ships only in the per-session spawn blob
+  (`hook-settings-blob.ts`), not in `EVENT_SPECS`. In the global `~/.claude/settings.json` it would
+  post every Bash call of every Claude Code session on the machine, and dispatched sessions would
+  post twice. A dispatched card always runs in a session Harnu spawned, so the blob is enough; with
+  per-session injection off, a `worktree` card still moves through the poll.

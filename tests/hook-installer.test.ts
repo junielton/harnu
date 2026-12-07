@@ -9,7 +9,8 @@ import {
   SENTINEL,
   LEGACY_SENTINELS,
   installHooks,
-  uninstallHooks
+  uninstallHooks,
+  reconcileHooks
 } from '../src/main/hook-installer'
 import { readClaudeSettings } from '../src/main/claude-settings'
 import { realTmpdir } from './helpers/tmp'
@@ -23,7 +24,6 @@ describe('buildHookConfig', () => {
       [
         'Notification',
         'PermissionRequest',
-        'PostToolUse',
         'PreCompact',
         'PreToolUse',
         'SessionEnd',
@@ -44,13 +44,25 @@ describe('buildHookConfig', () => {
     expect(handler[SENTINEL]).toBeDefined()
   })
 
-  it('T5: PostToolUse is narrow — Bash only, tagged pr_create', () => {
-    const cfg = buildHookConfig(7, 'tok')
-    expect(cfg.PostToolUse).toHaveLength(1)
-    expect(cfg.PostToolUse[0].matcher).toBe('Bash')
-    expect((cfg.PostToolUse[0].hooks[0] as any).url).toBe(
-      'http://127.0.0.1:7/hook/tok/PostToolUse/pr_create'
-    )
+  it('T5: no global PostToolUse — the pr_create hook rides only the spawn blob', () => {
+    // A global PostToolUse/Bash entry would post every Bash call of every Claude Code session on
+    // the machine to the bridge; a dispatched card always runs in a session Harnu spawned.
+    expect(buildHookConfig(7, 'tok').PostToolUse).toBeUndefined()
+  })
+
+  it('T5: a global PostToolUse entry an earlier build installed is pruned on reinstall', () => {
+    const old = {
+      hooks: {
+        PostToolUse: [
+          {
+            matcher: 'Bash',
+            hooks: [{ type: 'http', url: 'http://127.0.0.1:7/hook/tok/PostToolUse/pr_create' }]
+          }
+        ]
+      }
+    }
+    const next = reconcileHooks(old, { ourToken: 'tok', add: buildHookConfig(7, 'tok') }) as any
+    expect(next.hooks.PostToolUse).toBeUndefined()
   })
 
   it('encodes the Notification type into the url path so the bridge can read it', () => {

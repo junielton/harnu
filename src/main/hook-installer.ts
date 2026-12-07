@@ -37,9 +37,11 @@ type HookConfig = Record<string, MatcherEntry[]>
  * discriminator baked into the URL path so the bridge can recover it without
  * parsing payload field names. Deliberately omits high-frequency
  * PostToolUse/PostToolBatch in v1 (the watcher already signals "writing"=Working).
- * The one exception (T5) is `PostToolUse` matched to `Bash` only, tagged
- * `pr_create`: the bridge drops every payload at once unless the command was
- * `gh pr create`, and then moves the session's card to Review. It never decides.
+ * T5's `PostToolUse`/`Bash` (`pr_create`) hook is NOT here on purpose: globally it
+ * would post every Bash call of every Claude Code session on the machine, and a
+ * dispatched card always runs in a session Harnu spawned, so it rides only the
+ * per-session spawn blob (`hook-settings-blob.ts`). An entry an earlier build put
+ * here is pruned by {@link reconcileHooks}, which strips ours across every event.
  */
 const EVENT_SPECS: Array<{ event: string; settingsMatcher?: string; tag: string }> = [
   { event: 'Notification', settingsMatcher: 'permission_prompt', tag: 'permission_prompt' },
@@ -53,9 +55,7 @@ const EVENT_SPECS: Array<{ event: string; settingsMatcher?: string; tag: string 
   { event: 'PermissionRequest', tag: '_' },
   // Memory U1 S-2: a compaction digests the session. No matcher, so a manual and an
   // automatic compaction both post; the fold leaves the task state unchanged.
-  { event: 'PreCompact', tag: '_' },
-  // T5: a `gh pr create` moves the session's dispatched card to Review (narrow: Bash only).
-  { event: 'PostToolUse', settingsMatcher: 'Bash', tag: 'pr_create' }
+  { event: 'PreCompact', tag: '_' }
 ]
 
 function makeHandler(
