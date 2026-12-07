@@ -5,9 +5,10 @@
  * Given one mission record, its derived step states, the live state of its linked sessions, the probes
  * of its linked worktrees and `now`, {@link watchMission} returns what Harnu should say about it:
  *
- * - **stalled** — a `running` step whose judged sessions are all quiet (none `working`, `hibernated`,
- *   `inflight` or holding an Approval Inbox row) and whose newest sign of life is over
- *   {@link WATCH_STALL_MS} old. A step with no `session` link is judged by the leader's session.
+ * - **stalled** — a `running` step with no active blocker (on the step or the mission) whose judged
+ *   sessions are all quiet (none `working`, `needs-input`, `hibernated`, `inflight` or holding an
+ *   Approval Inbox row) and whose newest sign of life is over {@link WATCH_STALL_MS} old. A step with no
+ *   `session` link is judged by the leader's session. A blocker already says why the step waits.
  * - **parked** — a step that is not `done`, whose `worktree` link has commits past its base and a clean
  *   tree, that has no `pr` link, and whose linked sessions are none `working` or `inflight`.
  *
@@ -21,6 +22,7 @@
 
 import type { MissionChildState } from '../mcp/fleet-snapshot'
 import type { MissionV4, StepState, StepV4 } from './model'
+import { activeBlockers } from './state'
 
 /** A step is stalled once its newest sign of life is OVER this old (60 minutes). */
 export const WATCH_STALL_MS = 60 * 60 * 1000
@@ -41,6 +43,11 @@ export interface WatchInput {
   mission: MissionV4
   /** The derived state of each step, by step id. A step missing here is not judged. */
   stepStates: Readonly<Record<string, StepState>>
+  /**
+   * The steps that carry an active blocker (the `blockers` of their derived state). A blocked step is
+   * not stalled: the blocker already says what it waits for.
+   */
+  blockedStepIds?: readonly string[]
   /** The live state of the mission's linked sessions (the mission fleet projection), any order. */
   sessions: readonly MissionChildState[]
   /** Probes of the linked worktrees, any order. A worktree with no probe (gone, not probed) is skipped. */
@@ -88,6 +95,7 @@ function linkRefs(step: StepV4, kind: 'session' | 'worktree' | 'pr'): string[] {
 function isBusyForStall(s: MissionChildState): boolean {
   return (
     s.taskState === 'working' ||
+    s.taskState === 'needs-input' ||
     s.hibernated === true ||
     s.inflight === true ||
     s.pendingApprovals > 0
@@ -116,6 +124,9 @@ function stalledFinding(
   byId: ReadonlyMap<string, MissionChildState>
 ): StalledFinding | null {
   if (input.stepStates[step.id] !== 'running') return null
+  if (input.blockedStepIds?.includes(step.id)) return null
+  // A mission-level blocker's `clearsWhen` is ignored, as in the waiting list: a fact belongs to a step.
+  if (activeBlockers(input.mission.blockers ?? [], {}).length > 0) return null
   const linked = linkRefs(step, 'session')
   const leader = leaderOf(input.mission)
   const judgedIds = linked.length > 0 ? linked : leader !== undefined ? [leader] : []

@@ -800,8 +800,12 @@ async function watchOne(
   pass: WatchPass
 ): Promise<SaidFinding[]> {
   const stepStates: Record<string, StepState> = {}
-  for (const step of record.steps)
-    stepStates[step.id] = deriveStepState(step, inputs[step.id]).state
+  const blockedStepIds: string[] = []
+  for (const step of record.steps) {
+    const derived = deriveStepState(step, inputs[step.id])
+    stepStates[step.id] = derived.state
+    if (derived.blockers.length > 0) blockedStepIds.push(step.id)
+  }
   const leader = v4LeaderOf(record) ?? undefined
   const ids = new Set<string>(leader ? [leader] : [])
   const refs = new Set<string>()
@@ -818,7 +822,14 @@ async function watchOne(
     const probe = await watch.probe(ref, now)
     if (probe) worktrees.push(probe)
   }
-  const findings = watchMission({ mission: record, stepStates, sessions, worktrees, now })
+  const findings = watchMission({
+    mission: record,
+    stepStates,
+    blockedStepIds,
+    sessions,
+    worktrees,
+    now
+  })
   pass.findings.set(record.id, findings)
   const fresh = await recordNewWatchKeys(
     root,
@@ -840,7 +851,7 @@ async function watchOne(
 /** One line per finding, as the notice says it. */
 function watchLine(s: SaidFinding): string {
   return s.finding.kind === 'parked'
-    ? `Step "${s.stepTitle}" is pushed with no PR`
+    ? `Step "${s.stepTitle}" has commits and no PR`
     : `Step "${s.stepTitle}" has stalled`
 }
 

@@ -106,7 +106,8 @@ describe('stalled', () => {
     ['working', { taskState: 'working' }],
     ['hibernated', { hibernated: true, taskState: undefined }],
     ['inflight', { inflight: true }],
-    ['holding an approval', { pendingApprovals: 1 }]
+    ['holding an approval', { pendingApprovals: 1 }],
+    ['waiting on a question', { taskState: 'needs-input' }]
   ])('one %s session makes it not stalled', (_label, over) => {
     const m = mission([
       step({
@@ -117,6 +118,35 @@ describe('stalled', () => {
       })
     ])
     expect(kinds(input({ mission: m, sessions: [child(WORKER), child(OTHER, over)] }))).toEqual([])
+  })
+
+  it('a running step with an active blocker is not stalled: the blocker already says why', () => {
+    expect(kinds(input({ blockedStepIds: ['stp-1'] }))).toEqual([])
+    expect(kinds(input({ blockedStepIds: ['stp-2'] }))).toEqual(['stalled'])
+  })
+
+  it('a mission-level blocker stops every stalled finding', () => {
+    const blocker = {
+      id: 'blk-1',
+      reason: 'Set the corpus folder before the next run',
+      owner: 'operator' as const
+    }
+    const base = input()
+    expect(kinds({ ...base, mission: { ...base.mission, blockers: [blocker] } })).toEqual([])
+  })
+
+  it('a blocker does not hide a parked step: its commits still need a pull request', () => {
+    const m = mission([
+      step({
+        links: [
+          { kind: 'session', ref: WORKER },
+          { kind: 'worktree', ref: WT }
+        ]
+      })
+    ])
+    expect(kinds(input({ mission: m, worktrees: [probe()], blockedStepIds: ['stp-1'] }))).toEqual([
+      'parked'
+    ])
   })
 
   it('only a running step can stall', () => {
