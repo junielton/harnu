@@ -21,7 +21,12 @@ const h = vi.hoisted(() => ({
   reads: 0,
   inFlight: 0,
   maxInFlight: 0,
-  parses: 0
+  parses: 0,
+  /**
+   * Delta 1: hold ONE read of `path` open after its content was read, until `release` resolves, so a
+   * board read can be kept in flight deterministically (no timing).
+   */
+  hold: null as null | { path: string; reached: () => void; release: Promise<void> }
 }))
 
 /** A card file of a board: `.../roadmap/<slug>.md`. */
@@ -49,7 +54,14 @@ vi.mock('node:fs', async (importOriginal) => {
     h.inFlight++
     h.maxInFlight = Math.max(h.maxInFlight, h.inFlight)
     try {
-      return await actual.promises.readFile(...a)
+      const content = await actual.promises.readFile(...a)
+      const hold = h.hold
+      if (hold && hold.path === a[0]) {
+        h.hold = null
+        hold.reached()
+        await hold.release
+      }
+      return content
     } finally {
       h.inFlight--
     }
@@ -85,6 +97,7 @@ vi.mock('../src/main/roadmap-core', async (importOriginal) => {
 import { realFactsDeps } from '../src/main/mcp/tool-handlers'
 import { gatherStepFacts, resetStepFactsMemory, type FactsDeps } from '../src/main/missions/facts'
 import { atomicWrite, createCardFile, resolveRoadmap } from '../src/main/roadmap-ipc'
+import { readBoardCached } from '../src/main/missions/board-cache'
 import { buildNewCardContent } from '../src/main/roadmap-core'
 import type { MissionV4 } from '../src/main/missions/model'
 
@@ -315,5 +328,36 @@ describe('BUG-326: a changed card shows on the next read', () => {
     await atomicWrite(path.join(board.roadmapDir, 'm1-s2.md'), late)
     expect((await read()).get('m1-s2')).toBe(late)
     await inFlight
+  })
+})
+
+describe('BUG-326 delta 1: a read that starts after a verb write never joins an older read', () => {
+  it('AC-3: a read started after a write returns the new card while an older read of the board is still in flight', async () => {
+    const board = await makeBoard(200, 2, 2)
+    tmpRoots.push(board.root)
+    const target = path.join(board.roadmapDir, 'm1-s1.md')
+    const before = await fsp.readFile(target, 'utf8')
+
+    // Read A (cold cache) reads the target card, then is held open by the gate.
+    let reached!: () => void
+    const reachedHold = new Promise<void>((r) => (reached = r))
+    let release!: () => void
+    const released = new Promise<void>((r) => (release = r))
+    h.hold = { path: target, reached, release: released }
+    const readA = (await depsFor(board.root)).board!()
+    await reachedHold
+
+    // A verb writes the card (temp file + rename + the write report) while A is in flight.
+    const after = stampedCard(1, 1, 'review')
+    await atomicWrite(target, after)
+
+    // Read B starts after the write. `readBoardCached` is what `board()` calls once the repo's roadmap
+    // dir is resolved; calling it directly makes B decide join-or-read synchronously, before A is
+    // released, so the case does not depend on timing.
+    const readB = readBoardCached(board.roadmapDir)
+    release()
+    const [filesA, filesB] = await Promise.all([readA, readB])
+    expect(filesA.find((f) => f.slug === 'm1-s1')?.content).toBe(before)
+    expect(filesB.find((f) => f.slug === 'm1-s1')?.content).toBe(after)
   })
 })
