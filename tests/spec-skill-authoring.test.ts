@@ -282,8 +282,8 @@ it('a non-goal never settles a decision', () => {
   expectRule(nonGoalProblems, [
     {
       target: 'skill',
-      find: 'becomes a D-n first, asked in this same',
-      replace: 'is written as a non-goal, asked in this same',
+      find: 'that way becomes a D-n first, asked',
+      replace: 'that way is written as a non-goal, asked',
       why: 'an open question becomes a D-n first'
     },
     {

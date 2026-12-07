@@ -93,16 +93,12 @@ mission exists: create it as _The mission_ below says. Then work in this order:
    default shown in the `default` cell, and it gates only the slices whose `gated-by:` names it;
    never write it `declined`, and never write it `resolved` on silence or on your own guess. A
    Medium spec has no Open decisions section: a decision to record makes the entry Large, so say
-   so in one line and go on as Large. Offer `harnu:grill-me` to stress-test the spec.
-
-   A non-goal never settles a decision. A non-goal narrows a slice when it states what a shipped
-   slice does or does not do for an input, mode, flag, error or entry point. An open question that
-   would be closed that way becomes a D-n first, asked in this same `harnu:one-by-one` pass with
-   every other D-n (no extra round trip), and the non-goal names that D-n in its own sentence. A
-   D-n asked about one entry point gives each sibling entry point its value, or says "same as
-   <sibling>": a sibling entry point is another command, flag, endpoint or function through which
-   a user reaches the same behaviour.
-
+   so in one line and go on as Large. Offer `harnu:grill-me` to stress-test the spec. A non-goal
+   narrows a slice when it states what a shipped slice does or does not do for an input, mode, flag,
+   error or entry point: an open question that would be closed that way becomes a D-n first, asked
+   in this same `harnu:one-by-one` pass with every other D-n, and the non-goal names that D-n in its
+   own sentence. A D-n asked about one entry point gives each sibling entry point its value, or says
+   "same as <sibling>" (a sibling is another command, flag, endpoint or function to the same behaviour).
 4. **Write the bundle.** Copy the template to the spec path and fill it: the repo's own
    `docs/specs/TEMPLATE.md` when it has one, otherwise the `TEMPLATE.md` beside this skill. Include
    the conventions (`gated-by:`, `NG-n` bullets, `existing:` tokens). A Complex entry also gets _The
@@ -230,10 +226,10 @@ Reading list: <absolute path>, <absolute path>
 
 Leave the `Reading list:` line out when there is none, and always for comprehension.
 
-**The re-check.** One Goldfish with the persona `agents/recheck.md` (D-14 applies), spawned from
-its own fence. `Stage:` is the stage it re-checks (1, 2 or 3) and `Findings:` the range of
-`critics.md` ids that stage round raised. It checks only that range's `Blocker` rows with
-disposition `fix`, and raises a new `Blocker` only inside a passage a `fix` changed.
+**The re-check** (`agents/recheck.md`, D-14 applies) gets its own fence: `Stage:` the stage it
+re-checks, `Findings:` the ids that stage round raised. In `critics.md` it is one Reviewers row
+`recheck-<n>` (`<n>` the stage), its round the stage round plus one; each `open` verdict and each
+new `Blocker` it reports becomes a Findings row under that name.
 
 ```text
 Persona: <absolute path of agents/recheck.md>
@@ -243,20 +239,13 @@ Stage: <n>
 Findings: <first id>-<last id>
 ```
 
-The reading list is `critics.md`, plus the PRD and the ADR the tier carries. In `critics.md` the
-re-check is one Reviewers row named `recheck-<n>` (`<n>` the stage), its round the stage round
-plus one, so a later stage round's re-check is a later round of the same name. Each `open`
-verdict and each new `Blocker` it reports becomes a Findings row under that name.
-
 **One round, one fix pass.** After a round (a stage's reviewers, or a re-check), in this order:
 
 1. write every disposition to `critics.md`;
 2. log the round with one `mission_log` (none outside Harnu), as _Recording_ below says;
 3. apply every `fix` in one pass;
 4. fill each `fix` row's evidence with the file and the section or AC id it changed;
-5. run `check`, re-running until clean.
-
-`check` runs again before the approval question only if something changed.
+5. run `check`, re-running until clean (`check` runs again before the approval question only if something changed).
 
 **Reading the comprehension report.** It opens with "What this proposes" and "How the system works,
 per this spec". Before its gaps, compare the paraphrase with your intent: where it differs, the
@@ -267,14 +256,12 @@ at least `Major`). Fix the spec; a comprehension gap is never contested.
 contest it with checkable evidence, escalate it to a D-n, or decline it to an `NG-n`. A reviewer
 that failed is `not run`, never "no findings"; a re-check is a new row with the next round.
 
-A non-goal never settles a decision. A non-goal narrows a slice when it states what a shipped
-slice does or does not do for an input, mode, flag, error or entry point. A reviewer finding that
-would be closed that way becomes a D-n first (`escalate D-n`, asked in the same
-`harnu:one-by-one` pass as every other D-n, so no extra round trip), and the non-goal names that
-D-n in its own sentence. `decline NG-n` stays only for a finding about something no slice ships.
-A D-n asked about one entry point gives each sibling entry point its value, or says "same as
-<sibling>". Readiness checks that the D-n exists and covers the non-goal; an open D-n passes,
-since its slice is gated until the operator answers it.
+A non-goal narrows a slice when it states what a shipped slice does or does not do for an input,
+mode, flag, error or entry point: a finding that would be closed that way becomes a D-n first
+(`escalate D-n`, asked in the same `harnu:one-by-one` pass), and the non-goal names that D-n in its
+own sentence. `decline NG-n` stays only for a finding about something no slice ships. A D-n asked
+about one entry point gives each sibling entry point its value, or says "same as <sibling>".
+Readiness checks the D-n covers the non-goal; an open D-n passes, since its slice is gated until the operator answers it.
 
 ```md
 # Goldfish review
@@ -305,8 +292,7 @@ whose last round failed).
 
 **Recording.** Each round is one `mission_log` on the mission's "Approve spec" step (its
 `stepId` from `mission_get`): `kind: 'decision'`, or `'surprise'` when a finding changed the design.
-Its `note` is
-`<reviewer names, comma-separated> round <r>: F-<a>–F-<b>, <k> fix, <k> contest, <k> escalate, <k> decline; see critics.md`.
+Its `note` is `<reviewer names, comma-separated> round <r>: F-<a>–F-<b>, <k> fix, <k> contest, <k> escalate, <k> decline; see critics.md`.
 
 ```json
 {

@@ -279,8 +279,8 @@
     },
     {
       "target": "skill",
-      "find": "`check` runs again before the approval question only if something changed.",
-      "replace": "`check` runs again before the approval question.",
+      "find": "before the approval question only if something changed)",
+      "replace": "before the approval question)",
       "why": "check re-runs only if something changed"
     },
     {
