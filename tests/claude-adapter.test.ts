@@ -225,6 +225,12 @@ describe('headless', () => {
     })
     expect(parseClaudeHeadlessOutput('not json')).toEqual({ ok: false, reason: 'unparseable' })
     expect(parseClaudeHeadlessOutput('[1]')).toEqual({ ok: false, reason: 'unparseable' })
+    // A JSON object that is not the envelope (a stray log line) is not a successful empty run.
+    expect(parseClaudeHeadlessOutput('{}')).toEqual({ ok: false, reason: 'unparseable' })
+    expect(parseClaudeHeadlessOutput('done\n{"level":"info","msg":"bye"}')).toEqual({
+      ok: false,
+      reason: 'unparseable'
+    })
   })
 })
 

@@ -143,7 +143,13 @@ export function parseClaudeHeadlessOutput(stdout: string): HeadlessResult {
   } catch {
     return { ok: false, reason: 'unparseable' }
   }
-  if (!doc || typeof doc !== 'object' || Array.isArray(doc))
+  // Only the envelope counts: a stray JSON log line on the last line is not a successful empty run.
+  if (
+    !doc ||
+    typeof doc !== 'object' ||
+    Array.isArray(doc) ||
+    !('result' in doc || 'is_error' in doc)
+  )
     return { ok: false, reason: 'unparseable' }
   const d = doc as Record<string, unknown>
   const u = (d.usage && typeof d.usage === 'object' ? d.usage : {}) as Record<string, unknown>
