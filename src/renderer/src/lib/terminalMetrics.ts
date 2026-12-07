@@ -8,6 +8,8 @@
  * correction in `ed90503`) lands in both panes at once.
  */
 
+import { TERMINAL_LINE_HEIGHT } from './terminal-line-height'
+
 /** Family of the bundled Nerd Font; matches the `@font-face` in `fonts.css`. */
 const TERMINAL_FONT_FAMILY = 'JetBrainsMono Nerd Font Mono'
 
@@ -112,12 +114,11 @@ export function measureCells(
 ): CellDims {
   const cs = getComputedStyle(document.documentElement)
   const fontFamily = cs.getPropertyValue('--font-mono').trim() || 'monospace'
-  const lineHeight = 1.55
 
   const measureSpan = document.createElement('span')
   measureSpan.style.cssText =
     `position:absolute;visibility:hidden;left:-9999px;top:-9999px;` +
-    `font-family:${fontFamily};font-size:${fontSize}px;line-height:${lineHeight};` +
+    `font-family:${fontFamily};font-size:${fontSize}px;line-height:${TERMINAL_LINE_HEIGHT};` +
     `white-space:pre;letter-spacing:0;`
   measureSpan.textContent = 'M'.repeat(10)
   el.appendChild(measureSpan)

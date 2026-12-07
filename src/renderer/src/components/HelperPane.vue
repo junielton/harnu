@@ -92,6 +92,7 @@ import { paneRegistry, type HelperPtyKind } from '../lib/pane-registry'
 import { useThemeStore } from '../stores/theme'
 import { REFLOW_DELAY_MS, createReflowGate, useLayoutStore } from '../stores/layout'
 import { ensureTerminalFontLoaded, measureCells, measureXtermCells } from '../lib/terminalMetrics'
+import { TERMINAL_LINE_HEIGHT } from '../lib/terminal-line-height'
 import { terminalInsetStyle } from '../lib/terminal-inset'
 import { AGENT_TERMINAL_SIZE } from '../../../main/terminal-registry'
 import { themeFromCss } from '../lib/terminalTheme'
@@ -427,7 +428,7 @@ async function createLiveHelper(
       getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim() ||
       'JetBrains Mono, Menlo, Consolas, monospace',
     fontSize: settings.terminalFontSize,
-    lineHeight: 1.55,
+    lineHeight: TERMINAL_LINE_HEIGHT,
     cursorBlink: true,
     allowTransparency: false,
     // Option+click is Harnu's "reveal this path in Browse files" gesture
