@@ -119,9 +119,8 @@ re-check that reads anything besides the paths it is handed; a rule that names a
 
 ### S-1 · The skill change
 
-Changes to `resources/skills/skills/spec/`, every tier. The text below is written to D-3's
-default; S-1 does not start until D-3 is answered, and a different answer changes items 6 and 9
-first.
+Changes to `resources/skills/skills/spec/`, every tier. Items 6 and 9 follow D-3's answer: a
+D-n row only.
 
 **The review loop.**
 
@@ -199,7 +198,7 @@ judged on its own.
 - files-may-touch: `resources/skills/skills/spec/SKILL.md`, `resources/skills/skills/spec/TEMPLATE.md`, `docs/specs/TEMPLATE.md`, `resources/skills/skills/spec/agents/*.md`, `docs/specs/2026-11-harnu-spec/spec.md`, `tests/spec-skill-review.test.ts`, `tests/spec-skill-authoring.test.ts`, `tests/bundled-spec-skill.test.ts`, `tests/fixtures/spec-skill/review/mutations.json`, `tests/fixtures/spec-skill/review/*.md`, `tests/fixtures/spec-skill/review/critics/*.md`, `docs/user/bundled-skills.md`, `CHANGELOG.md`
 - produces: cheaper-review-loop, non-goal-rules
 - consumes: existing:goldfish-review
-- gated-by: D-3
+- gated-by: —
 - acs: AC-1, AC-2, AC-3, AC-4, AC-5, AC-6, AC-7, AC-8, AC-9, AC-10, AC-11
 
 ### S-2 · Measure it on dev and holdout
@@ -318,7 +317,7 @@ counts per round only.
 | --- | ----------------------------------------------- | --------------------------------------------------------------------- | -------------------------- | -------------------------------------------------- |
 | D-1 | When is a stage re-checked (R-3, R-5)?          | only after a fixed Blocker; after a fixed Blocker or Major            | only after a fixed Blocker | resolved · only after a fixed Blocker · 2026-12-03 |
 | D-2 | Do reviewers still report Nits (R-3)?           | no Nits; Nits with no disposition; as today                           | no Nits                    | resolved · no Nits · 2026-12-03                    |
-| D-3 | What may back a narrowing non-goal (R-7, R-10)? | a D-n row only; a D-n row or a quoted operator answer in the non-goal | a D-n row only             | open                                               |
+| D-3 | What may back a narrowing non-goal (R-7, R-10)? | a D-n row only; a D-n row or a quoted operator answer in the non-goal | a D-n row only             | resolved · a D-n row only · 2026-12-07             |
 
 D-3, recommended: a D-n row only. It gives the reviewer the question beside the claim; a quoted
 answer gives a claim with no question to compare it with. An answer the operator volunteers costs
@@ -329,3 +328,4 @@ one row to record.
 | date       | kind      | what changed                                                                                                                                                                                                                                                                                                                  | by          |
 | ---------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
 | 2026-12-03 | amendment | Operator answers before approval, applied in place: D-1 and D-2 resolved at their defaults; the 2.0M cap dropped, the target is the `tokens` rule; BUG-259 folded in without its assumptions list (its old S-2, AC-6, AC-7), with its open D-5 as D-3; slices merged to S-1 skill change and S-2 measurement; ACs renumbered. | spec writer |
+| 2026-12-07 | amendment | Operator answered D-3 at its default, a D-n row only: D-3 resolved, S-1 no longer gated by it, items 6 and 9 unchanged.                                                                                                                                                                                                       | spec writer |
