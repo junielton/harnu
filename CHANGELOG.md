@@ -273,6 +273,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Fixed
 
+- **A session digest no longer loses its last message after a pasted private key.** When a private key's END line was the very last thing in one part of a message, the next part was dropped from "Last message" and the open questions; it is now kept. A URL whose password is the same as its user, such as `postgres://postgres:postgres@localhost`, is no longer treated as a secret, so a note quoting a local docker-compose URL is no longer refused, and a host with a port before a query that holds an `@` (`https://example.com:443?email=a@b.com`) is no longer masked.
 - **A new session can no longer take over another session started in the same folder.** When two sessions began in one folder at about the same time (one from **+ New session**, one from a terminal or another tool), the new row could attach to the wrong conversation. Harnu now gives every session it starts or forks its id up front, so each row waits for its own conversation. A tool approval that was still waiting when its session ended now leaves the Approval Inbox at once, instead of staying until it timed out.
 
 ## 2026-12-07
