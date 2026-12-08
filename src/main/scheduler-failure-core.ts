@@ -186,6 +186,9 @@ export function transientDelayMs(attempt: number): number {
 /** A notice the scheduler owes for this step. The shell builds the text and the dedupe key. */
 export type FailureNotice = 'paused-failures' | 'paused-sign-in' | 'transient-long'
 
+/** Every notice the scheduler raises about itself, for its dedupe key. */
+export type SchedulerNotice = FailureNotice | 'paused-folder-gone'
+
 export interface FailureState {
   streak: number
   paused?: WorkerPause
@@ -270,8 +273,10 @@ export function pauseGate(
 }
 
 /** The dedupe key of a notice the scheduler raises about its own worker (D-10). */
-export function schedulerNoticeKey(workerId: string, notice: FailureNotice): string {
+export function schedulerNoticeKey(workerId: string, notice: SchedulerNotice): string {
   switch (notice) {
+    case 'paused-folder-gone':
+      return `scheduler:${workerId}:paused:folder-gone`
     case 'paused-failures':
       return `scheduler:${workerId}:paused:failures`
     case 'paused-sign-in':
