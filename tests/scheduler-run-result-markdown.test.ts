@@ -4,6 +4,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import SchedulerWorkerDetail from '../src/renderer/src/components/SchedulerWorkerDetail.vue'
 import { i18n } from '@renderer/i18n'
+import { asAutomation } from './helpers/automation-api'
 import type { Run, Worker } from '../src/preload'
 
 /**
@@ -86,12 +87,12 @@ const WORKER: Worker = {
 }
 
 let storedRuns: Run[] = []
-const schedulerRuns = vi.fn(async () => storedRuns)
+const automationsRuns = vi.fn(async () => storedRuns)
 
 beforeEach(() => {
-  schedulerRuns.mockClear()
+  automationsRuns.mockClear()
   const api = {
-    schedulerRuns,
+    automationsRuns,
     bundledSkillsGet: vi.fn(async () => ({ catalog: [], enabled: {} })),
     bundledSkillsGetFolder: vi.fn(async () => ({})),
     skillsAvailable: vi.fn(async () => [])
@@ -106,7 +107,12 @@ beforeEach(() => {
 
 function mountDetail() {
   return mount(SchedulerWorkerDetail, {
-    props: { worker: WORKER, running: false, nowMs: Date.now() },
+    props: {
+      automation: asAutomation(WORKER),
+      folder: WORKER.folder,
+      running: false,
+      nowMs: Date.now()
+    },
     global: { plugins: [i18n] }
   })
 }

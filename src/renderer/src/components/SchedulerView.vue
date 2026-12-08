@@ -28,45 +28,45 @@
  * own comment in the template below), plus the doubled header this migration
  * removes.
  *
- * Two pieces of state live here rather than in the store because they are
- * pure UI approximation, not persisted engine state:
+ * One piece of state lives here rather than in the store because it is a pure
+ * UI approximation, not persisted engine state:
  *
- * - `runningSinceById` — `SchedulerState` exposes only `runningIds` (T294),
- *   never a per-tick start timestamp. The moment a worker id first appears in
- *   that array is recorded as its approximate start; at most one 30s beat off,
- *   which never shows on screen. See `SchedulerWorkerRow.vue`'s prop doc.
- * - `nextAtFor` — `nextRunAt`'s formula (`lastRunAt + everyMinutes*60_000`) is
- *   duplicated here rather than imported: `scheduler-core.ts` is main-only per
- *   the process-boundary rule, and the renderer only ever sees `Worker` /
- *   `Run` as wire types via the preload re-export.
+ * - `runningSinceByKey` — main says only WHETHER a project is running, never
+ *   since when. The moment it is first seen running is its approximate start;
+ *   at most one 30s beat off, which never shows on screen.
+ *
+ * Automations P3: one row per project of an automation, and every next time is
+ * main's (`projects[].nextRunAt`) — this view computes none.
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useNow } from '@vueuse/core'
-import { Clock, Plus } from '@lucide/vue'
+import { Clock, Plus, TriangleAlert } from '@lucide/vue'
 import { useSchedulerStore } from '../stores/scheduler'
 import { useSessionsStore } from '../stores/sessions'
 import SchedulerFolderGroup from './SchedulerFolderGroup.vue'
 import SchedulerListFilters from './SchedulerListFilters.vue'
 import SchedulerUpNext from './SchedulerUpNext.vue'
 import SchedulerWorkerRow from './SchedulerWorkerRow.vue'
-import { workerState } from './scheduler-format'
+import { projectStatus, workerState } from './scheduler-format'
 import {
   buildFolderGroups,
   chipCounts,
-  defaultSelectionId,
+  defaultSelection,
+  entryKey,
   filterEntries,
-  nextDueAt,
+  projectRuns,
   runTicks,
   stateFilterFor,
   upNext,
+  withoutSkips,
   type ListEntry,
   type StateFilter
 } from './scheduler-list'
 import SchedulerWorkerDetail from './SchedulerWorkerDetail.vue'
 import WatchdogReviewDialog, { watchdogReviewRequested } from './WatchdogReviewDialog.vue'
 import Button from './ui/Button.vue'
-import type { Worker } from '../../../preload'
+import type { AutomationView } from '../../../preload'
 
 const scheduler = useSchedulerStore()
 const sessions = useSessionsStore()
@@ -75,15 +75,18 @@ const { t } = useI18n()
 const now = useNow({ interval: 1000 })
 const nowMs = computed(() => now.value.getTime())
 
-// ── boot + a 30s history refresh (matches the ticker's own cadence). The store
-// keeps EVERY worker's last runs warm (T590: ticks + cycle bar on every row);
-// this sweep is the safety net under its event-driven refreshes. ────────────
+// ── boot + a 30s refresh (matches the ticker's own cadence): main's next times,
+// then EVERY automation's last runs (T590: ticks on every row). The safety net
+// under the store's pushes. ────────────────────────────────────────────────
 let refreshTimer: ReturnType<typeof setInterval> | null = null
 
 onMounted(async () => {
   await scheduler.init()
   refreshTimer = setInterval(() => {
-    void scheduler.loadAllRuns()
+    void scheduler
+      .refresh()
+      .then(() => scheduler.loadAllRuns())
+      .catch(() => {})
   }, 30_000)
 })
 onBeforeUnmount(() => {
@@ -103,27 +106,29 @@ watch(
   { immediate: true }
 )
 
+// A `worker` automation (phase 6) has no prompt to edit here.
+const shown = computed(() => scheduler.automations.filter((a) => a.do.kind === 'prompt'))
+
 // ── running-since approximation (shared by rows + the detail pane) ─────────
-const runningSinceById = ref<Record<string, number>>({})
+const runningSinceByKey = ref<Record<string, number>>({})
 watch(
-  () => scheduler.runningIds,
-  (curr, prev) => {
-    const prevSet = new Set(prev ?? [])
-    const next = { ...runningSinceById.value }
-    for (const id of curr) {
-      if (!prevSet.has(id)) next[id] = Date.now()
-    }
-    for (const id of Object.keys(next)) {
-      if (!curr.includes(id)) delete next[id]
-    }
-    runningSinceById.value = next
-  }
+  () =>
+    shown.value.flatMap((a) =>
+      a.projects.filter((p) => p.running).map((p) => entryKey(a.id, p.folder))
+    ),
+  (running) => {
+    const seen = runningSinceByKey.value
+    runningSinceByKey.value = Object.fromEntries(
+      running.map((key) => [key, seen[key] ?? Date.now()])
+    )
+  },
+  { immediate: true }
 )
 
 // ── entries → folder groups (T590) ────────────────────────────────────────
-// Every worker with what the list needs to place and draw it. Group order and
-// header stats come from ALL workers; the search and the chips only narrow which
-// rows are shown, so a folder's hue, health and position don't jump while filtering.
+// One entry per project of an automation. Group order and header stats come from
+// ALL of them; the search and the chips only narrow which rows are shown, so a
+// folder's hue, health and position don't jump while filtering.
 function folderNameFor(path: string): string {
   const folder = sessions.folders.find((f) => f.path === path)
   return folder?.alias || path.split('/').filter(Boolean).pop() || path || '—'
@@ -132,24 +137,32 @@ function folderBranchFor(path: string): string | null {
   return sessions.folders.find((f) => f.path === path)?.gitBranch ?? null
 }
 
-// A mission's steward is a SYSTEM worker (`category: 'steward'`): it is retired (S-27) and has no section here
-// any more (S-37), but a record that an older build left in the store must never read as a worker of the
-// operator's own, so it is not a row of the folder groups, the chips, Up next or the counter.
-const userWorkers = computed(() => scheduler.workers.filter((w) => w.category !== 'steward'))
-
 const entries = computed<ListEntry[]>(() =>
-  userWorkers.value.map((worker) => {
-    const runs = scheduler.runsByWorker[worker.id] ?? []
-    const running = scheduler.runningIds.includes(worker.id)
-    const nextAt = nextDueAt(worker, runs)
-    return {
-      worker,
-      runs,
-      running,
-      nextAt,
-      state: workerState(worker, { running, nextAt, lastStatus: runs[runs.length - 1]?.status })
-    }
-  })
+  shown.value.flatMap((automation) =>
+    automation.folders.map((folder) => {
+      const runs = withoutSkips(
+        projectRuns(
+          scheduler.runsByWorker[automation.id] ?? [],
+          folder,
+          automation.folders[0] ?? ''
+        )
+      )
+      const project = automation.projects.find((p) => p.folder === folder)
+      const running = project?.running === true
+      return {
+        automation,
+        folder,
+        runs,
+        running,
+        nextAt: project?.nextRunAt,
+        queued: automation.perFolder[folder]?.pending !== undefined,
+        state: workerState(projectStatus(automation, folder), {
+          running,
+          lastStatus: runs[runs.length - 1]?.status
+        })
+      }
+    })
+  )
 )
 
 const groups = computed(() =>
@@ -167,19 +180,19 @@ const searched = computed(() =>
   filterEntries(entries.value, { query: query.value, filter: 'all', folderName: folderNameFor })
 )
 const counts = computed(() => chipCounts(searched.value))
-const visibleIds = computed(
+const visibleKeys = computed(
   () =>
     new Set(
       searched.value
         .filter((e) => stateFilter.value === 'all' || stateFilterFor(e.state) === stateFilter.value)
-        .map((e) => e.worker.id)
+        .map((e) => entryKey(e.automation.id, e.folder))
     )
 )
 const shownGroups = computed(() =>
   groups.value
     .map((group) => ({
       group,
-      rows: group.entries.filter((e) => visibleIds.value.has(e.worker.id))
+      rows: group.entries.filter((e) => visibleKeys.value.has(entryKey(e.automation.id, e.folder)))
     }))
     .filter((g) => g.rows.length > 0)
 )
@@ -192,17 +205,35 @@ function clearFilter(): void {
 // ── selection: keep it valid, default to the first VISIBLE row (the first row
 // of the first folder) ─────────────────────────────────────────────────────
 watch(
-  userWorkers,
-  (workers) => {
-    if (scheduler.selectedId && workers.some((w) => w.id === scheduler.selectedId)) return
-    scheduler.selectedId = defaultSelectionId(groups.value)
+  shown,
+  (list) => {
+    if (scheduler.selectedId && list.some((a) => a.id === scheduler.selectedId)) return
+    const first = defaultSelection(groups.value)
+    scheduler.selectedId = first?.id ?? null
+    scheduler.selectedFolder = first?.folder ?? null
   },
   { immediate: true }
 )
 
-const selectedWorker = computed<Worker | undefined>(() =>
-  userWorkers.value.find((w) => w.id === scheduler.selectedId)
+const selected = computed<AutomationView | undefined>(() =>
+  shown.value.find((a) => a.id === scheduler.selectedId)
 )
+/** The row that was opened, or the first project when that one is gone. */
+const selectedFolder = computed(() => {
+  const folders = selected.value?.folders ?? []
+  const opened = scheduler.selectedFolder
+  return opened && folders.includes(opened) ? opened : (folders[0] ?? '')
+})
+const isSelected = (e: ListEntry): boolean =>
+  e.automation.id === scheduler.selectedId && e.folder === selectedFolder.value
+
+/** The detail says "running" for the automation: since the first of its running projects. */
+const selectedRunningSince = computed(() => {
+  const a = selected.value
+  if (!a) return undefined
+  const since = a.projects.flatMap((p) => runningSinceByKey.value[entryKey(a.id, p.folder)] ?? [])
+  return since.length > 0 ? Math.min(...since) : undefined
+})
 
 // ── collapse state (T590) — per-viewer conveniences, never load-bearing: every
 // storage access is guarded and the view renders correctly without it. Collapsing
@@ -271,38 +302,41 @@ function toggleUpNext(): void {
 const upNextItems = computed(() => (isFiltering.value ? [] : upNext(entries.value, nowMs.value)))
 
 // ── actions ──────────────────────────────────────────────────────────────
-function selectWorker(id: string): void {
-  scheduler.selectedId = id
+function select(e: ListEntry): void {
+  scheduler.selectedId = e.automation.id
+  scheduler.selectedFolder = e.folder
 }
-function togglePin(w: Worker): void {
-  void scheduler.setPinned(w.id, typeof w.pinnedAt !== 'number')
-}
-function runNow(id: string): void {
-  void scheduler.runNow(id)
-}
-function stopWorker(id: string): void {
-  void scheduler.stop(id)
+function togglePin(a: AutomationView): void {
+  void scheduler.setPinned(a.id, typeof a.pinnedAt !== 'number')
 }
 // Row delete is one click away behind a hover-revealed icon (right next to
 // Run now, in a 46px row) — unlike the Settings tab's inline confirm panel,
 // there's no room here for a styled confirm, so this mirrors `SessionMenu.vue`
 // `onDelete`'s `window.confirm` for the same class of one-click-destroys-data
 // action, reusing the Settings tab's own `scheduler.delete.*` copy.
-function deleteWorker(id: string): void {
-  const worker = scheduler.workers.find((w) => w.id === id)
-  const name = worker?.name || t('scheduler.settings.namePlaceholder')
-  const runCount = scheduler.runsByWorker[id]?.length ?? 0
-  const message = `${t('scheduler.delete.title', { name })}\n\n${t('scheduler.delete.body', { n: runCount })}`
-  if (!window.confirm(message)) return
-  void scheduler.remove(id)
+function deleteAutomation(a: AutomationView): void {
+  const name = a.name || t('scheduler.settings.namePlaceholder')
+  const runCount = scheduler.runsByWorker[a.id]?.length ?? 0
+  const lines = [
+    t('scheduler.delete.title', { name }),
+    '',
+    t('scheduler.delete.body', { n: runCount })
+  ]
+  if (a.folders.length > 1) lines.push(t('scheduler.delete.projects', { n: a.folders.length }))
+  if (!window.confirm(lines.join('\n'))) return
+  void scheduler.remove(a.id)
 }
 
 const detailRef = ref<InstanceType<typeof SchedulerWorkerDetail> | null>(null)
 
-/** "New worker": append with main's defaults, select it, jump to Settings, focus Name (Task 11). */
+/** "New worker": create it with main's defaults, select it, jump to Settings, focus Name. */
 async function createWorker(): Promise<void> {
-  const folder = sessions.selectedSession?.projectPath ?? sessions.folders[0]?.path ?? ''
-  await scheduler.create({ folder })
+  let folder: string | undefined =
+    sessions.selectedSession?.projectPath ?? sessions.folders[0]?.path
+  // An automation needs a project; with none known, ask for one.
+  if (!folder) folder = (await window.api.dialogOpenDirectory()).path ?? undefined
+  if (!folder) return
+  if (!(await scheduler.create(folder))) return
   await nextTick()
   detailRef.value?.openSettingsAndFocusName()
 }
@@ -319,10 +353,42 @@ async function createWorker(): Promise<void> {
        split below actually shrink and scroll. -->
   <div
     class="flex min-h-0 flex-1 flex-col bg-bg"
-    :data-dsqa="scheduler.workers.length === 0 ? 'scheduler-empty' : 'scheduler-takeover'"
+    :data-dsqa="shown.length === 0 ? 'scheduler-empty' : 'scheduler-takeover'"
   >
     <div
-      v-if="scheduler.workers.length === 0"
+      v-if="scheduler.readOnly"
+      class="flex flex-none items-start gap-2 border-b border-border bg-surface px-3 py-2 text-[11.5px] leading-[1.5] text-text-2"
+      role="status"
+      data-read-only
+    >
+      <TriangleAlert :size="13" :stroke-width="1.7" class="mt-[1px] shrink-0 text-warning" />
+      <span class="min-w-0">
+        <b class="font-semibold text-text">{{ t('scheduler.readOnly') }}</b>
+        {{ scheduler.readOnly }}
+      </span>
+    </div>
+    <div
+      v-if="scheduler.saveError"
+      class="flex flex-none items-start gap-2 border-b border-red-line bg-red-soft px-3 py-2 text-[11.5px] leading-[1.5] text-text-2"
+      role="alert"
+      data-save-error
+    >
+      <TriangleAlert :size="13" :stroke-width="1.7" class="mt-[1px] shrink-0 text-red" />
+      <span class="min-w-0 flex-1">
+        <b class="font-semibold text-red">{{ t('scheduler.notSaved') }}</b>
+        {{ scheduler.saveError }}
+      </span>
+      <button
+        type="button"
+        class="shrink-0 rounded-sm px-1 text-[11px] text-text-2 transition-colors hover:bg-surface-2 hover:text-text"
+        @click="scheduler.saveError = null"
+      >
+        {{ t('scheduler.dismiss') }}
+      </button>
+    </div>
+
+    <div
+      v-if="shown.length === 0"
       class="flex flex-1 flex-col items-center justify-center gap-2.5 px-10 text-center"
     >
       <Clock :size="26" :stroke-width="1.4" class="text-text-4" />
@@ -371,26 +437,28 @@ async function createWorker(): Promise<void> {
             >
               <SchedulerWorkerRow
                 v-for="e in rows"
-                :key="e.worker.id"
-                :worker="e.worker"
-                :selected="e.worker.id === scheduler.selectedId"
+                :key="entryKey(e.automation.id, e.folder)"
+                :automation="e.automation"
+                :folder="e.folder"
+                :selected="isSelected(e)"
                 :running="e.running"
                 :last-status="e.runs[e.runs.length - 1]?.status"
                 :next-at="e.nextAt"
-                :running-since-ms="runningSinceById[e.worker.id]"
+                :queued="e.queued"
+                :running-since-ms="runningSinceByKey[entryKey(e.automation.id, e.folder)]"
                 :now-ms="nowMs"
                 :ticks="runTicks(e.runs, e.running)"
-                @select="selectWorker(e.worker.id)"
-                @pin="togglePin(e.worker)"
-                @run-now="runNow(e.worker.id)"
-                @try-again="scheduler.tryAgain(e.worker.id)"
-                @stop="stopWorker(e.worker.id)"
-                @delete="deleteWorker(e.worker.id)"
+                @select="select(e)"
+                @pin="togglePin(e.automation)"
+                @run-now="scheduler.runNow(e.automation.id, e.folder)"
+                @try-again="scheduler.tryAgain(e.automation.id)"
+                @stop="scheduler.stop(e.automation.id, e.folder)"
+                @delete="deleteAutomation(e.automation)"
               />
             </SchedulerFolderGroup>
 
             <div
-              v-if="shownGroups.length === 0 && userWorkers.length > 0"
+              v-if="shownGroups.length === 0 && shown.length > 0"
               class="px-5 py-10 text-center text-[12px] text-text-3"
               data-list-empty
             >
@@ -415,11 +483,12 @@ async function createWorker(): Promise<void> {
         </div>
 
         <SchedulerWorkerDetail
-          v-if="selectedWorker"
+          v-if="selected"
           ref="detailRef"
-          :worker="selectedWorker"
-          :running="scheduler.runningIds.includes(selectedWorker.id)"
-          :running-since-ms="runningSinceById[selectedWorker.id]"
+          :automation="selected"
+          :folder="selectedFolder"
+          :running="scheduler.runningIds.includes(selected.id)"
+          :running-since-ms="selectedRunningSince"
           :now-ms="nowMs"
         />
       </div>
@@ -454,21 +523,16 @@ async function createWorker(): Promise<void> {
     <Clock :size="15" :stroke-width="1.7" class="shrink-0 text-accent" />
   </Teleport>
   <Teleport to="#takeover-shell-actions" defer>
-    <span v-if="scheduler.workers.length > 0" class="text-[11px] text-text-3">
+    <span v-if="shown.length > 0" class="text-[11px] text-text-3">
       {{
         t('scheduler.subtitle', {
-          workers: userWorkers.length,
+          workers: shown.length,
           running: scheduler.runningIds.length
         })
       }}
     </span>
     <span class="flex-1" />
-    <Button
-      v-if="scheduler.workers.length > 0"
-      variant="primary"
-      class="shrink-0"
-      @click="createWorker"
-    >
+    <Button v-if="shown.length > 0" variant="primary" class="shrink-0" @click="createWorker">
       <Plus :size="12" :stroke-width="1.8" />
       {{ t('scheduler.newWorker') }}
     </Button>

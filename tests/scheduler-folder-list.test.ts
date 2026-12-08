@@ -5,6 +5,7 @@ import { setActivePinia, createPinia } from 'pinia'
 import SchedulerView from '../src/renderer/src/components/SchedulerView.vue'
 import { useSchedulerStore } from '../src/renderer/src/stores/scheduler'
 import { i18n } from '@renderer/i18n'
+import { automationApi } from './helpers/automation-api'
 import { stubTakeoverShellTargets } from './helpers/takeover-shell-stub'
 import type { Run, Worker } from '../src/preload'
 
@@ -57,13 +58,16 @@ function run(workerId: string, status: Run['status'], agoMin: number): Run {
 
 let state: Worker[]
 let runsById: Record<string, Run[]>
+let running: string[]
 
 function stubApi(): void {
   const api = {
-    schedulerList: vi.fn(async () => state),
+    ...automationApi({
+      workers: () => state,
+      runs: (id) => runsById[id] ?? [],
+      running: () => running
+    }),
     schedulerSetPinned: vi.fn(async () => state),
-    schedulerSave: vi.fn(async () => state),
-    schedulerRuns: vi.fn(async (id: string) => runsById[id] ?? []),
     bundledSkillsGet: vi.fn(async () => ({})),
     bundledSkillsGetFolder: vi.fn(async () => ({})),
     claudeConfigGetGlobal: vi.fn(async () => ({})),
@@ -81,13 +85,10 @@ async function settle(): Promise<void> {
 }
 
 async function mountView(runningIds: string[] = []): Promise<ReturnType<typeof mount>> {
+  running = runningIds
   stubTakeoverShellTargets()
   const wrapper = mount(SchedulerView, { global: { plugins: [i18n] }, attachTo: document.body })
   await settle()
-  if (runningIds.length) {
-    useSchedulerStore().runningIds = runningIds
-    await settle()
-  }
   return wrapper
 }
 

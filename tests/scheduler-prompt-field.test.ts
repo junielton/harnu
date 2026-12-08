@@ -13,6 +13,7 @@ import { nextTick } from 'vue'
 import SchedulerPromptField from '../src/renderer/src/components/SchedulerPromptField.vue'
 import SchedulerWorkerDetail from '../src/renderer/src/components/SchedulerWorkerDetail.vue'
 import { i18n } from '@renderer/i18n'
+import { asAutomation } from './helpers/automation-api'
 import { useSchedulerStore } from '../src/renderer/src/stores/scheduler'
 import type { AvailableSkill, Worker } from '../src/preload'
 
@@ -245,7 +246,7 @@ describe('SchedulerWorkerDetail — the list is folder-dependent (AC-3)', () => 
       skillsAvailable,
       bundledSkillsGet,
       bundledSkillsGetFolder,
-      schedulerRuns: vi.fn(async () => []),
+      automationsRuns: vi.fn(async () => []),
       claudeConfigGetGlobal: vi.fn(async () => ({})),
       claudeConfigListEndpoints: vi.fn(async () => [])
     }
@@ -255,15 +256,20 @@ describe('SchedulerWorkerDetail — the list is folder-dependent (AC-3)', () => 
     setActivePinia(createPinia())
   })
 
-  it('re-reads the union when the Folder field changes', async () => {
+  it("re-reads the union when another project's row is opened", async () => {
     const wrapper = mount(SchedulerWorkerDetail, {
-      props: { worker: WORKER, running: false, nowMs: Date.now() },
+      props: {
+        automation: asAutomation(WORKER),
+        folder: WORKER.folder,
+        running: false,
+        nowMs: Date.now()
+      },
       global: { plugins: [i18n] }
     })
     await flushPromises()
     expect(skillsAvailable).toHaveBeenCalledWith('/repo/alpha')
 
-    await wrapper.setProps({ worker: { ...WORKER, folder: '/repo/beta' } })
+    await wrapper.setProps({ folder: '/repo/beta' })
     await flushPromises()
     expect(skillsAvailable).toHaveBeenLastCalledWith('/repo/beta')
     expect(skillsAvailable).toHaveBeenCalledTimes(2)
@@ -273,7 +279,12 @@ describe('SchedulerWorkerDetail — the list is folder-dependent (AC-3)', () => 
     const store = useSchedulerStore()
     const save = vi.spyOn(store, 'save').mockImplementation(() => {})
     const wrapper = mount(SchedulerWorkerDetail, {
-      props: { worker: WORKER, running: false, nowMs: Date.now() },
+      props: {
+        automation: asAutomation(WORKER),
+        folder: WORKER.folder,
+        running: false,
+        nowMs: Date.now()
+      },
       global: { plugins: [i18n] }
     })
     await flushPromises()
@@ -285,7 +296,7 @@ describe('SchedulerWorkerDetail — the list is folder-dependent (AC-3)', () => 
     await textarea.trigger('input')
     await flushPromises()
 
-    expect(save).toHaveBeenCalledWith('w1', { prompt: 'run /land-prs' })
+    expect(save).toHaveBeenCalledWith('w1', { do: { kind: 'prompt', prompt: 'run /land-prs' } })
     for (const [, patch] of save.mock.calls) {
       expect(Object.keys(patch as object)).not.toContain('skills')
     }

@@ -4,20 +4,22 @@ import {
   TICK_COUNT,
   buildFolderGroups,
   chipCounts,
-  defaultSelectionId,
+  defaultSelection,
   filterEntries,
   folderHue,
   folderInitial,
   matchesSearch,
-  nextDueAt,
+  projectRuns,
   runTicks,
   stateFilterFor,
   upNext,
   upNextSummaryOf,
+  withoutSkips,
   type ListEntry
 } from '../src/renderer/src/components/scheduler-list'
 import { workerState } from '../src/renderer/src/components/scheduler-format'
 import type { Run, RunStatus, Worker } from '../src/main/scheduler-core'
+import { asAutomation } from './helpers/automation-api'
 
 const MIN = 60_000
 const NOW = 10_000_000
@@ -57,19 +59,22 @@ function run(workerId: string, status: RunStatus, startedAt: number): Run {
   }
 }
 
-/** Build a list entry the way the view does. */
+/** Build a list entry the way the view does, with the next time main would give. */
 function entry(
   w: Worker,
   opts: { running?: boolean; runs?: Run[]; nowMs?: number } = {}
 ): ListEntry {
   const runs = opts.runs ?? []
   const running = opts.running ?? false
-  const nextAt = nextDueAt(w, runs)
+  const automation = asAutomation(w, { runs, running })
+  const nextAt = automation.projects[0].nextRunAt
   return {
-    worker: w,
+    automation,
+    folder: w.folder,
     runs,
     running,
     nextAt,
+    queued: false,
     state: workerState(w, {
       running,
       nextAt,
@@ -164,12 +169,18 @@ describe('runTicks (AC-5)', () => {
   })
 })
 
-describe('nextDueAt', () => {
-  it('is the last run start plus the cadence, 0 when it never ran', () => {
-    expect(nextDueAt(worker('a'), [run('a', 'ok', 1000), run('a', 'ok', 5000)])).toBe(
-      5000 + 30 * MIN
-    )
-    expect(nextDueAt(worker('a'), [])).toBe(0)
+describe('the runs of one project', () => {
+  const mixed = [
+    run('a', 'ok', 1),
+    { ...run('a', 'error', 2), folder: '/org/beta' },
+    { ...run('a', 'skipped', 3), folder: '/org/alpha' }
+  ]
+  it('keeps its own lines; a line from before projects belongs to the first one', () => {
+    expect(projectRuns(mixed, '/org/alpha', '/org/alpha').map((r) => r.startedAt)).toEqual([1, 3])
+    expect(projectRuns(mixed, '/org/beta', '/org/alpha').map((r) => r.startedAt)).toEqual([2])
+  })
+  it('drops the skips from what a row shows', () => {
+    expect(withoutSkips(mixed).map((r) => r.startedAt)).toEqual([1, 2])
   })
 })
 
@@ -197,7 +208,7 @@ describe('state filters (AC-3)', () => {
   it('filterEntries by chip keeps only that state; `all` keeps everything', () => {
     const ids = (f: Parameters<typeof filterEntries>[1]['filter']): string[] =>
       filterEntries(entries, { query: '', filter: f, folderName: () => 'alpha' }).map(
-        (e) => e.worker.id
+        (e) => e.automation.id
       )
     expect(ids('all')).toEqual(['w1', 'w2', 'w3', 'w4', 'w5'])
     expect(ids('failing')).toEqual(['w3', 'w4'])
@@ -209,20 +220,21 @@ describe('state filters (AC-3)', () => {
 
 describe('search (AC-3)', () => {
   const w = worker('a', { name: 'PR Review Watcher', prompt: 'List open pull requests' })
+  const matches = (q: string): boolean => matchesSearch(asAutomation(w), w.folder, 'portal', q)
   it('matches name, folder name, folder path and prompt, case-insensitively', () => {
-    expect(matchesSearch(w, 'portal', 'review')).toBe(true)
-    expect(matchesSearch(w, 'portal', 'PORTAL')).toBe(true)
-    expect(matchesSearch(w, 'portal', '/org/alpha')).toBe(true)
-    expect(matchesSearch(w, 'portal', 'pull requests')).toBe(true)
+    expect(matches('review')).toBe(true)
+    expect(matches('PORTAL')).toBe(true)
+    expect(matches('/org/alpha')).toBe(true)
+    expect(matches('pull requests')).toBe(true)
   })
   it('does not match anything else, and a blank query matches all', () => {
-    expect(matchesSearch(w, 'portal', 'deploy')).toBe(false)
-    expect(matchesSearch(w, 'portal', '   ')).toBe(true)
+    expect(matches('deploy')).toBe(false)
+    expect(matches('   ')).toBe(true)
   })
   it('chip and search combine', () => {
     const list = [entry(worker('x', { name: 'deploy' })), entry(worker('y', { name: 'other' }))]
     const out = filterEntries(list, { query: 'deploy', filter: 'all', folderName: () => 'f' })
-    expect(out.map((e) => e.worker.id)).toEqual(['x'])
+    expect(out.map((e) => e.automation.id)).toEqual(['x'])
   })
   it('chip counts follow the search', () => {
     const list = [entry(worker('x', { name: 'deploy' })), entry(worker('y', { name: 'other' }))]
@@ -304,7 +316,7 @@ describe('buildFolderGroups (AC-1, AC-6)', () => {
       ],
       info
     )
-    expect(groups[0].entries.map((e) => e.worker.id)).toEqual(['d', 'b', 'a', 'c'])
+    expect(groups[0].entries.map((e) => e.automation.id)).toEqual(['d', 'b', 'a', 'c'])
   })
 
   it('sorts enabled workers above off workers inside a folder (AC-9)', () => {
@@ -317,7 +329,7 @@ describe('buildFolderGroups (AC-1, AC-6)', () => {
       ],
       info
     )
-    expect(groups[0].entries.map((e) => e.worker.id)).toEqual(['b', 'd', 'a', 'c'])
+    expect(groups[0].entries.map((e) => e.automation.id)).toEqual(['b', 'd', 'a', 'c'])
   })
 
   it('pins sort first inside each band: pinned on, on, pinned off, off (AC-9)', () => {
@@ -332,7 +344,7 @@ describe('buildFolderGroups (AC-1, AC-6)', () => {
       ],
       info
     )
-    expect(groups[0].entries.map((e) => e.worker.id)).toEqual(['e', 'd', 'c', 'f', 'b', 'a'])
+    expect(groups[0].entries.map((e) => e.automation.id)).toEqual(['e', 'd', 'c', 'f', 'b', 'a'])
   })
 
   it('running, waiting and failing never move a row — only enabled and pinnedAt do (AC-9)', () => {
@@ -343,7 +355,7 @@ describe('buildFolderGroups (AC-1, AC-6)', () => {
       entry(worker('c'), { runs: [run('c', 'error', 1)] })
     ]
     const ids = (list: ListEntry[]): string[] =>
-      buildFolderGroups(list, info)[0].entries.map((e) => e.worker.id)
+      buildFolderGroups(list, info)[0].entries.map((e) => e.automation.id)
     expect(ids(busy)).toEqual(ids(idle))
     expect(ids(busy)).toEqual(['a', 'b', 'c'])
   })
@@ -390,7 +402,7 @@ describe('buildFolderGroups (AC-1, AC-6)', () => {
   })
 })
 
-describe('defaultSelectionId', () => {
+describe('defaultSelection', () => {
   it('is the first row of the first folder in display order', () => {
     const groups = buildFolderGroups(
       [
@@ -400,7 +412,7 @@ describe('defaultSelectionId', () => {
       ],
       info
     )
-    expect(defaultSelectionId(groups)).toBe('c')
+    expect(defaultSelection(groups)?.id).toBe('c')
   })
   it('follows the fixed folder order — a running folder further down is not selected (AC-10)', () => {
     const groups = buildFolderGroups(
@@ -410,17 +422,17 @@ describe('defaultSelectionId', () => {
       ],
       info
     )
-    expect(defaultSelectionId(groups)).toBe('a')
+    expect(defaultSelection(groups)?.id).toBe('a')
   })
   it('lands on the first enabled worker when the stored first one is off (AC-9)', () => {
     const groups = buildFolderGroups(
       [entry(worker('off', { enabled: false })), entry(worker('on'))],
       info
     )
-    expect(defaultSelectionId(groups)).toBe('on')
+    expect(defaultSelection(groups)?.id).toBe('on')
   })
   it('is null for an empty list', () => {
-    expect(defaultSelectionId([])).toBeNull()
+    expect(defaultSelection([])).toBeNull()
   })
 })
 
@@ -435,7 +447,7 @@ describe('upNext (AC-4)', () => {
       entry(worker('f', { folder: '/org/f6' }), { runs: [run('f', 'ok', NOW - 1 * MIN)] }) // 29m
     ]
     const out = upNext(list, NOW, 4)
-    expect(out.map((u) => u.worker.id)).toEqual(['c', 'b', 'e', 'a'])
+    expect(out.map((u) => u.automation.id)).toEqual(['c', 'b', 'e', 'a'])
     expect(out[0].now).toBe(true)
     expect(out[1].now).toBe(false)
     expect(out[1].inMs).toBe(MIN)
@@ -448,7 +460,7 @@ describe('upNext (AC-4)', () => {
       entry(worker('c'), { runs: [run('c', 'ok', NOW - 90 * MIN)] })
     ]
     const out = upNext(list, NOW)
-    expect(out.map((u) => u.worker.id)).toEqual(['c'])
+    expect(out.map((u) => u.automation.id)).toEqual(['c'])
     expect(out[0].now).toBe(true)
   })
 

@@ -3,15 +3,18 @@
  * (approved mockup `pastas--combinada`, `docs/specs/2026-10-29-scheduler-folders/`).
  *
  * No Vue import, so it unit-tests in the plain `node` vitest environment like
- * `scheduler-format.ts`. The view feeds it `ListEntry`s (a worker + what the
- * renderer knows about it right now) and renders what comes back: grouping,
+ * `scheduler-format.ts`. The view feeds it `ListEntry`s (one project of an
+ * automation + what main says about it right now) and renders what comes back: grouping,
  * sorting, filtering, the Up next strip, the run ticks and the cycle bar all
  * live here so the components stay thin.
  */
 
 import type { WorkerDisplayState } from './scheduler-format'
 import { folderHue, folderInitial, type FolderHue } from '../lib/folder-hue'
-import type { Run, Worker } from '../../../preload'
+import type { AutomationView, Run } from '../../../preload'
+
+/** One line of a run history, with the project fields main writes since Automations P3. */
+export type ProjectRun = Run & { folder?: string; skipReason?: 'condition' | 'queued' }
 
 // ── folder hue (design.md §2 "Folder hue") ─────────────────────────────────
 
@@ -40,41 +43,39 @@ export function runTicks(runs: readonly Run[], running: boolean): TickKind[] {
   return [...Array<TickKind>(TICK_COUNT - tail.length).fill('none'), ...tail]
 }
 
-// ── cadence ────────────────────────────────────────────────────────────────
+// ── projects ───────────────────────────────────────────────────────────────
 
-/**
- * Epoch-ms a worker is next due: its last run's start plus the cadence, `0` when it
- * never ran (treated as due now). Duplicated from main's `nextRunAt` on purpose —
- * `scheduler-core.ts` is main-only per the process-boundary rule.
- */
-export function nextDueAt(worker: Worker, runs: readonly Run[]): number {
-  // Automations P1: a transient back-off sets its own next try, which beats the cadence.
-  if (worker.paused?.why === 'transient' && typeof worker.paused.retryAt === 'number') {
-    return worker.paused.retryAt
-  }
-  const last = runs[runs.length - 1]
-  return last ? last.startedAt + worker.everyMinutes * 60_000 : 0
+/** An automation in N projects has N rows: this names one of them. */
+export const entryKey = (automationId: string, folder: string): string =>
+  `${automationId}\n${folder}`
+
+/** The runs of one project. A line from before projects belongs to the first one. */
+export function projectRuns(
+  runs: readonly ProjectRun[],
+  folder: string,
+  firstFolder: string
+): ProjectRun[] {
+  return runs.filter((r) => (r.folder ?? firstFolder) === folder)
 }
 
-/**
- * Whether a worker has a next run at all: on, and not held by a pause that only a sign-in or
- * the operator lifts. A transient back-off still has a next try.
- */
-export function isScheduled(worker: Worker): boolean {
-  return worker.enabled && (!worker.paused || worker.paused.why === 'transient')
-}
+/** The runs that did something: a skip shows only in the run history (D-6). */
+export const withoutSkips = <R extends Run>(runs: readonly R[]): R[] =>
+  runs.filter((r) => r.status !== 'skipped')
 
 // ── entries, filters, search ───────────────────────────────────────────────
 
-/** One worker plus everything the list needs to place and draw it. */
+/** One project of an automation, with everything the list needs to place and draw it. */
 export interface ListEntry {
-  worker: Worker
+  automation: AutomationView
+  folder: string
   state: WorkerDisplayState
   running: boolean
-  /** Epoch-ms next due (`0` = never ran). */
-  nextAt: number
-  /** Finished runs, oldest first. */
-  runs: readonly Run[]
+  /** From main: epoch-ms of the next run, `0` on the next check, absent when none is scheduled. */
+  nextAt?: number
+  /** A due run is waiting for a free slot. */
+  queued: boolean
+  /** This project's runs without the skips, oldest first. */
+  runs: readonly ProjectRun[]
 }
 
 export type StateFilter = 'all' | 'running' | 'failing' | 'waiting' | 'off'
@@ -95,11 +96,18 @@ export function stateFilterFor(state: WorkerDisplayState): Exclude<StateFilter, 
   }
 }
 
-/** Case-insensitive match on worker name, folder name, folder path and prompt. A blank query matches all. */
-export function matchesSearch(worker: Worker, folderName: string, query: string): boolean {
+const promptOf = (a: AutomationView): string => (a.do.kind === 'prompt' ? a.do.prompt : '')
+
+/** Case-insensitive match on name, folder name, folder path and prompt. A blank query matches all. */
+export function matchesSearch(
+  automation: AutomationView,
+  folder: string,
+  folderName: string,
+  query: string
+): boolean {
   const q = query.trim().toLowerCase()
   if (!q) return true
-  return [worker.name, folderName, worker.folder, worker.prompt].some((field) =>
+  return [automation.name, folderName, folder, promptOf(automation)].some((field) =>
     field.toLowerCase().includes(q)
   )
 }
@@ -110,7 +118,7 @@ export function filterEntries(
 ): ListEntry[] {
   return entries.filter(
     (e) =>
-      matchesSearch(e.worker, opts.folderName(e.worker.folder), opts.query) &&
+      matchesSearch(e.automation, e.folder, opts.folderName(e.folder), opts.query) &&
       (opts.filter === 'all' || stateFilterFor(e.state) === opts.filter)
   )
 }
@@ -161,9 +169,9 @@ export interface FolderGroup {
  * (by `pinnedAt`), then storage order. Runtime state never decides a position.
  */
 function rowOrder(a: ListEntry, b: ListEntry): number {
-  if (a.worker.enabled !== b.worker.enabled) return a.worker.enabled ? -1 : 1
-  const pa = typeof a.worker.pinnedAt === 'number' ? a.worker.pinnedAt : Infinity
-  const pb = typeof b.worker.pinnedAt === 'number' ? b.worker.pinnedAt : Infinity
+  if (a.automation.enabled !== b.automation.enabled) return a.automation.enabled ? -1 : 1
+  const pa = typeof a.automation.pinnedAt === 'number' ? a.automation.pinnedAt : Infinity
+  const pb = typeof b.automation.pinnedAt === 'number' ? b.automation.pinnedAt : Infinity
   if (pa === pb) return 0
   return pa < pb ? -1 : 1
 }
@@ -180,9 +188,9 @@ export function buildFolderGroups(
 ): FolderGroup[] {
   const byPath = new Map<string, ListEntry[]>()
   for (const e of entries) {
-    const list = byPath.get(e.worker.folder)
+    const list = byPath.get(e.folder)
     if (list) list.push(e)
-    else byPath.set(e.worker.folder, [e])
+    else byPath.set(e.folder, [e])
   }
 
   const groups: FolderGroup[] = []
@@ -198,7 +206,7 @@ export function buildFolderGroups(
     let offState = 0
     let nextAt: number | null = null
     for (const e of sorted) {
-      if (e.worker.enabled) on++
+      if (e.automation.enabled) on++
       switch (stateFilterFor(e.state)) {
         case 'running':
           running++
@@ -212,7 +220,7 @@ export function buildFolderGroups(
         default:
           offState++
       }
-      if (isScheduled(e.worker) && !e.running && (nextAt === null || e.nextAt < nextAt))
+      if (e.nextAt !== undefined && !e.running && (nextAt === null || e.nextAt < nextAt))
         nextAt = e.nextAt
     }
     const summary: FolderSummary =
@@ -251,15 +259,19 @@ export function buildFolderGroups(
 }
 
 /** The default selection is the first row in display order: the first row of the first folder. */
-export function defaultSelectionId(groups: readonly FolderGroup[]): string | null {
-  return groups[0]?.entries[0]?.worker.id ?? null
+export function defaultSelection(
+  groups: readonly FolderGroup[]
+): { id: string; folder: string } | null {
+  const first = groups[0]?.entries[0]
+  return first ? { id: first.automation.id, folder: first.folder } : null
 }
 
 // ── Up next ────────────────────────────────────────────────────────────────
 
 export interface UpNextItem {
-  worker: Worker
-  /** The worker is running right now. */
+  automation: AutomationView
+  folder: string
+  /** Running right now, or due. */
   now: boolean
   /** Ms until due; `0` when running or overdue. */
   inMs: number
@@ -267,22 +279,26 @@ export interface UpNextItem {
 }
 
 /**
- * The next due runs across every folder: running first, then soonest. Off,
- * auto-disabled and paused workers are never due (a transient retry is). An armed worker whose last tick failed is
- * still on its cadence, so it is listed.
+ * The next due runs across every project: running first, then soonest. The times are main's: a
+ * project main schedules nothing for (off, paused, gone) is never listed.
  */
 export function upNext(entries: readonly ListEntry[], nowMs: number, limit = 4): UpNextItem[] {
   return entries
-    .filter((e) => e.running || isScheduled(e.worker))
-    .map((e) => ({
-      running: e.running,
-      item: {
-        worker: e.worker,
-        now: e.running || e.nextAt - nowMs < 1000,
-        inMs: e.running || e.nextAt - nowMs < 1000 ? 0 : e.nextAt - nowMs,
-        nextAt: e.nextAt
+    .filter((e) => e.running || e.nextAt !== undefined)
+    .map((e) => {
+      const nextAt = e.nextAt ?? 0
+      const now = e.running || nextAt - nowMs < 1000
+      return {
+        running: e.running,
+        item: {
+          automation: e.automation,
+          folder: e.folder,
+          now,
+          inMs: now ? 0 : nextAt - nowMs,
+          nextAt
+        }
       }
-    }))
+    })
     .sort((a, b) => Number(b.running) - Number(a.running) || a.item.inMs - b.item.inMs)
     .slice(0, limit)
     .map((x) => x.item)

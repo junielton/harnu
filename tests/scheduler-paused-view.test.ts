@@ -1,10 +1,11 @@
 import { describe, it, expect } from 'vitest'
 import { workerState } from '../src/renderer/src/components/scheduler-format'
 import {
-  isScheduled,
-  nextDueAt,
-  stateFilterFor
+  stateFilterFor,
+  upNext,
+  type ListEntry
 } from '../src/renderer/src/components/scheduler-list'
+import { asAutomation } from './helpers/automation-api'
 import { noticeI18nOf } from '../src/renderer/src/stores/command-router'
 import type { Worker } from '../src/main/scheduler-core'
 
@@ -51,12 +52,18 @@ describe('a paused worker in the list', () => {
     expect(stateFilterFor('paused')).toBe('failing')
   })
 
-  it('has no next run unless it is a transient back-off, which runs at retryAt', () => {
-    expect(isScheduled({ ...W, paused: { why: 'sign-in', since: 1 } })).toBe(false)
-    expect(isScheduled({ ...W, paused: { why: 'failures', since: 1 } })).toBe(false)
-    const t = { ...W, paused: { why: 'transient' as const, since: 1, retryAt: 999 } }
-    expect(isScheduled(t)).toBe(true)
-    expect(nextDueAt(t, [])).toBe(999)
+  it('is listed in Up next only when main gives it a time, as a transient back-off does', () => {
+    const entry = (nextAt?: number): ListEntry => ({
+      automation: asAutomation(W),
+      folder: W.folder,
+      state: 'paused',
+      running: false,
+      nextAt,
+      queued: false,
+      runs: []
+    })
+    expect(upNext([entry()], 0)).toEqual([])
+    expect(upNext([entry(5000)], 0).map((u) => u.nextAt)).toEqual([5000])
   })
 })
 

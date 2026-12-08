@@ -7,7 +7,7 @@
  * `$0.000` — a worker that has never run has no cost yet, and zero is a lie.
  */
 
-import type { RunStatus, Worker } from '../../../preload'
+import type { AutomationView, RunStatus } from '../../../preload'
 
 /**
  * Mirrors `FAILURE_STREAK_LIMIT` in `src/main/scheduler-failure-core.ts` (the
@@ -21,7 +21,25 @@ const FAILURE_STREAK_LIMIT = 3
 
 export type WorkerDisplayState = 'running' | 'failed' | 'disabled' | 'paused' | 'off' | 'waiting'
 
-/** Everything `workerState` needs beyond the worker's own persisted fields. */
+export type FolderPause = NonNullable<AutomationView['perFolder'][string]['paused']>
+
+/** One project of an automation: the switch is the automation's, the rest is that project's. */
+export interface ProjectStatus {
+  enabled: boolean
+  failureStreak: number
+  paused?: FolderPause
+}
+
+export function projectStatus(a: AutomationView, folder: string): ProjectStatus {
+  const state = a.perFolder[folder]
+  return {
+    enabled: a.enabled,
+    failureStreak: state?.failureStreak ?? 0,
+    ...(state?.paused ? { paused: state.paused } : {})
+  }
+}
+
+/** Everything `workerState` needs beyond the project's own persisted fields. */
 export interface WorkerRuntimeInfo {
   /** A tick for this worker is alive right now. */
   running: boolean
@@ -41,7 +59,7 @@ export interface WorkerRuntimeInfo {
  * reads as `failed`; otherwise it's just `waiting`
  * for its next cadence.
  */
-export function workerState(worker: Worker, info: WorkerRuntimeInfo): WorkerDisplayState {
+export function workerState(worker: ProjectStatus, info: WorkerRuntimeInfo): WorkerDisplayState {
   if (info.running) return 'running'
   if (!worker.enabled) {
     // A worker the operator switched off while paused is just off: only the pre-P1 rule
@@ -58,7 +76,8 @@ export function workerState(worker: Worker, info: WorkerRuntimeInfo): WorkerDisp
 /**
  * A countdown to the next tick, at the coarsest unit that stays legible: `now`
  * for anything already due, seconds under a minute (the 30s ticker beat is
- * otherwise invisible), then minutes, then hours.
+ * otherwise invisible), then minutes, then hours, then days from 48 hours on
+ * (a weekly time is days away).
  */
 export function formatCountdown(ms: number): string {
   if (ms <= 0) return 'now'
@@ -66,7 +85,8 @@ export function formatCountdown(ms: number): string {
   if (totalSeconds < 60) return `${totalSeconds}s`
   const totalMinutes = Math.floor(ms / 60_000)
   if (totalMinutes < 60) return `${totalMinutes}m`
-  return `${Math.floor(ms / 3_600_000)}h`
+  const totalHours = Math.floor(ms / 3_600_000)
+  return totalHours < 48 ? `${totalHours}h` : `${Math.floor(totalHours / 24)}d`
 }
 
 /** Three decimals — the scale a single tick lives at. `undefined` ⇒ em-dash. */
@@ -82,4 +102,91 @@ export function formatDuration(ms: number): string {
   const minutes = Math.floor(totalSeconds / 60)
   const seconds = totalSeconds % 60
   return `${minutes}m ${seconds}s`
+}
+
+// ── the form's rules (Automations P3 S-5) ──────────────────────────────────
+
+export type AutomationTrigger = AutomationView['triggers'][number]
+export type AutomationCondition = AutomationView['conditions'][number]
+export type IntervalTrigger = Extract<AutomationTrigger, { kind: 'interval' }>
+export type TimesTrigger = Extract<AutomationTrigger, { kind: 'times' }>
+/** The two triggers phase 3 runs, and the two the form edits. */
+export type ClockTrigger = IntervalTrigger | TimesTrigger
+export type HoursCondition = Extract<AutomationCondition, { kind: 'hours' }>
+export type IfMissed = AutomationView['ifMissed']
+
+export const MAX_TIMES = 12
+export const MAX_PROJECTS = 20
+/** Monday first on screen; stored days are 0 to 6 with Sunday as 0. */
+export const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0] as const
+
+export const DEFAULT_INTERVAL: IntervalTrigger = { kind: 'interval', everyMinutes: 30 }
+export const DEFAULT_TIMES: TimesTrigger = { kind: 'times', days: [1, 2, 3, 4, 5], at: ['09:00'] }
+export const DEFAULT_HOURS: HoursCondition = { kind: 'hours', from: '09:00', to: '18:00' }
+
+/** A typed time as `HH:MM` (`8:30` becomes `08:30`), or null when it is not one. */
+export function normalizeTime(raw: string): string | null {
+  const match = /^(\d{1,2}):([0-5]\d)$/.exec(raw.trim())
+  if (!match || Number(match[1]) > 23) return null
+  return `${match[1].padStart(2, '0')}:${match[2]}`
+}
+
+const isClock = (t: AutomationTrigger): t is ClockTrigger =>
+  t.kind === 'interval' || t.kind === 'times'
+
+/** The trigger the form shows and edits: the first clock trigger. */
+export function clockTrigger(triggers: readonly AutomationTrigger[]): ClockTrigger | undefined {
+  return triggers.find(isClock)
+}
+
+/** `triggers` with the edited one in the first clock trigger's place; every other one is kept. */
+export function withClockTrigger(
+  triggers: readonly AutomationTrigger[],
+  next: ClockTrigger
+): AutomationTrigger[] {
+  const i = triggers.findIndex(isClock)
+  return i < 0 ? [next, ...triggers] : triggers.map((t, j) => (j === i ? next : t))
+}
+
+export function hoursCondition(
+  conditions: readonly AutomationCondition[]
+): HoursCondition | undefined {
+  return conditions.find((c): c is HoursCondition => c.kind === 'hours')
+}
+
+/** Sets the hours window, or removes it with `null`. Other conditions are kept. */
+export function withHours(
+  conditions: readonly AutomationCondition[],
+  hours: HoursCondition | null
+): AutomationCondition[] {
+  if (!hours) return conditions.filter((c) => c.kind !== 'hours')
+  const i = conditions.findIndex((c) => c.kind === 'hours')
+  return i < 0 ? [...conditions, hours] : conditions.map((c, j) => (j === i ? hours : c))
+}
+
+const DEFAULT_IF_MISSED: Record<ClockTrigger['kind'], IfMissed> = {
+  interval: 'skip',
+  times: 'run-once'
+}
+
+/**
+ * *If missed* after the kind of trigger changes: it follows the new kind's default, unless the
+ * operator had picked something else than the old kind's default.
+ */
+export function ifMissedAfterSwitch(
+  current: IfMissed,
+  from: ClockTrigger['kind'],
+  to: ClockTrigger['kind']
+): IfMissed {
+  return current === DEFAULT_IF_MISSED[from] ? DEFAULT_IF_MISSED[to] : current
+}
+
+export type DaysSummary = 'daily' | 'weekdays' | 'weekends' | 'list'
+
+export function daysSummary(days: readonly number[]): DaysSummary {
+  const set = new Set(days)
+  if (set.size === 7) return 'daily'
+  if (set.size === 5 && [1, 2, 3, 4, 5].every((d) => set.has(d))) return 'weekdays'
+  if (set.size === 2 && set.has(0) && set.has(6)) return 'weekends'
+  return 'list'
 }
