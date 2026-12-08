@@ -685,8 +685,11 @@ describe('unchanged', () => {
   /** What `schedulers.json` held, as the migration turns it into an automation. */
   const migrated = (everyMinutes: number, over: Record<string, unknown> = {}): StoredAutomation =>
     fromWorker({
-      ...newWorker({ id: 'a1', name: 'sweep', folder: WWW }),
+      ...newWorker('a1'),
+      name: 'sweep',
+      folder: WWW,
       prompt: 'look',
+      enabled: true,
       everyMinutes,
       ...over
     })
