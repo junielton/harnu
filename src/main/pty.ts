@@ -2163,8 +2163,13 @@ async function createPtyUnguarded(
       }
       // T545 C4: the PTY host is Harnu's, so the router says the session ended and why
       // (ADR-0028 §3 `session.ended`): a parked request of it is cancelled, for one. A close or a
-      // park dropped the index entry before this ran, so it left the key on the record.
-      const endedKey = exitedKey ?? rec.endedKey
+      // park dropped the index entry before this ran, so it left the key on the record. If the row
+      // was reopened before this exit fired, a new PTY holds that key now, and its binding is not
+      // this process's to release.
+      const reopenedPty = rec.endedKey ? sessionIndex.getPtyId(rec.endedKey) : undefined
+      const endedKey =
+        exitedKey ??
+        (reopenedPty && reopenedPty !== id && ptys.has(reopenedPty) ? undefined : rec.endedKey)
       if (
         endedKey &&
         (kind === 'claude-new' || kind === 'claude-resume' || kind === 'claude-fork')

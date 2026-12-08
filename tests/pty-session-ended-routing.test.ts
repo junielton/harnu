@@ -108,6 +108,8 @@ const CLOSED = '33333333-3333-4333-8333-333333333333'
 const PARKED = '44444444-4444-4444-8444-444444444444'
 const NATURAL = '55555555-5555-4555-8555-555555555555'
 const FAILED = '66666666-6666-4666-8666-666666666666'
+const REOPENED_CLOSE = '77777777-7777-4777-8777-777777777777'
+const REOPENED_PARK = '88888888-8888-4888-8888-888888888888'
 
 let cwd: string
 let stopSweep: () => void = () => {}
@@ -176,6 +178,37 @@ describe('session.ended on every way a Claude PTY ends', () => {
     expect(fake.kill).toHaveBeenCalled()
     fake.exit({ exitCode: 0, signal: 1 })
     expect(endedFor(PARKED).map((e) => e.reason)).toEqual(['park'])
+  })
+})
+
+/**
+ * PR #479 review: a row closed or parked and reopened before the old process exits has a new PTY
+ * under the same key, so the old exit must not route `session.ended` for it: that would release
+ * the new launch's binding. The new PTY's own exit still routes it.
+ */
+describe('session.ended when the session reopens before the old process exits', () => {
+  it('skips the old exit after a close and reopen', async () => {
+    const { fake: old, id } = await startSession(REOPENED_CLOSE)
+    const destroy = h.listeners.get('pty:destroy')
+    if (!destroy) throw new Error('pty:destroy was not registered')
+    destroy({}, id)
+    const { fake: next } = await startSession(REOPENED_CLOSE)
+    old.exit({ exitCode: 0, signal: 1 })
+    expect(endedFor(REOPENED_CLOSE)).toEqual([])
+    next.exit({ exitCode: 0 })
+    expect(endedFor(REOPENED_CLOSE).map((e) => e.reason)).toEqual(['natural'])
+  })
+
+  it('skips the old exit after a park and reopen', async () => {
+    const { fake: old } = await startSession(REOPENED_PARK)
+    const park = h.handlers.get('pty:park')
+    if (!park) throw new Error('pty:park was not registered')
+    park({}, REOPENED_PARK)
+    const { fake: next } = await startSession(REOPENED_PARK)
+    old.exit({ exitCode: 0, signal: 1 })
+    expect(endedFor(REOPENED_PARK)).toEqual([])
+    next.exit({ exitCode: 0 })
+    expect(endedFor(REOPENED_PARK).map((e) => e.reason)).toEqual(['natural'])
   })
 })
 
