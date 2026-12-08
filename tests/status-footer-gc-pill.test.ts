@@ -62,7 +62,9 @@ function stubApi(first: GcSnapshot): Record<string, (cb: unknown) => void> {
       reaperSnapshot: vi.fn(async () => null),
       reaperJournal: vi.fn(async () => []),
       reaperPrefs: vi.fn(async () => ({ dehydrateIdleDays: 7 })),
-      containersSnapshot: vi.fn(async () => null)
+      containersSnapshot: vi.fn(async () => null),
+      // The footer boots the scheduler store, which reads this.
+      automationsList: vi.fn(async () => ({ items: [] }))
     } as Record<string, unknown>,
     {
       get: (target, key: string) => {

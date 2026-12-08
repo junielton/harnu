@@ -19,7 +19,9 @@ const FOLDER = '/w/org-a/portal'
 
 function stubApi(): void {
   const none = (): (() => void) => () => {}
-  ;(window as unknown as { api: unknown }).api = new Proxy({} as Record<string, unknown>, {
+  // The footer boots the scheduler store, which reads this.
+  const api: Record<string, unknown> = { automationsList: vi.fn(async () => ({ items: [] })) }
+  ;(window as unknown as { api: unknown }).api = new Proxy(api, {
     get: (target, key: string) => {
       if (key in target) return target[key]
       return key.startsWith('on') ? none : vi.fn(async () => null)

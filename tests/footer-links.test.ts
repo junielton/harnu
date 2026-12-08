@@ -480,9 +480,16 @@ describe('StatusFooter — the links pill (AC-5)', () => {
     links.refreshFolder = vi.fn(async () => {})
     images.entries = ref([])
     const none = (): (() => void) => () => {}
+    // The footer boots the scheduler store, which reads this.
+    const automationsList = vi.fn(async () => ({ items: [] }))
     ;(window as unknown as { api: unknown }).api = new Proxy(
       {},
-      { get: (_t, key: string) => (key.startsWith('on') ? none : vi.fn(async () => null)) }
+      {
+        get: (_t, key: string) => {
+          if (key === 'automationsList') return automationsList
+          return key.startsWith('on') ? none : vi.fn(async () => null)
+        }
+      }
     )
   })
   afterEach(() => {
