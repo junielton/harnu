@@ -15,9 +15,10 @@ resolve wherever it actually lives, so you never need to know or guess. The page
 you own live under `learning/`: `learning/mission`, `learning/path`,
 `learning/resources`, and one `learning/record-NNNN-<name>` per graded attempt —
 all flat (no `records/` subfolder; a page id only ever has one segment after the
-directory). A page-less `memory_read` lists every page that exists, including
-every `learning/*` page you've already written — use it to find your past records
-before deciding what's next.
+directory). `memory_read({ folder, page: 'learning' })` lists every `learning/*`
+page you've already written, in name order (follow `nextCursor` until it is null) —
+use it to find your past records before deciding what's next. A page-less
+`memory_read` only counts them (`counts.learning`).
 
 **Lesson files are the one exception, and it's deliberate.** A lesson is not
 knowledge state — it's a deliverable `open_file` must open, and `open_file` needs
