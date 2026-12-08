@@ -79,7 +79,13 @@ import {
   type PlanReason,
   type ProjectRef
 } from './automations/engine-core'
-import type { FolderState, Run as ProjectRun } from './automations/types'
+import type {
+  Automation,
+  Condition,
+  FolderState,
+  Run as ProjectRun,
+  Trigger
+} from './automations/types'
 import { runFile, spawnChild, type SpawnedChild } from './spawn-runner'
 import { spawnEnvOnce } from './appimage-env'
 import { runGhAuthCheck } from './gh-runner'
@@ -1293,7 +1299,10 @@ export async function updateWorkerForAgent(
   await ready
   writableStore()
   const target = workersCache.find((w) => w.id === input.id)
-  if (!target) throw new WorkerNotFoundError(input.id)
+  if (!target) {
+    if (findAutomation(input.id)) throw new NotAnIntervalError(input.id)
+    throw new WorkerNotFoundError(input.id)
+  }
 
   const tickInFlight = liveTicksOf(input.id).length > 0
   // T483: `pinnedAt` is the operator's curation and `UpdateWorkerPatch` excludes it by type; strip
@@ -1354,14 +1363,194 @@ export async function setWorkerPinned(id: string, pinned: boolean): Promise<Work
 export async function deleteWorkerForAgent(id: string): Promise<{ wasRunning: boolean }> {
   await ready
   writableStore()
-  const target = workersCache.find((w) => w.id === id)
-  if (!target) throw new WorkerNotFoundError(id)
+  // Every automation, not only the interval ones: one on days and times is deletable too.
+  if (!findAutomation(id)) throw new WorkerNotFoundError(id)
 
   const wasRunning = liveTicksOf(id).length > 0
   stopTick(id)
   await removeAutomation(id)
   await deleteWorkerRuns(id)
   emitChanged()
+  return { wasRunning }
+}
+
+/**
+ * Thrown by {@link updateWorkerForAgent} when `id` names an automation with no interval trigger:
+ * `update_worker` edits `everyMinutes`, which it does not have. `update_automation` edits it.
+ */
+export class NotAnIntervalError extends Error {
+  readonly code = 'NOT_AN_INTERVAL'
+
+  constructor(id: string) {
+    super(
+      `NOT_AN_INTERVAL: automation "${id}" has no interval trigger, so update_worker cannot edit it. Use update_automation.`
+    )
+    this.name = 'NotAnIntervalError'
+  }
+}
+
+/** Recognise {@link NotAnIntervalError} across module instances, by its `code`. */
+export function isNotAnInterval(err: unknown): boolean {
+  return (err as { code?: unknown } | null)?.code === 'NOT_AN_INTERVAL'
+}
+
+/** Recognise the store's read-only refusal (a file from a newer Harnu) across module instances. */
+export function isAutomationsReadOnly(err: unknown): boolean {
+  return (err as { code?: unknown } | null)?.code === 'AUTOMATIONS_READ_ONLY'
+}
+
+// ---------------------------------------------------------------------------
+// Automations P3 S-6: the automation verbs for sessions
+// ---------------------------------------------------------------------------
+
+/**
+ * Every folder of the automation `id`, or `undefined` when no automation has that id (or the store
+ * has not loaded). The MCP gate judges each one, not only the first: the worker cache holds the
+ * interval automations' first folder only.
+ */
+export function foldersForAutomationId(id: string): string[] | undefined {
+  const a = findAutomation(id)
+  return a ? [...a.folders] : undefined
+}
+
+/** What an agent may set on an automation: the form's fields, never its origin or project state. */
+export interface AutomationAgentFields {
+  name: string
+  prompt: string
+  folders: string[]
+  triggers: Trigger[]
+  conditions: Condition[]
+  mode: 'observe' | 'act'
+  ifMissed: 'run-once' | 'skip'
+  model: string
+  effort: Effort
+  timeoutSeconds: number
+  enabled: boolean
+  runOnBoot: boolean
+  carryLastResult: boolean
+  notifyOn: Automation['notifyOn']
+  systemPrompt: string
+  allowNetwork: boolean
+}
+
+/** Skill mentions of `prompt` that will not stage in `folder` (T305 / BUG-169 parity). */
+async function skillReport(
+  prompt: string,
+  folder: string,
+  mode: 'observe' | 'act'
+): Promise<{ missingSkills: string[]; rejectedSkills: string[] }> {
+  const mentions = parseSkillMentions(prompt)
+  if (mentions.length === 0 || !folder) return { missingSkills: [], rejectedSkills: [] }
+  const out = await stageSkillsForTick(folder, mentions, stageModeOf(mode)).catch(() => null)
+  const resolved = new Set(out?.staged?.mentioned ?? [])
+  const rejectedSkills = (out?.rejected ?? []).map((r) => r.mention)
+  const missingSkills = mentions.filter((m) => !resolved.has(m) && !rejectedSkills.includes(m))
+  return { missingSkills, rejectedSkills }
+}
+
+/** `a` with the agent's `set` over it. Project state, origin and the pin are kept as they were. */
+function withAgentFields(
+  a: StoredAutomation,
+  set: Partial<AutomationAgentFields>
+): StoredAutomation {
+  const { prompt, systemPrompt, ...rest } = set
+  const next: StoredAutomation = { ...a, ...rest }
+  if (prompt !== undefined && a.do.kind === 'prompt') next.do = { kind: 'prompt', prompt }
+  if (systemPrompt !== undefined) next.systemPrompt = systemPrompt
+  return next
+}
+
+/** Result of {@link createAutomationForAgent} and {@link updateAutomationForAgent}. */
+export interface AutomationAgentResult {
+  automation: StoredAutomation
+  missingSkills: string[]
+  rejectedSkills: string[]
+}
+
+/**
+ * Create an automation on behalf of an agent (`create_automation`). Born enabled unless the call
+ * says otherwise; `ifMissed` defaults to `run-once` with a `times` trigger and `skip` without (R-4).
+ * Refuses with {@link SchedulerNotReadyError} before the store loaded, and with the store's
+ * read-only error on a file from a newer Harnu.
+ */
+export async function createAutomationForAgent(
+  input: Partial<AutomationAgentFields> &
+    Pick<AutomationAgentFields, 'name' | 'prompt' | 'folders' | 'triggers'>
+): Promise<AutomationAgentResult> {
+  await ready
+  writableStore()
+  const base = newWorker(randomUUID())
+  const hasTimes = input.triggers.some((t) => t.kind === 'times')
+  const automation: StoredAutomation = withAgentFields(
+    {
+      id: base.id,
+      name: input.name,
+      enabled: true,
+      subject: 'upkeep',
+      origin: { by: 'session' },
+      triggers: input.triggers,
+      conditions: [],
+      do: { kind: 'prompt', prompt: input.prompt },
+      folders: input.folders,
+      mode: 'observe',
+      model: base.model,
+      effort: base.effort,
+      timeoutSeconds: base.timeoutSeconds,
+      carryLastResult: base.carryLastResult,
+      allowNetwork: false,
+      ifMissed: hasTimes ? 'run-once' : 'skip',
+      runOnBoot: false,
+      notifyOn: 'silent',
+      perFolder: {}
+    },
+    input
+  )
+  await writeAutomations((s) => ({ ...s, automations: [...s.automations, automation] }))
+  emitChanged()
+  const stored = findAutomation(automation.id) ?? automation
+  return {
+    automation: stored,
+    ...(await skillReport(input.prompt, input.folders[0] ?? '', stored.mode))
+  }
+}
+
+/**
+ * Edit an automation on behalf of an agent (`update_automation`): the same merge as the form's save,
+ * through the one write path. Rejects with {@link WorkerNotFoundError} for an unknown id.
+ */
+export async function updateAutomationForAgent(input: {
+  id: string
+  set: Partial<AutomationAgentFields>
+}): Promise<AutomationAgentResult & { tickInFlight: boolean }> {
+  await ready
+  writableStore()
+  if (!findAutomation(input.id)) throw new WorkerNotFoundError(input.id)
+  const tickInFlight = liveTicksOf(input.id).length > 0
+  let found = false
+  await writeAutomations((s) =>
+    replaceAutomation(s, input.id, (a) => {
+      found = true
+      return withAgentFields(a, input.set)
+    })
+  )
+  if (!found) throw new WorkerNotFoundError(input.id)
+  emitChanged()
+  const automation = findAutomation(input.id) as StoredAutomation
+  const prompt = automation.do.kind === 'prompt' ? automation.do.prompt : ''
+  const skills =
+    input.set.prompt !== undefined
+      ? await skillReport(prompt, automation.folders[0] ?? '', automation.mode)
+      : { missingSkills: [], rejectedSkills: [] }
+  return { automation, tickInFlight, ...skills }
+}
+
+/** Delete an automation on behalf of an agent (`delete_automation`), saying whether a run was going. */
+export async function deleteAutomationForAgent(id: string): Promise<{ wasRunning: boolean }> {
+  await ready
+  writableStore()
+  if (!findAutomation(id)) throw new WorkerNotFoundError(id)
+  const wasRunning = liveTicksOf(id).length > 0
+  await deleteAutomation(id)
   return { wasRunning }
 }
 

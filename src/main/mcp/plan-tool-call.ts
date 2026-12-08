@@ -50,7 +50,7 @@ import {
 } from './permission-core'
 import { homedir } from 'node:os'
 import { toolByName } from './tool-catalog'
-import { parseToolInput } from './validate'
+import { automationKindRefusal, parseToolInput } from './validate'
 import { grantDecision, type MissionGrant } from './grant-core'
 import { canonicalWorktreeParentRepo } from '../worktree-core'
 import type { AuditRecord } from './audit-log'
@@ -284,6 +284,15 @@ export function planToolCall({
     const badWait = checkWaitFor((parsed.value as SendTerminalArgs).waitFor)
     if (badWait)
       return denyPlan(tool, folder ?? '', now, `WAIT_PATTERN_INVALID: ${badWait.detail}`, redact)
+  }
+
+  // Automations P3 S-6: a trigger or condition kind this version does not run is refused by name,
+  // before any confirm.
+  if (def.op === 'create_automation' || def.op === 'update_automation') {
+    const refusal = automationKindRefusal(
+      parsed.value as Parameters<typeof automationKindRefusal>[0]
+    )
+    if (refusal) return denyPlan(tool, folder ?? '', now, refusal, redact)
   }
 
   // Classify via the catalog `mutates` flag (T5) and assemble the gate call.
