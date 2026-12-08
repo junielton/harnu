@@ -119,10 +119,10 @@ vi.mock('../src/main/bundled-skills', () => ({
 
 /**
  * AC-6 / AC-7 — the runner's live-process behaviors: kill-at-timeout,
- * stop()-kill, and the vanished-folder disable-and-never-spawn rule. These
+ * stop()-kill, and the vanished-folder pause-and-never-spawn rule. These
  * are env-bound (electron IPC, `node:child_process.spawn`), so `electron`
  * and the spawn runner are mocked; `node:fs` and `scheduler-store.ts`
- * stay REAL, pointed at a throwaway `userData` dir, so a worker's disable
+ * stay REAL, pointed at a throwaway `userData` dir, so a worker's pause
  * and its recorded run genuinely round-trip through disk — the same
  * integration-over-mocking posture `usage-poller.test.ts` uses for the
  * other `claude -p` spawn path in this codebase.
@@ -195,7 +195,7 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
     return handler(null, id) as Promise<Array<{ status: string }>>
   }
 
-  it('never spawns into a vanished folder — disables and notifies naming it', async () => {
+  it('never spawns into a vanished folder — pauses that project and notifies naming it', async () => {
     const ghostFolder = join(h.userDataDir, 'ghost-folder-that-does-not-exist')
     const [worker] = await save(baseDraft(ghostFolder))
     await runNow(worker.id)
@@ -212,7 +212,11 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
 
     const handler = h.ipcHandlers.get('scheduler:list')
     const list = (await handler?.(null)) as Worker[]
-    expect(list.find((w) => w.id === worker.id)?.enabled).toBe(false)
+    // Automations P3: the operator's switch is never flipped; the project waits for its folder.
+    expect(list.find((w) => w.id === worker.id)).toMatchObject({
+      enabled: true,
+      paused: { why: 'folder-gone' }
+    })
   })
 
   it('kills a tick at its timeout and records `timeout`', async () => {

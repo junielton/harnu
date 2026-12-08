@@ -87,7 +87,7 @@ afterEach(() => {
 })
 
 describe('automations channels', () => {
-  it('saves a new automation with defaults and gives only its driven project a next run', async () => {
+  it('saves a new automation with defaults and gives each project its next run', async () => {
     const saved = await call<AutomationView>(
       'automations:save',
       draft('first', {
@@ -104,7 +104,7 @@ describe('automations channels', () => {
     expect(saved.perFolder[folder]?.failureStreak ?? 0).toBe(0)
     expect(saved.projects).toEqual([
       { folder, nextRunAt: 0, running: false },
-      { folder: '/org/www', running: false }
+      { folder: '/org/www', nextRunAt: 0, running: false }
     ])
     const listed = await call<AutomationList>('automations:list')
     expect(listed).toEqual({ items: [saved] })
