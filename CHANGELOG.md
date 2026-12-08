@@ -12,6 +12,11 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-08
 
+### Added
+
+- **A Scheduler worker can run on days and times.** Under **When**, choose _On days and times_, turn on the days and list up to 12 times. **Only if** limits runs to the hours you set, and **If missed** (under **More**) says whether a time that passed while Harnu was closed or your computer slept runs once or is skipped.
+- **One worker, up to 20 projects.** Add projects as chips under **In**. The worker shows a row under each of its folders, with that project's own next run, pause and history, and a paused project says why on its chip.
+
 ### Changed
 
 - Scheduler workers now live in `automations.json`. An older Harnu still reads `schedulers.json`, which keeps your workers as they were before this update.
