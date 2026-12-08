@@ -6,7 +6,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { EventEmitter } from 'node:events'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
-import { applyPlan, plan, type Plan, type PlanReason } from '../../src/main/automations/engine-core'
+import {
+  applyPlan,
+  nextRunAt,
+  plan,
+  type Plan,
+  type PlanReason
+} from '../../src/main/automations/engine-core'
 import type { StoredAutomation } from '../../src/main/automations/store'
 import type { Run } from '../../src/main/automations/types'
 import { realTmpdir } from '../helpers/tmp'
@@ -138,18 +144,53 @@ async function bootApp(
   }
   const shell = await import('../../src/main/scheduler-shell')
   const store = await import('../../src/main/scheduler-store')
-  shell.registerScheduler(() => null, { dispatch: vi.fn(async () => ({})) } as never)
+  const dispatch = vi.fn(async () => ({}))
+  shell.registerScheduler(() => null, { dispatch } as never)
   stopShell = shell.stopSchedulerTicker
   await shell.whenSchedulerLoaded()
   await shell.listWorkersForAgent() // waits for the boot to finish
+  const folderState = async (folder: string, id = 'a1') =>
+    (await shell.readAutomations()).automations.find((a) => a.id === id)!.perFolder[folder]
   return {
     shell,
+    dispatch,
+    folderState,
     runs: (id = 'a1') => store.loadRuns(id) as Promise<Run[]>,
     beat: async (ms = BEAT): Promise<void> => {
       vi.setSystemTime(Date.now() + ms)
       await shell.runEngine('beat')
     }
   }
+}
+
+/** The project folders the fake `claude` was started in, from spawn call `from` on. */
+const spawnedIn = (from = 0): string[] =>
+  h.spawn.mock.calls.slice(from).map((c) => (c[2] as { cwd: string }).cwd)
+
+const finished = new Set<FakeChild>()
+
+/** End every live fake process, failing the ones in `failing`, and wait for their runs. */
+async function finishAll(app: Awaited<ReturnType<typeof bootApp>>, failing: string[] = []) {
+  const live = h.spawn.mock.results
+    .map((r, i) => ({ child: r.value as FakeChild, cwd: spawnedIn()[i] }))
+    .filter((c) => !finished.has(c.child))
+  if (live.length === 0) return
+  const before = (await app.runs()).length
+  for (const { child, cwd } of live) {
+    finished.add(child)
+    const failed = failing.includes(cwd)
+    child.stdout.emit('data', JSON.stringify({ type: 'result', result: failed ? 'boom' : 'ok' }))
+    child.emit('exit', failed ? 1 : 0)
+  }
+  await vi.waitFor(async () => expect((await app.runs()).length).toBe(before + live.length))
+  // The run is appended before the project's new state is saved; let that land too.
+  await new Promise((r) => setTimeout(r, 30))
+}
+
+async function projectFolders(...names: string[]): Promise<string[]> {
+  const folders = names.map((n) => path.join(h.userDataDir, n))
+  for (const f of folders) await fs.mkdir(f)
+  return folders
 }
 
 async function tmpUserData(): Promise<void> {
@@ -306,5 +347,184 @@ describe('resume', () => {
     expect(h.spawn).not.toHaveBeenCalled()
     const { automations } = await app.shell.readAutomations()
     for (const a of automations) expect(a.perFolder[h.userDataDir].lastRunAt).toBe(local(10, 0))
+  })
+})
+
+// ── AC-10 ───────────────────────────────────────────────────────────────────
+
+describe('per project', () => {
+  const [A, B, C] = ['/org/proj/www', '/org/api-gateway', '/org/portal']
+  const three = (over: Partial<StoredAutomation> = {}): StoredAutomation =>
+    automation({ folders: [A, B, C], ifMissed: 'run-once', ...over })
+
+  it('each project is due on its own lastRunAt', () => {
+    const w = world(three({ perFolder: { [A]: ran(at('08:00')), [B]: ran(at('08:20')) } }))
+
+    expect(starts(w.beat(at('08:35')))).toEqual([`a1 ${A}`, `a1 ${C}`])
+    expect(starts(w.beat(at('08:50')))).toEqual([`a1 ${B}`])
+    expect([w.of(A), w.of(B), w.of(C)].map((s) => s.lastRunAt)).toEqual([
+      at('08:35'),
+      at('08:50'),
+      at('08:35')
+    ])
+  })
+
+  it('a project whose folder is gone pauses alone, and resumes when the folder returns', () => {
+    const w = world(three({ folders: [A, B], perFolder: {} }))
+
+    expect(starts(w.beat(at('08:00'), { missing: [B] }))).toEqual([`a1 ${A}`])
+    expect(w.of(B).paused).toEqual({ why: 'folder-gone', since: at('08:00') })
+    expect(w.beat(at('08:00:30'), { missing: [B] })).toMatchObject({ start: [], update: [] })
+
+    expect(starts(w.beat(at('08:01')))).toEqual([`a1 ${B}`])
+    expect(w.of(B).paused).toBeUndefined()
+  })
+
+  it('a missing folder never replaces a pause only the operator lifts, nor pauses what is off', () => {
+    const failed = {
+      failureStreak: 3,
+      seenKeys: [],
+      paused: { why: 'failures', since: 1 } as const
+    }
+    const w = world(
+      three({ folders: [A], perFolder: { [A]: failed } }),
+      three({ id: 'off', enabled: false, folders: [A] })
+    )
+
+    w.beat(at('08:00'), { missing: [A] })
+
+    expect(w.of(A).paused?.why).toBe('failures')
+    expect(w.of(A, 'off')).toBeUndefined()
+  })
+
+  it('next run per project: its own time, its pause, or nothing', () => {
+    const a = three({
+      triggers: weekdaysAt('08:30'),
+      perFolder: {
+        [A]: ran(at('08:30')),
+        [B]: { ...ran(at('08:30')), paused: { why: 'failures', since: 1 } },
+        [C]: { ...ran(at('08:30')), paused: { why: 'transient', since: 1, retryAt: at('09:00') } }
+      }
+    })
+    const now = at('08:45')
+    const tomorrow = at('08:30', '2026-12-08')
+
+    expect(nextRunAt(a, A, now, TZ)).toBe(tomorrow)
+    expect(nextRunAt(a, B, now, TZ)).toBeUndefined()
+    expect(nextRunAt(a, C, now, TZ)).toBe(at('09:00'))
+    expect(nextRunAt({ ...a, enabled: false }, A, now, TZ)).toBeUndefined()
+    // A clock moved back an hour: the time already run is not offered again.
+    expect(nextRunAt(a, A, at('07:45'), TZ)).toBe(tomorrow)
+    expect(nextRunAt(three(), A, now, TZ)).toBe(0)
+    expect(nextRunAt(three({ perFolder: { [A]: ran(now) } }), A, now, TZ)).toBe(now + 30 * MIN)
+  })
+
+  it('in the app: one run per project, and three real failures pause that project only', async () => {
+    await tmpUserData()
+    const folders = await projectFolders('www', 'api-gateway', 'portal')
+    const [www] = folders
+    const app = await bootApp(at('08:00'), [three({ folders })])
+
+    /** A cadence later: two beats, so a project over the cap of 2 has its turn. */
+    const cycle = async (): Promise<string[]> => {
+      const from = h.spawn.mock.calls.length
+      await app.beat(30 * MIN)
+      await finishAll(app, [www])
+      await app.beat()
+      await finishAll(app, [www])
+      return spawnedIn(from).sort()
+    }
+
+    for (let i = 0; i < 3; i++) expect(await cycle()).toEqual([...folders].sort())
+    expect(new Set((await app.runs()).map((r) => r.folder))).toEqual(new Set(folders))
+    expect((await app.folderState(www)).paused?.why).toBe('failures')
+    for (const f of folders.slice(1)) {
+      expect(await app.folderState(f)).toMatchObject({ failureStreak: 0 })
+      expect((await app.folderState(f)).paused).toBeUndefined()
+      expect((await app.folderState(f)).lastRunAt).toBeGreaterThan(at('08:00'))
+    }
+
+    expect(await cycle()).toEqual(folders.slice(1).sort())
+  })
+
+  it('in the app: a gone folder pauses that project, says so once, and resumes by itself', async () => {
+    await tmpUserData()
+    const folders = await projectFolders('www', 'api-gateway')
+    const [www, api] = folders
+    const app = await bootApp(at('08:00'), [three({ folders })])
+    await fs.rm(api, { recursive: true })
+
+    await app.beat()
+    await app.beat()
+
+    expect(spawnedIn()).toEqual([www])
+    expect((await app.folderState(api)).paused?.why).toBe('folder-gone')
+    expect(app.dispatch).toHaveBeenCalledTimes(1)
+    expect(app.dispatch).toHaveBeenCalledWith(
+      'notify.push',
+      expect.objectContaining({ folderPath: api })
+    )
+    expect((await app.shell.readAutomations()).automations[0].enabled).toBe(true)
+
+    await fs.mkdir(api)
+    await app.beat()
+
+    expect(spawnedIn()).toEqual([www, api])
+    expect((await app.folderState(api)).paused).toBeUndefined()
+  })
+
+  it('in the app: removing a gone project clears its pause', async () => {
+    await tmpUserData()
+    const [www] = await projectFolders('www')
+    const gone = path.join(h.userDataDir, 'gone')
+    const app = await bootApp(at('08:00'), [three({ folders: [www, gone] })])
+    await app.beat()
+    expect((await app.folderState(gone)).paused?.why).toBe('folder-gone')
+
+    await app.shell.putAutomation('a1', (prev) => ({ ...prev!, folders: [www] }))
+
+    expect((await app.folderState(gone)).paused).toBeUndefined()
+  })
+
+  it('in the app: Run now, Try again and the sign-in check each reach the right project', async () => {
+    await tmpUserData()
+    const folders = await projectFolders('www', 'api-gateway')
+    const [www, api] = folders
+    const app = await bootApp(at('08:00'), [
+      three({
+        folders,
+        perFolder: {
+          [www]: ran(at('08:00')),
+          [api]: { ...ran(at('08:00')), paused: { why: 'sign-in', since: 1, service: 'claude' } }
+        }
+      })
+    ])
+
+    expect(await app.shell.runAutomationNow('a1', api)).toEqual([api])
+    await vi.waitFor(() => expect(spawnedIn()).toEqual([api]))
+    await finishAll(app)
+
+    await app.shell.putAutomation('a1', (prev) => ({
+      ...prev!,
+      perFolder: {
+        ...prev!.perFolder,
+        [api]: { ...ran(at('08:00')), paused: { why: 'sign-in', since: 1, service: 'claude' } }
+      }
+    }))
+    app.shell.setSignInCheck(async () => true)
+    expect(await app.shell.checkSignInPauses()).toEqual(['a1'])
+    expect((await app.folderState(api)).paused).toBeUndefined()
+    expect((await app.folderState(api)).lastRunAt).toBeUndefined()
+
+    await app.shell.putAutomation('a1', (prev) => ({
+      ...prev!,
+      perFolder: {
+        ...prev!.perFolder,
+        [api]: { ...ran(at('08:00')), failureStreak: 3, paused: { why: 'failures', since: 1 } }
+      }
+    }))
+    await app.shell.tryAgain('a1')
+    await vi.waitFor(() => expect(spawnedIn()).toEqual([api, api]))
+    expect(await app.folderState(api)).toMatchObject({ failureStreak: 0 })
   })
 })
