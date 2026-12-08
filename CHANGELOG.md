@@ -10,6 +10,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-08
+
+### Fixed
+
+- **A session digest no longer loses its last message after a pasted private key.** When a private key's END line was the very last thing in one part of a message, the next part was dropped from "Last message" and the open questions; it is now kept. A URL whose password is the same as its user, such as `postgres://postgres:postgres@localhost`, is no longer treated as a secret, so a note quoting a local docker-compose URL is no longer refused, and a host with a port before a query that holds an `@` (`https://example.com:443?email=a@b.com`) is no longer masked.
+
 ## 2026-12-03
 
 ### Fixed
