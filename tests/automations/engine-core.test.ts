@@ -655,4 +655,20 @@ describe('queue', () => {
     expect((await app.folderState(folders[2])).pending).toBeUndefined()
     expect((await app.runs()).map((r) => r.status)).not.toContain('skipped')
   })
+
+  it('in the app: Run now over 3 projects runs each once, 2 at a time, even switched off', async () => {
+    await tmpUserData()
+    const folders = await projectFolders('www', 'api-gateway', 'portal')
+    const app = await bootApp(at('08:00'), [automation({ folders, enabled: false })])
+
+    expect(await app.shell.runAutomationNow('a1')).toEqual(folders)
+    await vi.waitFor(() => expect(spawnedIn()).toEqual(folders.slice(0, 2)))
+    await app.beat()
+    expect(spawnedIn()).toEqual(folders.slice(0, 2))
+
+    const child = h.spawn.mock.results[0].value as FakeChild
+    child.emit('exit', 0)
+
+    await vi.waitFor(() => expect(spawnedIn()).toEqual(folders))
+  })
 })
