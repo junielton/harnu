@@ -5,7 +5,7 @@ import { i18n } from '../src/renderer/src/i18n'
 import CardMoveArt from '../src/renderer/src/components/CardMoveArt.vue'
 
 /**
- * T874: the card-move toast's mini-board. Three wordless columns, theme colours only,
+ * T874: the card-move toast's mini-board. Two tall wordless columns, theme colours only,
  * and under reduced motion the end frame with no animation at all (AC-3, AC-4, AC-7).
  */
 function setReducedMotion(on: boolean): void {

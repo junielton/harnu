@@ -4,8 +4,8 @@ import { cardMoveSchedule, parseCssMs } from '../lib/card-move-toast'
 
 /**
  * T874: the card-move toast's mini-board (design.md §6 Toast, "Status-change art"; §7
- * Motion, "Card move"). Three wordless columns with ghost cards; one highlighted card lifts,
- * slides one column over and settles, then the destination column breathes once. Generic on
+ * Motion, "Card move"). Two tall wordless columns with ghost cards; one highlighted card lifts,
+ * slides from the left column to the right one and settles, then the destination column breathes once. Generic on
  * purpose: the columns never map the board's real statuses.
  *
  * Every colour is a theme utility (`fill-*` / `stroke-*` → `var(--color-*)`), so a theme switch
@@ -18,12 +18,20 @@ import { cardMoveSchedule, parseCssMs } from '../lib/card-move-toast'
 
 const props = defineProps<{ backward?: boolean }>()
 
-/** Geometry in viewBox units (300 × 64): three 92-wide columns, 12 apart. */
-const COL_W = 92
-const COL_X = [0, 104, 208] as const
-const slotY = (k: number): number => 16 + k * 16
-/** Ghost cards per column (the mover is extra: it starts in column 0 at slot 1, lands in column 1 at slot 1). */
-const GHOSTS = [1, 1, 2] as const
+/**
+ * Geometry in viewBox units (300 × 100, fixed, so the art's height is known from the first frame and
+ * the toast stack never shifts): two 144-wide columns, 12 apart, each 99 tall with four 14-tall card
+ * slots on an 18 pitch.
+ */
+const COL_W = 144
+const COL_H = 99
+const COL_X = [0, 156] as const
+const SLOT_H = 14
+const slotY = (k: number): number => 18 + k * 18
+/** Ghost cards per column. The mover is the fourth card: it starts in column 0 at slot 3 and lands in column 1 at slot 3. */
+const GHOSTS = [3, 3] as const
+const MOVER_SLOT = 3
+const BAR_W = 56
 const DX = COL_X[1] - COL_X[0]
 
 const mover = ref<SVGGElement | null>(null)
@@ -83,7 +91,7 @@ onBeforeUnmount(() => {
 <template>
   <svg
     class="block h-auto w-full overflow-visible"
-    viewBox="0 0 300 64"
+    viewBox="0 0 300 100"
     role="img"
     :aria-label="$t('roadmap.moveToast.art')"
   >
@@ -94,7 +102,7 @@ onBeforeUnmount(() => {
           :x="x + 0.5"
           y="0.5"
           :width="COL_W - 1"
-          height="63"
+          :height="COL_H"
           rx="4"
         />
         <rect class="fill-border-2" :x="x + 7" y="7" width="16" height="3" rx="1.5" />
@@ -105,7 +113,7 @@ onBeforeUnmount(() => {
         :x="COL_X[1] + 0.5"
         y="0.5"
         :width="COL_W - 1"
-        height="63"
+        :height="COL_H"
         rx="4"
         opacity="0"
       />
@@ -116,14 +124,14 @@ onBeforeUnmount(() => {
             :x="x + 6.5"
             :y="slotY(k - 1) + 0.5"
             :width="COL_W - 13"
-            height="12"
+            :height="SLOT_H"
             rx="3"
           />
           <rect
             class="fill-border-2"
             :x="x + 11"
-            :y="slotY(k - 1) + 5"
-            width="36"
+            :y="slotY(k - 1) + 6"
+            :width="BAR_W"
             height="2"
             rx="1"
           />
@@ -133,16 +141,16 @@ onBeforeUnmount(() => {
         <rect
           class="fill-accent"
           :x="COL_X[0] + 6.5"
-          :y="slotY(1) + 0.5"
+          :y="slotY(MOVER_SLOT) + 0.5"
           :width="COL_W - 13"
-          height="12"
+          :height="SLOT_H"
           rx="3"
         />
         <rect
           class="fill-accent-ink"
           :x="COL_X[0] + 11"
-          :y="slotY(1) + 5"
-          width="36"
+          :y="slotY(MOVER_SLOT) + 6"
+          :width="BAR_W"
           height="2"
           rx="1"
           opacity="0.55"

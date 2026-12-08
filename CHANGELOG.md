@@ -14,7 +14,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Added
 
-- **A card that changes column now says so, with a small animation.** When a card on the open Roadmap board moves, by your drag, a Close, or an agent or dispatch, a toast names the card and where it went ("T702 moved to Review", or "moved back"), and a tiny three-column board shows a card sliding one column over. Several cards moving within a second share one toast ("3 cards moved"). It follows your theme, and with reduced motion turned on it shows the still end picture. A drag that trips the In Progress limit shows only the limit warning, as before
+- **A card that changes column now says so, with a small animation.** When a card on the open Roadmap board moves, by your drag, a Close, or an agent or dispatch, a toast names the card and where it went ("T702 moved to Review", or "moved back"), and a tiny two-column board shows a card sliding from one column to the other. Several cards moving within a second share one toast ("3 cards moved"). It follows your theme, and with reduced motion turned on it shows the still end picture. A drag that trips the In Progress limit shows only the limit warning, as before
 
 ### Changed
 
