@@ -19,14 +19,22 @@ afterEach(() => {
 })
 
 describe('CardMoveArt', () => {
-  it('is one role="img" with a name, three wordless columns and no text', () => {
+  it('is one role="img" with a name, two wordless columns and no text (delta 2)', () => {
     setReducedMotion(true)
     const w = mount(CardMoveArt, { global: { plugins: [i18n] } })
     const svg = w.get('svg')
     expect(svg.attributes('role')).toBe('img')
     expect(svg.attributes('aria-label')).toBeTruthy()
-    expect(w.findAll('rect.fill-bg')).toHaveLength(3)
+    expect(w.findAll('rect.fill-bg')).toHaveLength(2)
     expect(w.findAll('text')).toHaveLength(0)
+  })
+
+  it('has tall columns: a fixed 300 x 100 viewBox, 3 ghost cards per column (delta 2)', () => {
+    setReducedMotion(true)
+    const w = mount(CardMoveArt, { global: { plugins: [i18n] } })
+    // A fixed viewBox fixes the art's height from the first frame: the stack never shifts.
+    expect(w.get('svg').attributes('viewBox')).toBe('0 0 300 100')
+    expect(w.findAll('rect.fill-surface-2')).toHaveLength(6)
   })
 
   it('colours only through theme utilities: no raw colour in fill or stroke attributes', () => {
@@ -43,7 +51,8 @@ describe('CardMoveArt', () => {
     const w = mount(CardMoveArt, { global: { plugins: [i18n] } })
     expect(animate).not.toHaveBeenCalled()
     const mover = w.findAll('g').at(-1)!
-    expect((mover.element as SVGGElement).style.transform).toBe('translate(104px, 0)')
+    // Left column to right column (delta 2: two columns, 156 viewBox units apart).
+    expect((mover.element as SVGGElement).style.transform).toBe('translate(156px, 0)')
   })
 
   it('with motion, waits for the toast entrance plus 300 ms, then moves for 1400 ms', () => {
