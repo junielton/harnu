@@ -1039,3 +1039,58 @@ describe('hand-edited store', () => {
     expect(state.automations[0].perFolder[WWW]).toEqual({ failureStreak: 0, seenKeys: [] })
   })
 })
+
+// ── who is due (the cases `dueWorkers` held before the engine) ──────────────
+
+describe('who is due', () => {
+  it('an interval is due once its cadence has passed, and not before', () => {
+    const w = world(automation({ perFolder: { [WWW]: ran(at('08:00')) } }))
+
+    expect(w.beat(at('08:29:30')).start).toEqual([])
+    expect(starts(w.beat(at('08:30')))).toEqual([`a1 ${WWW}`])
+  })
+
+  it.each([
+    ['switched off', { enabled: false }],
+    ['with no prompt', { do: { kind: 'prompt', prompt: '' } }],
+    ['with a blank prompt', { do: { kind: 'prompt', prompt: '   \n\t ' } }]
+  ] as const)('never an automation %s, and it holds no slot', (_name, over) => {
+    const w = world(
+      automation(over as Partial<StoredAutomation>),
+      automation({ id: 'a2' }),
+      automation({ id: 'a3' })
+    )
+
+    expect(starts(w.beat(at('08:00')))).toEqual([`a2 ${WWW}`, `a3 ${WWW}`])
+  })
+
+  it('a configured automation that never ran is due on the first beat', () => {
+    expect(starts(world(automation()).beat(at('08:00')))).toEqual([`a1 ${WWW}`])
+  })
+
+  it('a transient retry runs at its retry time, before its cadence', () => {
+    const w = world(
+      automation({
+        perFolder: {
+          [WWW]: {
+            ...ran(at('08:00')),
+            paused: { why: 'transient', since: at('08:00'), retryAt: at('08:01'), attempts: 1 }
+          }
+        }
+      })
+    )
+
+    expect(w.beat(at('08:00:59')).start).toEqual([])
+    expect(starts(w.beat(at('08:01')))).toEqual([`a1 ${WWW}`])
+  })
+
+  it.each(['sign-in', 'failures'] as const)('a %s pause blocks a due automation', (why) => {
+    const w = world(
+      automation({
+        perFolder: { [WWW]: { failureStreak: 0, seenKeys: [], paused: { why, since: 0 } } }
+      })
+    )
+
+    expect(w.beat(at('08:00')).start).toEqual([])
+  })
+})
