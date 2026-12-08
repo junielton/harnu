@@ -12,7 +12,10 @@ export interface TimesTrigger {
   at: string[]
 }
 
+export type IfMissed = 'run-once' | 'skip'
+
 const MAX_TIMES = 12
+const LATE_LIMIT_MS = 12 * 3_600_000
 const DAY_MS = 86_400_000
 const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/
 
@@ -84,4 +87,35 @@ export function nextTime(trigger: TimesTrigger, after: number, tz: string): numb
     if (hit !== undefined) return hit
   }
   throw new RangeError('No next time within a week')
+}
+
+/** The most recent instant of `trigger` after `lastRunAt` and up to `now`, or null. */
+export function missedTime(
+  trigger: TimesTrigger,
+  lastRunAt: number,
+  now: number,
+  tz: string
+): number | null {
+  const minutes = minutesOfDay(trigger)
+  const today = localDate(now, tz)
+  // From tomorrow, for a clock that went back over midnight, to a week back.
+  for (let day = 1; day >= -8; day--) {
+    const past = slotsOn(today + day * DAY_MS, trigger.days, minutes, tz).filter((t) => t <= now)
+    const latest = past.at(-1)
+    if (latest !== undefined) return latest > lastRunAt ? latest : null
+  }
+  return null
+}
+
+/**
+ * Whether a missed time still runs. `next` is the instant of the trigger that follows `missed`.
+ */
+export function shouldCatchUp(
+  missed: number | null,
+  next: number,
+  now: number,
+  ifMissed: IfMissed
+): boolean {
+  if (missed === null || ifMissed !== 'run-once') return false
+  return now - missed < LATE_LIMIT_MS || next > now
 }
