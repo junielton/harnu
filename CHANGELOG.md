@@ -10,6 +10,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-08
+
+### Changed
+
+- Agents are no longer limited to 300 board writes per day, so a large archive or regroom finishes in one go
+
 ## 2026-12-07
 
 ### Changed
