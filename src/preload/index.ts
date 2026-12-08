@@ -65,6 +65,7 @@ import type { ClaudeStatusSnapshot } from '../main/claude-status-parse'
 import type { ClaudeBootConfig, EndpointProfile } from '../main/claude-args'
 import type { Worker, Run } from '../main/scheduler-core'
 import type { SchedulerState } from '../main/scheduler-shell'
+import type { AutomationList, AutomationsChange, AutomationView } from '../main/automations/ipc'
 import type { WatchdogRow } from '../main/your-move/source-watchdogs'
 import type { CompanionDiagnostics } from '../main/companion/host-core'
 import type { CompanionStatus } from '../main/companion/companion-status'
@@ -589,6 +590,12 @@ export type {
   PauseReason
 } from '../main/scheduler-core'
 export type { SchedulerState } from '../main/scheduler-shell'
+export type {
+  AutomationList,
+  AutomationProject,
+  AutomationsChange,
+  AutomationView
+} from '../main/automations/ipc'
 export type { WatchdogRow } from '../main/your-move/source-watchdogs'
 
 // Remote push notifications (remote-push spec): channel registry + send/test.
@@ -3609,6 +3616,24 @@ const api = {
   /** Fires whenever the definitions or the running set change. */
   onSchedulerChanged: (cb: (state: SchedulerState) => void): (() => void) =>
     subscribe('scheduler:changed', cb),
+  // Automations P3: the store behind the Scheduler. `runNow` and `stopRun` take one project, or
+  // every project without it.
+  automationsList: (): Promise<AutomationList> => ipcRenderer.invoke('automations:list'),
+  automationsGet: (id: string): Promise<AutomationView | null> =>
+    ipcRenderer.invoke('automations:get', id),
+  automationsSave: (draft: Partial<AutomationView>): Promise<AutomationView> =>
+    ipcRenderer.invoke('automations:save', draft),
+  automationsDelete: (id: string): Promise<void> => ipcRenderer.invoke('automations:delete', id),
+  automationsSetEnabled: (id: string, enabled: boolean): Promise<AutomationView> =>
+    ipcRenderer.invoke('automations:setEnabled', id, enabled),
+  automationsRunNow: (id: string, folder?: string): Promise<string[]> =>
+    ipcRenderer.invoke('automations:runNow', id, folder),
+  automationsStopRun: (id: string, folder?: string): Promise<void> =>
+    ipcRenderer.invoke('automations:stopRun', id, folder),
+  automationsRuns: (id: string): Promise<Run[]> => ipcRenderer.invoke('automations:runs', id),
+  /** At most one every 250 ms, with only the automations that changed. */
+  onAutomationsChanged: (cb: (change: AutomationsChange) => void): (() => void) =>
+    subscribe('automations:changed', cb),
   /** Harnu mod host snapshot (T389): listener state, totals and bindings. Token-free. */
   companionDiagnostics: (): Promise<CompanionDiagnostics> =>
     ipcRenderer.invoke('companion:diagnostics'),

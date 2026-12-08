@@ -3,11 +3,35 @@
  *
  * Against a real filesystem: the promise under test is about what is, and is not, on disk.
  */
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { promises as fs, statSync } from 'node:fs'
 import * as path from 'node:path'
 import { openAutomationsStore, type AutomationsState } from '../../src/main/automations/store'
 import { realTmpdir } from '../helpers/tmp'
+
+type IpcHandler = (event: unknown, ...args: never[]) => Promise<unknown>
+
+const h = vi.hoisted(() => ({
+  userDataDir: '',
+  ipc: new Map<string, (event: unknown, ...args: never[]) => Promise<unknown>>()
+}))
+
+vi.mock('electron', () => ({
+  app: {
+    isPackaged: false,
+    getPath: (): string => h.userDataDir,
+    getAppPath: (): string => h.userDataDir
+  },
+  dialog: {},
+  shell: {},
+  BrowserWindow: class {},
+  ipcMain: {
+    handle: (channel: string, fn: IpcHandler): void => {
+      h.ipc.set(channel, fn)
+    },
+    on: (): void => {}
+  }
+}))
 
 let dir = ''
 let file = ''
@@ -74,6 +98,55 @@ describe('unknown version', () => {
     })
     expect(seeded).toBe(0)
     expect(await fs.readFile(file, 'utf8')).toBe(body)
+  })
+
+  it('refuses every save through the app too, with the same message', async () => {
+    await fs.writeFile(file, body)
+    h.userDataDir = dir
+    vi.resetModules()
+    h.ipc.clear()
+    const shell = await import('../../src/main/scheduler-shell')
+    const { registerAutomationsIpc } = await import('../../src/main/automations/ipc')
+    shell.registerScheduler(() => null, { dispatch: async () => ({}) } as never)
+    registerAutomationsIpc(() => null)
+    await shell.whenSchedulerLoaded()
+    const call = (channel: string, ...args: unknown[]): Promise<unknown> =>
+      h.ipc.get(channel)!(null, ...(args as never[]))
+    try {
+      await expect(call('automations:list')).resolves.toMatchObject({
+        readOnly: expect.stringMatching(/version 2/),
+        items: [{ id: 'a-1' }]
+      })
+      const refused = { code: 'AUTOMATIONS_READ_ONLY' }
+      for (const [channel, ...args] of [
+        ['automations:save', { id: 'a-1', name: 'x' }],
+        ['automations:setEnabled', 'a-1', false],
+        ['automations:delete', 'a-1'],
+        ['automations:runNow', 'a-1'],
+        ['scheduler:save', { id: 'a-1', name: 'x' }],
+        ['scheduler:setPinned', 'a-1', true],
+        ['scheduler:delete', 'a-1'],
+        ['scheduler:runNow', 'a-1'],
+        ['scheduler:tryAgain', 'a-1']
+      ] as const) {
+        await expect(call(channel, ...args), channel).rejects.toMatchObject(refused)
+      }
+      const input = {
+        folder: '/org/proj/www',
+        name: 'n',
+        prompt: 'p',
+        everyMinutes: 5,
+        mode: 'observe' as const
+      }
+      await expect(shell.createWorkerForAgent(input)).rejects.toMatchObject(refused)
+      await expect(
+        shell.updateWorkerForAgent({ id: 'a-1', set: { name: 'x' } })
+      ).rejects.toMatchObject(refused)
+      await expect(shell.deleteWorkerForAgent('a-1')).rejects.toMatchObject(refused)
+      expect(await fs.readFile(file, 'utf8')).toBe(body)
+    } finally {
+      shell.stopSchedulerTicker()
+    }
   })
 
   it('a file that cannot be understood at all is read-only as well, never read as empty', async () => {

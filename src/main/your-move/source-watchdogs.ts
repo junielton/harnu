@@ -46,6 +46,8 @@ export interface WatchdogWorker {
   id: string
   name: string
   folder: string
+  /** Every project of the automation; `folder` alone when absent. */
+  folders?: string[]
   prompt: string
   everyMinutes: number
   enabled: boolean
@@ -55,11 +57,13 @@ export interface WatchdogWorker {
 export interface WatchdogRow {
   id: string
   name: string
+  /** The first of `folders`. */
   folder: string
+  folders: string[]
   everyMinutes: number
   enabled: boolean
   runsLast7Days: number
-  /** Whether the folder's repo still has an open mission; null when it could not be read. */
+  /** Whether any of its repos still has an open mission; null when one could not be read. */
   openMission: boolean | null
 }
 
@@ -144,6 +148,11 @@ export function createWatchdogReview(deps: WatchdogReviewDeps): WatchdogReview {
     if (store) await store.transact((s) => ({ next: closeOffer(s, 'answered', now), result: null }))
   }
 
+  const anyOpenMission = async (folders: string[]): Promise<boolean | null> => {
+    const answers = await Promise.all(folders.map((f) => deps.openMission(f).catch(() => null)))
+    return answers.includes(true) ? true : answers.includes(null) ? null : false
+  }
+
   return {
     check: () =>
       serial(async () => {
@@ -197,10 +206,11 @@ export function createWatchdogReview(deps: WatchdogReviewDeps): WatchdogReview {
           id: w.id,
           name: w.name,
           folder: w.folder,
+          folders: w.folders ?? [w.folder],
           everyMinutes: w.everyMinutes,
           enabled: w.enabled,
           runsLast7Days: await deps.runsSince(w.id, since).catch(() => 0),
-          openMission: await deps.openMission(w.folder).catch(() => null)
+          openMission: await anyOpenMission(w.folders ?? [w.folder])
         }))
       )
     },

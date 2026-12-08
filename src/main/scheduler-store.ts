@@ -2,10 +2,13 @@
  * T294 (T291 U4) — persistence for scheduler workers.
  *
  * Two shapes, two files, for one reason: definitions are small and rewritten
- * rarely (`schedulers.json`), while runs are appended every few minutes
+ * rarely, while runs are appended every few minutes
  * forever (`scheduler-runs/<workerId>.jsonl`). Rewriting a growing blob on
  * every tick would be the wrong I/O shape at 288 writes a day, and deleting a
  * worker is deleting one file.
+ *
+ * Automations P3: the definitions moved to `automations.json` (`automations/store.ts`).
+ * `schedulers.json` is only read, by the one-time migration; its parsers stay here.
  *
  * Pure/thin-shell split per ADR-0001, mirroring `terminal-ledger.ts`: the
  * parse/serialize half is unit-tested, the fs half uses the same
@@ -217,46 +220,19 @@ function runsPath(workerId: string): string {
   return join(runsDir(), `${workerId}.jsonl`)
 }
 
-export async function loadWorkers(): Promise<Worker[]> {
-  return (await loadWorkersForBoot()).workers
-}
-
 /**
- * Boot-time load (BUG-166): the workers, plus whether the file predates `allowNetwork` and which
- * observe workers that cost `WebFetch`. `needsHeal` is true when any worker lacks the key, so the
- * caller writes the migrated file back and the notice fires exactly once.
+ * The text of `schedulers.json`, or `null` when there is none. Any other read error throws, so it is
+ * never mistaken for an install with no workers.
+ *
+ * Automations P3: read once, by the migration into `automations.json`. Nothing writes it again.
  */
-export async function loadWorkersForBoot(): Promise<{
-  workers: Worker[]
-  lostNetwork: NetworkLossNotice[]
-  /** A notice an earlier boot recorded but never delivered. */
-  pendingNotice: NetworkLossNotice[]
-  needsHeal: boolean
-}> {
+export async function readSchedulersFile(): Promise<string | null> {
   try {
-    const text = await fs.readFile(workersPath(), 'utf8')
-    const workers = parseWorkers(text)
-    const doc = JSON.parse(text) as { workers?: unknown[] }
-    const needsHeal = (doc.workers ?? []).some(
-      (w) => !!w && typeof w === 'object' && !('allowNetwork' in (w as object))
-    )
-    return {
-      workers,
-      lostNetwork: workersLosingNetwork(text),
-      pendingNotice: pendingNoticeOf(text),
-      needsHeal
-    }
-  } catch {
-    return { workers: [], lostNetwork: [], pendingNotice: [], needsHeal: false }
+    return await fs.readFile(workersPath(), 'utf8')
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null
+    throw e
   }
-}
-
-export async function saveWorkers(
-  workers: readonly Worker[],
-  pendingNetworkNotice: readonly NetworkLossNotice[] = []
-): Promise<void> {
-  await fs.mkdir(app.getPath('userData'), { recursive: true })
-  await atomicWriteFile(workersPath(), serializeWorkers(workers, pendingNetworkNotice), 0o600)
 }
 
 export async function loadRuns(workerId: string): Promise<Run[]> {
