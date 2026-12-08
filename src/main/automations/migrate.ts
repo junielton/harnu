@@ -48,7 +48,9 @@ export function fromWorker(
     enabled: w.enabled,
     triggers,
     do: { kind: 'prompt', prompt: w.prompt },
-    folders: w.folder ? [w.folder, ...(prev?.folders.slice(1) ?? [])] : [],
+    folders: w.folder
+      ? [w.folder, ...(prev?.folders.slice(1).filter((f) => f !== w.folder) ?? [])]
+      : [],
     mode: w.mode === 'act' ? 'act' : 'observe',
     model: w.model,
     effort: w.effort,

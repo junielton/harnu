@@ -353,3 +353,15 @@ describe('migrates', () => {
     await expect(fs.access(at('automations.json'))).rejects.toThrow()
   })
 })
+
+describe('a Worker written back onto an automation', () => {
+  it('never lists a project twice', async () => {
+    const { fromWorker, toWorker } = await import('../../src/main/automations/migrate')
+    const { newWorker } = await import('../../src/main/scheduler-core')
+    const one = fromWorker({ ...newWorker('a'), folder: '/org/www' })
+    const two = { ...one, folders: ['/org/www', '/org/proj/www'] }
+
+    const moved = fromWorker({ ...toWorker(two)!, folder: '/org/proj/www' }, two)
+    expect(moved.folders).toEqual(['/org/proj/www'])
+  })
+})
