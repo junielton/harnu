@@ -14,7 +14,7 @@ import { mkRealTmpAsync } from './helpers/tmp'
 /**
  * T542 golden corpus: a characterization test over a scrubbed, real Claude Code capture.
  *
- * The corpus (`tests/fixtures/golden-corpus/claude-code/`, see its README) holds one
+ * The corpus (`src/main/providers/claude/contract/corpus/`, see its README) holds one
  * interactive session with a permission request, an idle notification and a background
  * subagent (a sidechain transcript under `subagents/`), the same session resumed with a
  * second permission request, a fork of it, and the hook bodies all three fired. This file
@@ -32,7 +32,7 @@ import { mkRealTmpAsync } from './helpers/tmp'
  * file's birth time) is masked.
  */
 
-const CORPUS = join(__dirname, 'fixtures/golden-corpus/claude-code')
+const CORPUS = join(__dirname, '../src/main/providers/claude/contract/corpus')
 const SNAPSHOTS = join(CORPUS, 'snapshots')
 
 /** Every file under `dir`, relative and sorted. */

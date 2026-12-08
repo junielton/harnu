@@ -188,8 +188,10 @@ session and never per tick, and its result is cached.
 **Why.** A probe is a child process (P11) and usually a slow one. Run per session or per tick it repeats the
 BUG-240 spawn storm, multiplied by the number of providers.
 
-**How it is checked.** _Not checked yet._ No probe of this kind exists in the code today; it arrives with the
-adapter layer (T545 Track D).
+**How it is checked.** `tests/claude-probe.test.ts` (T545 C7) checks the Claude adapter's probe
+(`src/main/providers/claude/probe.ts`): concurrent and repeated probes in one boot run the CLI once, a later boot
+with the same binary and version reads `<userData>/provider-manifests.json` back and runs nothing, and a new
+version probes again. The help runs go through the spawn runner and the file is read and written with async I/O.
 
 **An adapter must** key its probe cache by the CLI's resolved path and version, refresh it only when the version
 changes or on an explicit user request, and read "installed" from that cache (spec §5.14: opening the client

@@ -20,6 +20,7 @@ import {
 import { headlessArgv, headlessFlag } from '../src/main/claude-headless'
 import { adapterFor } from '../src/main/adapter-registry'
 import { BARE_MANIFEST, createFakeAdapter } from './helpers/fake-adapter'
+import { claudeSurfaceSnapshot, helpRunnerFor } from './helpers/claude-help'
 
 const ID = '0b9d2f64-6c1e-4a52-9d0e-3f6a8c1b7e21'
 const CWD = '/work/example-web'
@@ -33,7 +34,10 @@ const adapter = createClaudeAdapter({
     minor: 1,
     patch: 292,
     prerelease: null
-  })
+  }),
+  // The probe answers from the contract's snapshot and keeps nothing on disk (C7).
+  runHelp: helpRunnerFor(claudeSurfaceSnapshot()),
+  probeStore: { read: async () => null, write: async () => {} }
 })
 
 /** A value survives JSON unchanged: no function, class instance, handle or undefined slot. */
@@ -237,7 +241,12 @@ describe('headless', () => {
 describe('the manifest', () => {
   it('probe returns the ADR-0028 §9 Claude column with the installed version', async () => {
     const m = await adapter.probe()
-    expect(m).toEqual({ ...CLAUDE_MANIFEST_DEFAULTS, cliVersion: '2.1.292' })
+    // 2.1.292 is older than the contract's tested range (C7): flagged, every capability kept.
+    expect(m).toEqual({
+      ...CLAUDE_MANIFEST_DEFAULTS,
+      cliVersion: '2.1.292',
+      withinTestedRange: false
+    })
     expect(m).toMatchObject({
       mintsSessionId: true,
       resume: true,
