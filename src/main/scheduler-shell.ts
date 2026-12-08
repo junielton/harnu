@@ -1332,10 +1332,16 @@ export async function updateWorkerForAgent(
  */
 export async function setWorkerPinned(id: string, pinned: boolean): Promise<Worker[]> {
   await ready
-  const changed = await changeWorker(id, (w) =>
-    pinned ? pinWorker(w, Date.now()) : unpinWorker(w)
+  let found = false
+  // On the automation itself, not on a worker projection: one on days and times has none.
+  await writeAutomations((s) =>
+    replaceAutomation(s, id, (a) => {
+      found = true
+      const next = pinned ? pinWorker(a, Date.now()) : unpinWorker(a)
+      return next === a ? undefined : next
+    })
   )
-  if (!changed) throw new WorkerNotFoundError(id)
+  if (!found) throw new WorkerNotFoundError(id)
   emitChanged()
   return workersCache
 }

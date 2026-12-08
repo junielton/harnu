@@ -19,6 +19,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { migrateSchedulers } from '../src/main/automations/migrate'
 import { i18n } from '@renderer/i18n'
 import SchedulerView from '../src/renderer/src/components/SchedulerView.vue'
 import { stubTakeoverShellTargets } from './helpers/takeover-shell-stub'
@@ -491,8 +492,14 @@ describe('the Scheduler after the steward block is gone', () => {
       worker('s2', { category: 'steward', mode: 'steward', missionId: 'mnt-00000002' } as never)
     ]
     const api = {
-      schedulerList: vi.fn(async () => state),
-      schedulerRuns: vi.fn(async () => []),
+      // What main lists after the migration, which sets a steward worker aside.
+      automationsList: vi.fn(async () => ({
+        items: migrateSchedulers(JSON.stringify({ workers: state })).automations.map((a) => ({
+          ...a,
+          projects: a.folders.map((folder) => ({ folder, running: false }))
+        }))
+      })),
+      automationsRuns: vi.fn(async () => []),
       bundledSkillsGet: vi.fn(async () => ({})),
       bundledSkillsGetFolder: vi.fn(async () => ({})),
       claudeConfigGetGlobal: vi.fn(async () => ({})),

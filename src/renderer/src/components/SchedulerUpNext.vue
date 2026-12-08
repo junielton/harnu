@@ -10,7 +10,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ChevronDown } from '@lucide/vue'
 import { formatCountdown } from './scheduler-format'
-import { folderHue, upNextSummaryOf, type UpNextItem } from './scheduler-list'
+import { entryKey, folderHue, upNextSummaryOf, type UpNextItem } from './scheduler-list'
 
 const props = defineProps<{
   items: readonly UpNextItem[]
@@ -30,7 +30,7 @@ const summary = computed(() => {
   if (props.collapsed) {
     const next = upNextSummaryOf(props.items)
     return next
-      ? `${timeLabel(next)} · ${next.worker.name} · ${props.folderName(next.worker.folder)}`
+      ? `${timeLabel(next)} · ${next.automation.name} · ${props.folderName(next.folder)}`
       : ''
   }
   const span = Math.max(0, ...props.items.map((i) => i.inMs))
@@ -74,9 +74,9 @@ const summary = computed(() => {
     <div v-if="!collapsed" data-up-next-rows>
       <div
         v-for="item in items"
-        :key="item.worker.id"
+        :key="entryKey(item.automation.id, item.folder)"
         class="flex h-5 items-center gap-[7px] text-[11px]"
-        :class="`fh-${folderHue(item.worker.folder)}`"
+        :class="`fh-${folderHue(item.folder)}`"
         data-up-next-row
       >
         <span
@@ -85,9 +85,9 @@ const summary = computed(() => {
           >{{ timeLabel(item) }}</span
         >
         <span class="h-1.5 w-1.5 shrink-0 rounded-[2px] bg-[var(--fh)]" aria-hidden="true" />
-        <span class="min-w-0 truncate text-text">{{ item.worker.name }}</span>
+        <span class="min-w-0 truncate text-text">{{ item.automation.name }}</span>
         <span class="ml-auto shrink-0 whitespace-nowrap text-[var(--fh)]">{{
-          folderName(item.worker.folder)
+          folderName(item.folder)
         }}</span>
       </div>
     </div>

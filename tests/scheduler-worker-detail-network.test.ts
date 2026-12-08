@@ -5,6 +5,7 @@ import { setActivePinia, createPinia } from 'pinia'
 import { nextTick } from 'vue'
 import SchedulerWorkerDetail from '../src/renderer/src/components/SchedulerWorkerDetail.vue'
 import { i18n } from '@renderer/i18n'
+import { asAutomation } from './helpers/automation-api'
 import type { Worker } from '../src/preload'
 
 /**
@@ -13,15 +14,15 @@ import type { Worker } from '../src/preload'
  * `allowNetwork` through the same debounced store write as every other field.
  */
 
-const schedulerSave = vi.fn(async (draft: Partial<Worker>) => [draft as Worker])
+const automationsSave = vi.fn(async (draft: object) => ({ ...asAutomation(WORKER), ...draft }))
 
 beforeEach(() => {
-  schedulerSave.mockClear()
+  automationsSave.mockClear()
   const api = {
     bundledSkillsGet: vi.fn(async () => ({ catalog: [], enabled: {}, userLevelInstall: {} })),
     bundledSkillsGetFolder: vi.fn(async () => ({})),
-    schedulerRuns: vi.fn(async () => []),
-    schedulerSave,
+    automationsRuns: vi.fn(async () => []),
+    automationsSave,
     claudeConfigGetGlobal: vi.fn(async () => ({})),
     claudeConfigListEndpoints: vi.fn(async () => [])
   }
@@ -58,7 +59,12 @@ async function settle(): Promise<void> {
 
 async function mountSettings(worker: Worker) {
   const wrapper = mount(SchedulerWorkerDetail, {
-    props: { worker, running: false, nowMs: Date.now() },
+    props: {
+      automation: asAutomation(worker),
+      folder: worker.folder,
+      running: false,
+      nowMs: Date.now()
+    },
     global: { plugins: [i18n] }
   })
   ;(wrapper.vm as unknown as { openSettingsAndFocusName: () => void }).openSettingsAndFocusName()
@@ -94,7 +100,7 @@ describe('SchedulerWorkerDetail — Network access switch (BUG-166)', () => {
     // The store debounces writes by 300ms.
     await new Promise((r) => setTimeout(r, 400))
     await settle()
-    expect(schedulerSave).toHaveBeenCalled()
-    expect(schedulerSave.mock.calls.at(-1)?.[0]).toMatchObject({ id: 'w1', allowNetwork: true })
+    expect(automationsSave).toHaveBeenCalled()
+    expect(automationsSave.mock.calls.at(-1)?.[0]).toMatchObject({ id: 'w1', allowNetwork: true })
   })
 })

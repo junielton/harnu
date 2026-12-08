@@ -5,6 +5,7 @@ import { setActivePinia, createPinia } from 'pinia'
 import { nextTick } from 'vue'
 import SchedulerWorkerDetail from '../src/renderer/src/components/SchedulerWorkerDetail.vue'
 import { i18n } from '@renderer/i18n'
+import { asAutomation } from './helpers/automation-api'
 import type { Worker } from '../src/preload'
 
 /**
@@ -18,18 +19,18 @@ import type { Worker } from '../src/preload'
 
 const bundledSkillsGet = vi.fn()
 const bundledSkillsGetFolder = vi.fn()
-const schedulerRuns = vi.fn(async () => [])
+const automationsRuns = vi.fn(async () => [])
 const claudeConfigGetGlobal = vi.fn(async () => ({}))
 const claudeConfigListEndpoints = vi.fn(async () => [])
 
 beforeEach(() => {
   bundledSkillsGet.mockReset()
   bundledSkillsGetFolder.mockReset()
-  schedulerRuns.mockClear()
+  automationsRuns.mockClear()
   const api = {
     bundledSkillsGet,
     bundledSkillsGetFolder,
-    schedulerRuns,
+    automationsRuns,
     claudeConfigGetGlobal,
     claudeConfigListEndpoints
   }
@@ -59,7 +60,12 @@ const WORKER: Worker = {
 
 function mountDetail() {
   return mount(SchedulerWorkerDetail, {
-    props: { worker: WORKER, running: false, nowMs: Date.now() },
+    props: {
+      automation: asAutomation(WORKER),
+      folder: WORKER.folder,
+      running: false,
+      nowMs: Date.now()
+    },
     global: { plugins: [i18n] }
   })
 }

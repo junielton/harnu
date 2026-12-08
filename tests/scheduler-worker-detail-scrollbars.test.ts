@@ -4,6 +4,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import SchedulerWorkerDetail from '../src/renderer/src/components/SchedulerWorkerDetail.vue'
 import { i18n } from '@renderer/i18n'
+import { asAutomation } from './helpers/automation-api'
 import type { Worker } from '../src/preload'
 
 /**
@@ -20,12 +21,12 @@ import type { Worker } from '../src/preload'
  * observable contract at this level.
  */
 
-const schedulerRuns = vi.fn(async () => [])
+const automationsRuns = vi.fn(async () => [])
 
 beforeEach(() => {
-  schedulerRuns.mockClear()
+  automationsRuns.mockClear()
   const api = {
-    schedulerRuns,
+    automationsRuns,
     bundledSkillsGet: vi.fn(async () => ({})),
     bundledSkillsGetFolder: vi.fn(async () => ({})),
     claudeConfigGetGlobal: vi.fn(async () => ({})),
@@ -57,7 +58,12 @@ const WORKER: Worker = {
 
 function mountDetail() {
   return mount(SchedulerWorkerDetail, {
-    props: { worker: WORKER, running: false, nowMs: Date.now() },
+    props: {
+      automation: asAutomation(WORKER),
+      folder: WORKER.folder,
+      running: false,
+      nowMs: Date.now()
+    },
     global: { plugins: [i18n] }
   })
 }

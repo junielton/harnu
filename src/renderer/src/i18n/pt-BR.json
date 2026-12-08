@@ -4985,7 +4985,10 @@
       "pausedSignIn": "pausado · sem login",
       "retryIn": "nova tentativa em {countdown}",
       "tryAgain": "Tentar de novo",
-      "tryAgainHint": "Tirar a pausa e rodar este worker agora"
+      "tryAgainHint": "Tirar a pausa e rodar este worker agora",
+      "queued": "na fila",
+      "notScheduled": "sem agendamento",
+      "pausedFolderGone": "pausado · pasta não encontrada"
     },
     "tabs": {
       "runs": "Execuções",
@@ -5002,7 +5005,12 @@
       "openRun": "Mostrar o que a execução das {time} fez",
       "runDetail": {
         "noResult": "Esta execução não produziu resultado.",
-        "ended": "Encerrou: {reason}"
+        "ended": "Encerrou: {reason}",
+        "project": "Projeto: {name}",
+        "skipped": {
+          "condition": "Pulada: uma condição não foi atendida.",
+          "queued": "Pulada: já havia uma execução esperando."
+        }
       },
       "deniedHint": "Este worker segue tentando escrever. Ou reduza o escopo do prompt, ou mude para {act} e aceite o que isso significa.",
       "table": {
@@ -5027,8 +5035,6 @@
       "identity": "Identidade",
       "name": "Nome",
       "namePlaceholder": "Dê um nome a este worker",
-      "folder": "Pasta",
-      "folderHint": "Onde a execução roda, e de onde vêm suas skills.",
       "folderNoSkillsWarning": "Esta pasta não tem nenhuma skill do Harnu habilitada — só as skills citadas no prompt serão preparadas.",
       "prompt": "Prompt",
       "promptHint": "Digite / para citar uma skill. Só as skills citadas são preparadas para o tick.",
@@ -5040,7 +5046,7 @@
         "personal": "pessoal",
         "project": "do projeto"
       },
-      "schedule": "Agenda",
+      "schedule": "Agendamento",
       "every": "A cada",
       "everyUnit": "minutos",
       "runOnBoot": "Rodar ao iniciar",
@@ -5068,16 +5074,50 @@
       "allowNetworkHint": "Desligado por padrão. Sem isso este worker não alcança a internet.",
       "allowNetworkWarningLead": "Permite que este worker envie para a internet dados dos arquivos que ele lê.",
       "allowNetworkWarningRest": "Uma injeção de prompt em qualquer coisa que ele leia — um README, um commit, o corpo de um PR — basta para tentar.",
-      "advanced": "Avançado",
       "systemPrompt": "System prompt",
-      "systemPromptHint": "Avançado — substitui o system prompt padrão inteiramente.",
-      "deleteWorker": "Excluir worker"
+      "systemPromptHint": "Substitui por completo o system prompt padrão.",
+      "deleteWorker": "Excluir worker",
+      "when": "Quando",
+      "whenInterval": "A cada alguns minutos ou horas",
+      "whenTimes": "Em dias e horários",
+      "days": "Dias",
+      "daysEmpty": "Escolha pelo menos um dia.",
+      "times": "Horários",
+      "timeLabel": "Horário {n}",
+      "addTime": "Adicionar horário",
+      "removeTime": "Remover {time}",
+      "timeInvalid": "Escreva o horário como HH:MM, por exemplo 08:30.",
+      "timesLimit": "Até 12 horários por dia.",
+      "timesHint": "No fuso horário deste computador.",
+      "otherTriggers": "Há mais {n} gatilho, mantido como está. | Há mais {n} gatilhos, mantidos como estão.",
+      "onlyIf": "Somente se",
+      "hours": "Somente entre estes horários",
+      "hoursFrom": "das",
+      "hoursTo": "até",
+      "hoursMidnight": "Atravessa a meia-noite.",
+      "hoursSame": "Início e fim precisam ser diferentes.",
+      "projects": "Em",
+      "projectsHint": "Onde ele roda. Cada projeto guarda a própria última execução e as próprias falhas.",
+      "addProject": "Adicionar um projeto…",
+      "removeProject": "Remover {name}",
+      "projectsLimit": "Até 20 projetos.",
+      "pausedSignIn": "sem login",
+      "pausedFailures": "3 falhas",
+      "pausedTransient": "tentando de novo",
+      "pausedFolderGone": "pasta não encontrada",
+      "modeActWarningLeadTimes": "Este worker escreve, faz commit e push sozinho, nos horários acima.",
+      "ifMissed": "Se perder o horário",
+      "ifMissedRunOnce": "Rodar uma vez ao abrir o Harnu",
+      "ifMissedSkip": "Pular",
+      "ifMissedHint": "Para um horário que passou com o Harnu fechado ou o computador suspenso.",
+      "more": "Mais"
     },
     "delete": {
       "title": "Excluir “{name}”?",
       "body": "Suas {n} execuções guardadas vão junto. Nada mais é tocado — nenhum card, nenhuma sessão, nenhum arquivo no repositório.",
       "confirm": "Excluir worker",
-      "cancel": "Cancelar"
+      "cancel": "Cancelar",
+      "projects": "Ele roda em {n} projetos e é removido de todos eles."
     },
     "folderCombobox": {
       "placeholder": "Escolha uma pasta…",
@@ -5090,6 +5130,32 @@
       "pausedFailures": "Pausado após 3 execuções com falha seguidas. Corrija a causa e clique em Tentar de novo.",
       "pausedSignIn": "Pausado: {service} está sem login. Rode `{command}` em um terminal; o worker volta sozinho em até 5 minutos.",
       "transientLong": "Falhando há 24 horas por erros de rede, do GitHub ou de limite de uso. Ele continua tentando a cada hora."
+    },
+    "readOnly": "As automações estão somente leitura.",
+    "notSaved": "Não foi salvo.",
+    "dismiss": "Dispensar",
+    "days": {
+      "short": {
+        "0": "dom",
+        "1": "seg",
+        "2": "ter",
+        "3": "qua",
+        "4": "qui",
+        "5": "sex",
+        "6": "sáb"
+      },
+      "long": {
+        "0": "domingo",
+        "1": "segunda-feira",
+        "2": "terça-feira",
+        "3": "quarta-feira",
+        "4": "quinta-feira",
+        "5": "sexta-feira",
+        "6": "sábado"
+      },
+      "daily": "todo dia",
+      "weekdays": "dias úteis",
+      "weekends": "fins de semana"
     }
   },
   "mission": {
