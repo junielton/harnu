@@ -31,6 +31,19 @@
  *  6. A final sweep fails the run if anything identity-shaped survived: the home path, the
  *     user name, the host name, an e-mail address, a real UUID, a token-looking string.
  *
+ * Status-line mode (T545 C4): with `--statusline` instead of `--src`/`--hooks`, it scrubs a capture
+ * of status-line blobs (one `{ at, blob }` per line, `at` in epoch seconds, as
+ * `capture/statusline-dump-settings.json` records them) into `statusline.ndjson`, and touches no
+ * other file of the corpus:
+ *
+ *   node scripts/golden-corpus/scrub-claude-corpus.mjs \
+ *     --statusline <statusline.ndjson> --src-cwd <cwd> --src-branch <branch> \
+ *     --out src/main/providers/claude/contract/corpus
+ *
+ * Every string goes through the same rewrites (ids, paths, branch). `at` becomes epoch ms rebased
+ * so the first blob is {@link BASE_TIME}, and each rate-limit `resets_at` (epoch seconds) moves by
+ * the same offset, so a window's distance from its blob is kept. Numbers are kept as captured.
+ *
  * Node only, no dependencies. English only. See the corpus README for how the input was made.
  */
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync, rmSync } from 'node:fs'
@@ -116,8 +129,10 @@ const STRUCTURAL_KEYS = new Set([
 function parseArgs(argv) {
   const out = {}
   for (let i = 0; i < argv.length; i += 2) out[argv[i].replace(/^--/, '')] = argv[i + 1]
-  for (const k of ['src', 'hooks', 'src-cwd', 'src-branch', 'out'])
-    if (!out[k]) throw new Error(`missing --${k}`)
+  const required = out.statusline
+    ? ['statusline', 'src-cwd', 'src-branch', 'out']
+    : ['src', 'hooks', 'src-cwd', 'src-branch', 'out']
+  for (const k of required) if (!out[k]) throw new Error(`missing --${k}`)
   return out
 }
 
@@ -278,8 +293,47 @@ export function leaks(text) {
   return hits
 }
 
+/**
+ * Scrub a status-line capture. Pure over its text: returns the `statusline.ndjson` body. `at` and
+ * every `resets_at` are rebased on the first blob's `at`; the scrubber rewrites every string.
+ */
+export function scrubStatusLineCapture(text, { srcCwd, srcBranch }) {
+  const rows = text
+    .split('\n')
+    .filter((l) => l.trim() !== '')
+    .map((l) => JSON.parse(l))
+  const firstS = Math.min(...rows.map((r) => r.at))
+  const s = createScrubber({ srcCwd, srcBranch, firstTimeMs: firstS * 1000 })
+  const rebaseS = (v) => Math.round(BASE_TIME / 1000 + (v - firstS))
+  return (
+    rows
+      .map((r) => {
+        const blob = s.scrubHook(r.blob)
+        for (const w of Object.values(blob.rate_limits ?? {})) {
+          if (w && typeof w.resets_at === 'number') w.resets_at = rebaseS(w.resets_at)
+        }
+        return JSON.stringify({ at: Math.round(BASE_TIME + (r.at - firstS) * 1000), blob })
+      })
+      .join('\n') + '\n'
+  )
+}
+
+function mainStatusLine(args) {
+  const out = scrubStatusLineCapture(readFileSync(args.statusline, 'utf8'), {
+    srcCwd: args['src-cwd'],
+    srcBranch: args['src-branch']
+  })
+  const bad = leaks(out)
+  if (bad.length)
+    throw new Error(`refusing to write statusline.ndjson: ${bad.slice(0, 5).join('; ')}`)
+  const path = join(args.out, 'statusline.ndjson')
+  writeFileSync(path, out)
+  console.log(`${statSync(path).size}\t${relative(args.out, path)}`)
+}
+
 function main() {
   const args = parseArgs(process.argv.slice(2))
+  if (args.statusline) return mainStatusLine(args)
   const files = listFiles(args.src).filter((f) => f.endsWith('.jsonl') || f.endsWith('.json'))
   const texts = files.map((f) => readFileSync(join(args.src, f), 'utf8'))
   const hooksText = readFileSync(args.hooks, 'utf8')

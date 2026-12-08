@@ -6,13 +6,21 @@
  *
  * `hook-bridge.ts` keeps `handleBridgeEvent` as a one-line delegate that stamps `source: 'hook'`
  * and re-exports the public surface, so no importer changes.
+ *
+ * T545 C4: the fold itself is the Claude adapter's (`providers/claude/hook-events.ts`), reached
+ * through the router (`ingestHook`). The hub keeps what is Harnu's: the parked-session guard, the
+ * companion arbitration, the terminal-edge rule, the latest state per session, and the fan-out of
+ * what the adapter emitted (`state.changed`, `provider.error`). The golden corpus's
+ * `hook-fanout.json` holds the fan-out to what it was before the move.
  */
 import type { BrowserWindow } from 'electron'
 import type { Admit } from '../companion/arbitration-core'
 import { type FailureReason, type TaskState } from '../hook-state'
 import { isHibernated } from '../hibernation'
-import { TaskStateRegistry } from './task-state-registry'
 import { noteSubagentActivity } from '../subagent-activity'
+import type { ProviderErrorKind } from '../../shared/agent-adapter'
+import { DEFAULT_SESSION_PROVIDER } from '../../shared/session-id'
+import { forgetHook, ingestHook, resetAdapterRouterForTests } from '../adapter-router'
 
 /**
  * Fields of the hook body that in-main observers may need (Your move). They never reach the
@@ -42,11 +50,30 @@ export interface BridgeEvent {
   source: 'hook' | 'companion'
 }
 
-// Per-session task-state, folded in main so the renderer never imports the
-// reducer from src/main — the store just applies the resolved state. The
-// registry adds the liveness axis (T13): `pruneTaskState` drops a dead session's
-// state and the MCP disclosure filters to live sessions only.
-let registry = new TaskStateRegistry()
+// Per-session task-state, folded in main so the renderer never imports the reducer from src/main —
+// the store just applies the resolved state. The latest state per session address, as the adapter
+// reported it; the liveness axis (T13): `pruneTaskState` drops a dead session's state and the MCP
+// disclosure filters to live sessions only.
+const states = new Map<string, TaskState>()
+
+/**
+ * The hook bridge belongs to the provider a bare session id means (Claude Code), the only
+ * hook-shaped adapter so far. A second one passes its own id when the bridge learns to tell them apart.
+ */
+const HOOK_PROVIDER = DEFAULT_SESSION_PROVIDER
+
+/** The stored failure reasons do not change in Track C (ADR-0028 §3): kind back to reason. */
+function failureReasonOf(kind: ProviderErrorKind): FailureReason {
+  switch (kind) {
+    case 'rate_limit':
+    case 'overloaded':
+      return kind
+    case 'billing':
+      return 'billing_error'
+    default:
+      return 'unknown'
+  }
+}
 
 export type Disposition = 'applied' | 'record-only' | 'dropped'
 
@@ -76,7 +103,8 @@ const ended = new Set<string>()
 
 export function resetHubForTests(): void {
   deps = defaultDeps
-  registry = new TaskStateRegistry()
+  states.clear()
+  resetAdapterRouterForTests()
   ended.clear()
   taskEventObservers.clear()
 }
@@ -88,12 +116,12 @@ export function resetHubForTests(): void {
  * caller iterates it into a plain record; it must never mutate it.
  */
 export function getTaskStates(): ReadonlyMap<string, TaskState> {
-  return registry.entries()
+  return states
 }
 
 /** The folded state of one session, for `hooks:stateFor` (the synth→real migration resync). */
 export function getTaskState(sessionId: string): TaskState | undefined {
-  return registry.get(sessionId)
+  return states.get(sessionId)
 }
 
 /**
@@ -102,7 +130,8 @@ export function getTaskState(sessionId: string): TaskState | undefined {
  * disclosed as `working`/`needs-input` and the map can't grow unbounded (T13/BUG-1).
  */
 export function pruneTaskState(sessionId: string): void {
-  registry.prune(sessionId)
+  states.delete(sessionId)
+  forgetHook(HOOK_PROVIDER, sessionId)
   ended.delete(sessionId)
 }
 
@@ -222,16 +251,32 @@ export function ingest(ev: BridgeEvent, getWindow: () => BrowserWindow | null): 
     return
   }
   recordSafely(ev, 'applied')
-  const next = registry.fold(ev.sessionId, {
-    hookEventName: ev.event,
-    matcher: ev.matcher,
+  // The fold is the adapter's: one hook in, the events it means out (T545 C4).
+  let next: TaskState | undefined
+  let errorKind: ProviderErrorKind | undefined
+  for (const { event } of ingestHook(HOOK_PROVIDER, {
     sessionId: ev.sessionId,
-    ...(ev.agentId !== undefined ? { agentId: ev.agentId } : {})
-  })
+    event: ev.event,
+    ts: ev.ts,
+    ...(ev.matcher !== undefined ? { matcher: ev.matcher } : {}),
+    ...(ev.agentId !== undefined ? { agentId: ev.agentId } : {}),
+    ...(ev.failureReason !== undefined ? { failureReason: ev.failureReason } : {})
+  })) {
+    if (event.type === 'state.changed' && event.state !== 'unknown') next = event.state
+    else if (event.type === 'provider.error') errorKind = event.kind
+  }
+  if (next === undefined) return
+  states.set(ev.sessionId, next)
   // T79 S2: forward the folded edge to in-main observers (the auto-digest
   // engine) BEFORE the renderer send. An observer throw never breaks the fold.
+  // `resetsAt` stays the bridge's: ADR-0028 §3's `provider.error` carries no reset time.
   const failure =
-    next === 'failed' ? { failureReason: ev.failureReason ?? 'unknown', resetsAt: ev.resetsAt } : {}
+    next === 'failed'
+      ? {
+          failureReason: errorKind !== undefined ? failureReasonOf(errorKind) : 'unknown',
+          resetsAt: ev.resetsAt
+        }
+      : {}
   if (taskEventObservers.size > 0) {
     const edge: HookTaskEvent = {
       sessionId: ev.sessionId,

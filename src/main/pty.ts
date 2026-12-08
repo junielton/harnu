@@ -1,4 +1,4 @@
-import { isBareSessionUuid } from '../shared/session-id'
+import { DEFAULT_SESSION_PROVIDER, isBareSessionUuid } from '../shared/session-id'
 import { spawn, IPty } from 'node-pty'
 import { randomUUID } from 'crypto'
 import { ipcMain, BrowserWindow } from 'electron'
@@ -112,6 +112,7 @@ import {
 } from './terminal-screen'
 import type { SpawnKind } from '../shared/spawn-kind'
 import { adapterFor } from './adapter-registry'
+import { releaseAdapterBinding, routeAdapterEvent } from './adapter-router'
 
 /**
  * Resolve a requested cwd to a directory that actually exists on disk.
@@ -494,6 +495,12 @@ interface PtyRec {
   seq: number
   /** Logical session key (renderer's `liveTerminals` key). Absent for shells. */
   sessionKey?: string
+  /**
+   * T545 C4: the session key a close or a park read just before dropping the index entry. Their
+   * `onExit` runs a tick later and can no longer resolve the key, but still routes
+   * `session.ended` under it.
+   */
+  endedKey?: string
   /** What this PTY is, so `pty:list` can hand it back for re-adoption. */
   kind: PtyKind
   /** Current grid size, kept fresh on resize so adoption spawns at parity. */
@@ -854,6 +861,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       clearParking(ptyId)
     }
     ptys.delete(ptyId)
+    rec.endedKey = sessionKey
     sessionIndex.removeByPtyId(ptyId)
     pruneTaskState(sessionKey)
     lastFocusedAt.delete(sessionKey)
@@ -1025,6 +1033,9 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     terminalRegistry.rekeyOwner(fromKey, toKey)
     // T389 P1W3: the binding of this PTY now reads the new key; a claim for it is satisfied.
     if (ptyId) companionHost.notifySessionKeyChange({ kind: 'pty', ptyId })
+    // T545 C4: the row reached its transcript, so its `identity.bound` is spent. Dropped here so a
+    // reloaded renderer never pulls it back and serves it ahead of a later claim for that id.
+    releaseAdapterBinding(fromKey)
   })
 
   /** The operator showed this session (T119). Feeds the LRU's focus axis. */
@@ -1356,6 +1367,8 @@ function destroyPty(id: string, flushNow: (id: string) => void): string | undefi
   ptys.delete(id)
   const destroyedKey = sessionIndex.getSessionKey(id)
   if (destroyedKey) pruneTaskState(destroyedKey)
+  // T545 C4: `onExit` runs after the index entry below is gone; it routes `session.ended` by this.
+  rec.endedKey = destroyedKey
   sessionIndex.removeByPtyId(id)
   return output
 }
@@ -1678,6 +1691,10 @@ export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<
         effectiveClaudeSessionId = effectiveClaudeSessionId ?? randomUUID()
         await arm(effectiveClaudeSessionId, opts.cwd ?? '', 'default')
       }
+      // T545 C4: Harnu mints every native id it launches (ADR-0028 §2, the minted path), so the
+      // adapter binds this row to its session at launch: `identity.bound` replaces the guesswork
+      // of the synthetic-to-real migration.
+      effectiveClaudeSessionId = effectiveClaudeSessionId ?? randomUUID()
       base = (await claudeAdapter.launch({ ...launchReq, nativeId: effectiveClaudeSessionId })).spec
         .args
     } else if (kind === 'claude-resume') {
@@ -1695,8 +1712,14 @@ export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<
         throw new Error('claudeSessionId is required when kind === "claude-fork"')
       }
       if (!claudeAdapter.fork) throw new Error('The Claude adapter cannot fork a session')
-      base = (await claudeAdapter.fork({ ...launchReq, fromNativeId: opts.claudeSessionId })).spec
-        .args
+      // T545 C4: the copy's id is minted here too (`--session-id`), so it binds at launch.
+      base = (
+        await claudeAdapter.fork({
+          ...launchReq,
+          fromNativeId: opts.claudeSessionId,
+          nativeId: randomUUID()
+        })
+      ).spec.args
     }
     // Harnu self-awareness preamble (T55): prepended to the effective
     // --append-system-prompt when the feature is on (composeAppendSystemPrompt),
@@ -2101,6 +2124,23 @@ export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<
           }
         }
         pruneTaskState(exitedKey)
+      }
+      // T545 C4: the PTY host is Harnu's, so the router says the session ended and why
+      // (ADR-0028 §3 `session.ended`): a parked request of it is cancelled, for one. A close or a
+      // park dropped the index entry before this ran, so it left the key on the record.
+      const endedKey = exitedKey ?? rec.endedKey
+      if (
+        endedKey &&
+        (kind === 'claude-new' || kind === 'claude-resume' || kind === 'claude-fork')
+      ) {
+        routeAdapterEvent(DEFAULT_SESSION_PROVIDER, {
+          ref: { harnuSessionId: endedKey },
+          at: Date.now(),
+          type: 'session.ended',
+          reason,
+          ...(evt.exitCode !== undefined ? { exitCode: evt.exitCode } : {}),
+          ...(evt.signal !== undefined && evt.signal !== 0 ? { signal: String(evt.signal) } : {})
+        })
       }
       sessionIndex.removeByPtyId(id)
     })
