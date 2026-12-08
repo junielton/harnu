@@ -9,8 +9,7 @@ import {
   OBSERVE_MCP_ALLOW,
   OBSERVE_MCP_DENY,
   type Run,
-  type RunStatus,
-  type Worker
+  type RunStatus
 } from '../src/main/scheduler-core'
 
 // The security lists must hold under BOTH tool-name prefixes: `mcp__harnu__` is
