@@ -213,7 +213,8 @@ describe('migrates', () => {
       runOnBoot: true,
       notifyOn: 'every',
       pinnedAt: 123,
-      perFolder: { [FOLDER]: { failureStreak: 2, seenKeys: [] } }
+      // S-4: the boot seeds `lastRunAt` from the run history.
+      perFolder: { [FOLDER]: { failureStreak: 2, lastRunAt: 2000, seenKeys: [] } }
     })
     expect(file.automations[1]).toMatchObject({
       enabled: true,
