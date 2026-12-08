@@ -28,6 +28,7 @@ import { join } from 'node:path'
 import { app } from 'electron'
 import { scanFolders } from './claude-reader'
 import { addTaskEventObserver } from './hook-bridge'
+import { sanitizeQuoted } from './mcp/secret-patterns'
 import { appendMemoryEntry, readMemoryPage, resolveMemoryLocation } from './mcp/memory-store'
 import { resolveMemoryCheckout } from './mcp/memory-core'
 import { probeGitMeta } from './git-probe'
@@ -100,7 +101,8 @@ async function writeDigest(
     page,
     entry,
     author: 'agent',
-    ...(loc.branch ? { branch: loc.branch } : {}),
+    // The stamp prints the branch: a secret in its name is redacted like the digest's (S-1b, D-5).
+    ...(loc.branch ? { branch: sanitizeQuoted(loc.branch) } : {}),
     sessionId,
     ...(loc.mode === 'central' ? { backlink: { sourcePath: loc.checkout } } : {}),
     now: Date.now()
@@ -128,7 +130,7 @@ async function writeHot(
       author: 'agent',
       // The stamp names the snapshot's branch (the engine passes it): a snapshot of another
       // branch that was kept stays filed under that branch, not under the folder's.
-      ...(branch || loc.branch ? { branch: branch ?? loc.branch } : {}),
+      ...(branch || loc.branch ? { branch: sanitizeQuoted((branch ?? loc.branch) as string) } : {}),
       sessionId,
       ...(loc.mode === 'central' ? { backlink: { sourcePath: loc.checkout } } : {}),
       now: Date.now()
