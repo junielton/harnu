@@ -19,6 +19,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 ### Fixed
 
 - **Typing no longer stalls while Harnu refreshes missions.** Every mission refresh (the Mission dropdown, an agent listing its missions, the background check every minute) used to read and parse every card of the Roadmap board again, once per mission. On a large board that froze typing and terminal output for up to a few seconds at a time. Harnu now keeps the cards it has read and reads again only the ones that changed on disk, so a refresh with no card changed reads none.
+- **Terminal rows no longer stretch block art; more lines fit.** Every terminal row was drawn 1.55 times as tall as the font, so the Claude Code mascot looked stretched and block characters showed gaps between rows. Rows now match the font's own height: block art joins cleanly, and about half again as many lines fit in the same space (48 rows instead of 32 in a typical window).
 
 ## 2026-12-06
 

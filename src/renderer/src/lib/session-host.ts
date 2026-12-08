@@ -59,6 +59,7 @@ import { registerFileLinkProvider } from './terminal-file-links'
 import { useHelpersStore } from '../stores/helpers'
 import { i18n } from '../i18n'
 import { hostViews, sessionsOnScreen } from './visible-sessions'
+import { TERMINAL_LINE_HEIGHT } from './terminal-line-height'
 
 /**
  * Per-session live state. The Terminal, its PTY and its IPC cleanups stay alive even when the
@@ -267,7 +268,7 @@ function newTerminal(): Terminal {
   const t = new Terminal({
     fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim(),
     fontSize: settings.terminalFontSize,
-    lineHeight: 1.55,
+    lineHeight: TERMINAL_LINE_HEIGHT,
     cursorBlink: true,
     allowTransparency: false,
     // Option+click is Harnu's "reveal this path" gesture; xterm's default would also move the
