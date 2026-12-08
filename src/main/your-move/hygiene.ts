@@ -26,7 +26,7 @@ import {
   type YourMoveCard,
   type YourMoveState
 } from './core'
-import type { TranscriptLookup } from './locate'
+import type { TranscriptLookup } from '../transcript-locator'
 import { reconcileMissions, type RecordViews } from './source-mission'
 import type { YourMoveStore } from './store'
 

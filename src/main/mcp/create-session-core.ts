@@ -13,6 +13,7 @@
  * held until the spawn resolves (see the timeout branch below).
  */
 
+import { isBareSessionUuid, qualifiedSessionId } from '../../shared/session-id'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { asRecord, dispatchSucceeded, steerError, textResult } from './tool-result'
 
@@ -151,7 +152,14 @@ export async function runCreateSession(
     return textResult({
       ok: true,
       op: 'create_session',
-      result: { ...asRecord(result), sessionId: mat.sessionId },
+      result: {
+        ...asRecord(result),
+        sessionId: mat.sessionId,
+        // T545 C3: the same id as `provider:nativeId`, once it is a real session id.
+        ...(isBareSessionUuid(mat.sessionId)
+          ? { qualifiedId: qualifiedSessionId(mat.sessionId) }
+          : {})
+      },
       ...ack,
       ...(bound ?? {}),
       ...(hint ?? {})

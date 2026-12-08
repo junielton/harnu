@@ -36,8 +36,7 @@ const B1_PATHS_IMPORTERS = [
   'main/orchestrator-guard.ts',
   'main/session-ops.ts',
   'main/statusline-fallback.ts',
-  'main/usage-cost.ts',
-  'main/your-move/ipc.ts'
+  'main/usage-cost.ts'
 ]
 
 function walk(dir: string): string[] {

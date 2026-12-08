@@ -84,7 +84,19 @@ export interface FleetSessionInput {
   peer?: PeerAddress
   /** `'head'` while only the transcript's head was read (spec 2026-12-01-fast-cold-boot C-2). */
   derivation?: 'head'
+  /**
+   * T545 C3: the agent CLI the session belongs to. Absent for a row that is not an adapter's session
+   * (a folder terminal the screen detector reports).
+   */
+  provider?: string
+  /** T545 C3: `provider:nativeId`, once the session has a native id (never for an in-flight row). */
+  qualifiedId?: string
+  /** T545 C3 (ADR-0028 §8): `harnu` when Harnu holds or parked the session's process, else `external`. */
+  owner?: SessionOwner
 }
+
+/** Who drives a session's process (ADR-0028 §8): Harnu, or something outside it. */
+export type SessionOwner = 'harnu' | 'external'
 
 /**
  * T215: a session's cross-session inbox address — the pid Harnu holds for it and
@@ -178,6 +190,23 @@ export interface FleetSessionSnapshot {
    * it disappears once the session is finished in the background or the moment it turns live.
    */
   derivation?: 'head'
+  /**
+   * T545 C3: the agent CLI the session belongs to (`claude` today). Absent on a folder terminal the
+   * screen detector reports, which is not an adapter's session.
+   */
+  provider?: string
+  /**
+   * T545 C3: the session's id as `provider:nativeId` (`claude:<uuid>`), accepted by every verb that
+   * takes a session id. `sessionId` stays the bare id for a Claude session. Absent while in flight.
+   * Naming, not authentication (ADR-0013).
+   */
+  qualifiedId?: string
+  /**
+   * T545 C3 (ADR-0028 §8): `harnu` when Harnu holds or parked the session's process, `external` for a
+   * cold transcript or a CLI running outside Harnu. Who may be messaged or armed is still decided by
+   * `message_session`'s and `orchestrator_arm`'s own rule (a session Harnu spawned for an agent).
+   */
+  owner?: SessionOwner
 }
 
 /** The full redacted fleet projection. */
@@ -324,6 +353,9 @@ export function buildFleetSnapshot(
     if (s.orchestrator === true) out.orchestrator = true
     if (s.hibernated === true) out.hibernated = true
     if (s.derivation === 'head') out.derivation = 'head'
+    if (s.provider !== undefined) out.provider = s.provider
+    if (s.qualifiedId !== undefined && !inflight) out.qualifiedId = s.qualifiedId
+    if (s.owner !== undefined) out.owner = s.owner
     // T215: the peer address, scrubbed through the same redactor the transcript
     // preview uses — the socket path is absolute, and on a machine where
     // `CLAUDE_CODE_TMPDIR` (or macOS's `$TMPDIR`) sits under the home dir it
