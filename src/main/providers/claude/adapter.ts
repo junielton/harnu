@@ -1,12 +1,18 @@
 /**
  * The Claude Code adapter (T545 C2, ADR-0028).
  *
- * In C2 it answers the commands that produce a process: `launch`, `resume` and `fork` return a
+ * It answers the commands that produce a process: `launch`, `resume` and `fork` return a
  * {@link ProcessSpec} for an interactive `claude`, and `runHeadless` one for a `claude -p` run built
- * by `headlessArgv` (B5). It never spawns: the PTY host and the spawn runner do (P11). Events
- * (`start`) come through the adapter in C4 and `sessionExists` in C6; until then `start`, `dispose`
- * and `release` do nothing. `probe` returns the static defaults below, with each capability the
- * installed CLI no longer supports switched off (`probe.ts`, C7).
+ * by `headlessArgv` (B5). It never spawns: the PTY host and the spawn runner do (P11). `probe`
+ * returns the static defaults below, with each capability the installed CLI no longer supports
+ * switched off (`probe.ts`, C7).
+ *
+ * Events (C4): Harnu mints every native id it launches (`--session-id`, a fork included), so
+ * `launch`, `resume` and `fork` emit `session.started` and `identity.bound` through the context
+ * `start` handed over, before the PTY host spawns the spec: the minted path of ADR-0028 §2, which
+ * never needs the pre-binding buffer. The hook bridge's POSTs reach it as a {@link HookSource}
+ * (`providers/claude/hook-events.ts`). `sessionExists` comes in C6; until then `dispose` and
+ * `release` do nothing.
  *
  * The session-identity part of the argv (`--session-id`, `--resume`, `--fork-session`) is built here
  * and nowhere else: `createPty` takes it from {@link claudeSessionArgs}, then composes Harnu's own
@@ -14,6 +20,8 @@
  * characterization.test.ts` pins the result.
  */
 import type {
+  AdapterContext,
+  AdapterEvent,
   AgentAdapter,
   CapabilityManifest,
   HeadlessRequest,
@@ -34,6 +42,8 @@ import { runFile } from '../../spawn-runner'
 import { providerProbeStore } from '../probe-store'
 import { CLAUDE_TESTED_RANGE } from './contract/contract'
 import { createClaudeProber, type ProbeStore } from './probe'
+import type { HookSource } from '../../hook-source'
+import { createClaudeHookFold } from './hook-events'
 
 /** The Claude provider id: the provider a bare session id belongs to (`parseSessionId`). */
 export const CLAUDE_PROVIDER_ID = DEFAULT_SESSION_PROVIDER
@@ -76,19 +86,23 @@ export const CLAUDE_MANIFEST_DEFAULTS: Omit<CapabilityManifest, 'cliVersion'> = 
   extensions: ['companion-mod', 'bundled-skills', 'mods-audit', 'status-line']
 }
 
-/** How a session is started: fresh (with an id Harnu minted, or none), resumed, or forked. */
+/**
+ * How a session is started: fresh, resumed, or forked. A fresh or forked session takes the id
+ * Harnu minted when there is one (`--session-id`; on a fork it names the copy, probed on Claude
+ * Code 2.1.337: `--resume A --fork-session --session-id B` writes `B.jsonl`).
+ */
 export type ClaudeSessionStart =
   | { kind: 'new'; nativeId?: string }
   | { kind: 'resume'; nativeId: string }
-  | { kind: 'fork'; fromNativeId: string }
+  | { kind: 'fork'; fromNativeId: string; nativeId?: string }
 
 /**
  * The session-identity argv of an interactive `claude`. The only place these flags are spelled.
  * Throws on an id that is not a bare session uuid, with the message `createPty` has always thrown.
  */
 export function claudeSessionArgs(start: ClaudeSessionStart): string[] {
-  const id = start.kind === 'fork' ? start.fromNativeId : start.nativeId
-  if (id !== undefined && !isBareSessionUuid(id)) {
+  const ids = start.kind === 'fork' ? [start.fromNativeId, start.nativeId] : [start.nativeId]
+  if (ids.some((id) => id !== undefined && !isBareSessionUuid(id))) {
     throw new Error(`Invalid claudeSessionId (expected a session uuid)`)
   }
   switch (start.kind) {
@@ -97,7 +111,12 @@ export function claudeSessionArgs(start: ClaudeSessionStart): string[] {
     case 'resume':
       return ['--resume', start.nativeId]
     case 'fork':
-      return ['--resume', start.fromNativeId, '--fork-session']
+      return [
+        '--resume',
+        start.fromNativeId,
+        '--fork-session',
+        ...(start.nativeId ? ['--session-id', start.nativeId] : [])
+      ]
   }
 }
 
@@ -208,15 +227,22 @@ async function runClaudeHelp(bin: string, args: string[]): Promise<string> {
   return String(stdout)
 }
 
+/**
+ * Read at call time, not at import: the hook bridge reaches this module through the router, so
+ * every importer of the task-state hub loads it, often under a `claude-cli` mock that names only
+ * what that importer uses.
+ */
 const DEFAULT_DEPS: ClaudeAdapterDeps = {
-  resolveCommand: resolveClaudePath,
-  resolveVersion: resolveClaudeVersion,
+  resolveCommand: () => resolveClaudePath(),
+  resolveVersion: () => resolveClaudeVersion(),
   runHelp: runClaudeHelp,
   probeStore: providerProbeStore,
   log: (line) => console.log(line)
 }
 
-export function createClaudeAdapter(deps: ClaudeAdapterDeps = DEFAULT_DEPS): AgentAdapter {
+export function createClaudeAdapter(
+  deps: ClaudeAdapterDeps = DEFAULT_DEPS
+): AgentAdapter & HookSource {
   const prober = createClaudeProber({
     resolveCommand: deps.resolveCommand,
     resolveVersion: deps.resolveVersion,
@@ -224,6 +250,23 @@ export function createClaudeAdapter(deps: ClaudeAdapterDeps = DEFAULT_DEPS): Age
     store: deps.probeStore ?? providerProbeStore,
     log: deps.log
   })
+  const hooks = createClaudeHookFold()
+  let ctx: AdapterContext | null = null
+
+  /**
+   * The minted path (ADR-0028 §2): the row exists and its native id is known at launch, so
+   * `identity.bound` follows `session.started` at once. Nothing is emitted before `start`.
+   */
+  function announce(req: LaunchRequest, nativeId: string | undefined): void {
+    if (!ctx || !nativeId) return
+    const ref = { harnuSessionId: req.harnuSessionId, nativeId }
+    const at = Date.now()
+    const events: AdapterEvent[] = [
+      { ref, at, type: 'session.started', provider: CLAUDE_PROVIDER_ID, cwd: req.cwd },
+      { ref, at, type: 'identity.bound', harnuSessionId: req.harnuSessionId, nativeId }
+    ]
+    for (const ev of events) ctx.emit(ev)
+  }
 
   async function command(): Promise<string> {
     const bin = await deps.resolveCommand()
@@ -243,27 +286,37 @@ export function createClaudeAdapter(deps: ClaudeAdapterDeps = DEFAULT_DEPS): Age
     probe(): Promise<CapabilityManifest> {
       return prober.probe(CLAUDE_MANIFEST_DEFAULTS)
     },
-    async start(): Promise<void> {
-      // Claude's events reach Harnu through the hook bridge and the watcher until C4 routes them here.
+    async start(context): Promise<void> {
+      // The hook bridge pushes its POSTs through `foldHook`; nothing to watch here.
+      ctx = context
     },
     async dispose(): Promise<void> {
-      // Nothing is held until `start` watches a source (C4).
+      ctx = null
     },
 
     async launch(req): Promise<LaunchResult> {
       const s = await spec({ kind: 'new', nativeId: req.nativeId }, req)
+      announce(req, req.nativeId)
       return { spec: s, ...(req.nativeId ? { nativeId: req.nativeId } : {}) }
     },
     async resume(req): Promise<LaunchResult> {
-      return {
-        spec: await spec({ kind: 'resume', nativeId: req.nativeId }, req),
-        nativeId: req.nativeId
-      }
+      const s = await spec({ kind: 'resume', nativeId: req.nativeId }, req)
+      announce(req, req.nativeId)
+      return { spec: s, nativeId: req.nativeId }
     },
     async fork(req): Promise<LaunchResult> {
-      // Claude writes the fork under a fresh id on its first event: not known at launch.
-      return { spec: await spec({ kind: 'fork', fromNativeId: req.fromNativeId }, req) }
+      // With a minted id the copy's id is known at launch; without one, Claude picks it on its
+      // first write and the id is not known here.
+      const s = await spec(
+        { kind: 'fork', fromNativeId: req.fromNativeId, nativeId: req.nativeId },
+        req
+      )
+      announce(req, req.nativeId)
+      return { spec: s, ...(req.nativeId ? { nativeId: req.nativeId } : {}) }
     },
+
+    foldHook: (input) => hooks.fold(input),
+    forgetHook: (nativeId) => hooks.forget(nativeId),
 
     async release(): Promise<void> {
       // Claude holds no per-session client: closing the PTY is the whole release.

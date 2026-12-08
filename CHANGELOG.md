@@ -41,6 +41,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Fixed
 
+- **A new session can no longer take over another session started in the same folder.** When two sessions began in one folder at about the same time (one from **+ New session**, one from a terminal or another tool), the new row could attach to the wrong conversation. Harnu now gives every session it starts or forks its id up front, so each row waits for its own conversation. A tool approval that was still waiting when its session ended now leaves the Approval Inbox at once, instead of staying until it timed out.
 - **The macOS download opens again.** The `.dmg` on the GitHub release was built without a valid code signature, so macOS called the downloaded app damaged and refused to open it, while a copy built locally worked. Release builds are now ad-hoc signed. They are still not notarized, so the first launch still needs the Gatekeeper step in the install notes.
 - **Removing a worktree whose folder is already gone no longer fails.** When a worktree folder had been deleted outside Harnu, **Remove worktree** showed an error saying the folder could not be found. Harnu now takes it out of the sidebar quietly, since there is nothing left to remove.
 - **The sidebar starts filling sooner after launch.** Before reading your folders, Harnu puts them in order of recent activity. With many sessions on disk, that step could stall for more than ten seconds behind the rest of startup; it now finishes in under a second, so the first folders appear several seconds earlier.

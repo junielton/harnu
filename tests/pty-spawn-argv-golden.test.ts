@@ -124,10 +124,11 @@ describe('pty:create — golden spawn argv per kind', () => {
     expect(s.args).toEqual([])
   })
 
-  it('claude-new: a bare claude with no session id', async () => {
+  // T545 C4: Harnu mints every id it launches, so no `claude-new` is bare any more.
+  it('claude-new: no id from the caller still gets a minted --session-id', async () => {
     const s = await create({ kind: 'claude-new' })
     expect(s.command).toBe('/usr/bin/claude')
-    expect(s.args).toEqual([])
+    expect(s.args).toEqual(['--session-id', expect.stringMatching(/^[0-9a-f-]{36}$/)])
     expect(s.opts).toMatchObject({ name: 'xterm-256color', cwd, cols: 100, rows: 30 })
   })
 
@@ -143,10 +144,17 @@ describe('pty:create — golden spawn argv per kind', () => {
     expect(s.args).toEqual(['--resume', SESSION_ID])
   })
 
-  it('claude-fork: --resume <uuid> --fork-session', async () => {
+  it('claude-fork: --resume <uuid> --fork-session --session-id <minted>', async () => {
     const s = await create({ kind: 'claude-fork', claudeSessionId: SESSION_ID })
     expect(s.command).toBe('/usr/bin/claude')
-    expect(s.args).toEqual(['--resume', SESSION_ID, '--fork-session'])
+    expect(s.args).toEqual([
+      '--resume',
+      SESSION_ID,
+      '--fork-session',
+      '--session-id',
+      expect.stringMatching(/^[0-9a-f-]{36}$/)
+    ])
+    expect(s.args[4]).not.toBe(SESSION_ID)
   })
 
   it('claude-resume / claude-fork without a uuid, and a malformed uuid, are rejected', async () => {

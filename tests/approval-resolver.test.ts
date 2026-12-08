@@ -23,8 +23,10 @@ import {
   listPendingApprovals,
   registerApprovalResolver,
   closeApprovals,
+  cancelApprovalsFor,
   _resetApprovals
 } from '../src/main/approval-resolver'
+import { routeAdapterEvent, resetAdapterRouterForTests } from '../src/main/adapter-router'
 import {
   writeMode,
   setInterceptFolders,
@@ -56,6 +58,7 @@ beforeEach(() => {
   sent.length = 0
   _resetResponderState()
   _resetApprovals()
+  resetAdapterRouterForTests()
   registerApprovalResolver({ getWindow: () => fakeWin as never })
 })
 
@@ -126,7 +129,7 @@ describe('approvalResolver — parking + resolution (active)', () => {
     expect(await p).toEqual({ permissionDecision: 'deny', by: 'approval-inbox' })
     expect(sent.find((s) => s.channel === 'hook:approval:resolved')?.payload).toEqual({
       requestId: wire.requestId,
-      reason: 'decided'
+      by: 'harnu'
     })
     expect(listPendingApprovals()).toHaveLength(0)
   })
@@ -141,7 +144,7 @@ describe('approvalResolver — parking + resolution (active)', () => {
     ctrl.abort()
     expect(await p).toBeNull()
     expect(sent.find((s) => s.channel === 'hook:approval:resolved')?.payload).toMatchObject({
-      reason: 'timeout'
+      by: 'timeout'
     })
     expect(listPendingApprovals()).toHaveLength(0)
   })
@@ -157,6 +160,45 @@ describe('approvalResolver — parking + resolution (active)', () => {
     expect(respondApproval(id, 'allow')).toBe(true)
     expect(respondApproval(id, 'deny')).toBe(false) // already settled
     await p
+  })
+})
+
+describe('approval.resolved { by: cancelled } when the session ends (T545 C4, ADR-0028 §3)', () => {
+  async function park(): Promise<{ id: string; p: Promise<unknown> }> {
+    await writeMode('active')
+    setInterceptFolders([WT])
+    const p = approvalResolver.resolve(bashReq(), new AbortController().signal) as Promise<unknown>
+    await tick()
+    return { id: (sent[0].payload as { requestId: string }).requestId, p }
+  }
+
+  it('a session.ended routed for the session settles its parked request with no decision', async () => {
+    const { id, p } = await park()
+    routeAdapterEvent('claude', {
+      ref: { nativeId: 'S1' },
+      at: 1,
+      type: 'session.ended',
+      reason: 'natural'
+    })
+    expect(await p).toBeNull()
+    expect(sent.find((s) => s.channel === 'hook:approval:resolved')?.payload).toEqual({
+      requestId: id,
+      by: 'cancelled'
+    })
+    expect(listPendingApprovals()).toHaveLength(0)
+  })
+
+  it("another session's end leaves the request parked", async () => {
+    const { id } = await park()
+    expect(cancelApprovalsFor('S2')).toBe(0)
+    routeAdapterEvent('claude', {
+      ref: { nativeId: 'S2' },
+      at: 1,
+      type: 'session.ended',
+      reason: 'park'
+    })
+    expect(listPendingApprovals().map((w) => w.requestId)).toEqual([id])
+    respondApproval(id, 'allow')
   })
 })
 

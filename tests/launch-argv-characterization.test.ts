@@ -169,12 +169,15 @@ describe('default install: no boot config, no injector', () => {
     wireInjectors(false)
   })
 
-  it('claude-new without an id is a bare claude', async () => {
-    expect(await spawnOf({ kind: 'claude-new' })).toEqual({
-      command: '/usr/bin/claude',
-      args: [],
-      cwd
-    })
+  // T545 C4: Harnu mints every id it launches (ADR-0028 §2), so a new session with no id from
+  // the caller gets a fresh one. Before C4 this was a bare `claude` that minted its own.
+  it('claude-new without an id gets a minted --session-id', async () => {
+    const s = await spawnOf({ kind: 'claude-new' })
+    expect(s.command).toBe('/usr/bin/claude')
+    expect(s.cwd).toBe(cwd)
+    expect(s.args).toHaveLength(2)
+    expect(s.args[0]).toBe('--session-id')
+    expect(s.args[1]).toMatch(UUID)
   })
 
   it('claude-new with a minted id', async () => {
@@ -191,12 +194,13 @@ describe('default install: no boot config, no injector', () => {
     ])
   })
 
+  // T545 C4: the copy's id is minted too (`--session-id` after `--fork-session`).
   it('claude-fork', async () => {
-    expect((await spawnOf({ kind: 'claude-fork', claudeSessionId: RESUME_ID })).args).toEqual([
-      '--resume',
-      RESUME_ID,
-      '--fork-session'
-    ])
+    const { args } = await spawnOf({ kind: 'claude-fork', claudeSessionId: RESUME_ID })
+    expect(args.slice(0, 4)).toEqual(['--resume', RESUME_ID, '--fork-session', '--session-id'])
+    expect(args).toHaveLength(5)
+    expect(args[4]).toMatch(UUID)
+    expect(args[4]).not.toBe(RESUME_ID)
   })
 
   it('the folder default arms a new session: a minted --session-id and the orchestrator doc', async () => {
@@ -231,9 +235,14 @@ describe('configured: a boot config and every injector', () => {
   ]
   const TAIL = ['--settings', HOOK_BLOB, ...PLUGIN, '--', 'hello there']
 
-  it('claude-new (operator), no id', async () => {
-    expect((await spawnOf({ kind: 'claude-new' })).args).toEqual([
+  it('claude-new (operator), no id: a minted one', async () => {
+    const { args } = await spawnOf({ kind: 'claude-new' })
+    const minted = args[APP_MCP.length + 1]
+    expect(minted).toMatch(UUID)
+    expect(args).toEqual([
       ...APP_MCP,
+      '--session-id',
+      minted,
       ...BOOT('bypassPermissions'),
       ...TAIL
     ])
@@ -260,11 +269,16 @@ describe('configured: a boot config and every injector', () => {
   })
 
   it('claude-fork (operator)', async () => {
-    expect((await spawnOf({ kind: 'claude-fork', claudeSessionId: RESUME_ID })).args).toEqual([
+    const { args } = await spawnOf({ kind: 'claude-fork', claudeSessionId: RESUME_ID })
+    const minted = args[APP_MCP.length + 4]
+    expect(minted).toMatch(UUID)
+    expect(args).toEqual([
       ...APP_MCP,
       '--resume',
       RESUME_ID,
       '--fork-session',
+      '--session-id',
+      minted,
       ...BOOT('bypassPermissions'),
       ...TAIL
     ])
