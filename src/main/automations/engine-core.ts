@@ -71,6 +71,11 @@ interface Owed {
   missed?: number
 }
 
+/** An interval's period. A hand-edited store can hold anything: not a number, no instants. */
+function periodOf(everyMinutes: number): number | undefined {
+  return Number.isFinite(everyMinutes) ? Math.max(everyMinutes, 1) * MIN_MS : undefined
+}
+
 /** The kind of look: whether it is a beat, and whether the engine was away before it. */
 interface Look {
   onBeat: boolean
@@ -87,7 +92,8 @@ function owedBy(
   look: Look
 ): Owed {
   if (trigger.kind === 'interval') {
-    const period = trigger.everyMinutes * MIN_MS
+    const period = periodOf(trigger.everyMinutes)
+    if (period === undefined) return {}
     if (lastRunAt !== undefined) {
       if (now < lastRunAt + period) return {}
       // Slept past a whole period: with Skip it, the next instant is one period from now.
@@ -156,7 +162,11 @@ export function nextRunAt(
   }
   const last = project?.lastRunAt
   const next = a.triggers.flatMap((t) => {
-    if (t.kind === 'interval') return [last === undefined ? 0 : last + t.everyMinutes * MIN_MS]
+    if (t.kind === 'interval') {
+      const period = periodOf(t.everyMinutes)
+      if (period === undefined) return []
+      return [last === undefined ? 0 : last + period]
+    }
     if (t.kind !== 'times') return []
     try {
       return [nextTime(t, Math.max(now, last ?? now), tz)]
