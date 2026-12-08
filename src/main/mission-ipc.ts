@@ -32,7 +32,12 @@ import { createMissionObserver, type MissionObserver } from './missions/observer
 import { singleFlight } from './missions/file-cache'
 import { ensureLinkCacheLoaded, rememberResolved } from './mission-link-cache'
 import { hydrateMissionLedger, observedRows, recordNewWatchKeys } from './missions/ledger-store'
-import { watchMission, type WatchFinding, type WorktreeProbe } from './missions/watch'
+import {
+  silencesStall,
+  watchMission,
+  type WatchFinding,
+  type WorktreeProbe
+} from './missions/watch'
 import { createWorktreeProber } from './missions/watch-probe'
 import { deriveStepState, type StepInput } from './missions/state'
 import type { TaskState } from './hook-state'
@@ -804,7 +809,7 @@ async function watchOne(
   for (const step of record.steps) {
     const derived = deriveStepState(step, inputs[step.id])
     stepStates[step.id] = derived.state
-    if (derived.blockers.length > 0) blockedStepIds.push(step.id)
+    if (derived.blockers.some(silencesStall)) blockedStepIds.push(step.id)
   }
   const leader = v4LeaderOf(record) ?? undefined
   const ids = new Set<string>(leader ? [leader] : [])

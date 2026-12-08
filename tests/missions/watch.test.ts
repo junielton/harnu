@@ -7,6 +7,7 @@ import type { MissionChildState } from '../../src/main/mcp/fleet-snapshot'
 import type { MissionV4, StepState, StepV4 } from '../../src/main/missions/model'
 import {
   WATCH_STALL_MS,
+  silencesStall,
   watchMission,
   type WatchInput,
   type WorktreeProbe
@@ -133,6 +134,37 @@ describe('stalled', () => {
     }
     const base = input()
     expect(kinds({ ...base, mission: { ...base.mission, blockers: [blocker] } })).toEqual([])
+  })
+
+  it('an agent-owned mission blocker does not hide a stall: the operator never sees it', () => {
+    const blocker = {
+      id: 'blk-1',
+      reason: 'Waiting for the importer fixtures to land',
+      owner: 'agent' as const
+    }
+    const base = input()
+    expect(kinds({ ...base, mission: { ...base.mission, blockers: [blocker] } })).toEqual([
+      'stalled'
+    ])
+  })
+
+  it('an agent-owned blocker with a clearsWhen still hides the stall: a fact will clear it', () => {
+    const blocker = {
+      id: 'blk-1',
+      reason: 'Waiting for the parent pull request to merge',
+      owner: 'agent' as const,
+      clearsWhen: 'pr-merged' as const
+    }
+    const base = input()
+    expect(kinds({ ...base, mission: { ...base.mission, blockers: [blocker] } })).toEqual([])
+  })
+
+  it('silencesStall: only an operator-owned blocker or one with a clearsWhen explains a quiet step', () => {
+    expect(silencesStall({ id: 'blk-1', reason: 'r', owner: 'operator' })).toBe(true)
+    expect(
+      silencesStall({ id: 'blk-1', reason: 'r', owner: 'agent', clearsWhen: 'ci-green' })
+    ).toBe(true)
+    expect(silencesStall({ id: 'blk-1', reason: 'r', owner: 'agent' })).toBe(false)
   })
 
   it('a blocker does not hide a parked step: its commits still need a pull request', () => {

@@ -5,10 +5,11 @@
  * Given one mission record, its derived step states, the live state of its linked sessions, the probes
  * of its linked worktrees and `now`, {@link watchMission} returns what Harnu should say about it:
  *
- * - **stalled** — a `running` step with no active blocker (on the step or the mission) whose judged
- *   sessions are all quiet (none `working`, `needs-input`, `hibernated`, `inflight` or holding an
- *   Approval Inbox row) and whose newest sign of life is over {@link WATCH_STALL_MS} old. A step with no
- *   `session` link is judged by the leader's session. A blocker already says why the step waits.
+ * - **stalled** — a `running` step with no blocker that explains the wait (see {@link silencesStall}, on
+ *   the step or the mission) whose judged sessions are all quiet (none `working`, `needs-input`,
+ *   `hibernated`, `inflight` or holding an Approval Inbox row) and whose newest sign of life is over
+ *   {@link WATCH_STALL_MS} old. A step with no `session` link is judged by the leader's session. Such a
+ *   blocker already says why the step waits.
  * - **parked** — a step that is not `done`, whose `worktree` link has commits past its base and a clean
  *   tree, that has no `pr` link, and whose linked sessions are none `working` or `inflight`.
  *
@@ -21,7 +22,7 @@
  */
 
 import type { MissionChildState } from '../mcp/fleet-snapshot'
-import type { MissionV4, StepState, StepV4 } from './model'
+import type { BlockerV4, MissionV4, StepState, StepV4 } from './model'
 import { activeBlockers } from './state'
 
 /** A step is stalled once its newest sign of life is OVER this old (60 minutes). */
@@ -44,8 +45,9 @@ export interface WatchInput {
   /** The derived state of each step, by step id. A step missing here is not judged. */
   stepStates: Readonly<Record<string, StepState>>
   /**
-   * The steps that carry an active blocker (the `blockers` of their derived state). A blocked step is
-   * not stalled: the blocker already says what it waits for.
+   * The steps that carry an active blocker that explains the wait (the `blockers` of their derived
+   * state, filtered by {@link silencesStall}). Such a step is not stalled: the blocker already says what
+   * it waits for.
    */
   blockedStepIds?: readonly string[]
   /** The live state of the mission's linked sessions (the mission fleet projection), any order. */
@@ -91,6 +93,15 @@ function linkRefs(step: StepV4, kind: 'session' | 'worktree' | 'pr'): string[] {
   return [...new Set(step.links.filter((l) => l.kind === kind).map((l) => l.ref))]
 }
 
+/**
+ * True when an active blocker explains why a step is quiet: the operator owns it (the waiting list shows
+ * it) or a fact will clear it (`clearsWhen`). An agent-owned blocker with neither is invisible to the
+ * operator, so a step that raised one and went quiet must still read as stalled.
+ */
+export function silencesStall(b: BlockerV4): boolean {
+  return b.owner === 'operator' || b.clearsWhen !== undefined
+}
+
 /** True when the session is doing something, or is waiting for a reason the operator already sees. */
 function isBusyForStall(s: MissionChildState): boolean {
   return (
@@ -126,7 +137,7 @@ function stalledFinding(
   if (input.stepStates[step.id] !== 'running') return null
   if (input.blockedStepIds?.includes(step.id)) return null
   // A mission-level blocker's `clearsWhen` is ignored, as in the waiting list: a fact belongs to a step.
-  if (activeBlockers(input.mission.blockers ?? [], {}).length > 0) return null
+  if (activeBlockers(input.mission.blockers ?? [], {}).some(silencesStall)) return null
   const linked = linkRefs(step, 'session')
   const leader = leaderOf(input.mission)
   const judgedIds = linked.length > 0 ? linked : leader !== undefined ? [leader] : []
