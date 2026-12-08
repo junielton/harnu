@@ -122,7 +122,12 @@ export function buildHookSettingsBlob(port: number, token: string): HookSettings
     Notification: NOTIFICATION_TYPES.map((t) => ({
       matcher: t,
       hooks: [httpHandler(port, token, 'Notification', t)]
-    }))
+    })),
+    // T5: an observer like the rest, narrow on purpose (Bash only): the bridge acts only on a
+    // `gh pr create` that printed a PR URL, moving the session's card to Review.
+    PostToolUse: [
+      { matcher: 'Bash', hooks: [httpHandler(port, token, 'PostToolUse', 'pr_create')] }
+    ]
   }
   return { hooks, preferredNotifChannel: 'notifications_disabled' }
 }

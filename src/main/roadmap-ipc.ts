@@ -340,6 +340,64 @@ export async function writeCardFields(
  * checks all need the on-disk card first). Reuses the same traversal-safe
  * {@link resolveCardFile} as every other read/write here.
  */
+/**
+ * T5 — the ONE writer of a move to Review. The operator's approval
+ * (`roadmap:moveToReview`, `onlyFrom: 'any'`) and the automatic sources (the
+ * PR poll and the `gh pr create` hook, `onlyFrom: 'in-progress'`) all go
+ * through it, so they share the lock, the evidence dedupe and the drain poke.
+ *
+ * Read → write under the card's lock (BUG-296). With `onlyFrom: 'in-progress'`
+ * the status is re-read under that lock: any other status is a no-op that never
+ * changes the status and never pokes the drain, which makes a race between the
+ * two automatic sources harmless. A no-op on a card already in `review` still
+ * merges new evidence (a second PR number). Never writes `done`: Close stays
+ * the operator's (rule of gold §3.5). Nothing is written when nothing changes,
+ * so running it twice leaves the file byte-identical.
+ */
+export async function moveCardToReview(
+  folder: string,
+  slug: unknown,
+  evidence: readonly unknown[],
+  opts: { onlyFrom: 'in-progress' | 'any' }
+): Promise<{ ok: true; moved: boolean } | { ok: false; code: RoadmapWriteCode }> {
+  const { roadmapDir } = await resolveRoadmap(folder)
+  const file = resolveCardFile(roadmapDir, slug)
+  if (!file) return { ok: false, code: 'bad-args' }
+  const incoming = evidence.filter((e): e is string => typeof e === 'string' && e !== '')
+  const res = await withPageFileLock(
+    file,
+    async (): Promise<{ ok: true; moved: boolean } | { ok: false; code: RoadmapWriteCode }> => {
+      let content: string
+      try {
+        content = await fs.readFile(file, 'utf8')
+      } catch {
+        return { ok: false, code: 'not-found' }
+      }
+      const card = parseCard(content, String(slug))
+      const move = opts.onlyFrom === 'any' || card.status === 'in-progress'
+      // Only a card already in Review takes evidence without a move.
+      if (!move && card.status !== 'review') return { ok: true, moved: false }
+      const merged = [...new Set([...card.evidence, ...incoming])]
+      const updates: Record<string, string | null> = {}
+      if (move) updates.status = 'review'
+      if (merged.length && (move || merged.length > card.evidence.length)) {
+        updates.evidence = toFlowList(merged)
+      }
+      const next = updateFrontmatterFields(content, updates)
+      if (next === content) return { ok: true, moved: false }
+      try {
+        await atomicWrite(file, next)
+        return { ok: true, moved: move && card.status !== 'review' }
+      } catch {
+        return { ok: false, code: 'write-failed' }
+      }
+    }
+  )
+  // T113: in-progress → review frees a WIP slot. The operator's path always pokes, as before.
+  if (res.ok && (res.moved || opts.onlyFrom === 'any')) pokeManifestDrain(folder)
+  return res
+}
+
 export async function readCard(
   folder: string,
   slug: unknown
@@ -1020,36 +1078,11 @@ export function registerRoadmapHandlers(getWindow: () => Electron.BrowserWindow 
       _e,
       args: { folder: string; slug: string; evidence?: string[] }
     ): Promise<{ ok: true } | { ok: false; code: RoadmapWriteCode }> => {
-      const { roadmapDir } = await resolveRoadmap(args?.folder ?? '')
-      const file = resolveCardFile(roadmapDir, args?.slug)
-      if (!file) return { ok: false, code: 'bad-args' }
-      const incoming = Array.isArray(args.evidence)
-        ? args.evidence.filter((e): e is string => typeof e === 'string')
-        : []
-      // BUG-296: read → write under the card's lock, like every other writer of it.
-      const res = await withPageFileLock(
-        file,
-        async (): Promise<{ ok: true } | { ok: false; code: RoadmapWriteCode }> => {
-          let content: string
-          try {
-            content = await fs.readFile(file, 'utf8')
-          } catch {
-            return { ok: false, code: 'not-found' }
-          }
-          const card = parseCard(content, String(args.slug))
-          const merged = [...new Set([...card.evidence, ...incoming])]
-          const updates: Record<string, string | null> = { status: 'review' }
-          if (merged.length) updates.evidence = toFlowList(merged)
-          try {
-            await atomicWrite(file, updateFrontmatterFields(content, updates))
-            return { ok: true }
-          } catch {
-            return { ok: false, code: 'write-failed' }
-          }
-        }
-      )
-      if (res.ok) pokeManifestDrain(args.folder) // T113: in-progress → review frees a WIP slot
-      return res
+      const evidence = Array.isArray(args?.evidence) ? args.evidence : []
+      const res = await moveCardToReview(args?.folder ?? '', args?.slug, evidence, {
+        onlyFrom: 'any'
+      })
+      return res.ok ? { ok: true } : res
     }
   )
 

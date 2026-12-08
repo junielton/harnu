@@ -37,6 +37,11 @@ type HookConfig = Record<string, MatcherEntry[]>
  * discriminator baked into the URL path so the bridge can recover it without
  * parsing payload field names. Deliberately omits high-frequency
  * PostToolUse/PostToolBatch in v1 (the watcher already signals "writing"=Working).
+ * T5's `PostToolUse`/`Bash` (`pr_create`) hook is NOT here on purpose: globally it
+ * would post every Bash call of every Claude Code session on the machine, and a
+ * dispatched card always runs in a session Harnu spawned, so it rides only the
+ * per-session spawn blob (`hook-settings-blob.ts`). An entry an earlier build put
+ * here is pruned by {@link reconcileHooks}, which strips ours across every event.
  */
 const EVENT_SPECS: Array<{ event: string; settingsMatcher?: string; tag: string }> = [
   { event: 'Notification', settingsMatcher: 'permission_prompt', tag: 'permission_prompt' },

@@ -3205,7 +3205,10 @@ w-72) with: a **"Holding the slots"** list (one row per live In Progress card �
 `text-[12px]`), the **stale count** ("{n} stale cards don't count"), and the limit
 **stepper** — a `−` / value / `+` group (`tabular-nums`, value `text-text`, buttons
 `text-text-3 hover:bg-surface-2`, disabled at the bounds) with a "Reset to 5" text button
-that appears only when the value differs from the default. Esc / outside click closes it.
+that appears only when the value differs from the default. Below the stepper, a second
+`border-t` row holds the per-repo **"Move cards to Review when a PR opens"** switch (T5): the
+label `text-text-3` on the left, the canonical `ToggleSwitch` on the right (on by default).
+Esc / outside click closes it.
 
 **Stale badge on an In Progress card.** A card the verdict marks stale shows a `Stale`
 pill in its badge row (`bg-surface-2 text-text-3`, `rounded-sm`, 10px/`font-medium`, a

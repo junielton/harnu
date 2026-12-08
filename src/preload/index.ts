@@ -2961,6 +2961,12 @@ const api = {
     ipcRenderer.invoke('userProjects:getWipLimit', targetPath),
   userProjectsSetWipLimit: (targetPath: string, limit: number): Promise<number> =>
     ipcRenderer.invoke('userProjects:setWipLimit', { targetPath, limit }),
+  // T5: per-repo "Move cards to Review when a PR opens" (default on). `get` is the
+  // effective value (own, else the parent repo's); `set` returns the new effective one.
+  userProjectsGetReviewOnPrOpen: (targetPath: string): Promise<boolean> =>
+    ipcRenderer.invoke('userProjects:getReviewOnPrOpen', targetPath),
+  userProjectsSetReviewOnPrOpen: (targetPath: string, enabled: boolean): Promise<boolean> =>
+    ipcRenderer.invoke('userProjects:setReviewOnPrOpen', { targetPath, enabled }),
   // T344: per-folder "new sessions start as Orchestrator" default (FolderMenu
   // toggle). EXACT-PATH ONLY — unlike auto-organize, `get` never inherits a
   // parent repo's value for a linked worktree (AC-5).
