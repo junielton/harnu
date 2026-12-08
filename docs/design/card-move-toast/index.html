@@ -1,0 +1,948 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>Card-move toast - design round</title>
+    <style>
+      /* Tokens copied from src/renderer/src/styles/themes.css (subset). Do not retype values here. */
+      :root,
+      :root[data-theme='dark'] {
+        --color-bg: #17120e;
+        --color-sidebar: #211c18;
+        --color-surface: #251f1b;
+        --color-surface-2: #29231f;
+        --color-border: #302a25;
+        --color-border-2: #38312c;
+        --color-text: #faf8f6;
+        --color-text-2: #ada59d;
+        --color-text-3: #948b80;
+        --color-text-4: #8e867e;
+        --color-accent: #8090b4;
+        --color-accent-soft: rgba(128, 144, 180, 0.12);
+        --color-accent-line: rgba(128, 144, 180, 0.35);
+        --color-accent-ink: #17120e;
+        --color-green: #7a9455;
+        --color-green-soft: rgba(122, 148, 85, 0.18);
+        --color-red: #d1717c;
+        --color-red-soft: rgba(209, 113, 124, 0.1);
+        --color-warning: #c08a3e;
+        --color-green-line: rgba(122, 148, 85, 0.35);
+        --color-warning-soft: rgba(192, 138, 62, 0.1);
+        --color-warning-line: rgba(192, 138, 62, 0.3);
+        --radius-sm: 5px;
+        --radius: 7px;
+        --radius-lg: 10px;
+        --ease: cubic-bezier(0.16, 1, 0.3, 1);
+        --dur-fast: 100ms;
+        --dur: 140ms;
+        --dur-slow: 220ms;
+        --shadow-pop:
+          0 1px 0 rgba(255, 255, 255, 0.02) inset, 0 12px 32px rgba(0, 0, 0, 0.45),
+          0 2px 8px rgba(0, 0, 0, 0.3);
+      }
+      :root[data-theme='light'] {
+        --color-bg: #fafafa;
+        --color-sidebar: #ffffff;
+        --color-surface: #f4f4f5;
+        --color-surface-2: #ececef;
+        --color-border: #e4e4e7;
+        --color-border-2: #d4d4d8;
+        --color-text: #18181b;
+        --color-text-2: #3f3f46;
+        --color-text-3: #52525b;
+        --color-text-4: #696972;
+        --color-accent: #c2410c;
+        --color-accent-soft: rgba(194, 65, 12, 0.1);
+        --color-accent-line: rgba(194, 65, 12, 0.3);
+        --color-accent-ink: #fff7ed;
+        --color-green: #16a34a;
+        --color-green-soft: rgba(22, 163, 74, 0.15);
+        --color-red: #dc2626;
+        --color-red-soft: rgba(220, 38, 38, 0.1);
+        --color-warning: #926100;
+        --color-green-line: rgba(22, 163, 74, 0.35);
+        --color-warning-soft: rgba(146, 97, 0, 0.1);
+        --color-warning-line: rgba(146, 97, 0, 0.3);
+      }
+      :root[data-theme='tokyo-night'] {
+        --color-bg: #1a1b26;
+        --color-sidebar: #16161e;
+        --color-surface: #1f2335;
+        --color-surface-2: #24283b;
+        --color-border: #2f3349;
+        --color-border-2: #3b4261;
+        --color-text: #c0caf5;
+        --color-text-2: #9aa5ce;
+        --color-text-3: #565f89;
+        --color-text-4: #414868;
+        --color-accent: #7aa2f7;
+        --color-accent-soft: rgba(122, 162, 247, 0.12);
+        --color-accent-line: rgba(122, 162, 247, 0.35);
+        --color-accent-ink: #0b0e1a;
+        --color-green: #9ece6a;
+        --color-green-soft: rgba(158, 206, 106, 0.2);
+        --color-red: #f7768e;
+        --color-red-soft: rgba(247, 118, 142, 0.12);
+        --color-warning: #e0af68;
+        --color-green-line: rgba(158, 206, 106, 0.35);
+        --color-warning-soft: rgba(224, 175, 104, 0.1);
+        --color-warning-line: rgba(224, 175, 104, 0.3);
+      }
+      :root[data-theme='dracula'] {
+        --color-bg: #282a36;
+        --color-sidebar: #21222c;
+        --color-surface: #343746;
+        --color-surface-2: #44475a;
+        --color-border: #44475a;
+        --color-border-2: #4f536a;
+        --color-text: #f8f8f2;
+        --color-text-2: #bd93f9;
+        --color-text-3: #6272a4;
+        --color-text-4: #4a526e;
+        --color-accent: #ff79c6;
+        --color-accent-soft: rgba(255, 121, 198, 0.12);
+        --color-accent-line: rgba(255, 121, 198, 0.35);
+        --color-accent-ink: #1f0a18;
+        --color-green: #50fa7b;
+        --color-green-soft: rgba(80, 250, 123, 0.2);
+        --color-red: #ff5555;
+        --color-red-soft: rgba(255, 85, 85, 0.12);
+        --color-warning: #f1fa8c;
+        --color-green-line: rgba(80, 250, 123, 0.35);
+        --color-warning-soft: rgba(241, 250, 140, 0.1);
+        --color-warning-line: rgba(241, 250, 140, 0.3);
+      }
+      :root[data-theme='catppuccin-latte'] {
+        --color-bg: #eff1f5;
+        --color-sidebar: #e6e9ef;
+        --color-surface: #e6e9ef;
+        --color-surface-2: #dce0e8;
+        --color-border: #ccd0da;
+        --color-border-2: #bcc0cc;
+        --color-text: #4c4f69;
+        --color-text-2: #5c5f77;
+        --color-text-3: #5f627a;
+        --color-text-4: #626579;
+        --color-accent: #fe640b;
+        --color-accent-soft: rgba(254, 100, 11, 0.1);
+        --color-accent-line: rgba(254, 100, 11, 0.3);
+        --color-accent-ink: #eff1f5;
+        --color-green: #40a02b;
+        --color-green-soft: rgba(64, 160, 43, 0.15);
+        --color-red: #d20f39;
+        --color-red-soft: rgba(210, 15, 57, 0.1);
+        --color-warning: #845500;
+        --color-green-line: rgba(64, 160, 43, 0.35);
+        --color-warning-soft: rgba(132, 85, 0, 0.1);
+        --color-warning-line: rgba(132, 85, 0, 0.3);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--color-bg);
+        color: var(--color-text);
+        font:
+          13px/1.4 Inter,
+          system-ui,
+          sans-serif;
+        padding: 24px 28px 48px;
+      }
+      h1 {
+        font-size: 15px;
+        font-weight: 600;
+        margin: 0 0 4px;
+      }
+      .verdict {
+        border: 1px solid var(--color-border-2);
+        background: var(--color-surface);
+        border-radius: var(--radius);
+        padding: 12px 14px;
+        max-width: 900px;
+        margin: 10px 0 16px;
+      }
+      .verdict b {
+        font-weight: 600;
+      }
+      .verdict p {
+        margin: 0 0 4px;
+      }
+      .verdict p:last-child {
+        margin: 0;
+      }
+      .tag {
+        font-size: 11px;
+        color: var(--color-text-3);
+      }
+      .bar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 16px;
+        align-items: center;
+        margin-bottom: 20px;
+        font-size: 12px;
+        color: var(--color-text-2);
+      }
+      .seg {
+        display: inline-flex;
+        border: 1px solid var(--color-border-2);
+        border-radius: var(--radius-sm);
+        overflow: hidden;
+      }
+      .seg button {
+        all: unset;
+        cursor: pointer;
+        padding: 4px 10px;
+        font-size: 12px;
+        color: var(--color-text-2);
+      }
+      .seg button[aria-pressed='true'] {
+        background: var(--color-accent-soft);
+        color: var(--color-text);
+        box-shadow: inset 0 0 0 1px var(--color-accent-line);
+      }
+      .seg button:focus-visible,
+      .btn:focus-visible,
+      .close:focus-visible {
+        outline: 2px solid var(--color-accent);
+        outline-offset: 1px;
+      }
+      .btn {
+        all: unset;
+        cursor: pointer;
+        padding: 4px 10px;
+        border: 1px solid var(--color-border-2);
+        border-radius: var(--radius-sm);
+        font-size: 12px;
+        color: var(--color-text);
+      }
+      .btn:hover {
+        background: var(--color-surface-2);
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(372px, 1fr));
+        gap: 28px 24px;
+        align-items: start;
+      }
+      .cell h2 {
+        font-size: 12px;
+        font-weight: 600;
+        margin: 0 0 2px;
+      }
+      .cell .meta {
+        font-size: 11px;
+        color: var(--color-text-3);
+        margin: 0 0 10px;
+        min-height: 32px;
+      }
+      .stage {
+        background: var(--color-sidebar);
+        border: 1px dashed var(--color-border);
+        border-radius: var(--radius-lg);
+        padding: 16px;
+        min-height: 150px;
+        display: flex;
+        align-items: flex-end;
+        justify-content: flex-end;
+      }
+      .cell .row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-top: 8px;
+      }
+      /* Toast per design.md section 6 Toast */
+      .toast {
+        width: 340px;
+        background: var(--color-surface);
+        border: 1px solid var(--color-border-2);
+        border-left: 2px solid var(--kind);
+        border-radius: var(--radius);
+        box-shadow: var(--shadow-pop);
+        padding: 12px 14px;
+        display: flex;
+        gap: 10px;
+        align-items: flex-start;
+        --kind: var(--color-accent);
+      }
+      .toast[data-kind='success'] {
+        --kind: var(--color-green);
+      }
+      .toast[data-kind='warning'] {
+        --kind: var(--color-warning);
+      }
+      .tbody {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .ttitle {
+        font-size: 13px;
+        font-weight: 500;
+        line-height: 1.4;
+      }
+      .tdesc {
+        font-size: 12px;
+        color: var(--color-text-3);
+        line-height: 1.5;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .ttitle.warn {
+        color: var(--color-warning);
+      }
+      .close {
+        all: unset;
+        cursor: pointer;
+        color: var(--color-text-3);
+        width: 24px;
+        height: 24px;
+        display: grid;
+        place-items: center;
+        margin: -6px -8px 0 0;
+      }
+      .close:hover {
+        color: var(--color-text);
+      }
+      .board {
+        display: block;
+        width: 100%;
+        height: auto;
+        margin: 6px 0 2px;
+        overflow: visible;
+      }
+      .board * {
+        transform-box: fill-box;
+        transform-origin: center;
+      }
+      .copy {
+        transition: none;
+      }
+      .col {
+        fill: var(--color-bg);
+        stroke: var(--color-border);
+      }
+      .slot {
+        fill: var(--color-surface-2);
+        stroke: var(--color-border);
+      }
+      .slotbar {
+        fill: var(--color-border-2);
+      }
+      .hl {
+        fill: var(--color-accent-soft);
+        stroke: var(--color-accent-line);
+        opacity: 0;
+      }
+      .hl.g {
+        fill: var(--color-green-soft);
+        stroke: var(--color-green-line);
+      }
+      .mv {
+        fill: var(--kindc);
+      }
+      .mvbar {
+        fill: var(--color-accent-ink);
+        opacity: 0.55;
+      }
+      .trk {
+        stroke: var(--color-border-2);
+        stroke-width: 2;
+        stroke-linecap: round;
+      }
+      .prog {
+        fill: var(--color-accent-line);
+      }
+      .node {
+        fill: var(--color-bg);
+        stroke: var(--color-border-2);
+        stroke-width: 1.5;
+      }
+      .node.on {
+        stroke: var(--kindc);
+        fill: var(--kindc);
+      }
+      .ring {
+        fill: none;
+        stroke: var(--kindc);
+        stroke-width: 1.5;
+        opacity: 0;
+      }
+      .chk {
+        fill: none;
+        stroke: var(--color-accent-ink);
+        stroke-width: 1.6;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .ct {
+        font:
+          500 11px Inter,
+          system-ui,
+          sans-serif;
+        fill: var(--color-text-2);
+      }
+      .ct.n {
+        fill: var(--color-text-3);
+        font-variant-numeric: tabular-nums;
+      }
+      .arrow {
+        fill: none;
+        stroke: var(--color-text-4);
+        stroke-width: 1.4;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .cap {
+        font-size: 11px;
+        color: var(--color-text-3);
+      }
+      .legend {
+        max-width: 900px;
+        font-size: 12px;
+        color: var(--color-text-3);
+        margin-top: 28px;
+      }
+      .legend li {
+        margin: 2px 0;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Card-move toast - design round</h1>
+    <div class="tag">
+      Mockup only. Tokens mirror themes.css; every colour below is a CSS variable, so the theme
+      switch needs no extra work.
+    </div>
+
+    <div class="verdict" role="note">
+      <p>
+        <b>Today: 4.5/10</b> (no direction, no destination cue; state is colour and text only). The
+        board has no "card moved" toast at all: the only orange ones are warnings (WIP 4/4 at
+        RoadmapBoard.vue:637, blocked drop :653, close without evidence :1128) and they say a rule
+        fired, not what moved. [medido]
+      </p>
+      <p>
+        Owed finding: fine (nothing is owed). Signal: text-only, no from/to, no direction, a 6s
+        timer for something that took 1s to happen. Concept: none. [heuristica]
+      </p>
+      <p>
+        Fix: one shared mini-animation inside the existing Toast card (no new kind, no new colour),
+        reduced-motion = static end frame. Details at the bottom.
+      </p>
+    </div>
+
+    <div class="bar">
+      <span>Theme <span class="seg" id="themes"></span></span>
+      <span>Scenario <span class="seg" id="scen"></span></span>
+      <label><input type="checkbox" id="rm" /> reduced motion</label>
+      <button class="btn" id="all">Replay all</button>
+    </div>
+
+    <div class="grid" id="grid"></div>
+
+    <ul class="legend">
+      <li>
+        <b>V1 Subtract: Rail</b> - axis: encoding, net: -1 element vs toast+board (no columns, no
+        cards), cost: +0px height (about 44px of body), +0 clicks, +0 concepts, +1 variant. Way
+        back: dismiss.
+      </li>
+      <li>
+        <b>V2 Mini-board</b> - axis: encoding. Your sketch, made safe: 5 columns, wordless, ghost
+        slots. Net +0, cost: about 80px extra height, +1 variant.
+      </li>
+      <li>
+        <b>V3 From / To</b> - axis: scope. Only the two columns involved, with live counts (3 to 2,
+        2 to 3) and names inside the art, so no label needs to be decoded. Scales to a batch. Net
+        +0, +1 variant.
+      </li>
+    </ul>
+    <script>
+      const THEMES = ['dark', 'light', 'tokyo-night', 'dracula', 'catppuccin-latte']
+      const COLS = ['backlog', 'ready', 'in-progress', 'review', 'done']
+      const NAME = {
+        backlog: 'Backlog',
+        ready: 'Ready',
+        'in-progress': 'In Progress',
+        review: 'Review',
+        done: 'Done'
+      }
+      const COUNT = { backlog: 3, ready: 4, 'in-progress': 2, review: 1, done: 3 }
+      const SCEN = {
+        forward: {
+          label: 'Forward',
+          from: 'ready',
+          to: 'review',
+          ids: ['T702'],
+          title: 'T702 moved to Review',
+          desc: 'Retry flaky hook install',
+          kind: 'info'
+        },
+        back: {
+          label: 'Backward',
+          from: 'review',
+          to: 'in-progress',
+          ids: ['T702'],
+          title: 'T702 moved back to In Progress',
+          desc: 'Retry flaky hook install',
+          kind: 'info'
+        },
+        done: {
+          label: 'Done',
+          from: 'review',
+          to: 'done',
+          ids: ['T702'],
+          title: 'T702 is Done',
+          desc: 'Retry flaky hook install',
+          kind: 'success'
+        },
+        batch: {
+          label: 'Batch',
+          from: 'ready',
+          to: 'in-progress',
+          ids: ['T702', 'T705', 'T711'],
+          title: '3 cards moved to In Progress',
+          desc: 'T702, T705, T711',
+          kind: 'info'
+        }
+      }
+      let scen = 'forward',
+        rmToggle = false
+      const NS = 'http://www.w3.org/2000/svg'
+      const EASE = 'cubic-bezier(0.16, 1, 0.3, 1)'
+      const css = (n) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(n))
+      const rm = () => rmToggle || matchMedia('(prefers-reduced-motion: reduce)').matches
+      const DUR_SLOW = () => css('--dur-slow'),
+        DUR = () => css('--dur')
+      const el = (t, a = {}, p) => {
+        const e = document.createElementNS(NS, t)
+        for (const k in a) e.setAttribute(k, a[k])
+        p && p.appendChild(e)
+        return e
+      }
+      const ix = (c) => COLS.indexOf(c)
+      const anim = (e, kf, o) => {
+        if (rm()) {
+          const last = kf[kf.length - 1]
+          Object.assign(e.style, last.__final || {})
+          return null
+        }
+        return e.animate(kf, { easing: EASE, fill: 'both', ...o })
+      }
+
+      /* ---- V2 mini-board ---- */
+      function v2(svg, S) {
+        svg.innerHTML = ''
+        svg.setAttribute('viewBox', '0 0 300 100')
+        const n = S.ids.length,
+          kc = S.kind === 'success' ? 'var(--color-green)' : 'var(--color-accent)'
+        svg.style.setProperty('--kindc', kc)
+        const X = (i) => i * 62,
+          Y = (k) => 16 + k * 16
+        let hl
+        COLS.forEach((c, i) => {
+          el('rect', { class: 'col', x: X(i) + 0.5, y: 0.5, width: 51, height: 99, rx: 4 }, svg)
+          el('rect', { class: 'slotbar', x: X(i) + 7, y: 7, width: 16, height: 3, rx: 1.5 }, svg)
+          if (c === S.to) {
+            hl = el(
+              'rect',
+              {
+                class: 'hl' + (S.kind === 'success' ? ' g' : ''),
+                x: X(i) + 0.5,
+                y: 0.5,
+                width: 51,
+                height: 99,
+                rx: 4
+              },
+              svg
+            )
+          }
+          const cnt = COUNT[c] - (c === S.from ? n : 0)
+          for (let k = 0; k < cnt; k++) {
+            el(
+              'rect',
+              { class: 'slot', x: X(i) + 6.5, y: Y(k) + 0.5, width: 39, height: 12, rx: 3 },
+              svg
+            )
+            el(
+              'rect',
+              { class: 'slotbar', x: X(i) + 11, y: Y(k) + 5, width: 20, height: 2, rx: 1 },
+              svg
+            )
+          }
+        })
+        const fi = ix(S.from),
+          ti = ix(S.to)
+        const cards = S.ids.map((id, j) => {
+          const g = el('g', {}, svg)
+          el(
+            'rect',
+            {
+              class: 'mv',
+              x: X(fi) + 6.5,
+              y: Y(COUNT[S.from] - n + j) + 0.5,
+              width: 39,
+              height: 12,
+              rx: 3
+            },
+            g
+          )
+          el(
+            'rect',
+            {
+              class: 'mvbar',
+              x: X(fi) + 11,
+              y: Y(COUNT[S.from] - n + j) + 5,
+              width: 20,
+              height: 2,
+              rx: 1
+            },
+            g
+          )
+          let chk = null
+          if (S.kind === 'success') {
+            chk = el(
+              'path',
+              {
+                class: 'chk',
+                d: `M${X(fi) + 36} ${Y(COUNT[S.from] - n + j) + 6.5} l2.2 2.2 l4 -4.4`,
+                pathLength: 1,
+                'stroke-dasharray': 1,
+                'stroke-dashoffset': 1
+              },
+              g
+            )
+          }
+          return { g, chk, dx: X(ti) - X(fi), dy: (COUNT[S.to] + j - (COUNT[S.from] - n + j)) * 16 }
+        })
+        if (rm()) {
+          cards.forEach((c) => {
+            c.g.style.transform = `translate(${c.dx}px,${c.dy}px)`
+            if (c.chk) c.chk.style.strokeDashoffset = 0
+          })
+          hl.style.opacity = 0.6
+          return
+        }
+        const T = DUR_SLOW() * 2.5
+        hl.animate(
+          [
+            { opacity: 0 },
+            { opacity: 1, offset: 0.25 },
+            { opacity: 1, offset: 0.7 },
+            { opacity: 0 }
+          ],
+          { duration: T + 300, easing: 'ease-out', fill: 'both' }
+        )
+        cards.forEach((c, j) => {
+          const d = j * 70
+          c.g.animate(
+            [
+              { transform: 'translate(0,0) scale(1)' },
+              { transform: 'translate(0,-2px) scale(1.06)', offset: 0.18 },
+              { transform: `translate(${c.dx}px,${c.dy - 2}px) scale(1.06)`, offset: 0.82 },
+              { transform: `translate(${c.dx}px,${c.dy}px) scale(1)` }
+            ],
+            { duration: T, delay: d, easing: EASE, fill: 'both' }
+          )
+          if (c.chk)
+            c.chk.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], {
+              duration: DUR_SLOW(),
+              delay: T * 0.8,
+              easing: EASE,
+              fill: 'both'
+            })
+        })
+      }
+      /* ---- V1 rail ---- */
+      function v1(svg, S) {
+        svg.innerHTML = ''
+        svg.setAttribute('viewBox', '0 0 300 28')
+        const kc = S.kind === 'success' ? 'var(--color-green)' : 'var(--color-accent)'
+        svg.style.setProperty('--kindc', kc)
+        const X = (i) => 10 + i * 70,
+          fi = ix(S.from),
+          ti = ix(S.to),
+          n = S.ids.length
+        el('line', { class: 'trk', x1: 10, x2: 290, y1: 14, y2: 14 }, svg)
+        const prog = el('rect', { class: 'prog', x: 10, y: 13, width: 280, height: 2, rx: 1 }, svg)
+        prog.style.transformOrigin = 'left center'
+        COLS.forEach((c, i) =>
+          el(
+            'circle',
+            { class: 'node' + (i === ti && rm() ? ' on' : ''), cx: X(i), cy: 14, r: 4 },
+            svg
+          )
+        )
+        const dest = el('circle', { class: 'node on', cx: X(ti), cy: 14, r: 4.5 }, svg)
+        dest.style.opacity = 0
+        const ring = el('circle', { class: 'ring', cx: X(ti), cy: 14, r: 5 }, svg)
+        const dots = S.ids.map(() => el('circle', { fill: kc, cx: X(fi), cy: 14, r: 5 }, svg))
+        let chk = null
+        if (S.kind === 'success') {
+          chk = el(
+            'path',
+            {
+              class: 'chk',
+              d: `M${X(ti) - 2.2} 14 l1.6 1.7 l2.8 -3.2`,
+              pathLength: 1,
+              'stroke-dasharray': 1,
+              'stroke-dashoffset': 1
+            },
+            svg
+          )
+        }
+        const f0 = fi / 4,
+          f1 = ti / 4
+        if (rm()) {
+          prog.style.transform = `scaleX(${f1})`
+          dots.forEach((d) => (d.style.opacity = 0))
+          dest.style.opacity = 1
+          if (chk) chk.style.strokeDashoffset = 0
+          return
+        }
+        const T = DUR_SLOW() * 2
+        prog.animate([{ transform: `scaleX(${f0})` }, { transform: `scaleX(${f1})` }], {
+          duration: T,
+          easing: EASE,
+          fill: 'both'
+        })
+        dots.forEach((d, j) => {
+          d.animate(
+            [{ transform: 'translateX(0)' }, { transform: `translateX(${X(ti) - X(fi)}px)` }],
+            { duration: T, delay: j * 70, easing: EASE, fill: 'both' }
+          )
+          d.animate([{ opacity: 1 }, { opacity: 1, offset: 0.9 }, { opacity: 0 }], {
+            duration: T,
+            delay: j * 70,
+            fill: 'both'
+          })
+        })
+        const land = T + (n - 1) * 70
+        dest.animate([{ opacity: 0 }, { opacity: 1 }], {
+          duration: DUR(),
+          delay: land * 0.9,
+          fill: 'both'
+        })
+        ring.animate(
+          [
+            { opacity: 0.7, transform: 'scale(1)' },
+            { opacity: 0, transform: 'scale(2.6)' }
+          ],
+          { duration: DUR_SLOW() * 2, delay: land * 0.9, easing: EASE, fill: 'both' }
+        )
+        if (chk)
+          chk.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], {
+            duration: DUR_SLOW(),
+            delay: land,
+            easing: EASE,
+            fill: 'both'
+          })
+      }
+      /* ---- V3 from/to ---- */
+      function v3(svg, S) {
+        svg.innerHTML = ''
+        svg.setAttribute('viewBox', '0 0 300 114')
+        const n = S.ids.length,
+          kc = S.kind === 'success' ? 'var(--color-green)' : 'var(--color-accent)'
+        svg.style.setProperty('--kindc', kc)
+        const W = 124,
+          XA = 0,
+          XB = 176,
+          Y = (k) => 30 + k * 16
+        const cs = COUNT[S.from],
+          cd = COUNT[S.to]
+        ;[
+          [XA, S.from, cs],
+          [XB, S.to, cd]
+        ].forEach(([x, c, cnt], i) => {
+          el('rect', { class: 'col', x: x + 0.5, y: 0.5, width: W - 1, height: 113, rx: 4 }, svg)
+          el('text', { class: 'ct', x: x + 10, y: 19 }, svg).textContent = NAME[c]
+        })
+        const hl = el(
+          'rect',
+          {
+            class: 'hl' + (S.kind === 'success' ? ' g' : ''),
+            x: XB + 0.5,
+            y: 0.5,
+            width: W - 1,
+            height: 113,
+            rx: 4
+          },
+          svg
+        )
+        const tA = el('text', { class: 'ct n', x: XA + W - 10, y: 19, 'text-anchor': 'end' }, svg),
+          tB = el('text', { class: 'ct n', x: XB + W - 10, y: 19, 'text-anchor': 'end' }, svg)
+        tA.textContent = cs
+        tB.textContent = cd
+        const sl = (x, k) => {
+          el(
+            'rect',
+            { class: 'slot', x: x + 9.5, y: Y(k) + 0.5, width: 105, height: 12, rx: 3 },
+            svg
+          )
+          el('rect', { class: 'slotbar', x: x + 15, y: Y(k) + 5, width: 44, height: 2, rx: 1 }, svg)
+        }
+        for (let k = 0; k < cs - n; k++) sl(XA, k)
+        for (let k = 0; k < cd; k++) sl(XB, k)
+        el('path', { class: 'arrow', d: 'M133 50 h34 m-6 -5 l6 5 l-6 5' }, svg)
+        const cards = S.ids.map((id, j) => {
+          const g = el('g', {}, svg),
+            k = cs - n + j
+          el('rect', { class: 'mv', x: XA + 9.5, y: Y(k) + 0.5, width: 105, height: 12, rx: 3 }, g)
+          el('rect', { class: 'mvbar', x: XA + 15, y: Y(k) + 5, width: 44, height: 2, rx: 1 }, g)
+          let chk = null
+          if (S.kind === 'success')
+            chk = el(
+              'path',
+              {
+                class: 'chk',
+                d: `M${XA + 98} ${Y(k) + 6.5} l2.2 2.2 l4 -4.4`,
+                pathLength: 1,
+                'stroke-dasharray': 1,
+                'stroke-dashoffset': 1
+              },
+              g
+            )
+          return { g, chk, dx: XB - XA, dy: (cd + j - k) * 16 }
+        })
+        const setCounts = (p) => {
+          tA.textContent = cs - (p ? n : 0)
+          tB.textContent = cd + (p ? n : 0)
+        }
+        if (rm()) {
+          cards.forEach((c) => {
+            c.g.style.transform = `translate(${c.dx}px,${c.dy}px)`
+            if (c.chk) c.chk.style.strokeDashoffset = 0
+          })
+          hl.style.opacity = 0.6
+          setCounts(1)
+          return
+        }
+        const T = DUR_SLOW() * 2.5
+        hl.animate(
+          [
+            { opacity: 0 },
+            { opacity: 1, offset: 0.25 },
+            { opacity: 1, offset: 0.7 },
+            { opacity: 0 }
+          ],
+          { duration: T + 300, fill: 'both' }
+        )
+        cards.forEach((c, j) => {
+          c.g.animate(
+            [
+              { transform: 'translate(0,0) scale(1)' },
+              { transform: `translate(${c.dx / 2}px,${c.dy / 2 - 9}px) scale(1.06)`, offset: 0.5 },
+              { transform: `translate(${c.dx}px,${c.dy}px) scale(1)` }
+            ],
+            { duration: T, delay: j * 70, easing: EASE, fill: 'both' }
+          )
+          if (c.chk)
+            c.chk.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], {
+              duration: DUR_SLOW(),
+              delay: T * 0.8,
+              easing: EASE,
+              fill: 'both'
+            })
+        })
+        setTimeout(() => setCounts(1), T * 0.55 + (n - 1) * 70)
+      }
+      const VARS = [
+        {
+          id: 'v1',
+          name: 'V1 Subtract: Rail',
+          meta: 'No columns, no cards: a 5-stop status rail. A dot travels from the old status to the new one; the new stop lights up. Recommended.',
+          draw: v1
+        },
+        {
+          id: 'v2',
+          name: 'V2 Refined: Mini-board',
+          meta: 'Your sketch: 5 wordless columns with ghost cards. The moved card lifts, slides, settles; destination column breathes once.',
+          draw: v2
+        },
+        {
+          id: 'v3',
+          name: 'V3 Structural: From / To',
+          meta: 'Only the two columns involved, named, with counts that tick. The card arcs across. Batch cards stack in.',
+          draw: v3
+        }
+      ]
+      function toastHTML(S, id) {
+        return `<div class="toast" data-kind="${S.kind}" role="status"><div class="tbody"><div class="ttitle">${S.title}</div><svg class="board" id="${id}" role="img" aria-label="${NAME[S.from]} to ${NAME[S.to]}"></svg><div class="tdesc">${S.desc}</div></div><button class="close" title="Dismiss" aria-label="Dismiss"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button></div>`
+      }
+      const grid = document.getElementById('grid')
+      function build() {
+        const S = SCEN[scen]
+        grid.innerHTML = ''
+        const cur = document.createElement('div')
+        cur.className = 'cell'
+        cur.innerHTML = `<h2>Today (for comparison)</h2><p class="meta">Warning toast fired by a card drop (RoadmapBoard.vue:637). Orange title, no from/to, no motion.</p><div class="stage"><div class="toast" data-kind="warning" role="status"><div class="tbody"><div class="ttitle warn">Over the WIP limit of 4</div><div class="tdesc" style="white-space:normal">You're supervising more than the 4-5 agents you can realistically review at once. The card still moved - just a heads-up.</div></div><button class="close" aria-label="Dismiss"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button></div></div><div class="row"><span class="cap">static</span></div>`
+        grid.appendChild(cur)
+        VARS.forEach((v) => {
+          const c = document.createElement('div')
+          c.className = 'cell'
+          c.innerHTML = `<h2>${v.name}</h2><p class="meta">${v.meta}</p><div class="stage">${toastHTML(S, 's-' + v.id)}</div><div class="row"><span class="cap">${S.label}: ${NAME[S.from]} to ${NAME[S.to]}, about ${Math.round(DUR_SLOW() * 2.5 + 300)}ms</span><button class="btn" data-v="${v.id}">Replay</button></div>`
+          grid.appendChild(c)
+        })
+        VARS.forEach((v) => play(v))
+      }
+      function play(v) {
+        const S = SCEN[scen]
+        const svg = document.getElementById('s-' + v.id)
+        svg.getAnimations?.({ subtree: true }).forEach((a) => a.cancel())
+        v.draw(svg, S)
+      }
+      grid.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-v]')
+        if (b) play(VARS.find((v) => v.id === b.dataset.v))
+      })
+      function seg(id, items, get, set) {
+        const r = document.getElementById(id)
+        r.innerHTML = ''
+        items.forEach(([k, l]) => {
+          const b = document.createElement('button')
+          b.textContent = l
+          b.setAttribute('aria-pressed', get() === k)
+          b.onclick = () => {
+            set(k)
+            seg(id, items, get, set)
+          }
+          r.appendChild(b)
+        })
+      }
+      const setTheme = (t) => {
+        document.documentElement.dataset.theme = t
+        VARS.forEach(play)
+      }
+      seg(
+        'themes',
+        THEMES.map((t) => [t, t]),
+        () => document.documentElement.dataset.theme || 'dark',
+        setTheme
+      )
+      seg(
+        'scen',
+        Object.entries(SCEN).map(([k, s]) => [k, s.label]),
+        () => scen,
+        (k) => {
+          scen = k
+          build()
+        }
+      )
+      document.getElementById('rm').onchange = (e) => {
+        rmToggle = e.target.checked
+        VARS.forEach(play)
+      }
+      document.getElementById('all').onclick = () => VARS.forEach(play)
+      document.documentElement.dataset.theme = 'dark'
+      build()
+    </script>
+  </body>
+</html>
