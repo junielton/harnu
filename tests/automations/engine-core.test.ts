@@ -14,7 +14,9 @@ import {
   type Plan,
   type PlanReason
 } from '../../src/main/automations/engine-core'
+import { fromWorker } from '../../src/main/automations/migrate'
 import type { StoredAutomation } from '../../src/main/automations/store'
+import { newWorker } from '../../src/main/scheduler-core'
 import type { Run } from '../../src/main/automations/types'
 import { realTmpdir } from '../helpers/tmp'
 
@@ -674,5 +676,164 @@ describe('queue', () => {
     child.emit('exit', 0)
 
     await vi.waitFor(() => expect(inAnyOrder(spawnedIn())).toEqual(inAnyOrder(folders)))
+  })
+})
+
+// ── AC-12 ───────────────────────────────────────────────────────────────────
+
+describe('unchanged', () => {
+  /** What `schedulers.json` held, as the migration turns it into an automation. */
+  const migrated = (everyMinutes: number, over: Record<string, unknown> = {}): StoredAutomation =>
+    fromWorker({
+      ...newWorker({ id: 'a1', name: 'sweep', folder: WWW }),
+      prompt: 'look',
+      everyMinutes,
+      ...over
+    })
+
+  /** The rule before the engine: on a beat, due once `lastRunAt + everyMinutes` has passed. */
+  function today(beats: number[], everyMinutes: number, lastRunAt?: number): number[] {
+    return beats.filter((t) => {
+      if (lastRunAt !== undefined && t < lastRunAt + everyMinutes * MIN) return false
+      lastRunAt = t
+      return true
+    })
+  }
+
+  const span = (from: number, to: number): number[] =>
+    Array.from({ length: Math.floor((to - from) / BEAT) + 1 }, (_, i) => from + i * BEAT)
+  // The app opens at 08:00, the computer sleeps at 09:30 and wakes at 14:00.
+  const BEATS = [...span(at('08:00:30'), at('09:30')), ...span(at('14:00:10'), at('16:00'))]
+
+  const cases = [1, 7, 45, 720].flatMap((every) => [
+    { every, last: undefined, kind: 'never run' },
+    { every, last: at('07:58'), kind: 'run before the update' }
+  ])
+
+  it.each(cases)(
+    'an interval of $every minutes ($kind) starts at the same instants, sleep included',
+    ({ every, last }) => {
+      for (const resumeFirst of [true, false]) {
+        const w = world({
+          ...migrated(every),
+          perFolder: last === undefined ? {} : { [WWW]: ran(last) }
+        })
+        const started: number[] = []
+        const look = (t: number, reason: PlanReason = 'beat'): void => {
+          if (w.beat(t, { reason }).start.length > 0) started.push(t)
+        }
+        look(at('08:00'), 'boot')
+        for (const t of BEATS) {
+          if (t === at('14:00:10') && resumeFirst) look(at('14:00'), 'resume')
+          look(t)
+          if (t === at('14:00:10') && !resumeFirst) look(at('14:00:11'), 'resume')
+        }
+
+        expect(started).toEqual(today(BEATS, every, last))
+      }
+    }
+  )
+
+  it.each([
+    ['an overdue interval', migrated(30, { runOnBoot: true }), ran(at('05:00'))],
+    ['a worker that never ran', migrated(30, { runOnBoot: true }), undefined],
+    [
+      'a missed clock time',
+      { ...migrated(30, { runOnBoot: true }), triggers: weekdaysAt('07:00') },
+      ran(at('07:00', '2026-12-04'))
+    ]
+  ] as const)('runOnBoot starts once at boot, not twice: %s', (_name, a, state) => {
+    const w = world({ ...a, perFolder: state ? { [WWW]: { ...state } } : {} })
+
+    expect(starts(w.beat(at('08:00'), { reason: 'boot' }))).toEqual([`a1 ${WWW}`])
+    for (const t of span(at('08:00:30'), at('08:20'))) expect(w.beat(t).start).toEqual([])
+  })
+
+  it('every runOnBoot project starts at boot, also past the cap of 2, as before', () => {
+    const folders = ['/org/a', '/org/b', '/org/c']
+    const w = world({ ...migrated(30, { runOnBoot: true }), folders })
+
+    expect(w.beat(at('08:00'), { reason: 'boot' }).start).toHaveLength(3)
+  })
+
+  it('a paused or switched-off runOnBoot worker does not start at boot', () => {
+    const paused = world({
+      ...migrated(30, { runOnBoot: true }),
+      perFolder: {
+        [WWW]: { failureStreak: 3, seenKeys: [], paused: { why: 'failures', since: 1 } }
+      }
+    })
+    const off = world(migrated(30, { runOnBoot: true, enabled: false }))
+
+    expect(paused.beat(at('08:00'), { reason: 'boot' }).start).toEqual([])
+    expect(off.beat(at('08:00'), { reason: 'boot' }).start).toEqual([])
+  })
+
+  it('a run left waiting at quit does not come back as a second one', () => {
+    const waiting = { key: `time:${at('07:30')}`, line: 'interval', at: at('07:30') }
+    const interval = world({
+      ...migrated(30),
+      perFolder: { [WWW]: { ...ran(at('07:30')), pending: waiting } }
+    })
+
+    expect(interval.beat(at('08:00'), { reason: 'boot' }).start).toEqual([])
+    expect(interval.of().pending).toBeUndefined()
+    expect(starts(interval.beat(at('08:00:30')))).toEqual([`a1 ${WWW}`])
+  })
+
+  it('a clock time left waiting at quit still runs once with Run once', () => {
+    const waiting = { key: `time:${at('07:00')}`, line: 'times', at: at('07:00') }
+    const perFolder = { [WWW]: { ...ran(at('07:00')), pending: waiting } }
+    const base = { ...migrated(30), triggers: weekdaysAt('07:00'), perFolder }
+
+    expect(starts(world(base).beat(at('08:00'), { reason: 'boot' }))).toEqual([`a1 ${WWW}`])
+    expect(
+      world({ ...base, ifMissed: 'skip' }).beat(at('08:00'), { reason: 'boot' }).start
+    ).toEqual([])
+  })
+
+  const history = (folder: string, startedAt: number, status: Run['status'] = 'ok'): Run => ({
+    workerId: 'a1',
+    folder,
+    startedAt,
+    endedAt: startedAt,
+    durationMs: 0,
+    status,
+    result: '',
+    terminalReason: '',
+    numTurns: 0,
+    costUsd: 0,
+    tokens: { in: 0, out: 0, cacheRead: 0, cacheWrite: 0 },
+    denials: []
+  })
+
+  it('in the app: the clock continues from the run history', async () => {
+    await tmpUserData()
+    const app = await bootApp(
+      at('08:00'),
+      [automation({ folders: [h.userDataDir], ifMissed: 'run-once' })],
+      { runs: [history(h.userDataDir, at('07:40'))] }
+    )
+
+    expect((await app.folderState(h.userDataDir)).lastRunAt).toBe(at('07:40'))
+    await app.beat(10 * MIN - BEAT)
+    expect(h.spawn).not.toHaveBeenCalled()
+    await app.beat()
+    expect(h.spawn).toHaveBeenCalledTimes(1)
+  })
+
+  it('in the app: an overdue runOnBoot worker starts once', async () => {
+    await tmpUserData()
+    const app = await bootApp(
+      at('08:00'),
+      [automation({ folders: [h.userDataDir], runOnBoot: true, ifMissed: 'run-once' })],
+      { runs: [history(h.userDataDir, at('05:00'))] }
+    )
+
+    await vi.waitFor(() => expect(h.spawn).toHaveBeenCalledTimes(1))
+    await finishAll(app)
+    for (let i = 0; i < 5; i++) await app.beat()
+
+    expect(h.spawn).toHaveBeenCalledTimes(1)
   })
 })
