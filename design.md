@@ -7387,8 +7387,9 @@ Mini-board", reduced to 3 columns).
   `fill-accent-ink` bar at 55%. The destination column's breathe is a `fill-accent-soft
 stroke-accent-line` overlay. Theme utilities only, so a theme switch recolours it live.
 - **Generic.** The columns never map the board's statuses: the card always goes from the left column
-  to the middle one. For a move to an earlier column (and a batch whose every move is backward) the
-  whole board is mirrored, so the card travels right to left.
+  to the middle one. For a move to an earlier column the whole board is mirrored, so the card
+  travels right to left. A batch keeps its first move's direction for the toast's life, so the board
+  never flips mid-animation.
 - **Copy.** One card: `T702 moved to Review`, `T702 moved back to In Progress`, with the card title as
   the description. A batch (moves within 1 s of the first): `3 cards moved to In Progress`, or
   `3 cards moved` when the destinations differ, with the ids as the description (`T702, T705,
@@ -7398,7 +7399,8 @@ T711`; past four, `… and 2 more`). The batch updates the toast in place (`upda
   successful write), and every watcher change of a card's column on the open board (an agent's
   `move_card`, a dispatch, Move to Review). Not persisted to the Activity history (`persist: false`).
 - **One toast per gesture.** When the WIP-limit warning fires for a drag it already says the card
-  moved, so that drag shows the warning only. A Review bounce shows its own `success` toast only.
+  moved, so that drag shows the warning only. A Review bounce and a Close from the Review pane show
+  their own `success` toast only (`announce: false`).
 - **Timing.** See §7 "Card move". The toast's timeout is the default 6s, or longer so it stays at
   least 2s after the art ends (`cardMoveSchedule` in `lib/card-move-toast.ts`).
 

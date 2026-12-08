@@ -316,11 +316,11 @@ export const useRoadmapStore = defineStore('roadmap', () => {
     let copy = cardMoveToastCopy(batch.moves)
     const timeoutMs = moveToastTimeoutMs()
     if (!batch.isNew && moveToastId) {
-      // The art mirrors only while every move in the batch is backward (design.md §6 Toast).
+      // The art keeps the first move's direction for the toast's life (design.md §6 Toast): a batch
+      // that changes direction would otherwise flip the board mid-animation.
       const updated = ui.updateToast(moveToastId, {
         title: copy.title,
         description: copy.description,
-        artBackward: copy.backward,
         timeoutMs
       })
       if (updated) return
@@ -489,7 +489,8 @@ export const useRoadmapStore = defineStore('roadmap', () => {
    * update mirrors `setStatus`; a failure reverts by reloading.
    */
   async function closeCard(
-    slug: string
+    slug: string,
+    opts: { announce?: boolean } = {}
   ): Promise<{ ok: true; epic: boolean } | { ok: false; code: RoadmapWriteCode }> {
     const path = folderPath.value
     if (!path) return { ok: false, code: 'bad-args' }
@@ -506,7 +507,7 @@ export const useRoadmapStore = defineStore('roadmap', () => {
         card.column = prev
       }
       void open(path)
-    } else if (card && prev) {
+    } else if (card && prev && opts.announce !== false) {
       announceMove(card, prev, 'done')
     }
     return res

@@ -107,13 +107,21 @@ describe('card-move toast from the roadmap store', () => {
     expect(useUiStore().toasts).toHaveLength(0)
   })
 
-  it('a forward move joining a backward batch un-mirrors the art', () => {
+  it("a batch keeps its first move's art direction: the board never flips mid-animation", () => {
     changed({ repoKey: REPO, card: card('T702', 'backlog') })
     expect(useUiStore().toasts[0].artBackward).toBe(true)
     vi.advanceTimersByTime(300)
     changed({ repoKey: REPO, card: card('T705', 'review') })
     expect(useUiStore().toasts).toHaveLength(1)
-    expect(useUiStore().toasts[0]).toMatchObject({ title: '2 cards moved', artBackward: false })
+    expect(useUiStore().toasts[0]).toMatchObject({ title: '2 cards moved', artBackward: true })
+  })
+
+  it('closeCard with announce: false shows no move toast (the Review pane says it itself)', async () => {
+    changed({ repoKey: REPO, card: card('T702', 'review') })
+    vi.advanceTimersByTime(1500)
+    useUiStore().toasts.splice(0)
+    await useRoadmapStore().closeCard('t702', { announce: false })
+    expect(useUiStore().toasts).toHaveLength(0)
   })
 
   it('a move after its batch toast was dismissed counts only the new move', () => {
