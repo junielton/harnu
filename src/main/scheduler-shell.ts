@@ -1,24 +1,25 @@
 /**
  * T294 (T291 U4) — the scheduler runner.
  *
- * One module-level `setInterval` (30s) drives every worker — N per-worker
+ * One module-level `setInterval` (30s) drives every automation — N per-worker
  * timers would be N states to drift and clean up on every enable/disable/
- * delete. Each due worker becomes a headless `claude -p` tick: stdin is
+ * delete. The same look at the clock happens at boot and when the computer
+ * wakes. Each due project becomes a headless `claude -p` tick: stdin is
  * `/dev/null` (`-p` otherwise waits ~3s for stdin and warns), cwd is the
- * worker's own folder, and the tick is killed at `timeoutSeconds` or by an
+ * project's folder, and the tick is killed at `timeoutSeconds` or by an
  * explicit `stop()`.
  *
- * Pure/thin-shell split per ADR-0001: every decision (`dueWorkers`,
- * `tickArgv`) lives in `scheduler-core.ts` (the failure classes in
- * `scheduler-failure-core.ts`) and is
+ * Pure/thin-shell split per ADR-0001: what is due lives in
+ * `automations/engine-core.ts`, the argv in `scheduler-core.ts` (the failure
+ * classes in `scheduler-failure-core.ts`), and they are
  * unit-tested there; `runFromResult` below — reading what the spawned
  * process actually said — is pure too and unit-tested in this file's test.
  * Everything else here (spawn, timers, fs, IPC, notify) is the env-bound
  * shell, excluded from coverage per the project's ADR-0001 convention.
  *
  * Notification policy (spec §5.3): the scheduler notifies ONLY about
- * itself — a worker disabled by its failure streak, or a worker disabled
- * because its folder vanished. Never per-tick. A worker that wants to say
+ * itself — a project paused by its failures, its sign-in or a folder that
+ * vanished. Never per-tick, unless the worker asks for it. A worker that wants to say
  * something calls `mcp__harnu__notify` itself, from inside the tick
  * (allowlisted for `observe`, unrestricted for `act`).
  */
@@ -597,7 +598,9 @@ async function completeTick(
   const current = (automation && tickWorker(automation, worker.folder)) ?? worker
   const now = Date.now()
   const cls = classifyFailure({ ...run, output: rawOutput }, now)
-  const stepFor = (s: Pick<FolderState, 'failureStreak' | 'paused'>) =>
+  const stepFor = (
+    s: Pick<FolderState, 'failureStreak' | 'paused'>
+  ): ReturnType<typeof nextFailureStep> =>
     nextFailureStep({ streak: s.failureStreak, paused: s.paused }, cls, now)
   let step = stepFor(current)
   await writeProject(worker.id, worker.folder, (s) => {
