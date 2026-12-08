@@ -7015,6 +7015,9 @@ export const useSessionsStore = defineStore('sessions', () => {
         window.api.onIdentityBound((b) => applyIdentityBound(b.harnuSessionId, b.nativeId))
       )
     }
+    if (typeof window.api.onIdentityReleased === 'function') {
+      cleanupFns.push(window.api.onIdentityReleased((p) => forgetIdentity(p.harnuSessionId)))
+    }
     if (typeof window.api.identityBindings === 'function') {
       void window.api
         .identityBindings()

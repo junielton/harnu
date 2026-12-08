@@ -2597,6 +2597,7 @@ describe('useSessionsStore identity claims (T389 P1W3)', () => {
         onFleetChanged: on('onFleetChanged'),
         onCompanionIdentity: on('onCompanionIdentity'),
         onIdentityBound: on('onIdentityBound'),
+        onIdentityReleased: on('onIdentityReleased'),
         identityBindings: vi.fn(async () => mainBindings)
       }
     }
@@ -2719,6 +2720,17 @@ describe('useSessionsStore identity claims (T389 P1W3)', () => {
     await flush()
     expect(migrated).toEqual([[s1, 'R1']])
     expect(rowsOf(store)).toEqual(['R1'])
+  })
+
+  it('T545 C4: a binding main released frees its row for the other binders', async () => {
+    const store = useSessionsStore()
+    await store.init()
+    const s1 = store.createNewSession(ALPHA)!
+    boundTo(s1, 'R1')
+    const { claimOfKey } = await import('../src/renderer/src/lib/identity-claims')
+    expect(claimOfKey(s1)?.via).toBe('identity')
+    cb.onIdentityReleased!({ harnuSessionId: s1 })
+    expect(claimOfKey(s1)).toBeUndefined()
   })
 
   it('T545 C4: a reloaded renderer pulls the bindings main holds', async () => {

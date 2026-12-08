@@ -4,13 +4,16 @@
  *
  * `adapter:identity-bound` streams every `identity.bound` (`{ harnuSessionId, nativeId, address }`),
  * which the sessions store uses to bind a `synthetic-<uuid>` row to its transcript when that
- * transcript lands. `adapter:bindings` answers the same list for a renderer that reloaded. The
+ * transcript lands. `adapter:identity-released` streams a binding main dropped (its row migrated or
+ * its PTY exited), so the store stops serving it. `adapter:bindings` answers the live list for a
+ * renderer that reloaded. The
  * channel names are provider-neutral already; the `claude:*` rename (ADR-0028 §11) does not touch
  * them.
  */
 import { app, ipcMain, type BrowserWindow } from 'electron'
 import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
 import {
+  addReleaseSink,
   addRouterSink,
   adapterBindings,
   sessionAddress,
@@ -37,6 +40,11 @@ export function registerAdapterRouter(getWindow: () => BrowserWindow | null): vo
       address: address || sessionAddress(provider, event.nativeId)
     }
     win.webContents.send('adapter:identity-bound', wire)
+  })
+  addReleaseSink((harnuSessionId) => {
+    const win = getWindow()
+    if (!win || win.isDestroyed()) return
+    win.webContents.send('adapter:identity-released', { harnuSessionId })
   })
   ipcMain.handle('adapter:bindings', (): IdentityBoundWire[] =>
     adapterBindings().map((b) => ({

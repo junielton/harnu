@@ -112,7 +112,7 @@ import {
 } from './terminal-screen'
 import type { SpawnKind } from '../shared/spawn-kind'
 import { adapterFor } from './adapter-registry'
-import { routeAdapterEvent } from './adapter-router'
+import { releaseAdapterBinding, routeAdapterEvent } from './adapter-router'
 
 /**
  * Resolve a requested cwd to a directory that actually exists on disk.
@@ -1026,6 +1026,9 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     terminalRegistry.rekeyOwner(fromKey, toKey)
     // T389 P1W3: the binding of this PTY now reads the new key; a claim for it is satisfied.
     if (ptyId) companionHost.notifySessionKeyChange({ kind: 'pty', ptyId })
+    // T545 C4: the row reached its transcript, so its `identity.bound` is spent. Dropped here so a
+    // reloaded renderer never pulls it back and serves it ahead of a later claim for that id.
+    releaseAdapterBinding(fromKey)
   })
 
   /** The operator showed this session (T119). Feeds the LRU's focus axis. */

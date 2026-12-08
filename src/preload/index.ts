@@ -2444,6 +2444,9 @@ const api = {
   // Stream: a launched row was bound to its session (`identity.bound`).
   onIdentityBound: (cb: (b: IdentityBoundWire) => void): (() => void) =>
     subscribe('adapter:identity-bound', cb),
+  // Stream: main dropped a row's binding (it migrated, or its PTY exited).
+  onIdentityReleased: (cb: (p: { harnuSessionId: string }) => void): (() => void) =>
+    subscribe('adapter:identity-released', cb),
   // Every binding main holds (re-hydrates the store's binder on renderer reload).
   identityBindings: (): Promise<IdentityBoundWire[]> => ipcRenderer.invoke('adapter:bindings'),
 

@@ -82,6 +82,37 @@ describe('addresses', () => {
     expect(b).toHaveLength(BINDINGS_CAP)
     expect(b[0].harnuSessionId).toBe('row-1')
   })
+
+  it('release drops a row binding and tells the release sinks, once', () => {
+    const { router } = world(true)
+    const released: string[] = []
+    router.addReleaseSink((row) => released.push(row))
+    router.route('fake', bound('row-1', 'n-1'))
+    expect(router.release('row-1')).toBe(true)
+    expect(router.release('row-1')).toBe(false)
+    expect(router.bindings()).toEqual([])
+    expect(released).toEqual(['row-1'])
+    router.route('fake', bound('row-2', 'n-1'))
+    expect(router.bindings()).toEqual([
+      { provider: 'fake', harnuSessionId: 'row-2', nativeId: 'n-1' }
+    ])
+  })
+
+  it('a session.ended of a row is delivered under its address, then its binding is released', () => {
+    const { router, seen } = world(true)
+    const released: string[] = []
+    router.addReleaseSink((row) => released.push(row))
+    router.route('fake', bound('row-1', 'n-1'))
+    router.route('fake', {
+      ref: { harnuSessionId: 'row-1' },
+      at: 0,
+      type: 'session.ended',
+      reason: 'completed'
+    })
+    expect(seen.map((r) => r.address)).toEqual(['fake:n-1', 'fake:n-1'])
+    expect(router.bindings()).toEqual([])
+    expect(released).toEqual(['row-1'])
+  })
 })
 
 describe('the pre-binding buffer', () => {

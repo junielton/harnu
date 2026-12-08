@@ -47,6 +47,8 @@ export interface RoutedEvent {
 }
 
 export type RouterSink = (routed: RoutedEvent) => void
+/** Told the row whose binding was just released. */
+export type ReleaseSink = (harnuSessionId: HarnuSessionId) => void
 
 export interface Binding {
   provider: ProviderId
@@ -66,6 +68,12 @@ export interface AdapterRouter {
   /** Harnu is about to launch a row whose native id it does not know yet. */
   noteLaunch(provider: ProviderId, harnuSessionId: HarnuSessionId): void
   addSink(sink: RouterSink): () => void
+  /**
+   * The row's binding is spent: its row migrated to its transcript, or its process is gone. Drops
+   * it and tells the release sinks. False when the row had none.
+   */
+  release(harnuSessionId: HarnuSessionId): boolean
+  addReleaseSink(sink: ReleaseSink): () => void
   bindings(): Binding[]
   /** Events dropped from a provider's pre-binding buffer (overflow or expiry). */
   droppedEarlyEvents(provider: ProviderId): number
@@ -87,6 +95,7 @@ export function createAdapterRouter(deps: RouterDeps): AdapterRouter {
   const buffers = new Map<ProviderId, Array<{ event: AdapterEvent; at: number }>>()
   const dropped = new Map<ProviderId, number>()
   const sinks = new Set<RouterSink>()
+  const releaseSinks = new Set<ReleaseSink>()
 
   const drop = (provider: ProviderId, n = 1): void => {
     dropped.set(provider, (dropped.get(provider) ?? 0) + n)
@@ -119,6 +128,22 @@ export function createAdapterRouter(deps: RouterDeps): AdapterRouter {
       byRow.delete(oldest.harnuSessionId)
       byNative.get(oldest.provider)?.delete(oldest.nativeId)
     }
+  }
+
+  function release(harnuSessionId: HarnuSessionId): boolean {
+    const b = byRow.get(harnuSessionId)
+    if (!b) return false
+    byRow.delete(harnuSessionId)
+    const natives = byNative.get(b.provider)
+    if (natives?.get(b.nativeId) === b) natives.delete(b.nativeId)
+    for (const sink of releaseSinks) {
+      try {
+        sink(harnuSessionId)
+      } catch (err) {
+        console.error('[adapter-router] a release sink threw', err)
+      }
+    }
+    return true
   }
 
   function addressOf(provider: ProviderId, event: AdapterEvent): string {
@@ -179,6 +204,10 @@ export function createAdapterRouter(deps: RouterDeps): AdapterRouter {
           }
         }
       }
+      // A row's process ended (the PTY host's own `session.ended`): its binding is spent, after
+      // the sinks read the event under the address it still had.
+      if (event.type === 'session.ended' && event.ref.harnuSessionId !== undefined)
+        release(event.ref.harnuSessionId as HarnuSessionId)
       return out
     },
     noteLaunch(provider, harnuSessionId) {
@@ -191,6 +220,13 @@ export function createAdapterRouter(deps: RouterDeps): AdapterRouter {
       sinks.add(sink)
       return () => {
         sinks.delete(sink)
+      }
+    },
+    release,
+    addReleaseSink(sink) {
+      releaseSinks.add(sink)
+      return () => {
+        releaseSinks.delete(sink)
       }
     },
     bindings: () => [...byRow.values()],
@@ -222,6 +258,9 @@ export const routeAdapterEvent = (provider: ProviderId, event: AdapterEvent): Ro
   router.route(provider, event)
 export const addRouterSink = (sink: RouterSink): (() => void) => router.addSink(sink)
 export const adapterBindings = (): Binding[] => router.bindings()
+export const releaseAdapterBinding = (harnuSessionId: string): boolean =>
+  router.release(harnuSessionId as HarnuSessionId)
+export const addReleaseSink = (sink: ReleaseSink): (() => void) => router.addReleaseSink(sink)
 export const droppedEarlyEvents = (provider: ProviderId): number =>
   router.droppedEarlyEvents(provider)
 
