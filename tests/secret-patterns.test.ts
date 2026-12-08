@@ -92,6 +92,11 @@ describe('ordinary text is left alone (AC-R4)', () => {
     ['a token placeholder in a clone URL', 'clone with https://user:token@host/org/repo.git'],
     ['an angle-bracket placeholder', 'https://me:<your-password>@example.com'],
     ['a masked password', 'https://me:***@example.com and https://me:xxx@example.com'],
+    // Review: a password equal to its user is a local default, and a port is no password.
+    ['a local default URL', 'DATABASE_URL=postgres://postgres:postgres@localhost:5432/app'],
+    ['a default broker URL', 'amqp://guest:guest@rabbitmq:5672/ and mysql://root:root@db/app'],
+    ['a port before a query holding an @', 'https://example.com:443?email=a@b.com'],
+    ['a port before a fragment holding an @', 'https://example.com:8443/#me@host'],
     // Delta 2, D-8: code that reads a secret is not one.
     ['an environment accessor', 'const user_password: process.env.X'],
     ['a dotted config path', 'admin_secret: config.secretValue'],
