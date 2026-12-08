@@ -2,7 +2,7 @@
  * T545 C3: the MCP edge reads a provider-qualified session id (spec §5.5, ADR-0028 §2).
  *
  * Every verb argument that names a session (`sessionId`, `ownerSessionId`, `sessionIds[]`, and the
- * `ref` of a `session` link) may arrive as `provider:nativeId`. Harnu stores and matches a Claude
+ * `ref` of a `session` link, top-level or in a step's `links`) may arrive as `provider:nativeId`. Harnu stores and matches a Claude
  * session by its bare UUID (mission files, arms, the task-state maps, the fleet), so `claude:<uuid>` is
  * read as `<uuid>` here, once, before any handler, gate or queue sees the arguments. Another provider's
  * id keeps its prefix: it is that provider's canonical form. A bare id is untouched, so every call that
@@ -53,10 +53,29 @@ export function canonicalizeSessionIdArgs(args: Record<string, unknown>): Record
     const link = canonicalLink(args.link)
     if (link !== args.link) set('link', link)
   }
-  const links = args.links
-  if (Array.isArray(links)) {
-    const next = links.map(canonicalLink)
-    if (next.some((v, i) => v !== links[i])) set('links', next)
+  const links = canonicalLinks(args.links)
+  if (links !== args.links) set('links', links)
+  // `mission_create` carries links per step too: a builder named there must be stored bare, or
+  // `isBuilderOf` stops seeing it and its own settle stops being a self-check.
+  const steps = args.steps
+  if (Array.isArray(steps)) {
+    const next = steps.map(canonicalStep)
+    if (next.some((v, i) => v !== steps[i])) set('steps', next)
   }
   return out ?? args
+}
+
+/** A `links` array with every session link canonical, or the same value when nothing changes. */
+function canonicalLinks(links: unknown): unknown {
+  if (!Array.isArray(links)) return links
+  const next = links.map(canonicalLink)
+  return next.some((v, i) => v !== links[i]) ? next : links
+}
+
+/** A step with its `links` canonical, or the same object when nothing changes. */
+function canonicalStep(step: unknown): unknown {
+  if (step === null || typeof step !== 'object' || Array.isArray(step)) return step
+  const rec = step as Record<string, unknown>
+  const links = canonicalLinks(rec.links)
+  return links === rec.links ? step : { ...rec, links }
 }

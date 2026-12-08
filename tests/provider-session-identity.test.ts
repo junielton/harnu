@@ -98,6 +98,16 @@ describe('the session-id parser, widened', () => {
   })
 })
 
+describe('a caller id names a provider Harnu knows', () => {
+  it('refuses an unknown provider when the known set is given', () => {
+    const known = ['claude']
+    for (const ok of [U, `claude:${U}`]) expect(isProviderSessionId(ok, known), ok).toBe(true)
+    for (const bad of [`claud:${U}`, `copilot:${U}`, 'opencode:ses_abc']) {
+      expect(isProviderSessionId(bad, known), bad).toBe(false)
+    }
+  })
+})
+
 describe('the MCP edge reads a qualified Claude id as the bare one', () => {
   it('rewrites every session-id argument, and leaves everything else alone', () => {
     const args = {
@@ -124,6 +134,40 @@ describe('the MCP edge reads a qualified Claude id as the bare one', () => {
     })
     // The caller's object is not mutated.
     expect(args.sessionId).toBe(`claude:${U}`)
+  })
+
+  it("rewrites a session link inside mission_create's steps[].links, so the builder is still found", () => {
+    const args = {
+      sessionId: `claude:${U}`,
+      steps: [
+        {
+          title: 'Add the exporter',
+          links: [
+            { kind: 'session', ref: `claude:${V}` },
+            { kind: 'pr', ref: '12' }
+          ]
+        },
+        { title: 'Ship it' },
+        'not-a-step'
+      ]
+    }
+    expect(canonicalizeSessionIdArgs(args)).toEqual({
+      sessionId: U,
+      steps: [
+        {
+          title: 'Add the exporter',
+          links: [
+            { kind: 'session', ref: V },
+            { kind: 'pr', ref: '12' }
+          ]
+        },
+        { title: 'Ship it' },
+        'not-a-step'
+      ]
+    })
+    // Steps that name no qualified Claude id keep their identity.
+    const plain = { steps: [{ title: 'A', links: [{ kind: 'session', ref: V }] }] }
+    expect(canonicalizeSessionIdArgs(plain)).toBe(plain)
   })
 
   it('returns the same object when nothing names a qualified Claude id', () => {
