@@ -271,6 +271,16 @@ Two families, no exceptions.
 | Code     | 13 / 20     | 400    | 0                 | JetBrains Mono — paths, commands, values                                                                   |
 | Code-sm  | 11 / 14     | 400    | 0                 | JetBrains Mono — kbd, badges, timestamps                                                                   |
 
+### Terminal line height (BUG-327)
+
+Every xterm terminal (session terminals, helper terminals) draws its rows at **line height `1.0`**: one row
+is exactly the font's own line box. Block characters (`█ ▀ ▄`, the Claude Code mascot, box drawing) then join
+row to row with no gap and keep their proportions, and the most rows fit. The value lives in one constant,
+`TERMINAL_LINE_HEIGHT` (`src/renderer/src/lib/terminal-line-height.ts`), which feeds the xterm option in
+`session-host.ts` and `HelperPane.vue` and the measuring span in `terminalMetrics.ts`; they must never
+disagree, or the grid is sized for rows of another height and the last row clips. It was `1.55` until
+BUG-327, which stretched the mascot vertically and cost a third of the rows. It is not a user setting.
+
 ### Tailwind type tokens
 
 The Scale rows are available as Tailwind utilities declared in `main.css` `@theme` (size **and** line

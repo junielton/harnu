@@ -51,7 +51,15 @@ design change triggered them — they are source of truth for the bundled app.
 
 ## `golden-corpus/`
 
-Makes the T542 golden corpus (`tests/fixtures/golden-corpus/claude-code/`):
+Makes the T542 golden corpus (`src/main/providers/claude/contract/corpus/`):
 `capture/drive-claude.py` drives a real Claude Code session in a pseudo-terminal while a hook
 dumps every hook body, and `scrub-claude-corpus.mjs` turns the capture into the scrubbed
 corpus. The corpus README has the exact commands, the Claude Code version and the scrub rules.
+
+## `provider-drift/`
+
+`claude-drift.ts` reads an installed Claude Code's surface (`--help`, `plugin --help`, and the hook
+list of the matching Agent SDK) and either records it as the contract's snapshot (`capture`) or
+compares it with that snapshot and writes the drift report (`check`). The daily
+`.github/workflows/provider-drift.yml` runs `check`; see
+[`docs/dev/provider-drift.md`](../docs/dev/provider-drift.md). Run it with `npx vite-node`.

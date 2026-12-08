@@ -4,8 +4,9 @@
  * In C2 it answers the commands that produce a process: `launch`, `resume` and `fork` return a
  * {@link ProcessSpec} for an interactive `claude`, and `runHeadless` one for a `claude -p` run built
  * by `headlessArgv` (B5). It never spawns: the PTY host and the spawn runner do (P11). Events
- * (`start`) come through the adapter in C4, `sessionExists` in C6 and the probed manifest in C7;
- * until then `start`, `dispose` and `release` do nothing and `probe` returns the static defaults.
+ * (`start`) come through the adapter in C4 and `sessionExists` in C6; until then `start`, `dispose`
+ * and `release` do nothing. `probe` returns the static defaults below, with each capability the
+ * installed CLI no longer supports switched off (`probe.ts`, C7).
  *
  * The session-identity part of the argv (`--session-id`, `--resume`, `--fork-session`) is built here
  * and nowhere else: `createPty` takes it from {@link claudeSessionArgs}, then composes Harnu's own
@@ -23,10 +24,16 @@ import type {
   ProcessSpec
 } from '../../../shared/agent-adapter'
 import { DEFAULT_SESSION_PROVIDER, isBareSessionUuid } from '../../../shared/session-id'
+import { homedir } from 'node:os'
+import { sanitizeSpawnEnv } from '../../appimage-env'
 import { buildClaudeArgs, forceReadOnlyPermission, type ClaudeBootConfig } from '../../claude-args'
 import { resolveClaudePath, resolveClaudeVersion } from '../../claude-cli'
 import type { ClaudeVersion } from '../../claude-cli-version'
 import { headlessArgv } from '../../claude-headless'
+import { runFile } from '../../spawn-runner'
+import { providerProbeStore } from '../probe-store'
+import { CLAUDE_TESTED_RANGE } from './contract/contract'
+import { createClaudeProber, type ProbeStore } from './probe'
 
 /** The Claude provider id: the provider a bare session id belongs to (`parseSessionId`). */
 export const CLAUDE_PROVIDER_ID = DEFAULT_SESSION_PROVIDER
@@ -36,16 +43,13 @@ const MISSING_CLI =
   'Install it via `npm install -g @anthropic-ai/claude-code` (or your preferred method) and restart the app.'
 
 /**
- * What ADR-0028 §9 expects the Claude adapter to declare. `probe()` returns these until C7 probes the
- * installed CLI against `providers/claude/contract/`.
- *
- * `testedRange` is not declared yet: no contract directory exists to say which versions were
- * tested, and C7 writes it. Until then the range is empty and `withinTestedRange` stays true, so
- * nothing stops on it.
+ * What ADR-0028 §9 expects the Claude adapter to declare. `probe()` starts from these and switches
+ * off what the installed CLI no longer lists (`probe.ts`, against `contract/contract.ts`).
+ * `testedRange` is the contract's; `withinTestedRange` is true here and computed by the probe.
  */
 export const CLAUDE_MANIFEST_DEFAULTS: Omit<CapabilityManifest, 'cliVersion'> = {
   provider: CLAUDE_PROVIDER_ID,
-  testedRange: { min: '', max: '' },
+  testedRange: { ...CLAUDE_TESTED_RANGE },
   withinTestedRange: true,
   mintsSessionId: true,
   resume: true,
@@ -177,24 +181,50 @@ export function parseClaudeHeadlessOutput(stdout: string): HeadlessResult {
   }
 }
 
-function formatVersion(v: ClaudeVersion | null): string | null {
-  if (!v) return null
-  return `${v.major}.${v.minor}.${v.patch}${v.prerelease ? `-${v.prerelease}` : ''}`
-}
-
 export interface ClaudeAdapterDeps {
   /** The `claude` binary, or null when none is installed. Cached by `claude-cli.ts`. */
   resolveCommand: () => Promise<string | null>
   /** The installed CLI's version, probed once per cache generation (P12). */
   resolveVersion: () => Promise<ClaudeVersion | null>
+  /** Run the CLI for the capability probe; through the spawn runner (P11). */
+  runHelp?: (bin: string, args: string[]) => Promise<string>
+  /** Where the probe result is kept between boots. */
+  probeStore?: ProbeStore
+  log?: (line: string) => void
+}
+
+const HELP_TIMEOUT_MS = 10_000
+
+async function runClaudeHelp(bin: string, args: string[]): Promise<string> {
+  const { stdout } = await runFile(bin, args, {
+    cwd: homedir(),
+    timeout: HELP_TIMEOUT_MS,
+    maxBuffer: 1 << 20,
+    env: {
+      ...sanitizeSpawnEnv(process.env, { execPath: process.execPath }),
+      DISABLE_AUTOUPDATER: '1'
+    }
+  })
+  return String(stdout)
 }
 
 const DEFAULT_DEPS: ClaudeAdapterDeps = {
   resolveCommand: resolveClaudePath,
-  resolveVersion: resolveClaudeVersion
+  resolveVersion: resolveClaudeVersion,
+  runHelp: runClaudeHelp,
+  probeStore: providerProbeStore,
+  log: (line) => console.log(line)
 }
 
 export function createClaudeAdapter(deps: ClaudeAdapterDeps = DEFAULT_DEPS): AgentAdapter {
+  const prober = createClaudeProber({
+    resolveCommand: deps.resolveCommand,
+    resolveVersion: deps.resolveVersion,
+    runHelp: deps.runHelp ?? runClaudeHelp,
+    store: deps.probeStore ?? providerProbeStore,
+    log: deps.log
+  })
+
   async function command(): Promise<string> {
     const bin = await deps.resolveCommand()
     if (!bin) throw new Error(MISSING_CLI)
@@ -210,8 +240,8 @@ export function createClaudeAdapter(deps: ClaudeAdapterDeps = DEFAULT_DEPS): Age
     id: CLAUDE_PROVIDER_ID,
     displayName: 'Claude Code',
 
-    async probe(): Promise<CapabilityManifest> {
-      return { ...CLAUDE_MANIFEST_DEFAULTS, cliVersion: formatVersion(await deps.resolveVersion()) }
+    probe(): Promise<CapabilityManifest> {
+      return prober.probe(CLAUDE_MANIFEST_DEFAULTS)
     },
     async start(): Promise<void> {
       // Claude's events reach Harnu through the hook bridge and the watcher until C4 routes them here.

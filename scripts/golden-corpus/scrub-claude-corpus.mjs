@@ -12,7 +12,7 @@
  *     --hooks <hooks.ndjson> \
  *     --src-cwd <the cwd the capture ran in> \
  *     --src-branch <the branch the capture ran on> \
- *     --out tests/fixtures/golden-corpus/claude-code
+ *     --out src/main/providers/claude/contract/corpus
  *
  * What it does, in order:
  *  1. Every UUID, `toolu_`/`msg_`/`req_` id and agent id is renamed to a sequential fake,
