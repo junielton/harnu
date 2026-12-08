@@ -56,7 +56,9 @@ vi.mock('../src/renderer/src/composables/useSessionImages', () => ({
 /** A quiet `window.api`: any `on*` subscription is a no-op, any call resolves to nothing. */
 function stubApi(extra: Record<string, unknown> = {}): void {
   const none = (): (() => void) => () => {}
-  ;(window as unknown as { api: unknown }).api = new Proxy(extra, {
+  // The footer boots the scheduler store, which reads this.
+  const api = { automationsList: vi.fn(async () => ({ items: [] })), ...extra }
+  ;(window as unknown as { api: unknown }).api = new Proxy(api as Record<string, unknown>, {
     get: (target, key: string) => {
       if (key in target) return target[key]
       return key.startsWith('on') ? none : vi.fn(async () => null)
