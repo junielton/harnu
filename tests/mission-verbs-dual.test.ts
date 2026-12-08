@@ -410,6 +410,45 @@ describe('the caller is built from the transport, and the facts on the server', 
     }
   })
 
+  it('T545 C3: a session link naming a provider Harnu has no adapter for is refused, a bare ref is kept', async () => {
+    const id = ok(await call('mission_create', V4_CREATE)).json.id as string
+    const before = readAll(repo, 'missions-v4')
+    const typo = { kind: 'session', ref: `claud:${STRANGER}` }
+    for (const [op, args] of [
+      ['mission_link', { missionId: id, stepId: 'stp-1', link: typo }],
+      [
+        'mission_add_step',
+        {
+          missionId: id,
+          title: 'Write the docs',
+          criteria: ['The docs page is published'],
+          links: [typo],
+          reason: 'Docs were missing'
+        }
+      ]
+    ] as const) {
+      const r = await call(op, { ...args, sessionId: LEADER })
+      expect(r.isError, op).toBe(true)
+      expect(r.text, op).toMatch(/^BAD_SESSION_ID:/)
+    }
+    expect(readAll(repo, 'missions-v4')).toEqual(before)
+    const created = await call('mission_create', {
+      ...V4_CREATE,
+      steps: [{ ...V4_CREATE.steps[0], links: [{ kind: 'session', ref: `copilot:${STRANGER}` }] }]
+    })
+    expect(created.isError).toBe(true)
+    expect(created.text).toMatch(/^BAD_SESSION_ID:/)
+    // A bare ref is not judged here: links were never validated, and a synthetic row id is a valid link.
+    ok(
+      await call('mission_link', {
+        missionId: id,
+        stepId: 'stp-1',
+        link: { kind: 'session', ref: `synthetic-${STRANGER}` },
+        sessionId: LEADER
+      })
+    )
+  })
+
   it('the facts a verb reads are computed on the server: inputs and siblingRoots in a call are ignored', async () => {
     const id = await createV4()
     // The server reads nothing merged: the step is open, so the close request is refused …

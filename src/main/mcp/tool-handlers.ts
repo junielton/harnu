@@ -16,7 +16,8 @@
 import {
   canonicalSessionId,
   DEFAULT_SESSION_PROVIDER,
-  isProviderSessionId
+  isProviderSessionId,
+  parseSessionId
 } from '../../shared/session-id'
 import { knownProviders } from '../adapter-registry'
 import { canonicalIdOf, providerOf, qualifiedIdOf } from '../fleet-model-core'
@@ -4428,6 +4429,35 @@ function actorOf(
   return { ok: true, actor: { kind: 'session', sessionId: canonicalSessionId(sessionId) } }
 }
 
+/**
+ * The first `session` link ref (in `link`, `links` or a step's `links`) that names a provider Harnu has no
+ * adapter for, or null. Only a qualified ref is judged: links were never validated, and a bare ref (a
+ * `synthetic-…` row id included) keeps working. A typo such as `claud:<uuid>` would otherwise be stored as
+ * a builder no session matches, and that session's own settle would stop being a self-check.
+ */
+function unknownProviderLinkRef(args: Record<string, unknown>): string | null {
+  const known = knownProviders()
+  const links: unknown[] = []
+  const collect = (v: unknown): void => {
+    if (Array.isArray(v)) links.push(...v)
+  }
+  if (args.link !== undefined) links.push(args.link)
+  collect(args.links)
+  if (Array.isArray(args.steps)) {
+    for (const step of args.steps) {
+      if (step !== null && typeof step === 'object') collect((step as { links?: unknown }).links)
+    }
+  }
+  for (const link of links) {
+    if (link === null || typeof link !== 'object') continue
+    const { kind, ref } = link as { kind?: unknown; ref?: unknown }
+    if (kind !== 'session' || typeof ref !== 'string' || !ref.includes(':')) continue
+    const parsed = parseSessionId(ref)
+    if (parsed === null || !known.includes(parsed.provider)) return ref
+  }
+  return null
+}
+
 /** Run one v4 verb: the folder's gate, the caller from the transport, then S-24's `runV4`. */
 async function runV4Call(
   op: V4Op,
@@ -4440,6 +4470,8 @@ async function runV4Call(
   if (refusal) return errorResult(refusal)
   const who = actorOf(args, ctx, { optional: op === 'mission_list' })
   if (!who.ok) return errorResult(who.error)
+  const badLink = unknownProviderLinkRef(args)
+  if (badLink !== null) return errorResult(badSessionIdMessage('link ref', badLink))
   // BUG-33 AC5: the response already went out as TOOL_TIMEOUT — abort before writing.
   if (ctx.deadlineFlag?.fired) return errorResult('DEADLINE_FIRED')
   const out = await runV4(op, folder, who.actor, args, v4Deps, {

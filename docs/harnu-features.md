@@ -391,7 +391,8 @@ a session id (`sessionId`, `ownerSessionId`, `sessionIds`, a `session` link) acc
 `claude:<uuid>` and reads them as the same session; Harnu keeps a Claude id bare in what it stores, so
 existing missions and arms match unchanged. Another provider's id is `provider:nativeId`, and only a
 provider Harnu has an adapter for is accepted (only `claude` today): `claud:<uuid>` or `copilot:<id>` as
-your own `sessionId` is `BAD_SESSION_ID`, never stored. `sessionId`
+your own `sessionId`, or as the ref of a `session` link (`mission_link`, a step's `links`), is
+`BAD_SESSION_ID`, never stored; a bare link ref is not judged. `sessionId`
 stays the bare id: keep reading it. `owner` does not widen who you may message or arm; that is still
 `message_session`'s rule. A qualified id is naming, not authentication: the transport cannot prove
 which session is calling.
