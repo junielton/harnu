@@ -15,6 +15,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 ### Changed
 
 - Scheduler workers now live in `automations.json`. An older Harnu still reads `schedulers.json`, which keeps your workers as they were before this update.
+- A Scheduler run that comes due while two are already going now waits and starts when one ends, instead of being skipped. After the computer sleeps, a missed run happens once: workers you already had still run it, and workers created since this update wait for their next time. A worker whose folder is gone is paused, not switched off, and resumes by itself when the folder is back.
 
 ## 2026-12-07
 
