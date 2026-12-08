@@ -844,18 +844,29 @@ let engineQueue: Promise<unknown> = Promise.resolve()
  * Look at the clock now: the 30s beat, the computer waking, or the app starting. Resolves once what
  * it started has its process; the next look only waits for this one's decision.
  */
-export function runEngine(reason: PlanReason): Promise<void> {
+export async function runEngine(reason: PlanReason): Promise<void> {
+  const { launched } = await decide(reason)
+  await launched
+}
+
+/** Queue one look. Resolves once it is decided and written, with what it is still starting. */
+function decide(reason: PlanReason): Promise<{ launched: Promise<unknown> }> {
   const job = (): Promise<{ launched: Promise<unknown> }> => engineStep(reason)
   const step = engineQueue.then(job, job)
   engineQueue = step.catch((err) => console.warn('[automations] the engine failed', err))
-  return step.then(async ({ launched }) => void (await launched))
+  return step
 }
+
+/** Nothing is looked at before the boot look, so a run on boot is never also a due run. */
+let booted = false
 
 async function engineStep(reason: PlanReason): Promise<{ launched: Promise<unknown> }> {
   const store = automationsStore
   const nothing = { launched: Promise.resolve() }
   // A store this Harnu may not write could not consume a slot, so nothing runs from it.
   if (!storeLoaded || !store || store.readOnly) return nothing
+  if (reason === 'boot') booted = true
+  if (!booted) return nothing
   const folders = [...new Set(store.state().automations.flatMap((a) => a.folders))]
   const there = await Promise.all(folders.map(folderExists))
   const missing = new Set(folders.filter((_, i) => !there[i]))
@@ -885,13 +896,28 @@ async function engineStep(reason: PlanReason): Promise<{ launched: Promise<unkno
       const worker = workerFor(p)
       return worker && notifyFolderGone(worker)
     }),
-    ...planned.start.map((p) => {
+    ...planned.start.map((p, i) => {
       const worker = workerFor(p)
-      return worker && startTick(worker)
+      return worker && (reason === 'boot' ? startStaggered(worker, i) : startTick(worker))
     })
   ])
   if (planned.update.length > 0) emitChanged()
   return { launched }
+}
+
+/** §4.6: what starts at boot is staggered, so no two runs land in the same second. */
+const bootTimers = new Set<ReturnType<typeof setTimeout>>()
+
+function startStaggered(worker: Worker, index: number): Promise<void> {
+  // It holds its slot from the decision on, not from the moment its timer fires.
+  starting.add(projectKey(worker.id, worker.folder))
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      bootTimers.delete(timer)
+      void startTick(worker).then(resolve)
+    }, index * BOOT_STAGGER_MS)
+    bootTimers.add(timer)
+  })
 }
 
 /** A slot that was consumed without a process. */
@@ -1023,15 +1049,8 @@ async function initScheduler(): Promise<void> {
     await seedLastRunAt().catch((err) => console.warn('[automations] could not seed', err))
   }
   emitChanged()
-
-  // §4.6: runOnBoot workers fire at startup, staggered so they never land in
-  // the same second.
-  const bootWorkers = workersCache.filter((w) => w.enabled && w.runOnBoot && !w.paused)
-  bootWorkers.forEach((w, i) => {
-    setTimeout(() => {
-      if (!liveTicks.has(projectKey(w.id, w.folder))) void startManual(w)
-    }, i * BOOT_STAGGER_MS)
-  })
+  // Runs on boot and what If missed still owes. Only the decision is waited for.
+  await decide('boot').catch(() => {})
 }
 
 // ---------------------------------------------------------------------------
@@ -1930,6 +1949,8 @@ function listenForResume(on: boolean): void {
 export function stopSchedulerTicker(): void {
   noticeEpoch++
   listenForResume(false)
+  for (const timer of bootTimers) clearTimeout(timer)
+  bootTimers.clear()
   if (tickerHandle) clearInterval(tickerHandle)
   tickerHandle = null
   if (signInHandle) clearInterval(signInHandle)
