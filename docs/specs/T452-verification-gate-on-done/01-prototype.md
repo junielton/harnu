@@ -305,6 +305,17 @@ must be an edit; the decoy; and six whole-token redirections that must still be 
 171-test file run against the **round-5** `register.ts` gives **164 pass, 7 fail**: the six
 `echo payload <lookalike>` rows and the decoy. Against the current source all 171 pass.
 
+**Round 6, review fix (2026-12-08): `git branch` took a plain word.** The neutral shape accepted
+`git branch WORD`, so `git branch feature`, which creates a ref, counted as read-only. The shape now
+splits in two: the listing flags with no word, and words only after `--list`. Seven rows were added
+to the tables above (`git branch feature`, `git branch feature main` and `git branch -a feature` as
+edits; `git branch`, `git branch -vv`, `git branch --list feature` and `git branch -a --list release`
+as read-only). The kit suite was **not** re-run for this change: the 171-test output above is round
+5's. The two new patterns were run on their own in Node against 17 commands (those seven, plus
+`--show-current`, `-a`, `--list`, `--list -v feature`, `-v feature`, `-D x`, `-m a b`, `--list -D x`,
+`--set-upstream-to=o/m` and `-f x`), and all 17 landed on the side the tables require. W1 re-runs the
+kit.
+
 **What the round-5 runs caught on the way**: `shape()` first required flags before arguments, so
 `gh pr view 12 --json state` (an argument, then a long flag) fell off the allowlist and counted as
 an edit. The shape now allows any mix of the listed flags and plain arguments.
@@ -661,6 +672,8 @@ const SHORT = String.raw`-[A-Za-z0-9]+`
 /** A command, then any mix of the listed flags and plain arguments, and nothing else. */
 const shape = (head: string, flags: string, args: string) =>
   new RegExp(`^${head}(?: (?:${flags}|${args}))*$`)
+/** `git branch` flags that only list. A word passes only after `--list` (see NEUTRAL_SHAPES). */
+const BRANCH_FLAGS = '--show-current|-a|-r|-v|-vv|--all|--remotes'
 const GIT_VIEW_FLAGS = [
   SHORT,
   '--stat',
@@ -706,7 +719,11 @@ const NEUTRAL_SHAPES: readonly RegExp[] = [
     WORD
   ),
   shape('git rev-list', '--count|--oneline|--no-merges|--max-count=\\d+', WORD),
-  shape('git branch', '--show-current|--list|-a|-r|-v|-vv|--all|--remotes', WORD),
+  // Words only after `--list`: a bare `git branch feature` creates a ref.
+  new RegExp(`^git branch(?: (?:${BRANCH_FLAGS}))*$`),
+  new RegExp(
+    `^git branch(?: (?:${BRANCH_FLAGS}))* --list(?: (?:${BRANCH_FLAGS}|--list|${WORD}))*$`
+  ),
   shape(
     'gh (?:pr|issue) (?:view|list|status|checks|diff)',
     `${SHORT}|--[a-z][a-z-]*(?:=${WORD})?`,
@@ -1841,6 +1858,9 @@ const MUST_BE_EDITS = [
   'git checkout -- .',
   'git stash',
   'git branch -D x',
+  'git branch feature',
+  'git branch feature main',
+  'git branch -a feature',
   'git status --ignored=traditional --output=x',
   'rg --pre ./hook foo',
   'rg --pre-glob x foo',
@@ -1884,7 +1904,11 @@ const MUST_BE_NEUTRAL = [
   'git show HEAD',
   'git rev-parse HEAD',
   'git rev-list --count HEAD',
+  'git branch',
   'git branch --show-current',
+  'git branch -vv',
+  'git branch --list feature',
+  'git branch -a --list release',
   'gh pr view 12 --json state',
   'gh pr checks 12',
   'gh run list'
@@ -1994,12 +2018,18 @@ createInterface({ input: process.stdin }).on('line', (line) => {
 
 ## Gaps against the spec
 
-| Spec              | Not in the prototype                                                                                                                                                                                                        |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| §5.1 rows 3, 4, 8 | `mission_request_close` and `mission_verify_step` notes (W1); noun events (W3)                                                                                                                                              |
-| §8.1              | Single-flight for racing claims                                                                                                                                                                                             |
-| §7.2, §7.6, §11   | Everything on Harnu's side: the resolver key (D-1), the approval store and its disclosure, the spawn env **including deleting inherited values and setting the root**, the durable per-session mode and its re-key, staging |
-| §10.2             | The gate's `api-surface.json`, CLI ceiling and static profile                                                                                                                                                               |
-| §9.3              | Every Mission write, and the HEAD sha in the receipt (W3)                                                                                                                                                                   |
-| §7.6 a            | Any answer to a blocking `PreToolUse` hook (a query consults none): stated, not closed (Q14)                                                                                                                                |
-| §6.2              | Programs git configuration can start (textconv, `diff.external`, `core.fsmonitor`, the pager): a named residual                                                                                                             |
+- **Row 1 still targets the v3 verb.** This prototype hooks `mission_update_step` with
+  `set.proof === 'claimed'`, and the validate output above lists that matcher. On Missions v4 that
+  verb refuses every call and the claim is `mission_settle_ac` (spec §0 fact 1, §5.1 row 1). W1
+  moves the row-1 hook to `mcp__harnu__mission_settle_ac` / `mcp__capy__mission_settle_ac` and
+  drops the `proof` test: every call from an author is judged.
+
+| Spec            | Not in the prototype                                                                                                                                                                                                        |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| §5.1 rows 3, 8  | The `mission_request_close` note (W1); noun events (W3); row 4 is retired on v4                                                                                                                                             |
+| §8.1            | Single-flight for racing claims                                                                                                                                                                                             |
+| §7.2, §7.6, §11 | Everything on Harnu's side: the resolver key (D-1), the approval store and its disclosure, the spawn env **including deleting inherited values and setting the root**, the durable per-session mode and its re-key, staging |
+| §10.2           | The gate's `api-surface.json`, CLI ceiling and static profile                                                                                                                                                               |
+| §9.3            | Every Mission write, and the HEAD sha in the receipt (W3)                                                                                                                                                                   |
+| §7.6 a          | Any answer to a blocking `PreToolUse` hook (a query consults none): stated, not closed (Q14)                                                                                                                                |
+| §6.2            | Programs git configuration can start (textconv, `diff.external`, `core.fsmonitor`, the pager): a named residual                                                                                                             |

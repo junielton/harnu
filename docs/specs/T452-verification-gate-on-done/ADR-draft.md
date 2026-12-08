@@ -113,13 +113,13 @@ breaks the letter.**
 
 **D4. Its hooks.**
 
-| Hook                                         | Role                                                                                                                              |
-| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `tool.check`                                 | gates Bash claims (`gh pr create`, `gh pr ready`)                                                                                 |
-| `classic.PostToolUse` / `PostToolUseFailure` | feed the session's ledger of edits and runs, part by part                                                                         |
-| `classic.SessionStart`                       | seeds the ledger on resume and clear                                                                                              |
-| `tool.call`                                  | gates the Harnu MCP claims (`mission_update_step` with `proof: 'claimed'`, `move_card` to `review`) and `message_session` reports |
-| `session.send`                               | appends a receipt line to outgoing reports                                                                                        |
+| Hook                                         | Role                                                                                                                   |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `tool.check`                                 | gates Bash claims (`gh pr create`, `gh pr ready`)                                                                      |
+| `classic.PostToolUse` / `PostToolUseFailure` | feed the session's ledger of edits and runs, part by part                                                              |
+| `classic.SessionStart`                       | seeds the ledger on resume and clear                                                                                   |
+| `tool.call`                                  | gates the Harnu MCP claims (`mission_settle_ac` from an author, `move_card` to `review`) and `message_session` reports |
+| `session.send`                               | appends a receipt line to outgoing reports                                                                             |
 
 **D4b. The classifier fails safe in one direction, and trusts only an exact allowlist.**
 
@@ -153,8 +153,8 @@ breaks the letter.**
 
 **D7. Mission writes go through T447's noun**, never a direct `$.mcp.call('harnu', …)`.
 
-**D8. It is a self-check, never a verification.** The gate never calls `mission_verify_step`,
-never sets a proof label and never ticks a check.
+**D8. It is a self-check, never a verification.** The gate never calls `mission_settle_ac`
+itself, never turns a builder's claim into a settlement and never ticks a criterion.
 
 ## Alternatives considered
 
