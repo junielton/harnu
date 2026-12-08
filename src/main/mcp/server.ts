@@ -121,7 +121,7 @@ import {
 import { parsePlanMission } from './validate'
 import { parseAgentBootOverride } from './agent-boot'
 import { listInflightSessions } from './inflight-session-registry'
-import { folderForWorkerId, setObserverMcpConfigWriter } from '../scheduler-shell'
+import { foldersForAutomationId, setObserverMcpConfigWriter } from '../scheduler-shell'
 import {
   mintScopedBearer,
   SCOPED_VERBS,
@@ -838,6 +838,61 @@ async function buildConfirmDisclosure(
       const prompt = containersConfirmPrompt(op, args, snap)
       return { prompt, permissionMode: 'default', nonDefaultFlags: [], commands: [] }
     }
+    // Automations P3 S-6: the automation verbs confirm on the same inputs as the worker verbs, and
+    // the copy names every project, since one automation runs in each of them.
+    case 'create_automation': {
+      const name = strField(args, 'name') ?? '(unnamed)'
+      const act = strField(args, 'mode') === 'act'
+      const projects = (Array.isArray(args.folders) ? args.folders : []).map(String)
+      const when = JSON.stringify(args.triggers ?? [])
+      const lead = act
+        ? `Create an ACT automation "${name}". It runs with PERMISSIONS BYPASSED and the full toolset, and does NOT stop at the Approval Inbox, in every project below, until you disable it.`
+        : `Create an observe automation "${name}". Read-only by allowlist.`
+      const networkNote =
+        args.allowNetwork === true
+          ? `\n\nNETWORK ACCESS ON: each run gets WebFetch. Combined with reading any file you can read, it can send data from those files to the internet.`
+          : ''
+      const systemPrompt = strField(args, 'systemPrompt')
+      const systemNote = systemPrompt !== undefined ? `\n\nSystem prompt:\n\n${systemPrompt}` : ''
+      return {
+        prompt: `${lead}\n\nProjects:\n${projects.map((f) => `  ${f}`).join('\n')}\n\nWhen: ${when}${networkNote}\n\nPrompt:\n\n${strField(args, 'prompt') ?? '(no prompt)'}${systemNote}`,
+        permissionMode: 'default',
+        nonDefaultFlags: [],
+        commands: []
+      }
+    }
+    case 'update_automation': {
+      const id = strField(args, 'id') ?? '(unknown)'
+      const set = asRecord(args.set)
+      const projects = foldersForAutomationId(id) ?? []
+      const lead =
+        strField(set, 'mode') === 'act'
+          ? `Flip automation ${id} to ACT. From its next run on, it runs with PERMISSIONS BYPASSED and the full toolset, and does NOT stop at the Approval Inbox.`
+          : `Edit automation ${id}. Fields changing: ${Object.keys(set).join(', ') || '(none)'}.`
+      const prompt = strField(set, 'prompt')
+      const systemPrompt = strField(set, 'systemPrompt')
+      const networkNote =
+        set.allowNetwork === true
+          ? `\n\nNETWORK ACCESS ON: from its next run on, it gets WebFetch, and can send data from files it reads to the internet.`
+          : ''
+      return {
+        prompt:
+          `${lead}\n\nProjects:\n${projects.map((f) => `  ${f}`).join('\n')}${networkNote}` +
+          (prompt !== undefined ? `\n\nNew prompt:\n\n${prompt}` : '') +
+          (systemPrompt !== undefined ? `\n\nNew system prompt:\n\n${systemPrompt}` : ''),
+        permissionMode: 'default',
+        nonDefaultFlags: [],
+        commands: []
+      }
+    }
+    case 'delete_automation': {
+      const id = strField(args, 'id') ?? '(unknown)'
+      const projects = foldersForAutomationId(id) ?? []
+      const prompt =
+        `Permanently delete automation ${id}, which runs in:\n${projects.map((f) => `  ${f}`).join('\n')}\n\n` +
+        `This removes its definition and its run history in every project for good, and stops any run going — there is no undo. Disable it instead (update_automation) if you might want it back.`
+      return { prompt, permissionMode: 'default', nonDefaultFlags: [], commands: [] }
+    }
     case 'delete_worker': {
       // T316: unlike update_worker (silent-allowed), this verb ALWAYS reaches
       // this confirm — the only safety net before an irreversible delete that
@@ -1095,6 +1150,43 @@ const QUEUED_BROWSER_OPS: ReadonlySet<string> = new Set([
   'browser_download'
 ])
 
+/** The verbs whose gate judges every project of an automation (Automations P3 S-6). */
+const AUTOMATION_GATED_OPS: ReadonlySet<McpOp> = new Set<McpOp>([
+  'update_worker',
+  'delete_worker',
+  'create_automation',
+  'update_automation',
+  'delete_automation'
+])
+
+/**
+ * Every folder an automation verb reaches: the call's own `folders` on create; by id, the folders
+ * the automation already has plus any `set.folders` adds. `undefined` for an unknown id, so the
+ * gate fails closed.
+ */
+function automationGateFolders(op: McpOp, args: Record<string, unknown>): string[] | undefined {
+  const strings = (v: unknown): string[] =>
+    Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.length > 0) : []
+  if (op === 'create_automation') {
+    const folders = strings(args.folders)
+    return folders.length > 0 ? folders : undefined
+  }
+  const existing = foldersForAutomationId(strField(args, 'id') ?? '')
+  if (!existing) return undefined
+  const added = op === 'update_automation' ? strings(asRecord(args.set).folders) : []
+  return [...new Set([...existing, ...added])]
+}
+
+/** The first of `folders` the operator blocked (judged on its real path), else the first one. */
+async function blockedOrFirst(
+  folders: readonly string[],
+  denyFolders: readonly string[]
+): Promise<string | undefined> {
+  const home = os.homedir()
+  const real = await realPathLookup(folders, home)
+  return folders.find((f) => isFolderDenied(real(f), denyFolders, home)) ?? folders[0]
+}
+
 /**
  * The whole per-call pipeline: policy snapshot → gate folder → plan → audit → actuate/confirm.
  * Exported so a test can drive a verb through the REAL gate (the gate-folder resolution above
@@ -1225,13 +1317,19 @@ async function runToolCall(
     )
     if (def.op !== 'browser_open' && def.op !== 'browser_list') gateFolder = resolved.folder
     browser = resolved.input
-  } else if (def.op === 'update_worker' || def.op === 'delete_worker') {
+  } else if (AUTOMATION_GATED_OPS.has(def.op)) {
     // T316: same reasoning as the block above, applied to a worker instead of
     // a session — the verb carries only `id`, so the gate anchor is the
-    // worker's OWN folder, resolved from the Scheduler's in-memory cache. An
-    // unknown id resolves to `undefined` and fails CLOSED (FOLDER_NOT_ALLOWED),
-    // the same as an unknown sessionId does for get_session/message_session.
-    gateFolder = folderForWorkerId(strField(args, 'id') ?? '')
+    // worker's OWN folder, resolved from the Scheduler's store. An unknown id
+    // resolves to `undefined` and fails CLOSED (FOLDER_NOT_ALLOWED), the same
+    // as an unknown sessionId does for get_session/message_session.
+    //
+    // Automations P3 S-6: an automation runs in up to 20 projects, and the gate judges every one
+    // (PRD §5.10 rule 7): on create each of `folders`, by id every folder it already has plus any
+    // `set.folders` adds. The anchor is the first BLOCKED one, so the plan refuses the whole call
+    // naming it, or the first project when none is.
+    const projects = automationGateFolders(def.op, args)
+    gateFolder = projects && (await blockedOrFirst(projects, policy.denyFolders ?? []))
   }
 
   // The gate judges a folder on its real path (a symlinked spelling of a known folder is inside

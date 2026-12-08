@@ -1328,6 +1328,230 @@ export function parseDeleteWorker(input: unknown): ParseResult<DeleteWorkerArgs>
   return { ok: true, value }
 }
 
+// ---- Automations P3 S-6: the automation verbs ---------------------------------
+
+/** The trigger and condition kinds phase 3 runs. Any other stored kind is refused by name. */
+export const AUTOMATION_TRIGGER_KINDS = ['interval', 'times'] as const
+export const AUTOMATION_CONDITION_KINDS = ['hours'] as const
+
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/
+const hhmmSchema = z.string().regex(HHMM, 'a time is written HH:MM (00:00 to 23:59)')
+
+/**
+ * A trigger: `interval` and `times` are checked in full; any other kind passes the shape check so
+ * the plan can refuse it as `TRIGGER_NOT_AVAILABLE`, naming the kinds that run.
+ */
+const AutomationTriggerSchema = z
+  .object({ kind: z.string().min(1) })
+  .passthrough()
+  .superRefine((t, ctx) => {
+    const issue = (message: string): void => ctx.addIssue({ code: 'custom', message })
+    if (t.kind === 'interval') {
+      const n = (t as { everyMinutes?: unknown }).everyMinutes
+      if (!Number.isInteger(n) || (n as number) < 1) {
+        issue('an interval trigger takes everyMinutes, a whole number of 1 or more')
+      }
+    } else if (t.kind === 'times') {
+      const { days, at } = t as { days?: unknown; at?: unknown }
+      const daysOk =
+        Array.isArray(days) &&
+        days.length > 0 &&
+        days.every((d) => Number.isInteger(d) && d >= 0 && d <= 6) &&
+        new Set(days).size === days.length
+      if (!daysOk) issue('a times trigger takes days, 1 to 7 distinct numbers from 0 (Sunday) to 6')
+      if (!Array.isArray(at) || at.length < 1 || at.length > 12) {
+        issue('a times trigger takes 1 to 12 times')
+      } else if (!at.every((s) => typeof s === 'string' && HHMM.test(s))) {
+        issue('a time is written HH:MM (00:00 to 23:59)')
+      } else if (new Set(at).size !== at.length) {
+        issue('each time once')
+      }
+    }
+  })
+
+/** A condition: `hours` is checked in full; any other kind is left for `CONDITION_NOT_AVAILABLE`. */
+const AutomationConditionSchema = z
+  .object({ kind: z.string().min(1) })
+  .passthrough()
+  .superRefine((c, ctx) => {
+    if (c.kind !== 'hours') return
+    const { from, to } = c as { from?: unknown; to?: unknown }
+    if (!hhmmSchema.safeParse(from).success || !hhmmSchema.safeParse(to).success) {
+      ctx.addIssue({ code: 'custom', message: 'an hours condition takes from and to as HH:MM' })
+    }
+  })
+
+const automationFoldersSchema = z
+  .array(absolutePathSchema)
+  .min(1, 'at least 1 project')
+  .max(20, 'at most 20 projects')
+  .refine((f) => new Set(f).size === f.length, 'each project once')
+
+/** The fields `create_automation` and `update_automation`'s `set` share. */
+const automationFields = {
+  name: z.string().min(1).max(200),
+  prompt: z.string().min(1).max(8_000),
+  folders: automationFoldersSchema,
+  triggers: z.array(AutomationTriggerSchema).min(1, 'at least 1 trigger').max(5, 'at most 5'),
+  conditions: z.array(AutomationConditionSchema).max(8, 'at most 8 conditions'),
+  mode: z.enum(['observe', 'act']),
+  ifMissed: z.enum(['run-once', 'skip']),
+  model: z.string().min(1).max(64),
+  effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']),
+  timeoutSeconds: z.number().int().positive(),
+  enabled: z.boolean(),
+  runOnBoot: z.boolean(),
+  carryLastResult: z.boolean(),
+  notifyOn: z.enum(['silent', 'failure', 'found', 'every']),
+  systemPrompt: z.string(),
+  allowNetwork: z.boolean()
+}
+
+/** A trigger as a verb passes it on: a known kind, or one the plan refuses. */
+export type AutomationTriggerArg = { kind: string } & Record<string, unknown>
+
+/** Validated args for `create_automation`. */
+export interface CreateAutomationArgs {
+  name: string
+  prompt: string
+  folders: string[]
+  triggers: AutomationTriggerArg[]
+  conditions: AutomationTriggerArg[]
+  /** Resolved default: `observe`. */
+  mode: WorkerModeArg
+  ifMissed?: 'run-once' | 'skip'
+  model?: string
+  effort?: WorkerEffortArg
+  timeoutSeconds?: number
+  enabled?: boolean
+  runOnBoot?: boolean
+  carryLastResult?: boolean
+  notifyOn?: 'silent' | 'failure' | 'found' | 'every'
+  systemPrompt?: string
+  allowNetwork?: boolean
+  /** The gate anchor `server.ts` resolved: a blocked project if there is one, else the first. */
+  folder?: string
+}
+
+const CreateAutomationSchema = z.object({
+  name: automationFields.name,
+  prompt: automationFields.prompt,
+  folders: automationFields.folders,
+  triggers: automationFields.triggers,
+  conditions: automationFields.conditions.optional(),
+  mode: automationFields.mode.optional(),
+  ifMissed: automationFields.ifMissed.optional(),
+  model: automationFields.model.optional(),
+  effort: automationFields.effort.optional(),
+  timeoutSeconds: automationFields.timeoutSeconds.optional(),
+  enabled: automationFields.enabled.optional(),
+  runOnBoot: automationFields.runOnBoot.optional(),
+  carryLastResult: automationFields.carryLastResult.optional(),
+  notifyOn: automationFields.notifyOn.optional(),
+  systemPrompt: automationFields.systemPrompt.optional(),
+  allowNetwork: automationFields.allowNetwork.optional(),
+  folder: absolutePathSchema.optional()
+})
+
+/** Drop the `undefined` keys zod leaves for absent optional fields. */
+function defined<T extends Record<string, unknown>>(v: T): T {
+  return Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined)) as T
+}
+
+/** Validate `create_automation` args. `mode` resolves to `observe` so `forceConfirmFor` reads it. */
+export function parseCreateAutomation(input: unknown): ParseResult<CreateAutomationArgs> {
+  const parsed = CreateAutomationSchema.safeParse(input)
+  if (!parsed.success) return fromZod(parsed.error)
+  const d = parsed.data
+  const value = defined({
+    ...d,
+    triggers: d.triggers as AutomationTriggerArg[],
+    conditions: (d.conditions ?? []) as AutomationTriggerArg[],
+    mode: d.mode ?? 'observe'
+  }) as CreateAutomationArgs
+  return { ok: true, value }
+}
+
+/** Validated `set` of `update_automation`: any subset of the create fields. */
+export type UpdateAutomationSet = Partial<Omit<CreateAutomationArgs, 'mode' | 'folder'>> & {
+  mode?: WorkerModeArg
+}
+
+/** Validated args for `update_automation`. */
+export interface UpdateAutomationArgs {
+  id: string
+  set: UpdateAutomationSet
+  folder?: string
+}
+
+const UpdateAutomationSchema = z.object({
+  id: z.string().min(1),
+  set: z
+    .object({
+      name: automationFields.name.optional(),
+      prompt: automationFields.prompt.optional(),
+      folders: automationFields.folders.optional(),
+      triggers: automationFields.triggers.optional(),
+      conditions: automationFields.conditions.optional(),
+      mode: automationFields.mode.optional(),
+      ifMissed: automationFields.ifMissed.optional(),
+      model: automationFields.model.optional(),
+      effort: automationFields.effort.optional(),
+      timeoutSeconds: automationFields.timeoutSeconds.optional(),
+      enabled: automationFields.enabled.optional(),
+      runOnBoot: automationFields.runOnBoot.optional(),
+      carryLastResult: automationFields.carryLastResult.optional(),
+      notifyOn: automationFields.notifyOn.optional(),
+      systemPrompt: automationFields.systemPrompt.optional(),
+      allowNetwork: automationFields.allowNetwork.optional()
+    })
+    .refine((v) => Object.values(v).some((x) => x !== undefined), {
+      message: 'set must include at least one field'
+    }),
+  folder: absolutePathSchema.optional()
+})
+
+/** Validate `update_automation` args: an `id` and a `set` of at least one field. */
+export function parseUpdateAutomation(input: unknown): ParseResult<UpdateAutomationArgs> {
+  const parsed = UpdateAutomationSchema.safeParse(input)
+  if (!parsed.success) return fromZod(parsed.error)
+  const { id, set, folder } = parsed.data
+  const value: UpdateAutomationArgs = { id, set: defined(set) as UpdateAutomationSet }
+  if (folder !== undefined) value.folder = folder
+  return { ok: true, value }
+}
+
+/** Validated args for `delete_automation`. */
+export type DeleteAutomationArgs = DeleteWorkerArgs
+
+/** Validate `delete_automation` args: the same `{ id }` shape as `delete_worker`. */
+export const parseDeleteAutomation = parseDeleteWorker
+
+/**
+ * The refusal for a trigger or condition kind phase 3 does not run (spec "For sessions"), or
+ * `undefined`. Judged on validated `create_automation` / `update_automation` args, before any
+ * confirm, so the agent reads the code and the kinds that do run.
+ */
+export function automationKindRefusal(value: {
+  triggers?: readonly { kind: string }[]
+  conditions?: readonly { kind: string }[]
+  set?: { triggers?: readonly { kind: string }[]; conditions?: readonly { kind: string }[] }
+}): string | undefined {
+  const triggers = value.triggers ?? value.set?.triggers ?? []
+  const conditions = value.conditions ?? value.set?.conditions ?? []
+  const runs = AUTOMATION_TRIGGER_KINDS as readonly string[]
+  const holds = AUTOMATION_CONDITION_KINDS as readonly string[]
+  const trigger = triggers.find((t) => !runs.includes(t.kind))
+  if (trigger) {
+    return `TRIGGER_NOT_AVAILABLE: "${trigger.kind}" does not run in this version; the trigger kinds that run are ${runs.join(', ')}`
+  }
+  const condition = conditions.find((c) => !holds.includes(c.kind))
+  if (condition) {
+    return `CONDITION_NOT_AVAILABLE: "${condition.kind}" is not evaluated in this version; the condition kinds that are: ${holds.join(', ')}`
+  }
+  return undefined
+}
+
 /** Validated args for the `orchestrator_arm` / `orchestrator_disarm` tools (T309). */
 export interface OrchestratorArmArgs {
   /** The Harnu session id to arm/disarm. */
@@ -2036,6 +2260,11 @@ const PARSERS: { [K in McpOp]: (input: unknown) => ParseResult<unknown> } = {
   remove_containers: parseRemoveContainers,
   update_worker: parseUpdateWorker,
   delete_worker: parseDeleteWorker,
+  create_automation: parseCreateAutomation,
+  // The same optional `{ folder }` shape as list_workers.
+  list_automations: parseListWorkers,
+  update_automation: parseUpdateAutomation,
+  delete_automation: parseDeleteAutomation,
   orchestrator_arm: parseOrchestratorArm,
   orchestrator_disarm: parseOrchestratorDisarm,
   mission_create: parseMissionVerb('mission_create'),

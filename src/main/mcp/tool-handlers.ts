@@ -307,14 +307,31 @@ import {
   type RoadmapWriteCode
 } from '../roadmap-ipc'
 import {
+  automationProjectState,
+  createAutomationForAgent,
   createWorkerForAgent,
+  deleteAutomationForAgent,
   deleteWorkerForAgent,
+  isAutomationsReadOnly,
+  isNotAnInterval,
   isSchedulerNotReady,
   isWorkerNotFound,
   listWorkersForAgent,
+  readAutomations,
+  updateAutomationForAgent,
   updateWorkerForAgent,
+  type AutomationAgentFields,
   type UpdateWorkerPatch
 } from '../scheduler-shell'
+import type { StoredAutomation } from '../automations/store'
+import { loadRuns } from '../scheduler-store'
+import type { Condition, Trigger } from '../automations/types'
+import {
+  automationKindRefusal,
+  parseCreateAutomation,
+  parseUpdateAutomation,
+  type AutomationTriggerArg
+} from './validate'
 import { rebaseStackV4 } from '../missions/rebase'
 import type { Effort, NotifyOn, WorkerMode } from '../scheduler-core'
 import { getContainersService } from '../containers/containers-ipc'
@@ -2991,6 +3008,7 @@ const createWorkerHandler: Handler = async (args, ctx) => {
     // the refusal from a second, separately-resolved instance of
     // scheduler-shell and goes red if this line becomes `instanceof`.
     if (isSchedulerNotReady(err)) return errorResult((err as Error).message)
+    if (isAutomationsReadOnly(err)) return readOnlyError(err)
     throw err
   }
   const { worker, missingSkills, rejectedSkills } = created
@@ -3007,7 +3025,9 @@ const createWorkerHandler: Handler = async (args, ctx) => {
     // BUG-166: what actually took effect, so the agent reads it instead of assuming.
     allowNetwork: worker.allowNetwork === true,
     // AC-6: reported, never silently dropped — the worker IS created either way.
-    ...skillWarning(missingSkills, rejectedSkills)
+    ...skillWarning(missingSkills, rejectedSkills),
+    // Automations P3 S-6: a worker is an automation now; the richer verb is the way forward.
+    deprecated: 'use create_automation'
   })
 }
 
@@ -3020,6 +3040,7 @@ const listWorkersHandler: Handler = async (args, ctx) => {
   const workers = rows.map((w) => ({
     id: w.id,
     name: w.name,
+    kind: 'automation' as const,
     folderAlias: path.basename(w.folder) || w.folder,
     mode: w.mode,
     everyMinutes: w.everyMinutes,
@@ -3100,6 +3121,8 @@ const updateWorkerHandler: Handler = async (args) => {
     // matched on `code`, never `instanceof`.
     if (isSchedulerNotReady(err)) return errorResult((err as Error).message)
     if (isWorkerNotFound(err)) return errorResult((err as Error).message)
+    if (isNotAnInterval(err)) return errorResult((err as Error).message)
+    if (isAutomationsReadOnly(err)) return readOnlyError(err)
     throw err
   }
   const { worker, missingSkills, rejectedSkills, tickInFlight } = result
@@ -3130,9 +3153,174 @@ const deleteWorkerHandler: Handler = async (args) => {
   } catch (err) {
     if (isSchedulerNotReady(err)) return errorResult((err as Error).message)
     if (isWorkerNotFound(err)) return errorResult((err as Error).message)
+    if (isAutomationsReadOnly(err)) return readOnlyError(err)
     throw err
   }
   return textResult({ ok: true, op: 'delete_worker', id, wasRunning: result.wasRunning })
+}
+
+// ---- Automations P3 S-6: the automation verbs -------------------------------
+
+/** A store from a newer Harnu refuses every save; say so by its own code, never a generic error. */
+function readOnlyError(err: unknown): CallToolResult {
+  return errorResult(`AUTOMATIONS_READ_ONLY: ${(err as Error).message}`)
+}
+
+/** The refusals every automation write shares, or `undefined` for an error to rethrow. */
+function automationRefusal(err: unknown): CallToolResult | undefined {
+  if (isSchedulerNotReady(err) || isWorkerNotFound(err)) {
+    return errorResult((err as Error).message)
+  }
+  if (isAutomationsReadOnly(err)) return readOnlyError(err)
+  return undefined
+}
+
+/** A validated trigger, reduced to the fields its kind stores. Other kinds never get this far. */
+function cleanTrigger(t: AutomationTriggerArg): Trigger {
+  if (t.kind === 'interval') return { kind: 'interval', everyMinutes: Number(t.everyMinutes) }
+  const days = [...(t.days as number[])].sort((x, y) => x - y)
+  return { kind: 'times', days, at: [...(t.at as string[])] }
+}
+
+/** A validated `hours` condition, reduced to its fields. */
+const cleanCondition = (c: AutomationTriggerArg): Condition => ({
+  kind: 'hours',
+  from: String(c.from),
+  to: String(c.to)
+})
+
+/** The verb's validated fields as the shell takes them. */
+function agentFields(v: Record<string, unknown>): Partial<AutomationAgentFields> {
+  const out: Record<string, unknown> = { ...v }
+  delete out.folder
+  if (Array.isArray(v.triggers))
+    out.triggers = (v.triggers as AutomationTriggerArg[]).map(cleanTrigger)
+  if (Array.isArray(v.conditions)) {
+    out.conditions = (v.conditions as AutomationTriggerArg[]).map(cleanCondition)
+  }
+  return out as Partial<AutomationAgentFields>
+}
+
+/** What a create or update answers: the automation as it was saved, paths kept out. */
+function automationAck(a: StoredAutomation): Record<string, unknown> {
+  return {
+    id: a.id,
+    name: a.name,
+    kind: 'automation',
+    mode: a.mode,
+    enabled: a.enabled,
+    triggers: a.triggers,
+    conditions: a.conditions,
+    ifMissed: a.ifMissed,
+    allowNetwork: a.allowNetwork === true,
+    projects: a.folders.map((f) => ({
+      folderAlias: path.basename(f) || f,
+      ...automationProjectState(a, f)
+    }))
+  }
+}
+
+const createAutomationHandler: Handler = async (args) => {
+  // The plan validated this call already; parsed again here so nothing unchecked reaches the store.
+  const parsed = parseCreateAutomation(args)
+  if (!parsed.ok) return errorResult(`BAD_ARGS: ${parsed.detail}`)
+  const refusal = automationKindRefusal(parsed.value)
+  if (refusal) return errorResult(refusal)
+  const fields = agentFields(parsed.value as unknown as Record<string, unknown>)
+  let created: Awaited<ReturnType<typeof createAutomationForAgent>>
+  try {
+    created = await createAutomationForAgent(
+      fields as Parameters<typeof createAutomationForAgent>[0]
+    )
+  } catch (err) {
+    const out = automationRefusal(err)
+    if (out) return out
+    throw err
+  }
+  return textResult({
+    ok: true,
+    op: 'create_automation',
+    ...automationAck(created.automation),
+    ...skillWarning(created.missingSkills, created.rejectedSkills)
+  })
+}
+
+const listAutomationsHandler: Handler = async (args, ctx) => {
+  const scope = strField(args, 'folder')
+  const { automations, readOnly } = await readAutomations()
+  const rows = await Promise.all(
+    automations
+      .filter((a) => scope === undefined || a.folders.includes(scope))
+      .map(async (a) => {
+        const last = (await loadRuns(a.id)).at(-1)
+        const projects = a.folders.map((f) => {
+          const state = a.perFolder[f]
+          return {
+            folderAlias: path.basename(f) || f,
+            agentControllable: !isFolderDenied(f, ctx.denyFolders),
+            ...automationProjectState(a, f),
+            ...(state?.lastRunAt !== undefined ? { lastRunAt: state.lastRunAt } : {}),
+            ...(state?.paused ? { paused: state.paused } : {}),
+            ...(state?.pending ? { pending: { at: state.pending.at } } : {})
+          }
+        })
+        const interval = a.triggers.find((t) => t.kind === 'interval')
+        return {
+          id: a.id,
+          name: a.name,
+          kind: 'automation' as const,
+          mode: a.mode,
+          enabled: a.enabled,
+          ...(interval?.kind === 'interval' ? { everyMinutes: interval.everyMinutes } : {}),
+          triggers: a.triggers,
+          conditions: a.conditions,
+          ifMissed: a.ifMissed,
+          agentControllable: projects.every((p) => p.agentControllable),
+          projects,
+          ...(last ? { lastRun: { status: last.status, startedAt: last.startedAt } } : {})
+        }
+      })
+  )
+  return textResult({ automations: rows, ...(readOnly ? { readOnly } : {}) })
+}
+
+const updateAutomationHandler: Handler = async (args) => {
+  const parsed = parseUpdateAutomation(args)
+  if (!parsed.ok) return errorResult(`BAD_ARGS: ${parsed.detail}`)
+  const refusal = automationKindRefusal(parsed.value)
+  if (refusal) return errorResult(refusal)
+  let result: Awaited<ReturnType<typeof updateAutomationForAgent>>
+  try {
+    result = await updateAutomationForAgent({
+      id: parsed.value.id,
+      set: agentFields(parsed.value.set as Record<string, unknown>)
+    })
+  } catch (err) {
+    const out = automationRefusal(err)
+    if (out) return out
+    throw err
+  }
+  return textResult({
+    ok: true,
+    op: 'update_automation',
+    ...automationAck(result.automation),
+    tickInFlight: result.tickInFlight,
+    ...skillWarning(result.missingSkills, result.rejectedSkills)
+  })
+}
+
+const deleteAutomationHandler: Handler = async (args) => {
+  const id = strField(args, 'id')
+  if (!id) return errorResult('BAD_ARGS: id is required')
+  let result: Awaited<ReturnType<typeof deleteAutomationForAgent>>
+  try {
+    result = await deleteAutomationForAgent(id)
+  } catch (err) {
+    const out = automationRefusal(err)
+    if (out) return out
+    throw err
+  }
+  return textResult({ ok: true, op: 'delete_automation', id, wasRunning: result.wasRunning })
 }
 
 // ---- T309 `orchestrator_arm` / `orchestrator_disarm` -----------------------
@@ -4526,6 +4714,10 @@ const TOOL_HANDLERS: Record<McpOp, Handler> = {
   remove_containers: removeContainersHandler,
   update_worker: updateWorkerHandler,
   delete_worker: deleteWorkerHandler,
+  create_automation: createAutomationHandler,
+  list_automations: listAutomationsHandler,
+  update_automation: updateAutomationHandler,
+  delete_automation: deleteAutomationHandler,
   orchestrator_arm: orchestratorArmHandler,
   orchestrator_disarm: orchestratorDisarmHandler,
   mission_create: missionVerb('mission_create'),
