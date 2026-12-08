@@ -683,8 +683,8 @@ describe('queue', () => {
 
 describe('unchanged', () => {
   /** What `schedulers.json` held, as the migration turns it into an automation. */
-  const migrated = (everyMinutes: number, over: Record<string, unknown> = {}): StoredAutomation =>
-    fromWorker({
+  const migrated = (everyMinutes: number, over: Record<string, unknown> = {}): StoredAutomation => {
+    const worker = {
       ...newWorker('a1'),
       name: 'sweep',
       folder: WWW,
@@ -692,7 +692,9 @@ describe('unchanged', () => {
       enabled: true,
       everyMinutes,
       ...over
-    })
+    }
+    return fromWorker(worker, undefined, { by: 'migrated' })
+  }
 
   /** The rule before the engine: on a beat, due once `lastRunAt + everyMinutes` has passed. */
   function today(beats: number[], everyMinutes: number, lastRunAt?: number): number[] {
