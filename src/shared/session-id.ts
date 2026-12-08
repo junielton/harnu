@@ -120,11 +120,13 @@ export function canonicalSessionId(raw: string): string {
 /**
  * A real session id of any provider, as a caller names its own session: a Claude UUID, bare or
  * `claude:`-qualified, or `provider:nativeId` for another provider. A `synthetic-…` row id is refused in
- * every form: it is not a session's id yet.
+ * every form: it is not a session's id yet. With `knownProviders`, a provider outside that list is
+ * refused too, so a typo such as `claud:<uuid>` is never stored as an id no session matches.
  */
-export function isProviderSessionId(raw: unknown): boolean {
+export function isProviderSessionId(raw: unknown, knownProviders?: readonly string[]): boolean {
   const p = parseSessionId(asTested(raw))
   if (p === null || p.shape === 'synthetic') return false
+  if (knownProviders !== undefined && !knownProviders.includes(p.provider)) return false
   if (p.provider === DEFAULT_SESSION_PROVIDER) return p.shape === 'uuid'
   return NATIVE_ID_RE.test(p.nativeId)
 }

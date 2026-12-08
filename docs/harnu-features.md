@@ -1,4 +1,4 @@
-<!-- harnu-features v170 (2026-12-06) -->
+<!-- harnu-features v171 (2026-12-08) -->
 
 # You are running inside Harnu
 
@@ -389,7 +389,9 @@ history.
 Harnu); `create_session`'s `result` gains `qualifiedId` once the session is real. Every verb that takes
 a session id (`sessionId`, `ownerSessionId`, `sessionIds`, a `session` link) accepts the bare id or
 `claude:<uuid>` and reads them as the same session; Harnu keeps a Claude id bare in what it stores, so
-existing missions and arms match unchanged. Another provider's id is `provider:nativeId`. `sessionId`
+existing missions and arms match unchanged. Another provider's id is `provider:nativeId`, and only a
+provider Harnu has an adapter for is accepted (only `claude` today): `claud:<uuid>` or `copilot:<id>` as
+your own `sessionId` is `BAD_SESSION_ID`, never stored. `sessionId`
 stays the bare id: keep reading it. `owner` does not widen who you may message or arm; that is still
 `message_session`'s rule. A qualified id is naming, not authentication: the transport cannot prove
 which session is calling.

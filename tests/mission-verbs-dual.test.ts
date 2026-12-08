@@ -394,12 +394,11 @@ describe('the caller is built from the transport, and the facts on the server', 
     const viaBare = ok(await call('mission_get', { missionId: id, sessionId: LEADER }))
     expect(viaQualified.json.leads).toBe(LEADER)
     expect(viaBare.json.leads).toBe(LEADER)
-    // Another provider's id is a well-formed name for a session, not attached here: NOT_ATTACHED, never
-    // BAD_SESSION_ID. A qualified id is naming, not authentication.
-    const other = await call('mission_get', { missionId: id, sessionId: `copilot:${STRANGER}` })
-    expect(other.isError).toBe(true)
-    expect(other.text).toMatch(/^NOT_ATTACHED:/)
+    // A provider Harnu has no adapter for is refused, so a typo such as `claud:` is never stored as a
+    // leader no session matches. A qualified id is naming, not authentication.
     for (const bad of [
+      `claud:${LEADER}`,
+      `copilot:${STRANGER}`,
       `claude:not-a-uuid`,
       `claude:synthetic-${LEADER}`,
       'copilot:',

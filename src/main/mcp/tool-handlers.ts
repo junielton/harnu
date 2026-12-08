@@ -18,6 +18,7 @@ import {
   DEFAULT_SESSION_PROVIDER,
   isProviderSessionId
 } from '../../shared/session-id'
+import { knownProviders } from '../adapter-registry'
 import { canonicalIdOf, providerOf, qualifiedIdOf } from '../fleet-model-core'
 import * as path from 'node:path'
 import * as os from 'node:os'
@@ -1106,7 +1107,7 @@ function declaredCaller(
   args: Record<string, unknown>
 ): { ok: true; sessionId: string | undefined } | { ok: false; error: string } {
   const sessionId = strField(args, 'sessionId')
-  if (sessionId !== undefined && !isProviderSessionId(sessionId)) {
+  if (sessionId !== undefined && !isProviderSessionId(sessionId, knownProviders())) {
     return { ok: false, error: badSessionIdMessage('sessionId', sessionId) }
   }
   return {
@@ -3752,7 +3753,7 @@ const yourMoveHandler: Handler = async (args) => {
 // converts it by copy (spec "Design · Compatibility with records written by v3").
 
 function badSessionIdMessage(field: string, value: string): string {
-  return `BAD_SESSION_ID: ${field} "${value}" is not a session id — pass the session's transcript id (the uuid get_fleet reports, bare or as claude:<uuid>; another provider's as provider:nativeId; never a synthetic-… id). Mission leaders and session links are matched by that id; any other shape silently never matches.`
+  return `BAD_SESSION_ID: ${field} "${value}" is not a session id — pass the session's transcript id (the uuid get_fleet reports, bare or as claude:<uuid>; another provider's as provider:nativeId, for a provider Harnu has an adapter for (today only claude); never a synthetic-… id). Mission leaders and session links are matched by that id; any other shape silently never matches.`
 }
 
 /**
@@ -4421,7 +4422,7 @@ function actorOf(
         'BAD_ARGS: sessionId is required — pass your own Claude session UUID (the transcript id get_fleet reports). A v4 mission answers the sessions attached to it, so it has to know which one is asking. It is self-declared, not authenticated.'
     }
   }
-  if (!isProviderSessionId(sessionId)) {
+  if (!isProviderSessionId(sessionId, knownProviders())) {
     return { ok: false, error: badSessionIdMessage('sessionId', sessionId) }
   }
   return { ok: true, actor: { kind: 'session', sessionId: canonicalSessionId(sessionId) } }
