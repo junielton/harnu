@@ -73,15 +73,18 @@ function owedBy(
   lastRunAt: number | undefined,
   ifMissed: Automation['ifMissed'],
   now: number,
-  tz: string
+  tz: string,
+  onBeat: boolean
 ): Owed {
   if (trigger.kind === 'interval') {
-    if (lastRunAt === undefined) return { due: now }
     const period = trigger.everyMinutes * MIN_MS
-    if (now < lastRunAt + period) return {}
-    // Slept past a whole period: with Skip it, the next instant is one period from now.
-    if (ifMissed === 'skip' && now - lastRunAt > 2 * period) return { missed: now }
-    return { due: now }
+    if (lastRunAt !== undefined) {
+      if (now < lastRunAt + period) return {}
+      // Slept past a whole period: with Skip it, the next instant is one period from now.
+      if (ifMissed === 'skip' && now - lastRunAt > 2 * period) return { missed: now }
+    }
+    // An interval starts on a beat only, also after a boot or a wake: the instants it had before.
+    return onBeat ? { due: now } : {}
   }
   if (trigger.kind !== 'times') return {}
   try {
@@ -166,20 +169,22 @@ function evaluate(
   lastRunAt: number | undefined,
   ifMissed: Automation['ifMissed'],
   now: number,
-  tz: string
+  tz: string,
+  onBeat: boolean
 ): { due?: DueRun; lastRunAt: number | undefined } {
   let due: DueRun | undefined
   const consumed: number[] = []
   for (const t of triggers) {
-    const owed = owedBy(t, lastRunAt, ifMissed, now, tz)
+    const owed = owedBy(t, lastRunAt, ifMissed, now, tz, onBeat)
     const at = owed.due ?? owed.missed
     if (at !== undefined) consumed.push(at)
     if (owed.due !== undefined && owed.due >= (due?.at ?? 0)) {
       due = { at: owed.due, line: t.kind === 'times' ? 'times' : 'interval' }
     }
   }
-  // First sight of a project with days and times: remember it, so a later one can be missed.
-  if (consumed.length === 0 && lastRunAt === undefined && triggers.length > 0) consumed.push(now)
+  // First sight of a project with days and times only: remember it, so a later one can be missed.
+  const timesOnly = triggers.length > 0 && !triggers.some((t) => t.kind === 'interval')
+  if (consumed.length === 0 && lastRunAt === undefined && timesOnly) consumed.push(now)
   return { due, lastRunAt: consumed.length > 0 ? Math.max(...consumed) : lastRunAt }
 }
 
@@ -192,6 +197,8 @@ interface Candidate {
   waiting?: boolean
   /** What to keep as waiting if there is no free slot. Without it the run is simply tried again. */
   keep?: NonNullable<FolderState['pending']>
+  /** A run on boot: it starts also past the cap. */
+  boot?: boolean
 }
 
 function withoutPending(s: FolderState): FolderState {
@@ -222,8 +229,10 @@ export function plan(
       looked.push(entry)
 
       if (state.missing.has(folder)) {
+        // Only a beat says a folder is gone: at boot or on waking a drive may still be mounting.
         // A pause only someone can lift stays: the folder coming back must not lift it.
-        if (a.enabled && (!prev.paused || prev.paused.why === 'transient')) {
+        const says = state.reason === 'beat' && a.enabled
+        if (says && (!prev.paused || prev.paused.why === 'transient')) {
           out.gone.push(project)
           entry.state = { ...prev, paused: { why: 'folder-gone', since: now } }
         }
@@ -232,13 +241,26 @@ export function plan(
       if (entry.state.paused?.why === 'folder-gone') entry.state = withoutPause(entry.state)
 
       // What was waiting is dropped once nothing could start it. Run now is the operator's word,
-      // so it waits even for an automation that is off.
-      const wanted = a.enabled || entry.state.pending?.key === 'manual'
-      if (entry.state.pending && !(runnable && wanted)) {
+      // so it waits even for an automation that is off. After a restart only a clock time with Run
+      // once is still owed: an interval is due again by itself.
+      const waiting = entry.state.pending
+      const wanted = a.enabled || waiting?.key === 'manual'
+      const outlived =
+        state.reason === 'boot' &&
+        !(a.ifMissed === 'run-once' && waiting?.line === 'times' && waiting.key.startsWith('time:'))
+      if (waiting && (!runnable || !wanted || outlived)) {
         entry.state = withoutPending(entry.state)
       }
       const gate = pauseGate(entry.state.paused, now)
       if (!runnable || gate.blocked) continue
+
+      // A project that runs on boot is not checked again by If missed, so one boot starts one run.
+      if (state.reason === 'boot' && a.enabled && a.runOnBoot && !entry.state.paused) {
+        entry.state = { ...withoutPending(entry.state), lastRunAt: now }
+        if (holds(a)) candidates.push({ a, project, state: entry.state, boot: true })
+        else out.skip.push({ ...project, skipReason: 'condition' })
+        continue
+      }
 
       let queued: Candidate | undefined
       if (entry.state.pending) {
@@ -260,7 +282,8 @@ export function plan(
       // cannot be asked for later, so it waits.
       const busy = running.includes(projectKey(a.id, folder))
       const triggers = busy ? a.triggers.filter((t) => t.kind === 'times') : a.triggers
-      const seen = evaluate(triggers, entry.state.lastRunAt, a.ifMissed, now, tz)
+      const onBeat = state.reason === 'beat'
+      const seen = evaluate(triggers, entry.state.lastRunAt, a.ifMissed, now, tz, onBeat)
       if (seen.lastRunAt !== entry.state.lastRunAt) {
         entry.state = { ...entry.state, lastRunAt: seen.lastRunAt }
         if (queued) queued.state = entry.state
@@ -275,14 +298,17 @@ export function plan(
     }
   }
 
-  // The oldest waiting run first, then what became due now, in list order.
-  const age = (c: Candidate): number => (c.waiting ? c.state.pending!.at : Infinity)
+  // Runs on boot, then the oldest waiting run, then what became due now, in list order.
+  const age = (c: Candidate): number => {
+    if (c.boot) return -Infinity
+    return c.waiting ? c.state.pending!.at : Infinity
+  }
   const ordered = [...candidates].sort((x, y) => age(x) - age(y) || 0)
   let free = MAX_CONCURRENT_TICKS - running.length
   for (const c of ordered) {
     const entry = looked.find((l) => l.project === c.project)!
     const key = projectKey(c.project.automationId, c.project.folder)
-    if (free > 0 && !running.includes(key)) {
+    if ((free > 0 || c.boot) && !running.includes(key)) {
       const manual = entry.state.pending?.key === 'manual'
       if (c.waiting && !manual && !holds(c.a)) {
         out.skip.push({ ...c.project, skipReason: 'condition' })
