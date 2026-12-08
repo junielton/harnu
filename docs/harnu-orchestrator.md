@@ -49,7 +49,8 @@ board verbs live one call away — resist it anyway. Always mutate a card throug
 The board (`.harnu/memory/roadmap/`, one card = one file) is where the loop happens,
 not a side effect of it.
 
-1. **Hydrate.** `memory_read` first — `hot` plus the index — then recent git and the
+1. **Hydrate.** `memory_read` first — `hot`, the in-progress and ready cards and counts
+   (`page: 'cards'` / `'sessions'` page the rest) — then recent git and the
    actual code state, read-only. Reconcile what disagrees; surface it.
 2. **Organize.** Turn the work into cards. `create_card` / `update_card` / `move_card`
    between backlog, ready, and review are free — no confirm, no Inbox stop. The board
