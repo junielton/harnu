@@ -106,4 +106,32 @@ describe('identity.bound bindings (T545 C4)', () => {
     expect(claimOfKey('synthetic-a')?.sid).toBe('real-a')
     expect(claimFor('real-b')).toBeUndefined()
   })
+
+  it('a host /clear or /resume claim for a bound row releases the binding, acting or not', () => {
+    for (const [cause, act] of [
+      ['clear', false],
+      ['resume', true]
+    ] as const) {
+      replaceAll([])
+      bindIdentity('synthetic-a', 'real-a')
+      replaceAll([{ key: 'synthetic-a', sid: 'real-next', cause, act }])
+      expect(claimOfKey('synthetic-a')).toEqual({
+        key: 'synthetic-a',
+        sid: 'real-next',
+        cause,
+        act
+      })
+      expect(claimFor('real-a')).toBeUndefined()
+      expect(claimedAway('synthetic-a', 'real-next')).toBe(false)
+    }
+  })
+
+  it('a host spawn claim, or a claim naming the bound transcript, keeps the binding', () => {
+    bindIdentity('synthetic-a', 'real-a')
+    replaceAll([
+      { key: 'synthetic-a', sid: 'real-x', cause: 'spawn', act: false },
+      { key: 'synthetic-a', sid: 'real-a', cause: 'resume', act: true }
+    ])
+    expect(claimOfKey('synthetic-a')?.via).toBe('identity')
+  })
 })

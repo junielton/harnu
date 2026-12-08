@@ -11,8 +11,11 @@
  * is an exact claim (`cause: 'spawn'`, `act: true`, `via: 'identity'`) that every lookup below
  * serves ahead of the host's. Every heuristic binder that already stands aside for an acting claim
  * (correlation, recency, the resolve window) therefore stands aside for a bound row too. A binding
- * is consumed when its row migrates ({@link forgetIdentity}); the host's claims govern the row
- * after that (`/clear`, `/resume`).
+ * is consumed when its row migrates ({@link forgetIdentity}) or main releases it (the PTY exited);
+ * the host's claims govern the row after that. A host `/clear` or `/resume` claim for a bound row
+ * that names another transcript releases the binding too, acting or in shadow: the PTY moved on
+ * before the minted id ever got a transcript, and the binding would otherwise keep every legacy
+ * binder away from the row for good (lesson synthetic-sessions/004).
  */
 
 export type ClaimCause = 'spawn' | 'clear' | 'resume' | 'unknown'
@@ -88,6 +91,11 @@ function valid(c: unknown): c is IdentityClaim {
 /** Replaces the whole list (main always pushes the full list). Malformed entries are dropped. */
 export function replaceAll(list: readonly unknown[] | null | undefined): void {
   current = Array.isArray(list) ? list.filter(valid).map((c) => ({ ...c })) : []
+  for (const c of current) {
+    if (c.cause !== 'clear' && c.cause !== 'resume') continue
+    const sid = bound.get(c.key)
+    if (sid !== undefined && sid !== c.sid) bound.delete(c.key)
+  }
 }
 
 export function allClaims(): readonly IdentityClaim[] {
