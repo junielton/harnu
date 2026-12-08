@@ -6,7 +6,7 @@
  */
 
 import { globToRegExp, matchesGlob } from '../review-core'
-import type { Condition } from './types'
+import type { Automation, Condition, Trigger, Trust } from './types'
 
 /**
  * The facts conditions are checked against. Every field is optional: a clock run knows only `now`
@@ -92,4 +92,40 @@ function withinHours(window: { from: string; to: string }, context: ConditionCon
 function minuteOfDay(time: string): number | undefined {
   const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(time)
   return match ? Number(match[1]) * 60 + Number(match[2]) : undefined
+}
+
+/**
+ * Who can cause `trigger`: the "Who writes it" column of PRD §6. Any `pr` event but a merge counts
+ * as `others`, even with `mine`; only repo members merge.
+ */
+export function triggerTrust(trigger: Trigger): Trust {
+  switch (trigger.kind) {
+    case 'interval':
+    case 'times':
+    case 'session':
+    case 'mission':
+    case 'card':
+    case 'file':
+      return 'self'
+    case 'pr':
+      return trigger.on === 'merged' ? 'self' : 'others'
+    case 'issue':
+    default:
+      // `default` is a kind written by a newer Harnu.
+      return 'others'
+  }
+}
+
+/**
+ * PRD §5.10 rule 2: an automation that can make changes, and that a stranger can start, must say
+ * whose events count. Phase 5 enforces it; nothing calls this before then (D-2).
+ */
+export function needsPeople(
+  automation: Pick<Automation, 'mode' | 'triggers' | 'conditions'>
+): boolean {
+  return (
+    automation.mode === 'act' &&
+    automation.triggers.some((trigger) => triggerTrust(trigger) === 'others') &&
+    !automation.conditions.some((condition) => condition.kind === 'people')
+  )
 }
