@@ -1,6 +1,11 @@
 import { describe, it, expect } from 'vitest'
-import { evaluateConditions, type ConditionContext } from '../../src/main/automations/events-core'
-import type { Condition } from '../../src/main/automations/types'
+import {
+  evaluateConditions,
+  needsPeople,
+  triggerTrust,
+  type ConditionContext
+} from '../../src/main/automations/events-core'
+import type { Condition, Trigger, Trust } from '../../src/main/automations/types'
 
 /** `HH:MM` on a fixed June day, in UTC. */
 function utc(time: string): number {
@@ -110,5 +115,55 @@ describe('conditions', () => {
   it('fails a condition kind it does not know', () => {
     const unknown = { kind: 'moon-phase' } as unknown as Condition
     expect(evaluateConditions([unknown], full)).toBe(false)
+  })
+})
+
+describe('trust', () => {
+  // PRD §6, "Who writes it": every trigger kind, with every `on` it has.
+  const table: [Trigger, Trust][] = [
+    [{ kind: 'interval', everyMinutes: 30 }, 'self'],
+    [{ kind: 'times', days: [1], at: ['08:30'] }, 'self'],
+    [{ kind: 'pr', on: 'review-requested' }, 'others'],
+    [{ kind: 'pr', on: 'updated-after-review' }, 'others'],
+    [{ kind: 'pr', on: 'reply' }, 'others'],
+    [{ kind: 'pr', on: 'opened' }, 'others'],
+    [{ kind: 'pr', on: 'check-red' }, 'others'],
+    [{ kind: 'pr', on: 'check-green' }, 'others'],
+    [{ kind: 'pr', on: 'check-red', mine: true }, 'others'],
+    [{ kind: 'pr', on: 'merged' }, 'self'],
+    [{ kind: 'issue', on: 'opened' }, 'others'],
+    [{ kind: 'session', on: 'stopped' }, 'self'],
+    [{ kind: 'session', on: 'needs-input' }, 'self'],
+    [{ kind: 'session', on: 'failed' }, 'self'],
+    [{ kind: 'mission', on: 'step-done' }, 'self'],
+    [{ kind: 'card', on: 'moved', to: 'review' }, 'self'],
+    [{ kind: 'file', path: 'docs/notes.md' }, 'self']
+  ]
+
+  it.each(table)('%o is %s', (trigger, trust) => {
+    expect(triggerTrust(trigger)).toBe(trust)
+  })
+
+  it('treats a trigger kind it does not know as one others can cause', () => {
+    expect(triggerTrust({ kind: 'webhook' } as unknown as Trigger)).toBe('others')
+  })
+
+  const mine: Trigger = { kind: 'interval', everyMinutes: 30 }
+  const theirs: Trigger = { kind: 'issue', on: 'opened' }
+  const people: Condition = { kind: 'people', logins: ['octocat'] }
+  const draft: Condition = { kind: 'not-draft' }
+
+  it.each<['observe' | 'act', Trigger[], Condition[], boolean]>([
+    ['act', [theirs], [], true],
+    ['act', [theirs], [draft], true],
+    ['act', [mine, theirs], [], true],
+    ['act', [theirs], [people], false],
+    ['act', [theirs], [draft, people], false],
+    ['act', [mine], [], false],
+    ['act', [], [], false],
+    ['observe', [theirs], [], false],
+    ['observe', [mine, theirs], [draft], false]
+  ])('needsPeople: %s with %o and %o is %s', (mode, triggers, conditions, needs) => {
+    expect(needsPeople({ mode, triggers, conditions })).toBe(needs)
   })
 })
