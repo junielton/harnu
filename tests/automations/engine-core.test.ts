@@ -23,13 +23,19 @@ import { realTmpdir } from '../helpers/tmp'
 const h = vi.hoisted(() => ({
   userDataDir: '',
   spawn: vi.fn(),
-  power: new Map<string, () => void>()
+  power: new Map<string, () => void>(),
+  ipc: new Map<string, (...args: unknown[]) => unknown>()
 }))
 
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: (): string => h.userDataDir },
   BrowserWindow: class {},
-  ipcMain: { handle: (): void => {}, on: (): void => {} },
+  ipcMain: {
+    handle: (channel: string, fn: (...args: unknown[]) => unknown): void => {
+      h.ipc.set(channel, fn)
+    },
+    on: (): void => {}
+  },
   powerMonitor: {
     on: (event: string, fn: () => void): void => {
       h.power.set(event, fn)
@@ -91,17 +97,19 @@ const ran = (lastRunAt: number): StoredAutomation['perFolder'][string] => ({
 function world(...automations: StoredAutomation[]) {
   const w = {
     automations,
+    lookedAt: undefined as number | undefined,
     beat(
       now: number,
       opts: { reason?: PlanReason; running?: string[]; missing?: string[] } = {}
     ): Plan {
       const p = plan(
         w.automations,
-        { reason: opts.reason ?? 'beat', missing: new Set(opts.missing) },
+        { reason: opts.reason ?? 'beat', missing: new Set(opts.missing), lookedAt: w.lookedAt },
         now,
         TZ,
         opts.running ?? []
       )
+      w.lookedAt = now
       w.automations = applyPlan(w.automations, p)
       return p
     },
@@ -321,6 +329,23 @@ describe('resume', () => {
     const w = world(automation({ perFolder: { [WWW]: ran(at('08:00')) } }))
 
     expect(starts(w.beat(at('09:00')))).toEqual([`a1 ${WWW}`])
+  })
+
+  it('with Skip it, its own run outlasting two periods is not a sleep: it is due as soon as it ends', () => {
+    const w = world(automation({ perFolder: { [WWW]: ran(at('08:00')) } }))
+    const own = [projectKey('a1', WWW)]
+    w.beat(at('08:00:30'), { running: own })
+    for (let t = at('08:01'); t <= at('09:30'); t += BEAT) w.beat(t, { running: own })
+
+    expect(starts(w.beat(at('09:30:30')))).toEqual([`a1 ${WWW}`])
+  })
+
+  it('with Skip it, a sleep in the middle of the day is still a miss', () => {
+    const w = world(automation({ perFolder: { [WWW]: ran(at('08:00')) } }))
+    w.beat(at('08:00:30'))
+
+    expect(w.beat(at('10:00')).start).toEqual([])
+    expect(w.of().lastRunAt).toBe(at('10:00'))
   })
 
   it('in the app: the resume event starts the missed run once', async () => {
@@ -840,5 +865,111 @@ describe('unchanged', () => {
     for (let i = 0; i < 5; i++) await app.beat()
 
     expect(h.spawn).toHaveBeenCalledTimes(1)
+  })
+})
+
+// ── Delta 1 (leader): what S-3 promised stays true ──────────────────────────
+
+describe('delta 1', () => {
+  const call = (channel: string, ...args: unknown[]): Promise<unknown> =>
+    h.ipc.get(channel)!(null, ...args) as Promise<unknown>
+
+  it('a read-only store plans nothing', () => {
+    const p = plan(
+      [automation({ runOnBoot: true })],
+      { reason: 'boot', missing: new Set(), readOnly: true },
+      at('08:00'),
+      TZ,
+      []
+    )
+
+    expect(p).toEqual({ start: [], skip: [], pending: [], gone: [], update: [] })
+  })
+
+  it('in the app: a read-only store starts nothing and saves nothing', async () => {
+    await tmpUserData()
+    const file = JSON.stringify({
+      version: 99,
+      automations: [automation({ folders: [h.userDataDir], runOnBoot: true })]
+    })
+    const app = await bootApp(at('08:00'), [], { file })
+
+    await app.beat()
+    h.power.get('resume')!()
+    await app.beat(60 * MIN)
+    await expect(app.shell.runAutomationNow('a1')).rejects.toThrow(/version 99/)
+    await expect(call('scheduler:save', { id: 'a1', name: 'x' })).rejects.toThrow(/version 99/)
+
+    expect(h.spawn).not.toHaveBeenCalled()
+    expect(await fs.readFile(path.join(h.userDataDir, 'automations.json'), 'utf8')).toBe(file)
+  })
+
+  const record = { lastRunAt: at('07:00'), failureStreak: 0, seenKeys: ['seen-1'] }
+  async function twoProjects() {
+    await tmpUserData()
+    const folders = await projectFolders('www', 'api-gateway')
+    const original = automation({
+      folders,
+      ifMissed: 'run-once',
+      origin: { by: 'session', sessionId: 'session-1' },
+      triggers: [{ kind: 'interval', everyMinutes: 30 }, ...weekdaysAt('23:00')],
+      conditions: [{ kind: 'hours', from: '00:00', to: '23:59' }],
+      perFolder: { [folders[0]]: record, [folders[1]]: record }
+    })
+    const app = await bootApp(at('12:00'), [original])
+    const stored = async () => (await app.shell.readAutomations()).automations[0]
+    return { app, folders, original, stored }
+  }
+
+  it('in the app: nothing the engine or the scheduler channels write is lost', async () => {
+    const { app, original, folders, stored } = await twoProjects()
+
+    await app.beat()
+    await finishAll(app)
+    await call('scheduler:save', { id: 'a1', name: 'renamed' })
+    await call('scheduler:setPinned', 'a1', true)
+    await call('scheduler:tryAgain', 'a1')
+
+    const after = await stored()
+    expect(after).toMatchObject({
+      name: 'renamed',
+      folders,
+      ifMissed: 'run-once',
+      origin: original.origin,
+      triggers: original.triggers,
+      conditions: original.conditions
+    })
+    for (const f of folders) expect(after.perFolder[f].seenKeys).toEqual(['seen-1'])
+  })
+
+  it('in the app: moving the first project onto a listed one keeps that project’s record', async () => {
+    const { folders, stored } = await twoProjects()
+    const [, api] = folders
+
+    await call('scheduler:save', { id: 'a1', folder: api })
+
+    const after = await stored()
+    expect(after.folders).toEqual([api])
+    expect(after.perFolder[api]).toEqual(record)
+  })
+
+  it('in the app: a days-and-times automation fires, and the scheduler can remove it', async () => {
+    await tmpUserData()
+    const local = (day: number, hour: number, min: number): number =>
+      new Date(2026, 11, day, hour, min).getTime()
+    const app = await bootApp(local(7, 8, 0), [
+      automation({
+        folders: [h.userDataDir],
+        triggers: weekdaysAt('08:30'),
+        perFolder: { [h.userDataDir]: ran(local(4, 8, 30)) }
+      })
+    ])
+
+    await app.beat(30 * MIN)
+
+    expect(h.spawn).toHaveBeenCalledTimes(1)
+    await finishAll(app)
+    await call('scheduler:delete', 'a1')
+    expect((await app.shell.readAutomations()).automations).toEqual([])
   })
 })
