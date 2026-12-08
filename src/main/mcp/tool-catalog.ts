@@ -247,6 +247,14 @@ export const MCP_OPS = [
   // silently allowed, NOT grantable, NOT always-allowable. There is no undo;
   // `update_worker({ set: { enabled: false } })` is the reversible sibling.
   'delete_worker',
+  // Automations P3 S-6: the automation verbs. An automation is the worker's successor: 1 to 20
+  // projects, days-and-times or interval triggers, an `hours` condition. Same gates as the
+  // worker verbs (act, network and any prompt edit confirm; delete always confirms), and the
+  // folder gate judges EVERY project, not only the first (`server.ts`).
+  'create_automation',
+  'list_automations',
+  'update_automation',
+  'delete_automation',
   // T309: arm/disarm the orchestrator drift-brake hook (`orchestrator-guard.ts`)
   // for one session, live. See ADR-0013 for the addressing decision: the target
   // is an explicit `sessionId`, gated the SAME way `message_session` gates its
@@ -2448,6 +2456,146 @@ export const MCP_TOOLS: McpToolDef[] = [
     op: 'delete_worker'
     // Deliberately NOT grantable/alwaysAllowable/silentAllowInAgentFolder — see
     // the module doc on `delete_card`'s identical posture.
+  },
+  {
+    name: 'create_automation',
+    description:
+      "Create an automation: one prompt that runs on its own in 1 to 20 projects, with one history, until disabled. `triggers` (1 to 5, any one starts it) are `{ kind: 'interval', everyMinutes }` or `{ kind: 'times', days, at }` (days 0 = Sunday to 6, 1 to 12 `HH:MM` times a day in the computer's time zone); any other kind is refused TRIGGER_NOT_AVAILABLE. `conditions` (0 to 8, all must hold) take only `{ kind: 'hours', from, to }` (may cross midnight); any other kind is refused CONDITION_NOT_AVAILABLE. `ifMissed` is `run-once` (default with a `times` trigger: a time the computer slept through runs once when Harnu opens) or `skip` (default for an interval). Born ENABLED. The gates are create_worker's: `mode: 'observe'` (default) runs free; `mode: 'act'`, `allowNetwork: true` and a `systemPrompt` ALWAYS confirm. A blocked folder anywhere in `folders` refuses the whole call FOLDER_NOT_ALLOWED, naming it.",
+    inputSchema: z.object({
+      name: z.string().min(1).max(200).describe('Label shown in the Scheduler.'),
+      prompt: z
+        .string()
+        .min(1)
+        .max(8_000)
+        .describe('What each run does. Name a skill inline with /skill-name.'),
+      folders: z
+        .array(z.string().min(1))
+        .min(1)
+        .max(20)
+        .describe('Absolute paths of the 1 to 20 projects it runs in, each once.'),
+      triggers: z
+        .array(z.object({ kind: z.string().min(1) }).passthrough())
+        .min(1)
+        .max(5)
+        .describe(
+          "1 to 5 of `{ kind: 'interval', everyMinutes }` or `{ kind: 'times', days: [0..6], at: ['HH:MM', ...] }`."
+        ),
+      conditions: z
+        .array(z.object({ kind: z.string().min(1) }).passthrough())
+        .max(8)
+        .optional()
+        .describe("0 to 8 of `{ kind: 'hours', from: 'HH:MM', to: 'HH:MM' }`."),
+      mode: z
+        .enum(['observe', 'act'])
+        .optional()
+        .describe('observe (default) is read-only and runs free; act ALWAYS confirms.'),
+      ifMissed: z
+        .enum(['run-once', 'skip'])
+        .optional()
+        .describe('run-once (default with a times trigger) or skip (default for an interval).'),
+      model: z.string().min(1).max(64).optional().describe('Defaults to haiku.'),
+      effort: z
+        .enum(['low', 'medium', 'high', 'xhigh', 'max'])
+        .optional()
+        .describe('Defaults to low.'),
+      timeoutSeconds: z
+        .number()
+        .int()
+        .positive()
+        .optional()
+        .describe('Seconds before a run is killed. Defaults to 300.'),
+      enabled: z.boolean().optional().describe('Defaults to true.'),
+      runOnBoot: z.boolean().optional(),
+      carryLastResult: z.boolean().optional(),
+      notifyOn: z.enum(['silent', 'failure', 'found', 'every']).optional(),
+      systemPrompt: z.string().optional(),
+      allowNetwork: z
+        .boolean()
+        .optional()
+        .describe('Default false. true gives each run WebFetch and ALWAYS confirms.')
+    }),
+    mutates: true,
+    op: 'create_automation',
+    silentAllowInAgentFolder: true,
+    forceConfirmFor: (input) =>
+      input.mode === 'act' || input.allowNetwork === true || input.systemPrompt !== undefined
+  },
+  {
+    name: 'list_automations',
+    description:
+      "List automations, optionally only those running in one folder. Each row: id, name, `kind: 'automation'`, mode, enabled, `triggers`, `conditions`, `ifMissed`, the last run, and `projects`: one entry per folder with `folderAlias` (redacted like other fleet reads), `agentControllable`, `nextRunAt` (epoch ms; 0 = the next beat; absent = nothing scheduled), `running`, and when set `paused` (`why` can be `folder-gone`) and `pending` (a run waiting for a free slot). `agentControllable` on the row is false when any of its folders is blocked. Answers `readOnly` when automations.json is from a newer Harnu and every save is refused.",
+    inputSchema: z.object({
+      folder: z.string().min(1).optional().describe('Absolute path: only automations running here.')
+    }),
+    mutates: false,
+    op: 'list_automations'
+  },
+  {
+    name: 'update_automation',
+    description:
+      "Edit an automation: `{ id, set }`, `set` any subset of create_automation's fields. A field you leave out keeps its value, and so does every project's own state. Same gates as update_worker: free, UNLESS `set.mode` is `act`, `set.allowNetwork` is true, or `set.prompt` / `set.systemPrompt` is present at all, which confirm. The folder gate judges every folder the automation already has plus any `set.folders` adds: one blocked folder refuses the whole call FOLDER_NOT_ALLOWED, naming it. Refuses WORKER_NOT_FOUND for an unknown id, AUTOMATIONS_READ_ONLY when automations.json is from a newer Harnu.",
+    inputSchema: z.object({
+      id: z
+        .string()
+        .min(1)
+        .describe("The automation's id, from create_automation or list_automations."),
+      set: z
+        .object({
+          name: z.string().min(1).max(200).optional(),
+          prompt: z.string().min(1).max(8_000).optional(),
+          folders: z.array(z.string().min(1)).min(1).max(20).optional(),
+          triggers: z
+            .array(z.object({ kind: z.string().min(1) }).passthrough())
+            .min(1)
+            .max(5)
+            .optional(),
+          conditions: z
+            .array(z.object({ kind: z.string().min(1) }).passthrough())
+            .max(8)
+            .optional(),
+          mode: z.enum(['observe', 'act']).optional(),
+          ifMissed: z.enum(['run-once', 'skip']).optional(),
+          model: z.string().min(1).max(64).optional(),
+          effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional(),
+          timeoutSeconds: z.number().int().positive().optional(),
+          enabled: z.boolean().optional(),
+          runOnBoot: z.boolean().optional(),
+          carryLastResult: z.boolean().optional(),
+          notifyOn: z.enum(['silent', 'failure', 'found', 'every']).optional(),
+          systemPrompt: z.string().optional(),
+          allowNetwork: z.boolean().optional()
+        })
+        .refine((v) => Object.keys(v).length > 0, {
+          message: 'set must include at least one field'
+        })
+        .describe('Fields to change.')
+    }),
+    mutates: true,
+    op: 'update_automation',
+    silentAllowInAgentFolder: true,
+    forceConfirmFor: (input) => {
+      const set = (input as { set?: Record<string, unknown> }).set ?? {}
+      return (
+        set.mode === 'act' ||
+        set.prompt !== undefined ||
+        set.systemPrompt !== undefined ||
+        set.allowNetwork === true
+      )
+    }
+  },
+  {
+    name: 'delete_automation',
+    description:
+      'Permanently delete an automation, its run history in every project, and any run going. ALWAYS asks the operator (never silent, never covered by a mission grant): there is no undo. The folder gate judges every one of its folders. Prefer update_automation({ id, set: { enabled: false } }) if you might want it back.',
+    inputSchema: z.object({
+      id: z
+        .string()
+        .min(1)
+        .describe("The automation's id, from create_automation or list_automations.")
+    }),
+    mutates: true,
+    op: 'delete_automation'
+    // Deliberately NOT grantable/alwaysAllowable/silentAllowInAgentFolder, like delete_worker.
   },
   {
     name: 'orchestrator_arm',
