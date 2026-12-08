@@ -749,7 +749,7 @@ async function spawnTick(worker: Worker, key: string): Promise<void> {
 
   const argv = tickArgv(worker, ctx)
   const companionOwner: SpawnOwner | undefined = companionPlan
-    ? { kind: 'tick', workerId: worker.id, runId: `${worker.id}-${startedAt}` }
+    ? { kind: 'tick', workerId: worker.id, runId: randomUUID() }
     : undefined
   const env = tickEnv(
     process.env,
