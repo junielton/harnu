@@ -27,6 +27,7 @@ Everything else is one call away, a page at a time:
 
 - **Cards.** The whole card list, ready first, then in progress, review, backlog and done, each with its id, title, status and page. A session can narrow it to one status.
 - **Sessions.** Every digest, newest first, with its date, title and, when the digest has it, the branch and session id.
+- **Learning.** Every Harnu Learn page (the mission, the path, the resources and one record per graded attempt), by name, so a Learning session can find its past records.
 
 Each page holds 50 rows unless the session asks for fewer or more (at most 200), ends early rather than pass the 16 KB limit, and hands back a cursor for the next page until the list is done. A cursor only works for the list and the filter it came from.
 

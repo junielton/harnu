@@ -740,6 +740,7 @@ interface CardRow {
 const READ_MORE = {
   cards: "memory_read({ folder, page: 'cards', status?, limit?, cursor? })",
   sessions: "memory_read({ folder, page: 'sessions', limit?, cursor? })",
+  learning: "memory_read({ folder, page: 'learning', limit?, cursor? })",
   page: "memory_read({ folder, page: '<page id>' })"
 } as const
 
@@ -812,7 +813,7 @@ export function buildMemoryReadAnswer(input: MemoryReadInput): {
 }
 
 /** The views `memory_read` can page. */
-export type ListView = 'cards' | 'sessions'
+export type ListView = 'cards' | 'sessions' | 'learning'
 
 /** A cursor encodes the view, the filter and an offset; opaque to the caller (base64url). */
 export function encodeCursor(view: ListView, offset: number, status?: string): string {
@@ -829,12 +830,15 @@ export function decodeCursor(
   const bad = { ok: false as const, detail: 'the cursor does not belong to this view and filter' }
   if (!/^[A-Za-z0-9_-]+$/.test(cursor)) return bad
   const raw = Buffer.from(cursor, 'base64url').toString('utf8')
-  const m = /^(cards|sessions):(\d+)(?::(.+))?$/.exec(raw)
+  const m = /^(cards|sessions|learning):(\d+)(?::(.+))?$/.exec(raw)
   if (!m || m[1] !== view || (m[3] ?? undefined) !== (status || undefined)) return bad
   return { ok: true, offset: Number(m[2]) }
 }
 
-/** One item of a list view (cards: id/title/status/page; sessions: page/date/title/branch?/sessionId?). */
+/**
+ * One item of a list view (cards: id/title/status/page; sessions: page/date/title/branch?/sessionId?;
+ * learning: page).
+ */
 export type ListItem = Record<string, string>
 
 /**
@@ -897,6 +901,16 @@ export function digestListItem(d: DigestMeta): ListItem {
   if (d.branch) item.branch = d.branch
   if (d.sessionId) item.sessionId = d.sessionId
   return item
+}
+
+/** The list-view row of a Harnu Learn page (`learning/<name>`): its page id only. */
+export function learningListItem(name: string): ListItem {
+  return { page: `learning/${name.replace(/\.md$/, '')}` }
+}
+
+/** Learning file names in name order, so `record-NNNN-*` pages come oldest first. */
+export function sortLearningNames(names: readonly string[]): string[] {
+  return names.slice().sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
 }
 
 /** Digest file names, newest first by the date in the name, then by name (the timeline's order). */

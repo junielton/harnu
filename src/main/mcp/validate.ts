@@ -369,11 +369,11 @@ const MemoryReadSchema = z.object({
 })
 
 /** U2 F-2: the reserved list ids, handled before the page gate (they never name a file). */
-const MEMORY_LIST_VIEWS: ReadonlySet<string> = new Set(['cards', 'sessions'])
+const MEMORY_LIST_VIEWS: ReadonlySet<string> = new Set(['cards', 'sessions', 'learning'])
 
 /**
  * Validate `memory_read` args. Requires an absolute `folder`; a `page`, when
- * present, is either a list view (`cards` | `sessions`, U2 F-2) or an in-layout
+ * present, is either a list view (`cards` | `sessions` | `learning`, U2 F-2) or an in-layout
  * memory page ({@link parseMemoryPage} refuses `..`/absolute/foreign-dir
  * traversal at the gate). `limit` and `cursor` belong to a list view and
  * `status` to `cards` only: given anywhere else they are refused, so a caller
@@ -395,7 +395,7 @@ export function parseMemoryRead(input: unknown): ParseResult<MemoryReadArgs> {
     return {
       ok: false,
       error: 'BAD_ARGS',
-      detail: "limit and cursor are only accepted with page 'cards' or 'sessions'"
+      detail: "limit and cursor are only accepted with page 'cards', 'sessions' or 'learning'"
     }
   }
   const value: MemoryReadArgs = { folder }

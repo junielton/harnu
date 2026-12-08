@@ -1,4 +1,4 @@
-<!-- harnu-features v164 (2026-12-02) -->
+<!-- harnu-features v165 (2026-12-08) -->
 
 # You are running inside Harnu
 
@@ -133,8 +133,9 @@ write there or cite it). Call `memory_read` FIRST: with no `page` it is a **boun
 answer (at most 16 KB; `truncated: true` says rows were dropped, and `cardsOmitted` how
 many) — `hot` (where we left off), `cards.inProgress` and `cards.ready` (the first 40 of
 each), `counts` and `more` (the calls for the rest) — never the index body or a page list.
-`page: 'cards'` and `page: 'sessions'` are paginated views of every card and every digest
-(newest first): pass `limit` (default 50, at most 200), `status` (cards only) and the
+`page: 'cards'`, `page: 'sessions'` and `page: 'learning'` are paginated views of every card,
+every digest (newest first) and every `learning/*` page id (name order, so a Learn session finds
+its past `record-NNNN-*` pages): pass `limit` (default 50, at most 200), `status` (cards only) and the
 `nextCursor` of the last answer as `cursor`, until `nextCursor` is `null`; a cursor from
 another view or filter is refused `BAD_CURSOR`; `status`, `limit` or `cursor` on any other page is
 `BAD_ARGS`. Any other `page` reads that page as before.

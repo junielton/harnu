@@ -38,10 +38,13 @@ import {
   digestListItem,
   LIST_LIMIT_DEFAULT,
   LIST_LIMIT_MAX,
+  learningListItem,
   type ListItem,
+  type ListView,
   parseDigestMeta,
   sortCards,
   sortDigestNames,
+  sortLearningNames,
   buildWhereBacklink,
   extractHotPreview,
   formatMemoryDate,
@@ -253,18 +256,18 @@ export async function readMemoryDefault(memoryDir: string): Promise<{
   })
 }
 
-/** Outcome of a paginated list view (`page: 'cards'` / `page: 'sessions'`). */
+/** Outcome of a paginated list view (`page: 'cards'` / `'sessions'` / `'learning'`). */
 export type ListReadResult =
   ReturnType<typeof buildListAnswer> | { ok: false; error: 'BAD_CURSOR'; detail: string }
 
 /**
  * A paginated list view (U2 F-2). Cards sort by status order then page id and may be filtered by
  * `status`; sessions are the digests newest first, and only the window being returned is read
- * from disk. A cursor from another view or filter is refused `BAD_CURSOR`.
+ * from disk; learning is the `learning/*` page ids in name order (no file is read). A cursor from another view or filter is refused `BAD_CURSOR`.
  */
 export async function readMemoryList(
   memoryDir: string,
-  opts: { view: 'cards' | 'sessions'; status?: string; limit?: number; cursor?: string }
+  opts: { view: ListView; status?: string; limit?: number; cursor?: string }
 ): Promise<ListReadResult> {
   const limit = Math.min(
     LIST_LIMIT_MAX,
@@ -283,6 +286,12 @@ export async function readMemoryList(
     const rows = status ? all.filter((c) => (c.status ?? 'no-status').trim() === status) : all
     const items = rows.slice(offset, offset + limit).map(cardListItem)
     return buildListAnswer({ view: 'cards', items, total: rows.length, offset, status })
+  }
+
+  if (opts.view === 'learning') {
+    const names = sortLearningNames(await listMd(path.join(memoryDir, 'learning')))
+    const items = names.slice(offset, offset + limit).map(learningListItem)
+    return buildListAnswer({ view: 'learning', items, total: names.length, offset })
   }
 
   const names = sortDigestNames(await listMd(path.join(memoryDir, 'sessions')))

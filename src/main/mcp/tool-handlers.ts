@@ -559,9 +559,10 @@ const memoryReadHandler: Handler = async (args) => {
   const folder = strField(args, 'folder') ?? ''
   const { memoryDir } = await resolveMemoryLocation(folder)
   const page = strField(args, 'page')
-  // U2: `cards` and `sessions` are reserved list views, handled before the page gate (they can
-  // never collide with a page file: the gate accepts only hot | decisions | index at the root).
-  if (page === 'cards' || page === 'sessions') {
+  // U2: `cards`, `sessions` and `learning` are reserved list views, handled before the page gate
+  // (they never collide with a page file: the gate accepts only hot | decisions | index at the
+  // root, and a `learning/<name>` page always has its directory prefix).
+  if (page === 'cards' || page === 'sessions' || page === 'learning') {
     const limit = typeof args.limit === 'number' ? args.limit : undefined
     const list = await readMemoryList(memoryDir, {
       view: page,

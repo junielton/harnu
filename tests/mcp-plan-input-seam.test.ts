@@ -401,8 +401,8 @@ describe('plan_mission through planToolCall with SHELL-built input (the live pat
 })
 
 /**
- * U2 S-1 (F-2): `page: 'cards'` and `page: 'sessions'` are reserved list views with their own
- * arguments (`status` for cards, `limit` and `cursor` for both). The handler always supported
+ * U2 S-1 (F-2): `page: 'cards'`, `'sessions'` and `'learning'` are reserved list views with their own
+ * arguments (`status` for cards, `limit` and `cursor` for all three). The handler always supported
  * them, but the live gate refused both pages as BAD_ARGS and the translator dropped the three
  * arguments, so an agent's real call never reached the handler. These tests go through the same
  * path the server takes: `buildPlanInput` → `planToolCall` (which runs `parseToolInput`).
@@ -426,7 +426,9 @@ describe('memory_read list views through the live gate (U2 S-1)', () => {
     [{ page: 'sessions' }],
     [{ page: 'cards', status: 'ready', limit: 200, cursor: 'Y2FyZHM6NTA' }],
     [{ page: 'cards', limit: 1 }],
-    [{ page: 'sessions', limit: 50, cursor: 'c2Vzc2lvbnM6NTA' }]
+    [{ page: 'sessions', limit: 50, cursor: 'c2Vzc2lvbnM6NTA' }],
+    [{ page: 'learning' }],
+    [{ page: 'learning', limit: 20, cursor: 'bGVhcm5pbmc6MjA' }]
   ])('%o is allowed and dispatched', (args) => {
     const r = plan(args)
     expect(r.auditRecord.result).not.toMatch(/^BAD_ARGS/)
@@ -460,6 +462,7 @@ describe('memory_read list views through the live gate (U2 S-1)', () => {
     ['a non-string cursor', { page: 'sessions', cursor: 7 }],
     ['an empty status', { page: 'cards', status: '' }],
     ['status on the sessions view', { page: 'sessions', status: 'ready' }],
+    ['status on the learning view', { page: 'learning', status: 'ready' }],
     ['status without a list view', { page: 'hot', status: 'ready' }],
     ['limit without a list view', { page: 'decisions', limit: 10 }],
     ['cursor without a page', { cursor: 'abc' }]
