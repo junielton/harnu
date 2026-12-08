@@ -495,6 +495,12 @@ interface PtyRec {
   seq: number
   /** Logical session key (renderer's `liveTerminals` key). Absent for shells. */
   sessionKey?: string
+  /**
+   * T545 C4: the session key a close or a park read just before dropping the index entry. Their
+   * `onExit` runs a tick later and can no longer resolve the key, but still routes
+   * `session.ended` under it.
+   */
+  endedKey?: string
   /** What this PTY is, so `pty:list` can hand it back for re-adoption. */
   kind: PtyKind
   /** Current grid size, kept fresh on resize so adoption spawns at parity. */
@@ -855,6 +861,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       clearParking(ptyId)
     }
     ptys.delete(ptyId)
+    rec.endedKey = sessionKey
     sessionIndex.removeByPtyId(ptyId)
     pruneTaskState(sessionKey)
     lastFocusedAt.delete(sessionKey)
@@ -1360,6 +1367,8 @@ function destroyPty(id: string, flushNow: (id: string) => void): string | undefi
   ptys.delete(id)
   const destroyedKey = sessionIndex.getSessionKey(id)
   if (destroyedKey) pruneTaskState(destroyedKey)
+  // T545 C4: `onExit` runs after the index entry below is gone; it routes `session.ended` by this.
+  rec.endedKey = destroyedKey
   sessionIndex.removeByPtyId(id)
   return output
 }
@@ -2115,18 +2124,23 @@ export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<
           }
         }
         pruneTaskState(exitedKey)
-        // T545 C4: the PTY host is Harnu's, so the router says the session ended and why
-        // (ADR-0028 §3 `session.ended`): a parked request of it is cancelled, for one.
-        if (kind === 'claude-new' || kind === 'claude-resume' || kind === 'claude-fork') {
-          routeAdapterEvent(DEFAULT_SESSION_PROVIDER, {
-            ref: { harnuSessionId: exitedKey },
-            at: Date.now(),
-            type: 'session.ended',
-            reason,
-            ...(evt.exitCode !== undefined ? { exitCode: evt.exitCode } : {}),
-            ...(evt.signal !== undefined && evt.signal !== 0 ? { signal: String(evt.signal) } : {})
-          })
-        }
+      }
+      // T545 C4: the PTY host is Harnu's, so the router says the session ended and why
+      // (ADR-0028 §3 `session.ended`): a parked request of it is cancelled, for one. A close or a
+      // park dropped the index entry before this ran, so it left the key on the record.
+      const endedKey = exitedKey ?? rec.endedKey
+      if (
+        endedKey &&
+        (kind === 'claude-new' || kind === 'claude-resume' || kind === 'claude-fork')
+      ) {
+        routeAdapterEvent(DEFAULT_SESSION_PROVIDER, {
+          ref: { harnuSessionId: endedKey },
+          at: Date.now(),
+          type: 'session.ended',
+          reason,
+          ...(evt.exitCode !== undefined ? { exitCode: evt.exitCode } : {}),
+          ...(evt.signal !== undefined && evt.signal !== 0 ? { signal: String(evt.signal) } : {})
+        })
       }
       sessionIndex.removeByPtyId(id)
     })
