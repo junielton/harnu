@@ -123,11 +123,11 @@ Every tick is a real model call, not a cheap poll. A worker set to run "every 5 
 
 ## The three real limits
 
-- **Harnu has to be open.** A worker only runs while the app itself is running. Quit Harnu, or let the machine sleep, and nothing fires until it's open again — there's no cloud fallback that keeps ticking in the background.
+- **Harnu has to be open.** A worker only runs while the app itself is running. Quit Harnu, or let the machine sleep, and nothing fires until it's open again — there's no cloud fallback that keeps ticking in the background. When the app starts or the machine wakes after missing more than a whole cadence, a worker you had before the automations update runs once, and a worker created after it waits one cadence from then. There is no setting for this in the Scheduler yet.
 - **Your own hooks do not run inside a tick**, and Harnu's own hooks only observe it — nothing screens the commands a tick runs, in either mode (see above).
-- **At most two workers run at once.** If a third worker comes due while two ticks are already in flight, it's skipped for that check and picked up on the next one roughly 30 seconds later — never queued. A worker whose own previous tick hasn't finished yet is skipped the same way; it never overlaps itself.
+- **At most two workers run at once.** If a third worker comes due while two ticks are already in flight, it waits and starts as soon as one of them ends. Only one run per worker waits: if its next time comes while it is still waiting, that one is dropped and recorded as `skipped`. A worker whose own previous tick hasn't finished yet is due again when it ends; it never overlaps itself. Workers with **Run on boot** are the exception: they all start with the app, a few seconds apart.
 
-A worker whose folder no longer exists at tick time turns itself off and tells you why, rather than spawning into a directory that isn't there anymore.
+A worker whose folder no longer exists is **paused** and tells you why, rather than spawning into a directory that isn't there anymore. It stays switched on and resumes by itself once the folder is back.
 
 ## When a worker fails: Paused is not Off
 
@@ -167,7 +167,7 @@ The **Runs** tab shows the last result in full, a table of recent runs (time, st
 
 **Click any row in that table to read that run.** It expands in place, under the row, and shows what that particular run said, why it ended, and anything it was refused. All 200 stored runs have always carried that — until now only the newest one was readable, which made the table a scoreboard you could not ask a question of ("the 3am tick cost four times the others — what did it _do_?"). One row is open at a time; clicking it again closes it. A run that produced no text — one you stopped by hand, for instance — opens to a plain "This run produced no result", which is the honest answer rather than a blank panel.
 
-**A tick that was skipped leaves no row at all.** When a worker comes due while its own previous tick is still going, or while two other workers already hold the two concurrency slots, Harnu does not start it and does not record anything — there is no run to record. It simply comes due again on the next check, roughly 30 seconds later. So the table is a list of ticks that actually ran; a gap in it, not a row, is what a skipped beat looks like.
+**A run that is waiting leaves no row.** While a worker waits for one of the two slots, nothing is recorded. A row marked `skipped` means a time was dropped without starting Claude: another run of the same worker was already waiting, or a condition on it did not hold (the Scheduler has no form for conditions yet).
 
 One thing that is deliberately capped: a run's stored result is truncated at 4000 characters. A worker that writes an essay every five minutes would otherwise grow its history file without limit, 200 records deep.
 
@@ -188,12 +188,12 @@ A card nobody answers for 7 days expires like any other card, and it is not file
 
 ## Deciding how much you want to hear
 
-Harnu's scheduler sends you a notification about **itself** in a few cases, always, in every setting: a worker paused after three failed runs, a worker paused because `gh` or Claude is signed out, a worker that has been failing on network or service errors for 24 hours, and a worker turned off because its folder disappeared. Those are the machinery telling you it broke, and they are not optional. Each pause notice is said once: the same notice about the same worker stays silent for 7 days, even if the worker pauses again.
+Harnu's scheduler sends you a notification about **itself** in a few cases, always, in every setting: a worker paused after three failed runs, a worker paused because `gh` or Claude is signed out, a worker that has been failing on network or service errors for 24 hours, and a worker paused because its folder disappeared. Those are the machinery telling you it broke, and they are not optional. Each pause notice is said once: the same notice about the same worker stays silent for 7 days, even if the worker pauses again.
 
 Everything else is the **Notify me** setting on the worker, and it has three states:
 
 - **Silent** — the default. Nothing per tick. You still get the cases above.
-- **On failure** — additionally, every individual failed tick (`error` or `timeout`), except network, GitHub, usage-limit and sign-in failures, which are not the worker failing. Stopping a run by hand doesn't count — that's your own action, not the worker misbehaving. A skipped beat doesn't either: nothing ran, so there is nothing to report.
+- **On failure** — additionally, every individual failed tick (`error` or `timeout`), except network, GitHub, usage-limit and sign-in failures, which are not the worker failing. Stopping a run by hand doesn't count — that's your own action, not the worker misbehaving. A skipped run doesn't either: nothing ran, so there is nothing to report.
 - **Every run** — additionally, every tick that completed, including the successful ones. Bear in mind what a cadence costs in attention as well as money: a 5-minute worker on this setting is 288 notifications a day.
 
 **Why the default is Silent, and why you probably want to leave it there.** A worker's own prompt can already notify you — `notify` is one of the Harnu tools an `observe` tick is allowed to call, and an `act` tick has everything. That is the better channel for anything interesting, because the prompt is the only thing that knows whether _this_ run found something worth interrupting you for. If you both write a prompt that reports its findings and set the worker to **Every run**, you get told twice about the same tick, once with content and once without.
