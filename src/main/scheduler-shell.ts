@@ -43,6 +43,7 @@ import {
   capResult,
   dueWorkers,
   newWorker,
+  nextRunAt,
   parseSkillMentions,
   partitionExtraReadCommands,
   pinWorker,
@@ -58,14 +59,16 @@ import {
   type Worker,
   type WorkerMode
 } from './scheduler-core'
+import { appendRun, deleteWorkerRuns, loadRuns, readSchedulersFile } from './scheduler-store'
+import { fromWorker, migrateSchedulers, stewardsOf, toWorker } from './automations/migrate'
+import type { LeftSteward } from './automations/migrate'
 import {
-  appendRun,
-  deleteWorkerRuns,
-  loadRuns,
-  loadWorkersForBoot,
-  saveWorkers,
-  type NetworkLossNotice
-} from './scheduler-store'
+  AutomationsReadOnlyError,
+  openAutomationsStore,
+  type AutomationsState,
+  type AutomationsStore,
+  type StoredAutomation
+} from './automations/store'
 import { runFile, spawnChild, type SpawnedChild } from './spawn-runner'
 import { spawnEnvOnce } from './appimage-env'
 import { runGhAuthCheck } from './gh-runner'
@@ -214,7 +217,12 @@ function releaseTickSpawn(live: LiveTick): void {
   if (live.companionOwner) releaseCompanionSpawn(live.companionOwner, 'tick-done')
 }
 
+/** Automations P3: `automations.json`, the only store the Scheduler writes. */
+let automationsStore: AutomationsStore | null = null
+/** The engine's view of it: one `Worker` per automation with an interval prompt (until S-4). */
 let workersCache: Worker[] = []
+/** The stewards this boot's migration set aside, until their leftovers are removed. */
+let leftStewards: LeftSteward[] = []
 const lastRunAt: Record<string, number> = {}
 const liveTicks = new Map<string, LiveTick>()
 let getWindowRef: (() => BrowserWindow | null) | null = null
@@ -241,13 +249,13 @@ let ready: Promise<void> = Promise.resolve()
  * `workersCache` is `[]` in two completely different situations — *"the store
  * has not loaded yet"* and *"the store loaded and the operator owns zero
  * workers"* — and {@link ready}'s resolved placeholder cannot tell them apart.
- * Chained with `persistWorkers()`, which is a WHOLE-FILE overwrite and not an
- * append, the first situation is unrecoverable data loss: a write that lands
+ * A write is a WHOLE-FILE overwrite and not an append, so confusing the first
+ * situation with the second is unrecoverable data loss: a write that lands
  * before the load stamps an empty (or one-element) list over every worker the
  * operator owns, with no error and nothing to restore from.
  *
  * So the distinction gets its own flag, set at exactly the instant the cache
- * reflects disk, and every path that MUTATES `workersCache` refuses while it is
+ * reflects disk, and every path that WRITES the store refuses while it is
  * false. Refuse on "not loaded", never on "empty" — a first-boot install
  * genuinely has zero workers and must still be able to create one.
  */
@@ -281,16 +289,77 @@ export class SchedulerNotReadyError extends Error {
   constructor() {
     super(
       'SCHEDULER_NOT_READY: the scheduler store has not finished loading. ' +
-        'Writing now would overwrite schedulers.json with an incomplete set of ' +
+        'Writing now would overwrite automations.json with an incomplete set of ' +
         'workers and destroy the ones already on disk. Retry once the app has booted.'
     )
     this.name = 'SchedulerNotReadyError'
   }
 }
 
-/** Guard the write paths share. Throws {@link SchedulerNotReadyError}. */
-function assertStoreLoaded(): void {
-  if (!storeLoaded) throw new SchedulerNotReadyError()
+/**
+ * Guard the write paths share, called BEFORE any side effect (a killed tick, a deleted history).
+ * Throws {@link SchedulerNotReadyError}, or {@link AutomationsReadOnlyError} for a file this Harnu
+ * must not touch.
+ */
+function writableStore(): AutomationsStore {
+  if (!storeLoaded || !automationsStore) throw new SchedulerNotReadyError()
+  if (automationsStore.readOnly) throw new AutomationsReadOnlyError(automationsStore.readOnly)
+  return automationsStore
+}
+
+const project = (s: AutomationsState): Worker[] => s.automations.flatMap((a) => toWorker(a) ?? [])
+
+/** The one write path: decide on the committed automations, then refresh the projection. */
+async function writeAutomations(decide: (s: AutomationsState) => AutomationsState): Promise<void> {
+  const store = writableStore()
+  await store.transact((s) => ({ next: decide(s), result: null }))
+  workersCache = project(store.state())
+}
+
+/** `s` with the automation `id` replaced by `change(it)`; untouched when it returns nothing. */
+function replaceAutomation(
+  s: AutomationsState,
+  id: string,
+  change: (a: StoredAutomation) => StoredAutomation | undefined
+): AutomationsState {
+  const i = s.automations.findIndex((a) => a.id === id)
+  const next = i < 0 ? undefined : change(s.automations[i])
+  if (!next) return s
+  return { ...s, automations: s.automations.map((a, j) => (j === i ? next : a)) }
+}
+
+/**
+ * Change one worker, on the committed state. `change` returning its argument writes nothing.
+ * Answers the changed worker, or `undefined` when `id` names none.
+ */
+async function changeWorker(
+  id: string,
+  change: (w: Worker) => Worker
+): Promise<Worker | undefined> {
+  let out: Worker | undefined
+  await writeAutomations((s) =>
+    replaceAutomation(s, id, (a) => {
+      const worker = toWorker(a)
+      if (!worker) return undefined
+      out = change(worker)
+      return out === worker ? undefined : fromWorker(out, a)
+    })
+  )
+  return out
+}
+
+const removeAutomation = (id: string): Promise<void> =>
+  writeAutomations((s) =>
+    s.automations.some((a) => a.id === id)
+      ? { ...s, automations: s.automations.filter((a) => a.id !== id) }
+      : s
+  )
+
+function withoutPause(w: Worker): Worker {
+  if (!('paused' in w)) return w
+  const { paused: _p, ...rest } = w
+  void _p
+  return rest
 }
 
 /**
@@ -322,7 +391,16 @@ function stageModeOf(mode: WorkerMode): 'observe' | 'act' {
   return mode === 'act' ? 'act' : 'observe'
 }
 
+const changeListeners = new Set<() => void>()
+
+/** Told on every change of the store or of what is running (the `automations:changed` push). */
+export function onAutomationsChange(listener: () => void): () => void {
+  changeListeners.add(listener)
+  return () => changeListeners.delete(listener)
+}
+
 function emitChanged(): void {
+  for (const listener of changeListeners) listener()
   const win = getWindowRef?.()
   if (win && !win.isDestroyed()) {
     const state: SchedulerState = { workers: workersCache, runningIds: [...liveTicks.keys()] }
@@ -392,37 +470,6 @@ function failureNoticeText(notice: FailureNotice, service: SignInService | undef
   }
 }
 
-function updateWorker(id: string, patch: Partial<Worker>): Worker | undefined {
-  let updated: Worker | undefined
-  workersCache = workersCache.map((w) => {
-    if (w.id !== id) return w
-    updated = { ...w, ...patch }
-    return updated
-  })
-  return updated
-}
-
-/**
- * BUG-121: the single choke point every mutation funnels through, and therefore
- * the right place for the last line of defence. `saveWorkers` is a whole-file
- * overwrite, so this function is where an un-loaded cache becomes an erased
- * `schedulers.json` — it refuses rather than write.
- *
- * **This assert is a BACKSTOP, not the real guard.** Its callers
- * (`scheduler:save`, `scheduler:delete`, `completeTick`, `startTick`) have
- * already mutated `workersCache` by the time they get here, so a throw at this
- * point leaves cache and disk diverged with no rollback. That is unreachable
- * today — all four run after `await ready` inside `registerScheduler` — and it
- * is still the wrong shape to rely on. The REAL guard is the identical assert
- * at the top of `createWorkerForAgent`, placed BEFORE its mutation; that is the
- * pattern any new write path should copy, and neither assert should be deleted
- * as redundant, because they protect different instants.
- */
-async function persistWorkers(): Promise<void> {
-  assertStoreLoaded()
-  await saveWorkers(workersCache, pendingNetworkNotice)
-}
-
 /** The worker's most recent recorded result, for `carryLastResult`. */
 async function lastResultFor(workerId: string): Promise<string | undefined> {
   const runs = await loadRuns(workerId)
@@ -467,19 +514,23 @@ async function completeTick(
   // Automations P1: the failure class decides what this tick means (scheduler-failure-core.ts).
   // Read the CURRENT worker, not the snapshot the tick started with: a Try again or a free
   // sign-in check may have changed it while the tick ran.
-  const current = workersCache.find((w) => w.id === worker.id) ?? worker
+  let current = workersCache.find((w) => w.id === worker.id) ?? worker
   const now = Date.now()
   const cls = classifyFailure({ ...run, output: rawOutput }, now)
-  const step = nextFailureStep({ streak: current.failureStreak, paused: current.paused }, cls, now)
-  const pauseChanged = JSON.stringify(step.paused) !== JSON.stringify(current.paused)
-  if (step.streak !== current.failureStreak || pauseChanged) {
-    updateWorker(worker.id, {
+  const stepFor = (w: Worker): ReturnType<typeof nextFailureStep> =>
+    nextFailureStep({ streak: w.failureStreak, paused: w.paused }, cls, now)
+  let step = stepFor(current)
+  await changeWorker(worker.id, (w) => {
+    current = w
+    step = stepFor(w)
+    const samePause = JSON.stringify(step.paused) === JSON.stringify(w.paused)
+    if (step.streak === w.failureStreak && samePause) return w
+    return {
+      ...withoutPause(w),
       failureStreak: step.streak,
-      ...(step.paused ? { paused: step.paused } : { paused: undefined })
-    })
-    if (!step.paused) stripPause(worker.id)
-    await persistWorkers()
-  }
+      ...(step.paused ? { paused: step.paused } : {})
+    }
+  })
   if (step.notice) {
     await notifySelf(
       current,
@@ -496,16 +547,6 @@ async function completeTick(
     await notifySelf(worker, runNotificationText(run), run.status === 'ok' ? 'info' : 'warning')
   }
   emitChanged()
-}
-
-/** Remove the `paused` key outright, so a lifted pause never reaches the file as `undefined`. */
-function stripPause(id: string): void {
-  workersCache = workersCache.map((w) => {
-    if (w.id !== id || !('paused' in w)) return w
-    const { paused: _p, ...rest } = w
-    void _p
-    return rest
-  })
 }
 
 function finishLiveTick(id: string, exitCode: number | null): void {
@@ -534,8 +575,8 @@ function finishLiveTick(id: string, exitCode: number | null): void {
  * check so this function can stay a straight line.
  */
 async function startTick(worker: Worker): Promise<void> {
-  // Missions v4 S-38: a steward that an older Harnu left behind never ticks; boot retires it.
-  if (worker.category === 'steward') return
+  // A store this Harnu may not write could not record the outcome, so nothing runs from it.
+  if (automationsStore?.readOnly) return
   lastRunAt[worker.id] = Date.now()
 
   // Spec's vanished-folder rule: check BEFORE spawning, disable + notify,
@@ -545,8 +586,7 @@ async function startTick(worker: Worker): Promise<void> {
     .then(() => true)
     .catch(() => false)
   if (!folderOk) {
-    const updated = updateWorker(worker.id, { enabled: false })
-    await persistWorkers()
+    const updated = await changeWorker(worker.id, (w) => ({ ...w, enabled: false }))
     if (updated) await notifySelf(updated, `Disabled — folder no longer exists: ${worker.folder}`)
     emitChanged()
     return
@@ -682,12 +722,6 @@ async function tick(): Promise<void> {
   }
 }
 
-/**
- * BUG-166: the migration notice that is owed but not yet delivered. Persisted with every workers
- * write (see {@link persistWorkers}), so it survives a restart until a dispatch succeeds.
- */
-let pendingNetworkNotice: NetworkLossNotice[] = []
-
 let networkNoticeRetryMs = 2_000
 const NETWORK_NOTICE_MAX_TRIES = 90
 
@@ -714,7 +748,8 @@ export function setNetworkNoticeRetryMs(ms: number): void {
 async function deliverNetworkNotice(epoch: number): Promise<void> {
   for (let attempt = 0; attempt < NETWORK_NOTICE_MAX_TRIES; attempt++) {
     if (epoch !== noticeEpoch) return
-    const lost = pendingNetworkNotice
+    // Owed in `automations.json` itself, written there by the same write as the migrated heal.
+    const lost = automationsStore?.state().pendingNetworkNotice ?? []
     if (lost.length === 0) return
     const names = lost.map((w) => w.name || w.id).join(', ')
     try {
@@ -730,30 +765,40 @@ async function deliverNetworkNotice(epoch: number): Promise<void> {
       continue
     }
     if (epoch !== noticeEpoch) return
-    pendingNetworkNotice = []
-    await persistWorkers().catch(() => {})
+    await writeAutomations((s) => {
+      const { pendingNetworkNotice: _owed, ...rest } = s
+      void _owed
+      return rest
+    }).catch(() => {})
     return
   }
 }
 
+/** The one-time migration: runs only while there is no `automations.json`. */
+async function seedFromSchedulers(): Promise<AutomationsState | null> {
+  const text = await readSchedulersFile()
+  if (text === null) return null
+  const state = migrateSchedulers(text)
+  leftStewards = stewardsOf(state)
+  return state
+}
+
 async function initScheduler(): Promise<void> {
-  const boot = await loadWorkersForBoot()
-  workersCache = boot.workers
+  automationsStore = await openAutomationsStore(
+    join(app.getPath('userData'), 'automations.json'),
+    seedFromSchedulers
+  )
+  workersCache = project(automationsStore.state())
   // BUG-121: set at exactly the instant the cache reflects disk — after the
   // read, before anything that could await and let a write interleave. From
   // here on an empty `workersCache` means the operator owns zero workers.
   storeLoaded = true
   resolveSchedulerLoaded()
-  // BUG-166: every worker now carries an explicit `allowNetwork`, written back in the same write
-  // that records the notice that is owed for it, so the two can never be split by a crash. The
-  // notice is then delivered in the background, with retry (see deliverNetworkNotice).
-  const owed = [...boot.pendingNotice, ...boot.lostNetwork].filter(
-    (w, i, all) => all.findIndex((x) => x.id === w.id) === i
-  )
-  pendingNetworkNotice = owed
+  if (automationsStore.readOnly) console.warn('[automations]', automationsStore.readOnly)
+  // BUG-166: the notice is delivered in the background, with retry (see deliverNetworkNotice). A
+  // read-only store could never record it as delivered, so it stays owed.
   const epoch = ++noticeEpoch
-  if (boot.needsHeal || owed.length > 0) await persistWorkers()
-  if (owed.length > 0) void deliverNetworkNotice(epoch)
+  if (!automationsStore.readOnly) void deliverNetworkNotice(epoch)
   for (const w of workersCache) {
     const runs = await loadRuns(w.id)
     if (runs.length > 0) lastRunAt[w.id] = runs[runs.length - 1].startedAt
@@ -773,7 +818,7 @@ async function initScheduler(): Promise<void> {
 // ---------------------------------------------------------------------------
 // T308: the MCP verbs' entry points (create_worker / list_workers)
 //
-// Straight-line calls into THIS module's own `workersCache` — no IPC, no
+// Straight-line calls into THIS module's own `workersCache` and store — no IPC, no
 // renderer round trip. The MCP server already runs in the main process, and a
 // worker's live state is exactly `workersCache` + `scheduler-store.ts`'s
 // on-disk runs, so routing through the renderer (like `notify`/`speak` do,
@@ -821,15 +866,15 @@ export interface CreateWorkerAgentResult {
  * BUG-121: rejects with {@link SchedulerNotReadyError} when the store has not
  * loaded. `await ready` alone is not that check — before `registerScheduler`
  * runs, `ready` is an already-resolved placeholder that waits for nothing, so
- * this call would append to an EMPTY cache and then whole-file overwrite
- * `schedulers.json` with just the one new worker. The assert is placed before
+ * this call would append to an EMPTY store and then whole-file overwrite
+ * `automations.json` with just the one new worker. The guard is placed before
  * any mutation, so a refused call leaves even the in-memory cache untouched.
  */
 export async function createWorkerForAgent(
   input: CreateWorkerAgentInput
 ): Promise<CreateWorkerAgentResult> {
   await ready
-  assertStoreLoaded()
+  writableStore()
   const base = newWorker(randomUUID())
   const worker: Worker = {
     ...base,
@@ -844,8 +889,10 @@ export async function createWorkerForAgent(
     allowNetwork: input.allowNetwork === true,
     enabled: true
   }
-  workersCache = [...workersCache, worker]
-  await persistWorkers()
+  await writeAutomations((s) => ({
+    ...s,
+    automations: [...s.automations, fromWorker(worker, undefined, { by: 'session' })]
+  }))
   emitChanged()
 
   const mentions = parseSkillMentions(worker.prompt)
@@ -983,11 +1030,11 @@ export interface UpdateWorkerAgentResult {
 
 /**
  * Edit an EXISTING worker on behalf of an agent (T316 AC-1/AC-2) — the fix
- * half `create_worker` never had. Routes through {@link updateWorker}, the
- * SAME in-memory-cache mutation `completeTick`/`startTick` already share
+ * half `create_worker` never had. Routes through {@link changeWorker}, the
+ * SAME write path `completeTick`/`startTick` share
  * (T316 decision 3): there is never a second, competing way to change
- * `workersCache`, so a write here can never be clobbered by the next UI save
- * (there is no watcher that reloads `schedulers.json` from disk). Unlike
+ * a worker, so a write here can never be clobbered by the next UI save
+ * (there is no watcher that reloads the store from disk). Unlike
  * {@link createWorkerForAgent} this NEVER creates a worker — `id` must already
  * exist, or it rejects with {@link WorkerNotFoundError}.
  */
@@ -995,7 +1042,7 @@ export async function updateWorkerForAgent(
   input: UpdateWorkerAgentInput
 ): Promise<UpdateWorkerAgentResult> {
   await ready
-  assertStoreLoaded()
+  writableStore()
   const target = workersCache.find((w) => w.id === input.id)
   if (!target) throw new WorkerNotFoundError(input.id)
 
@@ -1006,9 +1053,8 @@ export async function updateWorkerForAgent(
     pinnedAt?: unknown
   }
   void _ignoredPin
-  const updated = updateWorker(input.id, safeSet)
+  const updated = await changeWorker(input.id, (w) => ({ ...w, ...safeSet }))
   if (!updated) throw new WorkerNotFoundError(input.id)
-  await persistWorkers()
   emitChanged()
 
   let missingSkills: string[] = []
@@ -1037,13 +1083,10 @@ export async function updateWorkerForAgent(
  */
 export async function setWorkerPinned(id: string, pinned: boolean): Promise<Worker[]> {
   await ready
-  assertStoreLoaded()
-  const idx = workersCache.findIndex((w) => w.id === id)
-  if (idx < 0) throw new WorkerNotFoundError(id)
-  workersCache = workersCache.map((w) =>
-    w.id === id ? (pinned ? pinWorker(w, Date.now()) : unpinWorker(w)) : w
+  const changed = await changeWorker(id, (w) =>
+    pinned ? pinWorker(w, Date.now()) : unpinWorker(w)
   )
-  await persistWorkers()
+  if (!changed) throw new WorkerNotFoundError(id)
   emitChanged()
   return workersCache
 }
@@ -1055,7 +1098,7 @@ export async function setWorkerPinned(id: string, pinned: boolean): Promise<Work
  */
 export async function deleteWorkerForAgent(id: string): Promise<{ wasRunning: boolean }> {
   await ready
-  assertStoreLoaded()
+  writableStore()
   const target = workersCache.find((w) => w.id === id)
   if (!target) throw new WorkerNotFoundError(id)
 
@@ -1065,11 +1108,95 @@ export async function deleteWorkerForAgent(id: string): Promise<{ wasRunning: bo
     live.outcome = 'stopped'
     live.child.kill('SIGTERM')
   }
-  workersCache = workersCache.filter((w) => w.id !== id)
-  await persistWorkers()
+  await removeAutomation(id)
   await deleteWorkerRuns(id)
   emitChanged()
   return { wasRunning }
+}
+
+// ---------------------------------------------------------------------------
+// Automations P3 S-3: the doors of `automations/ipc.ts` and of the watchdog review
+// ---------------------------------------------------------------------------
+
+/** Every stored automation, with why saves are refused when they are. */
+export async function readAutomations(): Promise<{
+  automations: StoredAutomation[]
+  readOnly?: string
+}> {
+  await whenSchedulerLoaded()
+  const store = automationsStore as AutomationsStore
+  return {
+    automations: store.state().automations,
+    ...(store.readOnly ? { readOnly: store.readOnly } : {})
+  }
+}
+
+/** When the engine runs `id` next and whether it runs now. It drives one project until S-4. */
+export function automationRunState(id: string): {
+  folder?: string
+  nextRunAt?: number
+  running: boolean
+} {
+  const worker = workersCache.find((w) => w.id === id)
+  if (!worker) return { running: false }
+  // A transient pause knows its retry time; any other pause waits for the operator or the sign-in.
+  const next = worker.paused ? worker.paused.retryAt : nextRunAt(worker, lastRunAt[id])
+  return {
+    folder: worker.folder,
+    ...(worker.enabled && next !== undefined ? { nextRunAt: next } : {}),
+    running: liveTicks.has(id)
+  }
+}
+
+/** Replace or append one automation with what `build` makes of the stored one. */
+export async function putAutomation(
+  id: string,
+  build: (prev: StoredAutomation | undefined) => StoredAutomation
+): Promise<void> {
+  await ready
+  await writeAutomations((s) =>
+    s.automations.some((a) => a.id === id)
+      ? replaceAutomation(s, id, build)
+      : { ...s, automations: [...s.automations, build(undefined)] }
+  )
+  emitChanged()
+}
+
+/** Delete an automation, its live tick and its history. Unknown ids reject. */
+export async function deleteAutomation(id: string): Promise<void> {
+  await ready
+  const store = writableStore()
+  if (!store.state().automations.some((a) => a.id === id)) throw new WorkerNotFoundError(id)
+  stopTick(id)
+  await removeAutomation(id)
+  await deleteWorkerRuns(id)
+  emitChanged()
+}
+
+/** Run now, in `folder` or in every project the engine drives. Answers the folders started. */
+export async function runAutomationNow(id: string, folder?: string): Promise<string[]> {
+  await ready
+  writableStore()
+  const worker = workersCache.find((w) => w.id === id)
+  if (!worker) throw new WorkerNotFoundError(id)
+  if ((folder !== undefined && folder !== worker.folder) || liveTicks.has(id)) return []
+  void startTick(worker)
+  return [worker.folder]
+}
+
+/** Stop the running tick, if it is in `folder` or no folder is named. */
+export async function stopAutomationRun(id: string, folder?: string): Promise<void> {
+  await ready
+  const live = liveTicks.get(id)
+  if (!live || (folder !== undefined && folder !== live.worker.folder)) return
+  stopTick(id)
+}
+
+function stopTick(id: string): void {
+  const live = liveTicks.get(id)
+  if (!live) return
+  live.outcome = 'stopped'
+  live.child.kill('SIGTERM')
 }
 
 // ---------------------------------------------------------------------------
@@ -1077,9 +1204,10 @@ export async function deleteWorkerForAgent(id: string): Promise<{ wasRunning: bo
 // ---------------------------------------------------------------------------
 
 /**
- * Missions v4 S-27 / S-38: nothing creates, wakes or ticks a steward any more. A Scheduler worker
- * with `category: 'steward'` can still be in an older install's `schedulers.json`; it is kept in
- * memory only so boot can name its mission, delete it and remove the hooks it left behind.
+ * Missions v4 S-27 / S-38: nothing creates, wakes or ticks a steward any more. A worker with
+ * `category: 'steward'` can still be in an older install's `schedulers.json`; the migration into
+ * `automations.json` sets it aside (`unmigrated`), and boot uses that list to name its mission and
+ * remove the history and hooks it left behind. Nothing here writes the store.
  */
 
 export type WakeOutcome = { woke: true } | { woke: false; reason: string; deferred?: true }
@@ -1131,35 +1259,22 @@ function legacyStewardConfigPath(workerId: string): string {
   return join(app.getPath('userData'), 'steward-mcp', `${workerId}.json`)
 }
 
-/** Delete every steward of `missionId` (and its runs, its tick, its leftover MCP config). Returns how many went. */
+/** Remove what every steward of `missionId` left behind (runs, MCP config). Returns how many went. */
 export async function retireStewardForMission(missionId: string): Promise<number> {
   await ready
-  assertStoreLoaded()
-  const doomed = workersCache.filter((w) => w.category === 'steward' && w.missionId === missionId)
-  for (const w of doomed) {
-    const live = liveTicks.get(w.id)
-    if (live) {
-      live.outcome = 'stopped'
-      live.child.kill('SIGTERM')
-    }
-    await fs.unlink(legacyStewardConfigPath(w.id)).catch(() => {})
-    await deleteWorkerRuns(w.id)
+  if (!storeLoaded) throw new SchedulerNotReadyError()
+  const doomed = leftStewards.filter((s) => s.missionId === missionId)
+  for (const s of doomed) {
+    await fs.unlink(legacyStewardConfigPath(s.workerId)).catch(() => {})
+    await deleteWorkerRuns(s.workerId)
   }
-  if (doomed.length > 0) {
-    workersCache = workersCache.filter((w) => !doomed.includes(w))
-    await persistWorkers()
-    emitChanged()
-  }
+  leftStewards = leftStewards.filter((s) => !doomed.includes(s))
   return doomed.length
 }
 
-/** Every steward an older Harnu left in the store (boot retirement and the hook refcount). */
-export function listStewards(): Array<{ workerId: string; missionId: string; folder: string }> {
-  return workersCache.flatMap((w) =>
-    w.category === 'steward' && w.missionId
-      ? [{ workerId: w.id, missionId: w.missionId, folder: w.folder }]
-      : []
-  )
+/** The stewards boot has still to retire (and the hook refcount). */
+export function listStewards(): LeftSteward[] {
+  return [...leftStewards]
 }
 
 // ── the hooks a steward left in a folder ─────────────────────────────────────
@@ -1276,7 +1391,7 @@ export interface RetiredSteward {
 }
 
 /**
- * Delete every steward's Scheduler worker, then take our hooks out of each owner folder that no
+ * Remove every set-aside steward's leftovers, then take our hooks out of each owner folder that no
  * steward needs any more. Never throws; a steward that could not be retired is left for the next boot
  * and is not in the returned list.
  */
@@ -1370,16 +1485,14 @@ export function registerScheduler(
   bridgeRef = bridge
 
   // Every handler below awaits this FIRST. Without it, a `scheduler:save`
-  // that lands while `loadWorkers()` is still in flight races the boot-time
-  // load: the load's own `workersCache = await loadWorkers()` can resolve
-  // AFTER the save's synchronous mutation, silently discarding the just-saved
-  // worker when it overwrites the module-level variable.
+  // that lands while the store is still opening has nothing to write to and
+  // would be refused.
   //
   // BUG-121: this line is also what flips `storeLoaded`, so calling it is what
   // makes the write paths usable AT ALL. That used to be an invisible ordering
   // dependency on `index.ts` calling `registerScheduler` before
   // `registerMcpServer` — reorder them and `create_worker` would erase
-  // `schedulers.json` in silence. It now refuses instead, loudly, and the
+  // the store in silence. It now refuses instead, loudly, and the
   // ordering itself is pinned by tests/scheduler-store-load-guard.test.ts.
   ready = initScheduler()
 
@@ -1399,8 +1512,6 @@ export function registerScheduler(
       void _m
       draft = plain
     }
-    const existingIdx = workersCache.findIndex((w) => w.id === id)
-    const base: Worker = existingIdx >= 0 ? workersCache[existingIdx] : newWorker(id)
     // T483: a draft never moves the pin — `scheduler:setPinned` is the only door. The renderer's
     // debounced draft is built from a snapshot, so honoring its `pinnedAt` could undo a pin made
     // after the snapshot was taken.
@@ -1409,10 +1520,18 @@ export function registerScheduler(
     // Automations P1: nor the pause — only the engine and `scheduler:tryAgain` move it, for the
     // same snapshot reason.
     void _draftPause
-    const merged: Worker = { ...base, ...draftWithoutPin, id }
-    if (existingIdx >= 0) workersCache[existingIdx] = merged
-    else workersCache = [...workersCache, merged]
-    await persistWorkers()
+    await writeAutomations((s) => {
+      const prev = s.automations.find((a) => a.id === id)
+      if (!prev) {
+        const added = fromWorker({ ...newWorker(id), ...draftWithoutPin, id })
+        return { ...s, automations: [...s.automations, added] }
+      }
+      // An automation this screen cannot show is left alone.
+      return replaceAutomation(s, id, (a) => {
+        const base = toWorker(a)
+        return base ? fromWorker({ ...base, ...draftWithoutPin, id }, a) : undefined
+      })
+    })
     emitChanged()
     return workersCache
   })
@@ -1425,13 +1544,13 @@ export function registerScheduler(
 
   ipcMain.handle('scheduler:delete', async (_e, id: string): Promise<Worker[]> => {
     await ready
+    writableStore()
     const live = liveTicks.get(id)
     if (live) {
       live.outcome = 'stopped'
       live.child.kill('SIGTERM')
     }
-    workersCache = workersCache.filter((w) => w.id !== id)
-    await persistWorkers()
+    await removeAutomation(id)
     await deleteWorkerRuns(id)
     emitChanged()
     return workersCache
@@ -1439,6 +1558,7 @@ export function registerScheduler(
 
   ipcMain.handle('scheduler:runNow', async (_e, id: string): Promise<void> => {
     await ready
+    writableStore()
     if (liveTicks.has(id)) return
     const worker = workersCache.find((w) => w.id === id)
     if (worker) void startTick(worker)
@@ -1480,12 +1600,8 @@ let signInHandle: ReturnType<typeof setInterval> | null = null
  */
 export async function tryAgain(id: string): Promise<Worker[]> {
   await ready
-  assertStoreLoaded()
-  const target = workersCache.find((w) => w.id === id)
-  if (!target) throw new WorkerNotFoundError(id)
-  updateWorker(id, { failureStreak: 0 })
-  stripPause(id)
-  await persistWorkers()
+  const changed = await changeWorker(id, (w) => ({ ...withoutPause(w), failureStreak: 0 }))
+  if (!changed) throw new WorkerNotFoundError(id)
   emitChanged()
   const worker = workersCache.find((w) => w.id === id)
   if (worker && worker.enabled && !liveTicks.has(id)) void startTick(worker)
@@ -1534,7 +1650,7 @@ export function setSignInCheck(fn: ((service: SignInService) => Promise<boolean>
  * next beat, not after a whole cadence.
  */
 export async function checkSignInPauses(): Promise<string[]> {
-  if (!storeLoaded) return []
+  if (!storeLoaded || automationsStore?.readOnly) return []
   const waiting = workersCache.filter((w) => w.paused?.why === 'sign-in')
   if (waiting.length === 0) return []
   const services = [...new Set(waiting.map((w) => w.paused?.service ?? 'claude'))]
@@ -1544,16 +1660,18 @@ export async function checkSignInPauses(): Promise<string[]> {
   const resumed: string[] = []
   for (const w of waiting) {
     if (!back.has(w.paused?.service ?? 'claude')) continue
-    // Re-read: the pause may have been lifted while the check ran.
-    if (workersCache.find((x) => x.id === w.id)?.paused?.why !== 'sign-in') continue
-    stripPause(w.id)
+    // Decided on the committed worker: the pause may have been lifted while the check ran.
+    let lifted = false
+    await changeWorker(w.id, (x) => {
+      if (x.paused?.why !== 'sign-in') return x
+      lifted = true
+      return withoutPause(x)
+    })
+    if (!lifted) continue
     delete lastRunAt[w.id]
     resumed.push(w.id)
   }
-  if (resumed.length > 0) {
-    await persistWorkers()
-    emitChanged()
-  }
+  if (resumed.length > 0) emitChanged()
   return resumed
 }
 

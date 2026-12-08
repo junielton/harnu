@@ -11,6 +11,7 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
+import { readStoredWorkers } from './helpers/stored-workers'
 import { realTmpdir } from './helpers/tmp'
 
 const h = vi.hoisted(() => ({ userDataDir: '', appPath: '' }))
@@ -118,9 +119,7 @@ describe('update_worker / delete_worker handlers (T316)', () => {
     expect(payload.ok).toBe(true)
     expect(payload.id).toBe(created.id)
 
-    const stored = JSON.parse(
-      await fs.readFile(path.join(h.userDataDir, 'schedulers.json'), 'utf8')
-    ) as { workers: Array<{ id: string; prompt: string; mode: string; everyMinutes: number }> }
+    const stored = { workers: await readStoredWorkers(h.userDataDir) }
     const found = stored.workers.find((w) => w.id === created.id)
     expect(found?.prompt).toBe('Dispatch /dispatch-pr-review for each candidate.')
     // Untouched fields survive the merge.
@@ -160,9 +159,7 @@ describe('update_worker / delete_worker handlers (T316)', () => {
     )
     expect(off.allowNetwork).toBe(false)
 
-    const stored = JSON.parse(
-      await fs.readFile(path.join(h.userDataDir, 'schedulers.json'), 'utf8')
-    ) as { workers: Array<{ id: string; allowNetwork: boolean }> }
+    const stored = { workers: await readStoredWorkers(h.userDataDir) }
     expect(stored.workers.find((w) => w.id === plain.id)?.allowNetwork).toBe(false)
     expect(stored.workers.find((w) => w.id === online.id)?.allowNetwork).toBe(true)
   })
@@ -201,12 +198,7 @@ describe('update_worker / delete_worker handlers (T316)', () => {
         { ...baseCtx, folder }
       )
     )
-    const readStored = async (): Promise<Array<{ id: string; pinnedAt?: number }>> =>
-      (
-        JSON.parse(await fs.readFile(path.join(h.userDataDir, 'schedulers.json'), 'utf8')) as {
-          workers: Array<{ id: string; pinnedAt?: number }>
-        }
-      ).workers
+    const readStored = (): ReturnType<typeof readStoredWorkers> => readStoredWorkers(h.userDataDir)
 
     // `pinnedAt` alone is not a recognized field: the verb refuses, nothing is pinned.
     const refused = await updateWorker(
@@ -380,9 +372,7 @@ describe('update_worker / delete_worker handlers (T316)', () => {
     const list = payloadOf(await listWorkers({ folder }, { ...baseCtx, folder }))
     expect(list.workers).toEqual([])
 
-    const stored = JSON.parse(
-      await fs.readFile(path.join(h.userDataDir, 'schedulers.json'), 'utf8')
-    ) as { workers: unknown[] }
+    const stored = { workers: await readStoredWorkers(h.userDataDir) }
     expect(stored.workers.find((w) => (w as { id: string }).id === created.id)).toBeUndefined()
     await expect(fs.access(runFile)).rejects.toThrow()
   })
@@ -433,9 +423,7 @@ describe('create_worker accepts timeoutSeconds (T316 AC-5)', () => {
     )
     payloadOf(res)
 
-    const stored = JSON.parse(
-      await fs.readFile(path.join(h.userDataDir, 'schedulers.json'), 'utf8')
-    ) as { workers: Array<{ timeoutSeconds: number }> }
+    const stored = { workers: await readStoredWorkers(h.userDataDir) }
     expect(stored.workers[0].timeoutSeconds).toBe(900)
   })
 
@@ -443,9 +431,7 @@ describe('create_worker accepts timeoutSeconds (T316 AC-5)', () => {
     const { WIRED_TOOLS } = await loadHandlers()
     const createWorker = WIRED_TOOLS.find((t) => t.op === 'create_worker')!.handler!
     await createWorker({ folder, name: 'w', prompt: 'p', everyMinutes: 10 }, { ...baseCtx, folder })
-    const stored = JSON.parse(
-      await fs.readFile(path.join(h.userDataDir, 'schedulers.json'), 'utf8')
-    ) as { workers: Array<{ timeoutSeconds: number }> }
+    const stored = { workers: await readStoredWorkers(h.userDataDir) }
     expect(stored.workers[0].timeoutSeconds).toBe(300)
   })
 

@@ -1,0 +1,180 @@
+/**
+ * Automations P3 S-3: the `automations:*` channels, booted as `index.ts` wires them.
+ *
+ * `claude` is reported missing, so a run is recorded without ever starting a process.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { promises as fs } from 'node:fs'
+import * as path from 'node:path'
+import type {
+  AutomationList,
+  AutomationsChange,
+  AutomationView
+} from '../../src/main/automations/ipc'
+import { realTmpdir } from '../helpers/tmp'
+
+type IpcHandler = (event: unknown, ...args: never[]) => Promise<unknown>
+
+const h = vi.hoisted(() => ({
+  userDataDir: '',
+  ipc: new Map<string, (event: unknown, ...args: never[]) => Promise<unknown>>()
+}))
+
+vi.mock('electron', () => ({
+  app: {
+    isPackaged: false,
+    getPath: (): string => h.userDataDir,
+    getAppPath: (): string => h.userDataDir
+  },
+  dialog: {},
+  shell: {},
+  BrowserWindow: class {},
+  ipcMain: {
+    handle: (channel: string, fn: IpcHandler): void => {
+      h.ipc.set(channel, fn)
+    },
+    on: (): void => {}
+  }
+}))
+vi.mock('../../src/main/claude-cli', () => ({ resolveClaudePath: async () => null }))
+
+let stop: (() => void) | null = null
+let pushes: AutomationsChange[] = []
+let folder = ''
+
+const call = <T>(channel: string, ...args: unknown[]): Promise<T> =>
+  h.ipc.get(channel)!(null, ...(args as never[])) as Promise<T>
+
+const draft = (name: string, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
+  name,
+  triggers: [{ kind: 'interval', everyMinutes: 30 }],
+  do: { kind: 'prompt', prompt: 'look' },
+  folders: [folder],
+  ...extra
+})
+
+const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 400))
+const onDisk = (): Promise<string> =>
+  fs.readFile(path.join(h.userDataDir, 'automations.json'), 'utf8')
+
+beforeEach(async () => {
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-automations-ipc-'))
+  folder = h.userDataDir
+  // One array per boot: a timer left by an earlier boot writes into its own.
+  const mine: AutomationsChange[] = []
+  pushes = mine
+  vi.resetModules()
+  h.ipc.clear()
+  const shell = await import('../../src/main/scheduler-shell')
+  const { registerAutomationsIpc } = await import('../../src/main/automations/ipc')
+  shell.registerScheduler(() => null, { dispatch: async () => ({}) } as never)
+  registerAutomationsIpc(
+    () =>
+      ({
+        isDestroyed: () => false,
+        webContents: {
+          send: (_channel: string, change: AutomationsChange) => mine.push(change)
+        }
+      }) as never
+  )
+  stop = shell.stopSchedulerTicker
+  await shell.whenSchedulerLoaded()
+})
+
+afterEach(() => {
+  stop?.()
+  stop = null
+})
+
+describe('automations channels', () => {
+  it('saves a new automation with defaults and gives only its driven project a next run', async () => {
+    const saved = await call<AutomationView>(
+      'automations:save',
+      draft('first', {
+        folders: [folder, '/org/www'],
+        enabled: true,
+        origin: { by: 'migrated' },
+        pinnedAt: 1,
+        perFolder: { [folder]: { failureStreak: 9, seenKeys: [] } }
+      })
+    )
+
+    expect(saved).toMatchObject({ origin: { by: 'operator' }, ifMissed: 'skip', mode: 'observe' })
+    expect(saved.pinnedAt).toBeUndefined()
+    expect(saved.perFolder[folder]?.failureStreak ?? 0).toBe(0)
+    expect(saved.projects).toEqual([
+      { folder, nextRunAt: 0, running: false },
+      { folder: '/org/www', running: false }
+    ])
+    const listed = await call<AutomationList>('automations:list')
+    expect(listed).toEqual({ items: [saved] })
+    expect(await call('automations:get', saved.id)).toEqual(saved)
+    expect(await call('automations:get', 'nope')).toBeNull()
+  })
+
+  it('refuses a draft out of bounds and writes nothing', async () => {
+    const interval = { kind: 'interval', everyMinutes: 30 }
+    for (const bad of [
+      draft('no project', { folders: [] }),
+      draft('too many projects', { folders: Array.from({ length: 21 }, (_, i) => `/org/${i}`) }),
+      draft('no trigger', { triggers: [] }),
+      draft('six triggers', { triggers: Array(6).fill(interval) }),
+      draft('no cadence', { triggers: [{ kind: 'interval', everyMinutes: 0 }] }),
+      draft('nine conditions', { conditions: Array(9).fill({ kind: 'not-draft' }) }),
+      draft('nothing to do', { do: { kind: 'prompt' } })
+    ]) {
+      await expect(call('automations:save', bad), String(bad.name)).rejects.toMatchObject({
+        code: 'AUTOMATION_INVALID'
+      })
+    }
+    await expect(onDisk()).rejects.toThrow()
+  })
+
+  it('turns one on and off and deletes it, rejecting an unknown id', async () => {
+    const { id } = await call<AutomationView>('automations:save', draft('toggled'))
+    await expect(call('automations:setEnabled', id, true)).resolves.toMatchObject({ enabled: true })
+    await expect(call('automations:setEnabled', id, false)).resolves.toMatchObject({
+      enabled: false
+    })
+    await expect(call('automations:setEnabled', 'nope', true)).rejects.toMatchObject({
+      code: 'WORKER_NOT_FOUND'
+    })
+    await call('automations:delete', id)
+    expect(await call('automations:list')).toEqual({ items: [] })
+    await expect(call('automations:delete', id)).rejects.toMatchObject({
+      code: 'WORKER_NOT_FOUND'
+    })
+  })
+
+  it('pushes once for a burst, with only what changed', async () => {
+    const a = await call<AutomationView>('automations:save', draft('a'))
+    const b = await call<AutomationView>('automations:save', draft('b'))
+    await settle()
+    expect(pushes).toHaveLength(1)
+    expect(pushes[0].items.map((x) => x.id)).toEqual([a.id, b.id])
+
+    pushes.length = 0
+    await call('automations:save', { id: b.id, name: 'b renamed' })
+    await settle()
+    expect(pushes).toEqual([{ items: [expect.objectContaining({ id: b.id })], removed: [] }])
+
+    pushes.length = 0
+    await call('automations:delete', a.id)
+    await settle()
+    expect(pushes).toEqual([{ items: [], removed: [a.id] }])
+  })
+
+  it('runs now in the driven project, and keeps the history', async () => {
+    const { id } = await call<AutomationView>('automations:save', draft('run me'))
+    expect(await call('automations:runNow', id, '/org/elsewhere')).toEqual([])
+    expect(await call('automations:runNow', id)).toEqual([folder])
+    await vi.waitFor(async () => {
+      const runs = await call<Array<{ status: string }>>('automations:runs', id)
+      expect(runs.map((r) => r.status)).toEqual(['error'])
+    })
+    await expect(call('automations:runNow', 'nope')).rejects.toMatchObject({
+      code: 'WORKER_NOT_FOUND'
+    })
+    await call('automations:stopRun', id)
+  })
+})

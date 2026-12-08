@@ -153,6 +153,7 @@ import { flushTabLayouts, registerTabLayoutsHandlers } from './tab-layouts-store
 import { registerSessionArchive } from './session-archive-ipc'
 import { registerYourMove, closeYourMove } from './your-move/ipc'
 import { registerWatchdogReview } from './scheduler-ipc'
+import { registerAutomationsIpc } from './automations/ipc'
 import { registerSettingsHandlers, closeSettingsWatcher } from './settings'
 import { registerClaudeConfigHandlers } from './claude-config'
 import { registerPushHandlers } from './push'
@@ -894,6 +895,7 @@ app.whenReady().then(async () => {
   // so a worker's own self-disable notice (streak or vanished folder) goes
   // through the ordinary notify.push path — no new transport.
   registerScheduler(() => mainWindow, cmdBridge.bridge)
+  registerAutomationsIpc(() => mainWindow)
   // Automations phase 2, S-5: offer once to review the old delivery watchdogs; removes nothing alone.
   registerWatchdogReview()
   // T5: a dispatched card moves to Review when a PR opens for its branch; each move is one
