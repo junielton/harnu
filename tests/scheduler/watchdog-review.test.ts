@@ -300,4 +300,33 @@ describe('reads automations', () => {
     expect(offers()).toHaveLength(1)
     expect(offers()[0].closedBy).toBe('source-resolved')
   })
+
+  it('removes ticked watchdogs from the automations store, a times-only one too', async () => {
+    h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-watchdog-'))
+    const file = path.join(h.userDataDir, 'automations.json')
+    const timed = {
+      ...automation('timed', '/harnu:delivery-watchdog', ['/org/www']),
+      triggers: [{ kind: 'times', days: [1], at: ['09:00'] }]
+    }
+    await fs.writeFile(
+      file,
+      JSON.stringify({
+        version: 1,
+        automations: [automation('a', '/harnu:delivery-watchdog', ['/org/www']), timed]
+      })
+    )
+    vi.resetModules()
+    h.ipc.clear()
+    const shell = await import('../../src/main/scheduler-shell')
+    const wiring = await import('../../src/main/scheduler-ipc')
+    shell.registerScheduler(() => null, { dispatch: async () => ({}) } as never)
+    wiring.registerWatchdogReview()
+    stop = [shell.stopSchedulerTicker, wiring.stopWatchdogReview]
+
+    await expect(
+      h.ipc.get('scheduler:watchdogs:remove')!(null, ['timed', 'a'] as never)
+    ).resolves.toEqual({ removed: ['a', 'timed'] })
+    const left = JSON.parse(await fs.readFile(file, 'utf8')) as { automations: unknown[] }
+    expect(left.automations).toEqual([])
+  })
 })
