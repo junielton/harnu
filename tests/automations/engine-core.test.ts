@@ -168,6 +168,9 @@ async function bootApp(
 const spawnedIn = (from = 0): string[] =>
   h.spawn.mock.calls.slice(from).map((c) => (c[2] as { cwd: string }).cwd)
 
+/** Runs started by the same look spawn in no fixed order. */
+const inAnyOrder = (folders: string[]): string[] => [...folders].sort()
+
 const finished = new Set<FakeChild>()
 
 /** End every live fake process, failing the ones in `failing`, and wait for their runs. */
@@ -643,7 +646,7 @@ describe('queue', () => {
     const app = await bootApp(at('08:00'), [automation({ folders })])
 
     await app.beat()
-    expect(spawnedIn()).toEqual(folders.slice(0, 2))
+    expect(inAnyOrder(spawnedIn())).toEqual(inAnyOrder(folders.slice(0, 2)))
     await app.beat()
     expect(await app.runs()).toEqual([])
     expect((await app.folderState(folders[2])).pending).toBeDefined()
@@ -651,7 +654,7 @@ describe('queue', () => {
     const child = h.spawn.mock.results[0].value as FakeChild
     child.emit('exit', 0)
 
-    await vi.waitFor(() => expect(spawnedIn()).toEqual(folders))
+    await vi.waitFor(() => expect(inAnyOrder(spawnedIn())).toEqual(inAnyOrder(folders)))
     expect((await app.folderState(folders[2])).pending).toBeUndefined()
     expect((await app.runs()).map((r) => r.status)).not.toContain('skipped')
   })
@@ -661,14 +664,15 @@ describe('queue', () => {
     const folders = await projectFolders('www', 'api-gateway', 'portal')
     const app = await bootApp(at('08:00'), [automation({ folders, enabled: false })])
 
+    const firstTwo = inAnyOrder(folders.slice(0, 2))
     expect(await app.shell.runAutomationNow('a1')).toEqual(folders)
-    await vi.waitFor(() => expect(spawnedIn()).toEqual(folders.slice(0, 2)))
+    await vi.waitFor(() => expect(inAnyOrder(spawnedIn())).toEqual(firstTwo))
     await app.beat()
-    expect(spawnedIn()).toEqual(folders.slice(0, 2))
+    expect(inAnyOrder(spawnedIn())).toEqual(firstTwo)
 
     const child = h.spawn.mock.results[0].value as FakeChild
     child.emit('exit', 0)
 
-    await vi.waitFor(() => expect(spawnedIn()).toEqual(folders))
+    await vi.waitFor(() => expect(inAnyOrder(spawnedIn())).toEqual(inAnyOrder(folders)))
   })
 })
