@@ -1,0 +1,137 @@
+/**
+ * Automations phase 3: the stored data (`docs/prds/automations.md` §8.1, plus the amendments of
+ * `docs/specs/2026-12-06-automations-p3-automations/spec.md`). Types only.
+ *
+ * Every trigger and condition kind of the PRD is here, so `automations.json` does not change shape
+ * again in phases 4 and 5. The phase 3 engine fires only `interval` and `times` and evaluates only
+ * `hours`; a stored trigger it cannot fire yet is kept and ignored.
+ */
+
+import type { Effort, Run as SchedulerRun } from '../scheduler-core'
+import type { PauseReason, WorkerPause } from '../scheduler-failure-core'
+import type { NetworkLossNotice } from '../scheduler-store'
+
+export type Subject = 'prs' | 'upkeep' | 'alerts' | 'personal'
+
+/** Who can cause a trigger. Derived from the trigger (`events-core.ts`), never stored. */
+export type Trust = 'self' | 'others'
+
+export type Trigger =
+  | { kind: 'interval'; everyMinutes: number }
+  /** `days` are 0 to 6 (Sunday is 0), `at` is `HH:MM` in the computer's time zone. */
+  | { kind: 'times'; days: number[]; at: string[] }
+  | {
+      kind: 'pr'
+      on:
+        | 'review-requested'
+        | 'updated-after-review'
+        | 'reply'
+        | 'opened'
+        | 'check-red'
+        | 'check-green'
+        | 'merged'
+      mine?: boolean
+    }
+  | { kind: 'issue'; on: 'opened' }
+  | { kind: 'session'; on: 'stopped' | 'needs-input' | 'failed' }
+  | { kind: 'mission'; on: 'step-done' }
+  | { kind: 'card'; on: 'moved'; to?: string }
+  /** `path` is inside the project. */
+  | { kind: 'file'; path: string }
+
+export type Condition =
+  | { kind: 'not-draft' }
+  | { kind: 'people'; logins: string[] }
+  | { kind: 'branch'; glob: string }
+  | { kind: 'label'; name: string; has: boolean }
+  | { kind: 'paths'; globs: string[] }
+  | { kind: 'failed-times'; n: number }
+  /** `from` and `to` are `HH:MM`; a window with `from` after `to` crosses midnight. */
+  | { kind: 'hours'; from: string; to: string }
+
+export type Origin =
+  | { by: 'operator' }
+  /** `sessionId` is self-reported. */
+  | { by: 'session'; sessionId?: string }
+  | { by: 'automation' | 'bot' | 'idea'; id: string }
+  | { by: 'migrated' }
+
+/** What ends a worker an automation starts (phase 6). */
+export type FinishKind = 'pr' | 'checks' | 'step' | 'card' | 'confirm'
+
+export interface Limits {
+  days: number
+  wakes: number
+}
+
+/** Phase 1's pause, per project. `folder-gone` holds a project until its folder is back. */
+export type FolderPause = Omit<WorkerPause, 'why'> & { why: PauseReason | 'folder-gone' }
+
+/** What one automation remembers about one of its projects. */
+export interface FolderState {
+  lastRunAt?: number
+  failureStreak: number
+  paused?: FolderPause
+  /** A due run waiting for a free slot. At most one. */
+  pending?: { key: string; line: string; at: number }
+  /** Dedupe keys already used, the last 200 (phase 5). */
+  seenKeys: string[]
+}
+
+export interface Automation {
+  id: string
+  name: string
+  enabled: boolean
+  subject: Subject
+  origin: Origin
+  /** 1 to 5; any one of them starts it. */
+  triggers: Trigger[]
+  /** 0 to 8; all must hold. */
+  conditions: Condition[]
+  do:
+    | { kind: 'prompt'; prompt: string }
+    | { kind: 'worker'; goal: string; brief: string; finish: FinishKind; limits: Limits }
+  /** 1 to 20 projects. */
+  folders: string[]
+  mode: 'observe' | 'act'
+  model: string
+  effort: Effort
+  timeoutSeconds: number
+  carryLastResult: boolean
+  allowNetwork?: boolean
+  systemPrompt?: string
+  ifMissed: 'run-once' | 'skip'
+  /** Beyond PRD §8.1: today's workers use it, and nothing may change on update day. */
+  runOnBoot: boolean
+  notifyOn: 'silent' | 'failure' | 'found' | 'every'
+  ownerBot?: string
+  pinnedAt?: number
+  /** Keyed by the project folder, as listed in `folders`. */
+  perFolder: Record<string, FolderState>
+}
+
+/** A stored entry the migration could not turn into an automation, kept as it was. */
+export interface UnmigratedEntry {
+  raw: unknown
+  /** The parse error, or why it is not migrated (`steward-retired`). */
+  reason: string
+}
+
+/** `<userData>/automations.json`. */
+export interface AutomationsFile {
+  version: 1
+  automations: Automation[]
+  unmigrated?: UnmigratedEntry[]
+  /** The notice owed by the BUG-166 heal, carried over from `schedulers.json`. */
+  pendingNetworkNotice?: NetworkLossNotice[]
+}
+
+/** One line of a run history: today's fields plus optional ones, so old lines still read. */
+export interface Run extends SchedulerRun {
+  folder?: string
+  trigger?: { key: string; line: string; also?: string[] }
+  /** Only on a `skipped` run: a condition did not hold, or one run was already waiting. */
+  skipReason?: 'condition' | 'queued'
+  useful?: boolean
+  failureClass?: 'transient' | 'sign-in' | 'real'
+}
