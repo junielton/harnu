@@ -155,6 +155,21 @@ The **Runs** tab shows the last result in full, a table of recent runs (time, st
 
 One thing that is deliberately capped: a run's stored result is truncated at 4000 characters. A worker that writes an essay every five minutes would otherwise grow its history file without limit, 200 records deep.
 
+## Old delivery watchdogs: review and remove them
+
+Before Harnu watched missions by itself, a common setup was a worker whose prompt starts with `/harnu:delivery-watchdog` (or the older `/capy:delivery-watchdog`), checking a folder's deliveries every so often. Harnu's mission observer now raises a stalled step or a step with commits and no pull request on its own, without starting Claude, so those workers spend a Claude run on every tick for nothing.
+
+**They keep running after the update.** Harnu never pauses, edits or removes one on its own.
+
+**You are asked once.** If you have at least one and Your move is set to **Live**, one card appears in the Return here queue: "{n} old delivery watchdogs are no longer needed". It has two buttons:
+
+- **Keep them** closes the card. Nothing is removed, and the card is not offered again.
+- **Review** opens the Scheduler with a dialog over it. Each old watchdog is one row: its name, its folder, how often it runs, how many runs it made in the last 7 days, and whether its folder still has an open mission ("all missions closed" when it does not). **Every row starts ticked.** Untick the ones you want to keep, then press **Remove {n}**: only the ticked workers are deleted, each with its run history, exactly as if you had deleted it from its detail panel. **Keep them** in the dialog removes nothing. Either button answers the offer for good. Closing the dialog with Esc or ✕ answers nothing, and the card stays.
+
+The watchdog is recognised by its prompt alone: a worker whose prompt starts with the skill, whatever its mode or who created it. A prompt that only mentions the skill further down is not one. The `delivery-watchdog` skill itself stays available for a sweep you ask for by hand.
+
+A card nobody answers for 7 days expires like any other card, and it is not filed again. You can still delete any watchdog from its own detail panel at any time.
+
 ## Deciding how much you want to hear
 
 Harnu's scheduler sends you a notification about **itself** in two cases, always, in every setting: a worker got disabled by its failure streak, and a worker got disabled because its folder disappeared. Those are the machinery telling you it broke, and they are not optional.

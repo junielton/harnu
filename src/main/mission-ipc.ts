@@ -26,12 +26,22 @@ import {
   type RootedMission
 } from './missions/store'
 import type { Mission, MissionDerived, MissionProgress } from './missions/derive'
-import type { WaitingItem } from './missions/waiting'
+import { setWatchFindingsReader, type WaitingItem } from './missions/waiting'
 import { approveDoneWhen, declineDoneWhen, doorReply, runDoor } from './missions/doors'
 import { createMissionObserver, type MissionObserver } from './missions/observer'
 import { singleFlight } from './missions/file-cache'
 import { ensureLinkCacheLoaded, rememberResolved } from './mission-link-cache'
-import { hydrateMissionLedger, observedRows } from './missions/ledger-store'
+import { hydrateMissionLedger, observedRows, recordNewWatchKeys } from './missions/ledger-store'
+import {
+  silencesStall,
+  watchMission,
+  type WatchFinding,
+  type WorktreeProbe
+} from './missions/watch'
+import { createWorktreeProber } from './missions/watch-probe'
+import { deriveStepState, type StepInput } from './missions/state'
+import type { TaskState } from './hook-state'
+import type { MissionChildState } from './mcp/fleet-snapshot'
 import { repoRoot } from './data-dir'
 import { openEntry, leaderOf as v4LeaderOf, type Actor } from './missions/guard'
 import {
@@ -53,7 +63,7 @@ import {
   stagedDoneWhenOf,
   type CloseWarning as V4CloseWarning
 } from './missions/doors'
-import type { MissionV4 } from './missions/model'
+import type { MissionV4, StepState } from './missions/model'
 import { sessionHistory, type SessionHistoryRow } from './missions/sessions'
 import { attachFoundPrs } from './missions/verbs-plan'
 import type { CardFile } from './missions/cards'
@@ -221,24 +231,28 @@ async function copyClosedMissionLedgers(missions: readonly RootedMission[]): Pro
  */
 export async function observeOpenMissions(
   folders: readonly string[],
-  _now = Date.now(),
+  now = Date.now(),
   opts: {
     onlySessions?: ReadonlySet<string>
     /** Test seam: the sources the v4 leg gathers a step's facts from (default: the real ones). */
     v4Facts?: (root: string) => FactsDeps
+    /** Test seam: the watch's live sources and its notifier (default: the real ones). */
+    watch?: Partial<WatchDeps>
   } = {}
 ): Promise<number> {
   const roots = [...new Set(folders.filter((f) => typeof f === 'string').map(missionRoot))]
   if (roots.length === 0) return 0
+  // The roots holding an open mission that lives only in a v3 file: the watch reads those too (D-3).
+  const v3Open = new Set<string>()
   try {
-    await copyClosedMissionLedgers(
-      (await readMissionsDeduped([...roots], { includeClosed: true })).missions
-    )
+    const read = await readMissionsDeduped([...roots], { includeClosed: true })
+    for (const m of read.missions) if (m.mission.status !== 'closed') v3Open.add(m.root)
+    await copyClosedMissionLedgers(read.missions)
   } catch (err) {
     console.warn('[mission-observer] could not copy the cached ledgers:', err)
   }
   try {
-    return await observeV4Records(roots, opts)
+    return await observeV4Records(roots, { ...opts, v3Open, now })
   } catch (err) {
     console.warn('[mission-observer] the v4 leg failed:', err)
     return 0
@@ -624,15 +638,25 @@ async function isDirectory(p: string): Promise<boolean> {
  */
 async function observeV4Records(
   roots: readonly string[],
-  opts: { onlySessions?: ReadonlySet<string>; v4Facts?: (root: string) => FactsDeps }
+  opts: {
+    onlySessions?: ReadonlySet<string>
+    v4Facts?: (root: string) => FactsDeps
+    watch?: Partial<WatchDeps>
+    /** Roots with an open mission still held in a v3 file (the watch reads them, D-3). */
+    v3Open?: ReadonlySet<string>
+    now?: number
+  }
 ): Promise<number> {
+  const now = opts.now ?? Date.now()
+  const watch = watchDepsOf(opts.watch)
+  const pass: WatchPass = { findings: new Map(), worktrees: new Set() }
   let observed = 0
   for (const root of roots) {
-    if (!(await isDirectory(v4RecordsDir(root)))) continue
+    // A repo with neither a v4 directory nor an open v3 mission costs one directory check.
+    if (!(await isDirectory(v4RecordsDir(root))) && !opts.v3Open?.has(root)) continue
     const { records } = await listMissionRecords(root)
     const open = records.filter(
       (v) =>
-        v.source === 'v4' &&
         v.record.status === 'open' &&
         (opts.onlySessions === undefined ||
           [...opts.onlySessions].some((id) => openEntry(v.record, id) !== undefined))
@@ -644,22 +668,282 @@ async function observeV4Records(
     let board: Promise<readonly CardFile[]> | undefined
     const readBoard = base.board
     const deps: FactsDeps = readBoard ? { ...base, board: () => (board ??= readBoard()) } : base
-    for (const { record } of open) {
+    const said: SaidFinding[] = []
+    for (const { record, source } of open) {
       try {
-        const { sightings, found } = await gatherStepFacts(root, record, deps)
-        for (const s of sightings) rememberResolved(root, s.kind, s.ref, s.seen)
-        if (found.some((f) => f.state !== 'closed')) {
-          const result = await attachFoundPrs(root, OBSERVER_ACTOR, record.id, found)
-          if (!result.ok)
-            console.warn(`[mission-observer] could not attach to ${record.id}:`, result.error)
+        const { inputs, sightings, found } = await gatherStepFacts(root, record, deps)
+        let watched = record
+        // The write leg touches ONLY v4 records: the watch reads a v3 view and writes no record (D-3).
+        if (source === 'v4') {
+          for (const s of sightings) rememberResolved(root, s.kind, s.ref, s.seen)
+          if (found.some((f) => f.state !== 'closed')) {
+            const result = await attachFoundPrs(root, OBSERVER_ACTOR, record.id, found)
+            if (!result.ok)
+              console.warn(`[mission-observer] could not attach to ${record.id}:`, result.error)
+            else watched = withPrLinks(record, result.added)
+          }
+          observed++
         }
-        observed++
+        said.push(...(await watchOne(root, watched, inputs, watch, now, pass)))
       } catch (err) {
         console.warn(`[mission-observer] could not observe ${record.id}:`, err)
       }
     }
+    if (said.length > 0) {
+      try {
+        await watch.notify(watchNotice(root, said))
+      } catch (err) {
+        console.warn('[mission-observer] could not post the watch notice:', err)
+      }
+    }
   }
+  // A full pass replaces every mission's findings: a mission it did not read (closed, its folder gone)
+  // has none. A pass for the sessions that just ended replaces only the missions it read.
+  if (opts.onlySessions === undefined) {
+    watchFindings.clear()
+    prober.retain(pass.worktrees)
+  }
+  for (const [id, findings] of pass.findings) watchFindings.set(id, findings)
   return observed
+}
+
+// ---- Automations P2 S-2: the watch (stalled and parked steps) ----------------------------------------
+
+/** One Activity notice, in the shape `notify.push` takes, deep-linked to the mission's leader. */
+export interface WatchNotice {
+  folderPath: string
+  title: string
+  description: string
+  kind: 'warning'
+  sessionId?: string
+}
+
+/** What the watch reads beyond the record and what it says through. Each is injected in tests. */
+export interface WatchDeps {
+  /** The live fleet rows of these sessions (the rows `get_session` builds), any order. */
+  sessions: (ids: readonly string[]) => Promise<readonly MissionChildState[]>
+  /** The probe of one linked worktree; `null` skips it. */
+  probe: (ref: string, now: number) => Promise<WorktreeProbe | null>
+  /** Posts one Activity notice. */
+  notify: (notice: WatchNotice) => unknown
+}
+
+/** The findings of every mission the last pass read, by mission id. Replaced on every pass. */
+const watchFindings = new Map<string, readonly WatchFinding[]>()
+
+/**
+ * The stalled and parked steps the observer found in a mission on its last pass, in plan order; `[]` for a
+ * mission the pass did not read (closed, or its folder gone). The waiting list reads it (S-3).
+ */
+export function watchFindingsOf(missionId: string): readonly WatchFinding[] {
+  return watchFindings.get(missionId) ?? []
+}
+// The one waiting list (S-3) reads them from here: mission_get, the dropdown and Your move agree.
+setWatchFindingsReader(watchFindingsOf)
+
+/** The worktree probe of the running app: one cache, so a worktree is probed at most once in 5 minutes. */
+const prober = createWorktreeProber()
+
+/** How the watch's notice reaches Activity; set once by `index.ts` from the command bridge. */
+let watchNotifier: ((notice: WatchNotice) => unknown) | null = null
+
+export function setMissionWatchNotifier(fn: ((notice: WatchNotice) => unknown) | null): void {
+  watchNotifier = fn
+}
+
+function watchDepsOf(over: Partial<WatchDeps> = {}): WatchDeps {
+  return {
+    sessions: over.sessions ?? liveMissionSessions,
+    probe: over.probe ?? ((ref, now) => prober.probe(ref, now)),
+    notify: over.notify ?? ((notice) => watchNotifier?.(notice))
+  }
+}
+
+/** What one pass learns, across its repos. */
+interface WatchPass {
+  findings: Map<string, readonly WatchFinding[]>
+  /** Every worktree the pass probed: the probe cache keeps these and forgets the rest. */
+  worktrees: Set<string>
+}
+
+/** A finding said for the first time, with what its notice names. */
+interface SaidFinding {
+  finding: WatchFinding
+  stepTitle: string
+  missionTitle: string
+  leader?: string
+}
+
+/** The record with the pull requests the pass just attached, so a PR it found already counts. */
+function withPrLinks(
+  record: MissionV4,
+  added: ReadonlyArray<{ stepId: string; ref: string }>
+): MissionV4 {
+  if (added.length === 0) return record
+  return {
+    ...record,
+    steps: record.steps.map((s) => {
+      const refs = added.filter((a) => a.stepId === s.id)
+      return refs.length === 0
+        ? s
+        : { ...s, links: [...s.links, ...refs.map((a) => ({ kind: 'pr' as const, ref: a.ref }))] }
+    })
+  }
+}
+
+/**
+ * Run the watch rules on one open mission: read its linked sessions and probe the worktrees of the steps
+ * that could be parked (not done, no `pr` link), hold the findings and record each new key once. Returns
+ * the findings said for the first time.
+ */
+async function watchOne(
+  root: string,
+  record: MissionV4,
+  inputs: Readonly<Record<string, StepInput>>,
+  watch: WatchDeps,
+  now: number,
+  pass: WatchPass
+): Promise<SaidFinding[]> {
+  const stepStates: Record<string, StepState> = {}
+  const blockedStepIds: string[] = []
+  for (const step of record.steps) {
+    const derived = deriveStepState(step, inputs[step.id])
+    stepStates[step.id] = derived.state
+    if (derived.blockers.some(silencesStall)) blockedStepIds.push(step.id)
+  }
+  const leader = v4LeaderOf(record) ?? undefined
+  const ids = new Set<string>(leader ? [leader] : [])
+  const refs = new Set<string>()
+  for (const step of record.steps) {
+    for (const l of step.links) if (l.kind === 'session') ids.add(l.ref)
+    const done = stepStates[step.id] === 'done'
+    if (done || step.links.some((l) => l.kind === 'pr')) continue
+    for (const l of step.links) if (l.kind === 'worktree') refs.add(l.ref)
+  }
+  const sessions = ids.size > 0 ? await watch.sessions([...ids]) : []
+  const worktrees: WorktreeProbe[] = []
+  for (const ref of refs) {
+    pass.worktrees.add(ref)
+    const probe = await watch.probe(ref, now)
+    if (probe) worktrees.push(probe)
+  }
+  const findings = watchMission({
+    mission: record,
+    stepStates,
+    blockedStepIds,
+    sessions,
+    worktrees,
+    now
+  })
+  pass.findings.set(record.id, findings)
+  const fresh = await recordNewWatchKeys(
+    root,
+    record.id,
+    findings.map((f) => ({ key: f.key, stepId: f.stepId, kind: f.kind })),
+    new Date(now).toISOString()
+  )
+  const freshKeys = new Set(fresh.map((k) => k.key))
+  return findings
+    .filter((f) => freshKeys.has(f.key))
+    .map((finding) => ({
+      finding,
+      stepTitle: record.steps.find((s) => s.id === finding.stepId)?.title ?? finding.stepId,
+      missionTitle: record.title,
+      ...(leader ? { leader } : {})
+    }))
+}
+
+/** One line per finding, as the notice says it. */
+function watchLine(s: SaidFinding): string {
+  return s.finding.kind === 'parked'
+    ? `Step "${s.stepTitle}" has commits and no PR`
+    : `Step "${s.stepTitle}" has stalled`
+}
+
+/**
+ * The one notice for the findings one pass said in one repo: a single finding names its step and the
+ * action, several lead with the count. Deep-linked to the leader of the first finding's mission.
+ */
+function watchNotice(root: string, said: readonly SaidFinding[]): WatchNotice {
+  const first = said[0]
+  const leader = first.leader ? { sessionId: first.leader } : {}
+  if (said.length === 1) {
+    const f = first.finding
+    const description =
+      f.kind === 'parked'
+        ? `Mission "${first.missionTitle}": ${f.commitsPastBase} commit${f.commitsPastBase === 1 ? '' : 's'} past the base, a clean tree and no pull request. Open one or dispatch the shipper.`
+        : `Mission "${first.missionTitle}": no session on this step has moved for over an hour.`
+    return { folderPath: root, title: watchLine(first), description, kind: 'warning', ...leader }
+  }
+  return {
+    folderPath: root,
+    title: `${said.length} mission steps need a look`,
+    description: said.map((s) => `${watchLine(s)} (mission "${s.missionTitle}").`).join(' '),
+    kind: 'warning',
+    ...leader
+  }
+}
+
+/**
+ * The live fleet rows of `ids`, built the way `get_session` builds them (the fleet model, the hook FSM
+ * of the sessions with a live process, the parked and in-flight registries) plus the Approval Inbox's
+ * parked requests. Never throws: a source that cannot be read leaves its rows out (an unknown session is
+ * no evidence of a stall).
+ */
+async function liveMissionSessions(ids: readonly string[]): Promise<MissionChildState[]> {
+  if (ids.length === 0) return []
+  try {
+    const [reader, hub, pty, hibernation, inflight, approvals, fleet] = await Promise.all([
+      import('./claude-reader'),
+      import('./detect/task-state-hub'),
+      import('./pty'),
+      import('./hibernation'),
+      import('./mcp/inflight-session-registry'),
+      import('./approval-resolver'),
+      import('./mcp/fleet-snapshot')
+    ])
+    const wanted = new Set(ids)
+    const parked = hibernation.hibernatedKeys()
+    const sessions = (await reader.scanFolders())
+      .flatMap((f) => f.sessions)
+      .filter((s) => wanted.has(s.sessionId))
+      .map((s) => ({
+        sessionId: s.sessionId,
+        folderPath: s.projectPath,
+        status: s.status,
+        isSidechain: s.isSidechain,
+        modified: s.modified,
+        ...(parked.has(s.sessionId) ? { hibernated: true } : {})
+      }))
+    const live = pty.liveSessionKeys()
+    const taskStates: Record<string, TaskState> = {}
+    for (const [id, state] of hub.getTaskStates()) if (live.has(id)) taskStates[id] = state
+    const inflightAgentSessions = inflight
+      .listInflightSessions()
+      .filter((e) => wanted.has(e.syntheticId))
+      .map((e) => ({
+        sessionId: e.syntheticId,
+        folderPath: e.folderPath,
+        status: 'active' as const,
+        isSidechain: false,
+        modified: new Date(e.createdAt).toISOString()
+      }))
+    return fleet.buildMissionFleetProjection(
+      'watch',
+      ids,
+      {
+        folders: [],
+        sessions,
+        taskStates,
+        inflightAgentSessions,
+        pendingApprovals: approvals.listPendingApprovals()
+      },
+      { redactPaths: true }
+    ).sessions
+  } catch (err) {
+    console.warn('[mission-observer] could not read the linked sessions:', err)
+    return []
+  }
 }
 
 /** Folders the renderer asked about lately: where the observer looks when the app is open. */

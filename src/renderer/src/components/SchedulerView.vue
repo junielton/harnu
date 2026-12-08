@@ -64,6 +64,7 @@ import {
   type StateFilter
 } from './scheduler-list'
 import SchedulerWorkerDetail from './SchedulerWorkerDetail.vue'
+import WatchdogReviewDialog, { watchdogReviewRequested } from './WatchdogReviewDialog.vue'
 import Button from './ui/Button.vue'
 import type { Worker } from '../../../preload'
 
@@ -88,6 +89,19 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   if (refreshTimer) clearInterval(refreshTimer)
 })
+
+// ── the old watchdogs review (Automations phase 2, S-5): the Your move card asks for it, often
+// before this view is mounted, so the request is read on mount and on every later change. ──────
+const watchdogReviewOpen = ref(false)
+watch(
+  watchdogReviewRequested,
+  (asked) => {
+    if (!asked) return
+    watchdogReviewRequested.value = false
+    watchdogReviewOpen.value = true
+  },
+  { immediate: true }
+)
 
 // ── running-since approximation (shared by rows + the detail pane) ─────────
 const runningSinceById = ref<Record<string, number>>({})
@@ -421,6 +435,9 @@ async function createWorker(): Promise<void> {
       </div>
     </template>
   </div>
+
+  <!-- Automations phase 2, S-5: the old watchdogs review, asked for by its Your move card. -->
+  <WatchdogReviewDialog :open="watchdogReviewOpen" @close="watchdogReviewOpen = false" />
 
   <!-- BUG-120: this view's header content, rendered into the shared
        `TakeoverShell` header (design.md §6 "TakeoverShell — shared chrome") via

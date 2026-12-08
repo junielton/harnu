@@ -1,0 +1,873 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>screen: worker</title>
+    <link rel="stylesheet" href="../tokens.css" />
+    <link rel="stylesheet" href="../mockup.css" />
+    <style>
+      [data-on] {
+        display: none;
+      }
+      [data-dsqa='worker'][data-state='default'] [data-on~='default'],
+      [data-dsqa='worker'][data-state='working'] [data-on~='working'],
+      [data-dsqa='worker'][data-state='needs-you'] [data-on~='needs-you'],
+      [data-dsqa='worker'][data-state='limit'] [data-on~='limit'],
+      [data-dsqa='worker'][data-state='stopped'] [data-on~='stopped'],
+      [data-dsqa='worker'][data-state='done'] [data-on~='done'] {
+        display: contents;
+      }
+    </style>
+  </head>
+  <body data-states="default working needs-you limit stopped done">
+    <div class="shell" data-dsqa="worker">
+      <header class="top">
+        <button class="crumb" data-goto="overview">
+          <svg
+            width="13"
+            height="13"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="m15 18-6-6 6-6" /></svg
+          >Automations</button
+        ><span class="t4">/</span>
+        <h1 class="tt">Take #412 to merge</h1>
+        <span class="sp"></span
+        ><button class="btn s">
+          <svg
+            width="12"
+            height="12"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M12 19h8" />
+            <path d="m4 17 6-6-6-6" /></svg
+          >Open session
+        </button>
+        <div data-on="default">
+          <button class="btn s" data-goto="worker?state=working">
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path
+                d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"
+              /></svg
+            >Wake now
+          </button>
+        </div>
+        <div data-on="default working needs-you limit stopped">
+          <button class="btn s dan" data-goto="overview">
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <rect width="18" height="18" x="3" y="3" rx="2" /></svg
+            >End it
+          </button>
+        </div>
+        <button class="ib" title="Close" aria-label="Close">
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M18 6 6 18" />
+            <path d="m6 6 12 12" />
+          </svg>
+        </button>
+      </header>
+      <main class="body" style="gap: 16px">
+        <div data-on="working">
+          <div class="strip run" role="status" data-dsqa-part="strip">
+            <span class="grn"
+              ><svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path
+                  d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"
+                /></svg
+            ></span>
+            <div class="f1">
+              <span class="tx">Working for 2 minutes.</span>
+              <span class="t2">Woke because the check “unit” turned red.</span>
+            </div>
+            <button class="btn s soft">
+              <svg
+                width="12"
+                height="12"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <rect width="18" height="18" x="3" y="3" rx="2" /></svg
+              >Stop
+            </button>
+          </div>
+        </div>
+        <div data-on="needs-you">
+          <div class="strip you" role="alert" data-dsqa-part="strip">
+            <span class="wrn"
+              ><svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path
+                  d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719"
+                /></svg
+            ></span>
+            <div class="f1">
+              <span class="tx"
+                >sam wants the form split into two PRs. Split it, or explain why not?</span
+              >
+              <span class="t2"></span>
+            </div>
+            <button class="btn s soft">Split it</button
+            ><button class="btn s">
+              <svg
+                width="12"
+                height="12"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M12 19h8" />
+                <path d="m4 17 6-6-6-6" /></svg
+              >Answer in session
+            </button>
+          </div>
+        </div>
+        <div data-on="limit">
+          <div class="strip you" role="status" data-dsqa-part="strip">
+            <span class="wrn"
+              ><svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M5 22h14" />
+                <path d="M5 2h14" />
+                <path
+                  d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"
+                />
+                <path
+                  d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"
+                /></svg
+            ></span>
+            <div class="f1">
+              <span class="tx">It used its 10 wakes and the PR is still open.</span>
+              <span class="t2">It will not wake again unless you say so.</span>
+            </div>
+            <button class="btn s soft" data-goto="worker">Give it 5 more wakes</button>
+          </div>
+        </div>
+        <div data-on="stopped">
+          <div class="strip bad" role="status" data-dsqa-part="strip">
+            <span class="red"
+              ><svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path
+                  d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"
+                />
+                <path d="M12 9v4" />
+                <path d="M12 17h.01" /></svg
+            ></span>
+            <div class="f1">
+              <span class="tx">It could not push to feature/login-form.</span>
+              <span class="t2">The branch is protected for your user.</span>
+            </div>
+            <button class="btn s soft" data-goto="worker?state=working">Try again</button>
+          </div>
+        </div>
+        <div data-on="done">
+          <div class="strip ok" role="status" data-dsqa-part="strip">
+            <span class="grn"
+              ><svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="10" />
+                <path d="m9 12 2 2 4-4" /></svg
+            ></span>
+            <div class="f1">
+              <span class="tx">Finished. #412 was merged on Wednesday at 10:18.</span>
+              <span class="t2">3 wakes in 1 day and 20 hours.</span>
+            </div>
+            <button class="btn s soft">
+              <svg
+                width="12"
+                height="12"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M15 3h6v6" />
+                <path d="M10 14 21 3" />
+                <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></svg
+              >Open #412
+            </button>
+          </div>
+        </div>
+        <div class="dh fh-blue">
+          <span class="av lg fh-blue" aria-hidden="true"
+            ><svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="18" cy="18" r="3" />
+              <circle cx="6" cy="6" r="3" />
+              <path d="M13 6h3a2 2 0 0 1 2 2v7" />
+              <line x1="6" x2="6" y1="9" y2="21" /></svg
+          ></span>
+          <div class="c f1">
+            <h2 class="ttl20 el">Take #412 to merge</h2>
+            <p class="t2 el">
+              example-web · feature/login-form · handed off by the session “Login form”
+            </p>
+          </div>
+          <div data-on="default">
+            <span class="pill"
+              ><svg
+                width="11"
+                height="11"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path
+                  d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"
+                /></svg
+              >Asleep</span
+            >
+          </div>
+          <div data-on="working">
+            <span class="pill run"><span class="dot run"></span>Working</span>
+          </div>
+          <div data-on="needs-you limit">
+            <span class="pill you"><span class="dot you"></span>Needs you</span>
+          </div>
+          <div data-on="stopped">
+            <span class="pill bad"><span class="dot bad"></span>Stopped</span>
+          </div>
+          <div data-on="done">
+            <span class="pill"
+              ><svg
+                width="11"
+                height="11"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M20 6 9 17l-5-5" /></svg
+              >Finished</span
+            >
+          </div>
+        </div>
+        <section
+          class="card fh-blue"
+          style="padding: 18px 14px 14px"
+          aria-label="Progress"
+          data-dsqa-part="progress"
+        >
+          <div data-on="default working">
+            <ol class="path lg">
+              <li class="ok"><span class="nd"></span>Opened<span class="cap">Mon 14:02</span></li>
+              <li class="ok">
+                <span class="nd"></span>Checks<span class="cap">green, 2nd try</span>
+              </li>
+              <li class="now" aria-current="step">
+                <span class="nd"></span>Review<span class="cap">waiting for sam</span>
+              </li>
+              <li class=""><span class="nd"></span>Merged<span class="cap">ends here</span></li>
+            </ol>
+          </div>
+          <div data-on="needs-you limit">
+            <ol class="path lg">
+              <li class="ok"><span class="nd"></span>Opened<span class="cap">Mon 14:02</span></li>
+              <li class="ok">
+                <span class="nd"></span>Checks<span class="cap">green, 2nd try</span>
+              </li>
+              <li class="ask" aria-current="step">
+                <span class="nd"></span>Review<span class="cap">waiting for you</span>
+              </li>
+              <li class=""><span class="nd"></span>Merged<span class="cap">ends here</span></li>
+            </ol>
+          </div>
+          <div data-on="stopped">
+            <ol class="path lg">
+              <li class="ok"><span class="nd"></span>Opened<span class="cap">Mon 14:02</span></li>
+              <li class="ok">
+                <span class="nd"></span>Checks<span class="cap">green, 2nd try</span>
+              </li>
+              <li class="err" aria-current="step">
+                <span class="nd"></span>Review<span class="cap">could not push</span>
+              </li>
+              <li class=""><span class="nd"></span>Merged<span class="cap">ends here</span></li>
+            </ol>
+          </div>
+          <div data-on="done">
+            <ol class="path lg">
+              <li class="ok"><span class="nd"></span>Opened<span class="cap">Mon 14:02</span></li>
+              <li class="ok">
+                <span class="nd"></span>Checks<span class="cap">green, 2nd try</span>
+              </li>
+              <li class="ok">
+                <span class="nd"></span>Review<span class="cap">sam approved</span>
+              </li>
+              <li class="ok"><span class="nd"></span>Merged<span class="cap">Wed 10:18</span></li>
+            </ol>
+          </div>
+        </section>
+        <div class="two">
+          <section class="card pn">
+            <h3>What happened</h3>
+            <div data-on="done">
+              <div class="eb dayh">Wednesday</div>
+              <div class="tl">
+                <span class="mono tm">10:18</span
+                ><span class="grn"
+                  ><svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.7"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <circle cx="12" cy="12" r="10" />
+                    <path d="m9 12 2 2 4-4" /></svg></span
+                ><span class="f1 tx">Harnu saw the merge and ended the worker</span>
+              </div>
+              <div class="tl">
+                <span class="mono tm">10:02</span
+                ><span class="t3"
+                  ><svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.7"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M20 6 9 17l-5-5" /></svg></span
+                ><span class="f1 t2">sam approved. Nothing to do, so it was not woken</span>
+              </div>
+            </div>
+            <div data-on="working">
+              <div class="eb dayh">Now</div>
+              <div class="tl">
+                <span class="mono tm">15:40</span
+                ><span class="grn"
+                  ><svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.7"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"
+                    /></svg></span
+                ><span class="f1 tx">Woke: the check “unit” turned red</span>
+              </div>
+            </div>
+            <div data-on="needs-you">
+              <div class="eb dayh">Now</div>
+              <div class="tl">
+                <span class="mono tm">15:40</span
+                ><span class="wrn"
+                  ><svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.7"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719"
+                    /></svg></span
+                ><span class="f1 tx">Asked you about splitting the PR, and went to sleep</span>
+              </div>
+            </div>
+            <div data-on="limit">
+              <div class="eb dayh">Now</div>
+              <div class="tl">
+                <span class="mono tm">15:40</span
+                ><span class="wrn"
+                  ><svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.7"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M5 22h14" />
+                    <path d="M5 2h14" />
+                    <path
+                      d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"
+                    />
+                    <path
+                      d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"
+                    /></svg></span
+                ><span class="f1 tx">Used its last wake and asked you</span>
+              </div>
+            </div>
+            <div data-on="stopped">
+              <div class="eb dayh">Now</div>
+              <div class="tl">
+                <span class="mono tm">15:40</span
+                ><span class="red"
+                  ><svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.7"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"
+                    />
+                    <path d="M12 9v4" />
+                    <path d="M12 17h.01" /></svg></span
+                ><span class="f1 tx">Push refused 3 times, so it stopped</span>
+              </div>
+            </div>
+            <div class="eb dayh">Today</div>
+            <div class="tl">
+              <span class="mono tm">11:22</span
+              ><span class="t3"
+                ><svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"
+                  /></svg></span
+              ><span class="f1 t2">Went back to sleep</span>
+            </div>
+            <div class="tl">
+              <span class="mono tm">11:20</span
+              ><span class="t3"
+                ><svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="12" r="3" />
+                  <line x1="3" x2="9" y1="12" y2="12" />
+                  <line x1="15" x2="21" y1="12" y2="12" /></svg></span
+              ><span class="f1 t2">Added the missing label and replied to sam</span>
+            </div>
+            <div class="tl">
+              <span class="mono tm">11:14</span
+              ><span class="wrn"
+                ><svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"
+                  /></svg></span
+              ><span class="f1 tx">Woke: sam asked for a change</span>
+            </div>
+            <div class="eb dayh">Yesterday</div>
+            <div class="tl">
+              <span class="mono tm">16:51</span
+              ><span class="t3"
+                ><svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"
+                  /></svg></span
+              ><span class="f1 t2">Went back to sleep</span>
+            </div>
+            <div class="tl">
+              <span class="mono tm">16:49</span
+              ><span class="t3"
+                ><svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="12" r="3" />
+                  <line x1="3" x2="9" y1="12" y2="12" />
+                  <line x1="15" x2="21" y1="12" y2="12" /></svg></span
+              ><span class="f1 t2">Fixed the date test and pushed 1 commit</span>
+            </div>
+            <div class="tl">
+              <span class="mono tm">16:40</span
+              ><span class="wrn"
+                ><svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"
+                  /></svg></span
+              ><span class="f1 tx">Woke: the check “unit” turned red</span>
+            </div>
+            <div class="tl">
+              <span class="mono tm">14:03</span
+              ><span class="t3"
+                ><svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"
+                  /></svg></span
+              ><span class="f1 t2">Read the brief and went to sleep</span>
+            </div>
+            <div class="tl">
+              <span class="mono tm">14:02</span
+              ><span class="t3"
+                ><svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="12" r="10" />
+                  <circle cx="12" cy="12" r="6" />
+                  <circle cx="12" cy="12" r="2" /></svg></span
+              ><span class="f1 t2">Started by the session “Login form”</span>
+            </div>
+          </section>
+          <aside class="col">
+            <section class="card pn" data-dsqa-part="contract">
+              <h3>The deal</h3>
+              <div class="kv">
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528"
+                  />
+                </svg>
+                <div class="f1">
+                  <div class="k">Ends when</div>
+                  <div class="v">#412 is merged or closed. Harnu checks it, not the worker</div>
+                </div>
+              </div>
+              <div class="kv">
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"
+                  />
+                </svg>
+                <div class="f1">
+                  <div class="k">Wakes when</div>
+                  <div class="v">
+                    A check turns red, someone reviews or comments, or the branch has a conflict
+                  </div>
+                </div>
+              </div>
+              <div class="kv">
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M5 22h14" />
+                  <path d="M5 2h14" />
+                  <path
+                    d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"
+                  />
+                  <path
+                    d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"
+                  />
+                </svg>
+                <div class="f1">
+                  <div class="k">Gives up after</div>
+                  <div class="v">
+                    7 days or 10 wakes, then asks you
+                    <div data-on="limit">
+                      <div class="meter"><i style="width: 100%"></i></div>
+                      <span class="cap">10 of 10 wakes · 2 days left</span>
+                    </div>
+                    <div data-on="default working needs-you stopped done">
+                      <div class="meter"><i style="width: 30%"></i></div>
+                      <span class="cap">3 of 10 wakes · 4 days left</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="kv">
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"
+                  />
+                </svg>
+                <div class="f1">
+                  <div class="k">Allowed to</div>
+                  <div class="v">
+                    The same as your sessions in this project. Approvals still come to you
+                  </div>
+                </div>
+              </div>
+            </section>
+            <section class="card pn">
+              <h3>Its session</h3>
+              <div class="kv">
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 19h8" />
+                  <path d="m4 17 6-6-6-6" />
+                </svg>
+                <div class="f1">
+                  <div class="k">Conversation</div>
+                  <div class="v">
+                    Asleep on disk, nothing running
+                    <div class="meter"><i style="width: 22%"></i></div>
+                    <span class="cap">22% of its context used</span>
+                  </div>
+                </div>
+              </div>
+              <p class="cap" style="padding-top: 4px">
+                Past 60%, the next wake starts a fresh session from a summary.
+              </p>
+            </section>
+          </aside>
+        </div>
+      </main>
+      <div class="capfoot">
+        <svg
+          width="12"
+          height="12"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.7"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M16.247 7.761a6 6 0 0 1 0 8.478" />
+          <path d="M19.075 4.933a10 10 0 0 1 0 14.134" />
+          <path d="M4.925 19.067a10 10 0 0 1 0-14.134" />
+          <path d="M7.753 16.239a6 6 0 0 1 0-8.478" />
+          <circle cx="12" cy="12" r="2" /></svg
+        ><span
+          >Asleep costs nothing: no process and no tokens. It wakes only for the events in the
+          deal.</span
+        >
+      </div>
+    </div>
+    <script src="../mockup.js"></script>
+  </body>
+</html>

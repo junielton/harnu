@@ -439,6 +439,8 @@
       "kind": {
         "main-failing": "Corrigir",
         "unblock": "Destravar",
+        "parked": "Entregar",
+        "stalled": "Parado",
         "accept": "Aceitar",
         "rescope": "Pronto quando",
         "settle": "Conferir",
@@ -658,6 +660,14 @@
         "mainFailing": {
           "ask": "Corrija a branch main: ela quebrou depois de “{title}”",
           "why": "Tudo o que for mesclado em seguida parte de uma base quebrada"
+        },
+        "parked": {
+          "ask": "O passo “{title}” está sem PR: despache o shipper",
+          "why": "Um commit espera no worktree sem pull request | {n} commits esperam no worktree sem pull request"
+        },
+        "stalled": {
+          "ask": "O passo “{title}” parou: veja a sessão dele",
+          "why": "A sessão está quieta há mais de uma hora"
         },
         "settle": {
           "ask": "Marque como feito: {text}",
@@ -4888,6 +4898,25 @@
       "baseMismatch": "O diff na tela não foi tirado contra a base do próprio pull request ({detail}), então não é o diff que o GitHub mostra. Nada foi enviado.",
       "headUnreadable": "O commit de onde este diff foi lido não pôde ser determinado, então nada foi enviado.",
       "headMoved": "A branch se moveu desde que este diff foi lido ({detail}). Você estaria revisando código que não viu, então nada foi enviado. Atualize e leia de novo."
+    }
+  },
+  "automations": {
+    "update": {
+      "row": "{n} watchdog de entrega antigo não é mais necessário | {n} watchdogs de entrega antigos não são mais necessários",
+      "why": "O Harnu agora acompanha as missões sozinho, sem usar o Claude",
+      "keep": "Manter",
+      "remove": "Remover {n}",
+      "review": "Revisar"
+    },
+    "review": {
+      "title": "Watchdogs de entrega antigos",
+      "intro": "Este rodava o Claude periodicamente para acompanhar missões. O Harnu agora faz isso sozinho e avisa uma vez por problema. Removê-lo apaga o watchdog e o histórico de execuções, nada mais. | Estes {n} rodavam o Claude periodicamente para acompanhar missões. O Harnu agora faz isso sozinho e avisa uma vez por problema. Remover um apaga ele e o histórico de execuções, nada mais.",
+      "every": "a cada {n} min",
+      "runs": "nenhuma execução em 7 dias | 1 execução em 7 dias | {n} execuções em 7 dias",
+      "missionOpen": "missão ainda aberta",
+      "missionsClosed": "todas as missões fechadas",
+      "loading": "Lendo os watchdogs…",
+      "failed": "Isso não terminou. Confira a lista do Scheduler e tente de novo."
     }
   },
   "scheduler": {

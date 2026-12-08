@@ -222,6 +222,8 @@ const EYEBROW: Record<NextCardLook, string> = {
 const KIND: Record<string, string> = {
   'main-failing': 'text-red',
   unblock: 'text-red',
+  parked: 'text-warning',
+  stalled: 'text-warning',
   rescope: 'text-warning',
   settle: 'text-warning',
   review: 'text-text-3',

@@ -275,7 +275,7 @@ describe('what an event is not', () => {
     expect(text).not.toContain('#99')
   })
 
-  it('uses only the nine kinds', () => {
-    expect(LEDGER_KINDS).toHaveLength(9)
+  it('uses only the ten kinds (the nine events and the automations P2 watch row)', () => {
+    expect(LEDGER_KINDS).toHaveLength(10)
   })
 })

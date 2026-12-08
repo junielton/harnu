@@ -7,8 +7,13 @@
  * row, and the wording of an item (`ask`, `why`) is written here and nowhere else.
  *
  * The rank, stated once (spec "Progress, next step and the waiting list", D-14): `main-failing`,
- * `unblock`, `accept` (claims sessions made), `rescope` (an older mission's staged new end, S-40),
- * `settle`, `review`, `close`, `attach`; plan order inside a rank.
+ * `unblock`, `parked` and `stalled` (the observer's watch findings, Automations P2 S-3), `accept` (claims
+ * sessions made), `rescope` (an older mission's staged new end, S-40), `settle`, `review`, `close`,
+ * `attach`; plan order inside a rank.
+ *
+ * The watch findings are the one thing this list takes from outside the record and its input facts: the
+ * observer holds them in memory and registers how to read them ({@link setWatchFindingsReader}), so every
+ * reader of the list sees the same items without passing them along. Until it registers, there are none.
  *
  * Until S-40 a second, v3 list lived here beside it (the operator-owed kinds of Mission v3 §3.12, built
  * from a v3 mission file and its derived signals, with `youSentence` and `youLine`). The v3 handlers and
@@ -19,6 +24,7 @@
  */
 
 import type { BlockerV4, MissionV4, StepV4, WithUnknownKeys } from './model'
+import type { WatchFinding } from './watch'
 import { deriveProgress, type MissionProgress as MissionProgressV4 } from './progress'
 import {
   activeBlockers,
@@ -52,7 +58,16 @@ export const WAITING_WHY_MAX = 60
  * that wait for the operator), `close` (ready to close), `attach` (a session asks to join).
  */
 export type WaitingKind =
-  'main-failing' | 'unblock' | 'accept' | 'rescope' | 'settle' | 'review' | 'close' | 'attach'
+  | 'main-failing'
+  | 'unblock'
+  | 'parked'
+  | 'stalled'
+  | 'accept'
+  | 'rescope'
+  | 'settle'
+  | 'review'
+  | 'close'
+  | 'attach'
 
 /**
  * Mission v3 §3.12 — one thing the operator owes a mission: the detail of a waiting item, by v3
@@ -82,6 +97,8 @@ export type WaitingItem = MissionYouItem
 export const WAITING_RANK: readonly WaitingKind[] = [
   'main-failing',
   'unblock',
+  'parked',
+  'stalled',
   'accept',
   'rescope',
   'settle',
@@ -103,6 +120,17 @@ interface WaitingBase {
 export type WaitingItemV4 =
   | (WaitingBase & { kind: 'main-failing'; stepId: string; pr: string | null })
   | (WaitingBase & { kind: 'unblock'; stepId: string | null; blockerId: string })
+  /** Automations P2 S-3: the observer found the step's worktree has commits and no pull request. */
+  | (WaitingBase & {
+      kind: 'parked'
+      stepId: string
+      worktree: string
+      head: string
+      /** Commits on the worktree past its base. */
+      commits: number
+    })
+  /** Automations P2 S-3: the observer found the step's sessions quiet for over an hour. */
+  | (WaitingBase & { kind: 'stalled'; stepId: string; since: string })
   /** Every open claim of the mission, as one item: how many, and the steps they are on. */
   | (WaitingBase & { kind: 'accept'; count: number; stepIds: string[] })
   /** A re-scope an older mission's owner staged and the operator has not answered: Approve or Decline. */
@@ -165,6 +193,64 @@ export interface WaitingInputV4 {
   progress?: MissionProgressV4
   /** Every step's derived state ({@link deriveStepResults}), when the caller already derived it. */
   results?: StepResults
+  /** The observer's stalled and parked findings for this mission (Automations P2 S-2), in its order. */
+  findings?: readonly WatchFinding[]
+}
+
+/** How the list reads the observer's current findings for a mission; none until the observer registers. */
+let watchFindingsReader: (missionId: string) => readonly WatchFinding[] = () => []
+
+/**
+ * Automations P2 S-3: the observer (`mission-ipc.ts`) registers how to read the stalled and parked findings it
+ * holds. `null` restores the default (no findings). An explicit `findings` input wins over it.
+ */
+export function setWatchFindingsReader(
+  read: ((missionId: string) => readonly WatchFinding[]) | null
+): void {
+  watchFindingsReader = read ?? (() => [])
+}
+
+/**
+ * Automations P2 S-3: the observer's findings as items, `parked` (it names the action) then `stalled`. A finding
+ * for a step the record does not hold is dropped.
+ */
+function watchItems(
+  mission: MissionV4,
+  findings: readonly WatchFinding[]
+): { parked: WaitingItemV4[]; stalled: WaitingItemV4[] } {
+  const parked: WaitingItemV4[] = []
+  const stalled: WaitingItemV4[] = []
+  for (const f of findings) {
+    const step = mission.steps.find((s) => s.id === f.stepId)
+    if (!step) continue
+    if (f.kind === 'parked') {
+      if (parked.some((i) => i.id === `parked:${step.id}`)) continue
+      parked.push({
+        kind: 'parked',
+        id: `parked:${step.id}`,
+        stepId: step.id,
+        worktree: f.worktree,
+        head: f.head,
+        commits: f.commitsPastBase,
+        ask: `Step "${step.title}" has no PR: dispatch the shipper`,
+        why:
+          f.commitsPastBase === 1
+            ? 'One commit waits in its worktree with no pull request'
+            : `${f.commitsPastBase} commits wait in its worktree with no pull request`
+      })
+    } else {
+      if (stalled.some((i) => i.id === `stalled:${step.id}`)) continue
+      stalled.push({
+        kind: 'stalled',
+        id: `stalled:${step.id}`,
+        stepId: step.id,
+        since: f.since,
+        ask: `Step "${step.title}" has stalled: look at its session`,
+        why: 'Its session has been quiet for over an hour'
+      })
+    }
+  }
+  return { parked, stalled }
 }
 
 /** The number a `pr` link names (`256`, `#256`, `org/proj#7`, a pull request URL), or `null`. */
@@ -272,6 +358,9 @@ function mainFailingItems(steps: readonly { step: StepV4; input: StepInput }[]):
  * - `unblock`: an operator-owned blocker that still shows (a `clearsWhen` fact that holds hides it); a
  *   decision is one of these. The blocker's own `ask` and `unblocks` are the wording. A mission-level
  *   blocker's `clearsWhen` is ignored: the write path refuses it, because a fact belongs to a step.
+ * - `parked`, `stalled` (Automations P2 S-3): one item per step the observer found parked (commits in its
+ *   worktree, no pull request) or stalled (its sessions quiet for over an hour), from `opts.findings` or
+ *   the registered reader. A finding for a step the record does not hold is dropped.
  * - `accept`: ONE item for every open claim ({@link openClaimOf}), whatever its step reads: the claim is a
  *   session's ask. A claimed criterion is listed here only, never under `settle` too.
  * - `settle`: one item per open, unclaimed operator criterion on a started step (not `todo`, not done). A record converted
@@ -436,9 +525,12 @@ export function waitingListV4(mission: MissionV4, opts: WaitingInputV4 = {}): Wa
     }))
 
   const rescope = rescopeItem(mission)
+  const watched = watchItems(mission, opts.findings ?? watchFindingsReader(mission.id))
   const byKind: Record<WaitingKind, WaitingItemV4[]> = {
     'main-failing': mainFailing,
     unblock,
+    parked: watched.parked,
+    stalled: watched.stalled,
     accept,
     rescope,
     settle,

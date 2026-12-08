@@ -174,6 +174,9 @@ function keyOfV4(item: WaitingItemV4): [OwedKey, number] {
     // One item for every claim: its count is how many wait, so a new claim reads as an increase.
     case 'accept':
       return [item.id, item.count]
+    // A parked or stalled step (Automations P2 S-3) is standing: the observer already said it once.
+    case 'parked':
+    case 'stalled':
     case 'main-failing':
     case 'settle':
     case 'attach':

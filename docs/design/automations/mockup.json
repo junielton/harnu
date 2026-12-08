@@ -1,0 +1,254 @@
+{
+  "status": "draft",
+  "approvedAt": null,
+  "project": "harnu",
+  "card": null,
+  "tokensFrom": "src/renderer/src/styles/themes.css (@theme + catppuccin-mocha block), main.css (fonts, radius-xs)",
+  "viewports": [1232, 880, 640],
+  "targets": [
+    "src/renderer/src/components/SchedulerView.vue",
+    "src/renderer/src/components/SchedulerWorkerDetail.vue",
+    "src/renderer/src/components/StatusFooter.vue"
+  ],
+  "screens": [
+    {
+      "id": "overview",
+      "title": "The main screen",
+      "status": "draft",
+      "approvedAt": null,
+      "states": [
+        "default",
+        "by-project",
+        "finished",
+        "quiet",
+        "empty",
+        "search",
+        "new-menu",
+        "new-automation",
+        "new-worker",
+        "new-bot",
+        "after-update",
+        "after-update-review"
+      ],
+      "targets": ["src/renderer/src/components/SchedulerView.vue"],
+      "notes": "Top to bottom: what needs you, the bots, the workers (they end), the automations (they do not) and the ideas. The states show the create dialogs, search, first use and a day with nothing pending."
+    },
+    {
+      "id": "automation",
+      "title": "An automation, open",
+      "status": "draft",
+      "approvedAt": null,
+      "states": [
+        "default",
+        "run-open",
+        "failing",
+        "off",
+        "edit",
+        "edit-trigger",
+        "edit-more",
+        "delete"
+      ],
+      "targets": ["src/renderer/src/components/SchedulerWorkerDetail.vue"],
+      "notes": "On the left, only the runs that came to something; the empty checks become one line a day. On the right, the rule in sentences: when, only if, do, where and what it may do. “Edit” opens the form."
+    },
+    {
+      "id": "worker",
+      "title": "A worker, open",
+      "status": "draft",
+      "approvedAt": null,
+      "states": ["default", "working", "needs-you", "limit", "stopped", "done"],
+      "targets": [],
+      "notes": "The path to the goal at the top, what happened each time it woke on the left, and the deal on the right: when it ends, what wakes it, when it gives up."
+    },
+    {
+      "id": "bot",
+      "title": "A bot, open",
+      "status": "draft",
+      "approvedAt": null,
+      "states": ["default", "first-day"],
+      "targets": [],
+      "notes": "Its day, the changes it suggests (in force only if you accept), its routines, and its memory as files you can open and edit. “Talk” opens a normal session with the memory read in."
+    },
+    {
+      "id": "project",
+      "title": "A project, open",
+      "status": "draft",
+      "approvedAt": null,
+      "states": ["default"],
+      "targets": [],
+      "notes": "Where a project's card leads when you group by project: only what works in that folder."
+    },
+    {
+      "id": "footer-pill",
+      "title": "The button in the app's footer",
+      "status": "draft",
+      "approvedAt": null,
+      "states": ["default", "working", "needs-you"],
+      "targets": ["src/renderer/src/components/StatusFooter.vue"],
+      "notes": "Replaces the Scheduler button. When something needs you, that wins over “working”."
+    }
+  ],
+  "parts": [],
+  "flows": [
+    {
+      "id": "start-worker",
+      "title": "Hand a PR to a worker and follow it to the end",
+      "steps": [
+        {
+          "screen": "overview",
+          "state": "default",
+          "via": "New"
+        },
+        {
+          "screen": "overview",
+          "state": "new-menu",
+          "via": "Worker"
+        },
+        {
+          "screen": "overview",
+          "state": "new-worker",
+          "via": "Start worker"
+        },
+        {
+          "screen": "worker",
+          "state": "working",
+          "via": "Automations, at the top"
+        },
+        {
+          "screen": "overview",
+          "state": "default",
+          "via": "Finished this week"
+        },
+        {
+          "screen": "overview",
+          "state": "finished",
+          "via": "a finished worker"
+        },
+        {
+          "screen": "worker",
+          "state": "done"
+        }
+      ]
+    },
+    {
+      "id": "create-automation",
+      "title": "Create an automation",
+      "steps": [
+        {
+          "screen": "overview",
+          "state": "new-menu",
+          "via": "Automation"
+        },
+        {
+          "screen": "overview",
+          "state": "new-automation",
+          "via": "Create automation"
+        },
+        {
+          "screen": "overview",
+          "state": "default",
+          "via": "an automation row"
+        },
+        {
+          "screen": "automation",
+          "state": "default",
+          "via": "a run"
+        },
+        {
+          "screen": "automation",
+          "state": "run-open"
+        }
+      ]
+    },
+    {
+      "id": "change-rule",
+      "title": "Change what starts an automation",
+      "steps": [
+        {
+          "screen": "automation",
+          "state": "default",
+          "via": "Edit"
+        },
+        {
+          "screen": "automation",
+          "state": "edit",
+          "via": "Add another"
+        },
+        {
+          "screen": "automation",
+          "state": "edit-trigger",
+          "via": "an event from the list"
+        },
+        {
+          "screen": "automation",
+          "state": "edit",
+          "via": "More"
+        },
+        {
+          "screen": "automation",
+          "state": "edit-more"
+        }
+      ]
+    },
+    {
+      "id": "resolve-pause",
+      "title": "Fix something that stopped",
+      "steps": [
+        {
+          "screen": "overview",
+          "state": "default",
+          "via": "Open, on the first Needs you row"
+        },
+        {
+          "screen": "automation",
+          "state": "failing"
+        }
+      ]
+    },
+    {
+      "id": "by-project-flow",
+      "title": "View by project",
+      "steps": [
+        {
+          "screen": "overview",
+          "state": "default",
+          "via": "By project"
+        },
+        {
+          "screen": "overview",
+          "state": "by-project",
+          "via": "a project's header"
+        },
+        {
+          "screen": "project",
+          "state": "default",
+          "via": "the worker's card"
+        },
+        {
+          "screen": "worker",
+          "state": "default"
+        }
+      ]
+    },
+    {
+      "id": "after-the-update",
+      "title": "Clean up the old watchdogs",
+      "steps": [
+        {
+          "screen": "overview",
+          "state": "after-update",
+          "via": "Review"
+        },
+        {
+          "screen": "overview",
+          "state": "after-update-review",
+          "via": "Remove 18"
+        },
+        {
+          "screen": "overview",
+          "state": "default"
+        }
+      ]
+    }
+  ]
+}

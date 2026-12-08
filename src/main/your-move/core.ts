@@ -13,7 +13,15 @@ import type { MissionYouItem } from '../mcp/tool-handlers'
 
 export const CARD_KINDS = ['decide', 'go_no_go', 'provide', 'do', 'check'] as const
 export type CardKind = (typeof CARD_KINDS)[number]
-export type CardSource = 'judge' | 'verb' | 'mission' | 'human-gate' | 'death' | 'judge-failure'
+export type CardSource =
+  | 'judge'
+  | 'verb'
+  | 'mission'
+  | 'human-gate'
+  | 'death'
+  | 'judge-failure'
+  /** The one offer to review old delivery watchdogs (`source-watchdogs.ts`); it has no session. */
+  | 'watchdogs'
 /** Which stream of inspections filed the card: what the queue may show is decided per lane. */
 export type CardLane = 'live' | 'observe' | 'mid-turn'
 /** The one setting: Off judges nothing, Observe stores cards for the debug view, Live feeds the queue. */

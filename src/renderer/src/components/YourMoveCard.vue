@@ -24,6 +24,8 @@ import { sessionTitle } from '../lib/session-label'
 import { useMissionsStore } from '../stores/missions'
 import { useSessionsStore } from '../stores/sessions'
 import { useYourMoveStore } from '../stores/your-move'
+import { useUiStore } from '../stores/ui'
+import { watchdogReviewRequested } from './WatchdogReviewDialog.vue'
 
 const props = defineProps<{ card: CardView; expanded: boolean }>()
 const emit = defineEmits<{ toggle: [] }>()
@@ -50,7 +52,9 @@ const sessionLabel = computed(() => {
 /** A system card renders its own key; the English `ask` stays the fallback for an unknown one. */
 const askText = computed(() => {
   const k = props.card.askKey
-  return k && te(k.key) ? t(k.key, k.params) : props.card.ask
+  return k && te(k.key)
+    ? t(k.key, k.params ?? {}, Number.isFinite(Number(k.params?.n)) ? Number(k.params?.n) : 1)
+    : props.card.ask
 })
 
 /**
@@ -75,6 +79,8 @@ const CardClock = defineComponent({
   }
 })
 const buttons = computed(() => buttonsFor(props.card))
+/** The old watchdogs offer belongs to no session: it shows why, and has no exits but its own. */
+const isWatchdogOffer = computed(() => props.card.source === 'watchdogs')
 
 const deliveryFailure = computed(() => {
   const d = props.card.delivery
@@ -119,6 +125,18 @@ async function run(action: CardAction): Promise<void> {
       if (url) void window.api.shellOpenExternal(url)
       return
     }
+    case 'keep-watchdogs':
+      // A Keep that could not be saved leaves the card, and says so like a failed exit.
+      exitFailed.value = !(await window.api.schedulerWatchdogsKeep().then(
+        () => true,
+        () => false
+      ))
+      return
+    case 'review-watchdogs':
+      // The dialog lives over the Scheduler takeover: open the takeover, then ask for the dialog.
+      watchdogReviewRequested.value = true
+      useUiStore().openScheduler()
+      return
     case 'open-mission': {
       sessions.activateSession(props.card.sessionId)
       // Every record lives in the dropdown under its leader's session tab (Mission dropdown S-7): open the
@@ -153,7 +171,8 @@ async function run(action: CardAction): Promise<void> {
           {{ $t(`yourMove.kind.${card.kind}`) }}
         </span>
         <span class="min-w-0 flex-1 truncate text-text-3" style="font-size: 11.5px">
-          {{ folderLabel }} · {{ sessionLabel }}
+          <template v-if="isWatchdogOffer">{{ $t('automations.update.why') }}</template>
+          <template v-else>{{ folderLabel }} · {{ sessionLabel }}</template>
         </span>
         <CardClock :opened-at="card.openedAt" />
       </span>
@@ -206,7 +225,7 @@ async function run(action: CardAction): Promise<void> {
         {{ deliveryFailure }}
       </p>
 
-      <div class="flex" style="gap: 12px">
+      <div v-if="!isWatchdogOffer" class="flex" style="gap: 12px">
         <button
           type="button"
           class="cursor-pointer text-text-3 transition hover:text-text"

@@ -152,6 +152,7 @@ import { registerHelpersHandlers } from './helpers-ipc'
 import { flushTabLayouts, registerTabLayoutsHandlers } from './tab-layouts-store'
 import { registerSessionArchive } from './session-archive-ipc'
 import { registerYourMove, closeYourMove } from './your-move/ipc'
+import { registerWatchdogReview } from './scheduler-ipc'
 import { registerSettingsHandlers, closeSettingsWatcher } from './settings'
 import { registerClaudeConfigHandlers } from './claude-config'
 import { registerPushHandlers } from './push'
@@ -243,6 +244,7 @@ import {
   answerMissionSummaryHook,
   registerMissionIpc,
   setMissionHandoffStarter,
+  setMissionWatchNotifier,
   startMissionObserver
 } from './mission-ipc'
 import { bridgeStarter } from './missions/handoff'
@@ -848,6 +850,8 @@ app.whenReady().then(async () => {
   // Missions v4 S-16b: the hand-off door starts its session the way the operator's own dispatch does
   // (`session.dispatchCard` over this bridge, never the agent-controlled `session.create`).
   setMissionHandoffStarter(bridgeStarter(cmdBridge.bridge))
+  // Automations P2 S-2: a stalled or parked mission step raises its one Activity notice over this bridge.
+  setMissionWatchNotifier((notice) => cmdBridge.bridge.dispatch('notify.push', notice))
   // The digest engine (registered above) posts its "Memory digest failed" notice over this bridge.
   setDigestNoticeBridge(cmdBridge.bridge)
   // T474: terminal lifecycle IPC. After the bridge, so its `renderer:ready` listener runs once
@@ -878,6 +882,8 @@ app.whenReady().then(async () => {
   // so a worker's own self-disable notice (streak or vanished folder) goes
   // through the ordinary notify.push path — no new transport.
   registerScheduler(() => mainWindow, cmdBridge.bridge)
+  // Automations phase 2, S-5: offer once to review the old delivery watchdogs; removes nothing alone.
+  registerWatchdogReview()
   // Missions v4 S-27: no mission has a steward any more. Once the Scheduler has loaded, delete the
   // workers and hooks an older Harnu left behind and raise ONE Activity notice naming the missions.
   // Never touches a mission file.
