@@ -74,8 +74,11 @@ function regexPattern(kind: string, source: string, flags = ''): SecretPattern {
 /** The characters of a URL scheme. */
 const SCHEME_CHAR = /[A-Za-z0-9+.-]/
 
-/** After `://`: the user, a colon, the password up to the LAST `@` before a space or a `/`. */
-const URL_CREDENTIALS = /([^\s:/@]+:)(?!\[redacted:)([^\s/]+)(?=@)/y
+/**
+ * After `://`: the user, a colon, the password up to the LAST `@` before a space, `/`, `?` or `#`.
+ * A URL's userinfo holds none of `/?#` (RFC 3986), so `host:443?email=a@b.com` is a port.
+ */
+const URL_CREDENTIALS = /([^\s:/?#@]+:)(?!\[redacted:)([^\s/?#]+)(?=@)/y
 
 /** A password that is a documentation placeholder, not a secret (D-6). */
 const PLACEHOLDER =
@@ -92,7 +95,8 @@ const urlPassword: SecretPattern = {
       if (i === 0 || !SCHEME_CHAR.test(text[i - 1])) continue
       URL_CREDENTIALS.lastIndex = i + 3
       const m = URL_CREDENTIALS.exec(text)
-      if (!m || PLACEHOLDER.test(m[2])) continue
+      // A password equal to its user (`postgres:postgres`, `guest:guest`) is a local default.
+      if (!m || PLACEHOLDER.test(m[2]) || m[2] === m[1].slice(0, -1)) continue
       const start = i + 3 + m[1].length
       yield { start, end: start + m[2].length }
     }
