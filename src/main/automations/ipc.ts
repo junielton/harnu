@@ -1,15 +1,15 @@
 /**
  * Automations phase 3, S-3: the window's `automations:*` requests and the one push.
  *
- * Every write goes through the Scheduler shell, which owns the store and the ticks. Until S-4 the
- * engine drives one project per automation (its first folder, its interval trigger), so only that
- * project has a `nextRunAt` or can be running. Today's renderer moves here in S-5.
+ * Every write goes through the Scheduler shell, which owns the store and the ticks. Each project has
+ * its own `nextRunAt`, computed here in main so the window never computes a time. Today's renderer
+ * moves here in S-5.
  */
 
 import { ipcMain, type BrowserWindow } from 'electron'
 import { randomUUID } from 'node:crypto'
 import {
-  automationRunState,
+  automationProjectState,
   deleteAutomation,
   onAutomationsChange,
   putAutomation,
@@ -46,18 +46,9 @@ export interface AutomationsChange {
 const PUSH_EVERY_MS = 250
 
 function view(a: StoredAutomation): AutomationView {
-  const engine = automationRunState(a.id)
   return {
     ...a,
-    projects: a.folders.map((folder) =>
-      folder === engine.folder
-        ? {
-            folder,
-            ...(engine.nextRunAt !== undefined ? { nextRunAt: engine.nextRunAt } : {}),
-            running: engine.running
-          }
-        : { folder, running: false }
-    )
+    projects: a.folders.map((folder) => ({ folder, ...automationProjectState(a, folder) }))
   }
 }
 
