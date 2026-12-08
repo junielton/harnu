@@ -27,7 +27,7 @@
  * registration is folder-scoped and stays for the folder's next armed session
  * (removed only by an explicit uninstall, {@link removeGuardHookRegistration}, not
  * built into a UI yet — T98). `sweepOnBoot()` drops entries whose session no
- * longer exists (a transcript-file check), so a crashed prior boot never leaves an
+ * longer exists (the owning adapter's `sessionExists`, T545 C6), so a crashed prior boot never leaves an
  * orphaned id armed forever. `registerOrchestratorGuard()` wires install + sweep +
  * a disarm-on-`SessionEnd` subscription into the in-main hook task-state edge
  * ({@link addTaskEventObserver}) that `hook-bridge.ts` already exposes — Harnu
@@ -41,7 +41,9 @@ import { homedir } from 'node:os'
 import * as path from 'node:path'
 import { addTaskEventObserver, type HookTaskEvent } from './hook-bridge'
 import { hasHookEntry, mergeHookEntry, removeHookEntry } from './mcp/settings-local'
-import { claudeProjectsRoot } from './providers/claude/paths'
+import { adapterFor } from './adapter-registry'
+import type { AgentAdapter, ProviderId } from '../shared/agent-adapter'
+import { parseSessionId } from '../shared/session-id'
 import type { SpawnKind } from '../shared/spawn-kind'
 
 /** The hook event + matcher the guard registers under (spec §1.3). */
@@ -380,46 +382,49 @@ export function pruneArmed(map: ArmedMap, existingSessionIds: ReadonlySet<string
   return out
 }
 
+/** Which adapter owns a provider id. Throws (as `adapterFor` does) for a provider Harnu has none for. */
+export type AdapterLookup = (provider: ProviderId) => AgentAdapter
+
 /**
- * Every session id with a transcript under `root` (one `<id>.jsonl` per session,
- * nested arbitrarily deep under per-project dirs). `null` when `root` can't be
- * read at all (missing/EACCES/…) — DISTINCT from an empty result: the caller
- * must not treat "couldn't scan" the same as "nothing is alive", or a transient
- * fs glitch would spuriously disarm every active orchestrator session.
+ * Ask the adapter that owns `sessionId` whether the session still exists (T545 C6, ADR-0028 §4).
+ * Anything short of a definite answer is `'unknown'`: an id that does not parse, a provider with
+ * no adapter, an adapter without `sessionExists`, or one that throws.
  */
-async function listExistingSessionIds(root: string): Promise<Set<string> | null> {
+export async function askSessionExists(
+  sessionId: string,
+  lookup: AdapterLookup = adapterFor
+): Promise<boolean | 'unknown'> {
+  const parsed = parseSessionId(sessionId)
+  if (!parsed) return 'unknown'
+  let adapter: AgentAdapter
   try {
-    const entries = await fs.readdir(root, { recursive: true })
-    const ids = new Set<string>()
-    for (const entry of entries) {
-      if (typeof entry === 'string' && entry.endsWith('.jsonl')) {
-        ids.add(path.basename(entry, '.jsonl'))
-      }
-    }
-    return ids
+    adapter = lookup(parsed.provider)
   } catch {
-    return null
+    return 'unknown'
+  }
+  if (!adapter.sessionExists) return 'unknown'
+  try {
+    return await adapter.sessionExists({ harnuSessionId: sessionId, nativeId: parsed.nativeId })
+  } catch {
+    return 'unknown'
   }
 }
 
 /**
- * Sweep `armed.json` on app boot (spec §3, AC-1): drop entries whose session no
- * longer has a transcript on disk, so a crashed prior boot (or a session the
- * operator deleted history for) never leaves an orphaned id armed across a
- * restart. A no-op when `armed.json` is already empty (skips the transcript
- * scan) OR when the transcript root can't be read at all — an unreadable root
- * means "can't verify", and disarming a still-active orchestrator session on a
- * mere scan failure would defeat the guard's whole purpose for no benefit.
+ * Sweep `armed.json` on app boot (spec §3, AC-1): drop the entries whose session no longer
+ * exists, so a crashed prior boot (or a session the operator deleted history for) never leaves an
+ * orphaned id armed across a restart. Each entry's owning adapter decides (T545 C6): only a
+ * definite `false` disarms. `true` keeps the arm, and so does `'unknown'` — an adapter that cannot
+ * tell (Claude's transcript root unreadable, a server that is down) must never disarm a
+ * still-active orchestrator session. A no-op when `armed.json` is already empty.
  */
-export async function sweepOnBoot(root: string = claudeProjectsRoot()): Promise<void> {
+export async function sweepOnBoot(lookup: AdapterLookup = adapterFor): Promise<void> {
   const map = await readArmed()
-  if (Object.keys(map).length === 0) return
-  const existing = await listExistingSessionIds(root)
-  if (existing === null) return
-  const pruned = pruneArmed(map, existing)
-  if (Object.keys(pruned).length !== Object.keys(map).length) {
-    await writeArmed(pruned)
-  }
+  const ids = Object.keys(map)
+  if (ids.length === 0) return
+  const verdicts = await Promise.all(ids.map((id) => askSessionExists(id, lookup)))
+  const kept = new Set(ids.filter((_, i) => verdicts[i] !== false))
+  if (kept.size !== ids.length) await writeArmed(pruneArmed(map, kept))
 }
 
 // ---- Coexistence with the operator's personal hook (spec §4) -------------------
@@ -506,14 +511,14 @@ export function shouldArmAtSpawn(input: {
  * subscribe to the in-main hook task-state edge so a session's `SessionEnd`
  * disarms it (Harnu already observes lifecycle there — T79 S2's digest engine
  * subscribes the same way). Called once from `index.ts`'s boot sequence.
- * `sweepRoot` overrides the transcript root for tests; production always sweeps
- * the real `~/.claude/projects`.
+ * `adapterFor` overrides the adapter lookup for tests; production asks the real
+ * adapters (Claude's reads the real transcript root).
  */
 export async function registerOrchestratorGuard(
-  opts: { sweepRoot?: string } = {}
+  opts: { adapterFor?: AdapterLookup } = {}
 ): Promise<{ close: () => void }> {
   await installOrchestratorGuard()
-  await sweepOnBoot(opts.sweepRoot)
+  await sweepOnBoot(opts.adapterFor)
   // The rename moved userData, so a folder's registered `node "<old userData>/…/
   // guard.mjs"` now points at nothing. Rewrite it for every folder that still has
   // an armed session (the migrated armed.json names them) — NOT a repo-wide scan.

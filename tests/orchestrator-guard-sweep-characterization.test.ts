@@ -2,12 +2,13 @@
  * T545 C6: what the orchestrator guard's boot sweep decides for a Claude session, pinned before
  * the sweep moved behind the adapter. Every assertion here held against the transcript scan in
  * `orchestrator-guard.ts`; the move must keep all of them. `sweep(root)` is the only line that
- * knows how the sweep is driven.
+ * knows how the sweep is driven: since C6, through a Claude adapter reading `root`.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { realTmpdir } from './helpers/tmp'
+import { claudeAdapterAt } from './helpers/claude-adapter-at'
 
 let userDataDir = ''
 vi.mock('electron', () => ({
@@ -47,7 +48,7 @@ function projectsRoot(files: string[]): string {
 }
 
 async function sweep(root: string): Promise<void> {
-  await sweepOnBoot(root)
+  await sweepOnBoot(claudeAdapterAt(root))
 }
 
 beforeEach(() => {

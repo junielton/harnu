@@ -47,6 +47,7 @@ import {
   type ArmedMap
 } from '../src/main/orchestrator-guard'
 import { realTmpdir } from './helpers/tmp'
+import { claudeAdapterAt } from './helpers/claude-adapter-at'
 
 function settingsLocalPath(folder: string): string {
   return join(folder, '.claude', 'settings.local.json')
@@ -387,7 +388,7 @@ describe('stale guard hook command after the userData rename (Capy → Harnu)', 
     mkdirSync(join(root, 'p'), { recursive: true })
     writeFileSync(join(root, 'p', 'alive.jsonl'), '', 'utf8')
 
-    const handle = await registerOrchestratorGuard({ sweepRoot: root })
+    const handle = await registerOrchestratorGuard({ adapterFor: claudeAdapterAt(root) })
     try {
       expect(await isArmed('alive')).toBe(true)
       expect((readSettingsLocal(folder) as any).hooks.PreToolUse[0].hooks[0].command).toBe(
@@ -437,7 +438,7 @@ describe('sweepOnBoot (spec §3 / AC-1 — no orphan survives a restart)', () =>
     writeFileSync(join(projectDir, 'alive-session.jsonl'), '{}\n')
     // no file for 'orphan-session' -> should be swept
 
-    await sweepOnBoot(root)
+    await sweepOnBoot(claudeAdapterAt(root))
 
     expect(await isArmed('alive-session')).toBe(true)
     expect(await isArmed('orphan-session')).toBe(false)
@@ -445,12 +446,12 @@ describe('sweepOnBoot (spec §3 / AC-1 — no orphan survives a restart)', () =>
 
   it('is a no-op (skips the scan) when armed.json is already empty', async () => {
     const root = join(realTmpdir(), 'orchestrator-guard-projects-does-not-exist')
-    await expect(sweepOnBoot(root)).resolves.toBeUndefined()
+    await expect(sweepOnBoot(claudeAdapterAt(root))).resolves.toBeUndefined()
   })
 
   it('leaves armed.json untouched when the transcript root cannot be read at all', async () => {
     await arm('sess-1', folder)
-    await sweepOnBoot('/definitely/does/not/exist/anywhere')
+    await sweepOnBoot(claudeAdapterAt('/definitely/does/not/exist/anywhere'))
     // Can't verify aliveness -> must NOT prune (else a transient fs glitch would
     // spuriously disarm an active orchestrator session).
     expect(await isArmed('sess-1')).toBe(true)
@@ -601,7 +602,7 @@ describe('registerOrchestratorGuard (boot wiring)', () => {
     await arm('orphan', folder)
     const root = mkdtempSync(join(realTmpdir(), 'orchestrator-guard-projects-'))
 
-    const handle = await registerOrchestratorGuard({ sweepRoot: root })
+    const handle = await registerOrchestratorGuard({ adapterFor: claudeAdapterAt(root) })
     try {
       expect(existsSync(guardScriptPath())).toBe(true)
       expect(await isArmed('orphan')).toBe(false) // swept: no transcript under `root`

@@ -21,6 +21,9 @@ import { headlessArgv, headlessFlag } from '../src/main/claude-headless'
 import { adapterFor } from '../src/main/adapter-registry'
 import { BARE_MANIFEST, createFakeAdapter } from './helpers/fake-adapter'
 import { claudeSurfaceSnapshot, helpRunnerFor } from './helpers/claude-help'
+import { realTmpdir } from './helpers/tmp'
+import { mkdtempSync, mkdirSync, writeFileSync, promises as fsPromises } from 'node:fs'
+import { dirname, join } from 'node:path'
 
 const ID = '0b9d2f64-6c1e-4a52-9d0e-3f6a8c1b7e21'
 const ID2 = '5e1c7a90-2b4d-4f13-8a6e-9c0d1b2e3f45'
@@ -399,5 +402,63 @@ describe('the Claude adapter announces the identity it minted (C4, ADR-0028 §2)
     const evs = a.foldHook({ sessionId: ID, event: 'UserPromptSubmit', ts: 7 })
     expect(evs).toEqual([{ ref: { nativeId: ID }, at: 7, type: 'state.changed', state: 'working' }])
     a.forgetHook(ID)
+  })
+})
+
+describe('sessionExists answers from the transcripts on disk (C6)', () => {
+  function at(root: string): ReturnType<typeof createClaudeAdapter> {
+    return createClaudeAdapter({
+      resolveCommand: async () => '/usr/bin/claude',
+      resolveVersion: async () => null,
+      probeStore: { read: async () => null, write: async () => {} },
+      projectsRoot: () => root
+    })
+  }
+
+  function rootWith(rel: string[]): string {
+    const root = mkdtempSync(join(realTmpdir(), 'claude-adapter-projects-'))
+    for (const r of rel) {
+      mkdirSync(dirname(join(root, r)), { recursive: true })
+      writeFileSync(join(root, r), '{}\n', 'utf8')
+    }
+    return root
+  }
+
+  it('true with a transcript at any depth, false without', async () => {
+    const a = at(rootWith([`-work-example-web/${ID}.jsonl`]))
+    expect(await a.sessionExists!({ nativeId: ID })).toBe(true)
+    expect(await a.sessionExists!({ nativeId: ID2 })).toBe(false)
+    const nested = at(rootWith([`x/y/${ID2}.jsonl`]))
+    expect(await nested.sessionExists!({ harnuSessionId: 'r', nativeId: ID2 })).toBe(true)
+  })
+
+  it('falls back to the row id when the ref has no native id', async () => {
+    const a = at(rootWith([`p/${ID}.jsonl`]))
+    expect(await a.sessionExists!({ harnuSessionId: ID })).toBe(true)
+  })
+
+  it("'unknown' when the root cannot be read", async () => {
+    const a = at(join(realTmpdir(), 'claude-adapter-no-such-root', 'nested'))
+    expect(await a.sessionExists!({ nativeId: ID })).toBe('unknown')
+  })
+
+  it('concurrent calls share one scan, a later call scans again', async () => {
+    const root = rootWith([`p/${ID}.jsonl`])
+    const a = at(root)
+    const spy = vi.spyOn(fsPromises, 'readdir')
+    try {
+      const answers = await Promise.all([
+        a.sessionExists!({ nativeId: ID }),
+        a.sessionExists!({ nativeId: ID2 }),
+        a.sessionExists!({ nativeId: ID })
+      ])
+      expect(answers).toEqual([true, false, true])
+      expect(spy).toHaveBeenCalledTimes(1)
+      writeFileSync(join(root, 'p', `${ID2}.jsonl`), '{}\n', 'utf8')
+      expect(await a.sessionExists!({ nativeId: ID2 })).toBe(true)
+      expect(spy).toHaveBeenCalledTimes(2)
+    } finally {
+      spy.mockRestore()
+    }
   })
 })
