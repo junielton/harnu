@@ -433,6 +433,7 @@ export function memoryReadDefaultPayload({ hot, decisions, names, cards }) {
   const more = {
     cards: "memory_read({ folder, page: 'cards', status?, limit?, cursor? })",
     sessions: "memory_read({ folder, page: 'sessions', limit?, cursor? })",
+    learning: "memory_read({ folder, page: 'learning', limit?, cursor? })",
     page: "memory_read({ folder, page: '<page id>' })"
   }
   const hotCut = cutToBytes(hotForRead(hot ?? ''), READ_HOT_MAX_BYTES)
