@@ -504,6 +504,25 @@ describe('per project', () => {
     expect((await app.folderState(api)).paused).toBeUndefined()
   })
 
+  it('in the app: two projects started in the same millisecond have their own run ids', async () => {
+    await tmpUserData()
+    const folders = await projectFolders('www', 'api-gateway')
+    const app = await bootApp(at('08:00'), [three({ folders })])
+    const runIds: string[] = []
+    app.shell.setSchedulerCompanionProvider(async () => ({
+      pluginDir: '/plugin',
+      mintToken: (owner) => {
+        if (owner.kind === 'tick') runIds.push(owner.runId)
+        return 'token'
+      }
+    }))
+
+    await app.beat()
+
+    expect(runIds).toHaveLength(2)
+    expect(new Set(runIds).size).toBe(2)
+  })
+
   it('in the app: removing a gone project clears its pause', async () => {
     await tmpUserData()
     const [www] = await projectFolders('www')
@@ -899,6 +918,8 @@ describe('delta 1', () => {
     await app.beat(60 * MIN)
     await expect(app.shell.runAutomationNow('a1')).rejects.toThrow(/version 99/)
     await expect(call('scheduler:save', { id: 'a1', name: 'x' })).rejects.toThrow(/version 99/)
+    // A run on boot would be started in the background: give it time to show itself.
+    await new Promise((r) => setTimeout(r, 200))
 
     expect(h.spawn).not.toHaveBeenCalled()
     expect(await fs.readFile(path.join(h.userDataDir, 'automations.json'), 'utf8')).toBe(file)
