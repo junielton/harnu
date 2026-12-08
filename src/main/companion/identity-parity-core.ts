@@ -13,7 +13,8 @@ import { createHash } from 'node:crypto'
 export type IdentityShape =
   'new' | 'fork' | 'resume' | 'agent' | 'clear' | 'in-session-resume' | 'tick'
 
-export type LegacyVia = 'agent-correlation' | 'collapse' | 'resolved-window'
+/** The non-companion binders. `identity-bound` is the adapter router's exact binding (T545 C4). */
+export type LegacyVia = 'identity-bound' | 'agent-correlation' | 'collapse' | 'resolved-window'
 
 export type IdentityVerdict = 'match' | 'mismatch' | 'companion-only' | 'legacy-only' | 'conflict'
 

@@ -87,6 +87,7 @@ import {
 } from './bundled-skills'
 import { registerModsAuditHandlers } from './mods-audit'
 import { registerAppLocaleHandlers } from './app-locale'
+import { registerAdapterRouter } from './adapter-router-ipc'
 import { registerDialogHandlers } from './dialog'
 import { scanFolders } from './claude-reader'
 import {
@@ -756,6 +757,9 @@ app.whenReady().then(async () => {
   // receives Claude Code hook events → real per-session task-state. Opt-out
   // (installs observer hooks into ~/.claude/settings.json unless disabled);
   // async + best-effort, degrades to the activity heuristic if it can't install.
+  // T545 C4: the adapter router — starts the adapters' event sources and streams each launched
+  // session's `identity.bound` to the renderer. Before the first spawn, so no binding is missed.
+  registerAdapterRouter(() => mainWindow)
   void registerHookBridge(() => mainWindow)
     .then(async () => {
       // Missions v4 S-16b: the summary a `SessionStart` (compact) hook in every spawned session fetches

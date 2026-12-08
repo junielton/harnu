@@ -21,7 +21,7 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SETTINGS = os.path.join(HERE, 'hook-dump-settings.json')
+SETTINGS = os.environ.get('T542_SETTINGS', os.path.join(HERE, 'hook-dump-settings.json'))
 CLAUDE = os.environ.get('CLAUDE_BIN', os.path.expanduser('~/.local/bin/claude'))
 
 
