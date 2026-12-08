@@ -38,7 +38,7 @@ keeps old asks. The two slices are independent and both are needed.
 
 - NG-1 No cap on cards per session, no configurable expiry; the 7-day rules of BUG-308 stay (R-1).
 - NG-2 No button that closes every card of a session at once (R-3). It would close cards nobody read. Reconsider if sessions with more than 5 cards are still common a week after release.
-- NG-3 No Undo on Not for me and Already handled (R-3). Closed cards stay readable in Settings for 7 days, as today. The mockup draws an Undo; it is not built.
+- NG-3 No Undo on Not for me and Already handled (R-3). Closed cards stay readable in Settings for 7 days, as today. The mockup does not draw an Undo.
 - NG-4 No change to what the judge asks or how it decides, to card kinds, or to answer delivery (R-1, R-2).
 - NG-5 No paging of the sidebar list over IPC; BUG-301 owns it (R-2).
 - NG-6 No change to Return here in modes Off and Observe (R-2).
@@ -86,8 +86,8 @@ Cards that state something owed right now are never cut: sources `mission` and `
 - gated-by: D-3, D-4
 - acs: AC-10, AC-11, AC-12, AC-13, AC-14, AC-15, AC-16, AC-17, AC-18, AC-19
 
-Base: the top of the sidebar redesign stack, `sidebar-redesign/s7-final-fixes` (PR #404), because
-that stack already rewrites this panel. The visual contract is variation A of the mockup. New sizes
+Base: `main`, which carries the sidebar redesign since PR #403 merged on 2026-12-03 (see
+Amendments). The visual contract is variation A of the mockup. New sizes
 go into `design.md` first, in the same PR: session row 46px, ask row 28px, right lane 28px, fixed
 open height `min(380px, 45vh)`. No new colour, radius or motion token.
 
@@ -130,3 +130,4 @@ open height `min(380px, 45vh)`. No new colour, radius or motion token.
 | ---------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------ |
 | 2026-12-02 | amendment | The operator approved this spec and the default of D-1 to D-4 in chat.                                                                                                                                                                                                                                                                                       | orchestrator |
 | 2026-12-02 | amendment | S-1 and S-2 run in parallel although both edit `en.json`, `pt-BR.json`, `design.md`, `docs/user/settings.md` and `CHANGELOG.md`: neither uses code of the other, each edits only its own keys and sections, and any textual conflict is resolved when the sidebar redesign stack merges `main`. `src/renderer/src/stores/your-move.ts` belongs to S-2 alone. | orchestrator |
+| 2026-12-08 | amendment | The sidebar redesign merged into `main` on 2026-12-03 (PR #403), so S-2 bases on `main` and D-4 no longer decides anything. The note above about S-1 and S-2 editing the same files is moot: both land on `main`.                                                                                                                                            | orchestrator |
