@@ -21,8 +21,11 @@
  * Framework-free and side-effect-free, per ADR-0001; the shell is `scheduler-shell.ts`.
  */
 
-/** Why a worker is paused. Optional on the worker, so a file written before it still loads. */
-export type PauseReason = 'sign-in' | 'failures' | 'transient'
+/**
+ * Why a worker is paused. Optional on the worker, so a file written before it still loads.
+ * `folder-gone` (Automations P3) holds one project of an automation until its folder is back.
+ */
+export type PauseReason = 'sign-in' | 'failures' | 'transient' | 'folder-gone'
 
 /** The CLI a sign-in pause waits on. */
 export type SignInService = 'gh' | 'claude'
@@ -282,9 +285,12 @@ export function schedulerNoticeKey(workerId: string, notice: FailureNotice): str
 export function normalizePause(raw: unknown): WorkerPause | undefined {
   if (!raw || typeof raw !== 'object') return undefined
   const p = raw as Record<string, unknown>
-  if (p.why !== 'sign-in' && p.why !== 'failures' && p.why !== 'transient') return undefined
+  const why = p.why
+  if (why !== 'sign-in' && why !== 'failures' && why !== 'transient' && why !== 'folder-gone') {
+    return undefined
+  }
   if (typeof p.since !== 'number' || !Number.isFinite(p.since)) return undefined
-  const out: WorkerPause = { why: p.why, since: p.since }
+  const out: WorkerPause = { why, since: p.since }
   if (typeof p.retryAt === 'number' && Number.isFinite(p.retryAt)) out.retryAt = p.retryAt
   if (typeof p.attempts === 'number' && Number.isFinite(p.attempts)) out.attempts = p.attempts
   if (p.service === 'gh' || p.service === 'claude') out.service = p.service

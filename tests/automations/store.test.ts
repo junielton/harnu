@@ -6,7 +6,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { promises as fs, statSync } from 'node:fs'
 import * as path from 'node:path'
-import { openAutomationsStore } from '../../src/main/automations/store'
+import { openAutomationsStore, type AutomationsState } from '../../src/main/automations/store'
 import { realTmpdir } from '../helpers/tmp'
 
 let dir = ''
@@ -91,5 +91,91 @@ describe('unknown version', () => {
       })
       expect(await fs.readFile(file, 'utf8')).toBe(broken)
     }
+  })
+})
+
+describe('a version 1 store', () => {
+  const doc = (extra: Record<string, unknown> = {}): string =>
+    JSON.stringify({ version: 1, automations: [stored], ...extra })
+  const onDisk = async (): Promise<Record<string, unknown>> =>
+    JSON.parse(await fs.readFile(file, 'utf8'))
+  const rename =
+    (id: string, name: string) =>
+    (s: AutomationsState): { next: AutomationsState; result: null } => ({
+      next: { ...s, automations: s.automations.map((a) => (a.id === id ? { ...a, name } : a)) },
+      result: null
+    })
+
+  it('opens writable, and queued saves never lose one another', async () => {
+    await fs.writeFile(file, doc())
+    const store = await openAutomationsStore(file)
+    expect(store.readOnly).toBeUndefined()
+
+    await Promise.all(
+      ['b', 'c', 'd'].map((id) =>
+        store.transact((s) => ({
+          next: { ...s, automations: [...s.automations, { ...s.automations[0], id }] },
+          result: null
+        }))
+      )
+    )
+    await store.transact(rename('c', 'third'))
+
+    const written = (await onDisk()).automations as Array<{ id: string; name: string }>
+    expect(written.map((a) => a.id)).toEqual(['a-1', 'b', 'c', 'd'])
+    expect(written[2].name).toBe('third')
+    expect(await fs.readdir(dir)).toEqual(['automations.json'])
+  })
+
+  it('writes nothing when nothing changed', async () => {
+    await fs.writeFile(file, doc())
+    const store = await openAutomationsStore(file)
+    const body = await fs.readFile(file, 'utf8')
+    await store.transact((s) => ({ next: { ...s }, result: null }))
+    expect(await fs.readFile(file, 'utf8')).toBe(body)
+  })
+
+  it('a failed write leaves the state as it was', async () => {
+    const blocked = path.join(dir, 'not-a-dir')
+    await fs.writeFile(blocked, 'x')
+    const store = await openAutomationsStore(path.join(blocked, 'automations.json'), async () => ({
+      version: 1,
+      automations: []
+    }))
+    // The seed could not be written: read-only, and nothing was lost.
+    expect(store.readOnly).toBeTruthy()
+
+    await fs.writeFile(file, doc())
+    const writable = await openAutomationsStore(file)
+    await fs.rm(file)
+    await fs.mkdir(file)
+    await expect(writable.transact(rename('a-1', 'renamed'))).rejects.toThrow()
+    expect(writable.state().automations[0].name).toBe('Morning plan')
+  })
+
+  it('keeps an entry it cannot read instead of dropping it on the next save', async () => {
+    await fs.writeFile(file, doc({ automations: [stored, { id: 'bad', triggers: 7 }] }))
+    const store = await openAutomationsStore(file)
+    await store.transact(rename('a-1', 'renamed'))
+    expect((await onDisk()).unmigrated).toEqual([
+      { raw: { id: 'bad', triggers: 7 }, reason: expect.any(String) }
+    ])
+  })
+
+  it('keeps a folder-gone pause on the next load', async () => {
+    const paused = { why: 'folder-gone', since: 10 }
+    await fs.writeFile(
+      file,
+      doc({
+        automations: [
+          {
+            ...stored,
+            perFolder: { '/org/proj/www': { failureStreak: 0, seenKeys: [], paused } }
+          }
+        ]
+      })
+    )
+    const store = await openAutomationsStore(file)
+    expect(store.state().automations[0].perFolder['/org/proj/www'].paused).toEqual(paused)
   })
 })
