@@ -183,3 +183,59 @@ describe('missed', () => {
     expect(missedTime(mondays, 0, monday - 1, SAO_PAULO)).toBe(lastMonday)
   })
 })
+
+describe('clock', () => {
+  const NEW_YORK = 'America/New_York' // 2026: forward on 8 March, back on 1 November
+  const BERLIN = 'Europe/Berlin' // 2026: forward on 29 March, back on 25 October
+
+  const next = (trigger: TimesTrigger, after: string, tz: string): string =>
+    iso(nextTime(trigger, at(after), tz))
+
+  it('runs a time inside the spring gap at the next minute that exists', () => {
+    const night = times(EVERY_DAY, '02:30')
+    // 02:00 jumps to 03:00, so 02:30 runs at 03:00 local, not at 03:30.
+    expect(next(night, '2026-03-07T12:00:00Z', NEW_YORK)).toBe('2026-03-08T07:00:00.000Z')
+    expect(next(night, '2026-03-28T12:00:00Z', BERLIN)).toBe('2026-03-29T01:00:00.000Z')
+    expect(next(night, '2026-03-08T07:00:00Z', NEW_YORK)).toBe('2026-03-09T06:30:00.000Z')
+    expect(
+      missedTime(night, at('2026-03-07T07:30:00Z'), at('2026-03-08T07:00:00Z'), NEW_YORK)
+    ).toBe(at('2026-03-08T07:00:00Z'))
+  })
+
+  it('finds the next existing minute when the gap is half an hour', () => {
+    // Lord Howe Island jumps from 02:00 to 02:30 on 4 October 2026.
+    expect(next(times(EVERY_DAY, '02:15'), '2026-10-03T00:00:00Z', 'Australia/Lord_Howe')).toBe(
+      '2026-10-03T15:30:00.000Z'
+    )
+  })
+
+  it('runs once when several times fall in the same gap', () => {
+    const night = times(EVERY_DAY, '02:15', '02:45', '03:00')
+    expect(next(night, '2026-03-08T06:00:00Z', NEW_YORK)).toBe('2026-03-08T07:00:00.000Z')
+    expect(next(night, '2026-03-08T07:00:00Z', NEW_YORK)).toBe('2026-03-09T06:15:00.000Z')
+  })
+
+  it.each([
+    // The zone, the local time, its first occurrence, its second, and the run after it.
+    [NEW_YORK, '01:30', '2026-11-01T05:30', '2026-11-01T06:30', '2026-11-02T06:30'],
+    [BERLIN, '02:30', '2026-10-25T00:30', '2026-10-25T01:30', '2026-10-26T01:30']
+  ])('runs a time in the autumn overlap once in %s', (tz, time, first, second, following) => {
+    const night = times(EVERY_DAY, time)
+    const ran = at(`${first}:00Z`)
+    expect(iso(nextTime(night, ran - 12 * 3_600_000, tz))).toBe(`${first}:00.000Z`)
+    expect(iso(nextTime(night, ran, tz))).toBe(`${following}:00.000Z`)
+    expect(iso(nextTime(night, ran + 60_000, tz))).toBe(`${following}:00.000Z`)
+    expect(missedTime(night, ran, at(`${second}:00Z`), tz)).toBeNull()
+    expect(missedTime(night, ran - 1, at(`${second}:00Z`), tz)).toBe(ran)
+  })
+
+  it('does not repeat a time already run when the clock moves back an hour', () => {
+    const ran = at('2026-12-07T11:30:00Z') // Monday 08:30 local
+    const missed = (now: number): number | null => missedTime(weekday0830, ran, now, SAO_PAULO)
+    // The clock now reads 07:30, then reaches 08:30 a second time.
+    expect(missed(ran - 3_600_000)).toBeNull()
+    expect(missed(ran)).toBeNull()
+    expect(missed(ran + 30_000)).toBeNull()
+    expect(iso(nextTime(weekday0830, ran, SAO_PAULO))).toBe('2026-12-08T11:30:00.000Z')
+  })
+})
