@@ -143,7 +143,7 @@ Stopping a run by hand (the Stop button, next to a running worker) never counts 
 
 **Workers an older Harnu turned off.** Before this, three failures in a row switched a worker off. A worker that was switched off that way stays off and still reads **disabled · 3 failures**; turn it back on when you are ready.
 
-**Going back to an older Harnu.** The pause is saved next to the worker in `schedulers.json` as an extra field. An older version ignores it and runs the worker on its cadence, as it always did.
+**Going back to an older Harnu.** Your workers now live in `automations.json`. The first time this version starts, it copies them there from `schedulers.json` and never writes `schedulers.json` again. An older version reads only `schedulers.json`, so it shows your workers as they were before the update: anything you added, changed or deleted since is not there, and a worker that was on then runs again.
 
 ## Network access is opt-in
 
