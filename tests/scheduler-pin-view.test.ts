@@ -4,6 +4,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import SchedulerView from '../src/renderer/src/components/SchedulerView.vue'
 import { i18n } from '@renderer/i18n'
+import { automationApi } from './helpers/automation-api'
 import { stubTakeoverShellTargets } from './helpers/takeover-shell-stub'
 import type { Worker } from '../src/preload'
 
@@ -48,10 +49,8 @@ function stubApi(): void {
     return state
   })
   const api = {
-    schedulerList: vi.fn(async () => state),
+    ...automationApi({ workers: () => state }),
     schedulerSetPinned: setPinned,
-    schedulerSave: vi.fn(async () => state),
-    schedulerRuns: vi.fn(async () => []),
     bundledSkillsGet: vi.fn(async () => ({})),
     bundledSkillsGetFolder: vi.fn(async () => ({})),
     claudeConfigGetGlobal: vi.fn(async () => ({})),

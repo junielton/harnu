@@ -106,15 +106,15 @@ export interface Worker {
 }
 
 /** T483: pin `w` at `now`. Already pinned keeps its original time, so the order never jumps. */
-export function pinWorker(w: Worker, now: number): Worker {
+export function pinWorker<W extends { pinnedAt?: number }>(w: W, now: number): W {
   return typeof w.pinnedAt === 'number' ? w : { ...w, pinnedAt: now }
 }
 
 /** T483: unpin `w` — the key is removed, not set to `undefined`, so it never reaches the file. */
-export function unpinWorker(w: Worker): Worker {
+export function unpinWorker<W extends { pinnedAt?: number }>(w: W): W {
   if (!('pinnedAt' in w)) return w
-  const { pinnedAt: _pinnedAt, ...rest } = w
-  void _pinnedAt
+  const rest = { ...w }
+  delete rest.pinnedAt
   return rest
 }
 

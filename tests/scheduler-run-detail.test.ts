@@ -4,6 +4,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import SchedulerWorkerDetail from '../src/renderer/src/components/SchedulerWorkerDetail.vue'
 import { i18n } from '@renderer/i18n'
+import { asAutomation } from './helpers/automation-api'
 import type { Run, Worker } from '../src/preload'
 
 /**
@@ -48,12 +49,12 @@ const SKIPPED = run({
 })
 const NEWEST = run({ result: 'PR 292 opened', terminalReason: 'completed' })
 
-const schedulerRuns = vi.fn(async () => [OLD, SKIPPED, NEWEST])
+const automationsRuns = vi.fn(async () => [OLD, SKIPPED, NEWEST])
 
 beforeEach(() => {
-  schedulerRuns.mockClear()
+  automationsRuns.mockClear()
   const api = {
-    schedulerRuns,
+    automationsRuns,
     bundledSkillsGet: vi.fn(async () => ({ catalog: [], enabled: {} })),
     bundledSkillsGetFolder: vi.fn(async () => ({})),
     skillsAvailable: vi.fn(async () => [])
@@ -85,7 +86,12 @@ const WORKER: Worker = {
 
 function mountDetail() {
   return mount(SchedulerWorkerDetail, {
-    props: { worker: WORKER, running: false, nowMs: Date.now() },
+    props: {
+      automation: asAutomation(WORKER),
+      folder: WORKER.folder,
+      running: false,
+      nowMs: Date.now()
+    },
     global: { plugins: [i18n] }
   })
 }
@@ -226,8 +232,8 @@ describe('Settings tab — the two controls that did nothing are gone', () => {
     const w = mountDetail()
     await settle()
     await openSettings(w)
-    const advanced = w.findAll('button').find((b) => b.text().includes('Advanced'))
-    await advanced!.trigger('click')
+    const more = w.findAll('button').find((b) => b.text() === 'More')
+    await more!.trigger('click')
     await settle()
     expect(w.text().toLowerCase()).not.toContain('transcript')
   })

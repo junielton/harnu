@@ -1,57 +1,107 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
-import type { Run, SchedulerState, Worker } from '../../../preload'
+import { computed, ref } from 'vue'
+import type { AutomationsChange, AutomationView } from '../../../preload'
+import type { ProjectRun } from '../components/scheduler-list'
+
+/** The fields the window may change. Main refuses or ignores the rest. */
+export type AutomationPatch = Partial<Omit<AutomationView, 'id' | 'projects' | 'perFolder'>>
+
+/** What Electron and main put in front of a refusal's sentence. */
+const ERROR_PREFIX =
+  /^(?:Error invoking remote method '[^']*':\s*)?(?:\w*Error:\s*)?(?:[A-Z_]+:\s*)?/
 
 /**
- * Scheduler workers — renderer store (T294 / T291 U4). Thin write-through
- * cache over the `window.api.scheduler*` IPC surface, mirroring `push.ts`:
- * every mutation persists through main and re-adopts what came back, so a
- * field always shows what was actually written rather than an optimistic
- * guess (main mints a worker id, and a failed/timed-out tick can change
- * `failureStreak`/`enabled` out from under an in-flight edit).
+ * Scheduler — renderer store (T294, moved to `automations:*` in Automations P3 S-5). A thin
+ * write-through cache: every change goes through main and the store adopts what came back, so a
+ * field shows what was written. Main also computes each project's next run; nothing here does.
  *
- * `save()` debounces 300ms **per worker id** — the same inline pattern
- * `EndpointsPane`/`PushChannelsPane`/`HibernationPolicyPane` use for a text
- * field, just centralized here instead of duplicated per component, since
- * the Settings tab edits many fields on the same worker. Keying the debounce
- * table by id (rather than one shared timer) means editing two different
- * workers back-to-back never cancels the first one's pending write.
+ * `save()` debounces 300ms **per automation id** and sends only the fields that changed, so a
+ * stale copy never overwrites what main moved in the meantime. A refused write is never silent:
+ * it lands in `saveError` and the store re-reads main.
+ *
+ * Pin and Try again have no `automations:*` channel and stay on `scheduler:*`.
  */
 export const useSchedulerStore = defineStore('scheduler', () => {
-  const workers = ref<Worker[]>([])
-  const runsByWorker = ref<Record<string, Run[]>>({})
-  const runningIds = ref<string[]>([])
+  const automations = ref<AutomationView[]>([])
+  const runsByWorker = ref<Record<string, ProjectRun[]>>({})
   const selectedId = ref<string | null>(null)
+  /** Which of the selected automation's rows was opened. */
+  const selectedFolder = ref<string | null>(null)
   const loaded = ref(false)
+  /** Why main refuses every save, when it does. */
+  const readOnly = ref<string | null>(null)
+  /** The last refused change, until the next one that works or the operator dismisses it. */
+  const saveError = ref<string | null>(null)
+
+  const runningIds = computed(() =>
+    automations.value.filter((a) => a.projects.some((p) => p.running)).map((a) => a.id)
+  )
 
   let unsubChanged: (() => void) | null = null
   const saveTimers = new Map<string, ReturnType<typeof setTimeout>>()
-  const pendingDrafts = new Map<string, Partial<Worker>>()
+  const pending = new Map<string, AutomationPatch>()
 
   /**
-   * T590: the list draws a tick for each of the last ten runs and the cycle bar on EVERY row, so
-   * every worker's history is kept warm here — not just the selected worker's. A
-   * worker that appears (created, imported) or whose tick just finished is refreshed
-   * the moment main says so, instead of waiting for the next 30s sweep.
+   * IPC payloads must be structured-clone-safe; Vue's reactive proxies throw `DataCloneError` at
+   * the contextBridge. A JSON round trip is the simplest deep unwrap.
    */
-  function applyState(state: SchedulerState): void {
-    const knownIds = new Set(workers.value.map((w) => w.id))
-    const wasRunning = new Set(runningIds.value)
-    workers.value = state.workers
-    runningIds.value = state.runningIds
-    for (const w of state.workers) {
-      if (!knownIds.has(w.id)) void loadRuns(w.id)
+  function toPlain<T>(v: T): T {
+    return JSON.parse(JSON.stringify(v)) as T
+  }
+
+  /** `a` with `patch` over it, keeping one project entry per folder so rows follow at once. */
+  function withPatch(a: AutomationView, patch: AutomationPatch): AutomationView {
+    const next = { ...a, ...patch }
+    if (patch.folders) {
+      next.projects = patch.folders.map(
+        (folder) => a.projects.find((p) => p.folder === folder) ?? { folder, running: false }
+      )
     }
-    for (const id of wasRunning) {
-      if (!state.runningIds.includes(id)) void loadRuns(id)
+    return next
+  }
+
+  /** Main's copy, with what the operator typed and main has not heard yet. */
+  function adopt(view: AutomationView): void {
+    const patch = pending.get(view.id)
+    const next = patch ? withPatch(view, patch) : view
+    const i = automations.value.findIndex((a) => a.id === view.id)
+    automations.value =
+      i < 0 ? [...automations.value, next] : automations.value.map((a, j) => (j === i ? next : a))
+  }
+
+  function drop(id: string): void {
+    clearTimeout(saveTimers.get(id))
+    saveTimers.delete(id)
+    pending.delete(id)
+    automations.value = automations.value.filter((a) => a.id !== id)
+    delete runsByWorker.value[id]
+    if (selectedId.value === id) selectedId.value = null
+  }
+
+  /** Read everything again: the boot load, the safety net under the pushes, and after a refusal. */
+  async function refresh(): Promise<void> {
+    const list = await window.api.automationsList()
+    readOnly.value = list.readOnly ?? null
+    automations.value = list.items.map((a) => {
+      const patch = pending.get(a.id)
+      return patch ? withPatch(a, patch) : a
+    })
+  }
+
+  function applyChange(change: AutomationsChange): void {
+    for (const id of change.removed) drop(id)
+    for (const a of change.items) {
+      adopt(a)
+      // A change is how a finished or skipped run shows up.
+      void loadRuns(a.id).catch(() => {})
     }
   }
 
   async function init(): Promise<void> {
-    workers.value = await window.api.schedulerList()
+    await refresh()
     loaded.value = true
     unsubChanged?.()
-    unsubChanged = window.api.onSchedulerChanged(applyState)
+    unsubChanged = window.api.onAutomationsChanged(applyChange)
     await loadAllRuns()
   }
 
@@ -60,126 +110,137 @@ export const useSchedulerStore = defineStore('scheduler', () => {
     unsubChanged = null
     for (const timer of saveTimers.values()) clearTimeout(timer)
     saveTimers.clear()
-    pendingDrafts.clear()
+    pending.clear()
   }
 
-  /**
-   * IPC payloads must be structured-clone-safe; Vue's reactive proxies throw
-   * `DataCloneError` at the contextBridge. A worker is tiny, so a JSON
-   * round-trip is the simplest deep-unwrap.
-   */
-  function toPlain<T>(v: T): T {
-    return JSON.parse(JSON.stringify(v)) as T
+  /** Run one write. A refusal is shown, and the store goes back to what main holds. */
+  async function write(job: () => Promise<void>): Promise<void> {
+    try {
+      await job()
+      saveError.value = null
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      saveError.value = readOnly.value ?? message.replace(ERROR_PREFIX, '')
+      await refresh().catch(() => {})
+    }
   }
 
-  /** Flush `id`'s pending draft immediately, bypassing the debounce. */
+  /** Send `id`'s pending change now, bypassing the debounce. */
   async function flush(id: string): Promise<void> {
-    const timer = saveTimers.get(id)
-    if (timer) clearTimeout(timer)
+    clearTimeout(saveTimers.get(id))
     saveTimers.delete(id)
-    const draft = pendingDrafts.get(id)
-    pendingDrafts.delete(id)
-    if (!draft) return
-    const result = await window.api.schedulerSave(toPlain(draft))
-    workers.value = result
+    const patch = pending.get(id)
+    pending.delete(id)
+    if (!patch) return
+    await write(async () => adopt(await window.api.automationsSave(toPlain({ ...patch, id }))))
   }
 
-  /**
-   * Merge `patch` into worker `id`'s pending draft and (re)start its 300ms
-   * debounce. Re-syncs `workers` from main's response once the write lands,
-   * so a clamp/default main applies is reflected back into the field.
-   */
-  function save(id: string, patch: Partial<Worker>): void {
-    const current = workers.value.find((w) => w.id === id)
-    const draft = { ...(pendingDrafts.get(id) ?? current ?? {}), ...patch, id }
-    pendingDrafts.set(id, draft)
-    // Optimistic local echo so the field doesn't visibly revert while the
-    // debounced write is still pending.
-    workers.value = workers.value.map((w) => (w.id === id ? { ...w, ...patch } : w))
-
-    const existing = saveTimers.get(id)
-    if (existing) clearTimeout(existing)
+  /** Echo `patch` at once and (re)start `id`'s 300ms debounce. */
+  function save(id: string, patch: AutomationPatch): void {
+    pending.set(id, { ...pending.get(id), ...patch })
+    automations.value = automations.value.map((a) => (a.id === id ? withPatch(a, patch) : a))
+    clearTimeout(saveTimers.get(id))
     saveTimers.set(
       id,
-      setTimeout(() => {
-        void flush(id)
-      }, 300)
+      setTimeout(() => void flush(id), 300)
     )
   }
 
-  /** Create a worker with the given defaults, select it, and persist immediately. */
-  async function create(draft: Partial<Worker>): Promise<Worker> {
-    const result = await window.api.schedulerSave(toPlain(draft))
-    workers.value = result
-    const created = result.find((w) => !workers.value.some((existing) => existing.id === w.id))
-    const worker = created ?? result[result.length - 1]
-    selectedId.value = worker.id
-    return worker
+  /** A new automation: off, every 30 minutes, in `folder`. Main fills every other default. */
+  async function create(folder: string): Promise<AutomationView | null> {
+    let created: AutomationView | null = null
+    await write(async () => {
+      created = await window.api.automationsSave({
+        name: '',
+        triggers: [{ kind: 'interval', everyMinutes: 30 }],
+        do: { kind: 'prompt', prompt: '' },
+        folders: [folder]
+      })
+      adopt(created)
+      selectedId.value = created.id
+      selectedFolder.value = folder
+    })
+    return created
   }
 
-  /**
-   * T483: pin or unpin. Flips the worker locally first so it moves groups at once, then adopts
-   * what main returns (main stamps `pinnedAt`, and is the only door that moves it).
-   */
+  /** T483: main stamps `pinnedAt`; the local one only moves the row at once. */
   async function setPinned(id: string, pinned: boolean): Promise<void> {
-    workers.value = workers.value.map((w) => {
-      if (w.id !== id) return w
-      const { pinnedAt: _old, ...rest } = w
+    automations.value = automations.value.map((a) => {
+      if (a.id !== id) return a
+      const { pinnedAt: _old, ...rest } = a
       void _old
-      return pinned ? { ...rest, pinnedAt: w.pinnedAt ?? Date.now() } : rest
+      return pinned ? { ...rest, pinnedAt: a.pinnedAt ?? Date.now() } : rest
     })
-    workers.value = await window.api.schedulerSetPinned(id, pinned)
+    await write(async () => {
+      await window.api.schedulerSetPinned(id, pinned)
+    })
+  }
+
+  async function setEnabled(id: string, enabled: boolean): Promise<void> {
+    await flush(id)
+    automations.value = automations.value.map((a) => (a.id === id ? { ...a, enabled } : a))
+    await write(async () => adopt(await window.api.automationsSetEnabled(id, enabled)))
   }
 
   async function remove(id: string): Promise<void> {
-    saveTimers.get(id) && clearTimeout(saveTimers.get(id))
-    saveTimers.delete(id)
-    pendingDrafts.delete(id)
-    workers.value = await window.api.schedulerDelete(id)
-    delete runsByWorker.value[id]
-    if (selectedId.value === id) selectedId.value = null
+    await write(async () => {
+      await window.api.automationsDelete(id)
+      drop(id)
+    })
   }
 
-  async function runNow(id: string): Promise<void> {
+  /** In `folder`, or once in every project without it. */
+  async function runNow(id: string, folder?: string): Promise<void> {
     await flush(id)
-    await window.api.schedulerRunNow(id)
+    await write(async () => {
+      await window.api.automationsRunNow(id, folder)
+    })
   }
 
-  /** Automations P1: lift a pause, reset the streak and run the worker now. */
+  /** Automations P1: lift the pause, reset the streak and run. */
   async function tryAgain(id: string): Promise<void> {
     await flush(id)
-    workers.value = await window.api.schedulerTryAgain(id)
+    await write(async () => {
+      await window.api.schedulerTryAgain(id)
+    })
   }
 
-  async function stop(id: string): Promise<void> {
-    await window.api.schedulerStop(id)
+  async function stop(id: string, folder?: string): Promise<void> {
+    await write(async () => {
+      await window.api.automationsStopRun(id, folder)
+    })
   }
 
-  async function loadRuns(id: string): Promise<Run[]> {
-    const runs = await window.api.schedulerRuns(id)
+  async function loadRuns(id: string): Promise<ProjectRun[]> {
+    const runs = await window.api.automationsRuns(id)
     runsByWorker.value = { ...runsByWorker.value, [id]: runs }
     return runs
   }
 
-  /** Refresh the run history of every worker (one `scheduler:runs` call each). */
+  /** Every history: the list draws ticks on every row (T590). */
   async function loadAllRuns(): Promise<void> {
-    // allSettled: one worker's unreadable history must not hide every other row's ticks,
-    // and `init()` runs fire-and-forget from the footer, so nothing here may reject.
-    await Promise.allSettled((workers.value ?? []).map((w) => loadRuns(w.id)))
+    // allSettled: one unreadable history must not hide every other row's ticks, and `init()` runs
+    // fire-and-forget from the footer, so nothing here may reject.
+    await Promise.allSettled(automations.value.map((a) => loadRuns(a.id)))
   }
 
   return {
-    workers,
+    automations,
     runsByWorker,
     runningIds,
     selectedId,
+    selectedFolder,
     loaded,
+    readOnly,
+    saveError,
     init,
     dispose,
+    refresh,
     save,
     flush,
     create,
     setPinned,
+    setEnabled,
     remove,
     runNow,
     tryAgain,

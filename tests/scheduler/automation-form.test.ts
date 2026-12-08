@@ -22,6 +22,7 @@ import { stubTakeoverShellTargets } from '../helpers/takeover-shell-stub'
 import { realTmpdir } from '../helpers/tmp'
 
 type IpcHandler = (event: unknown, ...args: never[]) => unknown
+type StoreDoc = { version: number; automations: Record<string, unknown>[] }
 
 const h = vi.hoisted(() => ({
   userDataDir: '',
@@ -331,5 +332,121 @@ describe('round trip', () => {
       expect(en.scheduler.settings[k]).toBeTruthy()
       expect(ptBR.scheduler.settings[k]).not.toBe(en.scheduler.settings[k])
     }
+  })
+
+  /** Rewrite main's store file, then start main again over it. */
+  async function rewriteStore(change: (doc: StoreDoc) => void): Promise<void> {
+    stop?.()
+    const file = path.join(h.userDataDir, 'automations.json')
+    const doc = JSON.parse(await fs.readFile(file, 'utf8')) as StoreDoc
+    change(doc)
+    await fs.writeFile(file, JSON.stringify(doc))
+    await boot()
+  }
+
+  it('does not show a skip as the state of a row, only in its history', async () => {
+    const { id } = await seed({ enabled: false })
+    const line = (startedAt: number, extra: object): string =>
+      JSON.stringify({
+        workerId: id,
+        startedAt,
+        endedAt: startedAt + 1000,
+        durationMs: 1000,
+        result: '',
+        terminalReason: '',
+        numTurns: 1,
+        costUsd: 0,
+        tokens: { in: 0, out: 0, cacheRead: 0, cacheWrite: 0 },
+        denials: [],
+        folder: P0,
+        ...extra
+      })
+    await fs.mkdir(path.join(h.userDataDir, 'scheduler-runs'), { recursive: true })
+    await fs.writeFile(
+      path.join(h.userDataDir, 'scheduler-runs', `${id}.jsonl`),
+      `${line(1000, { status: 'error' })}\n${line(2000, { status: 'skipped', skipReason: 'condition' })}\n`
+    )
+    const w = await openScheduler()
+    await vi.waitFor(() => expect(w.findAll('[data-dsqa="run-row"]')).toHaveLength(2))
+    const ticks = w.find('[role="option"]').findAll('[data-tick]')
+    expect(ticks.map((t) => t.attributes('data-tick')).slice(-2)).toEqual(['none', 'error'])
+
+    await w.findAll('[data-dsqa="run-row"]')[0].trigger('click')
+    expect(w.text()).toContain(en.scheduler.detail.runDetail.skipped.condition)
+  })
+
+  it('names a paused project on its chip, and offers nothing to run where the folder is gone', async () => {
+    await seed({ folders: [P0, P1, P2], enabled: true })
+    await rewriteStore((doc) => {
+      const paused = (why: string): object => ({
+        failureStreak: 0,
+        seenKeys: [],
+        paused: { why, since: 1 }
+      })
+      doc.automations[0].perFolder = { [P1]: paused('sign-in'), [P2]: paused('folder-gone') }
+    })
+    const w = await openScheduler()
+    const rows = w.findAll('[role="option"]')
+    expect(rows[1].text()).toContain(en.scheduler.row.pausedSignIn)
+    expect(rows[2].text()).toContain(en.scheduler.row.pausedFolderGone)
+    expect(rows[2].find('[data-action="try-again"]').exists()).toBe(false)
+    const runButton = `[aria-label="${en.scheduler.row.runNow}"]`
+    expect(rows[0].find(runButton).exists()).toBe(true)
+    expect(rows[2].find(runButton).exists()).toBe(false)
+
+    await openSettings(w)
+    const chips = w.findAll('[data-project-chip]').map((c) => c.text())
+    expect(chips).toEqual([
+      'p00',
+      `p01${en.scheduler.settings.pausedSignIn}`,
+      `p02${en.scheduler.settings.pausedFolderGone}`
+    ])
+  })
+
+  it('runs and lists as next only what main says, in the project of the row', async () => {
+    const on = await seed({
+      name: 'Armed',
+      folders: [P0, P1],
+      enabled: true,
+      triggers: [{ kind: 'times', days: [0, 1, 2, 3, 4, 5, 6], at: ['08:30'] }]
+    })
+    await seed({ name: 'Switched off', folders: [P2] })
+    const w = await openScheduler()
+    const upNextRows = w.findAll('[data-up-next-row]').map((r) => r.text())
+    expect(upNextRows).toHaveLength(2)
+    expect(upNextRows.every((text) => text.includes('Armed'))).toBe(true)
+    expect(w.find('[data-worker-when]').text()).toBe('daily 08:30')
+
+    const run = vi.spyOn(window.api, 'automationsRunNow')
+    await w
+      .findAll('[role="option"]')[1]
+      .find(`[aria-label="${en.scheduler.row.runNow}"]`)
+      .trigger('click')
+    await flushPromises()
+    expect(run).toHaveBeenCalledWith(on.id, P1)
+  })
+
+  it('on a file from a newer Harnu, lists the automations and says why a save fails', async () => {
+    await seed()
+    await rewriteStore((doc) => {
+      doc.version = 99
+    })
+    const w = await openScheduler()
+    expect(w.findAll('[data-worker-name]').map((n) => n.text())).toEqual(['Morning plan'])
+    expect(w.find('[data-read-only]').text()).toContain(en.scheduler.readOnly)
+
+    await openSettings(w)
+    await w.find('[data-field="name"]').setValue('Changed')
+    await settle()
+    expect(w.find('[data-save-error]').text()).toContain(en.scheduler.notSaved)
+    expect((w.find('[data-field="name"]').element as HTMLInputElement).value).toBe('Morning plan')
+  })
+
+  it('does not leave the only time emptied on screen', async () => {
+    await seed({ triggers: [{ kind: 'times', days: [1], at: ['08:30'] }] })
+    const w = await openScheduler()
+    await openSettings(w)
+    await setTime(w, 0, '')
+    expect(timeInputs(w)).toEqual(['08:30'])
   })
 })

@@ -4977,7 +4977,10 @@
       "pausedSignIn": "paused · signed out",
       "retryIn": "retrying in {countdown}",
       "tryAgain": "Try again",
-      "tryAgainHint": "Lift the pause and run this worker now"
+      "tryAgainHint": "Lift the pause and run this worker now",
+      "queued": "queued",
+      "notScheduled": "not scheduled",
+      "pausedFolderGone": "paused · folder missing"
     },
     "tabs": {
       "runs": "Runs",
@@ -4994,7 +4997,12 @@
       "openRun": "Show what the {time} run did",
       "runDetail": {
         "noResult": "This run produced no result.",
-        "ended": "Ended: {reason}"
+        "ended": "Ended: {reason}",
+        "project": "Project: {name}",
+        "skipped": {
+          "condition": "Skipped: a condition did not hold.",
+          "queued": "Skipped: a run was already waiting."
+        }
       },
       "deniedHint": "This worker keeps reaching for write access. Either narrow its prompt, or switch it to {act} and accept what that means.",
       "table": {
@@ -5019,8 +5027,6 @@
       "identity": "Identity",
       "name": "Name",
       "namePlaceholder": "Name this worker",
-      "folder": "Folder",
-      "folderHint": "Where the tick runs, and where its skills come from.",
       "folderNoSkillsWarning": "This folder has no bundled skill enabled — only the skills you name in the prompt will be staged.",
       "prompt": "Prompt",
       "promptHint": "Type / to name a skill. Only the skills you name are staged for the tick.",
@@ -5060,16 +5066,50 @@
       "allowNetworkHint": "Off by default. Without it this worker cannot reach the internet.",
       "allowNetworkWarningLead": "Lets this worker send data from files it reads to the internet.",
       "allowNetworkWarningRest": "A prompt injection in anything it reads — a README, a commit, a PR body — is enough to try.",
-      "advanced": "Advanced",
       "systemPrompt": "System prompt",
-      "systemPromptHint": "Advanced — replaces the default system prompt entirely.",
-      "deleteWorker": "Delete worker"
+      "systemPromptHint": "Replaces the default system prompt entirely.",
+      "deleteWorker": "Delete worker",
+      "when": "When",
+      "whenInterval": "Every few minutes or hours",
+      "whenTimes": "On days and times",
+      "days": "Days",
+      "daysEmpty": "Pick at least one day.",
+      "times": "Times",
+      "timeLabel": "Time {n}",
+      "addTime": "Add time",
+      "removeTime": "Remove {time}",
+      "timeInvalid": "Write a time as HH:MM, like 08:30.",
+      "timesLimit": "Up to 12 times a day.",
+      "timesHint": "In this computer's time zone.",
+      "otherTriggers": "It has {n} more trigger, kept as it is. | It has {n} more triggers, kept as they are.",
+      "onlyIf": "Only if",
+      "hours": "Only between these hours",
+      "hoursFrom": "from",
+      "hoursTo": "to",
+      "hoursMidnight": "Crosses midnight.",
+      "hoursSame": "Start and end must differ.",
+      "projects": "In",
+      "projectsHint": "Where it runs. Each project keeps its own last run and its own failures.",
+      "addProject": "Add a project…",
+      "removeProject": "Remove {name}",
+      "projectsLimit": "Up to 20 projects.",
+      "pausedSignIn": "signed out",
+      "pausedFailures": "3 failures",
+      "pausedTransient": "retrying",
+      "pausedFolderGone": "folder missing",
+      "modeActWarningLeadTimes": "This worker writes, commits and pushes on its own, at the times above.",
+      "ifMissed": "If missed",
+      "ifMissedRunOnce": "Run once when Harnu opens",
+      "ifMissedSkip": "Skip it",
+      "ifMissedHint": "For a time that passed while Harnu was closed or the computer slept.",
+      "more": "More"
     },
     "delete": {
       "title": "Delete “{name}”?",
       "body": "Its {n} stored runs go with it. Nothing else is touched — no card, no session, no file in the repo.",
       "confirm": "Delete worker",
-      "cancel": "Cancel"
+      "cancel": "Cancel",
+      "projects": "It runs in {n} projects and is removed from all of them."
     },
     "folderCombobox": {
       "placeholder": "Choose a folder…",
@@ -5082,6 +5122,32 @@
       "pausedFailures": "Paused after 3 failed runs in a row. Fix the cause, then press Try again.",
       "pausedSignIn": "Paused: {service} is signed out. Run `{command}` in a terminal; the worker resumes by itself within 5 minutes.",
       "transientLong": "Has been failing for 24 hours on network, GitHub or usage-limit errors. It keeps trying every hour."
+    },
+    "readOnly": "Automations are read-only.",
+    "notSaved": "Not saved.",
+    "dismiss": "Dismiss",
+    "days": {
+      "short": {
+        "0": "Sun",
+        "1": "Mon",
+        "2": "Tue",
+        "3": "Wed",
+        "4": "Thu",
+        "5": "Fri",
+        "6": "Sat"
+      },
+      "long": {
+        "0": "Sunday",
+        "1": "Monday",
+        "2": "Tuesday",
+        "3": "Wednesday",
+        "4": "Thursday",
+        "5": "Friday",
+        "6": "Saturday"
+      },
+      "daily": "daily",
+      "weekdays": "weekdays",
+      "weekends": "weekends"
     }
   },
   "mission": {

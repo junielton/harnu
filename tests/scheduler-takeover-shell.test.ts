@@ -7,7 +7,9 @@ import { setActivePinia, createPinia } from 'pinia'
 import SchedulerView from '../src/renderer/src/components/SchedulerView.vue'
 import TakeoverHost from '../src/renderer/src/components/TakeoverHost.vue'
 import { useUiStore } from '../src/renderer/src/stores/ui'
+import { useSessionsStore } from '../src/renderer/src/stores/sessions'
 import { i18n } from '@renderer/i18n'
+import { asAutomation, automationApi } from './helpers/automation-api'
 import { stubTakeoverShellTargets, takeoverShellActions } from './helpers/takeover-shell-stub'
 import type { Worker } from '../src/preload'
 
@@ -52,15 +54,16 @@ const WORKERS: Worker[] = [
   }
 ]
 
-const schedulerSave = vi.fn(async (draft: Partial<Worker>) => [
-  { ...WORKERS[0], ...draft, id: 'w2', name: '' } as Worker
-])
+const automationsSave = vi.fn(async (draft: object) => ({
+  ...asAutomation(WORKERS[0]),
+  ...draft,
+  id: 'w2'
+}))
 
 function stubApi(workers: Worker[]): void {
   const api = {
-    schedulerList: vi.fn(async () => workers),
-    schedulerSave,
-    schedulerRuns: vi.fn(async () => []),
+    ...automationApi({ workers: () => workers }),
+    automationsSave,
     bundledSkillsGet: vi.fn(async () => ({})),
     bundledSkillsGetFolder: vi.fn(async () => ({})),
     claudeConfigGetGlobal: vi.fn(async () => ({})),
@@ -83,7 +86,7 @@ const VIEW = 'src/renderer/src/components/SchedulerView.vue'
 
 beforeEach(() => {
   setActivePinia(createPinia())
-  schedulerSave.mockClear()
+  automationsSave.mockClear()
   stubApi(WORKERS)
 })
 
@@ -114,9 +117,11 @@ describe('AC-3: the icon, the worker counter and New worker render in the shell 
 
     // It is the SAME button, not a decorative copy: clicking it still runs
     // the view's `createWorker` handler across the Teleport boundary.
+    // A new automation needs a project, so one is known.
+    useSessionsStore().folders = [{ path: '/repo/alpha', alias: 'alpha', sessions: [] } as never]
     await button.trigger('click')
     await settle()
-    expect(schedulerSave, 'the teleported button no longer creates a worker').toHaveBeenCalled()
+    expect(automationsSave, 'the teleported button no longer creates a worker').toHaveBeenCalled()
 
     wrapper.unmount()
   })
