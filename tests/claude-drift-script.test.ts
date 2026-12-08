@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { readHookEvents } from '../scripts/provider-drift/claude-drift'
+import { mkRealTmp } from './helpers/tmp'
 
 describe('readHookEvents', () => {
   const dirs: string[] = []
   function sdkDir(files: Record<string, string>): string {
-    const dir = mkdtempSync(join(tmpdir(), 'harnu-drift-sdk-'))
+    const dir = mkRealTmp('harnu-drift-sdk-')
     dirs.push(dir)
     for (const [name, body] of Object.entries(files)) writeFileSync(join(dir, name), body)
     return dir
