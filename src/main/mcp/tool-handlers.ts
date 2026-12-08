@@ -13,7 +13,14 @@
  * one function here, added to {@link TOOL_HANDLERS}. Nothing else changes.
  */
 
-import { isBareSessionUuid } from '../../shared/session-id'
+import {
+  canonicalSessionId,
+  DEFAULT_SESSION_PROVIDER,
+  isProviderSessionId,
+  parseSessionId
+} from '../../shared/session-id'
+import { knownProviders } from '../adapter-registry'
+import { canonicalIdOf, providerOf, qualifiedIdOf } from '../fleet-model-core'
 import * as path from 'node:path'
 import * as os from 'node:os'
 import { promises as fs, constants as fsConstants } from 'node:fs'
@@ -429,13 +436,19 @@ function toFleetInputs(
   })
   const sessionInputs: FleetSessionInput[] = []
   for (const f of folders) {
-    for (const s of f.sessions) {
+    for (const row of f.sessions) {
+      // T545 C3: rows are matched by their canonical id (bare for Claude, the form every verb argument is
+      // read in) and disclosed with their provider and qualified id.
+      const s = { ...row, sessionId: canonicalIdOf(row) }
       sessionInputs.push({
         sessionId: s.sessionId,
         folderPath: s.projectPath,
         status: s.status as SessionStatus,
         isSidechain: s.isSidechain,
         modified: s.modified,
+        provider: providerOf(row),
+        qualifiedId: qualifiedIdOf(row),
+        owner: sessionOwnedByHarnu(s.sessionId) ? 'harnu' : 'external',
         ...(armedSessionIds.has(s.sessionId) ? { orchestrator: true } : {}),
         // T119: parked by Harnu to reclaim memory. Sourced from the hibernation registry,
         // NOT from PTY liveness — a parked session has no PTY, and `taskStateRecord()`
@@ -480,7 +493,10 @@ function inflightToFleetInputs(entries: readonly InflightEntry[]): FleetSessionI
     folderPath: e.folderPath,
     status: 'active' as SessionStatus,
     isSidechain: false,
-    modified: new Date(e.createdAt).toISOString()
+    modified: new Date(e.createdAt).toISOString(),
+    // `create_session` launches Claude, and Harnu holds the process it is starting.
+    provider: DEFAULT_SESSION_PROVIDER,
+    owner: 'harnu' as const
   }))
 }
 
@@ -1087,16 +1103,20 @@ const proactiveTally = createProactiveTally()
 /**
  * The `sessionId` a call of `create_session`, `create_worktree` or `submit_manifest` declares about itself,
  * or the refusal. Optional: these verbs never needed one, and it only lets Harnu say whether the caller
- * leads a mission. Self-declared, like every v4 caller; a value that is not a session UUID is refused.
+ * leads a mission. Self-declared, like every v4 caller; a value that is not a session id (a bare UUID,
+ * `claude:<uuid>`, or another provider's `provider:nativeId`) is refused. A Claude id is kept bare.
  */
 function declaredCaller(
   args: Record<string, unknown>
 ): { ok: true; sessionId: string | undefined } | { ok: false; error: string } {
   const sessionId = strField(args, 'sessionId')
-  if (sessionId !== undefined && !isBareSessionUuid(sessionId)) {
+  if (sessionId !== undefined && !isProviderSessionId(sessionId, knownProviders())) {
     return { ok: false, error: badSessionIdMessage('sessionId', sessionId) }
   }
-  return { ok: true, sessionId }
+  return {
+    ok: true,
+    sessionId: sessionId === undefined ? undefined : canonicalSessionId(sessionId)
+  }
 }
 
 /**
@@ -3757,7 +3777,7 @@ const yourMoveHandler: Handler = async (args) => {
 // converts it by copy (spec "Design · Compatibility with records written by v3").
 
 function badSessionIdMessage(field: string, value: string): string {
-  return `BAD_SESSION_ID: ${field} "${value}" is not a Claude session UUID — pass the session's transcript id (the uuid get_fleet reports, never a synthetic-… id). Mission leaders and session links are matched by that id; any other shape silently never matches.`
+  return `BAD_SESSION_ID: ${field} "${value}" is not a session id — pass the session's transcript id (the uuid get_fleet reports, bare or as claude:<uuid>; another provider's as provider:nativeId, for a provider Harnu has an adapter for (today only claude); never a synthetic-… id). Mission leaders and session links are matched by that id; any other shape silently never matches.`
 }
 
 /**
@@ -4426,10 +4446,39 @@ function actorOf(
         'BAD_ARGS: sessionId is required — pass your own Claude session UUID (the transcript id get_fleet reports). A v4 mission answers the sessions attached to it, so it has to know which one is asking. It is self-declared, not authenticated.'
     }
   }
-  if (!isBareSessionUuid(sessionId)) {
+  if (!isProviderSessionId(sessionId, knownProviders())) {
     return { ok: false, error: badSessionIdMessage('sessionId', sessionId) }
   }
-  return { ok: true, actor: { kind: 'session', sessionId } }
+  return { ok: true, actor: { kind: 'session', sessionId: canonicalSessionId(sessionId) } }
+}
+
+/**
+ * The first `session` link ref (in `link`, `links` or a step's `links`) that names a provider Harnu has no
+ * adapter for, or null. Only a qualified ref is judged: links were never validated, and a bare ref (a
+ * `synthetic-…` row id included) keeps working. A typo such as `claud:<uuid>` would otherwise be stored as
+ * a builder no session matches, and that session's own settle would stop being a self-check.
+ */
+function unknownProviderLinkRef(args: Record<string, unknown>): string | null {
+  const known = knownProviders()
+  const links: unknown[] = []
+  const collect = (v: unknown): void => {
+    if (Array.isArray(v)) links.push(...v)
+  }
+  if (args.link !== undefined) links.push(args.link)
+  collect(args.links)
+  if (Array.isArray(args.steps)) {
+    for (const step of args.steps) {
+      if (step !== null && typeof step === 'object') collect((step as { links?: unknown }).links)
+    }
+  }
+  for (const link of links) {
+    if (link === null || typeof link !== 'object') continue
+    const { kind, ref } = link as { kind?: unknown; ref?: unknown }
+    if (kind !== 'session' || typeof ref !== 'string' || !ref.includes(':')) continue
+    const parsed = parseSessionId(ref)
+    if (parsed === null || !known.includes(parsed.provider)) return ref
+  }
+  return null
 }
 
 /** Run one v4 verb: the folder's gate, the caller from the transport, then S-24's `runV4`. */
@@ -4444,6 +4493,8 @@ async function runV4Call(
   if (refusal) return errorResult(refusal)
   const who = actorOf(args, ctx, { optional: op === 'mission_list' })
   if (!who.ok) return errorResult(who.error)
+  const badLink = unknownProviderLinkRef(args)
+  if (badLink !== null) return errorResult(badSessionIdMessage('link ref', badLink))
   // BUG-33 AC5: the response already went out as TOOL_TIMEOUT — abort before writing.
   if (ctx.deadlineFlag?.fired) return errorResult('DEADLINE_FIRED')
   const out = await runV4(op, folder, who.actor, args, v4Deps, {

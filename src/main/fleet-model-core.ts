@@ -1,6 +1,9 @@
 import { relative, sep } from 'node:path'
 import type { SessionEntry } from './claude-reader'
 import { buildFolderEntries, type FolderEntry, type GitMeta } from './folder-model'
+import type { ProviderId } from '../shared/agent-adapter'
+import { encodePathToSlug } from '../shared/claude-slug'
+import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
 
 /**
  * Pure reducer core for the central in-memory fleet model (T123 spec §5.1 W1).
@@ -19,10 +22,13 @@ import { buildFolderEntries, type FolderEntry, type GitMeta } from './folder-mod
  * to know which folder(s) they used to be grouped under.
  */
 
+/** A row of the fleet model: a session record that always names its provider (T545 C3). */
+export type FleetSessionEntry = SessionEntry & { provider: ProviderId }
+
 /** Central fleet state: every known session + git metadata, versioned. */
 export interface FleetState {
   /** Every known session across all folders, flattened. Order is not significant. */
-  sessions: SessionEntry[]
+  sessions: FleetSessionEntry[]
   /** Git metadata (branch/repoId/isMainWorktree) keyed by folder path. */
   gitByPath: Map<string, GitMeta>
   /** Monotonic counter bumped whenever a reducer call changed something (a
@@ -61,6 +67,74 @@ export function flattenFolders(folders: FolderEntry[]): {
   return { sessions, gitByPath }
 }
 
+// ---- Provider identity (T545 C3, spec §5.5, ADR-0028 §2) ------------------------------------
+
+/** The provider of a row: what the fleet model stamped, `claude` for a row read before it was. */
+export function providerOf(s: Pick<SessionEntry, 'provider'>): ProviderId {
+  return s.provider ?? DEFAULT_SESSION_PROVIDER
+}
+
+/** `provider:nativeId`: a row's id in the form that cannot collide across providers. */
+export function qualifiedIdOf(s: Pick<SessionEntry, 'provider' | 'sessionId'>): string {
+  return `${providerOf(s)}:${s.sessionId}`
+}
+
+/**
+ * The id Harnu stores and matches a row by (mission files, arms, the task-state maps, an MCP
+ * argument after `canonicalSessionId`): bare for Claude, `provider:nativeId` for any other provider.
+ */
+export function canonicalIdOf(s: Pick<SessionEntry, 'provider' | 'sessionId'>): string {
+  const provider = providerOf(s)
+  return provider === DEFAULT_SESSION_PROVIDER ? s.sessionId : `${provider}:${s.sessionId}`
+}
+
+/**
+ * The rows a provider's reader produced, each stamped with that provider. A new object per row, so a
+ * reader that caches its rows never sees the stamp; a row already stamped with it is kept as it is.
+ */
+export function stampProvider(
+  sessions: readonly SessionEntry[],
+  provider: ProviderId = DEFAULT_SESSION_PROVIDER
+): FleetSessionEntry[] {
+  return sessions.map((s) =>
+    s.provider === provider ? (s as FleetSessionEntry) : { ...s, provider }
+  )
+}
+
+/** The partition key of one provider's slug: `provider:slug`. */
+export function fleetKey(provider: ProviderId, slug: string): string {
+  return `${provider}:${slug}`
+}
+
+/**
+ * The partition a row belongs to (spec §5.5): its provider plus a slug. A Claude row's slug is the
+ * directory its transcript sits in under `rootDir` (`''` outside it, which no refresh ever names). A
+ * provider with no per-directory store on disk (Copilot keeps a folder per session, Codex shards by
+ * date) gets a slug synthesized from its working directory. The encoding is many-to-one (a `-` and a
+ * path separator collide), which is safe here only because the provider is part of the key and the
+ * folder model stays keyed by the real working directory.
+ */
+export function fleetKeyOf(rootDir: string, s: SessionEntry): string {
+  const provider = providerOf(s)
+  const slug =
+    provider === DEFAULT_SESSION_PROVIDER
+      ? slugOfPath(rootDir, s.fullPath)
+      : encodePathToSlug(s.projectPath)
+  return fleetKey(provider, slug)
+}
+
+/**
+ * The fleet index's id-to-transcript map: `provider:nativeId` to the transcript path of every row
+ * that has one. Pure; the shell memoizes it by `state.version`.
+ */
+export function transcriptPathIndex(state: FleetState): Map<string, string> {
+  const out = new Map<string, string>()
+  for (const s of state.sessions) {
+    if (s.sessionId !== '' && s.fullPath !== '') out.set(qualifiedIdOf(s), s.fullPath)
+  }
+  return out
+}
+
 /**
  * Replace the ENTIRE model with the result of a full scan. Used for the boot
  * scan and for the full-rescan fallback (watcher degraded — spec §5.1 "full-
@@ -68,7 +142,7 @@ export function flattenFolders(folders: FolderEntry[]): {
  */
 export function replaceAllSessions(
   state: FleetState,
-  sessions: SessionEntry[],
+  sessions: FleetSessionEntry[],
   gitByPath: Map<string, GitMeta>
 ): FleetState {
   return { sessions, gitByPath, version: state.version + 1 }
@@ -125,15 +199,20 @@ export function mergeSlugSessions(
   state: FleetState,
   rootDir: string,
   slugs: string[],
-  freshSessions: SessionEntry[],
-  freshGitByPath: Map<string, GitMeta>
+  freshSessions: FleetSessionEntry[],
+  freshGitByPath: Map<string, GitMeta>,
+  provider: ProviderId = DEFAULT_SESSION_PROVIDER
 ): FleetState {
-  const changed = new Set(slugs)
-  const freshIds = new Set(freshSessions.map((s) => s.sessionId).filter((id) => id !== ''))
+  // T545 C3: the partition is provider plus slug, and an id is matched with its provider, so one
+  // provider's refresh never drops or dedupes another provider's rows.
+  const changed = new Set(slugs.map((slug) => fleetKey(provider, slug)))
+  const freshIds = new Set(
+    freshSessions.filter((s) => s.sessionId !== '').map((s) => qualifiedIdOf(s))
+  )
   const kept = state.sessions.filter(
     (s) =>
-      !changed.has(slugOfPath(rootDir, s.fullPath)) &&
-      !(s.sessionId !== '' && freshIds.has(s.sessionId))
+      !changed.has(fleetKeyOf(rootDir, s)) &&
+      !(s.sessionId !== '' && freshIds.has(qualifiedIdOf(s)))
   )
 
   // No-op pass (AC-28): the fresh listing is field-equal to what the model
@@ -169,11 +248,12 @@ function slugSessionsUnchanged(
   for (const s of all) {
     if (keptSet.has(s)) continue
     // An id-less or repeated id can't be matched one-to-one; treat as changed.
-    if (s.sessionId === '' || droppedById.has(s.sessionId)) return false
-    droppedById.set(s.sessionId, s)
+    const id = qualifiedIdOf(s)
+    if (s.sessionId === '' || droppedById.has(id)) return false
+    droppedById.set(id, s)
   }
   return freshSessions.every((f) => {
-    const old = droppedById.get(f.sessionId)
+    const old = droppedById.get(qualifiedIdOf(f))
     return old !== undefined && sessionEntriesEqual(old, f)
   })
 }
@@ -200,7 +280,8 @@ const SCALAR_SESSION_KEYS = [
   'ctxPct',
   'teamName',
   'agentName',
-  'derivation'
+  'derivation',
+  'provider'
 ] as const satisfies readonly (keyof SessionEntry)[]
 
 // Compile-time exhaustiveness: a new `SessionEntry` field must be added to the
@@ -255,7 +336,7 @@ export interface CompletionOutcome {
 }
 
 /** The rows whose derivation is still unfinished (S-1, C-2). */
-export function headOnlySessions(state: FleetState): SessionEntry[] {
+export function headOnlySessions(state: FleetState): FleetSessionEntry[] {
   return state.sessions.filter((s) => s.derivation === 'head')
 }
 
@@ -295,7 +376,7 @@ export function applyCompletions(
   if (outcomes.length === 0) return state
   const byPath = new Map(outcomes.map((o) => [o.fullPath, o.session]))
   let changed = false
-  const sessions: SessionEntry[] = []
+  const sessions: FleetSessionEntry[] = []
   for (const s of state.sessions) {
     if (s.derivation !== 'head' || !byPath.has(s.fullPath)) {
       sessions.push(s)
@@ -303,7 +384,8 @@ export function applyCompletions(
     }
     changed = true
     const next = byPath.get(s.fullPath)
-    if (next) sessions.push(next)
+    // The finished row comes from the same provider's reader as the head-only row it replaces.
+    if (next) sessions.push(stampProvider([next], providerOf(s))[0])
   }
   return changed ? { sessions, gitByPath: state.gitByPath, version: state.version + 1 } : state
 }
@@ -316,7 +398,7 @@ export function applyCompletions(
  * never via `deriveFolders`.
  */
 export function membershipSignature(state: FleetState): string {
-  const pairs = state.sessions.map((s) => `${s.projectPath}\0${s.sessionId}`).sort()
+  const pairs = state.sessions.map((s) => `${s.projectPath}\0${qualifiedIdOf(s)}`).sort()
   const git = [...state.gitByPath.entries()]
     .sort(([p], [q]) => (p < q ? -1 : p > q ? 1 : 0))
     .map(([p, m]) => `${p}\0${m.gitBranch ?? ''}\0${m.repoId ?? ''}\0${m.isMainWorktree ?? ''}`)

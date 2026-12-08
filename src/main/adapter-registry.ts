@@ -26,6 +26,11 @@ export function adapterFor(provider: ProviderId = DEFAULT_SESSION_PROVIDER): Age
   return adapter
 }
 
+/** Every provider id Harnu has an adapter for. A session id naming any other provider is refused. */
+export function knownProviders(): ProviderId[] {
+  return [...factories.keys()]
+}
+
 /** How long after boot the manifests are probed: well clear of window creation and first paint. */
 export const MANIFEST_WARM_DELAY_MS = 15_000
 

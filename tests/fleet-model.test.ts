@@ -20,7 +20,8 @@ import {
   __flushPendingRefreshForTests,
   __awaitRefreshIdleForTests,
   __setCompletionDepsForTests,
-  __flushCompletionForTests
+  __flushCompletionForTests,
+  fleetTranscriptPath
 } from '../src/main/fleet-model'
 import type { FolderEntry } from '../src/main/folder-model'
 import { realTmpdir } from './helpers/tmp'
@@ -137,6 +138,31 @@ describe('fleet-model — central in-memory fleet (T123 §5.1 W1)', () => {
 
     const folders = await getFleetFolders()
     expect(folderFor(folders, '/work/Alpha')?.sessions.map((s) => s.sessionId)).toEqual(['sess1'])
+  })
+
+  it('T545 C3: every row the model holds names its provider, at boot and after a slug refresh, and the fleet index finds its transcript', async () => {
+    const slugDir = join(root, 'slug-a')
+    await fs.mkdir(slugDir, { recursive: true })
+    await fs.writeFile(
+      join(slugDir, 'sess0.jsonl'),
+      userLine({ sessionId: 'sess0', cwd: '/work/Alpha', content: 'hi' }) + '\n'
+    )
+    const booted = await getFleetFolders()
+    expect(booted.flatMap((f) => f.sessions).map((s) => s.provider)).toEqual(['claude'])
+
+    await fs.writeFile(
+      join(slugDir, 'sess1.jsonl'),
+      userLine({ sessionId: 'sess1', cwd: '/work/Alpha', content: 'hi' }) + '\n'
+    )
+    notifySlugChanged('slug-a')
+    await __flushPendingRefreshForTests()
+    const rows = (await getFleetFolders()).flatMap((f) => f.sessions)
+    expect(rows.map((s) => [s.sessionId, s.provider]).sort()).toEqual([
+      ['sess0', 'claude'],
+      ['sess1', 'claude']
+    ])
+    expect(fleetTranscriptPath('claude:sess1')).toBe(join(slugDir, 'sess1.jsonl'))
+    expect(fleetTranscriptPath('copilot:sess1')).toBeUndefined()
   })
 
   it('AC3: a slug-scoped refresh reflects a session REMOVAL without a full rescan', async () => {

@@ -50,8 +50,8 @@ vi.mock('../../src/main/user-projects', () => ({
   onFolderRemoved: (): (() => void) => () => undefined
 }))
 // The disk is not asked: each session's lookup answer is the test's.
-vi.mock('../../src/main/your-move/locate', () => ({
-  createTranscriptLocator: () => ({
+vi.mock('../../src/main/fleet-index', () => ({
+  fleetTranscriptLocator: () => ({
     lookup: async (id: string) => h.lookups[id] ?? { state: 'missing' },
     locate: async () => null,
     note: (): void => undefined

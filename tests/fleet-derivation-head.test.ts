@@ -316,3 +316,41 @@ describe('consumers ignore head-only derived fields (AC-8)', () => {
     expect((one.session as Record<string, unknown>).derivation).toBe('head')
   })
 })
+
+describe('T545 C3: get_fleet and get_session speak provider:nativeId', () => {
+  it('rows carry provider, qualifiedId and owner, and get_session reads claude:<uuid> as the bare id', async () => {
+    await oldWorkingSession(SID)
+    const rows = (await getFleetFolders()).flatMap((f) => f.sessions)
+    expect(rows.map((s) => s.provider)).toEqual(['claude'])
+
+    const call = async (op: string, args: Record<string, unknown>): Promise<CallToolResult> =>
+      handleToolCall(
+        WIRED_TOOLS.find((t) => t.op === op)!,
+        args
+      )
+    const text = (r: CallToolResult): Record<string, unknown> => {
+      const first = r.content[0]
+      if (!first || first.type !== 'text') throw new Error('expected text content')
+      return JSON.parse(first.text)
+    }
+    const fleet = text(await call('get_fleet', {}))
+    const row = ((fleet.sessions ?? []) as Array<Record<string, unknown>>).find(
+      (s) => s.sessionId === SID
+    )
+    expect(row).toMatchObject({
+      sessionId: SID,
+      provider: 'claude',
+      qualifiedId: `claude:${SID}`,
+      owner: 'external'
+    })
+
+    const bare = text(await call('get_session', { sessionId: SID }))
+    const qualified = text(await call('get_session', { sessionId: `claude:${SID}` }))
+    expect(qualified.session).toEqual(bare.session)
+    expect((qualified.session as Record<string, unknown>).qualifiedId).toBe(`claude:${SID}`)
+
+    // Another provider's id names no session Harnu lists: not found, never a different session.
+    const other = await call('get_session', { sessionId: `copilot:${SID}` })
+    expect(other.isError).toBe(true)
+  })
+})

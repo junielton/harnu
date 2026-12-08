@@ -287,15 +287,21 @@ describe('S-3 a short first chunk (spec 2026-12-01-fast-cold-boot)', () => {
     __resetSubagentHeaderCacheForTests()
     const reference = await scanFoldersUncached({ rootDir: root })
 
-    // `diskExists` is a raw-scan field the model does not keep; a subagent's `status` is seeded from the
+    // `diskExists` is a raw-scan field the model does not keep; `provider` is a field the model stamps on
+    // every session (T545 C3) and the raw scan does not carry; a subagent's `status` is seeded from the
     // clock (a 15 s window), not from the transcript.
     const norm = (folders: FolderEntry[]): unknown =>
       folders.map(({ diskExists: _disk, ...f }) => ({
         ...f,
-        sessions: f.sessions.map((s) => ({
-          ...s,
-          agents: s.agents.map(({ status: _status, ...a }) => a)
-        }))
+        sessions: f.sessions.map(
+          ({
+            provider: _provider,
+            ...s
+          }: FolderEntry['sessions'][number] & { provider?: string }) => ({
+            ...s,
+            agents: s.agents.map(({ status: _status, ...a }) => a)
+          })
+        )
       }))
     expect(norm(streamed.folders)).toEqual(norm(reference))
 
