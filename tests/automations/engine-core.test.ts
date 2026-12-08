@@ -348,6 +348,27 @@ describe('resume', () => {
     expect(w.of().lastRunAt).toBe(at('10:00'))
   })
 
+  it('in the app: a run ending right after a wake does not hide the sleep', async () => {
+    await tmpUserData()
+    const folders = await projectFolders('www', 'api-gateway', 'portal')
+    const app = await bootApp(at('08:00'), [
+      automation({ id: 'long', folders, triggers: [{ kind: 'interval', everyMinutes: 720 }] }),
+      automation({ folders: [folders[0]], perFolder: { [folders[0]]: ran(at('08:00')) } })
+    ])
+    await app.beat()
+    expect(h.spawn).toHaveBeenCalledTimes(2)
+
+    // Asleep for two hours; one of the two runs ends before the first beat after the wake.
+    vi.setSystemTime(at('10:00'))
+    ;(h.spawn.mock.results[0].value as FakeChild).emit('exit', 0)
+    await vi.waitFor(() => expect(h.spawn).toHaveBeenCalledTimes(3))
+    await app.beat()
+
+    const skipIt = await app.folderState(folders[0])
+    expect(skipIt.pending).toBeUndefined()
+    expect(skipIt.lastRunAt).toBe(at('10:00:30'))
+  })
+
   it('in the app: the resume event starts the missed run once', async () => {
     await tmpUserData()
     const local = (day: number, hour: number, min: number): number =>
