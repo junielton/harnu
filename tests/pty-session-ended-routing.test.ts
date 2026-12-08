@@ -18,7 +18,9 @@ const h = vi.hoisted(() => ({
     exit: (evt: { exitCode: number; signal?: number }) => void
   }>,
   sent: [] as Array<{ channel: string; payload: unknown }>,
-  userDataDir: ''
+  userDataDir: '',
+  /** Set to make the next `spawn` throw, as node-pty does when posix_spawnp fails. */
+  failNextSpawn: false
 }))
 
 vi.mock('electron', () => ({
@@ -44,6 +46,10 @@ vi.mock('node-pty', async () => {
   const { vi: v } = await import('vitest')
   return {
     spawn: (): unknown => {
+      if (h.failNextSpawn) {
+        h.failNextSpawn = false
+        throw new Error('posix_spawnp failed.')
+      }
       const fake = {
         pid: 4000 + h.spawned.length,
         exit: (_evt: { exitCode: number; signal?: number }): void => {},
@@ -101,6 +107,7 @@ import type { RoutedEvent } from '../src/main/adapter-router'
 const CLOSED = '33333333-3333-4333-8333-333333333333'
 const PARKED = '44444444-4444-4444-8444-444444444444'
 const NATURAL = '55555555-5555-4555-8555-555555555555'
+const FAILED = '66666666-6666-4666-8666-666666666666'
 
 let cwd: string
 let stopSweep: () => void = () => {}
@@ -169,5 +176,18 @@ describe('session.ended on every way a Claude PTY ends', () => {
     expect(fake.kill).toHaveBeenCalled()
     fake.exit({ exitCode: 0, signal: 1 })
     expect(endedFor(PARKED).map((e) => e.reason)).toEqual(['park'])
+  })
+})
+
+/**
+ * PR #492 review: the adapter announces `session.started` while the argv is still being built, so a
+ * launch that fails after it (here node-pty's own spawn) must route `session.ended`, or the signal
+ * monitor flags a row that has no process as "no signal" and never lets it go.
+ */
+describe('session.ended when the launch fails after session.started', () => {
+  it('routes it with reason failed and still rejects the create', async () => {
+    h.failNextSpawn = true
+    await expect(startSession(FAILED)).rejects.toThrow('posix_spawnp failed.')
+    expect(endedFor(FAILED).map((e) => e.reason)).toEqual(['failed'])
   })
 })
