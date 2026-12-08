@@ -375,6 +375,18 @@ describe('delta 1 · D-3: a private-key block split across text blocks of one me
     expect(f.lastAssistantTail).toContain('end.')
   })
 
+  it('an END line that ends its part closes the block: the next part is kept', () => {
+    const endLine = pem.split('\n').slice(-1)[0]
+    const f = scanTranscriptLines([
+      line(first),
+      line(bodyLines.slice(1).join('\n') + '\n' + endLine),
+      line('Is the third part kept?')
+    ])
+    expect(f.lastAssistantTail).toContain('Is the third part kept?')
+    expect(f.openQuestions).toContain('Is the third part kept?')
+    expect(f.openKeyBlock).toBeUndefined()
+  })
+
   it('a new message closes an open block: its text is kept', () => {
     const f = scanTranscriptLines([
       line(first),
