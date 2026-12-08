@@ -882,7 +882,9 @@ export async function getUserProjectReviewOnPrOpen(targetPath: string): Promise<
 /**
  * T5: set the per-repo "Move cards to Review when a PR opens" switch. Like
  * {@link setUserProjectWipLimit}, a canonical worktree writes its PARENT's
- * record, and a missing record is created. Idempotent.
+ * record. On is the default, so switching on with no record writes nothing;
+ * only an off creates one. Never touches `hiddenPaths`: a hidden checkout stays
+ * hidden. Idempotent.
  */
 export async function setUserProjectReviewOnPrOpen(
   targetPath: string,
@@ -895,6 +897,7 @@ export async function setUserProjectReviewOnPrOpen(
     const normalizedPath = parent ? await normalizePath(parent) : requested
     const idx = file.projects.findIndex((p) => p.path === normalizedPath)
     if (idx === -1) {
+      if (enabled) return file // on is the default: nothing to store
       const created: UserProject = {
         path: normalizedPath,
         alias: path.basename(normalizedPath),
@@ -905,7 +908,7 @@ export async function setUserProjectReviewOnPrOpen(
       const next: UserProjectsFile = {
         version: 1,
         projects: [...file.projects, created],
-        hiddenPaths: (file.hiddenPaths ?? []).filter((p) => p !== normalizedPath)
+        hiddenPaths: file.hiddenPaths ?? []
       }
       await writeUserProjects(next)
       return next
