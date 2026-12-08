@@ -26,6 +26,10 @@ export interface EngineState {
   reason: PlanReason
   /** Project folders that are not on disk right now. */
   missing: ReadonlySet<string>
+  /** When the engine looked last, `undefined` since the app started: a long gap is a sleep. */
+  lookedAt?: number
+  /** The store cannot be written, so no slot can be consumed and nothing may start. */
+  readOnly?: boolean
 }
 
 export interface ProjectRef {
@@ -67,6 +71,12 @@ interface Owed {
   missed?: number
 }
 
+/** The kind of look: whether it is a beat, and whether the engine was away before it. */
+interface Look {
+  onBeat: boolean
+  slept: boolean
+}
+
 /** A trigger phase 3 cannot fire, or a hand-edited one that is not valid, holds nothing. */
 function owedBy(
   trigger: Trigger,
@@ -74,17 +84,17 @@ function owedBy(
   ifMissed: Automation['ifMissed'],
   now: number,
   tz: string,
-  onBeat: boolean
+  look: Look
 ): Owed {
   if (trigger.kind === 'interval') {
     const period = trigger.everyMinutes * MIN_MS
     if (lastRunAt !== undefined) {
       if (now < lastRunAt + period) return {}
       // Slept past a whole period: with Skip it, the next instant is one period from now.
-      if (ifMissed === 'skip' && now - lastRunAt > 2 * period) return { missed: now }
+      if (look.slept && ifMissed === 'skip' && now - lastRunAt > 2 * period) return { missed: now }
     }
     // An interval starts on a beat only, also after a boot or a wake: the instants it had before.
-    return onBeat ? { due: now } : {}
+    return look.onBeat ? { due: now } : {}
   }
   if (trigger.kind !== 'times') return {}
   try {
@@ -170,12 +180,12 @@ function evaluate(
   ifMissed: Automation['ifMissed'],
   now: number,
   tz: string,
-  onBeat: boolean
+  look: Look
 ): { due?: DueRun; lastRunAt: number | undefined } {
   let due: DueRun | undefined
   const consumed: number[] = []
   for (const t of triggers) {
-    const owed = owedBy(t, lastRunAt, ifMissed, now, tz, onBeat)
+    const owed = owedBy(t, lastRunAt, ifMissed, now, tz, look)
     const at = owed.due ?? owed.missed
     if (at !== undefined) consumed.push(at)
     if (owed.due !== undefined && owed.due >= (due?.at ?? 0)) {
@@ -215,6 +225,11 @@ export function plan(
   running: readonly string[]
 ): Plan {
   const out: Plan = { start: [], skip: [], pending: [], gone: [], update: [] }
+  if (state.readOnly) return out
+  const look: Look = {
+    onBeat: state.reason === 'beat',
+    slept: state.lookedAt === undefined || now - state.lookedAt > ON_TIME_MS
+  }
   const looked: Array<{ project: ProjectRef; prev: FolderState; state: FolderState }> = []
   const candidates: Candidate[] = []
   const holds = (a: StoredAutomation): boolean =>
@@ -282,8 +297,7 @@ export function plan(
       // cannot be asked for later, so it waits.
       const busy = running.includes(projectKey(a.id, folder))
       const triggers = busy ? a.triggers.filter((t) => t.kind === 'times') : a.triggers
-      const onBeat = state.reason === 'beat'
-      const seen = evaluate(triggers, entry.state.lastRunAt, a.ifMissed, now, tz, onBeat)
+      const seen = evaluate(triggers, entry.state.lastRunAt, a.ifMissed, now, tz, look)
       if (seen.lastRunAt !== entry.state.lastRunAt) {
         entry.state = { ...entry.state, lastRunAt: seen.lastRunAt }
         if (queued) queued.state = entry.state
