@@ -108,7 +108,7 @@ close]` buttons … mirroring Topbar's MissionPill without the Electron chrome."
 | `TYPES`  | `claude-code.d.ts` written by Claude Code **2.1.295** for the `plugin-authoring` skill (line 1: "Written by Claude Code 2.1.295."). Line numbers are that file's. Amendment 1 re-cites the rows it touches against **2.1.308** (§17.3); the other rows keep the 2.1.295 numbers. |
 | `REF`    | That skill's `reference.md`, 2.1.295.                                                                                                                                                                                                                                            |
 | `KB`     | The default keybinding table shipped with 2.1.295 (the `keybindings-help` skill's "Available Actions" and "Available Contexts" tables). The operator's own `~/.claude/keybindings.json` holds no binding.                                                                        |
-| `TC`     | `src/main/mcp/tool-catalog.ts`. Repo paths are at `MAIN` (`efd40d47`, this branch after merging `origin/main`); round 5 cited the base `cb7fb58`, and every code citation was re-pinned in amendment 1 (§17).                                                                    |
+| `TC`     | `src/main/mcp/tool-catalog.ts`. Repo paths are at `MAIN` (`efd40d47`, the `main` this branch is rebased onto); round 5 cited the base `cb7fb58`, and every code citation was re-pinned in amendment 1 (§17).                                                                     |
 | `T389/x` | `docs/specs/T389-companion-mod/<x>.md`. `T447/x` is `docs/specs/T447-harnu-sdk-noun/<x>.md`.                                                                                                                                                                                     |
 | `KIT`    | `claude plugin validate`, `claude plugin test` (11 tests) and `tsc -p` on the prototype, 2026-10-09 ([`01-prototype.md`](01-prototype.md) §3).                                                                                                                                   |
 | `LIVE`   | The prototype in real interactive sessions, Claude Code 2.1.295 in tmux, driven by key, 2026-10-09: round 1 and the round-2 experiments E1–E8 ([`01-prototype.md`](01-prototype.md) §4).                                                                                         |
@@ -511,7 +511,8 @@ interface BandRail {
 
 The mod adds `expiresAt` when it applies the value, as for P4W2's line. The prototype's
 `RailView` ([`03-prototype-source.md`](03-prototype-source.md), `types/index.d.ts`) is this
-shape.
+shape minus `progress`, with `state` owner-only, `result.code` a plain `string`, and `expiresAt`
+carried.
 
 **Why titles are allowed here and not in P4W2's status text.** P4W2 §7.5 bans titles from
 `/harnu-link status` because that output is a transcript row the next model turn reads (R29). The
@@ -542,7 +543,7 @@ when it is set and cleared, coexistence with the user's `statusLine` and Harnu's
 | Key      | Button        | Offered in the revision when                                                                                                             | The host applies (02-host §3.2), as the verb would                                                           |
 | -------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | `c`→`y`  | `Claim`       | child matched by a session link; level `verifier` or `human`; proof `unproven`; state not `done`/`verified`; no open blocker on the step | `mission_update_step` (`TC:2232`) with `set: { proof: 'claimed' }`                                           |
-| `b`→text | `Block`       | same match; state not `done`/`verified`; no open blocker                                                                                 | `mission_set_blocker` (`TC:2299`): `reason: text`, `unblocks: 'the operator clears it'`, `owner: 'operator'` |
+| `b`→text | `Block`       | same match; state not `verified`, and not `done` unless the proof is `claimed`/`self-verified`; no open blocker                          | `mission_set_blocker` (`TC:2299`): `reason: text`, `unblocks: 'the operator clears it'`, `owner: 'operator'` |
 | `u`      | `Clear block` | same match; the step has an open blocker                                                                                                 | `mission_clear_blocker` (`TC:2321`): the newest blocker on that step, as the host read it for this revision  |
 | `l`→text | `Log`         | same match                                                                                                                               | `mission_log` (`TC:2281`) on that step                                                                       |
 
@@ -905,16 +906,16 @@ screen.
 | D-1 | [`05-shared-band-and-status.md`](05-shared-band-and-status.md) §1 (what shipped, with lines), §2 (own key and command), §3 (priority rule, handoff both ways, focus at the swap, tests); §4.2–§4.3 here (P4W2 reconciled with what shipped) |
 | D-2 | [`05-shared-band-and-status.md`](05-shared-band-and-status.md) §4 (mechanism from `TYPES`, wording from `derived.progress`, when set and cleared, cut length, coexistence with the user's `statusLine` and BUG-196); §6.7 here              |
 | D-3 | §10.1 (off by default, no wave flips it, placement re-checked on `MAIN`); §12 W3; OQ-C                                                                                                                                                      |
-| D-4 | the merge commit `ea0018af`; §17 (every claim corrected, old → new with `file:line` on `MAIN`)                                                                                                                                              |
+| D-4 | the rebase onto `main` at `2ba2867b`; §17 (every claim corrected, old → new with `file:line` on `MAIN`)                                                                                                                                     |
 | D-5 | English only; neutral vocabulary; `npx prettier --check` and the identifier gate (see the report)                                                                                                                                           |
 
 ## 17. Changes since round 5 (amendment 1, 2026-10-22)
 
 Round 5 closed at head `fb085742`. Since then `main` moved 227 commits, including T257's
-review-selection band on the same `AbovePrompt` slot (#130, 2026-10-20). This branch was updated by
-**merge** (`ea0018af`, `origin/main` at `efd40d47`; no conflict, no rebase, no force-push). The new
+review-selection band on the same `AbovePrompt` slot (#130, 2026-10-20). This branch was **rebased**
+onto `main` at `2ba2867b` (the merge of `efd40d47`, same tree; no conflict). The new
 design is [`05-shared-band-and-status.md`](05-shared-band-and-status.md); this section lists what it
-made false. `MAIN` below is the merged tree.
+made false. `MAIN` below is that tree.
 
 ### 17.1 Stale claims, corrected
 

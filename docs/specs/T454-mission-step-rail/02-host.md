@@ -382,7 +382,7 @@ stp-3` and, below it, `Claimed from the terminal rail …`. So W2 adds **one sha
   both locales). **The mark must not outlive the act it describes.** `mission_set_blocker` updates a
   blocker with the same `reason` in place (`tool-handlers.ts:4886-4888`: `unblocks` and `owner`
   are overwritten), and `mission_update_step` can set `proof: 'claimed'` again on a claimed step
-  (`:4187-4203`). W2 makes both handlers delete `via` and `claimedVia` when they touch the record,
+  (`:4769-4785`). W2 makes both handlers delete `via` and `claimedVia` when they touch the record,
   and every other write that changes a step's `proof` does the same: `mission_verify_step`
   (`:5106` and its proof update) and the operator doors (`applyOperatorVerifyStep`, ticking and
   unticking a human step), so `claimedVia` never survives a verification. A mark means "this

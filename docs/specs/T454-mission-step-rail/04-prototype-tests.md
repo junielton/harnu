@@ -11,7 +11,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { Engine, Mounted } from 'claude-code/testing'
 import type { On, Register } from 'claude-code'
 
-// A child executor's step, as the host would push it in `ui.band.set` (`rail` field).
+// A child executor's step, as the host would push it in `ui.rail.set`.
 const CHILD = {
   v: 1,
   rev: 5,

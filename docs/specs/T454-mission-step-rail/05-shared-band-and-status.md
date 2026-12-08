@@ -11,7 +11,7 @@ Both statements are now false. This file re-derives the sharing, adds the status
 operator asked for (mockup 04, `.harnu/out/tui-mods-mockups.html#m4`), and makes the opt-in
 permanent.
 
-**Tags.** `MAIN` is this branch after merging `origin/main` (`efd40d47`); a path without a tag is at
+**Tags.** `MAIN` is the `main` this branch is rebased onto (`efd40d47`); a path without a tag is at
 `MAIN`. `TYPES` is the `claude-code.d.ts` of Claude Code **2.1.308** written by the
 `plugin-authoring` skill (line 1: "Written by Claude Code 2.1.308."); `REF` is that skill's
 `reference.md`. [`00-spec.md`](00-spec.md) §2 keeps the 2.1.295 numbering for the rows this
@@ -80,8 +80,8 @@ What stays from the round-5 spec: one `ui.render` hook for the pair (MOD-4), the
 composition, the rail's views and fitting (§6), the actions (§7), the press route, and the
 host-resolved target. Only the carrier changes. The prototype ([`01-prototype.md`](01-prototype.md))
 is a stand-alone mod with its own `rail` key and kit stand-in host, so its tests of the views and
-the focus rules are unaffected; its comment "the proposed `ui.band.set` `rail` field"
-(`03-prototype-source.md:35`) now reads "the `ui.rail.set` value".
+the focus rules are unaffected; its comments that named `ui.band.set` (`03-prototype-source.md:35`, `:480`,
+`04-prototype-tests.md:14`) now name `ui.rail.set`.
 
 **The W1 change list in the companion** (all at `MAIN` line numbers): `CommandArgs['ui.rail.set']`
 and the `ui.rail` feature id (`contract.ts:435` neighbourhood; `FeatureId` is a plain `string` at

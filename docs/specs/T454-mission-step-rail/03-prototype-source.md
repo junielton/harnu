@@ -32,7 +32,7 @@ hooks module, split out for length. Its tests and type-check config are in
 // T454 prototype contract. Self-contained (no import), as the engine requires.
 export type RailStepState = 'verified' | 'done' | 'running' | 'waiting' | 'blocked' | 'todo'
 export type RailAction = 'claim' | 'block' | 'unblock' | 'log'
-/** What the host pushes (the proposed `ui.band.set` `rail` field). The mod never recounts. */
+/** What the host pushes (the `ui.rail.set` value). The mod never recounts. */
 export type RailView = {
   v: 1
   /** The host's revision for this binding; a press names it and nothing else. */
@@ -477,7 +477,7 @@ import { inputTree, rowTree, stack, type RailHandlers } from './rail-view'
 
 /**
  * T454 prototype, the mod half. In the spec this lives in `harnu-companion`: the host pushes the
- * rail in `ui.band.set` over the command channel and a press leaves as a `ui.action` edge event.
+ * rail in `ui.rail.set` over the command channel and a press leaves as a `ui.action` edge event.
  * Here one POST to a stand-in host carries both directions so `claude plugin test` can script it.
  */
 const HOST = 'http://localhost:47999/rail'
