@@ -10,9 +10,9 @@
  */
 
 import { evaluateConditions } from './events-core'
-import { missedTime } from './times-core'
+import { missedTime, nextTime, shouldCatchUp } from './times-core'
 import type { StoredAutomation } from './store'
-import type { FolderState, Trigger } from './types'
+import type { Automation, FolderState, Trigger } from './types'
 
 /** What asked: the 30-second beat, the computer waking, or the app starting. */
 export type PlanReason = 'beat' | 'resume' | 'boot'
@@ -38,25 +38,67 @@ export interface Plan {
 }
 
 const MIN_MS = 60_000
+/** A slot starts on its own only this late (two beats). An older one is a missed one. */
+const ON_TIME_MS = 60_000
 
 export const projectKey = (automationId: string, folder: string): string =>
   `${automationId}\n${folder}`
 
 const emptyState = (): FolderState => ({ failureStreak: 0, seenKeys: [] })
 
-/** The instant `trigger` owes a run for, or `undefined`. A trigger phase 3 cannot fire owes none. */
-function dueInstant(
+/** What one trigger holds at `now`: an instant to run, or one that is only consumed. */
+interface Owed {
+  due?: number
+  missed?: number
+}
+
+/** A trigger phase 3 cannot fire, or a hand-edited one that is not valid, holds nothing. */
+function owedBy(
   trigger: Trigger,
   lastRunAt: number | undefined,
+  ifMissed: Automation['ifMissed'],
   now: number,
   tz: string
-): number | undefined {
+): Owed {
   if (trigger.kind === 'interval') {
-    const due = lastRunAt === undefined || lastRunAt + trigger.everyMinutes * MIN_MS <= now
-    return due ? now : undefined
+    if (lastRunAt === undefined) return { due: now }
+    const period = trigger.everyMinutes * MIN_MS
+    if (now < lastRunAt + period) return {}
+    // Slept past a whole period: with Skip it, the next instant is one period from now.
+    if (ifMissed === 'skip' && now - lastRunAt > 2 * period) return { missed: now }
+    return { due: now }
   }
-  if (trigger.kind !== 'times') return undefined
-  return missedTime(trigger, lastRunAt ?? now, now, tz) ?? undefined
+  if (trigger.kind !== 'times') return {}
+  try {
+    // A project that never ran has no past to catch up.
+    const at = missedTime(trigger, lastRunAt ?? now - ON_TIME_MS, now, tz)
+    if (at === null) return {}
+    const runs =
+      now - at <= ON_TIME_MS || shouldCatchUp(at, nextTime(trigger, at, tz), now, ifMissed)
+    return runs ? { due: at } : { missed: at }
+  } catch {
+    return {}
+  }
+}
+
+/**
+ * What an edit means for the projects' clocks. Days and times count from the moment they are saved
+ * or switched on, never from before: a time cannot be missed by an automation that was not on.
+ */
+export function settleEdit(
+  prev: StoredAutomation | undefined,
+  next: StoredAutomation,
+  now: number
+): StoredAutomation {
+  const timesOf = (a: StoredAutomation | undefined): string =>
+    JSON.stringify(a?.triggers.filter((t) => t.kind === 'times') ?? [])
+  if (!next.enabled || !next.triggers.some((t) => t.kind === 'times')) return next
+  const restart = !prev?.enabled || timesOf(prev) !== timesOf(next)
+  const folders = next.folders.filter((f) => restart || !prev?.folders.includes(f))
+  if (folders.length === 0) return next
+  const perFolder = { ...next.perFolder }
+  for (const f of folders) perFolder[f] = { ...(perFolder[f] ?? emptyState()), lastRunAt: now }
+  return { ...next, perFolder }
 }
 
 export function plan(
@@ -73,13 +115,18 @@ export function plan(
       if (running.includes(projectKey(a.id, folder))) continue
       const project = { automationId: a.id, folder }
       const prev = a.perFolder[folder] ?? emptyState()
-      const due = a.triggers
-        .map((t) => dueInstant(t, prev.lastRunAt, now, tz))
-        .filter((t): t is number => t !== undefined)
-      if (due.length === 0) continue
-      if (evaluateConditions(a.conditions, { now, timeZone: tz })) out.start.push(project)
-      else out.skip.push({ ...project, skipReason: 'condition' })
-      out.update.push({ ...project, state: { ...prev, lastRunAt: Math.max(...due) } })
+      const owed = a.triggers.map((t) => owedBy(t, prev.lastRunAt, a.ifMissed, now, tz))
+      const due = owed.some((o) => o.due !== undefined)
+      const consumed = owed.flatMap((o) => o.due ?? o.missed ?? [])
+      // First sight of a project with days and times: remember it, so a later one can be missed.
+      if (consumed.length === 0 && prev.lastRunAt === undefined) consumed.push(now)
+      if (due) {
+        if (evaluateConditions(a.conditions, { now, timeZone: tz })) out.start.push(project)
+        else out.skip.push({ ...project, skipReason: 'condition' })
+      }
+      if (consumed.length > 0) {
+        out.update.push({ ...project, state: { ...prev, lastRunAt: Math.max(...consumed) } })
+      }
     }
   }
   return out
