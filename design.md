@@ -14079,8 +14079,19 @@ visible, mutually exclusive through the same `stores/ui.ts` registry; see
 folder on its own row, so the list spans every repo at once, the same posture
 as `CleanupView`.
 
-A **worker** runs one prompt, in one folder, on a cadence, without ever
-opening a session — the surface exists to create, watch and tune those.
+A **worker** (an _automation_ in the data) runs one prompt in 1 to 20
+projects, every few minutes or on days and times, without ever opening a
+session — the surface exists to create, watch and tune those.
+
+**Read-only and refused saves (Automations P3).** A strip sits between the
+shell header and the list/detail split (and above the empty state), `flex-none`,
+`border-b border-border`, `padding: 8px 12px`, `gap: 8px`, 11.5px/1.5
+`--text-2`, with a 13px `TriangleAlert`. Two cases, the same box: a store this
+Harnu must not write (`bg-surface`, icon `--warning`: a bold _"Automations are
+read-only."_ then the reason main gives; nothing runs while it shows) and a
+change main refused (`bg-red-soft border-red-line`, icon `--red`: a bold _"Not
+saved."_ then the reason, with a **Dismiss** text button at the right). A save
+never fails in silence.
 
 **Header: `TakeoverShell` chrome (T300/U3, see "TakeoverShell — shared chrome"
 above)** — the shared 40px header, **not one this view draws**. It supplies the
@@ -14194,6 +14205,17 @@ group root sets `--fh`.
   `om2tab.scheduler.upNextCollapsed`), every access in try/catch, default expanded. **Collapsing never
   changes the selection:** the detail stays on the selected worker even when its row is hidden. Collapse and filters are independent: a filter narrows what a group holds, a collapsed group stays collapsed (its header pills still say what matched).
 
+**One row per project (Automations P3).** An automation in N projects has N
+rows, one under each of its folders. Each row shows **that project's** next
+time, pause, running state and run ticks; the name, pin, switch, model and mode
+are the automation's. Selecting any of them opens the one automation in the
+detail; only the row clicked carries the selection wash. Delete removes the
+automation from every project, and its confirm says so when there is more than
+one. Run now / Stop on a row act on that project only. Search and the folder
+header count rows, the header subtitle counts automations. **A skipped run
+(a condition did not hold, or one run was already waiting) is never a row's
+state and draws no tick**: skips show only in the run history.
+
 **Row order inside a folder (T483, reshaped; revision 3).** There are no Pinned or Enabled/Off group
 headers, but there are two silent **bands**: **enabled workers sit above off workers**. Within each band a
 pinned worker **sorts first**, by `pinnedAt` ascending (first pinned stays first — no drag-reorder in v1);
@@ -14211,8 +14233,10 @@ min-width 0):
   **reserved on every row** — `14×14px`, `margin-left: -2px` (so the 10px glyph's ink lines up with the
   folder avatar's edge), `rounded-sm` — so names line up whether or not a worker is pinned.
 - **Line 2** (flex, `gap: 8px`): the **meta** (11px `--text-4`, separators `--text-disabled`) —
-  `every {x} · {model} · {mode}` with `act` in `--warning` (an `act` worker runs with permissions
-  bypassed; the colour is the only signal, kept from the T295 badge) — starting at the row's left padding
+  `{when} · {model} · {mode}` with `act` in `--warning` (an `act` worker runs with permissions
+  bypassed; the colour is the only signal, kept from the T295 badge). `{when}` is `every {x}` for an
+  interval, or the days and the first time — `daily 08:30`, `weekdays 08:30`, `weekends 10:00`,
+  `Mon, Thu 08:30` — followed by `+{n}` for the other times — starting at the row's left padding
   (under the pin slot, not under the name), and the **run ticks** in a **fixed `48px` box**
   (10 ticks × 3px + 9 gaps × 2px), right-aligned on the same edge as the state above it.
 - **What shrinks:** only the name — it ellipsises first. The state, the meta and the ticks **never
@@ -14234,10 +14258,11 @@ min-width 0):
 
 | State      | Dot                                                          | Label color | Copy                                                                        |
 | ---------- | ------------------------------------------------------------ | ----------- | --------------------------------------------------------------------------- |
-| `waiting`  | `--text-4`                                                   | `--text-3`  | `next in {duration}`                                                        |
+| `waiting`  | `--text-4`                                                   | `--text-3`  | `next in {duration}` · `queued` · `not scheduled`                           |
 | `running`  | `--green` + `.anim-pulse-dot`                                | `--green`   | `running · {elapsed}`                                                       |
 | `failed`   | `--red`                                                      | `--red`     | `failed · {n} in a row`                                                     |
 | `paused`   | `--warning`                                                  | `--warning` | `paused` · `paused · signed out` · `retrying in {duration}` + **Try again** |
+|            |                                                              |             | `paused · folder missing` (no button: it lifts itself)                      |
 | `disabled` | `--red` (the SAME `dot-failed`/`st-failed` pair as `failed`) | `--red`     | `disabled · {n} failures`                                                   |
 | `off`      | `--text-disabled`                                            | `--text-4`  | `off`                                                                       |
 
@@ -14249,7 +14274,13 @@ something, not broken. After the label, a **Try again** text button (11px/500 `-
 resets the streak and runs the worker; on hover the row's first action is the same command as a
 `RotateCcw` icon button in place of Run now. `paused` counts under the **Failing** chip and is never in
 Up next, except a transient back-off, whose next try is its `retryAt`. `disabled` remains only for a
-worker an older Harnu switched off after three failures.
+worker an older Harnu switched off after three failures. A pause belongs to **one project**: the other
+rows of the same automation keep their own state. A project whose folder is gone offers neither Try
+again nor Run now — it resumes by itself when the folder returns.
+
+**Next times come from main.** The row, the folder header and Up next show the `nextRunAt` main computes
+per project (`0` = on the next check, absent = nothing scheduled); the window never derives a time from
+the cadence. A countdown of 48 hours or more reads in days (`3d`).
 
 **`disabled` reuses `failed`'s exact tokens — no new pair.** A worker auto-disables after N consecutive
 failures (the tick runner's own guard, `card/T294-scheduler-runtime`); the row's copy is what tells the two
@@ -14363,6 +14394,11 @@ Duration`, header row `bg-surface` uppercase 11px `--text-3`, body rows
      run that never executed (`skipped`, `stopped`) or that produced no text
      renders one muted line (`--text-4`, 11.5px) — _"This run produced no
      result."_ — never an empty box that reads as broken.
+   - **Project** — `"Project: {alias}"`, `--text-4` 11px, only when the
+     automation runs in more than one project.
+   - **Skipped** — a skipped run says why instead of _Ended_: _"Skipped: a
+     condition did not hold."_ or _"Skipped: a run was already waiting."_ The
+     **Last result** card shows the newest run that was not skipped.
    - **Ended** — a `--text-4` 11px line, `"Ended: {terminalReason}"`, shown only
      when the run recorded one.
    - **Tried and couldn't** — denial pill chips: `border-border-2`, mono 11px,
@@ -14454,23 +14490,64 @@ secondary line under the label), separated by `.divider` hairlines. No card
 chrome — the same "plain stack, no card" rule the Hibernation policy pane
 (above) already uses for a Settings tab this short:
 
-- **Identity** — Name (`.input`); Folder (`ui/FolderCombobox.vue` — folder
-  icon, `{alias} · {branch}` value with the branch dimmed, chevron; hint
-  _"Where the tick runs, and where its skills come from"_); Prompt
+- **Identity** — Name (`.input`); Prompt
   (`SchedulerPromptField.vue` — a 4-row `.textarea` plus the mention popup and
   chip row defined immediately below; hint _"Type / to name a skill. Only the
-  skills you name are staged for the tick"_).
-- **Schedule** — Every `{n}` minutes (`.input.short` + a `minutes` suffix);
-  Run on boot (`ToggleSwitch`, hint _"Fires once when Harnu starts,
-  staggered"_); Remember last run (`ToggleSwitch`, hint _"Prepends the previous
-  result as one line"_); **Notify me** (`SegmentedControl` at `sm`, three
-  options — `Silent` / `On failure` / `Every run`, no `allowDefault` pill: the
-  default IS `Silent` and a fourth neutral pill would only make it ambiguous).
-  Hint, on two lines under the control (`--text-4`, 11px/1.5): _"Silent still
-  tells you when a worker disables itself or its folder disappears. A worker's
-  own prompt can notify you too — leave this Silent to avoid hearing the same
-  thing twice."_ The scheduler's own voice is about the machinery; the prompt's
-  voice is about the findings, and the control exists so the two don't overlap.
+  skills you name are staged for the tick"_). The skill list comes from the
+  project of the selected row.
+- **Schedule** — in this order (PRD §5.1: When, Only if, In):
+  **When** (`SegmentedControl` `sm`: `Every few minutes or hours` /
+  `On days and times`), followed by either Every `{n}` minutes (`.input.short`
+  - a `minutes` suffix) or **Days** (day toggles) and **Times** (time list),
+    both below; **Only if** (the hours condition); **In** (project chips);
+    Remember last run (`ToggleSwitch`, hint _"Prepends the previous
+    result as one line"_); **Notify me** (`SegmentedControl` at `sm`, three
+    options — `Silent` / `On failure` / `Every run`, no `allowDefault` pill: the
+    default IS `Silent` and a fourth neutral pill would only make it ambiguous).
+    Hint, on two lines under the control (`--text-4`, 11px/1.5): _"Silent still
+    tells you when a worker disables itself or its folder disappears. A worker's
+    own prompt can notify you too — leave this Silent to avoid hearing the same
+    thing twice."_ The scheduler's own voice is about the machinery; the prompt's
+    voice is about the findings, and the control exists so the two don't overlap.
+    **Day toggles** — seven buttons, Monday first (`Mon` … `Sun`), `gap: 4px`,
+    each `height: 26px; min-width: 38px; border-radius: 5px`, 11.5px,
+    `aria-pressed`, with the full day name as `title` and `aria-label`. Pressed:
+    `bg-accent-soft border-accent-line text-accent`; off: `bg-surface
+border-border text-text-3`, `hover:bg-surface-2` (the `SegmentedControl`
+    pair, but several may be on). The last pressed day cannot be released: the
+    button stays on and the line _"Pick at least one day."_ shows under the row.
+
+  **Time list** — a column, `gap: 6px`. Each row: a `.input` `84px` wide,
+  mono, tabular, `HH:MM` (24-hour), and a 22×22 `X` icon button (`--text-3`,
+  `--red` on hover; `title` and `aria-label` _"Remove {time}"_; disabled when
+  it is the only time). Under the rows an **Add time** text button (22px,
+  `border-border-2`, 11px, `Plus` 11px), disabled at 12 times with the line
+  _"Up to 12 times a day."_. A value that is not `HH:MM` keeps what was typed,
+  takes `border-red-line`, shows _"Write a time as HH:MM, like 08:30."_ in
+  `--red` 11px and is not saved. Hint under the list: _"In this computer's
+  time zone."_
+
+  **Only if** — a `ToggleSwitch` with the label _"Only between these hours"_.
+  While on, a second line: _"from"_ `[HH:MM]` _"to"_ `[HH:MM]`, the same inputs
+  as the time list. `from` after `to` shows _"Crosses midnight."_
+  (`--text-4`); equal ends are refused (_"Start and end must differ."_).
+
+  **Project chips** (**In**, hint _"Where it runs. Each project keeps its own
+  last run and its own failures."_) — a wrapping row, `gap: 6px`, one chip per
+  project: `height: 24px; padding: 0 4px 0 8px; border-radius: 5px; border
+border-border-2; bg-surface`, 11.5px, the folder-hue 6×6 square, the alias
+  (`--text`), then — only when that project is paused — the reason in
+  `--warning` (`signed out`, `3 failures`, `retrying`, `folder missing`), then
+  the 18×18 `X` button (`title`/`aria-label` _"Remove {project}"_, disabled on
+  the only chip). The chip's `title` is the full path. Under the chips, the
+  existing `ui/FolderCombobox.vue` with the placeholder _"Add a project…"_,
+  listing the folders not yet chosen; at 20 projects it is replaced by _"Up to
+  20 projects."_ The bundled-skills warning sits under it.
+
+  An automation that has a second clock trigger (one the form cannot edit)
+  says so under Times / Every: _"It has {n} more trigger(s), kept as they
+  are."_
+
 - **Execution** — Model (a combo); Effort (`SegmentedControl`,
   `low/medium/high/xhigh/max`); Timeout (`.input.short` + a `seconds` suffix).
   **No Provider picker**: one was drawn and persisted, but nothing on
@@ -14509,6 +14586,13 @@ chrome — the same "plain stack, no card" rule the Hibernation policy pane
   `schedulers.json` in the same write that heals the workers, retried until a
   dispatch succeeds, and cleared only then (a boot that never gets a ready
   bridge leaves it for the next one). It is delivered once.
+- **More** (the disclosure, was _Advanced_; folded unless Run on boot is on or
+  a system prompt is set) — **If missed** (`SegmentedControl` `sm`: `Run once
+when Harnu opens` / `Skip it`; hint _"For a time that passed while Harnu was
+  closed or the computer slept."_); Run on boot (`ToggleSwitch`, hint _"Fires
+  once when Harnu starts, staggered"_); System prompt. If missed follows the
+  default of the trigger kind (run once for days and times, skip for intervals)
+  until the operator picks the other one.
 - **Delete worker** — a lone `btn-danger btn-sm` at the foot of the tab, no
   divider beyond the group's own.
 
