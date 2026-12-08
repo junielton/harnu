@@ -739,48 +739,6 @@ const getFleetHandler: Handler = async (args, ctx) => {
   return textResult(filterFleetSnapshot(snap, { activeOnly, sinceMinutes, limit, now: Date.now() }))
 }
 
-// ---- T96 board-verb anti-runaway rate cap (per folder, per day) -------------
-
-/**
- * `create_card`/`update_card`/`move_card`/`archive_card`/`delete_card` writes
- * allowed per BOARD (folder) per UTC day (T96 amendment A2 — per-session is
- * impossible: the shared-loopback MCP transport has no per-session identity).
- * High on purpose (§2): a loop-abandon backstop, not day-to-day friction.
- */
-const BOARD_RATE_LIMIT_PER_DAY = 300
-
-interface BoardRateCounter {
-  day: string
-  count: number
-}
-const boardWriteCounters = new Map<string, BoardRateCounter>()
-
-/** Today's UTC date key (`YYYY-MM-DD`) — the rate window boundary. */
-function utcDayKey(now: number): string {
-  return new Date(now).toISOString().slice(0, 10)
-}
-
-/**
- * Count one board write against `folder`'s daily cap, resetting the counter on
- * a new UTC day. Returns the counter AFTER incrementing so the steering message
- * can echo it — or `null` when the cap is already spent (the write must not
- * proceed; the caller does not increment past the cap).
- */
-function takeBoardRateSlot(folder: string, now: number): number | null {
-  const day = utcDayKey(now)
-  const existing = boardWriteCounters.get(folder)
-  const current = existing && existing.day === day ? existing.count : 0
-  if (current >= BOARD_RATE_LIMIT_PER_DAY) return null
-  const next = current + 1
-  boardWriteCounters.set(folder, { day, count: next })
-  return next
-}
-
-/** T96: the dirigible board-write-cap message, naming the counter (§2 anti-runaway). */
-function boardRateLimitMessage(): string {
-  return `BOARD_RATE_LIMIT: this board already made ${BOARD_RATE_LIMIT_PER_DAY} agent writes today (create_card/update_card/move_card/archive_card/delete_card combined) — the cap resets at UTC midnight. It's a loop-abandon backstop, not a normal ceiling; ask the operator if the board genuinely needs more today.`
-}
-
 /**
  * T148: shared refusal for `archive_card`/`delete_card` on an `in-progress`
  * card — its bound session keeps running either way, but pulling the card out
@@ -2187,9 +2145,6 @@ const createCardHandler: Handler = async (args, ctx) => {
     : undefined
 
   const { repoKey } = await resolveRoadmap(folder)
-  if (takeBoardRateSlot(repoKey, Date.now()) === null) {
-    return errorResult(boardRateLimitMessage())
-  }
 
   if (parent) {
     const parentResult = await readCard(folder, parent)
@@ -2272,11 +2227,6 @@ const updateCardHandler: Handler = async (args, ctx) => {
   const folder = ctx.folder
   const slug = strField(args, 'slug')
   if (!slug) return errorResult('BAD_ARGS: slug is required')
-
-  const { repoKey } = await resolveRoadmap(folder)
-  if (takeBoardRateSlot(repoKey, Date.now()) === null) {
-    return errorResult(boardRateLimitMessage())
-  }
 
   const found = await readCard(folder, slug)
   if (!found.ok) {
@@ -2384,11 +2334,6 @@ const moveCardHandler: Handler = async (args, ctx) => {
   const to = strField(args, 'to') as CardMoveTarget | undefined
   if (!slug || !to) return errorResult('BAD_ARGS: slug and to are required')
 
-  const { repoKey } = await resolveRoadmap(folder)
-  if (takeBoardRateSlot(repoKey, Date.now()) === null) {
-    return errorResult(boardRateLimitMessage())
-  }
-
   const found = await readCard(folder, slug)
   if (!found.ok) {
     return errorResult(
@@ -2419,11 +2364,6 @@ const archiveCardHandler: Handler = async (args, ctx) => {
   const slug = strField(args, 'slug')
   if (!slug) return errorResult('BAD_ARGS: slug is required')
 
-  const { repoKey } = await resolveRoadmap(folder)
-  if (takeBoardRateSlot(repoKey, Date.now()) === null) {
-    return errorResult(boardRateLimitMessage())
-  }
-
   const found = await readCard(folder, slug)
   if (!found.ok) {
     return errorResult(
@@ -2446,11 +2386,6 @@ const deleteCardHandler: Handler = async (args, ctx) => {
   const folder = ctx.folder
   const slug = strField(args, 'slug')
   if (!slug) return errorResult('BAD_ARGS: slug is required')
-
-  const { repoKey } = await resolveRoadmap(folder)
-  if (takeBoardRateSlot(repoKey, Date.now()) === null) {
-    return errorResult(boardRateLimitMessage())
-  }
 
   const found = await readCard(folder, slug)
   if (!found.ok) {
@@ -2754,12 +2689,22 @@ const SOCKET_POLL_INTERVAL_MS = 500
  * agent from writing thousands of messages into one inbox AND thousands of rows
  * into a 200-entry audit ring, which would evict every other record — i.e. the
  * loop would destroy the very trail that makes it visible. High on purpose: a
- * loop-abandon backstop, not day-to-day friction. Per UTC day, like the board
- * cap, and for the same reason — the MCP transport has no per-session identity,
- * so per-SENDER is impossible; the recipient is the only party Harnu can name.
+ * loop-abandon backstop, not day-to-day friction. Per UTC day, because the MCP
+ * transport has no per-session identity, so per-SENDER is impossible; the
+ * recipient is the only party Harnu can name.
  */
 const PEER_MESSAGE_LIMIT_PER_DAY = 200
-const peerMessageCounters = new Map<string, BoardRateCounter>()
+
+interface DailyRateCounter {
+  day: string
+  count: number
+}
+const peerMessageCounters = new Map<string, DailyRateCounter>()
+
+/** Today's UTC date key (`YYYY-MM-DD`) — the rate window boundary. */
+function utcDayKey(now: number): string {
+  return new Date(now).toISOString().slice(0, 10)
+}
 
 function takePeerMessageSlot(sessionId: string, now: number): number | null {
   const day = utcDayKey(now)
