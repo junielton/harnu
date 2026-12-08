@@ -33,7 +33,11 @@ const S2 = '22222222-2222-4222-8222-222222222222'
 function stubApi(): void {
   const none = (): (() => void) => () => {}
   // Lists resolve to an array, as the real API does: the footer's image refresh maps over it.
-  const api: Record<string, unknown> = { imageCacheList: vi.fn(async () => []) }
+  const api: Record<string, unknown> = {
+    imageCacheList: vi.fn(async () => []),
+    // The footer boots the scheduler store, which reads this.
+    automationsList: vi.fn(async () => ({ items: [] }))
+  }
   ;(window as unknown as { api: unknown }).api = new Proxy(api, {
     get: (target, key: string) => {
       if (key in target) return target[key]
