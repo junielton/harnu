@@ -59,6 +59,12 @@ function readFolderState(raw: unknown): FolderState {
   }
   if (paused) state.paused = paused
   else delete state.paused
+  // The engine counts from these two: a hand-edited value that is not one is dropped.
+  if (!Number.isFinite(state.lastRunAt)) delete state.lastRunAt
+  const pending: unknown = state.pending
+  if (!isObject(pending) || typeof pending.key !== 'string' || !Number.isFinite(pending.at)) {
+    delete state.pending
+  }
   return state
 }
 
