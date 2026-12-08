@@ -23,7 +23,7 @@
  * (allowlisted for `observe`, unrestricted for `act`).
  */
 
-import { ipcMain, type BrowserWindow } from 'electron'
+import { ipcMain, powerMonitor, type BrowserWindow } from 'electron'
 import { promises as fs, existsSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { app } from 'electron'
@@ -68,7 +68,14 @@ import {
   type AutomationsStore,
   type StoredAutomation
 } from './automations/store'
-import { applyPlan, plan, projectKey, type Plan, type PlanReason } from './automations/engine-core'
+import {
+  applyPlan,
+  plan,
+  projectKey,
+  settleEdit,
+  type Plan,
+  type PlanReason
+} from './automations/engine-core'
 import type { FolderState, Run as ProjectRun } from './automations/types'
 import { runFile, spawnChild, type SpawnedChild } from './spawn-runner'
 import { spawnEnvOnce } from './appimage-env'
@@ -315,8 +322,21 @@ const project = (s: AutomationsState): Worker[] => s.automations.flatMap((a) => 
 /** The one write path: decide on the committed automations, then refresh the projection. */
 async function writeAutomations(decide: (s: AutomationsState) => AutomationsState): Promise<void> {
   const store = writableStore()
-  await store.transact((s) => ({ next: decide(s), result: null }))
+  await store.transact((s) => ({ next: settleEdits(s, decide(s)), result: null }))
   workersCache = project(store.state())
+}
+
+/** Every automation an edit touched, with its clocks settled (`settleEdit`). */
+function settleEdits(prev: AutomationsState, next: AutomationsState): AutomationsState {
+  if (next === prev) return next
+  const before = new Map(prev.automations.map((a) => [a.id, a]))
+  const now = Date.now()
+  return {
+    ...next,
+    automations: next.automations.map((a) =>
+      before.get(a.id) === a ? a : settleEdit(before.get(a.id), a, now)
+    )
+  }
 }
 
 /** `s` with the automation `id` replaced by `change(it)`; untouched when it returns nothing. */
@@ -1718,6 +1738,7 @@ export function registerScheduler(
   tickerHandle = setInterval(() => {
     void runEngine('beat').catch(() => {})
   }, TICK_INTERVAL_MS)
+  listenForResume(true)
   signInHandle = setInterval(() => {
     void checkSignInPauses()
   }, SIGN_IN_CHECK_MS)
@@ -1815,9 +1836,24 @@ export async function checkSignInPauses(): Promise<string[]> {
   return resumed
 }
 
+const onResume = (): void => {
+  void runEngine('resume').catch(() => {})
+}
+
+/** The computer waking is a look at the clock too. */
+function listenForResume(on: boolean): void {
+  try {
+    if (on) powerMonitor.on('resume', onResume)
+    else powerMonitor.removeListener('resume', onResume)
+  } catch {
+    // No power monitor (a headless run of this module): the next beat catches up.
+  }
+}
+
 /** Test/quit hook — never called by production code paths otherwise. */
 export function stopSchedulerTicker(): void {
   noticeEpoch++
+  listenForResume(false)
   if (tickerHandle) clearInterval(tickerHandle)
   tickerHandle = null
   if (signInHandle) clearInterval(signInHandle)
