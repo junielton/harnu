@@ -362,11 +362,13 @@ describe('resume', () => {
     vi.setSystemTime(at('10:00'))
     ;(h.spawn.mock.results[0].value as FakeChild).emit('exit', 0)
     await vi.waitFor(() => expect(h.spawn).toHaveBeenCalledTimes(3))
+    // `waitFor` moves the fake clock a little, so the beat's own time is read here.
+    const beatAt = Date.now() + BEAT
     await app.beat()
 
     const skipIt = await app.folderState(folders[0])
     expect(skipIt.pending).toBeUndefined()
-    expect(skipIt.lastRunAt).toBe(at('10:00:30'))
+    expect(skipIt.lastRunAt).toBe(beatAt)
   })
 
   it('in the app: the resume event starts the missed run once', async () => {
