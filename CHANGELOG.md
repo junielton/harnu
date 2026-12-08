@@ -19,6 +19,11 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 ### Changed
 
 - Agents are no longer limited to 300 board writes per day, so a large archive or regroom finishes in one go
+- **Agents can name a session as `claude:<id>`.** The session list an agent reads through Harnu now says which agent program each session belongs to (`provider`), gives its id in that longer form (`qualifiedId`), and says whether Harnu runs it (`owner`). Every command that takes a session id accepts the id with or without the `claude:` prefix, including session links inside a new mission's steps. A mission's session id or session link with a prefix Harnu does not support, a typo such as `claud:` included, is refused rather than saved as a session that never matches. Ids already stored in missions and orchestrator arms keep working unchanged. Nothing in the app looks different; this prepares Harnu for agent programs other than Claude Code.
+
+### Fixed
+
+- **A new session can no longer take over another session started in the same folder.** When two sessions began in one folder at about the same time (one from **+ New session**, one from a terminal or another tool), the new row could attach to the wrong conversation. Harnu now gives every session it starts or forks its id up front, so each row waits for its own conversation. A tool approval that was still waiting when its session ended now leaves the Approval Inbox at once, instead of staying until it timed out.
 
 ## 2026-12-07
 
@@ -53,11 +58,8 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - **Scheduler workers pause instead of turning themselves off.** A worker that loses the network, hits a GitHub outage or reaches your usage limit no longer counts it as a failure: it tries again after 1, 5, 15, then 60 minutes (or when the limit resets), and tells you once if that lasts a day. When `gh` or Claude is signed out, the worker pauses at once, one notice names the command to sign back in, and it resumes by itself within 5 minutes of you doing so. Three real failures in a row now pause the worker instead of switching it off: its row reads **paused**, with a **Try again** button, and its on/off switch stays yours. A worker an older version switched off stays off.
 
-- **Agents can name a session as `claude:<id>`.** The session list an agent reads through Harnu now says which agent program each session belongs to (`provider`), gives its id in that longer form (`qualifiedId`), and says whether Harnu runs it (`owner`). Every command that takes a session id accepts the id with or without the `claude:` prefix, including session links inside a new mission's steps. A mission's session id or session link with a prefix Harnu does not support, a typo such as `claud:` included, is refused rather than saved as a session that never matches. Ids already stored in missions and orchestrator arms keep working unchanged. Nothing in the app looks different; this prepares Harnu for agent programs other than Claude Code.
-
 ### Fixed
 
-- **A new session can no longer take over another session started in the same folder.** When two sessions began in one folder at about the same time (one from **+ New session**, one from a terminal or another tool), the new row could attach to the wrong conversation. Harnu now gives every session it starts or forks its id up front, so each row waits for its own conversation. A tool approval that was still waiting when its session ended now leaves the Approval Inbox at once, instead of staying until it timed out.
 - **The macOS download opens again.** The `.dmg` on the GitHub release was built without a valid code signature, so macOS called the downloaded app damaged and refused to open it, while a copy built locally worked. Release builds are now ad-hoc signed. They are still not notarized, so the first launch still needs the Gatekeeper step in the install notes.
 - **Removing a worktree whose folder is already gone no longer fails.** When a worktree folder had been deleted outside Harnu, **Remove worktree** showed an error saying the folder could not be found. Harnu now takes it out of the sidebar quietly, since there is nothing left to remove.
 - **The sidebar starts filling sooner after launch.** Before reading your folders, Harnu puts them in order of recent activity. With many sessions on disk, that step could stall for more than ten seconds behind the rest of startup; it now finishes in under a second, so the first folders appear several seconds earlier.
