@@ -480,7 +480,9 @@ function authoringOrderProblems({ skill }: Docs): string[] {
     if (!re.test(factText)) problems.push(`"Facts first" does not look up ${what}`)
   }
   const decText = decisions === -1 ? '' : flat(steps[decisions].text)
-  if (!/`harnu:one-by-one`/.test(decText)) problems.push('decisions do not go through one-by-one')
+  // T674 names one-by-one again in the non-goal rule of this step, so anchor on the routing verb.
+  if (!/goes through `harnu:one-by-one`/.test(decText))
+    problems.push('decisions do not go through one-by-one')
   if (!/one question per message/.test(decText)) problems.push('decisions are not one per message')
   if (!/unanswered D-n stays `open`/.test(decText))
     problems.push('an unanswered D-n is not kept open')

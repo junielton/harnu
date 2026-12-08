@@ -39,7 +39,8 @@ const FIXTURES = path.join(REPO_ROOT, 'tests', 'fixtures', 'spec-skill', 'review
 const CHECKER = path.join(SKILL_DIR, 'scripts', 'spec-check.mjs')
 const SPEC = path.join(REPO_ROOT, 'docs', 'specs', '2026-11-harnu-spec', 'spec.md')
 
-const PERSONAS = ['comprehension', 'critic', 'readiness', 'overhead', 'traceability'] as const
+const STAGE_PERSONAS = ['comprehension', 'critic', 'readiness', 'overhead', 'traceability'] as const
+const PERSONAS = [...STAGE_PERSONAS, 'recheck'] as const
 type Persona = (typeof PERSONAS)[number]
 
 const readOr = (p: string): string => (existsSync(p) ? readFileSync(p, 'utf8') : '')
@@ -284,7 +285,8 @@ function personaProblems(docs: Docs): string[] {
     if (!/conversation/.test(open)) problems.push(`${p}: the opening does not rule out the chat`)
     const output = section(text, /^## Output\s*$/)
     if (!output) problems.push(`${p}: no "## Output" section`)
-    for (const sev of ['Blocker', 'Major', 'Nit']) {
+    // T674: the five stage personas define Blocker and Major; the re-check, Blocker only.
+    for (const sev of p === 'recheck' ? ['Blocker'] : ['Blocker', 'Major']) {
       if (!output.includes(`\`${sev}\``)) problems.push(`${p}: the output does not define ${sev}`)
     }
     const table = fences(output).some((f) =>
@@ -624,4 +626,361 @@ function recalled(watches: string[], file: string): boolean {
 
 it('resolved decisions land in memory with watches', () => {
   expectCheck('decisions', decisionProblems)
+})
+
+// ---- T674: the targeted re-check, one fix pass per round, no Nits ------------------------------
+
+/** The paragraph of `md` that starts with `lead` (up to the next blank line), flattened. */
+function paragraph(md: string, lead: string): string {
+  const lines = md.split('\n')
+  const start = lines.findIndex((l) => l.startsWith(lead))
+  if (start === -1) return ''
+  const out: string[] = []
+  for (let i = start; i < lines.length && lines[i].trim() !== ''; i++) out.push(lines[i])
+  return flat(out.join('\n'))
+}
+
+function recheckWhenProblems({ skill }: Docs): string[] {
+  const problems: string[] = []
+  const f = flat(reviewOf(skill))
+  if (!/A stage's reviewers never re-run after a round that ran/.test(f))
+    problems.push('a stage may re-run its reviewers after a round that ran')
+  if (!/a `not run` reviewer is retried/.test(f)) problems.push('a not-run reviewer is not retried')
+  if (!/an operator's change re-runs the stage it touches as a new round/.test(f))
+    problems.push("an operator's change does not re-run its stage as a new round")
+  if (
+    !/Each stage round gets one re-check, before the next stage starts \(for stage 3, before the approval question\), only when it raised a `Blocker` with disposition `fix`/.test(
+      f
+    )
+  )
+    problems.push('the re-check is not bound to a fixed Blocker, before the next stage')
+  if (!/One re-review per stage: the targeted re-check/.test(f))
+    problems.push('"one re-review per stage" does not mean the re-check')
+  if (!/the Sub-agents column plus one re-check per stage round/.test(f))
+    problems.push('the worst case is not the column plus one re-check per stage round')
+  if (!/a re-check is a new row/.test(f)) problems.push('a re-check is not a new row')
+  if (/twice the column/.test(f)) problems.push('the old worst case is still stated')
+  return problems
+}
+
+it('a stage is re-checked only after a fixed Blocker', () => {
+  expectCheck('recheckWhen', recheckWhenProblems)
+})
+
+function recheckFenceProblems({ skill, recheck }: Docs): string[] {
+  const problems: string[] = []
+  const review = reviewOf(skill)
+  const f = flat(review)
+  const row = personaTable(review).get('re-check')
+  if (!row || row.persona !== 'agents/recheck.md') problems.push('no re-check persona row')
+  if (row && row.reading !== 'critics.md, plus the PRD and ADR the tier carries')
+    problems.push(`the re-check reading list is ${row.reading}`)
+  if (
+    !/The prompt carries absolute paths and nothing else; the re-check fence adds only its `Stage:` and `Findings:` lines\./.test(
+      f
+    )
+  )
+    problems.push('the spawning sentence does not bound the re-check fence')
+  const spawns = fences(review).filter((x) => /^Persona: /m.test(x.body))
+  const keysOf = (body: string): string =>
+    body
+      .split('\n')
+      .filter((l) => l.trim())
+      .map((l) => /^([A-Za-z ]+): /.exec(l)?.[1])
+      .join(',')
+  if (spawns.length !== 2) problems.push(`${spawns.length} spawn fences, not two`)
+  else {
+    if (keysOf(spawns[0].body) !== 'Persona,Spec,Reading list')
+      problems.push('the generic fence changed')
+    if (keysOf(spawns[1].body) !== 'Persona,Spec,Reading list,Stage,Findings')
+      problems.push(`the re-check fence lines are ${keysOf(spawns[1].body)}`)
+    if (!/^Persona: <absolute path of agents\/recheck\.md>$/m.test(spawns[1].body))
+      problems.push('the re-check fence does not name agents/recheck.md')
+    if (!/^Reading list: <absolute path of critics\.md>/m.test(spawns[1].body))
+      problems.push('the re-check fence does not hand critics.md')
+    if (
+      !/^Stage: <n>$/m.test(spawns[1].body) ||
+      !/^Findings: <first id>-<last id>$/m.test(spawns[1].body)
+    )
+      problems.push('the re-check fence does not carry Stage and Findings')
+  }
+  if (!/`recheck-<n>`/.test(f) || !/the stage round plus one/.test(f))
+    problems.push('the re-check is not one recheck-<n> row, its round the stage round plus one')
+  if (!/becomes a Findings row under that name/.test(f))
+    problems.push("the re-check's open and new Blockers do not become Findings rows")
+
+  // The persona: the stage map, the scope, the two tables.
+  const map = new Map<string, string>()
+  for (const l of recheck.split('\n')) {
+    const m = /^\| ([123]) +\| ([^|]+?) +\|$/.exec(l)
+    if (m) map.set(m[1], m[2])
+  }
+  if (map.get('1') !== 'comprehension') problems.push('stage 1 is not comprehension')
+  if (map.get('2') !== 'critic, overhead, traceability')
+    problems.push('stage 2 is not critic, overhead, traceability')
+  if (map.get('3') !== 'readiness') problems.push('stage 3 is not readiness')
+  const r = flat(recheck)
+  if (
+    !/only the rows of that range whose severity is `Blocker` and whose disposition is `fix`/.test(
+      r
+    )
+  )
+    problems.push('the re-check does not read only the fixed Blockers of its range')
+  if (!/`resolved`, or `open`/.test(r)) problems.push('the verdicts are not resolved / open')
+  if (!/Raise a new finding only when a passage a `fix` changed/.test(r))
+    problems.push('a new finding is not bound to a changed passage')
+  const tables = (fences(section(recheck, /^## Output\s*$/))[0]?.body ?? '')
+    .split('\n')
+    .filter((l) => /^\| (id|severity) /.test(l))
+    .map((l) => cells(l).join(','))
+  if (tables.join(' / ') !== 'id,verdict,where / severity,where,finding,what would fix it')
+    problems.push(`the re-check output tables are ${tables.join(' / ')}`)
+  return problems
+}
+
+it('the re-check is targeted and has its own fence', () => {
+  expectCheck('recheckFence', recheckFenceProblems)
+})
+
+const ROUND_NOTE =
+  '<reviewer names, comma-separated> round <r>: F-<a>–F-<b>, <k> fix, <k> contest, <k> escalate, <k> decline; see critics.md'
+
+function roundProblems({ skill }: Docs): string[] {
+  const problems: string[] = []
+  const review = reviewOf(skill)
+  const lines = review.split('\n')
+  const start = lines.findIndex((l) => l.startsWith('**One round, one fix pass.**'))
+  if (start === -1) return ['no "One round, one fix pass" paragraph']
+  if (!/After a round \(a stage's reviewers, or a re-check\)/.test(lines[start]))
+    problems.push('the round is not defined as a stage or a re-check')
+  const items: string[] = []
+  for (let i = start + 1; i < lines.length; i++) {
+    if (lines[i].trim() === '' && items.length > 0) break
+    const m = /^\d+\. (.*)$/.exec(lines[i])
+    if (m) items.push(m[1])
+  }
+  const want = [
+    /^write every disposition to `critics\.md`/,
+    /^log the round with one `mission_log` \(none outside Harnu\)/,
+    /^apply every `fix` in one pass/,
+    /^fill each `fix` row's evidence with the file and the section or AC id it changed/,
+    /^run `check`, re-running until clean/
+  ]
+  if (items.length !== want.length || !want.every((re, i) => re.test(items[i])))
+    problems.push(`the round runs: ${items.join(' | ')}`)
+  const f = flat(review)
+  if (!/`check` runs again before the approval question only if something changed/.test(f))
+    problems.push('check re-runs before the approval question even when nothing changed')
+  const rec = paragraph(review, '**Recording.**')
+  if (!/Each round is one `mission_log`/.test(rec)) problems.push('a round is not one mission_log')
+  if (!rec.includes(`\`${ROUND_NOTE}\``)) problems.push('the round note format is not stated')
+  if (!/`'surprise'` when a finding changed the design/.test(rec))
+    problems.push('the surprise kind is not tied to a design change')
+  const note = String(payloadWith(review, 'missionId')?.note ?? '')
+  const noteRe =
+    /^[a-z-]+(?:, [a-z-]+)* round \d+: F-\d+–F-\d+, (\d+) fix, (\d+) contest, (\d+) escalate, (\d+) decline; see critics\.md$/
+  const m = noteRe.exec(note)
+  if (!m) problems.push(`the example note "${note}" is not in the round format`)
+  else {
+    const [, a, b] = /F-(\d+)–F-(\d+)/.exec(note)!.map(Number)
+    const total = m
+      .slice(1)
+      .map(Number)
+      .reduce((x, y) => x + y, 0)
+    if (total !== b - a + 1) problems.push('the example counts do not add up to its range')
+  }
+  return problems
+}
+
+it('one fix pass and one check per round', () => {
+  expectCheck('roundOrder', roundProblems)
+})
+
+function blockerCloseProblems({ skill }: Docs): string[] {
+  const problems: string[] = []
+  const review = reviewOf(skill)
+  const p = paragraph(review, 'A `Blocker` closes when')
+  const want =
+    "A `Blocker` closes when its disposition is written: `fix` with its evidence, `contest`, or `escalate D-n`. A re-check's Findings row is never sent to a reviewer again. While a `Blocker` is open, the approval question is not asked."
+  if (p !== want) problems.push(`the Blocker paragraph reads: ${p || '(missing)'}`)
+  if (/no longer raises it/.test(flat(review)))
+    problems.push('a fixed Blocker still waits on a re-review')
+  return problems
+}
+
+it('a Blocker after the re-check is closed without a third review', () => {
+  expectCheck('blockerClose', blockerCloseProblems)
+})
+
+function severityProblems(docs: Docs): string[] {
+  const problems: string[] = []
+  for (const p of PERSONAS) {
+    const output = section(docs[p], /^## Output\s*$/)
+    const prose = output.split(/^\s*```/m)[0]
+    const defined = ['Blocker', 'Major', 'Nit', 'Minor'].filter((sev) =>
+      new RegExp(`^- \`${sev}\` —`, 'm').test(prose)
+    )
+    const want = p === 'recheck' ? ['Blocker'] : ['Blocker', 'Major']
+    if (defined.join(',') !== want.join(','))
+      problems.push(`${p}: defines ${defined.join(', ')}, not ${want.join(', ')}`)
+    if (/`Nit`/.test(docs[p])) problems.push(`${p}: still names Nit`)
+    if (!flat(prose).includes('A finding that changes nothing built is not reported.'))
+      problems.push(`${p}: does not drop findings that change nothing built`)
+  }
+  return problems
+}
+
+it('personas define Blocker and Major only', () => {
+  expectCheck('severities', severityProblems)
+})
+
+it("critics lint keeps each stage's re-check apart", () => {
+  const found = lint('recheck-not-run.md')
+  expect(found.map((f) => f.rule)).toEqual(['reviewer-not-run'])
+  expect(found[0].message).toMatch(/reviewer recheck-1 did not run/)
+  const lines = readFileSync(path.join(CRITICS, 'recheck-not-run.md'), 'utf8').split('\n')
+  expect(lines[found[0].line - 1]).toMatch(/^\| recheck-1 /)
+  // recheck-3 ran in the same round number: it neither hides recheck-1 nor is reported itself.
+  expect(lines.some((l) => /^\| recheck-3 +\| 2 +\| .* ran /.test(l))).toBe(true)
+})
+
+const READINESS_FIXTURES = [
+  'non-goal-settles-decision.md',
+  'non-goal-clean.md',
+  'output-ac-after-progress.md',
+  'output-ac-unstated.md'
+]
+
+function readinessOutputProblems({ readiness }: Docs): string[] {
+  const problems: string[] = []
+  const lines = readiness.split('\n').map((l) => flat(l))
+  const rule = (re: RegExp, sev: 'Blocker' | 'Major', why: string): void => {
+    const line = lines.find((l) => /^- /.test(l) && re.test(l))
+    if (!line) problems.push(`no rule for ${why}`)
+    else if (!line.includes(`is a \`${sev}\``)) problems.push(`${why} is not a ${sev}`)
+  }
+  rule(/narrowing non-goal that names no D-n/, 'Blocker', 'a narrowing non-goal with no D-n')
+  rule(
+    /narrowing non-goal whose D-n question does not cover what it narrows/,
+    'Blocker',
+    'a narrowing non-goal its D-n does not cover'
+  )
+  rule(
+    /output AC that the spec's own stated output contradicts/,
+    'Blocker',
+    'a contradicted output AC'
+  )
+  rule(
+    /output AC that names no stream or no match mode.*anchored on a position in output the spec never describes/,
+    'Major',
+    'an unframed output AC'
+  )
+  const f = flat(readiness)
+  if (
+    !/A non-goal narrows a slice when it states what a shipped slice does or does not do for an input, mode, flag, error or entry point/.test(
+      f
+    )
+  )
+    problems.push('readiness does not define a narrowing non-goal')
+  if (!/An open D-n passes/.test(f)) problems.push('an open D-n does not pass')
+  if (!/no separate non-goals section/.test(f))
+    problems.push('the non-goal findings are not rows of the findings table')
+  const report = fences(section(readiness, /^## Output\s*$/))[0]?.body ?? ''
+  if (/non-goal/i.test(report)) problems.push('the report has a non-goals section')
+  return problems
+}
+
+it('readiness fails a narrowing non-goal and an unframed output AC', () => {
+  expectCheck('readinessOutput', readinessOutputProblems)
+  // AC-10's fixtures exist and are otherwise ready: the checker finds nothing in them.
+  for (const name of READINESS_FIXTURES) {
+    const file = path.join(FIXTURES, name)
+    expect(existsSync(file), name).toBe(true)
+    const r = spawnSync(process.execPath, [CHECKER, file], {
+      cwd: REPO_ROOT,
+      env: { ...process.env, GATE_TRACKED_FILES: '' },
+      encoding: 'utf8'
+    })
+    expect(r.status, `${name}: ${r.stdout}`).toBe(0)
+  }
+})
+
+// ---- T674 delta: the re-check stays narrow --------------------------------------------------------
+
+/** Sentences of a text (clauses split at `.`, `;` and `:`), whitespace collapsed. */
+const sentencesOf = (text: string): string[] =>
+  flat(text)
+    .split(/(?<=[.;:])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+
+/** A clause that widens the re-check past the fixed Blockers of its range. */
+const WIDENING =
+  /rest of the spec|whole spec|entire spec|every (?:slice|AC|finding|row|section|non-goal)|all (?:slices|ACs|findings|rows|sections|non-goals)|other rows|any (?:finding|row|slice|section)|`Major`|`Nit`/i
+/** A clause that is a ban, not an instruction. */
+const NEGATED = /\b(?:never|not|no|nothing)\b/i
+
+function recheckScopeProblems({ recheck }: Docs): string[] {
+  const problems: string[] = []
+  const task = section(recheck, /^## Your task\s*$/)
+  if (!task) return ['agents/recheck.md has no "## Your task" section']
+  const f = flat(task)
+  if (
+    !/only the rows of that range whose severity is `Blocker` and whose disposition is `fix`/.test(
+      f
+    )
+  )
+    problems.push('the re-check is not scoped to the fixed Blockers of its range')
+  if (!/never review the rest of the spec/.test(f))
+    problems.push('the re-check is not told to leave the rest of the spec alone')
+  // Every instruction of the task, the stage map excepted, stays inside that range: a clause
+  // that widens it is a problem unless it is itself a ban.
+  const prose = task
+    .split('\n')
+    .filter((l) => !l.startsWith('|'))
+    .join('\n')
+  for (const s of sentencesOf(prose))
+    if (WIDENING.test(s) && !NEGATED.test(s)) problems.push(`the re-check is widened: "${s}"`)
+  return problems
+}
+
+it('the re-check reviews only the fixed Blockers of its range', () => {
+  expectCheck('recheckScope', recheckScopeProblems)
+})
+
+/** The read-only mandate every persona opens with, each part a ban. */
+const MANDATE = [
+  'Read only the files your prompt names',
+  'and nothing else',
+  'no other file',
+  'no `git log`',
+  'no project memory',
+  'no search',
+  'Change nothing'
+]
+/** Words that would grant a Goldfish more than its fence hands it. */
+const GRANT = /\b(?:you may|you can|feel free|allowed to|is allowed|are allowed|any file)\b/i
+
+function fenceProblems(docs: Docs): string[] {
+  const problems: string[] = []
+  for (const p of PERSONAS) {
+    const text = docs[p]
+    const open = flat(opening(text))
+    for (const part of MANDATE)
+      if (!open.includes(part)) problems.push(`${p}: the opening lost "${part}"`)
+    const all = flat(text)
+    // `git log` and search appear only as bans, wherever they appear in the persona.
+    const gitLog = all.match(/`git log`/g)?.length ?? 0
+    const gitLogBanned = all.match(/\bno `git log`/g)?.length ?? 0
+    if (gitLog !== gitLogBanned) problems.push(`${p}: \`git log\` is named outside its ban`)
+    const search = all.match(/\bsearch(?:es|ing)?\b/gi)?.length ?? 0
+    const searchBanned = all.match(/\bno search\b/gi)?.length ?? 0
+    if (search !== searchBanned) problems.push(`${p}: search is named outside its ban`)
+    for (const s of sentencesOf(text)) if (GRANT.test(s)) problems.push(`${p}: grants "${s}"`)
+  }
+  return problems
+}
+
+it('every persona, the re-check included, reads only what its fence hands it', () => {
+  expectCheck('fence', fenceProblems)
 })

@@ -15,12 +15,13 @@ a term is used before it is defined. A guess is a finding, even when you think y
 
 ## Output
 
-Severity is one of three words:
+Severity is one of two words:
 
 - `Blocker` — an executor cannot build or verify the slice as written; the spec is not approved
   while one is open.
 - `Major` — the spec would mislead an executor or a reviewer, or leaves a request unproven.
-- `Nit` — wording or shape that costs a reader time but changes nothing built.
+
+A finding that changes nothing built is not reported.
 
 ```md
 ## What this proposes

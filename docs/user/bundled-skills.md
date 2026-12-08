@@ -112,7 +112,16 @@ override the tier; it takes your word without arguing.
   itself, not the spec, and it has one step, "Approve spec", with one criterion that only you can tick.
 - **Fresh reviewers read the spec cold.** Two for Medium, three for Large, five for
   Complex, each started on a different model when one is available and handed nothing but
-  file paths. Every finding gets one written answer in `critics.md` beside the spec.
+  file paths. They report only what would change what gets built, as blocking or major
+  findings. Every finding gets one written answer in `critics.md` beside the spec, all of
+  a round's fixes go in together, and a stage is re-checked only when it raised a blocking
+  finding that was fixed: one more reviewer looks at those fixes alone, and a blocking
+  finding it raises is answered, never sent round again.
+- **A non-goal never decides for you.** When a non-goal would limit what a shipped part
+  does (an input, a flag, an error, a command), it becomes an open decision you answer, and
+  the non-goal names it; a decision about one command or endpoint also says what its
+  siblings do. An acceptance criterion about printed output says which stream, how it is
+  matched and what else is printed.
 
 **How you approve.** When the spec is clean and reviewed, the session opens it in a pane
 beside the session and asks one question: `Approve this spec?`. On a yes it marks the spec
