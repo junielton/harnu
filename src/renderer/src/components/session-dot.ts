@@ -14,7 +14,32 @@ import { isNeedsInput, type FleetActivity } from '../stores/fleet-state'
  * past the threshold (`resolveActivity` returns it; the old code turned it grey).
  * `needs-input` is the headline — sticky, never auto-relaxed.
  */
-export type Dot = 'working' | 'stuck' | 'needs-input' | 'failed' | 'completed' | 'archived' | 'idle'
+export type Dot =
+  | 'working'
+  | 'stuck'
+  | 'needs-input'
+  | 'failed'
+  | 'completed'
+  | 'archived'
+  | 'idle'
+  | 'no-signal'
+  | 'unknown'
+
+/**
+ * What the adapter layer says about a session beyond its task state (T545 C5, ADR-0028 §3 and §5).
+ * `no-signal` is the router's verdict that the event channel missed its deadline; `unknown` is the
+ * adapter saying it cannot know. Either one means Harnu has no confident state to paint.
+ */
+export type SessionSignal = 'no-signal' | 'unknown'
+
+/** The flags main streams (`adapter:signal`), as one signal. No signal wins: it holds over any state. */
+export function signalOf(
+  flags: { noSignal?: boolean; unknown?: boolean } | undefined
+): SessionSignal | undefined {
+  if (flags?.noSignal) return 'no-signal'
+  if (flags?.unknown) return 'unknown'
+  return undefined
+}
 
 /** What a session's row shows in its glyph slot: a cloud, a moon (parked), or its dot. */
 export type RowGlyph = Dot | 'cloud' | 'parked'
@@ -24,6 +49,8 @@ export interface RowGlyphSource {
   isArchived(sessionId: string): boolean
   activityOf(s: Session, nowMs: number): FleetActivity
   nowTick: number
+  /** The adapter layer's signal for a session, if any (T545 C5). */
+  sessionSignal?(sessionId: string): SessionSignal | undefined
 }
 
 /**
@@ -36,7 +63,13 @@ export function rowGlyph(s: Session, store: RowGlyphSource): RowGlyph {
   if (s.hibernated) return 'parked'
   // Archive is an explicit user state that overrides the activity/hook heuristic.
   if (store.isArchived(s.sessionId)) return 'archived'
-  return dotFor(s.taskState, s.status, store.activityOf(s, store.nowTick), s.transcriptState)
+  return dotFor(
+    s.taskState,
+    s.status,
+    store.activityOf(s, store.nowTick),
+    s.transcriptState,
+    store.sessionSignal?.(s.sessionId)
+  )
 }
 
 /**
@@ -47,15 +80,23 @@ export function rowGlyph(s: Session, store: RowGlyphSource): RowGlyph {
  * the canonical {@link isNeedsInput} so a session blocked on an
  * `AskUserQuestion`/`ExitPlanMode` — read from its transcript, no hook needed —
  * still shows the amber dot (T91).
+ *
+ * T545 C5: a `signal` (no signal, unknown) comes right after the two states that need the
+ * operator and are proven without the event channel (needs-input read from the transcript, a
+ * failure Harnu itself recorded). It beats every state the activity axis would paint, so a session
+ * Harnu cannot hear never reads as idle, working or stuck, and an `unknown` never reads as one of
+ * them either (ADR-0028 §8: never a confident wrong answer).
  */
 export function dotFor(
   taskState: TaskState | undefined,
   status: SessionStatus,
   activity: FleetActivity,
-  transcriptState?: TranscriptState
+  transcriptState?: TranscriptState,
+  signal?: SessionSignal
 ): Dot {
   if (isNeedsInput({ taskState, transcriptState })) return 'needs-input'
   if (taskState === 'failed') return 'failed'
+  if (signal) return signal
   if (taskState === 'completed') return 'completed'
   if (status === 'archived') return 'archived'
   if (activity === 'stuck') return 'stuck'

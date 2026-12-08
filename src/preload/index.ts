@@ -55,6 +55,7 @@ import type {
 } from '../main/worktree-core'
 import type { PendingApprovalWire, ApprovalResolvedBy } from '../main/approval-parse'
 import type { IdentityBoundWire } from '../main/adapter-router-ipc'
+import type { SessionSignalWire } from '../main/session-signal'
 import type { NotifyPayload } from '../main/notifications'
 import type { SpeechSayRequest, SpeechSayResult } from '../main/speech'
 import type { KokoroInstallPlan, KokoroProgress, KokoroStatus } from '../main/speech-kokoro-plan'
@@ -554,6 +555,7 @@ export type { ShadowEntry } from '../main/responder-registry'
 // Approval Inbox (approval-inbox spec). Pure module shapes.
 export type { PendingApprovalWire, ApprovalKind, ApprovalResolvedBy } from '../main/approval-parse'
 export type { IdentityBoundWire } from '../main/adapter-router-ipc'
+export type { SessionSignalWire } from '../main/session-signal'
 
 export type { ClaudeRelease } from '../main/claude-changelog-parse'
 export type { ClaudeChangelogState } from '../main/claude-changelog-state'
@@ -2460,6 +2462,11 @@ const api = {
     subscribe('adapter:identity-released', cb),
   // Every binding main holds (re-hydrates the store's binder on renderer reload).
   identityBindings: (): Promise<IdentityBoundWire[]> => ipcRenderer.invoke('adapter:bindings'),
+  // Stream (T545 C5): a session's "no signal" verdict or its `unknown` state flipped.
+  onSessionSignal: (cb: (w: SessionSignalWire) => void): (() => void) =>
+    subscribe('adapter:signal', cb),
+  // Every session whose "no signal" or `unknown` is set now (re-hydrates on renderer reload).
+  sessionSignals: (): Promise<SessionSignalWire[]> => ipcRenderer.invoke('adapter:signals'),
 
   // ---- OS notifications (os-notifications spec §6) --------------------------
   // The store decides whether/what to notify (`session-notify.ts`) and fires

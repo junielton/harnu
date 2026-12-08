@@ -6,7 +6,8 @@
  * which the sessions store uses to bind a `synthetic-<uuid>` row to its transcript when that
  * transcript lands. `adapter:identity-released` streams a binding main dropped (its row migrated or
  * its PTY exited), so the store stops serving it. `adapter:bindings` answers the live list for a
- * renderer that reloaded. The
+ * renderer that reloaded. `adapter:signal` streams a session's "no signal" verdict and its
+ * `unknown` state as they flip (T545 C5), and `adapter:signals` answers the ones set now. The
  * channel names are provider-neutral already; the `claude:*` rename (ADR-0028 §11) does not touch
  * them.
  */
@@ -16,9 +17,17 @@ import {
   addReleaseSink,
   addRouterSink,
   adapterBindings,
+  firstEventMs,
   sessionAddress,
   startAdapterRouter
 } from './adapter-router'
+import {
+  createSignalMonitor,
+  installSignalMonitor,
+  noSignalDeadlineMs,
+  signalSnapshot,
+  type SessionSignalWire
+} from './session-signal'
 import { runFile } from './spawn-runner'
 
 /** One `identity.bound`, as the renderer reads it. */
@@ -41,6 +50,24 @@ export function registerAdapterRouter(getWindow: () => BrowserWindow | null): vo
     }
     win.webContents.send('adapter:identity-bound', wire)
   })
+  // T545 C5: the event channel's liveness (M) and the adapter's `unknown`, per launched session.
+  const signals = createSignalMonitor({
+    deadlineMs: (provider) => noSignalDeadlineMs(firstEventMs(provider)),
+    setTimer: (fn, ms) => {
+      const t = setTimeout(fn, ms)
+      t.unref?.()
+      return t
+    },
+    clearTimer: (t) => clearTimeout(t as ReturnType<typeof setTimeout>),
+    onChange: (wire) => {
+      const win = getWindow()
+      if (!win || win.isDestroyed()) return
+      win.webContents.send('adapter:signal', wire)
+    }
+  })
+  installSignalMonitor(signals)
+  addRouterSink((routed) => signals.observe(routed))
+  ipcMain.handle('adapter:signals', (): SessionSignalWire[] => signalSnapshot())
   addReleaseSink((harnuSessionId) => {
     const win = getWindow()
     if (!win || win.isDestroyed()) return

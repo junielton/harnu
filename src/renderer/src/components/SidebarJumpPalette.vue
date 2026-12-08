@@ -266,7 +266,13 @@ onBeforeUnmount(() => {
  */
 function dotBg(s: Session): string {
   switch (
-    dotFor(s.taskState, s.status, sessions.activityOf(s, sessions.nowTick), s.transcriptState)
+    dotFor(
+      s.taskState,
+      s.status,
+      sessions.activityOf(s, sessions.nowTick),
+      s.transcriptState,
+      sessions.sessionSignal(s.sessionId)
+    )
   ) {
     case 'working':
       return 'bg-green'
@@ -275,6 +281,10 @@ function dotBg(s: Session): string {
     case 'failed':
     case 'stuck':
       return 'bg-red'
+    // T545 C5: no signal and unknown claim nothing, so never the idle fill.
+    case 'no-signal':
+    case 'unknown':
+      return 'border border-dashed border-text-3'
     default:
       return 'bg-text-4'
   }

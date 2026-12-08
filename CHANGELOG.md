@@ -10,6 +10,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-08
+
+### Added
+
+- Sessions now say when Harnu cannot see their state instead of guessing. A session Harnu started that has sent nothing within its deadline (30 seconds for Claude Code) shows a crossed-out wifi icon, "no signal", on its sidebar row and its tab, rather than a gray idle dot; it keeps running and the icon goes away with its first event. A session whose agent reports that it cannot tell its state shows a dashed gray ring, "state unknown". Hover either for the explanation
+
 ## 2026-12-07
 
 ### Changed
