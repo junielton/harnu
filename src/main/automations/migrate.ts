@@ -27,8 +27,10 @@ export function fromWorker(
   }
   if (w.paused) state.paused = w.paused
   else delete state.paused
+  // Moved onto a project already listed: that project keeps its own record.
+  const own = oldFolder !== w.folder ? perFolder[w.folder] : undefined
   if (oldFolder !== undefined && oldFolder !== w.folder) delete perFolder[oldFolder]
-  if (w.folder) perFolder[w.folder] = state
+  if (w.folder) perFolder[w.folder] = own ?? state
 
   const interval = { kind: 'interval' as const, everyMinutes: w.everyMinutes }
   const triggers = prev ? [...prev.triggers] : [interval]
