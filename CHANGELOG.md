@@ -15,6 +15,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 ### Changed
 
 - Agents are no longer limited to 300 board writes per day, so a large archive or regroom finishes in one go
+- Scheduler workers now live in `automations.json`. An older Harnu still reads `schedulers.json`, which keeps your workers as they were before this update.
 
 ## 2026-12-07
 
