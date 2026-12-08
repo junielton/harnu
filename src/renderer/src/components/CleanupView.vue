@@ -1428,7 +1428,7 @@ async function confirmExhaust(): Promise<void> {
   />
   <CleanupPoolAdviceDialog
     v-if="adviceOpen && adviceCapacity"
-    :free="adviceCapacity.free"
+    :free="gc.poolAdviceSqueezeFree ?? adviceCapacity.free"
     :total="adviceCapacity.total"
     @dismiss="dismissAdvice()"
   />

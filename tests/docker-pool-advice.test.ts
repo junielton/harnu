@@ -8,6 +8,7 @@ import CleanupDockerCard from '../src/renderer/src/components/CleanupDockerCard.
 import { i18n } from '../src/renderer/src/i18n'
 import {
   adviceOffer,
+  noteSqueezeState,
   poolsKey,
   POOL_ADVICE_SNIPPET
 } from '../src/renderer/src/lib/docker-card-view'
@@ -72,6 +73,22 @@ describe('adviceOffer', () => {
   it('unknown or missing capacity never offers', () => {
     expect(adviceOffer({ capacity: { known: false, reason: 'rootless' }, state: seen })).toBe(false)
     expect(adviceOffer({ capacity: null, state: seen })).toBe(false)
+  })
+})
+
+describe('noteSqueezeState', () => {
+  it('records the free count the squeeze fell to, and keeps the lowest', () => {
+    const first = noteSqueezeState(NONE, 'default:31', 2)
+    expect(first).toEqual({ squeezeSeenFor: 'default:31', dismissedFor: null, squeezeFree: 2 })
+    expect(noteSqueezeState(first, 'default:31', 4)).toBe(first)
+    expect(noteSqueezeState(first, 'default:31', 0).squeezeFree).toBe(0)
+  })
+
+  it('starts over when the pools change, and fills a count older saved state lacks', () => {
+    const old = { squeezeSeenFor: 'default:31', dismissedFor: null }
+    expect(noteSqueezeState(old, 'default:31', 3).squeezeFree).toBe(3)
+    const moved = noteSqueezeState({ ...old, squeezeFree: 1 }, 'default:62', 5)
+    expect(moved).toMatchObject({ squeezeSeenFor: 'default:62', squeezeFree: 5 })
   })
 })
 

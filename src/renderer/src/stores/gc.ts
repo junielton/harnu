@@ -60,7 +60,12 @@ import {
   safeIds,
   type OpinionMap
 } from '../lib/gc-opinion'
-import { adviceOffer, poolsKey, type PoolAdviceState } from '../lib/docker-card-view'
+import {
+  adviceOffer,
+  noteSqueezeState,
+  poolsKey,
+  type PoolAdviceState
+} from '../lib/docker-card-view'
 import { persistedRef } from './persisted'
 import { useNotificationsStore } from './notifications'
 import { useUiStore } from './ui'
@@ -117,7 +122,8 @@ export const useGcStore = defineStore('gc', () => {
    */
   const poolAdvice = persistedRef<PoolAdviceState>('om2tab.gc.poolAdvice', {
     squeezeSeenFor: null,
-    dismissedFor: null
+    dismissedFor: null,
+    squeezeFree: null
   })
   const poolAdviceOffer = computed(() =>
     adviceOffer({ capacity: dockerWatch.value?.capacity ?? null, state: poolAdvice.value })
@@ -131,11 +137,11 @@ export const useGcStore = defineStore('gc', () => {
   function noteSqueeze(rec: DockerWatchRecord): void {
     const c = rec.capacity
     if (!c || !c.known || c.source !== 'default' || c.free > rec.mark) return
-    const key = poolsKey(c)
-    if (poolAdvice.value.squeezeSeenFor !== key) {
-      poolAdvice.value = { ...poolAdvice.value, squeezeSeenFor: key }
-    }
+    const next = noteSqueezeState(poolAdvice.value, poolsKey(c), c.free)
+    if (next !== poolAdvice.value) poolAdvice.value = next
   }
+  /** The free count the squeeze fell to, for the dialog; null when not recorded (older state). */
+  const poolAdviceSqueezeFree = computed(() => poolAdvice.value.squeezeFree ?? null)
 
   /** Keeps the newest record; a snapshot refresh never rewinds a pass that was pushed meanwhile. */
   function adoptWatch(rec: DockerWatchRecord | null | undefined): void {
@@ -1066,6 +1072,7 @@ export const useGcStore = defineStore('gc', () => {
     failureOf,
     dockerWatch,
     poolAdviceOffer,
+    poolAdviceSqueezeFree,
     dismissPoolAdvice,
     dockerReport,
     init,
