@@ -1,8 +1,6 @@
 /**
  * Automations phase 3, S-3: `schedulers.json` into automations, and the `Worker` projection the
  * engine and the `scheduler:*` channels run on until S-4. Pure: it reads text, never a file.
- *
- * NOT WIRED YET: `scheduler-shell.ts` still reads and writes `schedulers.json`.
  */
 
 import type { Worker } from '../scheduler-core'
@@ -103,6 +101,23 @@ export function toWorker(a: StoredAutomation): Worker | undefined {
   }
 }
 
+const STEWARD_RETIRED = 'steward-retired'
+
+export interface LeftSteward {
+  workerId: string
+  missionId: string
+  folder: string
+}
+
+/** The stewards a migration set aside, as boot needs them to remove what they left behind. */
+export function stewardsOf(state: AutomationsState): LeftSteward[] {
+  return (state.unmigrated ?? []).flatMap((entry) => {
+    if (entry.reason !== STEWARD_RETIRED) return []
+    const [w] = parseWorkers(JSON.stringify({ workers: [entry.raw] }))
+    return w?.missionId ? [{ workerId: w.id, missionId: w.missionId, folder: w.folder }] : []
+  })
+}
+
 /** The whole file's migration. A broken entry never stops the others. */
 export function migrateSchedulers(text: string): AutomationsState {
   let entries: unknown[]
@@ -116,12 +131,10 @@ export function migrateSchedulers(text: string): AutomationsState {
   const automations: StoredAutomation[] = []
   const unmigrated: UnmigratedEntry[] = []
   for (const raw of entries) {
-    if ((raw as { mode?: unknown } | null)?.mode === 'steward') {
-      unmigrated.push({ raw, reason: 'steward-retired' })
-      continue
-    }
     const [worker] = parseWorkers(JSON.stringify({ workers: [raw] }))
-    if (worker) automations.push(fromWorker(worker, undefined, { by: 'migrated' }))
+    if ((raw as { mode?: unknown } | null)?.mode === 'steward' || worker?.category === 'steward') {
+      unmigrated.push({ raw, reason: STEWARD_RETIRED })
+    } else if (worker) automations.push(fromWorker(worker, undefined, { by: 'migrated' }))
     else unmigrated.push({ raw, reason: 'not a worker: it needs an id and a folder' })
   }
   // BUG-166: the heal is in the copy (`allowNetwork` is explicit), and so is the notice it owes.

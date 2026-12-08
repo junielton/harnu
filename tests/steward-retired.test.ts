@@ -7,7 +7,8 @@
  *
  * Missions v4 S-38: the steward modules are deleted, and the way out they carried (retire the worker,
  * remove the hooks, raise one notice) now lives in `scheduler-shell.ts`. The asserts below are the
- * ones S-27 committed; only where the code is imported from changed.
+ * ones S-27 committed; only where the code is imported from changed, and (Automations P3) where the
+ * surviving workers are read from: a steward is set aside by the migration, never moved over.
  *
  * The removal check of the delivery (AC-91) greps source, tests and scripts for the steward modules'
  * import paths, so this file never writes one out (the names that remain are built from parts).
@@ -15,6 +16,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { promises as fs, statSync } from 'node:fs'
 import * as path from 'node:path'
+import { readStoredWorkers } from './helpers/stored-workers'
 import { realTmpdir } from './helpers/tmp'
 
 const h = vi.hoisted(() => ({ userDataDir: '' }))
@@ -211,10 +213,7 @@ describe('AC-69 — the steward is retired at boot', () => {
 
     // Every steward's Scheduler worker is gone (the plain worker is not), in memory and on disk.
     expect(sched.listStewards()).toEqual([])
-    const persisted = JSON.parse(
-      await fs.readFile(path.join(h.userDataDir, 'schedulers.json'), 'utf8')
-    )
-    expect(persisted.workers.map((w: { id: string }) => w.id)).toEqual(['plain-1'])
+    expect((await readStoredWorkers(h.userDataDir)).map((w) => w.id)).toEqual(['plain-1'])
     expect(out.retired.map((r) => r.missionId).sort()).toEqual([MISSION_A, MISSION_B])
 
     // Their hooks are gone from each folder's settings; the user's own hook is not.

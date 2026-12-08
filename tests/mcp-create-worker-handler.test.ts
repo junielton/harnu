@@ -6,13 +6,14 @@
  * this file pins what the verb actually DOES once dispatched).
  *
  * Electron's `app` is mocked so the test owns both the userData dir it writes
- * `schedulers.json`/runs into AND the `resources/skills` root bundled-skills.ts
+ * `automations.json`/runs into AND the `resources/skills` root bundled-skills.ts
  * stages from — it never touches the real machine's `~/.claude` or this repo's
  * own `resources/`.
  */
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
+import { readStoredWorkers } from './helpers/stored-workers'
 import { realTmpdir } from './helpers/tmp'
 
 const h = vi.hoisted(() => ({ userDataDir: '', appPath: '' }))
@@ -131,11 +132,9 @@ describe('create_worker / list_workers handlers (T308)', () => {
     expect(payload.enabled).toBe(true)
     expect(payload.warning).toBeUndefined()
 
-    // AC-1 (persistence half): it is really written to schedulers.json, the
+    // AC-1 (persistence half): it is really written to automations.json, the
     // exact file the Scheduler UI's `scheduler:list` IPC handler reads.
-    const stored = JSON.parse(
-      await fs.readFile(path.join(h.userDataDir, 'schedulers.json'), 'utf8')
-    ) as { workers: Array<{ id: string; enabled: boolean; everyMinutes: number }> }
+    const stored = { workers: await readStoredWorkers(h.userDataDir) }
     const found = stored.workers.find((w) => w.id === payload.id)
     expect(found?.enabled).toBe(true)
     expect(found?.everyMinutes).toBe(30)
@@ -158,10 +157,10 @@ describe('create_worker / list_workers handlers (T308)', () => {
     )
     const id = payloadOf(res).id as string
 
-    const raw = await fs.readFile(path.join(h.userDataDir, 'schedulers.json'), 'utf8')
-    const stored = (JSON.parse(raw) as { workers: Array<Record<string, unknown>> }).workers.find(
-      (w) => w.id === id
-    )!
+    const raw = await fs.readFile(path.join(h.userDataDir, 'automations.json'), 'utf8')
+    const stored = (
+      JSON.parse(raw) as { automations: Array<Record<string, unknown>> }
+    ).automations.find((w) => w.id === id)!
 
     // The field T304 added: present, at its documented default.
     expect(stored.notifyOn).toBe('silent')
@@ -171,10 +170,11 @@ describe('create_worker / list_workers handlers (T308)', () => {
 
     // And the row survives the store's own normalize-on-load unchanged, so the
     // worker the Scheduler reads back is the worker the verb wrote.
+    const { parseAutomationsFile } = await import('../src/main/automations/store')
+    expect(parseAutomationsFile(raw).state.automations.find((a) => a.id === id)).toEqual(stored)
     const { parseWorkers, serializeWorkers } = await import('../src/main/scheduler-store')
-    const reloaded = parseWorkers(raw).find((w) => w.id === id)!
-    expect(reloaded).toEqual(stored)
-    expect(parseWorkers(serializeWorkers([reloaded]))[0]).toEqual(reloaded)
+    const projected = (await readStoredWorkers(h.userDataDir)).find((w) => w.id === id)!
+    expect(parseWorkers(serializeWorkers([projected]))[0]).toEqual(projected)
   })
 
   it('defaults mode to observe when omitted', async () => {
@@ -270,6 +270,9 @@ describe('create_worker / list_workers handlers (T308)', () => {
     expect(first.text).toMatch(/SCHEDULER_NOT_READY/)
 
     await expect(fs.readFile(path.join(h.userDataDir, 'schedulers.json'), 'utf8')).rejects.toThrow()
+    await expect(
+      fs.readFile(path.join(h.userDataDir, 'automations.json'), 'utf8')
+    ).rejects.toThrow()
   })
 
   // BUG-121, review follow-up. The catch below discriminates on the error's
