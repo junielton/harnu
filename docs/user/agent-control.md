@@ -364,6 +364,21 @@ A worker a session creates starts at the **Silent** notify setting, exactly like
 
 **A session can also mint a worker with a longer timeout from the start.** A tick whose own instructions chain several slow steps together — spinning up a worktree, installing dependencies, starting another session — can need more than the built-in 5-minute limit, and a session can now say so when it creates the worker instead of you having to raise it by hand afterward.
 
+### Automations: one worker for several projects, at set times
+
+A session can also create, list, edit and delete **automations**, the richer form of a worker that the Scheduler form now edits too. A worker is an automation underneath, so everything above still applies; the automation commands add what the old ones can't say:
+
+- **Days and times.** Besides "every N minutes", an automation can run on chosen days at up to 12 times a day, in your computer's time zone.
+- **Several projects.** One automation can run in 1 to 20 folders. It is still one automation, with one prompt and one history, and each project keeps its own next run, last run and pause.
+- **Only between these hours.** An automation can be limited to a window of the day (which may cross midnight). A run that falls outside it starts nothing.
+- **If missed.** For a time that passed while Harnu was closed or your computer slept, the session chooses whether it runs once when Harnu opens or is skipped.
+
+The same rules decide when you're asked. Creating or editing a read-only (`observe`) automation runs freely; making one `act`, giving it network access or a system prompt, or touching its prompt or system prompt on an edit always stops to ask you, and deleting one always asks too. **Every project is checked against your blocks**: if any of its folders is one you blocked for agents, the whole call is refused and the session is told which folder it was. That holds when an edit adds a folder, and when a session edits or deletes an automation that already runs in a blocked folder. A session can't create the kinds of triggers and conditions this version doesn't run yet (pull request events, for example); it's told which ones it can use instead.
+
+When a session lists automations, each project shows its folder shortened the usual way, when it runs next, whether it's running now, and whether it's paused (and why, for example because the folder is gone). If your `automations.json` was written by a newer version of Harnu, the list says so and every change is refused with that reason, so nothing a newer version wrote is overwritten.
+
+The old worker commands keep working. Creating a worker now tells the session to prefer the automation command, the worker list marks each row as an automation, and editing the cadence of an automation that runs on days and times through the old command is refused with a pointer to the new one.
+
 ## Promoting a session to orchestrator
 
 You can promote any session to an **Orchestrator** role (from its right-click menu). This is the deliberate gesture that gives a session its coordinator framing from the moment it starts: it arms a guard that stops that session from editing files directly outside its own notes, and shifts its focus to planning and delegating — spinning up other sessions and worktrees to do the actual work rather than doing it itself. A promoted session is visibly marked with an **Orchestrator** badge in the sidebar and in the footer so it's obvious when a session is meant to be coordinating rather than coding. The guard itself isn't exclusively yours to grant, though — see below.
