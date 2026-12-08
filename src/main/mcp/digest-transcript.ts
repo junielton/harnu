@@ -233,11 +233,15 @@ function foldAssistant(f: TranscriptFacts, entry: Obj, ms: number | null, blocks
   )
   // A private-key block the previous part of this message left open goes on here up to its END
   // line, so that part is dropped: the previous part already ends in its marker (delta 1, D-3).
+  // Whether the block is still open is read off the END line, never off an empty rest: an END
+  // line that ends its part leaves nothing after it and still closes the block.
+  let stillOpen = false
   if (continues && f.openKeyBlock === true) {
     const end = keyBlockEnd(part)
-    part = end === -1 ? '' : part.slice(end)
+    stillOpen = end === -1
+    part = stillOpen ? '' : part.slice(end)
   }
-  if (leavesKeyBlockOpen(part) || (continues && f.openKeyBlock === true && part === '')) {
+  if (stillOpen || leavesKeyBlockOpen(part)) {
     f.openKeyBlock = true
   } else {
     delete f.openKeyBlock
