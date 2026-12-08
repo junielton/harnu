@@ -98,7 +98,7 @@ export function describeAction(item: {
     return {
       kind: 'orphan',
       target: orphan[1]!,
-      volumes: orphan[2] ? orphan[2].split(', ') : []
+      volumes: orphan[2] && orphan[2] !== 'none' ? orphan[2].split(', ') : []
     }
   }
   const pause = PAUSE_RE.exec(r)
@@ -295,10 +295,27 @@ export const POOL_ADVICE_SNIPPET = `{
   ]
 }`
 
-/** What the operator was shown: a squeeze seen, and the advice dismissed, each for a set of pools. */
+/**
+ * What the operator was shown: a squeeze seen, and the advice dismissed, each for a set of pools.
+ * `squeezeFree` is the lowest free count seen during that squeeze, so the dialog names the number
+ * that triggered it, not the higher one Cleanup has freed back since (absent in older saved state).
+ */
 export interface PoolAdviceState {
   squeezeSeenFor: string | null
   dismissedFor: string | null
+  squeezeFree?: number | null
+}
+
+/** The state after a pass on `key` read `free` at or below the mark; the same object when unchanged. */
+export function noteSqueezeState(
+  state: PoolAdviceState,
+  key: string,
+  free: number
+): PoolAdviceState {
+  if (state.squeezeSeenFor !== key) return { ...state, squeezeSeenFor: key, squeezeFree: free }
+  const prev = state.squeezeFree
+  if (prev == null || free < prev) return { ...state, squeezeFree: free }
+  return state
 }
 
 /** The engine's pools as one key: advice is per pools, so it returns when they change. */

@@ -2,6 +2,7 @@
 // in; the capacity state, the newest automatic actions and the Paused rows come out.
 
 import { describe, expect, it } from 'vitest'
+import { orphanReasonLine } from '../src/main/gc/docker-garbage-core'
 import {
   automaticActionGroups,
   automaticActions,
@@ -102,6 +103,12 @@ describe('describeAction', () => {
     expect(
       describeAction({ reason: 'Removed orphan stack `ext-03` — worktree gone, volumes kept' })
     ).toEqual({ kind: 'orphan', target: 'ext-03', volumes: [] })
+    // The writer spells an empty list `none`; that is not a volume name.
+    expect(describeAction({ reason: orphanReasonLine('ext-03', []) })).toEqual({
+      kind: 'orphan',
+      target: 'ext-03',
+      volumes: []
+    })
   })
 
   it('parses a pause, with or without the restore command', () => {
