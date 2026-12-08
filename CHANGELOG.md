@@ -44,6 +44,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - Agents are no longer limited to 300 board writes per day, so a large archive or regroom finishes in one go
 - **Agents can name a session as `claude:<id>`.** The session list an agent reads through Harnu now says which agent program each session belongs to (`provider`), gives its id in that longer form (`qualifiedId`), and says whether Harnu runs it (`owner`). Every command that takes a session id accepts the id with or without the `claude:` prefix, including session links inside a new mission's steps. A mission's session id or session link with a prefix Harnu does not support, a typo such as `claud:` included, is refused rather than saved as a session that never matches. Ids already stored in missions and orchestrator arms keep working unchanged. Nothing in the app looks different; this prepares Harnu for agent programs other than Claude Code.
 - Scheduler workers now live in `automations.json`. An older Harnu still reads `schedulers.json`, which keeps your workers as they were before this update.
+- A Scheduler run that comes due while two are already going now waits and starts when one ends, instead of being skipped. After the computer sleeps, a missed run happens once: workers you already had still run it, and workers created since this update wait for their next time. A worker whose folder is gone is paused, not switched off, and resumes by itself when the folder is back.
 
 ### Fixed
 
