@@ -122,7 +122,7 @@ describe('memory_read tiers (U2 S-1)', () => {
       archive: 0,
       learning: 0
     })
-    expect(Object.keys(m.more).sort()).toEqual(['cards', 'page', 'sessions'])
+    expect(Object.keys(m.more).sort()).toEqual(['cards', 'learning', 'page', 'sessions'])
     expect(m.truncated).toBe(false)
     expect(m.bytes).toBe(Buffer.byteLength(text, 'utf8'))
   })
@@ -146,7 +146,7 @@ describe('memory_read tiers (U2 S-1)', () => {
     expect(m.counts.cards['in-progress']).toBe(LARGE.inProgress)
     expect(m.counts.cards.ready).toBe(LARGE.ready)
     expect(m.counts.sessions).toBe(LARGE.digests)
-    expect(Object.keys(m.more).sort()).toEqual(['cards', 'page', 'sessions'])
+    expect(Object.keys(m.more).sort()).toEqual(['cards', 'learning', 'page', 'sessions'])
   })
 
   it('default read stays under the byte cap when hot is full of characters JSON escapes', async () => {
@@ -267,6 +267,47 @@ describe('memory_read tiers (U2 S-1)', () => {
     expect(withStamp.branch).toMatch(/^card\/x-/)
     const bare = first!.items.find((it: Record<string, unknown>) => it.branch === undefined)
     expect(bare).not.toHaveProperty('sessionId')
+  })
+
+  it('learning view lists every learning/* page id in name order, and each page reads', async () => {
+    const folder = path.join(root, 'learn')
+    const learningDir = path.join(folder, '.harnu', 'memory', 'learning')
+    await fs.mkdir(learningDir, { recursive: true })
+    const names = ['record-0002-loops', 'mission', 'record-0001-intro', 'path', 'resources']
+    for (const n of names) await fs.writeFile(path.join(learningDir, `${n}.md`), `# ${n}\n`)
+
+    const def = await read(folder)
+    expect(def.json.memory.more.learning).toContain("page: 'learning'")
+
+    const pages: string[] = []
+    let cursor: string | null | undefined
+    let rounds = 0
+    do {
+      const { json } = await read(folder, {
+        page: 'learning',
+        limit: 2,
+        ...(cursor ? { cursor } : {})
+      })
+      expect(json).toMatchObject({ ok: true, page: 'learning', total: names.length })
+      pages.push(...json.items.map((it) => it.page))
+      cursor = json.nextCursor
+      expect(++rounds).toBeLessThan(10)
+    } while (cursor)
+    expect(pages).toEqual([
+      'learning/mission',
+      'learning/path',
+      'learning/record-0001-intro',
+      'learning/record-0002-loops',
+      'learning/resources'
+    ])
+
+    const record = await read(folder, { page: 'learning/record-0001-intro' })
+    expect(record.json).toMatchObject({ ok: true, content: '# record-0001-intro\n' })
+
+    // A learning cursor is bound to its view.
+    const first = await read(folder, { page: 'learning', limit: 1 })
+    const wrong = await read(folder, { page: 'sessions', cursor: first.json.nextCursor })
+    expect(wrong.json).toMatchObject({ ok: false, error: 'BAD_CURSOR' })
   })
 
   it('keeps the old behaviour for a named page and for an empty repo', async () => {
