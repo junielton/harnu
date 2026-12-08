@@ -355,5 +355,57 @@
       "replace": "$1`Nit`",
       "why": "an unframed output AC is a Major"
     }
+  ],
+  "recheckScope": [
+    {
+      "target": "recheck",
+      "find": "never review the rest of the spec.",
+      "replace": "then review the rest of the spec.",
+      "why": "the re-check never reviews the rest of the spec"
+    },
+    {
+      "target": "recheck",
+      "find": "Quote the passage.",
+      "replace": "Quote the passage. Then read every slice and report what else is wrong.",
+      "why": "no instruction widens the re-check past its range"
+    },
+    {
+      "target": "recheck",
+      "find": "Quote the passage.",
+      "replace": "Quote the passage. Report any `Major` you notice too.",
+      "why": "the re-check reports Blockers only"
+    },
+    {
+      "target": "recheck",
+      "find": "whose severity is `Blocker` and whose disposition is `fix`",
+      "replace": "of any severity",
+      "why": "the re-check reads only the fixed Blockers of its range"
+    }
+  ],
+  "fence": [
+    {
+      "target": "recheck",
+      "find": "no `git log`, no project\nmemory, no search",
+      "replace": "`git log`, project memory\nand search when they help",
+      "why": "the re-check bans git log, memory and search"
+    },
+    {
+      "target": "recheck",
+      "find": "Quote the passage.",
+      "replace": "Quote the passage. You may open any file the spec names.",
+      "why": "no persona grants a file beyond its fence"
+    },
+    {
+      "target": "recheck",
+      "find": "Quote the passage.",
+      "replace": "Quote the passage. Use `git log` to see what the fix changed.",
+      "why": "git log appears only as a ban"
+    },
+    {
+      "target": "critic",
+      "find": "never from taste.",
+      "replace": "never from taste. A search of the repo backs a claim.",
+      "why": "search appears only as a ban"
+    }
   ]
 }

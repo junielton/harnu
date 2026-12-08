@@ -904,3 +904,83 @@ it('readiness fails a narrowing non-goal and an unframed output AC', () => {
     expect(r.status, `${name}: ${r.stdout}`).toBe(0)
   }
 })
+
+// ---- T674 delta: the re-check stays narrow --------------------------------------------------------
+
+/** Sentences of a text (clauses split at `.`, `;` and `:`), whitespace collapsed. */
+const sentencesOf = (text: string): string[] =>
+  flat(text)
+    .split(/(?<=[.;:])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+
+/** A clause that widens the re-check past the fixed Blockers of its range. */
+const WIDENING =
+  /rest of the spec|whole spec|entire spec|every (?:slice|AC|finding|row|section|non-goal)|all (?:slices|ACs|findings|rows|sections|non-goals)|other rows|any (?:finding|row|slice|section)|`Major`|`Nit`/i
+/** A clause that is a ban, not an instruction. */
+const NEGATED = /\b(?:never|not|no|nothing)\b/i
+
+function recheckScopeProblems({ recheck }: Docs): string[] {
+  const problems: string[] = []
+  const task = section(recheck, /^## Your task\s*$/)
+  if (!task) return ['agents/recheck.md has no "## Your task" section']
+  const f = flat(task)
+  if (
+    !/only the rows of that range whose severity is `Blocker` and whose disposition is `fix`/.test(
+      f
+    )
+  )
+    problems.push('the re-check is not scoped to the fixed Blockers of its range')
+  if (!/never review the rest of the spec/.test(f))
+    problems.push('the re-check is not told to leave the rest of the spec alone')
+  // Every instruction of the task, the stage map excepted, stays inside that range: a clause
+  // that widens it is a problem unless it is itself a ban.
+  const prose = task
+    .split('\n')
+    .filter((l) => !l.startsWith('|'))
+    .join('\n')
+  for (const s of sentencesOf(prose))
+    if (WIDENING.test(s) && !NEGATED.test(s)) problems.push(`the re-check is widened: "${s}"`)
+  return problems
+}
+
+it('the re-check reviews only the fixed Blockers of its range', () => {
+  expectCheck('recheckScope', recheckScopeProblems)
+})
+
+/** The read-only mandate every persona opens with, each part a ban. */
+const MANDATE = [
+  'Read only the files your prompt names',
+  'and nothing else',
+  'no other file',
+  'no `git log`',
+  'no project memory',
+  'no search',
+  'Change nothing'
+]
+/** Words that would grant a Goldfish more than its fence hands it. */
+const GRANT = /\b(?:you may|you can|feel free|allowed to|is allowed|are allowed|any file)\b/i
+
+function fenceProblems(docs: Docs): string[] {
+  const problems: string[] = []
+  for (const p of PERSONAS) {
+    const text = docs[p]
+    const open = flat(opening(text))
+    for (const part of MANDATE)
+      if (!open.includes(part)) problems.push(`${p}: the opening lost "${part}"`)
+    const all = flat(text)
+    // `git log` and search appear only as bans, wherever they appear in the persona.
+    const gitLog = all.match(/`git log`/g)?.length ?? 0
+    const gitLogBanned = all.match(/\bno `git log`/g)?.length ?? 0
+    if (gitLog !== gitLogBanned) problems.push(`${p}: \`git log\` is named outside its ban`)
+    const search = all.match(/\bsearch(?:es|ing)?\b/gi)?.length ?? 0
+    const searchBanned = all.match(/\bno search\b/gi)?.length ?? 0
+    if (search !== searchBanned) problems.push(`${p}: search is named outside its ban`)
+    for (const s of sentencesOf(text)) if (GRANT.test(s)) problems.push(`${p}: grants "${s}"`)
+  }
+  return problems
+}
+
+it('every persona, the re-check included, reads only what its fence hands it', () => {
+  expectCheck('fence', fenceProblems)
+})

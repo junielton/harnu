@@ -46,7 +46,7 @@ type Name = (typeof NAMES)[number]
 const LINES_BEFORE: Record<Name, number> = {
   // T674 S-1 (docs/specs/2026-12-02-t674-review-cost/spec.md) adds the approved re-check,
   // round, non-goal and output-AC rules to spec/SKILL.md: the cap moves to that text, no further.
-  spec: 435,
+  spec: 436,
   'one-by-one': 180,
   'step-by-step': 167,
   'grill-me': 127,

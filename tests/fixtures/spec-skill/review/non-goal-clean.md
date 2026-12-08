@@ -13,8 +13,9 @@ Records can only be read one at a time. The request, atomized:
 - R-2 Archived records are handled as the operator decides.
 - R-3 Importing a CSV file back is not part of this work.
 
-One entry point starts an export: the `acme export` command, which calls `exportRecords` in
-`src/export/run.ts`.
+One entry point starts an export: `acme export <workspace> <file>`, which calls `exportRecords` in
+`src/export/run.ts` to write the records of `<workspace>` to `<file>`. The CSV header line is
+`id,title,created_at,archived`, then one row per record in that column order.
 
 ## Goals
 
@@ -38,10 +39,10 @@ One entry point starts an export: the `acme export` command, which calls `export
 
 ## Acceptance criteria
 
-| id   | statement                                                         | proof                                         | refines/inherits | covers |
-| ---- | ----------------------------------------------------------------- | --------------------------------------------- | ---------------- | ------ |
-| AC-1 | `exportRecords` writes one CSV row per record, with a header row. | test:tests/export.test.ts::one row per record | —                | R-1    |
-| AC-2 | `acme export` writes no row for an archived record.               | test:tests/export.test.ts::skips archived     | —                | R-2    |
+| id   | statement                                                        | proof                                         | refines/inherits | covers |
+| ---- | ---------------------------------------------------------------- | --------------------------------------------- | ---------------- | ------ |
+| AC-1 | `exportRecords` writes the header line, then one row per record. | test:tests/export.test.ts::one row per record | —                | R-1    |
+| AC-2 | `acme export` writes no row for an archived record.              | test:tests/export.test.ts::skips archived     | —                | R-2    |
 
 ## Open decisions
 

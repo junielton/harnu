@@ -227,14 +227,15 @@ Reading list: <absolute path>, <absolute path>
 Leave the `Reading list:` line out when there is none, and always for comprehension.
 
 **The re-check** (`agents/recheck.md`, D-14 applies) gets its own fence: `Stage:` the stage it
-re-checks, `Findings:` the ids that stage round raised. In `critics.md` it is one Reviewers row
-`recheck-<n>` (`<n>` the stage), its round the stage round plus one; each `open` verdict and each
-new `Blocker` it reports becomes a Findings row under that name.
+re-checks, `Findings:` the ids that stage round raised. Its reading list is `critics.md`, then the
+PRD and the ADR the tier carries: drop each path the tier does not carry. In `critics.md` it is
+one Reviewers row `recheck-<n>` (`<n>` the stage), its round the stage round plus one; each `open`
+verdict and each new `Blocker` it reports becomes a Findings row under that name.
 
 ```text
 Persona: <absolute path of agents/recheck.md>
 Spec: <absolute path of spec.md>
-Reading list: <absolute path of critics.md>, <absolute path>
+Reading list: <absolute path of critics.md>, <absolute path of the PRD>, <absolute path of the ADR>
 Stage: <n>
 Findings: <first id>-<last id>
 ```

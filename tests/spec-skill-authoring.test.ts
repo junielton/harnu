@@ -329,3 +329,108 @@ it('an output AC names its framing', () => {
     }
   ])
 })
+
+// ---- T674 delta: neither template lets a non-goal settle a decision -----------------------------
+
+/** The `NG-n` entry of the template's conventions comment (up to the `existing:` entry). */
+function ngConvention(template: string): string {
+  const lines = template.split('\n')
+  const start = lines.findIndex((l) => /^ {2}NG-n\s/.test(l))
+  if (start === -1) return ''
+  const out: string[] = []
+  for (let i = start; i < lines.length && !/^ {2}existing:/.test(lines[i]); i++) out.push(lines[i])
+  return flatten(out.join('\n'))
+}
+
+/** The template's `## Open decisions` section, up to the next `## ` heading. */
+function openDecisions(template: string): string {
+  const lines = template.split('\n')
+  const start = lines.findIndex((l) => l.trim() === '## Open decisions')
+  if (start === -1) return ''
+  const out: string[] = []
+  for (let i = start; i < lines.length && (i === start || !/^## /.test(lines[i])); i++)
+    out.push(lines[i])
+  return out.join('\n')
+}
+
+/** A sentence that lets a non-goal close, settle or answer what an operator should decide. */
+const SETTLES =
+  /non-goal[^.]*\b(?:may|can|might|could)\b[^.]*\b(?:settle|close|decide|answer|resolve|stand in)|\b(?:settle|close|decide|answer|resolve)[^.]*\bwith (?:a|an) (?:non-goal|`?NG-n`?)/i
+
+function templateNonGoalProblems(d: RuleDocs): string[] {
+  const problems: string[] = []
+  for (const [where, text] of [
+    ['docs/specs/TEMPLATE.md', d.repoTemplate],
+    ['the skill TEMPLATE.md', d.skillTemplate]
+  ] as const) {
+    const ng = ngConvention(text)
+    if (!ng) {
+      problems.push(`${where}: no NG-n convention`)
+      continue
+    }
+    for (const [part, re] of [
+      ['the ban', /A non-goal never settles a decision/],
+      ['the narrowing definition', new RegExp(NARROWS.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))],
+      ['a D-n first', /becomes a D-n first/],
+      ['the D-n named by the non-goal', /the non-goal names that D-n in its own sentence/],
+      [
+        'the decline limit',
+        /`decline NG-n` stays only for a finding about something no slice ships/
+      ]
+    ] as const)
+      if (!re.test(ng)) problems.push(`${where}: the NG-n convention lost ${part}`)
+    if (!/A narrowing non-goal names the D-n that backs it\./.test(flatten(openDecisions(text))))
+      problems.push(`${where}: Open decisions does not tie a narrowing non-goal to its D-n`)
+    // Anywhere in the template: no sentence lets a non-goal settle a decision, and
+    // `decline NG-n` appears only inside its limit.
+    for (const s of flatten(text).split(/(?<=\.)\s+/))
+      if (SETTLES.test(s)) problems.push(`${where}: "${s}" lets a non-goal settle a decision`)
+    const declines = flatten(text).match(/`decline NG-n`/g)?.length ?? 0
+    const limited = flatten(text).match(/`decline NG-n` stays only for/g)?.length ?? 0
+    if (declines !== limited) problems.push(`${where}: \`decline NG-n\` is used outside its limit`)
+  }
+  return problems
+}
+
+it('neither template lets a non-goal settle a decision', () => {
+  expectRule(templateNonGoalProblems, [
+    {
+      target: 'repoTemplate',
+      find: 'becomes a D-n first',
+      replace: 'may be closed by the non-goal',
+      why: 'an open question becomes a D-n first'
+    },
+    {
+      target: 'skillTemplate',
+      find: 'covers, e.g. `- NG-1 No import (R-3)`.',
+      replace:
+        'covers, e.g. `- NG-1 No import (R-3)`. A non-goal can also settle a question nobody answered.',
+      why: 'no sentence lets a non-goal settle a decision'
+    },
+    {
+      target: 'repoTemplate',
+      find: 'A narrowing non-goal names the D-n that backs it.',
+      replace: 'A narrowing non-goal may stand alone.',
+      why: 'Open decisions ties a narrowing non-goal to its D-n'
+    },
+    {
+      target: 'skillTemplate',
+      find: '`decline NG-n` stays only for a finding about something no slice',
+      replace: 'A finding may also be answered with `decline NG-n`, as for something no slice',
+      why: '`decline NG-n` stays inside its limit'
+    }
+  ])
+})
+
+it('the two TEMPLATE.md copies agree on the parts S-1 changed', () => {
+  const d = ruleDocs()
+  const parts = (t: string): string[] => [ngConvention(t), openDecisions(t)]
+  for (const part of parts(d.repoTemplate)) expect(part.length).toBeGreaterThan(0)
+  expect(parts(d.skillTemplate)).toEqual(parts(d.repoTemplate))
+  // A drift in either part of one copy is caught.
+  const drifted = d.skillTemplate.replace('becomes a D-n first', 'becomes a D-n later')
+  expect(parts(drifted)).not.toEqual(parts(d.repoTemplate))
+  const driftedOpen = d.skillTemplate.replace('"same as\n<sibling>"', '"see\n<sibling>"')
+  expect(driftedOpen).not.toBe(d.skillTemplate)
+  expect(parts(driftedOpen)).not.toEqual(parts(d.repoTemplate))
+})
