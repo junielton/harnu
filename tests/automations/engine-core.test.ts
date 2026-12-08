@@ -10,6 +10,7 @@ import {
   applyPlan,
   nextRunAt,
   plan,
+  projectKey,
   type Plan,
   type PlanReason
 } from '../../src/main/automations/engine-core'
@@ -526,5 +527,132 @@ describe('per project', () => {
     await app.shell.tryAgain('a1')
     await vi.waitFor(() => expect(spawnedIn()).toEqual([api, api]))
     expect(await app.folderState(api)).toMatchObject({ failureStreak: 0 })
+  })
+})
+
+// ── AC-11 ───────────────────────────────────────────────────────────────────
+
+describe('queue', () => {
+  const busy = [projectKey('x', '/org/portal'), projectKey('y', '/org/portal')]
+  const due = (over: Partial<StoredAutomation> = {}): StoredAutomation =>
+    automation({ perFolder: { [WWW]: ran(at('08:00')) }, ifMissed: 'run-once', ...over })
+
+  it('a due slot waits while 2 ticks run, writing no run, and starts when one ends', () => {
+    const w = world(due())
+
+    const first = w.beat(at('08:30'), { running: busy })
+    expect(first).toMatchObject({ start: [], skip: [] })
+    expect(w.of()).toMatchObject({
+      lastRunAt: at('08:30'),
+      pending: { at: at('08:30'), line: 'interval' }
+    })
+
+    for (let i = 1; i <= 10; i++) {
+      expect(w.beat(at('08:30') + i * BEAT, { running: busy })).toMatchObject({
+        start: [],
+        skip: [],
+        update: []
+      })
+    }
+
+    const freed = w.beat(at('08:36'), { reason: 'tick-end', running: busy.slice(1) })
+    expect(starts(freed)).toEqual([`a1 ${WWW}`])
+    expect(w.of().pending).toBeUndefined()
+    // The interval counts from the start, as it does today.
+    expect(w.of().lastRunAt).toBe(at('08:36'))
+  })
+
+  it('a new due instant while one waits is consumed with one queued skip', () => {
+    const w = world(due())
+    w.beat(at('08:30'), { running: busy })
+
+    expect(w.beat(at('09:00'), { running: busy })).toMatchObject({
+      start: [],
+      skip: [{ automationId: 'a1', folder: WWW, skipReason: 'queued' }]
+    })
+    expect(w.beat(at('09:00:30'), { running: busy }).skip).toEqual([])
+    expect(w.of()).toMatchObject({ lastRunAt: at('09:00'), pending: { at: at('08:30') } })
+  })
+
+  it('the oldest waiting run starts first', () => {
+    const w = world(
+      due({ id: 'late', perFolder: { [WWW]: { ...ran(at('08:20')) } } }),
+      due({ id: 'early' })
+    )
+    w.beat(at('08:30'), { running: busy })
+    w.beat(at('08:50'), { running: busy })
+
+    expect(starts(w.beat(at('08:51'), { reason: 'tick-end', running: busy.slice(1) }))).toEqual([
+      `early ${WWW}`
+    ])
+  })
+
+  it('only 2 of 3 due projects start at once; the third waits', () => {
+    const w = world(automation({ folders: ['/org/a', '/org/b', '/org/c'] }))
+
+    expect(starts(w.beat(at('08:00')))).toEqual(['a1 /org/a', 'a1 /org/b'])
+    expect(w.of('/org/c').pending).toBeDefined()
+  })
+
+  it('a waiting run is checked again before it starts', () => {
+    const w = world(due({ conditions: [{ kind: 'hours', from: '08:00', to: '09:00' }] }))
+    w.beat(at('08:30'), { running: busy })
+
+    expect(w.beat(at('09:05'), { reason: 'tick-end' })).toMatchObject({
+      start: [],
+      skip: [{ skipReason: 'condition' }]
+    })
+    expect(w.of().pending).toBeUndefined()
+  })
+
+  it('switching the automation off drops what waits', () => {
+    const w = world(due())
+    w.beat(at('08:30'), { running: busy })
+    w.automations = w.automations.map((a) => ({ ...a, enabled: false }))
+
+    expect(w.beat(at('08:31')).start).toEqual([])
+    expect(w.of().pending).toBeUndefined()
+  })
+
+  it('a project still running its own tick: an interval waits as it does today', () => {
+    const w = world(due())
+
+    expect(w.beat(at('08:30'), { running: [projectKey('a1', WWW)] })).toMatchObject({
+      start: [],
+      skip: [],
+      update: []
+    })
+  })
+
+  it('a project still running its own tick: a clock time waits in the queue', () => {
+    const w = world(
+      due({
+        triggers: weekdaysAt('08:30'),
+        ifMissed: 'skip',
+        perFolder: { [WWW]: ran(at('07:00')) }
+      })
+    )
+
+    expect(w.beat(at('08:30'), { running: [projectKey('a1', WWW)] }).start).toEqual([])
+    expect(starts(w.beat(at('08:40'), { reason: 'tick-end' }))).toEqual([`a1 ${WWW}`])
+  })
+
+  it('in the app: the third project waits with no run line and starts when a tick ends', async () => {
+    await tmpUserData()
+    const folders = await projectFolders('www', 'api-gateway', 'portal')
+    const app = await bootApp(at('08:00'), [automation({ folders })])
+
+    await app.beat()
+    expect(spawnedIn()).toEqual(folders.slice(0, 2))
+    await app.beat()
+    expect(await app.runs()).toEqual([])
+    expect((await app.folderState(folders[2])).pending).toBeDefined()
+
+    const child = h.spawn.mock.results[0].value as FakeChild
+    child.emit('exit', 0)
+
+    await vi.waitFor(() => expect(spawnedIn()).toEqual(folders))
+    expect((await app.folderState(folders[2])).pending).toBeUndefined()
+    expect((await app.runs()).map((r) => r.status)).not.toContain('skipped')
   })
 })
