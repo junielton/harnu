@@ -15,7 +15,7 @@ import {
   type PlanReason
 } from '../../src/main/automations/engine-core'
 import { fromWorker } from '../../src/main/automations/migrate'
-import type { StoredAutomation } from '../../src/main/automations/store'
+import { parseAutomationsFile, type StoredAutomation } from '../../src/main/automations/store'
 import { newWorker } from '../../src/main/scheduler-core'
 import type { Run } from '../../src/main/automations/types'
 import { realTmpdir } from '../helpers/tmp'
@@ -995,5 +995,47 @@ describe('delta 1', () => {
     await finishAll(app)
     await call('scheduler:delete', 'a1')
     expect((await app.shell.readAutomations()).automations).toEqual([])
+  })
+})
+
+// ── a store someone edited by hand ──────────────────────────────────────────
+
+describe('hand-edited store', () => {
+  it('a cadence that is not a number never runs; one under a minute counts as a minute', () => {
+    const broken = world(
+      automation({
+        triggers: [{ kind: 'interval', everyMinutes: 'often' as unknown as number }],
+        perFolder: { [WWW]: ran(at('07:00')) }
+      })
+    )
+    expect(broken.beat(at('08:00')).start).toEqual([])
+
+    const zero = world(
+      automation({
+        triggers: [{ kind: 'interval', everyMinutes: 0 }],
+        perFolder: { [WWW]: ran(at('08:00')) }
+      })
+    )
+    expect(zero.beat(at('08:00:30')).start).toEqual([])
+  })
+
+  it('a days-and-times trigger that is not valid is ignored, the rest still runs', () => {
+    const w = world(
+      automation({ triggers: [{ kind: 'times', days: [], at: ['25:99'] }] }),
+      automation({ id: 'a2' })
+    )
+
+    expect(starts(w.beat(at('08:00')))).toEqual([`a2 ${WWW}`])
+  })
+
+  it('a lastRunAt or a waiting run that is not one is dropped on reading', () => {
+    const perFolder = {
+      [WWW]: { lastRunAt: 'yesterday', pending: { line: 'times' }, failureStreak: 0, seenKeys: [] }
+    }
+    const { state } = parseAutomationsFile(
+      JSON.stringify({ version: 1, automations: [{ ...automation(), perFolder }] })
+    )
+
+    expect(state.automations[0].perFolder[WWW]).toEqual({ failureStreak: 0, seenKeys: [] })
   })
 })
