@@ -54,15 +54,17 @@ onMounted(() => {
     return
   }
   const ease = root.getPropertyValue('--ease').trim() || 'ease-out'
+  // `--ease` per segment (lift, slide, settle), never over the whole effect: on the whole 1400 ms
+  // its fast start would finish the slide in the first third and leave a long, invisible settle.
   animations.push(
     card.animate(
       [
-        { transform: 'translate(0, 0) scale(1)' },
-        { transform: 'translate(0, -2px) scale(1.06)', offset: 0.18 },
-        { transform: `translate(${DX}px, -2px) scale(1.06)`, offset: 0.82 },
+        { transform: 'translate(0, 0) scale(1)', easing: ease },
+        { transform: 'translate(0, -2px) scale(1.06)', offset: 0.18, easing: ease },
+        { transform: `translate(${DX}px, -2px) scale(1.06)`, offset: 0.82, easing: ease },
         { transform: `translate(${DX}px, 0) scale(1)` }
       ],
-      { duration: schedule.moveMs, delay: schedule.startMs, easing: ease, fill: 'both' }
+      { duration: schedule.moveMs, delay: schedule.startMs, fill: 'both' }
     ),
     column.animate([{ opacity: 0 }, { opacity: 1, offset: 0.35 }, { opacity: 0 }], {
       duration: schedule.breatheMs,
