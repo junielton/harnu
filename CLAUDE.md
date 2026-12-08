@@ -287,6 +287,7 @@ Theme tokens are read from CSS variables at terminal-construction time, but a `w
 | Agent connection chip (pane header, T474 U1)        | `src/renderer/src/components/AgentConnectionChip.vue` + `lib/agent-chip.ts`      |
 | Image lightbox (Pasted-images gallery, §6)          | `src/renderer/src/components/ImageLightbox.vue`                                  |
 | Tooltip (app-wide, §6 — Tooltip)                    | `src/renderer/src/components/TooltipLayer.vue` + `lib/tooltip.ts`                |
+| Toast status-change art (§6 — Toast, T874)          | `src/renderer/src/components/CardMoveArt.vue` + `lib/card-move-toast.ts`         |
 | Links pill + popover (footer, §6 — T617)            | `src/renderer/src/components/FooterLinksPopover.vue`                             |
 | Markdown pane (file-backed viewer, §6 — T74)        | `src/renderer/src/components/MarkdownPane.vue`                                   |
 | Markdown renderer (string→prose, reusable)          | `src/renderer/src/components/MarkdownRenderer.vue` + `lib/markdown.ts` seam      |

@@ -540,7 +540,8 @@ async function onClose(): Promise<void> {
   if (!slug || busy.value) return
   busy.value = true
   try {
-    const res = await roadmap.closeCard(slug)
+    // T874: the "closed" toast below already says it; no second card-move toast for one Close.
+    const res = await roadmap.closeCard(slug, { announce: false })
     if (!res.ok) {
       ui.pushToast({ kind: 'danger', title: t('review.closeFailed'), description: res.code })
       return
@@ -578,7 +579,8 @@ async function onBounce(): Promise<void> {
       })
       return
     }
-    const moved = await roadmap.setStatus(slug, 'ready')
+    // T874: the "bounced" toast below already says where the card went; no second card-move toast.
+    const moved = await roadmap.setStatus(slug, 'ready', { announce: false })
     if (!moved.ok) {
       ui.pushToast({
         kind: 'danger',
