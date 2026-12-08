@@ -2611,6 +2611,14 @@
     "wipHint": "In-Progress WIP limit — the 4–5 simultaneous-supervision ceiling as a board rule.",
     "wipExceeded": "Over the WIP limit of {limit}",
     "wipExceededHint": "You're supervising more than the 4–5 agents you can realistically review at once. The card still moved — just a heads-up.",
+    "moveToast": {
+      "moved": "{id} moved to {column}",
+      "movedBack": "{id} moved back to {column}",
+      "batchTo": "{count} cards moved to {column}",
+      "batch": "{count} cards moved",
+      "batchMore": "{ids} and {count} more",
+      "art": "A card moving one column over"
+    },
     "wipChip": {
       "title": "WIP ceiling",
       "holding": "Holding the slots",

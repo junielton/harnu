@@ -354,6 +354,13 @@ export interface Toast {
    * the Activity bell can open.
    */
   target?: { view: NavigableViewId } & NavTargetParams
+  /**
+   * T874: an optional art block between the title and the description (design.md §6 Toast,
+   * "Status-change art"). `card-move` is the mini-board a roadmap card move plays; `artBackward`
+   * mirrors it for a move to an earlier column. No new `kind`: the art rides an `info` toast.
+   */
+  art?: 'card-move'
+  artBackward?: boolean
 }
 
 /**
@@ -1186,8 +1193,7 @@ export const useUiStore = defineStore('ui', () => {
     const { persist, ...toast } = t
     const id = crypto.randomUUID()
     toasts.value.push({ id, ...toast })
-    const ttl = toast.timeoutMs ?? 6000
-    if (ttl > 0) setTimeout(() => dismissToast(id), ttl)
+    armToastTimer(id, toast.timeoutMs ?? 6000)
     if (persist !== false) {
       useNotificationsStore().notify({
         ts: Date.now(),
@@ -1205,12 +1211,45 @@ export const useUiStore = defineStore('ui', () => {
     return id
   }
 
+  /** One auto-dismiss timer per toast, so `updateToast` can restart it. */
+  const toastTimers = new Map<string, ReturnType<typeof setTimeout>>()
+
+  function armToastTimer(id: string, ttl: number): void {
+    const prior = toastTimers.get(id)
+    if (prior) clearTimeout(prior)
+    toastTimers.delete(id)
+    if (ttl > 0)
+      toastTimers.set(
+        id,
+        setTimeout(() => dismissToast(id), ttl)
+      )
+  }
+
+  /**
+   * T874: change a toast still on screen in place (a batch of card moves grows "T702 moved" into
+   * "3 cards moved") and restart its auto-dismiss from now. The card keeps its DOM node, so its
+   * art does not replay and the stack does not shift. Returns false when the toast is gone.
+   */
+  function updateToast(
+    id: string,
+    patch: Partial<Pick<Toast, 'title' | 'description' | 'artBackward' | 'timeoutMs'>>
+  ): boolean {
+    const target = toasts.value.find((t) => t.id === id)
+    if (!target) return false
+    Object.assign(target, patch)
+    armToastTimer(id, target.timeoutMs ?? 6000)
+    return true
+  }
+
   /**
    * Remove a toast by id. No-op if the id is not in the stack (already
    * dismissed, or never existed). Called by the auto-dismiss timer, the X
    * button, and `ToastStack.vue`'s action wrapper after the handler runs.
    */
   function dismissToast(id: string): void {
+    const timer = toastTimers.get(id)
+    if (timer) clearTimeout(timer)
+    toastTimers.delete(id)
     const idx = toasts.value.findIndex((t) => t.id === id)
     if (idx >= 0) toasts.value.splice(idx, 1)
   }
@@ -1327,6 +1366,7 @@ export const useUiStore = defineStore('ui', () => {
     toggleContainers,
     openNavigableView,
     pushToast,
+    updateToast,
     dismissToast,
     dismissSessionToasts,
     triggerRenameFocus

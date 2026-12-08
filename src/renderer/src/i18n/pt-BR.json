@@ -2611,6 +2611,14 @@
     "wipHint": "WIP limit de In Progress — o teto de 4–5 de supervisão simultânea virando regra do board.",
     "wipExceeded": "Acima do WIP limit de {limit}",
     "wipExceededHint": "Você está supervisionando mais que os 4–5 agentes que dá pra revisar de fato ao mesmo tempo. O card moveu mesmo assim — é só um aviso.",
+    "moveToast": {
+      "moved": "{id} foi para {column}",
+      "movedBack": "{id} voltou para {column}",
+      "batchTo": "{count} cards foram para {column}",
+      "batch": "{count} cards foram movidos",
+      "batchMore": "{ids} e mais {count}",
+      "art": "Um card indo para a coluna ao lado"
+    },
     "wipChip": {
       "title": "Limite de WIP",
       "holding": "Ocupando as vagas",

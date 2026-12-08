@@ -9,6 +9,15 @@ import type {
   RoadmapWipVerdict
 } from '../../../preload'
 import { useRoadmapDrainStore } from './roadmap-drain'
+import { useUiStore } from './ui'
+import { i18n } from '../i18n'
+import {
+  cardMoveSchedule,
+  createCardMoveBatcher,
+  parseCssMs,
+  summarizeCardMoves,
+  type CardMove
+} from '../lib/card-move-toast'
 
 /**
  * Roadmap Kanban store (T80 S1). The renderer projection of a repo's
@@ -253,12 +262,88 @@ export const useRoadmapStore = defineStore('roadmap', () => {
     await refreshWip()
   }
 
+  // ---- Card-move toast (T874) ----------------------------------------------
+  // One `info` toast with the mini-board art per batch of moves (design.md §6 Toast,
+  // "Status-change art"). Moves landing within a second share the toast: its title
+  // grows in place ("3 cards moved") instead of stacking a second one.
+  const moveBatcher = createCardMoveBatcher()
+  let moveToastId: string | null = null
+
+  function cardMoveToastCopy(moves: readonly CardMove[]): {
+    title: string
+    description: string
+    backward: boolean
+  } {
+    const t = i18n.global.t
+    const s = summarizeCardMoves(moves)
+    const column = s.to ? t(`roadmap.columns.${s.to}`) : ''
+    if (s.count === 1) {
+      return {
+        title: t(s.backward ? 'roadmap.moveToast.movedBack' : 'roadmap.moveToast.moved', {
+          id: s.id ?? '',
+          column
+        }),
+        description: s.title ?? '',
+        backward: s.backward
+      }
+    }
+    const shown = s.ids.slice(0, 4).join(', ')
+    const more = s.ids.length - 4
+    return {
+      title: s.to
+        ? t('roadmap.moveToast.batchTo', { count: s.count, column })
+        : t('roadmap.moveToast.batch', { count: s.count }),
+      description: more > 0 ? t('roadmap.moveToast.batchMore', { ids: shown, count: more }) : shown,
+      backward: s.backward
+    }
+  }
+
+  function moveToastTimeoutMs(): number {
+    const reducedMotion =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const enterMs = parseCssMs(getComputedStyle(document.documentElement).getPropertyValue('--dur'))
+    return cardMoveSchedule({ enterMs, reducedMotion }).timeoutMs
+  }
+
+  /** Announce one card's column change on the open board (folds into the current batch). */
+  function announceMove(card: RoadmapCard, from: ColumnKey, to: ColumnKey): void {
+    if (from === to) return
+    const ui = useUiStore()
+    const batch = moveBatcher.add({ id: card.id, title: card.title, from, to }, Date.now())
+    const copy = cardMoveToastCopy(batch.moves)
+    const timeoutMs = moveToastTimeoutMs()
+    if (!batch.isNew && moveToastId) {
+      const updated = ui.updateToast(moveToastId, {
+        title: copy.title,
+        description: copy.description,
+        timeoutMs
+      })
+      if (updated) return
+    }
+    moveToastId = ui.pushToast({
+      kind: 'info',
+      title: copy.title,
+      description: copy.description,
+      art: 'card-move',
+      artBackward: copy.backward,
+      timeoutMs,
+      persist: false
+    })
+  }
+
   /** Reconcile a single card add/change (ignore events from a since-closed board). */
   function upsertCard(eventRepoKey: string, card: RoadmapCard): void {
     if (repoKey.value !== null && eventRepoKey !== repoKey.value) return
     const idx = cards.value.findIndex((c) => c.slug === card.slug)
+    const prevColumn = idx === -1 ? null : cards.value[idx].column
     if (idx === -1) cards.value.push(card)
     else cards.value.splice(idx, 1, card)
+    // An agent `move_card`, a dispatch or a Move to Review lands here. The operator's own drag
+    // and Close were already applied optimistically, so their echo carries no column change.
+    if (repoKey.value !== null && prevColumn && prevColumn !== card.column) {
+      announceMove(card, prevColumn, card.column)
+    }
     scheduleWipRefresh()
   }
 
@@ -321,7 +406,8 @@ export const useRoadmapStore = defineStore('roadmap', () => {
    */
   async function setStatus(
     slug: string,
-    status: CardStatus
+    status: CardStatus,
+    opts: { announce?: boolean } = {}
   ): Promise<{ ok: true } | { ok: false; code: RoadmapWriteCode }> {
     const path = folderPath.value
     if (!path) return { ok: false, code: 'bad-args' }
@@ -339,6 +425,8 @@ export const useRoadmapStore = defineStore('roadmap', () => {
         card.column = prev
       }
       void open(path)
+    } else if (card && prev && opts.announce !== false) {
+      announceMove(card, prev, status)
     }
     return res
   }
@@ -410,6 +498,8 @@ export const useRoadmapStore = defineStore('roadmap', () => {
         card.column = prev
       }
       void open(path)
+    } else if (card && prev) {
+      announceMove(card, prev, 'done')
     }
     return res
   }

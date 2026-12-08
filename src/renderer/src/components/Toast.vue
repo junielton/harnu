@@ -4,6 +4,7 @@ import { X } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import type { Toast } from '../stores/ui'
 import { resolveActionLabel } from '../lib/toast-action-label'
+import CardMoveArt from './CardMoveArt.vue'
 
 /**
  * A single toast card — pure presentational component. Anatomy per
@@ -75,6 +76,13 @@ const isActionable = computed<boolean>(() => Boolean(props.toast.action))
  */
 const cardAriaLabel = computed<string>(() => actionLabel.value || props.toast.title)
 
+/**
+ * T874: a toast with `art` (design.md §6 Toast, "Status-change art") has a fixed 340px width,
+ * so a batch growing its title in place never resizes the art or shifts the stack, and the art
+ * spans the card between the paddings (centred), under the title row.
+ */
+const hasArt = computed<boolean>(() => props.toast.art === 'card-move')
+
 function onDismissClick(): void {
   emit('dismiss', props.toast.id)
 }
@@ -109,6 +117,7 @@ function onCardKeydown(event: KeyboardEvent): void {
   <div
     class="anim-fade-in flex items-start bg-surface border border-border-2"
     :class="[kindBorderClass, isActionable ? 'cursor-pointer' : '']"
+    :style="hasArt ? { width: '340px' } : undefined"
     style="
       min-width: 280px;
       max-width: 380px;
@@ -124,7 +133,35 @@ function onCardKeydown(event: KeyboardEvent): void {
     @keydown="onCardKeydown"
   >
     <!-- Body: title + optional description. Takes remaining width. -->
-    <div class="flex min-w-0 flex-1 flex-col" style="gap: 4px">
+    <div v-if="hasArt" class="flex min-w-0 flex-1 flex-col" style="gap: 6px">
+      <div class="flex items-start" style="gap: 10px">
+        <div
+          class="min-w-0 flex-1 text-text"
+          style="font-size: 13px; font-weight: 500; line-height: 1.4"
+        >
+          {{ toast.title }}
+        </div>
+        <button
+          type="button"
+          class="shrink-0 text-text-3 transition hover:text-text"
+          :title="$t('toast.dismiss')"
+          :aria-label="$t('toast.dismiss')"
+          style="padding: 0; line-height: 0; margin-top: 3px"
+          @click.stop="onDismissClick"
+        >
+          <X :size="12" :stroke-width="1.6" />
+        </button>
+      </div>
+      <CardMoveArt :backward="Boolean(toast.artBackward)" />
+      <div
+        v-if="toast.description"
+        class="truncate text-text-3"
+        style="font-size: 12px; line-height: 1.5"
+      >
+        {{ toast.description }}
+      </div>
+    </div>
+    <div v-else class="flex min-w-0 flex-1 flex-col" style="gap: 4px">
       <div class="text-text" style="font-size: 13px; font-weight: 500; line-height: 1.4">
         {{ toast.title }}
       </div>
@@ -137,7 +174,7 @@ function onCardKeydown(event: KeyboardEvent): void {
       Trailing column: optional action button + close button. Aligned to the
       top so a multi-line description doesn't push the action down with it.
     -->
-    <div class="flex shrink-0 items-start" style="gap: 8px">
+    <div v-if="!hasArt" class="flex shrink-0 items-start" style="gap: 8px">
       <button
         v-if="toast.action"
         type="button"
