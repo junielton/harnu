@@ -1,4 +1,4 @@
-# T455 — Prototype and engine runs (§10 of the spec, C-1, C-5)
+# T455 — Prototype and engine runs (backs §4, §5.4 and §8 of the spec; C-1, C-5)
 
 Two artefacts, both run from the session scratchpad (never staged into Harnu):
 

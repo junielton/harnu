@@ -7,7 +7,7 @@
 
 Files: this spec; [`01-inventory.md`](01-inventory.md) (today's path, field by field, §3);
 [`02-cost.md`](02-cost.md) (the measured cost, §8); [`03-prototype.md`](03-prototype.md) (the
-prototype mod, its test, the real-engine runs, §10).
+prototype mod, its test, the real-engine runs, §4, §5.4, §8).
 
 ## 0. Summary
 
