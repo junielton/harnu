@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
-import { dueWorkers, newWorker, type Worker } from '../../src/main/scheduler-core'
+import { plan } from '../../src/main/automations/engine-core'
+import { fromWorker } from '../../src/main/automations/migrate'
+import { newWorker, type Worker } from '../../src/main/scheduler-core'
 import { emptyState, type YourMoveState } from '../../src/main/your-move/core'
 import { buttonsFor } from '../../src/renderer/src/lib/your-move-view'
 import {
@@ -110,7 +112,14 @@ describe('watchdog review', () => {
     expect(w.removed).toEqual([])
     expect(w.workers()).toEqual([a, b, plain])
     // They still run: the engine still finds both due.
-    expect(dueWorkers(w.workers(), {}, [], NOW).map((x) => x.id)).toEqual(['a', 'b'])
+    const due = plan(
+      w.workers().map((x) => fromWorker(x)),
+      { reason: 'beat', missing: new Set() },
+      NOW,
+      'UTC',
+      []
+    )
+    expect(due.start.map((x) => x.automationId)).toEqual(['a', 'b'])
 
     // The dialog lists the watchdogs only, with what each row shows.
     const rows = await review.rows()
