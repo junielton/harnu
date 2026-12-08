@@ -9,8 +9,11 @@ scanner's source, so the scan can be re-run and checked.
 
 **Round 2 replaces round 1.** Round 1 (commit `1f08dc2`) used a scanner with its own copy of the
 rules. Round 2 replays every transcript through the prototype's own `hooks/core.ts`
-([`04-detector-core.md`](04-detector-core.md)), so what is measured is exactly what the mod would
-do. It also applies the round-2 rules (structural polling, server waits, any possibly-mutating
+([`04-detector-core.md`](04-detector-core.md)), so what is measured is exactly what the detector
+decides. It is not exactly what the mod would do: the replay never applies the resets R4, R5 and R6,
+and it keys a loop as the file plus main or side chain (`scan2.mjs`, the `loop` key), so concurrent
+subagents in one file share a loop where the mod keeps one per `agentId`. Both gaps push the counts
+up, never down. The replay also applies the round-2 rules (structural polling, server waits, any possibly-mutating
 success resets, more permission texts) and skips the probe sessions this spec ran (§1). The two
 rounds disagree where the rules changed; §7 lists what moved.
 

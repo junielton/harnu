@@ -192,15 +192,15 @@ Round 2 replays every transcript on this machine (12,057 files, 2,804 loops, 115
 failures; this spec's probe sessions under `/tmp` skipped) through the prototype's own `core.ts`.
 Full method, labels, examples and source: [`01-corpus-scan.md`](01-corpus-scan.md).
 
-| Rule       | k   | Trips | False positives | 95 % upper bound | Rung that uses it              |
-| ---------- | --- | ----- | --------------- | ---------------- | ------------------------------ |
-| exact      | 2   | 38    | 3 (7.9 %)       | 19.2 %           | none                           |
-| exact      | 3   | 19    | 0               | 14.6 %           | **notice**                     |
-| exact      | 4   | 6     | 0               | 39.3 %           | **dialog / escalation**        |
-| exact      | 5   | 2     | 0               | 77.6 %           | **refusal of the 5th attempt** |
-| same-error | 3   | 27    | 1 (3.7 %)       | 16.4 %           | none                           |
-| same-error | 4   | 8     | 0               | 31.2 %           | **notice**                     |
-| same-error | 5   | 3     | 0               | 63.2 %           | **dialog / escalation**        |
+| Rule       | k   | Trips | False positives | 95 % upper bound | Rung that uses it                                            |
+| ---------- | --- | ----- | --------------- | ---------------- | ------------------------------------------------------------ |
+| exact      | 2   | 38    | 3 (7.9 %)       | 19.2 %           | none                                                         |
+| exact      | 3   | 19    | 0               | 14.6 %           | **notice**                                                   |
+| exact      | 4   | 6     | 0               | 39.3 %           | **dialog / escalation, and the refusal of the next attempt** |
+| exact      | 5   | 2     | 0               | 77.6 %           | none (the refusal already acts from the 4th)                 |
+| same-error | 3   | 27    | 1 (3.7 %)       | 16.4 %           | none                                                         |
+| same-error | 4   | 8     | 0               | 31.2 %           | **notice**                                                   |
+| same-error | 5   | 3     | 0               | 63.2 %           | **dialog / escalation**                                      |
 
 - **The bounds matter more than the zeros.** No false positive was observed at the chosen
   thresholds, but the trips are few. So each rung tells before it acts: a notice is free to be wrong,
@@ -213,7 +213,7 @@ Full method, labels, examples and source: [`01-corpus-scan.md`](01-corpus-scan.m
   `Agent` 3. Most of what the breaker catches here is F-1 (§15).
 - **The abort cap ("two refused repeats") is not measured:** no run in the corpus pushed a refused
   call. It is a structural choice (OQ-3).
-- **Run lengths.** Exact 2: 19 · 3: 13 · 4: 4 · 5: 2. Same-error 2: 47 · 3: 19 · 4: 5 · 5: 2 · 6: 1.
+- **Run lengths.** Exact 2: 19 · 3: 13 · 4: 4 · 5: 2. Same-error 2: 48 · 3: 19 · 4: 5 · 5: 2 · 6: 1.
   Median gap between repeats 3.3 s (p90 6.5 s).
 - **Savings ceiling.** 8 calls after an exact notice at 3, 4 after a same-error notice at 4; 27 at
   exact 2. Round 1's "6" and its script's "30" measured those two different things
@@ -340,7 +340,12 @@ Run in Harnu's main process, not in the mod (ADR-draft D3).
 1. **Where.** `src/main/retry-storm.ts`, beside `stall-detect.ts` and `transcript-truth.ts` in
    `src/main/` (not `src/main/detect/`, which holds PTY-screen and task-state detection). It is called
    where `deriveStagnation` is (`claude-watcher.ts:512`, `transcript-truth.ts:389`), over the same
-   transcript entries, and it imports the mod's `hooks/core.ts` unchanged.
+   transcript entries, and it imports the mod's `hooks/core.ts` unchanged. Those two call sites are
+   not enough on their own: `deltaTruth` (`claude-watcher.ts:473-512`) folds only the new delta and
+   keeps nothing per path, and only the cold read (`transcript-truth.ts:389`) sees a tail. So the twin
+   keeps its own per-session ledger in memory between deltas, feeds each delta into it, and seeds it
+   with one tail read when it first sees a session (Harnu start, or a session it had not watched).
+   Without that, 3 to 5 calls spread over separate deltas would never trip.
 2. **Scope, and where the trust class comes from.** Only sessions whose trust class is `agent`, `tick`
    or `read-only`; an operator's session gets the dialog instead. The twin must not read the class from
    the companion's binding table (`session-table.ts:2-9`, `:33`): that table has a row only for a
@@ -378,7 +383,6 @@ agentControlled, spawnedBy })` (`spawn-inject.ts:111-120`) unconditionally at th
 | R5 (mute), R6 (reset)                                | yes, only because the mod appends a system notice for each (proven for R6, run 10). A mod too old to write them leaves the twin counting past a mute             |
 | `/retry-breaker off \| notice \| enforce`            | yes: a slash command's output is a stored row (`local_command`, run 10)                                                                                          |
 | the window by wall-clock                             | yes: row timestamps                                                                                                                                              |
-| a hot-reload's lost call map (A4)                    | no such loss: it re-reads the tail                                                                                                                               |
 
 So "the same definition" means the same `core.ts` over the same rows. The twin can count a failure
 the mod excluded by verdict and not by text. That errs toward escalating, never toward silence.
