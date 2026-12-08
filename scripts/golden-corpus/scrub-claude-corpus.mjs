@@ -38,7 +38,7 @@
  *
  *   node scripts/golden-corpus/scrub-claude-corpus.mjs \
  *     --statusline <statusline.ndjson> --src-cwd <cwd> --src-branch <branch> \
- *     --out tests/fixtures/golden-corpus/claude-code
+ *     --out src/main/providers/claude/contract/corpus
  *
  * Every string goes through the same rewrites (ids, paths, branch). `at` becomes epoch ms rebased
  * so the first blob is {@link BASE_TIME}, and each rate-limit `resets_at` (epoch seconds) moves by

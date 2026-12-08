@@ -127,7 +127,7 @@ D=scripts/golden-corpus/capture
 T542_SETTINGS=$D/statusline-dump-settings.json T542_STATUSLINE_LOG=/tmp/t542/statusline.ndjson \
   python3 $D/drive-claude.py startup <scratch folder> /tmp/t542/sl-hooks.ndjson
 node scripts/golden-corpus/scrub-claude-corpus.mjs --statusline /tmp/t542/statusline.ndjson \
-  --src-cwd <scratch folder> --src-branch <its branch> --out tests/fixtures/golden-corpus/claude-code
+  --src-cwd <scratch folder> --src-branch <its branch> --out src/main/providers/claude/contract/corpus
 ```
 
 The status-line mode rewrites every string like the rest of the corpus, rebases `at` to epoch ms

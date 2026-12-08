@@ -33,7 +33,7 @@ import type { SessionTelemetry } from '../src/main/statusline-parse'
  *    corpus README) through `parseStatusLineBlob`, and the fleet fold over the blobs seen so far.
  */
 
-const CORPUS = join(__dirname, 'fixtures/golden-corpus/claude-code')
+const CORPUS = join(__dirname, '../src/main/providers/claude/contract/corpus')
 const SNAPSHOTS = join(CORPUS, 'snapshots')
 
 function readNdjson<T>(file: string): T[] {
