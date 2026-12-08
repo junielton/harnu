@@ -878,7 +878,8 @@ async function engineStep(reason: PlanReason): Promise<{ launched: Promise<unkno
   const zone = timeZone()
   const readOnly = store.readOnly !== undefined
   const engine = { reason, missing, lookedAt, readOnly }
-  lookedAt = now
+  // A run ending is no look at the clock: after a wake it must not hide the sleep from the beat.
+  if (reason !== 'tick-end') lookedAt = now
   const look = (s: AutomationsState): Plan =>
     plan(s.automations, engine, now, zone, [...liveTicks.keys(), ...starting])
   // Decided and written in one step: a slot is on disk as consumed before its run starts. A store
@@ -1059,7 +1060,8 @@ async function initScheduler(): Promise<void> {
   }
   emitChanged()
   // Runs on boot and what If missed still owes. Only the decision is waited for.
-  await decide('boot').catch(() => {})
+  const boot = await decide('boot').catch(() => undefined)
+  void boot?.launched.catch((err) => console.warn('[automations] a boot run failed to start', err))
 }
 
 // ---------------------------------------------------------------------------
