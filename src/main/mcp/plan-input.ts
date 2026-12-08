@@ -156,6 +156,10 @@ const translateMemoryRead: Translator = (args, gateFolder) => {
   if (gateFolder) input.folder = gateFolder
   const page = strField(args, 'page')
   if (page) input.page = page
+  // U2 F-2: the list-view arguments pass through raw, so the gate judges their type and range.
+  if (args.status !== undefined) input.status = args.status
+  if (args.limit !== undefined) input.limit = args.limit
+  if (args.cursor !== undefined) input.cursor = args.cursor
   return input
 }
 
