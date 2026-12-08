@@ -168,6 +168,13 @@ describe('missed', () => {
     expect(shouldCatchUp(monday, tuesday, monday + 1, 'skip')).toBe(false)
   })
 
+  it('finds the later of two times missed on the same day', () => {
+    const twiceADay = times(WEEKDAYS, '08:30', '13:00')
+    // Local 13:00 on Monday. The last run is Friday's, and it is now 14:00 on Monday.
+    const afternoon = at('2026-12-07T16:00:00Z')
+    expect(missedTime(twiceADay, friday, afternoon + HOUR, SAO_PAULO)).toBe(afternoon)
+  })
+
   it('finds only the most recent time after the last run and up to now', () => {
     const missed = (lastRunAt: number, now: number): number | null =>
       missedTime(weekday0830, lastRunAt, now, SAO_PAULO)
