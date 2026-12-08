@@ -11,14 +11,19 @@
  * `launch`, `resume` and `fork` emit `session.started` and `identity.bound` through the context
  * `start` handed over, before the PTY host spawns the spec: the minted path of ADR-0028 §2, which
  * never needs the pre-binding buffer. The hook bridge's POSTs reach it as a {@link HookSource}
- * (`providers/claude/hook-events.ts`). `sessionExists` comes in C6; until then `dispose` and
- * `release` do nothing.
+ * (`providers/claude/hook-events.ts`). `dispose` and `release` do nothing.
+ *
+ * `sessionExists` (C6) answers the orchestrator guard's boot sweep: a session exists while its
+ * transcript, `<nativeId>.jsonl`, is anywhere under `~/.claude/projects`. Concurrent calls share
+ * one scan of that tree, so a sweep over N armed sessions reads it once.
  *
  * The session-identity part of the argv (`--session-id`, `--resume`, `--fork-session`) is built here
  * and nowhere else: `createPty` takes it from {@link claudeSessionArgs}, then composes Harnu's own
  * injectors (boot config, MCP, hooks, plugins) around it exactly as before. `tests/launch-argv-
  * characterization.test.ts` pins the result.
  */
+import { promises as fs } from 'node:fs'
+import { basename } from 'node:path'
 import type {
   AdapterContext,
   AdapterEvent,
@@ -29,7 +34,8 @@ import type {
   LaunchRequest,
   LaunchResult,
   Posture,
-  ProcessSpec
+  ProcessSpec,
+  SessionRef
 } from '../../../shared/agent-adapter'
 import { DEFAULT_SESSION_PROVIDER, isBareSessionUuid } from '../../../shared/session-id'
 import { homedir } from 'node:os'
@@ -44,6 +50,7 @@ import { CLAUDE_TESTED_RANGE } from './contract/contract'
 import { createClaudeProber, type ProbeStore } from './probe'
 import type { HookSource } from '../../hook-source'
 import { createClaudeHookFold } from './hook-events'
+import { claudeProjectsRoot } from './paths'
 
 /** The Claude provider id: the provider a bare session id belongs to (`parseSessionId`). */
 export const CLAUDE_PROVIDER_ID = DEFAULT_SESSION_PROVIDER
@@ -200,6 +207,24 @@ export function parseClaudeHeadlessOutput(stdout: string): HeadlessResult {
   }
 }
 
+/**
+ * Every session id with a transcript under `root`: one `<id>.jsonl` per session, at any depth under
+ * the per-project folders. Null when `root` cannot be read at all (missing, EACCES, …), which is
+ * not the same as an empty set: "could not look" must never read as "nothing is alive".
+ */
+export async function listClaudeTranscriptIds(root: string): Promise<Set<string> | null> {
+  try {
+    const entries = await fs.readdir(root, { recursive: true })
+    const ids = new Set<string>()
+    for (const entry of entries) {
+      if (typeof entry === 'string' && entry.endsWith('.jsonl')) ids.add(basename(entry, '.jsonl'))
+    }
+    return ids
+  } catch {
+    return null
+  }
+}
+
 export interface ClaudeAdapterDeps {
   /** The `claude` binary, or null when none is installed. Cached by `claude-cli.ts`. */
   resolveCommand: () => Promise<string | null>
@@ -210,6 +235,8 @@ export interface ClaudeAdapterDeps {
   /** Where the probe result is kept between boots. */
   probeStore?: ProbeStore
   log?: (line: string) => void
+  /** Where the transcripts live; `~/.claude/projects` unless a test points elsewhere. */
+  projectsRoot?: () => string
 }
 
 const HELP_TIMEOUT_MS = 10_000
@@ -252,6 +279,18 @@ export function createClaudeAdapter(
   })
   const hooks = createClaudeHookFold()
   let ctx: AdapterContext | null = null
+  const projectsRoot = deps.projectsRoot ?? claudeProjectsRoot
+
+  /** One scan in flight at a time; every caller that arrives meanwhile reads the same one. */
+  let scan: Promise<Set<string> | null> | null = null
+  function transcriptIds(): Promise<Set<string> | null> {
+    if (!scan) {
+      scan = listClaudeTranscriptIds(projectsRoot()).finally(() => {
+        scan = null
+      })
+    }
+    return scan
+  }
 
   /**
    * The minted path (ADR-0028 §2): the row exists and its native id is known at launch, so
@@ -320,6 +359,14 @@ export function createClaudeAdapter(
 
     async release(): Promise<void> {
       // Claude holds no per-session client: closing the PTY is the whole release.
+    },
+
+    async sessionExists(ref: SessionRef): Promise<boolean | 'unknown'> {
+      // For a Claude row the row id is the transcript id, so either names the file.
+      const nativeId = ref.nativeId ?? ref.harnuSessionId
+      if (!nativeId) return 'unknown'
+      const ids = await transcriptIds()
+      return ids === null ? 'unknown' : ids.has(nativeId)
     },
 
     async runHeadless(req: HeadlessRequest): Promise<ProcessSpec> {
