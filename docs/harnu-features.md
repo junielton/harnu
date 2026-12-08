@@ -1,4 +1,4 @@
-<!-- harnu-features v172 (2026-12-08) -->
+<!-- harnu-features v173 (2026-12-08) -->
 
 # You are running inside Harnu
 
@@ -282,11 +282,19 @@ jail the board's card images use) and the ACK returns each server-generated rela
 `src`; use it in a later `add_node` with `shape: "image"` and `props.src`. Image bytes
 never enter the canvas file.
 
-**Notify across sessions — "Session says".** `notify({ folder, title, description?, kind?, sessionId? })`
+**Notify across sessions — "Session says".** `notify({ folder, title, description?, kind?, sessionId?, key? })`
 posts a short, persisted notice into the operator's Activity history, visible from ANY
 session/window. Use it for something worth surfacing that isn't an approval (progress, a
 finding, a heads-up). Pass your OWN session id in `sessionId` (e.g. from `get_fleet`) so
 the notice deep-links back to you. No per-call confirm.
+
+**Say the same news once — `key`.** Pass `key` (1..200 characters, an id for the news, e.g.
+`pr:org/repo#418:ci-red`) whenever the same finding could come up again, above all from a
+Scheduler worker that ticks every few minutes. The same key in the same folder is silent for
+7 days from the notice that was posted: nothing is posted and the ACK is
+`{ ok: true, op: 'notify', deduped: true }`. Not an error; do not retry with another key. The
+scope is the FOLDER, not your session or worker (a tick's calls cannot be traced to its
+worker), so pick a key that names the thing, not the moment. No `key` = always posted.
 
 **Say it out loud — `speak`.** `speak({ folder, text, sessionId? })` says ONE short line
 through the operator's speakers when they are away. It is EPHEMERAL — no Activity row, no
@@ -456,6 +464,12 @@ resolves to nothing on this machine (a typo, an unknown name, a plugin skill a t
 load) or an observe worker names a skill declaring hooks — the worker is still created. A
 refused mention shows on the run as `rejected skill: /name (declares hooks)`,
 `(unsafe frontmatter)` or `(unsafe files)`.
+
+**A failing worker is paused, never switched off.** Network, GitHub 5xx and usage-limit
+failures retry after 1, 5, 15, then 60 minutes and never count; a signed-out `gh` or Claude
+pauses it until a free check sees the sign-in; the third real failure in a row pauses it.
+`enabled` stays `true` throughout, and the operator's **Try again** lifts the pause. So when
+you write a worker's prompt, report findings with `notify` and a `key`, not every tick.
 
 **List workers — `list_workers({ folder? })`.** Returns id, name, a redacted `folderAlias`,
 `mode`, `everyMinutes`, `enabled`, the last run outcome, and `agentControllable`. Omit

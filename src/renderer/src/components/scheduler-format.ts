@@ -10,16 +10,16 @@
 import type { RunStatus, Worker } from '../../../preload'
 
 /**
- * Mirrors `FAILURE_STREAK_LIMIT` in `src/main/scheduler-core.ts` (the pure
- * core is main-process-only and never bundled into the renderer, per the
+ * Mirrors `FAILURE_STREAK_LIMIT` in `src/main/scheduler-failure-core.ts` (the
+ * pure core is main-process-only and never bundled into the renderer, per the
  * process-boundary rule in CLAUDE.md — every other cross-boundary reference
  * here goes through the preload's re-exported TYPES only, never a runtime
- * value from main). A worker's `failureStreak` never exceeds this because
- * `nextFailureState` disables the worker the moment it's reached.
+ * value from main). Before Automations P1 the third failure turned a worker
+ * off; such a worker still reads as `disabled`. Today it pauses instead.
  */
 const FAILURE_STREAK_LIMIT = 3
 
-export type WorkerDisplayState = 'running' | 'failed' | 'disabled' | 'off' | 'waiting'
+export type WorkerDisplayState = 'running' | 'failed' | 'disabled' | 'paused' | 'off' | 'waiting'
 
 /** Everything `workerState` needs beyond the worker's own persisted fields. */
 export interface WorkerRuntimeInfo {
@@ -32,19 +32,25 @@ export interface WorkerRuntimeInfo {
 }
 
 /**
- * The five states the mockup draws, in precedence order: running beats
+ * The six states the list draws, in precedence order: running beats
  * everything (it's happening right now); a disabled worker that hit the
  * failure-streak limit reads as `disabled`, not `off`, so the operator can
  * tell "I turned this off" from "this turned itself off" at a glance; a
- * worker the operator switched off reads as `off`; a still-armed worker
- * whose last tick failed reads as `failed`; otherwise it's just `waiting`
+ * worker the operator switched off reads as `off`; an armed worker Harnu is
+ * holding back reads as `paused`; a still-armed worker whose last tick failed
+ * reads as `failed`; otherwise it's just `waiting`
  * for its next cadence.
  */
 export function workerState(worker: Worker, info: WorkerRuntimeInfo): WorkerDisplayState {
   if (info.running) return 'running'
   if (!worker.enabled) {
-    return worker.failureStreak >= FAILURE_STREAK_LIMIT ? 'disabled' : 'off'
+    // A worker the operator switched off while paused is just off: only the pre-P1 rule
+    // turned a worker off by itself, and it left no pause behind.
+    return worker.failureStreak >= FAILURE_STREAK_LIMIT && !worker.paused ? 'disabled' : 'off'
   }
+  // Automations P1: Harnu is holding an armed worker back (a sign-in, three failures, a
+  // transient back-off). Not `off` — that is the operator's switch, and it stays on.
+  if (worker.paused) return 'paused'
   if (info.lastStatus === 'error' || info.lastStatus === 'timeout') return 'failed'
   return 'waiting'
 }

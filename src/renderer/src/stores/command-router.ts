@@ -222,6 +222,11 @@ export interface CommandRouterActions {
     description?: string
     kind: NotifyKind
     sessionId?: string
+    /**
+     * Automations P1: a notice main builds (the Scheduler's pauses) names i18n keys too, so it
+     * reads in the operator's language; `title`/`description` are the English fallback.
+     */
+    i18n?: NoticeI18n
   }): string
   /**
    * T215 `session.wake`: queue a BACKGROUND resume of a parked session — the
@@ -632,6 +637,38 @@ const NOTIFY_KINDS: ReadonlySet<string> = new Set(['info', 'success', 'warning',
  * `kind` falls back to `'info'` for anything unrecognized rather than
  * rejecting the call — a cosmetic default, not a validation boundary.
  */
+/** Translation keys a main-built notice may carry; only `scheduler.notice.*` keys are honored. */
+export interface NoticeI18n {
+  titleKey?: string
+  descriptionKey?: string
+  params?: Record<string, string | number>
+}
+
+const NOTICE_KEY_PATTERN = /^scheduler\.notice\.[A-Za-z]+$/
+
+/** Read the optional i18n part of a `notify.push` payload; anything malformed is ignored. */
+export function noticeI18nOf(payload: Record<string, unknown>): NoticeI18n | undefined {
+  const out: NoticeI18n = {}
+  if (typeof payload.titleKey === 'string' && NOTICE_KEY_PATTERN.test(payload.titleKey)) {
+    out.titleKey = payload.titleKey
+  }
+  if (
+    typeof payload.descriptionKey === 'string' &&
+    NOTICE_KEY_PATTERN.test(payload.descriptionKey)
+  ) {
+    out.descriptionKey = payload.descriptionKey
+  }
+  if (!out.titleKey && !out.descriptionKey) return undefined
+  if (isRecord(payload.params)) {
+    const params: Record<string, string | number> = {}
+    for (const [k, v] of Object.entries(payload.params)) {
+      if (typeof v === 'string' || typeof v === 'number') params[k] = v
+    }
+    out.params = params
+  }
+  return out
+}
+
 function handleNotifyPush(actions: CommandRouterActions, payload: unknown): DispatchResult {
   if (!actions.notifyAgent) return { ok: false, error: 'notifyAgent not wired' }
   if (!isRecord(payload)) return BAD_ARGS
@@ -650,7 +687,8 @@ function handleNotifyPush(actions: CommandRouterActions, payload: unknown): Disp
     title: payload.title,
     ...(isNonEmptyString(payload.description) ? { description: payload.description } : {}),
     kind,
-    ...(isNonEmptyString(payload.sessionId) ? { sessionId: payload.sessionId } : {})
+    ...(isNonEmptyString(payload.sessionId) ? { sessionId: payload.sessionId } : {}),
+    ...(noticeI18nOf(payload) ? { i18n: noticeI18nOf(payload) } : {})
   })
   return { id }
 }

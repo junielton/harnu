@@ -578,7 +578,16 @@ export type { ClaudeBootConfig, EndpointProfile } from '../main/claude-args'
 // Scheduler workers (T294 / T291 U4): `scheduler-core.ts` is a pure module (no
 // node deps), so the renderer imports its shape directly, the same way
 // `claude-args.ts`'s Boot config does.
-export type { Worker, Run, RunStatus, WorkerMode, Effort, NotifyOn } from '../main/scheduler-core'
+export type {
+  Worker,
+  Run,
+  RunStatus,
+  WorkerMode,
+  Effort,
+  NotifyOn,
+  WorkerPause,
+  PauseReason
+} from '../main/scheduler-core'
 export type { SchedulerState } from '../main/scheduler-shell'
 export type { WatchdogRow } from '../main/your-move/source-watchdogs'
 
@@ -3566,6 +3575,9 @@ const api = {
     ipcRenderer.invoke('scheduler:setPinned', id, pinned),
   schedulerDelete: (id: string): Promise<Worker[]> => ipcRenderer.invoke('scheduler:delete', id),
   schedulerRunNow: (id: string): Promise<void> => ipcRenderer.invoke('scheduler:runNow', id),
+  // Automations P1: lift a pause (sign-in, failures, transient), reset the streak and run now.
+  schedulerTryAgain: (id: string): Promise<Worker[]> =>
+    ipcRenderer.invoke('scheduler:tryAgain', id),
   schedulerStop: (id: string): Promise<void> => ipcRenderer.invoke('scheduler:stop', id),
   schedulerRuns: (id: string): Promise<Run[]> => ipcRenderer.invoke('scheduler:runs', id),
   // Automations phase 2, S-5: the old delivery watchdogs' review dialog. Remove deletes only the

@@ -48,8 +48,20 @@ export function runTicks(runs: readonly Run[], running: boolean): TickKind[] {
  * `scheduler-core.ts` is main-only per the process-boundary rule.
  */
 export function nextDueAt(worker: Worker, runs: readonly Run[]): number {
+  // Automations P1: a transient back-off sets its own next try, which beats the cadence.
+  if (worker.paused?.why === 'transient' && typeof worker.paused.retryAt === 'number') {
+    return worker.paused.retryAt
+  }
   const last = runs[runs.length - 1]
   return last ? last.startedAt + worker.everyMinutes * 60_000 : 0
+}
+
+/**
+ * Whether a worker has a next run at all: on, and not held by a pause that only a sign-in or
+ * the operator lifts. A transient back-off still has a next try.
+ */
+export function isScheduled(worker: Worker): boolean {
+  return worker.enabled && (!worker.paused || worker.paused.why === 'transient')
 }
 
 // ── entries, filters, search ───────────────────────────────────────────────
@@ -67,13 +79,14 @@ export interface ListEntry {
 
 export type StateFilter = 'all' | 'running' | 'failing' | 'waiting' | 'off'
 
-/** Failing is `failed` + `disabled`: both mean "this cadence stopped producing anything trustworthy". */
+/** Failing is `failed` + `disabled` + `paused`: all mean "this cadence stopped producing anything trustworthy". */
 export function stateFilterFor(state: WorkerDisplayState): Exclude<StateFilter, 'all'> {
   switch (state) {
     case 'running':
       return 'running'
     case 'failed':
     case 'disabled':
+    case 'paused':
       return 'failing'
     case 'off':
       return 'off'
@@ -199,7 +212,7 @@ export function buildFolderGroups(
         default:
           offState++
       }
-      if (e.worker.enabled && !e.running && (nextAt === null || e.nextAt < nextAt))
+      if (isScheduled(e.worker) && !e.running && (nextAt === null || e.nextAt < nextAt))
         nextAt = e.nextAt
     }
     const summary: FolderSummary =
@@ -254,13 +267,13 @@ export interface UpNextItem {
 }
 
 /**
- * The next due runs across every folder: running first, then soonest. Off and
- * auto-disabled workers are never due. An armed worker whose last tick failed is
+ * The next due runs across every folder: running first, then soonest. Off,
+ * auto-disabled and paused workers are never due (a transient retry is). An armed worker whose last tick failed is
  * still on its cadence, so it is listed.
  */
 export function upNext(entries: readonly ListEntry[], nowMs: number, limit = 4): UpNextItem[] {
   return entries
-    .filter((e) => e.running || e.worker.enabled)
+    .filter((e) => e.running || isScheduled(e.worker))
     .map((e) => ({
       running: e.running,
       item: {

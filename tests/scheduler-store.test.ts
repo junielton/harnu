@@ -194,7 +194,8 @@ describe('normalizeWorker enumerates every optional field on Worker', () => {
       extraReadCommands: ['Bash(jj log:*)'],
       systemPrompt: 'be terse',
       notifyOn: 'every',
-      allowNetwork: true
+      allowNetwork: true,
+      paused: { why: 'sign-in', since: 5, service: 'gh' }
     }
     const loaded = parseWorkers(JSON.stringify({ version: 1, workers: [stored] }))[0] as Record<
       string,
@@ -203,5 +204,46 @@ describe('normalizeWorker enumerates every optional field on Worker', () => {
     for (const key of optionalWorkerKeys(CORE)) {
       expect({ key, value: loaded[key] }).toEqual({ key, value: stored[key] })
     }
+  })
+})
+
+/**
+ * Automations P1: `paused` is additive. The file keeps `version: 1` and every field an older
+ * Harnu reads, with the same values it would have written: a paused worker is still
+ * `enabled: true`, so an older build (whose normalizer is a whitelist, see above) simply drops
+ * the key and runs the worker on its cadence, as it always did.
+ */
+describe('a schedulers.json with a paused worker', () => {
+  const paused: Worker = { ...W, failureStreak: 3, paused: { why: 'failures', since: 10 } }
+
+  it('stays version 1 and keeps enabled true', () => {
+    const doc = JSON.parse(serializeWorkers([paused]))
+    expect(doc.version).toBe(1)
+    expect(doc.workers[0].enabled).toBe(true)
+    expect(doc.workers[0].paused).toEqual({ why: 'failures', since: 10 })
+  })
+
+  it('round-trips the pause', () => {
+    expect(parseWorkers(serializeWorkers([paused]))[0].paused).toEqual({
+      why: 'failures',
+      since: 10
+    })
+  })
+
+  it('a malformed pause loads as no pause', () => {
+    const text = JSON.stringify({ version: 1, workers: [{ ...W, paused: { why: 'nap' } }] })
+    const [w] = parseWorkers(text)
+    expect(w.paused).toBeUndefined()
+    expect('paused' in w).toBe(false)
+  })
+
+  it('a worker the old rule turned off stays off', () => {
+    const text = JSON.stringify({
+      version: 1,
+      workers: [{ ...W, enabled: false, failureStreak: 3 }]
+    })
+    const [w] = parseWorkers(text)
+    expect(w.enabled).toBe(false)
+    expect(w.paused).toBeUndefined()
   })
 })

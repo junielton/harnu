@@ -289,16 +289,21 @@ export function buildDispatchActions(): CommandRouterActions {
       // engine never rejects (T237), so there is no failure to swallow here.
       void speech.speak(text, { source: 'agent', ...(sessionId ? { sessionId } : {}), focus })
     },
-    notifyAgent: ({ folderPath, title, description, kind, sessionId }) =>
-      notifications.notify({
+    notifyAgent: ({ folderPath, title, description, kind, sessionId, i18n: keys }) => {
+      // Automations P1: a main-built notice reads in the operator's language when the key exists.
+      const tr = (key: string | undefined, fallback: string | undefined): string | undefined =>
+        key && i18n.global.te(key) ? i18n.global.t(key, keys?.params ?? {}) : fallback
+      const text = tr(keys?.descriptionKey, description)
+      return notifications.notify({
         ts: Date.now(),
         source: 'agent',
         kind,
-        title,
-        ...(description ? { description } : {}),
+        title: tr(keys?.titleKey, title) ?? title,
+        ...(text ? { description: text } : {}),
         ...(sessionId ? { sessionId } : {}),
         folderPath
       }).id
+    }
   }
 }
 

@@ -4972,7 +4972,12 @@
       "disabledStreak": "disabled · {n} failures",
       "off": "off",
       "pin": "Pin worker",
-      "unpin": "Unpin worker"
+      "unpin": "Unpin worker",
+      "paused": "paused",
+      "pausedSignIn": "paused · signed out",
+      "retryIn": "retrying in {countdown}",
+      "tryAgain": "Try again",
+      "tryAgainHint": "Lift the pause and run this worker now"
     },
     "tabs": {
       "runs": "Runs",
@@ -5071,6 +5076,12 @@
       "searchPlaceholder": "Search folders…",
       "noMatch": "No matching folders",
       "chooseAnother": "Choose another folder…"
+    },
+    "notice": {
+      "title": "Scheduler: {name}",
+      "pausedFailures": "Paused after 3 failed runs in a row. Fix the cause, then press Try again.",
+      "pausedSignIn": "Paused: {service} is signed out. Run `{command}` in a terminal; the worker resumes by itself within 5 minutes.",
+      "transientLong": "Has been failing for 24 hours on network, GitHub or usage-limit errors. It keeps trying every hour."
     }
   },
   "mission": {

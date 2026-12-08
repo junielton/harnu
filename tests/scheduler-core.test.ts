@@ -4,7 +4,6 @@ import {
   dueWorkers,
   newWorker,
   nextRunAt,
-  nextFailureState,
   resolveNotifyOn,
   runNotificationText,
   shouldNotifyRun,
@@ -244,28 +243,6 @@ describe('dueWorkers', () => {
   })
 })
 
-describe('nextFailureState', () => {
-  it('a success resets the streak', () => {
-    expect(nextFailureState(2, 'ok')).toEqual({ streak: 0, disable: false })
-  })
-
-  it('the third consecutive failure disables the worker', () => {
-    expect(nextFailureState(2, 'error')).toEqual({ streak: 3, disable: true })
-  })
-
-  it('a timeout counts as a failure', () => {
-    expect(nextFailureState(0, 'timeout')).toEqual({ streak: 1, disable: false })
-  })
-
-  it('an operator stop is not a failure and does not touch the streak', () => {
-    expect(nextFailureState(2, 'stopped')).toEqual({ streak: 2, disable: false })
-  })
-
-  it('a skipped tick is not a failure either', () => {
-    expect(nextFailureState(1, 'skipped')).toEqual({ streak: 1, disable: false })
-  })
-})
-
 /**
  * Regression: a worker began ticking before it was ever configured.
  *
@@ -373,10 +350,9 @@ describe('shouldNotifyRun', () => {
   })
 
   it('on failure: stopped is an operator action, not a failure', () => {
-    // Same posture `nextFailureState` takes — pressing Stop must not read back
-    // as the worker misbehaving.
+    // Same posture `nextFailureStep` takes — pressing Stop must not read back
+    // as the worker misbehaving (scheduler-failure-core.test.ts covers that side).
     expect(shouldNotifyRun({ notifyOn: 'failure' }, 'stopped')).toBe(false)
-    expect(nextFailureState(0, 'stopped').disable).toBe(false)
   })
 
   it('on failure: skipped never ran, so there is nothing to report', () => {

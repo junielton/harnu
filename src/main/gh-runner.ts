@@ -143,3 +143,18 @@ export async function runGhBudgetProbe(timeoutMs = 15_000): Promise<GhResult> {
     lane: 'gh-budget'
   })
 }
+
+/**
+ * Automations P1: `gh auth token`, the Scheduler's free sign-in check. It reads the stored token
+ * and makes no request to GitHub, so it is neither counted nor held back while the budget is spent.
+ * Resolves when `gh` has a token, rejects when it is signed out (or missing).
+ */
+export async function runGhAuthCheck(timeoutMs = 15_000): Promise<void> {
+  await runFile('gh', ['auth', 'token'], {
+    timeout: timeoutMs,
+    windowsHide: true,
+    maxBuffer: 1 << 16,
+    env: await spawnEnvOnce(),
+    lane: 'gh-auth-check'
+  })
+}
