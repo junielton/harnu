@@ -6,9 +6,9 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
+import { mkRealTmpAsync, realTmpdir } from './helpers/tmp'
 
 const h = vi.hoisted(() => ({ userDataDir: '' }))
 
@@ -61,8 +61,8 @@ const HEAD = 64 * 1024
 let root: string
 let made: string[]
 beforeEach(async () => {
-  h.userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-s3-ud-'))
-  root = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-s3-'))
+  h.userDataDir = await mkRealTmpAsync('harnu-s3-ud-')
+  root = await mkRealTmpAsync('harnu-s3-')
   made = []
   __resetHeaderCacheForTests()
   __resetSubagentHeaderCacheForTests()
@@ -81,11 +81,11 @@ afterEach(async () => {
 })
 
 async function existingCwd(): Promise<string> {
-  const d = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-s3-cwd-'))
+  const d = await mkRealTmpAsync('harnu-s3-cwd-')
   made.push(d)
   return d
 }
-const goneCwd = (name: string): string => path.join(os.tmpdir(), `harnu-s3-gone-${name}`)
+const goneCwd = (name: string): string => path.join(realTmpdir(), `harnu-s3-gone-${name}`)
 
 const env = (sid: string, cwd: string): object => ({
   sessionId: sid,
@@ -442,7 +442,7 @@ describe('S-3 the first chunk waits for the registry (spec 2026-12-01-fast-cold-
   it("a boot scan started before the registry's first read fully reads its live sessions", async () => {
     const { fx } = await mixedBatch()
     // About 20 registered `claude` processes: one is the live fixture, the rest are sessions not on disk.
-    const regDir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-s3-reg-'))
+    const regDir = await mkRealTmpAsync('harnu-s3-reg-')
     made.push(regDir)
     const ids = [fx.live.sid, ...Array.from({ length: 19 }, (_, i) => sid(900 + i))]
     for (const [i, id] of ids.entries()) {
