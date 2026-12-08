@@ -904,7 +904,10 @@ describe('delta 1', () => {
     expect(await fs.readFile(path.join(h.userDataDir, 'automations.json'), 'utf8')).toBe(file)
   })
 
-  const record = { lastRunAt: at('07:00'), failureStreak: 0, seenKeys: ['seen-1'] }
+  const records = [
+    { lastRunAt: at('07:00'), failureStreak: 0, seenKeys: ['seen-www'] },
+    { lastRunAt: at('06:00'), failureStreak: 1, seenKeys: ['seen-api'] }
+  ]
   async function twoProjects() {
     await tmpUserData()
     const folders = await projectFolders('www', 'api-gateway')
@@ -914,7 +917,7 @@ describe('delta 1', () => {
       origin: { by: 'session', sessionId: 'session-1' },
       triggers: [{ kind: 'interval', everyMinutes: 30 }, ...weekdaysAt('23:00')],
       conditions: [{ kind: 'hours', from: '00:00', to: '23:59' }],
-      perFolder: { [folders[0]]: record, [folders[1]]: record }
+      perFolder: { [folders[0]]: records[0], [folders[1]]: records[1] }
     })
     const app = await bootApp(at('12:00'), [original])
     const stored = async () => (await app.shell.readAutomations()).automations[0]
@@ -939,7 +942,7 @@ describe('delta 1', () => {
       triggers: original.triggers,
       conditions: original.conditions
     })
-    for (const f of folders) expect(after.perFolder[f].seenKeys).toEqual(['seen-1'])
+    folders.forEach((f, i) => expect(after.perFolder[f].seenKeys).toEqual(records[i].seenKeys))
   })
 
   it('in the app: moving the first project onto a listed one keeps that project’s record', async () => {
@@ -950,7 +953,7 @@ describe('delta 1', () => {
 
     const after = await stored()
     expect(after.folders).toEqual([api])
-    expect(after.perFolder[api]).toEqual(record)
+    expect(after.perFolder[api]).toEqual(records[1])
   })
 
   it('in the app: a days-and-times automation fires, and the scheduler can remove it', async () => {
