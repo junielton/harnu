@@ -38,6 +38,8 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 ### Added
 
 - Sessions now say when Harnu cannot see their state instead of guessing. A session Harnu started that has sent nothing within its deadline (30 seconds for Claude Code) shows a crossed-out wifi icon, "no signal", on its sidebar row and its tab, rather than a gray idle dot; it keeps running and the icon goes away with its first event. A session that fails to start never shows it. A session whose agent reports that it cannot tell its state shows a dashed gray ring, "state unknown". Hover either for the explanation
+- **A Scheduler worker can run on days and times.** Under **When**, choose _On days and times_, turn on the days and list up to 12 times. **Only if** limits runs to the hours you set, and **If missed** (under **More**) says whether a time that passed while Harnu was closed or your computer slept runs once or is skipped.
+- **One worker, up to 20 projects.** Add projects as chips under **In**. The worker shows a row under each of its folders, with that project's own next run, pause and history, and a paused project says why on its chip.
 
 ### Changed
 
