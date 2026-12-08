@@ -41,6 +41,7 @@ import {
 import type { SpawnOwner } from './companion/session-table'
 import {
   capResult,
+  MAX_CONCURRENT_TICKS,
   newWorker,
   parseSkillMentions,
   partitionExtraReadCommands,
@@ -531,6 +532,14 @@ function failureNoticeText(notice: FailureNotice, service: SignInService | undef
   }
 }
 
+/** A run has ended: what was waiting for its slot starts now, not on the next beat. */
+function serveQueue(): void {
+  const waiting = automationsStore
+    ?.state()
+    .automations.some((a) => a.folders.some((f) => a.perFolder[f]?.pending))
+  if (waiting) void runEngine('tick-end').catch(() => {})
+}
+
 /** The runs of `id` that belong to `folder`. A line from before projects belongs to the first one. */
 function runsOfProject(runs: Run[], folder: string, firstFolder: string): ProjectRun[] {
   return (runs as ProjectRun[]).filter((r) => (r.folder ?? firstFolder) === folder)
@@ -637,7 +646,9 @@ function finishLiveTick(key: string, exitCode: number | null): void {
     run = runFromResult(id, live.startedAt, endedAt, live.stdout, exitCode ?? 1)
   }
   // The tail is enough to classify, and bounds the regex work on a chatty tick.
-  void completeTick(live.worker, run, live.skillRejections, live.stdout.slice(-20_000))
+  void completeTick(live.worker, run, live.skillRejections, live.stdout.slice(-20_000)).then(
+    serveQueue
+  )
 }
 
 /**
@@ -664,9 +675,12 @@ async function startManual(worker: Worker): Promise<void> {
   const key = projectKey(worker.id, worker.folder)
   starting.add(key)
   const now = Date.now()
-  await writeProject(worker.id, worker.folder, (s) =>
-    (s.lastRunAt ?? 0) >= now ? s : { ...s, lastRunAt: now }
-  ).catch((err) => console.warn('[automations] could not record the run', err))
+  // It serves whatever was waiting for this project.
+  await writeProject(worker.id, worker.folder, (s) => {
+    const next = { ...s, lastRunAt: Math.max(now, s.lastRunAt ?? 0) }
+    delete next.pending
+    return next
+  }).catch((err) => console.warn('[automations] could not record the run', err))
   await startTick(worker)
 }
 
@@ -784,7 +798,7 @@ async function spawnTick(worker: Worker, key: string): Promise<void> {
       worker,
       runForOutcome(worker.id, startedAt, Date.now(), 'error', String(err)),
       l.skillRejections
-    )
+    ).then(serveQueue)
   })
   child.on('exit', (code) => {
     finishLiveTick(key, code)
@@ -1374,7 +1388,10 @@ function idleProjects(a: StoredAutomation, folders: readonly string[]): Worker[]
   return folders.flatMap((f) => (isBusy(a.id, f) ? [] : (tickWorker(a, f) ?? [])))
 }
 
-/** Run now, in `folder` or in every project. Answers the folders started. */
+/**
+ * Run now, in `folder` or in every project. One project starts at once; several start as the cap
+ * allows and the rest wait their turn. Answers the folders that will run.
+ */
 export async function runAutomationNow(id: string, folder?: string): Promise<string[]> {
   await ready
   writableStore()
@@ -1384,7 +1401,16 @@ export async function runAutomationNow(id: string, folder?: string): Promise<str
     a,
     a.folders.filter((f) => folder === undefined || f === folder)
   )
-  for (const worker of workers) void startManual(worker)
+  const free = Math.max(MAX_CONCURRENT_TICKS - liveTicks.size - starting.size, 0)
+  const now = workers.length === 1 ? workers : workers.slice(0, free)
+  for (const worker of now) void startManual(worker)
+  const at = Date.now()
+  for (const worker of workers.slice(now.length)) {
+    await writeProject(id, worker.folder, (s) => ({
+      ...s,
+      pending: { key: 'manual', line: 'manual', at }
+    }))
+  }
   return workers.map((w) => w.folder)
 }
 

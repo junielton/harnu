@@ -9,14 +9,18 @@
  * `lastRunAt`. Pure: no Electron, no fs, no clock of its own.
  */
 
+import { MAX_CONCURRENT_TICKS } from '../scheduler-core'
 import { pauseGate } from '../scheduler-failure-core'
 import { evaluateConditions } from './events-core'
 import { missedTime, nextTime, shouldCatchUp } from './times-core'
 import type { StoredAutomation } from './store'
 import type { Automation, FolderState, Trigger } from './types'
 
-/** What asked: the 30-second beat, the computer waking, or the app starting. */
-export type PlanReason = 'beat' | 'resume' | 'boot'
+/**
+ * What asked: the 30-second beat, the computer waking, the app starting, or a run ending (which only
+ * serves what waits).
+ */
+export type PlanReason = 'beat' | 'resume' | 'boot' | 'tick-end'
 
 export interface EngineState {
   reason: PlanReason
@@ -34,6 +38,8 @@ export type PlannedSkip = ProjectRef & { skipReason: 'condition' | 'queued' }
 export interface Plan {
   start: ProjectRef[]
   skip: PlannedSkip[]
+  /** Due runs that stay waiting for a free slot. */
+  pending: ProjectRef[]
   /** Projects this look has just paused because their folder is not on disk. */
   gone: ProjectRef[]
   /** The projects whose stored state changes. Written before anything starts. */
@@ -148,21 +154,50 @@ export function nextRunAt(
   return next.length > 0 ? Math.min(...next) : undefined
 }
 
-/** The instants one project's triggers hold: whether any runs, and the latest one consumed. */
+/** A run that is owed: when, and what owes it. */
+interface DueRun {
+  at: number
+  line: 'interval' | 'times'
+}
+
+/** The instants `triggers` hold for one project: the run owed, and the latest instant consumed. */
 function evaluate(
-  a: StoredAutomation,
+  triggers: Trigger[],
   lastRunAt: number | undefined,
+  ifMissed: Automation['ifMissed'],
   now: number,
   tz: string
-): { due: boolean; lastRunAt: number | undefined } {
-  const owed = a.triggers.map((t) => owedBy(t, lastRunAt, a.ifMissed, now, tz))
-  const consumed = owed.flatMap((o) => o.due ?? o.missed ?? [])
-  // First sight of a project with days and times: remember it, so a later one can be missed.
-  if (consumed.length === 0 && lastRunAt === undefined) consumed.push(now)
-  return {
-    due: owed.some((o) => o.due !== undefined),
-    lastRunAt: consumed.length > 0 ? Math.max(...consumed) : lastRunAt
+): { due?: DueRun; lastRunAt: number | undefined } {
+  let due: DueRun | undefined
+  const consumed: number[] = []
+  for (const t of triggers) {
+    const owed = owedBy(t, lastRunAt, ifMissed, now, tz)
+    const at = owed.due ?? owed.missed
+    if (at !== undefined) consumed.push(at)
+    if (owed.due !== undefined && owed.due >= (due?.at ?? 0)) {
+      due = { at: owed.due, line: t.kind === 'times' ? 'times' : 'interval' }
+    }
   }
+  // First sight of a project with days and times: remember it, so a later one can be missed.
+  if (consumed.length === 0 && lastRunAt === undefined && triggers.length > 0) consumed.push(now)
+  return { due, lastRunAt: consumed.length > 0 ? Math.max(...consumed) : lastRunAt }
+}
+
+/** A project that may start in this look. */
+interface Candidate {
+  a: StoredAutomation
+  project: ProjectRef
+  state: FolderState
+  /** It was already waiting before this look. */
+  waiting?: boolean
+  /** What to keep as waiting if there is no free slot. Without it the run is simply tried again. */
+  keep?: NonNullable<FolderState['pending']>
+}
+
+function withoutPending(s: FolderState): FolderState {
+  const { pending: _pending, ...rest } = s
+  void _pending
+  return rest
 }
 
 export function plan(
@@ -172,40 +207,107 @@ export function plan(
   tz: string,
   running: readonly string[]
 ): Plan {
-  const out: Plan = { start: [], skip: [], gone: [], update: [] }
+  const out: Plan = { start: [], skip: [], pending: [], gone: [], update: [] }
+  const looked: Array<{ project: ProjectRef; prev: FolderState; state: FolderState }> = []
+  const candidates: Candidate[] = []
+  const holds = (a: StoredAutomation): boolean =>
+    evaluateConditions(a.conditions, { now, timeZone: tz })
+
   for (const a of automations) {
-    const armed = a.enabled && a.do.kind === 'prompt' && a.do.prompt.trim().length > 0
+    const runnable = a.do.kind === 'prompt' && a.do.prompt.trim().length > 0
     for (const folder of a.folders) {
       const project = { automationId: a.id, folder }
-      const stored = a.perFolder[folder]
-      const prev = stored ?? emptyState()
-      let next = prev
+      const prev = a.perFolder[folder] ?? emptyState()
+      const entry = { project, prev, state: prev }
+      looked.push(entry)
 
       if (state.missing.has(folder)) {
         // A pause only someone can lift stays: the folder coming back must not lift it.
         if (a.enabled && (!prev.paused || prev.paused.why === 'transient')) {
           out.gone.push(project)
-          out.update.push({
-            ...project,
-            state: { ...prev, paused: { why: 'folder-gone', since: now } }
-          })
+          entry.state = { ...prev, paused: { why: 'folder-gone', since: now } }
         }
         continue
       }
-      if (next.paused?.why === 'folder-gone') next = withoutPause(next)
+      if (entry.state.paused?.why === 'folder-gone') entry.state = withoutPause(entry.state)
 
-      const gate = pauseGate(next.paused, now)
-      if (armed && !gate.blocked && !running.includes(projectKey(a.id, folder))) {
-        // A transient retry whose time has come runs even when no trigger is due.
-        const seen = gate.due ? { due: true, lastRunAt: now } : evaluate(a, next.lastRunAt, now, tz)
-        if (seen.due) {
-          if (evaluateConditions(a.conditions, { now, timeZone: tz })) out.start.push(project)
-          else out.skip.push({ ...project, skipReason: 'condition' })
-        }
-        if (seen.lastRunAt !== next.lastRunAt) next = { ...next, lastRunAt: seen.lastRunAt }
+      // What was waiting is dropped once nothing could start it. Run now is the operator's word,
+      // so it waits even for an automation that is off.
+      const wanted = a.enabled || entry.state.pending?.key === 'manual'
+      if (entry.state.pending && !(runnable && wanted)) {
+        entry.state = withoutPending(entry.state)
       }
-      if (next !== prev) out.update.push({ ...project, state: next })
+      const gate = pauseGate(entry.state.paused, now)
+      if (!runnable || gate.blocked) continue
+
+      let queued: Candidate | undefined
+      if (entry.state.pending) {
+        queued = { a, project, state: entry.state, waiting: true }
+        candidates.push(queued)
+      }
+      if (!a.enabled || state.reason === 'tick-end') continue
+
+      if (gate.due) {
+        // A transient retry whose time has come runs even when no trigger is due.
+        if (!queued && state.reason === 'beat') {
+          entry.state = { ...entry.state, lastRunAt: now }
+          candidates.push({ a, project, state: entry.state })
+        }
+        continue
+      }
+
+      // While its own run goes, an interval is simply due again once that run ends. A clock time
+      // cannot be asked for later, so it waits.
+      const busy = running.includes(projectKey(a.id, folder))
+      const triggers = busy ? a.triggers.filter((t) => t.kind === 'times') : a.triggers
+      const seen = evaluate(triggers, entry.state.lastRunAt, a.ifMissed, now, tz)
+      if (seen.lastRunAt !== entry.state.lastRunAt) {
+        entry.state = { ...entry.state, lastRunAt: seen.lastRunAt }
+        if (queued) queued.state = entry.state
+      }
+      if (!seen.due) continue
+      if (queued) out.skip.push({ ...project, skipReason: 'queued' })
+      else if (!holds(a)) out.skip.push({ ...project, skipReason: 'condition' })
+      else {
+        const { at, line } = seen.due
+        candidates.push({ a, project, state: entry.state, keep: { key: `time:${at}`, line, at } })
+      }
     }
+  }
+
+  // The oldest waiting run first, then what became due now, in list order.
+  const age = (c: Candidate): number => (c.waiting ? c.state.pending!.at : Infinity)
+  const ordered = [...candidates].sort((x, y) => age(x) - age(y) || 0)
+  let free = MAX_CONCURRENT_TICKS - running.length
+  for (const c of ordered) {
+    const entry = looked.find((l) => l.project === c.project)!
+    const key = projectKey(c.project.automationId, c.project.folder)
+    if (free > 0 && !running.includes(key)) {
+      const manual = entry.state.pending?.key === 'manual'
+      if (c.waiting && !manual && !holds(c.a)) {
+        out.skip.push({ ...c.project, skipReason: 'condition' })
+        entry.state = withoutPending(entry.state)
+        continue
+      }
+      out.start.push(c.project)
+      free--
+      if (c.waiting) {
+        entry.state = withoutPending(entry.state)
+        // An interval counts from the start of its run.
+        if (c.a.triggers.some((t) => t.kind === 'interval')) {
+          entry.state = { ...entry.state, lastRunAt: Math.max(now, entry.state.lastRunAt ?? 0) }
+        }
+      }
+    } else if (c.keep) {
+      entry.state = { ...entry.state, pending: c.keep }
+      out.pending.push(c.project)
+    } else if (c.waiting) {
+      out.pending.push(c.project)
+    }
+  }
+
+  for (const { project, prev, state: next } of looked) {
+    if (next !== prev) out.update.push({ ...project, state: next })
   }
   return out
 }
