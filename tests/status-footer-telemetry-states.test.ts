@@ -88,6 +88,8 @@ function stubApi(): void {
   const api = new Proxy(
     {
       usageGet: vi.fn(async () => null),
+      // The footer boots the scheduler store, which reads this.
+      automationsList: vi.fn(async () => ({ items: [] })),
       telemetryGet: vi.fn(async () => ({
         perSession: [],
         lastKnown: [],
