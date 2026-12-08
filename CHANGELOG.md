@@ -12,6 +12,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-08
 
+### Added
+
+- Sessions now say when Harnu cannot see their state instead of guessing. A session Harnu started that has sent nothing within its deadline (30 seconds for Claude Code) shows a crossed-out wifi icon, "no signal", on its sidebar row and its tab, rather than a gray idle dot; it keeps running and the icon goes away with its first event. A session that fails to start never shows it. A session whose agent reports that it cannot tell its state shows a dashed gray ring, "state unknown". Hover either for the explanation
+
 ### Changed
 
 - Agents are no longer limited to 300 board writes per day, so a large archive or regroom finishes in one go

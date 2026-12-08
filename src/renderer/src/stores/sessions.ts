@@ -78,7 +78,7 @@ import { sortSessions, type SessionSortMode } from '../components/session-sort'
 import { sortFolders, type FolderSortMode } from '../components/folder-sort'
 import { isSidebarDensity, type SidebarDensity } from '../components/sidebar-density'
 import { buildSessionRows, teamHex } from '../components/teammate-grouping'
-import { dotFor } from '../components/session-dot'
+import { dotFor, signalOf, type SessionSignal } from '../components/session-dot'
 import { isForkSyntheticLike, sessionTitle } from '../lib/session-label'
 import { injectionLedger } from './injection-ledger'
 import { createNavHistory } from '../lib/nav-history'
@@ -2096,6 +2096,34 @@ export const useSessionsStore = defineStore('sessions', () => {
   const lastEventMs = ref<Map<string, number>>(new Map())
 
   /**
+   * T545 C5: the adapter layer's signal per session (`adapter:signal`): the router's "no signal"
+   * verdict and the adapter's `unknown` state. Keyed by BOTH ids main names (the launched row and
+   * its native id), so a synthetic row and the row it migrates into read the same flag. Mutated in
+   * place, like `registryStates`, so one session's flip wakes only what reads it.
+   */
+  const signalFlags = ref<Map<string, { noSignal: boolean; unknown: boolean }>>(new Map())
+
+  function applySessionSignal(w: {
+    harnuSessionId?: unknown
+    nativeId?: unknown
+    noSignal?: unknown
+    unknown?: unknown
+  }): void {
+    const flags = { noSignal: w.noSignal === true, unknown: w.unknown === true }
+    const set = flags.noSignal || flags.unknown
+    for (const id of [w.harnuSessionId, w.nativeId]) {
+      if (typeof id !== 'string' || id.length === 0) continue
+      if (set) signalFlags.value.set(id, flags)
+      else signalFlags.value.delete(id)
+    }
+  }
+
+  /** The adapter layer's signal for a session (no signal, unknown), if it has one. */
+  function sessionSignal(sessionId: string): SessionSignal | undefined {
+    return signalOf(signalFlags.value.get(sessionId))
+  }
+
+  /**
    * Proof of life (BUG-53) for the `isLive` precondition on `FleetSignals`: a
    * live Harnu PTY (`isSessionLive`) ∪ a PID-registry entry (registry files are
    * PID-keyed and unlinked on process exit, so presence ≈ liveness) ∪ a hook
@@ -2656,7 +2684,8 @@ export const useSessionsStore = defineStore('sessions', () => {
         session.taskState,
         session.status,
         activityOf(session, closureNow.value),
-        session.transcriptState
+        session.transcriptState,
+        sessionSignal(session.sessionId)
       )
       if (dot === 'needs-input') return 3
       if (dot === 'failed') level = 2
@@ -7015,6 +7044,18 @@ export const useSessionsStore = defineStore('sessions', () => {
         window.api.onIdentityBound((b) => applyIdentityBound(b.harnuSessionId, b.nativeId))
       )
     }
+    // T545 C5: "no signal" and `unknown`, streamed as they flip; the pull re-hydrates a reload.
+    if (typeof window.api.onSessionSignal === 'function') {
+      cleanupFns.push(window.api.onSessionSignal((w) => applySessionSignal(w)))
+    }
+    if (typeof window.api.sessionSignals === 'function') {
+      void window.api
+        .sessionSignals()
+        .then((list) => {
+          for (const w of list ?? []) applySessionSignal(w)
+        })
+        .catch(() => {})
+    }
     if (typeof window.api.onIdentityReleased === 'function') {
       cleanupFns.push(window.api.onIdentityReleased((p) => forgetIdentity(p.harnuSessionId)))
     }
@@ -7303,6 +7344,8 @@ export const useSessionsStore = defineStore('sessions', () => {
     supervisionLoad,
     nowTick: closureNow,
     activityOf,
+    sessionSignal,
+    applySessionSignal,
     forgottenSessions,
     lastViewedAt,
     markSessionSeen,

@@ -27,6 +27,7 @@ import {
   Shapes,
   SquareSplitHorizontal,
   Terminal,
+  WifiOff,
   X,
   Plus,
   Ellipsis,
@@ -229,7 +230,8 @@ const views = computed<TabView[]>(() =>
       id,
       sessionId,
       title,
-      tooltip: title,
+      // T545 C5: the glyph is decorative here, so the tab's tooltip says what a signal means.
+      tooltip: signalTooltip(title, dot),
       terminal: false,
       dot,
       on,
@@ -238,6 +240,13 @@ const views = computed<TabView[]>(() =>
     }
   })
 )
+
+/** A tab whose session has no signal or an unknown state names it after the title (design.md §6). */
+function signalTooltip(title: string, dot: RowGlyph): string {
+  if (dot === 'no-signal') return `${title} · ${t('session.statusNoSignalHint')}`
+  if (dot === 'unknown') return `${title} · ${t('session.statusUnknownHint')}`
+  return title
+}
 
 /** The mockup's short tabs (fewer than 10 characters) keep their natural width. */
 const isShort = (title: string): boolean => title.length < 10
@@ -642,6 +651,12 @@ const showSidebarTitle = computed(() =>
               :stroke-width="1.8"
               class="text-text-4"
             />
+            <WifiOff
+              v-else-if="tab.dot === 'no-signal'"
+              :size="11"
+              :stroke-width="1.6"
+              class="text-text-3"
+            />
             <span
               v-else-if="tab.dot"
               class="size-1.5 rounded-full"
@@ -650,6 +665,7 @@ const showSidebarTitle = computed(() =>
                 'anim-attention-dot bg-warning': tab.dot === 'needs-input',
                 'bg-red': tab.dot === 'failed',
                 'border border-red': tab.dot === 'stuck',
+                'border border-dashed border-text-3': tab.dot === 'unknown',
                 'border border-text-4 opacity-55': tab.dot === 'archived',
                 'bg-text-4': tab.dot === 'idle'
               }"

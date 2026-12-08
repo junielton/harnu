@@ -1,0 +1,146 @@
+import { describe, expect, it } from 'vitest'
+import {
+  createSignalMonitor,
+  noSignalDeadlineMs,
+  NO_SIGNAL_CEILING_MS,
+  NO_SIGNAL_FLOOR_MS,
+  type SessionSignalWire
+} from '../src/main/session-signal'
+import type { RoutedEvent } from '../src/main/adapter-router'
+import type { AdapterEvent } from '../src/shared/agent-adapter'
+
+/**
+ * T545 C5, ADR-0028 §5: M runs from launch to the first adapter event. A missed M is "no signal",
+ * which the first event clears; `session.started` and `identity.bound` are Harnu's launch path and
+ * never count as heard. `unknown` follows the adapter's `state.changed`.
+ */
+
+function harness(deadline = 30_000) {
+  const timers = new Map<number, { fn: () => void; ms: number }>()
+  let next = 1
+  const changes: SessionSignalWire[] = []
+  const m = createSignalMonitor({
+    deadlineMs: () => deadline,
+    setTimer: (fn, ms) => {
+      const id = next++
+      timers.set(id, { fn, ms })
+      return id
+    },
+    clearTimer: (h) => void timers.delete(h as number),
+    onChange: (w) => changes.push(w)
+  })
+  const fire = () => {
+    for (const [id, t] of [...timers]) {
+      timers.delete(id)
+      t.fn()
+    }
+  }
+  const route = (event: AdapterEvent): void =>
+    m.observe({ provider: 'claude', address: 'x', event } as RoutedEvent)
+  return { m, timers, changes, fire, route }
+}
+
+const ref = { harnuSessionId: 'synthetic-1', nativeId: 'n-1' }
+const started = {
+  ref,
+  at: 0,
+  type: 'session.started',
+  provider: 'claude',
+  cwd: '/w'
+} as AdapterEvent
+const bound = {
+  ref,
+  at: 0,
+  type: 'identity.bound',
+  harnuSessionId: 'synthetic-1',
+  nativeId: 'n-1'
+} as AdapterEvent
+const state = (s: string): AdapterEvent =>
+  ({ ref: { nativeId: 'n-1' }, at: 1, type: 'state.changed', state: s }) as AdapterEvent
+
+describe('noSignalDeadlineMs', () => {
+  it('clamps M to the floor and the ceiling', () => {
+    expect(noSignalDeadlineMs(1_000)).toBe(NO_SIGNAL_FLOOR_MS)
+    expect(noSignalDeadlineMs(30_000)).toBe(30_000)
+    expect(noSignalDeadlineMs(600_000)).toBe(NO_SIGNAL_CEILING_MS)
+    expect(noSignalDeadlineMs(Number.NaN)).toBe(NO_SIGNAL_CEILING_MS)
+  })
+})
+
+describe('the signal monitor', () => {
+  it('arms M at launch with the adapter deadline', () => {
+    const h = harness(30_000)
+    h.route(started)
+    h.route(bound)
+    expect([...h.timers.values()].map((t) => t.ms)).toEqual([30_000])
+    expect(h.changes).toEqual([])
+  })
+
+  it('a missed M is no signal, under both ids; the first event clears it', () => {
+    const h = harness()
+    h.route(started)
+    h.route(bound)
+    h.fire()
+    expect(h.changes).toEqual([
+      { harnuSessionId: 'synthetic-1', nativeId: 'n-1', noSignal: true, unknown: false }
+    ])
+    expect(h.m.snapshot()).toHaveLength(1)
+    h.route(state('idle'))
+    expect(h.changes.at(-1)).toMatchObject({ noSignal: false })
+    expect(h.m.snapshot()).toEqual([])
+  })
+
+  it('an event before M stops the clock: no signal never shows', () => {
+    const h = harness()
+    h.route(started)
+    h.route(state('working'))
+    expect(h.timers.size).toBe(0)
+    h.fire()
+    expect(h.changes).toEqual([])
+  })
+
+  it('a bare sign of life (a hook the hub only recorded) also stops the clock', () => {
+    const h = harness()
+    h.route(started)
+    h.m.noteSign('n-1')
+    h.fire()
+    expect(h.changes).toEqual([])
+  })
+
+  it('the session ending drops it and clears what it showed; nothing is failed or reaped', () => {
+    const h = harness()
+    h.route(started)
+    h.fire()
+    h.route({
+      ref: { harnuSessionId: 'synthetic-1' },
+      at: 2,
+      type: 'session.ended',
+      reason: 'natural'
+    } as AdapterEvent)
+    expect(h.changes.at(-1)).toMatchObject({ noSignal: false, unknown: false })
+    expect(h.m.snapshot()).toEqual([])
+  })
+
+  it('unknown follows the adapter until it reports a state it knows', () => {
+    const h = harness()
+    h.route(started)
+    h.route(state('unknown'))
+    expect(h.changes.at(-1)).toMatchObject({ unknown: true, noSignal: false })
+    h.route(state('working'))
+    expect(h.changes.at(-1)).toMatchObject({ unknown: false })
+  })
+
+  it('a session Harnu did not launch can carry unknown, but never no signal', () => {
+    const h = harness()
+    h.route({
+      ref: { nativeId: 'ext' },
+      at: 0,
+      type: 'state.changed',
+      state: 'unknown'
+    } as AdapterEvent)
+    expect(h.changes).toEqual([
+      { harnuSessionId: 'ext', nativeId: 'ext', noSignal: false, unknown: true }
+    ])
+    expect(h.timers.size).toBe(0)
+  })
+})

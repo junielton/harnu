@@ -1578,7 +1578,40 @@ export interface CreatePtyDeps {
  * Spawn a PTY and register it. The body of the `pty:create` IPC handler, extracted
  * unchanged (T475) so main can create PTYs without a renderer round-trip.
  */
+/**
+ * PR #492 review: the Claude adapter announces `session.started` once the launch argv is known,
+ * before the rest of the spawn (boot args, MCP args, node-pty itself) has run. A launch that fails
+ * after that announcement routes `session.ended { reason: 'failed' }` for the row, or the signal
+ * monitor would flag a row with no process as "no signal" and keep it. `announcedKey` is set right
+ * after the adapter call and cleared once the PTY is wired, from when `onExit` routes the end.
+ */
 export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<string> {
+  const launch: LaunchGuard = {}
+  try {
+    return await createPtyUnguarded(opts, deps, launch)
+  } catch (err) {
+    if (launch.announcedKey !== undefined) {
+      routeAdapterEvent(DEFAULT_SESSION_PROVIDER, {
+        ref: { harnuSessionId: launch.announcedKey },
+        at: Date.now(),
+        type: 'session.ended',
+        reason: 'failed'
+      })
+    }
+    throw err
+  }
+}
+
+/** The row a launch announced `session.started` for, while no PTY routes its end yet. */
+interface LaunchGuard {
+  announcedKey?: string
+}
+
+async function createPtyUnguarded(
+  opts: CreateOpts,
+  deps: CreatePtyDeps,
+  launch: LaunchGuard
+): Promise<string> {
   const { getWindow, flushNow, runPolicy } = deps
   // Dedup (I1): if this logical session already has a live PTY, reuse it
   // instead of spawning a duplicate `claude --resume`. This guard lives in
@@ -1697,6 +1730,7 @@ export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<
       effectiveClaudeSessionId = effectiveClaudeSessionId ?? randomUUID()
       base = (await claudeAdapter.launch({ ...launchReq, nativeId: effectiveClaudeSessionId })).spec
         .args
+      launch.announcedKey = launchReq.harnuSessionId
     } else if (kind === 'claude-resume') {
       if (!opts.claudeSessionId) {
         throw new Error('claudeSessionId is required when kind === "claude-resume"')
@@ -1704,6 +1738,7 @@ export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<
       if (!claudeAdapter.resume) throw new Error('The Claude adapter cannot resume a session')
       base = (await claudeAdapter.resume({ ...launchReq, nativeId: opts.claudeSessionId })).spec
         .args
+      launch.announcedKey = launchReq.harnuSessionId
     } else {
       // kind === 'claude-fork' — spawn claude --resume <orig> --fork-session.
       // Claude loads the source session's full history-to-disk, then on first
@@ -1720,6 +1755,7 @@ export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<
           nativeId: randomUUID()
         })
       ).spec.args
+      launch.announcedKey = launchReq.harnuSessionId
     }
     // Harnu self-awareness preamble (T55): prepended to the effective
     // --append-system-prompt when the feature is on (composeAppendSystemPrompt),
@@ -2146,6 +2182,8 @@ export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<
     })
   }
   wire(pty, false)
+  // From here `onExit` routes the session's end.
+  launch.announcedKey = undefined
 
   return id
 }

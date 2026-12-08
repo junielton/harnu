@@ -245,12 +245,22 @@ export function createAdapterRouter(deps: RouterDeps): AdapterRouter {
 const MINTS = new Map<ProviderId, boolean>()
 const mintsSessionId = (provider: ProviderId): boolean => MINTS.get(provider) ?? true
 
+/**
+ * `liveness.firstEventMs` per provider (M, ADR-0028 §5), from the same probe. Until it answers, a
+ * provider reads Claude's declared 30 s, the value every hook-shaped adapter starts from.
+ */
+const FIRST_EVENT_MS = new Map<ProviderId, number>()
+export const DEFAULT_FIRST_EVENT_MS = 30_000
+export const firstEventMs = (provider: ProviderId): number =>
+  FIRST_EVENT_MS.get(provider) ?? DEFAULT_FIRST_EVENT_MS
+
 let router = createAdapterRouter({ now: () => Date.now(), mintsSessionId })
 
 /** Test-only: a fresh router and fresh adapters (an adapter keeps its hook fold's memory). */
 export function resetAdapterRouterForTests(): void {
   router = createAdapterRouter({ now: () => Date.now(), mintsSessionId })
   MINTS.clear()
+  FIRST_EVENT_MS.clear()
   resetAdaptersForTests()
 }
 
@@ -294,7 +304,10 @@ export async function startAdapterRouter(
     await adapter.start({ ...context, emit: (ev) => void router.route(provider, ev) })
     void adapter
       .probe()
-      .then((m) => MINTS.set(provider, m.mintsSessionId))
+      .then((m) => {
+        MINTS.set(provider, m.mintsSessionId)
+        FIRST_EVENT_MS.set(provider, m.liveness.firstEventMs)
+      })
       .catch(() => undefined)
   }
 }
