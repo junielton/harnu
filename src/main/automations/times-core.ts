@@ -16,6 +16,7 @@ export type IfMissed = 'run-once' | 'skip'
 
 const MAX_TIMES = 12
 const LATE_LIMIT_MS = 12 * 3_600_000
+const MINUTE_MS = 60_000
 const DAY_MS = 86_400_000
 const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/
 
@@ -61,15 +62,31 @@ function wallClock(instant: number, tz: string): number {
   return Date.UTC(part.year, part.month - 1, part.day, part.hour, part.minute, part.second)
 }
 
-/** The instant at which a clock in `tz` shows `wall`. */
+/**
+ * The instant at which a clock in `tz` shows `wall`. A reading shown twice (the clock goes
+ * back) is its first occurrence; a reading never shown (the clock goes forward) is the first
+ * minute shown after it.
+ */
 function instantOf(wall: number, tz: string): number {
-  return wall - (wallClock(wall, tz) - wall)
+  // The offsets a day either side are the two a clock change near `wall` switches between.
+  const candidates = [wall - DAY_MS, wall + DAY_MS].map((t) => wall - (wallClock(t, tz) - t))
+  const shown = candidates.filter((t) => wallClock(t, tz) === wall)
+  if (shown.length > 0) return Math.min(...shown)
+  // A gap: the change lies between the two candidates. Search for its minute.
+  let before = Math.min(...candidates)
+  let after = Math.max(...candidates)
+  while (after - before > MINUTE_MS) {
+    const middle = before + Math.floor((after - before) / (2 * MINUTE_MS)) * MINUTE_MS
+    if (wallClock(middle, tz) > wall) after = middle
+    else before = middle
+  }
+  return after
 }
 
 /** The trigger's instants on one local date (`date` is that date's midnight, written as UTC). */
 function slotsOn(date: number, days: number[], minutes: number[], tz: string): number[] {
   if (!days.includes(new Date(date).getUTCDay())) return []
-  return minutes.map((m) => instantOf(date + m * 60_000, tz))
+  return minutes.map((m) => instantOf(date + m * MINUTE_MS, tz))
 }
 
 function localDate(instant: number, tz: string): number {
@@ -81,15 +98,18 @@ function localDate(instant: number, tz: string): number {
 export function nextTime(trigger: TimesTrigger, after: number, tz: string): number {
   const minutes = minutesOfDay(trigger)
   const today = localDate(after, tz)
-  // From yesterday, whose last time can land today, to a week ahead for a single weekday.
-  for (let day = -1; day <= 8; day++) {
+  // Up to a week ahead, for a single weekday whose time has passed today.
+  for (let day = 0; day <= 8; day++) {
     const hit = slotsOn(today + day * DAY_MS, trigger.days, minutes, tz).find((t) => t > after)
     if (hit !== undefined) return hit
   }
   throw new RangeError('No next time within a week')
 }
 
-/** The most recent instant of `trigger` after `lastRunAt` and up to `now`, or null. */
+/**
+ * The most recent instant of `trigger` after `lastRunAt` and up to `now`, or null. Because it
+ * only ever answers with a time after `lastRunAt`, a clock that jumps back repeats nothing.
+ */
 export function missedTime(
   trigger: TimesTrigger,
   lastRunAt: number,
@@ -98,8 +118,8 @@ export function missedTime(
 ): number | null {
   const minutes = minutesOfDay(trigger)
   const today = localDate(now, tz)
-  // From tomorrow, for a clock that went back over midnight, to a week back.
-  for (let day = 1; day >= -8; day--) {
+  // Up to a week back, for a single weekday whose time has not come today.
+  for (let day = 0; day >= -8; day--) {
     const past = slotsOn(today + day * DAY_MS, trigger.days, minutes, tz).filter((t) => t <= now)
     const latest = past.at(-1)
     if (latest !== undefined) return latest > lastRunAt ? latest : null
