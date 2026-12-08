@@ -859,12 +859,13 @@ function decide(reason: PlanReason): Promise<{ launched: Promise<unknown> }> {
 
 /** Nothing is looked at before the boot look, so a run on boot is never also a due run. */
 let booted = false
+/** When the engine looked last: a long gap since then is a computer that slept. */
+let lookedAt: number | undefined
 
 async function engineStep(reason: PlanReason): Promise<{ launched: Promise<unknown> }> {
   const store = automationsStore
   const nothing = { launched: Promise.resolve() }
-  // A store this Harnu may not write could not consume a slot, so nothing runs from it.
-  if (!storeLoaded || !store || store.readOnly) return nothing
+  if (!storeLoaded || !store) return nothing
   if (reason === 'boot') booted = true
   if (!booted) return nothing
   const folders = [...new Set(store.state().automations.flatMap((a) => a.folders))]
@@ -872,16 +873,21 @@ async function engineStep(reason: PlanReason): Promise<{ launched: Promise<unkno
   const missing = new Set(folders.filter((_, i) => !there[i]))
   const now = Date.now()
   const zone = timeZone()
-  // Decided and written in one step: a slot is on disk as consumed before its run starts.
-  const planned = await store.transact((s) => {
-    const result: Plan = plan(s.automations, { reason, missing }, now, zone, [
-      ...liveTicks.keys(),
-      ...starting
-    ])
-    const next =
-      result.update.length > 0 ? { ...s, automations: applyPlan(s.automations, result) } : s
-    return { next, result }
-  })
+  const readOnly = store.readOnly !== undefined
+  const engine = { reason, missing, lookedAt, readOnly }
+  lookedAt = now
+  const look = (s: AutomationsState): Plan =>
+    plan(s.automations, engine, now, zone, [...liveTicks.keys(), ...starting])
+  // Decided and written in one step: a slot is on disk as consumed before its run starts. A store
+  // this Harnu may not write could not consume one, and its plan is empty.
+  const planned = readOnly
+    ? look(store.state())
+    : await store.transact((s) => {
+        const result = look(s)
+        const next =
+          result.update.length > 0 ? { ...s, automations: applyPlan(s.automations, result) } : s
+        return { next, result }
+      })
   workersCache = project(store.state())
 
   for (const { automationId, folder, skipReason } of planned.skip) {
