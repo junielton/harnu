@@ -13,14 +13,22 @@ import { realTmpdir } from '../helpers/tmp'
 
 const h = vi.hoisted(() => ({
   userDataDir: '',
-  spawn: vi.fn()
+  spawn: vi.fn(),
+  power: new Map<string, () => void>()
 }))
 
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: (): string => h.userDataDir },
   BrowserWindow: class {},
   ipcMain: { handle: (): void => {}, on: (): void => {} },
-  powerMonitor: { on: (): void => {}, removeListener: (): void => {} }
+  powerMonitor: {
+    on: (event: string, fn: () => void): void => {
+      h.power.set(event, fn)
+    },
+    removeListener: (event: string): void => {
+      h.power.delete(event)
+    }
+  }
 }))
 vi.mock('../../src/main/spawn-runner', () => ({ spawnChild: h.spawn }))
 vi.mock('../../src/main/claude-cli', () => ({ resolveClaudePath: async () => '/usr/bin/claude' }))
@@ -116,6 +124,7 @@ async function bootApp(
   vi.resetModules()
   h.spawn.mockReset()
   h.spawn.mockImplementation(() => new FakeChild())
+  h.power.clear()
   await fs.writeFile(
     path.join(h.userDataDir, 'automations.json'),
     opts.file ?? JSON.stringify({ version: 1, automations })
@@ -197,5 +206,105 @@ describe('condition fails', () => {
     expect(await app.runs()).toMatchObject([
       { status: 'skipped', skipReason: 'condition', folder: h.userDataDir, durationMs: 0 }
     ])
+  })
+})
+
+// ── AC-9 ────────────────────────────────────────────────────────────────────
+
+describe('resume', () => {
+  const morning = (over: Partial<StoredAutomation> = {}): StoredAutomation =>
+    automation({
+      triggers: weekdaysAt('08:30'),
+      ifMissed: 'run-once',
+      perFolder: { [WWW]: ran(at('08:30', '2026-12-04')) },
+      ...over
+    })
+
+  it('starts one run at the resume and none at the next beat', () => {
+    const w = world(morning())
+
+    expect(starts(w.beat(at('10:00'), { reason: 'resume' }))).toEqual([`a1 ${WWW}`])
+    expect(w.beat(at('10:00:30'))).toMatchObject({ start: [], skip: [], update: [] })
+  })
+
+  it('starts one run when the beat comes before the resume', () => {
+    const w = world(morning())
+
+    expect(starts(w.beat(at('10:00')))).toEqual([`a1 ${WWW}`])
+    expect(w.beat(at('10:00:01'), { reason: 'resume' })).toMatchObject({ start: [], update: [] })
+  })
+
+  it.each(['beat', 'resume'] as const)(
+    'with Skip it starts none and writes no run, %s first',
+    (first) => {
+      const w = world(morning({ ifMissed: 'skip' }))
+      const second = first === 'beat' ? 'resume' : 'beat'
+
+      expect(w.beat(at('10:00'), { reason: first })).toMatchObject({ start: [], skip: [] })
+      expect(w.beat(at('10:00:30'), { reason: second })).toMatchObject({ start: [], skip: [] })
+      expect(w.of().lastRunAt).toBe(at('08:30'))
+    }
+  )
+
+  it('a beat starts a slot at most 60 seconds late, also with Skip it', () => {
+    const onTime = world(morning({ ifMissed: 'skip' }))
+    expect(starts(onTime.beat(at('08:31:00')))).toEqual([`a1 ${WWW}`])
+
+    const late = world(morning({ ifMissed: 'skip' }))
+    expect(late.beat(at('08:31:01')).start).toEqual([])
+  })
+
+  it('a project that never ran does not catch up a time from before the engine first saw it', () => {
+    const w = world(morning({ perFolder: {} }))
+
+    expect(w.beat(at('10:00'), { reason: 'resume' }).start).toEqual([])
+    expect(w.of().lastRunAt).toBe(at('10:00'))
+    expect(starts(w.beat(at('08:30:05', '2026-12-08')))).toEqual([`a1 ${WWW}`])
+  })
+
+  it('an interval that slept past a whole period: Skip it waits one period from the wake', () => {
+    const w = world(automation({ perFolder: { [WWW]: ran(at('08:00')) } }))
+
+    expect(w.beat(at('10:00'), { reason: 'resume' })).toMatchObject({ start: [], skip: [] })
+    expect(w.beat(at('10:29:30')).start).toEqual([])
+    expect(starts(w.beat(at('10:30')))).toEqual([`a1 ${WWW}`])
+  })
+
+  it('an interval only a little late still runs with Skip it', () => {
+    const w = world(automation({ perFolder: { [WWW]: ran(at('08:00')) } }))
+
+    expect(starts(w.beat(at('09:00')))).toEqual([`a1 ${WWW}`])
+  })
+
+  it('in the app: the resume event starts the missed run once', async () => {
+    await tmpUserData()
+    const local = (day: number, hour: number, min: number): number =>
+      new Date(2026, 11, day, hour, min).getTime()
+    const app = await bootApp(local(7, 8, 0), [
+      morning({ folders: [h.userDataDir], perFolder: { [h.userDataDir]: ran(local(4, 8, 30)) } })
+    ])
+
+    vi.setSystemTime(local(7, 10, 0))
+    h.power.get('resume')!()
+    await vi.waitFor(() => expect(h.spawn).toHaveBeenCalledTimes(1))
+    await app.beat()
+
+    expect(h.spawn).toHaveBeenCalledTimes(1)
+  })
+
+  it('in the app: saving or switching on days and times runs nothing from before', async () => {
+    await tmpUserData()
+    const local = (hour: number, min: number): number => new Date(2026, 11, 7, hour, min).getTime()
+    const app = await bootApp(local(10, 0), [
+      morning({ id: 'off', enabled: false, folders: [h.userDataDir], perFolder: {} })
+    ])
+
+    await app.shell.putAutomation('off', (prev) => ({ ...prev!, enabled: true }))
+    await app.shell.putAutomation('new', () => morning({ id: 'new', folders: [h.userDataDir] }))
+    await app.beat()
+
+    expect(h.spawn).not.toHaveBeenCalled()
+    const { automations } = await app.shell.readAutomations()
+    for (const a of automations) expect(a.perFolder[h.userDataDir].lastRunAt).toBe(local(10, 0))
   })
 })
