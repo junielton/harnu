@@ -28,26 +28,26 @@ password is <pw>`) it would pass; the literal match catches it.
 
 Formats are written broken up (`gh`·`p_`), never as a literal a scanner would flag.
 
-| Rule id             | What it matches                                                                                                                                                                                                                                   | Kind        |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
-| `private-key`       | a PEM `BEGIN … PRIVATE KEY` block to its `END` line, or to the end of the text when cut (also the `PRIVATE KEY BLOCK` PGP form)                                                                                                                   | structural  |
-| `aws-access-key-id` | `AK`·`IA`, `AS`·`IA`, `AB`·`IA` or `AC`·`CA` + 16 of `[0-9A-Z]`                                                                                                                                                                                   | provider    |
-| `github-token`      | `gh` + one of `p o u s r` + `_` + 36 to 255 alphanumerics                                                                                                                                                                                         | provider    |
-| `github-pat`        | `github`·`_pat_` + 22 or more of `[A-Za-z0-9_]`                                                                                                                                                                                                   | provider    |
-| `gitlab-token`      | `gl`·`pat-` + 20 or more of `[A-Za-z0-9_-]`                                                                                                                                                                                                       | provider    |
-| `slack-token`       | `xo`·`x` + one of `a b p o s r` + `-` + 10 or more of `[A-Za-z0-9-]`                                                                                                                                                                              | provider    |
-| `slack-webhook`     | `https://hooks.slack.com/services/` + 20 or more path characters                                                                                                                                                                                  | provider    |
-| `stripe-secret-key` | `sk` or `rk` + `_live_` or `_test_` + 16 or more alphanumerics (publishable `pk_` keys are not secrets and are not matched)                                                                                                                       | provider    |
-| `anthropic-key`     | `sk`·`-ant-` + 20 or more of `[A-Za-z0-9_-]`                                                                                                                                                                                                      | provider    |
-| `openai-key`        | `sk`·`-` + an optional `proj-`, `svcacct-` or `admin-` + 20 or more of `[A-Za-z0-9_-]`                                                                                                                                                            | provider    |
-| `google-api-key`    | `AI`·`za` + 35 of `[0-9A-Za-z_-]`                                                                                                                                                                                                                 | provider    |
-| `npm-token`         | `np`·`m_` + 36 alphanumerics                                                                                                                                                                                                                      | provider    |
-| `sendgrid-key`      | `SG.` + 22 + `.` + 43 of `[A-Za-z0-9_-]`                                                                                                                                                                                                          | provider    |
-| `jwt`               | `ey`·`J` + 8 or more, `.ey`·`J` + 8 or more, `.` + 8 or more (base64url)                                                                                                                                                                          | structural  |
-| `url-credentials`   | `scheme://user:PASSWORD@host`: the password only                                                                                                                                                                                                  | structural  |
-| `auth-header`       | `Authorization: Bearer\|Basic\|token <value>`: the value only                                                                                                                                                                                     | contextual  |
-| `secret-assignment` | `NAME=value`, `NAME: value`, `"name": "value"`, where NAME ends in SECRET, TOKEN, PASSWORD, PASSWD, PWD, API_KEY, ACCESS_KEY or PRIVATE_KEY (any case, `_` optional), and the value is a literal of 8 to 512 characters with a digit and a letter | contextual  |
-| `high-entropy`      | a 32 to 512 character run of `[A-Za-z0-9+/_=-]` that passes the shape filters (§3) and holds 4.0 bits of Shannon entropy per character or more. **Off by default** until W0 measures it on real tool output (§5.3)                                | statistical |
+| Rule id             | What it matches                                                                                                                                                                                                                                                                                         | Kind        |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| `private-key`       | a PEM `BEGIN … PRIVATE KEY` block to its `END` line, or to the end of the text when cut (also the `PRIVATE KEY BLOCK` PGP form)                                                                                                                                                                         | structural  |
+| `aws-access-key-id` | `AK`·`IA`, `AS`·`IA`, `AB`·`IA` or `AC`·`CA` + 16 of `[0-9A-Z]`                                                                                                                                                                                                                                         | provider    |
+| `github-token`      | `gh` + one of `p o u s r` + `_` + 36 to 255 alphanumerics                                                                                                                                                                                                                                               | provider    |
+| `github-pat`        | `github`·`_pat_` + 22 or more of `[A-Za-z0-9_]`                                                                                                                                                                                                                                                         | provider    |
+| `gitlab-token`      | `gl`·`pat-` + 20 or more of `[A-Za-z0-9_-]`                                                                                                                                                                                                                                                             | provider    |
+| `slack-token`       | `xo`·`x` + one of `a b p o s r` + `-` + 10 or more of `[A-Za-z0-9-]`                                                                                                                                                                                                                                    | provider    |
+| `slack-webhook`     | `https://hooks.slack.com/services/` + 20 or more path characters                                                                                                                                                                                                                                        | provider    |
+| `stripe-secret-key` | `sk` or `rk` + `_live_` or `_test_` + 16 or more alphanumerics (publishable `pk_` keys are not secrets and are not matched)                                                                                                                                                                             | provider    |
+| `anthropic-key`     | `sk`·`-ant-` + 20 or more of `[A-Za-z0-9_-]`                                                                                                                                                                                                                                                            | provider    |
+| `openai-key`        | `sk`·`-` + an optional `proj-`, `svcacct-` or `admin-` + 20 or more of `[A-Za-z0-9_-]`                                                                                                                                                                                                                  | provider    |
+| `google-api-key`    | `AI`·`za` + 35 of `[0-9A-Za-z_-]`                                                                                                                                                                                                                                                                       | provider    |
+| `npm-token`         | `np`·`m_` + 36 alphanumerics                                                                                                                                                                                                                                                                            | provider    |
+| `sendgrid-key`      | `SG.` + 22 + `.` + 43 of `[A-Za-z0-9_-]`                                                                                                                                                                                                                                                                | provider    |
+| `jwt`               | `ey`·`J` + 8 or more, `.ey`·`J` + 8 or more, `.` + 8 or more (base64url)                                                                                                                                                                                                                                | structural  |
+| `url-credentials`   | `scheme://user:PASSWORD@host`: the password only                                                                                                                                                                                                                                                        | structural  |
+| `auth-header`       | `Authorization: Bearer\|Basic\|token <value>`: the value only                                                                                                                                                                                                                                           | contextual  |
+| `secret-assignment` | `NAME=value`, `NAME: value`, `"name": "value"`, where NAME (at most 64 characters before the secret word, in W1) ends in SECRET, TOKEN, PASSWORD, PASSWD, PWD, API_KEY, ACCESS_KEY or PRIVATE_KEY (any case, `_` optional), and the value is a literal of 8 to 512 characters with a digit and a letter | contextual  |
+| `high-entropy`      | a 32 to 512 character run of `[A-Za-z0-9+/_=-]` that passes the shape filters (§3) and holds 4.0 bits of Shannon entropy per character or more. **Off by default** until W0 measures it on real tool output (§5.3)                                                                                      | statistical |
 
 Choices the measurements drove (§5):
 
@@ -163,6 +163,10 @@ path the repo lists under resolveInto resolves with no question`.
 - The test `repo config > a value the repo allowlists by digest, and a rule it turns off, pass
 through` covers all three outcomes in one row: an allowlisted value stays, a disabled rule's match
   stays, and a value matched by neither is redacted.
+
+The file is untrusted: a cloned repo writes it. W1 applies its `allow`, `disable` and `resolveInto`
+only after the person accepts the file's current contents (`00-spec.md` §6.3); the prototype obeys
+it as is.
 
 There is deliberately no regex allowlist. A pattern an attacker-controlled file could widen, or one
 that backtracks badly, is worse than a digest list.
@@ -327,8 +331,16 @@ positives base64 len 64: 3.5→92.0%  3.75→92.0%  4→92.0%  4.25→92.0%  4.5
 - **Speed: 57 ms per MB** with every rule on, against a 10 s hook budget (`d.ts:5109`). Round 1
   measured 9 ms. The round-2 `public-pem` filter searches back for a `BEGIN` line from every
   candidate, and that search is the difference; W1 can index the `BEGIN`/`END` lines once per text.
-  The whole 26.4 MB corpus took 414 ms for the rules alone. A large tool result never comes near the
-  budget.
+  The whole 26.4 MB corpus took 414 ms for the rules alone, so a large lockfile or log such as
+  `package-lock.json` never comes near the budget.
+- **One shape does: a long unbroken run of `[A-Za-z0-9_.-]`.** `secret-assignment`'s name part
+  (`[A-Za-z0-9_.-]*?` before the secret word) is lazy and unbounded, and every `_`, `.` or `-` in the
+  run is a new start, so the rule is quadratic there. Found in PR review (2.1 s at 267 KB of
+  base64url, 11.8 s at 600 KB, over the 10 s hook budget). Reproduced on 2026-12-08 with the
+  regex alone on random base64url: 3.25 s at 267 KB. **W1 bounds the name to `{0,64}?`**; the same
+  test then takes 4 ms at 267 KB and 10 ms at 600 KB, and `API_SECRET=`, `githubToken:` and
+  `db_password=` still match. A name longer than 64 characters before its secret word is no longer
+  caught from its start. The full rule set was not re-measured with the bound; W1 re-runs §5.1.
 
 ### 5.4 Not measured
 

@@ -227,6 +227,9 @@ export function detect(text: string, opts: DetectOptions): Finding[] {
 }
 ```
 
+Known after PR review, kept as run: `secret-assignment`'s name part is unbounded and turns quadratic
+on a long run of `[A-Za-z0-9_.-]`. W1 bounds it to 64 characters (01 §5.3).
+
 ### 2.4 `hooks/register.ts`
 
 <!-- prettier-ignore -->
@@ -677,6 +680,17 @@ export const register: Register = (on, options) => {
   });
 };
 ```
+
+Known after PR review, kept as run (W1 fixes each, `00-spec.md` §16.4):
+
+- `scrubText` adds every redacted value to the literal match, however short, and replaces the
+  literals one after another. W1 adds a floor and one pass (`00-spec.md` §4).
+- `tool.call` classifies `file_path` before `resolveDeep` rewrites it. W1 refuses a placeholder in
+  the target path (`00-spec.md` §6.2).
+- `loadRepoConfig` obeys the committed file as is. W1 applies it only once the person accepts it
+  (`00-spec.md` §6.3).
+- The tracked-file refusal says "a secret is never written into a tracked file" with no hard-link
+  qualifier (`00-spec.md` §6.2).
 
 ### 2.5 `claude plugin validate .` (2.1.296)
 
