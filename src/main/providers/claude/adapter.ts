@@ -13,6 +13,12 @@
  * never needs the pre-binding buffer. The hook bridge's POSTs reach it as a {@link HookSource}
  * (`providers/claude/hook-events.ts`). `dispose` and `release` do nothing.
  *
+ * Not routed yet: the manifest declares `answersApprovals`, `toolCallGate: 'per-call'` and
+ * `receivesMessages` because Claude has them, but this adapter has no `answerApproval`,
+ * `applyToolPolicy` or `deliverMessage`. Harnu still reaches those through its existing paths (the
+ * hook bridge, the launch flags, the peer socket), so a caller must not invoke them through the
+ * adapter until they are added here. `tests/claude-adapter.test.ts` pins that they are absent.
+ *
  * `sessionExists` (C6) answers the orchestrator guard's boot sweep: a session exists while its
  * transcript, `<nativeId>.jsonl`, is anywhere under `~/.claude/projects`. Concurrent calls share
  * one scan of that tree, so a sweep over N armed sessions reads it once.

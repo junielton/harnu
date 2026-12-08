@@ -293,6 +293,18 @@ describe('the manifest', () => {
     expect(typeof adapter.runHeadless).toBe('function')
     expect(typeof adapter.parseHeadlessOutput).toBe('function')
   })
+
+  it('leaves the approval, tool-policy and message commands unrouted on purpose', () => {
+    // The manifest declares these capabilities because Claude has them, but Harnu still reaches
+    // them through its existing paths (the hook bridge, launch flags, the peer socket). Adding one
+    // here means routing it: update the file header of `providers/claude/adapter.ts` with it.
+    expect(CLAUDE_MANIFEST_DEFAULTS.answersApprovals).toBe(true)
+    expect(CLAUDE_MANIFEST_DEFAULTS.toolCallGate).toBe('per-call')
+    expect(CLAUDE_MANIFEST_DEFAULTS.receivesMessages).toBe(true)
+    expect(adapter.answerApproval).toBeUndefined()
+    expect(adapter.applyToolPolicy).toBeUndefined()
+    expect(adapter.deliverMessage).toBeUndefined()
+  })
 })
 
 describe('the fake adapter', () => {
