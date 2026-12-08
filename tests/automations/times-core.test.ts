@@ -6,7 +6,13 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { nextTime, type TimesTrigger } from '../../src/main/automations/times-core'
+import {
+  missedTime,
+  nextTime,
+  shouldCatchUp,
+  type IfMissed,
+  type TimesTrigger
+} from '../../src/main/automations/times-core'
 
 const at = (iso: string): number => Date.parse(iso)
 const iso = (instant: number): string => new Date(instant).toISOString()
@@ -100,4 +106,80 @@ describe('next time', () => {
       expect(() => nextTime(times(EVERY_DAY, '09:00', bad), 0, 'UTC')).toThrow(/HH:MM/)
     }
   )
+})
+
+describe('missed', () => {
+  // Local 08:30 in Sao Paulo on consecutive days: Thursday, Friday, then Monday and Tuesday.
+  const thursday = at('2026-12-03T11:30:00Z')
+  const friday = at('2026-12-04T11:30:00Z')
+  const monday = at('2026-12-07T11:30:00Z')
+  const tuesday = at('2026-12-08T11:30:00Z')
+  const HOUR = 3_600_000
+  const MINUTE = 60_000
+
+  /** What a wake does: take the most recent missed time and ask. Returns the time it runs. */
+  const wake = (lastRunAt: number, now: number, ifMissed: IfMissed = 'run-once'): number | null => {
+    const missed = missedTime(weekday0830, lastRunAt, now, SAO_PAULO)
+    if (missed === null) return null
+    const next = nextTime(weekday0830, missed, SAO_PAULO)
+    return shouldCatchUp(missed, next, now, ifMissed) ? missed : null
+  }
+
+  it('runs once at 10:00 after sleeping through 08:30', () => {
+    const ten = monday + 90 * MINUTE
+    expect(wake(friday, ten)).toBe(monday)
+    // That run consumed the time, so neither the same instant nor a later beat runs it again.
+    expect(wake(monday, ten)).toBeNull()
+    expect(wake(monday, ten + 30_000)).toBeNull()
+  })
+
+  it('runs once, not twice, after sleeping until the next day at 08:31', () => {
+    const now = tuesday + MINUTE
+    expect(wake(friday, now)).toBe(tuesday)
+    expect(wake(tuesday, now)).toBeNull()
+    // Monday's time is given up: its next time has come and it is more than 12 hours late.
+    expect(shouldCatchUp(monday, tuesday, now, 'run-once')).toBe(false)
+  })
+
+  it('does not run a time 13 hours late whose next time has passed', () => {
+    const twiceADay = times(WEEKDAYS, '08:30', '20:00')
+    const evening = nextTime(twiceADay, monday, SAO_PAULO)
+    expect(shouldCatchUp(monday, evening, monday + 13 * HOUR, 'run-once')).toBe(false)
+  })
+
+  it('draws the line at 12 hours once the next time has come', () => {
+    const next = monday + 11 * HOUR
+    expect(shouldCatchUp(monday, next, monday + 12 * HOUR - 1, 'run-once')).toBe(true)
+    expect(shouldCatchUp(monday, next, monday + 12 * HOUR, 'run-once')).toBe(false)
+    // A next time that is exactly now has come.
+    const now = monday + 13 * HOUR
+    expect(shouldCatchUp(monday, now, now, 'run-once')).toBe(false)
+  })
+
+  it('runs a time more than 12 hours late whose next time has not come', () => {
+    // Asleep from Friday morning to Saturday night: the next time is Monday.
+    expect(wake(thursday, at('2026-12-06T02:00:00Z'))).toBe(friday)
+  })
+
+  it('never runs a missed time with Skip it', () => {
+    expect(wake(friday, monday + 90 * MINUTE, 'skip')).toBeNull()
+    expect(wake(friday, tuesday + MINUTE, 'skip')).toBeNull()
+    expect(wake(thursday, at('2026-12-06T02:00:00Z'), 'skip')).toBeNull()
+    expect(shouldCatchUp(monday, tuesday, monday + 1, 'skip')).toBe(false)
+  })
+
+  it('finds only the most recent time after the last run and up to now', () => {
+    const missed = (lastRunAt: number, now: number): number | null =>
+      missedTime(weekday0830, lastRunAt, now, SAO_PAULO)
+    expect(missed(at('2026-11-02T11:30:00Z'), tuesday + HOUR)).toBe(tuesday)
+    expect(missed(monday, tuesday)).toBe(tuesday)
+    expect(missed(monday, tuesday - 1)).toBeNull()
+    expect(shouldCatchUp(null, tuesday, tuesday - 1, 'run-once')).toBe(false)
+  })
+
+  it('looks back a whole week for a single day', () => {
+    const mondays = times([1], '08:30')
+    const lastMonday = at('2026-11-30T11:30:00Z')
+    expect(missedTime(mondays, 0, monday - 1, SAO_PAULO)).toBe(lastMonday)
+  })
 })
