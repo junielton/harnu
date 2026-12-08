@@ -107,6 +107,25 @@ describe('card-move toast from the roadmap store', () => {
     expect(useUiStore().toasts).toHaveLength(0)
   })
 
+  it('a forward move joining a backward batch un-mirrors the art', () => {
+    changed({ repoKey: REPO, card: card('T702', 'backlog') })
+    expect(useUiStore().toasts[0].artBackward).toBe(true)
+    vi.advanceTimersByTime(300)
+    changed({ repoKey: REPO, card: card('T705', 'review') })
+    expect(useUiStore().toasts).toHaveLength(1)
+    expect(useUiStore().toasts[0]).toMatchObject({ title: '2 cards moved', artBackward: false })
+  })
+
+  it('a move after its batch toast was dismissed counts only the new move', () => {
+    changed({ repoKey: REPO, card: card('T702', 'review') })
+    const ui = useUiStore()
+    ui.dismissToast(ui.toasts[0].id)
+    vi.advanceTimersByTime(300)
+    changed({ repoKey: REPO, card: card('T705', 'review') })
+    expect(ui.toasts).toHaveLength(1)
+    expect(ui.toasts[0].title).toBe('T705 moved to Review')
+  })
+
   it('a drag that fires the WIP warning stays quiet (announce: false)', async () => {
     await useRoadmapStore().setStatus('t702', 'in-progress', { announce: false })
     expect(useUiStore().toasts).toHaveLength(0)

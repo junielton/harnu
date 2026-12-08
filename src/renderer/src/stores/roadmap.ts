@@ -310,16 +310,24 @@ export const useRoadmapStore = defineStore('roadmap', () => {
   function announceMove(card: RoadmapCard, from: ColumnKey, to: ColumnKey): void {
     if (from === to) return
     const ui = useUiStore()
-    const batch = moveBatcher.add({ id: card.id, title: card.title, from, to }, Date.now())
-    const copy = cardMoveToastCopy(batch.moves)
+    const move: CardMove = { id: card.id, title: card.title, from, to }
+    const now = Date.now()
+    let batch = moveBatcher.add(move, now)
+    let copy = cardMoveToastCopy(batch.moves)
     const timeoutMs = moveToastTimeoutMs()
     if (!batch.isNew && moveToastId) {
+      // The art mirrors only while every move in the batch is backward (design.md §6 Toast).
       const updated = ui.updateToast(moveToastId, {
         title: copy.title,
         description: copy.description,
+        artBackward: copy.backward,
         timeoutMs
       })
       if (updated) return
+      // The batch's toast was dismissed: its moves were already shown, so this one starts fresh.
+      moveBatcher.reset()
+      batch = moveBatcher.add(move, now)
+      copy = cardMoveToastCopy(batch.moves)
     }
     moveToastId = ui.pushToast({
       kind: 'info',
