@@ -24,8 +24,8 @@ export type AutomationsNav =
 export const PROJECT_RUN_DAYS = 7
 
 /**
- * The dialog the takeover asks for; slice S-7 draws it. `new` from **New**, **Create an
- * automation** and the project's **New here** (with its project filled in); `edit` and `delete`
+ * The dialog the takeover asks for (`AutomationDialog.vue`, slice S-7): `new` from **New**, **Create
+ * an automation** and the project's **New here** (with its project filled in); `edit` and `delete`
  * from the automation detail's header.
  */
 export type AutomationsDialog =
@@ -204,22 +204,42 @@ export const useAutomationsStore = defineStore('automations', () => {
     dialog.value = folder ? { kind: 'new', folder } : { kind: 'new' }
   }
 
-  function closeDialog(): void {
-    dialog.value = null
-  }
-
-  // ── The detail screens (slice S-6) ───────────────────────────────────────────────────────
-  // Every write goes through main; the list follows by its own push. None runs while read-only.
-
+  /** **Edit**: the dialog on one automation, never while the store is read-only. */
   function openEdit(id: string): void {
     if (readOnly.value) return
     dialog.value = { kind: 'edit', id }
   }
 
+  /** **Delete**: the `md` confirmation, never while the store is read-only. */
   function openDelete(id: string): void {
     if (readOnly.value) return
     dialog.value = { kind: 'delete', id }
   }
+
+  function closeDialog(): void {
+    dialog.value = null
+  }
+
+  /** Save a draft (`automations:save`); the list follows with the next push. */
+  async function save(draft: Partial<AutomationView>): Promise<AutomationView> {
+    const saved = await window.api.automationsSave(draft)
+    applyChange({ items: [saved], removed: [] })
+    return saved
+  }
+
+  /**
+   * Delete an automation: a run in progress is stopped first (design.md §6 "Delete"), then the
+   * automation, its history and its day counts go. A detail screen of it goes back to the main one.
+   */
+  async function remove(id: string): Promise<void> {
+    if (running.value.includes(id)) await window.api.automationsStopRun(id)
+    await window.api.automationsDelete(id)
+    applyChange({ items: [], removed: [id] })
+    if (nav.value.view === 'automation' && nav.value.id === id) nav.value = { view: 'main' }
+  }
+
+  // ── The detail screens (slice S-6) ───────────────────────────────────────────────────────
+  // Every write goes through main; the list follows by its own push. None runs while read-only.
 
   /** Swap in what main answered, so the screen does not wait for the push. */
   function put(a: AutomationView | null | undefined): void {
@@ -290,6 +310,8 @@ export const useAutomationsStore = defineStore('automations', () => {
     closeDialog,
     openEdit,
     openDelete,
+    save,
+    remove,
     setEnabled,
     runNow,
     stopRun,

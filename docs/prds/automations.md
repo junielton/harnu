@@ -749,6 +749,10 @@ English is the source. Keys live under `automations.*` (and the footer pill's un
 | `automations.form.cancel`            | Cancel                                                                                                                                        | yes   | 4     |
 | `automations.form.create`            | Create automation                                                                                                                             | yes   | 4     |
 | `automations.form.save`              | Save                                                                                                                                          | yes   | 4     |
+| `automations.form.needName`          | Give it a name.                                                                                                                               | yes   | 4     |
+| `automations.form.needTrigger`       | Pick what starts it.                                                                                                                          | yes   | 4     |
+| `automations.form.needPrompt`        | Write what it should do.                                                                                                                      | yes   | 4     |
+| `automations.form.needProject`       | Pick at least one project.                                                                                                                    | yes   | 4     |
 | `automations.trigger.label`          | Pick what starts it                                                                                                                           | yes   | 4     |
 | `automations.trigger.time`           | Time                                                                                                                                          | yes   | 4     |
 | `automations.trigger.interval`       | Every few minutes or hours                                                                                                                    | yes   | 4     |
