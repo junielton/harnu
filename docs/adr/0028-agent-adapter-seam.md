@@ -471,20 +471,20 @@ export interface CapabilityManifest {
 
 The manifest each planned adapter is expected to declare, with its basis:
 
-| Flag                    | Claude Code        | OpenCode 2.4.5 (spike)                          | Copilot CLI                          | Antigravity CLI 1.5.25 (A6)                                                           |
-| ----------------------- | ------------------ | ----------------------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------- |
-| `mintsSessionId`        | true               | true (`POST /api/session { id }`)               | true (`--session-id`), unverified    | false (returned `conversationId`, bound through an env var on the first prompt)       |
-| `resume` / `fork`       | true / true        | true / true (fork not exercised)                | true / false (TUI only)              | true / false (`--conversation`; fork only in the TUI or ACP)                          |
-| `transcriptTruth`       | true               | true (`outcome`, `time.busy`, `time.idle`)      | false (state from hooks only)        | false until checked (`transcript.jsonl` has per-step status)                          |
-| `usage`                 | `history`          | `live` (session scope; mock model)              | `none` until A4/D1 check             | `live` candidate (status line JSON, per-step tokens in `transcript.jsonl`), not wired |
-| `toolCallGate`          | `per-call`         | `rules`                                         | `per-call` if A4 confirms            | `per-call` (`PreToolUse` `deny`, probed); fails open on a hook error                  |
-| `toolRestriction`       | `allowlist`, exact | `allowlist`, exactness not verified             | `allowlist`, exactness open (§10.11) | `none` (permission rules and modes only; no exact allowlist)                          |
-| `answersApprovals`      | true               | true (any client)                               | true if A4 confirms (§10.5)          | true (`auto_approve` / `deny`, probed in print mode and the TUI)                      |
-| `externalSessions`      | `all`              | `own-server` (`all` with the opt-in)            | `all` (`~/.copilot/session-state`)   | `all` (global `~/.gemini/antigravity-cli/brain/`), listing by folder not checked      |
-| `receivesMessages`      | true               | false (not examined)                            | false                                | false                                                                                 |
-| `subagents`             | `children`         | `none` until checked                            | `none` until checked                 | `none` until checked                                                                  |
-| `instructionInjection`  | `append`           | `append` (experimental endpoint, not exercised) | `append` (instructions directory)    | `append` (`SessionStart` `injectSteps`, lands as a system message, probed)            |
-| `liveness.firstEventMs` | 30 000             | 10 000                                          | 30 000 (provisional)                 | 30 000 (provisional), counted from the first prompt                                   |
+| Flag                    | Claude Code        | OpenCode 2.4.5 (spike)                          | Copilot CLI                                  | Antigravity CLI 1.5.25 (A6)                                                           |
+| ----------------------- | ------------------ | ----------------------------------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `mintsSessionId`        | true               | true (`POST /api/session { id }`)               | true (`--session-id`, probed in A4)          | false (returned `conversationId`, bound through an env var on the first prompt)       |
+| `resume` / `fork`       | true / true        | true / true (fork not exercised)                | true / false (TUI only)                      | true / false (`--conversation`; fork only in the TUI or ACP)                          |
+| `transcriptTruth`       | true               | true (`outcome`, `time.busy`, `time.idle`)      | false (state from hooks only)                | false until checked (`transcript.jsonl` has per-step status)                          |
+| `usage`                 | `history`          | `live` (session scope; mock model)              | `none` until A4/D1 check                     | `live` candidate (status line JSON, per-step tokens in `transcript.jsonl`), not wired |
+| `toolCallGate`          | `per-call`         | `rules`                                         | `per-call` (`preToolUse` deny, A4)           | `per-call` (`PreToolUse` `deny`, probed); fails open on a hook error                  |
+| `toolRestriction`       | `allowlist`, exact | `allowlist`, exactness not verified             | `allowlist`, exact (A4, MCP incl.)           | `none` (permission rules and modes only; no exact allowlist)                          |
+| `answersApprovals`      | true               | true (any client)                               | true (`preToolUse`, `permissionRequest`; A4) | true (`auto_approve` / `deny`, probed in print mode and the TUI)                      |
+| `externalSessions`      | `all`              | `own-server` (`all` with the opt-in)            | `all` (`~/.copilot/session-state`)           | `all` (global `~/.gemini/antigravity-cli/brain/`), listing by folder not checked      |
+| `receivesMessages`      | true               | false (not examined)                            | false                                        | false                                                                                 |
+| `subagents`             | `children`         | `none` until checked                            | `none` until checked                         | `none` until checked                                                                  |
+| `instructionInjection`  | `append`           | `append` (experimental endpoint, not exercised) | `append` (instructions directory)            | `append` (`SessionStart` `injectSteps`, lands as a system message, probed)            |
+| `liveness.firstEventMs` | 30 000             | 10 000                                          | 30 000 (provisional)                         | 30 000 (provisional), counted from the first prompt                                   |
 
 ### 10. Runtime cost
 
@@ -527,8 +527,10 @@ the Claude config tab, the status line) keep the `claude` prefix.
   and D1.
 - **Q8, the liveness deadlines.** Answered in §5: N is one number (15 s), M is per adapter.
 
-Questions 5 and 11 (Copilot `http` hooks to `127.0.0.1`; whether `--available-tools` is exact) stay open for the
-Copilot pre-checks (A4). Question 12 (`act` workers off Claude) stays open and the table above refuses them.
+Questions 5 and 11 were answered by the Copilot pre-checks ([A4](../studies/T545-A4-copilot-cli-checks.md), 2026-12-09): an `http` hook to `127.0.0.1`
+answers both approval events once `COPILOT_HOOK_ALLOW_LOCALHOST=1` is set, and `--available-tools` is exact, MCP tools
+included, so the Copilot column above declares `toolRestriction: allowlist`, exact, and `observe` workers are allowed
+on Copilot. Question 12 (`act` workers off Claude) stays open and the table above refuses them.
 
 ### 13. Spike changes, where each landed
 
@@ -578,7 +580,7 @@ Copilot pre-checks (A4). Question 12 (`act` workers off Claude) stays open and t
   `create_session`), with `docs/harnu-features.md` and its marker bump in that PR. This ADR changes no verb.
 - **What is still unverified** and must be measured or checked by the unit that depends on it: Claude's cold-start
   time (C5), the OpenCode reply `message` field and rule-patch events (OpenCode adapter), OpenCode v2 child sessions
-  (OpenCode adapter), every Copilot cell (A4, D1), the Antigravity cells A6 did not probe (`transcriptTruth`, `usage`, external listing by
+  (OpenCode adapter), the Copilot cells A4 did not probe (D1: `usage`, `subagents`, `transcriptTruth`, liveness), the Antigravity cells A6 did not probe (`transcriptTruth`, `usage`, external listing by
   folder, and whether the global hook file is subject to folder trust), and every usage number on a real model.
 
 ## Revisit when
