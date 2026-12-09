@@ -97,6 +97,7 @@ const STORE = 'ui.dialog=null'
 /** The 31 mountable components — spec §1.2 "Surface" rows, current behaviour. */
 const TABLE: Record<string, Row> = {
   'AddFolderDialog.vue': ui(STORE, 'input'),
+  'AutomationDialog.vue': ui('automations.dialog=null', 'input'),
   'CardCreateModal.vue': ui('close[[]]', 'input', 'label'),
   'CardDetailModal.vue': ui('close[[]]', 'none', 'label'),
   'ClaudeBootDialog.vue': ui(STORE, 'close'),
@@ -199,7 +200,7 @@ describe('characterization table — coverage (AC-2)', () => {
       .sort()
     // `ui/` primitives live in a subfolder and are not listed by this top-level read.
     expect(Object.keys(TABLE).sort()).toEqual(onDisk)
-    expect(Object.keys(TABLE)).toHaveLength(30)
+    expect(Object.keys(TABLE)).toHaveLength(31)
   })
 
   it('lists the two inline overlays with a reason instead of mounting them', () => {
