@@ -1,4 +1,5 @@
 <script lang="ts">
+import { h, render, type Directive } from 'vue'
 import { GitPullRequest, NotebookPen, Radar, Wrench } from '@lucide/vue'
 import type { Subject } from '../lib/automations-view'
 
@@ -9,46 +10,84 @@ export const SUBJECT_ICON: Record<Subject, typeof GitPullRequest> = {
   alerts: Radar,
   personal: NotebookPen
 }
+
+const rowIcons = new Map<Subject, SVGElement>()
+
+/**
+ * The row avatar's icon, 13 px at stroke 1.7: the lucide icon rendered once per subject, then
+ * cloned. A row is drawn once per project, and a lucide component per row was a sixth of the
+ * open's time (AC-12). The clone keeps the icon's shapes and `viewBox`; its size, stroke and fill
+ * come from `.automation-row-avatar > svg` below, so each copy carries 1 attribute instead of 11.
+ */
+const vSubjectIcon: Directive<HTMLElement, Subject> = {
+  mounted(el, { value }) {
+    el.replaceChildren(subjectIcon(value))
+  },
+  updated(el, { value, oldValue }) {
+    if (value !== oldValue) el.replaceChildren(subjectIcon(value))
+  }
+}
+
+function subjectIcon(subject: Subject): Node {
+  let svg = rowIcons.get(subject)
+  if (!svg) {
+    const host = document.createElement('div')
+    render(h(SUBJECT_ICON[subject] ?? Wrench, { size: 13, 'stroke-width': 1.7 }), host)
+    svg = host.firstElementChild!.cloneNode(true) as SVGElement
+    render(null, host)
+    for (const name of svg.getAttributeNames()) if (name !== 'viewBox') svg.removeAttribute(name)
+    rowIcons.set(subject, svg)
+  }
+  return svg.cloneNode(true)
+}
 </script>
 
 <script setup lang="ts">
 /**
- * One automation row of a card (design.md §6 "Automations (takeover)" → "Row"): 48 high, the
- * whole row one button that opens the automation. Avatar 24 with the subject's icon · the name
- * (one line, ellipsis, the full name in its tooltip) over "{when} · {where}" · the 14-day bars ·
- * a 58 px right slot. An off row sits at 55%, everything except the word.
+ * The automation rows of one card (design.md §6 "Automations (takeover)" → "Row"). Each row is 48
+ * high, the whole row one button that opens the automation: avatar 24 with the subject's icon ·
+ * the name (one line, ellipsis, the full name in its tooltip) over "{when} · {where}" · the
+ * 14-day bars · a 58 px right slot. An off row sits at 55%, everything except the word.
+ *
+ * One instance draws every row of a card, not one per row: 50 automations make about 100 rows,
+ * and a component instance per row was a sixth of the open's time (AC-12).
  */
-import { computed } from 'vue'
 import type { AutomationRowModel } from '../lib/automations-view'
-import DayBars from './ui/DayBars.vue'
+import { vBars } from './ui/DayBars.vue'
 
-const props = defineProps<{ row: AutomationRowModel; caption: string }>()
-defineEmits<{ open: [] }>()
+defineProps<{
+  rows: AutomationRowModel[]
+  /** Each row's caption, in `rows` order. */
+  captions: string[]
+  /** Each row's bars label (`dayBarsLabel`), in `rows` order. */
+  barsLabels: string[]
+}>()
+defineEmits<{ open: [id: string] }>()
 
-const icon = computed(() => SUBJECT_ICON[props.row.automation.subject] ?? Wrench)
-const tone = computed(() =>
-  props.row.slot.kind === 'running' ? 'green' : props.row.slot.kind === 'paused' ? 'red' : null
-)
+function tone(row: AutomationRowModel): 'green' | 'red' | undefined {
+  return row.slot.kind === 'running' ? 'green' : row.slot.kind === 'paused' ? 'red' : undefined
+}
 </script>
 
 <template>
   <button
+    v-for="(row, i) in rows"
+    :key="row.key"
     type="button"
     data-dsqa-part="automation-row"
     :data-off="row.off ? '' : undefined"
     :data-automation-id="row.automation.id"
     class="automation-row flex h-12 w-full min-w-0 items-center gap-2.5 px-3.5 text-left transition-colors hover:bg-surface/45"
     :class="`fh-${row.hue}`"
-    @click="$emit('open')"
+    @click="$emit('open', row.automation.id)"
   >
     <span
+      v-subject-icon="row.automation.subject"
       data-dsqa-part="avatar"
       aria-hidden="true"
-      class="row-avatar flex size-6 flex-none items-center justify-center rounded-[var(--radius-sm)]"
+      class="automation-row-avatar flex size-6 flex-none items-center justify-center rounded-[var(--radius-sm)]"
       :class="{ 'opacity-55': row.off }"
-    >
-      <component :is="icon" :size="13" :stroke-width="1.7" />
-    </span>
+    />
     <span class="flex min-w-0 flex-1 flex-col" :class="{ 'opacity-55': row.off }">
       <span
         data-dsqa-part="automation-name"
@@ -56,13 +95,21 @@ const tone = computed(() =>
         :title="row.automation.name"
         >{{ row.automation.name }}</span
       >
-      <span class="truncate text-[11px] leading-4 text-text-3" :title="caption">{{ caption }}</span>
+      <span class="truncate text-[11px] leading-4 text-text-3">{{ captions[i] }}</span>
     </span>
-    <DayBars :days="row.automation.days" :class="{ 'opacity-55': row.off }" />
+    <span
+      v-bars="{ days: row.automation.days, size: 'sm' }"
+      role="img"
+      :aria-label="barsLabels[i]"
+      data-dsqa-part="day-bars"
+      data-size="sm"
+      class="day-bars day-bars-sm"
+      :class="{ 'opacity-55': row.off }"
+    />
     <span
       data-dsqa-part="right-slot"
       :data-slot="row.slot.kind"
-      :data-tone="tone ?? undefined"
+      :data-tone="tone(row)"
       class="flex w-[58px] flex-none items-center justify-end gap-1.5 text-[11px] leading-4 whitespace-nowrap"
       :class="{
         'text-green': row.slot.kind === 'running',
@@ -88,12 +135,23 @@ const tone = computed(() =>
   </button>
 </template>
 
-<style scoped>
+<!-- Not scoped: a scoped attribute on each of a row's elements was 870 attributes per open (AC-12).
+     Every rule is under an `automation-row` class. -->
+<style>
 .automation-row + .automation-row {
   border-top: 1px solid var(--color-border);
 }
-.row-avatar {
+.automation-row-avatar {
   background: color-mix(in srgb, var(--fh) 18%, transparent);
   color: var(--fh);
+}
+.automation-row-avatar > svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 </style>

@@ -9,7 +9,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ChevronRight } from '@lucide/vue'
 import type { AutomationGroupModel, Grouping, Translate } from '../lib/automations-view'
-import { rowCaption } from '../lib/automations-view'
+import { dayBarsLabel, rowCaption } from '../lib/automations-view'
 import { folderInitial } from '../lib/folder-hue'
 import AutomationRow, { SUBJECT_ICON } from './AutomationRow.vue'
 
@@ -20,7 +20,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ openAutomation: [id: string]; openProject: [folder: string] }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 const label = computed(() =>
   props.group.kind === 'subject' && props.group.subject
@@ -30,8 +30,11 @@ const label = computed(() =>
 const subjectIcon = computed(() => (props.group.subject ? SUBJECT_ICON[props.group.subject] : null))
 const captions = computed(() =>
   props.group.rows.map((r) =>
-    rowCaption(r.automation, props.grouping, t as Translate, props.nameOf)
+    rowCaption(r.automation, props.grouping, t as Translate, props.nameOf, locale.value)
   )
+)
+const barsLabels = computed(() =>
+  props.group.rows.map((r) => dayBarsLabel(r.automation.days, t as Translate, locale.value))
 )
 </script>
 
@@ -49,13 +52,13 @@ const captions = computed(() =>
       v-if="group.kind === 'project'"
       type="button"
       data-dsqa-part="project-header"
-      class="project-header relative flex h-11 w-full items-center gap-2.5 border-b border-border px-3.5 text-left"
+      class="automation-card-header relative flex h-11 w-full items-center gap-2.5 border-b border-border px-3.5 text-left"
       @click="emit('openProject', group.folder ?? '')"
     >
       <span
         data-dsqa-part="avatar"
         aria-hidden="true"
-        class="group-avatar flex size-6 flex-none items-center justify-center rounded-[var(--radius-sm)] text-[11px] leading-none font-bold"
+        class="automation-card-avatar flex size-6 flex-none items-center justify-center rounded-[var(--radius-sm)] text-[11px] leading-none font-bold"
         >{{ folderInitial(group.name) }}</span
       >
       <span class="min-w-0 truncate text-[13px] leading-[18px] font-semibold text-text">{{
@@ -85,7 +88,7 @@ const captions = computed(() =>
         data-dsqa-part="subject-icon"
         :size="14"
         :stroke-width="1.7"
-        class="subject-icon flex-none"
+        class="automation-subject-icon flex-none"
         aria-hidden="true"
       />
       <span class="min-w-0 truncate text-[13px] leading-[18px] font-semibold text-text">{{
@@ -97,20 +100,21 @@ const captions = computed(() =>
       }}</span>
     </div>
     <AutomationRow
-      v-for="(row, i) in group.rows"
-      :key="row.key"
-      :row="row"
-      :caption="captions[i]"
-      @open="emit('openAutomation', row.automation.id)"
+      :rows="group.rows"
+      :captions="captions"
+      :bars-labels="barsLabels"
+      @open="(id) => emit('openAutomation', id)"
     />
   </section>
 </template>
 
-<style scoped>
-.project-header {
+<!-- Not scoped (AC-12: no scoped attribute on each element); every rule is under an
+     `automation-` class. -->
+<style>
+.automation-card-header {
   background: color-mix(in srgb, var(--fh) 7%, var(--color-surface));
 }
-.project-header::before {
+.automation-card-header::before {
   content: '';
   position: absolute;
   left: 0;
@@ -119,11 +123,11 @@ const captions = computed(() =>
   height: 44px;
   background: var(--fh);
 }
-.group-avatar {
+.automation-card-avatar {
   background: color-mix(in srgb, var(--fh) 18%, transparent);
   color: var(--fh);
 }
-.subject-icon {
+.automation-subject-icon {
   color: var(--fh);
 }
 </style>

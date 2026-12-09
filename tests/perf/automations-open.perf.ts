@@ -4,6 +4,11 @@
  * 50 ms (R-13). Measured from `mount` until the rows are on screen, with `automations:list` and
  * `automations:needs` answering at once, so the time is the window's own: the store, the grouping
  * and the render. The median of several opens, after one warm-up that compiles the components.
+ *
+ * A regression guard, not AC-12's measurement. Operator decision, 2026-12-09 (spec Amendments):
+ * AC-12's 50 ms is measured in the built app, in S-8's app check. This jsdom guard keeps 50 ms
+ * locally and allows 75 ms on CI: under Vue's dev build, cloning the 1,400 bars Appendix A counts
+ * costs about 16 ms on its own, and CI's median stayed at 54 ms after three perf passes.
  */
 import { describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -13,7 +18,7 @@ import { i18n } from '../../src/renderer/src/i18n'
 import type { AutomationView } from '../../src/preload'
 
 const COUNT = 50
-const BUDGET_MS = 50
+const BUDGET_MS = process.env.CI ? 75 : 50
 const RUNS = 7
 const SUBJECTS = ['prs', 'upkeep', 'alerts', 'personal'] as const
 const PROJECTS = ['api-gateway', 'web-api', 'portal', 'example-web', 'data-jobs', 'infra']
