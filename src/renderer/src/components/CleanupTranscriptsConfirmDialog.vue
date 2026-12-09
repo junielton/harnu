@@ -70,7 +70,7 @@ function onBackdropMousedown(e: MouseEvent): void {
 <template>
   <Teleport to="body">
     <div
-      class="anim-overlay-fade fixed inset-0 flex items-start justify-center overflow-y-auto pt-18"
+      class="anim-overlay-fade app-no-drag fixed inset-0 flex items-start justify-center overflow-y-auto pt-18"
       style="background: rgba(0, 0, 0, 0.55); z-index: 60"
       role="presentation"
       @mousedown="onBackdropMousedown"

@@ -522,7 +522,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
 <template>
   <Teleport to="body">
     <div
-      class="anim-overlay-fade fixed inset-0 z-[65] flex items-center justify-center bg-black/40"
+      class="anim-overlay-fade app-no-drag fixed inset-0 z-[65] flex items-center justify-center bg-black/40"
       @click.self="attemptCloseModal"
     >
       <div

@@ -369,7 +369,7 @@ onBeforeUnmount(() => {
 <template>
   <div
     v-if="isOpen"
-    class="anim-overlay-fade fixed inset-0 flex justify-center"
+    class="anim-overlay-fade app-no-drag fixed inset-0 flex justify-center"
     style="background: rgba(0, 0, 0, 0.55); z-index: 70"
     role="presentation"
     @mousedown="onBackdropMousedown"

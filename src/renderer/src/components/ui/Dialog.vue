@@ -176,7 +176,7 @@ if (import.meta.env.DEV) {
   <Teleport to="body">
     <div
       v-if="open"
-      class="anim-overlay-fade fixed inset-0 flex justify-center bg-scrim"
+      class="anim-overlay-fade app-no-drag fixed inset-0 flex justify-center bg-scrim"
       :class="[LAYER[layer], placement === 'top' ? 'items-start pt-[10vh]' : 'items-center']"
       role="presentation"
       @mousedown="onScrimMousedown"

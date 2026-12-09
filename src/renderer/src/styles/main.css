@@ -1386,7 +1386,28 @@ textarea,
 }
 
 /* Tabs shell S-10 (design.md §6 "Tab strip"): with the Topbar gone, the empty part of the top tab strips is the
-   window's drag area on macOS (`titleBarStyle: hiddenInset`). The controls of a strip never carry it. */
+   window's drag area on macOS (`titleBarStyle: hiddenInset`). The controls of a strip never carry it.
+   BUG-4: a whole bar can carry it too (the sidebar header); every control inside punches a no-drag hole, so the
+   bar's empty room drags the window and its buttons and inputs still take their clicks. */
 .app-drag {
   -webkit-app-region: drag;
+}
+/* BUG-4: Chromium builds the macOS drag regions from CSS whatever is painted on top, so every full-window scrim
+   (`fixed inset-0`) carries this class: a click on it closes the dialog instead of moving the window. */
+.app-no-drag {
+  -webkit-app-region: no-drag;
+}
+.app-drag
+  :is(
+    button,
+    a,
+    input,
+    textarea,
+    select,
+    [role='button'],
+    [role='tab'],
+    [role='menuitem'],
+    [contenteditable]
+  ) {
+  -webkit-app-region: no-drag;
 }

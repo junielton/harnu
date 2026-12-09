@@ -1707,7 +1707,7 @@ onBeforeUnmount(() => {
   <Teleport to="body">
     <div
       v-if="pendingVerdict"
-      class="anim-overlay-fade fixed inset-0 flex items-center justify-center"
+      class="anim-overlay-fade app-no-drag fixed inset-0 flex items-center justify-center"
       style="background: rgba(0, 0, 0, 0.55); z-index: 60"
       role="presentation"
       @mousedown="dismissConfirm"

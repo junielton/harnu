@@ -4324,7 +4324,11 @@ The Topbar is gone (spec "Where the Topbar goes", approved screen `shell` states
   `panel-left-open` 13px, `--text-3`, hover `--surface-2`), after a **78px** room for the window buttons on macOS.
   On macOS the empty filler of every **top strip** (both sides of a side-by-side split, the upper side of a split
   below) and that room drag the window (`.app-drag`, `-webkit-app-region: drag`); the strip's controls never do.
-  The filler keeps at least **24px**, so a strip full of tabs still drags. A covered strip (under a maximized
+  The filler keeps at least **24px**, so a strip full of tabs still drags. With the sidebar shown, the **sidebar
+  header** drags the window on macOS too, the room under the window buttons and the space between its buttons
+  included; its buttons and the filter input never drag (`.app-drag` on a bar gives every control inside it
+  `no-drag`). Every full-window scrim (`fixed inset-0`) carries `.app-no-drag`, so a click on it closes
+  the dialog instead of dragging. A covered strip (under a maximized
   group or a full-area view) drags nothing, so the strip drawn over it keeps its clicks. An expand to window that
   hides the sidebar keeps the 78px room on its strip, with no show-sidebar button (Esc outside a terminal, or the
   maximize shortcut, leaves it). Linux and Windows keep the system title bar: no room, no drag area
@@ -6222,7 +6226,7 @@ goes"). Each action has one home, drawn in "Tab strip menus, rename, mission pil
 | Mission pill                                            | Inside the focused session's active tab                             |
 | Activity bell, orchestrator and provider badges         | The footer (S-9)                                                    |
 | Sidebar toggle                                          | The sidebar toolbar; the top-left strip while it is hidden          |
-| Window drag area (macOS)                                | The empty part of the top strips                                    |
+| Window drag area (macOS)                                | The empty part of the top strips, and the sidebar header            |
 | Split orientation, right panel toggle, session tuck     | Gone, with their shortcuts and settings                             |
 
 In the folder menu, **Open in {editor}** (`code-2`; the label names the editor chosen in Settings → General →
