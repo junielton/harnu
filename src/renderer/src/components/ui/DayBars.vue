@@ -26,7 +26,7 @@ const props = withDefaults(
   { size: 'sm', hue: undefined }
 )
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 const bars = computed(() =>
   dayBars(props.days, props.size).map((bar) => ({
@@ -34,7 +34,7 @@ const bars = computed(() =>
     style: bar.kind === 'none' ? undefined : `height:${bar.height}px`
   }))
 )
-const label = computed(() => dayBarsLabel(props.days, t as Translate))
+const label = computed(() => dayBarsLabel(props.days, t as Translate, locale.value))
 </script>
 
 <template>

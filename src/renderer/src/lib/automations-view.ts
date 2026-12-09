@@ -432,9 +432,18 @@ function computeBars(days: readonly DayCounts[], size: DayBarsSize): DayBar[] {
   })
 }
 
-/** The bars' label: "Last 14 days: {n} useful runs, {f} failures". */
-export function dayBarsLabel(days: readonly DayCounts[], t: Translate): string {
+const labelCache = new WeakMap<readonly DayCounts[], { locale: string; label: string }>()
+
+/**
+ * The bars' label: "Last 14 days: {n} useful runs, {f} failures". Cached per `days` array and
+ * locale when `locale` is given, since every row of every card draws one.
+ */
+export function dayBarsLabel(days: readonly DayCounts[], t: Translate, locale?: string): string {
+  const cached = locale === undefined ? undefined : labelCache.get(days)
+  if (cached && cached.locale === locale) return cached.label
   const n = days.reduce((sum, d) => sum + d.useful, 0)
   const f = days.reduce((sum, d) => sum + d.failed, 0)
-  return t('automations.bars.label', { n, f })
+  const label = t('automations.bars.label', { n, f })
+  if (locale !== undefined) labelCache.set(days, { locale, label })
+  return label
 }
