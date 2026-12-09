@@ -119,6 +119,17 @@ function assertValid(a: StoredAutomation): void {
       if (!(at as unknown[]).every((x) => typeof x === 'string' && HHMM.test(x))) {
         fail('a time is written HH:MM')
       }
+      const days: unknown = t.days
+      const isDay = (d: unknown): boolean =>
+        Number.isInteger(d) && (d as number) >= 0 && (d as number) <= 6
+      if (
+        !Array.isArray(days) ||
+        days.length < 1 ||
+        !days.every(isDay) ||
+        new Set(days).size !== days.length
+      ) {
+        fail('a times trigger takes 1 to 7 different days, 0 (Sunday) to 6')
+      }
     }
   }
   if (!Array.isArray(conditions) || conditions.length > 8 || !conditions.every(isObject)) {
