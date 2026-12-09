@@ -397,7 +397,13 @@ export function createUsageScanner({ projectsRoot, cacheDir }: UsageScanRoots): 
   // Unique tmp suffix per write, same atomic-rename pattern as usage-history.ts
   // (T21): a half-written cache is never observable, last writer wins.
   let saveSeq = 0
-  async function saveCache(): Promise<void> {
+  // Saves run one at a time, so `flush` can wait for a background save already in flight.
+  let saving: Promise<void> = Promise.resolve()
+  function saveCache(): Promise<void> {
+    saving = saving.then(writeCache)
+    return saving
+  }
+  async function writeCache(): Promise<void> {
     const fp = cacheFile
     const tmp = `${fp}.${saveSeq++}.tmp`
     const payload: CostCacheFile = { version: CACHE_VERSION, files: Object.fromEntries(fileCache) }

@@ -38,7 +38,7 @@ import {
   watchNetworkEvents
 } from '../containers/docker-facts-shell'
 import { createDockerGarbage } from './docker-garbage-shell'
-import { buildNotificationOptions } from '../notifications'
+import { buildNotificationOptions, logNotificationFailures } from '../notifications'
 import { prefsFile as containersPrefsFile } from '../containers/containers-prefs'
 import { prefsPath as reaperPrefsPath } from '../reaper/prefs'
 import type { ReaperControl } from '../reaper/reaper-ipc'
@@ -341,6 +341,7 @@ export async function registerGcHandlers(
     try {
       if (!Notification.isSupported()) return
       const note = new Notification(buildNotificationOptions(n, iconPath))
+      logNotificationFailures(note, 'gc')
       note.on('click', () => {
         const win = getWindow()
         if (!win || win.isDestroyed()) return

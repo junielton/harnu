@@ -15,7 +15,7 @@ chmod +x Harnu-*.AppImage
 ./Harnu-*.AppImage
 ```
 
-**macOS** — drag the `.dmg` to Applications. Gatekeeper will refuse to open it on first launch; either run:
+**macOS** — Harnu needs macOS 13 (Ventura) or later. Drag the `.dmg` to Applications. Gatekeeper will refuse to open it on first launch; either run:
 
 ```bash
 xattr -d com.apple.quarantine "/Applications/Harnu.app"

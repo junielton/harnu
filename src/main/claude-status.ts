@@ -6,7 +6,7 @@ import {
   type StatusRunOutcome,
   type StatusNotification
 } from './claude-status-parse'
-import { buildNotificationOptions } from './notifications'
+import { buildNotificationOptions, logNotificationFailures } from './notifications'
 
 /**
  * Claude service-status poller (issue #17). Polls the Atlassian Statuspage
@@ -75,6 +75,7 @@ function fireNotification(
       const n = new Notification(
         buildNotificationOptions({ title: note.title, body: note.body }, iconPath)
       )
+      logNotificationFailures(n, 'claude-status')
       n.on('click', () => {
         const win = getWindow()
         if (!win || win.isDestroyed()) return
