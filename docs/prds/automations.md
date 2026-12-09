@@ -599,104 +599,197 @@ Saving is not allowed, with the reason under the field, when: there is no name, 
 
 ### 7.15 Copy deck
 
-English is the source. Keys live under `automations.*` in both locale files. "Drawn" says whether the string is in the HTML; the script checks those.
+English is the source. Keys live under `automations.*` (and the footer pill's under `footer.automations.*`) in both locale files. "Drawn" says whether the string is in the HTML; the script checks those. "Phase" is the delivery phase that adds the key: a key is added to the locale files with the first phase that draws it, and phase 4 adds every phase 4 row at once (slice S-1), so the screens built after it find their copy in place. A plural message is stored as "singular | plural"; the deck shows the plural.
 
-| Key                              | English                                                                                                                             | Drawn |
-| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ----- |
-| `automations.title`              | Automations                                                                                                                         | yes   |
-| `automations.summary.both`       | {n} working · {m} need you                                                                                                          | yes   |
-| `automations.summary.quiet`      | All quiet                                                                                                                           | yes   |
-| `automations.find`               | Find by name, project or text                                                                                                       | yes   |
-| `automations.new`                | New                                                                                                                                 | yes   |
-| `automations.newHere`            | New here                                                                                                                            | yes   |
-| `automations.menu.automation`    | A rule that runs again and again                                                                                                    | yes   |
-| `automations.menu.worker`        | One job that ends when its goal is met                                                                                              | yes   |
-| `automations.menu.bot`           | A helper with a memory and routines                                                                                                 | yes   |
-| `automations.needs.title`        | Needs you                                                                                                                           | yes   |
-| `automations.needs.signIn`       | GitHub sign-in expired, so {name} is paused                                                                                         | yes   |
-| `automations.needs.more`         | Show {n} more                                                                                                                       | yes   |
-| `automations.needs.copyCommand`  | Copy command                                                                                                                        | yes   |
-| `automations.needs.answer`       | Answer                                                                                                                              | yes   |
-| `automations.needs.proposals`    | {bot} suggests {n} changes to your routine                                                                                          | yes   |
-| `automations.needs.confirmEnd`   | Is it done?                                                                                                                         | no    |
-| `automations.needs.confirmYes`   | Yes, end it                                                                                                                         | no    |
-| `automations.needs.confirmNo`    | Not yet                                                                                                                             | no    |
-| `automations.bots.def`           | Keep a memory and own routines                                                                                                      | yes   |
-| `automations.bots.talk`          | Talk                                                                                                                                | yes   |
-| `automations.workers.def`        | One job each, gone when the goal is met                                                                                             | yes   |
-| `automations.workers.none`       | No job in progress. A session can hand one off, or you can start one.                                                               | yes   |
-| `automations.workers.finished`   | Finished this week                                                                                                                  | yes   |
-| `automations.workers.wokeTimes`  | Woke {n} times · {d} days left                                                                                                      | yes   |
-| `automations.workers.queued`     | Waiting for its turn                                                                                                                | no    |
-| `automations.state.asleep`       | Asleep                                                                                                                              | yes   |
-| `automations.state.working`      | Working                                                                                                                             | yes   |
-| `automations.state.needsYou`     | Needs you                                                                                                                           | yes   |
-| `automations.state.stopped`      | Stopped                                                                                                                             | yes   |
-| `automations.state.finished`     | Finished                                                                                                                            | yes   |
-| `automations.state.running`      | Running                                                                                                                             | yes   |
-| `automations.state.paused`       | Paused                                                                                                                              | yes   |
-| `automations.state.off`          | Off                                                                                                                                 | yes   |
-| `automations.list.def`           | Always on, each run starts fresh                                                                                                    | yes   |
-| `automations.list.bySubject`     | By subject                                                                                                                          | yes   |
-| `automations.list.byProject`     | By project                                                                                                                          | yes   |
-| `automations.list.useful`        | {n} useful runs this week                                                                                                           | yes   |
-| `automations.subject.prs`        | Pull requests                                                                                                                       | yes   |
-| `automations.subject.upkeep`     | Upkeep                                                                                                                              | yes   |
-| `automations.subject.alerts`     | Alerts                                                                                                                              | yes   |
-| `automations.subject.personal`   | Personal                                                                                                                            | yes   |
-| `automations.ownedBy`            | Owned by {bot}                                                                                                                      | yes   |
-| `automations.ideas.def`          | From what you keep doing by hand                                                                                                    | yes   |
-| `automations.ideas.notNow`       | Not now                                                                                                                             | yes   |
-| `automations.ideas.setUp`        | Set it up                                                                                                                           | yes   |
-| `automations.caption`            | Listening to GitHub, sessions, missions and the clock. Nothing runs while Harnu is closed; what was missed runs once when it opens. | yes   |
-| `automations.caption.slow`       | GitHub's hourly limit is almost used, so checks are slower until {time}.                                                            | no    |
-| `automations.empty.title`        | Nothing automated yet                                                                                                               | yes   |
-| `automations.empty.line`         | Three kinds of help, told apart by when they end.                                                                                   | yes   |
-| `automations.search.none`        | Nothing matches “{text}”.                                                                                                           | no    |
-| `automations.detail.didTitle`    | What it did                                                                                                                         | yes   |
-| `automations.detail.quiet`       | Checked GitHub {n} times, found nothing new. No Claude used.                                                                        | yes   |
-| `automations.detail.rule`        | The rule                                                                                                                            | yes   |
-| `automations.detail.runNow`      | Run now                                                                                                                             | yes   |
-| `automations.detail.offSince`    | It is not watching GitHub.                                                                                                          | yes   |
-| `automations.form.when`          | When                                                                                                                                | yes   |
-| `automations.form.whenHint`      | Harnu watches for this by itself. Claude only starts when it happens.                                                               | yes   |
-| `automations.form.onlyIf`        | Only if                                                                                                                             | yes   |
-| `automations.form.do`            | Do                                                                                                                                  | yes   |
-| `automations.form.allowed`       | Allowed to                                                                                                                          | yes   |
-| `automations.form.readOnly`      | Read only                                                                                                                           | yes   |
-| `automations.form.act`           | Make changes                                                                                                                        | yes   |
-| `automations.form.actWarnLead`   | It acts without asking you.                                                                                                         | yes   |
-| `automations.form.actWarn`       | It can write, commit and post.                                                                                                      | yes   |
-| `automations.form.more`          | More: subject, model, time limit, missed runs, notices                                                                              | yes   |
-| `automations.form.missedRun`     | Run once when Harnu opens                                                                                                           | yes   |
-| `automations.form.missedSkip`    | Skip it                                                                                                                             | yes   |
-| `automations.form.tellFailure`   | Only when it cannot work                                                                                                            | yes   |
-| `automations.form.tellFound`     | When it finds something                                                                                                             | yes   |
-| `automations.form.estimate`      | About {n} runs a week                                                                                                               | yes   |
-| `automations.form.create`        | Create automation                                                                                                                   | yes   |
-| `automations.worker.endsWhen`    | Ends when                                                                                                                           | yes   |
-| `automations.worker.endsHint`    | Harnu checks this by itself. The worker cannot decide that it is done.                                                              | yes   |
-| `automations.worker.wakesWhen`   | Wakes when                                                                                                                          | yes   |
-| `automations.worker.givesUp`     | wakes, then asks you                                                                                                                | yes   |
-| `automations.worker.start`       | Start worker                                                                                                                        | yes   |
-| `automations.worker.deal`        | The deal                                                                                                                            | yes   |
-| `automations.worker.wakeNow`     | Wake now                                                                                                                            | yes   |
-| `automations.worker.end`         | End it                                                                                                                              | yes   |
-| `automations.worker.more`        | Give it 5 more wakes                                                                                                                | yes   |
-| `automations.worker.tryAgain`    | Try again                                                                                                                           | yes   |
-| `automations.worker.openSession` | Open session                                                                                                                        | yes   |
-| `automations.worker.caption`     | Asleep costs nothing: no process and no tokens. It wakes only for the events in the deal.                                           | yes   |
-| `automations.worker.handOff`     | Hand off to a worker…                                                                                                               | no    |
-| `automations.bot.suggested`      | Suggested changes                                                                                                                   | yes   |
-| `automations.bot.nothingChanges` | Nothing changes until you accept.                                                                                                   | yes   |
-| `automations.bot.accept`         | Accept                                                                                                                              | yes   |
-| `automations.bot.caption`        | A bot never edits its own rules. It suggests, and you accept.                                                                       | yes   |
-| `automations.update.row`         | {n} old delivery watchdogs are no longer needed                                                                                     | yes   |
-| `automations.update.why`         | Harnu now watches missions by itself, without using Claude                                                                          | yes   |
-| `automations.update.keep`        | Keep them                                                                                                                           | yes   |
-| `automations.update.remove`      | Remove {n}                                                                                                                          | yes   |
-| `footer.automations.working`     | {n} working                                                                                                                         | yes   |
-| `footer.automations.needYou`     | {n} need you                                                                                                                        | yes   |
+| Key                                  | English                                                                                                                                       | Drawn | Phase |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ----- |
+| `automations.title`                  | Automations                                                                                                                                   | yes   | 4     |
+| `automations.close`                  | Close Automations                                                                                                                             | no    | 4     |
+| `automations.readOnly`               | Automations are read-only.                                                                                                                    | no    | 4     |
+| `automations.summary.running`        | {n} running                                                                                                                                   | yes   | 4     |
+| `automations.summary.working`        | {n} working                                                                                                                                   | yes   | 6     |
+| `automations.summary.needYou`        | {n} need you                                                                                                                                  | yes   | 4     |
+| `automations.summary.quiet`          | All quiet                                                                                                                                     | yes   | 4     |
+| `automations.find`                   | Find by name, project or text                                                                                                                 | yes   | 4     |
+| `automations.findLabel`              | Find                                                                                                                                          | yes   | 4     |
+| `automations.new`                    | New                                                                                                                                           | yes   | 4     |
+| `automations.newHere`                | New here                                                                                                                                      | yes   | 4     |
+| `automations.menu.automation`        | A rule that runs again and again                                                                                                              | yes   | 6     |
+| `automations.menu.worker`            | One job that ends when its goal is met                                                                                                        | yes   | 6     |
+| `automations.menu.bot`               | A helper with a memory and routines                                                                                                           | yes   | 8     |
+| `automations.needs.title`            | Needs you                                                                                                                                     | yes   | 4     |
+| `automations.needs.signIn`           | {service} sign-in expired, so {name} is paused                                                                                                | yes   | 4     |
+| `automations.needs.signInMany`       | {service} sign-in expired, so {n} automations are paused                                                                                      | no    | 4     |
+| `automations.needs.failures`         | {name} failed 3 times in {project}                                                                                                            | yes   | 4     |
+| `automations.needs.failuresMany`     | {name} failed 3 times in {n} projects                                                                                                         | no    | 4     |
+| `automations.needs.folderGone`       | {project} was not found                                                                                                                       | no    | 4     |
+| `automations.needs.folderGoneLast`   | {project} was not found, and it is the only project of {name}. Delete {name} or choose a folder.                                              | no    | 4     |
+| `automations.needs.source`           | Automation in {n} projects · {ago}                                                                                                            | yes   | 4     |
+| `automations.needs.more`             | Show {n} more                                                                                                                                 | yes   | 4     |
+| `automations.needs.open`             | Open                                                                                                                                          | yes   | 4     |
+| `automations.needs.copyCommand`      | Copy command                                                                                                                                  | yes   | 4     |
+| `automations.needs.tryAgain`         | Try again                                                                                                                                     | yes   | 4     |
+| `automations.needs.chooseFolder`     | Choose folder                                                                                                                                 | no    | 4     |
+| `automations.needs.removeHere`       | Remove it here                                                                                                                                | no    | 4     |
+| `automations.needs.review`           | Review                                                                                                                                        | no    | 4     |
+| `automations.needs.answer`           | Answer                                                                                                                                        | yes   | 6     |
+| `automations.needs.proposals`        | {bot} suggests {n} changes to your routine                                                                                                    | yes   | 8     |
+| `automations.needs.confirmEnd`       | Is it done?                                                                                                                                   | no    | 6     |
+| `automations.needs.confirmYes`       | Yes, end it                                                                                                                                   | no    | 6     |
+| `automations.needs.confirmNo`        | Not yet                                                                                                                                       | no    | 6     |
+| `automations.bots.def`               | Keep a memory and own routines                                                                                                                | yes   | 8     |
+| `automations.bots.talk`              | Talk                                                                                                                                          | yes   | 8     |
+| `automations.workers.def`            | One job each, gone when the goal is met                                                                                                       | yes   | 6     |
+| `automations.workers.none`           | No job in progress. A session can hand one off, or you can start one.                                                                         | yes   | 6     |
+| `automations.workers.finished`       | Finished this week                                                                                                                            | yes   | 6     |
+| `automations.workers.wokeTimes`      | Woke {n} times · {d} days left                                                                                                                | yes   | 6     |
+| `automations.workers.queued`         | Waiting for its turn                                                                                                                          | no    | 6     |
+| `automations.state.asleep`           | Asleep                                                                                                                                        | yes   | 6     |
+| `automations.state.working`          | Working                                                                                                                                       | yes   | 6     |
+| `automations.state.needsYou`         | Needs you                                                                                                                                     | yes   | 6     |
+| `automations.state.stopped`          | Stopped                                                                                                                                       | yes   | 6     |
+| `automations.state.finished`         | Finished                                                                                                                                      | yes   | 6     |
+| `automations.state.running`          | Running                                                                                                                                       | yes   | 4     |
+| `automations.state.paused`           | Paused                                                                                                                                        | yes   | 4     |
+| `automations.state.off`              | Off                                                                                                                                           | yes   | 4     |
+| `automations.list.def`               | Always on, each run starts fresh                                                                                                              | yes   | 4     |
+| `automations.list.group`             | Group automations                                                                                                                             | yes   | 4     |
+| `automations.list.bySubject`         | By subject                                                                                                                                    | yes   | 4     |
+| `automations.list.byProject`         | By project                                                                                                                                    | yes   | 4     |
+| `automations.list.useful`            | {n} useful runs this week                                                                                                                     | yes   | 4     |
+| `automations.list.on`                | {n} on                                                                                                                                        | yes   | 4     |
+| `automations.list.allOff`            | off                                                                                                                                           | yes   | 4     |
+| `automations.list.projects`          | {n} projects                                                                                                                                  | yes   | 4     |
+| `automations.bars.label`             | Last 14 days: {n} useful runs, {f} failures                                                                                                   | no    | 4     |
+| `automations.subject.prs`            | Pull requests                                                                                                                                 | yes   | 4     |
+| `automations.subject.upkeep`         | Upkeep                                                                                                                                        | yes   | 4     |
+| `automations.subject.alerts`         | Alerts                                                                                                                                        | yes   | 4     |
+| `automations.subject.personal`       | Personal                                                                                                                                      | yes   | 4     |
+| `automations.ownedBy`                | Owned by {bot}                                                                                                                                | yes   | 8     |
+| `automations.ideas.def`              | From what you keep doing by hand                                                                                                              | yes   | 7     |
+| `automations.ideas.notNow`           | Not now                                                                                                                                       | yes   | 7     |
+| `automations.ideas.setUp`            | Set it up                                                                                                                                     | yes   | 7     |
+| `automations.caption`                | Runs on the clock. Events come later.                                                                                                         | yes   | 4     |
+| `automations.captionSlow`            | GitHub's hourly limit is almost used, so checks are slower until {time}.                                                                      | no    | 5     |
+| `automations.empty.title`            | Nothing automated yet                                                                                                                         | yes   | 4     |
+| `automations.empty.line`             | Run a prompt on the clock, in the projects you choose.                                                                                        | yes   | 4     |
+| `automations.empty.cardTitle`        | Automation                                                                                                                                    | yes   | 4     |
+| `automations.empty.cardLine`         | A prompt that runs on the clock, like checking your PRs every 30 minutes. It stays on until you turn it off.                                  | yes   | 4     |
+| `automations.empty.create`           | Create an automation                                                                                                                          | yes   | 4     |
+| `automations.search.none`            | Nothing matches “{text}”.                                                                                                                     | no    | 4     |
+| `automations.search.clear`           | Clear                                                                                                                                         | yes   | 4     |
+| `automations.detail.didTitle`        | What it did                                                                                                                                   | yes   | 4     |
+| `automations.detail.today`           | Today                                                                                                                                         | yes   | 4     |
+| `automations.detail.yesterday`       | Yesterday                                                                                                                                     | yes   | 4     |
+| `automations.detail.quiet`           | Checked {n} times, found nothing new.                                                                                                         | yes   | 4     |
+| `automations.detail.ranOnClock`      | Ran on the clock at {time}                                                                                                                    | yes   | 4     |
+| `automations.detail.rule`            | The rule                                                                                                                                      | yes   | 4     |
+| `automations.detail.runsOn`          | Runs on                                                                                                                                       | yes   | 4     |
+| `automations.detail.runNow`          | Run now                                                                                                                                       | yes   | 4     |
+| `automations.detail.edit`            | Edit                                                                                                                                          | yes   | 4     |
+| `automations.detail.delete`          | Delete                                                                                                                                        | yes   | 4     |
+| `automations.detail.enabled`         | On                                                                                                                                            | yes   | 4     |
+| `automations.detail.stop`            | Stop                                                                                                                                          | no    | 4     |
+| `automations.detail.usefulWeek`      | useful runs this week                                                                                                                         | yes   | 4     |
+| `automations.detail.offSince`        | Off since {date}. It does not run.                                                                                                            | yes   | 4     |
+| `automations.detail.turnOn`          | Turn on                                                                                                                                       | yes   | 4     |
+| `automations.detail.signInStrip`     | {service} sign-in expired, so this is paused.                                                                                                 | yes   | 4     |
+| `automations.detail.signInStripHint` | Run the command in a terminal. It resumes by itself.                                                                                          | yes   | 4     |
+| `automations.detail.inProjects`      | In {n} projects                                                                                                                               | yes   | 4     |
+| `automations.detail.thisWeek`        | {n} this week                                                                                                                                 | yes   | 4     |
+| `automations.project.count`          | {n} automations                                                                                                                               | no    | 4     |
+| `automations.project.happened`       | What happened here                                                                                                                            | yes   | 4     |
+| `automations.form.newTitle`          | New automation                                                                                                                                | yes   | 4     |
+| `automations.form.editTitle`         | Edit {name}                                                                                                                                   | yes   | 4     |
+| `automations.form.name`              | Name                                                                                                                                          | yes   | 4     |
+| `automations.form.when`              | When                                                                                                                                          | yes   | 4     |
+| `automations.form.whenHint`          | Each run starts a fresh session in every project it is in.                                                                                    | yes   | 4     |
+| `automations.form.addTrigger`        | Add another                                                                                                                                   | yes   | 4     |
+| `automations.form.editTrigger`       | Edit                                                                                                                                          | yes   | 4     |
+| `automations.form.removeTrigger`     | Remove                                                                                                                                        | yes   | 4     |
+| `automations.form.onlyIf`            | Only if                                                                                                                                       | yes   | 4     |
+| `automations.form.addCondition`      | Add a condition                                                                                                                               | yes   | 4     |
+| `automations.form.do`                | Do                                                                                                                                            | yes   | 4     |
+| `automations.form.promptHint`        | Type / to name a skill.                                                                                                                       | yes   | 4     |
+| `automations.form.in`                | In                                                                                                                                            | yes   | 4     |
+| `automations.form.addProject`        | Add project                                                                                                                                   | yes   | 4     |
+| `automations.form.removeProject`     | Remove {name}                                                                                                                                 | yes   | 4     |
+| `automations.form.allowed`           | Allowed to                                                                                                                                    | yes   | 4     |
+| `automations.form.readOnly`          | Read only                                                                                                                                     | yes   | 4     |
+| `automations.form.act`               | Make changes                                                                                                                                  | yes   | 4     |
+| `automations.form.actWarnLead`       | It acts without asking you.                                                                                                                   | yes   | 4     |
+| `automations.form.actWarn`           | It can write, commit and post.                                                                                                                | yes   | 4     |
+| `automations.form.more`              | More: subject, model, time limit, missed runs, notices                                                                                        | yes   | 4     |
+| `automations.form.subject`           | Subject                                                                                                                                       | yes   | 4     |
+| `automations.form.subjectHint`       | The group it sits in on the main screen.                                                                                                      | yes   | 4     |
+| `automations.form.model`             | Model                                                                                                                                         | yes   | 4     |
+| `automations.form.effort`            | Effort                                                                                                                                        | yes   | 4     |
+| `automations.form.effortLow`         | Low                                                                                                                                           | yes   | 4     |
+| `automations.form.effortMedium`      | Medium                                                                                                                                        | yes   | 4     |
+| `automations.form.effortHigh`        | High                                                                                                                                          | yes   | 4     |
+| `automations.form.timeLimit`         | Time limit                                                                                                                                    | yes   | 4     |
+| `automations.form.minutes`           | Minutes                                                                                                                                       | yes   | 4     |
+| `automations.form.minutesRun`        | minutes a run                                                                                                                                 | yes   | 4     |
+| `automations.form.ifMissed`          | If missed                                                                                                                                     | yes   | 4     |
+| `automations.form.missedRun`         | Run once when Harnu opens                                                                                                                     | yes   | 4     |
+| `automations.form.missedSkip`        | Skip it                                                                                                                                       | yes   | 4     |
+| `automations.form.tells`             | Tells you                                                                                                                                     | yes   | 4     |
+| `automations.form.tellNever`         | Never                                                                                                                                         | yes   | 4     |
+| `automations.form.tellFailure`       | Only when it cannot work                                                                                                                      | yes   | 4     |
+| `automations.form.tellFound`         | When it finds something                                                                                                                       | yes   | 4     |
+| `automations.form.tellEvery`         | Every run                                                                                                                                     | yes   | 4     |
+| `automations.form.extras`            | Extras                                                                                                                                        | yes   | 4     |
+| `automations.form.carry`             | Start from its last result                                                                                                                    | yes   | 4     |
+| `automations.form.network`           | Read pages on the web                                                                                                                         | yes   | 4     |
+| `automations.form.estimate`          | About {n} runs a week                                                                                                                         | yes   | 4     |
+| `automations.form.cancel`            | Cancel                                                                                                                                        | yes   | 4     |
+| `automations.form.create`            | Create automation                                                                                                                             | yes   | 4     |
+| `automations.form.save`              | Save                                                                                                                                          | yes   | 4     |
+| `automations.trigger.label`          | Pick what starts it                                                                                                                           | yes   | 4     |
+| `automations.trigger.time`           | Time                                                                                                                                          | yes   | 4     |
+| `automations.trigger.interval`       | Every few minutes or hours                                                                                                                    | yes   | 4     |
+| `automations.trigger.times`          | On days and times                                                                                                                             | yes   | 4     |
+| `automations.delete.title`           | Delete {name}?                                                                                                                                | yes   | 4     |
+| `automations.delete.body`            | It stops now and never runs again. Its run history and day counts are deleted. Its projects, their files and any session it started are kept. | yes   | 4     |
+| `automations.delete.cancel`          | Cancel                                                                                                                                        | yes   | 4     |
+| `automations.delete.confirm`         | Delete                                                                                                                                        | yes   | 4     |
+| `automations.worker.endsWhen`        | Ends when                                                                                                                                     | yes   | 6     |
+| `automations.worker.endsHint`        | Harnu checks this by itself. The worker cannot decide that it is done.                                                                        | yes   | 6     |
+| `automations.worker.wakesWhen`       | Wakes when                                                                                                                                    | yes   | 6     |
+| `automations.worker.givesUp`         | wakes, then asks you                                                                                                                          | yes   | 6     |
+| `automations.worker.start`           | Start worker                                                                                                                                  | yes   | 6     |
+| `automations.worker.deal`            | The deal                                                                                                                                      | yes   | 6     |
+| `automations.worker.wakeNow`         | Wake now                                                                                                                                      | yes   | 6     |
+| `automations.worker.end`             | End it                                                                                                                                        | yes   | 6     |
+| `automations.worker.more`            | Give it 5 more wakes                                                                                                                          | yes   | 6     |
+| `automations.worker.tryAgain`        | Try again                                                                                                                                     | yes   | 6     |
+| `automations.worker.openSession`     | Open session                                                                                                                                  | yes   | 6     |
+| `automations.worker.caption`         | Asleep costs nothing: no process and no tokens. It wakes only for the events in the deal.                                                     | yes   | 6     |
+| `automations.worker.handOff`         | Hand off to a worker…                                                                                                                         | no    | 6     |
+| `automations.bot.suggested`          | Suggested changes                                                                                                                             | yes   | 8     |
+| `automations.bot.nothingChanges`     | Nothing changes until you accept.                                                                                                             | yes   | 8     |
+| `automations.bot.accept`             | Accept                                                                                                                                        | yes   | 8     |
+| `automations.bot.caption`            | A bot never edits its own rules. It suggests, and you accept.                                                                                 | yes   | 8     |
+| `automations.update.row`             | {n} old delivery watchdogs are no longer needed                                                                                               | yes   | 4     |
+| `automations.update.why`             | Harnu now watches missions by itself, without using Claude                                                                                    | yes   | 4     |
+| `automations.update.keep`            | Keep them                                                                                                                                     | yes   | 4     |
+| `automations.update.remove`          | Remove {n}                                                                                                                                    | yes   | 4     |
+| `footer.automations.open`            | Open Automations                                                                                                                              | yes   | 4     |
+| `footer.automations.running`         | {n} running                                                                                                                                   | yes   | 4     |
+| `footer.automations.working`         | {n} working                                                                                                                                   | yes   | 6     |
+| `footer.automations.needYou`         | {n} need you                                                                                                                                  | yes   | 4     |
+
+Phase 4 draws the screen as it ships before events exist (phase 4 spec, "Phase 4 copy"), so five rows hold the phase 4 wording, and their later phase rewrites them:
+
+| Key                           | Phase 4 (above)                                            | Rewritten by | Then                                                                                                                                |
+| ----------------------------- | ---------------------------------------------------------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `automations.caption`         | Runs on the clock. Events come later.                      | Phase 5      | Listening to GitHub, sessions, missions and the clock. Nothing runs while Harnu is closed; what was missed runs once when it opens. |
+| `automations.detail.quiet`    | Checked {n} times, found nothing new.                      | Phase 5      | Checked GitHub {n} times, found nothing new. No Claude used.                                                                        |
+| `automations.detail.offSince` | Off since {date}. It does not run.                         | Phase 5      | Off since {date}. It is not watching GitHub.                                                                                        |
+| `automations.form.whenHint`   | Each run starts a fresh session in every project it is in. | Phase 5      | Harnu watches for this by itself. Claude only starts when it happens.                                                               |
+| `automations.empty.line`      | Run a prompt on the clock, in the projects you choose.     | Phase 6      | Three kinds of help, told apart by when they end. (with the three first-use cards)                                                  |
+
+Phase 4 counts automation runs, so its summary and pill say "running" (PRD §7.3); phase 6 adds "{n} working" for workers. The slow-checks caption is `automations.captionSlow`: a JSON key cannot be both a message (`automations.caption`) and the parent of another. The sentences that describe an automation's rule ("Every 30 minutes, on weekdays", "Mondays at 09:00") come from one function and are not in this deck.
 
 Words not to use in this feature: cron, tick, payload, precheck, dedupe, spawn, idle, hibernated, agent.
 

@@ -2244,7 +2244,12 @@
     "cleanupQuiet": "Abrir Limpeza — nada a recuperar",
     "githubUnavailable": "Orçamento da API do GitHub: ainda desconhecido (gh ausente ou sem login)",
     "heapWaiting": "Memória: aguardando a primeira leitura — clique para abrir o System Monitor",
-    "githubExhausted": "Limite da API do GitHub atingido: {n} chamadas restantes, renova em {countdown}"
+    "githubExhausted": "Limite da API do GitHub atingido: {n} chamadas restantes, renova em {countdown}",
+    "automations": {
+      "open": "Abrir Automações",
+      "running": "{n} rodando",
+      "needYou": "{n} precisa de você | {n} precisam de você"
+    }
   },
   "fleet": {
     "title": "Frota",
@@ -4956,6 +4961,156 @@
     }
   },
   "automations": {
+    "title": "Automações",
+    "close": "Fechar Automações",
+    "readOnly": "As automações estão somente leitura.",
+    "summary": {
+      "running": "{n} rodando",
+      "needYou": "{n} precisa de você | {n} precisam de você",
+      "quiet": "Tudo tranquilo"
+    },
+    "find": "Buscar por nome, projeto ou texto",
+    "findLabel": "Buscar",
+    "new": "Nova",
+    "newHere": "Nova aqui",
+    "caption": "Roda no relógio. Os eventos chegam depois.",
+    "needs": {
+      "title": "Precisa de você",
+      "signIn": "O login do {service} expirou, então {name} está pausada",
+      "signInMany": "O login do {service} expirou, então {n} automações estão pausadas",
+      "failures": "{name} falhou 3 vezes em {project}",
+      "failuresMany": "{name} falhou 3 vezes em {n} projetos",
+      "folderGone": "{project} não foi encontrado",
+      "folderGoneLast": "{project} não foi encontrado, e é o único projeto de {name}. Apague {name} ou escolha uma pasta.",
+      "source": "Automação em 1 projeto · {ago} | Automação em {n} projetos · {ago}",
+      "more": "Mostrar mais {n}",
+      "open": "Abrir",
+      "copyCommand": "Copiar comando",
+      "tryAgain": "Tentar de novo",
+      "chooseFolder": "Escolher pasta",
+      "removeHere": "Remover daqui",
+      "review": "Revisar"
+    },
+    "state": {
+      "running": "Rodando",
+      "paused": "Pausada",
+      "off": "Desligada"
+    },
+    "list": {
+      "def": "Sempre ligadas, cada execução começa do zero",
+      "group": "Agrupar automações",
+      "bySubject": "Por assunto",
+      "byProject": "Por projeto",
+      "useful": "{n} execução útil esta semana | {n} execuções úteis esta semana",
+      "on": "{n} ligadas",
+      "allOff": "desligadas",
+      "projects": "{n} projetos"
+    },
+    "bars": {
+      "label": "Últimos 14 dias: {n} execuções úteis, {f} falhas"
+    },
+    "subject": {
+      "prs": "Pull requests",
+      "upkeep": "Manutenção",
+      "alerts": "Alertas",
+      "personal": "Pessoal"
+    },
+    "empty": {
+      "title": "Nada automatizado ainda",
+      "line": "Rode um prompt no relógio, nos projetos que você escolher.",
+      "cardTitle": "Automação",
+      "cardLine": "Um prompt que roda no relógio, como olhar seus PRs a cada 30 minutos. Fica ligada até você desligar.",
+      "create": "Criar uma automação"
+    },
+    "search": {
+      "none": "Nada corresponde a “{text}”.",
+      "clear": "Limpar"
+    },
+    "detail": {
+      "didTitle": "O que ela fez",
+      "today": "Hoje",
+      "yesterday": "Ontem",
+      "quiet": "Verificou {n} vez, não achou nada novo. | Verificou {n} vezes, não achou nada novo.",
+      "ranOnClock": "Rodou no relógio às {time}",
+      "rule": "A regra",
+      "runsOn": "Roda com",
+      "runNow": "Rodar agora",
+      "edit": "Editar",
+      "delete": "Apagar",
+      "enabled": "Ligada",
+      "stop": "Parar",
+      "usefulWeek": "execução útil esta semana | execuções úteis esta semana",
+      "offSince": "Desligada desde {date}. Ela não roda.",
+      "turnOn": "Ligar",
+      "signInStrip": "O login do {service} expirou, então esta está pausada.",
+      "signInStripHint": "Rode o comando em um terminal. Ela volta sozinha.",
+      "inProjects": "Em 1 projeto | Em {n} projetos",
+      "thisWeek": "{n} esta semana"
+    },
+    "project": {
+      "count": "1 automação | {n} automações",
+      "happened": "O que aconteceu aqui"
+    },
+    "form": {
+      "newTitle": "Nova automação",
+      "editTitle": "Editar {name}",
+      "name": "Nome",
+      "when": "Quando",
+      "whenHint": "Cada execução abre uma sessão nova em cada projeto onde ela está.",
+      "addTrigger": "Adicionar outro",
+      "editTrigger": "Editar",
+      "removeTrigger": "Remover",
+      "onlyIf": "Só se",
+      "addCondition": "Adicionar uma condição",
+      "do": "Fazer",
+      "promptHint": "Digite / para citar uma skill.",
+      "in": "Em",
+      "addProject": "Adicionar projeto",
+      "removeProject": "Remover {name}",
+      "allowed": "Pode",
+      "readOnly": "Só ler",
+      "act": "Fazer mudanças",
+      "actWarnLead": "Ela age sem perguntar a você.",
+      "actWarn": "Ela pode escrever, fazer commit e publicar.",
+      "more": "Mais: assunto, modelo, limite de tempo, execuções perdidas, avisos",
+      "subject": "Assunto",
+      "subjectHint": "O grupo em que ela fica na tela principal.",
+      "model": "Modelo",
+      "effort": "Esforço",
+      "effortLow": "Baixo",
+      "effortMedium": "Médio",
+      "effortHigh": "Alto",
+      "timeLimit": "Limite de tempo",
+      "minutes": "Minutos",
+      "minutesRun": "minutos por execução",
+      "ifMissed": "Se perdida",
+      "missedRun": "Rodar uma vez ao abrir o Harnu",
+      "missedSkip": "Pular",
+      "tells": "Avisa você",
+      "tellNever": "Nunca",
+      "tellFailure": "Só quando não consegue trabalhar",
+      "tellFound": "Quando acha algo",
+      "tellEvery": "Toda execução",
+      "extras": "Extras",
+      "carry": "Partir do último resultado",
+      "network": "Ler páginas na web",
+      "estimate": "Cerca de {n} execução por semana | Cerca de {n} execuções por semana",
+      "cancel": "Cancelar",
+      "create": "Criar automação",
+      "save": "Salvar"
+    },
+    "trigger": {
+      "label": "Escolha o que a inicia",
+      "time": "Tempo",
+      "interval": "A cada alguns minutos ou horas",
+      "times": "Em dias e horários"
+    },
+    "delete": {
+      "title": "Apagar {name}?",
+      "body": "Ela para agora e nunca mais roda. O histórico de execuções e as contagens por dia são apagados. Os projetos, os arquivos deles e as sessões que ela abriu ficam.",
+      "cancel": "Cancelar",
+      "confirm": "Apagar"
+    },
     "update": {
       "row": "{n} watchdog de entrega antigo não é mais necessário | {n} watchdogs de entrega antigos não são mais necessários",
       "why": "O Harnu agora acompanha as missões sozinho, sem usar o Claude",
