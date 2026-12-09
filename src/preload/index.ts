@@ -63,8 +63,6 @@ import type { AgentSpeechPrefs } from '../main/speech-gate-core'
 import type { ClaudeChangelogState } from '../main/claude-changelog-state'
 import type { ClaudeStatusSnapshot } from '../main/claude-status-parse'
 import type { ClaudeBootConfig, EndpointProfile } from '../main/claude-args'
-import type { Worker, Run } from '../main/scheduler-core'
-import type { SchedulerState } from '../main/scheduler-shell'
 import type {
   AutomationList,
   AutomationsChange,
@@ -597,7 +595,6 @@ export type {
   WorkerPause,
   PauseReason
 } from '../main/scheduler-core'
-export type { SchedulerState } from '../main/scheduler-shell'
 export type {
   AutomationList,
   AutomationProject,
@@ -3600,24 +3597,10 @@ const api = {
     label: 'not-for-me' | 'already-handled'
   }): Promise<YourMoveExitResult> => ipcRenderer.invoke('yourMove:exit', args),
 
-  // ---- Scheduler workers (T294 / T291 U4) -----------------------------------
-  // A worker runs one prompt in one folder on a cadence, headless (`claude -p`),
-  // never in the fleet. `schedulerSave` upserts by id (main mints one for a new
-  // worker) and returns the full updated list, matching the endpoint registry's
-  // write-through shape above.
-  schedulerList: (): Promise<Worker[]> => ipcRenderer.invoke('scheduler:list'),
-  schedulerSave: (worker: Partial<Worker>): Promise<Worker[]> =>
-    ipcRenderer.invoke('scheduler:save', worker),
-  // T483: pin/unpin is its own call — `schedulerSave` never moves a pin.
-  schedulerSetPinned: (id: string, pinned: boolean): Promise<Worker[]> =>
-    ipcRenderer.invoke('scheduler:setPinned', id, pinned),
-  schedulerDelete: (id: string): Promise<Worker[]> => ipcRenderer.invoke('scheduler:delete', id),
-  schedulerRunNow: (id: string): Promise<void> => ipcRenderer.invoke('scheduler:runNow', id),
-  // Automations P1: lift a pause (sign-in, failures, transient), reset the streak and run now.
-  schedulerTryAgain: (id: string): Promise<Worker[]> =>
-    ipcRenderer.invoke('scheduler:tryAgain', id),
-  schedulerStop: (id: string): Promise<void> => ipcRenderer.invoke('scheduler:stop', id),
-  schedulerRuns: (id: string): Promise<Run[]> => ipcRenderer.invoke('scheduler:runs', id),
+  // ---- Automations (the screen's view id stays `scheduler`) ---------------------------------
+  // P4 S-8: the old screen's `scheduler:list`, `:save`, `:setPinned`, `:delete`, `:runNow`,
+  // `:tryAgain`, `:stop`, `:runs` and the `scheduler:changed` push went with it; the window reads
+  // and writes through `automations*` below.
   // Automations phase 2, S-5: the old delivery watchdogs' review dialog. Remove deletes only the
   // ids passed that are old watchdogs; Keep removes nothing. Either answers the one Your move offer.
   schedulerWatchdogRows: (): Promise<WatchdogRow[]> =>
@@ -3625,10 +3608,7 @@ const api = {
   schedulerWatchdogsKeep: (): Promise<void> => ipcRenderer.invoke('scheduler:watchdogs:keep'),
   schedulerWatchdogsRemove: (ids: string[]): Promise<{ removed: string[] }> =>
     ipcRenderer.invoke('scheduler:watchdogs:remove', ids),
-  /** Fires whenever the definitions or the running set change. */
-  onSchedulerChanged: (cb: (state: SchedulerState) => void): (() => void) =>
-    subscribe('scheduler:changed', cb),
-  // Automations P3: the store behind the Scheduler. `runNow` and `stopRun` take one project, or
+  // Automations P3: the store behind the Automations screen. `runNow` and `stopRun` take one project, or
   // every project without it.
   automationsList: (): Promise<AutomationList> => ipcRenderer.invoke('automations:list'),
   automationsGet: (id: string): Promise<AutomationView | null> =>

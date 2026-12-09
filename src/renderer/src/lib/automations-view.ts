@@ -17,12 +17,6 @@
 
 import type { AutomationRun, AutomationView, NeedsAction, NeedsRow } from '../../../preload'
 import { folderHue, type FolderHue } from './folder-hue'
-import {
-  clockTrigger,
-  daysSummary,
-  WEEK_ORDER,
-  type ClockTrigger
-} from '../components/scheduler-format'
 
 /** vue-i18n's `t`, as far as these sentences use it. */
 export type Translate = (key: string, named?: Record<string, unknown>, plural?: number) => string
@@ -652,4 +646,102 @@ export function lastRunAt(a: AutomationView, runs: readonly AutomationRun[]): nu
     ...Object.values(a.perFolder).map((s) => s.lastRunAt ?? 0)
   ].filter((n) => n > 0)
   return times.length > 0 ? Math.max(...times) : undefined
+}
+
+// ── Durations and the clock triggers ─────────────────────────────────────────────────────────
+
+/** Seconds under a minute, then `Nm Ss`. */
+export function formatDuration(ms: number): string {
+  const totalSeconds = Math.floor(ms / 1000)
+  if (totalSeconds < 60) return `${totalSeconds}s`
+  const minutes = Math.floor(totalSeconds / 60)
+  const seconds = totalSeconds % 60
+  return `${minutes}m ${seconds}s`
+}
+
+// ── The form's rules (Automations P3 S-5; moved here from `scheduler-format.ts` in P4 S-8) ──
+
+export type AutomationTrigger = AutomationView['triggers'][number]
+export type AutomationCondition = AutomationView['conditions'][number]
+export type IntervalTrigger = Extract<AutomationTrigger, { kind: 'interval' }>
+export type TimesTrigger = Extract<AutomationTrigger, { kind: 'times' }>
+/** The two triggers phase 3 runs, and the two the form edits. */
+export type ClockTrigger = IntervalTrigger | TimesTrigger
+export type HoursCondition = Extract<AutomationCondition, { kind: 'hours' }>
+export type IfMissed = AutomationView['ifMissed']
+
+export const MAX_TIMES = 12
+export const MAX_PROJECTS = 20
+/** Monday first on screen; stored days are 0 to 6 with Sunday as 0. */
+export const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0] as const
+
+export const DEFAULT_INTERVAL: IntervalTrigger = { kind: 'interval', everyMinutes: 30 }
+export const DEFAULT_TIMES: TimesTrigger = { kind: 'times', days: [1, 2, 3, 4, 5], at: ['09:00'] }
+export const DEFAULT_HOURS: HoursCondition = { kind: 'hours', from: '09:00', to: '18:00' }
+
+/** A typed time as `HH:MM` (`8:30` becomes `08:30`), or null when it is not one. */
+export function normalizeTime(raw: string): string | null {
+  const match = /^(\d{1,2}):([0-5]\d)$/.exec(raw.trim())
+  if (!match || Number(match[1]) > 23) return null
+  return `${match[1].padStart(2, '0')}:${match[2]}`
+}
+
+const isClock = (t: AutomationTrigger): t is ClockTrigger =>
+  t.kind === 'interval' || t.kind === 'times'
+
+/** The trigger the form shows and edits: the first clock trigger. */
+export function clockTrigger(triggers: readonly AutomationTrigger[]): ClockTrigger | undefined {
+  return triggers.find(isClock)
+}
+
+/** `triggers` with the edited one in the first clock trigger's place; every other one is kept. */
+export function withClockTrigger(
+  triggers: readonly AutomationTrigger[],
+  next: ClockTrigger
+): AutomationTrigger[] {
+  const i = triggers.findIndex(isClock)
+  return i < 0 ? [next, ...triggers] : triggers.map((t, j) => (j === i ? next : t))
+}
+
+export function hoursCondition(
+  conditions: readonly AutomationCondition[]
+): HoursCondition | undefined {
+  return conditions.find((c): c is HoursCondition => c.kind === 'hours')
+}
+
+/** Sets the hours window, or removes it with `null`. Other conditions are kept. */
+export function withHours(
+  conditions: readonly AutomationCondition[],
+  hours: HoursCondition | null
+): AutomationCondition[] {
+  if (!hours) return conditions.filter((c) => c.kind !== 'hours')
+  const i = conditions.findIndex((c) => c.kind === 'hours')
+  return i < 0 ? [...conditions, hours] : conditions.map((c, j) => (j === i ? hours : c))
+}
+
+const DEFAULT_IF_MISSED: Record<ClockTrigger['kind'], IfMissed> = {
+  interval: 'skip',
+  times: 'run-once'
+}
+
+/**
+ * *If missed* after the kind of trigger changes: it follows the new kind's default, unless the
+ * operator had picked something else than the old kind's default.
+ */
+export function ifMissedAfterSwitch(
+  current: IfMissed,
+  from: ClockTrigger['kind'],
+  to: ClockTrigger['kind']
+): IfMissed {
+  return current === DEFAULT_IF_MISSED[from] ? DEFAULT_IF_MISSED[to] : current
+}
+
+export type DaysSummary = 'daily' | 'weekdays' | 'weekends' | 'list'
+
+export function daysSummary(days: readonly number[]): DaysSummary {
+  const set = new Set(days)
+  if (set.size === 7) return 'daily'
+  if (set.size === 5 && [1, 2, 3, 4, 5].every((d) => set.has(d))) return 'weekdays'
+  if (set.size === 2 && set.has(0) && set.has(6)) return 'weekends'
+  return 'list'
 }

@@ -43,10 +43,10 @@ import {
   runWhat,
   SUBJECT_HUE,
   type RuleLine,
-  type Translate
+  type Translate,
+  formatDuration
 } from '../lib/automations-view'
 import { folderHue, folderInitial } from '../lib/folder-hue'
-import { formatDuration } from './scheduler-format'
 import { SUBJECT_ICON } from './AutomationRow.vue'
 import DayBars from './ui/DayBars.vue'
 import Button from './ui/Button.vue'

@@ -23,7 +23,6 @@ import SchedulerPromptField from './SchedulerPromptField.vue'
 import TriggerPicker from './TriggerPicker.vue'
 import { useAutomationsStore } from '../stores/automations'
 import { useSessionsStore } from '../stores/sessions'
-import { describeWhen, SUBJECTS, type Translate } from '../lib/automations-view'
 import {
   draftFrom,
   draftToSave,
@@ -38,6 +37,9 @@ import {
   type Refusal
 } from '../lib/automation-form'
 import {
+  describeWhen,
+  SUBJECTS,
+  type Translate,
   DEFAULT_HOURS,
   DEFAULT_INTERVAL,
   DEFAULT_TIMES,
@@ -52,7 +54,7 @@ import {
   type ClockTrigger,
   type IntervalTrigger,
   type TimesTrigger
-} from './scheduler-format'
+} from '../lib/automations-view'
 import type { AvailableSkill, Effort, NotifyOn } from '../../../preload'
 
 const { t } = useI18n()

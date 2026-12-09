@@ -21,7 +21,7 @@ import {
   type ClockTrigger,
   type IfMissed,
   type IntervalTrigger
-} from '../components/scheduler-format'
+} from './automations-view'
 
 export type Subject = AutomationView['subject']
 export type Mode = AutomationView['mode']

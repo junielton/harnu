@@ -22,6 +22,9 @@
  * T300 (U3): every view now renders wrapped in `TakeoverShell` — the shared
  * root + header (design.md §6 "TakeoverShell — shared chrome"). This is the
  * ONLY place that wraps it; a view never imports `TakeoverShell` itself.
+ *
+ * Automations P4 S-8: view id `scheduler` (kept, NG-5) mounts `AutomationsView`; the old
+ * Scheduler screen is gone.
  */
 import { computed } from 'vue'
 import type { Component } from 'vue'
@@ -29,7 +32,7 @@ import TakeoverShell from './TakeoverShell.vue'
 import CleanupView from './CleanupView.vue'
 import UsageDashboard from './UsageDashboard.vue'
 import SystemMonitor from './SystemMonitor.vue'
-import SchedulerView from './SchedulerView.vue'
+import AutomationsView from './AutomationsView.vue'
 import ContainersView from './ContainersView.vue'
 import { useUiStore } from '../stores/ui'
 import type { ViewId } from '../stores/ui'
@@ -40,7 +43,7 @@ const VIEW_COMPONENTS: Record<ViewId, Component> = {
   cleanup: CleanupView,
   usageDashboard: UsageDashboard,
   systemMonitor: SystemMonitor,
-  scheduler: SchedulerView,
+  scheduler: AutomationsView,
   containers: ContainersView
 }
 

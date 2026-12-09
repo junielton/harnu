@@ -31,6 +31,7 @@ import { resolve } from 'node:path'
 import type { Worker } from '../src/main/scheduler-core'
 import { readStoredWorkers } from './helpers/stored-workers'
 import { realTmpdir } from './helpers/tmp'
+import { workerCalls } from './helpers/worker-calls'
 
 const REPO_ROOT = resolve(__dirname, '..')
 
@@ -307,18 +308,17 @@ describe('BUG-121 — the scheduler store refuses writes before it has loaded', 
   //
   // The other over-broad-fix trap, and why the guard is a load sentinel and NOT
   // a "refuse a write that shrinks the store" size check: `scheduler:delete`
-  // legitimately shrinks it.
-  it('AC-5: scheduler:delete still removes a worker and persists the smaller list', async () => {
+  // legitimately shrinks it. (P4 S-8: the channel went with the old screen; the delete it called,
+  // the one `automations:delete` calls, is what is pinned now.)
+  it('AC-5: deleting an automation still removes a worker and persists the smaller list', async () => {
     await seedOnDisk([
       workerFixture('w-1', 'nightly PR sweep'),
       workerFixture('w-2', 'CI watcher'),
       workerFixture('w-3', 'inbox triage')
     ])
-    await bootedShell()
+    const calls = await workerCalls(await bootedShell())
 
-    const del = h.ipc.get('scheduler:delete')
-    expect(del, 'registerScheduler must register scheduler:delete').toBeTruthy()
-    const remaining = (await del!(null, 'w-2' as never)) as Worker[]
+    const remaining: Worker[] = await calls.remove('w-2')
 
     expect(remaining.map((w) => w.name)).toEqual(['nightly PR sweep', 'inbox triage'])
     expect((await readOnDisk()).map((w) => w.name)).toEqual(['nightly PR sweep', 'inbox triage'])
@@ -326,22 +326,20 @@ describe('BUG-121 — the scheduler store refuses writes before it has loaded', 
 
   it('AC-5: deleting every worker in turn is allowed, and empties the store', async () => {
     await seedOnDisk([workerFixture('w-1', 'a'), workerFixture('w-2', 'b')])
-    await bootedShell()
-    const del = h.ipc.get('scheduler:delete')!
+    const calls = await workerCalls(await bootedShell())
 
-    await del(null, 'w-1' as never)
-    await del(null, 'w-2' as never)
+    await calls.remove('w-1')
+    await calls.remove('w-2')
 
     expect(await readOnDisk()).toEqual([])
   })
 
-  it('AC-5: scheduler:save still adds and updates through the same guarded persist path', async () => {
+  it('AC-5: a save still adds and updates through the same guarded persist path', async () => {
     await seedOnDisk([workerFixture('w-1', 'nightly PR sweep')])
-    await bootedShell()
-    const save = h.ipc.get('scheduler:save')!
+    const calls = await workerCalls(await bootedShell())
 
-    await save(null, { id: 'w-1', name: 'renamed' } as never)
-    await save(null, { name: 'brand new', folder: '/tmp/some-repo' } as never)
+    await calls.save({ id: 'w-1', name: 'renamed' })
+    await calls.save({ name: 'brand new', folder: '/tmp/some-repo' })
 
     expect((await readOnDisk()).map((w) => w.name)).toEqual(['renamed', 'brand new'])
   })
