@@ -12,7 +12,6 @@
  * them.
  */
 import { app, ipcMain, type BrowserWindow } from 'electron'
-import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
 import {
   addReleaseSink,
   addRouterSink,
@@ -29,6 +28,9 @@ import {
   type SessionSignalWire
 } from './session-signal'
 import { runFile } from './spawn-runner'
+import { knownProviders } from './adapter-registry'
+import { loadExperimentalClients } from './experimental-clients'
+import { readExperimentalClientsSetting } from './settings'
 
 /** One `identity.bound`, as the renderer reads it. */
 export interface IdentityBoundWire {
@@ -85,9 +87,14 @@ export function registerAdapterRouter(getWindow: () => BrowserWindow | null): vo
     warn: (m: string) => console.warn(`[adapter] ${m}`),
     error: (m: string) => console.error(`[adapter] ${m}`)
   }
-  void startAdapterRouter([DEFAULT_SESSION_PROVIDER], {
-    dataDir: app.getPath('userData'),
-    log,
-    runFile: (file, args, opts) => runFile(file, args, opts)
-  }).catch((err) => console.error('[adapter-router] start failed', err))
+  // The experimental-clients flag (T545 D1) decides which adapters exist, so it is read first.
+  void loadExperimentalClients(readExperimentalClientsSetting)
+    .then(() =>
+      startAdapterRouter(knownProviders(), {
+        dataDir: app.getPath('userData'),
+        log,
+        runFile: (file, args, opts) => runFile(file, args, opts)
+      })
+    )
+    .catch((err) => console.error('[adapter-router] start failed', err))
 }

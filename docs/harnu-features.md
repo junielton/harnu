@@ -399,7 +399,8 @@ Harnu); `create_session`'s `result` gains `qualifiedId` once the session is real
 a session id (`sessionId`, `ownerSessionId`, `sessionIds`, a `session` link) accepts the bare id or
 `claude:<uuid>` and reads them as the same session; Harnu keeps a Claude id bare in what it stores, so
 existing missions and arms match unchanged. Another provider's id is `provider:nativeId`, and only a
-provider Harnu has an adapter for is accepted (only `claude` today): `claud:<uuid>` or `copilot:<id>` as
+provider Harnu has an adapter for is accepted (`claude`, plus `copilot` only while the operator has turned
+on the experimental Copilot client): `claud:<uuid>`, or `copilot:<id>` with that client off, as
 your own `sessionId`, or as the ref of a `session` link (`mission_link`, a step's `links`), is
 `BAD_SESSION_ID`, never stored; a bare link ref is not judged. `sessionId`
 stays the bare id: keep reading it. `owner` does not widen who you may message or arm; that is still
