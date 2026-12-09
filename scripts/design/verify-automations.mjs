@@ -49,6 +49,14 @@ const ROOT = resolve(HERE, '../..')
 const MOCKUP = join(ROOT, 'docs/design/automations')
 
 /** AC-12's limit in the built app, in ms (spec AC-12 and its 2026-12-09 amendment). */
+/**
+ * macOS draws overlay scrollbars (no width) until a mouse is plugged in, then 15 px classic ones,
+ * and a scrolling body then measures 15 px narrower. The Appendix A values were taken with overlay
+ * scrollbars, so every launch (mockup and app) pins that mode for its own process only, through
+ * Cocoa's argument domain: the operator's system setting is never written.
+ */
+const SCROLLBAR_ARGS =
+  process.platform === 'darwin' ? ['-AppleShowScrollBars', 'WhenScrolling'] : []
 const OPEN_LIMIT_MS = 50
 const OPEN_WARMUPS = 1
 const OPEN_RUNS = 7
@@ -200,7 +208,7 @@ async function main(argv) {
 /** Opens each page of the mockup in a hidden window `width` wide and measures it. */
 async function measureMockup(electron, runs) {
   const host = await electron.launch({
-    args: [fileURLToPath(import.meta.url), '--no-sandbox', '--disable-gpu'],
+    args: [fileURLToPath(import.meta.url), '--no-sandbox', '--disable-gpu', ...SCROLLBAR_ARGS],
     env: cleanEnv(process.env)
   })
   try {
@@ -278,7 +286,13 @@ async function measureApp(electron, runs, appMap, shots = null) {
     }
     const userData = await seedUserData(fixture)
     const app = await electron.launch({
-      args: [mainJs, `--user-data-dir=${userData}`, '--no-sandbox', '--disable-gpu'],
+      args: [
+        mainJs,
+        `--user-data-dir=${userData}`,
+        '--no-sandbox',
+        '--disable-gpu',
+        ...SCROLLBAR_ARGS
+      ],
       env: cleanEnv({ ...process.env, HOME: userData })
     })
     try {
@@ -389,7 +403,13 @@ async function timeOpen() {
   const { _electron } = await import('playwright-core')
   const userData = await seedUserData(join(ROOT, 'tests/e2e/ci/fixtures/automations/fifty'))
   const app = await _electron.launch({
-    args: [mainJs, `--user-data-dir=${userData}`, '--no-sandbox', '--disable-gpu'],
+    args: [
+      mainJs,
+      `--user-data-dir=${userData}`,
+      '--no-sandbox',
+      '--disable-gpu',
+      ...SCROLLBAR_ARGS
+    ],
     env: cleanEnv({ ...process.env, HOME: userData })
   })
   const pill = '[data-dsqa=automations-footer-pill]'

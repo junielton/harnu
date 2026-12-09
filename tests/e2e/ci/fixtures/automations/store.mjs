@@ -286,8 +286,10 @@ function fifty(now) {
 /**
  * Write the store of `variant` into `userData`: `quiet` (no Needs you), `p4` (a GitHub sign-in
  * that pauses PR review in its 4 projects, 21 minutes ago, and Import check paused after 3
- * failures in data-jobs, 2 hours ago), `by-subject` (as p4), `after-update` (quiet plus three
- * old delivery watchdogs), `empty` (nothing), `fifty` (50 automations, quiet).
+ * failures in data-jobs, 2 hours ago), `by-subject` (as p4), `after-update` (quiet plus six old
+ * delivery watchdogs, the rows the mockup's review dialog lists), `edit-times` (quiet, with PR
+ * review stored on days and times: Monday to Friday at 08:30 and 13:00, the mockup's times state),
+ * `empty` (nothing), `fifty` (50 automations, quiet).
  */
 export function writeStore(variant, userData, now = Date.now()) {
   if (variant === 'empty') return
@@ -297,7 +299,7 @@ export function writeStore(variant, userData, now = Date.now()) {
   let list = variant === 'fifty' ? fifty(now) : baseAutomations(now)
   if (variant === 'after-update') {
     list = list.concat(
-      ['harnu', 'api-gateway', 'web-api'].map((name, i) => ({
+      ['harnu', 'api-gateway', 'web-api', 'portal', 'data-jobs', 'infra'].map((name, i) => ({
         id: `watchdog-${i + 1}`,
         name: `Delivery watchdog ${name}`,
         subject: 'upkeep',
@@ -309,6 +311,13 @@ export function writeStore(variant, userData, now = Date.now()) {
         model: 'haiku',
         effort: 'low'
       }))
+    )
+  }
+  if (variant === 'edit-times') {
+    list = list.map((a) =>
+      a.id === 'pr-review'
+        ? { ...a, triggers: [{ kind: 'times', days: [1, 2, 3, 4, 5], at: ['08:30', '13:00'] }] }
+        : a
     )
   }
   const pausesOf = (a) => {

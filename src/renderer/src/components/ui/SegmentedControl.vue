@@ -124,6 +124,7 @@ function optionDisabled(opt: SegOption): boolean {
         type="button"
         role="radio"
         :aria-checked="opt.value === model"
+        :data-tone="opt.danger ? 'red' : undefined"
         :title="opt.title"
         :disabled="optionDisabled(opt)"
         class="inline-flex items-center border transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface"
