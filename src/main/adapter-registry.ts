@@ -37,6 +37,11 @@ export function adapterFor(provider: ProviderId = DEFAULT_SESSION_PROVIDER): Age
   return adapter
 }
 
+/** Whether Harnu ships an adapter for `provider`, whether or not the flag turned it on. */
+export function adapterExists(provider: ProviderId): boolean {
+  return factories.has(provider)
+}
+
 /**
  * Every provider id Harnu has an adapter for: Claude, plus each experimental client the flag names.
  * A session id naming any other provider is refused.
