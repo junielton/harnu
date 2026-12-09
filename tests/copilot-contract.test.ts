@@ -1,0 +1,165 @@
+/**
+ * Copilot CLI's contract (T545 D1, spec §5.11 layer 2), run on every PR: the declared usage is in
+ * the surface snapshot of the tested version, the help parser reads Copilot's clap-shaped pages,
+ * and a release that drops a declared flag is a `provider-break` naming the capability it gates.
+ * For a closed-source CLI the snapshot is observation only: the vendor promises none of it.
+ */
+import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import {
+  COPILOT_BEHAVIOUR_PINS,
+  COPILOT_DECLARED_COMMANDS,
+  COPILOT_DECLARED_FLAGS,
+  COPILOT_DECLARED_HOOK_EVENTS,
+  COPILOT_SURFACE_SUBCOMMANDS,
+  COPILOT_TESTED_RANGE,
+  COPILOT_TESTED_VERSION
+} from '../src/main/providers/copilot/contract/contract'
+import {
+  buildCopilotSurface,
+  diffCopilotSurface,
+  missingCopilotDeclared,
+  parseCopilotHelp,
+  type CopilotSurface
+} from '../src/main/providers/copilot/contract/surface'
+import { copilotDrift } from '../src/main/providers/copilot/contract/drift-report'
+
+const fixture = (name: string): string =>
+  readFileSync(join(__dirname, 'fixtures/copilot', name), 'utf8')
+const TOP = fixture('help-1.0.124.txt')
+const PLUGIN = fixture('help-plugin-1.0.124.txt')
+
+const snapshot = JSON.parse(
+  readFileSync(join(__dirname, '../src/main/providers/copilot/contract/surface.json'), 'utf8')
+) as CopilotSurface
+
+describe('the contract matches its snapshot', () => {
+  it('the snapshot is of the tested version, inside the tested range', () => {
+    expect(snapshot.version).toBe(COPILOT_TESTED_VERSION)
+    expect(COPILOT_TESTED_RANGE).toEqual({ min: '1.0.124', max: '1.0.124' })
+    // Copilot's help names no hook list: hooks are observation only.
+    expect(snapshot.hookEvents).toBeNull()
+  })
+
+  it('the snapshot is what the fixtures parse to', () => {
+    expect(
+      buildCopilotSurface({
+        version: '1.0.124',
+        topHelp: TOP,
+        subcommandHelp: { plugin: PLUGIN }
+      })
+    ).toEqual(snapshot)
+  })
+
+  it('every declared flag and command is in the snapshot', () => {
+    expect(missingCopilotDeclared(snapshot)).toEqual([])
+  })
+
+  it('declares each item once', () => {
+    const flags = COPILOT_DECLARED_FLAGS.map((f) => f.flag)
+    expect(new Set(flags).size).toBe(flags.length)
+    const events = COPILOT_DECLARED_HOOK_EVENTS.map((h) => h.event)
+    expect(new Set(events).size).toBe(events.length)
+    expect(COPILOT_DECLARED_COMMANDS.map((c) => c.command)).toEqual(['plugin', 'plugin list'])
+    expect(COPILOT_SURFACE_SUBCOMMANDS).toEqual(['plugin'])
+  })
+
+  it('declares the hook events D1 subscribes to', () => {
+    expect(COPILOT_DECLARED_HOOK_EVENTS.map((h) => h.event).sort()).toEqual(
+      [
+        'agentStop',
+        'permissionRequest',
+        'postToolUse',
+        'preToolUse',
+        'sessionEnd',
+        'sessionStart',
+        'userPromptSubmitted'
+      ].sort()
+    )
+  })
+
+  it('pins the behaviours that contradict the vendor page, each with its evidence', () => {
+    expect(COPILOT_BEHAVIOUR_PINS.length).toBeGreaterThanOrEqual(3)
+    for (const pin of COPILOT_BEHAVIOUR_PINS) {
+      expect(pin.observed.length).toBeGreaterThan(0)
+      expect(pin.evidence).toMatch(/A4|D1/)
+      expect(pin.version).toBe(COPILOT_TESTED_VERSION)
+    }
+  })
+})
+
+describe('parseCopilotHelp', () => {
+  it('reads the options of copilot --help, short and long', () => {
+    const { options } = parseCopilotHelp(TOP)
+    for (const o of ['--session-id', '--plugin-dir', '--available-tools', '--resume', '-r'])
+      expect(options).toContain(o)
+    expect(options).toContain('-C')
+    expect(options).toContain('--help')
+    expect(options).toContain('-h')
+  })
+
+  it('ignores flags named inside descriptions and examples', () => {
+    const { options } = parseCopilotHelp(TOP)
+    // `--allow-all-tools` is a real option; `-p/--prompt` inside prose is not a separate token.
+    expect(options).not.toContain('-p/--prompt')
+    expect(options.every((o) => /^--?[A-Za-z][\w-]*$/.test(o))).toBe(true)
+  })
+
+  it('reads the commands and not the help topics', () => {
+    const { commands } = parseCopilotHelp(TOP)
+    expect(commands).toContain('plugin')
+    expect(commands).toContain('sessions')
+    expect(commands).not.toContain('hooks') // a help topic, not a command
+  })
+
+  it('reads the plugin subcommands', () => {
+    expect(parseCopilotHelp(PLUGIN).commands).toEqual(
+      expect.arrayContaining(['install', 'list', 'uninstall'])
+    )
+  })
+
+  it('a page with no sections reads as empty', () => {
+    expect(parseCopilotHelp('nothing here\n')).toEqual({ options: [], commands: [] })
+  })
+})
+
+describe('diffCopilotSurface and the drift report', () => {
+  const without = (flag: string): CopilotSurface => ({
+    ...snapshot,
+    version: '1.0.125',
+    options: snapshot.options.filter((o) => o !== flag)
+  })
+
+  it('the snapshot against itself: no break, nothing added, no issue', () => {
+    const diff = diffCopilotSurface(snapshot, snapshot)
+    expect(diff.removedDeclared).toEqual([])
+    expect(copilotDrift.driftIssues(diff)).toEqual([])
+  })
+
+  it('a removed --plugin-dir is a provider-break switching approvals off', () => {
+    const diff = diffCopilotSurface(snapshot, without('--plugin-dir'))
+    expect(diff.removedDeclared).toEqual([
+      expect.objectContaining({
+        kind: 'flag',
+        name: '--plugin-dir',
+        gates: expect.arrayContaining(['answersApprovals', 'toolCallGate'])
+      })
+    ])
+    const [issue] = copilotDrift.driftIssues(diff)
+    expect(issue.label).toBe('provider-break')
+    expect(issue.title).toBe('[provider-drift] Copilot CLI 1.0.125 drops something Harnu uses')
+    expect(issue.marker).toMatch(/^<!-- provider-drift:copilot:provider-break:[0-9a-f]{16} -->$/)
+    expect(issue.body).toContain('src/main/providers/copilot/contract/contract.ts')
+  })
+
+  it('an added option is a provider-new-capability', () => {
+    const diff = diffCopilotSurface(snapshot, {
+      ...snapshot,
+      version: '1.0.125',
+      options: [...snapshot.options, '--new-thing'].sort()
+    })
+    expect(diff.added.options).toEqual(['--new-thing'])
+    expect(copilotDrift.driftIssues(diff).map((i) => i.label)).toEqual(['provider-new-capability'])
+  })
+})
