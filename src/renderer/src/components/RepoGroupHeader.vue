@@ -97,9 +97,16 @@ watch(unseen, (n) => {
   if (n === 0) listOpen.value = false
 })
 
+/** The header's hover card would sit over the tab or the list the badge is about to show: it goes with the press. */
+function dropHoverCard(): void {
+  hoverPreview.leave()
+  ui.closePreview()
+}
+
 /** Take the operator to a tab. When it was the last, the badge goes: the keyboard lands on the folder's name. */
 async function jump(row: AgentPaneRow): Promise<void> {
   const last = unseen.value <= 1
+  dropHoverCard()
   listOpen.value = false
   jumped.value++
   jumpToAgentTab(row.folder, row.tabId)
@@ -115,7 +122,9 @@ function showNewest(): void {
 }
 
 function toggleList(): void {
-  if (unseen.value > 0) listOpen.value = !listOpen.value
+  if (unseen.value === 0) return
+  dropHoverCard()
+  listOpen.value = !listOpen.value
 }
 
 function onBadgeKey(event: KeyboardEvent): void {
@@ -289,7 +298,7 @@ function preview(event: MouseEvent): void {
     </button>
     <!-- The agent-panes badge: its own button (never inside the name's), in a lane that is always there, so the row
          does not shift when it appears, changes its count or goes. Its hit area grows with ::after, not the row. -->
-    <span data-agent-pane-lane class="flex w-9 shrink-0 items-center justify-end">
+    <span data-agent-pane-lane class="flex w-9 shrink-0 items-center justify-end self-stretch">
       <button
         v-if="unseen"
         ref="badgeEl"
