@@ -3,7 +3,13 @@ import { EventEmitter } from 'node:events'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { runFromResult } from '../src/main/scheduler-shell'
-import { RUN_RESULT_LIMIT, type Worker } from '../src/main/scheduler-core'
+import {
+  RESULT_INSTRUCTION,
+  RUN_RESULT_LIMIT,
+  runKind,
+  shouldNotifyRun,
+  type Worker
+} from '../src/main/scheduler-core'
 import { realTmpdir } from './helpers/tmp'
 
 const OK = JSON.stringify({
@@ -74,6 +80,116 @@ describe('runFromResult', () => {
     const r = runFromResult('w1', 1, 2, JSON.stringify({ type: 'result', result: 'x' }), 0)
     expect(r.tokens).toEqual({ in: 0, out: 0, cacheRead: 0, cacheWrite: 0 })
     expect(r.costUsd).toBe(0)
+  })
+})
+
+/** What `claude -p --output-format json` prints for a run that said `result`. */
+const said = (result: string, isError = false): string =>
+  JSON.stringify({ type: 'result', is_error: isError, result })
+
+/**
+ * Automations P4 S-2 (AC-5): a useful run is one that did or found something, said by the run's
+ * last `result:` line (PRD §5.1). D-3 resolved (a): an asked run with no line is useful when it
+ * ended `ok` with something to say.
+ */
+describe('useful runs: the result line', () => {
+  it('a run ending `result: nothing` is not useful, and the line is not stored', () => {
+    const r = runFromResult('w1', 1, 2, said('Checked 3 PRs.\nresult: nothing'), 0, {
+      asked: true
+    })
+    expect(r).toMatchObject({ status: 'ok', asked: true, useful: false, result: 'Checked 3 PRs.' })
+    expect(r.summary).toBeUndefined()
+    expect(runKind(r)).toBe('nothing')
+  })
+
+  it('a run ending `result: Fixed the lint` is useful, with that summary', () => {
+    const r = runFromResult('w1', 1, 2, said('Ran eslint --fix.\n\nresult: Fixed the lint\n'), 0, {
+      asked: true
+    })
+    expect(r).toMatchObject({ asked: true, useful: true, summary: 'Fixed the lint' })
+    expect(r.result).toBe('Ran eslint --fix.')
+    expect(runKind(r)).toBe('useful')
+  })
+
+  it('reads the line before the 4000-character cap cuts it off', () => {
+    const long = 'x'.repeat(RUN_RESULT_LIMIT + 1000)
+    const r = runFromResult('w1', 1, 2, said(`${long}\nresult: Fixed the lint`), 0, {
+      asked: true
+    })
+    expect(r).toMatchObject({ useful: true, summary: 'Fixed the lint' })
+    expect(r.result.length).toBe(RUN_RESULT_LIMIT)
+    expect(r.result).not.toContain('result:')
+  })
+
+  it('takes the last `result:` line when there are two', () => {
+    const r = runFromResult(
+      'w1',
+      1,
+      2,
+      said('result: nothing\nthen I looked again\nresult: Opened PR 12'),
+      0,
+      {
+        asked: true
+      }
+    )
+    expect(r).toMatchObject({ useful: true, summary: 'Opened PR 12' })
+    expect(r.result).toBe('result: nothing\nthen I looked again')
+  })
+
+  it('an asked run with no line is useful exactly when it ended ok with a non-empty result', () => {
+    const ok = runFromResult('w1', 1, 2, said('Found 2 stale branches.'), 0, { asked: true })
+    expect(ok).toMatchObject({ asked: true, useful: true, result: 'Found 2 stale branches.' })
+    expect(ok.summary).toBeUndefined()
+    expect(runKind(ok)).toBe('useful')
+
+    const empty = runFromResult('w1', 1, 2, said('   '), 0, { asked: true })
+    expect(empty).toMatchObject({ asked: true, useful: false })
+    expect(runKind(empty)).toBe('nothing')
+
+    const failed = runFromResult('w1', 1, 2, said('boom'), 1, { asked: true })
+    expect(failed).toMatchObject({ status: 'error', asked: true, useful: false })
+    expect(runKind(failed)).toBe('failed')
+
+    const failedWithLine = runFromResult('w1', 1, 2, said('boom\nresult: Fixed it', true), 0, {
+      asked: true
+    })
+    expect(failedWithLine).toMatchObject({ status: 'error', useful: false, result: 'boom' })
+    expect(runKind(failedWithLine)).toBe('failed')
+  })
+
+  it('a run that was not asked is unknown: neither useful nor nothing', () => {
+    const old = runFromResult('w1', 1, 2, said('PR 292 opened'), 0)
+    expect(old.asked).toBeUndefined()
+    expect(old.useful).toBeUndefined()
+    expect(old.result).toBe('PR 292 opened')
+    expect(runKind(old)).toBe('unknown')
+    // A line from before the update, read back from a run file.
+    expect(runKind({ status: 'ok' })).toBe('unknown')
+    expect(runKind({ status: 'ok', useful: true })).toBe('unknown')
+    // A failure is a failure, asked or not.
+    expect(runKind({ status: 'error' })).toBe('failed')
+    expect(runKind({ status: 'timeout' })).toBe('failed')
+  })
+
+  it('a skipped run is never useful', () => {
+    expect(runKind({ status: 'skipped', asked: true, useful: true })).toBe('skipped')
+    expect(runKind({ status: 'skipped' })).toBe('skipped')
+    expect(runKind({ status: 'stopped', asked: true, useful: false })).toBe('skipped')
+  })
+
+  it('`found` notifies a useful run and a failure, and nothing else', () => {
+    const found = { notifyOn: 'found' as const }
+    expect(shouldNotifyRun(found, 'ok', true)).toBe(true)
+    expect(shouldNotifyRun(found, 'error', false)).toBe(true)
+    expect(shouldNotifyRun(found, 'timeout')).toBe(true)
+    expect(shouldNotifyRun(found, 'ok', false)).toBe(false)
+    expect(shouldNotifyRun(found, 'ok')).toBe(false)
+    expect(shouldNotifyRun(found, 'skipped', true)).toBe(false)
+    expect(shouldNotifyRun(found, 'stopped', true)).toBe(false)
+    // The rest of the ladder is unchanged.
+    expect(shouldNotifyRun({ notifyOn: 'failure' }, 'ok', true)).toBe(false)
+    expect(shouldNotifyRun({ notifyOn: 'every' }, 'ok', false)).toBe(true)
+    expect(shouldNotifyRun({ notifyOn: 'silent' }, 'ok', true)).toBe(false)
   })
 })
 
@@ -533,6 +649,69 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
       expect(calls).toHaveLength(1)
       expect(calls[0].descriptionKey).toBeUndefined()
       expect(String(calls[0].description)).toContain('error')
+    })
+  })
+
+  /**
+   * Automations P4 S-2 (AC-4, AC-5) through the real runner and store: the spawned argv asks for
+   * the line, the stored and notified result has none, and `found` is real.
+   */
+  describe('useful runs through the runner (P4)', () => {
+    function notifyCalls(): Array<Record<string, unknown>> {
+      return bridge.dispatch.mock.calls
+        .filter((c) => (c as unknown as [string])[0] === 'notify.push')
+        .map((c) => (c as unknown as [string, Record<string, unknown>])[1])
+    }
+
+    async function tickSaying(over: Partial<Worker>, result: string): Promise<string[]> {
+      const child = new FakeChild()
+      h.spawn.mockReturnValue(child)
+      const [worker] = await save(baseDraft(h.userDataDir, over))
+      await runNow(worker.id)
+      await vi.waitFor(() => {
+        if (h.spawn.mock.calls.length === 0) throw new Error('not spawned yet')
+      })
+      child.stdout.emit('data', Buffer.from(said(result)))
+      child.emit('exit', 0)
+      await vi.waitFor(async () => {
+        if ((await runsFor(worker.id)).length === 0) throw new Error('run not recorded yet')
+      })
+      return h.spawn.mock.calls[0][1] as string[]
+    }
+
+    it('asks for the line and stores the run without it', async () => {
+      const argv = await tickSaying({ notifyOn: 'every' }, 'Ran eslint.\nresult: Fixed the lint')
+      expect(argv[argv.indexOf('--append-system-prompt') + 1]).toBe(RESULT_INSTRUCTION)
+      expect(argv).not.toContain('--system-prompt')
+      const [worker] = await listWorkers()
+      const [run] = (await runsFor(worker.id)) as Array<Record<string, unknown>>
+      expect(run).toMatchObject({
+        status: 'ok',
+        asked: true,
+        useful: true,
+        summary: 'Fixed the lint',
+        result: 'Ran eslint.'
+      })
+      await vi.waitFor(() => {
+        if (notifyCalls().length === 0) throw new Error('notify not dispatched yet')
+      })
+      expect(String(notifyCalls()[0].description)).toBe('Ran eslint.')
+    })
+
+    it('`found` notifies a useful run', async () => {
+      await tickSaying({ notifyOn: 'found' }, 'Opened PR 12.\nresult: Opened PR 12')
+      await vi.waitFor(() => {
+        if (notifyCalls().length === 0) throw new Error('notify not dispatched yet')
+      })
+      expect(String(notifyCalls()[0].description)).toBe('Opened PR 12.')
+      expect(String(notifyCalls()[0].description)).not.toContain('result:')
+    })
+
+    it('`found` stays silent for a run that found nothing', async () => {
+      await tickSaying({ notifyOn: 'found' }, 'Looked at 4 PRs.\nresult: nothing')
+      const [worker] = await listWorkers()
+      expect(((await runsFor(worker.id))[0] as Record<string, unknown>).useful).toBe(false)
+      expect(notifyCalls()).toEqual([])
     })
   })
 
