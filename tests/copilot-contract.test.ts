@@ -24,6 +24,7 @@ import {
   type CopilotSurface
 } from '../src/main/providers/copilot/contract/surface'
 import { copilotDrift } from '../src/main/providers/copilot/contract/drift-report'
+import { copilotLaunchArgs } from '../src/main/providers/copilot/launch-args'
 
 const fixture = (name: string): string =>
   readFileSync(join(__dirname, 'fixtures/copilot', name), 'utf8')
@@ -86,6 +87,20 @@ describe('the contract matches its snapshot', () => {
       expect(pin.evidence).toMatch(/A4|D1/)
       expect(pin.version).toBe(COPILOT_TESTED_VERSION)
     }
+  })
+})
+
+describe('the argv the adapter builds', () => {
+  it('uses only declared flags', () => {
+    const declared = new Set(COPILOT_DECLARED_FLAGS.map((f) => f.flag))
+    const id = '0f8fad5b-d9cb-469f-a165-70867728950e'
+    const req = { harnuSessionId: 's', cwd: '/w', model: 'm', effort: 'high' }
+    const argvs = [
+      copilotLaunchArgs({ kind: 'new', nativeId: id }, { ...req, posture: 'plan' }, null),
+      copilotLaunchArgs({ kind: 'resume', nativeId: id }, { ...req, posture: 'bypass' }, null)
+    ]
+    for (const argv of argvs)
+      for (const a of argv.filter((x) => x.startsWith('-'))) expect(declared).toContain(a)
   })
 })
 
