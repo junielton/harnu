@@ -201,6 +201,23 @@ describe('automations channels', () => {
     })
   })
 
+  it('refuses days a times trigger cannot hold: none, out of 0 to 6, or repeated', async () => {
+    const days = (d: unknown): Record<string, unknown> =>
+      draft('days', { triggers: [{ kind: 'times', days: d, at: ['09:00'] }] })
+    for (const d of [undefined, [], [7], [-1], [1.5], ['1'], [1, 1], [0, 1, 2, 3, 4, 5, 6, 0]]) {
+      await expect(call('automations:save', days(d)), JSON.stringify(d)).rejects.toMatchObject({
+        code: 'AUTOMATION_INVALID'
+      })
+    }
+    await expect(onDisk()).rejects.toThrow()
+
+    // Every day of the week, once each, is saved.
+    const week = [0, 1, 2, 3, 4, 5, 6]
+    await expect(call('automations:save', days(week))).resolves.toMatchObject({
+      triggers: [{ kind: 'times', days: week }]
+    })
+  })
+
   it('drops a deleted automation from the window even before the first push (T25-6)', async () => {
     // An automation on disk at boot is read by the window and never pushed.
     await call('automations:save', draft('already there', { enabled: false }))
