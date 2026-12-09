@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { z } from 'zod'
 import {
   MCP_TOOLS,
@@ -576,6 +577,22 @@ describe('create_worker / list_workers (T308)', () => {
     expect(def?.mutates).toBe(false)
     expect(def?.grantable ?? false).toBe(false)
     expect(def?.silentAllowInAgentFolder ?? false).toBe(false)
+  })
+
+  it('list_workers says it lists interval automations by their first folder only (T25-7)', () => {
+    const def = toolByName('list_workers')
+    expect(def?.description).toMatch(/interval/i)
+    expect(def?.description).toMatch(/first folder/i)
+    expect(def?.description).toContain('list_automations')
+    // The session's own doc says the same, in the paragraph about the verb itself.
+    const doc = readFileSync('docs/harnu-features.md', 'utf8')
+    const paragraph = doc.slice(
+      doc.indexOf('**List workers'),
+      doc.indexOf('`update_worker({ id, set')
+    )
+    expect(paragraph).toMatch(/interval/i)
+    expect(paragraph).toMatch(/first folder/i)
+    expect(paragraph).toContain('list_automations')
   })
 
   it('both stay deferred — neither is a turn-1 verb', () => {
