@@ -1,0 +1,303 @@
+#!/usr/bin/env node
+/**
+ * Measures the Automations screens against PRD Appendix A (phase 4 spec, slice S-0).
+ *
+ *   node scripts/design/verify-automations.mjs          the mockup, every row
+ *   node scripts/design/verify-automations.mjs --app    the built app, phase 4 rows only
+ *   … --plan                                            print what would run, launch nothing
+ *   … --only overview:p4                                one screen:state
+ *
+ * Each `screen:state@width` opens in Electron's own Chromium through Playwright's `_electron`
+ * launch, the same one the CI e2e job uses, so no `playwright install` is needed. In mockup
+ * mode Electron runs THIS file as its main script (a host that only keeps the app alive),
+ * and every page is a hidden window whose content box is the row's width. In `--app` mode it
+ * launches `out/main/index.js` (build first: `npm run build:unpack`), seeds a throwaway
+ * userData from `docs/design/automations/app-map.json`, navigates there, sizes the window so
+ * the takeover itself is the row's width, and measures the app's selectors.
+ *
+ * Every decision (what a row expects, tokens, tolerance, which rows run) is in the pure
+ * `verify-automations-core.mjs`. Exit code: 0 all pass, 1 a row failed, 2 cannot run.
+ */
+import { readFileSync, existsSync, mkdtempSync, cpSync, rmSync } from 'node:fs'
+import { resolve, dirname, join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import {
+  APP_PHASE,
+  MOCKUP_THEME,
+  compare,
+  parseAppendixA,
+  phaseProblems,
+  planRun,
+  resolveTokens,
+  skippedLine
+} from './verify-automations-core.mjs'
+
+const HERE = dirname(fileURLToPath(import.meta.url))
+const ROOT = resolve(HERE, '../..')
+const MOCKUP = join(ROOT, 'docs/design/automations')
+
+if (process.versions.electron) {
+  // Mockup host: Electron loaded this file as its main script. Keep the app alive with no
+  // window; the CLI below opens every page from the outside.
+  const { app } = await import('electron')
+  app.disableHardwareAcceleration()
+  app.on('window-all-closed', () => {})
+} else {
+  process.exitCode = await main(process.argv.slice(2))
+}
+
+/** Runs in the page: measures every row of one `screen:state@width`. */
+function measureInPage({ rows, frameSelector }) {
+  const frame = document.querySelector(frameSelector)
+  if (!frame) return { error: `no frame ${frameSelector}` }
+  const fr = frame.getBoundingClientRect()
+  // Visible = a box with area and not visibility:hidden (Playwright's definition).
+  const visible = (el) => {
+    const r = el.getBoundingClientRect()
+    return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'
+  }
+  return {
+    frameWidth: fr.width,
+    values: rows.map(({ selector, property }) => {
+      let all
+      try {
+        all = [...frame.querySelectorAll(selector)].filter(visible)
+      } catch {
+        return { error: `invalid selector ${selector}` }
+      }
+      if (property === 'count') return { value: all.length }
+      const el = all[0]
+      if (!el) return { value: null }
+      const r = el.getBoundingClientRect()
+      if (property === 'width') return { value: r.width }
+      if (property === 'height') return { value: r.height }
+      if (property === 'x') return { value: r.left - fr.left }
+      if (property === 'y') return { value: r.top - fr.top }
+      if (property === 'right') return { value: fr.right - r.right }
+      return { value: getComputedStyle(el).getPropertyValue(property) }
+    })
+  }
+}
+
+async function main(argv) {
+  const app = argv.includes('--app')
+  const planOnly = argv.includes('--plan')
+  const onlyAt = argv.includes('--only') ? argv[argv.indexOf('--only') + 1] : null
+
+  const rows = parseAppendixA(readFileSync(join(ROOT, 'docs/prds/automations.md'), 'utf8'))
+  const tokens = resolveTokens(
+    readFileSync(join(ROOT, 'src/renderer/src/styles/themes.css'), 'utf8'),
+    MOCKUP_THEME
+  )
+  const mapPath = join(MOCKUP, 'app-map.json')
+  const appMap = existsSync(mapPath)
+    ? JSON.parse(readFileSync(mapPath, 'utf8'))
+    : { states: {}, selectors: {} }
+  if (!rows.length) {
+    console.error('verify-automations: no Appendix A rows found in docs/prds/automations.md')
+    return 2
+  }
+  const problems = phaseProblems(rows, appMap)
+  if (problems.length) {
+    for (const p of problems) console.error(`  ${p}`)
+    console.error(`verify-automations: Appendix A and app-map.json disagree (${problems.length})`)
+    return 2
+  }
+
+  const plan = planRun(rows, { app, only: onlyAt })
+  const target = app ? `the built app (phase ${APP_PHASE} rows)` : 'the mockup'
+  console.log(
+    `Measuring ${plan.rowCount} rows of Appendix A on ${target}, in ${plan.runs.length} pages.`
+  )
+  if (app) console.log(skippedLine(plan.skipped))
+  if (planOnly) {
+    for (const run of plan.runs)
+      console.log(`  ${run.screen}:${run.state}@${run.width}  ${run.rows.length} rows`)
+    return 0
+  }
+
+  const { _electron } = await import('playwright-core')
+  const results = app
+    ? await measureApp(_electron, plan.runs, appMap)
+    : await measureMockup(_electron, plan.runs)
+
+  let failed = 0
+  for (const { run, out } of results) {
+    run.rows.forEach((row, i) => {
+      const got = out.error ? { error: out.error } : out.values[i]
+      const verdict = got.error
+        ? { pass: false, reason: got.error }
+        : compare(row, got.value, tokens)
+      if (!verdict.pass) {
+        failed++
+        console.log(`  ✗ ${row.id}  ${row.at}  ${row.selector}  ${row.property}: ${verdict.reason}`)
+      }
+    })
+  }
+  const passed = plan.rowCount - failed
+  console.log(
+    failed
+      ? `${failed} of ${plan.rowCount} rows failed on ${target}.`
+      : `All ${passed} rows hold on ${target}, within 1 px.`
+  )
+  return failed ? 1 : 0
+}
+
+/** Opens each page of the mockup in a hidden window `width` wide and measures it. */
+async function measureMockup(electron, runs) {
+  const host = await electron.launch({
+    args: [fileURLToPath(import.meta.url), '--no-sandbox', '--disable-gpu'],
+    env: cleanEnv(process.env)
+  })
+  try {
+    const results = []
+    for (const run of runs) {
+      const url =
+        pathToFileURL(join(MOCKUP, 'screens', `${run.screen}.html`)).href +
+        `?state=${encodeURIComponent(run.state)}`
+      const out = await host.evaluate(
+        async ({ BrowserWindow }, { url, width, measure, rows }) => {
+          const win = new BrowserWindow({
+            show: false,
+            width,
+            height: 860,
+            useContentSize: true,
+            webPreferences: { backgroundThrottling: false }
+          })
+          try {
+            await win.loadURL(url)
+            // Classic scrollbars (Linux) would take width from the frame; the PRD measures
+            // the frame at exactly `width`.
+            await win.webContents.insertCSS('html { scrollbar-width: none; }')
+            await win.webContents.executeJavaScript('document.fonts.ready.then(() => true)')
+            const res = await win.webContents.executeJavaScript(
+              `(${measure})(${JSON.stringify({ rows, frameSelector: '[data-dsqa]' })})`
+            )
+            if (!res.error && Math.abs(res.frameWidth - width) > 0.5)
+              return { error: `frame is ${res.frameWidth}px wide, not ${width}px` }
+            return res
+          } finally {
+            win.destroy()
+          }
+        },
+        {
+          url,
+          width: run.width,
+          measure: measureInPage.toString(),
+          rows: run.rows.map(({ selector, property }) => ({ selector, property }))
+        }
+      )
+      results.push({ run, out })
+    }
+    return results
+  } finally {
+    await host.close()
+  }
+}
+
+/**
+ * Launches the built app once per `screen:state`, seeded from the state's fixture, runs the
+ * state's navigation steps, then measures each width with the frame sized to that width.
+ */
+async function measureApp(electron, runs, appMap) {
+  const mainJs = join(ROOT, 'out/main/index.js')
+  if (!existsSync(mainJs)) {
+    console.error(
+      'verify-automations: out/main/index.js is missing; run `npm run build:unpack` first'
+    )
+    process.exit(2)
+  }
+  const byState = new Map()
+  for (const run of runs) {
+    const key = `${run.screen}:${run.state}`
+    if (!byState.has(key)) byState.set(key, [])
+    byState.get(key).push(run)
+  }
+  const results = []
+  for (const [key, stateRuns] of byState) {
+    const entry = appMap.states[key]
+    const fail = (error) => stateRuns.forEach((run) => results.push({ run, out: { error } }))
+    const fixture = entry.fixture && join(ROOT, entry.fixture)
+    if (!fixture || !existsSync(fixture)) {
+      fail(`fixture ${entry.fixture} for ${key} does not exist`)
+      continue
+    }
+    const userData = mkdtempSync(join(tmpdir(), 'harnu-verify-automations-'))
+    cpSync(fixture, userData, { recursive: true })
+    const app = await electron.launch({
+      args: [mainJs, `--user-data-dir=${userData}`, '--no-sandbox', '--disable-gpu'],
+      env: cleanEnv({ ...process.env, HOME: userData })
+    })
+    try {
+      const page = await app.firstWindow()
+      await page.evaluate(
+        ([k, v]) => localStorage.setItem(k, v),
+        [appMap.themeStorageKey, MOCKUP_THEME]
+      )
+      await page.reload()
+      await page.locator('body').waitFor()
+      for (const step of entry.steps ?? []) await runStep(page, step)
+      const frameSelector = entry.frame ?? appMap.frame
+      await page.locator(frameSelector).first().waitFor()
+      for (const run of stateRuns) {
+        await sizeFrame(app, page, frameSelector, run.width)
+        const rows = run.rows.map(({ selector, property }) => ({
+          selector: appMap.selectors[selector] ?? selector,
+          property
+        }))
+        const out = await page.evaluate(({ measure, arg }) => (0, eval)(`(${measure})`)(arg), {
+          measure: measureInPage.toString(),
+          arg: { rows, frameSelector }
+        })
+        if (!out.error && Math.abs(out.frameWidth - run.width) > 0.5)
+          out.error = `takeover is ${out.frameWidth}px wide, not ${run.width}px`
+        results.push({ run, out })
+      }
+    } catch (err) {
+      fail(`${key}: ${err.message.split('\n')[0]}`)
+    } finally {
+      await app.close().catch(() => {})
+      rmSync(userData, { recursive: true, force: true })
+    }
+  }
+  return results
+}
+
+/** One navigation step of app-map.json: click, press, fill or wait. */
+async function runStep(page, step) {
+  if (step.click) await page.locator(step.click).first().click()
+  else if (step.press) await page.keyboard.press(step.press)
+  else if (step.fill) await page.locator(step.fill[0]).first().fill(step.fill[1])
+  else if (step.wait) await page.locator(step.wait).first().waitFor()
+  else throw new Error(`unknown app-map step ${JSON.stringify(step)}`)
+  if (step.settleMs) await page.waitForTimeout(step.settleMs)
+}
+
+/** Resizes the window until the takeover (`frameSelector`) is exactly `width` wide. */
+async function sizeFrame(app, page, frameSelector, width) {
+  for (let i = 0; i < 3; i++) {
+    const [winW, frameW] = await Promise.all([
+      page.evaluate(() => window.innerWidth),
+      page
+        .locator(frameSelector)
+        .first()
+        .evaluate((el) => el.getBoundingClientRect().width)
+    ])
+    if (Math.abs(frameW - width) <= 0.5) return
+    const next = Math.round(winW + (width - frameW))
+    await app.evaluate(({ BrowserWindow }, w) => {
+      BrowserWindow.getAllWindows()[0]?.setContentSize(w, 860)
+    }, next)
+    await page.waitForTimeout(150)
+  }
+}
+
+/** The environment of a child Electron, without the Wayland variables (BUG-199). */
+function cleanEnv(env) {
+  const out = { ...env }
+  delete out.WAYLAND_DISPLAY
+  delete out.XDG_SESSION_TYPE
+  delete out.ELECTRON_RUN_AS_NODE
+  return Object.fromEntries(Object.entries(out).filter(([, v]) => v !== undefined))
+}
