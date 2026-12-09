@@ -1,4 +1,4 @@
-<!-- harnu-features v176 (2026-12-09) -->
+<!-- harnu-features v177 (2026-12-09) -->
 
 # You are running inside Harnu
 
@@ -331,7 +331,7 @@ by Harnu's own rules, never at an agent's word. Those rules: a mission has ONE c
 without a record change), a session's judge cards are replaced only by a later judged turn the operator typed in (agent work never closes them), any other live card idle for 7 days
 expires (so a `cardId` that old is `CARD_NOT_FOUND`: file a new one), and a card whose folder or session transcript is
 gone closes. For the
-same reason `archive_session` and `remove_folder` refuse (`OPEN_CARDS`) a session or folder that holds an open card in the operator's queue; an Observe-mode card is in no queue and does not block. Refusals, none of them worth a retry:
+same reason `archive_session` and `remove_folder` refuse (`OPEN_CARDS`) a session or folder that holds an open card in the operator's queue; an Observe-mode card is in no queue and does not block, nor does an `automations` card (one per Needs you problem of the automations, no session, its folder only a label), which never expires and closes only when its cause is gone. Refusals, none of them worth a retry:
 `YOUR_MOVE_OFF` (the operator's Your move setting is Off, the default, or off for that folder;
 nothing was filed, say it in your reply instead), `YOUR_MOVE_RATE_LIMIT` (30 calls per session
 per UTC hour, refreshes included; the refusal is audited), `CARD_NOT_FOUND` (`cardId` is unknown, closed or another
@@ -1222,8 +1222,13 @@ app restart needed. It ONLY ever touches Harnu's own bookkeeping — it refuses 
 `DIRECTORY_STILL_EXISTS` if the directory is still there (never a way to hide live
 data), and with `FOLDER_UNKNOWN` if the path isn't pinned, hidden, or known via
 session history at all, and with `OPEN_CARDS` (nothing removed) if the operator's Your move
-queue holds an open card for exactly that folder, because removing a folder would close it. There is still no `remove_worktree` — this verb never
-deletes a worktree, branch, or file.
+queue holds an open card for exactly that folder, because removing a folder would close it. An
+`automations` card (a Needs you problem of the automations: a sign-in expired, three failures, a
+project folder not found) does not count: its folder is only a label, and only its cause going
+away closes it. Removing a missing folder that such a problem names also drops it from every
+automation that lists it, as the row's **Remove it here** does; an automation whose only project
+it is keeps it, so delete that automation or choose a folder in the Scheduler. There is still no
+`remove_worktree` — this verb never deletes a worktree, branch, or file.
 
 **Hide finished folders — `hide_folder`.**
 `hide_folder({ folders, unhide? })` does what the folder menu's **Hide** / **Unhide** action does, for

@@ -63,7 +63,13 @@ import type { ClaudeStatusSnapshot } from '../main/claude-status-parse'
 import type { ClaudeBootConfig, EndpointProfile } from '../main/claude-args'
 import type { Worker, Run } from '../main/scheduler-core'
 import type { SchedulerState } from '../main/scheduler-shell'
-import type { AutomationList, AutomationsChange, AutomationView } from '../main/automations/ipc'
+import type {
+  AutomationList,
+  AutomationsChange,
+  AutomationView,
+  NeedsActResult
+} from '../main/automations/ipc'
+import type { NeedsActRequest, NeedsRow } from '../main/automations/needs-core'
 import type { WatchdogRow } from '../main/your-move/source-watchdogs'
 import type { CompanionDiagnostics } from '../main/companion/host-core'
 import type { CompanionStatus } from '../main/companion/companion-status'
@@ -594,8 +600,10 @@ export type {
   AutomationList,
   AutomationProject,
   AutomationsChange,
-  AutomationView
+  AutomationView,
+  NeedsActResult
 } from '../main/automations/ipc'
+export type { NeedsAction, NeedsActRequest, NeedsRow } from '../main/automations/needs-core'
 export type { WatchdogRow } from '../main/your-move/source-watchdogs'
 
 // Remote push notifications (remote-push spec): channel registry + send/test.
@@ -3615,6 +3623,14 @@ const api = {
   /** At most one every 250 ms, with only the automations that changed, and once at local midnight. */
   onAutomationsChanged: (cb: (change: AutomationsChange) => void): (() => void) =>
     subscribe('automations:changed', cb),
+  /** Automations P4 S-3: the Needs you rows, red first, then oldest. */
+  automationsNeeds: (): Promise<NeedsRow[]> => ipcRenderer.invoke('automations:needs'),
+  /** One Needs you button; `folder` is Choose folder's pick. */
+  automationsNeedsAct: (req: NeedsActRequest): Promise<NeedsActResult> =>
+    ipcRenderer.invoke('automations:needsAct', req),
+  /** At most one every 250 ms, with every row, when they changed. */
+  onAutomationsNeedsChanged: (cb: (rows: NeedsRow[]) => void): (() => void) =>
+    subscribe('automations:needsChanged', cb),
   /** Harnu mod host snapshot (T389): listener state, totals and bindings. Token-free. */
   companionDiagnostics: (): Promise<CompanionDiagnostics> =>
     ipcRenderer.invoke('companion:diagnostics'),

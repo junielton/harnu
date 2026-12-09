@@ -1,0 +1,324 @@
+/**
+ * Automations P4 S-3: the Needs you rows (`docs/specs/2026-12-08-automations-p4-screen/spec.md`
+ * §Needs you, PRD §5.4).
+ *
+ * Pure: from the stored automations and the old-watchdog offer, the rows the takeover shows and the
+ * Your move cards file. One problem is one row, whatever it stops: a sign-in that pauses five
+ * automations, one automation paused by failures in three projects, one folder missing from three
+ * automations. A row has no dismiss; it leaves when its cause does, which is why its `id` is the
+ * cause (`signin:<service>`, `failures:<automationId>`, `folder-gone:<folder>`, `watchdogs`).
+ *
+ * {@link planNeedsAct} turns a row's button into what main must do. Choose folder and Remove it
+ * here are planned here as the rewritten automations, so the shell only writes what was decided.
+ */
+
+import { SIGN_IN_COMMAND, type SignInService } from '../scheduler-failure-core'
+import type { Automation, FolderState } from './types'
+
+export type NeedsKind = 'signin' | 'failures' | 'folder-gone' | 'watchdogs'
+export type NeedsTone = 'red' | 'amber'
+/** A row's buttons. `open` and `review` are the window's own; main acts on the others. */
+export type NeedsAction =
+  'open' | 'copyCommand' | 'tryAgain' | 'chooseFolder' | 'removeHere' | 'keep' | 'review'
+
+/** One automation a row stops, with the projects it stops it in. */
+export interface NeedsSubject {
+  automationId: string
+  name: string
+  folders: string[]
+}
+
+export interface NeedsRow {
+  /** Stable, from the cause: the same problem keeps the same id. */
+  id: string
+  kind: NeedsKind
+  tone: NeedsTone
+  /** When the cause began: the oldest pause it holds, or when the offer was filed. */
+  since: number
+  /** Ordered by name, then id. Empty for the watchdogs row. */
+  subjects: NeedsSubject[]
+  /** The buttons in order; the last is the one that solves it. */
+  actions: NeedsAction[]
+  /** The copy key and its parameters (`automations.needs.*`, `automations.update.row`). */
+  text: { key: string; params: Record<string, string> }
+  /** The English sentence of `text`, for a card's fallback. */
+  ask: string
+  /** Sign-in only. */
+  service?: SignInService
+  /** Sign-in only: the command that signs in again. */
+  command?: string
+  /** Folder-gone only: the missing folder. */
+  folder?: string
+  /** Folder-gone only: the automations for which it is the last project, which Remove it here keeps. */
+  lastOf?: string[]
+}
+
+/** Phase 2's offer to review old watchdogs, while it is open (not answered, some left). */
+export interface WatchdogNeed {
+  n: number
+  since: number
+}
+
+export interface NeedsInput<A extends Automation = Automation> {
+  automations: readonly A[]
+  watchdogs?: WatchdogNeed | null
+}
+
+export interface NeedsActRequest {
+  rowId: string
+  action: NeedsAction
+  /** Choose folder only: the folder the operator picked. */
+  folder?: string
+}
+
+/** What a button asks of main. `write` holds only the automations that change. */
+export type NeedsPlan<A extends Automation = Automation> =
+  | { tryAgain: string[] }
+  | { write: A[] }
+  | { copy: string }
+  | { keepWatchdogs: true }
+  | { error: 'ROW_NOT_FOUND' | 'NOT_AN_ACTION' | 'BAD_FOLDER' }
+
+const SERVICE_NAME: Readonly<Record<SignInService, string>> = { gh: 'GitHub', claude: 'Claude' }
+
+/** The project a folder names: its last path segment. */
+export function projectName(folder: string): string {
+  const parts = folder.split(/[\\/]+/).filter((p) => p.length > 0)
+  return parts[parts.length - 1] ?? folder
+}
+
+const fill = (template: string, params: Record<string, string>): string =>
+  template.replace(/\{(\w+)\}/g, (m, k: string) => params[k] ?? m)
+
+/** The English of each copy key, as `en.json` says it (spec §Phase 4 copy). */
+const ENGLISH: Readonly<Record<string, string>> = {
+  'automations.needs.signIn': '{service} sign-in expired, so {name} is paused',
+  'automations.needs.signInMany': '{service} sign-in expired, so {n} automations are paused',
+  'automations.needs.failures': '{name} failed 3 times in {project}',
+  'automations.needs.failuresMany': '{name} failed 3 times in {n} projects',
+  'automations.needs.folderGone': '{project} was not found',
+  'automations.needs.folderGoneLast':
+    '{project} was not found, and it is the only project of {name}. Delete {name} or choose a folder.',
+  'automations.update.row': '{n} old delivery watchdogs are no longer needed'
+}
+
+const text = (key: string, params: Record<string, string>): Pick<NeedsRow, 'text' | 'ask'> => ({
+  text: { key, params },
+  ask: fill(ENGLISH[key] ?? key, params)
+})
+
+const TONE_RANK: Readonly<Record<NeedsTone, number>> = { red: 0, amber: 1 }
+
+const bySubject = (x: NeedsSubject, y: NeedsSubject): number =>
+  x.name.localeCompare(y.name) || x.automationId.localeCompare(y.automationId)
+
+/** Collects the paused projects of one row. */
+interface Bucket {
+  since: number
+  subjects: Map<string, NeedsSubject>
+}
+
+function add(
+  buckets: Map<string, Bucket>,
+  key: string,
+  a: Automation,
+  folder: string,
+  since: number
+): void {
+  const b = buckets.get(key) ?? { since, subjects: new Map<string, NeedsSubject>() }
+  b.since = Math.min(b.since, since)
+  const s = b.subjects.get(a.id) ?? { automationId: a.id, name: a.name, folders: [] }
+  s.folders.push(folder)
+  b.subjects.set(a.id, s)
+  buckets.set(key, b)
+}
+
+const subjectsOf = (b: Bucket): NeedsSubject[] => [...b.subjects.values()].sort(bySubject)
+
+/** The rows, red before amber, then oldest first. */
+export function needsRows<A extends Automation>(input: NeedsInput<A>): NeedsRow[] {
+  const signIn = new Map<string, Bucket>()
+  const failures = new Map<string, Bucket>()
+  const gone = new Map<string, Bucket>()
+  for (const a of input.automations) {
+    for (const folder of a.folders) {
+      const paused = a.perFolder[folder]?.paused
+      if (!paused) continue
+      // A folder that is gone holds its project whether or not the automation is on; the other
+      // causes stop mattering once the operator turns it off.
+      if (paused.why === 'folder-gone') add(gone, folder, a, folder, paused.since)
+      else if (!a.enabled) continue
+      else if (paused.why === 'sign-in')
+        add(signIn, paused.service ?? 'claude', a, folder, paused.since)
+      else if (paused.why === 'failures') add(failures, a.id, a, folder, paused.since)
+    }
+  }
+
+  const rows: NeedsRow[] = []
+  for (const [service, b] of signIn) {
+    const s = service as SignInService
+    const subjects = subjectsOf(b)
+    const params: Record<string, string> =
+      subjects.length === 1
+        ? { service: SERVICE_NAME[s], name: subjects[0].name }
+        : { service: SERVICE_NAME[s], n: String(subjects.length) }
+    rows.push({
+      id: `signin:${s}`,
+      kind: 'signin',
+      tone: 'red',
+      since: b.since,
+      subjects,
+      actions: ['open', 'copyCommand'],
+      ...text(
+        subjects.length === 1 ? 'automations.needs.signIn' : 'automations.needs.signInMany',
+        params
+      ),
+      service: s,
+      command: SIGN_IN_COMMAND[s]
+    })
+  }
+  for (const [id, b] of failures) {
+    const [subject] = subjectsOf(b)
+    const one = subject.folders.length === 1
+    rows.push({
+      id: `failures:${id}`,
+      kind: 'failures',
+      tone: 'red',
+      since: b.since,
+      subjects: [subject],
+      actions: ['open', 'tryAgain'],
+      ...(one
+        ? text('automations.needs.failures', {
+            name: subject.name,
+            project: projectName(subject.folders[0])
+          })
+        : text('automations.needs.failuresMany', {
+            name: subject.name,
+            n: String(subject.folders.length)
+          }))
+    })
+  }
+  for (const [folder, b] of gone) {
+    const subjects = subjectsOf(b)
+    const owners = new Map(input.automations.map((a) => [a.id, a]))
+    const lastOf = subjects
+      .filter((s) => (owners.get(s.automationId)?.folders.length ?? 0) <= 1)
+      .map((s) => s.automationId)
+    const project = projectName(folder)
+    const lastName = subjects.find((s) => lastOf.includes(s.automationId))?.name
+    rows.push({
+      id: `folder-gone:${folder}`,
+      kind: 'folder-gone',
+      tone: 'amber',
+      since: b.since,
+      subjects,
+      // With nothing it could remove, Remove it here is not offered.
+      actions:
+        lastOf.length === subjects.length ? ['chooseFolder'] : ['removeHere', 'chooseFolder'],
+      ...(lastName !== undefined
+        ? text('automations.needs.folderGoneLast', { project, name: lastName })
+        : text('automations.needs.folderGone', { project })),
+      folder,
+      lastOf
+    })
+  }
+  if (input.watchdogs) {
+    const n = String(input.watchdogs.n)
+    rows.push({
+      id: 'watchdogs',
+      kind: 'watchdogs',
+      tone: 'amber',
+      since: input.watchdogs.since,
+      subjects: [],
+      actions: ['keep', 'review'],
+      text: { key: 'automations.update.row', params: { n } },
+      ask:
+        input.watchdogs.n === 1
+          ? '1 old delivery watchdog is no longer needed'
+          : fill(ENGLISH['automations.update.row'], { n })
+    })
+  }
+  return rows.sort(
+    (x, y) => TONE_RANK[x.tone] - TONE_RANK[y.tone] || x.since - y.since || x.id.localeCompare(y.id)
+  )
+}
+
+/** What a project carries to the folder that replaces it: its clocks, never its pause. */
+function moved(prev: FolderState | undefined): FolderState {
+  return {
+    failureStreak: 0,
+    seenKeys: prev?.seenKeys ?? [],
+    ...(prev?.lastRunAt !== undefined ? { lastRunAt: prev.lastRunAt } : {})
+  }
+}
+
+function without<T>(record: Record<string, T>, key: string): Record<string, T> {
+  const { [key]: _dropped, ...rest } = record
+  void _dropped
+  return rest
+}
+
+/**
+ * `a` with `missing` replaced by `picked`, in place. An automation that already has `picked` just
+ * drops `missing`, so neither `folders` nor `perFolder` ever holds a duplicate.
+ */
+export function replaceFolder<A extends Automation>(a: A, missing: string, picked: string): A {
+  if (!a.folders.includes(missing)) return a
+  const perFolder = without(a.perFolder, missing)
+  if (a.folders.includes(picked)) {
+    return { ...a, folders: a.folders.filter((f) => f !== missing), perFolder }
+  }
+  return {
+    ...a,
+    folders: a.folders.map((f) => (f === missing ? picked : f)),
+    perFolder: { ...perFolder, [picked]: moved(a.perFolder[missing]) }
+  }
+}
+
+/** `a` without `missing`; an automation for which it is the last project is left as it is. */
+export function removeFolder<A extends Automation>(a: A, missing: string): A {
+  if (!a.folders.includes(missing) || a.folders.length <= 1) return a
+  return {
+    ...a,
+    folders: a.folders.filter((f) => f !== missing),
+    perFolder: without(a.perFolder, missing)
+  }
+}
+
+/** What `req` asks of main, decided on `input` as it is now. */
+export function planNeedsAct<A extends Automation>(
+  input: NeedsInput<A>,
+  req: NeedsActRequest
+): NeedsPlan<A> {
+  const row = needsRows(input).find((r) => r.id === req.rowId)
+  if (!row) return { error: 'ROW_NOT_FOUND' }
+  if (!row.actions.includes(req.action)) return { error: 'NOT_AN_ACTION' }
+  const named = new Set(row.subjects.map((s) => s.automationId))
+  const rewrite = (change: (a: A) => A): { write: A[] } => ({
+    write: input.automations.flatMap((a) => {
+      if (!named.has(a.id)) return []
+      const next = change(a)
+      return next === a ? [] : [next]
+    })
+  })
+  switch (req.action) {
+    case 'tryAgain':
+      return { tryAgain: row.subjects.map((s) => s.automationId) }
+    case 'copyCommand':
+      return row.command ? { copy: row.command } : { error: 'NOT_AN_ACTION' }
+    case 'keep':
+      return { keepWatchdogs: true }
+    case 'chooseFolder': {
+      const missing = row.folder as string
+      const picked = req.folder
+      if (typeof picked !== 'string' || picked.length === 0 || picked === missing) {
+        return { error: 'BAD_FOLDER' }
+      }
+      return rewrite((a) => replaceFolder(a, missing, picked))
+    }
+    case 'removeHere':
+      return rewrite((a) => removeFolder(a, row.folder as string))
+    default:
+      return { error: 'NOT_AN_ACTION' }
+  }
+}

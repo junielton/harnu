@@ -497,7 +497,7 @@ A point can go back. If checks turn red after the review started, Checks becomes
 
 ### 7.8 Automations
 
-Control in the section header: **By project | By subject**, 24 high, remembered per install. **By project is the default** (D-7). The mockup's `overview:default` state was drawn By subject and is not yet redrawn; until it is, read it as the By subject view and `overview:by-project` as the default.
+Control in the section header: **By project | By subject**, 24 high, remembered per install. **By project is the default** (D-7). The mockup's `overview:default` draws By project; `overview:by-subject` draws By subject.
 
 **By subject**: one card per subject with at least one automation.
 
@@ -1135,7 +1135,7 @@ All resolved with the operator on 2026-12-04. Where the answer differs from the 
 
 ## 16. References
 
-- Mockup: `docs/design/automations/` (`index.html`, `screens/*.html`, `mockup.css`, `tokens.css`). The build and measurement scripts it was made with (`_build/build.mjs`, `_build/verify.mjs`) were not kept; AC-12 needs a checker for Appendix A before phase 4.
+- Mockup: `docs/design/automations/` (`index.html`, `screens/*.html`, `mockup.css`, `tokens.css`). The build and measurement scripts it was made with (`_build/build.mjs`, `_build/verify.mjs`) were not kept; `scripts/design/verify-automations.mjs` replaces the checker (phase 4, slice S-0), and `docs/design/automations/app-map.json` carries Appendix A to the app.
 - Code read: `src/main/scheduler-core.ts`, `scheduler-shell.ts`, `scheduler-store.ts`, `detect/task-state-hub.ts`, `missions/observer.ts`, `missions/doors.ts`, `browser/page-delivery.ts`, `hibernation.ts`, `github-budget*.ts`, `roadmap-watcher.ts`, `your-move/`.
 - `design.md` §2 (folder colour), §6 (System Monitor cards, Scheduler, Dialog, Footer), §7, §8.
 - GitHub: [conditional requests](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api#use-conditional-requests-if-appropriate), [notifications](https://docs.github.com/en/rest/activity/notifications).
@@ -1144,203 +1144,203 @@ All resolved with the operator on 2026-12-04. Where the answer differs from the 
 
 ## Appendix A. Measurements
 
-Read by `_build/verify.mjs`, which opens each screen and compares. `at` is `screen:state@width`. `x`, `y`, `right` are distances from the frame's edges. A value that starts with `--` is a token. The first visible match of the selector is measured. Widths that depend on the length of a text are not listed.
+Read by `scripts/design/verify-automations.mjs`, which opens each screen in Electron's Chromium and compares within 1 px; tokens resolve through `themes.css` (catppuccin-mocha). With `--app` it measures the built app instead, through `docs/design/automations/app-map.json` (each selector's app selector, and the fixture and navigation that reach each state), and only the rows of phase 4: it skips the others and says how many. `at` is `screen:state@width`. **Phase** is the phase that builds the part a row measures: 4 the screen, 6 workers and the New menu, 7 ideas, 8 bots. A phase 4 row names a state the phase 4 app can reach: the `p4` states (`overview:p4`, `p4-empty`, `p4-quiet`, `p4-search`, `p4-new-automation`, `automation:p4-edit-trigger`, `p4-edit-more`), `overview:by-subject`, the other `automation:*` states, `footer-pill:*` and `overview:after-update*`, all drawn as phase 4 ships them. Rows of later phases stay on the full drawings. `x`, `y`, `right` are distances from the frame's edges. A value that starts with `--` is a token. The first visible match of the selector is measured. Widths that depend on the length of a text are not listed.
 
-| Id    | at                                  | Selector                                 | Property               | Expected               |
-| ----- | ----------------------------------- | ---------------------------------------- | ---------------------- | ---------------------- |
-| M-001 | `overview:default@1232`             | `.top`                                   | height                 | `40px`                 |
-| M-002 | `overview:default@1232`             | `.top`                                   | background-color       | `--color-surface`      |
-| M-003 | `overview:default@1232`             | `.top`                                   | padding-left           | `12px`                 |
-| M-004 | `overview:default@1232`             | `.top`                                   | column-gap             | `8px`                  |
-| M-005 | `overview:default@1232`             | `.top .tt`                               | font-size              | `13px`                 |
-| M-006 | `overview:default@1232`             | `.top .sum`                              | color                  | `--color-text-3`       |
-| M-007 | `overview:default@1232`             | `.find`                                  | width                  | `220px`                |
-| M-008 | `overview:default@1232`             | `.find`                                  | height                 | `26px`                 |
-| M-009 | `overview:default@1232`             | `[data-dsqa-part=new-button]`            | height                 | `24px`                 |
-| M-010 | `overview:default@1232`             | `[data-dsqa-part=new-button]`            | background-color       | `--color-accent`       |
-| M-011 | `overview:default@1232`             | `.top > .ib`                             | width                  | `22px`                 |
-| M-012 | `overview:default@1232`             | `.body`                                  | padding-top            | `18px`                 |
-| M-013 | `overview:default@1232`             | `.body`                                  | padding-left           | `18px`                 |
-| M-014 | `overview:default@1232`             | `.body`                                  | padding-bottom         | `12px`                 |
-| M-015 | `overview:default@1232`             | `.body`                                  | row-gap                | `28px`                 |
-| M-016 | `overview:default@1232`             | `.sec`                                   | row-gap                | `10px`                 |
-| M-017 | `overview:default@1232`             | `.sh`                                    | height                 | `24px`                 |
-| M-018 | `overview:default@1232`             | `.sh h2`                                 | font-size              | `13px`                 |
-| M-019 | `overview:default@1232`             | `.sh h2`                                 | font-weight            | `600`                  |
-| M-020 | `overview:default@1232`             | `.sh .cnt`                               | color                  | `--color-text-3`       |
-| M-021 | `overview:default@1232`             | `[data-dsqa-part=needs-row]`             | count                  | `3`                    |
-| M-022 | `overview:default@1232`             | `.nyr`                                   | height                 | `52px`                 |
-| M-023 | `overview:default@1232`             | `.nyr`                                   | column-gap             | `12px`                 |
-| M-024 | `overview:default@1232`             | `.nyr`                                   | padding-left           | `14px`                 |
-| M-025 | `overview:default@1232`             | `.nyr .dot`                              | width                  | `6px`                  |
-| M-026 | `overview:default@1232`             | `.nyr .dot`                              | background-color       | `--color-red`          |
-| M-027 | `overview:default@1232`             | `.nyr .av`                               | width                  | `24px`                 |
-| M-028 | `overview:default@1232`             | `.nyr .q`                                | font-size              | `12.5px`               |
-| M-029 | `overview:default@1232`             | `.nyr .q`                                | font-weight            | `500`                  |
-| M-030 | `overview:default@1232`             | `.nyr .act`                              | column-gap             | `6px`                  |
-| M-031 | `overview:default@1232`             | `.nyr .act .btn`                         | height                 | `24px`                 |
-| M-032 | `overview:default@1232`             | `.card`                                  | background-color       | `--color-sidebar`      |
-| M-033 | `overview:default@1232`             | `.card`                                  | border-top-left-radius | `10px`                 |
-| M-034 | `overview:default@1232`             | `.card`                                  | border-top-color       | `--color-border`       |
-| M-035 | `overview:default@1232`             | `[data-dsqa-part=bot-card]`              | height                 | `82px`                 |
-| M-036 | `overview:default@1232`             | `[data-dsqa-part=bot-card]`              | column-gap             | `16px`                 |
-| M-037 | `overview:default@1232`             | `[data-dsqa-part=bot-card] .av`          | width                  | `44px`                 |
-| M-038 | `overview:default@1232`             | `[data-dsqa-part=bot-card] .av`          | border-top-left-radius | `999px`                |
-| M-039 | `overview:default@1232`             | `.day`                                   | width                  | `360px`                |
-| M-040 | `overview:default@1232`             | `.day .nd`                               | width                  | `10px`                 |
-| M-041 | `overview:default@1232`             | `.day .tm`                               | font-size              | `10.5px`               |
-| M-042 | `overview:default@1232`             | `[data-dsqa-part=bot-card] .btn`         | height                 | `28px`                 |
-| M-043 | `overview:default@1232`             | `[data-dsqa-part=worker-card]`           | count                  | `3`                    |
-| M-044 | `overview:default@1232`             | `[data-dsqa-part=worker-card]`           | height                 | `192px`                |
-| M-045 | `overview:default@1232`             | `[data-dsqa-part=worker-card]`           | padding-top            | `14px`                 |
-| M-046 | `overview:default@1232`             | `[data-dsqa-part=worker-card]`           | padding-bottom         | `10px`                 |
-| M-047 | `overview:default@1232`             | `[data-dsqa-part=worker-card].warn`      | border-top-color       | `--color-warning-line` |
-| M-048 | `overview:default@1232`             | `.wk .av`                                | width                  | `30px`                 |
-| M-049 | `overview:default@1232`             | `.wk .pill`                              | height                 | `20px`                 |
-| M-050 | `overview:default@1232`             | `.wk .pill.run`                          | color                  | `--color-green`        |
-| M-051 | `overview:default@1232`             | `.wk .pill.you`                          | color                  | `--color-warning`      |
-| M-052 | `overview:default@1232`             | `.path .nd`                              | width                  | `10px`                 |
-| M-053 | `overview:default@1232`             | `.path .nd`                              | border-top-width       | `2px`                  |
-| M-054 | `overview:default@1232`             | `.path li`                               | font-size              | `11px`                 |
-| M-055 | `overview:default@1232`             | `.path li`                               | row-gap                | `6px`                  |
-| M-056 | `overview:default@1232`             | `.path .ask .nd`                         | border-top-color       | `--color-warning`      |
-| M-057 | `overview:default@1232`             | `.now-l`                                 | height                 | `36px`                 |
-| M-058 | `overview:default@1232`             | `.ft`                                    | height                 | `28px`                 |
-| M-059 | `overview:default@1232`             | `.ft`                                    | border-top-width       | `1px`                  |
-| M-060 | `overview:default@1232`             | `.grid.w`                                | column-gap             | `12px`                 |
-| M-061 | `overview:default@1232`             | `.fold`                                  | height                 | `32px`                 |
-| M-062 | `overview:default@1232`             | `.seg`                                   | height                 | `24px`                 |
-| M-063 | `overview:default@1232`             | `.seg button`                            | font-size              | `11px`                 |
-| M-064 | `overview:default@1232`             | `.gh`                                    | height                 | `44px`                 |
-| M-065 | `overview:default@1232`             | `.gh`                                    | padding-left           | `14px`                 |
-| M-066 | `overview:default@1232`             | `[data-dsqa-part=automation-row]`        | count                  | `11`                   |
-| M-067 | `overview:default@1232`             | `[data-dsqa-part=automation-row]`        | height                 | `48px`                 |
-| M-068 | `overview:default@1232`             | `[data-dsqa-part=automation-row]`        | column-gap             | `10px`                 |
-| M-069 | `overview:default@1232`             | `.ar .av`                                | width                  | `24px`                 |
-| M-070 | `overview:default@1232`             | `.ar .av.xs`                             | width                  | `18px`                 |
-| M-071 | `overview:default@1232`             | `.ar .n`                                 | font-size              | `12.5px`               |
-| M-072 | `overview:default@1232`             | `.bars`                                  | width                  | `68px`                 |
-| M-073 | `overview:default@1232`             | `.bars`                                  | height                 | `16px`                 |
-| M-074 | `overview:default@1232`             | `.bars i`                                | width                  | `3px`                  |
-| M-075 | `overview:default@1232`             | `.bars i`                                | count                  | `154`                  |
-| M-076 | `overview:default@1232`             | `.ar .st`                                | width                  | `58px`                 |
-| M-077 | `overview:default@1232`             | `.ar .st.red`                            | color                  | `--color-red`          |
-| M-078 | `overview:default@1232`             | `.ar.off > .bars`                        | opacity                | `0.55`                 |
-| M-079 | `overview:default@1232`             | `[data-dsqa-part=idea]`                  | count                  | `3`                    |
-| M-080 | `overview:default@1232`             | `[data-dsqa-part=idea]`                  | border-top-style       | `dashed`               |
-| M-081 | `overview:default@1232`             | `[data-dsqa-part=idea]`                  | row-gap                | `8px`                  |
-| M-082 | `overview:default@1232`             | `[data-dsqa-part=idea] .btn`             | height                 | `24px`                 |
-| M-083 | `overview:default@1232`             | `.capfoot`                               | height                 | `30px`                 |
-| M-084 | `overview:default@1232`             | `.capfoot`                               | color                  | `--color-text-3`       |
-| M-085 | `overview:default@880`              | `[data-dsqa-part=bot-card]`              | height                 | `142px`                |
-| M-086 | `overview:default@880`              | `.day`                                   | width                  | `810px`                |
-| M-087 | `overview:default@880`              | `[data-dsqa-part=worker-card]`           | width                  | `416px`                |
-| M-088 | `overview:default@880`              | `[data-dsqa-part=worker-card]`           | height                 | `192px`                |
-| M-089 | `overview:default@880`              | `.nyr`                                   | height                 | `52px`                 |
-| M-090 | `overview:default@880`              | `.sh .def`                               | count                  | `4`                    |
-| M-091 | `overview:default@640`              | `.sh .def`                               | count                  | `0`                    |
-| M-092 | `overview:default@640`              | `.top .sum`                              | count                  | `0`                    |
-| M-093 | `overview:default@640`              | `.nyr`                                   | height                 | `86px`                 |
-| M-094 | `overview:default@640`              | `.nyr .act`                              | x                      | `87px`                 |
-| M-095 | `overview:default@640`              | `.nyr .q`                                | x                      | `87px`                 |
-| M-096 | `overview:default@640`              | `[data-dsqa-part=worker-card]`           | width                  | `604px`                |
-| M-097 | `overview:default@640`              | `[data-dsqa-part=worker-card]`           | height                 | `192px`                |
-| M-098 | `overview:by-project@1232`          | `[data-dsqa-part=project-header]`        | count                  | `9`                    |
-| M-099 | `overview:by-project@1232`          | `[data-dsqa-part=project-header]`        | height                 | `44px`                 |
-| M-100 | `overview:by-project@1232`          | `.gh .chip`                              | height                 | `20px`                 |
-| M-101 | `overview:finished@1232`            | `.fold + .card .ar`                      | height                 | `40px`                 |
-| M-102 | `overview:finished@1232`            | `.fold + .card .ar`                      | count                  | `5`                    |
-| M-103 | `overview:quiet@1232`               | `[data-dsqa-part=needs-row]`             | count                  | `0`                    |
-| M-104 | `overview:quiet@1232`               | `[data-dsqa-part=idea]`                  | count                  | `0`                    |
-| M-105 | `overview:quiet@1232`               | `[data-dsqa-part=workers-empty]`         | height                 | `56px`                 |
-| M-106 | `overview:quiet@1232`               | `[data-dsqa-part=workers-empty]`         | border-top-style       | `dashed`               |
-| M-107 | `overview:empty@1232`               | `.first`                                 | width                  | `860px`                |
-| M-108 | `overview:empty@1232`               | `.first .card`                           | count                  | `3`                    |
-| M-109 | `overview:empty@1232`               | `.first .card`                           | padding-top            | `16px`                 |
-| M-110 | `overview:empty@1232`               | `.find`                                  | count                  | `0`                    |
-| M-111 | `overview:empty@1232`               | `.capfoot`                               | count                  | `0`                    |
-| M-112 | `overview:search@1232`              | `[data-dsqa-part=automation-row]`        | count                  | `2`                    |
-| M-113 | `overview:search@1232`              | `[data-dsqa-part=worker-card]`           | count                  | `1`                    |
-| M-114 | `overview:new-menu@1232`            | `[data-dsqa-part=new-menu]`              | width                  | `300px`                |
-| M-115 | `overview:new-menu@1232`            | `[data-dsqa-part=new-menu]`              | y                      | `38px`                 |
-| M-116 | `overview:new-menu@1232`            | `[data-dsqa-part=new-menu]`              | right                  | `42px`                 |
-| M-117 | `overview:new-menu@1232`            | `[data-dsqa-part=new-button]`            | right                  | `42px`                 |
-| M-118 | `overview:new-menu@1232`            | `[data-dsqa-part=new-menu]`              | border-top-left-radius | `7px`                  |
-| M-119 | `overview:new-menu@1232`            | `.menu button`                           | height                 | `48px`                 |
-| M-120 | `overview:new-menu@1232`            | `.menu button`                           | count                  | `3`                    |
-| M-121 | `overview:new-automation@1232`      | `.dlg`                                   | width                  | `720px`                |
-| M-122 | `overview:new-automation@1232`      | `.dlg`                                   | background-color       | `--color-surface`      |
-| M-123 | `overview:new-automation@1232`      | `.dlg > header`                          | font-size              | `13.5px`               |
-| M-124 | `overview:new-automation@1232`      | `.dlg > header .ib`                      | width                  | `24px`                 |
-| M-125 | `overview:new-automation@1232`      | `.dlg .fl`                               | row-gap                | `12px`                 |
-| M-126 | `overview:new-automation@1232`      | `.dbi`                                   | row-gap                | `16px`                 |
-| M-127 | `overview:new-automation@1232`      | `.dlg .in`                               | height                 | `32px`                 |
-| M-128 | `overview:new-automation@1232`      | `.dlg .in`                               | background-color       | `--color-bg`           |
-| M-129 | `overview:new-automation@1232`      | `.dlg textarea`                          | height                 | `84px`                 |
-| M-130 | `overview:new-automation@1232`      | `.trig`                                  | height                 | `32px`                 |
-| M-131 | `overview:new-automation@1232`      | `.pills [role=radio]`                    | height                 | `28px`                 |
-| M-132 | `overview:new-automation@1232`      | `.pills .act`                            | color                  | `--color-red`          |
-| M-133 | `overview:new-automation@1232`      | `.callout`                               | font-size              | `11.5px`               |
-| M-134 | `overview:new-automation@1232`      | `.callout`                               | line-height            | `17px`                 |
-| M-135 | `overview:new-automation@1232`      | `.dlg > footer .btn`                     | height                 | `28px`                 |
-| M-136 | `overview:new-worker@1232`          | `.dlg`                                   | width                  | `720px`                |
-| M-137 | `overview:new-worker@1232`          | `.ck`                                    | height                 | `34px`                 |
-| M-138 | `overview:new-worker@1232`          | `.box`                                   | width                  | `14px`                 |
-| M-139 | `overview:new-worker@1232`          | `.dlg textarea`                          | height                 | `66px`                 |
-| M-140 | `overview:new-worker@1232`          | `.in.n`                                  | width                  | `64px`                 |
-| M-141 | `overview:new-bot@1232`             | `.dlg`                                   | width                  | `560px`                |
-| M-142 | `overview:after-update-review@1232` | `.dlg`                                   | width                  | `720px`                |
-| M-143 | `overview:after-update-review@1232` | `.dlg .ck`                               | count                  | `6`                    |
-| M-144 | `automation:failing@1232`           | `.strip`                                 | height                 | `44px`                 |
-| M-145 | `automation:failing@1232`           | `.strip`                                 | border-top-color       | `--color-red-line`     |
-| M-146 | `automation:failing@1232`           | `.strip`                                 | border-top-left-radius | `7px`                  |
-| M-147 | `automation:failing@1232`           | `.dh .av`                                | width                  | `44px`                 |
-| M-148 | `automation:failing@1232`           | `.dh .av`                                | border-top-left-radius | `10px`                 |
-| M-149 | `automation:failing@1232`           | `.ttl20`                                 | font-size              | `20px`                 |
-| M-150 | `automation:failing@1232`           | `.ttl20`                                 | line-height            | `28px`                 |
-| M-151 | `automation:failing@1232`           | `.fig`                                   | font-size              | `22px`                 |
-| M-152 | `automation:failing@1232`           | `.bars.lg`                               | width                  | `109px`                |
-| M-153 | `automation:failing@1232`           | `.bars.lg`                               | height                 | `32px`                 |
-| M-154 | `automation:failing@1232`           | `.two`                                   | column-gap             | `16px`                 |
-| M-155 | `automation:failing@1232`           | `aside`                                  | width                  | `340px`                |
-| M-156 | `automation:failing@1232`           | `[data-dsqa-part=runs] .tl`              | height                 | `34px`                 |
-| M-157 | `automation:failing@1232`           | `[data-dsqa-part=runs] .tl .tm`          | width                  | `40px`                 |
-| M-158 | `automation:failing@1232`           | `[data-dsqa-part=runs] .tl .wide`        | width                  | `84px`                 |
-| M-159 | `automation:failing@1232`           | `[data-dsqa-part=rule] .kv`              | count                  | `6`                    |
-| M-160 | `automation:failing@1232`           | `.sw`                                    | width                  | `34px`                 |
-| M-161 | `automation:failing@1232`           | `.sw`                                    | height                 | `20px`                 |
-| M-162 | `automation:failing@1232`           | `.body`                                  | row-gap                | `16px`                 |
-| M-163 | `automation:default@880`            | `aside`                                  | width                  | `844px`                |
-| M-164 | `automation:default@640`            | `.bars.lg`                               | count                  | `0`                    |
-| M-165 | `automation:default@640`            | `.fig`                                   | count                  | `0`                    |
-| M-166 | `automation:run-open@1232`          | `.res`                                   | count                  | `1`                    |
-| M-167 | `automation:run-open@1232`          | `.res`                                   | x                      | `83px`                 |
-| M-168 | `automation:run-open@1232`          | `.res`                                   | background-color       | `--color-surface`      |
-| M-169 | `automation:off@1232`               | `.sw`                                    | background-color       | `--color-surface-2`    |
-| M-170 | `automation:edit-trigger@1232`      | `[data-dsqa-part=trigger-picker]`        | width                  | `578px`                |
-| M-171 | `automation:edit-trigger@1232`      | `[data-dsqa-part=trigger-picker] button` | count                  | `16`                   |
-| M-172 | `automation:edit-trigger@1232`      | `[data-dsqa-part=trigger-picker] button` | height                 | `28px`                 |
-| M-173 | `automation:edit-more@1232`         | `.dlg`                                   | height                 | `722px`                |
-| M-174 | `automation:delete@1232`            | `.dlg`                                   | width                  | `560px`                |
-| M-175 | `worker:default@1232`               | `.strip`                                 | count                  | `0`                    |
-| M-176 | `worker:default@1232`               | `[data-dsqa-part=progress]`              | height                 | `90px`                 |
-| M-177 | `worker:default@1232`               | `.path.lg .nd`                           | width                  | `14px`                 |
-| M-178 | `worker:default@1232`               | `.path.lg li`                            | font-size              | `12.5px`               |
-| M-179 | `worker:default@1232`               | `[data-dsqa-part=contract] .kv`          | count                  | `4`                    |
-| M-180 | `worker:default@1232`               | `.meter`                                 | height                 | `4px`                  |
-| M-181 | `worker:default@1232`               | `.pill`                                  | height                 | `20px`                 |
-| M-182 | `worker:working@1232`               | `.strip`                                 | border-top-color       | `--color-green-line`   |
-| M-183 | `worker:needs-you@1232`             | `.strip`                                 | border-top-color       | `--color-warning-line` |
-| M-184 | `worker:needs-you@1232`             | `.path.lg .ask .nd`                      | border-top-color       | `--color-warning`      |
-| M-185 | `worker:stopped@1232`               | `.strip`                                 | border-top-color       | `--color-red-line`     |
-| M-186 | `worker:stopped@1232`               | `.path.lg .err .nd`                      | border-top-color       | `--color-red`          |
-| M-187 | `worker:done@1232`                  | `.path.lg .ok`                           | count                  | `4`                    |
-| M-188 | `bot:default@1232`                  | `[data-dsqa-part=today] .tl`             | height                 | `48px`                 |
-| M-189 | `bot:default@1232`                  | `[data-dsqa-part=proposals] .tl`         | height                 | `56px`                 |
-| M-190 | `bot:default@1232`                  | `[data-dsqa-part=routines] .tl`          | height                 | `44px`                 |
-| M-191 | `bot:default@1232`                  | `[data-dsqa-part=proposals]`             | border-top-color       | `--color-warning-line` |
-| M-192 | `bot:first-day@1232`                | `[data-dsqa-part=proposals]`             | count                  | `0`                    |
-| M-193 | `footer-pill:needs-you@1232`        | `.fbar`                                  | height                 | `24px`                 |
-| M-194 | `footer-pill:needs-you@1232`        | `.fp`                                    | height                 | `20px`                 |
-| M-195 | `footer-pill:needs-you@1232`        | `.fp`                                    | font-size              | `11px`                 |
-| M-196 | `footer-pill:needs-you@1232`        | `.fp`                                    | color                  | `--color-warning`      |
+| Id    | Phase | at                                  | Selector                                 | Property               | Expected               |
+| ----- | ----- | ----------------------------------- | ---------------------------------------- | ---------------------- | ---------------------- |
+| M-001 | 4     | `overview:p4@1232`                  | `.top`                                   | height                 | `40px`                 |
+| M-002 | 4     | `overview:p4@1232`                  | `.top`                                   | background-color       | `--color-surface`      |
+| M-003 | 4     | `overview:p4@1232`                  | `.top`                                   | padding-left           | `12px`                 |
+| M-004 | 4     | `overview:p4@1232`                  | `.top`                                   | column-gap             | `8px`                  |
+| M-005 | 4     | `overview:p4@1232`                  | `.top .tt`                               | font-size              | `13px`                 |
+| M-006 | 4     | `overview:p4@1232`                  | `.top .sum`                              | color                  | `--color-text-3`       |
+| M-007 | 4     | `overview:p4@1232`                  | `.find`                                  | width                  | `220px`                |
+| M-008 | 4     | `overview:p4@1232`                  | `.find`                                  | height                 | `26px`                 |
+| M-009 | 4     | `overview:p4@1232`                  | `[data-dsqa-part=new-button]`            | height                 | `24px`                 |
+| M-010 | 4     | `overview:p4@1232`                  | `[data-dsqa-part=new-button]`            | background-color       | `--color-accent`       |
+| M-011 | 4     | `overview:p4@1232`                  | `.top > .ib`                             | width                  | `22px`                 |
+| M-012 | 4     | `overview:p4@1232`                  | `.body`                                  | padding-top            | `18px`                 |
+| M-013 | 4     | `overview:p4@1232`                  | `.body`                                  | padding-left           | `18px`                 |
+| M-014 | 4     | `overview:p4@1232`                  | `.body`                                  | padding-bottom         | `12px`                 |
+| M-015 | 4     | `overview:p4@1232`                  | `.body`                                  | row-gap                | `28px`                 |
+| M-016 | 4     | `overview:p4@1232`                  | `.sec`                                   | row-gap                | `10px`                 |
+| M-017 | 4     | `overview:p4@1232`                  | `.sh`                                    | height                 | `24px`                 |
+| M-018 | 4     | `overview:p4@1232`                  | `.sh h2`                                 | font-size              | `13px`                 |
+| M-019 | 4     | `overview:p4@1232`                  | `.sh h2`                                 | font-weight            | `600`                  |
+| M-020 | 4     | `overview:p4@1232`                  | `.sh .cnt`                               | color                  | `--color-text-3`       |
+| M-021 | 4     | `overview:p4@1232`                  | `[data-dsqa-part=needs-row]`             | count                  | `2`                    |
+| M-022 | 4     | `overview:p4@1232`                  | `.nyr`                                   | height                 | `52px`                 |
+| M-023 | 4     | `overview:p4@1232`                  | `.nyr`                                   | column-gap             | `12px`                 |
+| M-024 | 4     | `overview:p4@1232`                  | `.nyr`                                   | padding-left           | `14px`                 |
+| M-025 | 4     | `overview:p4@1232`                  | `.nyr .dot`                              | width                  | `6px`                  |
+| M-026 | 4     | `overview:p4@1232`                  | `.nyr .dot`                              | background-color       | `--color-red`          |
+| M-027 | 4     | `overview:p4@1232`                  | `.nyr .av`                               | width                  | `24px`                 |
+| M-028 | 4     | `overview:p4@1232`                  | `.nyr .q`                                | font-size              | `12.5px`               |
+| M-029 | 4     | `overview:p4@1232`                  | `.nyr .q`                                | font-weight            | `500`                  |
+| M-030 | 4     | `overview:p4@1232`                  | `.nyr .act`                              | column-gap             | `6px`                  |
+| M-031 | 4     | `overview:p4@1232`                  | `.nyr .act .btn`                         | height                 | `24px`                 |
+| M-032 | 4     | `overview:p4@1232`                  | `.card`                                  | background-color       | `--color-sidebar`      |
+| M-033 | 4     | `overview:p4@1232`                  | `.card`                                  | border-top-left-radius | `10px`                 |
+| M-034 | 4     | `overview:p4@1232`                  | `.card`                                  | border-top-color       | `--color-border`       |
+| M-035 | 8     | `overview:default@1232`             | `[data-dsqa-part=bot-card]`              | height                 | `82px`                 |
+| M-036 | 8     | `overview:default@1232`             | `[data-dsqa-part=bot-card]`              | column-gap             | `16px`                 |
+| M-037 | 8     | `overview:default@1232`             | `[data-dsqa-part=bot-card] .av`          | width                  | `44px`                 |
+| M-038 | 8     | `overview:default@1232`             | `[data-dsqa-part=bot-card] .av`          | border-top-left-radius | `999px`                |
+| M-039 | 8     | `overview:default@1232`             | `.day`                                   | width                  | `360px`                |
+| M-040 | 8     | `overview:default@1232`             | `.day .nd`                               | width                  | `10px`                 |
+| M-041 | 8     | `overview:default@1232`             | `.day .tm`                               | font-size              | `10.5px`               |
+| M-042 | 8     | `overview:default@1232`             | `[data-dsqa-part=bot-card] .btn`         | height                 | `28px`                 |
+| M-043 | 6     | `overview:default@1232`             | `[data-dsqa-part=worker-card]`           | count                  | `3`                    |
+| M-044 | 6     | `overview:default@1232`             | `[data-dsqa-part=worker-card]`           | height                 | `192px`                |
+| M-045 | 6     | `overview:default@1232`             | `[data-dsqa-part=worker-card]`           | padding-top            | `14px`                 |
+| M-046 | 6     | `overview:default@1232`             | `[data-dsqa-part=worker-card]`           | padding-bottom         | `10px`                 |
+| M-047 | 6     | `overview:default@1232`             | `[data-dsqa-part=worker-card].warn`      | border-top-color       | `--color-warning-line` |
+| M-048 | 6     | `overview:default@1232`             | `.wk .av`                                | width                  | `30px`                 |
+| M-049 | 6     | `overview:default@1232`             | `.wk .pill`                              | height                 | `20px`                 |
+| M-050 | 6     | `overview:default@1232`             | `.wk .pill.run`                          | color                  | `--color-green`        |
+| M-051 | 6     | `overview:default@1232`             | `.wk .pill.you`                          | color                  | `--color-warning`      |
+| M-052 | 6     | `overview:default@1232`             | `.path .nd`                              | width                  | `10px`                 |
+| M-053 | 6     | `overview:default@1232`             | `.path .nd`                              | border-top-width       | `2px`                  |
+| M-054 | 6     | `overview:default@1232`             | `.path li`                               | font-size              | `11px`                 |
+| M-055 | 6     | `overview:default@1232`             | `.path li`                               | row-gap                | `6px`                  |
+| M-056 | 6     | `overview:default@1232`             | `.path .ask .nd`                         | border-top-color       | `--color-warning`      |
+| M-057 | 6     | `overview:default@1232`             | `.now-l`                                 | height                 | `36px`                 |
+| M-058 | 6     | `overview:default@1232`             | `.ft`                                    | height                 | `28px`                 |
+| M-059 | 6     | `overview:default@1232`             | `.ft`                                    | border-top-width       | `1px`                  |
+| M-060 | 6     | `overview:default@1232`             | `.grid.w`                                | column-gap             | `12px`                 |
+| M-061 | 6     | `overview:default@1232`             | `.fold`                                  | height                 | `32px`                 |
+| M-062 | 4     | `overview:p4@1232`                  | `.seg`                                   | height                 | `24px`                 |
+| M-063 | 4     | `overview:p4@1232`                  | `.seg button`                            | font-size              | `11px`                 |
+| M-064 | 4     | `overview:by-subject@1232`          | `.gh`                                    | height                 | `44px`                 |
+| M-065 | 4     | `overview:by-subject@1232`          | `.gh`                                    | padding-left           | `14px`                 |
+| M-066 | 4     | `overview:by-subject@1232`          | `[data-dsqa-part=automation-row]`        | count                  | `11`                   |
+| M-067 | 4     | `overview:by-subject@1232`          | `[data-dsqa-part=automation-row]`        | height                 | `48px`                 |
+| M-068 | 4     | `overview:by-subject@1232`          | `[data-dsqa-part=automation-row]`        | column-gap             | `10px`                 |
+| M-069 | 4     | `overview:by-subject@1232`          | `.ar .av`                                | width                  | `24px`                 |
+| M-070 | 8     | `overview:by-subject@1232`          | `.ar .av.xs`                             | width                  | `18px`                 |
+| M-071 | 4     | `overview:by-subject@1232`          | `.ar .n`                                 | font-size              | `12.5px`               |
+| M-072 | 4     | `overview:by-subject@1232`          | `.bars`                                  | width                  | `68px`                 |
+| M-073 | 4     | `overview:by-subject@1232`          | `.bars`                                  | height                 | `16px`                 |
+| M-074 | 4     | `overview:by-subject@1232`          | `.bars i`                                | width                  | `3px`                  |
+| M-075 | 4     | `overview:by-subject@1232`          | `.bars i`                                | count                  | `154`                  |
+| M-076 | 4     | `overview:by-subject@1232`          | `.ar .st`                                | width                  | `58px`                 |
+| M-077 | 4     | `overview:by-subject@1232`          | `.ar .st.red`                            | color                  | `--color-red`          |
+| M-078 | 4     | `overview:by-subject@1232`          | `.ar.off > .bars`                        | opacity                | `0.55`                 |
+| M-079 | 7     | `overview:default@1232`             | `[data-dsqa-part=idea]`                  | count                  | `3`                    |
+| M-080 | 7     | `overview:default@1232`             | `[data-dsqa-part=idea]`                  | border-top-style       | `dashed`               |
+| M-081 | 7     | `overview:default@1232`             | `[data-dsqa-part=idea]`                  | row-gap                | `8px`                  |
+| M-082 | 7     | `overview:default@1232`             | `[data-dsqa-part=idea] .btn`             | height                 | `24px`                 |
+| M-083 | 4     | `overview:p4@1232`                  | `.capfoot`                               | height                 | `30px`                 |
+| M-084 | 4     | `overview:p4@1232`                  | `.capfoot`                               | color                  | `--color-text-3`       |
+| M-085 | 8     | `overview:default@880`              | `[data-dsqa-part=bot-card]`              | height                 | `142px`                |
+| M-086 | 8     | `overview:default@880`              | `.day`                                   | width                  | `810px`                |
+| M-087 | 6     | `overview:default@880`              | `[data-dsqa-part=worker-card]`           | width                  | `416px`                |
+| M-088 | 6     | `overview:default@880`              | `[data-dsqa-part=worker-card]`           | height                 | `192px`                |
+| M-089 | 4     | `overview:p4@880`                   | `.nyr`                                   | height                 | `52px`                 |
+| M-090 | 4     | `overview:p4@880`                   | `.sh .def`                               | count                  | `1`                    |
+| M-091 | 4     | `overview:p4@640`                   | `.sh .def`                               | count                  | `0`                    |
+| M-092 | 4     | `overview:p4@640`                   | `.top .sum`                              | count                  | `0`                    |
+| M-093 | 4     | `overview:p4@640`                   | `.nyr`                                   | height                 | `86px`                 |
+| M-094 | 4     | `overview:p4@640`                   | `.nyr .act`                              | x                      | `87px`                 |
+| M-095 | 4     | `overview:p4@640`                   | `.nyr .q`                                | x                      | `87px`                 |
+| M-096 | 6     | `overview:default@640`              | `[data-dsqa-part=worker-card]`           | width                  | `604px`                |
+| M-097 | 6     | `overview:default@640`              | `[data-dsqa-part=worker-card]`           | height                 | `192px`                |
+| M-098 | 4     | `overview:p4@1232`                  | `[data-dsqa-part=project-header]`        | count                  | `9`                    |
+| M-099 | 4     | `overview:p4@1232`                  | `[data-dsqa-part=project-header]`        | height                 | `44px`                 |
+| M-100 | 6     | `overview:default@1232`             | `.gh .chip`                              | height                 | `20px`                 |
+| M-101 | 6     | `overview:finished@1232`            | `.fold + .card .ar`                      | height                 | `40px`                 |
+| M-102 | 6     | `overview:finished@1232`            | `.fold + .card .ar`                      | count                  | `5`                    |
+| M-103 | 4     | `overview:p4-quiet@1232`            | `[data-dsqa-part=needs-row]`             | count                  | `0`                    |
+| M-104 | 7     | `overview:quiet@1232`               | `[data-dsqa-part=idea]`                  | count                  | `0`                    |
+| M-105 | 6     | `overview:quiet@1232`               | `[data-dsqa-part=workers-empty]`         | height                 | `56px`                 |
+| M-106 | 6     | `overview:quiet@1232`               | `[data-dsqa-part=workers-empty]`         | border-top-style       | `dashed`               |
+| M-107 | 4     | `overview:p4-empty@1232`            | `.first`                                 | width                  | `860px`                |
+| M-108 | 4     | `overview:p4-empty@1232`            | `.first .card`                           | count                  | `1`                    |
+| M-109 | 4     | `overview:p4-empty@1232`            | `.first .card`                           | padding-top            | `16px`                 |
+| M-110 | 4     | `overview:p4-empty@1232`            | `.find`                                  | count                  | `0`                    |
+| M-111 | 4     | `overview:p4-empty@1232`            | `.capfoot`                               | count                  | `0`                    |
+| M-112 | 4     | `overview:p4-search@1232`           | `[data-dsqa-part=automation-row]`        | count                  | `2`                    |
+| M-113 | 6     | `overview:search@1232`              | `[data-dsqa-part=worker-card]`           | count                  | `1`                    |
+| M-114 | 6     | `overview:new-menu@1232`            | `[data-dsqa-part=new-menu]`              | width                  | `300px`                |
+| M-115 | 6     | `overview:new-menu@1232`            | `[data-dsqa-part=new-menu]`              | y                      | `38px`                 |
+| M-116 | 6     | `overview:new-menu@1232`            | `[data-dsqa-part=new-menu]`              | right                  | `42px`                 |
+| M-117 | 4     | `overview:p4-new-automation@1232`   | `[data-dsqa-part=new-button]`            | right                  | `42px`                 |
+| M-118 | 6     | `overview:new-menu@1232`            | `[data-dsqa-part=new-menu]`              | border-top-left-radius | `7px`                  |
+| M-119 | 6     | `overview:new-menu@1232`            | `.menu button`                           | height                 | `48px`                 |
+| M-120 | 6     | `overview:new-menu@1232`            | `.menu button`                           | count                  | `3`                    |
+| M-121 | 4     | `overview:p4-new-automation@1232`   | `.dlg`                                   | width                  | `720px`                |
+| M-122 | 4     | `overview:p4-new-automation@1232`   | `.dlg`                                   | background-color       | `--color-surface`      |
+| M-123 | 4     | `overview:p4-new-automation@1232`   | `.dlg > header`                          | font-size              | `13.5px`               |
+| M-124 | 4     | `overview:p4-new-automation@1232`   | `.dlg > header .ib`                      | width                  | `24px`                 |
+| M-125 | 4     | `overview:p4-new-automation@1232`   | `.dlg .fl`                               | row-gap                | `12px`                 |
+| M-126 | 4     | `overview:p4-new-automation@1232`   | `.dbi`                                   | row-gap                | `16px`                 |
+| M-127 | 4     | `overview:p4-new-automation@1232`   | `.dlg .in`                               | height                 | `32px`                 |
+| M-128 | 4     | `overview:p4-new-automation@1232`   | `.dlg .in`                               | background-color       | `--color-bg`           |
+| M-129 | 4     | `overview:p4-new-automation@1232`   | `.dlg textarea`                          | height                 | `84px`                 |
+| M-130 | 4     | `overview:p4-new-automation@1232`   | `.trig`                                  | height                 | `32px`                 |
+| M-131 | 4     | `overview:p4-new-automation@1232`   | `.pills [role=radio]`                    | height                 | `28px`                 |
+| M-132 | 4     | `overview:p4-new-automation@1232`   | `.pills .act`                            | color                  | `--color-red`          |
+| M-133 | 4     | `overview:p4-new-automation@1232`   | `.callout`                               | font-size              | `11.5px`               |
+| M-134 | 4     | `overview:p4-new-automation@1232`   | `.callout`                               | line-height            | `17px`                 |
+| M-135 | 4     | `overview:p4-new-automation@1232`   | `.dlg > footer .btn`                     | height                 | `28px`                 |
+| M-136 | 6     | `overview:new-worker@1232`          | `.dlg`                                   | width                  | `720px`                |
+| M-137 | 6     | `overview:new-worker@1232`          | `.ck`                                    | height                 | `34px`                 |
+| M-138 | 6     | `overview:new-worker@1232`          | `.box`                                   | width                  | `14px`                 |
+| M-139 | 6     | `overview:new-worker@1232`          | `.dlg textarea`                          | height                 | `66px`                 |
+| M-140 | 6     | `overview:new-worker@1232`          | `.in.n`                                  | width                  | `64px`                 |
+| M-141 | 8     | `overview:new-bot@1232`             | `.dlg`                                   | width                  | `560px`                |
+| M-142 | 4     | `overview:after-update-review@1232` | `.dlg`                                   | width                  | `720px`                |
+| M-143 | 4     | `overview:after-update-review@1232` | `.dlg .ck`                               | count                  | `6`                    |
+| M-144 | 4     | `automation:failing@1232`           | `.strip`                                 | height                 | `44px`                 |
+| M-145 | 4     | `automation:failing@1232`           | `.strip`                                 | border-top-color       | `--color-red-line`     |
+| M-146 | 4     | `automation:failing@1232`           | `.strip`                                 | border-top-left-radius | `7px`                  |
+| M-147 | 4     | `automation:failing@1232`           | `.dh .av`                                | width                  | `44px`                 |
+| M-148 | 4     | `automation:failing@1232`           | `.dh .av`                                | border-top-left-radius | `10px`                 |
+| M-149 | 4     | `automation:failing@1232`           | `.ttl20`                                 | font-size              | `20px`                 |
+| M-150 | 4     | `automation:failing@1232`           | `.ttl20`                                 | line-height            | `28px`                 |
+| M-151 | 4     | `automation:failing@1232`           | `.fig`                                   | font-size              | `22px`                 |
+| M-152 | 4     | `automation:failing@1232`           | `.bars.lg`                               | width                  | `109px`                |
+| M-153 | 4     | `automation:failing@1232`           | `.bars.lg`                               | height                 | `32px`                 |
+| M-154 | 4     | `automation:failing@1232`           | `.two`                                   | column-gap             | `16px`                 |
+| M-155 | 4     | `automation:failing@1232`           | `aside`                                  | width                  | `340px`                |
+| M-156 | 4     | `automation:failing@1232`           | `[data-dsqa-part=runs] .tl`              | height                 | `34px`                 |
+| M-157 | 4     | `automation:failing@1232`           | `[data-dsqa-part=runs] .tl .tm`          | width                  | `40px`                 |
+| M-158 | 4     | `automation:failing@1232`           | `[data-dsqa-part=runs] .tl .wide`        | width                  | `84px`                 |
+| M-159 | 4     | `automation:failing@1232`           | `[data-dsqa-part=rule] .kv`              | count                  | `6`                    |
+| M-160 | 4     | `automation:failing@1232`           | `.sw`                                    | width                  | `34px`                 |
+| M-161 | 4     | `automation:failing@1232`           | `.sw`                                    | height                 | `20px`                 |
+| M-162 | 4     | `automation:failing@1232`           | `.body`                                  | row-gap                | `16px`                 |
+| M-163 | 4     | `automation:default@880`            | `aside`                                  | width                  | `844px`                |
+| M-164 | 4     | `automation:default@640`            | `.bars.lg`                               | count                  | `0`                    |
+| M-165 | 4     | `automation:default@640`            | `.fig`                                   | count                  | `0`                    |
+| M-166 | 4     | `automation:run-open@1232`          | `.res`                                   | count                  | `1`                    |
+| M-167 | 4     | `automation:run-open@1232`          | `.res`                                   | x                      | `83px`                 |
+| M-168 | 4     | `automation:run-open@1232`          | `.res`                                   | background-color       | `--color-surface`      |
+| M-169 | 4     | `automation:off@1232`               | `.sw`                                    | background-color       | `--color-surface-2`    |
+| M-170 | 4     | `automation:p4-edit-trigger@1232`   | `[data-dsqa-part=trigger-picker]`        | width                  | `578px`                |
+| M-171 | 4     | `automation:p4-edit-trigger@1232`   | `[data-dsqa-part=trigger-picker] button` | count                  | `2`                    |
+| M-172 | 4     | `automation:p4-edit-trigger@1232`   | `[data-dsqa-part=trigger-picker] button` | height                 | `28px`                 |
+| M-173 | 4     | `automation:p4-edit-more@1232`      | `.dlg`                                   | height                 | `722px`                |
+| M-174 | 4     | `automation:delete@1232`            | `.dlg`                                   | width                  | `560px`                |
+| M-175 | 6     | `worker:default@1232`               | `.strip`                                 | count                  | `0`                    |
+| M-176 | 6     | `worker:default@1232`               | `[data-dsqa-part=progress]`              | height                 | `90px`                 |
+| M-177 | 6     | `worker:default@1232`               | `.path.lg .nd`                           | width                  | `14px`                 |
+| M-178 | 6     | `worker:default@1232`               | `.path.lg li`                            | font-size              | `12.5px`               |
+| M-179 | 6     | `worker:default@1232`               | `[data-dsqa-part=contract] .kv`          | count                  | `4`                    |
+| M-180 | 6     | `worker:default@1232`               | `.meter`                                 | height                 | `4px`                  |
+| M-181 | 6     | `worker:default@1232`               | `.pill`                                  | height                 | `20px`                 |
+| M-182 | 6     | `worker:working@1232`               | `.strip`                                 | border-top-color       | `--color-green-line`   |
+| M-183 | 6     | `worker:needs-you@1232`             | `.strip`                                 | border-top-color       | `--color-warning-line` |
+| M-184 | 6     | `worker:needs-you@1232`             | `.path.lg .ask .nd`                      | border-top-color       | `--color-warning`      |
+| M-185 | 6     | `worker:stopped@1232`               | `.strip`                                 | border-top-color       | `--color-red-line`     |
+| M-186 | 6     | `worker:stopped@1232`               | `.path.lg .err .nd`                      | border-top-color       | `--color-red`          |
+| M-187 | 6     | `worker:done@1232`                  | `.path.lg .ok`                           | count                  | `4`                    |
+| M-188 | 8     | `bot:default@1232`                  | `[data-dsqa-part=today] .tl`             | height                 | `48px`                 |
+| M-189 | 8     | `bot:default@1232`                  | `[data-dsqa-part=proposals] .tl`         | height                 | `56px`                 |
+| M-190 | 8     | `bot:default@1232`                  | `[data-dsqa-part=routines] .tl`          | height                 | `44px`                 |
+| M-191 | 8     | `bot:default@1232`                  | `[data-dsqa-part=proposals]`             | border-top-color       | `--color-warning-line` |
+| M-192 | 8     | `bot:first-day@1232`                | `[data-dsqa-part=proposals]`             | count                  | `0`                    |
+| M-193 | 4     | `footer-pill:needs-you@1232`        | `.fbar`                                  | height                 | `24px`                 |
+| M-194 | 4     | `footer-pill:needs-you@1232`        | `.fp`                                    | height                 | `20px`                 |
+| M-195 | 4     | `footer-pill:needs-you@1232`        | `.fp`                                    | font-size              | `11px`                 |
+| M-196 | 4     | `footer-pill:needs-you@1232`        | `.fp`                                    | color                  | `--color-warning`      |

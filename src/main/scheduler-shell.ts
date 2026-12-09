@@ -1680,6 +1680,22 @@ export async function putAutomation(
   emitChanged()
 }
 
+/**
+ * Automations P4 S-3: replace, by id, the automations `decide` returns, decided on the committed
+ * state (Needs you's Choose folder and Remove it here). Returning none writes nothing.
+ */
+export async function rewriteAutomations(
+  decide: (automations: readonly StoredAutomation[]) => StoredAutomation[]
+): Promise<void> {
+  await ready
+  await writeAutomations((s) => {
+    const next = new Map(decide(s.automations).map((a) => [a.id, a]))
+    if (next.size === 0) return s
+    return { ...s, automations: s.automations.map((a) => next.get(a.id) ?? a) }
+  })
+  emitChanged()
+}
+
 /** Delete an automation, its live tick and its history. Unknown ids reject. */
 export async function deleteAutomation(id: string): Promise<void> {
   await ready
