@@ -115,6 +115,7 @@ export type SettingsTabId =
   | 'keybindings'
   | 'interceptor'
   | 'appearance'
+  | 'sidebar'
   | 'startup'
   | 'claudeConfig'
   | 'endpoints'
@@ -145,6 +146,7 @@ const SETTINGS_TABS: Record<SettingsTabId, true> = {
   keybindings: true,
   interceptor: true,
   appearance: true,
+  sidebar: true,
   startup: true,
   claudeConfig: true,
   endpoints: true,

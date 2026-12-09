@@ -1454,6 +1454,7 @@
       "keybindings": "Keyboard Shortcuts",
       "interceptor": "Interceptor",
       "appearance": "Appearance",
+      "sidebar": "Sidebar",
       "startup": "Startup",
       "claudeConfig": "Claude config",
       "endpoints": "Endpoints",
@@ -1501,6 +1502,22 @@
         "hint": "What gets out of the way when you expand a group to the window. Everything also hides the sidebar; Session only leaves the sidebar where it is.",
         "everything": "Everything",
         "sessionOnly": "Session only"
+      }
+    },
+    "sidebarTree": {
+      "treeEyebrow": "Tree",
+      "worktreesEyebrow": "Worktrees",
+      "deeperIndent": {
+        "label": "Deeper indent",
+        "hint": "Checkouts and their sessions sit 4 px further in. The tree guide and the selected bar move with them."
+      },
+      "groupWorktrees": {
+        "label": "Group worktrees under main",
+        "hint": "Main stays on top. Every other checkout, the idle worktrees and Shelved fold under one Worktrees row."
+      },
+      "worktreeRail": {
+        "label": "Show state on the Worktrees row",
+        "hint": "The row takes the bar of the worst session inside: failed, then needs input, then working."
       }
     },
     "interface": {
@@ -1760,6 +1777,7 @@
       "view_settings_keybindings": "Open Settings: Keyboard Shortcuts",
       "view_settings_interceptor": "Open Settings: Interceptor",
       "view_settings_appearance": "Open Settings: Appearance",
+      "view_settings_sidebar": "Open Settings: Sidebar",
       "view_settings_startup": "Open Settings: Startup",
       "view_settings_claudeConfig": "Open Settings: Claude config",
       "view_settings_endpoints": "Open Settings: Endpoints",

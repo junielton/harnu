@@ -20,24 +20,24 @@ beforeEach(() => {
   ;(window as any).api = new Proxy({}, { get: () => vi.fn(async () => undefined) })
 })
 
-function mountSidebarTab() {
-  const ui = useUiStore()
-  ui.openSettings('sidebar')
-  return mount(SettingsDialog, { global: { plugins: [i18n], stubs: { teleport: true } } })
+async function mountSidebarTab() {
+  const wrapper = mount(SettingsDialog, { global: { plugins: [i18n], stubs: { teleport: true } } })
+  // The dialog reads the requested tab when it opens, so open it after mounting.
+  useUiStore().openSettings('sidebar')
+  await flushPromises()
+  return wrapper
 }
 
 describe('settings tab defaults', () => {
   it('opens on a Sidebar tab, listed right after Appearance', async () => {
-    const wrapper = mountSidebarTab()
-    await flushPromises()
+    const wrapper = await mountSidebarTab()
     const tabs = wrapper.findAll('[role="tab"]').map((t) => t.text())
     expect(tabs).toContain('Sidebar')
     expect(tabs.indexOf('Sidebar')).toBe(tabs.indexOf('Appearance') + 1)
   })
 
   it('shows three switches, all off on a fresh profile', async () => {
-    const wrapper = mountSidebarTab()
-    await flushPromises()
+    const wrapper = await mountSidebarTab()
     const switches = wrapper.findAll('[role="switch"]')
     expect(switches.map((s) => s.attributes('aria-label'))).toEqual([
       'Deeper indent',
@@ -52,8 +52,7 @@ describe('settings tab defaults', () => {
   })
 
   it('disables the third switch while the second is off, and enables it once the second is on', async () => {
-    const wrapper = mountSidebarTab()
-    await flushPromises()
+    const wrapper = await mountSidebarTab()
     const third = () => wrapper.get('[role="switch"][aria-label="Show state on the Worktrees row"]')
     expect(third().attributes('disabled')).toBeDefined()
     await wrapper.get('[role="switch"][aria-label="Group worktrees under main"]').trigger('click')
