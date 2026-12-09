@@ -32,6 +32,9 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - On macOS you can move the window from the top of the sidebar again, including the corner next to the window buttons and the space between the sidebar's buttons. Before, with the sidebar shown, only the empty part of the tab strip could drag the window
 - On macOS a click on the dimmed backdrop of a dialog always closes it, even over the top of the sidebar or the tab strip, instead of moving the window
 - A session Harnu starts for one step of a mission, from this version on, keeps its mission verbs when it is resumed: after a usage-limit pause, after you select it once it was parked, or after Harnu restarts. Before, a resumed worker either had no Harnu verbs at all or was asked for a `sessionId` it was told never to pass, so it could not read its mission or record what it checked. A step session started by an earlier version still resumes as before
+- **A days-and-times automation can no longer be saved with more than 12 times, or a time that is not `HH:MM`**, whichever way it is written. Harnu itself now checks this, not only the form and a session's commands.
+- **An automation you delete from a session now disappears from the Scheduler right away**, also when the Scheduler was opened before anything had changed. It used to stay on screen until the next 30-second refresh.
+- **The session's worker list now says what it lists.** `list_workers` shows only the automations that run every N minutes, each under its first folder; its description now points to `list_automations` for days-and-times automations and every project.
 
 ## 2026-12-08
 
