@@ -378,6 +378,11 @@ export class BrowserViewHost implements BrowserReadHost {
   private keyboardAtMouseDown: { paneId: string; tabId: string; at: number } | null = null
   /** A page the renderer asked to focus before it was shown: it takes the keyboard as it is shown (AC-41). */
   private focusOnShow: { tabId: string; at: number } | null = null
+  /**
+   * BUG-3: a page gave the keyboard back while Harnu's window was not the active one, so the app's web contents did
+   * not take it then (that would have activated the app). It takes it when the operator comes back to the window.
+   */
+  private keyboardOwedToApp = false
   /** The page `applyBounds` is putting on screen right now: frozen at once, it has nothing on screen to keep. */
   private appearing: ViewEntry | null = null
   /**
@@ -711,8 +716,28 @@ export class BrowserViewHost implements BrowserReadHost {
   private keyboardBack(paneId: string): void {
     const win = this.deps.getWindow()
     if (!win || win.isDestroyed()) return
-    win.webContents.focus()
+    // In the background the window keeps it owed: focusing now would bring Harnu in front (BUG-3).
+    if (this.windowActive()) win.webContents.focus()
+    else this.keyboardOwedToApp = true
     this.send('browser:keyboardBack', { paneId })
+  }
+
+  /**
+   * BUG-3: Harnu's window is the OS's active one. Electron's `webContents.focus()` also focuses the window it belongs
+   * to, and on macOS and Linux that ACTIVATES the app: called while the operator types in another app, it takes their
+   * keyboard. So no keyboard move happens while this is false, whoever asked (an agent's verb hiding, closing or
+   * bringing forward a page, a thaw, the renderer). The operator's own actions always happen in the active window.
+   */
+  private windowActive(): boolean {
+    const win = this.deps.getWindow()
+    return !!win && !win.isDestroyed() && win.isFocused()
+  }
+
+  /** Give a page the keyboard, only while Harnu's window is the active one (BUG-3). `false` when it did not. */
+  private focusGuest(e: ViewEntry): boolean {
+    if (e.wc.isDestroyed() || !this.windowActive()) return false
+    e.wc.focus()
+    return true
   }
 
   info(paneId: string, tabId?: string): LivePaneInfo | undefined {
@@ -1708,7 +1733,7 @@ export class BrowserViewHost implements BrowserReadHost {
     this.focusOnShow = null
     if (now - ask.at > FOCUS_ON_SHOW_MS || e.parked || e.fileRemoved) return
     if (e.frozen) e.focusOnThaw = true
-    else e.wc.focus()
+    else this.focusGuest(e)
   }
 
   /** Put the native view where `placeView` says (spec §2.3): parked, unparked, or hidden. */
@@ -1834,7 +1859,7 @@ export class BrowserViewHost implements BrowserReadHost {
     else e.wc.stop()
     // The operator went somewhere in this page: it gets the keyboard, as in any browser. No other navigation moves the
     // keyboard (a pane's view is a `browserView`, guest-prefs.ts); stop is not going anywhere.
-    if (!('action' in target) || target.action !== 'stop') e.wc.focus()
+    if (!('action' in target) || target.action !== 'stop') this.focusGuest(e)
     this.publish(e)
     return { ok: true }
   }
@@ -1873,6 +1898,11 @@ export class BrowserViewHost implements BrowserReadHost {
   focusPage(paneId: string, tabId?: string): boolean {
     const e = this.entry(paneId, tabId)
     if (!e || e.wc.isDestroyed() || !e.attached || e.fileRemoved) return false
+    // Harnu is in the background: the page takes nothing, now or when shown (BUG-3).
+    if (!this.windowActive()) {
+      this.focusOnShow = null
+      return false
+    }
     // Not shown yet (hidden, or parked until its first place): the renderer shows it now and reports its place a frame
     // later. The keys typed meanwhile went nowhere while the renderer asked again; main focuses it the moment it is
     // shown instead (S-11 delta 3, AC-41). A page not shown within `FOCUS_ON_SHOW_MS` takes nothing. The answer
@@ -1882,7 +1912,7 @@ export class BrowserViewHost implements BrowserReadHost {
       return false
     }
     this.focusOnShow = null
-    if (!e.frozen) e.wc.focus()
+    if (!e.frozen) this.focusGuest(e)
     else {
       e.focusOnThaw = true
       // Frozen only under tooltips, it thaws now and takes the keyboard.
@@ -1901,9 +1931,13 @@ export class BrowserViewHost implements BrowserReadHost {
   }
 
   /** The renderer needs the keyboard (focus the address field): move the OS focus to the app's webContents. */
-  focusApp(): void {
+  focusApp(): boolean {
     this.focusOnShow = null
+    // Harnu is in the background: the app's web contents takes the keyboard when the operator comes back (BUG-3).
+    if (!this.windowActive()) return false
+    this.keyboardOwedToApp = false
     this.deps.getWindow()?.webContents.focus()
+    return true
   }
 
   openDevTools(paneId: string): void {
@@ -2449,6 +2483,13 @@ export class BrowserViewHost implements BrowserReadHost {
     win.on('blur', () => {
       if (this.dragActive) this.send('browser:dragCancel', {})
     })
+    // BUG-3: the keyboard a page gave back while Harnu was in the background goes to the app now that the operator is
+    // back, unless something on screen already took it (their click). A hidden page may still say it is focused.
+    win.on('focus', () => {
+      if (!this.keyboardOwedToApp) return
+      this.keyboardOwedToApp = false
+      if (!this.shownHoldsKeyboard()) win.webContents.focus()
+    })
     win.on('maximize', repark)
     win.on('unmaximize', repark)
     win.on('enter-full-screen', repark)
@@ -2630,10 +2671,21 @@ export class BrowserViewHost implements BrowserReadHost {
     const untouched = e.focusedAtFreeze && !this.anyFocused()
     e.focusOnThaw = false
     e.focusedAtFreeze = false
-    if (shown && !e.parked && !e.wc.isDestroyed() && (asked || untouched)) e.wc.focus()
+    if (shown && !e.parked && !e.wc.isDestroyed() && (asked || untouched)) this.focusGuest(e)
   }
 
   /** Some webContents of the app window holds the keyboard: the app itself or a page. */
+  /** The app's web contents or a page on screen holds the keyboard (a hidden page's own say-so does not count). */
+  private shownHoldsKeyboard(): boolean {
+    const app = this.deps.getWindow()?.webContents
+    if (app && isFocused(app)) return true
+    for (const o of this.entries.values()) {
+      const shown = o.attached && o.visibleReported && !o.parked
+      if (shown && !o.wc.isDestroyed() && isFocused(o.wc)) return true
+    }
+    return false
+  }
+
   private anyFocused(): boolean {
     const app = this.deps.getWindow()?.webContents
     if (app && isFocused(app)) return true
