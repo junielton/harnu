@@ -2718,10 +2718,7 @@ export class BrowserViewHost implements BrowserReadHost {
   private shownHoldsKeyboard(): boolean {
     const app = this.deps.getWindow()?.webContents
     if (app && isFocused(app)) return true
-    for (const o of this.entries.values()) {
-      const shown = o.attached && o.visibleReported && !o.parked
-      if (shown && !o.wc.isDestroyed() && isFocused(o.wc)) return true
-    }
+    for (const o of this.entries.values()) if (this.isShown(o) && isFocused(o.wc)) return true
     return false
   }
 

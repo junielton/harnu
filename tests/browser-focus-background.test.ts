@@ -270,6 +270,96 @@ describe('what is owed is paid when the operator returns to the window (BUG-3)',
   })
 })
 
+describe('how a held-back page ask is paid on return (BUG-3)', () => {
+  /** A second agent pane, shown beside the first. */
+  function secondPane(): Page {
+    registry.add({
+      paneId: 'bp-2',
+      folder: FOLDER,
+      name: 'browser',
+      openedBy: 'agent',
+      partition: 'agent',
+      ownerSessionId: null,
+      createdAt: clock,
+      lastActiveAt: clock,
+      seenHosts: new Set<string>(),
+      flagged: null
+    } as never)
+    host!.create({
+      paneId: 'bp-2',
+      folder: FOLDER,
+      partition: 'agent',
+      url: 'http://localhost:5174/'
+    })
+    host!.applyBounds('bp-2', { ...PAGE, x: 800 }, true)
+    return views.at(-1)!.webContents as unknown as Page
+  }
+  let host: BrowserViewHost | null = null
+
+  it('the operator clicking another page on the way back wins: the owed page takes nothing', () => {
+    const r = rig()
+    host = r.host
+    const first = r.page()
+    const other = secondPane()
+    winState.focused = false
+    expect(r.host.focusPage('bp-1')).toBe(false)
+    other.isFocused = () => true
+    winState.focused = true
+    emitWin('focus')
+    expect(first.focus).not.toHaveBeenCalled()
+    expect(r.appFocus).not.toHaveBeenCalled()
+  })
+
+  it('an owed page that is frozen at return takes the keyboard at its thaw, not before', async () => {
+    const r = rig()
+    r.page().isFocused = () => false
+    winState.focused = false
+    expect(r.host.focusPage('bp-1')).toBe(false)
+    r.host.setOverlays([{ x: 0, y: 0, width: 900, height: 900 }] as never)
+    await vi.advanceTimersByTimeAsync(200)
+    winState.focused = true
+    emitWin('focus')
+    expect(r.page().focus).not.toHaveBeenCalled()
+    r.host.setOverlays([])
+    expect(r.page().focus).toHaveBeenCalledTimes(1)
+    expect(r.appFocus).not.toHaveBeenCalled()
+  })
+
+  it('an owed page hidden by return leaves the keyboard to the app', () => {
+    const r = rig()
+    winState.focused = false
+    expect(r.host.focusPage('bp-1')).toBe(false)
+    r.host.applyBounds('bp-1', PAGE, false)
+    winState.focused = true
+    emitWin('focus')
+    expect(r.page().focus).not.toHaveBeenCalled()
+    expect(r.appFocus).toHaveBeenCalledTimes(1)
+  })
+
+  it('an owed page closed by return leaves the keyboard to the app', () => {
+    const r = rig()
+    const page = r.page()
+    winState.focused = false
+    expect(r.host.focusPage('bp-1')).toBe(false)
+    r.host.destroy('bp-1')
+    winState.focused = true
+    emitWin('focus')
+    expect(page.focus).not.toHaveBeenCalled()
+    expect(r.appFocus).toHaveBeenCalledTimes(1)
+  })
+
+  it('a page whose file was removed does not keep the owed keyboard from the app, even if it says it is focused', () => {
+    const r = rig()
+    winState.focused = false
+    expect(r.host.focusApp()).toBe(false)
+    r.host.setFileRemoved('bp-1', true)
+    r.page().isFocused = () => true
+    winState.focused = true
+    emitWin('focus')
+    expect(r.appFocus).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('while Harnu is the active window, the hand-offs work as before', () => {
   it('a hidden page that held the keyboard gives it to the app', () => {
     const r = rig()
