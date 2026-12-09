@@ -29,7 +29,7 @@ import {
 import FolderDropOverlay from './ui/FolderDropOverlay.vue'
 import { useFolderDrop } from '../composables/useFolderDrop'
 import { useSidebarActions } from '../composables/useSidebarActions'
-import { macWindowControlsInset } from '../lib/platform'
+import { isMac, macWindowControlsInset } from '../lib/platform'
 
 const sessions = useSessionsStore()
 const ui = useUiStore()
@@ -246,7 +246,8 @@ const { dragOver, onDragOver, onDragLeave, onDrop } = useFolderDrop()
          reached only via the jump palette's `⇥` fallback. On macOS the left
          padding also clears the window controls (traffic lights), which the
          `hiddenInset` title bar paints over this corner (design.md §4 — "macOS
-         window-controls inset"). -->
+         window-controls inset"). On macOS the whole header drags the window (that
+         corner included); its buttons and the filter input never do (BUG-4). -->
     <!-- The list island (design.md §6 "Floating panels layout"): the toolbar is the HEAD of the
          folder list, so with Floating panels on they read as ONE island (the toolbar's own bottom
          border is the inner rule). Off, this wrapper is an invisible flex column. The Jump palette
@@ -264,6 +265,7 @@ const { dragOver, onDragOver, onDragLeave, onDrop } = useFolderDrop()
         data-island-band
         :aria-label="$t('sidebar.menu.label')"
         class="flex shrink-0 items-center border-b border-border"
+        :class="isMac ? 'app-drag' : ''"
         style="height: 42px; padding: 8px 8px 8px 12px; gap: 2px; justify-content: flex-end"
         :style="
           macWindowControlsInset ? { paddingLeft: `${12 + macWindowControlsInset}px` } : undefined
