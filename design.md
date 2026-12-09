@@ -14499,7 +14499,9 @@ chrome — the same "plain stack, no card" rule the Hibernation policy pane
   **When** (`SegmentedControl` `sm`: `Every few minutes or hours` /
   `On days and times`), followed by either Every `{n}` minutes (`.input.short`
   - a `minutes` suffix) or **Days** (day toggles) and **Times** (time list),
-    both below; **Only if** (the hours condition); **In** (project chips);
+    both below; an interval shows the **Days** toggles too, above its minutes
+    (all on by default, all seven on stores no days), and each kind keeps its
+    own days when the operator switches; **Only if** (the hours condition); **In** (project chips);
     Remember last run (`ToggleSwitch`, hint _"Prepends the previous
     result as one line"_); **Notify me** (`SegmentedControl` at `sm`, three
     options — `Silent` / `On failure` / `Every run`, no `allowDefault` pill: the
