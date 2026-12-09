@@ -10,6 +10,7 @@
  * not part of the interface every adapter implements. Types only.
  */
 import type { AdapterEvent } from '../shared/agent-adapter'
+import type { HookDecision } from './responder-dispatch'
 
 /** One hook POST, as the bridge normalized it. */
 export interface HookInput {
@@ -27,12 +28,37 @@ export interface HookInput {
   ts: number
 }
 
+/**
+ * A hook body put in the bridge's words (T545 D1): `body` carries Claude's field names
+ * (`session_id`, `tool_name`, `tool_input`, `cwd`), so the responder chain and the Approval Inbox
+ * read it unchanged. `session_id` is the session's address; `sessionId` is the native id.
+ */
+export interface NormalizedHook {
+  sessionId: string
+  /** The CLI's own event name. */
+  event: string
+  /** Set for an event Harnu may decide: the responder's name for that gate. */
+  gate?: 'PreToolUse' | 'PermissionRequest'
+  body: Record<string, unknown>
+}
+
 /** An adapter that reads the hook bridge. Its fold is synchronous and pure over its own memory. */
 export interface HookSource {
   /** Translate one hook into the events it means. Never throws. */
   foldHook(input: HookInput): AdapterEvent[]
   /** Drop what the fold remembers for a native id (its process is gone). */
   forgetHook(nativeId: string): void
+  /**
+   * A CLI that posts to the bridge's provider route (`/agent/<provider>/…`) names its fields its
+   * own way and reads a different reply: these two translate. Claude Code posts to `/hook` and has
+   * neither. Null: not a body Harnu can attribute to a session.
+   */
+  normalizeHook?(event: string, body: Record<string, unknown>): NormalizedHook | null
+  /** The reply the CLI reads for a gate's decision; `{}` for none. Never throws. */
+  serializeDecision?(
+    gate: 'PreToolUse' | 'PermissionRequest',
+    decision: HookDecision | null
+  ): string
 }
 
 export function isHookSource(x: unknown): x is HookSource {

@@ -30,9 +30,16 @@ import { resolveCopilotPath, resolveCopilotVersion } from './cli'
 import { COPILOT_TESTED_RANGE } from './contract/contract'
 import { assertCopilotSessionId, copilotLaunchArgs, type CopilotSessionStart } from './launch-args'
 import { copilotSessionStateRoot } from './paths'
+import { COPILOT_PROVIDER_ID } from './provider-id'
+import {
+  createCopilotHookFold,
+  normalizeCopilotHook,
+  serializeCopilotDecision
+} from './hook-events'
+import type { HookSource } from '../../hook-source'
 import { createCopilotProber, type ManifestDefaults, type ProbeStore } from './probe'
 
-export const COPILOT_PROVIDER_ID = 'copilot'
+export { COPILOT_PROVIDER_ID } from './provider-id'
 
 /**
  * What the A4 study and ADR-0028's Copilot column expect. `probe()` starts from these and only
@@ -112,7 +119,9 @@ const DEFAULT_DEPS: CopilotAdapterDeps = {
 
 const MISSING_CLI = 'Copilot CLI is not installed, or Harnu cannot find it on your PATH.'
 
-export function createCopilotAdapter(deps: CopilotAdapterDeps = DEFAULT_DEPS): AgentAdapter {
+export function createCopilotAdapter(
+  deps: CopilotAdapterDeps = DEFAULT_DEPS
+): AgentAdapter & HookSource {
   const prober = createCopilotProber({
     resolveCommand: deps.resolveCommand,
     resolveVersion: deps.resolveVersion,
@@ -121,6 +130,7 @@ export function createCopilotAdapter(deps: CopilotAdapterDeps = DEFAULT_DEPS): A
     log: deps.log
   })
   const stateExists = deps.sessionStateExists ?? sessionStateExists
+  const hooks = createCopilotHookFold()
   let ctx: AdapterContext | null = null
 
   /** The minted path (ADR-0028 §2): the row's native id is known at launch. */
@@ -173,6 +183,11 @@ export function createCopilotAdapter(deps: CopilotAdapterDeps = DEFAULT_DEPS): A
       announce(req, req.nativeId)
       return { spec: s, nativeId: req.nativeId }
     },
+
+    foldHook: (input) => hooks.fold(input),
+    forgetHook: (nativeId) => hooks.forget(nativeId),
+    normalizeHook: normalizeCopilotHook,
+    serializeDecision: serializeCopilotDecision,
 
     async release(): Promise<void> {
       // Nothing held per session yet.
