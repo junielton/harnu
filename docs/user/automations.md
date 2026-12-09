@@ -28,8 +28,14 @@ One row per problem, even when the problem touches several projects or automatio
 | Paused after 3 failed runs             | Open · **Try again**               |
 | A project folder was not found         | Remove it here · **Choose folder** |
 | Old delivery watchdogs after an update | Keep them · **Review**             |
+| Network or service errors for 24 hours | Open · **Try again**               |
+| A usage limit that resets in over 5 h  | Open · **Try again**               |
 
 There is no dismiss button: a row leaves by itself when its cause is gone. A new row is read out once by a screen reader.
+
+**Network or service errors for 24 hours.** A run that fails on the network, a GitHub 5xx or an overloaded API is retried by Harnu on its own, so it is no row at first. After 24 hours of it, the automation gets a row ("has hit network or service errors for 24 hours in {project}"); **Try again** runs it right away. The row leaves as soon as a run gets through.
+
+**A usage limit far from its reset.** When a usage limit says when it resets, automations wait until then. Most resets are a few hours away, so a reset 5 hours away or less shows nothing. A further one (a weekly limit, say) gives one row for every automation it holds: "Usage limit reached, so {name} waits until 17:00", with the date when the reset is more than a day away. The row leaves once the reset is less than 5 hours away. **Try again** runs them now, which helps only if your limit has already been raised.
 
 ### Your automations
 
@@ -131,7 +137,7 @@ A project whose folder no longer exists is **paused** ("was not found" in Needs 
 
 Harnu sorts every failed run into one of three kinds:
 
-- **Network, GitHub or a usage limit.** No connection, GitHub answering with a 5xx, the API overloaded, your plan's limit reached. Nothing is wrong with the automation, so these never count. It tries again after 1 minute, then 5, then 15, then every hour (or when a usage limit says it resets). After 24 hours of this you get one notice.
+- **Network, GitHub or a usage limit.** No connection, GitHub answering with a 5xx, the API overloaded, your plan's limit reached. Nothing is wrong with the automation, so these never count. It tries again after 1 minute, then 5, then 15, then every hour (or when a usage limit says it resets). After 24 hours of this you get one notice and a row in Needs you; a usage limit gets its row only when the reset is more than 5 hours away.
 - **Signed out.** `gh` or Claude is signed out. It pauses at once, Needs you shows the command to copy (`gh auth login` or `claude auth login`), and every 5 minutes Harnu checks for free whether you have signed back in. It resumes by itself.
 - **The run itself failed.** It ended with an error or ran past its time limit. These count: the third in a row pauses it, with one notice, and a row in Needs you.
 

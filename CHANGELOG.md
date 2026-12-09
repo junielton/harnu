@@ -14,6 +14,9 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Added
 
+- **Needs you now shows an automation stuck on network or service errors for 24 hours.** Harnu keeps retrying such a run by itself, so for the first 24 hours nothing asks for you; after that the automation gets one row, however many projects it fails in, with **Try again**. It leaves when a run gets through.
+- **Needs you now shows a usage limit that resets more than 5 hours from now.** Automations still wait for the reset; one row lists every automation the limit holds and when it resets ("Usage limit reached, so PR review waits until 17:00"). A reset 5 hours away or less shows nothing, and the row leaves once the reset comes that close. Both new rows are also Your move cards.
+
 - **Each automation run now says whether it found something.** Every run is asked to end with `result: nothing` or `result: <one sentence>`; a run that found or did something is a useful run. Harnu removes that line from the result it stores and shows you, so the history reads as before. Runs from before this version are counted as unknown, not as useful.
 - **_When it finds something_ now notifies you.** An automation set to it tells you about each useful run and each failure. It used to be accepted and then stay silent.
 - **Harnu keeps 14 days of counts for each automation**, per project: useful, found nothing, failed and skipped runs. They are kept in `automation-days.json`, survive a restart and outlive the 200 runs a history keeps; they feed the new Automations screen that comes next.

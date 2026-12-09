@@ -8,14 +8,25 @@
  * automations. A row has no dismiss; it leaves when its cause does, which is why its `id` is the
  * cause (`signin:<service>`, `failures:<automationId>`, `folder-gone:<folder>`, `watchdogs`).
  *
+ * Mission step stp-12 adds the two rows phase 4 still owed (spec NG-7): `transient:<automationId>`,
+ * a transient failure past 24 hours (PRD §5.1), and `usage-limit`, one row for every automation a
+ * usage limit holds while its reset is more than 5 hours away (PRD §10). Both depend on the clock as
+ * well as the store, so {@link nextNeedsChangeAt} tells the shell when to look again.
+ *
  * {@link planNeedsAct} turns a row's button into what main must do. Choose folder and Remove it
  * here are planned here as the rewritten automations, so the shell only writes what was decided.
  */
 
-import { SIGN_IN_COMMAND, type SignInService } from '../scheduler-failure-core'
+import {
+  SIGN_IN_COMMAND,
+  TRANSIENT_NOTICE_AFTER_MS,
+  USAGE_LIMIT_ROW_AFTER_MS,
+  type SignInService
+} from '../scheduler-failure-core'
 import type { Automation, FolderState } from './types'
 
-export type NeedsKind = 'signin' | 'failures' | 'folder-gone' | 'watchdogs'
+export type NeedsKind =
+  'signin' | 'failures' | 'folder-gone' | 'watchdogs' | 'transient' | 'usage-limit'
 export type NeedsTone = 'red' | 'amber'
 /** A row's buttons. `open` and `review` are the window's own; main acts on the others. */
 export type NeedsAction =
@@ -51,6 +62,8 @@ export interface NeedsRow {
   folder?: string
   /** Folder-gone only: the automations for which it is the last project, which Remove it here keeps. */
   lastOf?: string[]
+  /** Usage-limit only: epoch-ms the limit resets, the latest of the pauses it holds. */
+  resetAt?: number
 }
 
 /** Phase 2's offer to review old watchdogs, while it is open (not answered, some left). */
@@ -62,6 +75,8 @@ export interface WatchdogNeed {
 export interface NeedsInput<A extends Automation = Automation> {
   automations: readonly A[]
   watchdogs?: WatchdogNeed | null
+  /** Epoch-ms the rows are judged at: the transient and usage-limit rows depend on it. Default now. */
+  now?: number
 }
 
 export interface NeedsActRequest {
@@ -99,7 +114,48 @@ const ENGLISH: Readonly<Record<string, string>> = {
   'automations.needs.folderGone': '{project} was not found',
   'automations.needs.folderGoneLast':
     '{project} was not found, and it is the only project of {name}. Delete {name} or choose a folder.',
+  'automations.needs.transient':
+    '{name} has hit network or service errors for 24 hours in {project}',
+  'automations.needs.transientMany':
+    '{name} has hit network or service errors for 24 hours in {n} projects',
+  'automations.needs.usageLimit': 'Usage limit reached, so {name} waits until {time}',
+  'automations.needs.usageLimitMany': 'Usage limit reached, so {n} automations wait until {time}',
   'automations.update.row': '{n} old delivery watchdogs are no longer needed'
+}
+
+const pad = (n: number): string => String(n).padStart(2, '0')
+
+/**
+ * When a usage limit resets, in the computer's time zone: `HH:MM` within a day, else
+ * `YYYY-MM-DD HH:MM` (a weekly limit). The same `HH:MM` the run rows use, in every locale.
+ */
+export function resetLabel(resetAt: number, now: number): string {
+  const d = new Date(resetAt)
+  const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`
+  if (resetAt - now < 24 * 60 * 60_000) return time
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${time}`
+}
+
+/** A transient pause, read as one of the two clock rows, or neither. */
+type ClockCause =
+  { row: 'transient' | 'usage-limit' | null; changesAt?: number; resetAt?: number } | undefined
+
+/**
+ * What a transient pause means for Needs you at `now`. A pause carrying a usage limit's reset
+ * follows the usage-limit rule alone (a row while the reset is more than 5 hours away); any other
+ * transient pause is a row once it is more than 24 hours old. `changesAt` is the next instant the
+ * answer changes, if it does.
+ */
+function clockCause(paused: FolderState['paused'], now: number): ClockCause {
+  if (paused?.why !== 'transient') return undefined
+  if (paused.resetAt !== undefined) {
+    const leaves = paused.resetAt - USAGE_LIMIT_ROW_AFTER_MS
+    return now < leaves
+      ? { row: 'usage-limit', changesAt: leaves, resetAt: paused.resetAt }
+      : { row: null }
+  }
+  const appears = paused.since + TRANSIENT_NOTICE_AFTER_MS + 1
+  return now >= appears ? { row: 'transient' } : { row: null, changesAt: appears }
 }
 
 const text = (key: string, params: Record<string, string>): Pick<NeedsRow, 'text' | 'ask'> => ({
@@ -137,9 +193,13 @@ const subjectsOf = (b: Bucket): NeedsSubject[] => [...b.subjects.values()].sort(
 
 /** The rows, red before amber, then oldest first. */
 export function needsRows<A extends Automation>(input: NeedsInput<A>): NeedsRow[] {
+  const now = input.now ?? Date.now()
   const signIn = new Map<string, Bucket>()
   const failures = new Map<string, Bucket>()
   const gone = new Map<string, Bucket>()
+  const transient = new Map<string, Bucket>()
+  const limited = new Map<string, Bucket>()
+  let resetAt = 0
   for (const a of input.automations) {
     for (const folder of a.folders) {
       const paused = a.perFolder[folder]?.paused
@@ -151,6 +211,14 @@ export function needsRows<A extends Automation>(input: NeedsInput<A>): NeedsRow[
       else if (paused.why === 'sign-in')
         add(signIn, paused.service ?? 'claude', a, folder, paused.since)
       else if (paused.why === 'failures') add(failures, a.id, a, folder, paused.since)
+      else {
+        const cause = clockCause(paused, now)
+        if (cause?.row === 'transient') add(transient, a.id, a, folder, paused.since)
+        else if (cause?.row === 'usage-limit') {
+          add(limited, 'usage-limit', a, folder, paused.since)
+          resetAt = Math.max(resetAt, cause.resetAt ?? 0)
+        }
+      }
     }
   }
 
@@ -222,6 +290,43 @@ export function needsRows<A extends Automation>(input: NeedsInput<A>): NeedsRow[
       lastOf
     })
   }
+  for (const [id, b] of transient) {
+    const [subject] = subjectsOf(b)
+    const one = subject.folders.length === 1
+    rows.push({
+      id: `transient:${id}`,
+      kind: 'transient',
+      tone: 'amber',
+      since: b.since,
+      subjects: [subject],
+      actions: ['open', 'tryAgain'],
+      ...(one
+        ? text('automations.needs.transient', {
+            name: subject.name,
+            project: projectName(subject.folders[0])
+          })
+        : text('automations.needs.transientMany', {
+            name: subject.name,
+            n: String(subject.folders.length)
+          }))
+    })
+  }
+  for (const b of limited.values()) {
+    const subjects = subjectsOf(b)
+    const time = resetLabel(resetAt, now)
+    rows.push({
+      id: 'usage-limit',
+      kind: 'usage-limit',
+      tone: 'amber',
+      since: b.since,
+      subjects,
+      actions: ['open', 'tryAgain'],
+      ...(subjects.length === 1
+        ? text('automations.needs.usageLimit', { name: subjects[0].name, time })
+        : text('automations.needs.usageLimitMany', { n: String(subjects.length), time })),
+      resetAt
+    })
+  }
   if (input.watchdogs) {
     const n = String(input.watchdogs.n)
     rows.push({
@@ -241,6 +346,26 @@ export function needsRows<A extends Automation>(input: NeedsInput<A>): NeedsRow[
   return rows.sort(
     (x, y) => TONE_RANK[x.tone] - TONE_RANK[y.tone] || x.since - y.since || x.id.localeCompare(y.id)
   )
+}
+
+/**
+ * The next instant after `now` at which a row appears or leaves without the store changing: a
+ * transient pause turning 24 hours old, a usage limit's reset coming within 5 hours. `undefined`
+ * when no pause waits on the clock, so a screen with nothing to show schedules nothing.
+ */
+export function nextNeedsChangeAt(
+  input: Pick<NeedsInput, 'automations'>,
+  now: number
+): number | undefined {
+  let next: number | undefined
+  for (const a of input.automations) {
+    if (!a.enabled) continue
+    for (const folder of a.folders) {
+      const at = clockCause(a.perFolder[folder]?.paused, now)?.changesAt
+      if (at !== undefined && at > now && (next === undefined || at < next)) next = at
+    }
+  }
+  return next
 }
 
 /** What a project carries to the folder that replaces it: its clocks, never its pause. */

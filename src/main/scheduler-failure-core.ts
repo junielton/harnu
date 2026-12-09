@@ -40,6 +40,11 @@ export interface WorkerPause {
   attempts?: number
   /** Sign-in only: which CLI is signed out. */
   service?: SignInService
+  /**
+   * Transient only, from a usage limit that gave one: epoch-ms the limit resets. Kept apart from
+   * `retryAt` so Needs you can tell a usage limit from a back-off (PRD §10).
+   */
+  resetAt?: number
 }
 
 /** What one finished tick means for the failure machinery. */
@@ -65,8 +70,11 @@ export const FAILURE_STREAK_LIMIT = 3
 /** The transient back-off, in minutes, by attempt (the last step repeats). */
 export const TRANSIENT_BACKOFF_MINUTES: readonly number[] = [1, 5, 15, 60]
 
-/** A worker failing transiently for this long raises one notice. */
+/** A worker failing transiently for this long raises one notice, and a Needs you row. */
 export const TRANSIENT_NOTICE_AFTER_MS = 24 * 60 * 60_000
+
+/** A usage limit is a Needs you row only while its reset is more than this far away (PRD §10). */
+export const USAGE_LIMIT_ROW_AFTER_MS = 5 * 60 * 60_000
 
 /** How often a sign-in pause runs its free check. */
 export const SIGN_IN_CHECK_MS = 5 * 60_000
@@ -222,10 +230,17 @@ export function nextFailureStep(state: FailureState, cls: FailureClass, now: num
       const attempts = continuing ? (prev.attempts ?? 1) + 1 : 1
       const since = continuing ? prev.since : now
       const backoff = now + transientDelayMs(attempts)
-      const retryAt = cls.resetAt !== undefined && cls.resetAt > now ? cls.resetAt : backoff
+      const resetAt = cls.resetAt !== undefined && cls.resetAt > now ? cls.resetAt : undefined
+      const retryAt = resetAt ?? backoff
       const step: FailureStep = {
         streak: state.streak,
-        paused: { why: 'transient', since, retryAt, attempts }
+        paused: {
+          why: 'transient',
+          since,
+          retryAt,
+          attempts,
+          ...(resetAt !== undefined ? { resetAt } : {})
+        }
       }
       if (now - since >= TRANSIENT_NOTICE_AFTER_MS) step.notice = 'transient-long'
       return step
@@ -299,5 +314,8 @@ export function normalizePause(raw: unknown): WorkerPause | undefined {
   if (typeof p.retryAt === 'number' && Number.isFinite(p.retryAt)) out.retryAt = p.retryAt
   if (typeof p.attempts === 'number' && Number.isFinite(p.attempts)) out.attempts = p.attempts
   if (p.service === 'gh' || p.service === 'claude') out.service = p.service
+  if (why === 'transient' && typeof p.resetAt === 'number' && Number.isFinite(p.resetAt)) {
+    out.resetAt = p.resetAt
+  }
   return out
 }

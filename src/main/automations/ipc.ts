@@ -28,6 +28,7 @@ import type { Run } from '../scheduler-core'
 import { publishNeedsRows } from '../your-move/source-automations'
 import {
   needsRows,
+  nextNeedsChangeAt,
   planNeedsAct,
   type NeedsAction,
   type NeedsActRequest,
@@ -326,6 +327,8 @@ const NEEDS_ACTIONS: readonly NeedsAction[] = [
 let watchdogNeeds: WatchdogNeeds | null = null
 let needsWindow: (() => BrowserWindow | null) | null = null
 let needsTimer: ReturnType<typeof setTimeout> | null = null
+/** Wakes the push when a row turns on the clock alone (a transient pause turning 24 hours old). */
+let needsWake: ReturnType<typeof setTimeout> | null = null
 /** What Your move was last told; null until the first rows, which it always gets. */
 let needsPublished: string | null = null
 /** What the window was last sent. It reads the rows when it opens, so it starts with none. */
@@ -337,10 +340,31 @@ export function setWatchdogNeeds(w: WatchdogNeeds | null): void {
   refreshNeeds()
 }
 
-async function needsInput(): Promise<NeedsInput<StoredAutomation>> {
+async function needsInput(): Promise<NeedsInput<StoredAutomation> & { now: number }> {
   const { automations } = await readAutomations()
   const watchdogs = watchdogNeeds ? await watchdogNeeds.need().catch(() => null) : null
-  return { automations, watchdogs }
+  return { automations, watchdogs, now: Date.now() }
+}
+
+/** The longest a wake waits: `setTimeout` overflows past about 24.8 days. */
+const MAX_WAKE_MS = 24 * 60 * 60_000
+
+/**
+ * Look again when the next clock row is due (mission step stp-12). One timer at most; none when no
+ * pause waits on the clock, so a quiet screen schedules nothing.
+ */
+function wakeNeedsAt(at: number | undefined, now: number): void {
+  if (needsWake) clearTimeout(needsWake)
+  needsWake = null
+  if (at === undefined) return
+  needsWake = setTimeout(
+    () => {
+      needsWake = null
+      refreshNeeds()
+    },
+    Math.min(Math.max(at - now, 0), MAX_WAKE_MS)
+  )
+  needsWake.unref?.()
 }
 
 /** The rows as they are now. */
@@ -357,8 +381,10 @@ export function refreshNeeds(): void {
   needsTimer = setTimeout(() => {
     // Cleared before the read, so a change that lands during it schedules the next push.
     needsTimer = null
-    void currentNeeds()
-      .then((rows) => {
+    void needsInput()
+      .then((input) => {
+        const rows = needsRows(input)
+        wakeNeedsAt(nextNeedsChangeAt(input, input.now), input.now)
         const said = JSON.stringify(rows)
         if (said !== needsPublished) {
           needsPublished = said
@@ -407,7 +433,7 @@ export async function needsAct(raw: unknown): Promise<NeedsActResult> {
       // Decided again on the committed state, so a write that landed meanwhile is not undone.
       let written: string[] = []
       await rewriteAutomations((automations) => {
-        const again = planNeedsAct({ automations, watchdogs: input.watchdogs }, req)
+        const again = planNeedsAct({ automations, watchdogs: input.watchdogs, now: input.now }, req)
         const write = 'write' in again ? again.write : []
         written = write.map((a) => a.id)
         return write
