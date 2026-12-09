@@ -236,7 +236,7 @@ const isTerminalEdge = (ev: BridgeEvent): boolean =>
 export function ingest(ev: BridgeEvent, getWindow: () => BrowserWindow | null): void {
   if (deps.isHibernated(ev.sessionId)) return
   // T545 C5: any hook is a sign the event channel works, whatever the arbiter decides below.
-  noteSessionSign(ev.sessionId)
+  noteSessionSign(ev.nativeId ?? ev.sessionId)
   // T547: a subagent's own tool call is a sign of life for its PARENT even though
   // the fold below keeps the parent's state honest about its main thread.
   if (ev.agentId !== undefined && ev.source === 'hook') noteSubagentActivity(ev.sessionId, ev.ts)

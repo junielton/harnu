@@ -78,7 +78,7 @@ describe('the Copilot manifest defaults', () => {
       externalSessions: 'all',
       receivesMessages: false,
       subagents: 'none',
-      liveness: { firstEventMs: 30_000 },
+      liveness: { firstEventMs: 60_000 },
       launch: { models: 'free-text', effort: true, postures: ['ask', 'plan', 'bypass'] },
       extensions: []
     })
