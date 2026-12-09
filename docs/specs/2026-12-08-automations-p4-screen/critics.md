@@ -248,7 +248,7 @@ The reviewer's report, verbatim. Reviewed `spec.md` (draft) against `docs/prds/a
     so:
     - The `unmigrated` entries "shown in Needs you" (§8.2; phase 3 fills `unmigrated` with broken
       entries and retired stewards).
-    - The transient-after-24-hours row (§5.1), the usage-limit row (§10) and "Skill not found: /name"
+    - The row for a transient failure past 24 hours (§5.1), the usage-limit row (§10) and "Skill not found: /name"
       on the row (§10).
     - The dialog footer's "About {n} runs a week" (§7.14, `automations.form.estimate`).
     - Ellipsis with a tooltip on long names (§10).
