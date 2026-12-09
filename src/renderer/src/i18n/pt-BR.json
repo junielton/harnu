@@ -117,6 +117,8 @@
     },
     "agentBlockedBadge": "Agentes bloqueados — nenhum agente pode agir nesta pasta",
     "tree": {
+      "worktreesGroup": "Worktrees",
+      "worktreesGroupTooltip": "{count} worktree | {count} worktrees",
       "idleWorktrees": "{count} worktree inativa | {count} worktrees inativas",
       "foldFolder": "Recolher {name}",
       "openFolder": "Expandir {name}",

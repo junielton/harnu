@@ -1,5 +1,6 @@
 import { displayAlias } from '../components/folder-alias'
 import { basename, dirname, isFolderGroup, type FolderGroup } from '../stores/folder-zones'
+import { splitWorktreeGroup, worktreeGroupCursorId } from './worktree-group'
 import type { Folder, SidebarCursor } from '../stores/sessions'
 
 export interface TreeFolder {
@@ -126,7 +127,7 @@ export function treeHeaderCursor(folder: TreeFolder): SidebarCursor {
 
 export interface TreeCursorRow {
   cursor: SidebarCursor
-  role: 'header' | 'checkout' | 'idle' | 'idle-worktree' | 'session'
+  role: 'header' | 'checkout' | 'idle' | 'idle-worktree' | 'session' | 'worktrees'
   parent?: TreeCursorRow
   open?: boolean
   path?: string
@@ -137,6 +138,8 @@ interface CursorOptions {
   sessionIds: (folder: Folder) => string[]
   checkoutFolded: (path: string) => boolean
   idleOpen: (key: string) => boolean
+  /** The folder's Worktrees group (Settings → Sidebar), or null while the folder draws none. */
+  group?: (folder: TreeFolder) => { open: boolean } | null
 }
 
 export function flattenSidebarTree(tree: TreeFolder[], opts: CursorOptions): TreeCursorRow[] {
@@ -161,31 +164,51 @@ export function flattenSidebarTree(tree: TreeFolder[], opts: CursorOptions): Tre
       appendSessions(folder.primary, header)
       continue
     }
-    for (const checkout of folder.checkouts) {
+    // With the Worktrees group on, `main` keeps its place and the rest sits behind the group row: a folded group
+    // leaves its rows out, so the cursor never lands on a row that is not drawn.
+    const grouped = opts.group?.(folder) ? splitWorktreeGroup(folder) : null
+    const open = grouped ? opts.group!(folder)!.open : true
+    let parent = header
+
+    function appendCheckout(checkout: Folder): void {
       const row: TreeCursorRow = {
         cursor: { kind: 'folder', id: checkout.path },
         role: 'checkout',
         open: opts.hasRows(checkout) ? !opts.checkoutFolded(checkout.path) : undefined,
-        parent: header
+        parent
       }
       rows.push(row)
       if (row.open) appendSessions(checkout, row)
     }
-    if (folder.idle.length) {
-      const idle: TreeCursorRow = {
-        cursor: { kind: 'group', id: `idle:${folder.key}` },
-        role: 'idle',
-        open: opts.idleOpen(folder.key),
+
+    for (const checkout of grouped ? grouped.main : folder.checkouts) appendCheckout(checkout)
+    if (grouped) {
+      parent = {
+        cursor: { kind: 'group', id: worktreeGroupCursorId(folder.key) },
+        role: 'worktrees',
+        open,
         parent: header
       }
-      rows.push(idle)
-      if (idle.open) {
-        for (const worktree of folder.idle) {
-          rows.push({
-            cursor: { kind: 'folder', id: worktree.path },
-            role: 'idle-worktree',
-            parent: idle
-          })
+      rows.push(parent)
+    }
+    if (open) {
+      for (const checkout of grouped ? grouped.rest : []) appendCheckout(checkout)
+      if (folder.idle.length) {
+        const idle: TreeCursorRow = {
+          cursor: { kind: 'group', id: `idle:${folder.key}` },
+          role: 'idle',
+          open: opts.idleOpen(folder.key),
+          parent
+        }
+        rows.push(idle)
+        if (idle.open) {
+          for (const worktree of folder.idle) {
+            rows.push({
+              cursor: { kind: 'folder', id: worktree.path },
+              role: 'idle-worktree',
+              parent: idle
+            })
+          }
         }
       }
     }

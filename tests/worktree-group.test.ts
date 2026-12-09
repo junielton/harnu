@@ -273,7 +273,8 @@ describe('groups all but main', () => {
     await rowOf(w).trigger('click')
     expect(rowOf(w).attributes('aria-expanded')).toBe('true')
     expect(groupOf(w).get('[data-worktree-group-body]').attributes('data-open')).toBe('true')
-    expect(groupOf(w).get('[data-worktree-group-body]').attributes('inert')).toBeUndefined()
+    // jsdom has no `inert` property, so Vue writes the attribute: "false" is the open value there.
+    expect(groupOf(w).get('[data-worktree-group-body]').attributes('inert')).toBe('false')
     await rowOf(w).trigger('click')
     expect(rowOf(w).attributes('aria-expanded')).toBe('false')
   })
@@ -305,6 +306,9 @@ describe('groups all but main', () => {
     const tree = buildSidebarTree(
       [
         {
+          kind: 'folder-group',
+          source: 'repo',
+          id: REPO_ID,
           key: GROUP_KEY,
           label: 'repo',
           folders: [main, feat, idle],
@@ -334,7 +338,17 @@ describe('groups all but main', () => {
     })
     expect(splitWorktreeGroup(lone[0])).toBeNull()
     const headless = buildSidebarTree(
-      [{ key: GROUP_KEY, label: 'repo', folders: [feat], expanded: true } as never],
+      [
+        {
+          kind: 'folder-group',
+          source: 'repo',
+          id: REPO_ID,
+          key: GROUP_KEY,
+          label: 'repo',
+          folders: [feat],
+          expanded: true
+        } as never
+      ],
       { order: [feat], aliasFromBranchPaths: new Set(), hasRows: () => true }
     )
     expect(splitWorktreeGroup(headless[0])).toBeNull()
@@ -399,10 +413,12 @@ describe('collapse and persist', () => {
   it('opens the group when a session inside it is revealed', async () => {
     const { store } = await boot()
     expect(store.isWorktreeGroupOpen(GROUP_KEY)).toBe(false)
-    store.revealSessionRow('feat-1')
+    store.select('feat-1')
+    await flushPromises()
     expect(store.isWorktreeGroupOpen(GROUP_KEY)).toBe(true)
     // A session on main sits outside the group: revealing it opens nothing for the other repo.
-    store.revealSessionRow('portal-main')
+    store.select('portal-main')
+    await flushPromises()
     expect(store.isWorktreeGroupOpen(`repo:${PORTAL_ID}`)).toBe(false)
   })
 
