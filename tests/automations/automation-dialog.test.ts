@@ -243,6 +243,21 @@ describe('form', () => {
     expect(q('[data-refusal="name"]')).toBeNull()
   })
 
+  it('says each refusal in words under its field (delta 1)', async () => {
+    await open([], (s) => s.openNew())
+    await click(q('[data-test="trigger-remove"]'))
+    await click(q('[data-test="save"]'))
+    const words: Record<string, string> = {
+      name: 'Give it a name.',
+      trigger: 'Pick what starts it.',
+      prompt: 'Write what it should do.',
+      project: 'Pick at least one project.'
+    }
+    for (const [field, text] of Object.entries(words)) {
+      expect(q(`[data-refusal="${field}"]`)?.textContent?.trim(), field).toBe(text)
+    }
+  })
+
   it('shows Make changes in red with its red note, and Read only without one', async () => {
     await open([auto({ id: 'ci' })], (s) => s.openEdit('ci'))
     const readOnly = byText('[role="radio"]', t('automations.form.readOnly'))
