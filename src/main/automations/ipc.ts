@@ -30,8 +30,11 @@ export interface AutomationProject {
   /** Epoch-ms; `0` means on the next beat. Absent when nothing is scheduled. */
   nextRunAt?: number
   running: boolean
-  /** Automations P4: useful runs in this project, today and the 6 days before. */
-  usefulThisWeek: number
+  /**
+   * Automations P4: useful runs in this project, today and the 6 days before. Main always sets it;
+   * optional so a placeholder row the window builds before the next push still type-checks.
+   */
+  usefulThisWeek?: number
 }
 
 /**
