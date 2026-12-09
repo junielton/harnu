@@ -257,6 +257,22 @@ export async function readEditorSetting(): Promise<EditorSetting> {
   }
 }
 
+/**
+ * The raw `experimentalClients` value of the app's settings.json (T545 D1), validated by
+ * `experimental-clients.ts`. Hand-edited only: the renderer never sends it, and `writeSettings`
+ * keeps it on every save because it merges into the existing file. Undefined for a missing or
+ * invalid file.
+ */
+export async function readExperimentalClientsSetting(): Promise<unknown> {
+  try {
+    const parsed = JSON.parse(await readFile(currentSettingsPath(), 'utf8')) as unknown
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined
+    return (parsed as { experimentalClients?: unknown }).experimentalClients
+  } catch {
+    return undefined
+  }
+}
+
 /** Serialize with 2-space indent + trailing newline, VSCode-style. */
 function serialize(data: SettingsData): string {
   return JSON.stringify(data, null, 2) + '\n'
