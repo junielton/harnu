@@ -126,8 +126,9 @@ describe('deeper indent geometry', () => {
   })
 
   it('has the guide and every session bar read the variables, not a literal', () => {
-    for (const literal of ['left: 20px', 'left: 19.5px', 'left: 19px', 'inset: 0 auto 0 20px']) {
-      expect(css, literal).not.toContain(literal)
+    // The `left` property only: `--sidebar-guide-left: 20px` is the variable's own default.
+    for (const literal of [/(^|[\s{;])left:\s*(20|19\.5|19)px/m, /inset:\s*0 auto 0 20px/]) {
+      expect(css, String(literal)).not.toMatch(literal)
     }
     expect(css).toContain('var(--sidebar-guide-left)')
     expect(css).toContain('var(--sidebar-bar-left)')

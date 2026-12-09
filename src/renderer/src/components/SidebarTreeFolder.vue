@@ -6,6 +6,7 @@ import { useHoverPreview } from '../composables/useHoverPreview'
 import { checkoutLabel, railState, type RailState, type TreeFolder } from '../lib/sidebar-tree'
 import { useSessionsStore, type Folder } from '../stores/sessions'
 import { useUiStore } from '../stores/ui'
+import { useSettingsStore } from '../stores/settings'
 import { useTabsStore } from '../stores/tabs'
 import { densityMetrics } from './sidebar-density'
 import RepoGroupHeader from './RepoGroupHeader.vue'
@@ -22,6 +23,7 @@ const props = defineProps<{ tree: TreeFolder }>()
 
 const { t } = useI18n()
 const sessions = useSessionsStore()
+const settings = useSettingsStore()
 const ui = useUiStore()
 const tabs = useTabsStore()
 const hoverPreview = useHoverPreview()
@@ -59,7 +61,9 @@ watch(
   { immediate: true }
 )
 
-const metrics = computed(() => densityMetrics(sessions.sidebarDensity))
+const metrics = computed(() =>
+  densityMetrics(sessions.sidebarDensity, settings.sidebarDeeperIndent)
+)
 const idleOpen = computed(() => sessions.isIdleWorktreesOpen(props.tree.key))
 const listed = computed(() =>
   props.tree.checkouts.map((folder) => {
@@ -138,7 +142,10 @@ function preview(event: MouseEvent, path: string): void {
               :aria-label="rail && checkoutName(folder, rail, folded && count ? count : undefined)"
               class="sidebar-row relative group flex w-full items-center gap-2 pr-3 text-left text-text-4"
               :class="[hasRows && 'cursor-pointer', isHidden(folder.path) && 'opacity-50']"
-              :style="{ height: `${metrics.checkoutRowHeight}px`, paddingLeft: '14px' }"
+              :style="{
+                height: `${metrics.checkoutRowHeight}px`,
+                paddingLeft: `${metrics.checkoutIndent}px`
+              }"
               @click="hasRows && sessions.toggleCheckoutFold(folder.path)"
               @contextmenu.prevent="openMenu($event, folder.path)"
               @mouseenter="preview($event, folder.path)"
@@ -187,8 +194,11 @@ function preview(event: MouseEvent, path: string): void {
               :data-sidebar-row="`group:idle:${tree.key}`"
               :data-focused="focused('group', `idle:${tree.key}`)"
               :aria-expanded="idleOpen"
-              class="sidebar-row relative group flex w-full cursor-pointer items-center gap-2 pr-3 pl-3.5 text-left text-text-4 opacity-85"
-              :style="{ height: `${metrics.checkoutRowHeight}px` }"
+              class="sidebar-row relative group flex w-full cursor-pointer items-center gap-2 pr-3 text-left text-text-4 opacity-85"
+              :style="{
+                height: `${metrics.checkoutRowHeight}px`,
+                paddingLeft: `${metrics.checkoutIndent}px`
+              }"
               @click="sessions.toggleIdleWorktrees(tree.key)"
             >
               <GitBranch :size="13" :stroke-width="1.6" class="shrink-0" aria-hidden="true" />
@@ -210,9 +220,12 @@ function preview(event: MouseEvent, path: string): void {
                   :data-sidebar-row="`folder:${folder.path}`"
                   :data-focused="focused('folder', folder.path)"
                   :data-guide-last="index === tree.idle.length - 1 || undefined"
-                  class="sidebar-row group relative flex w-full cursor-pointer items-center gap-2 pr-3 pl-3.5 text-left text-text-4"
+                  class="sidebar-row group relative flex w-full cursor-pointer items-center gap-2 pr-3 text-left text-text-4"
                   :class="isHidden(folder.path) && 'opacity-50'"
-                  :style="{ height: `${metrics.checkoutRowHeight}px` }"
+                  :style="{
+                    height: `${metrics.checkoutRowHeight}px`,
+                    paddingLeft: `${metrics.checkoutIndent}px`
+                  }"
                   @click="sessions.selectFolder(folder.path)"
                   @contextmenu.prevent="openMenu($event, folder.path)"
                   @mouseenter="preview($event, folder.path)"
