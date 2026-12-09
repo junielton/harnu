@@ -2199,7 +2199,12 @@
     "cleanupQuiet": "Open Cleanup — nothing to reclaim",
     "githubUnavailable": "GitHub API budget: not known yet (gh missing or not signed in)",
     "heapWaiting": "Memory: waiting for the first reading — click to open System Monitor",
-    "githubExhausted": "GitHub API limit reached: {n} calls left, resets in {countdown}"
+    "githubExhausted": "GitHub API limit reached: {n} calls left, resets in {countdown}",
+    "automations": {
+      "open": "Open Automations",
+      "running": "{n} running",
+      "needYou": "{n} needs you | {n} need you"
+    }
   },
   "fleet": {
     "title": "Fleet",
@@ -4911,7 +4916,154 @@
     }
   },
   "automations": {
+    "title": "Automations",
+    "close": "Close Automations",
+    "readOnly": "Automations are read-only.",
+    "summary": {
+      "running": "{n} running",
+      "needYou": "{n} needs you | {n} need you",
+      "quiet": "All quiet"
+    },
+    "find": "Find by name, project or text",
+    "findLabel": "Find",
+    "new": "New",
+    "newHere": "New here",
+    "caption": "Runs on the clock. Events come later.",
+    "needs": {
+      "title": "Needs you",
+      "signIn": "{service} sign-in expired, so {name} is paused",
+      "signInMany": "{service} sign-in expired, so {n} automations are paused",
+      "failures": "{name} failed 3 times in {project}",
+      "failuresMany": "{name} failed 3 times in {n} projects",
+      "folderGone": "{project} was not found",
+      "folderGoneLast": "{project} was not found, and it is the only project of {name}. Delete {name} or choose a folder.",
+      "source": "Automation in 1 project · {ago} | Automation in {n} projects · {ago}",
+      "more": "Show {n} more",
+      "open": "Open",
+      "copyCommand": "Copy command",
+      "tryAgain": "Try again",
+      "chooseFolder": "Choose folder",
+      "removeHere": "Remove it here",
+      "review": "Review"
+    },
+    "state": {
+      "running": "Running",
+      "paused": "Paused",
+      "off": "Off"
+    },
+    "list": {
+      "def": "Always on, each run starts fresh",
+      "group": "Group automations",
+      "bySubject": "By subject",
+      "byProject": "By project",
+      "useful": "{n} useful run this week | {n} useful runs this week",
+      "on": "{n} on",
+      "allOff": "off",
+      "projects": "{n} projects"
+    },
+    "bars": {
+      "label": "Last 14 days: {n} useful runs, {f} failures"
+    },
+    "subject": {
+      "prs": "Pull requests",
+      "upkeep": "Upkeep",
+      "alerts": "Alerts",
+      "personal": "Personal"
+    },
+    "empty": {
+      "title": "Nothing automated yet",
+      "line": "Run a prompt on the clock, in the projects you choose.",
+      "cardTitle": "Automation",
+      "cardLine": "A prompt that runs on the clock, like checking your PRs every 30 minutes. It stays on until you turn it off.",
+      "create": "Create an automation"
+    },
+    "search": {
+      "none": "Nothing matches “{text}”.",
+      "clear": "Clear"
+    },
+    "detail": {
+      "didTitle": "What it did",
+      "today": "Today",
+      "yesterday": "Yesterday",
+      "quiet": "Checked {n} time, found nothing new. | Checked {n} times, found nothing new.",
+      "ranOnClock": "Ran on the clock at {time}",
+      "rule": "The rule",
+      "runsOn": "Runs on",
+      "runNow": "Run now",
+      "edit": "Edit",
+      "delete": "Delete",
+      "enabled": "On",
+      "stop": "Stop",
+      "usefulWeek": "useful run this week | useful runs this week",
+      "offSince": "Off since {date}. It does not run.",
+      "turnOn": "Turn on",
+      "signInStrip": "{service} sign-in expired, so this is paused.",
+      "signInStripHint": "Run the command in a terminal. It resumes by itself.",
+      "inProjects": "In 1 project | In {n} projects",
+      "thisWeek": "{n} this week"
+    },
+    "project": {
+      "count": "1 automation | {n} automations",
+      "happened": "What happened here"
+    },
+    "form": {
+      "newTitle": "New automation",
+      "editTitle": "Edit {name}",
+      "name": "Name",
+      "when": "When",
+      "whenHint": "Each run starts a fresh session in every project it is in.",
+      "addTrigger": "Add another",
+      "editTrigger": "Edit",
+      "removeTrigger": "Remove",
+      "onlyIf": "Only if",
+      "addCondition": "Add a condition",
+      "do": "Do",
+      "promptHint": "Type / to name a skill.",
+      "in": "In",
+      "addProject": "Add project",
+      "removeProject": "Remove {name}",
+      "allowed": "Allowed to",
+      "readOnly": "Read only",
+      "act": "Make changes",
+      "actWarnLead": "It acts without asking you.",
+      "actWarn": "It can write, commit and post.",
+      "more": "More: subject, model, time limit, missed runs, notices",
+      "subject": "Subject",
+      "subjectHint": "The group it sits in on the main screen.",
+      "model": "Model",
+      "effort": "Effort",
+      "effortLow": "Low",
+      "effortMedium": "Medium",
+      "effortHigh": "High",
+      "effortXhigh": "Extra high",
+      "effortMax": "Max",
+      "timeLimit": "Time limit",
+      "minutes": "Minutes",
+      "minutesRun": "minutes a run",
+      "ifMissed": "If missed",
+      "missedRun": "Run once when Harnu opens",
+      "missedSkip": "Skip it",
+      "tells": "Tells you",
+      "tellNever": "Never",
+      "tellFailure": "Only when it cannot work",
+      "tellFound": "When it finds something",
+      "tellEvery": "Every run",
+      "extras": "Extras",
+      "carry": "Start from its last result",
+      "network": "Read pages on the web",
+      "estimate": "About {n} run a week | About {n} runs a week",
+      "cancel": "Cancel",
+      "create": "Create automation",
+      "save": "Save"
+    },
+    "trigger": {
+      "label": "Pick what starts it",
+      "time": "Time",
+      "interval": "Every few minutes or hours",
+      "times": "On days and times"
+    },
     "rule": {
+      "row": "{when} · {where}",
       "list": "{items} and {last}",
       "listItem": "{items}, {next}",
       "day": {
@@ -4951,7 +5103,23 @@
       "leadHours": "{lead}, every hour | {lead}, every {n} hours",
       "at": "{lead} at {times}",
       "timesADay": "{lead}, {n} times a day",
-      "timesADayAll": "{n} times a day"
+      "timesADayAll": "{n} times a day",
+      "between": "Between {from} and {to}",
+      "runsOn": "{model}, {effort} effort, up to {n} minute | {model}, {effort} effort, up to {n} minutes",
+      "effort": {
+        "low": "low",
+        "medium": "medium",
+        "high": "high",
+        "xhigh": "extra high",
+        "max": "max"
+      },
+      "act": "Make changes without asking you"
+    },
+    "delete": {
+      "title": "Delete {name}?",
+      "body": "It stops now and never runs again. Its run history and day counts are deleted. Its projects, their files and any session it started are kept.",
+      "cancel": "Cancel",
+      "confirm": "Delete"
     },
     "update": {
       "row": "{n} old delivery watchdog is no longer needed | {n} old delivery watchdogs are no longer needed",
