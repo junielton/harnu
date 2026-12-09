@@ -54,7 +54,8 @@ import { PANE_GLYPH, paneTabText, type PaneGlyph } from '../lib/tab-view'
 import type { TabLayout } from '../lib/tab-layout'
 import { useSessionsStore, type Session } from '../stores/sessions'
 import { useKeybindingsStore } from '../stores/keybindings'
-import { rowGlyph, type RowGlyph } from './session-dot'
+import { rowGlyph, terminalGlyph, type RowGlyph } from './session-dot'
+import { terminalView } from '../lib/unmanaged-clients'
 import { sessionTitle } from '../lib/session-label'
 import type { Tab, TabGroup } from '../lib/tab-layout'
 
@@ -217,8 +218,15 @@ const views = computed<TabView[]>(() =>
     }
     if (s.isShellTerminal) {
       const n = terminalIndex(s)
-      const title = n >= 0 ? t('sidebar.terminalLabel', { n: n + 1 }) : t('tabs.terminal')
-      return { ...base, id, sessionId, title, tooltip: title, terminal: true, dot: null, on }
+      // T544: an Unmanaged terminal is named by its CLI and paints the `unknown` ring.
+      const dot = terminalGlyph(s, sessions)
+      if (n < 0) {
+        const title = t('tabs.terminal')
+        return { ...base, id, sessionId, title, tooltip: title, terminal: true, dot, on }
+      }
+      const client = sessions.unmanagedClientOf(s.sessionId)
+      const { label: title, tooltip } = terminalView({ client, n: n + 1, t })
+      return { ...base, id, sessionId, title, tooltip, terminal: true, dot, on }
     }
     const dot = rowGlyph(s, sessions)
     const title = sessionTitle(s, sessions.allSessions, t) || t('session.unnamed')
@@ -632,7 +640,7 @@ const showSidebarTitle = computed(() =>
             aria-hidden="true"
           >
             <component :is="tab.glyph" v-if="tab.glyph" :size="12" :stroke-width="1.75" />
-            <Terminal v-else-if="tab.terminal" :size="12" :stroke-width="1.75" />
+            <Terminal v-else-if="tab.terminal && !tab.dot" :size="12" :stroke-width="1.75" />
             <Cloud
               v-else-if="tab.dot === 'cloud'"
               :size="11"

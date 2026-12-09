@@ -128,6 +128,7 @@ import { useTabsStore } from './tabs'
 import { useRoadmapDrainStore } from './roadmap-drain'
 import { useLayoutStore } from './layout'
 import { dispatchNotification } from './notify-dispatch'
+import { unmanagedClientsEnabled } from '../lib/unmanaged-clients'
 import { noticeUnitFor } from '../lib/notice-unit'
 import { useMissionsStore } from './missions'
 import { useRoadmapStore } from './roadmap'
@@ -2261,20 +2262,50 @@ export const useSessionsStore = defineStore('sessions', () => {
     )
   }
 
+  // The terminal-only tier (T544). The latest screen state and detected CLI per folder terminal, as
+  // the screen detector sent them; `syncScreenTaskState` turns them into the terminal's `taskState`.
+  const screenTaskState = shallowReactive(new Map<string, TaskState>())
+  const screenAgent = shallowReactive(new Map<string, string>())
+
+  /** The detected CLI's wire id for a folder terminal, or `null` (T544). */
+  function screenAgentOf(sessionId: string): string | null {
+    return screenAgent.get(sessionId) ?? null
+  }
+
+  /**
+   * The CLI a folder terminal runs while it is Unmanaged (T544): the setting is on and the detector
+   * names a CLI other than Claude. `undefined` otherwise, including whenever the setting is off.
+   */
+  function unmanagedClientOf(sessionId: string): string | undefined {
+    if (!unmanagedClientsEnabled.value) return undefined
+    const agent = screenAgent.get(sessionId)
+    if (agent === undefined || agent.toLowerCase() === 'claude') return undefined
+    return agent
+  }
+
   // Report live folder terminals to main for the MCP fleet (A2 W6.2). Watched on
-  // a stable id|folder signature so it fires on add/remove of a terminal — NOT on
-  // every taskState tick (the screen-derived state reaches the fleet separately
-  // via `getScreenStates`). Main folds these into the redacted fleet snapshot.
+  // a stable id|folder|client signature so it fires on add/remove of a terminal and
+  // when one becomes or stops being Unmanaged (T544) — NOT on every taskState tick
+  // (the screen-derived state reaches the fleet separately via `getScreenStates`).
+  // Main folds these into the redacted fleet snapshot.
   watch(
     () =>
       allSessions.value
         .filter((s) => s.isShellTerminal)
-        .map((s) => `${s.sessionId}|${s.projectPath}`)
+        .map((s) => `${s.sessionId}|${s.projectPath}|${unmanagedClientOf(s.sessionId) ?? ''}`)
         .join('\n'),
     () => {
       const list = allSessions.value
         .filter((s) => s.isShellTerminal)
-        .map((s) => ({ sessionId: s.sessionId, folderPath: s.projectPath, modified: s.modified }))
+        .map((s) => {
+          const client = unmanagedClientOf(s.sessionId)
+          return {
+            sessionId: s.sessionId,
+            folderPath: s.projectPath,
+            modified: s.modified,
+            ...(client !== undefined ? { unmanagedClient: client } : {})
+          }
+        })
       try {
         window.api.fleetReportShellSessions(list)
       } catch {
@@ -4347,6 +4378,8 @@ export const useSessionsStore = defineStore('sessions', () => {
    * and a future terminal-specific teardown has one place to live.
    */
   function closeFolderTerminal(sessionId: string): void {
+    screenTaskState.delete(sessionId)
+    screenAgent.delete(sessionId)
     closeSession(sessionId)
   }
 
@@ -5232,20 +5265,43 @@ export const useSessionsStore = defineStore('sessions', () => {
    * Guarded to `isShellTerminal`: a hooked Claude pane must never be
    * screen-overridden (and the main detector never scrapes one anyway).
    */
-  function applyScreenState(sessionId: string, next: TaskState | null): void {
+  function applyScreenState(
+    sessionId: string,
+    taskState: TaskState | null,
+    agent: string | null = null
+  ): void {
     const s = findSessionById(sessionId)
     if (!s || !s.isShellTerminal) return
+    if (taskState === null) screenTaskState.delete(sessionId)
+    else screenTaskState.set(sessionId, taskState)
+    if (agent === null) screenAgent.delete(sessionId)
+    else screenAgent.set(sessionId, agent)
+    syncScreenTaskState(sessionId)
+  }
+
+  /**
+   * The only writer of a folder terminal's `taskState` (T544): `undefined` while it is Unmanaged,
+   * so no notification, urgency or Your move reads a guess about a CLI Harnu does not manage; else
+   * the latest screen state. Going Unmanaged clears urgency like a revert; leaving it with a stored
+   * real state notifies, as that state arriving fresh would.
+   */
+  function syncScreenTaskState(sessionId: string): void {
+    const s = findSessionById(sessionId)
+    if (!s || !s.isShellTerminal) return
+    const next =
+      unmanagedClientOf(sessionId) !== undefined ? undefined : screenTaskState.get(sessionId)
+    if (s.taskState === next) return
     const prev: TaskState = s.taskState ?? 'idle'
     const before = isFleetUrgent(sessionId)
-    if (next === null) {
-      s.taskState = undefined
-      markUrgencyEdge(sessionId, prev, null, Date.now(), before)
-      return
-    }
     s.taskState = next
-    markUrgencyEdge(sessionId, prev, next, Date.now(), before)
-    maybeNotify(s, prev, next)
+    markUrgencyEdge(sessionId, prev, next ?? null, Date.now(), before)
+    if (next !== undefined) maybeNotify(s, prev, next)
   }
+
+  // Flipping the setting re-derives every folder terminal at once (T544).
+  watch(unmanagedClientsEnabled, () => {
+    for (const s of allSessions.value) if (s.isShellTerminal) syncScreenTaskState(s.sessionId)
+  })
 
   /**
    * Process-liveness overlay for task-state (session-state spec §3.3). Called on
@@ -6983,8 +7039,8 @@ export const useSessionsStore = defineStore('sessions', () => {
     // terminals running a recognized agent (codex/aider/…). Same task-state, same
     // dots — `null` reverts to the activity heuristic when the agent exits.
     cleanupFns.push(
-      window.api.onScreenState(({ sessionId, taskState }) => {
-        applyScreenState(sessionId, taskState)
+      window.api.onScreenState(({ sessionId, taskState, agent }) => {
+        applyScreenState(sessionId, taskState, agent ?? null)
       })
     )
 
@@ -7329,6 +7385,8 @@ export const useSessionsStore = defineStore('sessions', () => {
     onFolderRemoved,
     applyTaskState,
     applyScreenState,
+    unmanagedClientOf,
+    screenAgentOf,
     setNotifyPref,
     checkUsageResetNotification,
     checkDailyBudgetNotification,

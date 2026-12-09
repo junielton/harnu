@@ -1651,6 +1651,10 @@
     "claudeStatus": {
       "label": "Claude service alerts",
       "description": "Get a native notification when status.claude.com reports a new incident, a worsening outage, or a recovery. The footer dot stays live regardless."
+    },
+    "unmanagedClients": {
+      "label": "Show other agent CLIs as Unmanaged",
+      "hint": "Codex, Aider and other CLIs Harnu recognizes in a folder terminal get an Unmanaged badge and an unknown dot instead of a guessed state. Harnu tracks no state and handles no approvals for them."
     }
   },
   "keybindings": {
@@ -5956,5 +5960,11 @@
     "notFound": "`{command}` not found on PATH. Check Settings → General → Editor.",
     "vscodeHint": "Couldn't launch the VS Code CLI (`code`). In VS Code, open the Command Palette and run \"Shell Command: Install 'code' command in PATH\", then try again.",
     "badCommand": "The custom editor command is empty or malformed. Check Settings → General → Editor."
+  },
+  "unmanaged": {
+    "badge": "Unmanaged",
+    "tabHint": "Unmanaged: no state, no approvals",
+    "rowLabel": "{client} · {n}",
+    "otherClient": "Other CLI"
   }
 }

@@ -93,6 +93,8 @@ export interface FleetSessionInput {
   qualifiedId?: string
   /** T545 C3 (ADR-0028 §8): `harnu` when Harnu holds or parked the session's process, else `external`. */
   owner?: SessionOwner
+  /** T544: the CLI an Unmanaged folder terminal runs. Its row then carries no `taskState`. */
+  unmanagedClient?: string
 }
 
 /** Who drives a session's process (ADR-0028 §8): Harnu, or something outside it. */
@@ -207,6 +209,11 @@ export interface FleetSessionSnapshot {
    * `message_session`'s and `orchestrator_arm`'s own rule (a session Harnu spawned for an agent).
    */
   owner?: SessionOwner
+  /**
+   * T544: the CLI an Unmanaged folder terminal runs (`codex`, `aider`, an override's id, or `other`).
+   * Harnu manages no state for it, so the row carries no `taskState`.
+   */
+  unmanagedClient?: string
 }
 
 /** The full redacted fleet projection. */
@@ -347,7 +354,9 @@ export function buildFleetSnapshot(
       inflight
     }
     const ts = input.taskStates[s.sessionId]
-    if (ts !== undefined) out.taskState = ts
+    // T544: an Unmanaged terminal discloses which CLI runs there and never a state.
+    if (s.unmanagedClient !== undefined) out.unmanagedClient = s.unmanagedClient
+    else if (ts !== undefined) out.taskState = ts
     const fr = input.failureReasons?.[s.sessionId]
     if (fr !== undefined) out.failureReason = fr
     if (s.orchestrator === true) out.orchestrator = true

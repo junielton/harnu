@@ -73,6 +73,19 @@ export function rowGlyph(s: Session, store: RowGlyphSource): RowGlyph {
 }
 
 /**
+ * The glyph of a folder terminal (T544): the dashed `unknown` ring while it is Unmanaged (a CLI Harnu
+ * has no adapter for runs there and the setting is on), else none, which keeps today's terminal
+ * icon. Under ADR-0028 §8 an unmanaged CLI's state is never shown as idle or any other confident
+ * guess. Reads only {@link unmanagedClientOf}, so it needs no fake adapter signal.
+ */
+export function terminalGlyph(
+  s: Pick<Session, 'sessionId'>,
+  store: { unmanagedClientOf(id: string): string | undefined }
+): 'unknown' | null {
+  return store.unmanagedClientOf(s.sessionId) !== undefined ? 'unknown' : null
+}
+
+/**
  * Project the (taskState, transcriptState, status, resolved activity) tuple onto
  * one dot. The caller resolves `activity` via `resolveActivity(...)` so the dot
  * and the board agree by construction. Terminal / lifecycle states win first;

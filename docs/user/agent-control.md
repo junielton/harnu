@@ -76,6 +76,10 @@ The **mark** is a small accent dot on the tab. It stays until you see the tab �
 
 Limits stay the same: four files and four canvases per folder, and four terminals and four browsers a session opened. Past four files or canvases, the oldest one that has nothing unsaved and is not on screen makes room; when every one is unsaved or on screen, the new one opens anyway.
 
+## Unmanaged CLIs in the fleet
+
+When **Show other agent CLIs as Unmanaged** is on (Settings → General), a folder terminal running a CLI Harnu has no full support for (Codex, Aider, another CLI it recognizes) appears to agents in `get_fleet` and `get_session` with `unmanagedClient` naming that CLI (`codex`, `aider`, or `other`) and no `taskState`, so no agent reads a guess about it as the CLI's state. With the setting off, the row is as before.
+
 ## Terminals a session opens
 
 When a session spawns a shell in a folder, the shell now starts immediately — even if you aren't looking at that folder — and the session gets a `terminalId` it can use to refer to it again. The session can also say which session the terminal belongs to (its own); that is a label for you and for the audit trail, not a permission.

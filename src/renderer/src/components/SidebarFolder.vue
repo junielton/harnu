@@ -11,11 +11,13 @@ import { useContextMenu } from '../composables/useContextMenu'
 import { useMissionsStore, type ChipModel } from '../stores/missions'
 import SidebarMissionDetail from './SidebarMissionDetail.vue'
 import { relativeTime } from '../composables/useRelativeTime'
-import { rowGlyph, type RowGlyph } from './session-dot'
+import { rowGlyph, terminalGlyph, type RowGlyph } from './session-dot'
 import { failureBadge, type FailureBadge } from './failure-badge'
 import { humanizeDuration } from './usage-format'
 import { shouldConfirmTeammateSelect } from './teammate-grouping'
 import { densityMetrics } from './sidebar-density'
+import UnmanagedBadge from './UnmanagedBadge.vue'
+import { terminalView } from '../lib/unmanaged-clients'
 import {
   Bot,
   Check,
@@ -110,9 +112,9 @@ function teammatesToggleLabel(expanded: boolean, n: number): string {
 // and shells. Excluded from `sessionList` by the store.
 const terminalList = computed(() => sessions.terminalsForFolder(props.folder))
 
-/** Stable 1-based label for a terminal row ("Terminal 1", "Terminal 2", …). */
-function terminalLabel(index: number): string {
-  return t('sidebar.terminalLabel', { n: index + 1 })
+/** A folder terminal's label and tooltip: "Terminal N", or "Codex · N" while Unmanaged (T544). */
+function terminalViewOf(term: Session, index: number): { label: string; tooltip: string } {
+  return terminalView({ client: sessions.unmanagedClientOf(term.sessionId), n: index + 1, t })
 }
 
 // Density preset (design.md §4 "Row density" / §6 "Row anatomy & indentation").
@@ -711,13 +713,26 @@ function onSelectTeammate(session: Session): void {
         @click="sessions.select(term.sessionId)"
       >
         <span class="flex size-3 shrink-0 items-center justify-center">
+          <!-- T544: an Unmanaged terminal's state is unknown, never a guess (design.md §6 Badges). -->
+          <span
+            v-if="terminalGlyph(term, sessions) === 'unknown'"
+            data-test="terminal-dot-unknown"
+            class="shrink-0 rounded-full border border-dashed border-text-3"
+            style="width: 6px; height: 6px"
+            :aria-label="$t('session.statusUnknown')"
+            :title="$t('session.statusUnknownHint')"
+          />
           <SquareTerminal
+            v-else
             :size="12"
             :stroke-width="1.6"
             :class="sessions.selectedId === term.sessionId ? 'text-text-2' : 'text-text-4'"
           />
         </span>
-        <span class="flex-1 truncate">{{ terminalLabel(idx) }}</span>
+        <span class="flex-1 truncate" :title="terminalViewOf(term, idx).tooltip">{{
+          terminalViewOf(term, idx).label
+        }}</span>
+        <UnmanagedBadge v-if="sessions.unmanagedClientOf(term.sessionId) !== undefined" />
 
         <span data-icon-slot class="flex w-3.5 shrink-0 items-center justify-center">
           <!-- Close affordance (hover / selected) -->

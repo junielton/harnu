@@ -55,6 +55,7 @@ import { useClaudeStatusStore } from '../stores/claude-status'
 import { useClaudeBootStore } from '../stores/claudeBoot'
 import { useKeybindingsStore } from '../stores/keybindings'
 import type { SettingsTabId } from '../stores/ui'
+import { setUnmanagedClientsEnabled, unmanagedClientsEnabled } from '../lib/unmanaged-clients'
 
 /**
  * "Settings" dialog — a `Dialog` variant (design §6 → Settings dialog).
@@ -2351,6 +2352,24 @@ onBeforeUnmount(() => {
                     :model-value="autonameEnabled"
                     :aria-label="$t('settings.intelligence.autonameLabel')"
                     @update:model-value="toggleAutoname()"
+                  />
+                </div>
+                <!-- Terminal-only tier (T544): detected CLIs Harnu has no adapter for. -->
+                <div
+                  data-test="settings-unmanaged-clients"
+                  class="flex items-start justify-between"
+                  style="gap: 12px; margin-top: 12px"
+                >
+                  <div style="flex: 1; min-width: 0">
+                    <div class="text-text-2" style="font-size: 12px">
+                      {{ $t('settings.unmanagedClients.label') }}
+                    </div>
+                    <SettingHint>{{ $t('settings.unmanagedClients.hint') }}</SettingHint>
+                  </div>
+                  <ToggleSwitch
+                    :model-value="unmanagedClientsEnabled"
+                    :aria-label="$t('settings.unmanagedClients.label')"
+                    @update:model-value="setUnmanagedClientsEnabled($event)"
                   />
                 </div>
               </section>

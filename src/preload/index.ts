@@ -989,6 +989,8 @@ interface ScreenSnapshotWire {
 interface ScreenStateWire {
   sessionId: string
   taskState: TaskState | null
+  /** The wire id of the CLI the pane is classified as, or `null` (T544: makes it Unmanaged). */
+  agent: string | null
 }
 
 /**
@@ -2402,10 +2404,11 @@ const api = {
   /**
    * Report the live folder terminals (A2 W6.2) so the MCP fleet can disclose them
    * cross-agent. Sent on change; main replaces its set wholesale. Only
-   * id/folder/timestamp — never transcript or last line.
+   * id/folder/timestamp and, for an Unmanaged terminal (T544), the detected CLI's wire id —
+   * never transcript or last line.
    */
   fleetReportShellSessions: (
-    list: { sessionId: string; folderPath: string; modified: string }[]
+    list: { sessionId: string; folderPath: string; modified: string; unmanagedClient?: string }[]
   ): void => ipcRenderer.send('fleet:shell-sessions', list),
 
   // ---- Extension SDK Phase 1 (T137) -----------------------------------------

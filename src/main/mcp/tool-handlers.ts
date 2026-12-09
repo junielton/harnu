@@ -71,6 +71,7 @@ import { listPendingApprovals } from '../approval-resolver'
 import { githubBudget } from '../github-budget-tracker'
 import { githubBudgetPayload } from './github-budget-view'
 import { getScreenStates, getShellSessions } from '../detect/screen-detect'
+import { withholdUnmanaged } from '../detect/shell-session-core'
 import {
   createTerminalPty,
   ShelvedRestoreError,
@@ -473,7 +474,9 @@ function toFleetInputs(
       folderPath: sh.folderPath,
       status: 'active',
       isSidechain: false,
-      modified: sh.modified
+      modified: sh.modified,
+      // T544: an Unmanaged terminal names its CLI; `buildFleetSnapshot` then projects no state.
+      ...(sh.unmanagedClient !== undefined ? { unmanagedClient: sh.unmanagedClient } : {})
     })
   }
   return { folderInputs, sessionInputs }
@@ -534,7 +537,10 @@ export function releaseResolvedInflightReservations(evicted: readonly InflightEn
  */
 function taskStateRecord(): Record<string, TaskState> {
   const out: Record<string, TaskState> = {}
-  for (const [id, state] of getScreenStates()) out[id] = state // screen already prunes on detach
+  // Screen already prunes on detach. T544: an Unmanaged terminal's screen guess is no state at all.
+  const screen: Record<string, TaskState> = {}
+  for (const [id, state] of getScreenStates()) screen[id] = state
+  Object.assign(out, withholdUnmanaged(screen, getShellSessions()))
   // Hook FSM: only disclose a state whose session still has a live PTY (T13/BUG-1
   // backstop). A killed/closed session's stale `working`/`needs-input` is filtered
   // out — including the pre-migration race the exit-prune alone can't reach.

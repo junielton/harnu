@@ -1651,6 +1651,10 @@
     "claudeStatus": {
       "label": "Alertas do serviço Claude",
       "description": "Receba uma notificação nativa quando o status.claude.com reportar um novo incidente, uma piora ou uma recuperação. O dot no footer continua ativo de qualquer forma."
+    },
+    "unmanagedClients": {
+      "label": "Mostrar outras CLIs de agente como Não gerenciadas",
+      "hint": "Codex, Aider e outras CLIs que o Harnu reconhece em um terminal da pasta ganham um selo Não gerenciado e um ponto desconhecido em vez de um estado adivinhado. O Harnu não acompanha estado nem trata aprovações para elas."
     }
   },
   "keybindings": {
@@ -5956,5 +5960,11 @@
     "notFound": "`{command}` não encontrado no PATH. Confira Configurações → Geral → Editor.",
     "vscodeHint": "Não foi possível iniciar a CLI do VS Code (`code`). No VS Code, abra a Paleta de Comandos e execute \"Shell Command: Install 'code' command in PATH\", depois tente de novo.",
     "badCommand": "O comando do editor personalizado está vazio ou malformado. Confira Configurações → Geral → Editor."
+  },
+  "unmanaged": {
+    "badge": "Não gerenciado",
+    "tabHint": "Não gerenciado: sem estado, sem aprovações",
+    "rowLabel": "{client} · {n}",
+    "otherClient": "Outra CLI"
   }
 }
