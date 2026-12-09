@@ -559,6 +559,8 @@ The table above is four cards; in practice it is about twenty pull requests, one
 
 **Track D: Copilot, behind a flag.** After the gate: A2 says the interface holds, A3 sets the timing.
 
+**Branching plan for Track D** (operator rule, 2026-12-09): every Track D unit PR targets the integration branch `integration/T545-track-d`, which has a draft PR against `main`. It merges to `main` only when the golden corpus snapshots, the full suite, typecheck, lint, build and e2e are green on it and the operator judges it stable enough to release. The gate's timing question was settled without the public probe: the maintainers, Harnu's main users, want Copilot, Antigravity and Codex.
+
 | Unit | Work                                                                                                                                                         | Depends on   |
 | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------ |
 | D1   | The Copilot adapter: launch, Harnu-owned hook config, approvals on the existing bridge, `events.jsonl` for listing, and its contract directory.              | C4, C7, A4   |
