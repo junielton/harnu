@@ -8638,8 +8638,37 @@ and `om2tab.sidebarWorktreeRail`.
   is off.
 - **Deeper indent** is mirrored on `<html>` as `data-sidebar-indent="deeper"` (absent when off, the same mechanism as
   `data-floating`); the geometry is in [Row anatomy & indentation](#row-anatomy--indentation-fixed-slots).
-- **Group worktrees** and its state sub-switch only persist for now; the grouped tree they drive ships in the next slice
-  of the same spec.
+- **Group worktrees** and its state sub-switch drive the [Worktrees group](#worktrees-group) below.
+
+#### Worktrees group
+
+With **Group worktrees under main** on, a git folder whose `main` checkout is listed and that has anything besides it
+(another checkout, an idle worktree or a shelved one) draws `main` as ever, then **one disclosure row** that folds every
+other checkout, the idle-worktrees row and the Shelved section. A folder with nothing to group, or with no `main`
+checkout, draws as it does with the switch off; so does a folder with no git.
+
+- **Row.** Checkout row anatomy: `data-row-bar="checkout"`, the density's checkout height and `checkoutIndent` padding
+  (14px, 18px with Deeper indent), `gap-2` (8px), `pr-3`, `--text-4`. Content: a `ChevronRight` (12px, stroke 1.8) in a
+  **13×13 box**, the exact box of a checkout's icon, so the chevron's centre is the house icon's centre and the label
+  starts at the `main` label's x; then the `Worktrees` label in the Eyebrow style (10.5px / 500, 0.07em, uppercase), a
+  `·` and the count in 10.5px tabular numerals, both pulled 2px closer (`-ml-0.5`) like the Shelved row's. The chevron
+  rotates 90° when open over `--dur` / `--ease`, like Shelved's. The tooltip reads "{n} worktrees".
+- **Count.** The other checkouts + the idle worktrees + the shelved ones. It does not change when an idle worktree gets
+  a session (it moves from the idle count to the checkouts).
+- **Children** (the other checkout groups, the idle row, the Shelved section) are **not indented further**: they keep
+  the checkout indent. They sit in a `sidebar-disclosure` body, `inert` while folded. The Shelved disclosure row takes
+  the checkout indent too, so it lines up; its worktree rows keep their own geometry.
+- **Open state.** Folded by default, stored per repo in `om2tab.worktreeGroupsOpen` (the tree key, a persisted set like
+  `om2tab.idleWorktreesOpen`). A text filter holds every group open while it is typed. The collapse-all end of the
+  collapse cycle folds the group, the expand-all end opens it (the Shelved section it opens must not stay hidden), and
+  revealing a session or checkout inside it opens it.
+- **Rail.** `data-checkout-group` + `data-group-rail` sit on a wrapper around **the row alone** (`data-worktree-group-head`),
+  so the existing [Group rail](#group-rail) rules paint it and each checkout inside keeps its own rail. With **Show state
+  on the Worktrees row** on, the rail is the **worst state among the other checkouts' sessions** (`main` does not count):
+  failed, then needs input, then working; none when all are idle. This order is the spec's, and it differs from the
+  folder ring's (needs input, then failed): the group row asks "is anything broken", the ring "who is waiting on me".
+- **Keyboard.** The row is a cursor stop (`group:worktrees:<key>`), right after `main`'s rows; a folded group leaves
+  its children out of the cursor list. Left and Right fold and unfold it like the idle row.
 
 ### Settings dialog
 
