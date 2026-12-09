@@ -22,6 +22,8 @@ export type CardSource =
   | 'judge-failure'
   /** The one offer to review old delivery watchdogs (`source-watchdogs.ts`); it has no session. */
   | 'watchdogs'
+  /** A Needs you row of the Automations takeover (`source-automations.ts`); it has no session. */
+  | 'automations'
 /** Which stream of inspections filed the card: what the queue may show is decided per lane. */
 export type CardLane = 'live' | 'observe' | 'mid-turn'
 /** The one setting: Off judges nothing, Observe stores cards for the debug view, Live feeds the queue. */
@@ -45,6 +47,15 @@ export interface CardDelivery {
   text: string
   at: number
   failure?: DeliveryFailure
+}
+
+export interface NeedsPointer {
+  rowId: string
+  action: 'copyCommand' | 'tryAgain' | 'chooseFolder'
+  /** Copy command only: the command that signs in again. */
+  command?: string
+  /** Choose folder only: the folder that is missing. */
+  folder?: string
 }
 
 export interface MissionPointer {
@@ -72,6 +83,8 @@ export interface YourMoveCard {
   sourceKey?: string
   lane: CardLane
   mission?: MissionPointer
+  /** An `automations` card: the Needs you row it stands for, and the button that solves it. */
+  needs?: NeedsPointer
   openedAt: number
   updatedAt: number
   closedAt?: number
