@@ -511,7 +511,7 @@ export const useUiStore = defineStore('ui', () => {
     cleanup: { scope: 'global', titleKey: 'cleanup.title' },
     usageDashboard: { scope: 'global', titleKey: 'usageDashboard.title' },
     systemMonitor: { scope: 'global', titleKey: 'systemMonitor.title' },
-    scheduler: { scope: 'global', titleKey: 'scheduler.title' },
+    scheduler: { scope: 'global', titleKey: 'automations.title' },
     containers: { scope: 'global', titleKey: 'containers.title' }
   }
 
