@@ -19,7 +19,9 @@
       [data-dsqa='automation'][data-state='edit-more'] [data-on~='edit-more'],
       [data-dsqa='automation'][data-state='delete'] [data-on~='delete'],
       [data-dsqa='automation'][data-state='p4-edit-trigger'] [data-on~='p4-edit-trigger'],
-      [data-dsqa='automation'][data-state='p4-edit-more'] [data-on~='p4-edit-more'] {
+      [data-dsqa='automation'][data-state='p4-edit-more'] [data-on~='p4-edit-more'],
+      [data-dsqa='automation'][data-state='p4-edit-interval'] [data-on~='p4-edit-interval'],
+      [data-dsqa='automation'][data-state='p4-edit-times'] [data-on~='p4-edit-times'] {
         display: contents;
       }
       .shell:is([data-state^='edit'], [data-state^='p4-edit'], [data-state='delete']) {
@@ -32,7 +34,7 @@
     </style>
   </head>
   <body
-    data-states="default run-open failing off edit edit-trigger edit-more delete p4-edit-trigger p4-edit-more"
+    data-states="default run-open failing off edit edit-trigger edit-more delete p4-edit-trigger p4-edit-more p4-edit-interval p4-edit-times"
   >
     <div class="shell" data-dsqa="automation">
       <header class="top">
@@ -115,7 +117,7 @@
           ></button>
         </div>
         <div
-          data-on="default run-open failing edit edit-trigger edit-more delete p4-edit-trigger p4-edit-more"
+          data-on="default run-open failing edit edit-trigger edit-more delete p4-edit-trigger p4-edit-more p4-edit-interval p4-edit-times"
         >
           <button
             class="sw"
@@ -425,7 +427,7 @@
               </div>
             </div>
             <div
-              data-on="default failing off edit edit-trigger edit-more delete p4-edit-trigger p4-edit-more"
+              data-on="default failing off edit edit-trigger edit-more delete p4-edit-trigger p4-edit-more p4-edit-interval p4-edit-times"
             >
               <div class="eb dayh">Today</div>
               <button class="tl" aria-expanded="false" data-goto="automation?state=run-open">
@@ -739,7 +741,7 @@
               </div>
             </section>
             <div
-              data-on="default run-open off edit edit-trigger edit-more delete p4-edit-trigger p4-edit-more"
+              data-on="default run-open off edit edit-trigger edit-more delete p4-edit-trigger p4-edit-more p4-edit-interval p4-edit-times"
             >
               <section class="card pn">
                 <h3>In 4 projects</h3>
@@ -2015,6 +2017,940 @@ Review the PR with /dtk:review-peer. Post the review and give a verdict. Leave o
                           ><span class="el">On days and times</span>
                         </button>
                       </div>
+                    </div>
+                    <span class="hint"
+                      >Each run starts a fresh session in every project it is in.</span
+                    >
+                  </div>
+                </div>
+                <div class="fl">
+                  <label>Only if</label>
+                  <div>
+                    <div class="pills" style="align-items: center">
+                      <span class="chip" style="height: 26px"
+                        >Between 09:00 and 18:00<button
+                          class="ib"
+                          style="width: 16px; height: 16px"
+                          title="Remove"
+                          aria-label="Remove"
+                        >
+                          <svg
+                            width="11"
+                            height="11"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.7"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            aria-hidden="true"
+                          >
+                            <path d="M18 6 6 18" />
+                            <path d="m6 6 12 12" />
+                          </svg></button></span
+                      ><button class="btn s">
+                        <svg
+                          width="12"
+                          height="12"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="1.7"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M5 12h14" />
+                          <path d="M12 5v14" /></svg
+                        >Add a condition
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <div class="fl">
+                  <label>Do</label>
+                  <div>
+                    <textarea class="in">
+Review the PR with /dtk:review-peer. Post the review and give a verdict. Leave one comment per finding.</textarea
+                    ><span class="hint"
+                      >Uses the skill dtk:review-peer, found in your personal skills.</span
+                    >
+                  </div>
+                </div>
+                <div class="fl">
+                  <label>In</label>
+                  <div>
+                    <div class="pills" style="align-items: center">
+                      <span class="chip" style="height: 26px"
+                        ><span class="av xs fh-blue" aria-hidden="true">E</span>example-web<button
+                          class="ib"
+                          style="width: 16px; height: 16px"
+                          title="Remove example-web"
+                          aria-label="Remove example-web"
+                        >
+                          <svg
+                            width="11"
+                            height="11"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.7"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            aria-hidden="true"
+                          >
+                            <path d="M18 6 6 18" />
+                            <path d="m6 6 12 12" />
+                          </svg></button></span
+                      ><span class="chip" style="height: 26px"
+                        ><span class="av xs fh-magenta" aria-hidden="true">A</span
+                        >api-gateway<button
+                          class="ib"
+                          style="width: 16px; height: 16px"
+                          title="Remove api-gateway"
+                          aria-label="Remove api-gateway"
+                        >
+                          <svg
+                            width="11"
+                            height="11"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.7"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            aria-hidden="true"
+                          >
+                            <path d="M18 6 6 18" />
+                            <path d="m6 6 12 12" />
+                          </svg></button></span
+                      ><span class="chip" style="height: 26px"
+                        ><span class="av xs fh-cyan" aria-hidden="true">P</span>portal<button
+                          class="ib"
+                          style="width: 16px; height: 16px"
+                          title="Remove portal"
+                          aria-label="Remove portal"
+                        >
+                          <svg
+                            width="11"
+                            height="11"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.7"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            aria-hidden="true"
+                          >
+                            <path d="M18 6 6 18" />
+                            <path d="m6 6 12 12" />
+                          </svg></button></span
+                      ><span class="chip" style="height: 26px"
+                        ><span class="av xs fh-yellow" aria-hidden="true">W</span>web-api<button
+                          class="ib"
+                          style="width: 16px; height: 16px"
+                          title="Remove web-api"
+                          aria-label="Remove web-api"
+                        >
+                          <svg
+                            width="11"
+                            height="11"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.7"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            aria-hidden="true"
+                          >
+                            <path d="M18 6 6 18" />
+                            <path d="m6 6 12 12" />
+                          </svg></button></span
+                      ><button class="btn s">
+                        <svg
+                          width="12"
+                          height="12"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="1.7"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M5 12h14" />
+                          <path d="M12 5v14" /></svg
+                        >Add project
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <div class="fl">
+                  <label>Allowed to</label>
+                  <div>
+                    <div class="pills" role="radiogroup" aria-label="Allowed to">
+                      <button role="radio" aria-checked="false">Read only</button
+                      ><button role="radio" class="act" aria-checked="true">Make changes</button>
+                    </div>
+                    <div class="callout">
+                      <svg
+                        width="13"
+                        height="13"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.7"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"
+                        />
+                        <path d="M12 9v4" />
+                        <path d="M12 17h.01" /></svg
+                      ><span
+                        ><b>It acts without asking you.</b> It can write, commit and post.</span
+                      >
+                    </div>
+                  </div>
+                </div>
+                <button
+                  class="fold"
+                  aria-expanded="false"
+                  style="height: 24px"
+                  data-goto="automation?state=p4-edit-more"
+                >
+                  <svg
+                    width="12"
+                    height="12"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.7"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="m9 18 6-6-6-6" /></svg
+                  >More: subject, model, time limit, missed runs, notices
+                </button>
+              </div>
+            </div>
+            <footer>
+              <span class="cap f1">About 360 runs a week</span
+              ><button class="btn" data-goto="automation">Cancel</button
+              ><button class="btn pri" data-goto="automation">Save</button>
+            </footer>
+          </div>
+        </div>
+      </div>
+      <div data-on="p4-edit-interval">
+        <div class="scrim" role="presentation">
+          <div
+            class="dlg"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Edit PR review"
+            data-dsqa-part="dialog"
+          >
+            <header>
+              Edit PR review<button
+                class="ib"
+                data-goto="automation"
+                title="Close"
+                aria-label="Close"
+              >
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M18 6 6 18" />
+                  <path d="m6 6 12 12" />
+                </svg>
+              </button>
+            </header>
+            <div class="db">
+              <div class="dbi">
+                <div class="fl">
+                  <label>Name</label>
+                  <div>
+                    <span class="in"
+                      ><input
+                        type="text"
+                        style="all: unset; flex: 1; min-width: 0"
+                        value="PR review"
+                        placeholder=""
+                    /></span>
+                  </div>
+                </div>
+                <div class="fl">
+                  <label>When</label>
+                  <div>
+                    <div class="trig">
+                      <svg
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.7"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"
+                        /></svg
+                      ><span class="el f1">Every 30 minutes</span
+                      ><button class="ib" title="Edit" aria-label="Edit" aria-expanded="true">
+                        <svg
+                          width="12"
+                          height="12"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="1.7"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path
+                            d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"
+                          />
+                          <path d="m15 5 4 4" />
+                        </svg></button
+                      ><button class="ib" title="Remove" aria-label="Remove">
+                        <svg
+                          width="13"
+                          height="13"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="1.7"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M18 6 6 18" />
+                          <path d="m6 6 12 12" />
+                        </svg>
+                      </button>
+                    </div>
+
+                    <div class="wed" data-dsqa-part="when-editor">
+                      <div class="seg" role="group" aria-label="When">
+                        <button aria-pressed="true">Every few minutes or hours</button
+                        ><button aria-pressed="false">On days and times</button>
+                      </div>
+                      <div class="fl">
+                        <label>Every</label>
+                        <div>
+                          <div class="r" data-dsqa-part="minutes-field">
+                            <input class="in n" value="30" aria-label="Minutes" /><span class="t3"
+                              >minutes</span
+                            >
+                          </div>
+                        </div>
+                      </div>
+                      <div class="fl">
+                        <label>Days</label>
+                        <div>
+                          <div
+                            class="pills"
+                            role="group"
+                            aria-label="Days"
+                            data-dsqa-part="day-buttons"
+                          >
+                            <button
+                              type="button"
+                              aria-pressed="true"
+                              aria-label="Monday"
+                              title="Monday"
+                            >
+                              Mon
+                            </button>
+                            <button
+                              type="button"
+                              aria-pressed="true"
+                              aria-label="Tuesday"
+                              title="Tuesday"
+                            >
+                              Tue
+                            </button>
+                            <button
+                              type="button"
+                              aria-pressed="true"
+                              aria-label="Wednesday"
+                              title="Wednesday"
+                            >
+                              Wed
+                            </button>
+                            <button
+                              type="button"
+                              aria-pressed="true"
+                              aria-label="Thursday"
+                              title="Thursday"
+                            >
+                              Thu
+                            </button>
+                            <button
+                              type="button"
+                              aria-pressed="true"
+                              aria-label="Friday"
+                              title="Friday"
+                            >
+                              Fri
+                            </button>
+                            <button
+                              type="button"
+                              aria-pressed="true"
+                              aria-label="Saturday"
+                              title="Saturday"
+                            >
+                              Sat
+                            </button>
+                            <button
+                              type="button"
+                              aria-pressed="true"
+                              aria-label="Sunday"
+                              title="Sunday"
+                            >
+                              Sun
+                            </button>
+                          </div>
+                          <span class="hint"
+                            >Every day unless you pick some. Keep one on at least.</span
+                          >
+                          <span class="hint" data-dsqa-part="days-variant"
+                            >With Mon to Fri on, the summary reads “Weekdays, every 30
+                            minutes”.</span
+                          >
+                        </div>
+                      </div>
+                    </div>
+                    <div>
+                      <button class="btn s" data-goto="automation?state=p4-edit-trigger">
+                        <svg
+                          width="12"
+                          height="12"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="1.7"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M5 12h14" />
+                          <path d="M12 5v14" /></svg
+                        >Add another
+                      </button>
+                    </div>
+                    <span class="hint"
+                      >Each run starts a fresh session in every project it is in.</span
+                    >
+                  </div>
+                </div>
+                <div class="fl">
+                  <label>Only if</label>
+                  <div>
+                    <div class="pills" style="align-items: center">
+                      <span class="chip" style="height: 26px"
+                        >Between 09:00 and 18:00<button
+                          class="ib"
+                          style="width: 16px; height: 16px"
+                          title="Remove"
+                          aria-label="Remove"
+                        >
+                          <svg
+                            width="11"
+                            height="11"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.7"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            aria-hidden="true"
+                          >
+                            <path d="M18 6 6 18" />
+                            <path d="m6 6 12 12" />
+                          </svg></button></span
+                      ><button class="btn s">
+                        <svg
+                          width="12"
+                          height="12"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="1.7"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M5 12h14" />
+                          <path d="M12 5v14" /></svg
+                        >Add a condition
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <div class="fl">
+                  <label>Do</label>
+                  <div>
+                    <textarea class="in">
+Review the PR with /dtk:review-peer. Post the review and give a verdict. Leave one comment per finding.</textarea
+                    ><span class="hint"
+                      >Uses the skill dtk:review-peer, found in your personal skills.</span
+                    >
+                  </div>
+                </div>
+                <div class="fl">
+                  <label>In</label>
+                  <div>
+                    <div class="pills" style="align-items: center">
+                      <span class="chip" style="height: 26px"
+                        ><span class="av xs fh-blue" aria-hidden="true">E</span>example-web<button
+                          class="ib"
+                          style="width: 16px; height: 16px"
+                          title="Remove example-web"
+                          aria-label="Remove example-web"
+                        >
+                          <svg
+                            width="11"
+                            height="11"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.7"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            aria-hidden="true"
+                          >
+                            <path d="M18 6 6 18" />
+                            <path d="m6 6 12 12" />
+                          </svg></button></span
+                      ><span class="chip" style="height: 26px"
+                        ><span class="av xs fh-magenta" aria-hidden="true">A</span
+                        >api-gateway<button
+                          class="ib"
+                          style="width: 16px; height: 16px"
+                          title="Remove api-gateway"
+                          aria-label="Remove api-gateway"
+                        >
+                          <svg
+                            width="11"
+                            height="11"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.7"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            aria-hidden="true"
+                          >
+                            <path d="M18 6 6 18" />
+                            <path d="m6 6 12 12" />
+                          </svg></button></span
+                      ><span class="chip" style="height: 26px"
+                        ><span class="av xs fh-cyan" aria-hidden="true">P</span>portal<button
+                          class="ib"
+                          style="width: 16px; height: 16px"
+                          title="Remove portal"
+                          aria-label="Remove portal"
+                        >
+                          <svg
+                            width="11"
+                            height="11"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.7"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            aria-hidden="true"
+                          >
+                            <path d="M18 6 6 18" />
+                            <path d="m6 6 12 12" />
+                          </svg></button></span
+                      ><span class="chip" style="height: 26px"
+                        ><span class="av xs fh-yellow" aria-hidden="true">W</span>web-api<button
+                          class="ib"
+                          style="width: 16px; height: 16px"
+                          title="Remove web-api"
+                          aria-label="Remove web-api"
+                        >
+                          <svg
+                            width="11"
+                            height="11"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.7"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            aria-hidden="true"
+                          >
+                            <path d="M18 6 6 18" />
+                            <path d="m6 6 12 12" />
+                          </svg></button></span
+                      ><button class="btn s">
+                        <svg
+                          width="12"
+                          height="12"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="1.7"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M5 12h14" />
+                          <path d="M12 5v14" /></svg
+                        >Add project
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <div class="fl">
+                  <label>Allowed to</label>
+                  <div>
+                    <div class="pills" role="radiogroup" aria-label="Allowed to">
+                      <button role="radio" aria-checked="false">Read only</button
+                      ><button role="radio" class="act" aria-checked="true">Make changes</button>
+                    </div>
+                    <div class="callout">
+                      <svg
+                        width="13"
+                        height="13"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.7"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"
+                        />
+                        <path d="M12 9v4" />
+                        <path d="M12 17h.01" /></svg
+                      ><span
+                        ><b>It acts without asking you.</b> It can write, commit and post.</span
+                      >
+                    </div>
+                  </div>
+                </div>
+                <button
+                  class="fold"
+                  aria-expanded="false"
+                  style="height: 24px"
+                  data-goto="automation?state=p4-edit-more"
+                >
+                  <svg
+                    width="12"
+                    height="12"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.7"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="m9 18 6-6-6-6" /></svg
+                  >More: subject, model, time limit, missed runs, notices
+                </button>
+              </div>
+            </div>
+            <footer>
+              <span class="cap f1">About 360 runs a week</span
+              ><button class="btn" data-goto="automation">Cancel</button
+              ><button class="btn pri" data-goto="automation">Save</button>
+            </footer>
+          </div>
+        </div>
+      </div>
+      <div data-on="p4-edit-times">
+        <div class="scrim" role="presentation">
+          <div
+            class="dlg"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Edit PR review"
+            data-dsqa-part="dialog"
+          >
+            <header>
+              Edit PR review<button
+                class="ib"
+                data-goto="automation"
+                title="Close"
+                aria-label="Close"
+              >
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M18 6 6 18" />
+                  <path d="m6 6 12 12" />
+                </svg>
+              </button>
+            </header>
+            <div class="db">
+              <div class="dbi">
+                <div class="fl">
+                  <label>Name</label>
+                  <div>
+                    <span class="in"
+                      ><input
+                        type="text"
+                        style="all: unset; flex: 1; min-width: 0"
+                        value="PR review"
+                        placeholder=""
+                    /></span>
+                  </div>
+                </div>
+                <div class="fl">
+                  <label>When</label>
+                  <div>
+                    <div class="trig">
+                      <svg
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.7"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"
+                        /></svg
+                      ><span class="el f1">Weekdays at 08:30, 13:00</span
+                      ><button class="ib" title="Edit" aria-label="Edit" aria-expanded="true">
+                        <svg
+                          width="12"
+                          height="12"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="1.7"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path
+                            d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"
+                          />
+                          <path d="m15 5 4 4" />
+                        </svg></button
+                      ><button class="ib" title="Remove" aria-label="Remove">
+                        <svg
+                          width="13"
+                          height="13"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="1.7"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M18 6 6 18" />
+                          <path d="m6 6 12 12" />
+                        </svg>
+                      </button>
+                    </div>
+
+                    <div class="wed" data-dsqa-part="when-editor">
+                      <div class="seg" role="group" aria-label="When">
+                        <button aria-pressed="false">Every few minutes or hours</button
+                        ><button aria-pressed="true">On days and times</button>
+                      </div>
+                      <div class="fl">
+                        <label>Days</label>
+                        <div>
+                          <div
+                            class="pills"
+                            role="group"
+                            aria-label="Days"
+                            data-dsqa-part="day-buttons"
+                          >
+                            <button
+                              type="button"
+                              aria-pressed="true"
+                              aria-label="Monday"
+                              title="Monday"
+                            >
+                              Mon
+                            </button>
+                            <button
+                              type="button"
+                              aria-pressed="true"
+                              aria-label="Tuesday"
+                              title="Tuesday"
+                            >
+                              Tue
+                            </button>
+                            <button
+                              type="button"
+                              aria-pressed="true"
+                              aria-label="Wednesday"
+                              title="Wednesday"
+                            >
+                              Wed
+                            </button>
+                            <button
+                              type="button"
+                              aria-pressed="true"
+                              aria-label="Thursday"
+                              title="Thursday"
+                            >
+                              Thu
+                            </button>
+                            <button
+                              type="button"
+                              aria-pressed="true"
+                              aria-label="Friday"
+                              title="Friday"
+                            >
+                              Fri
+                            </button>
+                            <button
+                              type="button"
+                              aria-pressed="false"
+                              aria-label="Saturday"
+                              title="Saturday"
+                            >
+                              Sat
+                            </button>
+                            <button
+                              type="button"
+                              aria-pressed="false"
+                              aria-label="Sunday"
+                              title="Sunday"
+                            >
+                              Sun
+                            </button>
+                          </div>
+                          <span class="hint">Keep one on at least.</span>
+                        </div>
+                      </div>
+                      <div class="fl">
+                        <label>Times</label>
+                        <div data-dsqa-part="time-list">
+                          <div class="r" data-dsqa-part="time-field">
+                            <span class="in n"
+                              ><input
+                                type="text"
+                                style="all: unset; flex: 1; min-width: 0"
+                                value="08:30"
+                                maxlength="5"
+                                inputmode="numeric"
+                                aria-label="Time 1" /></span
+                            ><button class="ib" title="Remove 08:30" aria-label="Remove 08:30">
+                              <svg
+                                width="12"
+                                height="12"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="1.7"
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                                aria-hidden="true"
+                              >
+                                <path d="M18 6 6 18" />
+                                <path d="m6 6 12 12" />
+                              </svg>
+                            </button>
+                          </div>
+                          <div class="r" data-dsqa-part="time-field">
+                            <span class="in n"
+                              ><input
+                                type="text"
+                                style="all: unset; flex: 1; min-width: 0"
+                                value="13:00"
+                                maxlength="5"
+                                inputmode="numeric"
+                                aria-label="Time 2" /></span
+                            ><button class="ib" title="Remove 13:00" aria-label="Remove 13:00">
+                              <svg
+                                width="12"
+                                height="12"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="1.7"
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                                aria-hidden="true"
+                              >
+                                <path d="M18 6 6 18" />
+                                <path d="m6 6 12 12" />
+                              </svg>
+                            </button>
+                          </div>
+                          <div>
+                            <button class="btn s" data-action="add-time">
+                              <svg
+                                width="12"
+                                height="12"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="1.7"
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                                aria-hidden="true"
+                              >
+                                <path d="M5 12h14" />
+                                <path d="M12 5v14" /></svg
+                              >Add a time
+                            </button>
+                          </div>
+                          <span class="hint"
+                            >Up to 12 times a day, in this computer’s time zone.</span
+                          >
+                        </div>
+                      </div>
+                    </div>
+                    <div>
+                      <button class="btn s" data-goto="automation?state=p4-edit-trigger">
+                        <svg
+                          width="12"
+                          height="12"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="1.7"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M5 12h14" />
+                          <path d="M12 5v14" /></svg
+                        >Add another
+                      </button>
                     </div>
                     <span class="hint"
                       >Each run starts a fresh session in every project it is in.</span

@@ -63,6 +63,12 @@
     ".callout": "[data-dsqa-part=red-note]",
     "[data-dsqa-part=trigger-picker]": "[data-dsqa-part=trigger-picker]",
     "[data-dsqa-part=trigger-picker] button": "[data-dsqa-part=trigger-picker] button",
+    "[data-dsqa-part=when-editor] .seg button": "[data-dsqa-part=when-editor] [data-dsqa-part=when-kind] button",
+    "[data-dsqa-part=minutes-field] .in": "[data-dsqa-part=minutes-field] input",
+    "[data-dsqa-part=day-buttons] button": "[data-dsqa-part=day-buttons] button",
+    "[data-dsqa-part=day-buttons] [aria-pressed=true]": "[data-dsqa-part=day-buttons] [aria-pressed=true]",
+    "[data-dsqa-part=time-field]": "[data-dsqa-part=time-field]",
+    "[data-dsqa-part=time-field] .in": "[data-dsqa-part=time-field] input",
     ".strip": "[data-dsqa-part=strip]",
     ".dh .av": "[data-dsqa-part=title-block] [data-dsqa-part=avatar]",
     ".ttl20": "[data-dsqa-part=title]",
@@ -174,6 +180,27 @@
         { "click": "[data-action=edit]" },
         { "click": "[data-dsqa-part=dialog] [data-action=add-trigger]" },
         { "wait": "[data-dsqa-part=trigger-picker]", "settleMs": 200 }
+      ]
+    },
+    "automation:p4-edit-interval": {
+      "fixture": "tests/e2e/ci/fixtures/automations/quiet",
+      "steps": [
+        { "click": "[data-dsqa=automations-footer-pill]" },
+        { "click": "[data-dsqa-part=automation-row][data-automation-id=pr-review]" },
+        { "click": "[data-action=edit]" },
+        { "click": "[data-dsqa-part=dialog] [data-action=edit-trigger]" },
+        { "wait": "[data-dsqa-part=when-editor] [data-dsqa-part=minutes-field]", "settleMs": 200 }
+      ]
+    },
+    "automation:p4-edit-times": {
+      "fixture": "tests/e2e/ci/fixtures/automations/quiet",
+      "steps": [
+        { "click": "[data-dsqa=automations-footer-pill]" },
+        { "click": "[data-dsqa-part=automation-row][data-automation-id=pr-review]" },
+        { "click": "[data-action=edit]" },
+        { "click": "[data-dsqa-part=dialog] [data-action=edit-trigger]" },
+        { "click": "[data-dsqa-part=when-editor] [data-when-kind=times]" },
+        { "wait": "[data-dsqa-part=when-editor] [data-dsqa-part=time-list]", "settleMs": 200 }
       ]
     },
     "automation:p4-edit-more": {
