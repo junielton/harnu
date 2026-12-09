@@ -66,7 +66,7 @@ If project memory refuses a digest or the write fails, the Activity bell shows o
 
 ## The memory pane
 
-Right-click a folder and choose **Folder settings ▸ Project memory** to open a read-only pane (as a [split](sessions.md#splits), so it sits alongside whatever you're working on) with three tabs:
+Right-click a folder and choose **Folder settings ▸ Project memory** to open a read-only pane (as a [tab](sessions.md#side-panes-as-tabs), so it sits alongside whatever you're working on) with three tabs:
 
 - **Hot** — renders `hot.md`.
 - **Decisions** — renders `decisions.md`.

@@ -15,7 +15,7 @@ The name is what decides this, and it has to be the whole `.harnucanvas.json` en
 
 A canvas whose contents are broken still opens **in the canvas pane**, showing the refusal explained in [When it can't open a file](#when-it-cant-open-a-file). It never silently falls back to the text viewer, so what you get told is what is actually wrong with the board.
 
-Where those files live, and why they are per-worktree and gitignored by default, is covered in [Folders and worktrees](folders-and-worktrees.md#canvas-files-in-a-worktree).
+Where those files live, and why they are per-worktree and gitignored by default, is covered in [Folders and worktrees](folders-and-worktrees.md#canvas-files-in-a-worktree-groundwork--no-ui-yet).
 
 Ask a session to draw something and it creates the file for you, then opens this pane on it — that is the usual way you get your first canvas. To write one by hand instead:
 
