@@ -1,5 +1,15 @@
 import { describe, it, expect } from 'vitest'
-import { sortFolders, type FolderSortMode } from '../src/renderer/src/components/folder-sort'
+import {
+  sortFolders,
+  sortTopLevelByLabel,
+  type FolderSortMode
+} from '../src/renderer/src/components/folder-sort'
+import {
+  groupByParentDir,
+  groupByRepo,
+  isFolderGroup,
+  type FolderGroup
+} from '../src/renderer/src/stores/folder-zones'
 
 /**
  * Unit net for the folder sort (folder-sort spec §3/§10). Mirrors
@@ -110,5 +120,84 @@ describe('sortFolders — anti-jump regression (the reported bug)', () => {
     expect(aliases(folders, 'recent')).toEqual(['bottom', 'top'])
     // `name` is unaffected — the whole point of the feature.
     expect(aliases(folders, 'name')).toEqual(['bottom', 'top'])
+  })
+})
+
+/**
+ * Name mode orders the top-level list by the label each row SHOWS. A group
+ * header shows `group.label` (group alias, main worktree alias or the parent
+ * dir name), which can differ from the alias of the member it was sorted by.
+ */
+describe('sortTopLevelByLabel', () => {
+  type GroupFolder = {
+    path: string
+    pinned: boolean
+    alias: string
+    repoId?: string
+    isMainWorktree?: boolean
+    sessions: Array<{
+      sessionId: string
+      status: 'idle'
+      modified: string
+      fileMtime: number
+    }>
+  }
+
+  function gf(alias: string, path: string, over: Partial<GroupFolder> = {}): GroupFolder {
+    return { path, pinned: true, alias, sessions: [], ...over }
+  }
+
+  function shown(nodes: Array<GroupFolder | FolderGroup<GroupFolder>>): string[] {
+    return nodes.map((n) => (isFolderGroup(n) ? n.label : n.alias))
+  }
+
+  it('places a repo group by its label, not by the member alias it was first sorted by', () => {
+    // Sorted by alias: alpha, Beta, ... — the group lands where "alpha" sits.
+    const alpha = gf('alpha', '/w/alpha', { repoId: '/w/zeta/.git', isMainWorktree: false })
+    const zeta = gf('Zeta', '/w/zeta', { repoId: '/w/zeta/.git', isMainWorktree: true })
+    const beta = gf('Beta', '/w/beta')
+    const byAlias = sortFolders([alpha, zeta, beta], 'name')
+    const grouped = groupByRepo(byAlias, undefined, { 'repo:/w/zeta/.git': 'Zeta' })
+    expect(shown(grouped)).toEqual(['Zeta', 'Beta'])
+
+    expect(shown(sortTopLevelByLabel(grouped, 'name'))).toEqual(['Beta', 'Zeta'])
+  })
+
+  it('places a parent-dir group by its group alias', () => {
+    const a = gf('a', '/w/org/a')
+    const b = gf('b', '/w/org/b')
+    const mid = gf('Mid', '/w/mid')
+    const grouped = groupByParentDir([a, b, mid], undefined, { 'path:/w/org': 'Zulu Systems' })
+    expect(shown(grouped)).toEqual(['Zulu Systems', 'Mid'])
+
+    expect(shown(sortTopLevelByLabel(grouped, 'name'))).toEqual(['Mid', 'Zulu Systems'])
+  })
+
+  it('compares case-insensitively and keeps input order for equal labels', () => {
+    const nodes = [gf('b', '/w/1'), gf('B', '/w/2'), gf('A', '/w/3')]
+    expect(sortTopLevelByLabel(nodes, 'name').map((n) => n.path)).toEqual(['/w/3', '/w/1', '/w/2'])
+  })
+
+  it('leaves recent mode untouched (same array content and order)', () => {
+    const alpha = gf('alpha', '/w/alpha', { repoId: '/w/zeta/.git', isMainWorktree: false })
+    const zeta = gf('Zeta', '/w/zeta', { repoId: '/w/zeta/.git', isMainWorktree: true })
+    const beta = gf('Beta', '/w/beta')
+    const grouped = groupByRepo([alpha, zeta, beta], undefined, { 'repo:/w/zeta/.git': 'Zeta' })
+    expect(sortTopLevelByLabel(grouped, 'recent')).toEqual(grouped)
+  })
+
+  it('takes a label getter, for rows whose shown label is derived elsewhere', () => {
+    const rows = [{ label: 'zed' }, { label: 'Ant' }]
+    expect(sortTopLevelByLabel(rows, 'name', (r) => r.label).map((r) => r.label)).toEqual([
+      'Ant',
+      'zed'
+    ])
+  })
+
+  it('returns a new array and never mutates the input', () => {
+    const nodes = [gf('b', '/w/b'), gf('a', '/w/a')]
+    const out = sortTopLevelByLabel(nodes, 'name')
+    expect(out).not.toBe(nodes)
+    expect(nodes.map((n) => n.alias)).toEqual(['b', 'a'])
   })
 })

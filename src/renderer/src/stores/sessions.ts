@@ -83,7 +83,7 @@ import {
   type FleetState
 } from './fleet-state'
 import { sortSessions, type SessionSortMode } from '../components/session-sort'
-import { sortFolders, type FolderSortMode } from '../components/folder-sort'
+import { sortFolders, sortTopLevelByLabel, type FolderSortMode } from '../components/folder-sort'
 import { isSidebarDensity, type SidebarDensity } from '../components/sidebar-density'
 import { buildSessionRows, teamHex } from '../components/teammate-grouping'
 import { dotFor, signalOf, type SessionSignal } from '../components/session-dot'
@@ -2669,10 +2669,13 @@ export const useSessionsStore = defineStore('sessions', () => {
   // The jump list retains parent-directory groups. Grouping can change their
   // parent hints, so give it its own group objects.
   const visibleFolders = computed<Array<Folder | FolderGroup<Folder>>>(() =>
-    groupByParentDir(
-      repoNodes.value.map((node) => (isFolderGroup(node) ? { ...node } : node)),
-      filterQuery.value.trim() ? undefined : collapsedGroups.value,
-      groupAliases.value
+    sortTopLevelByLabel(
+      groupByParentDir(
+        repoNodes.value.map((node) => (isFolderGroup(node) ? { ...node } : node)),
+        filterQuery.value.trim() ? undefined : collapsedGroups.value,
+        groupAliases.value
+      ),
+      folderSort.value
     )
   )
 
@@ -2783,12 +2786,17 @@ export const useSessionsStore = defineStore('sessions', () => {
   const sidebarTree = computed<TreeFolder[]>((previous) =>
     reuseTree(
       previous,
-      buildSidebarTree(repoNodes.value, {
-        order: sortedListedFolders.value,
-        aliasFromBranchPaths: aliasFromBranchPaths.value,
-        hasRows: checkoutHasRows,
-        closed: closedUnderFilter.value
-      })
+      // Name mode: a group header shows its label, not the alias it was sorted by.
+      sortTopLevelByLabel(
+        buildSidebarTree(repoNodes.value, {
+          order: sortedListedFolders.value,
+          aliasFromBranchPaths: aliasFromBranchPaths.value,
+          hasRows: checkoutHasRows,
+          closed: closedUnderFilter.value
+        }),
+        folderSort.value,
+        (row) => row.label
+      )
     )
   )
 
