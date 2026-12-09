@@ -13,8 +13,15 @@ export const SEARCH_DEBOUNCE_MS = 80
 export type AutomationsNav =
   { view: 'main' } | { view: 'automation'; id: string } | { view: 'project'; id: string }
 
-/** The dialog the takeover asks for; slice S-7 draws it. */
-export type AutomationsDialog = { kind: 'new'; folder?: string } | null
+/**
+ * The dialog the takeover asks for (`AutomationDialog.vue`, slice S-7): a new automation (with the
+ * project New here was opened from), an edit, or the delete confirmation.
+ */
+export type AutomationsDialog =
+  | { kind: 'new'; folder?: string }
+  | { kind: 'edit'; id: string }
+  | { kind: 'delete'; id: string }
+  | null
 
 function readGrouping(): Grouping {
   try {
@@ -141,8 +148,38 @@ export const useAutomationsStore = defineStore('automations', () => {
     dialog.value = folder ? { kind: 'new', folder } : { kind: 'new' }
   }
 
+  /** **Edit**: the dialog on one automation, never while the store is read-only. */
+  function openEdit(id: string): void {
+    if (readOnly.value) return
+    dialog.value = { kind: 'edit', id }
+  }
+
+  /** **Delete**: the `md` confirmation, never while the store is read-only. */
+  function openDelete(id: string): void {
+    if (readOnly.value) return
+    dialog.value = { kind: 'delete', id }
+  }
+
   function closeDialog(): void {
     dialog.value = null
+  }
+
+  /** Save a draft (`automations:save`); the list follows with the next push. */
+  async function save(draft: Partial<AutomationView>): Promise<AutomationView> {
+    const saved = await window.api.automationsSave(draft)
+    applyChange({ items: [saved], removed: [] })
+    return saved
+  }
+
+  /**
+   * Delete an automation: a run in progress is stopped first (design.md §6 "Delete"), then the
+   * automation, its history and its day counts go. A detail screen of it goes back to the main one.
+   */
+  async function remove(id: string): Promise<void> {
+    if (running.value.includes(id)) await window.api.automationsStopRun(id)
+    await window.api.automationsDelete(id)
+    applyChange({ items: [], removed: [id] })
+    if (nav.value.view === 'automation' && nav.value.id === id) nav.value = { view: 'main' }
   }
 
   return {
@@ -166,6 +203,10 @@ export const useAutomationsStore = defineStore('automations', () => {
     open,
     back,
     openNew,
-    closeDialog
+    openEdit,
+    openDelete,
+    closeDialog,
+    save,
+    remove
   }
 })
