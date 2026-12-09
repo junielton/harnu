@@ -351,7 +351,7 @@ const detailName = computed(() => {
         v-else
         ref="mainBody"
         data-dsqa-part="body"
-        class="flex min-h-0 flex-1 flex-col gap-7 overflow-auto px-[18px] pt-[18px] pb-3"
+        class="flex min-h-0 flex-1 flex-col gap-7 takeover-body overflow-auto pl-[18px] pt-[18px] pb-3"
         @click.capture="noteOpener"
       >
         <!-- Nothing is set up for it until a row exists: opening with none costs nothing (AC-12). -->
@@ -455,7 +455,7 @@ const detailName = computed(() => {
     <div
       v-else
       data-dsqa-part="body"
-      class="flex min-h-0 flex-1 flex-col gap-4 overflow-auto px-[18px] pt-[18px] pb-3"
+      class="flex min-h-0 flex-1 flex-col gap-4 takeover-body overflow-auto pl-[18px] pt-[18px] pb-3"
     >
       <AutomationDetail
         v-if="store.nav.view === 'automation' && detailAutomation"
@@ -614,6 +614,12 @@ const detailName = computed(() => {
 </template>
 
 <style scoped>
+/* A classic scrollbar never narrows the content (design.md, Automations "Frame": Body
+   scrollbar). The content is the takeover's width less the two 18 margins, measured on the
+   takeover (`100cqw`), not on the scroller, so a 15 px scrollbar sits in the right margin. */
+.takeover-body > * {
+  width: calc(100cqw - 36px);
+}
 .automation-grid {
   grid-template-columns: repeat(auto-fill, minmax(min(400px, 100%), 1fr));
 }

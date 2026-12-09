@@ -107,4 +107,28 @@ test.describe('a classic scrollbar does not narrow the Automations layout', () =
     const side = await measure('[data-dsqa-part="side-column"]')
     expect(Math.abs(side.width - 340)).toBeLessThanOrEqual(1)
   })
+
+  test('the body never scrolls sideways, on the detail or the main screen', async () => {
+    const sideways = (): Promise<{ bar: number; extra: number }> =>
+      page.evaluate((bodySel) => {
+        const body = document.querySelector(bodySel) as HTMLElement
+        return {
+          bar: body.offsetWidth - body.clientWidth,
+          extra: body.scrollWidth - body.clientWidth
+        }
+      }, BODY)
+    for (const width of [1232, 880, 640]) {
+      await sizeFrame(width)
+      const m = await sideways()
+      expect(m.bar, `detail @${width}: a classic scrollbar`).toBeGreaterThan(0)
+      expect(m.extra, `detail @${width} scrolls sideways by ${m.extra}px`).toBeLessThanOrEqual(0)
+    }
+    await page.locator('[data-action="back"]').first().click()
+    await expect(page.locator(`${FRAME} [data-dsqa-part="automation-row"]`).first()).toBeVisible()
+    for (const width of [1232, 880, 640]) {
+      await sizeFrame(width)
+      const m = await sideways()
+      expect(m.extra, `main @${width} scrolls sideways by ${m.extra}px`).toBeLessThanOrEqual(0)
+    }
+  })
 })
