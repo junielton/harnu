@@ -14,11 +14,11 @@ export interface TimesTrigger {
 
 export type IfMissed = 'run-once' | 'skip'
 
-const MAX_TIMES = 12
+export const MAX_TIMES = 12
 const LATE_LIMIT_MS = 12 * 3_600_000
 const MINUTE_MS = 60_000
 const DAY_MS = 86_400_000
-const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/
+export const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/
 
 /** The times of a valid trigger as minutes after local midnight, in order. Throws otherwise. */
 function minutesOfDay(trigger: TimesTrigger): number[] {
