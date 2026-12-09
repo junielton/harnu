@@ -4,8 +4,7 @@
  * `parseSkillMentions` and `SKILL_MENTION_RE` are a DELIBERATE mirror of
  * `parseSkillMentions` in `src/main/scheduler-core.ts` — duplicated because
  * that module is main-only per the process-boundary rule and the renderer never
- * imports across it, exactly like `READ_COMMAND_RULE` in
- * `SchedulerWorkerDetail.vue`. `tests/scheduler-mentions.test.ts` runs both
+ * imports across it. `tests/scheduler-mentions.test.ts` runs both
  * implementations over one shared corpus so the copy cannot drift.
  *
  * Everything here is a pure function of the prompt string. Nothing about a

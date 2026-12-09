@@ -6,9 +6,8 @@
  * what refuses a save, keeps the day buttons' one rule (one day stays on) and counts the runs a
  * week. Pure, so it unit-tests in the plain `node` vitest environment.
  *
- * The day toggles, times and _Only between these hours_ logic phase 3 wrote in
- * `SchedulerWorkerDetail.vue` moves here and into `AutomationDialog.vue`; slice S-8 deletes the old
- * form.
+ * The day toggles, times and _Only between these hours_ logic phase 3 wrote in the old Scheduler
+ * form moved here and into `AutomationDialog.vue`; slice S-8 deleted that form.
  */
 
 import type { AutomationView, Effort, NotifyOn } from '../../../preload'

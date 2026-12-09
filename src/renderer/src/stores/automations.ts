@@ -56,9 +56,8 @@ function writeGrouping(g: Grouping): void {
  * them (with their day counts, so opening reads no run file, R-13), the Needs you rows, the
  * grouping choice, the search and where the takeover is.
  *
- * It lives beside `stores/scheduler.ts` until slice S-8 swaps the screens and deletes that one;
- * nothing opens the new takeover before then. The footer pill (S-5) holds it from the app's
- * start, so its counts are live while the takeover is closed.
+ * Slice S-8 swapped it in for the old Scheduler store, which is gone. The footer pill (S-5) holds
+ * it from the app's start, so its counts are live while the takeover is closed.
  */
 export const useAutomationsStore = defineStore('automations', () => {
   // Shallow: main sends whole lists and every change replaces the array, never an inner field.
