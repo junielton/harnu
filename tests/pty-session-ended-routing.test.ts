@@ -20,7 +20,9 @@ const h = vi.hoisted(() => ({
   sent: [] as Array<{ channel: string; payload: unknown }>,
   userDataDir: '',
   /** Set to make the next `spawn` throw, as node-pty does when posix_spawnp fails. */
-  failNextSpawn: false
+  failNextSpawn: false,
+  /** Set to hold the next `resolveClaudeBootArgs` until the promise it returns resolves. */
+  holdBootArgs: undefined as Promise<void> | undefined
 }))
 
 vi.mock('electron', () => ({
@@ -79,7 +81,12 @@ vi.mock('../src/main/claude-config', async (importOriginal) => ({
   resolveClaudeBootArgs: async (
     _cwd: string | undefined,
     base: string[]
-  ): Promise<{ args: string[]; env: Record<string, string> }> => ({ args: [...base], env: {} }),
+  ): Promise<{ args: string[]; env: Record<string, string> }> => {
+    const hold = h.holdBootArgs
+    h.holdBootArgs = undefined
+    if (hold) await hold
+    return { args: [...base], env: {} }
+  },
   getResolvedConfig: async (): Promise<Record<string, unknown>> => ({})
 }))
 vi.mock('../src/main/user-projects', async (importOriginal) => ({
@@ -110,6 +117,7 @@ const NATURAL = '55555555-5555-4555-8555-555555555555'
 const FAILED = '66666666-6666-4666-8666-666666666666'
 const REOPENED_CLOSE = '77777777-7777-4777-8777-777777777777'
 const REOPENED_PARK = '88888888-8888-4888-8888-888888888888'
+const REOPENING = '99999999-9999-4999-8999-999999999999'
 
 let cwd: string
 let stopSweep: () => void = () => {}
@@ -209,6 +217,32 @@ describe('session.ended when the session reopens before the old process exits', 
     expect(endedFor(REOPENED_PARK)).toEqual([])
     next.exit({ exitCode: 0 })
     expect(endedFor(REOPENED_PARK).map((e) => e.reason)).toEqual(['natural'])
+  })
+})
+
+/**
+ * PR #479 review: the reopen announces and binds the row at the adapter call, before its PTY is in
+ * the session index, so an old exit landing while the launch is still awaiting must not route
+ * `session.ended` either.
+ */
+describe('session.ended when the old process exits while the reopen is still launching', () => {
+  it('skips the old exit mid-launch, and the new PTY still routes its own end', async () => {
+    const { fake: old, id } = await startSession(REOPENING)
+    const destroy = h.listeners.get('pty:destroy')
+    if (!destroy) throw new Error('pty:destroy was not registered')
+    destroy({}, id)
+    let release: () => void = () => {}
+    h.holdBootArgs = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const reopening = startSession(REOPENING)
+    await vi.waitFor(() => expect(h.holdBootArgs).toBeUndefined())
+    old.exit({ exitCode: 0, signal: 1 })
+    expect(endedFor(REOPENING)).toEqual([])
+    release()
+    const { fake: next } = await reopening
+    next.exit({ exitCode: 0 })
+    expect(endedFor(REOPENING).map((e) => e.reason)).toEqual(['natural'])
   })
 })
 

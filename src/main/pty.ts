@@ -1599,12 +1599,36 @@ export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<
       })
     }
     throw err
+  } finally {
+    if (launch.launchingKey !== undefined) releaseLaunchingKey(launch.launchingKey)
   }
 }
 
 /** The row a launch announced `session.started` for, while no PTY routes its end yet. */
 interface LaunchGuard {
   announcedKey?: string
+  /** The row this launch holds in `launchingKeys` until it settles, wired or failed. */
+  launchingKey?: string
+}
+
+/**
+ * PR #479 review: the rows a launch has announced (and bound) while its PTY is not in the session
+ * index yet. An older process of the same row that exits in that window must not route
+ * `session.ended`: the binding it would release is the new launch's. Counted, since two launches
+ * of one row can overlap.
+ */
+const launchingKeys = new Map<string, number>()
+
+function announceLaunch(launch: LaunchGuard, key: string): void {
+  launch.announcedKey = key
+  launch.launchingKey = key
+  launchingKeys.set(key, (launchingKeys.get(key) ?? 0) + 1)
+}
+
+function releaseLaunchingKey(key: string): void {
+  const n = (launchingKeys.get(key) ?? 0) - 1
+  if (n > 0) launchingKeys.set(key, n)
+  else launchingKeys.delete(key)
 }
 
 async function createPtyUnguarded(
@@ -1730,7 +1754,7 @@ async function createPtyUnguarded(
       effectiveClaudeSessionId = effectiveClaudeSessionId ?? randomUUID()
       base = (await claudeAdapter.launch({ ...launchReq, nativeId: effectiveClaudeSessionId })).spec
         .args
-      launch.announcedKey = launchReq.harnuSessionId
+      announceLaunch(launch, launchReq.harnuSessionId)
     } else if (kind === 'claude-resume') {
       if (!opts.claudeSessionId) {
         throw new Error('claudeSessionId is required when kind === "claude-resume"')
@@ -1738,7 +1762,7 @@ async function createPtyUnguarded(
       if (!claudeAdapter.resume) throw new Error('The Claude adapter cannot resume a session')
       base = (await claudeAdapter.resume({ ...launchReq, nativeId: opts.claudeSessionId })).spec
         .args
-      launch.announcedKey = launchReq.harnuSessionId
+      announceLaunch(launch, launchReq.harnuSessionId)
     } else {
       // kind === 'claude-fork' — spawn claude --resume <orig> --fork-session.
       // Claude loads the source session's full history-to-disk, then on first
@@ -1755,7 +1779,7 @@ async function createPtyUnguarded(
           nativeId: randomUUID()
         })
       ).spec.args
-      launch.announcedKey = launchReq.harnuSessionId
+      announceLaunch(launch, launchReq.harnuSessionId)
     }
     // Harnu self-awareness preamble (T55): prepended to the effective
     // --append-system-prompt when the feature is on (composeAppendSystemPrompt),
@@ -2165,11 +2189,13 @@ async function createPtyUnguarded(
       // (ADR-0028 §3 `session.ended`): a parked request of it is cancelled, for one. A close or a
       // park dropped the index entry before this ran, so it left the key on the record. If the row
       // was reopened before this exit fired, a new PTY holds that key now, and its binding is not
-      // this process's to release.
+      // this process's to release. The same holds while the reopen is still launching: it
+      // announced and bound the row before its PTY reached the index.
       const reopenedPty = rec.endedKey ? sessionIndex.getPtyId(rec.endedKey) : undefined
-      const endedKey =
-        exitedKey ??
-        (reopenedPty && reopenedPty !== id && ptys.has(reopenedPty) ? undefined : rec.endedKey)
+      const reopened =
+        (reopenedPty !== undefined && reopenedPty !== id && ptys.has(reopenedPty)) ||
+        (rec.endedKey !== undefined && launchingKeys.has(rec.endedKey))
+      const endedKey = exitedKey ?? (reopened ? undefined : rec.endedKey)
       if (
         endedKey &&
         (kind === 'claude-new' || kind === 'claude-resume' || kind === 'claude-fork')
