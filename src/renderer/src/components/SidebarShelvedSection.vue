@@ -6,6 +6,7 @@ import { useSessionsStore } from '../stores/sessions'
 import type { Folder, Session } from '../stores/sessions'
 import type { FolderGroup, ShelvedMember } from '../stores/folder-zones'
 import { useUiStore } from '../stores/ui'
+import { useSettingsStore } from '../stores/settings'
 import { useContextMenu } from '../composables/useContextMenu'
 import { sessionTitle } from '../lib/session-label'
 import { densityMetrics } from './sidebar-density'
@@ -20,6 +21,7 @@ const props = defineProps<{ group: FolderGroup<Folder> }>()
 
 const sessions = useSessionsStore()
 const ui = useUiStore()
+const settings = useSettingsStore()
 const contextMenu = useContextMenu()
 const { t } = useI18n()
 
@@ -27,6 +29,11 @@ const { t } = useI18n()
 // sessions, so the title/archived lookups below can use the full `Session`.
 const members = computed(() => (props.group.shelved ?? []) as ShelvedMember<Session>[])
 const metrics = computed(() => densityMetrics(sessions.sidebarDensity))
+// The disclosure row sits at the checkout indent, so it lines up with its siblings (inside the Worktrees group too)
+// when Deeper indent is on. The worktree rows below it keep their own geometry.
+const disclosureIndent = computed(
+  () => densityMetrics(sessions.sidebarDensity, settings.sidebarDeeperIndent).checkoutIndent
+)
 const open = computed(() => sessions.shelvedSectionOpen(props.group.key))
 
 /** Worktree rows whose session list is open (local: looking is free and not worth persisting). */
@@ -133,7 +140,7 @@ onBeforeUnmount(() => {
       class="sidebar-row relative flex w-full cursor-pointer items-center text-left text-text-4 transition"
       :style="{
         height: `${metrics.checkoutRowHeight}px`,
-        padding: '0 12px 0 14px',
+        padding: `0 12px 0 ${disclosureIndent}px`,
         gap: `${metrics.gap}px`,
         fontSize: '12.5px'
       }"

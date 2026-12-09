@@ -47,8 +47,16 @@ import {
   reuseTree,
   treeCollapseLevel,
   type CollapseLevel,
+  type RailState,
   type TreeFolder
 } from '../lib/sidebar-tree'
+import {
+  STATE_FAILED,
+  STATE_NEEDS_INPUT,
+  STATE_WORKING,
+  groupRailState,
+  splitWorktreeGroup
+} from '../lib/worktree-group'
 import {
   applyGitListings,
   mergeFolders,
@@ -113,6 +121,7 @@ import {
   type NotifyKind
 } from './session-notify'
 import { useUiStore } from './ui'
+import { useSettingsStore } from './settings'
 import { useTabsStore } from './tabs'
 import { useRoadmapDrainStore } from './roadmap-drain'
 import { useLayoutStore } from './layout'
@@ -689,6 +698,8 @@ const SESSION_WINDOW_KEY = 'om2tab.sessionWindowMs'
 const REPO_GROUPS_COLLAPSED_KEY = 'om2tab.repoGroupsCollapsed'
 /** U2.3b: open Shelved sections per repo group (same namespaced keys as the collapsed set). */
 const SHELVED_SECTIONS_OPEN_KEY = 'om2tab.shelvedSectionsOpen'
+/** Settings → Sidebar → Group worktrees under main: the repos whose Worktrees group is open (tree keys). */
+const WORKTREE_GROUPS_OPEN_KEY = 'om2tab.worktreeGroupsOpen'
 
 /** localStorage key for per-repo group aliases (T88), a `{ repoId: alias }` map. */
 const REPO_ALIASES_KEY = 'om2tab.repoAliases'
@@ -2536,6 +2547,8 @@ export const useSessionsStore = defineStore('sessions', () => {
 
   const checkoutsFolded = persistedSet<string>('om2tab.checkoutsFolded')
   const idleWorktreesOpen = persistedSet<string>('om2tab.idleWorktreesOpen')
+  /** The repos whose Worktrees group is open, by tree key. The default is folded: the group exists to get out of the way. */
+  const worktreeGroupsOpen = persistedSet<string>(WORKTREE_GROUPS_OPEN_KEY)
   /**
    * A text filter forces every repo folder open so its matches show. These are
    * the ones the operator closed again since the current query was typed, by the
@@ -2631,16 +2644,17 @@ export const useSessionsStore = defineStore('sessions', () => {
   }
 
   /**
-   * The folder ring's level for one checkout: 3 needs input, 2 failed, 1 working
-   * (stuck included), 0 nothing. Only sessions the tree can list count, so the
-   * ring never points at a row that is not there; the age filter already keeps
-   * every live one. A folder terminal counts only for the state its own row
-   * shows (an idle shell is not "working").
+   * Which states a checkout's sessions are in, as the `STATE_*` bits of
+   * `lib/worktree-group.ts`: working (stuck included), failed, needs input.
+   * Only sessions the tree can list count, so the ring never points at a row
+   * that is not there; the age filter already keeps every live one. A folder
+   * terminal counts only for the state its own row shows (an idle shell is not
+   * "working").
    */
-  const folderRingLevels = createKeyedComputeds<number>((path) => {
+  const folderStateMasks = createKeyedComputeds<number>((path) => {
     const folder = findFolderByPath(path)
     if (!folder) return 0
-    let level = 0
+    let mask = 0
     for (const session of sessionsForDisplay(folder)) {
       if (archivedIds.value.has(session.sessionId) || session.status === 'archived') continue
       const dot = dotFor(
@@ -2649,19 +2663,39 @@ export const useSessionsStore = defineStore('sessions', () => {
         activityOf(session, closureNow.value),
         session.transcriptState
       )
-      if (dot === 'needs-input') return 3
-      if (dot === 'failed') level = 2
-      else if (dot === 'working' || dot === 'stuck') level = Math.max(level, 1)
+      if (dot === 'needs-input') mask |= STATE_NEEDS_INPUT
+      else if (dot === 'failed') mask |= STATE_FAILED
+      else if (dot === 'working' || dot === 'stuck') mask |= STATE_WORKING
     }
     for (const terminal of terminalsForFolder(folder)) {
-      if (terminal.taskState === 'needs-input') return 3
-      if (terminal.taskState === 'working') level = Math.max(level, 1)
+      if (terminal.taskState === 'needs-input') mask |= STATE_NEEDS_INPUT
+      else if (terminal.taskState === 'working') mask |= STATE_WORKING
     }
-    return level
+    return mask
+  })
+
+  /**
+   * The folder ring's level for one checkout: 3 needs input, 2 failed, 1 working
+   * (stuck included), 0 nothing, read from the same state mask the Worktrees
+   * group rail reads.
+   */
+  const folderRingLevels = createKeyedComputeds<number>((path) => {
+    const mask = folderStateMasks.get(path)
+    if (mask & STATE_NEEDS_INPUT) return 3
+    if (mask & STATE_FAILED) return 2
+    return mask & STATE_WORKING ? 1 : 0
   })
 
   function folderRingLevel(path: string): number {
     return folderRingLevels.get(path)
+  }
+
+  /** The rail of a repo's Worktrees group: the worst state among the checkouts inside it. */
+  function worktreeGroupRail(tree: TreeFolder): RailState | undefined {
+    const split = splitWorktreeGroup(tree)
+    return split
+      ? groupRailState(split.rest.map((folder) => folderStateMasks.get(folder.path)))
+      : undefined
   }
 
   watch(
@@ -2670,6 +2704,7 @@ export const useSessionsStore = defineStore('sessions', () => {
       const keep = new Set(paths)
       folderRows.prune(keep)
       folderHasRows.prune(keep)
+      folderStateMasks.prune(keep)
       folderRingLevels.prune(keep)
     }
   )
@@ -2690,6 +2725,21 @@ export const useSessionsStore = defineStore('sessions', () => {
 
   function isIdleWorktreesOpen(key: string): boolean {
     return !!filterQuery.value.trim() || idleWorktreesOpen.has(key)
+  }
+
+  /** A text filter lists only matches, so it holds every Worktrees group open: a folded one would hide them. */
+  function isWorktreeGroupOpen(key: string): boolean {
+    return !!filterQuery.value.trim() || worktreeGroupsOpen.has(key)
+  }
+
+  function toggleWorktreeGroup(key: string): void {
+    if (!filterQuery.value.trim()) worktreeGroupsOpen.toggle(key)
+  }
+
+  /** The tree folders that draw a Worktrees group right now: the switch is on and the repo has something to group. */
+  function groupedTrees(trees: readonly TreeFolder[]): TreeFolder[] {
+    if (!useSettingsStore().sidebarGroupWorktrees) return []
+    return trees.filter((tree) => splitWorktreeGroup(tree))
   }
 
   // ── Focus on one folder ─────────────────────────────────────────────────────
@@ -2784,6 +2834,10 @@ export const useSessionsStore = defineStore('sessions', () => {
       hasRows: checkoutHasRows,
       checkoutFolded: checkoutsFolded.has,
       idleOpen: isIdleWorktreesOpen,
+      group: (folder) =>
+        useSettingsStore().sidebarGroupWorktrees && splitWorktreeGroup(folder)
+          ? { open: isWorktreeGroupOpen(folder.key) }
+          : null,
       sessionIds: (folder) => {
         const { rows, teammatesByLeader } = sidebarSessionRows(folder)
         const ordered = rows.flatMap(({ session }) => [
@@ -4356,6 +4410,13 @@ export const useSessionsStore = defineStore('sessions', () => {
     if (node?.idle.some((checkout) => checkout.path === path) && !idleWorktreesOpen.has(node.key)) {
       idleWorktreesOpen.add(node.key)
     }
+    // A row inside the Worktrees group is not born hidden behind it.
+    if (node && !worktreeGroupsOpen.has(node.key) && groupedTrees([node]).length) {
+      const split = splitWorktreeGroup(node)
+      if (split && [...split.rest, ...split.idle].some((checkout) => checkout.path === path)) {
+        worktreeGroupsOpen.add(node.key)
+      }
+    }
     setCheckoutFolded(path, false)
   }
 
@@ -4386,9 +4447,13 @@ export const useSessionsStore = defineStore('sessions', () => {
     }
   }
 
-  /** Expand every folder's session list (spec §5 — expand all). Shelved sections open with them (U2.3b). */
+  /**
+   * Expand every folder's session list (spec §5 — expand all). Shelved sections open with them (U2.3b), and the
+   * Worktrees groups that hold them with those.
+   */
   function expandAll(): void {
     for (const f of folders.value) f.expanded = true
+    for (const tree of groupedTrees(sidebarTree.value)) worktreeGroupsOpen.add(tree.key)
     for (const repoId of shelvedPartition.value.byRepo.keys()) {
       shelvedOpenSet.add(groupKey('repo', repoId))
     }
@@ -4401,6 +4466,7 @@ export const useSessionsStore = defineStore('sessions', () => {
       forgetPeeks(f.path)
     }
     shelvedOpenSet.clear()
+    worktreeGroupsOpen.clear()
   }
 
   // ---- Shelved worktrees in the sidebar (autonomous cleanup U2.3b) ------------------------------
@@ -4819,7 +4885,8 @@ export const useSessionsStore = defineStore('sessions', () => {
     selectFolder,
     toggleTreeFolder,
     setCheckoutFolded,
-    toggleIdleWorktrees
+    toggleIdleWorktrees,
+    toggleWorktreeGroup
   })
 
   /** Locate `{ folder }` for a session UUID. */
@@ -7099,6 +7166,9 @@ export const useSessionsStore = defineStore('sessions', () => {
     checkoutHasRows,
     isCheckoutFolded: checkoutsFolded.has,
     isIdleWorktreesOpen,
+    isWorktreeGroupOpen,
+    toggleWorktreeGroup,
+    worktreeGroupRail,
     collapseLevel,
     setCollapseLevel,
     toggleTreeFolder,

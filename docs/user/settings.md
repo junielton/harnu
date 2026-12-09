@@ -115,7 +115,8 @@ The **General** tab has a SIDEBAR section that controls how the folder/session l
 **Settings → Sidebar** (right after Appearance) holds opt-in switches for the sidebar tree. They are all off by default, and with every switch off the sidebar looks exactly as it always did. Your choices are remembered across restarts and apply to every folder.
 
 - **Deeper indent** — checkouts and the sessions under them sit 4 px further in, and the tree guide and the selected-session bar move with them. Works in both densities.
-- **Group worktrees under main** and **Show state on the Worktrees row** — listed on the tab, and the second one is greyed out until the first is on, but neither changes the sidebar yet; the grouped tree is still being built.
+- **Group worktrees under main** — `main` stays on top, and every other checkout, the idle worktrees row and the Shelved section fold under one **Worktrees · N** row (N counts the other checkouts, the idle worktrees and the shelved ones). It starts folded; click it to open it, and Harnu remembers that per repository. See [Worktrees group](folders-and-worktrees.md#worktrees-group).
+- **Show state on the Worktrees row** — greyed out until the first switch is on. The Worktrees row then takes the coloured bar of the worst session inside it: failed, then needs input, then working, and none when everything is idle, so a folded group still tells you when something needs you.
 
 ## Quitting
 

@@ -9,6 +9,7 @@ export interface SidebarCursorDeps {
   toggleTreeFolder: (key: string) => void
   setCheckoutFolded: (path: string, folded: boolean) => void
   toggleIdleWorktrees: (key: string) => void
+  toggleWorktreeGroup: (key: string) => void
 }
 
 export interface SidebarCursorApi {
@@ -45,6 +46,7 @@ export function useSidebarCursor(deps: SidebarCursorDeps): SidebarCursorApi {
     if (row.role === 'header') deps.toggleTreeFolder(id)
     if (row.role === 'checkout') deps.setCheckoutFolded(id, !open)
     if (row.role === 'idle') deps.toggleIdleWorktrees(id.slice('idle:'.length))
+    if (row.role === 'worktrees') deps.toggleWorktreeGroup(id.slice('worktrees:'.length))
   }
 
   function cursorRight(): void {
@@ -84,6 +86,7 @@ export function useSidebarCursor(deps: SidebarCursorDeps): SidebarCursorApi {
         break
       case 'checkout':
       case 'idle':
+      case 'worktrees':
         setOpen(row, !row.open)
         break
     }

@@ -14,7 +14,8 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Added
 
-- **A new Settings → Sidebar tab with opt-in switches for the sidebar tree, all off by default.** The first one, **Deeper indent**, sits checkouts and the sessions under them 4 px further in, and the tree guide and the selected-session bar move with them, so the tree reads less flat. With it off the sidebar looks exactly as before. The other two switches on the tab (group worktrees under main, and a state bar on that row) are listed but do nothing yet; they come in the next update.
+- **A new Settings → Sidebar tab with opt-in switches for the sidebar tree, all off by default.** The first one, **Deeper indent**, sits checkouts and the sessions under them 4 px further in, and the tree guide and the selected-session bar move with them, so the tree reads less flat. With it off the sidebar looks exactly as before.
+- **Group worktrees under main (Settings → Sidebar, off by default).** `main` stays on top and every other checkout, the idle worktrees row and the Shelved section fold under one **Worktrees · N** row, folded until you open it (remembered per repository, folded by the collapse button, opened when a session inside it is revealed). The chevron lines up with the checkout icons and what is inside is not indented further. A second switch, **Show state on the Worktrees row**, gives that row the bar of the worst session inside it (failed, then needs input, then working), so a folded group still tells you when something needs you. With both off the sidebar is unchanged.
 
 ## 2026-12-08
 
