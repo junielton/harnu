@@ -37,6 +37,7 @@ import {
   serializeCopilotDecision
 } from './hook-events'
 import type { HookSource } from '../../hook-source'
+import { copilotHookLaunch, type CopilotHookLaunchFiles } from './hook-launch'
 import { createCopilotProber, type ManifestDefaults, type ProbeStore } from './probe'
 
 export { COPILOT_PROVIDER_ID } from './provider-id'
@@ -108,12 +109,18 @@ export interface CopilotAdapterDeps {
   probeStore?: ProbeStore
   /** Defaults to a `stat` under `$COPILOT_HOME/session-state`. */
   sessionStateExists?: (id: string) => Promise<boolean>
+  /**
+   * The plugin and endpoint file for Harnu's hooks, or null to launch with none. Absent (tests):
+   * none.
+   */
+  hookLaunch?: () => Promise<CopilotHookLaunchFiles | null>
   log?: (line: string) => void
 }
 
 const DEFAULT_DEPS: CopilotAdapterDeps = {
   resolveCommand: () => resolveCopilotPath(),
   resolveVersion: () => resolveCopilotVersion(),
+  hookLaunch: () => copilotHookLaunch(),
   log: (line) => console.log(line)
 }
 
@@ -130,7 +137,7 @@ export function createCopilotAdapter(
     log: deps.log
   })
   const stateExists = deps.sessionStateExists ?? sessionStateExists
-  const hooks = createCopilotHookFold()
+  const fold = createCopilotHookFold()
   let ctx: AdapterContext | null = null
 
   /** The minted path (ADR-0028 §2): the row's native id is known at launch. */
@@ -146,10 +153,15 @@ export function createCopilotAdapter(
   }
 
   async function spec(start: CopilotSessionStart, req: LaunchRequest): Promise<ProcessSpec> {
-    const args = copilotLaunchArgs(start, req, null)
     const command = await deps.resolveCommand()
     if (!command) throw new Error(MISSING_CLI)
-    return { command, args, cwd: req.cwd, env: { COPILOT_AUTO_UPDATE: 'false' }, secretEnv: [] }
+    const hooks = (await deps.hookLaunch?.()) ?? null
+    const args = copilotLaunchArgs(start, req, hooks ? { pluginDir: hooks.pluginDir } : null)
+    // Hooks inherit the launch env (A4 check 13). The variable names a file; the port and token
+    // stay in that 0600 file, never in the spec.
+    const env: Record<string, string> = { COPILOT_AUTO_UPDATE: 'false' }
+    if (hooks) env.HARNU_COPILOT_ENDPOINT = hooks.endpointFile
+    return { command, args, cwd: req.cwd, env, secretEnv: [] }
   }
 
   return {
@@ -184,8 +196,8 @@ export function createCopilotAdapter(
       return { spec: s, nativeId: req.nativeId }
     },
 
-    foldHook: (input) => hooks.fold(input),
-    forgetHook: (nativeId) => hooks.forget(nativeId),
+    foldHook: (input) => fold.fold(input),
+    forgetHook: (nativeId) => fold.forget(nativeId),
     normalizeHook: normalizeCopilotHook,
     serializeDecision: serializeCopilotDecision,
 
