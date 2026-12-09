@@ -113,6 +113,10 @@ export interface CopilotAdapterDeps {
   probeStore?: ProbeStore
   /** Defaults to a `stat` under `$COPILOT_HOME/session-state`. */
   sessionStateExists?: (id: string) => Promise<boolean>
+  /** `$COPILOT_HOME/session-state`. Defaults to the environment's. */
+  sessionStateRoot?: () => string
+  /** How the boot signal watches the event log. Defaults: every 250 ms, for up to 60 s. */
+  bootSignal?: { pollMs: number; timeoutMs: number }
   /**
    * The plugin and endpoint file for Harnu's hooks, or null to launch with none. Absent (tests):
    * none.
@@ -126,6 +130,16 @@ const DEFAULT_DEPS: CopilotAdapterDeps = {
   resolveVersion: () => resolveCopilotVersion(),
   hookLaunch: () => copilotHookLaunch(),
   log: (line) => console.log(line)
+}
+
+const BOOT_SIGNAL_DEFAULT = { pollMs: 250, timeoutMs: 60_000 }
+
+async function sizeOf(path: string): Promise<number | null> {
+  try {
+    return (await stat(path)).size
+  } catch {
+    return null
+  }
 }
 
 const MISSING_CLI = 'Copilot CLI is not installed, or Harnu cannot find it on your PATH.'
@@ -142,6 +156,51 @@ export function createCopilotAdapter(
   })
   const stateExists = deps.sessionStateExists ?? sessionStateExists
   const fold = createCopilotHookFold()
+  const stateRoot = deps.sessionStateRoot ?? (() => copilotSessionStateRoot())
+  const bootSignal = deps.bootSignal ?? BOOT_SIGNAL_DEFAULT
+  /** Native id → stops that session's boot watch. */
+  const bootWatches = new Map<string, () => void>()
+
+  /**
+   * The boot signal (live, 1.0.124): an interactive session sends no hook until the operator's
+   * first prompt, but Copilot writes `session.start` to `events.jsonl` as it boots, prompt or not.
+   * So once the log appears (a new session) or grows (a resumed one), the session is up and waiting:
+   * `idle`, as Claude's SessionStart says. A hook first, a release or the timeout ends the watch
+   * quietly; a session that never writes its log (not signed in, crashed at boot) stays unheard,
+   * and the router's "no signal" is then the truth.
+   */
+  async function watchBoot(req: LaunchRequest, nativeId: string): Promise<void> {
+    bootWatches.get(nativeId)?.()
+    const log = join(stateRoot(), nativeId, 'events.jsonl')
+    const baseline = (await sizeOf(log)) ?? 0
+    const deadline = Date.now() + bootSignal.timeoutMs
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const stop = (): void => {
+      if (timer !== undefined) clearTimeout(timer)
+      if (bootWatches.get(nativeId) === stop) bootWatches.delete(nativeId)
+    }
+    bootWatches.set(nativeId, stop)
+    const tick = async (): Promise<void> => {
+      if (bootWatches.get(nativeId) !== stop) return
+      const size = await sizeOf(log)
+      if (bootWatches.get(nativeId) !== stop) return
+      if (size !== null && size > baseline) {
+        stop()
+        ctx?.emit({
+          ref: { harnuSessionId: req.harnuSessionId, nativeId },
+          at: Date.now(),
+          type: 'state.changed',
+          state: 'idle'
+        })
+        return
+      }
+      if (Date.now() >= deadline) return stop()
+      timer = setTimeout(() => void tick(), bootSignal.pollMs)
+      timer.unref?.()
+    }
+    timer = setTimeout(() => void tick(), bootSignal.pollMs)
+    timer.unref?.()
+  }
   let ctx: AdapterContext | null = null
 
   /** The minted path (ADR-0028 §2): the row's native id is known at launch. */
@@ -179,6 +238,7 @@ export function createCopilotAdapter(
       ctx = context
     },
     async dispose(): Promise<void> {
+      for (const stop of [...bootWatches.values()]) stop()
       ctx = null
     },
 
@@ -192,21 +252,27 @@ export function createCopilotAdapter(
       }
       const s = await spec({ kind: 'new', nativeId }, req)
       announce(req, nativeId)
+      await watchBoot(req, nativeId)
       return { spec: s, nativeId }
     },
     async resume(req): Promise<LaunchResult> {
       const s = await spec({ kind: 'resume', nativeId: req.nativeId }, req)
       announce(req, req.nativeId)
+      await watchBoot(req, req.nativeId)
       return { spec: s, nativeId: req.nativeId }
     },
 
-    foldHook: (input) => fold.fold(input),
+    foldHook: (input) => {
+      // A hook is the better signal: the boot watch has nothing left to say.
+      bootWatches.get(input.sessionId)?.()
+      return fold.fold(input)
+    },
     forgetHook: (nativeId) => fold.forget(nativeId),
     normalizeHook: normalizeCopilotHook,
     serializeDecision: serializeCopilotDecision,
 
-    async release(): Promise<void> {
-      // Nothing held per session yet.
+    async release(ref): Promise<void> {
+      if (ref.nativeId !== undefined) bootWatches.get(ref.nativeId)?.()
     }
   }
 }
