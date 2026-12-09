@@ -12,6 +12,7 @@ What Harnu depends on in Copilot CLI, and the evidence that the installed CLI st
 | `surface.json`    | The surface of the tested version: the options and commands of `copilot --help` and `copilot plugin --help`. Written by the drift script.                              |
 | `surface.ts`      | Pure parsing of Copilot's help pages; the comparison itself is `../../contract/surface-core.ts`, shared with Claude.                                                   |
 | `drift-report.ts` | The shared drift reporter, bound to Copilot.                                                                                                                           |
+| `session-lock.ts` | The drift watcher's check of the session lock, worded as declared-usage breaks (`behaviour` rows of a `provider-break`).                                               |
 
 ## The limit
 
@@ -20,3 +21,8 @@ help lists no hook events, so a hook that disappears or changes its payload is n
 automatically. The behaviour pins in `contract.ts` name each such dependency with its evidence. A
 maintainer re-checks them by hand, with a signed-in CLI and an isolated `COPILOT_HOME`, before raising
 the tested range.
+
+One pin is checked automatically: the session lock (`COPILOT_SESSION_LOCK`,
+`session-state/<id>/inuse.<pid>.lock`, written at spawn and removed at exit). The adapter's liveness
+rests on it, so the drift script starts one interactive session, signed out, under a pseudo-terminal
+on every run, and a release that stops writing or removing it files a `provider-break`.

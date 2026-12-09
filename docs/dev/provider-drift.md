@@ -122,7 +122,11 @@ its help names no hook list.
   pages in `tests/fixtures/copilot/` parse to.
 - **Watcher.** The `probe-copilot` job installs `@github/copilot@latest` and runs
   `scripts/provider-drift/copilot-drift.ts check` with an empty HOME and `COPILOT_HOME` and
-  `COPILOT_AUTO_UPDATE=false`; it never signs in. Its report is the `copilot-drift` artifact, and the
+  `COPILOT_AUTO_UPDATE=false`; it never signs in. Besides the help pages, it starts one interactive
+  session under a pseudo-terminal (`python3`'s `pty`) and checks the session lock the adapter's
+  liveness rests on (`session-state/<id>/inuse.<pid>.lock`: claimed at spawn, removed at exit). A
+  release that breaks it files a `provider-break` with a `behaviour` row, and `session-lock.json` in
+  the report holds what the probe saw. Its report is the `copilot-drift` artifact, and the
   same `report` job files its issues. If one provider's probe fails, the other provider's issues are
   still filed.
 - **Raising the tested range.** Re-run the pins by hand with a signed-in CLI and an isolated
