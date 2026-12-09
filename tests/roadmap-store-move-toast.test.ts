@@ -139,6 +139,56 @@ describe('card-move toast from the roadmap store', () => {
     expect(useUiStore().toasts).toHaveLength(0)
   })
 
+  // BUG-328: the toast tells the operator about moves they did NOT make.
+  describe("BUG-328: the operator's own moves stay silent, and the toast never stacks", () => {
+    it('a drag (setStatus) pushes no card-move toast, not even for a column change', async () => {
+      await useRoadmapStore().setStatus('t702', 'in-progress')
+      expect(useUiStore().toasts).toHaveLength(0)
+    })
+
+    it('a drag back and forth pushes no toast at all', async () => {
+      const store = useRoadmapStore()
+      await store.setStatus('t702', 'in-progress')
+      await store.setStatus('t702', 'ready')
+      await store.setStatus('t702', 'backlog')
+      expect(useUiStore().toasts).toHaveLength(0)
+    })
+
+    it('Close pushes no card-move toast', async () => {
+      changed({ repoKey: REPO, card: card('T702', 'review') })
+      vi.advanceTimersByTime(1500)
+      useUiStore().toasts.splice(0)
+      await useRoadmapStore().closeCard('t702')
+      expect(useUiStore().toasts).toHaveLength(0)
+    })
+
+    it('a watcher change still shows the toast with its art (an agent move_card)', () => {
+      changed({ repoKey: REPO, card: card('T702', 'review') })
+      expect(useUiStore().toasts[0]).toMatchObject({ art: 'card-move' })
+    })
+
+    it('two agent moves 3 s apart update one toast: the title grows, nothing stacks', () => {
+      changed({ repoKey: REPO, card: card('T702', 'review') })
+      vi.advanceTimersByTime(3000)
+      changed({ repoKey: REPO, card: card('T705', 'review') })
+      const ui = useUiStore()
+      expect(ui.toasts).toHaveLength(1)
+      expect(ui.toasts[0]).toMatchObject({
+        title: '2 cards moved to Review',
+        description: 'T702, T705'
+      })
+    })
+
+    it('a move after the previous toast timed out opens a fresh toast', () => {
+      changed({ repoKey: REPO, card: card('T702', 'review') })
+      vi.advanceTimersByTime(20000)
+      expect(useUiStore().toasts).toHaveLength(0)
+      changed({ repoKey: REPO, card: card('T705', 'review') })
+      expect(useUiStore().toasts).toHaveLength(1)
+      expect(useUiStore().toasts[0].title).toBe('T705 moved to Review')
+    })
+  })
+
   it('a failed write shows no move toast', async () => {
     ;(window.api.roadmapSetStatus as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
       ok: false,
