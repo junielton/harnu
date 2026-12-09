@@ -21,6 +21,7 @@ import {
 import { loadRuns } from '../scheduler-store'
 import type { Run } from '../scheduler-core'
 import type { StoredAutomation } from './store'
+import { HHMM, MAX_TIMES } from './times-core'
 
 export interface AutomationProject {
   folder: string
@@ -110,6 +111,15 @@ function assertValid(a: StoredAutomation): void {
     if (t.kind === 'interval' && !(Number.isFinite(t.everyMinutes) && t.everyMinutes >= 1)) {
       fail('an interval is 1 minute or more')
     }
+    if (t.kind === 'times') {
+      const at: unknown = t.at
+      if (!Array.isArray(at) || at.length < 1 || at.length > MAX_TIMES) {
+        fail(`a times trigger takes 1 to ${MAX_TIMES} times`)
+      }
+      if (!(at as unknown[]).every((x) => typeof x === 'string' && HHMM.test(x))) {
+        fail('a time is written HH:MM')
+      }
+    }
   }
   if (!Array.isArray(conditions) || conditions.length > 8 || !conditions.every(isObject)) {
     fail('0 to 8 conditions')
@@ -175,8 +185,7 @@ async function setEnabled(id: string, enabled: boolean): Promise<AutomationView>
 }
 
 /** At most one push every 250 ms, carrying only the automations that changed. */
-function pushChanges(getWindow: () => BrowserWindow | null): void {
-  const sent = new Map<string, string>()
+function pushChanges(getWindow: () => BrowserWindow | null, sent: Map<string, string>): void {
   let timer: ReturnType<typeof setTimeout> | null = null
   const flush = async (): Promise<void> => {
     // Cleared before the read, so a change that lands during it schedules the next push.
@@ -203,7 +212,14 @@ const optionalFolder = (folder: unknown): string | undefined =>
 
 /** Call once at boot, after `registerScheduler`. */
 export function registerAutomationsIpc(getWindow: () => BrowserWindow | null): void {
-  ipcMain.handle('automations:list', () => list())
+  // What the window holds, by id: filled by every read it makes and by every push. An automation it
+  // read at boot and that is deleted before the first push is still known here, so `removed` names it.
+  const sent = new Map<string, string>()
+  ipcMain.handle('automations:list', async () => {
+    const read = await list()
+    for (const a of read.items) sent.set(a.id, JSON.stringify(a))
+    return read
+  })
   ipcMain.handle('automations:get', (_e, id: string) => get(id))
   ipcMain.handle('automations:save', (_e, draft: unknown) => save(draft))
   ipcMain.handle('automations:delete', (_e, id: string) => deleteAutomation(id))
@@ -217,5 +233,5 @@ export function registerAutomationsIpc(getWindow: () => BrowserWindow | null): v
     stopAutomationRun(id, optionalFolder(folder))
   )
   ipcMain.handle('automations:runs', (_e, id: string): Promise<Run[]> => loadRuns(id))
-  pushChanges(getWindow)
+  pushChanges(getWindow, sent)
 }
