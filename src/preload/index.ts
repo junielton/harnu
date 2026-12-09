@@ -44,6 +44,7 @@ import type {
   BrowserTabResult
 } from '../shared/browser-tabs'
 import type { SpawnKind } from '../shared/spawn-kind'
+import type { Posture, ProviderId } from '../shared/agent-adapter'
 import type { ReviewCorrective } from '../main/review-corrective'
 import type { ResponderMode } from '../main/responder-dispatch'
 import type { ShadowEntry } from '../main/responder-registry'
@@ -703,6 +704,18 @@ interface PtyCreateOpts {
    * treats it as `'operator'` (fail closed).
    */
   spawnedBy?: 'operator' | 'agent'
+  /**
+   * T545 D1: launch an experimental agent client (one the `experimentalClients` flag turned on)
+   * through its adapter. Only with the default `kind` and no `sessionKey`. Mirrors `agent` in
+   * `src/main/pty.ts`.
+   */
+  agent?: {
+    provider: ProviderId
+    resumeNativeId?: string
+    model?: string
+    effort?: string
+    posture?: Posture
+  }
   /**
    * T481: the operator's shell pane naming itself, so main's terminal registry knows it and an
    * agent may read it once the folder opts in. Only honored for `kind === 'shell'` with a `cwd`;
