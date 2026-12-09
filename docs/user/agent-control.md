@@ -373,7 +373,7 @@ The same rules decide when you're asked. Creating or editing a read-only (`obser
 
 When a session lists automations, each project shows its folder shortened the usual way, when it runs next, whether it's running now, and whether it's paused (and why, for example because the folder is gone). If your `automations.json` was written by a newer version of Harnu, the list says so and every change is refused with that reason, so nothing a newer version wrote is overwritten.
 
-The old worker commands keep working. Creating a worker now tells the session to prefer the automation command, the worker list marks each row as an automation, and editing the cadence of an automation that runs on days and times through the old command is refused with a pointer to the new one.
+The old worker commands keep working. Creating a worker now tells the session to prefer the automation command, the worker list marks each row as an automation (it lists only the automations that run every N minutes, each under its first folder, so use the automation list to see the rest), and editing the cadence of an automation that runs on days and times through the old command is refused with a pointer to the new one.
 
 ## Promoting a session to orchestrator
 

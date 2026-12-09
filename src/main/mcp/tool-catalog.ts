@@ -2181,7 +2181,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   {
     name: 'list_workers',
     description:
-      'List Scheduler workers, optionally scoped to one folder. Returns id, name, folder (redacted to an alias, like other fleet reads), mode, cadence (everyMinutes), enabled state, and the last recorded run outcome. `agentControllable` is false for a worker whose folder the operator blocked.',
+      'List Scheduler workers, optionally scoped to one folder. Returns id, name, folder (redacted to an alias, like other fleet reads), mode, cadence (everyMinutes), enabled state, and the last recorded run outcome. `agentControllable` is false for a worker whose folder the operator blocked. A worker is an automation, and this lists only the interval automations, each under its first folder (a `folder` scope matches that first folder only); use list_automations for days-and-times automations and every project of an automation.',
     inputSchema: z.object({
       folder: z.string().min(1).optional().describe('Absolute path to scope the listing.')
     }),

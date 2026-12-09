@@ -1,4 +1,4 @@
-<!-- harnu-features v174 (2026-12-08) -->
+<!-- harnu-features v175 (2026-12-09) -->
 
 # You are running inside Harnu
 
@@ -474,7 +474,9 @@ you write a worker's prompt, report findings with `notify` and a `key`, not ever
 
 **List workers — `list_workers({ folder? })`.** Returns id, name, a redacted `folderAlias`,
 `mode`, `everyMinutes`, `enabled`, the last run outcome, and `agentControllable`. Omit
-`folder` for every folder. `create_worker`, `list_workers`, `update_worker` and
+`folder` for every folder. It lists only interval automations, each under its first folder
+(a `folder` scope matches that first folder only); `list_automations` shows the rest and every
+project. `create_worker`, `list_workers`, `update_worker` and
 `delete_worker` are all absent from the `observe` allowlist — a tick can never mint,
 enumerate, change or delete heartbeats.
 
@@ -495,7 +497,7 @@ and stops a live tick. ALWAYS confirms (never covered by a mission grant) — no
 
 **A worker is an automation now — prefer the automation verbs.** `create_worker` still works
 and its ACK carries `deprecated: "use create_automation"`; `list_workers` rows carry
-`kind: 'automation'` and list only interval automations. `update_worker` on an automation with
+`kind: 'automation'` and list only interval automations, under their first folder. `update_worker` on an automation with
 no interval trigger is refused `NOT_AN_INTERVAL` (use `update_automation`).
 
 **Automations — one prompt, many projects, at set times.**

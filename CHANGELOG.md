@@ -10,6 +10,14 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-09
+
+### Fixed
+
+- **A days-and-times automation can no longer be saved with more than 12 times, or a time that is not `HH:MM`**, whichever way it is written. Harnu itself now checks this, not only the form and a session's commands.
+- **An automation you delete from a session now disappears from the Scheduler right away**, also when the Scheduler was opened before anything had changed. It used to stay on screen until the next 30-second refresh.
+- **The session's worker list now says what it lists.** `list_workers` shows only the automations that run every N minutes, each under its first folder; its description now points to `list_automations` for days-and-times automations and every project.
+
 ## 2026-12-08
 
 ### Added
