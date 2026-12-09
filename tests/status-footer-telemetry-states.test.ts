@@ -281,3 +281,24 @@ describe('footer silent-session hint (AC-2)', () => {
     w.unmount()
   })
 })
+
+describe('footer api stub', () => {
+  // useSessionImages re-lists the session's images 80 ms after the footer mounts. main always
+  // answers that list with an array, so a stub that answers null makes `refresh` throw an
+  // unhandled rejection whenever a slow run keeps the footer mounted past the debounce.
+  it('answers the image list like main does, so the 80 ms refresh never rejects', async () => {
+    const rejections: unknown[] = []
+    const onRejection = (reason: unknown): void => void rejections.push(reason)
+    process.on('unhandledRejection', onRejection)
+    try {
+      const w = await mountFooter()
+      await new Promise((resolve) => setTimeout(resolve, 150))
+      await flushPromises()
+      expect(rejections).toEqual([])
+      expect(await window.api.imageCacheList(SID)).toEqual([])
+      w.unmount()
+    } finally {
+      process.off('unhandledRejection', onRejection)
+    }
+  })
+})
