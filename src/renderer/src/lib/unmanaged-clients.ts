@@ -10,14 +10,6 @@ import { ref } from 'vue'
 /** The `localStorage` key: `'true'` when on, absent when off. */
 export const UNMANAGED_CLIENTS_KEY = 'om2tab.unmanagedClients'
 
-/**
- * The public discussion where people say which CLI they want supported. Its activity is the only
- * metric of the demand probe: Harnu sends no telemetry. The operator posts the discussion and
- * replaces `PLACEHOLDER-T544` with its number; this constant is the only place the URL lives.
- */
-export const UNMANAGED_DISCUSSION_URL =
-  'https://github.com/junielton/harnu/discussions/PLACEHOLDER-T544'
-
 function readEnabled(): boolean {
   try {
     return localStorage.getItem(UNMANAGED_CLIENTS_KEY) === 'true'

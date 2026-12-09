@@ -1654,8 +1654,7 @@
     },
     "unmanagedClients": {
       "label": "Mostrar outras CLIs de agente como Não gerenciadas",
-      "hint": "Codex, Aider e outras CLIs que o Harnu reconhece em um terminal da pasta ganham um selo Não gerenciado e um ponto desconhecido em vez de um estado adivinhado. O Harnu não acompanha estado nem trata aprovações para elas.",
-      "link": "Diga qual CLI você quer que tenha suporte"
+      "hint": "Codex, Aider e outras CLIs que o Harnu reconhece em um terminal da pasta ganham um selo Não gerenciado e um ponto desconhecido em vez de um estado adivinhado. O Harnu não acompanha estado nem trata aprovações para elas."
     }
   },
   "keybindings": {
@@ -5964,7 +5963,6 @@
   },
   "unmanaged": {
     "badge": "Não gerenciado",
-    "badgeHint": "Não gerenciado: sem estado, sem aprovações. Clique para pedir suporte completo ao {client}.",
     "tabHint": "Não gerenciado: sem estado, sem aprovações",
     "rowLabel": "{client} · {n}",
     "otherClient": "Outra CLI"

@@ -43,13 +43,10 @@ Request atoms (the operator's A3 brief):
 - R-3 It carries the badge "Unmanaged: no state, no approvals".
 - R-4 Its dot renders `unknown`, never idle.
 - R-5 It has no fleet state, no Approval Inbox, no workers and no adapter.
-- R-6 No telemetry: the probe is a link to a public GitHub discussion where people say which CLI
-  they want, and activity on that discussion is the metric.
-- R-7 The operator creates the discussion. The link is a single constant with an obvious
-  placeholder, its title and body are drafted for the operator to post, and the PR lists filling in
-  the URL as an open item.
-- R-8 The spec pins where the badge and the dot appear, the setting's name and location, the link
-  target, how a detection becomes and stops being Unmanaged, and the acceptance criteria.
+- R-6 No telemetry. (A-1: the demand probe, a link to a public GitHub discussion, was dropped; the
+  maintainers, Harnu's main users, stated the demand themselves.)
+- R-7 Nothing is posted publicly, by Harnu or by an agent. (A-1: no discussion, no link, no draft.)
+- R-8 The spec pins where the badge and the dot appear, the setting's name and location, how a detection becomes and stops being Unmanaged, and the acceptance criteria.
 - R-9 The repo contracts hold: `design.md` first, `en` and `pt-BR` strings, a label or tooltip on
   every control, a `CHANGELOG.md` entry, `docs/user/`, and `docs/harnu-features.md` when an agent
   reads something new.
@@ -65,8 +62,6 @@ off by default:
 - hint: "Codex, Aider and other CLIs Harnu recognizes in a folder terminal get an Unmanaged badge
   and an unknown dot instead of a guessed state. Harnu tracks no state and handles no approvals for
   them."
-- then a separate `<button>` styled as a link (`text-accent hover:underline`, 12px), "Tell us
-  which CLI you want supported", that opens the discussion through `shellOpenExternal`.
 
 The value lives in `localStorage` under `om2tab.unmanagedClients` (`'true'` or absent), like the
 Haiku auto-name toggle. `src/renderer/src/lib/unmanaged-clients.ts` owns it: a module-level
@@ -128,12 +123,8 @@ Haiku auto-name toggle. `src/renderer/src/lib/unmanaged-clients.ts` owns it: a m
   approvals". No badge in the tab.
 - G-9 **The badge** (`UnmanagedBadge.vue`). design.md §6 "Badges" gains an "Unmanaged badge"
   paragraph before the component exists: the **Default** variant's colors (`bg-surface`,
-  `text-text-3`, `border border-border`, `rounded-full`), compacted for a 26px row: `h-4 px-1.5 text-[10px] font-medium leading-[14px]`, no icon, no new token; the design.md paragraph carries these sizes, the 10-10.5px the sidebar's chips already use. Prop: `client`
-  (the display name). Visible text per D-1 (default "Unmanaged", which the build uses unless the operator picks the other option). `title` and `aria-label`:
-  "Unmanaged: no state, no approvals. Click to ask for full {client} support." It is a
-  `span role="button"` with `tabindex="-1"` inside the row's `<button>`, the pattern the row's close
-  control already uses; its click calls `shellOpenExternal(UNMANAGED_DISCUSSION_URL)` and stops
-  propagation, so the row is not selected.
+  `text-text-3`, `border border-border`, `rounded-full`), compacted for a 26px row: `h-4 px-1.5 text-[10px] font-medium leading-[14px]`, no icon, no new token; the design.md paragraph carries these sizes, the 10-10.5px the sidebar's chips already use. No props. Visible text per D-1 (default "Unmanaged", which the build uses unless the operator picks the other option). `title`: "Unmanaged: no state, no approvals" (`unmanaged.tabHint`). It is a plain label, not a
+  control (no `role`, no `tabindex`, no click handler), so a click on it is the row's click (A-1).
 - G-10 **The fleet.** The renderer's report (the `watch` in `stores/sessions.ts` that calls
   `window.api.fleetReportShellSessions`, a whole-set replace on `fleet:shell-sessions`) adds
   `unmanagedClient` to an entry that has one, and its watch signature now includes each terminal's
@@ -147,17 +138,11 @@ Haiku auto-name toggle. `src/renderer/src/lib/unmanaged-clients.ts` owns it: a m
   then `buildFleetSnapshot()`. `buildMissionFleetProjection` (`mission_get`) is unchanged: a folder
   terminal is not a mission session. `tool-catalog.ts` is unchanged; `docs/harnu-features.md`
   documents the field.
-- G-11 **The link.** `UNMANAGED_DISCUSSION_URL` in `unmanaged-clients.ts` is the only definition of
-  the URL; the badge and the setting both import it (the repository is `junielton/harnu`, from
-  `package.json` `repository`). Until the operator posts the discussion it is
-  `https://github.com/junielton/harnu/discussions/PLACEHOLDER-T544`, which opens a 404 page. The PR
-  body carries an unchecked operator item to post the discussion and replace it before merging. The
-  title and body are drafted in `discussion-draft.md` beside this spec.
+- G-11 **The link.** Retired by A-1: no discussion URL, no link, no draft.
 - G-12 **The strings** (`en` below; `pt-BR` translates them): `unmanaged.badge` (D-1),
-  `unmanaged.badgeHint` "Unmanaged: no state, no approvals. Click to ask for full {client}
-  support.", `unmanaged.tabHint` "Unmanaged: no state, no approvals", `unmanaged.rowLabel`
-  "{client} · {n}", `unmanaged.otherClient` "Other CLI", and `settings.unmanagedClients.label`,
-  `.hint` and `.link` with the texts above.
+  `unmanaged.tabHint` "Unmanaged: no state, no approvals", `unmanaged.rowLabel`
+  "{client} · {n}", `unmanaged.otherClient` "Other CLI", and `settings.unmanagedClients.label`
+  and `.hint` with the texts above.
 - G-13 **The docs.** `docs/user/sessions.md` describes the Unmanaged row, tab and badge;
   `docs/user/settings.md` the setting; `docs/user/agent-control.md` that a session reading the fleet
   sees `unmanagedClient` and no state for such a terminal. `CHANGELOG.md` gets a 2026-12-09 entry.
@@ -170,8 +155,7 @@ Claude hooks); `message_session` refuses it (`harnuOwnsSession` fails with
 
 **Non-goals:**
 
-- NG-1 No telemetry and no counting of any kind. Harnu sends nothing; the only outbound action is
-  the browser opening the link when the operator clicks it (R-6).
+- NG-1 No telemetry and no counting of any kind. Harnu sends nothing and opens nothing (R-6).
 - NG-2 No client chooser in the tab strip's `+` menu and no client chips (T545 §5.14 items 1 and 2,
   and the chip badges): those belong to the T545 D track. A3 labels terminals the operator already
   opened (R-1).
@@ -182,7 +166,7 @@ Claude hooks); `message_session` refuses it (`harnuOwnsSession` fails with
 - NG-4 No table of resume arguments, which T545 §7c lists as optional (R-1).
 - NG-5 No message delivery to an Unmanaged terminal (T545 §5.15's guarded paste) (R-5).
 - NG-6 No adapter and no Scheduler change (R-5).
-- NG-7 No public post made by Harnu or by an agent: the operator posts the discussion (R-7).
+- NG-7 No public post made by Harnu or by an agent, and no discussion (R-7, A-1).
 - NG-8 The spec does not prescribe test mechanics (module resets, harness setup) beyond the named
   tests (R-8).
 
@@ -213,20 +197,21 @@ session` means the slice is built in this session, not in a fresh worktree.
 - gated-by: D-1
 - acs: AC-7, AC-8, AC-9, AC-16, AC-20
 
-### S-3 · Docs, live verification, the discussion draft and the T545 bookkeeping
+### S-3 · Docs, live verification and the T545 bookkeeping
 
 - depends-on: S-2
 - substrate: session
-- files-may-touch: `CHANGELOG.md`, `docs/user/sessions.md`, `docs/user/settings.md`, `docs/user/agent-control.md`, `docs/harnu-features.md`, `docs/specs/T545-agent-adapter-layer.md`, `docs/specs/2026-12-09-t544-terminal-only-tier/spec.md`, `docs/specs/2026-12-09-t544-terminal-only-tier/critics.md`, `docs/specs/2026-12-09-t544-terminal-only-tier/discussion-draft.md`
+- files-may-touch: `CHANGELOG.md`, `docs/user/sessions.md`, `docs/user/settings.md`, `docs/user/agent-control.md`, `docs/harnu-features.md`, `docs/specs/T545-agent-adapter-layer.md`, `docs/specs/2026-12-09-t544-terminal-only-tier/spec.md`, `docs/specs/2026-12-09-t544-terminal-only-tier/critics.md`
 - produces: —
 - consumes: unmanaged-badge, unmanaged-fleet-marker
-- acs: AC-10, AC-11, AC-12, AC-13, AC-17, AC-19, AC-21, AC-24, AC-25, AC-26
+- acs: AC-10, AC-12, AC-13, AC-17, AC-21, AC-24, AC-25, AC-26
 
 ## Acceptance criteria
 
 Proof kinds are the template's: `test:` a named test, `script:` a command that exits 0, `capture:` a
 screenshot of the real app attached to the PR, `record:` a file or PR text to inspect. AC-2 was
-merged into AC-12, AC-24 and AC-25 and is not reused.
+merged into AC-12, AC-24 and AC-25 and is not reused; AC-11 and AC-19 were retired by A-1 and are
+not reused.
 
 | id    | statement                                                                                                                                                                                                                                                                                                                                 | proof                                                                                                                             | refines/inherits | covers         |
 | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ---------------- | -------------- |
@@ -235,11 +220,10 @@ merged into AC-12, AC-24 and AC-25 and is not reused.
 | AC-4  | With an Unmanaged terminal reported, `buildFleetSnapshot` projects `unmanagedClient` and no `taskState` for its row, and `withholdUnmanaged` drops its screen state.                                                                                                                                                                      | test:tests/unmanaged-fleet.test.ts::unmanaged terminal has no task state in the fleet                                             | —                | R-5            |
 | AC-5  | Unmanaged ends on `agent: null`, on closing the terminal, and on turning the setting off; turning the setting on while an agent is detected withholds the state at once, and turning it off applies the latest state received meanwhile.                                                                                                  | test:tests/unmanaged-clients.test.ts::unmanaged follows the agent, the close and the setting                                      | —                | R-8            |
 | AC-6  | `reduceDetect` sets `send` when only the wire id changes, never when neither the wire id nor the `TaskState` changes, and maps an out-of-pattern id to `other`.                                                                                                                                                                           | test:tests/screen-agent-wire.test.ts::sends on an agent change alone                                                              | —                | R-1, R-8       |
-| AC-7  | The badge shows the D-1 text, its `title` and `aria-label` carry "Unmanaged: no state, no approvals. Click to ask for full Codex support.", and only a click calls `shellOpenExternal` with `UNMANAGED_DISCUSSION_URL`, without selecting the row.                                                                                        | test:tests/unmanaged-badge.test.ts::click opens the discussion                                                                    | —                | R-3, R-6       |
-| AC-8  | Settings → General has the row "Show other agent CLIs as Unmanaged", off when `om2tab.unmanagedClients` is absent, saved there when toggled, with the discussion link button.                                                                                                                                                             | test:tests/unmanaged-badge.test.ts::the setting defaults off and persists                                                         | —                | R-2, R-6       |
+| AC-7  | The badge shows the D-1 text, its `title` is "Unmanaged: no state, no approvals", and it is not a control: a click on it is the row's click and opens nothing.                                                                                                                                                                            | test:tests/unmanaged-badge.test.ts::is a plain label with the hint                                                                | —                | R-3, R-6       |
+| AC-8  | Settings → General has the row "Show other agent CLIs as Unmanaged", off when `om2tab.unmanagedClients` is absent, saved there when toggled, with no link.                                                                                                                                                                                | test:tests/unmanaged-badge.test.ts::the setting defaults off and persists                                                         | —                | R-2, R-6       |
 | AC-9  | Every new string exists in `en.json` and `pt-BR.json`.                                                                                                                                                                                                                                                                                    | script:node scripts/ci/i18n-parity.mjs                                                                                            | —                | R-9            |
 | AC-10 | `docs/harnu-features.md` says a folder-terminal fleet row may carry `unmanagedClient` and then has no `taskState`.                                                                                                                                                                                                                        | script:grep -q "unmanagedClient" docs/harnu-features.md                                                                           | —                | R-9            |
-| AC-11 | The discussion's title and body are drafted for the operator.                                                                                                                                                                                                                                                                             | record:docs/specs/2026-12-09-t544-terminal-only-tier/discussion-draft.md                                                          | —                | R-6, R-7       |
 | AC-12 | The real app, run as an isolated second instance, shows the setting off in Settings → General.                                                                                                                                                                                                                                            | capture:settings-general@unmanaged-off                                                                                            | —                | R-2, R-10      |
 | AC-13 | The T545 spec's A3 row starts "T544 demand probe and terminal-only tier, done 2026-12-09".                                                                                                                                                                                                                                                | script:grep -q "terminal-only tier, done 2026-12-09" docs/specs/T545-agent-adapter-layer.md                                       | —                | R-11           |
 | AC-14 | With the setting on, `agent: 'claude'` and `agent: null` never make a terminal Unmanaged.                                                                                                                                                                                                                                                 | test:tests/unmanaged-clients.test.ts::claude is never unmanaged                                                                   | —                | R-1            |
@@ -247,7 +231,6 @@ merged into AC-12, AC-24 and AC-25 and is not reused.
 | AC-16 | Every new control has a visible label or a `title` and an `aria-label`.                                                                                                                                                                                                                                                                   | test:tests/icon-button-labels.test.ts                                                                                             | —                | R-9            |
 | AC-17 | `CHANGELOG.md`, `docs/user/settings.md` and `docs/user/sessions.md` all mention Unmanaged.                                                                                                                                                                                                                                                | script:grep -q "Unmanaged" CHANGELOG.md && grep -q "Unmanaged" docs/user/settings.md && grep -q "Unmanaged" docs/user/sessions.md | —                | R-9            |
 | AC-18 | Scheduler workers launch only Claude.                                                                                                                                                                                                                                                                                                     | script:grep -q "resolveClaudePath" src/main/scheduler-shell.ts                                                                    | —                | R-5            |
-| AC-19 | The PR body carries an unchecked operator item: post the discussion from `discussion-draft.md` and replace `PLACEHOLDER-T544` in `UNMANAGED_DISCUSSION_URL` before merging.                                                                                                                                                               | record:pr-body                                                                                                                    | —                | R-7            |
 | AC-20 | `design.md` §6 "Badges" specifies the Unmanaged badge.                                                                                                                                                                                                                                                                                    | script:grep -q "Unmanaged badge" design.md                                                                                        | —                | R-3, R-9       |
 | AC-21 | §10 of the T545 spec has a "Shipped" heading holding item 1, which leaves the "Decided in review" list.                                                                                                                                                                                                                                   | script:grep -q "^### Shipped" docs/specs/T545-agent-adapter-layer.md                                                              | —                | R-11           |
 | AC-22 | `sanitizeShellSessions` keeps an in-pattern `unmanagedClient` and drops any other value.                                                                                                                                                                                                                                                  | test:tests/unmanaged-fleet.test.ts::sanitizer bounds the client id                                                                | —                | R-5            |
@@ -264,5 +247,6 @@ merged into AC-12, AC-24 and AC-25 and is not reused.
 
 ## Amendments · Deviations
 
-| date | kind | what changed | by  |
-| ---- | ---- | ------------ | --- |
+| date       | kind      | what changed                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | by       |
+| ---------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| 2026-12-09 | amendment | A-1: the demand probe is dropped, applied before the first dispatch. Harnu's main users, the maintainers, stated the demand themselves (Codex, Copilot, Antigravity), so the discussion would never be posted and its link would 404. Removed: the discussion URL, the badge's click and the settings link (G-9, G-11, G-12, the setting), and `discussion-draft.md`; AC-11 and AC-19 retired; AC-7 and AC-8 restated; R-6, R-7, NG-1 and NG-7 reworded; S-3 loses the draft. The Unmanaged tier itself is unchanged. | operator |

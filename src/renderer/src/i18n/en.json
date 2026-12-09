@@ -1654,8 +1654,7 @@
     },
     "unmanagedClients": {
       "label": "Show other agent CLIs as Unmanaged",
-      "hint": "Codex, Aider and other CLIs Harnu recognizes in a folder terminal get an Unmanaged badge and an unknown dot instead of a guessed state. Harnu tracks no state and handles no approvals for them.",
-      "link": "Tell us which CLI you want supported"
+      "hint": "Codex, Aider and other CLIs Harnu recognizes in a folder terminal get an Unmanaged badge and an unknown dot instead of a guessed state. Harnu tracks no state and handles no approvals for them."
     }
   },
   "keybindings": {
@@ -5964,7 +5963,6 @@
   },
   "unmanaged": {
     "badge": "Unmanaged",
-    "badgeHint": "Unmanaged: no state, no approvals. Click to ask for full {client} support.",
     "tabHint": "Unmanaged: no state, no approvals",
     "rowLabel": "{client} · {n}",
     "otherClient": "Other CLI"

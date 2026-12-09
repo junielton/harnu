@@ -1554,10 +1554,9 @@ Unmanaged while Settings → General → "Show other agent CLIs as Unmanaged" is
 The badge (`UnmanagedBadge.vue`) uses the **Default** variant's colors (`bg-surface`, `text-text-3`,
 `border border-border`, `rounded-full`), compacted for a 26px sidebar row: `h-4`, padding `0 6px`
 (`px-1.5`), font 10px weight 500, line height 14px, the 10-10.5px the sidebar's chips already use; no
-icon, no new token. Its visible text is "Unmanaged"; its `title` and `aria-label` read "Unmanaged:
-no state, no approvals. Click to ask for full {client} support." It is a `span role="button"` with
-`tabindex="-1"` inside the row's `<button>` (the pattern of the row's close control); a click opens
-the public discussion where people ask for a CLI and stops propagation, so the row is not selected.
+icon, no new token. Its visible text is "Unmanaged" and its `title` reads "Unmanaged: no state, no
+approvals". It is a plain label, not a control (no `role`, no `tabindex`, no click handler): a click
+on it is the row's click.
 
 - **Sidebar row** (`SidebarFolder.vue`, the "Terminals" heading): the §6 "Session status" `unknown`
   ring (6px, `border border-dashed border-text-3`, `rounded-full`) **replaces** the terminal icon in

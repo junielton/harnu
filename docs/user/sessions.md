@@ -44,7 +44,7 @@ Harnu fully supports Claude Code. When you run another agent CLI, such as Codex 
 
 With **Settings → General → Show other agent CLIs as Unmanaged** on (it is off by default), such a terminal says so:
 
-- In the sidebar, the terminal's row shows a dashed gray ring instead of the terminal icon, reads "Codex · 2" instead of "Terminal 2", and carries an **Unmanaged** badge. Point at the badge for "Unmanaged: no state, no approvals". Clicking it opens a public GitHub discussion where you can ask for full support of that CLI; it does not select the row.
+- In the sidebar, the terminal's row shows a dashed gray ring instead of the terminal icon, reads "Codex · 2" instead of "Terminal 2", and carries an **Unmanaged** badge. Point at the badge for "Unmanaged: no state, no approvals".
 - Its tab shows the same ring and name, and its tooltip says "Unmanaged: no state, no approvals".
 - Harnu shows no state for it, never "idle", sends no notification about it and never counts it as needing you. Agents reading the fleet see which CLI runs there and no state.
 

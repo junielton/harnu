@@ -17,7 +17,7 @@ import { humanizeDuration } from './usage-format'
 import { shouldConfirmTeammateSelect } from './teammate-grouping'
 import { densityMetrics } from './sidebar-density'
 import UnmanagedBadge from './UnmanagedBadge.vue'
-import { clientDisplayName, terminalView } from '../lib/unmanaged-clients'
+import { terminalView } from '../lib/unmanaged-clients'
 import {
   Bot,
   Check,
@@ -732,10 +732,7 @@ function onSelectTeammate(session: Session): void {
         <span class="flex-1 truncate" :title="terminalViewOf(term, idx).tooltip">{{
           terminalViewOf(term, idx).label
         }}</span>
-        <UnmanagedBadge
-          v-if="sessions.unmanagedClientOf(term.sessionId) !== undefined"
-          :client="clientDisplayName(sessions.unmanagedClientOf(term.sessionId)!, t)"
-        />
+        <UnmanagedBadge v-if="sessions.unmanagedClientOf(term.sessionId) !== undefined" />
 
         <span data-icon-slot class="flex w-3.5 shrink-0 items-center justify-center">
           <!-- Close affordance (hover / selected) -->

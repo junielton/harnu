@@ -86,7 +86,7 @@ The choice is saved in `settings.json` and applies on the next click, no restart
 
 **Settings → General → Show other agent CLIs as Unmanaged** is off by default. Turn it on and a folder terminal running Codex, Aider or another CLI Harnu recognizes on its screen is shown as **Unmanaged**: Harnu has no full support for that CLI, so it shows no state for it, sends no notifications about it and handles no approvals for it. See [Other agent CLIs in a folder terminal](sessions.md#other-agent-clis-in-a-folder-terminal) for what it looks like.
 
-Under the switch, **Tell us which CLI you want supported** opens a public discussion on GitHub. Harnu sends no telemetry about which CLIs you run; that discussion is how we learn which one to support next. The choice is saved on this machine and applies at once.
+Harnu sends no telemetry about which CLIs you run. The choice is saved on this machine and applies at once.
 
 ## Keyboard Shortcuts
 
