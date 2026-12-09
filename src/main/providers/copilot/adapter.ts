@@ -27,7 +27,7 @@ import { sanitizeSpawnEnv } from '../../appimage-env'
 import { runFile } from '../../spawn-runner'
 import { providerProbeStore } from '../probe-store'
 import { resolveCopilotPath, resolveCopilotVersion } from './cli'
-import { COPILOT_TESTED_RANGE } from './contract/contract'
+import { COPILOT_SESSION_LOCK, COPILOT_TESTED_RANGE } from './contract/contract'
 import { assertCopilotSessionId, copilotLaunchArgs, type CopilotSessionStart } from './launch-args'
 import { copilotSessionStateRoot } from './paths'
 import { COPILOT_PROVIDER_ID } from './provider-id'
@@ -71,11 +71,12 @@ export const COPILOT_MANIFEST_DEFAULTS: ManifestDefaults = {
   externalSessions: 'all',
   receivesMessages: false,
   subagents: 'none',
-  // The first event is the adapter's boot signal (Copilot's lock on its session folder), not a
-  // hook: an interactive session sends none until the first prompt. Measured 2026-12-09 through
-  // Harnu's PTY (1.0.124, ten cold launches): median 1.13 s, max 1.19 s, plus the 250 ms poll.
-  // 3 × that, rounded up to 5 s, is the 5 s floor (ADR-0028 §5). One machine; D8 re-measures.
-  liveness: { firstEventMs: 5_000 },
+  // The first event is the adapter's boot signal (Copilot's session lock, pinned in the contract),
+  // not a hook: an interactive session sends none until the first prompt. Spawn → lock, measured
+  // 2026-12-09 (1.0.124, ten launches each): signed in through Harnu's PTY, median 1.13 s, max
+  // 1.19 s; signed out under a pty, median 2.37 s, max 2.43 s. 3 × (2.43 s + the 250 ms poll),
+  // rounded up: 10 s (ADR-0028 §5). A signed-out session waiting at /login is alive and idle too.
+  liveness: { firstEventMs: 10_000 },
   launch: { models: 'free-text', effort: true, postures: ['ask', 'plan', 'bypass'] },
   extensions: []
 }
@@ -152,12 +153,10 @@ const BOOT_SIGNAL_DEFAULT: BootSignalTiming = {
   promptHookMs: 5_000
 }
 
-const LOCK_RE = /^inuse\.\d+\.lock$/
-
 /** The `inuse.<pid>.lock` names in a session folder; empty when there is no folder. */
 async function locksIn(dir: string): Promise<Set<string>> {
   try {
-    return new Set((await readdir(dir)).filter((n) => LOCK_RE.test(n)))
+    return new Set((await readdir(dir)).filter((n) => COPILOT_SESSION_LOCK.pattern.test(n)))
   } catch {
     return new Set()
   }

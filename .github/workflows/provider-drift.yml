@@ -99,8 +99,9 @@ jobs:
       - name: Install dependencies
         run: npm ci --ignore-scripts
 
-      # Outside the checkout. Copilot is never signed in here: only `--version` and the help pages
-      # are read, under an empty HOME and COPILOT_HOME, with the auto-updater off.
+      # Outside the checkout. Copilot is never signed in here: `--version` and the help pages are
+      # read, and one interactive session is started under a pty (python3) to check its session
+      # lock, all under an empty HOME and COPILOT_HOME, with the auto-updater off.
       - name: Install the latest Copilot CLI
         run: |
           mkdir -p "$RUNNER_TEMP/copilot"
