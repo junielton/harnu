@@ -6,6 +6,7 @@
  */
 import { describe, it, expect, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
+import { realTmpdir } from './helpers/tmp'
 import { join } from 'node:path'
 
 vi.mock('electron', () => ({ app: { getPath: () => '' } }))
@@ -351,5 +352,100 @@ describe('launch and resume', () => {
     await expect(a.launch({ harnuSessionId: HARNU, cwd: '/w', nativeId: ID })).rejects.toThrow(
       /Copilot CLI/
     )
+  })
+})
+
+describe('the boot signal (no hook until the first prompt)', () => {
+  async function bootFixture(): Promise<{ root: string; log: string }> {
+    const { mkdtempSync, mkdirSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    const root = join(mkdtempSync(join(realTmpdir(), 'harnu-copilot-boot-')), 'session-state')
+    mkdirSync(root, { recursive: true })
+    return { root, log: join(root, ID, 'events.jsonl') }
+  }
+  const until = async (cond: () => boolean, ms = 2000): Promise<void> => {
+    const t0 = Date.now()
+    while (!cond() && Date.now() - t0 < ms) await new Promise((r) => setTimeout(r, 5))
+  }
+  const bootDeps = (root: string): Partial<CopilotAdapterDeps> => ({
+    sessionStateRoot: () => root,
+    bootSignal: { pollMs: 5, timeoutMs: 1000 }
+  })
+
+  it('a new session that writes its event log at boot reports idle, with no prompt typed', async () => {
+    const { mkdirSync, writeFileSync } = await import('node:fs')
+    const { dirname } = await import('node:path')
+    const { root, log } = await bootFixture()
+    const { a, events } = await started(bootDeps(root))
+    await a.launch({ harnuSessionId: HARNU, cwd: '/w', nativeId: ID })
+    await new Promise((r) => setTimeout(r, 30))
+    expect(events.map((e) => e.type)).toEqual(['session.started', 'identity.bound'])
+    mkdirSync(dirname(log), { recursive: true })
+    writeFileSync(log, '{"type":"session.start"}\n')
+    await until(() => events.length > 2)
+    expect(events[2]).toMatchObject({
+      type: 'state.changed',
+      state: 'idle',
+      ref: { harnuSessionId: HARNU, nativeId: ID }
+    })
+    await new Promise((r) => setTimeout(r, 30))
+    expect(events).toHaveLength(3)
+  })
+
+  it('a resumed session signals when its existing log grows, not because it exists', async () => {
+    const { mkdirSync, writeFileSync, appendFileSync } = await import('node:fs')
+    const { dirname } = await import('node:path')
+    const { root, log } = await bootFixture()
+    mkdirSync(dirname(log), { recursive: true })
+    writeFileSync(log, '{"type":"session.start"}\n')
+    const { a, events } = await started(bootDeps(root))
+    await a.resume!({ harnuSessionId: HARNU, cwd: '/w', nativeId: ID })
+    await new Promise((r) => setTimeout(r, 40))
+    expect(events).toHaveLength(2)
+    appendFileSync(log, '{"type":"session.resume"}\n')
+    await until(() => events.length > 2)
+    expect(events[2]).toMatchObject({ type: 'state.changed', state: 'idle' })
+  })
+
+  it('a hook first: the boot signal stays quiet', async () => {
+    const { mkdirSync, writeFileSync } = await import('node:fs')
+    const { dirname } = await import('node:path')
+    const { root, log } = await bootFixture()
+    const { a, events } = await started(bootDeps(root))
+    await a.launch({ harnuSessionId: HARNU, cwd: '/w', nativeId: ID })
+    ;(a as unknown as { foldHook: (i: object) => unknown }).foldHook({
+      sessionId: ID,
+      event: 'userPromptSubmitted',
+      ts: 1
+    })
+    mkdirSync(dirname(log), { recursive: true })
+    writeFileSync(log, '{}\n')
+    await new Promise((r) => setTimeout(r, 60))
+    expect(events.map((e) => e.type)).toEqual(['session.started', 'identity.bound'])
+  })
+
+  it('released, or never written within the timeout: no event, and the watch stops', async () => {
+    const { mkdirSync, writeFileSync } = await import('node:fs')
+    const { dirname } = await import('node:path')
+    const { root, log } = await bootFixture()
+    const { a, events } = await started({
+      sessionStateRoot: () => root,
+      bootSignal: { pollMs: 5, timeoutMs: 40 }
+    })
+    await a.launch({ harnuSessionId: HARNU, cwd: '/w', nativeId: ID })
+    await new Promise((r) => setTimeout(r, 80))
+    mkdirSync(dirname(log), { recursive: true })
+    writeFileSync(log, '{}\n')
+    await new Promise((r) => setTimeout(r, 40))
+    expect(events).toHaveLength(2)
+
+    const second = await started(bootDeps(root))
+    const other = '0f8fad5b-d9cb-469f-a165-70867728950f'
+    await second.a.launch({ harnuSessionId: HARNU, cwd: '/w', nativeId: other })
+    await second.a.release({ nativeId: other }, 'stop')
+    mkdirSync(join(root, other), { recursive: true })
+    writeFileSync(join(root, other, 'events.jsonl'), '{}\n')
+    await new Promise((r) => setTimeout(r, 40))
+    expect(second.events).toHaveLength(2)
   })
 })
