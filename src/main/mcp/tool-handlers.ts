@@ -327,6 +327,7 @@ import {
 import type { StoredAutomation } from '../automations/store'
 import { loadRuns } from '../scheduler-store'
 import type { Condition, Trigger } from '../automations/types'
+import { storedInterval } from '../automations/times-core'
 import {
   automationKindRefusal,
   parseCreateAutomation,
@@ -3183,7 +3184,10 @@ function automationRefusal(err: unknown): CallToolResult | undefined {
 
 /** A validated trigger, reduced to the fields its kind stores. Other kinds never get this far. */
 function cleanTrigger(t: AutomationTriggerArg): Trigger {
-  if (t.kind === 'interval') return { kind: 'interval', everyMinutes: Number(t.everyMinutes) }
+  if (t.kind === 'interval') {
+    const days = Array.isArray(t.days) ? { days: t.days as number[] } : {}
+    return storedInterval({ kind: 'interval', everyMinutes: Number(t.everyMinutes), ...days })
+  }
   const days = [...(t.days as number[])].sort((x, y) => x - y)
   return { kind: 'times', days, at: [...(t.at as string[])] }
 }

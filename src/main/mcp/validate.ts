@@ -30,6 +30,7 @@ import { IDLE_MAX_MS, IDLE_MIN_MS, TIMEOUT_MAX_MS, TIMEOUT_MIN_MS } from '../ter
 import { SPEAK_MAX_CHARS } from '../speech-text'
 import { MEMORY_ENTRY_MAX_CHARS, parseMemoryPage, validateEntry } from './memory-core'
 import { MAX_CANVAS_IMAGES_PER_CALL, MAX_CANVAS_OPS_PER_CALL } from './canvas-ops'
+import { isDayList } from '../automations/times-core'
 import {
   CARD_BODY_MAX_CHARS,
   CARD_COMPLEXITIES,
@@ -1338,7 +1339,7 @@ const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/
 const hhmmSchema = z.string().regex(HHMM, 'a time is written HH:MM (00:00 to 23:59)')
 
 /**
- * A trigger: `interval` and `times` are checked in full; any other kind passes the shape check so
+ * A trigger: `interval` (with its optional `days`) and `times` are checked in full; any other kind passes the shape check so
  * the plan can refuse it as `TRIGGER_NOT_AVAILABLE`, naming the kinds that run.
  */
 const AutomationTriggerSchema = z
@@ -1350,6 +1351,10 @@ const AutomationTriggerSchema = z
       const n = (t as { everyMinutes?: unknown }).everyMinutes
       if (!Number.isInteger(n) || (n as number) < 1) {
         issue('an interval trigger takes everyMinutes, a whole number of 1 or more')
+      }
+      const days = (t as { days?: unknown }).days
+      if (days !== undefined && !isDayList(days)) {
+        issue('an interval trigger takes days, 1 to 7 distinct numbers from 0 (Sunday) to 6')
       }
     } else if (t.kind === 'times') {
       const { days, at } = t as { days?: unknown; at?: unknown }
