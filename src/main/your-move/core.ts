@@ -137,6 +137,7 @@ export interface StructuredDraft extends Omit<JudgeNew, 'confidence' | 'evidence
   lane: CardLane
   askKey?: YourMoveCard['askKey']
   mission?: MissionPointer
+  needs?: NeedsPointer
   /**
    * When the source itself last changed (a mission record's own change time). It is the only way
    * re-filing an unchanged draft moves the card's clock: the pass that re-files it is not activity.
@@ -369,7 +370,12 @@ export function supersedeOlderTurns(
 export function expireStale(s: YourMoveState, now: number): YourMoveState {
   return closeWhere(
     s,
-    (c) => c.lane === 'live' && c.source !== 'mission' && now - c.updatedAt > EXPIRE_AFTER_MS,
+    (c) =>
+      c.lane === 'live' &&
+      c.source !== 'mission' &&
+      // An automations card stands while its row does: only its source closes it.
+      c.source !== 'automations' &&
+      now - c.updatedAt > EXPIRE_AFTER_MS,
     'expired',
     now
   )
@@ -418,6 +424,7 @@ function draftToCard(d: StructuredDraft, id: string, now: number): YourMoveCard 
     sourceKey: d.sourceKey,
     lane: d.lane,
     mission: d.mission,
+    ...(d.needs ? { needs: d.needs } : {}),
     openedAt: now,
     updatedAt: now
   }
@@ -612,7 +619,8 @@ export function closeForFolder(
   now: number
 ): YourMoveState {
   const root = folder.length > 1 ? folder.replace(/\/+$/, '') : folder
-  return closeWhere(s, (c) => c.folder === root, reason, now)
+  // An automations card's folder is only a label: its row, not the sidebar, decides when it closes.
+  return closeWhere(s, (c) => c.folder === root && c.source !== 'automations', reason, now)
 }
 
 /** Forget where every session was read up to: the next first sight starts at the end again. */
