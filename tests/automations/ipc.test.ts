@@ -57,9 +57,8 @@ const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 400))
 const onDisk = (): Promise<string> =>
   fs.readFile(path.join(h.userDataDir, 'automations.json'), 'utf8')
 
-beforeEach(async () => {
-  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-automations-ipc-'))
-  folder = h.userDataDir
+/** Boot the Scheduler and the `automations:*` channels over a fresh module graph. */
+async function boot(): Promise<void> {
   // One array per boot: a timer left by an earlier boot writes into its own.
   const mine: AutomationsChange[] = []
   pushes = mine
@@ -79,6 +78,12 @@ beforeEach(async () => {
   )
   stop = shell.stopSchedulerTicker
   await shell.whenSchedulerLoaded()
+}
+
+beforeEach(async () => {
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-automations-ipc-'))
+  folder = h.userDataDir
+  await boot()
 })
 
 afterEach(() => {
@@ -176,5 +181,37 @@ describe('automations channels', () => {
       code: 'WORKER_NOT_FOUND'
     })
     await call('automations:stopRun', id)
+  })
+
+  it('refuses times a trigger cannot hold: more than 12, or not written HH:MM (T25-1)', async () => {
+    const times = (at: string[]): Record<string, unknown> =>
+      draft('times', { triggers: [{ kind: 'times', days: [1], at }] })
+    const thirteen = Array.from({ length: 13 }, (_, i) => `${String(i + 8).padStart(2, '0')}:00`)
+    for (const at of [thirteen, [], ['8:30'], ['24:00'], ['09:60'], ['soon']]) {
+      await expect(call('automations:save', times(at)), JSON.stringify(at)).rejects.toMatchObject({
+        code: 'AUTOMATION_INVALID'
+      })
+    }
+    await expect(onDisk()).rejects.toThrow()
+
+    // The bound is inclusive: 12 well-formed times are saved.
+    const twelve = thirteen.slice(0, 12)
+    await expect(call('automations:save', times(twelve))).resolves.toMatchObject({
+      triggers: [{ kind: 'times', at: twelve }]
+    })
+  })
+
+  it('drops a deleted automation from the window even before the first push (T25-6)', async () => {
+    // An automation on disk at boot is read by the window and never pushed.
+    await call('automations:save', draft('already there', { enabled: false }))
+    const [{ id }] = (await call<AutomationList>('automations:list')).items
+    await settle()
+    stop?.()
+    await boot()
+    expect((await call<AutomationList>('automations:list')).items.map((a) => a.id)).toEqual([id])
+
+    await call('automations:delete', id)
+    await settle()
+    expect(pushes).toEqual([{ items: [], removed: [id] }])
   })
 })
