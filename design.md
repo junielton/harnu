@@ -14564,7 +14564,9 @@ Fields in order: Name · When (trigger rows; hint "Each run starts a fresh sessi
 is in.") · Only if (phase 3's _Only between these hours_) · Do (the prompt, `SchedulerPromptField.vue`)
 · In (project chips, "Add project") · Allowed to (Read only | Make changes) · More. Saving is refused,
 with the reason under the field, when there is no name, no trigger, no prompt or no project: the
-reason is a caption in `--color-red` 6 below the control, the control takes `border-red-line` and
+reason is a caption in `--color-red` 6 below the control (`automations.form.needName` "Give it a name.",
+`needTrigger` "Pick what starts it.", `needPrompt` "Write what it should do.", `needProject` "Pick at least
+one project."), the control takes `border-red-line` and
 `aria-invalid`, and the reason leaves as soon as the field is filled.
 
 **When editor** (`data-dsqa-part=when-editor`). A trigger row's edit button opens its small form in

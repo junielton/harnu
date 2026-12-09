@@ -5099,7 +5099,11 @@
       "estimate": "Cerca de {n} execução por semana | Cerca de {n} execuções por semana",
       "cancel": "Cancelar",
       "create": "Criar automação",
-      "save": "Salvar"
+      "save": "Salvar",
+      "needName": "Dê um nome a ela.",
+      "needTrigger": "Escolha o que a inicia.",
+      "needPrompt": "Escreva o que ela deve fazer.",
+      "needProject": "Escolha pelo menos um projeto."
     },
     "trigger": {
       "label": "Escolha o que a inicia",
