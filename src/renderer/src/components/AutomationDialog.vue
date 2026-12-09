@@ -471,7 +471,9 @@ const SMALL_BUTTON =
             :class="[INPUT, inputBorder(refused('name'))]"
             :aria-invalid="refused('name') ? 'true' : undefined"
           />
-          <p v-if="refused('name')" data-refusal="name" :class="REFUSAL" />
+          <p v-if="refused('name')" data-refusal="name" :class="REFUSAL">
+            {{ t('automations.form.needName') }}
+          </p>
         </div>
       </div>
 
@@ -682,7 +684,9 @@ const SMALL_BUTTON =
             />
           </div>
           <span :class="HINT">{{ t('automations.form.whenHint') }}</span>
-          <p v-if="refused('trigger')" data-refusal="trigger" :class="REFUSAL" />
+          <p v-if="refused('trigger')" data-refusal="trigger" :class="REFUSAL">
+            {{ t('automations.form.needTrigger') }}
+          </p>
         </div>
       </div>
 
@@ -745,7 +749,9 @@ const SMALL_BUTTON =
         <div class="min-w-0" :class="refused('prompt') ? 'is-refused' : ''">
           <SchedulerPromptField v-if="!draft.otherDo" v-model="draft.prompt" :skills="skills" />
           <span :class="HINT">{{ t('automations.form.promptHint') }}</span>
-          <p v-if="refused('prompt')" data-refusal="prompt" :class="REFUSAL" />
+          <p v-if="refused('prompt')" data-refusal="prompt" :class="REFUSAL">
+            {{ t('automations.form.needPrompt') }}
+          </p>
         </div>
       </div>
 
@@ -785,7 +791,9 @@ const SMALL_BUTTON =
             @update:model-value="addProject"
             @choose-folder="onChooseFolder"
           />
-          <p v-if="refused('project')" data-refusal="project" :class="REFUSAL" />
+          <p v-if="refused('project')" data-refusal="project" :class="REFUSAL">
+            {{ t('automations.form.needProject') }}
+          </p>
         </div>
       </div>
 
