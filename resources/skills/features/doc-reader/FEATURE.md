@@ -15,5 +15,5 @@ made of two staged parts.
   (`src/main/doc-reader/gate-core.ts`). When Harnu is not running the POST fails and the read goes
   ahead.
 
-Never staged into a Scheduler `observe` tick or a steward: they have no `Agent` tool, so a refused
+Never staged into an `observe` automation's run or a steward: they have no `Agent` tool, so a refused
 read would strand them. Evidence: `docs/studies/T1-doc-reader-spike.md`.
