@@ -14496,23 +14496,22 @@ English words in code, so `pt-BR` can reorder them ("Todo dia, às 07:00"). The 
 rule_ and the dialog's preview call it, so they never disagree. Keys are written without their
 `automations.` prefix.
 
-| Shape                            | As drawn                                                   | Key                                                                                                             |
-| -------------------------------- | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| Interval, minutes                | Every 10 minutes                                           | `rule.everyMinutes`                                                                                             |
-| Interval, whole hours            | Every hour · Every 2 hours                                 | `rule.everyHours` (plural)                                                                                      |
-| Interval on some days, row       | Weekdays, every 30 minutes                                 | `rule.leadMinutes` · `rule.leadHours` (plural), with a lead                                                     |
-| Interval on some days, the rule  | Every 30 minutes, on weekdays                              | `rule.everyMinutesOn` · `rule.everyHoursOn` (plural), with an on                                                |
-| One time a day                   | Every day at 07:00 · Mondays at 09:00                      | `rule.at`, with a lead and the time                                                                             |
-| Several times, the rule, preview | Weekdays at 08:30, 13:00 and 18:00                         | `rule.at`, with a lead and the list of times                                                                    |
-| Several times, row               | Weekdays, 3 times a day                                    | `rule.timesADay`; on every day `rule.timesADayAll` ("3 times a day")                                            |
-| Lead (starts a sentence)         | Every day · Weekdays · Weekends · Mondays and Thursdays    | `rule.lead.everyDay` · `rule.lead.weekdays` · `rule.lead.weekends` · `rule.lead.days` with `rule.dayLead.<0–6>` |
-| On (ends a sentence)             | on weekdays · on weekends · on Mondays and Thursdays       | `rule.on.weekdays` · `rule.on.weekends` · `rule.on.days` with `rule.day.<0–6>`                                  |
-| A list                           | 08:30, 13:00 and 18:00 · Mondays and Thursdays             | `rule.listItem` folds every item but the last, then `rule.list` adds the last                                   |
-| Only if                          | Between 09:00 and 18:00                                    | `rule.between` (a window that crosses midnight reads the same)                                                  |
-| Allowed to                       | Make changes without asking you · Read only                | `rule.act`; read-only automations use the dialog's `form.readOnly`                                              |
-| Tells you                        | Only when it cannot work                                   | the dialog's own labels: `form.tellNever` · `form.tellFailure` · `form.tellFound` · `form.tellEvery`            |
-| Runs on                          | sonnet, high effort, up to 20 minutes                      | `rule.runsOn` (plural on the minutes) with `rule.effort.low` · `rule.effort.medium` · `rule.effort.high`        |
-| Row line                         | Mondays at 09:00 · 2 projects · Every day at 07:00 · infra | `rule.row` with `when` and `where`: the project's name, or `list.projects` for several                          |
+| Shape                            | As drawn                                                                                                             | Key                                                                                                                                                |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Interval, every day              | Every 10 minutes · Every hour · Every 2 hours                                                                        | `rule.everyMinutes` · `rule.everyHours` (plural); no days phrase at all                                                                            |
+| Interval, chosen days, row       | Weekdays, every 30 minutes · Weekends, every 2 hours                                                                 | `rule.leadMinutes` · `rule.leadHours` (plural), with a lead                                                                                        |
+| Interval, chosen days, the rule  | Every 30 minutes, on weekdays · Every 2 hours, on Mondays and Thursdays                                              | `rule.everyMinutesOn` · `rule.everyHoursOn` (plural), with an on                                                                                   |
+| One time a day                   | Every day at 07:00 · Mondays at 09:00                                                                                | `rule.at`, with a lead and the time                                                                                                                |
+| Several times, the rule, preview | Weekdays at 08:30, 13:00 and 18:00                                                                                   | `rule.at`, with a lead and the list of times                                                                                                       |
+| Several times, row               | Weekdays, 3 times a day                                                                                              | `rule.timesADay`; on every day `rule.timesADayAll` ("3 times a day")                                                                               |
+| Lead (starts a sentence)         | Every day · Weekdays · Weekends · Mondays and Thursdays                                                              | `rule.lead.everyDay` · `rule.lead.weekdays` · `rule.lead.weekends` · `rule.lead.days` with `rule.dayLead.<0–6>`                                    |
+| On (ends a sentence)             | on weekdays · on weekends · on Mondays and Thursdays                                                                 | `rule.on.weekdays` · `rule.on.weekends` · `rule.on.days` with `rule.day.<0–6>`                                                                     |
+| A list                           | 08:30, 13:00 and 18:00 · Mondays and Thursdays                                                                       | `rule.listItem` folds every item but the last, then `rule.list` adds the last                                                                      |
+| Only if                          | Between 09:00 and 18:00                                                                                              | `rule.between` (a window that crosses midnight reads the same)                                                                                     |
+| Allowed to                       | Make changes without asking you · Read only                                                                          | `rule.act`; read-only automations use the dialog's `form.readOnly`                                                                                 |
+| Tells you                        | Only when it cannot work                                                                                             | the dialog's own labels: `form.tellNever` · `form.tellFailure` · `form.tellFound` · `form.tellEvery`                                               |
+| Runs on                          | sonnet, high effort, up to 20 minutes · opus, extra high effort, up to 20 minutes · opus, max effort, up to 1 minute | `rule.runsOn` (plural on the minutes) with `rule.effort.low` · `rule.effort.medium` · `rule.effort.high` · `rule.effort.xhigh` · `rule.effort.max` |
+| Row line                         | Mondays at 09:00 · 2 projects · Every day at 07:00 · infra                                                           | `rule.row` with `when` and `where`: the project's name, or `list.projects` for several                                                             |
 
 Choosing a shape:
 
@@ -14531,10 +14530,11 @@ Choosing a shape:
 - _If missed_ is not a line of _The rule_ (its six lines are When, Only if, Do, Allowed to, Tells you,
   Runs on); the dialog's field uses `form.missedRun` and `form.missedSkip`.
 
-Open: the mockup draws an interval with days (PR review), but an `interval` trigger has no days in
-`src/main/automations/types.ts`, so `rule.leadMinutes`, `rule.leadHours`, `rule.everyMinutesOn` and
-`rule.everyHoursOn` stay unused until it has them. `rule.effort` keys the dialog's three efforts; the
-`xhigh` and `max` a session can set have no wording yet.
+**Intervals take days** (operator decision, 2026-12-09): an "every N minutes" trigger also takes days,
+every day by default. Its days follow the same summary as the times trigger (every day, weekdays,
+weekends, or a named list), so the interval shapes use the same `lead`, `on` and `day` keys; an
+every-day interval says nothing about days. The engine and the editor change in their own step; the
+copy is ready for both shapes.
 
 #### Project detail
 
@@ -14564,6 +14564,15 @@ Fields in order: Name · When (trigger rows; hint "Each run starts a fresh sessi
 is in.") · Only if (phase 3's _Only between these hours_) · Do (the prompt, `SchedulerPromptField.vue`)
 · In (project chips, "Add project") · Allowed to (Read only | Make changes) · More. Saving is refused,
 with the reason under the field, when there is no name, no trigger, no prompt or no project.
+
+**Effort.** The More field offers three options, Low, Medium and High (`form.effortLow`,
+`form.effortMedium`, `form.effortHigh`). A session can also store `xhigh` or `max`; when an
+automation does, the field shows that value as the selected option, labelled `form.effortXhigh`
+("Extra high") or `form.effortMax` ("Max"), after the three, instead of dropping it. Those two options
+exist only while the stored value is one of them: a new automation, or one stored with a different
+effort, never lists them. Choosing another option replaces the value, and saving without touching the
+field keeps it. _Runs on_ says "extra high effort" and "max effort" (`rule.effort.xhigh`,
+`rule.effort.max`).
 
 #### Trigger list
 
