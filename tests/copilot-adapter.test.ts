@@ -11,6 +11,7 @@ import { join } from 'node:path'
 
 vi.mock('electron', () => ({ app: { getPath: () => '' } }))
 
+import { realTmpdir } from './helpers/tmp'
 import type { AdapterEvent, AgentAdapter } from '../src/shared/agent-adapter'
 import {
   COPILOT_MANIFEST_DEFAULTS,
@@ -485,5 +486,24 @@ describe('the boot signal and the first-prompt check', () => {
     await boot(dir2)
     await sleep(40)
     expect(two.events).toHaveLength(2)
+  })
+})
+
+describe('sessions on disk', () => {
+  it('listSessions and sessionExists read the session-state root; release resolves and does nothing', async () => {
+    const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    const root = join(mkdtempSync(join(realTmpdir(), 'harnu-copilot-adapter-')), 'session-state')
+    mkdirSync(join(root, ID), { recursive: true })
+    writeFileSync(join(root, ID, 'workspace.yaml'), `id: ${ID}\ncwd: /work/example-web\n`)
+    writeFileSync(join(root, ID, 'events.jsonl'), '{}\n')
+    const { a } = await started({ sessionStateRoot: () => root })
+    const page = await a.listSessions!({})
+    expect(page.sessions.map((s) => [s.nativeId, s.cwd, s.resumable])).toEqual([
+      [ID, '/work/example-web', true]
+    ])
+    expect(await a.sessionExists!({ nativeId: ID })).toBe(true)
+    expect(await a.sessionExists!({ harnuSessionId: HARNU })).toBe(false)
+    await expect(a.release({ nativeId: ID }, 'stop')).resolves.toBeUndefined()
   })
 })
