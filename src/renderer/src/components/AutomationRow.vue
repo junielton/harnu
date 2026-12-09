@@ -44,39 +44,42 @@ function subjectIcon(subject: Subject): Node {
 
 <script setup lang="ts">
 /**
- * One automation row of a card (design.md §6 "Automations (takeover)" → "Row"): 48 high, the
- * whole row one button that opens the automation. Avatar 24 with the subject's icon · the name
- * (one line, ellipsis, the full name in its tooltip) over "{when} · {where}" · the 14-day bars ·
- * a 58 px right slot. An off row sits at 55%, everything except the word.
+ * The automation rows of one card (design.md §6 "Automations (takeover)" → "Row"). Each row is 48
+ * high, the whole row one button that opens the automation: avatar 24 with the subject's icon ·
+ * the name (one line, ellipsis, the full name in its tooltip) over "{when} · {where}" · the
+ * 14-day bars · a 58 px right slot. An off row sits at 55%, everything except the word.
+ *
+ * One instance draws every row of a card, not one per row: 50 automations make about 100 rows,
+ * and a component instance per row was a sixth of the open's time (AC-12).
  */
-import { computed } from 'vue'
 import type { AutomationRowModel } from '../lib/automations-view'
-import { vBars, type BarsValue } from './ui/DayBars.vue'
+import { vBars } from './ui/DayBars.vue'
 
-const props = defineProps<{
-  row: AutomationRowModel
-  caption: string
-  /** The bars' label (`dayBarsLabel`), computed by the card with the captions. */
-  barsLabel: string
+defineProps<{
+  rows: AutomationRowModel[]
+  /** Each row's caption, in `rows` order. */
+  captions: string[]
+  /** Each row's bars label (`dayBarsLabel`), in `rows` order. */
+  barsLabels: string[]
 }>()
-defineEmits<{ open: [] }>()
+defineEmits<{ open: [id: string] }>()
 
-// The bars are `ui/DayBars.vue`'s, drawn on this row's own span: no component per row.
-const bars = computed<BarsValue>(() => ({ days: props.row.automation.days, size: 'sm' }))
-const tone = computed(() =>
-  props.row.slot.kind === 'running' ? 'green' : props.row.slot.kind === 'paused' ? 'red' : null
-)
+function tone(row: AutomationRowModel): 'green' | 'red' | undefined {
+  return row.slot.kind === 'running' ? 'green' : row.slot.kind === 'paused' ? 'red' : undefined
+}
 </script>
 
 <template>
   <button
+    v-for="(row, i) in rows"
+    :key="row.key"
     type="button"
     data-dsqa-part="automation-row"
     :data-off="row.off ? '' : undefined"
     :data-automation-id="row.automation.id"
     class="automation-row flex h-12 w-full min-w-0 items-center gap-2.5 px-3.5 text-left transition-colors hover:bg-surface/45"
     :class="`fh-${row.hue}`"
-    @click="$emit('open')"
+    @click="$emit('open', row.automation.id)"
   >
     <span
       v-subject-icon="row.automation.subject"
@@ -92,12 +95,12 @@ const tone = computed(() =>
         :title="row.automation.name"
         >{{ row.automation.name }}</span
       >
-      <span class="truncate text-[11px] leading-4 text-text-3">{{ caption }}</span>
+      <span class="truncate text-[11px] leading-4 text-text-3">{{ captions[i] }}</span>
     </span>
     <span
-      v-bars="bars"
+      v-bars="{ days: row.automation.days, size: 'sm' }"
       role="img"
-      :aria-label="barsLabel"
+      :aria-label="barsLabels[i]"
       data-dsqa-part="day-bars"
       data-size="sm"
       class="day-bars day-bars-sm"
@@ -106,7 +109,7 @@ const tone = computed(() =>
     <span
       data-dsqa-part="right-slot"
       :data-slot="row.slot.kind"
-      :data-tone="tone ?? undefined"
+      :data-tone="tone(row)"
       class="flex w-[58px] flex-none items-center justify-end gap-1.5 text-[11px] leading-4 whitespace-nowrap"
       :class="{
         'text-green': row.slot.kind === 'running',

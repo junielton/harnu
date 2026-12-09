@@ -100,12 +100,10 @@ const barsLabels = computed(() =>
       }}</span>
     </div>
     <AutomationRow
-      v-for="(row, i) in group.rows"
-      :key="row.key"
-      :row="row"
-      :caption="captions[i]"
-      :bars-label="barsLabels[i]"
-      @open="emit('openAutomation', row.automation.id)"
+      :rows="group.rows"
+      :captions="captions"
+      :bars-labels="barsLabels"
+      @open="(id) => emit('openAutomation', id)"
     />
   </section>
 </template>
