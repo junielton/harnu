@@ -378,6 +378,9 @@ Theme tokens are read from CSS variables at terminal-construction time, but a `w
 | GitHub API settings pane (§6 — T611)                | `src/renderer/src/components/GithubBudgetPane.vue` + `lib/github-budget-view.ts` |
 | GitHub budget store + notices (§6 — T611)           | `stores/github-budget.ts` + `lib/github-budget-notice.ts`                        |
 | Scheduler (takeover, T291)                          | `src/renderer/src/components/SchedulerView.vue`                                  |
+| Automations (takeover, P4 S-4; behind the old view) | `src/renderer/src/components/AutomationsView.vue` + `stores/automations.ts`      |
+| Automations group card + row (P4 S-4)               | `AutomationGroup.vue` + `AutomationRow.vue` + `lib/automations-view.ts`          |
+| 14-day bars (P4 S-4)                                | `src/renderer/src/components/ui/DayBars.vue`                                     |
 | Scheduler worker row                                | `src/renderer/src/components/SchedulerWorkerRow.vue`                             |
 | Scheduler prompt field (skill mentions, T305)       | `src/renderer/src/components/SchedulerPromptField.vue` + `scheduler-mentions.ts` |
 | Scheduler worker detail                             | `src/renderer/src/components/SchedulerWorkerDetail.vue`                          |
