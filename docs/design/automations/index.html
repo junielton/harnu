@@ -224,8 +224,11 @@
             opens “Take #412 to merge”, in the state of the card you clicked.
           </p>
           <p>
-            Not yet redrawn for decision D-7: the default state still groups automations By subject;
-            the app defaults to By project.
+            The default state groups automations By project (decision D-7);
+            <code>by-subject</code> draws the other grouping. The <code>p4</code> states, the
+            automation's states, the footer pill and <code>after-update</code> are drawn as phase 4
+            ships them: no workers, bots, ideas or event triggers, and New opens the automation
+            dialog. The other states draw the full product.
           </p>
         </div>
       </section>
@@ -236,7 +239,7 @@
           class="screen"
           id="overview"
           data-screen="overview"
-          data-states="default by-project finished quiet empty search new-menu new-automation new-worker new-bot after-update after-update-review"
+          data-states="default by-subject finished quiet empty search new-menu new-automation new-worker new-bot after-update after-update-review p4 p4-empty p4-quiet p4-search p4-new-automation"
         >
           <div class="bar">
             <h3>The main screen <code>overview</code></h3>
@@ -256,7 +259,7 @@
           class="screen"
           id="automation"
           data-screen="automation"
-          data-states="default run-open failing off edit edit-trigger edit-more delete"
+          data-states="default run-open failing off edit edit-trigger edit-more delete p4-edit-trigger p4-edit-more"
         >
           <div class="bar">
             <h3>An automation, open <code>automation</code></h3>
@@ -332,7 +335,7 @@
             <a class="open" href="screens/footer-pill.html" target="_blank">open on its own ↗</a>
           </div>
           <p class="notes">
-            Replaces the Scheduler button. When something needs you, that wins over “working”.
+            Replaces the Scheduler button. When something needs you, that wins over “running”.
           </p>
           <div class="viewport"><iframe loading="lazy" title="footer-pill"></iframe></div>
           <p class="approval">Approval: <strong>draft</strong></p>
@@ -462,17 +465,17 @@
         <article class="flow" data-flow="by-project-flow">
           <h3>
             View by project:
-            <a href="screens/overview.html?state=default" target="_blank">walk through ↗</a>
+            <a href="screens/overview.html?state=by-subject" target="_blank">walk through ↗</a>
           </h3>
           <ol>
             <li>
-              <a href="screens/overview.html?state=default" target="_blank">overview: default</a>
+              <a href="screens/overview.html?state=by-subject" target="_blank"
+                >overview: by-subject</a
+              >
               <small>via By project</small>
             </li>
             <li>
-              <a href="screens/overview.html?state=by-project" target="_blank"
-                >overview: by-project</a
-              >
+              <a href="screens/overview.html?state=default" target="_blank">overview: default</a>
               <small>via a project's header</small>
             </li>
             <li>
@@ -480,6 +483,53 @@
               <small>via the worker's card</small>
             </li>
             <li><a href="screens/worker.html?state=default" target="_blank">worker: default</a></li>
+          </ol>
+        </article>
+        <article class="flow" data-flow="phase-4">
+          <h3>
+            Phase 4: create an automation and change when it runs:
+            <a href="screens/overview.html?state=p4" target="_blank">walk through ↗</a>
+          </h3>
+          <ol>
+            <li>
+              <a href="screens/overview.html?state=p4" target="_blank">overview: p4</a>
+              <small>via New</small>
+            </li>
+            <li>
+              <a href="screens/overview.html?state=p4-new-automation" target="_blank"
+                >overview: p4-new-automation</a
+              >
+              <small>via Create automation</small>
+            </li>
+            <li>
+              <a href="screens/overview.html?state=p4" target="_blank">overview: p4</a>
+              <small>via an automation row</small>
+            </li>
+            <li>
+              <a href="screens/automation.html?state=default" target="_blank"
+                >automation: default</a
+              >
+              <small>via Edit</small>
+            </li>
+            <li>
+              <a href="screens/automation.html?state=edit" target="_blank">automation: edit</a>
+              <small>via Add another</small>
+            </li>
+            <li>
+              <a href="screens/automation.html?state=p4-edit-trigger" target="_blank"
+                >automation: p4-edit-trigger</a
+              >
+              <small>via a time from the list</small>
+            </li>
+            <li>
+              <a href="screens/automation.html?state=edit" target="_blank">automation: edit</a>
+              <small>via More</small>
+            </li>
+            <li>
+              <a href="screens/automation.html?state=p4-edit-more" target="_blank"
+                >automation: p4-edit-more</a
+              >
+            </li>
           </ol>
         </article>
         <article class="flow" data-flow="after-the-update">
