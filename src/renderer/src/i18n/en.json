@@ -4911,6 +4911,48 @@
     }
   },
   "automations": {
+    "rule": {
+      "list": "{items} and {last}",
+      "listItem": "{items}, {next}",
+      "day": {
+        "0": "Sundays",
+        "1": "Mondays",
+        "2": "Tuesdays",
+        "3": "Wednesdays",
+        "4": "Thursdays",
+        "5": "Fridays",
+        "6": "Saturdays"
+      },
+      "dayLead": {
+        "0": "Sundays",
+        "1": "Mondays",
+        "2": "Tuesdays",
+        "3": "Wednesdays",
+        "4": "Thursdays",
+        "5": "Fridays",
+        "6": "Saturdays"
+      },
+      "lead": {
+        "everyDay": "Every day",
+        "weekdays": "Weekdays",
+        "weekends": "Weekends",
+        "days": "{days}"
+      },
+      "on": {
+        "weekdays": "on weekdays",
+        "weekends": "on weekends",
+        "days": "on {days}"
+      },
+      "everyMinutes": "Every {n} minutes",
+      "everyHours": "Every hour | Every {n} hours",
+      "everyMinutesOn": "Every {n} minutes, {on}",
+      "everyHoursOn": "Every hour, {on} | Every {n} hours, {on}",
+      "leadMinutes": "{lead}, every {n} minutes",
+      "leadHours": "{lead}, every hour | {lead}, every {n} hours",
+      "at": "{lead} at {times}",
+      "timesADay": "{lead}, {n} times a day",
+      "timesADayAll": "{n} times a day"
+    },
     "update": {
       "row": "{n} old delivery watchdog is no longer needed | {n} old delivery watchdogs are no longer needed",
       "why": "Harnu now watches missions by itself, without using Claude",
