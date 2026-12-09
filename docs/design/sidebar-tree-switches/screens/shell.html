@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>screen: shell</title>
+    <link rel="stylesheet" href="../tokens.css" />
+    <link rel="stylesheet" href="../mockup.css" />
+    <style>
+      [data-dsqa='shell'] {
+        display: block;
+      }
+      [data-dsqa='shell'][data-state='compact'] .tree {
+        padding-top: 6px;
+      }
+      [data-dsqa='shell'][data-state='flat'] .sb-dock {
+        border-top-color: var(--color-border);
+      }
+    </style>
+  </head>
+  <body data-states="default compact needs-you flat sidebar-hidden settings">
+    <mk-app data-dsqa="shell" theme="github-dark"></mk-app>
+    <script src="../parts/icons.js"></script>
+    <script src="../parts/data.js"></script>
+    <script src="../parts/app.js"></script>
+    <script src="../mockup.js"></script>
+  </body>
+</html>
