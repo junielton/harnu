@@ -11,9 +11,9 @@
  * (the default) or By subject. Opening reads `automations:list` and `automations:needs` only: the
  * 14-day bars and the right slot come with the list, never from a run file (R-13).
  *
- * Built behind the old Scheduler screen: `TakeoverHost.vue` keeps mounting `SchedulerView` until
- * slice S-8 swaps them. Needs you and the old watchdogs dialog its Review opens are S-5's; S-6
- * draws the two detail screens, S-7 the dialog that **New** opens.
+ * `TakeoverHost.vue` mounts it for view id `scheduler` (slice S-8). Needs you and the old watchdogs
+ * dialog its Review opens are S-5's. **New**, **Edit**, **Delete** and **New here** set the store's
+ * one `dialog` state, and `AutomationDialog.vue` (S-7), mounted here, draws it.
  *
  * Slice S-6 adds the two detail screens, `AutomationDetail.vue` and `AutomationsProject.vue`,
  * inside the takeover's own state (`store.nav`). Their header actions teleport with the back
@@ -48,6 +48,7 @@ import {
 } from '../lib/automations-view'
 import AutomationGroup from './AutomationGroup.vue'
 import AutomationDetail from './AutomationDetail.vue'
+import AutomationDialog from './AutomationDialog.vue'
 import AutomationsNeedsYou, { useNeedsAnnouncer } from './AutomationsNeedsYou.vue'
 import AutomationsProject from './AutomationsProject.vue'
 import WatchdogReviewDialog, { watchdogReviewRequested } from './WatchdogReviewDialog.vue'
@@ -422,6 +423,9 @@ const detailName = computed(() => {
       :open="watchdogReviewOpen"
       @close="watchdogReviewOpen = false"
     />
+    <!-- New, Edit, Delete and New here only set the store's one `dialog` state; this draws it.
+         Mounted only while that state is set, for the same reason (AC-12). -->
+    <AutomationDialog v-if="store.dialog" />
 
     <Teleport defer to="#takeover-shell-icon">
       <Workflow :size="15" :stroke-width="1.7" class="flex-none text-accent" aria-hidden="true" />
