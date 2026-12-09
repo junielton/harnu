@@ -1,5 +1,8 @@
 import { app, ipcMain, type BrowserWindow } from 'electron'
-import { createServer } from 'node:http'
+import { createServer, type IncomingMessage } from 'node:http'
+import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
+import { isHookSource, type HookSource, type NormalizedHook } from './hook-source'
+import { adapterFor, knownProviders } from './adapter-registry'
 import { connect } from 'node:net'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
@@ -67,6 +70,9 @@ export {
   type HookPayload
 } from './detect/task-state-hub'
 
+/** T545 D1: the provider route, `/agent/<provider>/<token>/<event>`. */
+const AGENT_ROUTE = 'agent'
+
 /** Missions v4 S-16b: the path prefix of the summary route, `/mission/<token>/summary`. */
 const MISSION_ROUTE = 'mission'
 
@@ -118,6 +124,13 @@ export function startHookServer(
      * hook prints after a compaction. Plain text. Absent, or a throw = the route prints nothing.
      */
     missionSummary?: (body: Record<string, unknown>) => Promise<string>
+    /**
+     * T545 D1: the translator for a provider posting to `/agent/<provider>/<token>/<event>`, or
+     * null for a provider Harnu has no hook-reading adapter for (or whose client is off): 404.
+     */
+    agentHooks?: (
+      provider: string
+    ) => Pick<HookSource, 'normalizeHook' | 'serializeDecision'> | null
   } = {}
 ): Promise<StartedServer> {
   // Defaults preserve pure-observer behavior, so existing call-sites/tests that
@@ -128,6 +141,81 @@ export function startHookServer(
     ? (): readonly Resolver[] => registry.list() // keep `this` bound to the registry
     : (): readonly Resolver[] => []
   const deadlineMs = opts.deadlineMs ?? RESPONDER_DEADLINE_MS
+
+  /**
+   * T545 D1: one POST on the provider route. The provider's adapter puts the body in the bridge's
+   * words, the event is observed under the session's address, and a gate runs the same resolver
+   * chain as `/hook` and answers in the provider's shape. Every failure answers `200 {}`: for a
+   * gate that means the CLI's own prompt asks, never an allow Harnu did not give.
+   */
+  function handleAgentHook(
+    req: IncomingMessage,
+    respond: (code: number, body?: string) => void,
+    provider: string,
+    event: string,
+    hooks: Required<Pick<HookSource, 'normalizeHook' | 'serializeDecision'>>
+  ): void {
+    let raw = ''
+    req.on('data', (c) => {
+      raw += c
+      if (raw.length > 1 << 20) req.destroy()
+    })
+    req.on('error', () => respond(400))
+    req.on('end', async () => {
+      let normalized: NormalizedHook | null = null
+      try {
+        const parsed = JSON.parse(raw || '{}')
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed))
+          normalized = hooks.normalizeHook(event, parsed as Record<string, unknown>)
+      } catch {
+        normalized = null
+      }
+      if (!normalized) return respond(200, '{}')
+      const address = String(normalized.body.session_id)
+      const cwd = normalized.body.cwd
+      onEvent({
+        sessionId: address,
+        provider,
+        nativeId: normalized.sessionId,
+        event: normalized.event,
+        ts: Date.now(),
+        ...(typeof cwd === 'string' && cwd !== '' ? { payload: { cwd } } : {})
+      })
+      const gate = normalized.gate
+      const mode = getMode()
+      if (!gate || mode === 'off') return respond(200, '{}')
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), deadlineMs)
+      try {
+        const decision = await runResolvers(
+          parseHookRequest(gate, undefined, normalized.body, address),
+          listResolvers(),
+          controller.signal,
+          (by, err) => console.error(`[responder] resolver ${by} threw`, err)
+        )
+        if (mode === 'shadow') {
+          if (decision) {
+            const summary = describeDecision(gate, decision)
+            pushShadowEntry({
+              sessionId: address,
+              event: gate,
+              by: decision.by,
+              summary,
+              ts: Date.now()
+            })
+          }
+          return respond(200, '{}')
+        }
+        return respond(200, hooks.serializeDecision(gate, decision))
+      } catch (err) {
+        console.error(`[responder] ${provider} dispatch failed (the CLI asks):`, err)
+        return respond(200, '{}')
+      } finally {
+        clearTimeout(timer)
+      }
+    })
+  }
+
   return new Promise((resolve, reject) => {
     const server = createServer((req, res) => {
       const respond = (code: number, body = '{}'): void => {
@@ -140,9 +228,10 @@ export function startHookServer(
       const isRetiredRoute = parts[0] === 'steward' // ['steward', token, route]
       const isDocRead = parts[0] === DOC_READER_ROUTE // ['docread', token, minLines]
       const isMission = parts[0] === MISSION_ROUTE // ['mission', token, 'summary']
+      const isAgent = parts[0] === AGENT_ROUTE // ['agent', provider, token, event]
       if (
         req.method !== 'POST' ||
-        (parts[0] !== 'hook' && !isRetiredRoute && !isDocRead && !isMission)
+        (parts[0] !== 'hook' && !isRetiredRoute && !isDocRead && !isMission && !isAgent)
       )
         return respond(404)
       // http-guard parity (lesson 004): DNS-rebind guard on Host + Origin, and a
@@ -153,7 +242,17 @@ export function startHookServer(
       if (host === undefined || !isLoopbackHostname(hostnameOfAuthority(host))) return respond(403)
       const origin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined
       if (origin !== undefined && !isAllowedOrigin(origin)) return respond(403)
-      if (!constantTimeEqual(parts[1] ?? '', token)) return respond(403)
+      if (!constantTimeEqual((isAgent ? parts[2] : parts[1]) ?? '', token)) return respond(403)
+
+      if (isAgent) {
+        const hooks = parts.length === 4 ? opts.agentHooks?.(parts[1]) : null
+        if (!hooks?.normalizeHook || !hooks.serializeDecision) return respond(404)
+        handleAgentHook(req, respond, parts[1], parts[3], {
+          normalizeHook: hooks.normalizeHook,
+          serializeDecision: hooks.serializeDecision
+        })
+        return
+      }
 
       if (isDocRead) {
         // T2: the doc-reader read gate. Fail-open in everything: a bad body, a throwing
@@ -514,6 +613,20 @@ export function setPrCreateHandler(
   prCreateHandler = fn
 }
 
+/**
+ * T545 D1: the provider route's translator. Only a provider whose client is on (`knownProviders`)
+ * and whose adapter reads hooks; Claude Code keeps `/hook`, so its own id is refused here too.
+ */
+function agentHooksFor(
+  provider: string
+): Pick<HookSource, 'normalizeHook' | 'serializeDecision'> | null {
+  if (provider === DEFAULT_SESSION_PROVIDER || !knownProviders().includes(provider)) return null
+  const adapter = adapterFor(provider)
+  return isHookSource(adapter) && adapter.normalizeHook && adapter.serializeDecision
+    ? adapter
+    : null
+}
+
 export async function registerHookBridge(getWindow: () => BrowserWindow | null): Promise<void> {
   currentToken = randomUUID()
   // Register the zero-risk demo resolver + load the persisted mode before the
@@ -529,7 +642,8 @@ export async function registerHookBridge(getWindow: () => BrowserWindow | null):
     getMode,
     registry: responderRegistry,
     docRead: (minLines, body) => answerDocReadHook(minLines, body),
-    missionSummary: async (body) => (await missionSummaryHandler?.(body)) ?? ''
+    missionSummary: async (body) => (await missionSummaryHandler?.(body)) ?? '',
+    agentHooks: agentHooksFor
   })
   serverClose = started.close
   currentPort = started.port
