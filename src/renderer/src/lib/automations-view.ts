@@ -226,8 +226,11 @@ export interface AutomationGroupModel {
   rows: AutomationRowModel[]
 }
 
+// One collator: `localeCompare` with options builds a new one on every comparison (AC-12).
+const collator = new Intl.Collator(undefined, { sensitivity: 'base' })
+
 const byName = (a: string, b: string): number =>
-  a.localeCompare(b, undefined, { sensitivity: 'base' }) || (a < b ? -1 : a > b ? 1 : 0)
+  collator.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0)
 
 /** On rows first, then the off ones; by name inside each. */
 function orderRows(rows: AutomationRowModel[]): AutomationRowModel[] {
