@@ -88,6 +88,8 @@ function stubApi(): void {
   const api = new Proxy(
     {
       usageGet: vi.fn(async () => null),
+      // main answers the image list with an array, never null (useSessionImages maps over it).
+      imageCacheList: vi.fn(async () => []),
       // The footer boots the scheduler store, which reads this.
       automationsList: vi.fn(async () => ({ items: [] })),
       telemetryGet: vi.fn(async () => ({
