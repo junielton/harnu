@@ -1,12 +1,19 @@
 <script setup lang="ts">
-import { computed, nextTick } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { BotOff, Columns2, Crown, EyeOff, PanelRight, Target } from '@lucide/vue'
 import { useHoverPreview } from '../composables/useHoverPreview'
+import { unseenAgentTabList, type UnseenAgentTab } from '../lib/pane-tab-sync'
 import { checkoutLabel, treeHeaderCursor, type TreeFolder } from '../lib/sidebar-tree'
-import { useHelpersStore } from '../stores/helpers'
+import { sessionTitle } from '../lib/session-label'
+import { jumpToAgentTab } from '../lib/tab-sync'
+import { paneTabText } from '../lib/tab-view'
+import { headerTitle } from '../lib/browser-pane'
+import { useBrowserStore } from '../stores/browser'
 import { useSessionsStore, type Folder } from '../stores/sessions'
 import { useTabsStore } from '../stores/tabs'
 import { useUiStore } from '../stores/ui'
+import AgentPaneBadgePopover, { type AgentPaneRow } from './AgentPaneBadgePopover.vue'
 import { densityMetrics } from './sidebar-density'
 import SidebarValueSlot from './SidebarValueSlot.vue'
 
@@ -20,7 +27,8 @@ const props = defineProps<{ tree: TreeFolder }>()
 
 const sessions = useSessionsStore()
 const ui = useUiStore()
-const helpers = useHelpersStore()
+const browser = useBrowserStore()
+const { t } = useI18n()
 const tabs = useTabsStore()
 const hoverPreview = useHoverPreview()
 
@@ -36,10 +44,94 @@ const focused = computed(
     sessions.keyboardCursor?.kind === cursor.value.kind &&
     sessions.keyboardCursor.id === cursor.value.id
 )
-const paneFolders = computed(() => members.value.filter((folder) => paneCount(folder) > 0))
-const unseen = computed(() =>
-  paneFolders.value.reduce((count, folder) => count + paneCount(folder), 0)
-)
+
+/**
+ * The agent's tabs the operator has not seen across the group's checkouts: the tabs that carry the "new" dot, so the
+ * badge and the dots on the strips always count the same.
+ */
+const unseenTabs = computed(() => unseenAgentTabList(props.tree.paths))
+const unseen = computed(() => unseenTabs.value.length)
+
+function rowOf(entry: UnseenAgentTab): AgentPaneRow {
+  const layout = tabs.layoutOf(entry.folder)
+  const tab = layout.tabs[entry.tabId]
+  let title = t('tabs.missing')
+  if (tab?.kind === 'session') {
+    const s = tab.target ? sessions.findSessionById(tab.target) : null
+    if (s) title = sessionTitle(s, sessions.allSessions, t) || t('session.unnamed')
+  } else if (tab) {
+    const state = tab.kind === 'browser' ? browser.states[tab.id] : undefined
+    title = paneTabText(
+      tab,
+      layout,
+      (k, v) => t(k, v ?? {}),
+      state ? headerTitle(state) : null
+    ).title
+  }
+  const folder = sessions.findFolderByPath(entry.folder) ?? props.tree.primary
+  return { ...entry, title, branch: checkoutLabel(folder) }
+}
+const rows = computed(() => unseenTabs.value.map(rowOf))
+
+/** Jumps made since the badge appeared: "n of N" counts them in, so the walk reads 1 of 3, 2 of 3, 3 of 3. */
+const jumped = ref(0)
+watch(unseen, (n) => {
+  if (n === 0) jumped.value = 0
+})
+
+const badgeLabel = computed(() => {
+  const newest = rows.value[0]
+  if (!newest) return ''
+  const lines = [
+    t('sidebar.agentPanes.showNewest', { n: jumped.value + 1, total: jumped.value + unseen.value }),
+    t('sidebar.agentPanes.target', { title: newest.title, branch: newest.branch })
+  ]
+  if (unseen.value > 1) lines.push(t('sidebar.agentPanes.listHint'))
+  return lines.join('\n')
+})
+
+const badgeEl = ref<HTMLButtonElement | null>(null)
+const nameEl = ref<HTMLButtonElement | null>(null)
+const listOpen = ref(false)
+watch(unseen, (n) => {
+  if (n === 0) listOpen.value = false
+})
+
+/** Take the operator to a tab. When it was the last, the badge goes: the keyboard lands on the folder's name. */
+async function jump(row: AgentPaneRow): Promise<void> {
+  const last = unseen.value <= 1
+  listOpen.value = false
+  jumped.value++
+  jumpToAgentTab(row.folder, row.tabId)
+  if (!last) return
+  await nextTick()
+  const active = document.activeElement
+  if (!active || active === document.body) nameEl.value?.focus()
+}
+
+function showNewest(): void {
+  const newest = rows.value[0]
+  if (newest) void jump(newest)
+}
+
+function toggleList(): void {
+  if (unseen.value > 0) listOpen.value = !listOpen.value
+}
+
+function onBadgeKey(event: KeyboardEvent): void {
+  if (event.key !== 'Enter' && event.key !== ' ') return
+  // Never the header's own key handling; Shift+Enter is the list, Enter and Space the badge's click.
+  event.stopPropagation()
+  if (event.key === 'Enter' && event.shiftKey) {
+    event.preventDefault()
+    toggleList()
+  }
+}
+
+function closeList(): void {
+  listOpen.value = false
+  badgeEl.value?.focus()
+}
 const blocked = computed(() =>
   members.value.filter((folder) => sessions.agentDeniedPaths.has(folder.path))
 )
@@ -81,10 +173,6 @@ const ringLabel = {
   errored: 'session.statusFailed',
   'needs-input': 'session.statusNeedsInput'
 } as const
-
-function paneCount(folder: Folder): number {
-  return helpers.unseenAgentPaneCount(folder.path)
-}
 
 function signalLabel(label: string, folders: Folder[]): string {
   return props.tree.checkoutCount > 1
@@ -145,6 +233,7 @@ function preview(event: MouseEvent): void {
   >
     <button
       type="button"
+      ref="nameEl"
       data-folder-select
       class="flex min-w-0 flex-1 cursor-pointer items-center gap-2 self-stretch pl-3 text-left text-[12.5px] font-medium text-text"
       :class="allHidden && 'opacity-50'"
@@ -182,16 +271,6 @@ function preview(event: MouseEvent): void {
         }}</span
       >
       <span
-        v-if="unseen"
-        data-signal="agent-panes"
-        class="flex shrink-0 items-center gap-[3px] rounded-full border border-accent-line bg-accent-soft px-1.5 py-0.5 text-[10px] text-accent tabular-nums"
-        :title="signalLabel($t('sidebar.agentPaneBadge', { n: unseen }), paneFolders)"
-        :aria-label="signalLabel($t('sidebar.agentPaneBadge', { n: unseen }), paneFolders)"
-      >
-        <PanelRight :size="11" :stroke-width="1.6" aria-hidden="true" />
-        {{ unseen }}
-      </span>
-      <span
         v-if="blocked.length"
         data-signal="agent-blocked"
         class="shrink-0 text-text-4"
@@ -208,6 +287,27 @@ function preview(event: MouseEvent): void {
         ><Crown :size="11" :stroke-width="1.6" aria-hidden="true"
       /></span>
     </button>
+    <!-- The agent-panes badge: its own button (never inside the name's), in a lane that is always there, so the row
+         does not shift when it appears, changes its count or goes. Its hit area grows with ::after, not the row. -->
+    <span data-agent-pane-lane class="flex w-9 shrink-0 items-center justify-end">
+      <button
+        v-if="unseen"
+        ref="badgeEl"
+        type="button"
+        data-signal="agent-panes"
+        class="relative flex shrink-0 cursor-pointer items-center gap-[3px] rounded-full border border-accent-line bg-accent-soft px-1.5 py-0.5 text-[10px] text-accent tabular-nums transition-colors duration-(--dur-fast) ease-(--ease) after:absolute after:-inset-x-[3px] after:-inset-y-1 after:content-[''] hover:bg-accent-line hover:text-text focus-visible:outline-1 focus-visible:outline-accent aria-expanded:bg-accent-line aria-expanded:text-text"
+        aria-haspopup="menu"
+        :aria-expanded="listOpen"
+        :title="badgeLabel"
+        :aria-label="badgeLabel"
+        @click.stop="showNewest"
+        @contextmenu.prevent.stop="toggleList"
+        @keydown="onBadgeKey"
+      >
+        <PanelRight :size="11" :stroke-width="1.6" aria-hidden="true" />
+        {{ unseen }}
+      </button>
+    </span>
     <!-- Invisible at rest, never absent: the reveal is opacity only, so nothing shifts. -->
     <button
       v-if="!solo && !allHidden"
@@ -223,6 +323,14 @@ function preview(event: MouseEvent): void {
     >
       <Target :size="13" :stroke-width="1.6" aria-hidden="true" />
     </button>
+    <AgentPaneBadgePopover
+      v-if="listOpen && badgeEl"
+      :rows="rows"
+      :anchor="badgeEl"
+      @pick="jump"
+      @close="closeList"
+      @dismiss="listOpen = false"
+    />
     <SidebarValueSlot
       :count="count"
       :open="foldable ? tree.open : undefined"
