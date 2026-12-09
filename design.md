@@ -14563,7 +14563,40 @@ the focus to the card that opened the detail.
 Fields in order: Name · When (trigger rows; hint "Each run starts a fresh session in every project it
 is in.") · Only if (phase 3's _Only between these hours_) · Do (the prompt, `SchedulerPromptField.vue`)
 · In (project chips, "Add project") · Allowed to (Read only | Make changes) · More. Saving is refused,
-with the reason under the field, when there is no name, no trigger, no prompt or no project.
+with the reason under the field, when there is no name, no trigger, no prompt or no project: the
+reason is a caption in `--color-red` 6 below the control, the control takes `border-red-line` and
+`aria-invalid`, and the reason leaves as soon as the field is filled.
+
+**When editor** (`data-dsqa-part=when-editor`). A trigger row's edit button opens its small form in
+place, under the row (states `automation:p4-edit-interval` and `p4-edit-times`, PRD Appendix A
+M-197..M-207); one row is open at a time. In order:
+
+- **Kind**: a two-button group (`aria-pressed`), "Every few minutes or hours" | "On days and times".
+  Switching back and forth keeps what each kind held.
+- **Every** (interval only, `data-dsqa-part=minutes-field`): an input 64 wide, mono, then "minutes".
+- **Days**, for **both** kinds (operator decision, 2026-12-09): seven buttons, Monday first (`Mon` …
+  `Sun`, `data-dsqa-part=day-buttons`), gap 4, each 28 high, min width 38, radius 5, 11.5 px,
+  `aria-pressed`, the full day name as `title` and `aria-label`. Pressed: `bg-accent-soft
+border-accent-line text-accent`; off: `bg-surface border-border text-text-3`, `hover:bg-surface-2`.
+  A new interval has all seven on (every day). The last pressed day cannot be released: it stays on
+  and the line "Pick at least one day." shows under the row. An interval with all seven on is saved
+  with no days; the estimate counts only the chosen days.
+- **Times** (days and times only, `data-dsqa-part=time-list`): one row per time
+  (`data-dsqa-part=time-field`): an input 64 wide, mono, tabular, `HH:MM`, then a 22 × 22 remove
+  button ("Remove {time}", disabled on the only time). **Add time** under the rows, disabled at 12.
+  A value that is not `HH:MM` keeps what was typed, takes `border-red-line`, shows "Write a time as
+  HH:MM, like 08:30." and is not saved. Hint: "In this computer's time zone."
+
+**Only if** holds phase 3's _Only between these hours_: "Add a condition" adds it (09:00 to 18:00);
+while it is there, `from [HH:MM] to [HH:MM]` and a remove button, with "Crosses midnight." when `from`
+is after `to` and "Start and end must differ." for equal ends.
+
+**The estimate.** "About {n} runs a week" counts every clock trigger's runs in a week (an interval:
+its window of the day divided by its minutes, on its chosen days; times: the times inside the window,
+on their days), inside _Only between these hours_ when set, once in every project.
+
+Fields the dialog does not draw (run on boot, the system prompt, and a trigger kind phase 4 cannot
+edit) are kept as stored and saved unchanged.
 
 **Effort.** The More field offers three options, Low, Medium and High (`form.effortLow`,
 `form.effortMedium`, `form.effortHigh`). A session can also store `xhigh` or `max`; when an
@@ -14586,7 +14619,9 @@ the row into its small form in place.
 
 The shared `Dialog`, `size="md"` (560), title "Delete {name}?", body
 `automations.delete.body` (what stops and what is kept), **Cancel** (`ghost`) and **Delete**
-(`danger`). Focus starts on Cancel. Confirming stops a running run.
+(`danger`). Focus starts on Cancel. Confirming stops a running run, then deletes; a detail screen of
+that automation goes back to the main screen. `AutomationDialog.vue` draws both dialogs from the
+store's one `dialog` state (`new`, `edit` or `delete`), so whichever screen asks only sets it.
 
 #### Motion
 
