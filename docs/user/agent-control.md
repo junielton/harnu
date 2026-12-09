@@ -369,7 +369,7 @@ A worker a session creates starts at the **Silent** notify setting, exactly like
 
 A session can also create, list, edit and delete **automations**, the richer form of a worker that the Scheduler form now edits too. A worker is an automation underneath, so everything above still applies; the automation commands add what the old ones can't say:
 
-- **Days and times.** Besides "every N minutes", an automation can run on chosen days at up to 12 times a day, in your computer's time zone.
+- **Days and times.** Besides "every N minutes", an automation can run on chosen days at up to 12 times a day, in your computer's time zone. An "every N minutes" automation can be limited to chosen days too (every day unless a session says otherwise); a run belongs to the day it starts.
 - **Several projects.** One automation can run in 1 to 20 folders. It is still one automation, with one prompt and one history, and each project keeps its own next run, last run and pause.
 - **Only between these hours.** An automation can be limited to a window of the day (which may cross midnight). A run that falls outside it starts nothing.
 - **If missed.** For a time that passed while Harnu was closed or your computer slept, the session chooses whether it runs once when Harnu opens or is skipped.
