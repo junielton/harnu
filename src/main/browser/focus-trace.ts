@@ -11,8 +11,14 @@ import { join } from 'node:path'
 
 type Patchable = Record<string, (...a: unknown[]) => unknown>
 
-export function installFocusTrace(env: NodeJS.ProcessEnv = process.env): boolean {
-  if (env.HARNU_DEBUG_FOCUS !== '1') return false
+export interface FocusTrace {
+  /** Write one line to the log (no stack). */
+  note(what: string): void
+}
+
+/** Start the trace when `HARNU_DEBUG_FOCUS=1`; `null` (nothing patched, nothing written) otherwise. */
+export function installFocusTrace(env: NodeJS.ProcessEnv = process.env): FocusTrace | null {
+  if (env.HARNU_DEBUG_FOCUS !== '1') return null
   let file: string | null = null
   const write = (line: string): void => {
     try {
@@ -32,6 +38,8 @@ export function installFocusTrace(env: NodeJS.ProcessEnv = process.env): boolean
   }
 
   log(`focus trace on, pid ${process.pid}, ${process.platform}`, false)
+  // Launched from a terminal for this test: say where the log goes.
+  console.error(`[focus-trace] on, writing ${file ?? 'nothing (userData unavailable)'}`)
   app.on('did-become-active', () => log('APP BECAME ACTIVE', false))
   app.on('did-resign-active', () => log('app resigned active', false))
   app.on('browser-window-focus', () => log('window focus event', false))
@@ -56,5 +64,5 @@ export function installFocusTrace(env: NodeJS.ProcessEnv = process.env): boolean
       original()
     }
   })
-  return true
+  return { note: (what) => log(what, false) }
 }

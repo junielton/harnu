@@ -487,8 +487,14 @@ function createWindow(): void {
  * this via `app.on('activate')`, so the second-instance handler is mainly
  * for Linux + Windows ergonomics.
  */
+// BUG-3 diagnostic: logs every call that can bring the window in front, only with HARNU_DEBUG_FOCUS=1. Installed
+// before the instance lock so a launch that loses it says so in the log instead of leaving no log at all.
+const focusTrace = installFocusTrace()
 const gotInstanceLock = app.requestSingleInstanceLock()
 if (!gotInstanceLock) {
+  focusTrace?.note(
+    'another Harnu is already running (same data folder): this launch exits and traces nothing. Quit Harnu (Cmd+Q) and start it again.'
+  )
   app.quit()
   // Return early so `app.whenReady()` and all subsequent handlers never
   // attach in the duplicate process. Without this, the duplicate would
@@ -496,8 +502,6 @@ if (!gotInstanceLock) {
   process.exit(0)
 }
 
-// BUG-3 diagnostic: logs every call that can bring the window in front, only with HARNU_DEBUG_FOCUS=1.
-installFocusTrace()
 // T45: `harnu .` / `harnu <path>` opens a folder like `code .`. The folder this
 // process launched with is resolved once here; the renderer pulls it via
 // `cli:openPending` after it has subscribed to `folders:adopted` (avoids a

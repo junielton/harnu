@@ -33,13 +33,16 @@ beforeEach(() => {
 
 describe('focus trace (BUG-3 diagnostic)', () => {
   it('is off without the variable and patches nothing', () => {
-    expect(installFocusTrace({})).toBe(false)
+    expect(installFocusTrace({})).toBeNull()
     expect(written).toEqual([])
     expect(appListeners.size).toBe(0)
   })
 
   it('records window and web contents focus calls with a stack, and app activation', () => {
-    expect(installFocusTrace({ HARNU_DEBUG_FOCUS: '1' })).toBe(true)
+    const trace = installFocusTrace({ HARNU_DEBUG_FOCUS: '1' })
+    expect(trace).not.toBeNull()
+    trace!.note('another Harnu is already running')
+    expect(written.at(-1)).toContain('another Harnu is already running')
     expect(new FakeWindow().focus()).toBe('focused')
     expect(written.some((l) => l.includes('BrowserWindow.focus()'))).toBe(true)
 
