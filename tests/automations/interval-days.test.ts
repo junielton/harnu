@@ -150,7 +150,7 @@ describe('ac-1: an interval trigger can hold days and fires only on them', () =>
   })
 
   it('reads the day in the computer’s time zone, as a days-and-times trigger does', () => {
-    // 2026-12-12T01:00Z is Saturday in UTC but still Friday 22:00 in São Paulo (UTC-3).
+    // 2026-12-12T01:00Z is Saturday in UTC but still Friday 22:00 in Sao Paulo (UTC-3).
     const now = Date.parse('2026-12-12T01:00:00Z')
     const fresh = (): StoredAutomation =>
       automation({ triggers: onDays(WEEKDAYS), perFolder: { [WWW]: ran(now - 30 * MIN) } })
@@ -163,7 +163,7 @@ describe('ac-1: an interval trigger can hold days and fires only on them', () =>
     utc.lookedAt = now - 30_000
     expect(starts(utc.beat(now))).toBe(0)
 
-    // The same instant read by a times trigger on weekdays at 22:00 agrees with São Paulo.
+    // The same instant read by a times trigger on weekdays at 22:00 agrees with Sao Paulo.
     const times = automation({
       triggers: [{ kind: 'times', days: WEEKDAYS, at: ['22:00'] }],
       perFolder: { [WWW]: ran(now - 5 * MIN) }
@@ -191,7 +191,7 @@ describe('ac-1: an interval trigger can hold days and fires only on them', () =>
     const never = automation({ triggers: onDays(WEEKDAYS) })
     expect(nextRunAt(never, WWW, at('08:10'), UTC)).toBe(0)
     expect(nextRunAt(never, WWW, at('09:00', SAT), UTC)).toBe(at('00:00', NEXT_MON))
-    // In São Paulo, Monday starts at 03:00 UTC.
+    // In Sao Paulo, Monday starts at 03:00 UTC.
     expect(nextRunAt(a, WWW, at('09:00', SAT), 'America/Sao_Paulo')).toBe(
       Date.parse(`${NEXT_MON}T03:00:00Z`)
     )
