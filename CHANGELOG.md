@@ -23,6 +23,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 ### Changed
 
 - **A session cleaning up a gone folder also takes it out of the automations that were paused waiting for it**, and a paused automation's card no longer stops that clean-up.
+- **The new Automations screen's main view is built, not yet switched on.** It shows _Needs you_ first, then your automations grouped by project (the default) or by subject, with each one's 14-day bars and the time since it last found something, or _Running_, _Paused_ or _Off_. It has a search that filters as you type, a single first-use card, and a read-only notice when the settings file cannot be saved. The footer still opens the Scheduler until the screen replaces it in a later update.
 - **The words and the look of the new Automations screen are settled before it is built.** Its copy (Needs you, the 14-day bars, the automation and project details, the new automation dialog, the footer pill) is now in English and Brazilian Portuguese, and buttons gain the two smaller sizes the screen uses. Nothing changes on screen yet: the Scheduler stays until the new screen replaces it.
 
 ### Fixed

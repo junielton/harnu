@@ -8,9 +8,15 @@
  *
  * Today it draws the When of the first clock trigger; the other lines of _The rule_ join it as the
  * screens that show them are built.
+ *
+ * Slice S-4 adds what the main screen draws (design.md §6 "Automations (takeover)"): the header
+ * summary, the two groupings, the order of the rows, the right slot, the search and the 14-day bars.
+ * Every input is the `automations:list` view, which main builds from the day counts in memory, so
+ * nothing here needs a run file (R-13).
  */
 
 import type { AutomationView } from '../../../preload'
+import { folderHue, type FolderHue } from './folder-hue'
 import {
   clockTrigger,
   daysSummary,
@@ -122,4 +128,340 @@ export function describeAutomation(
 ): string {
   const trigger = clockTrigger(automation.triggers)
   return trigger ? describeWhen(trigger, t, place) : ''
+}
+
+// ── The main screen (slice S-4) ─────────────────────────────────────────────────────────────────
+
+/** How the Automations section groups its cards. By project is the default (PRD D-7). */
+export type Grouping = 'project' | 'subject'
+
+export type Subject = AutomationView['subject']
+
+/** The subjects in the order their cards show. */
+export const SUBJECTS: readonly Subject[] = ['prs', 'upkeep', 'alerts', 'personal']
+
+/**
+ * Each subject's colour: a `--term-ansi-*` hue the theme already has, through the `.fh-<name>`
+ * helper classes, so no colour token is added (design.md "Automations section").
+ */
+export const SUBJECT_HUE: Record<Subject, FolderHue> = {
+  prs: 'blue',
+  upkeep: 'cyan',
+  alerts: 'yellow',
+  personal: 'magenta'
+}
+
+/** The word in a row's right slot, or the time since its last useful run. */
+export type RightSlot =
+  | { kind: 'running' }
+  | { kind: 'paused' }
+  | { kind: 'off' }
+  | { kind: 'ago'; text: string }
+  | { kind: 'none' }
+
+const MINUTE = 60_000
+
+/** "21m", "3h", "4d": the Number role of the right slot. Under a minute reads "1m". */
+export function sinceShort(then: number, now: number): string {
+  const minutes = Math.max(1, Math.floor((now - then) / MINUTE))
+  if (minutes < 60) return `${minutes}m`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours}h`
+  return `${Math.floor(hours / 24)}d`
+}
+
+/** The projects a row stands for: its own one By project, every one By subject. */
+function rowFolders(a: AutomationView, folder: string | null): string[] {
+  return folder === null ? a.folders : [folder]
+}
+
+/**
+ * A row's right slot. A word only when the automation is not normal: Off, then Paused (a project
+ * paused by failures, a sign-in or a missing folder; a transient back-off is not a pause the
+ * operator must act on), then Running. Otherwise the time since the
+ * last useful run, and nothing before the first one.
+ */
+export function rightSlot(a: AutomationView, folder: string | null, now: number): RightSlot {
+  if (!a.enabled) return { kind: 'off' }
+  const folders = rowFolders(a, folder)
+  // A transient pause retries by itself (phase 1's back-off), so it is not the operator's word.
+  const paused = folders.some((f) => {
+    const why = a.perFolder[f]?.paused?.why
+    return why !== undefined && why !== 'transient'
+  })
+  if (paused) return { kind: 'paused' }
+  if (a.projects.some((p) => p.running && folders.includes(p.folder))) return { kind: 'running' }
+  if (a.lastUsefulAt === undefined) return { kind: 'none' }
+  return { kind: 'ago', text: sinceShort(a.lastUsefulAt, now) }
+}
+
+/** One row of a card: an automation, in one project (By project) or in all of them (By subject). */
+export interface AutomationRowModel {
+  /** Unique on the screen: the automation id, and the project By project. */
+  key: string
+  automation: AutomationView
+  /** The card's project By project; `null` By subject. */
+  folder: string | null
+  off: boolean
+  slot: RightSlot
+  /** The hue of the row's avatar and bars: the folder's By project, the subject's By subject. */
+  hue: FolderHue
+}
+
+/** One card of the Automations section. */
+export interface AutomationGroupModel {
+  key: string
+  kind: Grouping
+  /** By project: the folder. */
+  folder?: string
+  /** By subject: the subject. */
+  subject?: Subject
+  /** By project: the project's name. By subject the card translates `automations.subject.*`. */
+  name: string
+  hue: FolderHue
+  /** How many rows are on (By project's "{n} on"). */
+  onCount: number
+  /** By subject's "{n} useful runs this week". */
+  usefulThisWeek: number
+  rows: AutomationRowModel[]
+}
+
+// One collator: `localeCompare` with options builds a new one on every comparison (AC-12).
+const collator = new Intl.Collator(undefined, { sensitivity: 'base' })
+
+const byName = (a: string, b: string): number =>
+  collator.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0)
+
+/** On rows first, then the off ones; by name inside each. */
+function orderRows(rows: AutomationRowModel[]): AutomationRowModel[] {
+  return [...rows].sort(
+    (x, y) =>
+      Number(x.off) - Number(y.off) ||
+      byName(x.automation.name, y.automation.name) ||
+      byName(x.key, y.key)
+  )
+}
+
+function row(
+  a: AutomationView,
+  folder: string | null,
+  hue: FolderHue,
+  now: number
+): AutomationRowModel {
+  return {
+    key: folder === null ? a.id : `${a.id}\u0000${folder}`,
+    automation: a,
+    folder,
+    off: !a.enabled,
+    slot: rightSlot(a, folder, now),
+    hue
+  }
+}
+
+/**
+ * The cards of the Automations section. By project: one card per project, alphabetical by name,
+ * so an automation in 4 projects shows in 4 cards. By subject: one card per subject that has an
+ * automation, in `SUBJECTS` order.
+ */
+export function groupAutomations(
+  list: readonly AutomationView[],
+  grouping: Grouping,
+  nameOf: (folder: string) => string,
+  now: number
+): AutomationGroupModel[] {
+  if (grouping === 'subject') {
+    return SUBJECTS.flatMap((subject) => {
+      const members = list.filter((a) => a.subject === subject)
+      if (members.length === 0) return []
+      const hue = SUBJECT_HUE[subject]
+      const rows = orderRows(members.map((a) => row(a, null, hue, now)))
+      return [
+        {
+          key: `subject:${subject}`,
+          kind: 'subject' as const,
+          subject,
+          name: subject,
+          hue,
+          onCount: rows.filter((r) => !r.off).length,
+          usefulThisWeek: members.reduce((sum, a) => sum + (a.usefulThisWeek ?? 0), 0),
+          rows
+        }
+      ]
+    })
+  }
+  const byFolder = new Map<string, AutomationView[]>()
+  for (const a of list) {
+    for (const folder of new Set(a.folders)) {
+      byFolder.set(folder, [...(byFolder.get(folder) ?? []), a])
+    }
+  }
+  return [...byFolder.entries()]
+    .map(([folder, members]) => {
+      const hue = folderHue(folder)
+      const rows = orderRows(members.map((a) => row(a, folder, hue, now)))
+      return {
+        key: `project:${folder}`,
+        kind: 'project' as const,
+        folder,
+        name: nameOf(folder),
+        hue,
+        onCount: rows.filter((r) => !r.off).length,
+        usefulThisWeek: members.reduce(
+          (sum, a) => sum + (a.projects.find((p) => p.folder === folder)?.usefulThisWeek ?? 0),
+          0
+        ),
+        rows
+      }
+    })
+    .sort((x, y) => byName(x.name, y.name) || byName(x.folder, y.folder))
+}
+
+/**
+ * A row's second line. By project the card already names the project, so it is the when alone;
+ * By subject it is `rule.row`, with the project's name or "{n} projects".
+ */
+export function rowCaption(
+  a: AutomationView,
+  grouping: Grouping,
+  t: Translate,
+  nameOf: (folder: string) => string,
+  locale?: string
+): string {
+  const when = rowWhen(a, t, locale)
+  if (grouping === 'project') return when
+  const where =
+    a.folders.length === 1
+      ? nameOf(a.folders[0])
+      : t('automations.list.projects', { n: a.folders.length })
+  return when ? rule(t, 'row', { when, where }) : where
+}
+
+const whenCache = new WeakMap<AutomationView['triggers'], { locale: string; when: string }>()
+
+/**
+ * A row's When. Cached per `triggers` array and locale when `locale` is given: main never mutates
+ * a list it sent, and a card draws an automation once per project (AC-12).
+ */
+function rowWhen(a: AutomationView, t: Translate, locale?: string): string {
+  const cached = locale === undefined ? undefined : whenCache.get(a.triggers)
+  if (cached && cached.locale === locale) return cached.when
+  const when = describeAutomation(a, t, 'row')
+  if (locale !== undefined) whenCache.set(a.triggers, { locale, when })
+  return when
+}
+
+/** What the search reads of an automation: its prompt, or a worker's goal and brief. */
+function promptText(a: AutomationView): string {
+  return a.do.kind === 'prompt' ? a.do.prompt : `${a.do.goal}\n${a.do.brief}`
+}
+
+/**
+ * The automations the search keeps: the text in the name, a project's name or the prompt, case
+ * and accents ignored. An empty search keeps every one.
+ */
+export function filterAutomations(
+  list: readonly AutomationView[],
+  query: string,
+  nameOf: (folder: string) => string
+): AutomationView[] {
+  const fold = (s: string): string => s.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase()
+  const needle = fold(query.trim())
+  if (!needle) return [...list]
+  return list.filter(
+    (a) =>
+      fold(a.name).includes(needle) ||
+      a.folders.some((f) => fold(nameOf(f)).includes(needle)) ||
+      fold(promptText(a)).includes(needle)
+  )
+}
+
+/** How many automations are running in at least one project. */
+export function runningCount(list: readonly AutomationView[]): number {
+  return list.filter((a) => a.projects.some((p) => p.running)).length
+}
+
+/**
+ * The header's summary: "{n} running · {m} need you", each part alone, a zero part left out, and
+ * "All quiet" when both are zero. Empty when nothing exists (the first-use screen has none).
+ */
+export function headerSummary(
+  list: readonly AutomationView[],
+  needYou: number,
+  t: Translate
+): string {
+  if (list.length === 0 && needYou === 0) return ''
+  const running = runningCount(list)
+  const parts = [
+    running > 0 ? t('automations.summary.running', { n: running }) : '',
+    needYou > 0 ? t('automations.summary.needYou', { n: needYou }, needYou) : ''
+  ].filter(Boolean)
+  return parts.length === 0 ? t('automations.summary.quiet') : parts.join(' · ')
+}
+
+// ── The 14-day bars ─────────────────────────────────────────────────────────────────────────────
+
+export type DayBarsSize = 'sm' | 'lg'
+
+/** One day: useful (the row's hue), failed (red) or none (the 2 px grey mark). */
+export interface DayBar {
+  kind: 'useful' | 'failed' | 'none'
+  /** CSS pixels. */
+  height: number
+}
+
+/** The two sizes: 68 × 16 in a row, 109 × 32 in the detail's title block. */
+export const DAY_BARS_SIZE: Record<
+  DayBarsSize,
+  { width: number; height: number; bar: number; gap: number }
+> = {
+  sm: { width: 68, height: 16, bar: 3, gap: 2 },
+  lg: { width: 109, height: 32, bar: 5, gap: 3 }
+}
+
+const MIN_BAR = 6
+const NONE_BAR = 2
+
+type DayCounts = AutomationView['days'][number]
+
+/**
+ * The bars, oldest first. A day's height is its useful runs against the busiest day, at least
+ * 6 px when there was one. A day that failed is red; a day with nothing, or only runs from before
+ * the update (unknown), is the 2 px mark.
+ */
+export function dayBars(days: readonly DayCounts[], size: DayBarsSize): DayBar[] {
+  // A `days` array is main's and never mutated: an automation in 4 projects draws it 4 times.
+  const cached = barsCache.get(days)?.[size]
+  if (cached) return cached
+  const bars = computeBars(days, size)
+  barsCache.set(days, { ...barsCache.get(days), [size]: bars })
+  return bars
+}
+
+const barsCache = new WeakMap<readonly DayCounts[], Partial<Record<DayBarsSize, DayBar[]>>>()
+
+function computeBars(days: readonly DayCounts[], size: DayBarsSize): DayBar[] {
+  const max = DAY_BARS_SIZE[size].height
+  const peak = Math.max(1, ...days.map((d) => d.useful))
+  return days.map((d) => {
+    const height = d.useful > 0 ? Math.max(MIN_BAR, Math.round((max * d.useful) / peak)) : MIN_BAR
+    if (d.failed > 0) return { kind: 'failed', height }
+    if (d.useful > 0) return { kind: 'useful', height }
+    return { kind: 'none', height: NONE_BAR }
+  })
+}
+
+const labelCache = new WeakMap<readonly DayCounts[], { locale: string; label: string }>()
+
+/**
+ * The bars' label: "Last 14 days: {n} useful runs, {f} failures". Cached per `days` array and
+ * locale when `locale` is given, since every row of every card draws one.
+ */
+export function dayBarsLabel(days: readonly DayCounts[], t: Translate, locale?: string): string {
+  const cached = locale === undefined ? undefined : labelCache.get(days)
+  if (cached && cached.locale === locale) return cached.label
+  const n = days.reduce((sum, d) => sum + d.useful, 0)
+  const f = days.reduce((sum, d) => sum + d.failed, 0)
+  const label = t('automations.bars.label', { n, f })
+  if (locale !== undefined) labelCache.set(days, { locale, label })
+  return label
 }
