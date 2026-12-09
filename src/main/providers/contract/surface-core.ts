@@ -53,9 +53,12 @@ export interface DeclaredUsage<G extends string> {
   hookEvents: readonly DeclaredHookEvent<G>[]
 }
 
-/** One declared item the surface no longer has. */
+/**
+ * One declared item the surface no longer has. `behaviour` is an undocumented behaviour a
+ * provider's drift script checks by running the CLI (Copilot's session lock), not read from help.
+ */
 export interface MissingItem<G extends string = string> {
-  kind: 'flag' | 'command' | 'hook'
+  kind: 'flag' | 'command' | 'hook' | 'behaviour'
   name: string
   usedBy: string
   gates: G[]

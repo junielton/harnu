@@ -116,6 +116,20 @@ export interface BehaviourPin {
 
 const A4 = 'docs/studies/T545-A4-copilot-cli-checks.md'
 
+/**
+ * Copilot's claim on a session it runs: `$COPILOT_HOME/session-state/<id>/inuse.<pid>.lock`,
+ * written at spawn (signed in or not, before any prompt) and removed at exit. Undocumented. The
+ * adapter's boot signal reads it, because an interactive session sends no hook and writes no
+ * `events.jsonl` until the first prompt; without it every idle session would show "no signal".
+ * The drift watcher checks it on every release (`scripts/provider-drift/copilot-drift.ts`).
+ */
+export const COPILOT_SESSION_LOCK = {
+  path: 'session-state/<id>/inuse.<pid>.lock',
+  /** A lock's file name; `inuse.<pid>.hold`, written beside it, is not one. */
+  pattern: /^inuse\.\d+\.lock$/,
+  usedBy: 'providers/copilot/adapter.ts (boot signal: liveness and "no signal")'
+} as const
+
 export const COPILOT_BEHAVIOUR_PINS: readonly BehaviourPin[] = [
   {
     id: 'http-approval-hook-dropped-without-env',
@@ -156,6 +170,14 @@ export const COPILOT_BEHAVIOUR_PINS: readonly BehaviourPin[] = [
     id: 'session-id-reuse-resumes',
     observed: 'A --session-id naming an existing session resumes it instead of failing.',
     evidence: `${A4} (from \`copilot --help\`)`,
+    version: COPILOT_TESTED_VERSION
+  },
+  {
+    id: 'session-lock-at-spawn',
+    observed:
+      'An interactive session writes session-state/<id>/inuse.<pid>.lock at spawn, signed in or not and before any prompt, and removes it at exit. No hook and no events.jsonl come before the first prompt.',
+    evidence:
+      "D1, 2026-12-09: through Harnu's PTY signed in (median 1.13 s to the lock), under a pty signed out (median 2.37 s, max 2.43 s); checked on every release by the drift watcher",
     version: COPILOT_TESTED_VERSION
   },
   {
