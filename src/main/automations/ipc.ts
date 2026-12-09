@@ -12,6 +12,8 @@ import {
   automationDays,
   automationProjectState,
   deleteAutomation,
+  dropAutomationDays,
+  moveAutomationDays,
   onAutomationsChange,
   putAutomation,
   readAutomations,
@@ -371,10 +373,22 @@ export async function needsAct(raw: unknown): Promise<NeedsActResult> {
       for (const id of plan.tryAgain) await tryAgain(id)
     } else if ('write' in plan) {
       // Decided again on the committed state, so a write that landed meanwhile is not undone.
+      let written: string[] = []
       await rewriteAutomations((automations) => {
         const again = planNeedsAct({ automations, watchdogs: input.watchdogs }, req)
-        return 'write' in again ? again.write : []
+        const write = 'write' in again ? again.write : []
+        written = write.map((a) => a.id)
+        return write
       })
+      // Automations P4 (AC-6): the day counts follow the folder. Choose folder moves the gone
+      // project's counts to the picked folder; Remove it here drops them. Only for the automations
+      // the write changed: one whose last folder it is keeps both its folder and its counts.
+      const gone = needsRows(input).find((r) => r.id === req.rowId)?.folder
+      if (gone && req.action === 'chooseFolder' && req.folder) {
+        moveAutomationDays(gone, req.folder, written)
+      } else if (gone && req.action === 'removeHere') {
+        for (const id of written) dropAutomationDays(id, gone)
+      }
     } else if ('copy' in plan) {
       clipboard.writeText(plan.copy)
       out = { ok: true, command: plan.copy }
