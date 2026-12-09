@@ -18,7 +18,7 @@ import {
   serializeCopilotDecision
 } from '../src/main/providers/copilot/hook-events'
 
-const TOKEN = 'tok-123'
+const TOKEN = 'route-test-token'
 const ID = '0f8fad5b-d9cb-469f-a165-70867728950e'
 
 const copilotHooks: Pick<HookSource, 'normalizeHook' | 'serializeDecision'> = {
