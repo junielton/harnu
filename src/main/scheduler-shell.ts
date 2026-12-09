@@ -65,6 +65,12 @@ import { appendRun, deleteWorkerRuns, loadRuns, readSchedulersFile } from './sch
 import { fromWorker, migrateSchedulers, stewardsOf, toWorker } from './automations/migrate'
 import type { LeftSteward } from './automations/migrate'
 import {
+  openDayCounts,
+  summarizeDays,
+  type DayCountsStore,
+  type DaySummary
+} from './automations/day-counts'
+import {
   AutomationsReadOnlyError,
   openAutomationsStore,
   type AutomationsState,
@@ -256,6 +262,8 @@ function releaseTickSpawn(live: LiveTick): void {
 
 /** Automations P3: `automations.json`, the only store the Scheduler writes. */
 let automationsStore: AutomationsStore | null = null
+/** Automations P4: `automation-days.json`, the counts behind the main screen's bars. */
+let dayCounts: DayCountsStore | null = null
 /** The engine's view of it: one `Worker` per automation with an interval prompt (until S-4). */
 let workersCache: Worker[] = []
 /** The stewards this boot's migration set aside, until their leftovers are removed. */
@@ -582,6 +590,47 @@ function runsOfProject(runs: Run[], folder: string, firstFolder: string): Projec
 const firstFolderOf = (id: string): string =>
   automationsStore?.state().automations.find((a) => a.id === id)?.folders[0] ?? ''
 
+/** Append a run to its run file and count it in the day counts (Automations P4). */
+async function recordRunLine(line: ProjectRun): Promise<void> {
+  await appendRun(line)
+  dayCounts?.record(line, firstFolderOf(line.workerId))
+}
+
+/**
+ * Automations P4: one automation's 14 days, from memory. The main screen never reads a run file.
+ */
+export function automationDays(id: string): DaySummary {
+  return dayCounts?.summary(id) ?? summarizeDays({ version: 1, automations: {} }, id, Date.now())
+}
+
+/** Choose folder: the named automations' counts for `from` move to `to`, summed. */
+export function moveAutomationDays(from: string, to: string, ids: readonly string[]): void {
+  dayCounts?.moveFolder(from, to, ids)
+}
+
+/** Remove it here: the project's counts go with it. */
+export function dropAutomationDays(id: string, folder: string): void {
+  dayCounts?.dropFolder(id, folder)
+}
+
+/** Read the day counts, or rebuild them from the run files the first time. */
+async function openAutomationDays(store: AutomationsStore): Promise<DayCountsStore | null> {
+  const rebuildFrom = (): Promise<Array<{ id: string; firstFolder: string; runs: ProjectRun[] }>> =>
+    Promise.all(
+      store.state().automations.map(async (a) => ({
+        id: a.id,
+        firstFolder: a.folders[0] ?? '',
+        runs: (await loadRuns(a.id)) as ProjectRun[]
+      }))
+    )
+  return openDayCounts(join(app.getPath('userData'), 'automation-days.json'), rebuildFrom).catch(
+    (err) => {
+      console.warn('[automations] could not open the day counts', err)
+      return null
+    }
+  )
+}
+
 /** The project's most recent recorded result, for `carryLastResult`. A skip said nothing. */
 async function lastResultFor(worker: Worker): Promise<string | undefined> {
   const runs = runsOfProject(await loadRuns(worker.id), worker.folder, firstFolderOf(worker.id))
@@ -622,7 +671,7 @@ async function completeTick(
     run = { ...run, denials: [...skillRejections, ...run.denials] }
   }
   const line: ProjectRun = { ...run, folder: worker.folder }
-  await appendRun(line)
+  await recordRunLine(line)
 
   // Automations P1: the failure class decides what this tick means (scheduler-failure-core.ts).
   // Each project keeps its own failures. Read the CURRENT state, not the snapshot the tick started
@@ -931,7 +980,7 @@ async function engineStep(reason: PlanReason): Promise<{ launched: Promise<unkno
   workersCache = project(store.state())
 
   for (const { automationId, folder, skipReason } of planned.skip) {
-    await appendRun(skippedRun(automationId, folder, skipReason, now))
+    await recordRunLine(skippedRun(automationId, folder, skipReason, now))
   }
   const workerFor = ({ automationId, folder }: ProjectRef): Worker | undefined => {
     const a = findAutomation(automationId)
@@ -947,7 +996,7 @@ async function engineStep(reason: PlanReason): Promise<{ launched: Promise<unkno
       return worker && (reason === 'boot' ? startStaggered(worker, i) : startTick(worker))
     })
   ])
-  if (planned.update.length > 0) emitChanged()
+  if (planned.update.length > 0 || planned.skip.length > 0) emitChanged()
   return { launched }
 }
 
@@ -1080,6 +1129,10 @@ async function initScheduler(): Promise<void> {
     join(app.getPath('userData'), 'automations.json'),
     seedFromSchedulers
   )
+  // Automations P4: read before the store counts as loaded, so the first list has its bars. Writes
+  // are still refused here, so nothing can change the store while the counts open.
+  dayCounts?.close()
+  dayCounts = await openAutomationDays(automationsStore)
   workersCache = project(automationsStore.state())
   // BUG-121: set at exactly the instant the cache reflects disk — after the
   // read, before anything that could await and let a write interleave. From
@@ -1635,6 +1688,7 @@ export async function deleteAutomation(id: string): Promise<void> {
   stopTick(id)
   await removeAutomation(id)
   await deleteWorkerRuns(id)
+  dayCounts?.removeAutomation(id)
   emitChanged()
 }
 
@@ -1980,6 +2034,9 @@ export function registerScheduler(
   // the store in silence. It now refuses instead, loudly, and the
   // ordering itself is pinned by tests/scheduler-store-load-guard.test.ts.
   ready = initScheduler()
+  // Automations P4: the day counts are written at most once a minute, so quit writes what is left.
+  // Synchronous: `before-quit` does not wait for a promise.
+  if (typeof app.on === 'function') app.on('before-quit', () => dayCounts?.flushSync())
 
   ipcMain.handle('scheduler:list', async (): Promise<Worker[]> => {
     await ready
@@ -2033,6 +2090,7 @@ export function registerScheduler(
     stopTick(id)
     await removeAutomation(id)
     await deleteWorkerRuns(id)
+    dayCounts?.removeAutomation(id)
     emitChanged()
     return workersCache
   })
@@ -2191,4 +2249,5 @@ export function stopSchedulerTicker(): void {
   tickerHandle = null
   if (signInHandle) clearInterval(signInHandle)
   signInHandle = null
+  dayCounts?.close()
 }
