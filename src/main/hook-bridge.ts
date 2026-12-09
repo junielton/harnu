@@ -3,6 +3,11 @@ import { createServer } from 'node:http'
 import { connect } from 'node:net'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
+import {
+  currentHookEndpoint,
+  removeHookEndpointSync,
+  writeHookEndpoint
+} from './hook-endpoint-file'
 import { readFile, writeFile, mkdir } from 'node:fs/promises'
 import {
   installHooks,
@@ -455,14 +460,24 @@ async function reconcileBootHooks(enabled: boolean): Promise<void> {
  * can't await I/O) and token-scoped (a live peer's hooks are preserved). SIGKILL
  * can't be caught — the next boot's `reconcileBootHooks` prunes that orphan.
  */
+/** T545 D1: the endpoint file goes with the bridge, so a hook that runs after it fails closed. */
+function removeEndpointFile(): void {
+  const path = currentHookEndpoint()
+  if (path) removeHookEndpointSync(path)
+}
+
 let exitCleanupArmed = false
 function registerExitCleanup(): void {
   if (exitCleanupArmed) return
   exitCleanupArmed = true
-  process.once('exit', () => removeOwnHooksSync(currentToken))
+  process.once('exit', () => {
+    removeOwnHooksSync(currentToken)
+    removeEndpointFile()
+  })
   for (const sig of ['SIGTERM', 'SIGINT'] as const) {
     process.once(sig, () => {
       removeOwnHooksSync(currentToken) // sync first — gone even if the quit hangs
+      removeEndpointFile()
       app.quit()
     })
   }
@@ -518,6 +533,13 @@ export async function registerHookBridge(getWindow: () => BrowserWindow | null):
   })
   serverClose = started.close
   currentPort = started.port
+  // T545 D1: where a constant-command hook (Copilot's) finds this bridge. A write that fails only
+  // means such a hook fails closed; Claude's hooks carry the port in their own config.
+  try {
+    await writeHookEndpoint(app.getPath('userData'), { port: currentPort, token: currentToken })
+  } catch (err) {
+    console.error('[hook-bridge] endpoint file not written:', err)
+  }
   // Hydrate the per-session-injection opt-out cache now the port/token are live,
   // so the very first `claude` spawn can read it synchronously (default ON).
   injectEnabledCache = await readInjectEnabled()
@@ -589,6 +611,7 @@ export async function closeHookBridge(): Promise<void> {
   closeApprovals() // settle any parked approvals (fail-open) + unregister
   responderRegistry.unregister('noop') // idempotent — never touches settings.json
   if (currentToken) removeOwnHooksSync(currentToken)
+  removeEndpointFile()
   if (serverClose) {
     const c = serverClose
     serverClose = null
