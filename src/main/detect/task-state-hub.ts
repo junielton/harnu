@@ -18,7 +18,7 @@ import type { Admit } from '../companion/arbitration-core'
 import { type FailureReason, type TaskState } from '../hook-state'
 import { isHibernated } from '../hibernation'
 import { noteSubagentActivity } from '../subagent-activity'
-import type { ProviderErrorKind } from '../../shared/agent-adapter'
+import type { ProviderErrorKind, ProviderId } from '../../shared/agent-adapter'
 import { DEFAULT_SESSION_PROVIDER } from '../../shared/session-id'
 import { forgetHook, ingestHook, resetAdapterRouterForTests } from '../adapter-router'
 import { noteSessionSign } from '../session-signal'
@@ -49,6 +49,13 @@ export interface BridgeEvent {
   payload?: HookPayload
   /** Which writer produced the event. */
   source: 'hook' | 'companion'
+  /**
+   * T545 D1: set for a hook from another CLI's provider route. `sessionId` is then the session's
+   * address (`copilot:<uuid>`), the key its state is stored under, and `nativeId` is what the
+   * provider's adapter folds.
+   */
+  provider?: ProviderId
+  nativeId?: string
 }
 
 // Per-session task-state, folded in main so the renderer never imports the reducer from src/main —
@@ -257,8 +264,8 @@ export function ingest(ev: BridgeEvent, getWindow: () => BrowserWindow | null): 
   // The fold is the adapter's: one hook in, the events it means out (T545 C4).
   let next: TaskState | undefined
   let errorKind: ProviderErrorKind | undefined
-  for (const { event } of ingestHook(HOOK_PROVIDER, {
-    sessionId: ev.sessionId,
+  for (const { event } of ingestHook(ev.provider ?? HOOK_PROVIDER, {
+    sessionId: ev.nativeId ?? ev.sessionId,
     event: ev.event,
     ts: ev.ts,
     ...(ev.matcher !== undefined ? { matcher: ev.matcher } : {}),
