@@ -282,8 +282,12 @@ textarea,
 .anim-fade-in-scale {
   animation: fade-in-scale var(--dur) var(--ease) both;
 }
+/* Every modal scrim carries this class, so it is also no-drag (BUG-4): Chromium builds the macOS drag regions from
+   CSS whatever is painted on top, and a scrim over a drag area (the sidebar header, a strip filler) must take the
+   click that closes it instead of moving the window. */
 .anim-overlay-fade {
   animation: overlay-fade var(--dur) var(--ease) both;
+  -webkit-app-region: no-drag;
 }
 /* Folder hue (design.md §2 "Folder hue", T590). One class per pool member sets the
    single custom property `--fh` from the terminal ANSI palette, which every theme

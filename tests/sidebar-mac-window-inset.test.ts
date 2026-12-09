@@ -63,6 +63,28 @@ describe('Sidebar header — macOS window-controls inset', () => {
     )
   })
 
+  // BUG-4 review: Chromium builds drag regions from CSS whatever is painted on top, so a modal scrim over the
+  // header (or a strip filler) would drag the window instead of taking the click that closes it. Every scrim
+  // carries `anim-overlay-fade`, and that class punches a no-drag hole over the whole window.
+  it('keeps every modal scrim no-drag, so a click on it never drags the window', async () => {
+    const { readFileSync, readdirSync } = await import('node:fs')
+    const css = readFileSync('src/renderer/src/styles/main.css', 'utf8')
+    expect(css).toMatch(/\.anim-overlay-fade\s*\{[^}]*-webkit-app-region:\s*no-drag/)
+    const dir = 'src/renderer/src/components'
+    const files = [
+      ...readdirSync(dir).map((f) => `${dir}/${f}`),
+      ...readdirSync(`${dir}/ui`).map((f) => `${dir}/ui/${f}`)
+    ].filter((f) => f.endsWith('.vue'))
+    const scrims = files.flatMap((f) =>
+      (readFileSync(f, 'utf8').match(/class="[^"]*\bfixed inset-0\b[^"]*"/g) ?? []).map((c) => ({
+        f,
+        c
+      }))
+    )
+    expect(scrims.length).toBeGreaterThan(0)
+    for (const { f, c } of scrims) expect(c, f).toContain('anim-overlay-fade')
+  })
+
   it('leaves the header alone on Linux and Windows, which keep the system title bar', async () => {
     expect((await mountSidebar('Linux x86_64')).classList.contains('app-drag')).toBe(false)
     expect((await mountSidebar('Win32')).classList.contains('app-drag')).toBe(false)

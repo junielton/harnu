@@ -4327,7 +4327,8 @@ The Topbar is gone (spec "Where the Topbar goes", approved screen `shell` states
   The filler keeps at least **24px**, so a strip full of tabs still drags. With the sidebar shown, the **sidebar
   header** drags the window on macOS too, the room under the window buttons and the space between its buttons
   included; its buttons and the filter input never drag (`.app-drag` on a bar gives every control inside it
-  `no-drag`). A covered strip (under a maximized
+  `no-drag`). A modal scrim (`.anim-overlay-fade`) is `no-drag` over the whole window, so a click on it closes
+  the dialog instead of dragging. A covered strip (under a maximized
   group or a full-area view) drags nothing, so the strip drawn over it keeps its clicks. An expand to window that
   hides the sidebar keeps the 78px room on its strip, with no show-sidebar button (Esc outside a terminal, or the
   maximize shortcut, leaves it). Linux and Windows keep the system title bar: no room, no drag area
@@ -6225,7 +6226,7 @@ goes"). Each action has one home, drawn in "Tab strip menus, rename, mission pil
 | Mission pill                                            | Inside the focused session's active tab                             |
 | Activity bell, orchestrator and provider badges         | The footer (S-9)                                                    |
 | Sidebar toggle                                          | The sidebar toolbar; the top-left strip while it is hidden          |
-| Window drag area (macOS)                                | The empty part of the top strips                                    |
+| Window drag area (macOS)                                | The empty part of the top strips, and the sidebar header            |
 | Split orientation, right panel toggle, session tuck     | Gone, with their shortcuts and settings                             |
 
 In the folder menu, **Open in {editor}** (`code-2`; the label names the editor chosen in Settings → General →
