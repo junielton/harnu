@@ -164,6 +164,25 @@ export function sinceShort(then: number, now: number): string {
   return `${Math.floor(hours / 24)}d`
 }
 
+/** "21m ago": `sinceShort` through `automations.ago`, so a locale can put the word first ("há 21m"). */
+export function sinceAgo(then: number, now: number, t: Translate): string {
+  return t('automations.ago', { n: sinceShort(then, now) })
+}
+
+/**
+ * What a refused change says after "Not saved.": main's own message, without the wrapper
+ * `ipcRenderer.invoke` puts around an error thrown in main ("Error invoking remote method
+ * 'automations:setEnabled': Error: …"). A refusal main answers as a code (`{ ok: false, error }`)
+ * comes through as that code.
+ */
+export function refusalText(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err)
+  return raw
+    .replace(/^Error invoking remote method '[^']*':\s*/, '')
+    .replace(/^(?:[A-Za-z]*Error:\s*)+/, '')
+    .trim()
+}
+
 /** The projects a row stands for: its own one By project, every one By subject. */
 function rowFolders(a: AutomationView, folder: string | null): string[] {
   return folder === null ? a.folders : [folder]
@@ -447,15 +466,18 @@ function computeBars(days: readonly DayCounts[], size: DayBarsSize): DayBar[] {
 const labelCache = new WeakMap<readonly DayCounts[], { locale: string; label: string }>()
 
 /**
- * The bars' label: "Last 14 days: {n} useful runs, {f} failures". Cached per `days` array and
- * locale when `locale` is given, since every row of every card draws one.
+ * The bars' label: "Last 14 days: {n} useful runs, {f} failures". Both counts take their singular:
+ * the message is a pipe plural on `n`, and one failure has its own message
+ * (`automations.bars.labelOneFailure`), so no word is ever joined to another in code. Cached per
+ * `days` array and locale when `locale` is given, since every row of every card draws one.
  */
 export function dayBarsLabel(days: readonly DayCounts[], t: Translate, locale?: string): string {
   const cached = locale === undefined ? undefined : labelCache.get(days)
   if (cached && cached.locale === locale) return cached.label
   const n = days.reduce((sum, d) => sum + d.useful, 0)
   const f = days.reduce((sum, d) => sum + d.failed, 0)
-  const label = t('automations.bars.label', { n, f })
+  const key = f === 1 ? 'automations.bars.labelOneFailure' : 'automations.bars.label'
+  const label = t(key, { n, f }, n)
   if (locale !== undefined) labelCache.set(days, { locale, label })
   return label
 }

@@ -608,6 +608,9 @@ English is the source. Keys live under `automations.*` (and the footer pill's un
 | `automations.title`                  | Automations                                                                                                                                   | yes   | 4     |
 | `automations.close`                  | Close Automations                                                                                                                             | no    | 4     |
 | `automations.readOnly`               | Automations are read-only.                                                                                                                    | no    | 4     |
+| `automations.notSaved`               | Not saved.                                                                                                                                    | no    | 4     |
+| `automations.dismiss`                | Dismiss                                                                                                                                       | no    | 4     |
+| `automations.ago`                    | {n} ago                                                                                                                                       | no    | 4     |
 | `automations.summary.running`        | {n} running                                                                                                                                   | yes   | 4     |
 | `automations.summary.working`        | {n} working                                                                                                                                   | yes   | 6     |
 | `automations.summary.needYou`        | {n} need you                                                                                                                                  | yes   | 4     |
@@ -663,6 +666,7 @@ English is the source. Keys live under `automations.*` (and the footer pill's un
 | `automations.list.allOff`            | off                                                                                                                                           | yes   | 4     |
 | `automations.list.projects`          | {n} projects                                                                                                                                  | yes   | 4     |
 | `automations.bars.label`             | Last 14 days: {n} useful runs, {f} failures                                                                                                   | no    | 4     |
+| `automations.bars.labelOneFailure`   | Last 14 days: {n} useful runs, 1 failure                                                                                                      | no    | 4     |
 | `automations.subject.prs`            | Pull requests                                                                                                                                 | yes   | 4     |
 | `automations.subject.upkeep`         | Upkeep                                                                                                                                        | yes   | 4     |
 | `automations.subject.alerts`         | Alerts                                                                                                                                        | yes   | 4     |
