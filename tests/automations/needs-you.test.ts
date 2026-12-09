@@ -157,6 +157,9 @@ function stubApi(
       ...(opts.readOnly ? { readOnly: opts.readOnly } : {})
     })),
     automationsNeeds: vi.fn(async () => needs),
+    // The detail screen (S-6) that Open reaches reads a run list; main always answers an array.
+    automationsRuns: vi.fn(async () => []),
+    automationsProjectRuns: vi.fn(async () => []),
     automationsNeedsAct: vi.fn(async (req: { action: string }) =>
       req.action === 'copyCommand' ? { ok: true, command: 'gh auth login' } : { ok: true }
     ),
