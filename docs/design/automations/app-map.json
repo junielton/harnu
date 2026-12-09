@@ -127,7 +127,9 @@
       "steps": [
         { "click": "[data-dsqa=automations-footer-pill]" },
         { "click": "[data-dsqa-part=new-button]" },
-        { "wait": "[role=dialog]", "settleMs": 300 }
+        { "wait": "[role=dialog]", "settleMs": 300 },
+        { "click": "[data-dsqa-part=choices] [role=radio][data-tone=red]" },
+        { "wait": "[data-dsqa-part=red-note]", "settleMs": 200 }
       ]
     },
     "overview:after-update-review": {
@@ -193,7 +195,7 @@
       ]
     },
     "automation:p4-edit-times": {
-      "fixture": "tests/e2e/ci/fixtures/automations/quiet",
+      "fixture": "tests/e2e/ci/fixtures/automations/edit-times",
       "steps": [
         { "click": "[data-dsqa=automations-footer-pill]" },
         { "click": "[data-dsqa-part=automation-row][data-automation-id=pr-review]" },

@@ -309,10 +309,13 @@ const detailName = computed(() => {
     <template v-if="store.nav.view === 'main'">
       <div
         v-if="store.empty"
-        data-dsqa-part="first-use"
         class="flex min-h-0 flex-1 flex-col items-center justify-center overflow-auto px-[18px] py-6"
       >
-        <div class="flex w-full max-w-[860px] flex-col items-center gap-2 text-center">
+        <!-- The mockup's `.first`: the 860 column, not the scroller around it. -->
+        <div
+          data-dsqa-part="first-use"
+          class="flex w-full max-w-[860px] flex-col items-center gap-2 text-center"
+        >
           <Workflow :size="26" :stroke-width="1.7" class="text-text-4" aria-hidden="true" />
           <h2 class="text-[13px] leading-[18px] font-semibold text-text">
             {{ $t('automations.empty.title') }}
@@ -452,7 +455,7 @@ const detailName = computed(() => {
     <div
       v-else
       data-dsqa-part="body"
-      class="flex min-h-0 flex-1 flex-col overflow-auto px-[18px] pt-[18px] pb-3"
+      class="flex min-h-0 flex-1 flex-col gap-4 overflow-auto px-[18px] pt-[18px] pb-3"
     >
       <AutomationDetail
         v-if="store.nav.view === 'automation' && detailAutomation"

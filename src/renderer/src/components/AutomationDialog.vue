@@ -455,19 +455,25 @@ const SMALL_BUTTON =
 <template>
   <Dialog
     :open="formOpen && draft !== null"
+    data-dsqa-part="dialog"
     size="lg"
     :title="title"
     initial-focus="#automation-name"
     @close="store.closeDialog()"
   >
-    <div v-if="draft" class="flex flex-col gap-4" data-dsqa-part="dialog-body">
+    <div v-if="draft" class="flex flex-col gap-4" data-dsqa-part="dialog-fields">
       <!-- Name -->
-      <div class="grid grid-cols-[92px_minmax(0,1fr)] gap-x-3" data-field="name">
+      <div
+        data-dsqa-part="field"
+        class="grid grid-cols-[92px_minmax(0,1fr)] gap-3"
+        data-field="name"
+      >
         <label for="automation-name" :class="LABEL">{{ t('automations.form.name') }}</label>
         <div>
           <input
             id="automation-name"
             v-model="draft.name"
+            data-dsqa-part="input"
             type="text"
             class="w-full"
             :class="[INPUT, inputBorder(refused('name'))]"
@@ -480,12 +486,17 @@ const SMALL_BUTTON =
       </div>
 
       <!-- When -->
-      <div class="grid grid-cols-[92px_minmax(0,1fr)] gap-x-3" data-field="trigger">
+      <div
+        data-dsqa-part="field"
+        class="grid grid-cols-[92px_minmax(0,1fr)] gap-3"
+        data-field="trigger"
+      >
         <span :class="LABEL">{{ t('automations.form.when') }}</span>
         <div class="flex min-w-0 flex-col gap-1.5">
           <template v-for="row in clockRows" :key="row.index">
             <div
               data-test="trigger-row"
+              data-dsqa-part="trigger-row"
               class="flex min-h-8 items-center gap-2 rounded-[5px] border border-border-2 bg-bg px-2.5"
             >
               <Zap
@@ -527,6 +538,7 @@ const SMALL_BUTTON =
               class="flex flex-col gap-3 rounded-[5px] border border-border bg-surface-2 p-3"
             >
               <div
+                data-dsqa-part="when-kind"
                 class="seg flex flex-wrap gap-1"
                 role="group"
                 :aria-label="t('automations.form.when')"
@@ -693,7 +705,7 @@ const SMALL_BUTTON =
       </div>
 
       <!-- Only if -->
-      <div class="grid grid-cols-[92px_minmax(0,1fr)] gap-x-3">
+      <div data-dsqa-part="field" class="grid grid-cols-[92px_minmax(0,1fr)] gap-3">
         <span :class="LABEL">{{ t('automations.form.onlyIf') }}</span>
         <div>
           <div v-if="hours" class="flex flex-wrap items-center gap-2" data-test="hours">
@@ -746,7 +758,11 @@ const SMALL_BUTTON =
       </div>
 
       <!-- Do -->
-      <div class="grid grid-cols-[92px_minmax(0,1fr)] gap-x-3" data-field="prompt">
+      <div
+        data-dsqa-part="field"
+        class="grid grid-cols-[92px_minmax(0,1fr)] gap-3"
+        data-field="prompt"
+      >
         <span :class="LABEL">{{ t('automations.form.do') }}</span>
         <div class="min-w-0" :class="refused('prompt') ? 'is-refused' : ''">
           <SchedulerPromptField v-if="!draft.otherDo" v-model="draft.prompt" :skills="skills" />
@@ -758,7 +774,11 @@ const SMALL_BUTTON =
       </div>
 
       <!-- In -->
-      <div class="grid grid-cols-[92px_minmax(0,1fr)] gap-x-3" data-field="project">
+      <div
+        data-dsqa-part="field"
+        class="grid grid-cols-[92px_minmax(0,1fr)] gap-3"
+        data-field="project"
+      >
         <span :class="LABEL">{{ t('automations.form.in') }}</span>
         <div class="flex min-w-0 flex-col gap-1.5">
           <div v-if="draft.folders.length > 0" class="flex flex-wrap gap-1.5">
@@ -800,17 +820,19 @@ const SMALL_BUTTON =
       </div>
 
       <!-- Allowed to -->
-      <div class="grid grid-cols-[92px_minmax(0,1fr)] gap-x-3">
+      <div data-dsqa-part="field" class="grid grid-cols-[92px_minmax(0,1fr)] gap-3">
         <span :class="LABEL">{{ t('automations.form.allowed') }}</span>
         <div class="flex flex-col gap-2">
           <SegmentedControl
             v-model="modeModel"
+            data-dsqa-part="choices"
             :options="modeOptions"
             :aria-label="t('automations.form.allowed')"
           />
           <div
             v-if="draft.mode === 'act'"
             data-test="act-note"
+            data-dsqa-part="red-note"
             class="flex items-start gap-2 rounded-[5px] border border-red-line bg-red-soft px-2.5 py-[9px] text-[11.5px] leading-[17px] text-text-2"
           >
             <TriangleAlert
@@ -845,7 +867,7 @@ const SMALL_BUTTON =
       </button>
 
       <template v-if="showMore">
-        <div class="grid grid-cols-[92px_minmax(0,1fr)] gap-x-3">
+        <div data-dsqa-part="field" class="grid grid-cols-[92px_minmax(0,1fr)] gap-3">
           <span :class="LABEL">{{ t('automations.form.subject') }}</span>
           <div>
             <SegmentedControl
@@ -856,7 +878,7 @@ const SMALL_BUTTON =
             <span :class="HINT">{{ t('automations.form.subjectHint') }}</span>
           </div>
         </div>
-        <div class="grid grid-cols-[92px_minmax(0,1fr)] gap-x-3">
+        <div data-dsqa-part="field" class="grid grid-cols-[92px_minmax(0,1fr)] gap-3">
           <label for="automation-model" :class="LABEL">{{ t('automations.form.model') }}</label>
           <input
             id="automation-model"
@@ -866,7 +888,7 @@ const SMALL_BUTTON =
             :class="[INPUT, inputBorder(false)]"
           />
         </div>
-        <div class="grid grid-cols-[92px_minmax(0,1fr)] gap-x-3">
+        <div data-dsqa-part="field" class="grid grid-cols-[92px_minmax(0,1fr)] gap-3">
           <span :class="LABEL">{{ t('automations.form.effort') }}</span>
           <SegmentedControl
             v-model="effortModel"
@@ -874,7 +896,7 @@ const SMALL_BUTTON =
             :aria-label="t('automations.form.effort')"
           />
         </div>
-        <div class="grid grid-cols-[92px_minmax(0,1fr)] gap-x-3">
+        <div data-dsqa-part="field" class="grid grid-cols-[92px_minmax(0,1fr)] gap-3">
           <label for="automation-time-limit" :class="LABEL">{{
             t('automations.form.timeLimit')
           }}</label>
@@ -891,7 +913,7 @@ const SMALL_BUTTON =
             <span class="text-[12px] text-text-3">{{ t('automations.form.minutesRun') }}</span>
           </div>
         </div>
-        <div class="grid grid-cols-[92px_minmax(0,1fr)] gap-x-3">
+        <div data-dsqa-part="field" class="grid grid-cols-[92px_minmax(0,1fr)] gap-3">
           <span :class="LABEL">{{ t('automations.form.ifMissed') }}</span>
           <SegmentedControl
             v-model="missedModel"
@@ -899,7 +921,7 @@ const SMALL_BUTTON =
             :aria-label="t('automations.form.ifMissed')"
           />
         </div>
-        <div class="grid grid-cols-[92px_minmax(0,1fr)] gap-x-3">
+        <div data-dsqa-part="field" class="grid grid-cols-[92px_minmax(0,1fr)] gap-3">
           <span :class="LABEL">{{ t('automations.form.tells') }}</span>
           <SegmentedControl
             v-model="notifyModel"
@@ -907,7 +929,7 @@ const SMALL_BUTTON =
             :aria-label="t('automations.form.tells')"
           />
         </div>
-        <div class="grid grid-cols-[92px_minmax(0,1fr)] gap-x-3">
+        <div data-dsqa-part="field" class="grid grid-cols-[92px_minmax(0,1fr)] gap-3">
           <span :class="LABEL">{{ t('automations.form.extras') }}</span>
           <div class="flex flex-col">
             <label class="flex h-[34px] items-center gap-2 text-[12.5px] text-text-2">
@@ -964,6 +986,7 @@ const SMALL_BUTTON =
 
   <Dialog
     :open="deleteTarget !== null"
+    data-dsqa-part="dialog"
     size="md"
     :title="deleteTarget ? t('automations.delete.title', { name: deleteTarget.name }) : ''"
     describedby="automation-delete-body"

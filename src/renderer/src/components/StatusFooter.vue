@@ -644,6 +644,7 @@ function openFullDashboard(): void {
 
 <template>
   <footer
+    data-dsqa="status-footer"
     class="flex h-6 shrink-0 items-center gap-3 border-t border-border bg-sidebar pl-2.5 pr-1.5 text-[11px] text-text-2"
   >
     <!-- Left: the focused session. It shrinks (the chips clip) and never pushes the icons on the right. -->

@@ -205,7 +205,8 @@ const projects = computed(() =>
         class="flex-none text-text-3"
         aria-hidden="true"
       />
-      <div class="flex min-w-0 flex-1 flex-col text-[12.5px] leading-[18px]">
+      <!-- One line, the fact then what to do, as the mockup's strip (min 44): it wraps only when narrow. -->
+      <div class="min-w-0 flex-1 text-[12.5px] leading-[18px]">
         <template v-if="strip.kind === 'off'">
           <span class="font-semibold text-text">{{ offFact }}</span>
         </template>
@@ -213,7 +214,7 @@ const projects = computed(() =>
           <span class="font-semibold text-text">{{
             $t('automations.detail.signInStrip', { service: strip.row.text.params.service })
           }}</span>
-          <span class="text-text-2">{{ $t('automations.detail.signInStripHint') }}</span>
+          {{ ' ' }}<span class="text-text-2">{{ $t('automations.detail.signInStripHint') }}</span>
         </template>
         <span v-else class="font-semibold text-text">{{
           $t(strip.row.text.key, strip.row.text.params)
@@ -266,7 +267,7 @@ const projects = computed(() =>
           $t('automations.detail.usefulWeek', automation.usefulThisWeek)
         }}</span>
       </div>
-      <DayBars :days="automation.days" size="lg" :hue="hue" class="@max-[760px]:hidden" />
+      <DayBars :days="automation.days" size="lg" :hue="hue" class="detail-bars" />
     </div>
 
     <div data-dsqa-part="columns" class="detail-columns grid items-start gap-4">
@@ -358,11 +359,12 @@ const projects = computed(() =>
             </button>
             <div
               v-if="openKey === keyOf(r)"
+              data-dsqa-part="run-result"
               class="mt-0.5 mb-2 ml-[50px] flex flex-col gap-1.5 rounded-[var(--radius)] bg-surface px-3 py-2.5 text-[12.5px] leading-[18px] text-text-2"
             >
               <div
                 v-if="r.result.trim()"
-                data-dsqa-part="run-result"
+                data-dsqa-part="run-result-text"
                 class="result-prose scrollable max-h-[220px] overflow-auto"
               >
                 <MarkdownRenderer :source="r.result" />
@@ -482,6 +484,13 @@ const projects = computed(() =>
 @container (max-width: 1000px) {
   .detail-columns {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* The large bars leave at 760 and below. A Tailwind `hidden` loses to DayBars' own unlayered
+   `display: flex`, so the rule lives here, one class stronger. */
+@container (max-width: 760px) {
+  .detail-bars.day-bars {
+    display: none;
   }
 }
 .title-avatar,

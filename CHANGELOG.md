@@ -36,6 +36,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - **A change Harnu refuses on the Automations screen now says so.** Flipping an automation's switch, _Run now_, _Stop_, deleting one or a _Needs you_ button used to fail without a word when Harnu could not save it; a red _Not saved._ strip now gives the reason, until you press _Dismiss_.
 - **The Automations screen's small sentences read right.** A _Needs you_ row says how long ago it started ("21m ago", not "21m"), and the 14-day bars' description says "1 failure" and "1 useful run" instead of "1 failures" and "1 useful runs".
+- **The Automations screen matches its design.** A paused automation's warning reads on one line, the large 14-day bars on an automation's page leave when the screen is narrow, an open run's result sits in its own tinted box with its details line, and the prompt box of the automation dialog has the design's height and background.
 - **The Automations screen works with the keyboard alone.** `/` jumps to the search, ↑ and ↓ move between the automations of the list (and between the runs on an automation's page), and the focus ring is the screen's own: a 2 px accent ring that stands clear of the control.
 
 - **A days-and-times automation can no longer be saved with more than 12 times, or a time that is not `HH:MM`**, whichever way it is written. Harnu itself now checks this, not only the form and a session's commands.
