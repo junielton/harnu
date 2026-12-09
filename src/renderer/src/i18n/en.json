@@ -5105,6 +5105,57 @@
       "interval": "Every few minutes or hours",
       "times": "On days and times"
     },
+    "rule": {
+      "row": "{when} · {where}",
+      "list": "{items} and {last}",
+      "listItem": "{items}, {next}",
+      "day": {
+        "0": "Sundays",
+        "1": "Mondays",
+        "2": "Tuesdays",
+        "3": "Wednesdays",
+        "4": "Thursdays",
+        "5": "Fridays",
+        "6": "Saturdays"
+      },
+      "dayLead": {
+        "0": "Sundays",
+        "1": "Mondays",
+        "2": "Tuesdays",
+        "3": "Wednesdays",
+        "4": "Thursdays",
+        "5": "Fridays",
+        "6": "Saturdays"
+      },
+      "lead": {
+        "everyDay": "Every day",
+        "weekdays": "Weekdays",
+        "weekends": "Weekends",
+        "days": "{days}"
+      },
+      "on": {
+        "weekdays": "on weekdays",
+        "weekends": "on weekends",
+        "days": "on {days}"
+      },
+      "everyMinutes": "Every {n} minutes",
+      "everyHours": "Every hour | Every {n} hours",
+      "everyMinutesOn": "Every {n} minutes, {on}",
+      "everyHoursOn": "Every hour, {on} | Every {n} hours, {on}",
+      "leadMinutes": "{lead}, every {n} minutes",
+      "leadHours": "{lead}, every hour | {lead}, every {n} hours",
+      "at": "{lead} at {times}",
+      "timesADay": "{lead}, {n} times a day",
+      "timesADayAll": "{n} times a day",
+      "between": "Between {from} and {to}",
+      "runsOn": "{model}, {effort} effort, up to {n} minute | {model}, {effort} effort, up to {n} minutes",
+      "effort": {
+        "low": "low",
+        "medium": "medium",
+        "high": "high"
+      },
+      "act": "Make changes without asking you"
+    },
     "delete": {
       "title": "Delete {name}?",
       "body": "It stops now and never runs again. Its run history and day counts are deleted. Its projects, their files and any session it started are kept.",

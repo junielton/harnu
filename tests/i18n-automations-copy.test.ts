@@ -363,7 +363,7 @@ describe('copy deck', () => {
     const RULE_KEYS = [
       'row',
       'list',
-      'listSep',
+      'listItem',
       ...[0, 1, 2, 3, 4, 5, 6].map((d) => `day.${d}`),
       ...[0, 1, 2, 3, 4, 5, 6].map((d) => `dayLead.${d}`),
       'lead.everyDay',
@@ -401,7 +401,12 @@ describe('copy deck', () => {
       const list = (items: string[]): string =>
         items.length < 2
           ? (items[0] ?? '')
-          : r('list', { items: items.slice(0, -1).join(r('listSep')), last: items.at(-1) })
+          : r('list', {
+              items: items
+                .slice(1, -1)
+                .reduce((acc, next) => r('listItem', { items: acc, next }), items[0]),
+              last: items.at(-1)
+            })
       const weekdays = r('lead.weekdays')
       return {
         everyTen: r('everyMinutes', { n: 10 }),

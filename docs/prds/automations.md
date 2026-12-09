@@ -749,6 +749,45 @@ English is the source. Keys live under `automations.*` (and the footer pill's un
 | `automations.trigger.time`           | Time                                                                                                                                          | yes   | 4     |
 | `automations.trigger.interval`       | Every few minutes or hours                                                                                                                    | yes   | 4     |
 | `automations.trigger.times`          | On days and times                                                                                                                             | yes   | 4     |
+| `automations.rule.row`               | {when} · {where}                                                                                                                              | yes   | 4     |
+| `automations.rule.list`              | {items} and {last}                                                                                                                            | yes   | 4     |
+| `automations.rule.listItem`          | {items}, {next}                                                                                                                               | yes   | 4     |
+| `automations.rule.day.0`             | Sundays                                                                                                                                       | yes   | 4     |
+| `automations.rule.day.1`             | Mondays                                                                                                                                       | yes   | 4     |
+| `automations.rule.day.2`             | Tuesdays                                                                                                                                      | yes   | 4     |
+| `automations.rule.day.3`             | Wednesdays                                                                                                                                    | yes   | 4     |
+| `automations.rule.day.4`             | Thursdays                                                                                                                                     | yes   | 4     |
+| `automations.rule.day.5`             | Fridays                                                                                                                                       | yes   | 4     |
+| `automations.rule.day.6`             | Saturdays                                                                                                                                     | yes   | 4     |
+| `automations.rule.dayLead.0`         | Sundays                                                                                                                                       | yes   | 4     |
+| `automations.rule.dayLead.1`         | Mondays                                                                                                                                       | yes   | 4     |
+| `automations.rule.dayLead.2`         | Tuesdays                                                                                                                                      | yes   | 4     |
+| `automations.rule.dayLead.3`         | Wednesdays                                                                                                                                    | yes   | 4     |
+| `automations.rule.dayLead.4`         | Thursdays                                                                                                                                     | yes   | 4     |
+| `automations.rule.dayLead.5`         | Fridays                                                                                                                                       | yes   | 4     |
+| `automations.rule.dayLead.6`         | Saturdays                                                                                                                                     | yes   | 4     |
+| `automations.rule.lead.everyDay`     | Every day                                                                                                                                     | yes   | 4     |
+| `automations.rule.lead.weekdays`     | Weekdays                                                                                                                                      | yes   | 4     |
+| `automations.rule.lead.weekends`     | Weekends                                                                                                                                      | yes   | 4     |
+| `automations.rule.lead.days`         | {days}                                                                                                                                        | yes   | 4     |
+| `automations.rule.on.weekdays`       | on weekdays                                                                                                                                   | yes   | 4     |
+| `automations.rule.on.weekends`       | on weekends                                                                                                                                   | yes   | 4     |
+| `automations.rule.on.days`           | on {days}                                                                                                                                     | yes   | 4     |
+| `automations.rule.everyMinutes`      | Every {n} minutes                                                                                                                             | yes   | 4     |
+| `automations.rule.everyHours`        | Every {n} hours                                                                                                                               | yes   | 4     |
+| `automations.rule.everyMinutesOn`    | Every {n} minutes, {on}                                                                                                                       | yes   | 4     |
+| `automations.rule.everyHoursOn`      | Every {n} hours, {on}                                                                                                                         | yes   | 4     |
+| `automations.rule.leadMinutes`       | {lead}, every {n} minutes                                                                                                                     | yes   | 4     |
+| `automations.rule.leadHours`         | {lead}, every {n} hours                                                                                                                       | yes   | 4     |
+| `automations.rule.at`                | {lead} at {times}                                                                                                                             | yes   | 4     |
+| `automations.rule.timesADay`         | {lead}, {n} times a day                                                                                                                       | yes   | 4     |
+| `automations.rule.timesADayAll`      | {n} times a day                                                                                                                               | yes   | 4     |
+| `automations.rule.between`           | Between {from} and {to}                                                                                                                       | yes   | 4     |
+| `automations.rule.runsOn`            | {model}, {effort} effort, up to {n} minutes                                                                                                   | yes   | 4     |
+| `automations.rule.effort.low`        | low                                                                                                                                           | yes   | 4     |
+| `automations.rule.effort.medium`     | medium                                                                                                                                        | yes   | 4     |
+| `automations.rule.effort.high`       | high                                                                                                                                          | yes   | 4     |
+| `automations.rule.act`               | Make changes without asking you                                                                                                               | yes   | 4     |
 | `automations.delete.title`           | Delete {name}?                                                                                                                                | yes   | 4     |
 | `automations.delete.body`            | It stops now and never runs again. Its run history and day counts are deleted. Its projects, their files and any session it started are kept. | yes   | 4     |
 | `automations.delete.cancel`          | Cancel                                                                                                                                        | yes   | 4     |
@@ -789,7 +828,7 @@ Phase 4 draws the screen as it ships before events exist (phase 4 spec, "Phase 4
 | `automations.form.whenHint`   | Each run starts a fresh session in every project it is in. | Phase 5      | Harnu watches for this by itself. Claude only starts when it happens.                                                               |
 | `automations.empty.line`      | Run a prompt on the clock, in the projects you choose.     | Phase 6      | Three kinds of help, told apart by when they end. (with the three first-use cards)                                                  |
 
-Phase 4 counts automation runs, so its summary and pill say "running" (PRD §7.3); phase 6 adds "{n} working" for workers. The slow-checks caption is `automations.captionSlow`: a JSON key cannot be both a message (`automations.caption`) and the parent of another. The sentences that describe an automation's rule ("Every 30 minutes, on weekdays", "Mondays at 09:00") come from one function and are not in this deck.
+Phase 4 counts automation runs, so its summary and pill say "running" (PRD §7.3); phase 6 adds "{n} working" for workers. The slow-checks caption is `automations.captionSlow`: a JSON key cannot be both a message (`automations.caption`) and the parent of another. The sentences that describe an automation's rule ("Every 30 minutes, on weekdays", "Mondays at 09:00") come from one function, `describeAutomation`, built only from the `automations.rule.*` pieces above; design.md ("Rule sentences") maps each sentence shape to its key.
 
 Words not to use in this feature: cron, tick, payload, precheck, dedupe, spawn, idle, hibernated, agent.
 

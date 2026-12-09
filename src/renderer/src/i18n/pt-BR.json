@@ -5105,6 +5105,57 @@
       "interval": "A cada alguns minutos ou horas",
       "times": "Em dias e horários"
     },
+    "rule": {
+      "row": "{when} · {where}",
+      "list": "{items} e {last}",
+      "listItem": "{items}, {next}",
+      "day": {
+        "0": "aos domingos",
+        "1": "às segundas",
+        "2": "às terças",
+        "3": "às quartas",
+        "4": "às quintas",
+        "5": "às sextas",
+        "6": "aos sábados"
+      },
+      "dayLead": {
+        "0": "Domingos",
+        "1": "Segundas",
+        "2": "Terças",
+        "3": "Quartas",
+        "4": "Quintas",
+        "5": "Sextas",
+        "6": "Sábados"
+      },
+      "lead": {
+        "everyDay": "Todo dia",
+        "weekdays": "Em dias úteis",
+        "weekends": "Nos fins de semana",
+        "days": "{days}"
+      },
+      "on": {
+        "weekdays": "em dias úteis",
+        "weekends": "nos fins de semana",
+        "days": "{days}"
+      },
+      "everyMinutes": "A cada {n} minutos",
+      "everyHours": "A cada hora | A cada {n} horas",
+      "everyMinutesOn": "A cada {n} minutos, {on}",
+      "everyHoursOn": "A cada hora, {on} | A cada {n} horas, {on}",
+      "leadMinutes": "{lead}, a cada {n} minutos",
+      "leadHours": "{lead}, a cada hora | {lead}, a cada {n} horas",
+      "at": "{lead}, às {times}",
+      "timesADay": "{lead}, {n} vezes por dia",
+      "timesADayAll": "{n} vezes por dia",
+      "between": "Entre {from} e {to}",
+      "runsOn": "{model}, esforço {effort}, até {n} minuto | {model}, esforço {effort}, até {n} minutos",
+      "effort": {
+        "low": "baixo",
+        "medium": "médio",
+        "high": "alto"
+      },
+      "act": "Fazer mudanças sem perguntar a você"
+    },
     "delete": {
       "title": "Apagar {name}?",
       "body": "Ela para agora e nunca mais roda. O histórico de execuções e as contagens por dia são apagados. Os projetos, os arquivos deles e as sessões que ela abriu ficam.",
