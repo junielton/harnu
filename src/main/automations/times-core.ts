@@ -94,6 +94,68 @@ function localDate(instant: number, tz: string): number {
   return wall - (((wall % DAY_MS) + DAY_MS) % DAY_MS)
 }
 
+/** The weekday (0 is Sunday) a clock in `tz` shows at `instant`. */
+export function localDay(instant: number, tz: string): number {
+  return new Date(localDate(instant, tz)).getUTCDay()
+}
+
+const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6]
+
+/** A list of days a trigger may hold: 1 to 7 distinct whole numbers from 0 (Sunday) to 6. */
+export function isDayList(days: unknown): days is number[] {
+  return (
+    Array.isArray(days) &&
+    days.length > 0 &&
+    days.every((d) => Number.isInteger(d) && d >= 0 && d <= 6) &&
+    new Set(days).size === days.length
+  )
+}
+
+/**
+ * An interval's days as stored: sorted and once each, and `undefined` for every day (absent, or all
+ * seven), so an every-day interval stores nothing new. The input is assumed valid.
+ */
+export function intervalDays(days: readonly number[] | undefined): number[] | undefined {
+  if (days === undefined) return undefined
+  const sorted = [...new Set(days)].sort((a, b) => a - b)
+  return sorted.length === ALL_DAYS.length ? undefined : sorted
+}
+
+/** A valid interval trigger as stored: its days through {@link intervalDays}, no key when none. */
+export function storedInterval<
+  T extends { kind: 'interval'; everyMinutes: number; days?: number[] }
+>(t: T): T {
+  const { days: raw, ...rest } = t
+  const days = intervalDays(raw)
+  return (days ? { ...rest, days } : rest) as T
+}
+
+/**
+ * Whether an interval with `days` may run at `instant`: a run belongs to the local day it starts.
+ * No days (or a hand-edited value that is not a list) is every day.
+ */
+export function onIntervalDay(days: unknown, instant: number, tz: string): boolean {
+  return !Array.isArray(days) || days.includes(localDay(instant, tz))
+}
+
+/**
+ * The first instant at or after `after` on one of `days`: `after` itself on a chosen day, otherwise
+ * the local midnight that starts the next chosen day. `undefined` when no day is chosen.
+ */
+export function nextIntervalDayStart(
+  days: readonly number[],
+  after: number,
+  tz: string
+): number | undefined {
+  if (days.includes(localDay(after, tz))) return after
+  const today = localDate(after, tz)
+  for (let day = 1; day <= 7; day++) {
+    const date = today + day * DAY_MS
+    if (days.includes(new Date(date).getUTCDay())) return instantOf(date, tz)
+  }
+  return undefined
+}
+
 /** The next instant of `trigger` strictly after `after`. */
 export function nextTime(trigger: TimesTrigger, after: number, tz: string): number {
   const minutes = minutesOfDay(trigger)
