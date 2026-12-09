@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
 import type {
   AutomationRun,
   AutomationsChange,
@@ -60,8 +60,10 @@ function writeGrouping(g: Grouping): void {
  * nothing opens the new takeover before then.
  */
 export const useAutomationsStore = defineStore('automations', () => {
-  const items = ref<AutomationView[]>([])
-  const needs = ref<NeedsRow[]>([])
+  // Shallow: main sends whole lists and every change replaces the array, never an inner field.
+  // Deep proxies over 50 automations' triggers, projects and 14 days cost the open (AC-12).
+  const items = shallowRef<AutomationView[]>([])
+  const needs = shallowRef<NeedsRow[]>([])
   const loaded = ref(false)
   /** Why main refuses every save, when it does. */
   const readOnly = ref<string | null>(null)
