@@ -124,6 +124,7 @@ function onFindEsc(e: KeyboardEvent): void {
  * on top takes it first.
  */
 function onEscCapture(e: KeyboardEvent): void {
+  if (e.key === '/') return onSlash(e)
   if (e.key !== 'Escape' || ui.anyPopoverOpen || store.dialog) return
   if (store.nav.view !== 'main') {
     e.preventDefault()
@@ -135,6 +136,36 @@ function onEscCapture(e: KeyboardEvent): void {
   e.preventDefault()
   e.stopPropagation()
   store.clearQuery()
+}
+
+/** A field that takes typed text: `/` typed there is text, not the search key. */
+function takesText(el: EventTarget | null): boolean {
+  if (!(el instanceof HTMLElement)) return false
+  return el.isContentEditable || el.closest('input, textarea, select, [contenteditable]') !== null
+}
+
+/** `/` focuses the search on the main screen (PRD §7.17), unless something else has the keys. */
+function onSlash(e: KeyboardEvent): void {
+  if (e.ctrlKey || e.metaKey || e.altKey || takesText(e.target)) return
+  if (ui.anyPopoverOpen || store.dialog || store.nav.view !== 'main' || !findInput.value) return
+  e.preventDefault()
+  findInput.value.focus()
+}
+
+/** The rows of a list that ↑ and ↓ move between: automations on the main screen, runs on a detail. */
+const LIST_ROWS = ['automation-row', 'run-row'] as const
+
+/** ↑ and ↓ move the focus to the row above or below in the same kind of list (PRD §7.17). */
+function onListKey(e: KeyboardEvent): void {
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+  if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
+  const row = (e.target as Element | null)?.closest?.('[data-dsqa-part]')
+  const part = row?.getAttribute('data-dsqa-part')
+  if (!row || !root.value || !LIST_ROWS.includes(part as (typeof LIST_ROWS)[number])) return
+  const rows = [...root.value.querySelectorAll<HTMLElement>(`[data-dsqa-part="${part}"]`)]
+  const next = rows[rows.indexOf(row as HTMLElement) + (e.key === 'ArrowDown' ? 1 : -1)]
+  e.preventDefault()
+  next?.focus()
 }
 
 // ── The detail screens (slice S-6) ──────────────────────────────────────────────────────────
@@ -230,6 +261,7 @@ const detailName = computed(() => {
     ref="root"
     data-dsqa="automations-takeover"
     class="automations-view @container flex min-h-0 flex-1 flex-col bg-bg"
+    @keydown="onListKey"
   >
     <div
       v-if="store.readOnly"
@@ -595,7 +627,12 @@ const detailName = computed(() => {
   background: var(--color-surface-2);
   color: var(--color-text);
 }
-.group-option:focus-visible {
+/* The takeover's ring (design.md "Keyboard and accessibility"): 2 px --color-accent at offset 2
+   on every control of the screen, the header actions teleported into the shell's header included.
+   Text fields keep their own focus border instead. */
+.automations-view :deep(:focus-visible:not(.no-default-ring):not(input, textarea, select)),
+button:focus-visible:not(.no-default-ring),
+[data-action]:focus-visible:not(.no-default-ring) {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
 }

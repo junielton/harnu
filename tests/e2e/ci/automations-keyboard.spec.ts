@@ -39,6 +39,9 @@ function focused(): Promise<{ part: string | null; id: string | null; row: numbe
 
 /** Press Tab until a row of the list has the focus (at most `max` stops). */
 async function tabToFirstRow(max = 40): Promise<number> {
+  // A fixed start: blur() keeps Chromium's sequential focus starting point where the last test
+  // left it, so start from the search in the header, the screen's first stop after `/`.
+  await page.keyboard.press('/')
   for (let i = 1; i <= max; i++) {
     await page.keyboard.press('Tab')
     if ((await focused()).row >= 0) return i
@@ -77,6 +80,12 @@ test.describe('keyboard and hover', () => {
 
   test.beforeEach(async () => {
     if (!(await page.locator(FRAME).isVisible())) await openTakeover()
+    // Every test starts as a keyboard user who just arrived: nothing focused, list at the top.
+    await page.evaluate((frame) => {
+      ;(document.activeElement as HTMLElement | null)?.blur()
+      const body = document.querySelector(`${frame} [data-dsqa-part="body"]`)
+      if (body) body.scrollTop = 0
+    }, FRAME)
   })
 
   test('/ focuses the search, Esc clears it, then Esc closes the takeover', async () => {
@@ -137,6 +146,8 @@ test.describe('keyboard and hover', () => {
 
   test('the focus ring is 2 px --color-accent at offset 2', async () => {
     await tabToFirstRow()
+    // The row's colour transition carries outline-color too; read the ring once it settles.
+    await page.waitForTimeout(250)
     const ring = await page.evaluate(() => {
       const el = document.activeElement as HTMLElement
       const st = getComputedStyle(el)
