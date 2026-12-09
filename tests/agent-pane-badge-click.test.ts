@@ -4,13 +4,14 @@
  * The repo-group header's badge counts the tabs that carry the "new" mark across the group's folders — the same set
  * as the dots on the tab strips — and a left click jumps to the newest one. Neutral vocabulary only.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { i18n } from '@renderer/i18n'
 import RepoGroupHeader from '../src/renderer/src/components/RepoGroupHeader.vue'
 import { useSessionsStore, type Folder, type Session } from '../src/renderer/src/stores/sessions'
 import { useTabsStore } from '../src/renderer/src/stores/tabs'
+import { useUiStore } from '../src/renderer/src/stores/ui'
 import { buildDispatchActions } from '../src/renderer/src/stores/command-dispatch'
 import { installPaneTabSync, unseenAgentTabs } from '../src/renderer/src/lib/pane-tab-sync'
 import { installTabSync } from '../src/renderer/src/lib/tab-sync'
@@ -160,5 +161,125 @@ describe('a left click on the badge jumps to the newest new tab (AC-1, AC-2)', (
     await badge(w).trigger('click')
     expect(activeTab()).toBe(oldest)
     expect(badge(w).exists()).toBe(false)
+  })
+})
+
+const list = (): HTMLElement | null => document.body.querySelector('[data-agent-pane-list]')
+const rowIds = (): string[] =>
+  Array.from(document.body.querySelectorAll<HTMLElement>('[data-agent-pane-row]')).map(
+    (el) => el.dataset.tabId ?? ''
+  )
+
+describe('the list popover (AC-4)', () => {
+  it('opens on right click, lists the new tabs newest first, and a row jumps there', async () => {
+    const { sessions, tabs, tree } = await boot()
+    const w = mountHeader(tree)
+    const ui = useUiStore()
+    const openMenu = vi.spyOn(ui, 'openFolderMenu')
+    const first = await agentOpens('one')
+    const second = await agentOpens('two')
+    const third = await agentOpens('three')
+
+    await badge(w).trigger('contextmenu')
+    expect(openMenu).not.toHaveBeenCalled()
+    expect(list()).not.toBeNull()
+    expect(rowIds()).toEqual([third, second, first])
+    expect(list()!.textContent).toContain('three.md')
+    expect(list()!.textContent).toContain('PROJ-231-rate-limit')
+
+    document.body.querySelector<HTMLElement>(`[data-tab-id="${second}"]`)!.click()
+    await settlePaneTabs()
+    expect(list()).toBeNull()
+    expect(sessions.selectedFolderPath).toBe(WT)
+    const layout = tabs.layoutOf(WT)
+    expect(layout.groups[layout.activeGroupId]?.activeTabId).toBe(second)
+    expect(unseenAgentTabs.value.has(second)).toBe(false)
+    expect(badge(w).text()).toBe('2')
+  })
+
+  it('opens on Shift+Enter, and Esc closes it and gives the badge the keyboard back', async () => {
+    const { tree } = await boot()
+    const w = mountHeader(tree)
+    await agentOpens('one')
+    await agentOpens('two')
+    const el = badge(w).element as HTMLButtonElement
+    el.focus()
+
+    await badge(w).trigger('keydown', { key: 'Enter', shiftKey: true })
+    expect(list()).not.toBeNull()
+    expect(el.getAttribute('aria-expanded')).toBe('true')
+
+    list()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await settlePaneTabs()
+    expect(list()).toBeNull()
+    expect(document.activeElement).toBe(el)
+  })
+
+  it('a plain Enter on the badge is a click: it jumps and opens no list', async () => {
+    const { sessions, tree } = await boot()
+    const w = mountHeader(tree)
+    await agentOpens('one')
+    await agentOpens('two')
+    await badge(w).trigger('keydown', { key: 'Enter' })
+    expect(list()).toBeNull()
+    // The button's own click is what Enter makes in a browser; the keydown alone changes nothing here.
+    expect(sessions.selectedFolderPath).toBe(MAIN)
+  })
+})
+
+describe('tooltip and aria-label (AC-5)', () => {
+  it('read "Show newest new pane (n of N)" with title and branch, and the gesture line only with 2 or more', async () => {
+    const { tree } = await boot()
+    const w = mountHeader(tree)
+    await agentOpens('one')
+    expect(badge(w).attributes('title')).toBe(
+      'Show newest new pane (1 of 1)\none.md · PROJ-231-rate-limit'
+    )
+    await agentOpens('two')
+    const text =
+      'Show newest new pane (1 of 2)\ntwo.md · PROJ-231-rate-limit\nRight-click for the list'
+    expect(badge(w).attributes('title')).toBe(text)
+    expect(badge(w).attributes('aria-label')).toBe(text)
+
+    await badge(w).trigger('click')
+    expect(badge(w).attributes('title')).toBe(
+      'Show newest new pane (2 of 2)\none.md · PROJ-231-rate-limit'
+    )
+  })
+})
+
+describe('the badge is its own button in a lane that is always there (AC-6)', () => {
+  it('has no button inside a button, and the lane is the same with and without the badge', async () => {
+    const { tree } = await boot()
+    const w = mountHeader(tree)
+    const lane = (): Element => w.get('[data-agent-pane-lane]').element
+    const bare = lane().className
+    expect(badge(w).exists()).toBe(false)
+
+    await agentOpens('one')
+    expect(w.findAll('button button')).toHaveLength(0)
+    expect(w.get('[data-folder-select]').find('[data-signal="agent-panes"]').exists()).toBe(false)
+    expect(lane().contains(badge(w).element)).toBe(true)
+    expect(lane().className).toBe(bare)
+
+    await badge(w).trigger('click')
+    expect(badge(w).exists()).toBe(false)
+    expect(lane().className).toBe(bare)
+  })
+})
+
+describe('focus after the last jump (AC-7)', () => {
+  it('lands on the folder-name button when the badge unmounts', async () => {
+    const { tree } = await boot()
+    const w = mountHeader(tree)
+    await agentOpens('one')
+    const el = badge(w).element as HTMLButtonElement
+    el.focus()
+    expect(document.activeElement).toBe(el)
+
+    await badge(w).trigger('click')
+    await settlePaneTabs()
+    expect(badge(w).exists()).toBe(false)
+    expect(document.activeElement).toBe(w.get('[data-folder-select]').element)
   })
 })
