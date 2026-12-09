@@ -292,4 +292,37 @@ describe('automations channels', () => {
     await expect(call('automations:projectRuns', '', 7)).rejects.toThrow()
     await expect(call('automations:projectRuns', folder, 0)).rejects.toThrow()
   })
+  it('stamps offAt when an automation is turned off and clears it when it is turned on (S-6 delta 1)', async () => {
+    const on = await call<AutomationView>('automations:save', draft('stamped', { enabled: true }))
+    expect(on.offAt).toBeUndefined()
+
+    const before = Date.now()
+    const off = await call<AutomationView>('automations:setEnabled', on.id, false)
+    expect(off.offAt).toBeGreaterThanOrEqual(before)
+    expect(off.offAt).toBeLessThanOrEqual(Date.now())
+
+    // Turning an off one off again, or saving it, keeps the first stamp.
+    const again = await call<AutomationView>('automations:setEnabled', on.id, false)
+    expect(again.offAt).toBe(off.offAt)
+    const renamed = await call<AutomationView>('automations:save', { id: on.id, name: 'renamed' })
+    expect(renamed.offAt).toBe(off.offAt)
+
+    // It survives a restart.
+    await settle()
+    stop?.()
+    await boot()
+    const [read] = (await call<AutomationList>('automations:list')).items
+    expect(read.offAt).toBe(off.offAt)
+
+    const back = await call<AutomationView>('automations:setEnabled', on.id, true)
+    expect(back.offAt).toBeUndefined()
+    expect(JSON.parse(await onDisk()).automations[0]).not.toHaveProperty('offAt')
+
+    // The dialog's save turns it off the same way, and a new automation born off is stamped.
+    const saved = await call<AutomationView>('automations:save', { id: on.id, enabled: false })
+    expect(saved.offAt).toBeGreaterThanOrEqual(before)
+    const born = await call<AutomationView>('automations:save', draft('born off'))
+    expect(born.enabled).toBe(false)
+    expect(born.offAt).toBeGreaterThanOrEqual(before)
+  })
 })

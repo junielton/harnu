@@ -242,7 +242,7 @@ const projects = computed(() =>
       <span
         data-dsqa-part="avatar"
         aria-hidden="true"
-        class="title-avatar flex size-[44px] flex-none items-center justify-center rounded-[var(--radius-lg)]"
+        class="title-avatar flex size-11 flex-none items-center justify-center rounded-[var(--radius-lg)]"
       >
         <component :is="icon" :size="20" :stroke-width="1.7" />
       </span>
