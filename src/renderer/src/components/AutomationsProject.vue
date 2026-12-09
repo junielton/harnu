@@ -92,7 +92,7 @@ const iconOf = (a: AutomationView | undefined): typeof Wrench =>
       <span
         data-dsqa-part="avatar"
         aria-hidden="true"
-        class="title-avatar flex size-11 flex-none items-center justify-center rounded-[var(--radius-lg)] text-[18px] font-bold"
+        class="title-avatar flex size-[44px] flex-none items-center justify-center rounded-[var(--radius-lg)] text-[18px] font-bold"
         >{{ folderInitial(name) }}</span
       >
       <div class="flex min-w-0 flex-1 flex-col">

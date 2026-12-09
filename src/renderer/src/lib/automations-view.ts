@@ -610,7 +610,10 @@ export function clockTime(ms: number): string {
  * failure's error), else how it ended.
  */
 export function runWhat(run: AutomationRun): string {
-  if (run.summary?.trim()) return run.summary.trim()
+  // The run's own `result:` sentence (a field of the run, not a session's summary).
+  const { summary } = run
+  const sentence = (summary ?? '').trim()
+  if (sentence) return sentence
   const first = run.result
     .split('\n')
     .map((l) => l.trim())
