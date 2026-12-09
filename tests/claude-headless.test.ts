@@ -53,11 +53,13 @@ describe('headlessArgv layout', () => {
 describe('one headless entry point', () => {
   // `claude-args.ts` builds the INTERACTIVE launch (PTY sessions), not a headless run, and stays
   // out of this rule until T545 Track C. The Claude contract (T545 C7) lists the flags as declared
-  // usage, data the probe and the drift watcher compare with `--help`; it builds no argv.
+  // usage, data the probe and the drift watcher compare with `--help`; it builds no argv. The
+  // Copilot contract (T545 D1) is the same kind of data, for another CLI's `--model`.
   const ALLOWED = new Set([
     'src/main/claude-headless.ts',
     'src/main/claude-args.ts',
-    'src/main/providers/claude/contract/contract.ts'
+    'src/main/providers/claude/contract/contract.ts',
+    'src/main/providers/copilot/contract/contract.ts'
   ])
 
   it('no other main-process file spells the headless model/effort/output flags', () => {
