@@ -1,0 +1,329 @@
+/**
+ * Automations P4 S-8 — the fixture stores the built-app checks open: the Appendix A states of
+ * `docs/design/automations/app-map.json` (`scripts/design/verify-automations.mjs --app`), the
+ * keyboard spec (`automations-keyboard.spec.ts`) and AC-12's 50-automation open time.
+ *
+ * A store is GENERATED into a fresh userData at launch, never copied: the 14-day bars, "21m ago"
+ * and "this week" are all relative to now, so a store written once would drift empty within two
+ * weeks. Each state directory holds a `make.mjs` that calls `writeStore` with its variant.
+ *
+ * Nothing in a store ever starts Claude. Every enabled automation carries an _Only between these
+ * hours_ window that opens two hours from now, so a due beat is recorded as `skipped` and nothing
+ * runs; `runOnBoot` is off and a missed time is skipped. The projects are real directories inside
+ * the userData, except the one a folder-gone row needs to be missing.
+ *
+ * Names follow the mockup (`docs/design/automations/screens/overview.html`, state `p4`) and the
+ * repo's neutral vocabulary; nothing here names a real client.
+ */
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+const MINUTE = 60_000
+const HOUR = 60 * MINUTE
+const DAY = 24 * HOUR
+
+const PROJECTS = [
+  'api-gateway',
+  'data-jobs',
+  'example-web',
+  'harnu',
+  'infra',
+  'mobile-app',
+  'notes',
+  'portal',
+  'web-api'
+]
+
+const pad = (n) => String(n).padStart(2, '0')
+const hhmm = (ms) => {
+  const d = new Date(ms)
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+/** A window of the day that opens two hours from now: nothing in the store runs meanwhile. */
+function closedWindow(now) {
+  return { kind: 'hours', from: hhmm(now + 2 * HOUR), to: hhmm(now + 3 * HOUR) }
+}
+
+/** The automations every non-empty variant starts from (PR review first: the app-map clicks it). */
+function baseAutomations(now) {
+  const quiet = [closedWindow(now)]
+  return [
+    {
+      id: 'pr-review',
+      name: 'PR review',
+      subject: 'prs',
+      triggers: [{ kind: 'interval', everyMinutes: 30 }],
+      conditions: quiet,
+      prompt: 'Review the pull requests that ask for my review, and leave a summary.',
+      folders: ['harnu', 'api-gateway', 'web-api', 'portal'],
+      mode: 'observe',
+      model: 'sonnet',
+      effort: 'high'
+    },
+    {
+      id: 'reply-reviewers',
+      name: 'Reply to reviewers',
+      subject: 'prs',
+      triggers: [{ kind: 'interval', everyMinutes: 60 }],
+      conditions: quiet,
+      prompt: 'Answer the review comments on my open pull requests.',
+      folders: ['harnu', 'api-gateway', 'web-api', 'portal'],
+      mode: 'act',
+      model: 'opus',
+      effort: 'high'
+    },
+    {
+      id: 'ci-doctor',
+      name: 'CI doctor',
+      subject: 'prs',
+      triggers: [{ kind: 'interval', everyMinutes: 20 }],
+      conditions: quiet,
+      prompt: 'Look at the red checks on my pull requests and say why each one failed.',
+      folders: ['harnu'],
+      mode: 'observe',
+      model: 'sonnet',
+      effort: 'medium'
+    },
+    {
+      id: 'changelog-check',
+      name: 'Changelog check',
+      subject: 'upkeep',
+      triggers: [{ kind: 'interval', everyMinutes: 120 }],
+      conditions: quiet,
+      prompt:
+        'Tell me about merged pull requests that changed behaviour without a changelog entry.',
+      folders: ['harnu'],
+      mode: 'observe',
+      model: 'haiku',
+      effort: 'low'
+    },
+    {
+      id: 'dependency-updates',
+      name: 'Dependency updates',
+      subject: 'upkeep',
+      triggers: [{ kind: 'times', days: [1], at: ['09:00'] }],
+      conditions: quiet,
+      prompt: 'Check for outdated dependencies and open one pull request per major bump.',
+      folders: ['api-gateway', 'example-web'],
+      mode: 'observe',
+      model: 'sonnet',
+      effort: 'medium'
+    },
+    {
+      id: 'cleanup-scout',
+      name: 'Cleanup scout',
+      subject: 'upkeep',
+      triggers: [{ kind: 'times', days: [0, 1, 2, 3, 4, 5, 6], at: ['19:00'] }],
+      conditions: quiet,
+      prompt: 'List worktrees that are merged and idle.',
+      folders: ['harnu'],
+      mode: 'observe',
+      model: 'haiku',
+      effort: 'low'
+    },
+    {
+      id: 'certificate-check',
+      name: 'Certificate check',
+      subject: 'alerts',
+      triggers: [{ kind: 'times', days: [0, 1, 2, 3, 4, 5, 6], at: ['07:00'] }],
+      conditions: quiet,
+      prompt: 'Tell me about any certificate that expires within 14 days.',
+      folders: ['infra'],
+      mode: 'observe',
+      model: 'haiku',
+      effort: 'low'
+    },
+    {
+      id: 'import-check',
+      name: 'Import check',
+      subject: 'alerts',
+      triggers: [{ kind: 'interval', everyMinutes: 15 }],
+      conditions: quiet,
+      prompt: 'Read the import log and tell me when an import failed.',
+      folders: ['data-jobs'],
+      mode: 'observe',
+      model: 'haiku',
+      effort: 'low'
+    },
+    {
+      id: 'crash-triage',
+      name: 'Crash triage',
+      subject: 'alerts',
+      triggers: [{ kind: 'interval', everyMinutes: 60 }],
+      conditions: quiet,
+      prompt: 'Group the new crash reports and say which one is new.',
+      folders: ['mobile-app'],
+      mode: 'observe',
+      model: 'sonnet',
+      effort: 'medium'
+    },
+    {
+      id: 'day-plan',
+      name: 'Day plan',
+      subject: 'personal',
+      triggers: [{ kind: 'times', days: [1, 2, 3, 4, 5], at: ['08:30', '13:00', '18:00'] }],
+      conditions: quiet,
+      prompt: 'Summarise what came in since the last digest.',
+      folders: ['notes'],
+      mode: 'observe',
+      model: 'sonnet',
+      effort: 'medium'
+    },
+    {
+      id: 'weekly-tune-up',
+      name: 'Weekly tune-up',
+      subject: 'personal',
+      enabled: false,
+      triggers: [{ kind: 'times', days: [0], at: ['09:00'] }],
+      conditions: [],
+      prompt: 'Write the weekly review from this week’s notes.',
+      folders: ['notes'],
+      mode: 'observe',
+      model: 'sonnet',
+      effort: 'medium'
+    }
+  ]
+}
+
+/** The stored shape (`src/main/automations/types.ts` `Automation`). */
+function stored(a, root, pauses = {}) {
+  const folders = a.folders.map((name) => join(root, name))
+  return {
+    id: a.id,
+    name: a.name,
+    enabled: a.enabled !== false,
+    subject: a.subject,
+    origin: { by: 'operator' },
+    triggers: a.triggers,
+    conditions: a.conditions,
+    do: { kind: 'prompt', prompt: a.prompt },
+    folders,
+    mode: a.mode,
+    model: a.model,
+    effort: a.effort,
+    timeoutSeconds: 1200,
+    carryLastResult: false,
+    ifMissed: 'skip',
+    runOnBoot: false,
+    notifyOn: 'failure',
+    perFolder: Object.fromEntries(
+      a.folders.map((name, i) => [
+        folders[i],
+        {
+          failureStreak: pauses[name]?.why === 'failures' ? 3 : 0,
+          seenKeys: [],
+          ...(pauses[name] ? { paused: pauses[name] } : {})
+        }
+      ])
+    )
+  }
+}
+
+/**
+ * The run history of one automation in one project: a few useful runs a day with a result, a
+ * check that found nothing between them, and one failure 5 days ago, for the last 14 days. Every
+ * time is in the past.
+ */
+function runsFor(id, folder, now, salt) {
+  const lines = []
+  const today = new Date(now).setHours(0, 0, 0, 0)
+  for (let d = 13; d >= 0; d--) {
+    const useful = (d + salt) % 4 === 0 ? 0 : ((d + salt) % 3) + 1
+    for (let i = 0; i < useful + 2; i++) {
+      const startedAt = today - d * DAY + (8 + i) * HOUR + salt * 7 * MINUTE
+      if (startedAt > now - 30 * MINUTE) continue
+      const isUseful = i < useful
+      const failed = d === 5 && i === 0
+      lines.push({
+        workerId: id,
+        folder,
+        startedAt,
+        endedAt: startedAt + 42_000,
+        durationMs: 42_000,
+        status: failed ? 'error' : 'ok',
+        result: failed
+          ? 'The run ended with an error.'
+          : isUseful
+            ? `Found ${i + 1} thing${i ? 's' : ''} worth a look in ${folder.split('/').at(-1)}.\n\n- first finding\n- second finding`
+            : 'Nothing new.',
+        terminalReason: failed ? 'error' : '',
+        numTurns: 3,
+        costUsd: 0.0123,
+        tokens: { in: 100, out: 200, cacheRead: 0, cacheWrite: 0 },
+        denials: [],
+        asked: true,
+        useful: !failed && isUseful
+      })
+    }
+  }
+  return lines
+}
+
+function writeRuns(userData, automations, now) {
+  mkdirSync(join(userData, 'scheduler-runs'), { recursive: true })
+  automations.forEach((a, n) => {
+    const lines = a.folders.flatMap((folder, i) => runsFor(a.id, folder, now, n + i))
+    lines.sort((x, y) => x.startedAt - y.startedAt)
+    writeFileSync(
+      join(userData, 'scheduler-runs', `${a.id}.jsonl`),
+      lines.map((l) => JSON.stringify(l)).join('\n') + (lines.length ? '\n' : '')
+    )
+  })
+}
+
+/** Fifty automations for AC-12's open time: the base eleven, then numbered copies of them. */
+function fifty(now) {
+  const base = baseAutomations(now)
+  const out = []
+  for (let i = 0; i < 50; i++) {
+    const b = base[i % base.length]
+    out.push(i < base.length ? b : { ...b, id: `${b.id}-${i}`, name: `${b.name} ${i}` })
+  }
+  return out
+}
+
+/**
+ * Write the store of `variant` into `userData`: `quiet` (no Needs you), `p4` (a GitHub sign-in
+ * that pauses PR review in its 4 projects, 21 minutes ago, and Import check paused after 3
+ * failures in data-jobs, 2 hours ago), `by-subject` (as p4), `after-update` (quiet plus three
+ * old delivery watchdogs), `empty` (nothing), `fifty` (50 automations, quiet).
+ */
+export function writeStore(variant, userData, now = Date.now()) {
+  if (variant === 'empty') return
+  const root = join(userData, 'work')
+  for (const name of PROJECTS) mkdirSync(join(root, name), { recursive: true })
+
+  let list = variant === 'fifty' ? fifty(now) : baseAutomations(now)
+  if (variant === 'after-update') {
+    list = list.concat(
+      ['harnu', 'api-gateway', 'web-api'].map((name, i) => ({
+        id: `watchdog-${i + 1}`,
+        name: `Delivery watchdog ${name}`,
+        subject: 'upkeep',
+        triggers: [{ kind: 'interval', everyMinutes: 30 }],
+        conditions: [closedWindow(now)],
+        prompt: '/harnu:delivery-watchdog',
+        folders: [name],
+        mode: 'observe',
+        model: 'haiku',
+        effort: 'low'
+      }))
+    )
+  }
+  const pausesOf = (a) => {
+    if (variant !== 'p4' && variant !== 'by-subject') return {}
+    if (a.id === 'pr-review')
+      return Object.fromEntries(
+        a.folders.map((f) => [f, { why: 'sign-in', since: now - 21 * MINUTE, service: 'gh' }])
+      )
+    if (a.id === 'import-check') return { 'data-jobs': { why: 'failures', since: now - 2 * HOUR } }
+    return {}
+  }
+  const automations = list.map((a) => stored(a, root, pausesOf(a)))
+  writeFileSync(
+    join(userData, 'automations.json'),
+    JSON.stringify({ version: 1, automations }, null, 2)
+  )
+  writeRuns(userData, automations, now)
+}

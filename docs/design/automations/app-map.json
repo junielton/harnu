@@ -127,7 +127,7 @@
       "steps": [
         { "click": "[data-dsqa=automations-footer-pill]" },
         { "click": "[data-dsqa-part=new-button]" },
-        { "wait": "[data-dsqa-part=dialog]", "settleMs": 300 }
+        { "wait": "[role=dialog]", "settleMs": 300 }
       ]
     },
     "overview:after-update-review": {
@@ -135,7 +135,7 @@
       "steps": [
         { "click": "[data-dsqa=automations-footer-pill]" },
         { "click": "[data-dsqa-part=needs-row][data-row-id=watchdogs] [data-action=review]" },
-        { "wait": "[data-dsqa-part=dialog]", "settleMs": 300 }
+        { "wait": "[role=dialog]", "settleMs": 300 }
       ]
     },
     "automation:default": {
@@ -178,7 +178,7 @@
         { "click": "[data-dsqa=automations-footer-pill]" },
         { "click": "[data-dsqa-part=automation-row][data-automation-id=pr-review]" },
         { "click": "[data-action=edit]" },
-        { "click": "[data-dsqa-part=dialog] [data-action=add-trigger]" },
+        { "click": "[role=dialog] [data-test=add-trigger]" },
         { "wait": "[data-dsqa-part=trigger-picker]", "settleMs": 200 }
       ]
     },
@@ -188,7 +188,7 @@
         { "click": "[data-dsqa=automations-footer-pill]" },
         { "click": "[data-dsqa-part=automation-row][data-automation-id=pr-review]" },
         { "click": "[data-action=edit]" },
-        { "click": "[data-dsqa-part=dialog] [data-action=edit-trigger]" },
+        { "click": "[role=dialog] [data-test=trigger-edit]" },
         { "wait": "[data-dsqa-part=when-editor] [data-dsqa-part=minutes-field]", "settleMs": 200 }
       ]
     },
@@ -198,8 +198,8 @@
         { "click": "[data-dsqa=automations-footer-pill]" },
         { "click": "[data-dsqa-part=automation-row][data-automation-id=pr-review]" },
         { "click": "[data-action=edit]" },
-        { "click": "[data-dsqa-part=dialog] [data-action=edit-trigger]" },
-        { "click": "[data-dsqa-part=when-editor] [data-when-kind=times]" },
+        { "click": "[role=dialog] [data-test=trigger-edit]" },
+        { "click": "[data-dsqa-part=when-editor] .seg button:nth-of-type(2)" },
         { "wait": "[data-dsqa-part=when-editor] [data-dsqa-part=time-list]", "settleMs": 200 }
       ]
     },
@@ -209,8 +209,8 @@
         { "click": "[data-dsqa=automations-footer-pill]" },
         { "click": "[data-dsqa-part=automation-row][data-automation-id=pr-review]" },
         { "click": "[data-action=edit]" },
-        { "click": "[data-dsqa-part=dialog] [data-action=more]" },
-        { "wait": "[data-dsqa-part=dialog]", "settleMs": 300 }
+        { "click": "[role=dialog] [data-test=more]" },
+        { "wait": "[role=dialog]", "settleMs": 300 }
       ]
     },
     "automation:delete": {
@@ -219,7 +219,7 @@
         { "click": "[data-dsqa=automations-footer-pill]" },
         { "click": "[data-dsqa-part=automation-row][data-automation-id=pr-review]" },
         { "click": "[data-action=delete]" },
-        { "wait": "[data-dsqa-part=dialog]", "settleMs": 300 }
+        { "wait": "[role=dialog]", "settleMs": 300 }
       ]
     },
     "footer-pill:needs-you": {
