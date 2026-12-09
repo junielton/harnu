@@ -45,6 +45,20 @@ Rather than approving a fan-out one call at a time (say, a session creating five
 
 Claude Code handles its own permission prompts in the session's terminal. To have Claude Code review tool calls automatically, use its auto mode. This applies to sessions started inside or outside Harnu.
 
+## Copilot CLI sessions (experimental)
+
+With the experimental Copilot client on ([Settings → Experimental clients](settings.md#experimental-clients)),
+a Copilot CLI session Harnu starts runs Harnu's own Copilot plugin, so Harnu follows whether the
+session is working, waiting on you or idle. Harnu does not answer Copilot's permission prompts:
+Copilot asks you itself, in its own terminal, the same way it would without Harnu.
+
+- **If Harnu cannot be reached, Copilot denies the call.** With Harnu quit, frozen or crashed, a
+  Copilot session Harnu started refuses its next tool call ("hook exited with code 2") instead of
+  running it unchecked, within about 10 seconds. Restart Harnu, or start the session again outside
+  Harnu.
+
+A Copilot session you start yourself, outside Harnu, never loads Harnu's plugin.
+
 ## Where this fits together
 
 The Approval Inbox is the human side of the gate described in more detail in [Agent control](agent-control.md) — that page explains what a session can actually do and why each action is or isn't gated; this page is about how you act on what it's asking for.
