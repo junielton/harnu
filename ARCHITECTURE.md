@@ -63,8 +63,8 @@ and manual sizing details).
 ## Build tooling
 
 Builds are driven by [electron-vite](https://electron-vite.org/) with three nested Vite configs
-(main / preload / renderer) in `electron.vite.config.ts`. `externalizeDepsPlugin()` keeps
-native modules out of the JS bundle — they resolve from `node_modules` at runtime. The only
+(main / preload / renderer) in `electron.vite.config.ts`. `build.externalizeDeps` (on by default
+since electron-vite 6) keeps native modules out of the JS bundle — they resolve from `node_modules` at runtime. The only
 native module is `node-pty`, rebuilt for Electron's ABI by the `postinstall` script
 (`electron-builder install-app-deps`). Packaging is handled by `electron-builder`
 (`electron-builder.yml`) into `.deb`/AppImage (Linux), `.dmg` (macOS), and `.exe` (Windows).

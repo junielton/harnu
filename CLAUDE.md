@@ -205,7 +205,7 @@ A three-process Electron app: **main** (Node, privileged), **preload** (context 
 
 - The **renderer is sandbox-isolated** (`contextIsolation: true`). It can only call functions exposed by `src/preload/index.ts` through `window.api`.
 - All Node-only APIs (file system, `node-pty`, `chokidar`) live in **`src/main/`** and are reached over IPC. Never `import` from `node:` in a Vue component.
-- `electron-vite`'s `externalizeDepsPlugin()` is applied to main and preload so native modules are not bundled into the JS — they're resolved from `node_modules` at runtime.
+- `electron-vite`'s `build.externalizeDeps` (on by default since electron-vite 6, replacing the deprecated `externalizeDepsPlugin()`) keeps dependencies, native modules included, out of the main and preload bundles — they're resolved from `node_modules` at runtime.
 
 ### Where things live
 
