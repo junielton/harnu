@@ -12,6 +12,14 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-10
 
+### Added
+
+- **A paused automation is now one Your move card per problem.** A sign-in that expired, three failures in a row, or a project folder that is gone each give one card, however many automations and projects they stop. The card closes by itself when the problem is gone, and one you close is not filed again for the same problem. Fixing it from the card itself comes with the new Automations screen; for now you fix it in the Scheduler.
+
+### Changed
+
+- **A session cleaning up a gone folder also takes it out of the automations that were paused waiting for it**, and a paused automation's card no longer stops that clean-up.
+
 ### Fixed
 
 - **The Usage Dashboard counts a worktree under the project it comes from.** The Projects table, **Top projects** and the project filter used to list every git worktree (and every subfolder a session ran in) as a project of its own, so one repository could take up dozens of rows. Each folder now counts under its repository's main checkout, whether the worktree sits inside the repository or elsewhere, and even after a `.claude/worktrees/` folder was cleaned up. Folders that are gone and whose repository cannot be told from the path are grouped in one **Others** row, always last, which opens to list each folder with its sessions and cost. The Sessions table and the session inspector still show the full folder each session ran in.
