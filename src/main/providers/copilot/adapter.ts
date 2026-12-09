@@ -70,7 +70,11 @@ export const COPILOT_MANIFEST_DEFAULTS: ManifestDefaults = {
   externalSessions: 'all',
   receivesMessages: false,
   subagents: 'none',
-  liveness: { firstEventMs: 30_000 },
+  // Measured 2026-12-09 (1.0.124, ten cold launches): print mode's first hook arrives 2.9 s after
+  // spawn (max 3.1 s), but an interactive session, the way Harnu launches it, sends no hook at all
+  // until the operator's first prompt. Any short M would call every idle session "no signal", so M
+  // is the ceiling.
+  liveness: { firstEventMs: 60_000 },
   launch: { models: 'free-text', effort: true, postures: ['ask', 'plan', 'bypass'] },
   extensions: []
 }
