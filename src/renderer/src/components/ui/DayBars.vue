@@ -5,12 +5,16 @@ import { dayBars, type DayBarsSize } from '../../lib/automations-view'
 
 type Days = AutomationView['days']
 
+/** A bar's kind as a class: `u` useful, `f` failed; a day with nothing has none. */
+const KIND_CLASS = { useful: 'u', failed: 'f' } as const
+
 const templates = new WeakMap<Days, Partial<Record<DayBarsSize, DocumentFragment>>>()
 
 /**
  * The 14 `<i>` of one `days` array and size, built once and cloned after that: main's `days`
  * arrays are never mutated, and an automation in 4 projects draws the same array 4 times. Each bar
- * carries its kind and its height as classes from the stylesheet below, never a `style`.
+ * carries its kind and its height as classes from the stylesheet below, never a `style`: two
+ * attributes a bar.
  */
 function barsFragment(days: Days, size: DayBarsSize): DocumentFragment {
   let fragment = templates.get(days)?.[size]
@@ -19,8 +23,7 @@ function barsFragment(days: Days, size: DayBarsSize): DocumentFragment {
     for (const bar of dayBars(days, size)) {
       const i = document.createElement('i')
       i.setAttribute('data-dsqa-part', 'day-bar')
-      i.setAttribute('data-kind', bar.kind)
-      if (bar.kind !== 'none') i.className = `h-${Math.round(bar.height)}`
+      if (bar.kind !== 'none') i.className = `${KIND_CLASS[bar.kind]} h-${Math.round(bar.height)}`
       fragment.appendChild(i)
     }
     templates.set(days, { ...templates.get(days), [size]: fragment })
@@ -120,10 +123,10 @@ const label = computed(() => dayBarsLabel(props.days, t as Translate, locale.val
 .day-bars-lg > i {
   width: 5px;
 }
-.day-bars > i[data-kind='useful'] {
+.day-bars > i.u {
   background: var(--fh, var(--color-text-4));
 }
-.day-bars > i[data-kind='failed'] {
+.day-bars > i.f {
   background: var(--color-red);
 }
 .day-bars > i.h-6 {

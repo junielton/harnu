@@ -52,13 +52,13 @@ const barsLabels = computed(() =>
       v-if="group.kind === 'project'"
       type="button"
       data-dsqa-part="project-header"
-      class="project-header relative flex h-11 w-full items-center gap-2.5 border-b border-border px-3.5 text-left"
+      class="automation-card-header relative flex h-11 w-full items-center gap-2.5 border-b border-border px-3.5 text-left"
       @click="emit('openProject', group.folder ?? '')"
     >
       <span
         data-dsqa-part="avatar"
         aria-hidden="true"
-        class="group-avatar flex size-6 flex-none items-center justify-center rounded-[var(--radius-sm)] text-[11px] leading-none font-bold"
+        class="automation-card-avatar flex size-6 flex-none items-center justify-center rounded-[var(--radius-sm)] text-[11px] leading-none font-bold"
         >{{ folderInitial(group.name) }}</span
       >
       <span class="min-w-0 truncate text-[13px] leading-[18px] font-semibold text-text">{{
@@ -88,7 +88,7 @@ const barsLabels = computed(() =>
         data-dsqa-part="subject-icon"
         :size="14"
         :stroke-width="1.7"
-        class="subject-icon flex-none"
+        class="automation-subject-icon flex-none"
         aria-hidden="true"
       />
       <span class="min-w-0 truncate text-[13px] leading-[18px] font-semibold text-text">{{
@@ -110,11 +110,13 @@ const barsLabels = computed(() =>
   </section>
 </template>
 
-<style scoped>
-.project-header {
+<!-- Not scoped (AC-12: no scoped attribute on each element); every rule is under an
+     `automation-` class. -->
+<style>
+.automation-card-header {
   background: color-mix(in srgb, var(--fh) 7%, var(--color-surface));
 }
-.project-header::before {
+.automation-card-header::before {
   content: '';
   position: absolute;
   left: 0;
@@ -123,11 +125,11 @@ const barsLabels = computed(() =>
   height: 44px;
   background: var(--fh);
 }
-.group-avatar {
+.automation-card-avatar {
   background: color-mix(in srgb, var(--fh) 18%, transparent);
   color: var(--fh);
 }
-.subject-icon {
+.automation-subject-icon {
   color: var(--fh);
 }
 </style>
