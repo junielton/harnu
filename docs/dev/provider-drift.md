@@ -106,3 +106,36 @@ names the Claude Code version it matches (`claudeCodeVersion`). Then set `CLAUDE
 
 A fresh golden corpus is a separate, manual step (`src/main/providers/claude/contract/corpus/README.md`):
 it needs a logged-in CLI and costs a few model calls.
+
+## Copilot CLI
+
+Copilot CLI has the same three layers since T545 D1, with two differences: it is closed source, and
+its help names no hook list.
+
+- **Contract.** `src/main/providers/copilot/contract/` (see its README). `contract.ts` declares the
+  flags the adapter passes, the `plugin` command whose plugin system loads Harnu's hook plugin, and the
+  hook events that plugin subscribes to. Copilot's help lists no hooks, so the hook events are never
+  compared automatically. `COPILOT_BEHAVIOUR_PINS` records what Harnu relies on that the vendor does not
+  document, or documents differently (for example, that a command `preToolUse` hook that exits non-zero
+  denies the call but one that times out lets it run). `tests/copilot-contract.test.ts` checks the
+  declared usage against `surface.json`, and checks that the snapshot is exactly what the committed help
+  pages in `tests/fixtures/copilot/` parse to.
+- **Watcher.** The `probe-copilot` job installs `@github/copilot@latest` and runs
+  `scripts/provider-drift/copilot-drift.ts check` with an empty HOME and `COPILOT_HOME` and
+  `COPILOT_AUTO_UPDATE=false`; it never signs in. Its report is the `copilot-drift` artifact, and the
+  same `report` job files its issues. If one provider's probe fails, the other provider's issues are
+  still filed.
+- **Raising the tested range.** Re-run the pins by hand with a signed-in CLI and an isolated
+  `COPILOT_HOME` (never your own `~/.copilot`), following
+  [the A4 study](../studies/T545-A4-copilot-cli-checks.md). Then refresh the snapshot and the fixtures,
+  and set `COPILOT_TESTED_VERSION` and `COPILOT_TESTED_RANGE`:
+
+```bash
+npx vite-node scripts/provider-drift/copilot-drift.ts -- capture --bin "$(command -v copilot)"
+COPILOT_HOME="$(mktemp -d)" COPILOT_AUTO_UPDATE=false COLUMNS=80 copilot --help \
+  > tests/fixtures/copilot/help-<version>.txt
+COPILOT_HOME="$(mktemp -d)" COPILOT_AUTO_UPDATE=false COLUMNS=80 copilot plugin --help \
+  > tests/fixtures/copilot/help-plugin-<version>.txt
+npx prettier --write src/main/providers/copilot/contract/surface.json
+npx vitest run tests/copilot-contract.test.ts
+```
