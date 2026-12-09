@@ -11,6 +11,7 @@ import {
   type Worker
 } from '../src/main/scheduler-core'
 import { realTmpdir } from './helpers/tmp'
+import { workerCalls, type WorkerCalls } from './helpers/worker-calls'
 
 const OK = JSON.stringify({
   type: 'result',
@@ -281,35 +282,19 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
     h.userDataDir = mkdtempSync(join(realTmpdir(), 'harnu-scheduler-test-'))
     const mod = await import('../src/main/scheduler-shell')
     mod.registerScheduler(() => null, bridge as never)
+    calls = await workerCalls(mod)
   })
 
   afterEach(() => {
     rmSync(h.userDataDir, { recursive: true, force: true })
   })
 
-  async function save(draft: Partial<Worker>): Promise<Worker[]> {
-    const handler = h.ipcHandlers.get('scheduler:save')
-    if (!handler) throw new Error('scheduler:save not registered')
-    return handler(null, draft) as Promise<Worker[]>
-  }
-
-  async function runNow(id: string): Promise<void> {
-    const handler = h.ipcHandlers.get('scheduler:runNow')
-    if (!handler) throw new Error('scheduler:runNow not registered')
-    await handler(null, id)
-  }
-
-  async function listWorkers(): Promise<Worker[]> {
-    const handler = h.ipcHandlers.get('scheduler:list')
-    if (!handler) throw new Error('scheduler:list not registered')
-    return handler(null) as Promise<Worker[]>
-  }
-
-  async function runsFor(id: string): Promise<Array<{ status: string }>> {
-    const handler = h.ipcHandlers.get('scheduler:runs')
-    if (!handler) throw new Error('scheduler:runs not registered')
-    return handler(null, id) as Promise<Array<{ status: string }>>
-  }
+  // P4 S-8: the old `scheduler:*` channels are gone; these call what they called.
+  let calls: WorkerCalls
+  const save = (draft: Partial<Worker>): Promise<Worker[]> => calls.save(draft)
+  const runNow = (id: string): Promise<void> => calls.runNow(id)
+  const listWorkers = (): Promise<Worker[]> => calls.list()
+  const runsFor = (id: string): Promise<Array<{ status: string }>> => calls.runs(id)
 
   it('never spawns into a vanished folder — pauses that project and notifies naming it', async () => {
     const ghostFolder = join(h.userDataDir, 'ghost-folder-that-does-not-exist')
@@ -326,8 +311,7 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
     expect(payload.folderPath).toBe(ghostFolder)
     expect(String(payload.description)).toContain(ghostFolder)
 
-    const handler = h.ipcHandlers.get('scheduler:list')
-    const list = (await handler?.(null)) as Worker[]
+    const list = await listWorkers()
     // Automations P3: the operator's switch is never flipped; the project waits for its folder.
     expect(list.find((w) => w.id === worker.id)).toMatchObject({
       enabled: true,
@@ -365,8 +349,7 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
       if (h.spawn.mock.calls.length === 0) throw new Error('not spawned yet')
     })
 
-    const stopHandler = h.ipcHandlers.get('scheduler:stop')
-    await stopHandler?.(null, worker.id)
+    await calls.stop(worker.id)
     expect(child.kill).toHaveBeenCalledWith('SIGTERM')
 
     child.emit('exit', null)
@@ -814,9 +797,7 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
       const child = new FakeChild()
       h.spawn.mockReturnValue(child)
       const spawnsBefore = h.spawn.mock.calls.length
-      const tryAgain = h.ipcHandlers.get('scheduler:tryAgain')
-      if (!tryAgain) throw new Error('scheduler:tryAgain not registered')
-      ;[w] = (await tryAgain(null, worker.id as never)) as Worker[]
+      ;[w] = await calls.tryAgain(worker.id)
       expect(w.paused).toBeUndefined()
       expect(w.failureStreak).toBe(0)
       expect(w.enabled).toBe(true)
@@ -834,11 +815,10 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
     it('a pause notice under the same key is said once, even after Try again', async () => {
       const [worker] = await save(baseDraft(h.userDataDir))
       await tickOnce(worker.id, SIGNED_OUT, 1)
-      const tryAgain = h.ipcHandlers.get('scheduler:tryAgain')
       const child = new FakeChild()
       h.spawn.mockReturnValue(child)
       const spawnsBefore = h.spawn.mock.calls.length
-      await tryAgain?.(null, worker.id as never)
+      await calls.tryAgain(worker.id)
       await vi.waitFor(() => {
         if (h.spawn.mock.calls.length === spawnsBefore) throw new Error('not spawned')
       })

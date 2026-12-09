@@ -288,8 +288,8 @@ textarea,
 /* Folder hue (design.md §2 "Folder hue", T590). One class per pool member sets the
    single custom property `--fh` from the terminal ANSI palette, which every theme
    defines; everything inside a folder group reads `var(--fh)` — no raw colour. The
-   pool and the stable path-hash live in `components/scheduler-list.ts` (FOLDER_HUES). */
-/* Live run tick (design.md "Scheduler (takeover)" — run ticks): a 3px bar has no room
+   pool and the stable path-hash live in `lib/folder-hue.ts` (FOLDER_HUES). */
+/* Live tick (a 3px bar for work in flight, `lib/mission-view.ts`): a 3px bar has no room
    for the `.anim-pulse-dot` halo, so a run in flight just breathes. */
 @keyframes tick-pulse {
   50% {

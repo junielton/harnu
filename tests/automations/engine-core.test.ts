@@ -19,6 +19,7 @@ import { parseAutomationsFile, type StoredAutomation } from '../../src/main/auto
 import { newWorker } from '../../src/main/scheduler-core'
 import type { Run } from '../../src/main/automations/types'
 import { realTmpdir } from '../helpers/tmp'
+import { workerCalls, type WorkerCalls } from '../helpers/worker-calls'
 
 const h = vi.hoisted(() => ({
   userDataDir: '',
@@ -913,8 +914,9 @@ describe('unchanged', () => {
 // ── Delta 1 (leader): what S-3 promised stays true ──────────────────────────
 
 describe('delta 1', () => {
-  const call = (channel: string, ...args: unknown[]): Promise<unknown> =>
-    h.ipc.get(channel)!(null, ...args) as Promise<unknown>
+  // P4 S-8: the old screen's `scheduler:*` channels are gone; these call what they called.
+  const calls = (app: { shell: Parameters<typeof workerCalls>[0] }): Promise<WorkerCalls> =>
+    workerCalls(app.shell)
 
   it('a read-only store plans nothing', () => {
     const p = plan(
@@ -940,7 +942,8 @@ describe('delta 1', () => {
     h.power.get('resume')!()
     await app.beat(60 * MIN)
     await expect(app.shell.runAutomationNow('a1')).rejects.toThrow(/version 99/)
-    await expect(call('scheduler:save', { id: 'a1', name: 'x' })).rejects.toThrow(/version 99/)
+    const c = await calls(app)
+    await expect(c.save({ id: 'a1', name: 'x' })).rejects.toThrow(/version 99/)
     // A run on boot would be started in the background: give it time to show itself.
     await new Promise((r) => setTimeout(r, 200))
 
@@ -968,14 +971,15 @@ describe('delta 1', () => {
     return { app, folders, original, stored }
   }
 
-  it('in the app: nothing the engine or the scheduler channels write is lost', async () => {
+  it('in the app: nothing the engine or a worker-shaped write loses', async () => {
     const { app, original, folders, stored } = await twoProjects()
 
     await app.beat()
     await finishAll(app)
-    await call('scheduler:save', { id: 'a1', name: 'renamed' })
-    await call('scheduler:setPinned', 'a1', true)
-    await call('scheduler:tryAgain', 'a1')
+    const c = await calls(app)
+    await c.save({ id: 'a1', name: 'renamed' })
+    await app.shell.setWorkerPinned('a1', true)
+    await c.tryAgain('a1')
 
     const after = await stored()
     expect(after).toMatchObject({
@@ -990,17 +994,17 @@ describe('delta 1', () => {
   })
 
   it('in the app: moving the first project onto a listed one keeps that project’s record', async () => {
-    const { folders, stored } = await twoProjects()
+    const { app, folders, stored } = await twoProjects()
     const [, api] = folders
 
-    await call('scheduler:save', { id: 'a1', folder: api })
+    await (await calls(app)).save({ id: 'a1', folder: api })
 
     const after = await stored()
     expect(after.folders).toEqual([api])
     expect(after.perFolder[api]).toEqual(records[1])
   })
 
-  it('in the app: a days-and-times automation fires, and the scheduler can remove it', async () => {
+  it('in the app: a days-and-times automation fires, and a delete removes it', async () => {
     await tmpUserData()
     const local = (day: number, hour: number, min: number): number =>
       new Date(2026, 11, day, hour, min).getTime()
@@ -1016,7 +1020,7 @@ describe('delta 1', () => {
 
     expect(h.spawn).toHaveBeenCalledTimes(1)
     await finishAll(app)
-    await call('scheduler:delete', 'a1')
+    await app.shell.deleteAutomation('a1')
     expect((await app.shell.readAutomations()).automations).toEqual([])
   })
 })

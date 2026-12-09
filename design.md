@@ -14151,21 +14151,24 @@ sits under the header (`flex-none`, `border-b border-border`, `bg-surface`, padd
 `automations.readOnly` ("Automations are read-only.") then the reason main gives. New, Edit, Run
 now, the switch, delete, the dialog's save and every Needs-you button are disabled, with that
 message as their tooltip. A change main refused shows the same box in `bg-red-soft
-border-red-line`, icon `--color-red`, a bold "Not saved." and a **Dismiss** text button. A save
-never fails in silence.
+border-red-line`, icon `--color-red`, a bold "Not saved." (`automations.notSaved`), main's reason
+without the IPC wrapper, and a **Dismiss** text button (`automations.dismiss`), with `role="alert"`.
+It shows for a switch, Run now, Stop, delete or Needs-you action main refused, until Dismiss or the next
+refusal replaces it. A save never fails in silence.
 
 #### Frame
 
-| Part                      | Spec                                                                                                                                              |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Header                    | `TakeoverShell`: 40 high, padding 0 12, gap 8, `--color-surface`, 1 px `--color-border` below. The view never draws its own header                |
-| Header, main screen       | `workflow` 15 in `--color-accent` · "Automations" · summary (caption) · spacer · Find 220 × 26 · **New** 24 high, `primary` · close 22 × 22       |
-| Header, detail screens    | Back crumb 24 high ("Automations", `chevron-left` 13) · "/" · name · spacer · actions 24 high · close                                             |
-| Summary                   | `{n} running` · `{n} need you`, each alone (`automations.summary.*`). A zero part is left out. Both zero: "All quiet". Hidden when nothing exists |
-| Body                      | Scrolls. Padding 18 / 18 / 12. Gap between sections 28 (main), 16 (details)                                                                       |
-| Bottom caption            | 30 high, padding 0 18, `radio` 12, 11 / 16 `--color-text-3`, one line, ellipsis (the tooltip has it all): `automations.caption`                   |
-| Section header            | 24 high, gap 8: icon 14 · name · count · definition (caption) · spacer · control                                                                  |
-| Section header to content | 10                                                                                                                                                |
+| Part                      | Spec                                                                                                                                                                          |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Header                    | `TakeoverShell`: 40 high, padding 0 12, gap 8, `--color-surface`, 1 px `--color-border` below. The view never draws its own header                                            |
+| Header, main screen       | `workflow` 15 in `--color-accent` · "Automations" · summary (caption) · spacer · Find 220 × 26 · **New** 24 high, `primary` · close 22 × 22                                   |
+| Header, detail screens    | Back crumb 24 high ("Automations", `chevron-left` 13) · "/" · name · spacer · actions 24 high · close                                                                         |
+| Summary                   | `{n} running` · `{n} need you`, each alone (`automations.summary.*`). A zero part is left out. Both zero: "All quiet". Hidden when nothing exists                             |
+| Body                      | Scrolls. Padding 18 / 18 / 12. Gap between sections 28 (main), 16 (details)                                                                                                   |
+| Body scrollbar            | Never narrows the content: the content is W − 36 wide (`100cqw`), and a classic scrollbar (15) sits in the 18 right margin, so overlay and classic scrollbars give one layout |
+| Bottom caption            | 30 high, padding 0 18, `radio` 12, 11 / 16 `--color-text-3`, one line, ellipsis (the tooltip has it all): `automations.caption`                                               |
+| Section header            | 24 high, gap 8: icon 14 · name · count · definition (caption) · spacer · control                                                                                              |
+| Section header to content | 10                                                                                                                                                                            |
 
 The header pieces teleport into the shell's `#takeover-shell-icon` and `#takeover-shell-actions`;
 both `<Teleport>`s carry `defer` and are the **last** root siblings (without `defer` the first open
@@ -14346,6 +14349,9 @@ rule_ and the dialog's preview call it, so they never disagree. Keys are written
 | Tells you                        | Only when it cannot work                                                                                             | the dialog's own labels: `form.tellNever` · `form.tellFailure` · `form.tellFound` · `form.tellEvery`                                               |
 | Runs on                          | sonnet, high effort, up to 20 minutes · opus, extra high effort, up to 20 minutes · opus, max effort, up to 1 minute | `rule.runsOn` (plural on the minutes) with `rule.effort.low` · `rule.effort.medium` · `rule.effort.high` · `rule.effort.xhigh` · `rule.effort.max` |
 | Row line                         | Mondays at 09:00 · 2 projects · Every day at 07:00 · infra                                                           | `rule.row` with `when` and `where`: the project's name, or `list.projects` for several                                                             |
+| Since, in a Needs-you source     | 21m ago                                                                                                              | `ago` around the short duration (`sinceShort`), so a locale can put the word first                                                                 |
+| 14-day bars label                | Last 14 days: 11 useful runs, 1 failure · Last 14 days: 1 useful run, 3 failures                                     | `bars.label`, a pipe plural on the useful runs; `bars.labelOneFailure` when there is exactly one failure                                           |
+| A refused change                 | Not saved. {main's reason} · Dismiss                                                                                 | `notSaved` · `dismiss`                                                                                                                             |
 
 Choosing a shape:
 

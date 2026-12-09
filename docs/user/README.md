@@ -25,7 +25,7 @@ Harnu is a desktop app that turns the sprawl of running and idle Claude Code ses
 - [Claude Boot](claude-boot.md) — per-folder launch options, model/effort, custom endpoints.
 - [Usage](usage.md) — the plan usage popover, usage history, the usage dashboard.
 - [System Monitor](system-monitor.md) — the live process/session task-manager view, and why a parked session shows a dash.
-- [Scheduler](scheduler.md) — recurring workers that run a prompt on a timer without opening a session: `observe` vs. `act`, what a cadence costs, and the limits worth knowing before you turn one on.
+- [Automations](automations.md) — prompts that run themselves on the clock in your projects, without opening a session: the screen, read-only vs. making changes, what a schedule costs, and the limits worth knowing before you turn one on.
 - [Cleanup](cleanup.md) — the guarded worktree/branch deletion view, the checkpoint timeline, the sweep confirm dialog, and the safety model (trash, reflog, journal).
 - [Containers](containers.md) — every docker stack on your machine, sorted into zombies, orphans and the ones to leave alone: what they cost, stop / start / remove, and the undo for each.
 - [Voice](voice.md) — having Harnu read things to you: your own TTS command, and the opt-in ~119 MB offline neural voice (English only, and why the download includes the code).

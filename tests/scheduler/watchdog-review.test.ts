@@ -302,8 +302,9 @@ describe('reads automations', () => {
     expect(offers()).toHaveLength(1)
     expect(offers()[0].closedAt).toBeUndefined()
 
-    await call('scheduler:delete', 'a')
-    await call('scheduler:delete', 'b')
+    // P4 S-8: the old `scheduler:delete` is gone; the delete it called is `automations:delete`'s.
+    await shell.deleteAutomation('a')
+    await shell.deleteAutomation('b')
     await review.check()
     expect(await call('scheduler:watchdogs:rows')).toEqual([])
     expect(offers()).toHaveLength(1)

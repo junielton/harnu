@@ -8,7 +8,7 @@ import type {
   NeedsActResult,
   NeedsRow
 } from '../../../preload'
-import type { Grouping } from '../lib/automations-view'
+import { refusalText, type Grouping } from '../lib/automations-view'
 
 /** The grouping choice, per install (design.md "Grouping switch"). */
 export const GROUPING_KEY = 'om2tab.automations.grouping'
@@ -56,9 +56,8 @@ function writeGrouping(g: Grouping): void {
  * them (with their day counts, so opening reads no run file, R-13), the Needs you rows, the
  * grouping choice, the search and where the takeover is.
  *
- * It lives beside `stores/scheduler.ts` until slice S-8 swaps the screens and deletes that one;
- * nothing opens the new takeover before then. The footer pill (S-5) holds it from the app's
- * start, so its counts are live while the takeover is closed.
+ * Slice S-8 swapped it in for the old Scheduler store, which is gone. The footer pill (S-5) holds
+ * it from the app's start, so its counts are live while the takeover is closed.
  */
 export const useAutomationsStore = defineStore('automations', () => {
   // Shallow: main sends whole lists and every change replaces the array, never an inner field.
@@ -75,6 +74,11 @@ export const useAutomationsStore = defineStore('automations', () => {
   const appliedQuery = ref('')
   const nav = ref<AutomationsNav>({ view: 'main' })
   const dialog = ref<AutomationsDialog>(null)
+  /**
+   * A change main refused, as the reason the "Not saved." strip shows (design.md "Read-only and
+   * refused saves"): a write never fails in silence. Dismiss, or the next refusal, replaces it.
+   */
+  const refused = ref<string | null>(null)
 
   const running = computed(() =>
     items.value.filter((a) => a.projects.some((p) => p.running)).map((a) => a.id)
@@ -155,10 +159,13 @@ export const useAutomationsStore = defineStore('automations', () => {
     }
     acting.value = new Set([...acting.value, rowId])
     try {
-      return await window.api.automationsNeedsAct(
-        folder === undefined ? { rowId, action } : { rowId, action, folder }
+      return answered(
+        await window.api.automationsNeedsAct(
+          folder === undefined ? { rowId, action } : { rowId, action, folder }
+        )
       )
-    } catch {
+    } catch (err) {
+      refuse(err)
       return { ok: false, error: 'IPC_FAILED' }
     } finally {
       const next = new Set(acting.value)
@@ -232,14 +239,34 @@ export const useAutomationsStore = defineStore('automations', () => {
    * automation, its history and its day counts go. A detail screen of it goes back to the main one.
    */
   async function remove(id: string): Promise<void> {
-    if (running.value.includes(id)) await window.api.automationsStopRun(id)
-    await window.api.automationsDelete(id)
+    try {
+      if (running.value.includes(id)) await window.api.automationsStopRun(id)
+      await window.api.automationsDelete(id)
+    } catch (err) {
+      refuse(err)
+      return
+    }
     applyChange({ items: [], removed: [id] })
     if (nav.value.view === 'automation' && nav.value.id === id) nav.value = { view: 'main' }
   }
 
   // ── The detail screens (slice S-6) ───────────────────────────────────────────────────────
   // Every write goes through main; the list follows by its own push. None runs while read-only.
+
+  /** Show main's refusal in the "Not saved." strip. */
+  function refuse(err: unknown): void {
+    refused.value = refusalText(err)
+  }
+
+  function dismissRefused(): void {
+    refused.value = null
+  }
+
+  /** A Needs you answer: a refusal (`ok: false`) shows in the strip too. */
+  function answered(result: NeedsActResult): NeedsActResult {
+    if (result && result.ok === false) refuse(result.error)
+    return result
+  }
 
   /** Swap in what main answered, so the screen does not wait for the push. */
   function put(a: AutomationView | null | undefined): void {
@@ -248,16 +275,28 @@ export const useAutomationsStore = defineStore('automations', () => {
 
   async function setEnabled(id: string, enabled: boolean): Promise<void> {
     if (readOnly.value) return
-    put(await window.api.automationsSetEnabled(id, enabled))
+    try {
+      put(await window.api.automationsSetEnabled(id, enabled))
+    } catch (err) {
+      refuse(err)
+    }
   }
 
   async function runNow(id: string): Promise<void> {
     if (readOnly.value) return
-    await window.api.automationsRunNow(id)
+    try {
+      await window.api.automationsRunNow(id)
+    } catch (err) {
+      refuse(err)
+    }
   }
 
   async function stopRun(id: string, folder: string): Promise<void> {
-    await window.api.automationsStopRun(id, folder)
+    try {
+      await window.api.automationsStopRun(id, folder)
+    } catch (err) {
+      refuse(err)
+    }
   }
 
   /**
@@ -266,12 +305,19 @@ export const useAutomationsStore = defineStore('automations', () => {
    */
   async function needsAct(row: NeedsRow, action: NeedsAction): Promise<NeedsActResult | null> {
     if (readOnly.value) return null
-    if (action === 'chooseFolder') {
-      const { path } = await window.api.dialogOpenDirectory()
-      if (!path) return null
-      return window.api.automationsNeedsAct({ rowId: row.id, action, folder: path })
+    try {
+      if (action === 'chooseFolder') {
+        const { path } = await window.api.dialogOpenDirectory()
+        if (!path) return null
+        return answered(
+          await window.api.automationsNeedsAct({ rowId: row.id, action, folder: path })
+        )
+      }
+      return answered(await window.api.automationsNeedsAct({ rowId: row.id, action }))
+    } catch (err) {
+      refuse(err)
+      return { ok: false, error: 'IPC_FAILED' }
     }
-    return window.api.automationsNeedsAct({ rowId: row.id, action })
   }
 
   /** The runs of one automation, for its detail: one run file. */
@@ -287,6 +333,8 @@ export const useAutomationsStore = defineStore('automations', () => {
   return {
     items,
     needs,
+    refused,
+    dismissRefused,
     loaded,
     readOnly,
     grouping,

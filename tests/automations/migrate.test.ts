@@ -8,8 +8,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
-import type { Worker } from '../../src/main/scheduler-core'
 import { realTmpdir } from '../helpers/tmp'
+import { workerCalls, type WorkerCalls } from '../helpers/worker-calls'
 
 type IpcHandler = (event: unknown, ...args: never[]) => Promise<unknown>
 
@@ -163,15 +163,13 @@ async function boot(
   shell.registerScheduler(() => null, { dispatch } as never)
   stop = shell.stopSchedulerTicker
   await shell.whenSchedulerLoaded()
-  await call('scheduler:list')
+  // P4 S-8: the old `scheduler:*` channels are gone; these call what they called.
+  calls = await workerCalls(shell)
+  await calls.list()
   return shell
 }
 
-function call<T = unknown>(channel: string, ...args: unknown[]): Promise<T> {
-  const handler = h.ipc.get(channel)
-  if (!handler) throw new Error(`no handler for ${channel}`)
-  return handler(null, ...(args as never[])) as Promise<T>
-}
+let calls: WorkerCalls
 
 describe('migrates', () => {
   beforeEach(async () => {
@@ -233,13 +231,13 @@ describe('migrates', () => {
     expect(file.automations[3].subject).toBe('alerts')
   })
 
-  it('so the Scheduler lists exactly the workers it listed before, with their history', async () => {
+  it('so the store lists exactly the workers it listed before, with their history', async () => {
     const { parseWorkers } = await import('../../src/main/scheduler-store')
     const before = parseWorkers(ORIGINAL).filter((w) => w.category !== 'steward')
     await boot()
 
-    expect(await call<Worker[]>('scheduler:list')).toEqual(before)
-    const runs = await call<Array<{ startedAt: number }>>('scheduler:runs', 'w-full')
+    expect(await calls.list()).toEqual(before)
+    const runs = await calls.runs('w-full')
     expect(runs.map((r) => r.startedAt)).toEqual([1000, 2000])
     expect(await readText('scheduler-runs/w-full.jsonl')).toBe(HISTORY)
   })
@@ -294,9 +292,9 @@ describe('migrates', () => {
 
   it('and no later change writes schedulers.json again', async () => {
     const shell = await boot()
-    await call('scheduler:save', { id: 'w-paused', name: 'Renamed' })
-    await call('scheduler:setPinned', 'w-legacy', true)
-    await call('scheduler:delete', 'w-dog')
+    await calls.save({ id: 'w-paused', name: 'Renamed' })
+    await shell.setWorkerPinned('w-legacy', true)
+    await calls.remove('w-dog')
     await shell.createWorkerForAgent({
       folder: FOLDER,
       name: 'newcomer',

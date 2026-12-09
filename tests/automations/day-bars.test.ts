@@ -55,7 +55,7 @@ describe('day bars', () => {
     const days = fortnight({ 5: { useful: 11 }, 6: { failed: 1 } })
     const sm = mount(DayBars, { props: { days }, global: { plugins: [i18n] } })
     expect(sm.attributes('role')).toBe('img')
-    expect(sm.attributes('aria-label')).toBe('Last 14 days: 11 useful runs, 1 failures')
+    expect(sm.attributes('aria-label')).toBe('Last 14 days: 11 useful runs, 1 failure')
     expect(sm.attributes('data-size')).toBe('sm')
     expect(sm.findAll('[data-dsqa-part=day-bar]')).toHaveLength(14)
     const lg = mount(DayBars, { props: { days, size: 'lg' }, global: { plugins: [i18n] } })

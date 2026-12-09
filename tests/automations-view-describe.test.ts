@@ -9,8 +9,11 @@ import { describe, it, expect } from 'vitest'
 import { createI18n } from 'vue-i18n'
 import en from '../src/renderer/src/i18n/en.json'
 import ptBR from '../src/renderer/src/i18n/pt-BR.json'
-import { describeAutomation, describeWhen } from '../src/renderer/src/lib/automations-view'
-import type { ClockTrigger } from '../src/renderer/src/components/scheduler-format'
+import {
+  describeAutomation,
+  describeWhen,
+  type ClockTrigger
+} from '../src/renderer/src/lib/automations-view'
 
 const make = (locale: 'en' | 'pt-BR') =>
   createI18n({ legacy: false, locale, messages: { en, 'pt-BR': ptBR } as never }).global.t

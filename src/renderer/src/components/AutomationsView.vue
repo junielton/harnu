@@ -11,9 +11,9 @@
  * (the default) or By subject. Opening reads `automations:list` and `automations:needs` only: the
  * 14-day bars and the right slot come with the list, never from a run file (R-13).
  *
- * Built behind the old Scheduler screen: `TakeoverHost.vue` keeps mounting `SchedulerView` until
- * slice S-8 swaps them. Needs you and the old watchdogs dialog its Review opens are S-5's; S-7 draws
- * the dialog that **New** opens.
+ * `TakeoverHost.vue` mounts it for view id `scheduler` (slice S-8). Needs you and the old watchdogs
+ * dialog its Review opens are S-5's. **New**, **Edit**, **Delete** and **New here** set the store's
+ * one `dialog` state, and `AutomationDialog.vue` (S-7), mounted here, draws it.
  *
  * Slice S-6 adds the two detail screens, `AutomationDetail.vue` and `AutomationsProject.vue`,
  * inside the takeover's own state (`store.nav`). Their header actions teleport with the back
@@ -48,6 +48,7 @@ import {
 } from '../lib/automations-view'
 import AutomationGroup from './AutomationGroup.vue'
 import AutomationDetail from './AutomationDetail.vue'
+import AutomationDialog from './AutomationDialog.vue'
 import AutomationsNeedsYou, { useNeedsAnnouncer } from './AutomationsNeedsYou.vue'
 import AutomationsProject from './AutomationsProject.vue'
 import WatchdogReviewDialog, { watchdogReviewRequested } from './WatchdogReviewDialog.vue'
@@ -123,6 +124,7 @@ function onFindEsc(e: KeyboardEvent): void {
  * on top takes it first.
  */
 function onEscCapture(e: KeyboardEvent): void {
+  if (e.key === '/') return onSlash(e)
   if (e.key !== 'Escape' || ui.anyPopoverOpen || store.dialog) return
   if (store.nav.view !== 'main') {
     e.preventDefault()
@@ -134,6 +136,36 @@ function onEscCapture(e: KeyboardEvent): void {
   e.preventDefault()
   e.stopPropagation()
   store.clearQuery()
+}
+
+/** A field that takes typed text: `/` typed there is text, not the search key. */
+function takesText(el: EventTarget | null): boolean {
+  if (!(el instanceof HTMLElement)) return false
+  return el.isContentEditable || el.closest('input, textarea, select, [contenteditable]') !== null
+}
+
+/** `/` focuses the search on the main screen (PRD §7.17), unless something else has the keys. */
+function onSlash(e: KeyboardEvent): void {
+  if (e.ctrlKey || e.metaKey || e.altKey || takesText(e.target)) return
+  if (ui.anyPopoverOpen || store.dialog || store.nav.view !== 'main' || !findInput.value) return
+  e.preventDefault()
+  findInput.value.focus()
+}
+
+/** The rows of a list that ↑ and ↓ move between: automations on the main screen, runs on a detail. */
+const LIST_ROWS = ['automation-row', 'run-row'] as const
+
+/** ↑ and ↓ move the focus to the row above or below in the same kind of list (PRD §7.17). */
+function onListKey(e: KeyboardEvent): void {
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+  if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
+  const row = (e.target as Element | null)?.closest?.('[data-dsqa-part]')
+  const part = row?.getAttribute('data-dsqa-part')
+  if (!row || !root.value || !LIST_ROWS.includes(part as (typeof LIST_ROWS)[number])) return
+  const rows = [...root.value.querySelectorAll<HTMLElement>(`[data-dsqa-part="${part}"]`)]
+  const next = rows[rows.indexOf(row as HTMLElement) + (e.key === 'ArrowDown' ? 1 : -1)]
+  e.preventDefault()
+  next?.focus()
 }
 
 // ── The detail screens (slice S-6) ──────────────────────────────────────────────────────────
@@ -229,6 +261,7 @@ const detailName = computed(() => {
     ref="root"
     data-dsqa="automations-takeover"
     class="automations-view @container flex min-h-0 flex-1 flex-col bg-bg"
+    @keydown="onListKey"
   >
     <div
       v-if="store.readOnly"
@@ -247,14 +280,42 @@ const detailName = computed(() => {
         {{ store.readOnly }}</span
       >
     </div>
+    <div
+      v-if="store.refused"
+      role="alert"
+      data-dsqa-part="refused-strip"
+      class="flex flex-none items-start gap-2 border-b border-red-line bg-red-soft px-3 py-2 text-[11.5px] leading-normal text-text-2"
+    >
+      <TriangleAlert
+        :size="13"
+        :stroke-width="1.7"
+        class="mt-0.5 flex-none text-red"
+        aria-hidden="true"
+      />
+      <span class="min-w-0 flex-1"
+        ><strong class="font-semibold text-text">{{ $t('automations.notSaved') }}</strong>
+        {{ store.refused }}</span
+      >
+      <button
+        type="button"
+        data-action="dismiss-refused"
+        class="flex-none font-medium text-text-2 hover:text-text"
+        @click="store.dismissRefused()"
+      >
+        {{ $t('automations.dismiss') }}
+      </button>
+    </div>
 
     <template v-if="store.nav.view === 'main'">
       <div
         v-if="store.empty"
-        data-dsqa-part="first-use"
         class="flex min-h-0 flex-1 flex-col items-center justify-center overflow-auto px-[18px] py-6"
       >
-        <div class="flex w-full max-w-[860px] flex-col items-center gap-2 text-center">
+        <!-- The mockup's `.first`: the 860 column, not the scroller around it. -->
+        <div
+          data-dsqa-part="first-use"
+          class="flex w-full max-w-[860px] flex-col items-center gap-2 text-center"
+        >
           <Workflow :size="26" :stroke-width="1.7" class="text-text-4" aria-hidden="true" />
           <h2 class="text-[13px] leading-[18px] font-semibold text-text">
             {{ $t('automations.empty.title') }}
@@ -290,7 +351,7 @@ const detailName = computed(() => {
         v-else
         ref="mainBody"
         data-dsqa-part="body"
-        class="flex min-h-0 flex-1 flex-col gap-7 overflow-auto px-[18px] pt-[18px] pb-3"
+        class="flex min-h-0 flex-1 flex-col gap-7 takeover-body overflow-auto pl-[18px] pt-[18px] pb-3"
         @click.capture="noteOpener"
       >
         <!-- Nothing is set up for it until a row exists: opening with none costs nothing (AC-12). -->
@@ -394,7 +455,7 @@ const detailName = computed(() => {
     <div
       v-else
       data-dsqa-part="body"
-      class="flex min-h-0 flex-1 flex-col overflow-auto px-[18px] pt-[18px] pb-3"
+      class="flex min-h-0 flex-1 flex-col gap-4 takeover-body overflow-auto pl-[18px] pt-[18px] pb-3"
     >
       <AutomationDetail
         v-if="store.nav.view === 'automation' && detailAutomation"
@@ -422,6 +483,9 @@ const detailName = computed(() => {
       :open="watchdogReviewOpen"
       @close="watchdogReviewOpen = false"
     />
+    <!-- New, Edit, Delete and New here only set the store's one `dialog` state; this draws it.
+         Mounted only while that state is set, for the same reason (AC-12). -->
+    <AutomationDialog v-if="store.dialog" />
 
     <Teleport defer to="#takeover-shell-icon">
       <Workflow :size="15" :stroke-width="1.7" class="flex-none text-accent" aria-hidden="true" />
@@ -550,6 +614,12 @@ const detailName = computed(() => {
 </template>
 
 <style scoped>
+/* A classic scrollbar never narrows the content (design.md, Automations "Frame": Body
+   scrollbar). The content is the takeover's width less the two 18 margins, measured on the
+   takeover (`100cqw`), not on the scroller, so a 15 px scrollbar sits in the right margin. */
+.takeover-body > * {
+  width: calc(100cqw - 36px);
+}
 .automation-grid {
   grid-template-columns: repeat(auto-fill, minmax(min(400px, 100%), 1fr));
 }
@@ -566,7 +636,12 @@ const detailName = computed(() => {
   background: var(--color-surface-2);
   color: var(--color-text);
 }
-.group-option:focus-visible {
+/* The takeover's ring (design.md "Keyboard and accessibility"): 2 px --color-accent at offset 2
+   on every control of the screen, the header actions teleported into the shell's header included.
+   Text fields keep their own focus border instead. */
+.automations-view :deep(:focus-visible:not(.no-default-ring):not(input, textarea, select)),
+button:focus-visible:not(.no-default-ring),
+[data-action]:focus-visible:not(.no-default-ring) {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
 }

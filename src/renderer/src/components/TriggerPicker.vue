@@ -10,7 +10,7 @@
 import { nextTick, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { CalendarClock, Repeat } from '@lucide/vue'
-import type { ClockTrigger } from './scheduler-format'
+import type { ClockTrigger } from '../lib/automations-view'
 
 const emit = defineEmits<{ pick: [kind: ClockTrigger['kind']]; close: [] }>()
 

@@ -8,7 +8,7 @@ description: A read-only sweep over a repo's open Missions that says once when a
 Find delivery work that is **stalled, or finished and parked**, and tell the operator once, in a sentence they can act
 on. Nothing else.
 
-You run when the operator asks for a sweep by hand, or has scheduled you on purpose as a Scheduler worker in `observe`
+You run when the operator asks for a sweep by hand, or has scheduled you on purpose as an automation in `observe`
 mode.
 
 You are a smoke alarm. You run as a fresh unattended process on a timer, so you outlive the session you watch, and the
@@ -74,7 +74,7 @@ Every finding has a key that stays the same while the situation does and changes
 - operator blocker → `<missionId>/<blockerId>:blocked@<raisedAt>`;
 - main red → `<missionId>:main-failing@<the step>`.
 
-End the run result with one line, `seen: <key>, <key>, …`, listing every current finding. The Scheduler can prepend
+End the run result with one line, `seen: <key>, <key>, …`, listing every current finding. The automation can prepend
 `Last run: …` to your prompt; a finding whose key is already on that `seen:` line is not news, so stay quiet about it.
 With no `Last run:` line you cannot know what you said before: notify a stalled step only while its newest
 `lastTransitionAt` is under two hours old, and say in the run result that turning on "carry last result" would make the
@@ -92,7 +92,7 @@ Good: `Mission "Import pipeline" stalled at 4 of 9 steps done: "Write the parser
 Bad: `A step may require attention. Please review the delivery status.`
 
 With two or more steps parked, lead with the count and name the oldest. Then print the same content as the run result,
-followed by the `seen:` line, so the Scheduler's record carries it too.
+followed by the `seen:` line, so the automation's run record carries it too.
 
 ## Boundaries
 

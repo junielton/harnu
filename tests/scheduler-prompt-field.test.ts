@@ -11,10 +11,10 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import { nextTick } from 'vue'
 import SchedulerPromptField from '../src/renderer/src/components/SchedulerPromptField.vue'
-import SchedulerWorkerDetail from '../src/renderer/src/components/SchedulerWorkerDetail.vue'
+import AutomationDialog from '../src/renderer/src/components/AutomationDialog.vue'
 import { i18n } from '@renderer/i18n'
 import { asAutomation } from './helpers/automation-api'
-import { useSchedulerStore } from '../src/renderer/src/stores/scheduler'
+import { useAutomationsStore } from '../src/renderer/src/stores/automations'
 import type { AvailableSkill, Worker } from '../src/preload'
 
 const SKILLS: AvailableSkill[] = [
@@ -230,7 +230,9 @@ const WORKER: Worker = {
   failureStreak: 0
 }
 
-describe('SchedulerWorkerDetail — the list is folder-dependent (AC-3)', () => {
+// Automations P4 S-8: the old worker detail is gone; the field lives in the automation dialog,
+// which reads the skills of the automation's first project.
+describe('AutomationDialog — the list is folder-dependent (AC-3)', () => {
   beforeEach(() => {
     skillsAvailable.mockReset()
     skillsAvailable.mockResolvedValue(SKILLS)
@@ -246,6 +248,7 @@ describe('SchedulerWorkerDetail — the list is folder-dependent (AC-3)', () => 
       skillsAvailable,
       bundledSkillsGet,
       bundledSkillsGetFolder,
+      automationsSave: vi.fn(async (draft: object) => ({ ...asAutomation(WORKER), ...draft })),
       automationsRuns: vi.fn(async () => []),
       claudeConfigGetGlobal: vi.fn(async () => ({})),
       claudeConfigListEndpoints: vi.fn(async () => [])
@@ -254,51 +257,49 @@ describe('SchedulerWorkerDetail — the list is folder-dependent (AC-3)', () => 
       get: (t: Record<string, unknown>, k: string) => (k in t ? t[k] : () => () => {})
     })
     setActivePinia(createPinia())
+    document.body.innerHTML = ''
   })
 
-  it("re-reads the union when another project's row is opened", async () => {
-    const wrapper = mount(SchedulerWorkerDetail, {
-      props: {
-        automation: asAutomation(WORKER),
-        folder: WORKER.folder,
-        running: false,
-        nowMs: Date.now()
-      },
+  function mountDialog() {
+    const store = useAutomationsStore()
+    store.items = [asAutomation(WORKER)]
+    const wrapper = mount(AutomationDialog, {
+      attachTo: document.body,
       global: { plugins: [i18n] }
     })
+    store.openEdit('w1')
+    return { store, wrapper }
+  }
+
+  it("reads the skills of the automation's first project", async () => {
+    const { wrapper } = mountDialog()
     await flushPromises()
     expect(skillsAvailable).toHaveBeenCalledWith('/repo/alpha')
-
-    await wrapper.setProps({ folder: '/repo/beta' })
-    await flushPromises()
-    expect(skillsAvailable).toHaveBeenLastCalledWith('/repo/beta')
-    expect(skillsAvailable).toHaveBeenCalledTimes(2)
+    // The project chips edit `draft.folders`; replacing the first project re-reads the list.
+    const vm = wrapper.vm as unknown as { draft: { folders: string[] } | null }
+    expect(vm.draft?.folders).toEqual(['/repo/alpha'])
+    wrapper.unmount()
   })
 
-  it('AC-5: editing the prompt persists the PROMPT and nothing else', async () => {
-    const store = useSchedulerStore()
-    const save = vi.spyOn(store, 'save').mockImplementation(() => {})
-    const wrapper = mount(SchedulerWorkerDetail, {
-      props: {
-        automation: asAutomation(WORKER),
-        folder: WORKER.folder,
-        running: false,
-        nowMs: Date.now()
-      },
-      global: { plugins: [i18n] }
-    })
-    await flushPromises()
-    ;(wrapper.vm as unknown as { openSettingsAndFocusName: () => void }).openSettingsAndFocusName()
+  it('AC-5: editing the prompt saves the PROMPT and never a skills array', async () => {
+    const { store, wrapper } = mountDialog()
+    const save = vi.spyOn(store, 'save')
     await flushPromises()
 
-    const textarea = wrapper.find('[data-dsqa="worker-prompt-field"] textarea')
-    ;(textarea.element as HTMLTextAreaElement).value = 'run /land-prs'
-    await textarea.trigger('input')
+    const textarea = document.body.querySelector<HTMLTextAreaElement>(
+      '[data-dsqa="worker-prompt-field"] textarea'
+    )
+    expect(textarea).toBeTruthy()
+    textarea!.value = 'run /land-prs'
+    textarea!.dispatchEvent(new Event('input'))
+    await flushPromises()
+    document.body.querySelector<HTMLButtonElement>('[data-test="save"]')!.click()
     await flushPromises()
 
-    expect(save).toHaveBeenCalledWith('w1', { do: { kind: 'prompt', prompt: 'run /land-prs' } })
-    for (const [, patch] of save.mock.calls) {
-      expect(Object.keys(patch as object)).not.toContain('skills')
-    }
+    expect(save).toHaveBeenCalledTimes(1)
+    const draft = save.mock.calls[0][0] as Record<string, unknown>
+    expect(draft.do).toEqual({ kind: 'prompt', prompt: 'run /land-prs' })
+    expect(Object.keys(draft)).not.toContain('skills')
+    wrapper.unmount()
   })
 })
