@@ -629,6 +629,10 @@ English is the source. Keys live under `automations.*` (and the footer pill's un
 | `automations.needs.failuresMany`     | {name} failed 3 times in {n} projects                                                                                                         | no    | 4     |
 | `automations.needs.folderGone`       | {project} was not found                                                                                                                       | no    | 4     |
 | `automations.needs.folderGoneLast`   | {project} was not found, and it is the only project of {name}. Delete {name} or choose a folder.                                              | no    | 4     |
+| `automations.needs.transient`        | {name} has hit network or service errors for 24 hours in {project}                                                                            | no    | 4     |
+| `automations.needs.transientMany`    | {name} has hit network or service errors for 24 hours in {n} projects                                                                         | no    | 4     |
+| `automations.needs.usageLimit`       | Usage limit reached, so {name} waits until {time}                                                                                             | no    | 4     |
+| `automations.needs.usageLimitMany`   | Usage limit reached, so {n} automations wait until {time}                                                                                     | no    | 4     |
 | `automations.needs.source`           | Automation in {n} projects · {ago}                                                                                                            | yes   | 4     |
 | `automations.needs.more`             | Show {n} more                                                                                                                                 | yes   | 4     |
 | `automations.needs.open`             | Open                                                                                                                                          | yes   | 4     |

@@ -2,7 +2,8 @@
  * Automations P4 S-3: each Needs you row of the Automations takeover is also a Your move card
  * (`docs/specs/2026-12-08-automations-p4-screen/spec.md` §Needs you, "Your move").
  *
- * - **One card per occurrence** of a sign-in, failures or folder-gone row. Its `sourceKey` is the
+ * - **One card per occurrence** of a sign-in, failures, folder-gone, transient (past 24 hours) or
+ *   usage-limit (reset more than 5 hours away) row. Its `sourceKey` is the
  *   row id plus the row's `since`, so a cause that clears and comes back is a new card. While a row
  *   stands its card stays the same card, even when the row narrows (one of five automations signs in
  *   again by itself) and its `since` moves.
@@ -44,7 +45,10 @@ export interface AutomationsCardCtx {
 const KIND: Readonly<Record<string, CardKind>> = {
   signin: 'do',
   failures: 'check',
-  'folder-gone': 'provide'
+  'folder-gone': 'provide',
+  // Mission step stp-12: pauses Harnu can resume, like `failures`; the card's action is Try again.
+  transient: 'check',
+  'usage-limit': 'check'
 }
 
 const SOLVES: ReadonlySet<NeedsAction> = new Set(['copyCommand', 'tryAgain', 'chooseFolder'])

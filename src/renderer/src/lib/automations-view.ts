@@ -651,11 +651,19 @@ export function pausedIn(a: AutomationView, folder: string): boolean {
  */
 export type DetailStrip = { kind: 'off' } | { kind: 'paused'; row: NeedsRow; action: NeedsAction }
 
+const NOT_A_STRIP: ReadonlySet<NeedsRow['kind']> = new Set([
+  'watchdogs',
+  'transient',
+  'usage-limit'
+])
+
 export function detailStrip(a: AutomationView, needs: readonly NeedsRow[]): DetailStrip | null {
   if (!a.enabled) return { kind: 'off' }
   if (!a.folders.some((f) => pausedIn(a, f))) return null
+  // The transient and usage-limit rows (stp-12) stand for a back-off, which `pausedIn` does not
+  // count, so they never name the strip.
   const row = needs.find(
-    (r) => r.kind !== 'watchdogs' && r.subjects.some((s) => s.automationId === a.id)
+    (r) => !NOT_A_STRIP.has(r.kind) && r.subjects.some((s) => s.automationId === a.id)
   )
   const action = row?.actions[row.actions.length - 1]
   return row && action ? { kind: 'paused', row, action } : null

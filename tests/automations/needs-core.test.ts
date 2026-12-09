@@ -202,7 +202,8 @@ describe('rows and actions', () => {
     const transient = pause(auto('t', ['/w/x']), {
       '/w/x': { why: 'transient', since: T, retryAt: T + MIN, attempts: 1 }
     })
-    expect(rows({ automations: [transient] })).toEqual([])
+    // Under 24 hours old (stp-12 makes an older one a row, `needs-rows-owed.test.ts`).
+    expect(rows({ automations: [transient], now: T + MIN })).toEqual([])
     // Failures and sign-in clear when the automation is turned off.
     const off = pause(auto('o', ['/w/x', '/w/y']), { '/w/x': failures(T), '/w/y': signIn(T) })
     expect(rows({ automations: [{ ...off, enabled: false }] })).toEqual([])
