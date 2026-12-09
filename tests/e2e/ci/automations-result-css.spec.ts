@@ -5,14 +5,22 @@ import { join } from 'node:path'
 import { realTmpdir } from '../../helpers/tmp'
 
 /**
- * T312 — the Scheduler run-result block's LAYOUT, pinned in a real browser.
+ * T312 — an automation's run-result block's LAYOUT, pinned in a real browser.
  * BUG-120 extends the same fixture with the takeover's OWN layout: its bottom
  * edge against the footer, and the single-header count. Same reason, same
  * blind spot — jsdom has no box model, so both defects were invisible to the
- * unit suite while shipping. One launched app, one seeded worker, reused.
+ * unit suite while shipping. One launched app, one seeded automation, reused.
  *
- * Why this file exists at all: the four rules in `SchedulerWorkerDetail.vue`'s
- * `<style scoped>` block are invisible to the unit suite. jsdom does not apply
+ * Automations P4 S-8 ported this file from `scheduler-result-css.spec.ts` when the
+ * Automations screen replaced the Scheduler's: the result block now lives in the
+ * open run row of an automation's _What it did_ (`AutomationDetail.vue`,
+ * `[data-dsqa-part=run-result]`), and the old runs TABLE is gone, so the guard
+ * that the table's `colspan` cell could not widen the runs column became a guard
+ * that the open block stays inside the column. Every other assertion is the
+ * original one, against the new selectors.
+ *
+ * Why this file exists at all: the rules in the detail's `<style scoped>` block
+ * (and, before it, `SchedulerWorkerDetail.vue`'s) are invisible to the unit suite. jsdom does not apply
  * scoped CSS, so deleting all 56 lines leaves the 14 scheduler spec files (338
  * tests) fully green — a refactor could drop the block, pass CI, and silently
  * reintroduce every defect T311 was written to fix. The unit tests are not
@@ -73,7 +81,7 @@ import { realTmpdir } from '../../helpers/tmp'
  * card; deletion is the failure mode that actually happened here.
  */
 
-/** The worker's id — also the name of its runs file. */
+/** The automation's id — also the name of its runs file. */
 const WORKER_ID = 't312-css-guard'
 
 /** First line of the multi-line paragraph, used to find it in the DOM. */
@@ -147,7 +155,8 @@ const RESULT = [
 function seedUserData(): string {
   const userData = mkdtempSync(join(realTmpdir(), 'harnu-t312-'))
 
-  // `schedulers.json` — the shape `parseWorkers` (scheduler-store.ts) reads.
+  // `schedulers.json` — the shape `parseWorkers` (scheduler-store.ts) reads; the
+  // first boot migrates it into `automations.json`, the path an upgrade takes.
   // DISARMED: `enabled: false` means neither the boot pass nor the 30s ticker
   // will ever spawn a run, so this spec needs no Claude and no subscription.
   writeFileSync(
@@ -191,6 +200,11 @@ function seedUserData(): string {
       durationMs: 42_000,
       status: 'ok',
       result: RESULT,
+      // Asked for a result line and found something: a useful run, which is what
+      // gets a row of its own in _What it did_ (runs that found nothing fold into
+      // one line a day, and runs from before the question get no row at all).
+      asked: true,
+      useful: true,
       terminalReason: '',
       numTurns: 3,
       costUsd: 0.0123,
@@ -205,6 +219,9 @@ function seedUserData(): string {
 let app: ElectronApplication
 let page: Page
 
+/** The open run row's result block: the scroll box the markdown seam renders into. */
+const RESULT_BLOCK = '[data-dsqa="automations-takeover"] [data-dsqa-part="run-result"]'
+
 /**
  * The three tests share one launched app and one expanded disclosure — nothing
  * here mutates state, so re-launching Electron per assertion would triple the
@@ -216,7 +233,7 @@ let page: Page
  * — the check that proves this file is a guard and not decoration — would only
  * ever be able to report one.
  */
-test.describe('scheduler run-result block — layout guards (T312)', () => {
+test.describe('automation run-result block — layout guards (T312)', () => {
   test.beforeAll(async () => {
     const userData = seedUserData()
     app = await launchApp({ userData })
@@ -230,21 +247,20 @@ test.describe('scheduler run-result block — layout guards (T312)', () => {
       BrowserWindow.getAllWindows()[0]?.setContentSize(1440, 900)
     })
 
-    // Open the Scheduler takeover the way a user does — the footer pill. It is
-    // rendered unconditionally (`<StatusFooter />` in App.vue), and the
+    // Open the Automations takeover the way a user does — the footer pill. It
+    // is rendered unconditionally (`<StatusFooter />` in App.vue), and the
     // takeover is not onboarding-gated, so an empty fleet is fine.
     await page.locator('[data-dsqa="automations-footer-pill"]').click()
-    await expect(page.locator('[data-dsqa="scheduler-takeover"]')).toBeVisible()
+    await expect(page.locator('[data-dsqa="automations-takeover"]')).toBeVisible()
 
-    // The seeded worker auto-selects (SchedulerView selects `workers[0]`), so
-    // the Runs tab is already showing its one run.
-    const row = page.locator('[data-dsqa="run-row"]').first()
+    // Open the seeded automation's details, where _What it did_ lists its run.
+    await page.locator('[data-dsqa-part="automation-row"]').first().click()
+    const row = page.locator('[data-dsqa-part="run-row"]').first()
     await expect(row).toBeVisible()
 
-    // Expand the disclosure — the run detail is where `.run-detail-body` and
-    // the nested-table interaction actually live.
+    // Open the run — the open row is where the result block lives.
     await row.click()
-    await expect(page.locator('[data-dsqa="run-detail"]')).toBeVisible()
+    await expect(page.locator(RESULT_BLOCK)).toBeVisible()
   })
 
   test.afterAll(async () => {
@@ -290,7 +306,7 @@ test.describe('scheduler run-result block — layout guards (T312)', () => {
    * whole-block deletion prints, not whether it fails.
    */
   test('a wide table scrolls inside its own wrapper, never the block or the runs column', async () => {
-    const prose = page.locator('[data-dsqa="run-detail"] [data-dsqa="run-result-prose"]')
+    const prose = page.locator(RESULT_BLOCK)
     await expect(prose).toBeVisible()
     await expect(prose.locator('table')).toBeVisible()
 
@@ -354,9 +370,12 @@ test.describe('scheduler run-result block — layout guards (T312)', () => {
       `the paragraph above the table must NOT move: ${wrap!.aboveLeft} → ${moved.aboveLeft}`
     ).toBe(wrap!.aboveLeft)
 
-    // AC-2 — `.run-detail-body { width: 0; min-width: 100% }`. Measured in the
-    // same layout, at the same moment, with the same table on screen.
-    const column = page.locator('[data-dsqa="worker-detail-runs"]')
+    // AC-2 — the scroll stays INSIDE the block: the runs column of _What it
+    // did_ does not scroll sideways because one open run holds a wide table.
+    // Measured in the same layout, at the same moment, with the same table on
+    // screen. (The old Scheduler's runs TABLE, whose `colspan` cell could widen
+    // the column, is gone; the claim it guarded is the same.)
+    const column = page.locator('[data-dsqa="automations-takeover"] [data-dsqa-part="runs"]')
     const col = await column.evaluate((el) => ({
       scrollWidth: el.scrollWidth,
       clientWidth: el.clientWidth
@@ -366,64 +385,34 @@ test.describe('scheduler run-result block — layout guards (T312)', () => {
       `runs column must NOT scroll horizontally: scrollWidth ${col.scrollWidth} vs clientWidth ${col.clientWidth}`
     ).toBe(col.clientWidth)
 
-    // The runs column alone under-reports the damage: the runs card between it
-    // and the table is `overflow-hidden`, so an over-wide table is CLIPPED
-    // there rather than propagated up as column overflow — which is exactly why
-    // the original defect was only ever caught by diffing screenshots. (Proven,
-    // not assumed: with `.run-detail-body` deleted, the column assertion above
-    // PASSES and only the card assertion below goes red.) Measure the clip box
-    // itself. It carries no `data-dsqa` of its own (this spec may not edit the
-    // component), so it is reached structurally: the runs table's parent is the
-    // bordered card.
-    const clip = await page.evaluate(() => {
-      const card = document.querySelector('[data-dsqa="run-row"]')?.closest('table')
-        ?.parentElement as HTMLElement | undefined
-      // Duration is the LAST column — select it as such. An index (`td[4]`)
-      // would keep measuring cell five after a column is added or reordered,
-      // and would keep passing while checking the wrong thing.
-      const cell = document.querySelector(
-        '[data-dsqa="run-row"] td:last-child'
-      ) as HTMLElement | null
-      if (!card || !cell) return null
-      const cardRect = card.getBoundingClientRect()
-      const cellRect = cell.getBoundingClientRect()
+    // The column alone could under-report the damage if something between it
+    // and the block clipped an over-wide block. Measure the block's own box
+    // against the column's content edge, and the row it opened from.
+    const fit = await page.evaluate((selector) => {
+      const block = document.querySelector(selector) as HTMLElement | null
+      const columnEl = block?.closest('[data-dsqa-part="runs"]') as HTMLElement | null
+      const runRow = columnEl?.querySelector('[data-dsqa-part="run-row"]') as HTMLElement | null
+      if (!block || !columnEl || !runRow) return null
+      const b = block.getBoundingClientRect()
+      const c = columnEl.getBoundingClientRect()
+      const r = runRow.getBoundingClientRect()
       return {
-        cardOverflowX: getComputedStyle(card).overflowX,
-        cardScrollWidth: card.scrollWidth,
-        cardClientWidth: card.clientWidth,
-        durationText: (cell.textContent ?? '').trim(),
-        durationWidth: cellRect.width,
-        durationRight: cellRect.right,
-        cardContentRight: cardRect.left + card.clientWidth
+        blockWidth: b.width,
+        blockRight: b.right,
+        columnContentRight: c.left + columnEl.clientWidth,
+        rowRight: r.right
       }
-    })
-    expect(clip, 'the runs card and its Duration cell must exist').not.toBeNull()
-
-    // Self-validate the structural reach BEFORE trusting it. `scrollWidth ===
-    // clientWidth` is trivially true of any element that shrink-wraps its
-    // content, so if a wrapper is ever inserted between the table and the card
-    // — or the card stops clipping — this assertion would quietly become
-    // vacuous and go on passing. That is the exact failure mode this whole file
-    // exists to prevent, so the guard has to be able to detect it in itself.
+    }, RESULT_BLOCK)
+    expect(fit, 'the open block, its runs column and its run row must exist').not.toBeNull()
+    expect(fit!.blockWidth).toBeGreaterThan(0)
     expect(
-      clip!.cardOverflowX,
-      'the element reached as the runs card must actually be the clip box — if this is no longer `hidden`, the scrollWidth assertion below is measuring nothing'
-    ).toBe('hidden')
-
+      fit!.blockRight,
+      `the open result block's right edge ${fit!.blockRight} must sit inside the runs column ${fit!.columnContentRight}`
+    ).toBeLessThanOrEqual(fit!.columnContentRight + 1)
     expect(
-      clip!.cardScrollWidth,
-      `the runs card is overflow-hidden, so content wider than it is silently clipped: scrollWidth ${clip!.cardScrollWidth} vs clientWidth ${clip!.cardClientWidth}`
-    ).toBe(clip!.cardClientWidth)
-
-    // ...and the column that actually gets eaten when that happens: Duration is
-    // the last one, so assert its cell has a real box and that the box ends
-    // inside the card's content edge.
-    expect(clip!.durationText, 'the Duration cell must show a value').not.toBe('')
-    expect(clip!.durationWidth).toBeGreaterThan(0)
-    expect(
-      clip!.durationRight,
-      `Duration cell right edge ${clip!.durationRight} must sit inside the runs card content edge ${clip!.cardContentRight}`
-    ).toBeLessThanOrEqual(clip!.cardContentRight + 1)
+      fit!.rowRight,
+      `the run row's right edge ${fit!.rowRight} must sit inside the runs column ${fit!.columnContentRight}`
+    ).toBeLessThanOrEqual(fit!.columnContentRight + 1)
   })
 
   /**
@@ -436,7 +425,7 @@ test.describe('scheduler run-result block — layout guards (T312)', () => {
    * one client rect per line box; distinct `top` values are the rendered lines.
    */
   test('a multi-line result renders one rendered line per source line', async () => {
-    const prose = page.locator('[data-dsqa="run-detail"] [data-dsqa="run-result-prose"]')
+    const prose = page.locator(RESULT_BLOCK)
     const lines = await prose.evaluate((el, firstLine) => {
       const p = Array.from(el.querySelectorAll('p')).find((node) =>
         (node.textContent ?? '').startsWith(firstLine)
@@ -486,7 +475,9 @@ test.describe('scheduler run-result block — layout guards (T312)', () => {
    */
   test('the takeover ends above the footer, which stays visible and clickable', async () => {
     const box = await page.evaluate(() => {
-      const view = document.querySelector('[data-dsqa="scheduler-takeover"]') as HTMLElement | null
+      const view = document.querySelector(
+        '[data-dsqa="automations-takeover"]'
+      ) as HTMLElement | null
       // The shell root is the view's parent — `TakeoverShell.vue` owns it and
       // carries no `data-dsqa` of its own (this spec may not edit it).
       const shell = view?.parentElement as HTMLElement | undefined
@@ -527,13 +518,13 @@ test.describe('scheduler run-result block — layout guards (T312)', () => {
     //    40px header.
     expect(
       box!.viewBottom,
-      `the Scheduler view overflows its TakeoverShell by ${Math.round(box!.viewBottom - box!.shellBottom)}px — its bottom edge is ${box!.viewBottom} vs the shell's ${box!.shellBottom} (view ${box!.viewHeight}px inside a ${box!.shellHeight}px shell)`
+      `the Automations view overflows its TakeoverShell by ${Math.round(box!.viewBottom - box!.shellBottom)}px — its bottom edge is ${box!.viewBottom} vs the shell's ${box!.shellBottom} (view ${box!.viewHeight}px inside a ${box!.shellHeight}px shell)`
     ).toBeLessThanOrEqual(box!.shellBottom + 1)
 
     // 2. ...and therefore ends above the footer's top edge.
     expect(
       box!.viewBottom,
-      `the Scheduler takeover overlaps the footer by ${Math.round(box!.viewBottom - box!.footerTop)}px — takeover bottom ${box!.viewBottom} vs footer top ${box!.footerTop}`
+      `the Automations takeover overlaps the footer by ${Math.round(box!.viewBottom - box!.footerTop)}px — takeover bottom ${box!.viewBottom} vs footer top ${box!.footerTop}`
     ).toBeLessThanOrEqual(box!.footerTop + 1)
 
     // 3. Clickable, not just visible: the element under the footer pill's own
@@ -572,7 +563,9 @@ test.describe('scheduler run-result block — layout guards (T312)', () => {
     // Reverted in the same call so the shared app is untouched for the tests
     // that follow.
     const probe = await page.evaluate(() => {
-      const view = document.querySelector('[data-dsqa="scheduler-takeover"]') as HTMLElement | null
+      const view = document.querySelector(
+        '[data-dsqa="automations-takeover"]'
+      ) as HTMLElement | null
       const pill = document.querySelector(
         '[data-dsqa="automations-footer-pill"]'
       ) as HTMLElement | null
@@ -649,7 +642,9 @@ test.describe('scheduler run-result block — layout guards (T312)', () => {
    */
   test('the takeover does not end in a second bar above the status footer', async () => {
     const read = await page.evaluate(() => {
-      const view = document.querySelector('[data-dsqa="scheduler-takeover"]') as HTMLElement | null
+      const view = document.querySelector(
+        '[data-dsqa="automations-takeover"]'
+      ) as HTMLElement | null
       const pill = document.querySelector(
         '[data-dsqa="automations-footer-pill"]'
       ) as HTMLElement | null
@@ -697,7 +692,12 @@ test.describe('scheduler run-result block — layout guards (T312)', () => {
        * background. If this does not fire, the assertion below is decoration.
        * Reverted in the same call.
        */
-      const strip = view.lastElementChild as HTMLElement | null
+      // The child of the view that ends at the footer edge: the caption on the
+      // main screen, the scrolling body on a detail screen.
+      const strip = (Array.from(view.children) as HTMLElement[])
+        .reverse()
+        .find((el) => Math.abs(el.getBoundingClientRect().bottom - footerTop) <= 2) as
+        HTMLElement | undefined
       let injected: ReturnType<typeof atTheEdge> = []
       if (strip) {
         const prevBg = strip.style.backgroundColor
@@ -767,24 +767,25 @@ test.describe('scheduler run-result block — layout guards (T312)', () => {
    */
   test('the takeover renders exactly one header, one title and one close button', async () => {
     const counts = await page.evaluate(() => {
-      const view = document.querySelector('[data-dsqa="scheduler-takeover"]') as HTMLElement | null
+      const view = document.querySelector(
+        '[data-dsqa="automations-takeover"]'
+      ) as HTMLElement | null
       const shell = view?.parentElement as HTMLElement | undefined
       if (!view || !shell) return null
       const header = shell.querySelector('header') as HTMLElement | null
       return {
         headers: shell.querySelectorAll('header').length,
         headerHeight: header?.getBoundingClientRect().height ?? 0,
-        // The close button is the one labelled with the view's `scheduler.close`
-        // string — the shell derives that label from `scheduler.title`.
-        closeButtons: shell.querySelectorAll('[aria-label="Close scheduler"]').length,
-        titles: Array.from(shell.querySelectorAll('span')).filter(
-          (el) => (el.textContent ?? '').trim() === 'Scheduler' && el.children.length === 0
+        // The close button is the one labelled with the view's `automations.close`
+        // string — the shell derives that label from `automations.title`.
+        closeButtons: shell.querySelectorAll('[aria-label="Close Automations"]').length,
+        titles: Array.from(shell.querySelectorAll('header span')).filter(
+          (el) => (el.textContent ?? '').trim() === 'Automations' && el.children.length === 0
         ).length,
         // The teleported header content must be present exactly once.
         icons: (shell.querySelector('#takeover-shell-icon')?.querySelectorAll('svg') ?? []).length,
-        newWorkerButtons: Array.from(
-          shell.querySelectorAll('#takeover-shell-actions button')
-        ).filter((el) => (el.textContent ?? '').includes('New worker')).length
+        // On a detail screen the header's own action is the back crumb.
+        backCrumbs: shell.querySelectorAll('#takeover-shell-actions [data-action="back"]').length
       }
     })
 
@@ -793,13 +794,13 @@ test.describe('scheduler run-result block — layout guards (T312)', () => {
     expect(counts!.headerHeight, 'the shared header is 40px (design.md §6)').toBe(40)
     expect(counts!.closeButtons, 'the view must not draw a close button of its own').toBe(1)
     expect(counts!.titles, 'the title must render once').toBe(1)
-    expect(counts!.icons, 'the Clock icon must land in the shell header exactly once').toBe(1)
-    expect(counts!.newWorkerButtons, 'New worker must render once, in the shell header').toBe(1)
+    expect(counts!.icons, 'the workflow icon must land in the shell header exactly once').toBe(1)
+    expect(counts!.backCrumbs, 'the back crumb must render once, in the shell header').toBe(1)
   })
 
   /** AC-4 — `.result-prose :deep(ul|ol)`. Tailwind preflight sets `none`. */
   test('markdown lists render their list markers', async () => {
-    const prose = page.locator('[data-dsqa="run-detail"] [data-dsqa="run-result-prose"]')
+    const prose = page.locator(RESULT_BLOCK)
     const markers = await prose.evaluate((el) => {
       const ul = el.querySelector('ul')
       const ol = el.querySelector('ol')
@@ -839,7 +840,7 @@ test.describe('scheduler run-result block — layout guards (T312)', () => {
    * regression the seam has no way to express).
    */
   test('each nested list level renders a distinguishable marker', async () => {
-    const prose = page.locator('[data-dsqa="run-detail"] [data-dsqa="run-result-prose"]')
+    const prose = page.locator(RESULT_BLOCK)
     const byDepth = await prose.evaluate((el) => {
       const collect = (tag: 'ul' | 'ol'): string[][] => {
         const levels: string[][] = []
@@ -901,7 +902,7 @@ test.describe('scheduler run-result block — layout guards (T312)', () => {
    * re-grader should see every property that moved in one run, not the first.
    */
   test('no other prose element changed appearance (AC-7)', async () => {
-    const prose = page.locator('[data-dsqa="run-detail"] [data-dsqa="run-result-prose"]')
+    const prose = page.locator(RESULT_BLOCK)
     const seen = await prose.evaluate((el) => {
       /** A CSS var as Chromium resolves it, normalised to the `rgb(...)` form
        *  `getComputedStyle` returns for a colour. */
