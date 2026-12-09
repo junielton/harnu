@@ -40,6 +40,7 @@ vi.mock('electron', () => ({
     }
   },
   dialog: {},
+  clipboard: { writeText: (): void => {} },
   shell: {},
   BrowserWindow: class {},
   ipcMain: {
@@ -472,6 +473,59 @@ describe('persist and rebuild', () => {
       for (const fn of h.quit) fn()
       const onDisk = JSON.parse(await fs.readFile(daysFile(), 'utf8')) as DayCountsFile
       expect(Object.keys(onDisk.automations[id])).toEqual([folders[2]])
+    })
+
+    /** Run every project of `id` once and wait until `n` runs are counted today. */
+    async function runAndCount(id: string, n: number): Promise<void> {
+      await call('automations:runNow', id)
+      await vi.waitFor(async () => {
+        const a = (await call<AutomationList>('automations:list')).items.find((x) => x.id === id)
+        const today = a?.days.at(-1)
+        expect((today?.failed ?? 0) + (today?.skipped ?? 0)).toBe(n)
+      })
+    }
+
+    /** Delete `folder` and run once, so its project pauses and a folder-gone row appears. */
+    async function goneRow(id: string, folder: string): Promise<string> {
+      await fs.rm(folder, { recursive: true, force: true })
+      await call('automations:runNow', id)
+      const rowId = `folder-gone:${folder}`
+      await vi.waitFor(async () => {
+        const rows = await call<Array<{ id: string }>>('automations:needs')
+        expect(rows.map((r) => r.id)).toContain(rowId)
+      })
+      return rowId
+    }
+
+    const onDisk = async (): Promise<DayCountsFile> => {
+      for (const fn of h.quit) fn()
+      return JSON.parse(await fs.readFile(daysFile(), 'utf8')) as DayCountsFile
+    }
+
+    it('needsAct Choose folder moves the counts to the picked folder (delta 1)', async () => {
+      const [a, b, picked] = folders
+      const { id } = await save('chosen', { folders: [a, b] })
+      await runAndCount(id, 2)
+      const rowId = await goneRow(id, b)
+
+      expect(
+        await call('automations:needsAct', { rowId, action: 'chooseFolder', folder: picked })
+      ).toEqual({ ok: true })
+      const kept = (await onDisk()).automations[id]
+      expect(Object.keys(kept).sort()).toEqual([a, picked].sort())
+      expect(Object.values(kept[picked].days)[0]).toMatchObject({ failed: 1 })
+    })
+
+    it('needsAct Remove it here drops that project’s counts (delta 1)', async () => {
+      const [a, b] = folders
+      const { id } = await save('removed', { folders: [a, b] })
+      await runAndCount(id, 2)
+      const rowId = await goneRow(id, b)
+
+      expect(await call('automations:needsAct', { rowId, action: 'removeHere' })).toEqual({
+        ok: true
+      })
+      expect(Object.keys((await onDisk()).automations[id])).toEqual([a])
     })
 
     it('rolls the day over at local midnight with one push', async () => {
