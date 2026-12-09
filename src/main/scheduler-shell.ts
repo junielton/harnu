@@ -49,8 +49,10 @@ import {
   pinWorker,
   runNotificationText,
   shouldNotifyRun,
+  splitResultLine,
   tickArgv,
   unpinWorker,
+  usefulOf,
   type Effort,
   type Run,
   type RunStatus,
@@ -130,14 +132,19 @@ function rollupDenials(raw: unknown): string[] {
  * the process said* is where the bugs live, so it is unit-tested separately.
  * A non-zero exit is an error even when the JSON parsed — a `claude` that
  * printed a result and then failed is not a healthy tick.
+ *
+ * Automations P4: a run started with the `result:` instruction (`asked`) has its last `result:`
+ * line read off the RAW result, before {@link capResult} could cut it, and removed from what is
+ * stored, so the notification and Carry the last result read what they read before.
  */
 export function runFromResult(
   workerId: string,
   startedAt: number,
   endedAt: number,
   stdout: string,
-  exitCode: number
-): Run {
+  exitCode: number,
+  opts: { asked?: boolean } = {}
+): ProjectRun {
   const base = {
     workerId,
     startedAt,
@@ -161,10 +168,21 @@ export function runFromResult(
   }
   const usage = (doc.usage ?? {}) as Record<string, number>
   const failed = doc.is_error === true || exitCode !== 0
+  const status: RunStatus = failed ? 'error' : 'ok'
+  const raw = typeof doc.result === 'string' ? doc.result : ''
+  let result = raw
+  let said: Pick<ProjectRun, 'asked' | 'useful' | 'summary'> = {}
+  if (opts.asked) {
+    const { text, summary } = splitResultLine(raw)
+    const useful = usefulOf(status, text, summary)
+    result = text
+    said = { asked: true, useful, ...(useful && summary ? { summary } : {}) }
+  }
   return {
     ...base,
-    status: failed ? 'error' : 'ok',
-    result: typeof doc.result === 'string' ? capResult(doc.result) : '',
+    status,
+    result: capResult(result),
+    ...said,
     terminalReason: typeof doc.terminal_reason === 'string' ? doc.terminal_reason : '',
     numTurns: typeof doc.num_turns === 'number' ? doc.num_turns : 0,
     costUsd: typeof doc.total_cost_usd === 'number' ? doc.total_cost_usd : 0,
@@ -184,9 +202,11 @@ function runForOutcome(
   startedAt: number,
   endedAt: number,
   status: Extract<RunStatus, 'timeout' | 'stopped' | 'error'>,
-  result: string
-): Run {
+  result: string,
+  asked = false
+): ProjectRun {
   return {
+    ...(asked ? { asked: true, useful: false } : {}),
     workerId,
     startedAt,
     endedAt,
@@ -400,7 +420,14 @@ async function writeProject(
 
 /** One project of an automation, as a tick takes it. */
 function tickWorker(a: StoredAutomation, folder: string): Worker | undefined {
-  return toWorker({ ...a, folders: [folder], triggers: [{ kind: 'interval', everyMinutes: 0 }] })
+  const worker = toWorker({
+    ...a,
+    folders: [folder],
+    triggers: [{ kind: 'interval', everyMinutes: 0 }]
+  })
+  // `toWorker` gives the old screen `silent` for `found`; a run reads the automation's own value,
+  // since Automations P4 makes `found` real.
+  return worker && { ...worker, notifyOn: a.notifyOn }
 }
 
 const findAutomation = (id: string): StoredAutomation | undefined =>
@@ -575,7 +602,7 @@ async function lastResultFor(worker: Worker): Promise<string | undefined> {
  */
 async function completeTick(
   worker: Worker,
-  run: Run,
+  run: ProjectRun,
   skillRejections: readonly string[] = [],
   rawOutput?: string
 ): Promise<void> {
@@ -631,7 +658,7 @@ async function completeTick(
   // line about the same run would be the double-notification this setting exists to prevent.
   // A transient failure is not the worker failing, so the per-run failure notice skips it too.
   const quietRun = step.notice !== undefined || cls.kind === 'transient' || cls.kind === 'sign-in'
-  if (!quietRun && shouldNotifyRun(worker, run.status)) {
+  if (!quietRun && shouldNotifyRun(worker, run.status, run.useful)) {
     await notifySelf(worker, runNotificationText(run), run.status === 'ok' ? 'info' : 'warning')
   }
   emitChanged()
@@ -646,13 +673,14 @@ function finishLiveTick(key: string, exitCode: number | null): void {
   releaseTickSpawn(live)
   const endedAt = Date.now()
 
-  let run: Run
+  // Every tick this module spawns was asked for the `result:` line (`spawnTick`).
+  let run: ProjectRun
   if (live.outcome === 'timeout') {
-    run = runForOutcome(id, live.startedAt, endedAt, 'timeout', live.stdout)
+    run = runForOutcome(id, live.startedAt, endedAt, 'timeout', live.stdout, true)
   } else if (live.outcome === 'stopped') {
-    run = runForOutcome(id, live.startedAt, endedAt, 'stopped', live.stdout)
+    run = runForOutcome(id, live.startedAt, endedAt, 'stopped', live.stdout, true)
   } else {
-    run = runFromResult(id, live.startedAt, endedAt, live.stdout, exitCode ?? 1)
+    run = runFromResult(id, live.startedAt, endedAt, live.stdout, exitCode ?? 1, { asked: true })
   }
   // The tail is enough to classify, and bounds the regex work on a chatty tick.
   void completeTick(live.worker, run, live.skillRejections, live.stdout.slice(-20_000)).then(
@@ -753,7 +781,9 @@ async function spawnTick(worker: Worker, key: string): Promise<void> {
     ...(staged ? { pluginDir: staged.dir } : {}),
     ...(mcpConfigPath ? { mcpConfigPath } : {}),
     ...(lastResult ? { lastResult } : {}),
-    ...(hookSettingsJson ? { hookSettingsJson } : {})
+    ...(hookSettingsJson ? { hookSettingsJson } : {}),
+    // Automations P4: every automation run ends with a `result:` line (PRD §5.1).
+    askResult: true
   }
 
   const argv = tickArgv(worker, ctx)
@@ -805,7 +835,7 @@ async function spawnTick(worker: Worker, key: string): Promise<void> {
     releaseTickSpawn(l)
     void completeTick(
       worker,
-      runForOutcome(worker.id, startedAt, Date.now(), 'error', String(err)),
+      runForOutcome(worker.id, startedAt, Date.now(), 'error', String(err), true),
       l.skillRejections
     ).then(serveQueue)
   })
