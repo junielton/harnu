@@ -1,6 +1,8 @@
 import { DEFAULT_SESSION_PROVIDER, isBareSessionUuid } from '../shared/session-id'
 import { spawn, IPty } from 'node-pty'
 import { randomUUID } from 'crypto'
+import type { Posture, ProviderId } from '../shared/agent-adapter'
+import { resolveAgentLaunch } from './agent-launch'
 import { ipcMain, BrowserWindow } from 'electron'
 import os from 'os'
 import { existsSync, rmSync } from 'fs'
@@ -458,6 +460,19 @@ export interface CreateOpts {
    */
   spawnedBy?: SpawnOrigin
   /**
+   * T545 D1: launch an agent client other than Claude Code (an experimental one the flag turned
+   * on), through its adapter. Only with `kind: 'shell'` (the default) and no `sessionKey`: in D1
+   * the PTY is never parked or deduped, and the renderer has no row for it.
+   */
+  agent?: {
+    provider: ProviderId
+    /** Resume this native session instead of starting a new one. */
+    resumeNativeId?: string
+    model?: string
+    effort?: string
+    posture?: Posture
+  }
+  /**
    * T474: register this PTY as an agent-addressable terminal. Only honored when
    * `kind === 'shell'`; the PTY still gets NO `sessionKey`, so hibernation, `pty:list`
    * and `livePtyDescriptors()` never see it. `terminalId` is the helper pane id.
@@ -536,6 +551,8 @@ interface PtyRec {
   stageFolder: string
   /** Epoch ms of the last `\x03` the operator wrote: a Ctrl+C that ends a session is not a death. */
   lastCtrlCAt?: number
+  /** T545 D1: an agent client launched through its adapter; its exit routes `session.ended` here. */
+  agent?: { provider: ProviderId; harnuSessionId: string }
   /**
    * T257: the `--session-id` a `claude-new` spawn was handed, which is the sid its mod binding
    * reports. Lets the review selection find the PTY of a companion that has no binding yet.
@@ -1592,7 +1609,7 @@ export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<
     return await createPtyUnguarded(opts, deps, launch)
   } catch (err) {
     if (launch.announcedKey !== undefined) {
-      routeAdapterEvent(DEFAULT_SESSION_PROVIDER, {
+      routeAdapterEvent(launch.announcedProvider ?? DEFAULT_SESSION_PROVIDER, {
         ref: { harnuSessionId: launch.announcedKey },
         at: Date.now(),
         type: 'session.ended',
@@ -1608,6 +1625,8 @@ export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<
 /** The row a launch announced `session.started` for, while no PTY routes its end yet. */
 interface LaunchGuard {
   announcedKey?: string
+  /** The provider that announced it, when not Claude (T545 D1). */
+  announcedProvider?: ProviderId
   /** The row this launch holds in `launchingKeys` until it settles, wired or failed. */
   launchingKey?: string
 }
@@ -1638,6 +1657,9 @@ async function createPtyUnguarded(
   launch: LaunchGuard
 ): Promise<string> {
   const { getWindow, flushNow, runPolicy } = deps
+  if (opts.agent && (opts.sessionKey !== undefined || (opts.kind ?? 'shell') !== 'shell')) {
+    throw new Error('An agent client launch takes no sessionKey and no Claude kind')
+  }
   // Dedup (I1): if this logical session already has a live PTY, reuse it
   // instead of spawning a duplicate `claude --resume`. This guard lives in
   // the main process, so it survives a renderer reload — the case that
@@ -1680,6 +1702,7 @@ async function createPtyUnguarded(
   // T389: the companion mod's plan for THIS spawn (null → exactly as before), and the plugin
   // dirs Harnu itself put on the argv (what the sideload retry may take off again).
   let companionPlan: CompanionSpawnPlan | null = null
+  let agentRoute: PtyRec['agent'] | undefined
   let injectedDirs: string[] = []
   if (kind === 'claude-new' || kind === 'claude-resume' || kind === 'claude-fork') {
     const claudePath = await resolveClaudePath()
@@ -1933,6 +1956,25 @@ async function createPtyUnguarded(
       out = await spillOversizedPromptArgs(out, (flag, text) => spillPromptFile(id, flag, text))
       return out
     })
+  } else if (opts.agent) {
+    // T545 D1: the client's adapter builds the argv; its `env` is merged over the sanitized base
+    // like a custom endpoint's, below.
+    agentRoute = { provider: opts.agent.provider, harnuSessionId: `synthetic-${id}` }
+    const agentLaunch = await resolveAgentLaunch({
+      provider: opts.agent.provider,
+      cwd: opts.cwd ?? os.homedir(),
+      harnuSessionId: agentRoute.harnuSessionId,
+      ...(opts.agent.resumeNativeId ? { resumeNativeId: opts.agent.resumeNativeId } : {}),
+      ...(opts.agent.model ? { model: opts.agent.model } : {}),
+      ...(opts.agent.effort ? { effort: opts.agent.effort } : {}),
+      ...(opts.agent.posture ? { posture: opts.agent.posture } : {})
+    })
+    // The adapter announced `session.started`: a failure from here on routes the end.
+    announceLaunch(launch, agentRoute.harnuSessionId)
+    launch.announcedProvider = agentRoute.provider
+    command = agentLaunch.spec.command
+    args = agentLaunch.spec.args
+    providerEnv = agentLaunch.spec.env
   } else {
     command = opts.cmd ?? defaultShell()
     args = opts.args ?? []
@@ -2021,6 +2063,7 @@ async function createPtyUnguarded(
     spawnedBy: opts.spawnedBy === 'agent' ? 'agent' : 'operator',
     cwd: runCwd,
     stageFolder: opts.cwd ?? '',
+    ...(agentRoute ? { agent: agentRoute } : {}),
     ...(kind === 'claude-new' && opts.claudeSessionId
       ? { claudeSessionId: opts.claudeSessionId }
       : {})
@@ -2209,7 +2252,16 @@ async function createPtyUnguarded(
         (reopenedPty !== undefined && reopenedPty !== id && ptys.has(reopenedPty)) ||
         (rec.endedKey !== undefined && launchingKeys.has(rec.endedKey))
       const endedKey = exitedKey ?? (reopened ? undefined : rec.endedKey)
-      if (
+      if (rec.agent) {
+        routeAdapterEvent(rec.agent.provider, {
+          ref: { harnuSessionId: rec.agent.harnuSessionId },
+          at: Date.now(),
+          type: 'session.ended',
+          reason,
+          ...(evt.exitCode !== undefined ? { exitCode: evt.exitCode } : {}),
+          ...(evt.signal !== undefined && evt.signal !== 0 ? { signal: String(evt.signal) } : {})
+        })
+      } else if (
         endedKey &&
         (kind === 'claude-new' || kind === 'claude-resume' || kind === 'claude-fork')
       ) {

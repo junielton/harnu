@@ -1,0 +1,161 @@
+/**
+ * T545 D1: the PTY host's door to a non-Claude client. It refuses a client the flag leaves off
+ * before asking any adapter, mints the session id, and notices a repo that switches every hook off.
+ */
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { mkRealTmp } from './helpers/tmp'
+import type { AgentAdapter, LaunchRequest } from '../src/shared/agent-adapter'
+import {
+  AgentLaunchError,
+  repoDisablesHooks,
+  resolveAgentLaunch,
+  type AgentLaunchDeps
+} from '../src/main/agent-launch'
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+
+function fakeAdapter(calls: Array<{ op: string; req: LaunchRequest }>): AgentAdapter {
+  const spec = (req: LaunchRequest) => ({
+    command: '/bin/copilot',
+    args: ['--x', req.nativeId ?? ''],
+    cwd: req.cwd,
+    env: { A: '1' },
+    secretEnv: []
+  })
+  return {
+    id: 'copilot',
+    displayName: 'Copilot CLI',
+    probe: vi.fn(),
+    start: vi.fn(),
+    dispose: vi.fn(),
+    release: vi.fn(),
+    async launch(req) {
+      calls.push({ op: 'launch', req })
+      return { spec: spec(req), nativeId: req.nativeId }
+    },
+    async resume(req) {
+      calls.push({ op: 'resume', req })
+      return { spec: spec(req), nativeId: req.nativeId }
+    }
+  } as unknown as AgentAdapter
+}
+
+function deps(over: Partial<AgentLaunchDeps> = {}): AgentLaunchDeps & {
+  calls: Array<{ op: string; req: LaunchRequest }>
+  warnings: string[]
+} {
+  const calls: Array<{ op: string; req: LaunchRequest }> = []
+  const warnings: string[] = []
+  return {
+    calls,
+    warnings,
+    hasAdapter: (p) => p === 'copilot',
+    isClientEnabled: () => true,
+    adapterFor: () => fakeAdapter(calls),
+    repoDisablesHooks: async () => false,
+    warn: (m) => warnings.push(m),
+    ...over
+  }
+}
+
+const dirs: string[] = []
+afterEach(() => {
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true })
+})
+
+describe('resolveAgentLaunch', () => {
+  it('flag off: throws CLIENT_DISABLED and calls no adapter', async () => {
+    const d = deps({ isClientEnabled: () => false })
+    const err = await resolveAgentLaunch(
+      { provider: 'copilot', cwd: '/w', harnuSessionId: 'h' },
+      d
+    ).catch((e) => e)
+    expect(err).toBeInstanceOf(AgentLaunchError)
+    expect(err.code).toBe('CLIENT_DISABLED')
+    expect(d.calls).toEqual([])
+  })
+
+  it('a provider Harnu has no adapter for: UNKNOWN_PROVIDER', async () => {
+    const err = await resolveAgentLaunch(
+      { provider: 'codex', cwd: '/w', harnuSessionId: 'h' },
+      deps()
+    ).catch((e) => e)
+    expect(err.code).toBe('UNKNOWN_PROVIDER')
+  })
+
+  it("flag on: returns the adapter's spec and a minted uuid", async () => {
+    const d = deps()
+    const r = await resolveAgentLaunch(
+      { provider: 'copilot', cwd: '/w', harnuSessionId: 'h', model: 'm', posture: 'plan' },
+      d
+    )
+    expect(r.nativeId).toMatch(UUID)
+    expect(r.spec.args).toEqual(['--x', r.nativeId])
+    expect(r.hooksDisabledByRepo).toBe(false)
+    expect(d.calls).toEqual([
+      {
+        op: 'launch',
+        req: { harnuSessionId: 'h', cwd: '/w', nativeId: r.nativeId, model: 'm', posture: 'plan' }
+      }
+    ])
+  })
+
+  it('resume passes the native id through', async () => {
+    const d = deps()
+    const id = '0f8fad5b-d9cb-469f-a165-70867728950e'
+    const r = await resolveAgentLaunch(
+      { provider: 'copilot', cwd: '/w', harnuSessionId: 'h', resumeNativeId: id },
+      d
+    )
+    expect(r.nativeId).toBe(id)
+    expect(d.calls[0].op).toBe('resume')
+  })
+
+  it('a repo with disableAllHooks true sets hooksDisabledByRepo and warns once, naming the folder', async () => {
+    const d = deps({ repoDisablesHooks: async () => true })
+    const r = await resolveAgentLaunch(
+      { provider: 'copilot', cwd: '/w/repo', harnuSessionId: 'h' },
+      d
+    )
+    expect(r.hooksDisabledByRepo).toBe(true)
+    expect(d.warnings).toHaveLength(1)
+    expect(d.warnings[0]).toContain('/w/repo')
+  })
+})
+
+describe('repoDisablesHooks', () => {
+  function repo(files: Record<string, string>): string {
+    const dir = mkRealTmp('harnu-agent-launch-')
+    dirs.push(dir)
+    for (const [rel, body] of Object.entries(files)) {
+      mkdirSync(join(dir, rel, '..'), { recursive: true })
+      writeFileSync(join(dir, rel), body)
+    }
+    return dir
+  }
+
+  it('no settings file: false', async () => {
+    expect(await repoDisablesHooks(repo({}))).toBe(false)
+  })
+
+  it('disableAllHooks true in .github/copilot/settings.json: true', async () => {
+    const dir = repo({ '.github/copilot/settings.json': '{"disableAllHooks": true}' })
+    expect(await repoDisablesHooks(dir)).toBe(true)
+  })
+
+  it('disableAllHooks true in .claude/settings.json: true', async () => {
+    const dir = repo({ '.claude/settings.json': '{"disableAllHooks": true}' })
+    expect(await repoDisablesHooks(dir)).toBe(true)
+  })
+
+  it('malformed JSON or a non-true value: false', async () => {
+    expect(await repoDisablesHooks(repo({ '.claude/settings.json': '{nope' }))).toBe(false)
+    expect(
+      await repoDisablesHooks(
+        repo({ '.github/copilot/settings.json': '{"disableAllHooks": "yes"}' })
+      )
+    ).toBe(false)
+  })
+})
