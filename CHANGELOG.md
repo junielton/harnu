@@ -22,6 +22,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 ### Changed
 
 - **A session cleaning up a gone folder also takes it out of the automations that were paused waiting for it**, and a paused automation's card no longer stops that clean-up.
+- **The words and the look of the new Automations screen are settled before it is built.** Its copy (Needs you, the 14-day bars, the automation and project details, the new automation dialog, the footer pill) is now in English and Brazilian Portuguese, and buttons gain the two smaller sizes the screen uses. Nothing changes on screen yet: the Scheduler stays until the new screen replaces it.
 
 ### Fixed
 
