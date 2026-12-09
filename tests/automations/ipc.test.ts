@@ -231,4 +231,65 @@ describe('automations channels', () => {
     await settle()
     expect(pushes).toEqual([{ items: [], removed: [id] }])
   })
+
+  it('reads the runs of every automation in a project for the last days, newest first (S-6)', async () => {
+    const { appendRun } = await import('../../src/main/scheduler-store')
+    const here = await call<AutomationView>(
+      'automations:save',
+      draft('here', { folders: [folder] })
+    )
+    const both = await call<AutomationView>(
+      'automations:save',
+      draft('both', { folders: [folder, '/org/www'] })
+    )
+    const elsewhere = await call<AutomationView>(
+      'automations:save',
+      draft('elsewhere', { folders: ['/org/www'] })
+    )
+    const day = 24 * 60 * 60 * 1000
+    const now = Date.now()
+    const midnight = new Date(now).setHours(0, 0, 0, 0)
+    const line = (workerId: string, startedAt: number, extra: Record<string, unknown> = {}) =>
+      appendRun({
+        workerId,
+        startedAt,
+        endedAt: startedAt + 1000,
+        durationMs: 1000,
+        status: 'ok',
+        result: '',
+        terminalReason: 'completed',
+        numTurns: 1,
+        costUsd: 0,
+        tokens: { in: 0, out: 0, cacheRead: 0, cacheWrite: 0 },
+        denials: [],
+        ...extra
+      } as never)
+    // In this project, inside the 7 local days (today and the 6 before).
+    await line(here.id, now - 1000, { folder })
+    await line(both.id, now - 2000, { folder })
+    await line(here.id, midnight - 6 * day + 1000, { folder })
+    // A run from before projects were named, of an automation that has only this project.
+    await line(here.id, now - 3000)
+    // Out: older than 7 days, another project, an automation elsewhere, and an unnamed run of an
+    // automation with several projects (it cannot be told whose it was).
+    await line(here.id, midnight - 6 * day - 1000, { folder })
+    await line(both.id, now - 500, { folder: '/org/www' })
+    await line(elsewhere.id, now - 400, { folder: '/org/www' })
+    await line(both.id, now - 300)
+
+    const runs = await call<Array<{ workerId: string; startedAt: number }>>(
+      'automations:projectRuns',
+      folder,
+      7
+    )
+    expect(runs.map((r) => [r.workerId, r.startedAt])).toEqual([
+      [here.id, now - 1000],
+      [both.id, now - 2000],
+      [here.id, now - 3000],
+      [here.id, midnight - 6 * day + 1000]
+    ])
+    expect(await call('automations:projectRuns', '/org/nowhere', 7)).toEqual([])
+    await expect(call('automations:projectRuns', '', 7)).rejects.toThrow()
+    await expect(call('automations:projectRuns', folder, 0)).rejects.toThrow()
+  })
 })
