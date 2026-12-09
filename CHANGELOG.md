@@ -14,6 +14,9 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Added
 
+- **Each automation run now says whether it found something.** Every run is asked to end with `result: nothing` or `result: <one sentence>`; a run that found or did something is a useful run. Harnu removes that line from the result it stores and shows you, so the history reads as before. Runs from before this version are counted as unknown, not as useful.
+- **_When it finds something_ now notifies you.** An automation set to it tells you about each useful run and each failure. It used to be accepted and then stay silent.
+- **Harnu keeps 14 days of counts for each automation**, per project: useful, found nothing, failed and skipped runs. They are kept in `automation-days.json`, survive a restart and outlive the 200 runs a history keeps; they feed the new Automations screen that comes next.
 - **A paused automation is now one Your move card per problem.** A sign-in that expired, three failures in a row, or a project folder that is gone each give one card, however many automations and projects they stop. The card closes by itself when the problem is gone, and one you close is not filed again for the same problem. Fixing it from the card itself comes with the new Automations screen; for now you fix it in the Scheduler.
 
 ### Changed

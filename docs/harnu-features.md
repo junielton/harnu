@@ -539,6 +539,13 @@ born enabled.
   `systemPrompt` ALWAYS confirm. **The folder gate judges every project**: one blocked folder
   in `folders` refuses the whole call `FOLDER_NOT_ALLOWED`, naming it.
 - A 13th time or a malformed `HH:MM` is `BAD_ARGS` with the reason.
+- **Every run is asked to end with a `result:` line** (appended to the system prompt, after any
+  `systemPrompt` of yours): `result: nothing`, or `result: <one sentence>` saying what it did or
+  found. Harnu removes that line from the stored and notified result, and a run that gives one
+  other than `nothing` is a **useful run**; with no line, a run that ended `ok` with something to
+  say counts as useful. Write a prompt so its last line is honest.
+- `notifyOn`: `silent` (default), `failure`, `found` (a useful run, or a failure) or `every`.
+  Each one tells you everything the one before it does.
 
 `list_automations({ folder? })` returns each automation's id, name, `kind`, mode, enabled,
 `triggers`, `conditions`, `ifMissed`, last run and `projects`: one per folder with
