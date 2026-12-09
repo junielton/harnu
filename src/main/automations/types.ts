@@ -17,7 +17,11 @@ export type Subject = 'prs' | 'upkeep' | 'alerts' | 'personal'
 export type Trust = 'self' | 'others'
 
 export type Trigger =
-  | { kind: 'interval'; everyMinutes: number }
+  /**
+   * `days` are 0 to 6 (Sunday is 0), read in the computer's time zone; a run belongs to the day it
+   * starts. Absent means every day, and all seven are stored as absent.
+   */
+  | { kind: 'interval'; everyMinutes: number; days?: number[] }
   /** `days` are 0 to 6 (Sunday is 0), `at` is `HH:MM` in the computer's time zone. */
   | { kind: 'times'; days: number[]; at: string[] }
   | {

@@ -174,8 +174,14 @@ const trigger = computed(() => clockTrigger(props.automation.triggers))
 const times = computed<TimesTrigger | undefined>(() =>
   trigger.value?.kind === 'times' ? trigger.value : undefined
 )
-const everyMinutes = computed(() =>
-  trigger.value?.kind === 'interval' ? trigger.value.everyMinutes : DEFAULT_INTERVAL.everyMinutes
+const interval = computed<IntervalTrigger | undefined>(() =>
+  trigger.value?.kind === 'interval' ? trigger.value : undefined
+)
+const everyMinutes = computed(() => (interval.value ?? DEFAULT_INTERVAL).everyMinutes)
+const ALL_DAYS: readonly number[] = [0, 1, 2, 3, 4, 5, 6]
+/** The days the buttons show: an interval with no days stored runs every day. */
+const shownDays = computed<readonly number[]>(
+  () => times.value?.days ?? interval.value?.days ?? ALL_DAYS
 )
 /** Triggers this form cannot edit; saving keeps them. */
 const otherTriggers = computed(() => props.automation.triggers.length - (trigger.value ? 1 : 0))
@@ -199,6 +205,7 @@ const whenKind = computed<ClockTrigger['kind']>({
     if (prev?.kind === 'interval') memory.interval = prev
     if (prev?.kind === 'times') memory.times = prev
     remembered.set(props.automation.id, memory)
+    dayRefused.value = false
     saveTrigger(
       memory[kind] ?? (kind === 'times' ? DEFAULT_TIMES : DEFAULT_INTERVAL),
       ifMissedAfterSwitch(props.automation.ifMissed, prev?.kind ?? 'interval', kind)
@@ -209,20 +216,25 @@ const whenKind = computed<ClockTrigger['kind']>({
 function onEveryMinutesChange(e: Event): void {
   const raw = Number((e.target as HTMLInputElement).value)
   if (!Number.isFinite(raw) || raw <= 0) return
-  saveTrigger({ kind: 'interval', everyMinutes: Math.round(raw) })
+  saveTrigger({ ...(interval.value ?? DEFAULT_INTERVAL), everyMinutes: Math.round(raw) })
 }
 
-// Days: at least one stays on.
+// Days, for both kinds: at least one stays on. An interval on all seven stores no days.
 const dayRefused = ref(false)
 
 function toggleDay(day: number): void {
-  const current = times.value
-  if (!current) return
-  const days = current.days.includes(day)
-    ? current.days.filter((d) => d !== day)
-    : [...current.days, day].sort((a, b) => a - b)
+  const current = shownDays.value
+  const days = current.includes(day)
+    ? current.filter((d) => d !== day)
+    : [...current, day].sort((a, b) => a - b)
   dayRefused.value = days.length === 0
-  if (days.length > 0) saveTrigger({ ...current, days })
+  if (days.length === 0) return
+  if (times.value) {
+    saveTrigger({ ...times.value, days })
+    return
+  }
+  const { days: _stored, ...rest } = interval.value ?? DEFAULT_INTERVAL
+  saveTrigger(days.length === ALL_DAYS.length ? rest : { ...rest, days })
 }
 
 // Times: what is typed, saved once every filled row reads as HH:MM.
@@ -956,6 +968,40 @@ const TIME_INPUT_CLASS =
               />
             </div>
           </div>
+          <div class="flex items-start gap-3">
+            <div class="w-[132px] flex-none pt-1 text-[12px] text-text-2">
+              {{ t('scheduler.settings.days') }}
+            </div>
+            <div class="flex min-w-0 flex-1 flex-col gap-1">
+              <div
+                class="flex flex-wrap gap-1"
+                role="group"
+                :aria-label="t('scheduler.settings.days')"
+              >
+                <button
+                  v-for="d in WEEK_ORDER"
+                  :key="d"
+                  type="button"
+                  class="h-[26px] min-w-[38px] rounded-[5px] border px-2 text-[11.5px] transition hover:bg-surface-2"
+                  :class="
+                    shownDays.includes(d)
+                      ? 'border-accent-line bg-accent-soft text-accent'
+                      : 'border-border bg-surface text-text-3'
+                  "
+                  :data-day="d"
+                  :aria-pressed="shownDays.includes(d)"
+                  :aria-label="t(`scheduler.days.long.${d}`)"
+                  :title="t(`scheduler.days.long.${d}`)"
+                  @click="toggleDay(d)"
+                >
+                  {{ t(`scheduler.days.short.${d}`) }}
+                </button>
+              </div>
+              <p v-if="dayRefused" class="text-[11px] leading-[1.5] text-warning">
+                {{ t('scheduler.settings.daysEmpty') }}
+              </p>
+            </div>
+          </div>
           <div v-if="!times" class="flex items-start gap-3">
             <div class="w-[132px] flex-none pt-2 text-[12px] text-text-2">
               {{ t('scheduler.settings.every') }}
@@ -974,40 +1020,6 @@ const TIME_INPUT_CLASS =
             </div>
           </div>
           <template v-else>
-            <div class="flex items-start gap-3">
-              <div class="w-[132px] flex-none pt-1 text-[12px] text-text-2">
-                {{ t('scheduler.settings.days') }}
-              </div>
-              <div class="flex min-w-0 flex-1 flex-col gap-1">
-                <div
-                  class="flex flex-wrap gap-1"
-                  role="group"
-                  :aria-label="t('scheduler.settings.days')"
-                >
-                  <button
-                    v-for="d in WEEK_ORDER"
-                    :key="d"
-                    type="button"
-                    class="h-[26px] min-w-[38px] rounded-[5px] border px-2 text-[11.5px] transition hover:bg-surface-2"
-                    :class="
-                      times.days.includes(d)
-                        ? 'border-accent-line bg-accent-soft text-accent'
-                        : 'border-border bg-surface text-text-3'
-                    "
-                    :data-day="d"
-                    :aria-pressed="times.days.includes(d)"
-                    :aria-label="t(`scheduler.days.long.${d}`)"
-                    :title="t(`scheduler.days.long.${d}`)"
-                    @click="toggleDay(d)"
-                  >
-                    {{ t(`scheduler.days.short.${d}`) }}
-                  </button>
-                </div>
-                <p v-if="dayRefused" class="text-[11px] leading-[1.5] text-warning">
-                  {{ t('scheduler.settings.daysEmpty') }}
-                </p>
-              </div>
-            </div>
             <div class="flex items-start gap-3">
               <div class="w-[132px] flex-none pt-2 text-[12px] text-text-2">
                 {{ t('scheduler.settings.times') }}

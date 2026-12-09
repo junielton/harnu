@@ -4,15 +4,21 @@
  * `plan` answers what one look at the clock owes: the runs to start, the slots to consume as skipped
  * and the project state to keep. `scheduler-shell.ts` only spawns, writes and notifies.
  *
- * Everything counts due instants, never beats: an interval's instants are `lastRunAt + k · period`,
- * a `times` trigger's are its slots, and each is consumed once per project by moving that project's
- * `lastRunAt`. Pure: no Electron, no fs, no clock of its own.
+ * Everything counts due instants, never beats: an interval's instants are `lastRunAt + k · period`
+ * that fall on one of its days, a `times` trigger's are its slots, and each is consumed once per
+ * project by moving that project's `lastRunAt`. Pure: no Electron, no fs, no clock of its own.
  */
 
 import { MAX_CONCURRENT_TICKS } from '../scheduler-core'
 import { pauseGate } from '../scheduler-failure-core'
 import { evaluateConditions } from './events-core'
-import { missedTime, nextTime, shouldCatchUp } from './times-core'
+import {
+  missedTime,
+  nextIntervalDayStart,
+  nextTime,
+  onIntervalDay,
+  shouldCatchUp
+} from './times-core'
 import type { StoredAutomation } from './store'
 import type { Automation, FolderState, Trigger } from './types'
 
@@ -94,6 +100,8 @@ function owedBy(
   if (trigger.kind === 'interval') {
     const period = periodOf(trigger.everyMinutes)
     if (period === undefined) return {}
+    // On a day it does not hold, an interval owes nothing: the next chosen day starts it again.
+    if (!onIntervalDay(trigger.days, now, tz)) return {}
     if (lastRunAt !== undefined) {
       if (now < lastRunAt + period) return {}
       // Slept past a whole period: with Skip it, the next instant is one period from now.
@@ -165,7 +173,13 @@ export function nextRunAt(
     if (t.kind === 'interval') {
       const period = periodOf(t.everyMinutes)
       if (period === undefined) return []
-      return [last === undefined ? 0 : last + period]
+      const due = last === undefined ? 0 : last + period
+      if (!Array.isArray(t.days)) return [due]
+      // A due instant on a day the interval does not hold moves to the start of its next day.
+      const from = Math.max(due, now)
+      const start = nextIntervalDayStart(t.days, from, tz)
+      if (start === undefined) return []
+      return [start === from ? due : start]
     }
     if (t.kind !== 'times') return []
     try {
