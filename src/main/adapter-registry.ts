@@ -8,10 +8,19 @@
  */
 import type { AgentAdapter, ProviderId } from '../shared/agent-adapter'
 import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
+import { isClientEnabled } from './experimental-clients'
 import { createClaudeAdapter, CLAUDE_PROVIDER_ID } from './providers/claude/adapter'
+import { createCopilotAdapter, COPILOT_PROVIDER_ID } from './providers/copilot/adapter'
 
-const factories = new Map<ProviderId, () => AgentAdapter>([
-  [CLAUDE_PROVIDER_ID, () => createClaudeAdapter()]
+interface Factory {
+  make: () => AgentAdapter
+  /** Offered only while the experimental-clients flag names it (T545 D1). */
+  experimental: boolean
+}
+
+const factories = new Map<ProviderId, Factory>([
+  [CLAUDE_PROVIDER_ID, { make: () => createClaudeAdapter(), experimental: false }],
+  [COPILOT_PROVIDER_ID, { make: () => createCopilotAdapter(), experimental: true }]
 ])
 const adapters = new Map<ProviderId, AgentAdapter>()
 
@@ -19,16 +28,23 @@ const adapters = new Map<ProviderId, AgentAdapter>()
 export function adapterFor(provider: ProviderId = DEFAULT_SESSION_PROVIDER): AgentAdapter {
   const existing = adapters.get(provider)
   if (existing) return existing
-  const make = factories.get(provider)
-  if (!make) throw new Error(`No adapter for provider "${provider}"`)
-  const adapter = make()
+  const factory = factories.get(provider)
+  if (!factory || (factory.experimental && !isClientEnabled(provider))) {
+    throw new Error(`No adapter for provider "${provider}"`)
+  }
+  const adapter = factory.make()
   adapters.set(provider, adapter)
   return adapter
 }
 
-/** Every provider id Harnu has an adapter for. A session id naming any other provider is refused. */
+/**
+ * Every provider id Harnu has an adapter for: Claude, plus each experimental client the flag names.
+ * A session id naming any other provider is refused.
+ */
 export function knownProviders(): ProviderId[] {
-  return [...factories.keys()]
+  return [...factories]
+    .filter(([id, f]) => !f.experimental || isClientEnabled(id))
+    .map(([id]) => id)
 }
 
 /** How long after boot the manifests are probed: well clear of window creation and first paint. */
@@ -42,7 +58,7 @@ export const MANIFEST_WARM_DELAY_MS = 15_000
  */
 export function warmProviderManifests(delayMs = MANIFEST_WARM_DELAY_MS): () => void {
   const timer = setTimeout(() => {
-    for (const provider of factories.keys()) {
+    for (const provider of knownProviders()) {
       void adapterFor(provider)
         .probe()
         .catch(() => undefined)
