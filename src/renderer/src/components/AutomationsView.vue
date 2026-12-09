@@ -13,18 +13,26 @@
  *
  * Built behind the old Scheduler screen: `TakeoverHost.vue` keeps mounting `SchedulerView` until
  * slice S-8 swaps them. The Needs you rows here are drawn plain (dot and question); slice S-5
- * gives them their buttons, S-6 the two detail screens, S-7 the dialog that **New** opens.
+ * gives them their buttons, S-7 the dialog that **New** opens.
+ *
+ * Slice S-6 adds the two detail screens, `AutomationDetail.vue` and `AutomationsProject.vue`,
+ * inside the takeover's own state (`store.nav`). Their header actions teleport with the back
+ * crumb. Going back (the crumb, or Esc) returns the scroll position and the focus to the card or
+ * row that opened the detail (PRD §7.17).
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useElementSize, useNow } from '@vueuse/core'
 import {
   ChevronLeft,
   Hand,
+  Pencil,
+  Play,
   Plus,
   Radio,
   Repeat,
   Search,
+  Trash2,
   TriangleAlert,
   Workflow,
   X
@@ -40,7 +48,10 @@ import {
   type Translate
 } from '../lib/automations-view'
 import AutomationGroup from './AutomationGroup.vue'
+import AutomationDetail from './AutomationDetail.vue'
+import AutomationsProject from './AutomationsProject.vue'
 import Button from './ui/Button.vue'
+import ToggleSwitch from './ui/ToggleSwitch.vue'
 
 const store = useAutomationsStore()
 const sessions = useSessionsStore()
@@ -105,13 +116,73 @@ function onFindEsc(e: KeyboardEvent): void {
   ui.closeScheduler()
 }
 
-/** Outside the field, a search with text takes the first Esc too (document capture). */
+/**
+ * Outside the field, a search with text takes the first Esc too (document capture). On a detail
+ * screen Esc goes back to the main screen before it closes the takeover (PRD §7.17); a dialog
+ * on top takes it first.
+ */
 function onEscCapture(e: KeyboardEvent): void {
-  if (e.key !== 'Escape' || !store.query || ui.anyPopoverOpen) return
-  if (e.target === findInput.value) return
+  if (e.key !== 'Escape' || ui.anyPopoverOpen || store.dialog) return
+  if (store.nav.view !== 'main') {
+    e.preventDefault()
+    e.stopPropagation()
+    void goBack()
+    return
+  }
+  if (!store.query || e.target === findInput.value) return
   e.preventDefault()
   e.stopPropagation()
   store.clearQuery()
+}
+
+// ── The detail screens (slice S-6) ──────────────────────────────────────────────────────────
+/** The main screen's body: its scroll position is kept across a detail. */
+const mainBody = ref<HTMLElement | null>(null)
+/** What opens a detail on the main screen: a project card's header, or an automation row. */
+const OPENERS = '[data-dsqa-part=project-header], [data-dsqa-part=automation-row]'
+/** Where the main screen was when a detail opened: its scroll and the opener's place. */
+let returnTo: { scrollTop: number; opener: number } | null = null
+
+/** Note the opener before its click opens the detail (capture phase, so it runs first). */
+function noteOpener(e: Event): void {
+  const body = mainBody.value
+  const opener = (e.target as Element | null)?.closest?.(OPENERS)
+  if (!body || !opener) return
+  returnTo = {
+    scrollTop: body.scrollTop,
+    opener: [...body.querySelectorAll(OPENERS)].indexOf(opener)
+  }
+}
+
+/** Back to the main screen, at the scroll it had, with the focus on what opened the detail. */
+async function goBack(): Promise<void> {
+  const back = returnTo
+  returnTo = null
+  store.back()
+  await nextTick()
+  const body = mainBody.value
+  if (!body || !back) return
+  body.scrollTop = back.scrollTop
+  const opener = body.querySelectorAll<HTMLElement>(OPENERS)[back.opener]
+  opener?.focus({ preventScroll: true })
+}
+
+const detailAutomation = computed(() => {
+  const nav = store.nav
+  return nav.view === 'automation' ? store.items.find((a) => a.id === nav.id) : undefined
+})
+
+// An automation deleted while its detail is open: back to the main screen.
+watch(
+  () => store.nav.view === 'automation' && store.loaded && !detailAutomation.value,
+  (gone) => {
+    if (gone) void goBack()
+  }
+)
+
+function onSwitch(on: boolean): void {
+  const a = detailAutomation.value
+  if (a) void store.setEnabled(a.id, on)
 }
 
 // ── The grouping switch (design.md "Grouping switch") ───────────────────────────────────────
@@ -200,8 +271,10 @@ const detailName = computed(() => {
 
       <div
         v-else
+        ref="mainBody"
         data-dsqa-part="body"
         class="flex min-h-0 flex-1 flex-col gap-7 overflow-auto px-[18px] pt-[18px] pb-3"
+        @click.capture="noteOpener"
       >
         <section
           v-if="store.needs.length > 0"
@@ -351,7 +424,23 @@ const detailName = computed(() => {
       v-else
       data-dsqa-part="body"
       class="flex min-h-0 flex-1 flex-col overflow-auto px-[18px] pt-[18px] pb-3"
-    />
+    >
+      <AutomationDetail
+        v-if="store.nav.view === 'automation' && detailAutomation"
+        :key="detailAutomation.id"
+        :automation="detailAutomation"
+        :name-of="nameOf"
+      />
+      <AutomationsProject
+        v-else-if="store.nav.view === 'project'"
+        :key="store.nav.id"
+        :folder="store.nav.id"
+        :automations="store.items"
+        :name-of="nameOf"
+        :now="now.getTime()"
+        @open-automation="(id) => store.open('automation', id)"
+      />
+    </div>
 
     <Teleport defer to="#takeover-shell-icon">
       <Workflow :size="15" :stroke-width="1.7" class="flex-none text-accent" aria-hidden="true" />
@@ -409,7 +498,7 @@ const detailName = computed(() => {
           type="button"
           data-action="back"
           class="flex h-6 items-center gap-1 rounded-[var(--radius-sm)] px-1.5 text-[12.5px] text-text-2 hover:bg-surface-2 hover:text-text"
-          @click="store.back()"
+          @click="goBack"
         >
           <ChevronLeft :size="13" :stroke-width="1.7" aria-hidden="true" />{{
             $t('automations.title')
@@ -418,6 +507,62 @@ const detailName = computed(() => {
         <span class="text-text-4" aria-hidden="true">/</span>
         <span class="min-w-0 truncate text-[13px] font-medium text-text">{{ detailName }}</span>
         <span class="flex-1" />
+        <template v-if="detailAutomation">
+          <Button
+            variant="ghost"
+            size="xs"
+            data-action="run-now"
+            :disabled="!!store.readOnly"
+            :title="readOnlyTip"
+            @click="store.runNow(detailAutomation.id)"
+          >
+            <Play :size="12" :stroke-width="1.7" aria-hidden="true" />{{
+              $t('automations.detail.runNow')
+            }}
+          </Button>
+          <Button
+            variant="ghost"
+            size="xs"
+            data-action="edit"
+            :disabled="!!store.readOnly"
+            :title="readOnlyTip"
+            @click="store.openEdit(detailAutomation.id)"
+          >
+            <Pencil :size="12" :stroke-width="1.7" aria-hidden="true" />{{
+              $t('automations.detail.edit')
+            }}
+          </Button>
+          <button
+            type="button"
+            data-action="delete"
+            class="flex size-[22px] flex-none items-center justify-center rounded-[var(--radius-sm)] text-text-3 hover:bg-surface-2 hover:text-text disabled:cursor-not-allowed disabled:opacity-40"
+            :disabled="!!store.readOnly"
+            :title="readOnlyTip ?? $t('automations.detail.delete')"
+            :aria-label="$t('automations.detail.delete')"
+            @click="store.openDelete(detailAutomation.id)"
+          >
+            <Trash2 :size="13" :stroke-width="1.7" aria-hidden="true" />
+          </button>
+          <ToggleSwitch
+            data-dsqa-part="switch"
+            :model-value="detailAutomation.enabled"
+            :disabled="!!store.readOnly"
+            :title="readOnlyTip"
+            :aria-label="$t('automations.detail.enabled')"
+            @update:model-value="onSwitch"
+          />
+        </template>
+        <Button
+          v-else-if="store.nav.view === 'project'"
+          variant="primary"
+          size="xs"
+          data-action="new-here"
+          :disabled="!!store.readOnly"
+          :title="readOnlyTip"
+          @click="store.openNew(store.nav.id)"
+        >
+          <Plus :size="13" :stroke-width="1.7" aria-hidden="true" />{{ $t('automations.newHere') }}
+        </Button>
       </template>
     </Teleport>
   </div>
