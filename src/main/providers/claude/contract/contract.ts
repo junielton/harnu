@@ -15,6 +15,12 @@
  * Pure data: no Node or Electron import, so the drift script loads it as is.
  */
 
+import type {
+  DeclaredCommand as CoreDeclaredCommand,
+  DeclaredFlag as CoreDeclaredFlag,
+  DeclaredHookEvent as CoreDeclaredHookEvent
+} from '../../contract/surface-core'
+
 /** A manifest capability a declared item gates. The probe switches it off when the item is gone. */
 export type ClaudeGate =
   | 'mintsSessionId'
@@ -33,31 +39,9 @@ export type ClaudeGate =
   | 'extension:bundled-skills'
   | 'extension:mods-audit'
 
-export interface DeclaredFlag {
-  /** As `claude --help` spells it, e.g. `--fork-session` or `-p`. */
-  flag: string
-  /** Where Harnu passes it, for the person reading a drift issue. */
-  usedBy: string
-  gates?: ClaudeGate[]
-  /**
-   * False for a flag the CLI accepts but does not list in `--help`. Neither the probe nor the
-   * watcher can see it, so it is declared for the record and never checked.
-   */
-  listed?: false
-}
-
-export interface DeclaredCommand {
-  /** The command path, e.g. `plugin` or `plugin list`. */
-  command: string
-  usedBy: string
-  gates?: ClaudeGate[]
-}
-
-export interface DeclaredHookEvent {
-  event: string
-  usedBy: string
-  gates?: ClaudeGate[]
-}
+export type DeclaredFlag = CoreDeclaredFlag<ClaudeGate>
+export type DeclaredCommand = CoreDeclaredCommand<ClaudeGate>
+export type DeclaredHookEvent = CoreDeclaredHookEvent<ClaudeGate>
 
 /** The version `surface.json` and the corpus were captured from. */
 export const CLAUDE_TESTED_VERSION = '2.1.337'
