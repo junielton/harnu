@@ -6,7 +6,6 @@ import { useHoverPreview } from '../composables/useHoverPreview'
 import { unseenAgentTabList, type UnseenAgentTab } from '../lib/pane-tab-sync'
 import { checkoutLabel, treeHeaderCursor, type TreeFolder } from '../lib/sidebar-tree'
 import { sessionTitle } from '../lib/session-label'
-import { jumpToAgentTab } from '../lib/tab-sync'
 import { paneTabText } from '../lib/tab-view'
 import { headerTitle } from '../lib/browser-pane'
 import { useBrowserStore } from '../stores/browser'
@@ -109,6 +108,9 @@ async function jump(row: AgentPaneRow): Promise<void> {
   dropHoverCard()
   listOpen.value = false
   jumped.value++
+  // Loaded when first needed: `tab-sync` brings the terminal host (xterm) with it, which the sidebar's own module
+  // graph stays free of (the app has loaded it long before the first click).
+  const { jumpToAgentTab } = await import('../lib/tab-sync')
   jumpToAgentTab(row.folder, row.tabId)
   if (!last) return
   await nextTick()

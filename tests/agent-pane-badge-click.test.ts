@@ -149,16 +149,19 @@ describe('a left click on the badge jumps to the newest new tab (AC-1, AC-2)', (
     expect(badge(w).element.tagName).toBe('BUTTON')
 
     await badge(w).trigger('click')
+    await settlePaneTabs()
     expect(sessions.selectedFolderPath).toBe(WT)
     expect(activeTab()).toBe(newest)
     expect(unseenAgentTabs.value.has(newest)).toBe(false)
     expect(badge(w).text()).toBe('2')
 
     await badge(w).trigger('click')
+    await settlePaneTabs()
     expect(activeTab()).toBe(middle)
     expect(badge(w).text()).toBe('1')
 
     await badge(w).trigger('click')
+    await settlePaneTabs()
     expect(activeTab()).toBe(oldest)
     expect(badge(w).exists()).toBe(false)
   })
@@ -221,6 +224,7 @@ describe('the list popover (AC-4)', () => {
     await agentOpens('one')
     await agentOpens('two')
     await badge(w).trigger('keydown', { key: 'Enter' })
+    await settlePaneTabs()
     expect(list()).toBeNull()
     // The button's own click is what Enter makes in a browser; the keydown alone changes nothing here.
     expect(sessions.selectedFolderPath).toBe(MAIN)
@@ -242,6 +246,7 @@ describe('tooltip and aria-label (AC-5)', () => {
     expect(badge(w).attributes('aria-label')).toBe(text)
 
     await badge(w).trigger('click')
+    await settlePaneTabs()
     expect(badge(w).attributes('title')).toBe(
       'Show newest new pane (2 of 2)\none.md · PROJ-231-rate-limit'
     )
@@ -263,6 +268,7 @@ describe('the badge is its own button in a lane that is always there (AC-6)', ()
     expect(lane().className).toBe(bare)
 
     await badge(w).trigger('click')
+    await settlePaneTabs()
     expect(badge(w).exists()).toBe(false)
     expect(lane().className).toBe(bare)
   })
@@ -278,6 +284,7 @@ describe('focus after the last jump (AC-7)', () => {
     expect(document.activeElement).toBe(el)
 
     await badge(w).trigger('click')
+    await settlePaneTabs()
     await settlePaneTabs()
     expect(badge(w).exists()).toBe(false)
     expect(document.activeElement).toBe(w.get('[data-folder-select]').element)

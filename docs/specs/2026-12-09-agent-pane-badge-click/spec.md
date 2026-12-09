@@ -1,8 +1,7 @@
 ---
 status: approved
 date: 2026-12-09
-size: medium
-mockup: docs/design/agent-pane-badge-click/mockup.html (option D)
+tier: medium
 ---
 
 # Agent-pane badge: a click takes you to the new pane
@@ -17,7 +16,9 @@ tab in its group. The badge count (`helpers.unseenAgentPaneCount`) is also a sep
 wholesale when the folder becomes current, while the per-tab "new" dot (`unseenAgentTabs` in
 `lib/pane-tab-sync.ts`) stays until the tab is actually shown. The two disagree.
 
-## Decision (operator-approved mockup, option D)
+### Decision (operator-approved mockup, option D)
+
+Mockup: `docs/design/agent-pane-badge-click/mockup.html` (option D).
 
 - **Left click** on the badge = jump to the **newest** unseen agent tab of the repo group: select its folder (the right
   worktree), show that tab in its group and make the group active. The tab is then seen: its dot goes and the badge
@@ -50,7 +51,7 @@ wholesale when the folder becomes current, while the per-tab "new" dot (`unseenA
 | AC-7 | When the badge unmounts after the last jump, focus lands on the folder-name button                             | test          |
 | AC-8 | New strings exist in both `en.json` and `pt-BR.json`; `design.md` §6 documents the badge button and popover    | review        |
 
-## Files may touch
+### Files may touch
 
 `src/renderer/src/components/RepoGroupHeader.vue`, a new `src/renderer/src/components/AgentPaneBadgePopover.vue`
 (or similar), `src/renderer/src/stores/helpers.ts`, `src/renderer/src/lib/pane-tab-sync.ts` (record when each tab was
@@ -59,7 +60,7 @@ marked, for newest-first ordering and age), `src/renderer/src/lib/tab-sync.ts` (
 `docs/user/` (the page describing the sidebar badge), tests under `tests/`, and this spec plus the mockup under
 `docs/specs/2026-12-09-agent-pane-badge-click/` and `docs/design/agent-pane-badge-click/`.
 
-## Out of scope
+### Out of scope
 
 The tab strip's own "new" dot rendering, the OS alert text, agent-side verbs (`open_file`, `browser_open` …), and
 any other sidebar signal (blocked, orchestrator crown).
