@@ -132,6 +132,11 @@ export interface Run extends SchedulerRun {
   trigger?: { key: string; line: string; also?: string[] }
   /** Only on a `skipped` run: a condition did not hold, or one run was already waiting. */
   skipReason?: 'condition' | 'queued'
+  /** Automations P4: the run was asked for the `result:` line. Absent on runs from before. */
+  asked?: boolean
+  /** Only on an asked run: it did or found something (`runKind`, `scheduler-core.ts`). */
   useful?: boolean
+  /** The sentence of the run's `result:` line, when it gave one other than `nothing`. */
+  summary?: string
   failureClass?: 'transient' | 'sign-in' | 'real'
 }
