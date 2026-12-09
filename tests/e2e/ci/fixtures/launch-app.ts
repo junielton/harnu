@@ -13,13 +13,16 @@ import { buildElectronEnv } from './launch-env'
 export function launchApp(opts: {
   userData: string
   env?: Record<string, string | undefined>
+  /** Extra arguments after the fixed ones (e.g. a Cocoa `-Key value` pair for this process only). */
+  args?: string[]
 }): Promise<ElectronApplication> {
   return electron.launch({
     args: [
       'out/main/index.js',
       `--user-data-dir=${opts.userData}`,
       '--no-sandbox',
-      '--disable-gpu'
+      '--disable-gpu',
+      ...(opts.args ?? [])
     ],
     env: buildElectronEnv(process.env, { HOME: opts.userData, ...opts.env })
   })
