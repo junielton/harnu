@@ -16,6 +16,8 @@ The footer pill on the right says **Automations** when nothing is happening, **{
 
 The header has the screen's name, a short summary ("2 running · 1 needs you", or "All quiet"), a **Find** field and **New**. Under it are two sections, each shown only when it has something in it: **Needs you**, then **Automations**. The line at the bottom reminds you that these run on the clock.
 
+**The whole screen works from the keyboard.** `/` jumps to the Find field. Tab stops once on each card header and each automation row, then on the buttons. ↑ and ↓ move between the rows of a list, and ← and → switch between **By project** and **By subject**. Enter opens what has the focus. Esc steps back one layer at a time: the search text, then an automation's page (back to the list, with the focus on the row you opened), then the screen itself.
+
 ### Needs you
 
 One row per problem, even when the problem touches several projects or automations, with the red ones (paused) above the amber ones, then oldest first. Up to four rows show; **Show {n} more** opens the rest. Each row says what happened and offers the button that fixes it, last and highlighted:
