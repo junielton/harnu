@@ -2,7 +2,7 @@
 
 Settings is organized into tabs. Most are covered in depth on their own pages — this page is the map, plus the tabs that don't have a home elsewhere.
 
-- **General** — app-wide preferences that don't fit a more specific tab, including the [editor](#editor) that **Open in {editor}** launches.
+- **General** — app-wide preferences that don't fit a more specific tab, including the [editor](#editor) that **Open in {editor}** launches and [Show other agent CLIs as Unmanaged](#other-agent-clis).
 - **Keyboard Shortcuts** — covered below.
 - **Appearance** — pick a theme and turn Floating panels on or off. Harnu ships 13 themes: nine dark (including Tokyo Night, Dracula, Catppuccin Mocha, One Dark, GitHub Dark, Gruvbox Dark, Nord) and four light (Light, Catppuccin Latte, GitHub Light, Gruvbox Light), plus a Monospace theme. Your choice is remembered across restarts. A theme installed via an [extension](extensions.md) shows up in the same grid, marked with a small puzzle-piece badge. Under **Layout**, **Floating panels** is an opt-in look for the whole window (see [Floating panels](#floating-panels)), and **Expand hides** decides what gets out of the way when you [expand a group to the window](sessions.md#expanding-a-group-to-the-window). Both are saved in `settings.json`. Where your sessions and panes sit is up to you: split and drag [tab groups](sessions.md#tab-groups) instead.
 - **Startup** — your global [Claude Boot](claude-boot.md) defaults (model, effort, flags) applied to every session unless a folder or session overrides them.
@@ -81,6 +81,12 @@ A folder's right-click menu in the sidebar has **Open in {editor}** (and the fol
 Harnu only looks for the command on your `PATH` (plus the usual install locations on macOS); it does not scan for installed editors. If it can't find the command, a toast names it and points back to this setting. For VS Code, install the shell command from VS Code's Command Palette ("Shell Command: Install 'code' command in PATH").
 
 The choice is saved in `settings.json` and applies on the next click, no restart. The action also has a [shortcut](sessions.md#customizing-shortcuts) you can bind: `folder.openInEditor`.
+
+## Other agent CLIs
+
+**Settings → General → Show other agent CLIs as Unmanaged** is off by default. Turn it on and a folder terminal running Codex, Aider or another CLI Harnu recognizes on its screen is shown as **Unmanaged**: Harnu has no full support for that CLI, so it shows no state for it, sends no notifications about it and handles no approvals for it. See [Other agent CLIs in a folder terminal](sessions.md#other-agent-clis-in-a-folder-terminal) for what it looks like.
+
+Under the switch, **Tell us which CLI you want supported** opens a public discussion on GitHub. Harnu sends no telemetry about which CLIs you run; that discussion is how we learn which one to support next. The choice is saved on this machine and applies at once.
 
 ## Keyboard Shortcuts
 

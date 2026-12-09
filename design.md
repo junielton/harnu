@@ -1548,6 +1548,26 @@ one click from an editor.
 
 Padding `2px 8px` · Border-radius `999px` · Font 11px
 
+**Unmanaged badge (terminal-only tier, T544).** A folder terminal running an agent CLI Harnu has no
+adapter for (the screen detector names Codex, Aider, an override's id, or another CLI) is shown as
+Unmanaged while Settings → General → "Show other agent CLIs as Unmanaged" is on (off by default).
+The badge (`UnmanagedBadge.vue`) uses the **Default** variant's colors (`bg-surface`, `text-text-3`,
+`border border-border`, `rounded-full`), compacted for a 26px sidebar row: `h-4`, padding `0 6px`
+(`px-1.5`), font 10px weight 500, line height 14px, the 10-10.5px the sidebar's chips already use; no
+icon, no new token. Its visible text is "Unmanaged"; its `title` and `aria-label` read "Unmanaged:
+no state, no approvals. Click to ask for full {client} support." It is a `span role="button"` with
+`tabindex="-1"` inside the row's `<button>` (the pattern of the row's close control); a click opens
+the public discussion where people ask for a CLI and stops propagation, so the row is not selected.
+
+- **Sidebar row** (`SidebarFolder.vue`, the "Terminals" heading): the §6 "Session status" `unknown`
+  ring (6px, `border border-dashed border-text-3`, `rounded-full`) **replaces** the terminal icon in
+  the 12px glyph slot, the label reads "Codex · 2" (`{client} · {n}`, `flex-1 truncate`, so it
+  truncates before the badge), and the badge sits after it (`shrink-0`), before the close control.
+- **Tab** (`TabStrip.vue`): the same ring where a session tab draws its dot, the label "Codex · 2",
+  and the tooltip "Codex · 2 · Unmanaged: no state, no approvals". No badge in the tab.
+- With the setting off, or while no CLI is detected, the row and the tab are unchanged: terminal
+  icon, "Terminal N", no badge. The dot never reads idle for an Unmanaged terminal (ADR-0028 §8).
+
 **Provenance badge (provider custom).** When the selected session runs on a
 custom endpoint (≠ Anthropic), the footer shows a **Warning** badge (`border
 --warning` + `text --warning`) with a `server` icon 10px + the endpoint name

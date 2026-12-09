@@ -38,6 +38,18 @@ Hover a sidebar row, select a session, or move to a row with the keyboard and it
 
 Amber wins over red, and red wins over green. Hovering the checkout row of a marked checkout widens the bar and shows its colour at full strength; keyboard focus draws the usual focus bar. A screen reader reads the state with the branch name, and the session count while the checkout is folded. Folder headers have no bar (their ring says it), and a folder that is not a git repository has no checkout row, so no bar either.
 
+## Other agent CLIs in a folder terminal
+
+Harnu fully supports Claude Code. When you run another agent CLI, such as Codex or Aider, in a folder terminal, Harnu can recognize it from the screen, but it has no full support for it: it cannot tell for sure whether it is working or waiting for you, and it cannot see its approval prompts.
+
+With **Settings → General → Show other agent CLIs as Unmanaged** on (it is off by default), such a terminal says so:
+
+- In the sidebar, the terminal's row shows a dashed gray ring instead of the terminal icon, reads "Codex · 2" instead of "Terminal 2", and carries an **Unmanaged** badge. Point at the badge for "Unmanaged: no state, no approvals". Clicking it opens a public GitHub discussion where you can ask for full support of that CLI; it does not select the row.
+- Its tab shows the same ring and name, and its tooltip says "Unmanaged: no state, no approvals".
+- Harnu shows no state for it, never "idle", sends no notification about it and never counts it as needing you. Agents reading the fleet see which CLI runs there and no state.
+
+It stops being Unmanaged when the CLI exits back to the shell, when you close the terminal, or when you turn the setting off. With the setting off, Harnu keeps its best guess from the screen, as before. A `claude` you start inside a folder terminal is never shown as Unmanaged.
+
 ## The terminal pane
 
 Each session's terminal is a real xterm.js terminal, not a log viewer — it behaves like the terminal you already know:

@@ -285,6 +285,7 @@ Theme tokens are read from CSS variables at terminal-construction time, but a `w
 | Side panes as tabs (pane layer, S-6)                | `src/renderer/src/components/TabPaneLayer.vue` + `lib/pane-tab-sync.ts`          |
 | Helper pane (a terminal tab's pane)                 | `src/renderer/src/components/HelperPane.vue`                                     |
 | Agent connection chip (pane header, T474 U1)        | `src/renderer/src/components/AgentConnectionChip.vue` + `lib/agent-chip.ts`      |
+| Unmanaged badge (terminal-only tier, §6 — T544)     | `src/renderer/src/components/UnmanagedBadge.vue` + `lib/unmanaged-clients.ts`    |
 | Image lightbox (Pasted-images gallery, §6)          | `src/renderer/src/components/ImageLightbox.vue`                                  |
 | Tooltip (app-wide, §6 — Tooltip)                    | `src/renderer/src/components/TooltipLayer.vue` + `lib/tooltip.ts`                |
 | Toast status-change art (§6 — Toast, T874)          | `src/renderer/src/components/CardMoveArt.vue` + `lib/card-move-toast.ts`         |

@@ -55,6 +55,11 @@ import { useClaudeStatusStore } from '../stores/claude-status'
 import { useClaudeBootStore } from '../stores/claudeBoot'
 import { useKeybindingsStore } from '../stores/keybindings'
 import type { SettingsTabId } from '../stores/ui'
+import {
+  UNMANAGED_DISCUSSION_URL,
+  setUnmanagedClientsEnabled,
+  unmanagedClientsEnabled
+} from '../lib/unmanaged-clients'
 
 /**
  * "Settings" dialog — a `Dialog` variant (design §6 → Settings dialog).
@@ -925,6 +930,11 @@ function toggleAutoname(): void {
   } catch {
     /* private mode — in-memory only */
   }
+}
+
+/** The public discussion where people ask for a CLI (T544): the demand probe's only metric. */
+function openUnmanagedDiscussion(): void {
+  void window.api.shellOpenExternal(UNMANAGED_DISCUSSION_URL)
 }
 
 // Quit guard (T579): "confirm before quitting while agents are working". Persisted main-side
@@ -2351,6 +2361,33 @@ onBeforeUnmount(() => {
                     :model-value="autonameEnabled"
                     :aria-label="$t('settings.intelligence.autonameLabel')"
                     @update:model-value="toggleAutoname()"
+                  />
+                </div>
+                <!-- Terminal-only tier (T544): detected CLIs Harnu has no adapter for. -->
+                <div
+                  data-test="settings-unmanaged-clients"
+                  class="flex items-start justify-between"
+                  style="gap: 12px; margin-top: 12px"
+                >
+                  <div style="flex: 1; min-width: 0">
+                    <div class="text-text-2" style="font-size: 12px">
+                      {{ $t('settings.unmanagedClients.label') }}
+                    </div>
+                    <SettingHint>{{ $t('settings.unmanagedClients.hint') }}</SettingHint>
+                    <button
+                      type="button"
+                      data-test="settings-unmanaged-link"
+                      class="text-accent hover:underline"
+                      style="font-size: 12px; margin-top: 4px"
+                      @click="openUnmanagedDiscussion"
+                    >
+                      {{ $t('settings.unmanagedClients.link') }}
+                    </button>
+                  </div>
+                  <ToggleSwitch
+                    :model-value="unmanagedClientsEnabled"
+                    :aria-label="$t('settings.unmanagedClients.label')"
+                    @update:model-value="setUnmanagedClientsEnabled($event)"
                   />
                 </div>
               </section>

@@ -1,4 +1,4 @@
-<!-- harnu-features v174 (2026-12-08) -->
+<!-- harnu-features v175 (2026-12-09) -->
 
 # You are running inside Harnu
 
@@ -404,6 +404,14 @@ your own `sessionId`, or as the ref of a `session` link (`mission_link`, a step'
 stays the bare id: keep reading it. `owner` does not widen who you may message or arm; that is still
 `message_session`'s rule. A qualified id is naming, not authentication: the transport cannot prove
 which session is calling.
+
+**`unmanagedClient` on a folder terminal's row.** When the operator turns on Settings → General →
+"Show other agent CLIs as Unmanaged" (off by default), a folder terminal whose screen shows a CLI Harnu
+has no adapter for carries `unmanagedClient` (`codex`, `aider`, an override's id, or `other`) and NO
+`taskState` in `get_fleet` / `get_session` (and `wait` and `archive_session` see no state for it):
+Harnu tracks no state and handles no approvals for that CLI, so its absent `taskState` is "unknown",
+never "idle". Report it as unmanaged; never infer the CLI's progress from the row. With the setting
+off the row is as before.
 
 **`get_fleet` / `get_session` carry `peer`.** A session with a live Harnu-owned process
 whose socket answers reports `peer: { pid, socket }`. Its ABSENCE means "not addressable

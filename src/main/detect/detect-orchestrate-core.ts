@@ -52,8 +52,20 @@ export interface DetectState {
   lines: string[]
   /** The last `TaskState` we emitted for this session, or `null` if reverted. */
   taskState: TaskState | null
-  /** The agent the pane was last classified as, or `null` when unrecognized. */
+  /** The wire id ({@link wireAgentId}) of the agent the pane was last classified as, or `null`. */
   agent: string | null
+}
+
+/** The id pattern an agent id may travel in; anything else goes out as `other` (T544, G-1). */
+const WIRE_AGENT_ID = /^[A-Za-z0-9._-]{1,40}$/
+
+/**
+ * The id the detector tells the renderer for a classified pane (T544). A manifest id comes from a
+ * builtin or from a user-written override file, so it is bounded before it is shown in the sidebar,
+ * a tooltip or `get_fleet`: an id outside `[A-Za-z0-9._-]{1,40}` travels as `other`. Pure.
+ */
+export function wireAgentId(id: string): string {
+  return WIRE_AGENT_ID.test(id) ? id : 'other'
 }
 
 /**
@@ -70,6 +82,13 @@ export interface DetectState {
 export interface DetectOutcome {
   state: DetectState
   emit: TaskState | null | undefined
+  /** The wire id of the agent the pane is classified as now, or `null` (T544). */
+  agent: string | null
+  /**
+   * Whether the renderer must hear about this snapshot: the `TaskState` or the wire id differs from
+   * the previous state (T544, G-1). An agent change alone sends, with the unchanged `TaskState`.
+   */
+  send: boolean
   /**
    * The decision trace (T12 `explain`) — present whenever a manifest claimed the
    * pane, `undefined` for an unrecognized pane. Backs the tuning log: which agent,
@@ -135,10 +154,10 @@ export function reduceDetect(
 
   // Unrecognized pane: revert a previously-set dot, else leave it alone.
   if (manifest === null) {
-    if (prev.taskState !== null) {
-      return { state: { lines, taskState: null, agent: null }, emit: null }
-    }
-    return { state: { lines, taskState: null, agent: null }, emit: undefined }
+    const state: DetectState = { lines, taskState: null, agent: null }
+    const send = prev.taskState !== null || prev.agent !== null
+    if (prev.taskState !== null) return { state, emit: null, agent: null, send }
+    return { state, emit: undefined, agent: null, send }
   }
 
   const screenChanged = linesChanged(prev.lines, lines)
@@ -148,10 +167,12 @@ export function reduceDetect(
   const merged = mergeState(null, screen, 'screen', now)
   const next = applyStickiness(prev.taskState ?? 'idle', merged, screenChanged)
 
-  const state: DetectState = { lines, taskState: next, agent: manifest.agent }
+  const agent = wireAgentId(manifest.agent)
+  const state: DetectState = { lines, taskState: next, agent }
   // Emit only on an actual change (covers a first sighting: prev.taskState null).
   const emit = next === prev.taskState ? undefined : next
-  return { state, emit, explain: { agent: manifest.agent, screen, match: ruleMatch } }
+  const send = emit !== undefined || agent !== prev.agent
+  return { state, emit, agent, send, explain: { agent: manifest.agent, screen, match: ruleMatch } }
 }
 
 /**

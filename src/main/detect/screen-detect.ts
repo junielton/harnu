@@ -55,7 +55,7 @@ const screenStates = new Map<string, TaskState>()
 
 /**
  * Read-only view of the screen-derived states for the MCP fleet snapshot
- * (`mcp/server.ts` `taskStateRecord`). Mirrors `hook-bridge.getTaskStates()`.
+ * (`mcp/tool-handlers.ts` `taskStateRecord`). Mirrors `hook-bridge.getTaskStates()`.
  */
 export function getScreenStates(): ReadonlyMap<string, TaskState> {
   return screenStates
@@ -88,10 +88,14 @@ interface SnapshotMessage {
   title: string | null
 }
 
-/** Outbound wire: the resolved screen-derived dot, or `null` to revert it. */
+/**
+ * Outbound wire: the resolved screen-derived dot (or `null` to revert it) and the wire id of the
+ * CLI the pane is classified as (or `null`), which makes a folder terminal Unmanaged (T544).
+ */
 export interface ScreenStateMessage {
   sessionId: string
   taskState: TaskState | null
+  agent: string | null
 }
 
 /** `~/.claude/detectors` — where users drop `<agent>.json` manifest overrides. */
@@ -190,18 +194,26 @@ export function registerScreenDetect(
       process: resolveProcess(msg.sessionId)
     }
     const prev = states.get(msg.sessionId) ?? INITIAL_DETECT_STATE
-    const { state, emit, explain } = reduceDetect(prev, snapshot, manifests, Date.now())
+    const { state, emit, agent, send, explain } = reduceDetect(
+      prev,
+      snapshot,
+      manifests,
+      Date.now()
+    )
     states.set(msg.sessionId, state)
-    if (emit === undefined) return // no change worth sending
-    // Retain the main-side authority for the MCP fleet (null clears it).
-    if (emit === null) screenStates.delete(msg.sessionId)
-    else screenStates.set(msg.sessionId, emit)
-    logExplain(msg.sessionId, emit, explain)
+    if (emit !== undefined) {
+      // Retain the main-side authority for the MCP fleet (null clears it).
+      if (emit === null) screenStates.delete(msg.sessionId)
+      else screenStates.set(msg.sessionId, emit)
+      logExplain(msg.sessionId, emit, explain)
+    }
+    if (!send) return // neither the state nor the detected CLI changed
     const win = getWindow()
     if (win && !win.isDestroyed()) {
       win.webContents.send('screen:state', {
         sessionId: msg.sessionId,
-        taskState: emit
+        taskState: state.taskState,
+        agent
       } satisfies ScreenStateMessage)
     }
   })
