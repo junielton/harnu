@@ -89,20 +89,24 @@ export function createCopilotHookFold(): CopilotHookFold {
   }
 }
 
+const DENIED_IN_HARNU = 'Denied in Harnu'
+
 export function serializeCopilotDecision(
   gate: 'PreToolUse' | 'PermissionRequest',
   decision: HookDecision | null
 ): string {
   const d = decision?.permissionDecision
   if (d !== 'allow' && d !== 'deny') return '{}'
+  // Copilot prints the reason beside the denied call; without one it says "No reason provided".
+  const reason = decision?.reason || (d === 'deny' ? DENIED_IN_HARNU : undefined)
   if (gate === 'PreToolUse') {
     return JSON.stringify({
       permissionDecision: d,
-      ...(decision?.reason ? { permissionDecisionReason: decision.reason } : {})
+      ...(reason ? { permissionDecisionReason: reason } : {})
     })
   }
   return JSON.stringify({
     behavior: d,
-    ...(d === 'deny' && decision?.reason ? { message: decision.reason } : {})
+    ...(d === 'deny' && reason ? { message: reason } : {})
   })
 }
