@@ -88,7 +88,7 @@ Request atoms, from PRD §5.1, §5.4, §5.8, §7.4 to §7.18, §8.2, §8.4, §8.
 - NG-6 No change to how a run is spawned, its tools, its timeout, or the engine's rules, except the
   appended `result:` instruction of R-6 on automation runs.
 - NG-7 Deferred to card T20 (gaps after phase 3), not built here: the Needs-you row for `unmigrated`
-  entries (PRD §8.2), the transient-after-24-hours row (PRD §5.1), the usage-limit row (PRD §10), and
+  entries (PRD §8.2), the row for a transient failure past 24 hours (PRD §5.1), the usage-limit row (PRD §10), and
   "Skill not found: /name" on a row (PRD §10).
 - NG-8 No "Up next" list. Today's `SchedulerUpNext.vue` goes with the old screen; each row's "{when}"
   says the next time.
