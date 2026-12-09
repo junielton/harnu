@@ -57,6 +57,11 @@ export interface AutomationProject {
  * `days` is 14 local days summed across projects, today last.
  */
 export type AutomationView = StoredAutomation & {
+  /**
+   * Automations P4 S-6: epoch-ms the automation was last turned off, while it is off; the detail's
+   * "Off since {date}". Absent while it is on, and on one turned off before the stamp existed.
+   */
+  offAt?: number
   projects: AutomationProject[]
   days: DaySummary['days']
   lastUsefulAt?: number
@@ -188,6 +193,27 @@ function assertValid(a: StoredAutomation): void {
   if (a.mode !== 'observe' && a.mode !== 'act') fail('mode is observe or act')
 }
 
+/** An automation as stored, with the turn-off stamp `ipc.ts` writes (the store keeps unknown keys). */
+type StampedAutomation = StoredAutomation & { offAt?: number }
+
+/**
+ * Stamp when an automation is turned off (S-6: the detail's "Off since {date}"). Turned off now:
+ * `offAt` is now. Still off: the stamp it had, or none for one turned off before stamps existed
+ * (the detail then falls back to its last run). On: no stamp.
+ */
+function stampOff(
+  prev: StoredAutomation | undefined,
+  next: StoredAutomation,
+  now = Date.now()
+): StoredAutomation {
+  const out: StampedAutomation = { ...next }
+  delete out.offAt
+  if (next.enabled) return out
+  const had = prev && !prev.enabled ? (prev as StampedAutomation).offAt : now
+  if (typeof had === 'number' && Number.isFinite(had)) out.offAt = had
+  return out
+}
+
 /** The stored automation with the draft's own fields over it. */
 function merge(
   prev: StoredAutomation | undefined,
@@ -221,7 +247,7 @@ function merge(
   assertValid(next)
   // An every-day interval stores no days, so a file from before days existed is written unchanged.
   const triggers = next.triggers.map((t) => (t.kind === 'interval' ? storedInterval(t) : t))
-  return { ...next, triggers }
+  return stampOff(prev, { ...next, triggers })
 }
 
 async function save(draft: unknown): Promise<AutomationView> {
@@ -234,7 +260,7 @@ async function save(draft: unknown): Promise<AutomationView> {
 async function setEnabled(id: string, enabled: boolean): Promise<AutomationView> {
   await putAutomation(id, (prev) => {
     if (!prev) throw new WorkerNotFoundError(id)
-    return { ...prev, enabled }
+    return stampOff(prev, { ...prev, enabled })
   })
   return (await get(id)) as AutomationView
 }
