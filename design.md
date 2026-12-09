@@ -14224,10 +14224,7 @@ region**: a new row is announced once. **Review** opens the existing `WatchdogRe
 
 Section icon `repeat` 14, name "Automations", count, definition `automations.list.def` ("Always on,
 each run starts fresh"), and at the right the grouping switch **By project | By subject**, remembered
-per install. It is a joined two-button switch, not a `SegmentedControl` (whose pills are a choice
-inside a form): 24 high with its 1 px `--color-border-2` frame, radius 5, buttons 22 high, padding 0 10,
-11 px `--color-text-3`; the chosen one `--color-surface-2` and `--color-text`, `aria-pressed`; the
-group's label is `automations.list.group`.
+per install ("Grouping switch" below).
 **By project is the default.** Groups are cards (`--color-sidebar`, 1 px `--color-border`, radius
 `--radius-lg`), in a grid (min 400, gap 12).
 
@@ -14251,6 +14248,30 @@ the project name, or "{n} projects") · 14-day bars 68 × 16 · a 58 px slot on 
 **Right slot:** time since the last useful run ("3h", "4d", Number role), replaced by a word only
 when it is not normal: **Running** (green dot), **Paused** (red), **Off**. Nothing before the first
 useful run. **Off rows** sit last in their group at 55% opacity, everything except the word.
+
+#### Grouping switch
+
+The **By project | By subject** control at the right of the Automations section header
+(`automations.list.byProject`, `automations.list.bySubject`; the group's label
+`automations.list.group`). **S-4 builds it inside `AutomationsView.vue`** (`data-dsqa-part="group-toggle"`)
+from existing tokens. It is not a `ui/Button.vue` variant: it is a group, and the frame, the one pressed
+option and the arrow-key focus belong to the container, while `Button` draws one button. It is not a
+`SegmentedControl` either: that one's smallest size is 26 high and its pills are a choice inside a form.
+If a second screen ever needs this control, it moves into `SegmentedControl` as an `xs` size, never into a
+second component.
+
+| Part      | Spec                                                                                                                                                                                           |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Frame     | `role="group"` with `aria-label` `automations.list.group`; `inline-flex`, no gap, `flex: none`, 24 high including its 1 px `--color-border-2` border, radius `--radius-sm`, `overflow: hidden` |
+| Option    | `<button type="button">`, 22 high, padding 0 10, 11 px, `--color-text-3`, no border, no fill, `white-space: nowrap`                                                                            |
+| Hover     | `--color-text`, still no fill; colour and fill change over `--dur-fast` `--ease`                                                                                                               |
+| Chosen    | `aria-pressed="true"`: `--color-surface-2` fill and `--color-text`. The other option is `aria-pressed="false"`                                                                                 |
+| Focus     | `:focus-visible` ring 2 px `--color-accent`, offset 2, the takeover's ring                                                                                                                     |
+| Read-only | Stays usable: grouping changes the view, not an automation                                                                                                                                     |
+
+Keyboard (PRD §7.17): the group is one Tab stop, on the chosen option (`tabindex="0"`, the other `-1`).
+← and → move the focus to the other option, and Enter or Space chooses the focused one. The choice is
+remembered per install in `stores/automations.ts`; By project is the default.
 
 #### 14-day bars
 
@@ -14300,6 +14321,54 @@ never as raw text, with the class list the old run-result block used: `max-heigh
 natural width and scrolls in the seam's own wrapper; `white-space: pre-wrap` on its paragraphs only
 (a stack trace or JSON blob keeps its newlines). Sanitising is the seam's job (`html: false` +
 DOMPurify), and the reason to route through it.
+
+#### Rule sentences (`describeAutomation`)
+
+`describeAutomation` (`lib/automations-view.ts`) builds every sentence about an automation's rule from
+the `automations.rule.*` keys below, with named placeholders and plural forms only, never by joining
+English words in code, so `pt-BR` can reorder them ("Todo dia, às 07:00"). The row, the detail's _The
+rule_ and the dialog's preview call it, so they never disagree. Keys are written without their
+`automations.` prefix.
+
+| Shape                            | As drawn                                                   | Key                                                                                                             |
+| -------------------------------- | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Interval, minutes                | Every 10 minutes                                           | `rule.everyMinutes`                                                                                             |
+| Interval, whole hours            | Every hour · Every 2 hours                                 | `rule.everyHours` (plural)                                                                                      |
+| Interval on some days, row       | Weekdays, every 30 minutes                                 | `rule.leadMinutes` · `rule.leadHours` (plural), with a lead                                                     |
+| Interval on some days, the rule  | Every 30 minutes, on weekdays                              | `rule.everyMinutesOn` · `rule.everyHoursOn` (plural), with an on                                                |
+| One time a day                   | Every day at 07:00 · Mondays at 09:00                      | `rule.at`, with a lead and the time                                                                             |
+| Several times, the rule, preview | Weekdays at 08:30, 13:00 and 18:00                         | `rule.at`, with a lead and the list of times                                                                    |
+| Several times, row               | Weekdays, 3 times a day                                    | `rule.timesADay`; on every day `rule.timesADayAll` ("3 times a day")                                            |
+| Lead (starts a sentence)         | Every day · Weekdays · Weekends · Mondays and Thursdays    | `rule.lead.everyDay` · `rule.lead.weekdays` · `rule.lead.weekends` · `rule.lead.days` with `rule.dayLead.<0–6>` |
+| On (ends a sentence)             | on weekdays · on weekends · on Mondays and Thursdays       | `rule.on.weekdays` · `rule.on.weekends` · `rule.on.days` with `rule.day.<0–6>`                                  |
+| A list                           | 08:30, 13:00 and 18:00 · Mondays and Thursdays             | `rule.listItem` folds every item but the last, then `rule.list` adds the last                                   |
+| Only if                          | Between 09:00 and 18:00                                    | `rule.between` (a window that crosses midnight reads the same)                                                  |
+| Allowed to                       | Make changes without asking you · Read only                | `rule.act`; read-only automations use the dialog's `form.readOnly`                                              |
+| Tells you                        | Only when it cannot work                                   | the dialog's own labels: `form.tellNever` · `form.tellFailure` · `form.tellFound` · `form.tellEvery`            |
+| Runs on                          | sonnet, high effort, up to 20 minutes                      | `rule.runsOn` (plural on the minutes) with `rule.effort.low` · `rule.effort.medium` · `rule.effort.high`        |
+| Row line                         | Mondays at 09:00 · 2 projects · Every day at 07:00 · infra | `rule.row` with `when` and `where`: the project's name, or `list.projects` for several                          |
+
+Choosing a shape:
+
+- **Days.** All seven days are "every day" (an interval then has no lead or on at all); Monday to Friday
+  are weekdays; Saturday and Sunday are weekends; any other set names its days, in the order of the
+  dialog's day toggles. `day` and `dayLead` are the same words in English; `pt-BR` needs both ("às
+  segundas" inside a sentence, "Segundas" at its start).
+- **Interval.** A whole number of hours (60, 120, … 1440 minutes) uses the hours keys; anything else the
+  minutes keys.
+- **Times.** One time is `rule.at` everywhere. Two or more are the full list in _The rule_ and the
+  dialog's preview, and `rule.timesADay` in the row, where the list would not fit.
+- **Row.** In By subject the row is `rule.row` with the project ("Every day at 07:00 · infra") or the
+  count ("Mondays at 09:00 · 2 projects"); in By project the card already names the project, so the row
+  is the when alone.
+- **Runs on.** The time limit is `timeoutSeconds` in whole minutes, rounded up.
+- _If missed_ is not a line of _The rule_ (its six lines are When, Only if, Do, Allowed to, Tells you,
+  Runs on); the dialog's field uses `form.missedRun` and `form.missedSkip`.
+
+Open: the mockup draws an interval with days (PR review), but an `interval` trigger has no days in
+`src/main/automations/types.ts`, so `rule.leadMinutes`, `rule.leadHours`, `rule.everyMinutesOn` and
+`rule.everyHoursOn` stay unused until it has them. `rule.effort` keys the dialog's three efforts; the
+`xhigh` and `max` a session can set have no wording yet.
 
 #### Project detail
 
