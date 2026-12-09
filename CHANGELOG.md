@@ -12,6 +12,14 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-09
 
+### Added
+
+- **A paused automation is now one Your move card per problem.** A sign-in that expired, three failures in a row, or a project folder that is gone each give one card, however many automations and projects they stop. The card closes by itself when the problem is gone, and one you close is not filed again for the same problem. Fixing it from the card itself comes with the new Automations screen; for now you fix it in the Scheduler.
+
+### Changed
+
+- **A session cleaning up a gone folder also takes it out of the automations that were paused waiting for it**, and a paused automation's card no longer stops that clean-up.
+
 ### Fixed
 
 - **A days-and-times automation can no longer be saved with more than 12 times, or a time that is not `HH:MM`**, whichever way it is written. Harnu itself now checks this, not only the form and a session's commands.

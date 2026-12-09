@@ -6,7 +6,7 @@
  * moves here in S-5.
  */
 
-import { ipcMain, type BrowserWindow } from 'electron'
+import { clipboard, ipcMain, type BrowserWindow } from 'electron'
 import { randomUUID } from 'node:crypto'
 import {
   automationProjectState,
@@ -14,12 +14,24 @@ import {
   onAutomationsChange,
   putAutomation,
   readAutomations,
+  rewriteAutomations,
   runAutomationNow,
   stopAutomationRun,
+  tryAgain,
   WorkerNotFoundError
 } from '../scheduler-shell'
 import { loadRuns } from '../scheduler-store'
 import type { Run } from '../scheduler-core'
+import { publishNeedsRows } from '../your-move/source-automations'
+import {
+  needsRows,
+  planNeedsAct,
+  type NeedsAction,
+  type NeedsActRequest,
+  type NeedsInput,
+  type NeedsRow,
+  type WatchdogNeed
+} from './needs-core'
 import type { StoredAutomation } from './store'
 import { HHMM, MAX_TIMES } from './times-core'
 
@@ -207,6 +219,146 @@ function pushChanges(getWindow: () => BrowserWindow | null, sent: Map<string, st
   })
 }
 
+// ---------------------------------------------------------------------------
+// Automations P4 S-3: Needs you
+// ---------------------------------------------------------------------------
+
+/** Phase 2's offer, as `scheduler-ipc.ts` serves it: open while not answered and some are left. */
+export interface WatchdogNeeds {
+  need(): Promise<WatchdogNeed | null>
+  /** Keep them: the offer's own answer. */
+  keep(): Promise<void>
+}
+
+/** What `automations:needsAct` answers. `command` is the one Copy command copied. */
+export type NeedsActResult = { ok: true; command?: string } | { ok: false; error: string }
+
+const NEEDS_ACTIONS: readonly NeedsAction[] = [
+  'open',
+  'copyCommand',
+  'tryAgain',
+  'chooseFolder',
+  'removeHere',
+  'keep',
+  'review'
+]
+
+let watchdogNeeds: WatchdogNeeds | null = null
+let needsWindow: (() => BrowserWindow | null) | null = null
+let needsTimer: ReturnType<typeof setTimeout> | null = null
+/** What Your move was last told; null until the first rows, which it always gets. */
+let needsPublished: string | null = null
+/** What the window was last sent. It reads the rows when it opens, so it starts with none. */
+let needsSent = '[]'
+
+/** `scheduler-ipc.ts` hands over the offer; the rows follow at once. */
+export function setWatchdogNeeds(w: WatchdogNeeds | null): void {
+  watchdogNeeds = w
+  refreshNeeds()
+}
+
+async function needsInput(): Promise<NeedsInput<StoredAutomation>> {
+  const { automations } = await readAutomations()
+  const watchdogs = watchdogNeeds ? await watchdogNeeds.need().catch(() => null) : null
+  return { automations, watchdogs }
+}
+
+/** The rows as they are now. */
+export async function currentNeeds(): Promise<NeedsRow[]> {
+  return needsRows(await needsInput())
+}
+
+/**
+ * The rows may have changed: at most once every 250 ms, push them to the window and to Your move
+ * when they did. A no-op until the channels are registered.
+ */
+export function refreshNeeds(): void {
+  if (!needsWindow || needsTimer) return
+  needsTimer = setTimeout(() => {
+    // Cleared before the read, so a change that lands during it schedules the next push.
+    needsTimer = null
+    void currentNeeds()
+      .then((rows) => {
+        const said = JSON.stringify(rows)
+        if (said !== needsPublished) {
+          needsPublished = said
+          publishNeedsRows(rows)
+        }
+        if (said === needsSent) return
+        const win = needsWindow?.()
+        if (!win || win.isDestroyed()) return
+        needsSent = said
+        win.webContents.send('automations:needsChanged', rows)
+      })
+      .catch((e) => console.error(`[automations] needs not read: ${(e as Error).message}`))
+  }, PUSH_EVERY_MS)
+  needsTimer.unref?.()
+}
+
+function parseNeedsAct(raw: unknown): NeedsActRequest | null {
+  if (!isObject(raw)) return null
+  const { rowId, action, folder } = raw
+  if (typeof rowId !== 'string' || rowId.length === 0) return null
+  if (!NEEDS_ACTIONS.includes(action as NeedsAction)) return null
+  return {
+    rowId,
+    action: action as NeedsAction,
+    ...(typeof folder === 'string' ? { folder } : {})
+  }
+}
+
+const codeOf = (e: unknown): string => {
+  const code = (e as { code?: unknown } | null)?.code
+  return typeof code === 'string' ? code : (e as Error)?.message || String(e)
+}
+
+/** One Needs you button, decided by `needs-core` on the rows as they are now. */
+export async function needsAct(raw: unknown): Promise<NeedsActResult> {
+  const req = parseNeedsAct(raw)
+  if (!req) return { ok: false, error: 'BAD_REQUEST' }
+  try {
+    const input = await needsInput()
+    const plan = planNeedsAct(input, req)
+    if ('error' in plan) return { ok: false, error: plan.error }
+    let out: NeedsActResult = { ok: true }
+    if ('tryAgain' in plan) {
+      for (const id of plan.tryAgain) await tryAgain(id)
+    } else if ('write' in plan) {
+      // Decided again on the committed state, so a write that landed meanwhile is not undone.
+      await rewriteAutomations((automations) => {
+        const again = planNeedsAct({ automations, watchdogs: input.watchdogs }, req)
+        return 'write' in again ? again.write : []
+      })
+    } else if ('copy' in plan) {
+      clipboard.writeText(plan.copy)
+      out = { ok: true, command: plan.copy }
+    } else if (watchdogNeeds) {
+      await watchdogNeeds.keep()
+    }
+    refreshNeeds()
+    return out
+  } catch (e) {
+    return { ok: false, error: codeOf(e) }
+  }
+}
+
+/**
+ * `remove_folder`: removing a folder a folder-gone row names does what that row's Remove it here
+ * does. Answers whether it did. Nothing happens before the channels are registered.
+ */
+export async function removeGoneFolder(spellings: readonly string[]): Promise<boolean> {
+  if (!needsWindow) return false
+  const rows = await currentNeeds()
+  let removed = false
+  for (const folder of new Set(spellings)) {
+    const row = rows.find((r) => r.id === `folder-gone:${folder}`)
+    if (!row?.actions.includes('removeHere')) continue
+    const res = await needsAct({ rowId: row.id, action: 'removeHere' })
+    removed ||= res.ok
+  }
+  return removed
+}
+
 const optionalFolder = (folder: unknown): string | undefined =>
   typeof folder === 'string' && folder.length > 0 ? folder : undefined
 
@@ -234,4 +386,11 @@ export function registerAutomationsIpc(getWindow: () => BrowserWindow | null): v
   )
   ipcMain.handle('automations:runs', (_e, id: string): Promise<Run[]> => loadRuns(id))
   pushChanges(getWindow, sent)
+  ipcMain.handle('automations:needs', (): Promise<NeedsRow[]> => currentNeeds())
+  ipcMain.handle('automations:needsAct', (_e, req: unknown) => needsAct(req))
+  needsWindow = getWindow
+  needsPublished = null
+  needsSent = '[]'
+  onAutomationsChange(refreshNeeds)
+  refreshNeeds()
 }
