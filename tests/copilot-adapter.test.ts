@@ -222,6 +222,35 @@ describe('launch and resume', () => {
     expect(events[1]).toMatchObject({ harnuSessionId: HARNU, nativeId: ID })
   })
 
+  it('with the bridge listening: --plugin-dir <dir> and HARNU_COPILOT_ENDPOINT, the path only', async () => {
+    const { a } = await started({
+      hookLaunch: async () => ({
+        pluginDir: '/ud/copilot/harnu-plugin',
+        endpointFile: '/ud/hook-endpoint'
+      })
+    })
+    for (const r of [
+      await a.launch({ harnuSessionId: HARNU, cwd: '/w', nativeId: ID }),
+      await a.resume!({ harnuSessionId: HARNU, cwd: '/w', nativeId: ID })
+    ]) {
+      const i = r.spec.args.indexOf('--plugin-dir')
+      expect(r.spec.args[i + 1]).toBe('/ud/copilot/harnu-plugin')
+      expect(r.spec.env).toEqual({
+        COPILOT_AUTO_UPDATE: 'false',
+        HARNU_COPILOT_ENDPOINT: '/ud/hook-endpoint'
+      })
+      // The env var names a file; the port and token are not secrets in the spec.
+      expect(r.spec.secretEnv).toEqual([])
+    }
+  })
+
+  it('with no bridge: no --plugin-dir and no endpoint env, and the launch still goes ahead', async () => {
+    const { a } = await started({ hookLaunch: async () => null })
+    const r = await a.launch({ harnuSessionId: HARNU, cwd: '/w', nativeId: ID })
+    expect(r.spec.args).not.toContain('--plugin-dir')
+    expect(r.spec.env).toEqual({ COPILOT_AUTO_UPDATE: 'false' })
+  })
+
   it('launch without a nativeId throws', async () => {
     const { a } = await started()
     await expect(a.launch({ harnuSessionId: HARNU, cwd: '/w' })).rejects.toThrow(/minted/)
