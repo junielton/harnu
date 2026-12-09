@@ -49,8 +49,10 @@ import {
   pinWorker,
   runNotificationText,
   shouldNotifyRun,
+  splitResultLine,
   tickArgv,
   unpinWorker,
+  usefulOf,
   type Effort,
   type Run,
   type RunStatus,
@@ -62,6 +64,12 @@ import {
 import { appendRun, deleteWorkerRuns, loadRuns, readSchedulersFile } from './scheduler-store'
 import { fromWorker, migrateSchedulers, stewardsOf, toWorker } from './automations/migrate'
 import type { LeftSteward } from './automations/migrate'
+import {
+  openDayCounts,
+  summarizeDays,
+  type DayCountsStore,
+  type DaySummary
+} from './automations/day-counts'
 import {
   AutomationsReadOnlyError,
   openAutomationsStore,
@@ -130,14 +138,19 @@ function rollupDenials(raw: unknown): string[] {
  * the process said* is where the bugs live, so it is unit-tested separately.
  * A non-zero exit is an error even when the JSON parsed — a `claude` that
  * printed a result and then failed is not a healthy tick.
+ *
+ * Automations P4: a run started with the `result:` instruction (`asked`) has its last `result:`
+ * line read off the RAW result, before {@link capResult} could cut it, and removed from what is
+ * stored, so the notification and Carry the last result read what they read before.
  */
 export function runFromResult(
   workerId: string,
   startedAt: number,
   endedAt: number,
   stdout: string,
-  exitCode: number
-): Run {
+  exitCode: number,
+  opts: { asked?: boolean } = {}
+): ProjectRun {
   const base = {
     workerId,
     startedAt,
@@ -161,10 +174,21 @@ export function runFromResult(
   }
   const usage = (doc.usage ?? {}) as Record<string, number>
   const failed = doc.is_error === true || exitCode !== 0
+  const status: RunStatus = failed ? 'error' : 'ok'
+  const raw = typeof doc.result === 'string' ? doc.result : ''
+  let result = raw
+  let said: Pick<ProjectRun, 'asked' | 'useful' | 'summary'> = {}
+  if (opts.asked) {
+    const { text, summary } = splitResultLine(raw)
+    const useful = usefulOf(status, text, summary)
+    result = text
+    said = { asked: true, useful, ...(useful && summary ? { summary } : {}) }
+  }
   return {
     ...base,
-    status: failed ? 'error' : 'ok',
-    result: typeof doc.result === 'string' ? capResult(doc.result) : '',
+    status,
+    result: capResult(result),
+    ...said,
     terminalReason: typeof doc.terminal_reason === 'string' ? doc.terminal_reason : '',
     numTurns: typeof doc.num_turns === 'number' ? doc.num_turns : 0,
     costUsd: typeof doc.total_cost_usd === 'number' ? doc.total_cost_usd : 0,
@@ -184,9 +208,11 @@ function runForOutcome(
   startedAt: number,
   endedAt: number,
   status: Extract<RunStatus, 'timeout' | 'stopped' | 'error'>,
-  result: string
-): Run {
+  result: string,
+  asked = false
+): ProjectRun {
   return {
+    ...(asked ? { asked: true, useful: false } : {}),
     workerId,
     startedAt,
     endedAt,
@@ -236,6 +262,8 @@ function releaseTickSpawn(live: LiveTick): void {
 
 /** Automations P3: `automations.json`, the only store the Scheduler writes. */
 let automationsStore: AutomationsStore | null = null
+/** Automations P4: `automation-days.json`, the counts behind the main screen's bars. */
+let dayCounts: DayCountsStore | null = null
 /** The engine's view of it: one `Worker` per automation with an interval prompt (until S-4). */
 let workersCache: Worker[] = []
 /** The stewards this boot's migration set aside, until their leftovers are removed. */
@@ -400,7 +428,14 @@ async function writeProject(
 
 /** One project of an automation, as a tick takes it. */
 function tickWorker(a: StoredAutomation, folder: string): Worker | undefined {
-  return toWorker({ ...a, folders: [folder], triggers: [{ kind: 'interval', everyMinutes: 0 }] })
+  const worker = toWorker({
+    ...a,
+    folders: [folder],
+    triggers: [{ kind: 'interval', everyMinutes: 0 }]
+  })
+  // `toWorker` gives the old screen `silent` for `found`; a run reads the automation's own value,
+  // since Automations P4 makes `found` real.
+  return worker && { ...worker, notifyOn: a.notifyOn }
 }
 
 const findAutomation = (id: string): StoredAutomation | undefined =>
@@ -423,6 +458,18 @@ const removeAutomation = (id: string): Promise<void> =>
       ? { ...s, automations: s.automations.filter((a) => a.id !== id) }
       : s
   )
+
+/**
+ * What every delete door does: stop its live tick, drop the automation, its run history and its day
+ * counts (P4 AC-6), then tell the window. The doors check the id and the store first.
+ */
+async function dropAutomation(id: string): Promise<void> {
+  stopTick(id)
+  await removeAutomation(id)
+  await deleteWorkerRuns(id)
+  dayCounts?.removeAutomation(id)
+  emitChanged()
+}
 
 function withoutPause<T extends { paused?: unknown }>(x: T): T {
   if (!('paused' in x)) return x
@@ -555,6 +602,47 @@ function runsOfProject(runs: Run[], folder: string, firstFolder: string): Projec
 const firstFolderOf = (id: string): string =>
   automationsStore?.state().automations.find((a) => a.id === id)?.folders[0] ?? ''
 
+/** Append a run to its run file and count it in the day counts (Automations P4). */
+async function recordRunLine(line: ProjectRun): Promise<void> {
+  await appendRun(line)
+  dayCounts?.record(line, firstFolderOf(line.workerId))
+}
+
+/**
+ * Automations P4: one automation's 14 days, from memory. The main screen never reads a run file.
+ */
+export function automationDays(id: string): DaySummary {
+  return dayCounts?.summary(id) ?? summarizeDays({ version: 1, automations: {} }, id, Date.now())
+}
+
+/** Choose folder: the named automations' counts for `from` move to `to`, summed. */
+export function moveAutomationDays(from: string, to: string, ids: readonly string[]): void {
+  dayCounts?.moveFolder(from, to, ids)
+}
+
+/** Remove it here: the project's counts go with it. */
+export function dropAutomationDays(id: string, folder: string): void {
+  dayCounts?.dropFolder(id, folder)
+}
+
+/** Read the day counts, or rebuild them from the run files the first time. */
+async function openAutomationDays(store: AutomationsStore): Promise<DayCountsStore | null> {
+  const rebuildFrom = (): Promise<Array<{ id: string; firstFolder: string; runs: ProjectRun[] }>> =>
+    Promise.all(
+      store.state().automations.map(async (a) => ({
+        id: a.id,
+        firstFolder: a.folders[0] ?? '',
+        runs: (await loadRuns(a.id)) as ProjectRun[]
+      }))
+    )
+  return openDayCounts(join(app.getPath('userData'), 'automation-days.json'), rebuildFrom).catch(
+    (err) => {
+      console.warn('[automations] could not open the day counts', err)
+      return null
+    }
+  )
+}
+
 /** The project's most recent recorded result, for `carryLastResult`. A skip said nothing. */
 async function lastResultFor(worker: Worker): Promise<string | undefined> {
   const runs = runsOfProject(await loadRuns(worker.id), worker.folder, firstFolderOf(worker.id))
@@ -575,7 +663,7 @@ async function lastResultFor(worker: Worker): Promise<string | undefined> {
  */
 async function completeTick(
   worker: Worker,
-  run: Run,
+  run: ProjectRun,
   skillRejections: readonly string[] = [],
   rawOutput?: string
 ): Promise<void> {
@@ -595,7 +683,7 @@ async function completeTick(
     run = { ...run, denials: [...skillRejections, ...run.denials] }
   }
   const line: ProjectRun = { ...run, folder: worker.folder }
-  await appendRun(line)
+  await recordRunLine(line)
 
   // Automations P1: the failure class decides what this tick means (scheduler-failure-core.ts).
   // Each project keeps its own failures. Read the CURRENT state, not the snapshot the tick started
@@ -631,7 +719,7 @@ async function completeTick(
   // line about the same run would be the double-notification this setting exists to prevent.
   // A transient failure is not the worker failing, so the per-run failure notice skips it too.
   const quietRun = step.notice !== undefined || cls.kind === 'transient' || cls.kind === 'sign-in'
-  if (!quietRun && shouldNotifyRun(worker, run.status)) {
+  if (!quietRun && shouldNotifyRun(worker, run.status, run.useful)) {
     await notifySelf(worker, runNotificationText(run), run.status === 'ok' ? 'info' : 'warning')
   }
   emitChanged()
@@ -646,13 +734,14 @@ function finishLiveTick(key: string, exitCode: number | null): void {
   releaseTickSpawn(live)
   const endedAt = Date.now()
 
-  let run: Run
+  // Every tick this module spawns was asked for the `result:` line (`spawnTick`).
+  let run: ProjectRun
   if (live.outcome === 'timeout') {
-    run = runForOutcome(id, live.startedAt, endedAt, 'timeout', live.stdout)
+    run = runForOutcome(id, live.startedAt, endedAt, 'timeout', live.stdout, true)
   } else if (live.outcome === 'stopped') {
-    run = runForOutcome(id, live.startedAt, endedAt, 'stopped', live.stdout)
+    run = runForOutcome(id, live.startedAt, endedAt, 'stopped', live.stdout, true)
   } else {
-    run = runFromResult(id, live.startedAt, endedAt, live.stdout, exitCode ?? 1)
+    run = runFromResult(id, live.startedAt, endedAt, live.stdout, exitCode ?? 1, { asked: true })
   }
   // The tail is enough to classify, and bounds the regex work on a chatty tick.
   void completeTick(live.worker, run, live.skillRejections, live.stdout.slice(-20_000)).then(
@@ -753,7 +842,9 @@ async function spawnTick(worker: Worker, key: string): Promise<void> {
     ...(staged ? { pluginDir: staged.dir } : {}),
     ...(mcpConfigPath ? { mcpConfigPath } : {}),
     ...(lastResult ? { lastResult } : {}),
-    ...(hookSettingsJson ? { hookSettingsJson } : {})
+    ...(hookSettingsJson ? { hookSettingsJson } : {}),
+    // Automations P4: every automation run ends with a `result:` line (PRD §5.1).
+    askResult: true
   }
 
   const argv = tickArgv(worker, ctx)
@@ -805,7 +896,7 @@ async function spawnTick(worker: Worker, key: string): Promise<void> {
     releaseTickSpawn(l)
     void completeTick(
       worker,
-      runForOutcome(worker.id, startedAt, Date.now(), 'error', String(err)),
+      runForOutcome(worker.id, startedAt, Date.now(), 'error', String(err), true),
       l.skillRejections
     ).then(serveQueue)
   })
@@ -901,7 +992,7 @@ async function engineStep(reason: PlanReason): Promise<{ launched: Promise<unkno
   workersCache = project(store.state())
 
   for (const { automationId, folder, skipReason } of planned.skip) {
-    await appendRun(skippedRun(automationId, folder, skipReason, now))
+    await recordRunLine(skippedRun(automationId, folder, skipReason, now))
   }
   const workerFor = ({ automationId, folder }: ProjectRef): Worker | undefined => {
     const a = findAutomation(automationId)
@@ -917,7 +1008,7 @@ async function engineStep(reason: PlanReason): Promise<{ launched: Promise<unkno
       return worker && (reason === 'boot' ? startStaggered(worker, i) : startTick(worker))
     })
   ])
-  if (planned.update.length > 0) emitChanged()
+  if (planned.update.length > 0 || planned.skip.length > 0) emitChanged()
   return { launched }
 }
 
@@ -1050,6 +1141,10 @@ async function initScheduler(): Promise<void> {
     join(app.getPath('userData'), 'automations.json'),
     seedFromSchedulers
   )
+  // Automations P4: read before the store counts as loaded, so the first list has its bars. Writes
+  // are still refused here, so nothing can change the store while the counts open.
+  dayCounts?.close()
+  dayCounts = await openAutomationDays(automationsStore)
   workersCache = project(automationsStore.state())
   // BUG-121: set at exactly the instant the cache reflects disk — after the
   // read, before anything that could await and let a write interleave. From
@@ -1367,10 +1462,7 @@ export async function deleteWorkerForAgent(id: string): Promise<{ wasRunning: bo
   if (!findAutomation(id)) throw new WorkerNotFoundError(id)
 
   const wasRunning = liveTicksOf(id).length > 0
-  stopTick(id)
-  await removeAutomation(id)
-  await deleteWorkerRuns(id)
-  emitChanged()
+  await dropAutomation(id)
   return { wasRunning }
 }
 
@@ -1618,10 +1710,7 @@ export async function deleteAutomation(id: string): Promise<void> {
   await ready
   const store = writableStore()
   if (!store.state().automations.some((a) => a.id === id)) throw new WorkerNotFoundError(id)
-  stopTick(id)
-  await removeAutomation(id)
-  await deleteWorkerRuns(id)
-  emitChanged()
+  await dropAutomation(id)
 }
 
 /** The idle projects of `a` among `folders`, as ticks take them. */
@@ -1966,6 +2055,9 @@ export function registerScheduler(
   // the store in silence. It now refuses instead, loudly, and the
   // ordering itself is pinned by tests/scheduler-store-load-guard.test.ts.
   ready = initScheduler()
+  // Automations P4: the day counts are written at most once a minute, so quit writes what is left.
+  // Synchronous: `before-quit` does not wait for a promise.
+  if (typeof app.on === 'function') app.on('before-quit', () => dayCounts?.flushSync())
 
   ipcMain.handle('scheduler:list', async (): Promise<Worker[]> => {
     await ready
@@ -2016,10 +2108,7 @@ export function registerScheduler(
   ipcMain.handle('scheduler:delete', async (_e, id: string): Promise<Worker[]> => {
     await ready
     writableStore()
-    stopTick(id)
-    await removeAutomation(id)
-    await deleteWorkerRuns(id)
-    emitChanged()
+    await dropAutomation(id)
     return workersCache
   })
 
@@ -2177,4 +2266,5 @@ export function stopSchedulerTicker(): void {
   tickerHandle = null
   if (signInHandle) clearInterval(signInHandle)
   signInHandle = null
+  dayCounts?.close()
 }

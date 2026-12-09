@@ -44,7 +44,7 @@ export type RunStatus = 'ok' | 'error' | 'timeout' | 'skipped' | 'stopped'
  * you hear the machinery; leaving it `silent` is how you avoid hearing the same
  * finding twice.
  */
-export type NotifyOn = 'silent' | 'failure' | 'every'
+export type NotifyOn = 'silent' | 'failure' | 'found' | 'every'
 
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 
@@ -170,7 +170,7 @@ export const MAX_CONCURRENT_TICKS = 2
  * T304 additive: every worker persisted before it — and every one whose
  * `schedulers.json` still predates the field — keeps behaving exactly as it did.
  */
-export const NOTIFY_ON_VALUES: readonly NotifyOn[] = ['silent', 'failure', 'every']
+export const NOTIFY_ON_VALUES: readonly NotifyOn[] = ['silent', 'failure', 'found', 'every']
 
 export function resolveNotifyOn(worker: Pick<Worker, 'notifyOn'>): NotifyOn {
   // A value read off disk is whatever the file said, not necessarily one of the
@@ -193,14 +193,65 @@ export function resolveNotifyOn(worker: Pick<Worker, 'notifyOn'>): NotifyOn {
  *
  * `every` is a superset of `failure`, not an alternative to it: the operator
  * who asked to hear about every run did not ask to stop hearing about the
- * failed ones.
+ * failed ones. Automations P4: so is `found` (PRD §5.1 ladder), which adds the
+ * runs that did or found something (`useful`, read off the run's `result:` line).
  */
-export function shouldNotifyRun(worker: Pick<Worker, 'notifyOn'>, status: RunStatus): boolean {
+export function shouldNotifyRun(
+  worker: Pick<Worker, 'notifyOn'>,
+  status: RunStatus,
+  useful?: boolean
+): boolean {
   const mode = resolveNotifyOn(worker)
   if (mode === 'silent') return false
   if (status === 'stopped' || status === 'skipped') return false
-  if (mode === 'failure') return status === 'error' || status === 'timeout'
+  const failed = status === 'error' || status === 'timeout'
+  if (mode === 'failure') return failed
+  if (mode === 'found') return failed || (status === 'ok' && useful === true)
   return true
+}
+
+// ── useful runs (Automations P4, PRD §5.1) ──────────────────────────────────
+
+/** What one run counts as, in the day counts and on the screen. */
+export type RunKind = 'useful' | 'nothing' | 'failed' | 'skipped' | 'unknown'
+
+/**
+ * What a run counts as. A run that was not asked for the `result:` line (one from before the
+ * update) is `unknown`: neither useful nor nothing, so old history never inflates the bars. A
+ * skipped or stopped run never reported anything, so it is never useful.
+ */
+export function runKind(run: { status: RunStatus; asked?: boolean; useful?: boolean }): RunKind {
+  if (run.status === 'skipped' || run.status === 'stopped') return 'skipped'
+  if (run.status !== 'ok') return 'failed'
+  if (run.asked !== true) return 'unknown'
+  return run.useful === true ? 'useful' : 'nothing'
+}
+
+const RESULT_LINE = /^[ \t]*result:[ \t]*(.*?)[ \t]*$/i
+
+/**
+ * Split a run's raw result into the text it stores and the last `result:` line, if any. The line
+ * is removed wherever it is, and the text around it trimmed; `summary` is what follows `result:`.
+ */
+export function splitResultLine(text: string): { text: string; summary?: string } {
+  const lines = text.split('\n')
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const m = RESULT_LINE.exec(lines[i])
+    if (!m) continue
+    const rest = [...lines.slice(0, i), ...lines.slice(i + 1)].join('\n').trim()
+    return { text: rest, summary: m[1] }
+  }
+  return { text }
+}
+
+/**
+ * Whether an asked run was useful. `result: nothing` is not; `result: <sentence>` is. With no
+ * line, D-3 (a): useful when it ended `ok` with a non-empty result, so nothing is hidden.
+ */
+export function usefulOf(status: RunStatus, text: string, summary: string | undefined): boolean {
+  if (status !== 'ok') return false
+  if (summary === undefined) return text.trim().length > 0
+  return summary.length > 0 && summary.toLowerCase() !== 'nothing'
 }
 
 /**
@@ -414,7 +465,21 @@ export interface TickContext {
    * the PTY path does.
    */
   hookSettingsJson?: string
+  /**
+   * Automations P4: ask the run to end with a `result:` line ({@link RESULT_INSTRUCTION}), appended
+   * to the system prompt. Only the automation engine passes it; Cleanup's advisor does not.
+   */
+  askResult?: boolean
 }
+
+/**
+ * Automations P4 (PRD §5.1): the line every automation run is asked to end with. Appended with
+ * `--append-system-prompt`, so Claude Code's default prompt stays, and an automation's own
+ * `systemPrompt` still applies before it. `runFromResult` reads the line and removes it.
+ */
+export const RESULT_INSTRUCTION =
+  'When you are done, end your reply with one last line on its own: `result: nothing` when you ' +
+  'found nothing new and did nothing, or `result: <one sentence>` saying what you found or did.'
 
 // ── extraReadCommands — retired (BUG-164) ───────────────────────────────────
 //
@@ -495,6 +560,7 @@ export function tickArgv(worker: Worker, ctx: TickContext): string[] {
 
   if (worker.systemPrompt)
     flags.push(...headlessFlag.systemPrompt(migrateLegacySkillMentions(worker.systemPrompt)))
+  if (ctx.askResult) flags.push(...headlessFlag.appendSystemPrompt(RESULT_INSTRUCTION))
 
   // The prompt goes last, after a `--` end-of-options separator (`at: 'end'`):
   // `prompt` is free text an operator can edit to anything, and `-p` takes no

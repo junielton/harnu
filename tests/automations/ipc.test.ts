@@ -108,8 +108,8 @@ describe('automations channels', () => {
     expect(saved.pinnedAt).toBeUndefined()
     expect(saved.perFolder[folder]?.failureStreak ?? 0).toBe(0)
     expect(saved.projects).toEqual([
-      { folder, nextRunAt: 0, running: false },
-      { folder: '/org/www', nextRunAt: 0, running: false }
+      { folder, nextRunAt: 0, running: false, usefulThisWeek: 0 },
+      { folder: '/org/www', nextRunAt: 0, running: false, usefulThisWeek: 0 }
     ])
     const listed = await call<AutomationList>('automations:list')
     expect(listed).toEqual({ items: [saved] })
