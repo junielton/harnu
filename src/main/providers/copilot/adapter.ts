@@ -11,7 +11,7 @@
  * are answered on the hook bridge, with the hook's own reply), `applyToolPolicy` (D2),
  * `deliverMessage` (D7) and a headless run (D6).
  */
-import { stat } from 'node:fs/promises'
+import { readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type {
@@ -70,11 +70,11 @@ export const COPILOT_MANIFEST_DEFAULTS: ManifestDefaults = {
   externalSessions: 'all',
   receivesMessages: false,
   subagents: 'none',
-  // Measured 2026-12-09 (1.0.124, ten cold launches): print mode's first hook arrives 2.9 s after
-  // spawn (max 3.1 s), but an interactive session, the way Harnu launches it, sends no hook at all
-  // until the operator's first prompt. Any short M would call every idle session "no signal", so M
-  // is the ceiling.
-  liveness: { firstEventMs: 60_000 },
+  // The first event is the adapter's boot signal (Copilot's lock on its session folder), not a
+  // hook: an interactive session sends none until the first prompt. Measured 2026-12-09 through
+  // Harnu's PTY (1.0.124, ten cold launches): median 1.13 s, max 1.19 s, plus the 250 ms poll.
+  // 3 × that, rounded up to 5 s, is the 5 s floor (ADR-0028 §5). One machine; D8 re-measures.
+  liveness: { firstEventMs: 5_000 },
   launch: { models: 'free-text', effort: true, postures: ['ask', 'plan', 'bypass'] },
   extensions: []
 }
@@ -115,8 +115,8 @@ export interface CopilotAdapterDeps {
   sessionStateExists?: (id: string) => Promise<boolean>
   /** `$COPILOT_HOME/session-state`. Defaults to the environment's. */
   sessionStateRoot?: () => string
-  /** How the boot signal watches the event log. Defaults: every 250 ms, for up to 60 s. */
-  bootSignal?: { pollMs: number; timeoutMs: number }
+  /** How the boot watch and the first-prompt check poll. See {@link BOOT_SIGNAL_DEFAULT}. */
+  bootSignal?: BootSignalTiming
   /**
    * The plugin and endpoint file for Harnu's hooks, or null to launch with none. Absent (tests):
    * none.
@@ -132,7 +132,35 @@ const DEFAULT_DEPS: CopilotAdapterDeps = {
   log: (line) => console.log(line)
 }
 
-const BOOT_SIGNAL_DEFAULT = { pollMs: 250, timeoutMs: 60_000 }
+export interface BootSignalTiming {
+  /** How often the boot watch looks for Copilot's lock. */
+  pollMs: number
+  /** How long it looks before it gives up (the router's "no signal" then stands). */
+  timeoutMs: number
+  /** How often, after boot, the first-prompt check looks at the event log. */
+  promptPollMs: number
+  /** How long a first prompt may go unanswered by any hook before the session is `unknown`. */
+  promptHookMs: number
+}
+
+const BOOT_SIGNAL_DEFAULT: BootSignalTiming = {
+  pollMs: 250,
+  timeoutMs: 60_000,
+  promptPollMs: 1_000,
+  // Live: the first hook lands ~80 ms after the prompt, the log ~250 ms after it.
+  promptHookMs: 5_000
+}
+
+const LOCK_RE = /^inuse\.\d+\.lock$/
+
+/** The `inuse.<pid>.lock` names in a session folder; empty when there is no folder. */
+async function locksIn(dir: string): Promise<Set<string>> {
+  try {
+    return new Set((await readdir(dir)).filter((n) => LOCK_RE.test(n)))
+  } catch {
+    return new Set()
+  }
+}
 
 async function sizeOf(path: string): Promise<number | null> {
   try {
@@ -158,49 +186,79 @@ export function createCopilotAdapter(
   const fold = createCopilotHookFold()
   const stateRoot = deps.sessionStateRoot ?? (() => copilotSessionStateRoot())
   const bootSignal = deps.bootSignal ?? BOOT_SIGNAL_DEFAULT
-  /** Native id → stops that session's boot watch. */
-  const bootWatches = new Map<string, () => void>()
+  /** Native id → stops that session's watch (boot, then first prompt). */
+  const watches = new Map<string, () => void>()
 
   /**
-   * The boot signal (live, 1.0.124): an interactive session sends no hook until the operator's
-   * first prompt, but Copilot writes `session.start` to `events.jsonl` as it boots, prompt or not.
-   * So once the log appears (a new session) or grows (a resumed one), the session is up and waiting:
-   * `idle`, as Claude's SessionStart says. A hook first, a release or the timeout ends the watch
-   * quietly; a session that never writes its log (not signed in, crashed at boot) stays unheard,
-   * and the router's "no signal" is then the truth.
+   * The event channel of an interactive Copilot session is silent until the operator's first
+   * prompt (live, 1.0.124: no hook, and no `events.jsonl`, before it). So the watch has two parts:
+   *
+   *  1. **Boot.** Copilot claims `session-state/<id>/` with an `inuse.<pid>.lock` as it starts,
+   *     signed in or not. A lock that was not there at launch means the CLI is up and waiting for
+   *     the operator: `idle`, as Claude's SessionStart says. A session that never claims it (the CLI
+   *     failed to start) stays unheard, and the router's "no signal" is the truth.
+   *  2. **First prompt.** The deadline for the hooks counts from the first prompt, as ADR-0028 counts
+   *     Antigravity's: once the log appears or grows, a prompt went in, and a working hook answers
+   *     within ~80 ms. If none has within `promptHookMs`, the hooks are dark: `unknown`.
+   *
+   * Any hook ends the watch (the channel works); so do a release, `dispose`, and the boot timeout.
    */
-  async function watchBoot(req: LaunchRequest, nativeId: string): Promise<void> {
-    bootWatches.get(nativeId)?.()
-    const log = join(stateRoot(), nativeId, 'events.jsonl')
-    const baseline = (await sizeOf(log)) ?? 0
+  async function watchSession(req: LaunchRequest, nativeId: string): Promise<void> {
+    watches.get(nativeId)?.()
+    const dir = join(stateRoot(), nativeId)
+    const log = join(dir, 'events.jsonl')
+    const [staleLocks, logBaseline] = await Promise.all([locksIn(dir), sizeOf(log)])
+    const ref = { harnuSessionId: req.harnuSessionId, nativeId }
     const deadline = Date.now() + bootSignal.timeoutMs
     let timer: ReturnType<typeof setTimeout> | undefined
+    let phase: 'boot' | 'prompt' | 'answer' = 'boot'
+    /** The lock this run of Copilot holds, once seen. */
+    let ours: string | null = null
+    /** Copilot drops its lock when it exits; a run that is gone says nothing more. */
+    const holds = async (): Promise<boolean> => ours !== null && (await locksIn(dir)).has(ours)
+    const live = (): boolean => watches.get(nativeId) === stop
     const stop = (): void => {
       if (timer !== undefined) clearTimeout(timer)
-      if (bootWatches.get(nativeId) === stop) bootWatches.delete(nativeId)
+      if (live()) watches.delete(nativeId)
     }
-    bootWatches.set(nativeId, stop)
-    const tick = async (): Promise<void> => {
-      if (bootWatches.get(nativeId) !== stop) return
-      const size = await sizeOf(log)
-      if (bootWatches.get(nativeId) !== stop) return
-      if (size !== null && size > baseline) {
-        stop()
-        ctx?.emit({
-          ref: { harnuSessionId: req.harnuSessionId, nativeId },
-          at: Date.now(),
-          type: 'state.changed',
-          state: 'idle'
-        })
-        return
-      }
-      if (Date.now() >= deadline) return stop()
-      timer = setTimeout(() => void tick(), bootSignal.pollMs)
+    const later = (ms: number): void => {
+      timer = setTimeout(() => void tick(), ms)
       timer.unref?.()
     }
-    timer = setTimeout(() => void tick(), bootSignal.pollMs)
-    timer.unref?.()
+    const tick = async (): Promise<void> => {
+      if (!live()) return
+      if (phase === 'boot') {
+        const locks = await locksIn(dir)
+        if (!live()) return
+        ours = [...locks].find((n) => !staleLocks.has(n)) ?? null
+        if (ours !== null) {
+          ctx?.emit({ ref, at: Date.now(), type: 'state.changed', state: 'idle' })
+          phase = 'prompt'
+          return later(bootSignal.promptPollMs)
+        }
+        if (Date.now() >= deadline) return stop()
+        return later(bootSignal.pollMs)
+      }
+      if (phase === 'prompt') {
+        const size = await sizeOf(log)
+        if (!live()) return
+        if (!(await holds())) return stop()
+        if (size !== null && size > (logBaseline ?? 0)) {
+          phase = 'answer'
+          return later(bootSignal.promptHookMs)
+        }
+        return later(bootSignal.promptPollMs)
+      }
+      // A prompt went in and no hook answered it, unless the log grew because Copilot was exiting
+      // (it flushes the log at shutdown, then drops its lock).
+      if (!(await holds()) || !live()) return stop()
+      stop()
+      ctx?.emit({ ref, at: Date.now(), type: 'state.changed', state: 'unknown' })
+    }
+    watches.set(nativeId, stop)
+    later(bootSignal.pollMs)
   }
+
   let ctx: AdapterContext | null = null
 
   /** The minted path (ADR-0028 §2): the row's native id is known at launch. */
@@ -238,7 +296,7 @@ export function createCopilotAdapter(
       ctx = context
     },
     async dispose(): Promise<void> {
-      for (const stop of [...bootWatches.values()]) stop()
+      for (const stop of [...watches.values()]) stop()
       ctx = null
     },
 
@@ -252,19 +310,19 @@ export function createCopilotAdapter(
       }
       const s = await spec({ kind: 'new', nativeId }, req)
       announce(req, nativeId)
-      await watchBoot(req, nativeId)
+      await watchSession(req, nativeId)
       return { spec: s, nativeId }
     },
     async resume(req): Promise<LaunchResult> {
       const s = await spec({ kind: 'resume', nativeId: req.nativeId }, req)
       announce(req, req.nativeId)
-      await watchBoot(req, req.nativeId)
+      await watchSession(req, req.nativeId)
       return { spec: s, nativeId: req.nativeId }
     },
 
     foldHook: (input) => {
-      // A hook is the better signal: the boot watch has nothing left to say.
-      bootWatches.get(input.sessionId)?.()
+      // A hook proves the channel: the watch has nothing left to say.
+      watches.get(input.sessionId)?.()
       return fold.fold(input)
     },
     forgetHook: (nativeId) => fold.forget(nativeId),
@@ -272,7 +330,7 @@ export function createCopilotAdapter(
     serializeDecision: serializeCopilotDecision,
 
     async release(ref): Promise<void> {
-      if (ref.nativeId !== undefined) bootWatches.get(ref.nativeId)?.()
+      if (ref.nativeId !== undefined) watches.get(ref.nativeId)?.()
     }
   }
 }
