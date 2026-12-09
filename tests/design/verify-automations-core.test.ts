@@ -344,7 +344,7 @@ describe('phases', () => {
     )
     const amendment = spec
       .split('\n')
-      .find((l) => l.startsWith('| 2026-12-09') && /interval triggers take days/.test(l))
+      .find((l) => l.startsWith('| 2026-12-09') && /interval triggers take days/i.test(l))
     expect(amendment).toBeDefined()
     expect(amendment).toMatch(/operator/)
     expect(amendment).toMatch(/stp-15/)
