@@ -300,6 +300,9 @@ PR 3's end-to-end check (Task 10) settles stp-2's `ac-1` and `ac-2` claims.
   - the task state moves working → needs-input → idle.
   - Screenshots and the console log saved under `<scratch>`; nothing under `~/.copilot` changed (file-by-file mtime check as A4 did).
 - [ ] **Step 2: Liveness.** Ten cold launches, launch → first `sessionStart` hook; set `liveness.firstEventMs` to 3 × p99 rounded up to 5 s, floor 5 s, ceiling 60 s (ADR-0028 §5); note it is one machine, provisional until D8.
+
+  **Outcome (2026-12-09, one machine, 1.0.124):** print mode's first hook lands 2.9 s after spawn (ten runs, median 2.94 s, max 3.15 s), which the rule would make 10 s. But an interactive session, the way Harnu launches it, sends no hook at all until the operator's first prompt (the first hook then lands about 80 ms after Enter). A spawn-based M would mark every idle Copilot session "no signal", so `firstEventMs` is the 60 s ceiling. Arming M from the first prompt instead is left to the unit that shows Copilot rows (D4).
+
 - [ ] **Step 3: Docs.** `docs/user/approval-inbox.md`: Copilot approvals, the deny-when-Harnu-is-down rule, `disableAllHooks`. CHANGELOG. `docs/harnu-features.md` only if an agent can now see a Copilot approval or state through a verb (`get_session` on `copilot:<id>`); bump if so.
 - [ ] **Step 4:** `/local-ci`, push, PR 3 against `integration/T545-track-d`, `mission_link`, `mission_settle_ac` claims on `ac-1` and `ac-2` with the recorded evidence, SendMessage.
 
