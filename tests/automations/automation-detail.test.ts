@@ -235,6 +235,15 @@ describe('detail', () => {
     expect(api.automationsNeedsAct).not.toHaveBeenCalled()
   })
 
+  it('dates the off strip from when it was turned off, not from its last run (delta 1)', async () => {
+    // Turned off on Monday 2026-12-07; its last run is today, Wednesday.
+    const { w } = await openDetail({
+      items: [auto({ id: 'pr-review', enabled: false, offAt: at(7, 10, 0) })],
+      runs: RUNS
+    })
+    expect(w.get('[data-dsqa-part=strip]').text()).toContain('Off since Monday. It does not run.')
+  })
+
   it('shows the paused strip with its row cause, and the button is the row solving action', async () => {
     const paused = auto({ id: 'pr-review' })
     paused.perFolder[API] = {
