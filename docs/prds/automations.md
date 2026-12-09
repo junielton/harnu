@@ -874,14 +874,23 @@ interface Run {
 
 ### 8.2 Files on disk
 
-| File                                   | Content                                                    |
-| -------------------------------------- | ---------------------------------------------------------- |
-| `<userData>/automations.json`          | `{ version: 1, automations, bots }`                        |
-| `<userData>/workers.json`              | `{ version: 1, jobs }`. Separate, because it changes often |
-| `<userData>/scheduler-runs/<id>.jsonl` | Unchanged place and format; new optional fields            |
-| `<userData>/schedulers.json`           | Read once to migrate, never written again                  |
+| File                                   | Content                                                                                                                                                  |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `<userData>/automations.json`          | `{ version: 1, automations, bots }`                                                                                                                      |
+| `<userData>/workers.json`              | `{ version: 1, jobs }`. Separate, because it changes often                                                                                               |
+| `<userData>/scheduler-runs/<id>.jsonl` | Unchanged place and format; new optional fields                                                                                                          |
+| `<userData>/automation-days.json`      | `{ version: 1, automations }`: per automation and project, 14 local days of `{ useful, nothing, failed, skipped, unknown }` and `lastUsefulAt` (phase 4) |
+| `<userData>/schedulers.json`           | Read once to migrate, never written again                                                                                                                |
 
 Writes use the existing queued, atomic writer. An unknown `version` opens read-only, with a message.
+
+**Day counts.** Run files keep only the last 200 runs of an automation across its projects, which a
+frequent automation fills in hours, so `automation-days.json` keeps the counts the bars need on its
+own. It is written at most once a minute and at quit, and rebuilt from the run files only when it is
+missing; a file that is present but unreadable is moved aside as `automation-days.json.corrupt` and
+rebuilt the same way. A run from before phase 4 was never asked for its `result:` line, so it counts
+as `unknown`. Deleting an automation removes its counts; **Choose folder** moves a project's counts to
+the picked folder (summed with any it has); **Remove it here** drops them.
 
 **Migration.** It runs on the first boot without `automations.json`: copy each worker, map `everyMinutes` to an interval trigger, `folder` to `folders`, `failureStreak` to `perFolder`, set `origin: migrated` and guess the subject. It is idempotent. If one entry fails to parse, the rest migrate, and the failed one is kept in `unmigrated` and shown in Needs you. A worker that three network failures had turned off stays off.
 
@@ -957,7 +966,10 @@ The detail screens are part of the takeover's own state (`{ view: 'worker', id }
 
 - Opening it reads only memory: under 50 ms with 50 automations and 20 workers.
 - Run history is read when a detail opens, last 14 days first.
-- The 14-day bars come from a small daily count kept in memory, not from the run files.
+- The 14-day bars come from a small daily count kept in memory, not from the run files. The count is
+  persisted in `automation-days.json` (§8.2), so it survives a restart and outlives the 200 runs a
+  run file keeps; `automations:list` returns `days`, `lastUsefulAt` and `usefulThisWeek` from it, and
+  `automations:changed` fires once at local midnight so the bars move to the new day.
 
 ## 9. Acceptance criteria
 

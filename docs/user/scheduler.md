@@ -180,6 +180,10 @@ The **Runs** tab shows the last result in full, a table of recent runs (time, st
 
 **A run that is waiting leaves no row.** While a worker waits for one of the two slots, nothing is recorded. A row marked `skipped` means a time was dropped without starting Claude: another run of the same worker was already waiting, or a condition on it did not hold, such as **Only between these hours**.
 
+**Every run is asked to end with a result line.** Harnu adds one instruction to each run: finish with `result: nothing` when it found nothing new and did nothing, or `result: <one sentence>` saying what it found or did. That line is how Harnu tells a **useful run** from a quiet one. Harnu removes the line from the result it stores and notifies, so the history and **Carry the last result** read the same as before. A run that leaves the line out still counts as useful when it finished `ok` with something to say, so nothing is hidden. Runs from before this version were never asked, so they count as neither. The instruction is added after the worker's own system prompt, if it has one, and replaces nothing.
+
+**Harnu keeps a count of each day.** For each worker and project, Harnu keeps 14 days of how many runs were useful, found nothing, failed or were skipped, in `automation-days.json` next to the run history. The run history keeps only 200 runs, which a frequent worker fills in hours, so these counts are kept on their own and survive a restart. If that file is missing, Harnu rebuilds it from the run history it has; if it can't be read, Harnu moves it aside as `automation-days.json.corrupt` and rebuilds it the same way. Deleting a worker deletes its counts too. These counts feed the new Automations screen, which comes in a later version.
+
 One thing that is deliberately capped: a run's stored result is truncated at 4000 characters. A worker that writes an essay every five minutes would otherwise grow its history file without limit, 200 records deep.
 
 ## Old delivery watchdogs: review and remove them
@@ -201,10 +205,11 @@ A card nobody answers for 7 days expires like any other card, and it is not file
 
 Harnu's scheduler sends you a notification about **itself** in a few cases, always, in every setting: a worker paused after three failed runs, a worker paused because `gh` or Claude is signed out, a worker that has been failing on network or service errors for 24 hours, and a worker paused because its folder disappeared. Those are the machinery telling you it broke, and they are not optional. Each pause notice is said once: the same notice about the same worker stays silent for 7 days, even if the worker pauses again.
 
-Everything else is the **Notify me** setting on the worker, and it has three states:
+Everything else is the **Notify me** setting on the worker. Each state tells you everything the one before it does:
 
 - **Silent** — the default. Nothing per tick. You still get the cases above.
 - **On failure** — additionally, every individual failed tick (`error` or `timeout`), except network, GitHub, usage-limit and sign-in failures, which are not the worker failing. Stopping a run by hand doesn't count — that's your own action, not the worker misbehaving. A skipped run doesn't either: nothing ran, so there is nothing to report.
+- **When it finds something** — additionally, every useful run (one whose result line says it found or did something). An agent can choose this one when it creates or edits an automation; this form still shows three choices, shows such a worker as **Silent**, and leaves the setting as it is when you save.
 - **Every run** — additionally, every tick that completed, including the successful ones. Bear in mind what a cadence costs in attention as well as money: a 5-minute worker on this setting is 288 notifications a day.
 
 **Why the default is Silent, and why you probably want to leave it there.** A worker's own prompt can already notify you — `notify` is one of the Harnu tools an `observe` tick is allowed to call, and an `act` tick has everything. That is the better channel for anything interesting, because the prompt is the only thing that knows whether _this_ run found something worth interrupting you for. If you both write a prompt that reports its findings and set the worker to **Every run**, you get told twice about the same tick, once with content and once without.

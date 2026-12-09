@@ -9,8 +9,11 @@
 import { clipboard, ipcMain, type BrowserWindow } from 'electron'
 import { randomUUID } from 'node:crypto'
 import {
+  automationDays,
   automationProjectState,
   deleteAutomation,
+  dropAutomationDays,
+  moveAutomationDays,
   onAutomationsChange,
   putAutomation,
   readAutomations,
@@ -34,15 +37,30 @@ import {
 } from './needs-core'
 import type { StoredAutomation } from './store'
 import { HHMM, MAX_TIMES } from './times-core'
+import { msUntilLocalMidnight, type DaySummary } from './day-counts'
 
 export interface AutomationProject {
   folder: string
   /** Epoch-ms; `0` means on the next beat. Absent when nothing is scheduled. */
   nextRunAt?: number
   running: boolean
+  /**
+   * Automations P4: useful runs in this project, today and the 6 days before. Main always sets it;
+   * optional so a placeholder row the window builds before the next push still type-checks.
+   */
+  usefulThisWeek?: number
 }
 
-export type AutomationView = StoredAutomation & { projects: AutomationProject[] }
+/**
+ * Automations P4: what the main screen draws, from the day counts in memory (never a run file).
+ * `days` is 14 local days summed across projects, today last.
+ */
+export type AutomationView = StoredAutomation & {
+  projects: AutomationProject[]
+  days: DaySummary['days']
+  lastUsefulAt?: number
+  usefulThisWeek: number
+}
 
 export interface AutomationList {
   items: AutomationView[]
@@ -59,9 +77,17 @@ export interface AutomationsChange {
 const PUSH_EVERY_MS = 250
 
 function view(a: StoredAutomation): AutomationView {
+  const counted = automationDays(a.id)
   return {
     ...a,
-    projects: a.folders.map((folder) => ({ folder, ...automationProjectState(a, folder) }))
+    projects: a.folders.map((folder) => ({
+      folder,
+      ...automationProjectState(a, folder),
+      usefulThisWeek: counted.projects[folder]?.usefulThisWeek ?? 0
+    })),
+    days: counted.days,
+    ...(counted.lastUsefulAt !== undefined ? { lastUsefulAt: counted.lastUsefulAt } : {}),
+    usefulThisWeek: counted.usefulThisWeek
   }
 }
 
@@ -214,9 +240,20 @@ function pushChanges(getWindow: () => BrowserWindow | null, sent: Map<string, st
     const change: AutomationsChange = { items: changed, removed }
     win.webContents.send('automations:changed', change)
   }
-  onAutomationsChange(() => {
+  const schedule = (): void => {
     timer ??= setTimeout(() => void flush(), PUSH_EVERY_MS)
-  })
+  }
+  onAutomationsChange(schedule)
+  // Automations P4: the bars move to the new day at local midnight, in one push (each `days`
+  // names its dates, so every automation differs from what the window holds).
+  const atMidnight = (): void => {
+    const t = setTimeout(() => {
+      schedule()
+      atMidnight()
+    }, msUntilLocalMidnight(Date.now()))
+    t.unref?.()
+  }
+  atMidnight()
 }
 
 // ---------------------------------------------------------------------------
@@ -325,10 +362,22 @@ export async function needsAct(raw: unknown): Promise<NeedsActResult> {
       for (const id of plan.tryAgain) await tryAgain(id)
     } else if ('write' in plan) {
       // Decided again on the committed state, so a write that landed meanwhile is not undone.
+      let written: string[] = []
       await rewriteAutomations((automations) => {
         const again = planNeedsAct({ automations, watchdogs: input.watchdogs }, req)
-        return 'write' in again ? again.write : []
+        const write = 'write' in again ? again.write : []
+        written = write.map((a) => a.id)
+        return write
       })
+      // Automations P4 (AC-6): the day counts follow the folder. Choose folder moves the gone
+      // project's counts to the picked folder; Remove it here drops them. Only for the automations
+      // the write changed: one whose last folder it is keeps both its folder and its counts.
+      const gone = needsRows(input).find((r) => r.id === req.rowId)?.folder
+      if (gone && req.action === 'chooseFolder' && req.folder) {
+        moveAutomationDays(gone, req.folder, written)
+      } else if (gone && req.action === 'removeHere') {
+        for (const id of written) dropAutomationDays(id, gone)
+      }
     } else if ('copy' in plan) {
       clipboard.writeText(plan.copy)
       out = { ok: true, command: plan.copy }

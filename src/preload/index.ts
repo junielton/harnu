@@ -3620,7 +3620,7 @@ const api = {
   automationsStopRun: (id: string, folder?: string): Promise<void> =>
     ipcRenderer.invoke('automations:stopRun', id, folder),
   automationsRuns: (id: string): Promise<Run[]> => ipcRenderer.invoke('automations:runs', id),
-  /** At most one every 250 ms, with only the automations that changed. */
+  /** At most one every 250 ms, with only the automations that changed, and once at local midnight. */
   onAutomationsChanged: (cb: (change: AutomationsChange) => void): (() => void) =>
     subscribe('automations:changed', cb),
   /** Automations P4 S-3: the Needs you rows, red first, then oldest. */
