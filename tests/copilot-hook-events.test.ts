@@ -134,6 +134,22 @@ describe('serializeCopilotDecision', () => {
     ).toEqual({ behavior: 'deny', message: 'no' })
   })
 
+  it('a deny with no reason says it was Harnu, in both shapes', () => {
+    expect(
+      JSON.parse(
+        serializeCopilotDecision('PreToolUse', { permissionDecision: 'deny', by: 'approval-inbox' })
+      )
+    ).toEqual({ permissionDecision: 'deny', permissionDecisionReason: 'Denied in Harnu' })
+    expect(
+      JSON.parse(
+        serializeCopilotDecision('PermissionRequest', {
+          permissionDecision: 'deny',
+          by: 'approval-inbox'
+        })
+      )
+    ).toEqual({ behavior: 'deny', message: 'Denied in Harnu' })
+  })
+
   it('null, ask, and a decision with no permission serialize to {}', () => {
     expect(serializeCopilotDecision('PreToolUse', null)).toBe('{}')
     expect(

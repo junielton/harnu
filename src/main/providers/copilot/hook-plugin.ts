@@ -21,6 +21,12 @@ import { COPILOT_DECLARED_HOOK_EVENTS } from './contract/contract'
 /** How long the script's curl waits for Harnu. The bridge itself answers within 3.5 s. */
 export const HOOK_CURL_MAX_TIME_S = 10
 
+/**
+ * How long an observation event waits. Copilot waits for every hook, so a frozen Harnu would cost
+ * each of them the full gate limit; these gate nothing, so they give up sooner.
+ */
+export const HOOK_OBSERVE_MAX_TIME_S = 2
+
 /** Copilot's timeout for the hook; past it Copilot lets the call run, so it must never be reached. */
 export const HOOK_TIMEOUT_SEC = 60
 
@@ -40,8 +46,8 @@ export const COPILOT_HOOK_SCRIPT = `#!/usr/bin/env bash
 set -u
 event="\${1:-}"
 case "$event" in
-  ${GATE_EVENTS.join('|')}) gate=1 ;;
-  ${COPILOT_HOOK_EVENTS.filter((e) => !GATE_EVENTS.includes(e)).join('|')}) gate=0 ;;
+  ${GATE_EVENTS.join('|')}) gate=1; max=${HOOK_CURL_MAX_TIME_S} ;;
+  ${COPILOT_HOOK_EVENTS.filter((e) => !GATE_EVENTS.includes(e)).join('|')}) gate=0; max=${HOOK_OBSERVE_MAX_TIME_S} ;;
   *) exit 0 ;;
 esac
 endpoint="\${HARNU_COPILOT_ENDPOINT:-}"
@@ -60,7 +66,7 @@ token="\${line#* }"
 [ "$port" != "$line" ] || fail
 case "$port" in ''|*[!0-9]*) fail ;; esac
 case "$token" in ''|*[!A-Za-z0-9-]*) fail ;; esac
-out="$(curl -sS --fail --max-time ${HOOK_CURL_MAX_TIME_S} -H 'content-type: application/json' \\
+out="$(curl -sS --fail --max-time "$max" -H 'content-type: application/json' \\
   --data-binary @- "http://127.0.0.1:\${port}/agent/copilot/\${token}/\${event}" 2>/dev/null)" || fail
 printf '%s' "$out"
 exit 0
