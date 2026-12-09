@@ -727,6 +727,8 @@ English is the source. Keys live under `automations.*` (and the footer pill's un
 | `automations.form.effortLow`         | Low                                                                                                                                           | yes   | 4     |
 | `automations.form.effortMedium`      | Medium                                                                                                                                        | yes   | 4     |
 | `automations.form.effortHigh`        | High                                                                                                                                          | yes   | 4     |
+| `automations.form.effortXhigh`       | Extra high                                                                                                                                    | yes   | 4     |
+| `automations.form.effortMax`         | Max                                                                                                                                           | yes   | 4     |
 | `automations.form.timeLimit`         | Time limit                                                                                                                                    | yes   | 4     |
 | `automations.form.minutes`           | Minutes                                                                                                                                       | yes   | 4     |
 | `automations.form.minutesRun`        | minutes a run                                                                                                                                 | yes   | 4     |
@@ -787,6 +789,8 @@ English is the source. Keys live under `automations.*` (and the footer pill's un
 | `automations.rule.effort.low`        | low                                                                                                                                           | yes   | 4     |
 | `automations.rule.effort.medium`     | medium                                                                                                                                        | yes   | 4     |
 | `automations.rule.effort.high`       | high                                                                                                                                          | yes   | 4     |
+| `automations.rule.effort.xhigh`      | extra high                                                                                                                                    | yes   | 4     |
+| `automations.rule.effort.max`        | max                                                                                                                                           | yes   | 4     |
 | `automations.rule.act`               | Make changes without asking you                                                                                                               | yes   | 4     |
 | `automations.delete.title`           | Delete {name}?                                                                                                                                | yes   | 4     |
 | `automations.delete.body`            | It stops now and never runs again. Its run history and day counts are deleted. Its projects, their files and any session it started are kept. | yes   | 4     |

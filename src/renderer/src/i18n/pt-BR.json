@@ -5035,6 +5035,8 @@
       "effortLow": "Baixo",
       "effortMedium": "Médio",
       "effortHigh": "Alto",
+      "effortXhigh": "Extra alto",
+      "effortMax": "Máximo",
       "timeLimit": "Limite de tempo",
       "minutes": "Minutos",
       "minutesRun": "minutos por execução",
@@ -5107,7 +5109,9 @@
       "effort": {
         "low": "baixo",
         "medium": "médio",
-        "high": "alto"
+        "high": "alto",
+        "xhigh": "extra alto",
+        "max": "máximo"
       },
       "act": "Fazer mudanças sem perguntar a você"
     },
