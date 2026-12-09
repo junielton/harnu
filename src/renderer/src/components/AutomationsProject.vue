@@ -17,6 +17,7 @@ import type { AutomationRun, AutomationView } from '../../../preload'
 import { useAutomationsStore } from '../stores/automations'
 import {
   clockTime,
+  dayBarsLabel,
   dayLabel,
   groupAutomations,
   rowCaption,
@@ -52,6 +53,10 @@ const rows = computed(
 )
 const captions = computed(() =>
   rows.value.map((r) => rowCaption(r.automation, 'project', tr, props.nameOf))
+)
+
+const barsLabels = computed(() =>
+  rows.value.map((r) => dayBarsLabel(r.automation.days, tr, locale.value))
 )
 
 const runs = ref<AutomationRun[]>([])
@@ -119,11 +124,10 @@ const iconOf = (a: AutomationView | undefined): typeof Wrench =>
         role="group"
       >
         <AutomationRow
-          v-for="(row, i) in rows"
-          :key="row.key"
-          :row="row"
-          :caption="captions[i]"
-          @open="emit('openAutomation', row.automation.id)"
+          :rows="rows"
+          :captions="captions"
+          :bars-labels="barsLabels"
+          @open="(id) => emit('openAutomation', id)"
         />
       </div>
 
