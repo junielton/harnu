@@ -143,7 +143,7 @@ const MOCKUP_JSON = JSON.parse(readFileSync(resolve(MOCKUP, 'mockup.json'), 'utf
 }
 
 const P4_OVERVIEW = ['p4', 'p4-empty', 'p4-quiet', 'p4-search', 'p4-new-automation']
-const P4_AUTOMATION = ['p4-edit-trigger', 'p4-edit-more']
+const P4_AUTOMATION = ['p4-edit-trigger', 'p4-edit-more', 'p4-edit-interval', 'p4-edit-times']
 
 function screenDoc(screen: string): Document {
   const html = readFileSync(resolve(MOCKUP, 'screens', `${screen}.html`), 'utf8')
@@ -271,6 +271,84 @@ describe('phases', () => {
       for (const t of drawn(doc, state, '.trig')) expect(text(t)).toMatch(timed)
     for (const state of ['default', 'edit', 'delete', ...P4_AUTOMATION])
       for (const t of drawn(auto, state, '.trig')) expect(text(t)).toMatch(timed)
+  })
+
+  it('the p4 edit states draw both When modes open (operator decision 2026-12-09)', () => {
+    const auto = screenDoc('automation')
+    const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+    const pressed = (state: string) =>
+      drawn(auto, state, '[data-dsqa-part=day-buttons] button').map((b) => [
+        text(b),
+        b.getAttribute('aria-pressed')
+      ])
+    for (const state of ['p4-edit-interval', 'p4-edit-times']) {
+      // The mode switch lists the two Time kinds, the same words as the trigger list.
+      expect(
+        drawn(auto, state, '[data-dsqa-part=when-editor] .seg button').map(text),
+        state
+      ).toEqual(['Every few minutes or hours', 'On days and times'])
+      expect(drawn(auto, state, '[data-dsqa-part=day-buttons] button').map(text), state).toEqual(
+        DAYS
+      )
+      expect(drawn(auto, state, '[data-dsqa-part=trigger-picker]'), state).toEqual([])
+    }
+
+    // Interval mode: the minutes field, and the day buttons with every day on (the default).
+    expect(
+      drawn(auto, 'p4-edit-interval', '[data-dsqa-part=when-editor] .seg [aria-pressed=true]').map(
+        text
+      )
+    ).toEqual(['Every few minutes or hours'])
+    expect(drawn(auto, 'p4-edit-interval', '[data-dsqa-part=minutes-field] input').length).toBe(1)
+    expect(drawn(auto, 'p4-edit-interval', '[data-dsqa-part=time-list]')).toEqual([])
+    expect(pressed('p4-edit-interval')).toEqual(DAYS.map((d) => [d, 'true']))
+    // An interval on every day reads with no days phrase; one variant line shows weekdays.
+    expect(drawn(auto, 'p4-edit-interval', '.trig').map(text)).toEqual(['Every 30 minutes'])
+    const variant = drawn(auto, 'p4-edit-interval', '[data-dsqa-part=days-variant]').map(text)
+    expect(variant.length).toBe(1)
+    expect(variant[0]).toMatch(/Weekdays, every 30 minutes/)
+
+    // Days and times mode: day buttons plus the list of times, as phase 3 has it.
+    expect(
+      drawn(auto, 'p4-edit-times', '[data-dsqa-part=when-editor] .seg [aria-pressed=true]').map(
+        text
+      )
+    ).toEqual(['On days and times'])
+    expect(drawn(auto, 'p4-edit-times', '[data-dsqa-part=minutes-field]')).toEqual([])
+    expect(pressed('p4-edit-times')).toEqual(
+      DAYS.map((d) => [d, ['Sat', 'Sun'].includes(d) ? 'false' : 'true'])
+    )
+    expect(drawn(auto, 'p4-edit-times', '[data-dsqa-part=time-field] input').length).toBe(2)
+    expect(
+      drawn(auto, 'p4-edit-times', '[data-dsqa-part=time-list] [data-action=add-time]').map(text)
+    ).toEqual(['Add a time'])
+    expect(drawn(auto, 'p4-edit-times', '.trig').map(text)).toEqual(['Weekdays at 08:30, 13:00'])
+
+    // Both are registered where the p4 states are.
+    const rows = parseAppendixA(PRD)
+    for (const state of ['p4-edit-interval', 'p4-edit-times']) {
+      expect(
+        rows.filter((r) => r.screen === 'automation' && r.state === state && r.phase === APP_PHASE)
+          .length,
+        state
+      ).toBeGreaterThan(0)
+      expect(APP_MAP.states[`automation:${state}`], state).toBeDefined()
+    }
+  })
+
+  it('days on intervals are recorded in the PRD and as a spec amendment', () => {
+    expect(PRD).toMatch(/Every few minutes or hours[^\n]*optional days[^\n]*every day/i)
+    const spec = readFileSync(
+      resolve(ROOT, 'docs/specs/2026-12-08-automations-p4-screen/spec.md'),
+      'utf8'
+    )
+    const amendment = spec
+      .split('\n')
+      .find((l) => l.startsWith('| 2026-12-09') && /interval triggers take days/.test(l))
+    expect(amendment).toBeDefined()
+    expect(amendment).toMatch(/operator/)
+    expect(amendment).toMatch(/stp-15/)
+    expect(amendment).toMatch(/stp-16/)
   })
 
   it('the after-update, automation and footer pill states are drawn as phase 4 ships', () => {
