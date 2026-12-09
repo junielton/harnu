@@ -50,8 +50,10 @@ beforeEach(async () => {
   vi.resetModules()
   mod = await import('../src/main/usage-cost')
 })
-afterEach(() => {
+afterEach(async () => {
   mod.setUsageCostCalibration(null)
+  // A scan saves its cache in the background; let that write land before the folder goes.
+  await mod.closeUsageCost()
   rmSync(h.home, { recursive: true, force: true })
 })
 
