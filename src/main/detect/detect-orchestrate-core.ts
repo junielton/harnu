@@ -57,7 +57,7 @@ export interface DetectState {
 }
 
 /** The id pattern an agent id may travel in; anything else goes out as `other` (T544, G-1). */
-const WIRE_AGENT_ID = /^[A-Za-z0-9._-]{1,40}$/
+export const WIRE_AGENT_ID = /^[A-Za-z0-9._-]{1,40}$/
 
 /**
  * The id the detector tells the renderer for a classified pane (T544). A manifest id comes from a

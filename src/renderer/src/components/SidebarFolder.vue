@@ -112,7 +112,6 @@ function teammatesToggleLabel(expanded: boolean, n: number): string {
 // and shells. Excluded from `sessionList` by the store.
 const terminalList = computed(() => sessions.terminalsForFolder(props.folder))
 
-/** Stable 1-based label for a terminal row ("Terminal 1", "Terminal 2", …). */
 /** A folder terminal's label and tooltip: "Terminal N", or "Codex · N" while Unmanaged (T544). */
 function terminalViewOf(term: Session, index: number): { label: string; tooltip: string } {
   return terminalView({ client: sessions.unmanagedClientOf(term.sessionId), n: index + 1, t })

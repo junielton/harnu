@@ -48,7 +48,7 @@ With **Settings → General → Show other agent CLIs as Unmanaged** on (it is o
 - Its tab shows the same ring and name, and its tooltip says "Unmanaged: no state, no approvals".
 - Harnu shows no state for it, never "idle", sends no notification about it and never counts it as needing you. Agents reading the fleet see which CLI runs there and no state.
 
-It stops being Unmanaged when the CLI exits back to the shell, when you close the terminal, or when you turn the setting off. With the setting off, Harnu keeps its best guess from the screen, as before. A `claude` you start inside a folder terminal is never shown as Unmanaged.
+Harnu recognizes the CLI from what is on screen, so the terminal stays Unmanaged after the CLI exits until its banner scrolls off or you clear the screen. It also stops being Unmanaged when you close the terminal or turn the setting off. With the setting off, Harnu keeps its best guess from the screen, as before. A `claude` you start inside a folder terminal is never shown as Unmanaged.
 
 ## The terminal pane
 

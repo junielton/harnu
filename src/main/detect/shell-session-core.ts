@@ -1,4 +1,5 @@
 import type { TaskState } from '../hook-state'
+import { WIRE_AGENT_ID } from './detect-orchestrate-core'
 
 /**
  * Shell-session fleet registry core (A2 — W6.2, MCP fleet cross-agent).
@@ -32,9 +33,6 @@ export interface ShellSessionInfo {
   unmanagedClient?: string
 }
 
-/** The id pattern the detector's wire uses (`wireAgentId`); anything else is dropped. */
-const CLIENT_ID = /^[A-Za-z0-9._-]{1,40}$/
-
 /**
  * Narrow an untrusted reported list to well-formed {@link ShellSessionInfo}s.
  * Drops anything missing a non-empty `sessionId` or a string `folderPath`; never
@@ -52,7 +50,7 @@ export function sanitizeShellSessions(raw: unknown): ShellSessionInfo[] {
       sessionId: r.sessionId,
       folderPath: r.folderPath,
       modified: typeof r.modified === 'string' ? r.modified : '',
-      ...(typeof r.unmanagedClient === 'string' && CLIENT_ID.test(r.unmanagedClient)
+      ...(typeof r.unmanagedClient === 'string' && WIRE_AGENT_ID.test(r.unmanagedClient)
         ? { unmanagedClient: r.unmanagedClient }
         : {})
     })
