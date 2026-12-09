@@ -7,6 +7,8 @@ import tailwindcss from '@tailwindcss/vite'
 // at Electron 44 and falls back to that row (node24.18 / chrome152) for Electron 45. Pin the targets to what
 // Electron 45.6.1 actually ships (`process.versions`: Node 24.23.0, Chrome 156). Update these when Electron
 // is bumped, or drop them once electron-vite knows the installed major.
+// tests/electron-vite-targets.test.ts fails when the installed Electron major is not this one.
+export const ELECTRON_TARGETS_VERIFIED_MAJOR = 45
 const ELECTRON_NODE_TARGET = 'node24.23'
 const ELECTRON_CHROME_TARGET = 'chrome156'
 
