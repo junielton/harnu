@@ -99,7 +99,7 @@ test.describe('scheduler row hover/focus — no layout shift (T590 AC-8)', () =>
     await app.evaluate(({ BrowserWindow }) => {
       BrowserWindow.getAllWindows()[0]?.setContentSize(1440, 900)
     })
-    await page.locator('[data-dsqa="scheduler-footer-pill"]').click()
+    await page.locator('[data-dsqa="automations-footer-pill"]').click()
     await expect(page.locator('[data-dsqa="scheduler-takeover"]')).toBeVisible()
     await expect(page.locator('[data-worker-list] [role="option"]')).toHaveCount(4)
   })

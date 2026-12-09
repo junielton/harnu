@@ -12,23 +12,13 @@
  * 14-day bars and the right slot come with the list, never from a run file (R-13).
  *
  * Built behind the old Scheduler screen: `TakeoverHost.vue` keeps mounting `SchedulerView` until
- * slice S-8 swaps them. The Needs you rows here are drawn plain (dot and question); slice S-5
- * gives them their buttons, S-6 the two detail screens, S-7 the dialog that **New** opens.
+ * slice S-8 swaps them. Needs you and the old watchdogs dialog its Review opens are S-5's; S-6
+ * draws the two detail screens, S-7 the dialog that **New** opens.
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useElementSize, useNow } from '@vueuse/core'
-import {
-  ChevronLeft,
-  Hand,
-  Plus,
-  Radio,
-  Repeat,
-  Search,
-  TriangleAlert,
-  Workflow,
-  X
-} from '@lucide/vue'
+import { ChevronLeft, Plus, Radio, Repeat, Search, TriangleAlert, Workflow, X } from '@lucide/vue'
 import { useAutomationsStore } from '../stores/automations'
 import { useSessionsStore } from '../stores/sessions'
 import { useUiStore } from '../stores/ui'
@@ -40,6 +30,8 @@ import {
   type Translate
 } from '../lib/automations-view'
 import AutomationGroup from './AutomationGroup.vue'
+import AutomationsNeedsYou, { useNeedsAnnouncer } from './AutomationsNeedsYou.vue'
+import WatchdogReviewDialog, { watchdogReviewRequested } from './WatchdogReviewDialog.vue'
 import Button from './ui/Button.vue'
 
 const store = useAutomationsStore()
@@ -128,6 +120,22 @@ function setGroupButton(el: unknown, i: number): void {
   if (el instanceof HTMLButtonElement) groupButtons.value[i] = el
 }
 
+// ── The old watchdogs review (S-5): Needs you's Review and the Your move card's Review both ask for
+// it, the card often before this view is mounted, so the request is read on mount and on every
+// later change. ──────────────────────────────────────────────────────────────────────────────────
+const watchdogReviewOpen = ref(false)
+/** Needs you's polite live region: a row that appears while the takeover is open, once. */
+const needsAnnounced = useNeedsAnnouncer(t as Translate)
+watch(
+  watchdogReviewRequested,
+  (asked) => {
+    if (!asked) return
+    watchdogReviewRequested.value = false
+    watchdogReviewOpen.value = true
+  },
+  { immediate: true }
+)
+
 const detailName = computed(() => {
   const nav = store.nav
   if (nav.view === 'automation') return store.items.find((a) => a.id === nav.id)?.name ?? ''
@@ -203,54 +211,7 @@ const detailName = computed(() => {
         data-dsqa-part="body"
         class="flex min-h-0 flex-1 flex-col gap-7 overflow-auto px-[18px] pt-[18px] pb-3"
       >
-        <section
-          v-if="store.needs.length > 0"
-          data-dsqa-part="section"
-          data-section="needs"
-          class="flex min-w-0 flex-col gap-2.5"
-          :aria-label="$t('automations.needs.title')"
-          aria-live="polite"
-        >
-          <div data-dsqa-part="section-header" class="flex h-6 min-w-0 items-center gap-2">
-            <Hand :size="14" :stroke-width="1.7" class="flex-none text-text-3" aria-hidden="true" />
-            <h2
-              data-dsqa-part="section-name"
-              class="text-[13px] leading-[18px] font-semibold whitespace-nowrap text-text"
-            >
-              {{ $t('automations.needs.title') }}
-            </h2>
-            <span
-              data-dsqa-part="section-count"
-              class="font-mono text-[11px] leading-4 text-text-3"
-              >{{ store.needs.length }}</span
-            >
-          </div>
-          <div
-            data-dsqa-part="card"
-            class="min-w-0 overflow-hidden rounded-[var(--radius-lg)] border border-border bg-sidebar"
-          >
-            <div
-              v-for="row in store.needs"
-              :key="row.id"
-              data-dsqa-part="needs-row"
-              :data-row-id="row.id"
-              class="needs-row flex min-h-[52px] items-center gap-3 py-2 pr-3 pl-3.5"
-            >
-              <span
-                data-dsqa-part="state-dot"
-                aria-hidden="true"
-                class="size-1.5 flex-none rounded-full"
-                :class="row.tone === 'red' ? 'bg-red' : 'bg-warning'"
-              />
-              <span
-                data-dsqa-part="needs-question"
-                class="min-w-0 flex-1 truncate text-[12.5px] leading-[18px] font-medium text-text"
-                :title="$t(row.text.key, row.text.params)"
-                >{{ $t(row.text.key, row.text.params) }}</span
-              >
-            </div>
-          </div>
-        </section>
+        <AutomationsNeedsYou />
 
         <section
           v-if="store.items.length > 0"
@@ -353,6 +314,11 @@ const detailName = computed(() => {
       class="flex min-h-0 flex-1 flex-col overflow-auto px-[18px] pt-[18px] pb-3"
     />
 
+    <div data-dsqa-part="needs-live" aria-live="polite" aria-atomic="true" class="sr-only">
+      {{ needsAnnounced }}
+    </div>
+    <WatchdogReviewDialog :open="watchdogReviewOpen" @close="watchdogReviewOpen = false" />
+
     <Teleport defer to="#takeover-shell-icon">
       <Workflow :size="15" :stroke-width="1.7" class="flex-none text-accent" aria-hidden="true" />
     </Teleport>
@@ -426,9 +392,6 @@ const detailName = computed(() => {
 <style scoped>
 .automation-grid {
   grid-template-columns: repeat(auto-fill, minmax(min(400px, 100%), 1fr));
-}
-.needs-row + .needs-row {
-  border-top: 1px solid var(--color-border);
 }
 .group-option {
   color: var(--color-text-3);
