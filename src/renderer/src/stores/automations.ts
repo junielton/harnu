@@ -57,7 +57,8 @@ function writeGrouping(g: Grouping): void {
  * grouping choice, the search and where the takeover is.
  *
  * It lives beside `stores/scheduler.ts` until slice S-8 swaps the screens and deletes that one;
- * nothing opens the new takeover before then.
+ * nothing opens the new takeover before then. The footer pill (S-5) holds it from the app's
+ * start, so its counts are live while the takeover is closed.
  */
 export const useAutomationsStore = defineStore('automations', () => {
   // Shallow: main sends whole lists and every change replaces the array, never an inner field.
@@ -83,6 +84,11 @@ export const useAutomationsStore = defineStore('automations', () => {
 
   let unsubChanged: (() => void) | null = null
   let unsubNeeds: (() => void) | null = null
+  /**
+   * Who holds the store live: the footer pill for the whole session, the takeover while it is
+   * mounted (S-5). The pushes stay subscribed until the last holder lets go.
+   */
+  let holders = 0
   let searchTimer: ReturnType<typeof setTimeout> | null = null
 
   function applyChange(change: AutomationsChange): void {
@@ -99,29 +105,66 @@ export const useAutomationsStore = defineStore('automations', () => {
       window.api.automationsList(),
       window.api.automationsNeeds()
     ])
-    readOnly.value = list.readOnly ?? null
-    items.value = list.items
-    needs.value = rows
+    readOnly.value = list?.readOnly ?? null
+    items.value = list?.items ?? []
+    needs.value = Array.isArray(rows) ? rows : []
   }
 
+  /**
+   * Hold the store live and read it again. Every `init()` is paired with one `dispose()`; the
+   * footer pill and the takeover each hold it, so closing the takeover leaves the pill counting.
+   */
   async function init(): Promise<void> {
-    unsubChanged?.()
-    unsubNeeds?.()
-    unsubChanged = window.api.onAutomationsChanged(applyChange)
-    unsubNeeds = window.api.onAutomationsNeedsChanged((rows) => {
-      needs.value = rows
-    })
+    holders++
+    if (!unsubChanged) unsubChanged = window.api.onAutomationsChanged(applyChange)
+    if (!unsubNeeds) {
+      unsubNeeds = window.api.onAutomationsNeedsChanged((rows) => {
+        needs.value = Array.isArray(rows) ? rows : []
+      })
+    }
     await refresh()
     loaded.value = true
   }
 
   function dispose(): void {
+    if (searchTimer) clearTimeout(searchTimer)
+    searchTimer = null
+    holders = Math.max(0, holders - 1)
+    if (holders > 0) return
     unsubChanged?.()
     unsubNeeds?.()
     unsubChanged = null
     unsubNeeds = null
-    if (searchTimer) clearTimeout(searchTimer)
-    searchTimer = null
+  }
+
+  /** The Needs you rows a button is waiting on main for. */
+  const acting = ref<ReadonlySet<string>>(new Set())
+
+  /**
+   * One Needs you button that main acts on (spec §Needs you), from a row or from its Your move
+   * card. Choose folder asks for the folder first; a cancelled pick sends nothing and answers
+   * null. Open and Review are the window's own and never reach here.
+   */
+  async function act(rowId: string, action: NeedsAction): Promise<NeedsActResult | null> {
+    if (acting.value.has(rowId)) return null
+    let folder: string | undefined
+    if (action === 'chooseFolder') {
+      const picked = await window.api.dialogOpenDirectory()
+      if (!picked.path) return null
+      folder = picked.path
+    }
+    acting.value = new Set([...acting.value, rowId])
+    try {
+      return await window.api.automationsNeedsAct(
+        folder === undefined ? { rowId, action } : { rowId, action, folder }
+      )
+    } catch {
+      return { ok: false, error: 'IPC_FAILED' }
+    } finally {
+      const next = new Set(acting.value)
+      next.delete(rowId)
+      acting.value = next
+    }
   }
 
   function setGrouping(g: Grouping): void {
@@ -253,6 +296,8 @@ export const useAutomationsStore = defineStore('automations', () => {
     dialog,
     running,
     empty,
+    acting,
+    act,
     init,
     dispose,
     refresh,
