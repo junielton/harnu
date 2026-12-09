@@ -36,6 +36,7 @@ import {
   type WatchdogNeed
 } from './needs-core'
 import type { StoredAutomation } from './store'
+import type { Run as AutomationRun } from './types'
 import { HHMM, isDayList, MAX_TIMES, storedInterval } from './times-core'
 import { msUntilLocalMidnight, type DaySummary } from './day-counts'
 
@@ -56,6 +57,11 @@ export interface AutomationProject {
  * `days` is 14 local days summed across projects, today last.
  */
 export type AutomationView = StoredAutomation & {
+  /**
+   * Automations P4 S-6: epoch-ms the automation was last turned off, while it is off; the detail's
+   * "Off since {date}". Absent while it is on, and on one turned off before the stamp existed.
+   */
+  offAt?: number
   projects: AutomationProject[]
   days: DaySummary['days']
   lastUsefulAt?: number
@@ -176,6 +182,27 @@ function assertValid(a: StoredAutomation): void {
   if (a.mode !== 'observe' && a.mode !== 'act') fail('mode is observe or act')
 }
 
+/** An automation as stored, with the turn-off stamp `ipc.ts` writes (the store keeps unknown keys). */
+type StampedAutomation = StoredAutomation & { offAt?: number }
+
+/**
+ * Stamp when an automation is turned off (S-6: the detail's "Off since {date}"). Turned off now:
+ * `offAt` is now. Still off: the stamp it had, or none for one turned off before stamps existed
+ * (the detail then falls back to its last run). On: no stamp.
+ */
+function stampOff(
+  prev: StoredAutomation | undefined,
+  next: StoredAutomation,
+  now = Date.now()
+): StoredAutomation {
+  const out: StampedAutomation = { ...next }
+  delete out.offAt
+  if (next.enabled) return out
+  const had = prev && !prev.enabled ? (prev as StampedAutomation).offAt : now
+  if (typeof had === 'number' && Number.isFinite(had)) out.offAt = had
+  return out
+}
+
 /** The stored automation with the draft's own fields over it. */
 function merge(
   prev: StoredAutomation | undefined,
@@ -209,7 +236,7 @@ function merge(
   assertValid(next)
   // An every-day interval stores no days, so a file from before days existed is written unchanged.
   const triggers = next.triggers.map((t) => (t.kind === 'interval' ? storedInterval(t) : t))
-  return { ...next, triggers }
+  return stampOff(prev, { ...next, triggers })
 }
 
 async function save(draft: unknown): Promise<AutomationView> {
@@ -222,7 +249,7 @@ async function save(draft: unknown): Promise<AutomationView> {
 async function setEnabled(id: string, enabled: boolean): Promise<AutomationView> {
   await putAutomation(id, (prev) => {
     if (!prev) throw new WorkerNotFoundError(id)
-    return { ...prev, enabled }
+    return stampOff(prev, { ...prev, enabled })
   })
   return (await get(id)) as AutomationView
 }
@@ -413,6 +440,54 @@ export async function removeGoneFolder(spellings: readonly string[]): Promise<bo
   return removed
 }
 
+// ---------------------------------------------------------------------------
+// Automations P4 S-6: the project detail's runs
+// ---------------------------------------------------------------------------
+
+/** The most days `automations:projectRuns` reads back: the day counts keep 14. */
+const MAX_PROJECT_DAYS = 14
+
+/** Local midnight `days - 1` days before the one `now` falls in: today and the days before it. */
+function sinceLocalDays(now: number, days: number): number {
+  const d = new Date(now)
+  d.setHours(0, 0, 0, 0)
+  d.setDate(d.getDate() - (days - 1))
+  return d.getTime()
+}
+
+/**
+ * What happened in one project: the runs of every automation that has it, started in the last
+ * `sinceDays` local days (today and the days before it), newest first. A run names its project;
+ * one from before runs did is counted only for an automation whose only project this is. Each run
+ * file holds the last 200 runs, so this shows what they cover.
+ */
+export async function projectRuns(
+  folder: unknown,
+  sinceDays: unknown,
+  now = Date.now()
+): Promise<AutomationRun[]> {
+  if (typeof folder !== 'string' || folder.length === 0) {
+    throw new AutomationInvalidError('a project is a folder')
+  }
+  const days = Number(sinceDays)
+  if (!Number.isInteger(days) || days < 1 || days > MAX_PROJECT_DAYS) {
+    throw new AutomationInvalidError(`1 to ${MAX_PROJECT_DAYS} days`)
+  }
+  const since = sinceLocalDays(now, days)
+  const { automations } = await readAutomations()
+  const here = automations.filter((a) => a.folders.includes(folder))
+  const read = await Promise.all(
+    here.map(async (a) => {
+      const only = a.folders.length === 1
+      const runs = (await loadRuns(a.id)) as AutomationRun[]
+      return runs.filter(
+        (r) => r.startedAt >= since && (r.folder === folder || (r.folder === undefined && only))
+      )
+    })
+  )
+  return read.flat().sort((x, y) => y.startedAt - x.startedAt)
+}
+
 const optionalFolder = (folder: unknown): string | undefined =>
   typeof folder === 'string' && folder.length > 0 ? folder : undefined
 
@@ -439,6 +514,9 @@ export function registerAutomationsIpc(getWindow: () => BrowserWindow | null): v
     stopAutomationRun(id, optionalFolder(folder))
   )
   ipcMain.handle('automations:runs', (_e, id: string): Promise<Run[]> => loadRuns(id))
+  ipcMain.handle('automations:projectRuns', (_e, folder: unknown, sinceDays: unknown) =>
+    projectRuns(folder, sinceDays)
+  )
   pushChanges(getWindow, sent)
   ipcMain.handle('automations:needs', (): Promise<NeedsRow[]> => currentNeeds())
   ipcMain.handle('automations:needsAct', (_e, req: unknown) => needsAct(req))

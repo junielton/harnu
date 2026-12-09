@@ -1,6 +1,13 @@
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef } from 'vue'
-import type { AutomationsChange, AutomationView, NeedsRow } from '../../../preload'
+import type {
+  AutomationRun,
+  AutomationsChange,
+  AutomationView,
+  NeedsAction,
+  NeedsActResult,
+  NeedsRow
+} from '../../../preload'
 import type { Grouping } from '../lib/automations-view'
 
 /** The grouping choice, per install (design.md "Grouping switch"). */
@@ -13,9 +20,13 @@ export const SEARCH_DEBOUNCE_MS = 80
 export type AutomationsNav =
   { view: 'main' } | { view: 'automation'; id: string } | { view: 'project'; id: string }
 
+/** The project detail reads this many local days of runs (design.md "Project detail"). */
+export const PROJECT_RUN_DAYS = 7
+
 /**
- * The dialog the takeover asks for (`AutomationDialog.vue`, slice S-7): a new automation (with the
- * project New here was opened from), an edit, or the delete confirmation.
+ * The dialog the takeover asks for (`AutomationDialog.vue`, slice S-7): `new` from **New**, **Create
+ * an automation** and the project's **New here** (with its project filled in); `edit` and `delete`
+ * from the automation detail's header.
  */
 export type AutomationsDialog =
   | { kind: 'new'; folder?: string }
@@ -184,6 +195,52 @@ export const useAutomationsStore = defineStore('automations', () => {
     if (nav.value.view === 'automation' && nav.value.id === id) nav.value = { view: 'main' }
   }
 
+  // ── The detail screens (slice S-6) ───────────────────────────────────────────────────────
+  // Every write goes through main; the list follows by its own push. None runs while read-only.
+
+  /** Swap in what main answered, so the screen does not wait for the push. */
+  function put(a: AutomationView | null | undefined): void {
+    if (a && typeof a === 'object' && 'id' in a) applyChange({ items: [a], removed: [] })
+  }
+
+  async function setEnabled(id: string, enabled: boolean): Promise<void> {
+    if (readOnly.value) return
+    put(await window.api.automationsSetEnabled(id, enabled))
+  }
+
+  async function runNow(id: string): Promise<void> {
+    if (readOnly.value) return
+    await window.api.automationsRunNow(id)
+  }
+
+  async function stopRun(id: string, folder: string): Promise<void> {
+    await window.api.automationsStopRun(id, folder)
+  }
+
+  /**
+   * A Needs you row's button, from the row or the detail's strip. **Choose folder** asks for the
+   * folder first and does nothing when the picker is cancelled.
+   */
+  async function needsAct(row: NeedsRow, action: NeedsAction): Promise<NeedsActResult | null> {
+    if (readOnly.value) return null
+    if (action === 'chooseFolder') {
+      const { path } = await window.api.dialogOpenDirectory()
+      if (!path) return null
+      return window.api.automationsNeedsAct({ rowId: row.id, action, folder: path })
+    }
+    return window.api.automationsNeedsAct({ rowId: row.id, action })
+  }
+
+  /** The runs of one automation, for its detail: one run file. */
+  function automationRuns(id: string): Promise<AutomationRun[]> {
+    return window.api.automationsRuns(id)
+  }
+
+  /** The runs of every automation in one project, for its detail: one call. */
+  function projectRuns(folder: string): Promise<AutomationRun[]> {
+    return window.api.automationsProjectRuns(folder, PROJECT_RUN_DAYS)
+  }
+
   return {
     items,
     needs,
@@ -205,10 +262,16 @@ export const useAutomationsStore = defineStore('automations', () => {
     open,
     back,
     openNew,
+    closeDialog,
     openEdit,
     openDelete,
-    closeDialog,
     save,
-    remove
+    remove,
+    setEnabled,
+    runNow,
+    stopRun,
+    needsAct,
+    automationRuns,
+    projectRuns
   }
 })
