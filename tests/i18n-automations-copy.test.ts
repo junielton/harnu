@@ -14,6 +14,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, it, expect } from 'vitest'
+import { createI18n } from 'vue-i18n'
 import en from '../src/renderer/src/i18n/en.json'
 import ptBR from '../src/renderer/src/i18n/pt-BR.json'
 
@@ -351,5 +352,176 @@ describe('copy deck', () => {
     expect(rule('btn-sm')).toMatch(/height: 28px/)
     expect(rule('btn-xs')).toMatch(/height: 24px/)
     expect(rule('btn-xs')).toMatch(/font-size: 11\.5px/)
+  })
+
+  /**
+   * Delta 1: the sentences `describeAutomation` draws (spec "The rule" and "{when} · {where}"),
+   * rebuilt from keys only, word for word as the mockup draws them. Every key here is a phase 4 row
+   * of PRD §7.15 and design.md maps each sentence shape to its key.
+   */
+  describe('describeAutomation sentences', () => {
+    const RULE_KEYS = [
+      'row',
+      'list',
+      'listSep',
+      ...[0, 1, 2, 3, 4, 5, 6].map((d) => `day.${d}`),
+      ...[0, 1, 2, 3, 4, 5, 6].map((d) => `dayLead.${d}`),
+      'lead.everyDay',
+      'lead.weekdays',
+      'lead.weekends',
+      'lead.days',
+      'on.weekdays',
+      'on.weekends',
+      'on.days',
+      'everyMinutes',
+      'everyHours',
+      'everyMinutesOn',
+      'everyHoursOn',
+      'leadMinutes',
+      'leadHours',
+      'at',
+      'timesADay',
+      'timesADayAll',
+      'between',
+      'runsOn',
+      'effort.low',
+      'effort.medium',
+      'effort.high',
+      'act'
+    ].map((k) => `automations.rule.${k}`)
+
+    const make = (locale: 'en' | 'pt-BR') =>
+      createI18n({ legacy: false, locale, messages: { en, 'pt-BR': ptBR } as never }).global.t
+
+    /** The same composition `describeAutomation` does, with keys only. */
+    function sentences(locale: 'en' | 'pt-BR'): Record<string, string> {
+      const t = make(locale)
+      const r = (k: string, named: Record<string, unknown> = {}, n?: number): string =>
+        n === undefined ? t(`automations.rule.${k}`, named) : t(`automations.rule.${k}`, named, n)
+      const list = (items: string[]): string =>
+        items.length < 2
+          ? (items[0] ?? '')
+          : r('list', { items: items.slice(0, -1).join(r('listSep')), last: items.at(-1) })
+      const weekdays = r('lead.weekdays')
+      return {
+        everyTen: r('everyMinutes', { n: 10 }),
+        everyHour: r('everyHours', { n: 1 }, 1),
+        everyTwoHours: r('everyHours', { n: 2 }, 2),
+        everyDayAt: r('at', { lead: r('lead.everyDay'), times: '07:00' }),
+        mondaysAt: r('at', { lead: r('lead.days', { days: r('dayLead.1') }), times: '09:00' }),
+        sundaysAt: r('at', { lead: r('lead.days', { days: r('dayLead.0') }), times: '09:00' }),
+        weekdaysAt: r('at', { lead: weekdays, times: '18:00' }),
+        weekdaysAtThree: r('at', { lead: weekdays, times: list(['08:30', '13:00', '18:00']) }),
+        weekdaysThreeTimes: r('timesADay', { lead: weekdays, n: 3 }),
+        weekdaysEvery30: r('leadMinutes', { lead: weekdays, n: 30 }),
+        every30OnWeekdays: r('everyMinutesOn', { n: 30, on: r('on.weekdays') }),
+        every30OnNamed: r('everyMinutesOn', {
+          n: 30,
+          on: r('on.days', { days: list([r('day.1'), r('day.4')]) })
+        }),
+        between: r('between', { from: '09:00', to: '18:00' }),
+        runsOn: r('runsOn', { model: 'sonnet', effort: r('effort.high'), n: 20 }, 20),
+        act: r('act'),
+        rowTwoProjects: t('automations.rule.row', {
+          when: r('at', { lead: r('lead.days', { days: r('dayLead.1') }), times: '09:00' }),
+          where: t('automations.list.projects', { n: 2 })
+        }),
+        rowOneProject: t('automations.rule.row', {
+          when: r('at', { lead: r('lead.everyDay'), times: '07:00' }),
+          where: 'infra'
+        })
+      }
+    }
+
+    it('every rule key is in en.json and pt-BR.json with the same placeholders', () => {
+      for (const key of RULE_KEYS) {
+        const english = lookup(en, key)
+        const portuguese = lookup(ptBR, key)
+        expect(typeof english, `en.json ${key}`).toBe('string')
+        expect(typeof portuguese, `pt-BR.json ${key}`).toBe('string')
+        expect(placeholders(portuguese as string), `pt-BR.json ${key} placeholders`).toEqual(
+          placeholders(english as string)
+        )
+      }
+    })
+
+    it('the keys rebuild the mockup’s sentences word for word', () => {
+      expect(sentences('en')).toEqual({
+        everyTen: 'Every 10 minutes',
+        everyHour: 'Every hour',
+        everyTwoHours: 'Every 2 hours',
+        everyDayAt: 'Every day at 07:00',
+        mondaysAt: 'Mondays at 09:00',
+        sundaysAt: 'Sundays at 09:00',
+        weekdaysAt: 'Weekdays at 18:00',
+        weekdaysAtThree: 'Weekdays at 08:30, 13:00 and 18:00',
+        weekdaysThreeTimes: 'Weekdays, 3 times a day',
+        weekdaysEvery30: 'Weekdays, every 30 minutes',
+        every30OnWeekdays: 'Every 30 minutes, on weekdays',
+        every30OnNamed: 'Every 30 minutes, on Mondays and Thursdays',
+        between: 'Between 09:00 and 18:00',
+        runsOn: 'sonnet, high effort, up to 20 minutes',
+        act: 'Make changes without asking you',
+        rowTwoProjects: 'Mondays at 09:00 · 2 projects',
+        rowOneProject: 'Every day at 07:00 · infra'
+      })
+    })
+
+    it('every Portuguese sentence is filled in, with no brace or English left', () => {
+      for (const [name, text] of Object.entries(sentences('pt-BR'))) {
+        expect(text, name).not.toMatch(/[{}]|automations\./)
+        expect(text, name).not.toMatch(/\b(Every|Weekdays|Mondays|times a day|effort|and)\b/)
+      }
+    })
+
+    it('every rule key is a phase 4 row of PRD §7.15 with the en.json English', () => {
+      for (const key of RULE_KEYS) {
+        const row = DECK.get(key)
+        expect(row, `PRD §7.15 row ${key}`).toBeDefined()
+        expect(row?.phase, `${key} phase`).toBe('4')
+        expect(row?.english, `${key} English`).toBe(
+          lastBranch(lookup(en, key) as string).replaceAll('|', '\\|')
+        )
+      }
+    })
+
+    it('design.md maps each sentence shape to its key', () => {
+      const table = section(DESIGN, '#### Rule sentences (`describeAutomation`)')
+      expect(
+        table.length,
+        'design.md "#### Rule sentences (`describeAutomation`)"'
+      ).toBeGreaterThan(800)
+      for (const key of RULE_KEYS.filter((k) => !/\.(day|dayLead)\.\d$/.test(k)))
+        expect(table, `design.md names ${key}`).toContain(
+          '`' + key.replace('automations.', '') + '`'
+        )
+      for (const text of [
+        'Weekdays, every 30 minutes',
+        'Every 30 minutes, on weekdays',
+        'Weekdays at 08:30, 13:00 and 18:00',
+        'Weekdays, 3 times a day'
+      ])
+        expect(table).toContain(text)
+    })
+  })
+
+  it('design.md §6 specifies the By project / By subject switch and who builds it', () => {
+    const sw = section(DESIGN, '#### Grouping switch')
+    expect(sw.length, 'design.md "#### Grouping switch"').toBeGreaterThan(600)
+    for (const needle of [
+      '24',
+      '22',
+      '--radius-sm',
+      '--color-border-2',
+      '--color-text-3',
+      '--color-surface-2',
+      'aria-pressed',
+      'role="group"',
+      '←',
+      'focus',
+      '2 px',
+      'S-4'
+    ])
+      expect(sw, `grouping switch mentions ${needle}`).toContain(needle)
   })
 })
