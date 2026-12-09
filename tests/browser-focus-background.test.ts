@@ -2,9 +2,9 @@
  * BUG-3: an agent's browser pane never takes the OS focus. On macOS and Linux Electron's `webContents.focus()` also
  * activates the window it belongs to, so every keyboard hand-off the host makes (a page that held the keyboard goes
  * away, a page shown or thawed takes it, the renderer asks for it) pulled Harnu in front of the app the operator was
- * typing in. While Harnu's window is not the active one the host moves no keyboard at all; the app's own web
- * contents takes it back when the operator returns to the window. The real `BrowserViewHost` runs over a fake
- * Electron.
+ * typing in. While Harnu's window is not the active one the host moves no keyboard at all; the move it held back
+ * (to the app, or to a page) is paid when the operator returns to the window. The real `BrowserViewHost` runs over a
+ * fake Electron.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -153,6 +153,120 @@ describe('while Harnu is not the active window (BUG-3)', () => {
     emitWin('blur')
     emitWin('focus')
     expect(r.appFocus).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('what is owed is paid when the operator returns to the window (BUG-3)', () => {
+  const appWc = win.webContents as unknown as { isFocused?: () => boolean }
+  afterEach(() => {
+    delete appWc.isFocused
+  })
+
+  it('nothing is handed back when the app already holds the keyboard', () => {
+    const r = rig()
+    r.page().isFocused = () => true
+    winState.focused = false
+    r.host.applyBounds('bp-1', PAGE, false)
+    r.page().isFocused = () => false
+    appWc.isFocused = () => true
+    winState.focused = true
+    emitWin('focus')
+    expect(r.appFocus).not.toHaveBeenCalled()
+  })
+
+  it('nothing is handed back when a page on screen already holds the keyboard', () => {
+    const r = rig()
+    const first = registry.get('bp-1')!.activeTabId!
+    expect(r.host.newTab('bp-1', { background: true }).ok).toBe(true)
+    const second = registry.get('bp-1')!.tabs.find((t) => t.tabId !== first)!.tabId
+    const firstPage = views[0]!.webContents as unknown as Page
+    firstPage.isFocused = () => true
+    winState.focused = false
+    expect(r.host.activateTab('bp-1', second)).toBe(true)
+    r.host.applyBounds('bp-1', PAGE, true)
+    firstPage.isFocused = () => false
+    r.page().isFocused = () => true
+    winState.focused = true
+    emitWin('focus')
+    expect(r.appFocus).not.toHaveBeenCalled()
+    expect(r.page().focus).not.toHaveBeenCalled()
+  })
+
+  it('the app asking for the keyboard in the background gets it on return', () => {
+    const r = rig()
+    winState.focused = false
+    expect(r.host.focusApp()).toBe(false)
+    winState.focused = true
+    emitWin('focus')
+    expect(r.appFocus).toHaveBeenCalledTimes(1)
+  })
+
+  it('a foreground focusApp settles what was owed: the return focuses nothing more', () => {
+    const r = rig()
+    r.page().isFocused = () => true
+    winState.focused = false
+    r.host.applyBounds('bp-1', PAGE, false)
+    r.page().isFocused = () => false
+    winState.focused = true
+    expect(r.host.focusApp()).toBe(true)
+    expect(r.appFocus).toHaveBeenCalledTimes(1)
+    emitWin('blur')
+    emitWin('focus')
+    expect(r.appFocus).toHaveBeenCalledTimes(1)
+  })
+
+  it('a page asked for in the background takes the keyboard on return, as it would have in front', () => {
+    const r = rig()
+    winState.focused = false
+    expect(r.host.focusPage('bp-1')).toBe(false)
+    expect(r.page().focus).not.toHaveBeenCalled()
+    winState.focused = true
+    emitWin('focus')
+    expect(r.page().focus).toHaveBeenCalledTimes(1)
+    expect(r.appFocus).not.toHaveBeenCalled()
+  })
+
+  it('a tab an agent brought forward in the background gets the keyboard on return, not the app', () => {
+    const r = rig()
+    const first = registry.get('bp-1')!.activeTabId!
+    expect(r.host.newTab('bp-1', { background: true }).ok).toBe(true)
+    const second = registry.get('bp-1')!.tabs.find((t) => t.tabId !== first)!.tabId
+    ;(views[0]!.webContents as unknown as Page).isFocused = () => true
+    winState.focused = false
+    expect(r.host.activateTab('bp-1', second)).toBe(true)
+    r.host.applyBounds('bp-1', PAGE, true)
+    ;(views[0]!.webContents as unknown as Page).isFocused = () => false
+    // The renderer asks for the page now in front (focusPageWhenShown).
+    expect(r.host.focusPage('bp-1')).toBe(false)
+    winState.focused = true
+    emitWin('focus')
+    expect(r.page().focus).toHaveBeenCalledTimes(1)
+    expect(r.appFocus).not.toHaveBeenCalled()
+  })
+
+  it('a click on a frozen picture that lands before the window turns active gives that page the keyboard on return', async () => {
+    const appListeners = new Map<string, Array<(...a: unknown[]) => void>>()
+    const appWcOn = win.webContents as unknown as {
+      on?: (ev: string, fn: (...a: unknown[]) => void) => void
+    }
+    appWcOn.on = (ev, fn) => void appListeners.set(ev, [...(appListeners.get(ev) ?? []), fn])
+    try {
+      const r = rig()
+      r.page().isFocused = () => false
+      // A tooltip over the page freezes it (it does not hold the keyboard).
+      r.host.setOverlays([{ x: 300, y: 200, width: 160, height: 24, passive: true }] as never)
+      await vi.advanceTimersByTimeAsync(300)
+      // Linux: the click reaches main before the window reports itself active.
+      winState.focused = false
+      for (const fn of appListeners.get('before-mouse-event') ?? [])
+        fn({}, { type: 'mouseDown', button: 'left', x: 400, y: 300 })
+      expect(r.page().focus).not.toHaveBeenCalled()
+      winState.focused = true
+      emitWin('focus')
+      expect(r.page().focus).toHaveBeenCalledTimes(1)
+    } finally {
+      delete appWcOn.on
+    }
   })
 })
 
