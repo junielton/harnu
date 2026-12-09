@@ -53,10 +53,12 @@
         "edit-more",
         "delete",
         "p4-edit-trigger",
-        "p4-edit-more"
+        "p4-edit-more",
+        "p4-edit-interval",
+        "p4-edit-times"
       ],
       "targets": ["src/renderer/src/components/SchedulerWorkerDetail.vue"],
-      "notes": "On the left, only the runs that came to something; the empty checks become one line a day. On the right, the rule in sentences: when, only if, do, where and what it may do. “Edit” opens the form. Drawn as phase 4 ships (on the clock, the one phase 3 condition); edit-trigger and edit-more keep the full trigger list, and p4-edit-trigger and p4-edit-more draw phase 4's, with the Time group only."
+      "notes": "On the left, only the runs that came to something; the empty checks become one line a day. On the right, the rule in sentences: when, only if, do, where and what it may do. “Edit” opens the form. Drawn as phase 4 ships (on the clock, the one phase 3 condition); edit-trigger and edit-more keep the full trigger list, and p4-edit-trigger and p4-edit-more draw phase 4's, with the Time group only. p4-edit-interval and p4-edit-times draw the two When modes open: every few minutes or hours takes the day buttons too (every day by default), and days and times lists the days and the times."
     },
     {
       "id": "worker",

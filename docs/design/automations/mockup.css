@@ -270,7 +270,8 @@ ul {
   flex-wrap: wrap;
   gap: 4px;
 }
-.pills [role='radio'] {
+.pills [role='radio'],
+.pills [aria-pressed] {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -284,10 +285,12 @@ ul {
   cursor: pointer;
   white-space: nowrap;
 }
-.pills [role='radio']:hover {
+.pills [role='radio']:hover,
+.pills [aria-pressed]:hover {
   background: var(--color-surface-2);
 }
-.pills [aria-checked='true'] {
+.pills [aria-checked='true'],
+.pills [aria-pressed='true'] {
   background: var(--color-accent-soft);
   border-color: var(--color-accent-line);
   color: var(--color-accent);
@@ -1331,6 +1334,19 @@ textarea.in {
 .box.on {
   background: var(--color-accent);
   border-color: var(--color-accent);
+}
+
+/* the When fields, open under the trigger row (the pencil, or a kind picked) */
+.wed {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+.wed > .seg {
+  align-self: flex-start;
 }
 
 /* trigger picker */
