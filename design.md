@@ -14324,16 +14324,17 @@ refusal replaces it. A save never fails in silence.
 
 #### Frame
 
-| Part                      | Spec                                                                                                                                              |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Header                    | `TakeoverShell`: 40 high, padding 0 12, gap 8, `--color-surface`, 1 px `--color-border` below. The view never draws its own header                |
-| Header, main screen       | `workflow` 15 in `--color-accent` · "Automations" · summary (caption) · spacer · Find 220 × 26 · **New** 24 high, `primary` · close 22 × 22       |
-| Header, detail screens    | Back crumb 24 high ("Automations", `chevron-left` 13) · "/" · name · spacer · actions 24 high · close                                             |
-| Summary                   | `{n} running` · `{n} need you`, each alone (`automations.summary.*`). A zero part is left out. Both zero: "All quiet". Hidden when nothing exists |
-| Body                      | Scrolls. Padding 18 / 18 / 12. Gap between sections 28 (main), 16 (details)                                                                       |
-| Bottom caption            | 30 high, padding 0 18, `radio` 12, 11 / 16 `--color-text-3`, one line, ellipsis (the tooltip has it all): `automations.caption`                   |
-| Section header            | 24 high, gap 8: icon 14 · name · count · definition (caption) · spacer · control                                                                  |
-| Section header to content | 10                                                                                                                                                |
+| Part                      | Spec                                                                                                                                                                          |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Header                    | `TakeoverShell`: 40 high, padding 0 12, gap 8, `--color-surface`, 1 px `--color-border` below. The view never draws its own header                                            |
+| Header, main screen       | `workflow` 15 in `--color-accent` · "Automations" · summary (caption) · spacer · Find 220 × 26 · **New** 24 high, `primary` · close 22 × 22                                   |
+| Header, detail screens    | Back crumb 24 high ("Automations", `chevron-left` 13) · "/" · name · spacer · actions 24 high · close                                                                         |
+| Summary                   | `{n} running` · `{n} need you`, each alone (`automations.summary.*`). A zero part is left out. Both zero: "All quiet". Hidden when nothing exists                             |
+| Body                      | Scrolls. Padding 18 / 18 / 12. Gap between sections 28 (main), 16 (details)                                                                                                   |
+| Body scrollbar            | Never narrows the content: the content is W − 36 wide (`100cqw`), and a classic scrollbar (15) sits in the 18 right margin, so overlay and classic scrollbars give one layout |
+| Bottom caption            | 30 high, padding 0 18, `radio` 12, 11 / 16 `--color-text-3`, one line, ellipsis (the tooltip has it all): `automations.caption`                                               |
+| Section header            | 24 high, gap 8: icon 14 · name · count · definition (caption) · spacer · control                                                                                              |
+| Section header to content | 10                                                                                                                                                                            |
 
 The header pieces teleport into the shell's `#takeover-shell-icon` and `#takeover-shell-actions`;
 both `<Teleport>`s carry `defer` and are the **last** root siblings (without `defer` the first open
