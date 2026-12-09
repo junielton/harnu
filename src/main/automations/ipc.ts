@@ -36,7 +36,7 @@ import {
   type WatchdogNeed
 } from './needs-core'
 import type { StoredAutomation } from './store'
-import { HHMM, MAX_TIMES } from './times-core'
+import { HHMM, isDayList, MAX_TIMES, storedInterval } from './times-core'
 import { msUntilLocalMidnight, type DaySummary } from './day-counts'
 
 export interface AutomationProject {
@@ -149,6 +149,9 @@ function assertValid(a: StoredAutomation): void {
     if (t.kind === 'interval' && !(Number.isFinite(t.everyMinutes) && t.everyMinutes >= 1)) {
       fail('an interval is 1 minute or more')
     }
+    if (t.kind === 'interval' && t.days !== undefined && !isDayList(t.days)) {
+      fail('an interval takes days, 1 to 7 distinct numbers from 0 (Sunday) to 6')
+    }
     if (t.kind === 'times') {
       const at: unknown = t.at
       if (!Array.isArray(at) || at.length < 1 || at.length > MAX_TIMES) {
@@ -215,7 +218,9 @@ function merge(
     id
   } as StoredAutomation
   assertValid(next)
-  return next
+  // An every-day interval stores no days, so a file from before days existed is written unchanged.
+  const triggers = next.triggers.map((t) => (t.kind === 'interval' ? storedInterval(t) : t))
+  return { ...next, triggers }
 }
 
 async function save(draft: unknown): Promise<AutomationView> {
