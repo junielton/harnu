@@ -208,7 +208,8 @@ describe('sync', () => {
       needs: { rowId: 'failures:f', action: 'tryAgain' }
     })
     expect(gone).toMatchObject({
-      folder: '/w/g1',
+      // The project it stops is the missing folder itself.
+      folder: '/w/gone',
       needs: { rowId: 'folder-gone:/w/gone', action: 'chooseFolder', folder: '/w/gone' }
     })
     // The same rows again file nothing new.
