@@ -272,6 +272,7 @@ import {
   flushDataDirConflictNotices,
   setDataDirNoticeSink
 } from './migrations/data-dir-boot'
+import { installFocusTrace } from './browser/focus-trace'
 
 /**
  * Content-Security-Policy mirrored from `src/renderer/index.html`'s `<meta>`
@@ -494,6 +495,9 @@ if (!gotInstanceLock) {
   // keep running until `app.quit()` is processed, briefly racing.
   process.exit(0)
 }
+
+// BUG-3 diagnostic: logs every call that can bring the window in front, only with HARNU_DEBUG_FOCUS=1.
+installFocusTrace()
 // T45: `harnu .` / `harnu <path>` opens a folder like `code .`. The folder this
 // process launched with is resolved once here; the renderer pulls it via
 // `cli:openPending` after it has subscribed to `folders:adopted` (avoids a
