@@ -459,6 +459,18 @@ const removeAutomation = (id: string): Promise<void> =>
       : s
   )
 
+/**
+ * What every delete door does: stop its live tick, drop the automation, its run history and its day
+ * counts (P4 AC-6), then tell the window. The doors check the id and the store first.
+ */
+async function dropAutomation(id: string): Promise<void> {
+  stopTick(id)
+  await removeAutomation(id)
+  await deleteWorkerRuns(id)
+  dayCounts?.removeAutomation(id)
+  emitChanged()
+}
+
 function withoutPause<T extends { paused?: unknown }>(x: T): T {
   if (!('paused' in x)) return x
   const { paused: _p, ...rest } = x
@@ -1450,10 +1462,7 @@ export async function deleteWorkerForAgent(id: string): Promise<{ wasRunning: bo
   if (!findAutomation(id)) throw new WorkerNotFoundError(id)
 
   const wasRunning = liveTicksOf(id).length > 0
-  stopTick(id)
-  await removeAutomation(id)
-  await deleteWorkerRuns(id)
-  emitChanged()
+  await dropAutomation(id)
   return { wasRunning }
 }
 
@@ -1701,11 +1710,7 @@ export async function deleteAutomation(id: string): Promise<void> {
   await ready
   const store = writableStore()
   if (!store.state().automations.some((a) => a.id === id)) throw new WorkerNotFoundError(id)
-  stopTick(id)
-  await removeAutomation(id)
-  await deleteWorkerRuns(id)
-  dayCounts?.removeAutomation(id)
-  emitChanged()
+  await dropAutomation(id)
 }
 
 /** The idle projects of `a` among `folders`, as ticks take them. */
@@ -2103,11 +2108,7 @@ export function registerScheduler(
   ipcMain.handle('scheduler:delete', async (_e, id: string): Promise<Worker[]> => {
     await ready
     writableStore()
-    stopTick(id)
-    await removeAutomation(id)
-    await deleteWorkerRuns(id)
-    dayCounts?.removeAutomation(id)
-    emitChanged()
+    await dropAutomation(id)
     return workersCache
   })
 
