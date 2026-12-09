@@ -2335,7 +2335,7 @@ The accent pill on a folder header ("something the agent opened is waiting for y
 own**, never inside the name's button, in a **36px lane that is always there** (`justify-end`), so the row does
 not shift when the badge appears, its count changes or it goes, and the name only ever truncates to the lane.
 
-- **Look:** unchanged: `PanelRight` 11px + count, `border-accent-line`, `bg-accent-soft`, `--accent`, 10px,
+- **Look:** `PanelRight` 11px + count, 18px tall, `border-accent-line`, `bg-accent-soft`, `--accent`, 10px,
   tabular, fully round. Hover and the open list: `bg-accent-line` + `--text`. The hit area grows with an `::after`
   (`-3px` sides, `-4px` top and bottom) and never the row.
 - **Count:** the number of tabs that carry the strip's "new" dot across the folder's checkouts, one source for

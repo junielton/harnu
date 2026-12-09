@@ -306,7 +306,7 @@ function preview(event: MouseEvent): void {
         ref="badgeEl"
         type="button"
         data-signal="agent-panes"
-        class="relative flex shrink-0 cursor-pointer items-center gap-[3px] rounded-full border border-accent-line bg-accent-soft px-1.5 py-0.5 text-[10px] text-accent tabular-nums transition-colors duration-(--dur-fast) ease-(--ease) after:absolute after:-inset-x-[3px] after:-inset-y-1 after:content-[''] hover:bg-accent-line hover:text-text focus-visible:outline-1 focus-visible:outline-accent aria-expanded:bg-accent-line aria-expanded:text-text"
+        class="relative flex shrink-0 cursor-pointer items-center gap-[3px] h-[18px] rounded-full border border-accent-line bg-accent-soft px-1.5 text-[10px] text-accent tabular-nums transition-colors duration-(--dur-fast) ease-(--ease) after:absolute after:-inset-x-[3px] after:-inset-y-1 after:content-[''] hover:bg-accent-line hover:text-text focus-visible:outline-1 focus-visible:outline-accent aria-expanded:bg-accent-line aria-expanded:text-text"
         aria-haspopup="menu"
         :aria-expanded="listOpen"
         :title="badgeLabel"

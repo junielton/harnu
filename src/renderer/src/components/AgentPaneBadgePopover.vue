@@ -102,7 +102,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onOutside, tru
       @keydown="onKey"
     >
       <div
-        class="flex justify-between px-2 pt-1 pb-1 text-[10px] font-medium tracking-wider text-text-3 uppercase"
+        class="flex justify-between px-2 pt-1 pb-1 text-[10px] font-medium tracking-[0.06em] text-text-3 uppercase"
       >
         <span>{{ $t('sidebar.agentPanes.listTitle') }}</span>
         <span class="tabular-nums">{{ rows.length }}</span>
