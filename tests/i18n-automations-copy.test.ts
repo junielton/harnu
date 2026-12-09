@@ -387,6 +387,8 @@ describe('copy deck', () => {
       'effort.low',
       'effort.medium',
       'effort.high',
+      'effort.xhigh',
+      'effort.max',
       'act'
     ].map((k) => `automations.rule.${k}`)
 
@@ -426,6 +428,20 @@ describe('copy deck', () => {
         }),
         between: r('between', { from: '09:00', to: '18:00' }),
         runsOn: r('runsOn', { model: 'sonnet', effort: r('effort.high'), n: 20 }, 20),
+        runsOnXhigh: r('runsOn', { model: 'opus', effort: r('effort.xhigh'), n: 20 }, 20),
+        runsOnMax: r('runsOn', { model: 'opus', effort: r('effort.max'), n: 1 }, 1),
+        every2HoursOnWeekdays: r('everyHoursOn', { n: 2, on: r('on.weekdays') }, 2),
+        every30OnWeekends: r('everyMinutesOn', { n: 30, on: r('on.weekends') }),
+        everyHourOnNamed: r(
+          'everyHoursOn',
+          {
+            n: 1,
+            on: r('on.days', { days: list([r('day.1'), r('day.3'), r('day.5')]) })
+          },
+          1
+        ),
+        rowEvery30Weekends: r('leadMinutes', { lead: r('lead.weekends'), n: 30 }),
+        rowEvery2HoursWeekdays: r('leadHours', { lead: weekdays, n: 2 }, 2),
         act: r('act'),
         rowTwoProjects: t('automations.rule.row', {
           when: r('at', { lead: r('lead.days', { days: r('dayLead.1') }), times: '09:00' }),
@@ -466,6 +482,13 @@ describe('copy deck', () => {
         every30OnNamed: 'Every 30 minutes, on Mondays and Thursdays',
         between: 'Between 09:00 and 18:00',
         runsOn: 'sonnet, high effort, up to 20 minutes',
+        runsOnXhigh: 'opus, extra high effort, up to 20 minutes',
+        runsOnMax: 'opus, max effort, up to 1 minute',
+        every2HoursOnWeekdays: 'Every 2 hours, on weekdays',
+        every30OnWeekends: 'Every 30 minutes, on weekends',
+        everyHourOnNamed: 'Every hour, on Mondays, Wednesdays and Fridays',
+        rowEvery30Weekends: 'Weekends, every 30 minutes',
+        rowEvery2HoursWeekdays: 'Weekdays, every 2 hours',
         act: 'Make changes without asking you',
         rowTwoProjects: 'Mondays at 09:00 · 2 projects',
         rowOneProject: 'Every day at 07:00 · infra'
@@ -507,6 +530,58 @@ describe('copy deck', () => {
         'Weekdays, 3 times a day'
       ])
         expect(table).toContain(text)
+    })
+
+    it('design.md has a line for each interval shape: every day, and on chosen days', () => {
+      const table = section(DESIGN, '#### Rule sentences (`describeAutomation`)')
+      for (const text of [
+        'Interval, every day',
+        'Interval, chosen days',
+        'Every 30 minutes, on weekdays',
+        'Every 2 hours, on Mondays and Thursdays'
+      ])
+        expect(table, `design.md interval shapes mention ${text}`).toContain(text)
+      // The days follow the times trigger's summary, and the four interval keys are used now.
+      expect(table).not.toMatch(/stay unused|have no wording|has no days/)
+    })
+
+    it('design.md says how the dialog shows an effort of xhigh or max', () => {
+      const dialog = section(DESIGN, '#### Automation dialog')
+      expect(dialog.length, 'design.md "#### Automation dialog"').toBeGreaterThan(800)
+      for (const needle of ['xhigh', 'max', 'form.effortXhigh', 'form.effortMax', 'selected'])
+        expect(dialog, `automation dialog mentions ${needle}`).toContain(needle)
+    })
+  })
+
+  describe('effort beyond the dialog’s three', () => {
+    const t = (locale: 'en' | 'pt-BR') =>
+      createI18n({ legacy: false, locale, messages: { en, 'pt-BR': ptBR } as never }).global.t
+    const FORM_KEYS = ['automations.form.effortXhigh', 'automations.form.effortMax']
+
+    it('the dialog has a label for an effort it keeps selected: xhigh and max', () => {
+      for (const key of FORM_KEYS) {
+        expect(typeof lookup(en, key), `en.json ${key}`).toBe('string')
+        expect(typeof lookup(ptBR, key), `pt-BR.json ${key}`).toBe('string')
+      }
+      expect(t('en')('automations.form.effortXhigh')).toBe('Extra high')
+      expect(t('en')('automations.form.effortMax')).toBe('Max')
+    })
+
+    it('the form labels are phase 4 rows of PRD §7.15 with the en.json English', () => {
+      for (const key of FORM_KEYS) {
+        const row = DECK.get(key)
+        expect(row, `PRD §7.15 row ${key}`).toBeDefined()
+        expect(row?.phase, `${key} phase`).toBe('4')
+        expect(row?.english, `${key} English`).toBe(lookup(en, key))
+      }
+    })
+
+    it('Portuguese words for them follow the words for low, medium and high', () => {
+      const pt = t('pt-BR')
+      expect(pt('automations.rule.effort.xhigh')).toBe('extra alto')
+      expect(pt('automations.rule.effort.max')).toBe('máximo')
+      expect(pt('automations.form.effortXhigh')).toBe('Extra alto')
+      expect(pt('automations.form.effortMax')).toBe('Máximo')
     })
   })
 
