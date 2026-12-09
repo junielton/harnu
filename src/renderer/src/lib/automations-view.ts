@@ -411,6 +411,17 @@ type DayCounts = AutomationView['days'][number]
  * the update (unknown), is the 2 px mark.
  */
 export function dayBars(days: readonly DayCounts[], size: DayBarsSize): DayBar[] {
+  // A `days` array is main's and never mutated: an automation in 4 projects draws it 4 times.
+  const cached = barsCache.get(days)?.[size]
+  if (cached) return cached
+  const bars = computeBars(days, size)
+  barsCache.set(days, { ...barsCache.get(days), [size]: bars })
+  return bars
+}
+
+const barsCache = new WeakMap<readonly DayCounts[], Partial<Record<DayBarsSize, DayBar[]>>>()
+
+function computeBars(days: readonly DayCounts[], size: DayBarsSize): DayBar[] {
   const max = DAY_BARS_SIZE[size].height
   const peak = Math.max(1, ...days.map((d) => d.useful))
   return days.map((d) => {
