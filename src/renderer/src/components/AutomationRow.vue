@@ -16,7 +16,8 @@ const rowIcons = new Map<Subject, SVGElement>()
 /**
  * The row avatar's icon, 13 px at stroke 1.7: the lucide icon rendered once per subject, then
  * cloned. A row is drawn once per project, and a lucide component per row was a sixth of the
- * open's time (AC-12); the clone is the same `<svg>`.
+ * open's time (AC-12). The clone keeps the icon's shapes and `viewBox`; its size, stroke and fill
+ * come from `.automation-row-avatar > svg` below, so each copy carries 1 attribute instead of 11.
  */
 const vSubjectIcon: Directive<HTMLElement, Subject> = {
   mounted(el, { value }) {
@@ -34,6 +35,7 @@ function subjectIcon(subject: Subject): Node {
     render(h(SUBJECT_ICON[subject] ?? Wrench, { size: 13, 'stroke-width': 1.7 }), host)
     svg = host.firstElementChild!.cloneNode(true) as SVGElement
     render(null, host)
+    for (const name of svg.getAttributeNames()) if (name !== 'viewBox') svg.removeAttribute(name)
     rowIcons.set(subject, svg)
   }
   return svg.cloneNode(true)
@@ -80,7 +82,7 @@ const tone = computed(() =>
       v-subject-icon="row.automation.subject"
       data-dsqa-part="avatar"
       aria-hidden="true"
-      class="row-avatar flex size-6 flex-none items-center justify-center rounded-[var(--radius-sm)]"
+      class="automation-row-avatar flex size-6 flex-none items-center justify-center rounded-[var(--radius-sm)]"
       :class="{ 'opacity-55': row.off }"
     />
     <span class="flex min-w-0 flex-1 flex-col" :class="{ 'opacity-55': row.off }">
@@ -90,7 +92,7 @@ const tone = computed(() =>
         :title="row.automation.name"
         >{{ row.automation.name }}</span
       >
-      <span class="truncate text-[11px] leading-4 text-text-3" :title="caption">{{ caption }}</span>
+      <span class="truncate text-[11px] leading-4 text-text-3">{{ caption }}</span>
     </span>
     <span
       v-bars="bars"
@@ -130,12 +132,23 @@ const tone = computed(() =>
   </button>
 </template>
 
-<style scoped>
+<!-- Not scoped: a scoped attribute on each of a row's elements was 870 attributes per open (AC-12).
+     Every rule is under an `automation-row` class. -->
+<style>
 .automation-row + .automation-row {
   border-top: 1px solid var(--color-border);
 }
-.row-avatar {
+.automation-row-avatar {
   background: color-mix(in srgb, var(--fh) 18%, transparent);
   color: var(--fh);
+}
+.automation-row-avatar > svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 </style>
