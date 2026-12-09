@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Folder, Session, SessionAgent } from '../stores/sessions'
 import { useSessionsStore } from '../stores/sessions'
+import { useSettingsStore } from '../stores/settings'
 import { sessionTitle } from '../lib/session-label'
 import { agentRowLabel, agentRowPlan, agentTypeChip } from '../lib/agent-rows'
 import { useHoverPreview } from '../composables/useHoverPreview'
@@ -38,6 +39,7 @@ const props = defineProps<{
 }>()
 
 const sessions = useSessionsStore()
+const settings = useSettingsStore()
 const hoverPreview = useHoverPreview()
 const contextMenu = useContextMenu()
 const { t } = useI18n()
@@ -114,7 +116,9 @@ function terminalLabel(index: number): string {
 
 // Density preset (design.md §4 "Row density" / §6 "Row anatomy & indentation").
 // Scales row heights, the session-row gap, and the left indent.
-const metrics = computed(() => densityMetrics(sessions.sidebarDensity))
+const metrics = computed(() =>
+  densityMetrics(sessions.sidebarDensity, settings.sidebarDeeperIndent)
+)
 const rowLabelPaddingLeft = computed(() => metrics.value.sessionIndent + 12 + metrics.value.gap)
 
 function sessionFocused(sessionId: string): boolean {

@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
+import { persistedRef } from './persisted'
 import { i18n } from '../i18n'
 import { useUiStore } from './ui'
 import { useKeybindingsStore } from './keybindings'
@@ -52,6 +53,15 @@ export const MAX_UI_ZOOM = 2
 export const UI_ZOOM_STEPS = [0.8, 0.9, 1.0, 1.1, 1.25, 1.5] as const
 
 const PATH_KEY = 'om2tab.settingsPath'
+
+/**
+ * Sidebar tree switches (Settings → Sidebar): three opt-in proposals, all off by default. Like the sidebar density they
+ * are a view preference, so they persist in `localStorage` (not `settings.json`). The keys keep the `om2tab.` prefix.
+ */
+const SIDEBAR_DEEPER_INDENT_KEY = 'om2tab.sidebarDeeperIndent'
+const SIDEBAR_GROUP_WORKTREES_KEY = 'om2tab.sidebarGroupWorktrees'
+const SIDEBAR_WORKTREE_RAIL_KEY = 'om2tab.sidebarWorktreeRail'
+const isBoolean = (v: unknown): v is boolean => typeof v === 'boolean'
 const SAVE_DEBOUNCE_MS = 150
 
 function clamp(n: number): number {
@@ -81,6 +91,27 @@ export const useSettingsStore = defineStore('settings', () => {
   const expandHides = ref<ExpandHides>(DEFAULT_EXPAND_HIDES)
   // T807: the guided walk pane's and the Walks library's text size, one of `WALK_TEXT_SCALES`.
   const walkTextScale = ref<number>(DEFAULT_WALK_TEXT_SCALE)
+  // Sidebar tree switches (Settings → Sidebar). Deeper indent is mirrored onto <html> as
+  // `data-sidebar-indent="deeper"` (absent when off), the same mechanism as `data-floating`; the tree guide and the
+  // session bar read it from main.css. Group worktrees and its rail sub-switch only persist here (slice S-2 reads them).
+  const sidebarDeeperIndent = persistedRef<boolean>(SIDEBAR_DEEPER_INDENT_KEY, false, {
+    validate: isBoolean
+  })
+  const sidebarGroupWorktrees = persistedRef<boolean>(SIDEBAR_GROUP_WORKTREES_KEY, false, {
+    validate: isBoolean
+  })
+  const sidebarWorktreeRail = persistedRef<boolean>(SIDEBAR_WORKTREE_RAIL_KEY, false, {
+    validate: isBoolean
+  })
+  watch(
+    sidebarDeeperIndent,
+    (on) => {
+      if (typeof document === 'undefined') return
+      if (on) document.documentElement.setAttribute('data-sidebar-indent', 'deeper')
+      else document.documentElement.removeAttribute('data-sidebar-indent')
+    },
+    { immediate: true }
+  )
   const path = ref<string>('')
 
   let saveTimer: ReturnType<typeof setTimeout> | null = null
@@ -350,6 +381,9 @@ export const useSettingsStore = defineStore('settings', () => {
     floatingPanels,
     expandHides,
     walkTextScale,
+    sidebarDeeperIndent,
+    sidebarGroupWorktrees,
+    sidebarWorktreeRail,
     path,
     init,
     setFontSize,

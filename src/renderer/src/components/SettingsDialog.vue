@@ -191,6 +191,22 @@ const tabs: Array<{ id: SettingsTabId; labelKey: string; keywords: string[] }> =
     ]
   },
   {
+    id: 'sidebar',
+    labelKey: 'settings.tabs.sidebar',
+    keywords: [
+      'sidebar',
+      'tree',
+      'indent',
+      'worktree',
+      'worktrees',
+      'barra',
+      'lateral',
+      'arvore',
+      'árvore',
+      'recuo'
+    ]
+  },
+  {
     id: 'startup',
     labelKey: 'settings.tabs.startup',
     keywords: ['startup', 'boot', 'inicializacao', 'launch', 'model', 'modelo', 'flags']
@@ -501,6 +517,24 @@ const settingsIndex: Array<{
       'sessao'
     ],
     anchor: 'set-expandHides'
+  },
+  {
+    tabId: 'sidebar',
+    labelKey: 'settings.sidebarTree.deeperIndent.label',
+    keywords: ['indent', 'deeper', 'tree', 'guide', 'recuo', 'árvore', 'arvore', 'guia'],
+    anchor: 'set-sidebarDeeperIndent'
+  },
+  {
+    tabId: 'sidebar',
+    labelKey: 'settings.sidebarTree.groupWorktrees.label',
+    keywords: ['worktrees', 'group', 'main', 'shelved', 'agrupar', 'guardadas'],
+    anchor: 'set-sidebarGroupWorktrees'
+  },
+  {
+    tabId: 'sidebar',
+    labelKey: 'settings.sidebarTree.worktreeRail.label',
+    keywords: ['worktrees', 'state', 'rail', 'bar', 'estado', 'barra'],
+    anchor: 'set-sidebarWorktreeRail'
   },
   {
     tabId: 'general',
@@ -1555,6 +1589,98 @@ onBeforeUnmount(() => {
                       />
                     </div>
                   </div>
+                </div>
+              </section>
+            </template>
+            <template v-else-if="activeTab === 'sidebar'">
+              <!-- Sidebar — opt-in tree proposals, all off by default (design.md "Sidebar tree switches") -->
+              <section style="margin-bottom: 16px">
+                <div
+                  class="text-text-3"
+                  style="
+                    font-size: 11px;
+                    font-weight: 500;
+                    letter-spacing: 0.06em;
+                    text-transform: uppercase;
+                    margin-bottom: 8px;
+                  "
+                >
+                  {{ $t('settings.sidebarTree.treeEyebrow') }}
+                </div>
+                <div
+                  id="set-sidebarDeeperIndent"
+                  class="flex items-start justify-between"
+                  :class="
+                    highlightedAnchor === 'set-sidebarDeeperIndent' ? 'anim-setting-flash' : ''
+                  "
+                  style="gap: 12px"
+                >
+                  <div style="flex: 1; min-width: 0">
+                    <div class="text-text-2" style="font-size: 12px">
+                      {{ $t('settings.sidebarTree.deeperIndent.label') }}
+                    </div>
+                    <SettingHint>{{ $t('settings.sidebarTree.deeperIndent.hint') }}</SettingHint>
+                  </div>
+                  <ToggleSwitch
+                    :model-value="settings.sidebarDeeperIndent"
+                    :aria-label="$t('settings.sidebarTree.deeperIndent.label')"
+                    @update:model-value="settings.sidebarDeeperIndent = $event"
+                  />
+                </div>
+              </section>
+              <section style="margin-bottom: 16px">
+                <div
+                  class="text-text-3"
+                  style="
+                    font-size: 11px;
+                    font-weight: 500;
+                    letter-spacing: 0.06em;
+                    text-transform: uppercase;
+                    margin-bottom: 8px;
+                  "
+                >
+                  {{ $t('settings.sidebarTree.worktreesEyebrow') }}
+                </div>
+                <div
+                  id="set-sidebarGroupWorktrees"
+                  class="flex items-start justify-between"
+                  :class="
+                    highlightedAnchor === 'set-sidebarGroupWorktrees' ? 'anim-setting-flash' : ''
+                  "
+                  style="gap: 12px"
+                >
+                  <div style="flex: 1; min-width: 0">
+                    <div class="text-text-2" style="font-size: 12px">
+                      {{ $t('settings.sidebarTree.groupWorktrees.label') }}
+                    </div>
+                    <SettingHint>{{ $t('settings.sidebarTree.groupWorktrees.hint') }}</SettingHint>
+                  </div>
+                  <ToggleSwitch
+                    :model-value="settings.sidebarGroupWorktrees"
+                    :aria-label="$t('settings.sidebarTree.groupWorktrees.label')"
+                    @update:model-value="settings.sidebarGroupWorktrees = $event"
+                  />
+                </div>
+                <div
+                  id="set-sidebarWorktreeRail"
+                  class="flex items-start justify-between"
+                  :class="
+                    highlightedAnchor === 'set-sidebarWorktreeRail' ? 'anim-setting-flash' : ''
+                  "
+                  style="gap: 12px; margin-top: 14px; padding-left: 16px"
+                >
+                  <div style="flex: 1; min-width: 0">
+                    <div class="text-text-2" style="font-size: 12px">
+                      {{ $t('settings.sidebarTree.worktreeRail.label') }}
+                    </div>
+                    <SettingHint>{{ $t('settings.sidebarTree.worktreeRail.hint') }}</SettingHint>
+                  </div>
+                  <ToggleSwitch
+                    :model-value="settings.sidebarWorktreeRail"
+                    :aria-label="$t('settings.sidebarTree.worktreeRail.label')"
+                    :disabled="!settings.sidebarGroupWorktrees"
+                    @update:model-value="settings.sidebarWorktreeRail = $event"
+                  />
                 </div>
               </section>
             </template>

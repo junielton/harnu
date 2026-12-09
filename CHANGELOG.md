@@ -10,6 +10,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-09
+
+### Added
+
+- **A new Settings → Sidebar tab with opt-in switches for the sidebar tree, all off by default.** The first one, **Deeper indent**, sits checkouts and the sessions under them 4 px further in, and the tree guide and the selected-session bar move with them, so the tree reads less flat. With it off the sidebar looks exactly as before. The other two switches on the tab (group worktrees under main, and a state bar on that row) are listed but do nothing yet; they come in the next update.
+
 ## 2026-12-08
 
 ### Changed

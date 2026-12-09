@@ -1454,6 +1454,7 @@
       "keybindings": "Atalhos de teclado",
       "interceptor": "Interceptor",
       "appearance": "Aparência",
+      "sidebar": "Barra lateral",
       "startup": "Inicialização",
       "claudeConfig": "Config do Claude",
       "endpoints": "Endpoints",
@@ -1501,6 +1502,22 @@
         "hint": "O que sai da frente quando você expande um grupo para a janela. Tudo também esconde a barra lateral; Só a sessão deixa a barra lateral onde está.",
         "everything": "Tudo",
         "sessionOnly": "Só a sessão"
+      }
+    },
+    "sidebarTree": {
+      "treeEyebrow": "Árvore",
+      "worktreesEyebrow": "Worktrees",
+      "deeperIndent": {
+        "label": "Recuo maior",
+        "hint": "Os checkouts e as sessões deles ficam 4 px mais para dentro. A guia da árvore e a barra de seleção acompanham."
+      },
+      "groupWorktrees": {
+        "label": "Agrupar worktrees sob a main",
+        "hint": "A main fica no topo. Todos os outros checkouts, as worktrees ociosas e as Guardadas se recolhem numa linha Worktrees."
+      },
+      "worktreeRail": {
+        "label": "Mostrar o estado na linha Worktrees",
+        "hint": "A linha ganha a barra da pior sessão lá dentro: falhou, depois pede resposta, depois trabalhando."
       }
     },
     "interface": {
@@ -1760,6 +1777,7 @@
       "view_settings_keybindings": "Abrir Configurações: Atalhos de teclado",
       "view_settings_interceptor": "Abrir Configurações: Interceptor",
       "view_settings_appearance": "Abrir Configurações: Aparência",
+      "view_settings_sidebar": "Abrir Configurações: Barra lateral",
       "view_settings_startup": "Abrir Configurações: Inicialização",
       "view_settings_claudeConfig": "Abrir Configurações: Config do Claude",
       "view_settings_endpoints": "Abrir Configurações: Endpoints",

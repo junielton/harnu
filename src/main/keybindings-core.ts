@@ -108,6 +108,7 @@ export type ShortcutActionId =
   | 'view.settings.keybindings'
   | 'view.settings.interceptor'
   | 'view.settings.appearance'
+  | 'view.settings.sidebar'
   | 'view.settings.startup'
   | 'view.settings.claudeConfig'
   | 'view.settings.endpoints'
@@ -427,6 +428,7 @@ export const KEYBINDINGS: readonly KeyBindingDescriptor[] = [
   def('view.settings.general', 'views', null),
   def('view.settings.interceptor', 'views', null),
   def('view.settings.appearance', 'views', null),
+  def('view.settings.sidebar', 'views', null),
   def('view.settings.startup', 'views', null),
   def('view.settings.claudeConfig', 'views', null),
   def('view.settings.endpoints', 'views', null),
