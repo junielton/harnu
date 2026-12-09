@@ -460,6 +460,32 @@ describe('persist and rebuild', () => {
       expect(onDisk.automations[id]).toBeUndefined()
     })
 
+    // Delta 2: every door that deletes an automation drops its counts, the agent ones included.
+    it.each([
+      ['scheduler:delete', (id: string): Promise<unknown> => call('scheduler:delete', id)],
+      [
+        'delete_worker (deleteWorkerForAgent)',
+        async (id: string): Promise<unknown> =>
+          (await import('../../src/main/scheduler-shell')).deleteWorkerForAgent(id)
+      ],
+      [
+        'delete_automation (deleteAutomationForAgent)',
+        async (id: string): Promise<unknown> =>
+          (await import('../../src/main/scheduler-shell')).deleteAutomationForAgent(id)
+      ]
+    ])('deleting through %s removes its counts (delta 2)', async (_door, del) => {
+      const { id } = await save('gone')
+      await call('automations:runNow', id)
+      await vi.waitFor(async () => {
+        const [a] = (await call<AutomationList>('automations:list')).items
+        expect(a.days.at(-1)?.failed).toBe(1)
+      })
+      await del(id)
+      for (const fn of h.quit) fn()
+      const onDisk = JSON.parse(await fs.readFile(daysFile(), 'utf8')) as DayCountsFile
+      expect(onDisk.automations[id]).toBeUndefined()
+    })
+
     it('Choose folder moves a project’s counts, Remove it here drops them', async () => {
       const shell = await import('../../src/main/scheduler-shell')
       const { id } = await save('moved', { folders: [folders[0], folders[1]] })
