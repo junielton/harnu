@@ -12,6 +12,7 @@ import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { realTmpdir } from './helpers/tmp'
 import { workerCalls } from './helpers/worker-calls'
+import en from '../src/renderer/src/i18n/en.json'
 
 type IpcHandler = (event: unknown, ...args: never[]) => Promise<unknown>
 
@@ -266,7 +267,12 @@ describe('BUG-166 delta 1 — the notice survives a bridge that is not ready yet
     await vi.waitFor(() => {
       if (notices(dispatched).length === 0) throw new Error('not delivered yet')
     })
-    expect(String(notices(dispatched)[0].args.description)).toContain('"Network access"')
+    // The switch is the Automations dialog's (the Scheduler form's "Network access" is gone with
+    // it), so the label is read from the copy the dialog shows.
+    expect(String(notices(dispatched)[0].args.description)).toContain(
+      `"${en.automations.form.network}"`
+    )
+    expect(String(notices(dispatched)[0].args.description)).not.toContain('"Network access"')
     expect(String(notices(dispatched)[0].args.description)).not.toContain('Allow network access')
   })
 })

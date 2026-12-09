@@ -8,7 +8,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
-import type { Worker } from '../../src/main/scheduler-core'
 import { realTmpdir } from '../helpers/tmp'
 import { workerCalls, type WorkerCalls } from '../helpers/worker-calls'
 
