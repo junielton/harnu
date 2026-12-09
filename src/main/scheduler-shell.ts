@@ -535,7 +535,7 @@ async function notifySelf(
   try {
     await bridgeRef.dispatch('notify.push', {
       folderPath: worker.folder,
-      title: `Scheduler: ${worker.name}`,
+      title: `Automations: ${worker.name}`,
       titleKey: 'scheduler.notice.title',
       description: body.text,
       ...(body.key ? { descriptionKey: body.key } : {}),
@@ -559,7 +559,7 @@ function failureNoticeText(notice: FailureNotice, service: SignInService | undef
     case 'paused-sign-in': {
       const command = SIGN_IN_COMMAND[service ?? 'claude']
       return {
-        text: `Paused: ${service ?? 'claude'} is signed out. Run \`${command}\` in a terminal; the worker resumes by itself within 5 minutes.`,
+        text: `Paused: ${service ?? 'claude'} is signed out. Run \`${command}\` in a terminal; the automation resumes by itself within 5 minutes.`,
         key: 'scheduler.notice.pausedSignIn',
         params: { service: service ?? 'claude', command }
       }
@@ -1071,8 +1071,8 @@ async function deliverNetworkNotice(epoch: number): Promise<void> {
       if (!bridgeRef) throw new Error('no bridge')
       await bridgeRef.dispatch('notify.push', {
         folderPath: lost[0].folder,
-        title: 'Scheduler: network access is now opt-in',
-        description: `Observe workers no longer get WebFetch by default. These mention a URL or WebFetch and now run without it: ${names}. Turn on "Network access" in a worker's Settings if it needs it.`,
+        title: 'Automations: network access is now opt-in',
+        description: `Observe automations no longer get WebFetch by default. These mention a URL or WebFetch and now run without it: ${names}. Turn on "Read pages on the web" under Allowed to, in the automation's Edit dialog, if it needs it.`,
         kind: 'warning'
       })
     } catch {
@@ -1985,7 +1985,7 @@ function retirementNotice(retired: RetiredSteward[]): {
     folderPath: retired[0].folder,
     title: 'Mission stewards retired',
     description:
-      `Missions no longer have a steward. Harnu removed its Scheduler worker and its hooks for ` +
+      `Missions no longer have a steward. Harnu removed its automation and its hooks for ` +
       `${retired.length === 1 ? '1 mission' : `${retired.length} missions`}: ${list}. ` +
       `The session that leads each mission carries on; no mission file was changed.`,
     kind: 'info'
