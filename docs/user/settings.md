@@ -124,6 +124,25 @@ The **General** tab has a SIDEBAR section that controls how the folder/session l
 - **Group worktrees under main** — `main` stays on top, and every other checkout, the idle worktrees row and the Shelved section fold under one **Worktrees · N** row (N counts the other checkouts, the idle worktrees and the shelved ones). It starts folded; click it to open it, and Harnu remembers that per repository. See [Worktrees group](folders-and-worktrees.md#worktrees-group).
 - **Show state on the Worktrees row** — greyed out until the first switch is on. The Worktrees row then takes the coloured bar of the worst session inside it: failed, then needs input, then working, and none when everything is idle, so a folded group still tells you when something needs you.
 
+## Experimental clients
+
+Harnu is learning to run agent CLIs other than Claude Code. The first is GitHub Copilot CLI, and it
+is **off by default and not finished**: in this release turning it on only lets Harnu read the
+installed Copilot CLI's version and capabilities, and lets agents name a Copilot session as
+`copilot:<id>`. You cannot start a Copilot session from Harnu yet; that, approvals in the
+[Approval Inbox](approval-inbox.md) and listing Copilot sessions follow in later releases.
+
+There is no switch in the Settings window for it yet. To turn it on, add this key to Harnu's own
+`settings.json` (in Harnu's user-data folder, not `~/.claude/settings.json`) and restart Harnu:
+
+```json
+{ "experimentalClients": ["copilot"] }
+```
+
+Or start Harnu with `HARNU_EXPERIMENTAL_CLIENTS=copilot` in its environment. Harnu reads the flag
+once at startup. A value it does not understand is ignored and leaves the client off. Remove the key
+and restart to turn it off again. Harnu never writes to Copilot's own folder (`~/.copilot`).
+
 ## Quitting
 
 The **General** tab has a QUITTING section with one switch, **Confirm before quitting while agents are working** (on by default). While it is on, closing the window or quitting (Ctrl+Q, the app menu) shows a native prompt if any session is actively working at that moment, so you don't kill a turn by accident. See [Quitting Harnu](sessions.md#quitting-harnu) for what the prompt shows. The prompt's own **Don't ask again** checkbox turns this switch off; come back here to turn it on again. Unsaved Markdown files always prompt before quitting, whatever this switch says, and that prompt lists any working agents too. The choice survives restarts.
