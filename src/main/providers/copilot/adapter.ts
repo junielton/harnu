@@ -102,7 +102,9 @@ export function createCopilotAdapter(deps: CopilotAdapterDeps = DEFAULT_DEPS): A
     async start(): Promise<void> {
       // Nothing to watch until the hook plugin and session listing land.
     },
-    async dispose(): Promise<void> {},
+    async dispose(): Promise<void> {
+      // Nothing started, nothing to stop.
+    },
 
     async launch(): Promise<LaunchResult> {
       throw new Error('Launching Copilot CLI from Harnu is not built yet.')
