@@ -293,7 +293,8 @@ const detailName = computed(() => {
         class="flex min-h-0 flex-1 flex-col gap-7 overflow-auto px-[18px] pt-[18px] pb-3"
         @click.capture="noteOpener"
       >
-        <AutomationsNeedsYou />
+        <!-- Nothing is set up for it until a row exists: opening with none costs nothing (AC-12). -->
+        <AutomationsNeedsYou v-if="store.needs.length > 0" />
 
         <section
           v-if="store.items.length > 0"
@@ -415,7 +416,12 @@ const detailName = computed(() => {
     <div data-dsqa-part="needs-live" aria-live="polite" aria-atomic="true" class="sr-only">
       {{ needsAnnounced }}
     </div>
-    <WatchdogReviewDialog :open="watchdogReviewOpen" @close="watchdogReviewOpen = false" />
+    <!-- Mounted only while it is open: a closed dialog sets up nothing at open (AC-12). -->
+    <WatchdogReviewDialog
+      v-if="watchdogReviewOpen"
+      :open="watchdogReviewOpen"
+      @close="watchdogReviewOpen = false"
+    />
 
     <Teleport defer to="#takeover-shell-icon">
       <Workflow :size="15" :stroke-width="1.7" class="flex-none text-accent" aria-hidden="true" />
