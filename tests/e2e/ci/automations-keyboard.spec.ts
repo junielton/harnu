@@ -10,10 +10,9 @@
  * Needs `npm run build` (or `build:unpack`) first, like every spec in this directory.
  */
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { rmSync } from 'node:fs'
 import { launchApp } from './fixtures/launch-app'
+import { mkRealTmp } from '../../helpers/tmp'
 // @ts-expect-error -- a plain .mjs module shared with scripts/design/verify-automations.mjs
 import { writeStore } from './fixtures/automations/store.mjs'
 
@@ -59,7 +58,7 @@ async function openTakeover(): Promise<void> {
 
 test.describe('keyboard and hover', () => {
   test.beforeAll(async () => {
-    userData = mkdtempSync(join(tmpdir(), 'harnu-e2e-automations-keyboard-'))
+    userData = mkRealTmp('harnu-e2e-automations-keyboard-')
     writeStore('quiet', userData)
     app = await launchApp({ userData })
     page = await app.firstWindow()
