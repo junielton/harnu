@@ -269,7 +269,9 @@ describe('rows and actions', () => {
     expect(r.get('[data-dsqa-part="needs-question"]').text()).toBe(
       'GitHub sign-in expired, so PR review is paused'
     )
-    expect(r.get('[data-dsqa-part="needs-source"]').text()).toBe('Automation in 2 projects · 21m')
+    expect(r.get('[data-dsqa-part="needs-source"]').text()).toBe(
+      'Automation in 2 projects · 21m ago'
+    )
     expect(rowById(w, 'watchdogs').get('[data-dsqa-part="needs-source"]').text()).toBe(
       'Harnu now watches missions by itself, without using Claude'
     )

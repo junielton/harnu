@@ -60,7 +60,7 @@ import { useI18n } from 'vue-i18n'
 import { useNow } from '@vueuse/core'
 import { Hand, Terminal, Wrench } from '@lucide/vue'
 import type { NeedsAction } from '../../../preload'
-import { SUBJECT_HUE, sinceShort, type Subject } from '../lib/automations-view'
+import { SUBJECT_HUE, sinceAgo, type Subject } from '../lib/automations-view'
 import { SUBJECT_ICON } from './AutomationRow.vue'
 import { watchdogReviewRequested } from './WatchdogReviewDialog.vue'
 import Button from './ui/Button.vue'
@@ -84,7 +84,8 @@ const question = (row: NeedsRow): string => questionOf(row, t as Translate)
 function source(row: NeedsRow): string {
   if (row.kind === 'watchdogs') return t('automations.update.why')
   const n = new Set(row.subjects.flatMap((s) => s.folders)).size
-  return t('automations.needs.source', { n, ago: sinceShort(row.since, now.value.getTime()) }, n)
+  const ago = sinceAgo(row.since, now.value.getTime(), t as Translate)
+  return t('automations.needs.source', { n, ago }, n)
 }
 
 /** The subject of the first automation the row stops; the watchdogs offer reads as upkeep. */

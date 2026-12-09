@@ -4963,6 +4963,9 @@
     "title": "Automações",
     "close": "Fechar Automações",
     "readOnly": "As automações estão somente leitura.",
+    "notSaved": "Não salvo.",
+    "dismiss": "Dispensar",
+    "ago": "há {n}",
     "summary": {
       "running": "{n} rodando",
       "needYou": "{n} precisa de você | {n} precisam de você",
@@ -5006,7 +5009,8 @@
       "projects": "{n} projetos"
     },
     "bars": {
-      "label": "Últimos 14 dias: {n} execuções úteis, {f} falhas"
+      "label": "Últimos 14 dias: {n} execução útil, {f} falhas | Últimos 14 dias: {n} execuções úteis, {f} falhas",
+      "labelOneFailure": "Últimos 14 dias: {n} execução útil, 1 falha | Últimos 14 dias: {n} execuções úteis, 1 falha"
     },
     "subject": {
       "prs": "Pull requests",

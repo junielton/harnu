@@ -14317,8 +14317,10 @@ sits under the header (`flex-none`, `border-b border-border`, `bg-surface`, padd
 `automations.readOnly` ("Automations are read-only.") then the reason main gives. New, Edit, Run
 now, the switch, delete, the dialog's save and every Needs-you button are disabled, with that
 message as their tooltip. A change main refused shows the same box in `bg-red-soft
-border-red-line`, icon `--color-red`, a bold "Not saved." and a **Dismiss** text button. A save
-never fails in silence.
+border-red-line`, icon `--color-red`, a bold "Not saved." (`automations.notSaved`), main's reason
+without the IPC wrapper, and a **Dismiss** text button (`automations.dismiss`), with `role="alert"`.
+It shows for a switch, Run now, Stop, delete or Needs-you action main refused, until Dismiss or the next
+refusal replaces it. A save never fails in silence.
 
 #### Frame
 
@@ -14512,6 +14514,9 @@ rule_ and the dialog's preview call it, so they never disagree. Keys are written
 | Tells you                        | Only when it cannot work                                                                                             | the dialog's own labels: `form.tellNever` · `form.tellFailure` · `form.tellFound` · `form.tellEvery`                                               |
 | Runs on                          | sonnet, high effort, up to 20 minutes · opus, extra high effort, up to 20 minutes · opus, max effort, up to 1 minute | `rule.runsOn` (plural on the minutes) with `rule.effort.low` · `rule.effort.medium` · `rule.effort.high` · `rule.effort.xhigh` · `rule.effort.max` |
 | Row line                         | Mondays at 09:00 · 2 projects · Every day at 07:00 · infra                                                           | `rule.row` with `when` and `where`: the project's name, or `list.projects` for several                                                             |
+| Since, in a Needs-you source     | 21m ago                                                                                                              | `ago` around the short duration (`sinceShort`), so a locale can put the word first                                                                 |
+| 14-day bars label                | Last 14 days: 11 useful runs, 1 failure · Last 14 days: 1 useful run, 3 failures                                     | `bars.label`, a pipe plural on the useful runs; `bars.labelOneFailure` when there is exactly one failure                                           |
+| A refused change                 | Not saved. {main's reason} · Dismiss                                                                                 | `notSaved` · `dismiss`                                                                                                                             |
 
 Choosing a shape:
 
