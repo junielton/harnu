@@ -1,0 +1,168 @@
+/**
+ * Copilot CLI's contract (T545 D1, ADR-0028 §8 and §9, spec §5.11): the version it was tested
+ * against and the **declared usage**, the part of the CLI's surface Harnu depends on.
+ *
+ * Three readers, as for Claude (`../../claude/contract/contract.ts`):
+ *  - the probe (`../probe.ts`) turns a capability off when the installed CLI no longer lists a
+ *    flag or subcommand that capability `gates` on;
+ *  - `tests/copilot-contract.test.ts` checks, on every PR, that the declared usage is in the
+ *    surface snapshot (`surface.json`) and that the argv the adapter builds uses only declared flags;
+ *  - the drift watcher (`scripts/provider-drift/copilot-drift.ts`, run daily by
+ *    `.github/workflows/provider-drift.yml`) diffs the latest release's surface against the snapshot.
+ *
+ * Copilot is closed source and its help names no hook list, so the hook events below are observation
+ * only: nothing can check them without a signed-in CLI. The behaviours Harnu relies on that differ
+ * from the vendor's own page are pinned in {@link COPILOT_BEHAVIOUR_PINS}, with their evidence, so a
+ * maintainer re-checks them by hand before raising the tested range.
+ *
+ * Pure data: no Node or Electron import, so the drift script loads it as is.
+ */
+import type { DeclaredCommand, DeclaredFlag, DeclaredHookEvent } from '../../contract/surface-core'
+
+/** A manifest capability a declared item gates. The probe switches it off when the item is gone. */
+export type CopilotGate =
+  | 'mintsSessionId'
+  | 'resume'
+  | 'answersApprovals'
+  | 'toolCallGate'
+  | 'toolRestriction'
+  | 'toolRestrictionExact'
+  | 'launch.effort'
+  | 'launch.postures'
+
+/** The version `surface.json` and the A4 and D1 probes were captured from. */
+export const COPILOT_TESTED_VERSION = '1.0.124'
+
+/**
+ * The versions the contract was verified against. A newer release is "outside the tested range"
+ * until a maintainer reviews its drift report, re-checks the pins below, and raises `max`.
+ */
+export const COPILOT_TESTED_RANGE = { min: '1.0.124', max: '1.0.124' } as const
+
+/** The subcommands whose own `--help` is part of the surface (top level is always read). */
+export const COPILOT_SURFACE_SUBCOMMANDS = ['plugin'] as const
+
+const LAUNCH = 'providers/copilot/adapter.ts (launch and resume)'
+
+export const COPILOT_DECLARED_FLAGS: readonly DeclaredFlag<CopilotGate>[] = [
+  { flag: '--session-id', usedBy: `${LAUNCH}: the minted id`, gates: ['mintsSessionId'] },
+  { flag: '--resume', usedBy: `${LAUNCH}: resume`, gates: ['resume'] },
+  {
+    flag: '--plugin-dir',
+    usedBy: `${LAUNCH}: Harnu's hook plugin (approvals and task state)`,
+    gates: ['answersApprovals', 'toolCallGate']
+  },
+  {
+    flag: '--available-tools',
+    usedBy: 'not passed in D1; the exact allowlist observe workers rely on (D6)',
+    gates: ['toolRestriction', 'toolRestrictionExact']
+  },
+  { flag: '--no-auto-update', usedBy: `${LAUNCH}: keep the tested binary (spec §9)` },
+  { flag: '--model', usedBy: LAUNCH },
+  { flag: '--reasoning-effort', usedBy: LAUNCH, gates: ['launch.effort'] },
+  { flag: '--plan', usedBy: `${LAUNCH}: the plan posture`, gates: ['launch.postures'] },
+  { flag: '--allow-all', usedBy: `${LAUNCH}: the bypass posture`, gates: ['launch.postures'] },
+  { flag: '--version', usedBy: 'providers/copilot/probe.ts (version probe)' }
+]
+
+export const COPILOT_DECLARED_COMMANDS: readonly DeclaredCommand<CopilotGate>[] = [
+  {
+    command: 'plugin',
+    usedBy: "the plugin system that loads Harnu's hook plugin from --plugin-dir",
+    gates: ['answersApprovals', 'toolCallGate']
+  },
+  {
+    command: 'plugin list',
+    usedBy: "docs/dev/provider-drift.md: the hand check that Harnu's plugin loads",
+    gates: ['answersApprovals', 'toolCallGate']
+  }
+]
+
+const PLUGIN_HOOKS = 'providers/copilot/hook-plugin.ts'
+
+/**
+ * The hook events Harnu's plugin subscribes to. Copilot's help lists none, so neither the probe
+ * nor the watcher can see them (the surface's `hookEvents` stays null): they are re-checked by hand.
+ */
+export const COPILOT_DECLARED_HOOK_EVENTS: readonly DeclaredHookEvent<CopilotGate>[] = [
+  {
+    event: 'preToolUse',
+    usedBy: `${PLUGIN_HOOKS} (Approval Inbox, guard)`,
+    gates: ['toolCallGate']
+  },
+  {
+    event: 'permissionRequest',
+    usedBy: `${PLUGIN_HOOKS} (Approval Inbox)`,
+    gates: ['answersApprovals']
+  },
+  { event: 'postToolUse', usedBy: `${PLUGIN_HOOKS} (task state)` },
+  { event: 'sessionStart', usedBy: `${PLUGIN_HOOKS} (task state, liveness)` },
+  { event: 'sessionEnd', usedBy: `${PLUGIN_HOOKS} (task state)` },
+  { event: 'userPromptSubmitted', usedBy: `${PLUGIN_HOOKS} (task state)` },
+  { event: 'agentStop', usedBy: `${PLUGIN_HOOKS} (task state)` }
+]
+
+/** A behaviour Harnu relies on that the vendor does not document, or documents differently. */
+export interface BehaviourPin {
+  id: string
+  /** What was observed on {@link version}. */
+  observed: string
+  /** What the vendor page says, when it says something else. */
+  vendorSays?: string
+  /** Where it was measured. */
+  evidence: string
+  version: string
+}
+
+const A4 = 'docs/studies/T545-A4-copilot-cli-checks.md'
+
+export const COPILOT_BEHAVIOUR_PINS: readonly BehaviourPin[] = [
+  {
+    id: 'http-approval-hook-dropped-without-env',
+    observed:
+      'Without COPILOT_HOOK_ALLOW_LOCALHOST=1, an http preToolUse or permissionRequest hook to 127.0.0.1 is dropped at load and calls run unguarded, with nothing shown in the session.',
+    evidence: `${A4}, check 3`,
+    version: COPILOT_TESTED_VERSION
+  },
+  {
+    id: 'http-hook-unreachable-denies',
+    observed: 'An http approval hook whose listener is down denies every call (ECONNREFUSED).',
+    vendorSays: 'An http preToolUse hook fails open on a network error.',
+    evidence: `${A4}, check 5`,
+    version: COPILOT_TESTED_VERSION
+  },
+  {
+    id: 'command-hook-failure-denies',
+    observed:
+      'A command preToolUse hook that exits non-zero denies the call; one that times out (timeoutSec, default 30) lets it run.',
+    evidence: `${A4} (from \`copilot help hooks\`); D1 hook-script tests`,
+    version: COPILOT_TESTED_VERSION
+  },
+  {
+    id: 'plugin-dir-hooks-load-untrusted',
+    observed:
+      "A --plugin-dir plugin's hooks/hooks.json loads with no folder-trust prompt, and its command preToolUse deny blocks a call --allow-tool had allowed.",
+    evidence: 'D1 probe, 2026-12-09, isolated COPILOT_HOME',
+    version: COPILOT_TESTED_VERSION
+  },
+  {
+    id: 'mcp-tool-name-forms',
+    observed:
+      'An MCP tool is <server>-<tool> in preToolUse and --available-tools, but <server>/<tool> in permissionRequest.',
+    evidence: `${A4}, "Also observed"`,
+    version: COPILOT_TESTED_VERSION
+  },
+  {
+    id: 'session-id-reuse-resumes',
+    observed: 'A --session-id naming an existing session resumes it instead of failing.',
+    evidence: `${A4} (from \`copilot --help\`)`,
+    version: COPILOT_TESTED_VERSION
+  },
+  {
+    id: 'disable-all-hooks-disables-plugin-hooks',
+    observed:
+      "disableAllHooks: true in the primary repository's settings disables user, repository and plugin hooks.",
+    evidence: 'D1, from `copilot help config`',
+    version: COPILOT_TESTED_VERSION
+  }
+]
