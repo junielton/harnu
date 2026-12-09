@@ -118,7 +118,7 @@ function reattach(): void {
 <template>
   <Teleport to="body">
     <div
-      class="anim-overlay-fade fixed inset-0 flex flex-col"
+      class="anim-overlay-fade app-no-drag fixed inset-0 flex flex-col"
       style="background: rgba(0, 0, 0, 0.82); z-index: 60"
       role="dialog"
       aria-modal="true"

@@ -4327,7 +4327,7 @@ The Topbar is gone (spec "Where the Topbar goes", approved screen `shell` states
   The filler keeps at least **24px**, so a strip full of tabs still drags. With the sidebar shown, the **sidebar
   header** drags the window on macOS too, the room under the window buttons and the space between its buttons
   included; its buttons and the filter input never drag (`.app-drag` on a bar gives every control inside it
-  `no-drag`). A modal scrim (`.anim-overlay-fade`) is `no-drag` over the whole window, so a click on it closes
+  `no-drag`). Every full-window scrim (`fixed inset-0`) carries `.app-no-drag`, so a click on it closes
   the dialog instead of dragging. A covered strip (under a maximized
   group or a full-area view) drags nothing, so the strip drawn over it keeps its clicks. An expand to window that
   hides the sidebar keeps the 78px room on its strip, with no show-sidebar button (Esc outside a terminal, or the

@@ -1531,7 +1531,7 @@ async function doClose(card: RoadmapCard): Promise<void> {
       v-if="dispatchConfirm"
       ref="dispatchConfirmEl"
       tabindex="-1"
-      class="anim-overlay-fade fixed inset-0 z-[65] flex items-center justify-center bg-black/40 outline-none"
+      class="anim-overlay-fade app-no-drag fixed inset-0 z-[65] flex items-center justify-center bg-black/40 outline-none"
       @click.self="cancelDispatch"
       @keydown.esc.stop="cancelDispatch"
     >
