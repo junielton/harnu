@@ -13,6 +13,7 @@ import { realTmpdir } from './helpers/tmp'
 import {
   COPILOT_HOOK_EVENTS,
   HOOK_CURL_MAX_TIME_S,
+  HOOK_OBSERVE_MAX_TIME_S,
   HOOK_TIMEOUT_SEC,
   copilotPluginFiles,
   writeCopilotPlugin
@@ -141,6 +142,18 @@ describe('the hook script', () => {
       expect(r.ms).toBeLessThan(HOOK_CURL_MAX_TIME_S * 1000 + 1500)
     },
     (HOOK_CURL_MAX_TIME_S + 5) * 1000
+  )
+
+  it(
+    'a server that never answers: an observation event gives up within its shorter limit and exits 0',
+    async () => {
+      reply = { status: 200, body: '', hang: true }
+      const r = await run('sessionStart', { HARNU_COPILOT_ENDPOINT: endpoint(`${port} ${TOKEN}`) })
+      expect(r).toMatchObject({ code: 0, stdout: '' })
+      expect(r.ms).toBeLessThan(HOOK_OBSERVE_MAX_TIME_S * 1000 + 1500)
+      expect(HOOK_OBSERVE_MAX_TIME_S).toBeLessThan(HOOK_CURL_MAX_TIME_S)
+    },
+    (HOOK_OBSERVE_MAX_TIME_S + 5) * 1000
   )
 
   it('a 403 or 404: a gate exits non-zero', async () => {
