@@ -3612,7 +3612,7 @@ const api = {
   automationsStopRun: (id: string, folder?: string): Promise<void> =>
     ipcRenderer.invoke('automations:stopRun', id, folder),
   automationsRuns: (id: string): Promise<Run[]> => ipcRenderer.invoke('automations:runs', id),
-  /** At most one every 250 ms, with only the automations that changed. */
+  /** At most one every 250 ms, with only the automations that changed, and once at local midnight. */
   onAutomationsChanged: (cb: (change: AutomationsChange) => void): (() => void) =>
     subscribe('automations:changed', cb),
   /** Harnu mod host snapshot (T389): listener state, totals and bindings. Token-free. */
