@@ -24,7 +24,7 @@
  * (allowlisted for `observe`, unrestricted for `act`).
  */
 
-import { ipcMain, powerMonitor, type BrowserWindow } from 'electron'
+import { powerMonitor, type BrowserWindow } from 'electron'
 import { promises as fs, existsSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { app } from 'electron'
@@ -108,12 +108,6 @@ import {
   type SignInService
 } from './scheduler-failure-core'
 import type { Scope } from './mcp/scope'
-
-/** State pushed to the renderer on every change (`scheduler:changed`). */
-export interface SchedulerState {
-  workers: Worker[]
-  runningIds: string[]
-}
 
 /** How often the ticker looks for due workers. Not a per-worker timer. */
 const TICK_INTERVAL_MS = 30_000
@@ -272,7 +266,6 @@ let leftStewards: LeftSteward[] = []
 const liveTicks = new Map<string, LiveTick>()
 /** Projects between "start it" and their process: they hold a slot too. */
 const starting = new Set<string>()
-let getWindowRef: (() => BrowserWindow | null) | null = null
 let bridgeRef: CommandBridge | null = null
 let tickerHandle: ReturnType<typeof setInterval> | null = null
 /**
@@ -450,8 +443,6 @@ const timeZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone
 const liveTicksOf = (id: string): LiveTick[] =>
   [...liveTicks.values()].filter((l) => l.worker.id === id)
 
-const runningIds = (): string[] => [...new Set([...liveTicks.values()].map((l) => l.worker.id))]
-
 const removeAutomation = (id: string): Promise<void> =>
   writeAutomations((s) =>
     s.automations.some((a) => a.id === id)
@@ -517,11 +508,6 @@ export function onAutomationsChange(listener: () => void): () => void {
 
 function emitChanged(): void {
   for (const listener of changeListeners) listener()
-  const win = getWindowRef?.()
-  if (win && !win.isDestroyed()) {
-    const state: SchedulerState = { workers: workersCache, runningIds: runningIds() }
-    win.webContents.send('scheduler:changed', state)
-  }
 }
 
 /** A notice text the renderer can translate, with the English fallback it shows otherwise. */
@@ -2038,10 +2024,11 @@ export async function retireStewardsOnBoot(
  * boot, alongside the other `register*` calls in `index.ts`.
  */
 export function registerScheduler(
-  getWindow: () => BrowserWindow | null,
+  // Unused since P4 S-8 (the `scheduler:changed` push went with the old screen); the signature is
+  // kept for `index.ts` and the tests that call it.
+  _getWindow: () => BrowserWindow | null,
   bridge: CommandBridge
 ): void {
-  getWindowRef = getWindow
   bridgeRef = bridge
 
   // Every handler below awaits this FIRST. Without it, a `scheduler:save`
@@ -2059,76 +2046,9 @@ export function registerScheduler(
   // Synchronous: `before-quit` does not wait for a promise.
   if (typeof app.on === 'function') app.on('before-quit', () => dayCounts?.flushSync())
 
-  ipcMain.handle('scheduler:list', async (): Promise<Worker[]> => {
-    await ready
-    return workersCache
-  })
-
-  ipcMain.handle('scheduler:save', async (_e, draft: Partial<Worker>): Promise<Worker[]> => {
-    await ready
-    const id = draft.id && draft.id.length > 0 ? draft.id : randomUUID()
-    // The form can never mint a steward (no `steward` mode, category or mission binding in a draft).
-    if (draft.mode === 'steward') draft = { ...draft, mode: 'observe' }
-    if ('category' in draft || 'missionId' in draft) {
-      const { category: _c, missionId: _m, ...plain } = draft
-      void _c
-      void _m
-      draft = plain
-    }
-    // T483: a draft never moves the pin — `scheduler:setPinned` is the only door. The renderer's
-    // debounced draft is built from a snapshot, so honoring its `pinnedAt` could undo a pin made
-    // after the snapshot was taken.
-    const { pinnedAt: _draftPin, paused: _draftPause, ...draftWithoutPin } = draft
-    void _draftPin
-    // Automations P1: nor the pause — only the engine and `scheduler:tryAgain` move it, for the
-    // same snapshot reason.
-    void _draftPause
-    await writeAutomations((s) => {
-      const prev = s.automations.find((a) => a.id === id)
-      if (!prev) {
-        const added = fromWorker({ ...newWorker(id), ...draftWithoutPin, id })
-        return { ...s, automations: [...s.automations, added] }
-      }
-      // An automation this screen cannot show is left alone.
-      return replaceAutomation(s, id, (a) => {
-        const base = toWorker(a)
-        return base ? fromWorker({ ...base, ...draftWithoutPin, id }, a) : undefined
-      })
-    })
-    emitChanged()
-    return workersCache
-  })
-
-  ipcMain.handle(
-    'scheduler:setPinned',
-    async (_e, id: string, pinned: boolean): Promise<Worker[]> =>
-      setWorkerPinned(id, pinned === true)
-  )
-
-  ipcMain.handle('scheduler:delete', async (_e, id: string): Promise<Worker[]> => {
-    await ready
-    writableStore()
-    await dropAutomation(id)
-    return workersCache
-  })
-
-  ipcMain.handle('scheduler:runNow', async (_e, id: string): Promise<void> => {
-    await ready
-    writableStore()
-    if (findAutomation(id)) await runAutomationNow(id)
-  })
-
-  ipcMain.handle('scheduler:tryAgain', async (_e, id: string): Promise<Worker[]> => tryAgain(id))
-
-  ipcMain.handle('scheduler:stop', async (_e, id: string): Promise<void> => {
-    await ready
-    stopTick(id)
-  })
-
-  ipcMain.handle('scheduler:runs', async (_e, id: string): Promise<Run[]> => {
-    await ready
-    return loadRuns(id)
-  })
+  // Automations P4 S-8: the old screen's `scheduler:list`, `:save`, `:setPinned`, `:delete`,
+  // `:runNow`, `:tryAgain`, `:stop` and `:runs` are gone with it. The window reads and writes
+  // through `automations:*` (`automations/ipc.ts`); `scheduler:watchdogs:*` stay (NG-5).
 
   tickerHandle = setInterval(() => {
     void runEngine('beat').catch(() => {})

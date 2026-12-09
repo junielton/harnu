@@ -1,6 +1,6 @@
 /**
  * Folder hue (design.md §2 "Folder hue") — shared by every surface that groups or
- * marks rows by folder: the Scheduler worker list (T590) and the System Monitor's
+ * marks rows by folder: the Automations screen's project cards and the System Monitor's
  * session cards and rows (T591). No Vue import, so it unit-tests in the plain `node`
  * vitest environment.
  */

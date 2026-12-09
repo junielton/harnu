@@ -11,6 +11,7 @@ import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { realTmpdir } from './helpers/tmp'
+import { workerCalls } from './helpers/worker-calls'
 
 type IpcHandler = (event: unknown, ...args: never[]) => Promise<unknown>
 
@@ -49,6 +50,7 @@ const base = {
 }
 
 let stop: (() => void) | null = null
+let list: () => Promise<Array<{ id: string; allowNetwork?: boolean }>> = async () => []
 
 type Dispatched = Array<{ cmd: string; args: Record<string, unknown> }>
 
@@ -75,7 +77,9 @@ async function boot(
     }
   } as unknown as Parameters<typeof shell.registerScheduler>[1])
   stop = shell.stopSchedulerTicker
-  await h.ipc.get('scheduler:list')!({} as never)
+  // P4 S-8: `scheduler:list` is gone; reading the store waits for the same load it did.
+  list = (await workerCalls(shell)).list
+  await list()
   return { dispatched, attempts: () => attempts }
 }
 
@@ -124,11 +128,8 @@ describe('BUG-166 — boot migration to allowNetwork: false', () => {
 
   it('loads every legacy worker with network off', async () => {
     await boot()
-    const list = (await h.ipc.get('scheduler:list')!({} as never)) as Array<{
-      id: string
-      allowNetwork: boolean
-    }>
-    expect(list.map((w) => [w.id, w.allowNetwork])).toEqual([
+    const workers = await list()
+    expect(workers.map((w) => [w.id, w.allowNetwork])).toEqual([
       ['a', false],
       ['b', false],
       ['c', false],

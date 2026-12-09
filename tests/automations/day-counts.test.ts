@@ -462,7 +462,8 @@ describe('persist and rebuild', () => {
 
     // Delta 2: every door that deletes an automation drops its counts, the agent ones included.
     it.each([
-      ['scheduler:delete', (id: string): Promise<unknown> => call('scheduler:delete', id)],
+      // P4 S-8: the old `scheduler:delete` went with the old screen; the window deletes here.
+      ['automations:delete', (id: string): Promise<unknown> => call('automations:delete', id)],
       [
         'delete_worker (deleteWorkerForAgent)',
         async (id: string): Promise<unknown> =>
