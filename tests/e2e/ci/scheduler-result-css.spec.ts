@@ -233,7 +233,7 @@ test.describe('scheduler run-result block — layout guards (T312)', () => {
     // Open the Scheduler takeover the way a user does — the footer pill. It is
     // rendered unconditionally (`<StatusFooter />` in App.vue), and the
     // takeover is not onboarding-gated, so an empty fleet is fine.
-    await page.locator('[data-dsqa="scheduler-footer-pill"]').click()
+    await page.locator('[data-dsqa="automations-footer-pill"]').click()
     await expect(page.locator('[data-dsqa="scheduler-takeover"]')).toBeVisible()
 
     // The seeded worker auto-selects (SchedulerView selects `workers[0]`), so
@@ -491,7 +491,7 @@ test.describe('scheduler run-result block — layout guards (T312)', () => {
       // carries no `data-dsqa` of its own (this spec may not edit it).
       const shell = view?.parentElement as HTMLElement | undefined
       const pill = document.querySelector(
-        '[data-dsqa="scheduler-footer-pill"]'
+        '[data-dsqa="automations-footer-pill"]'
       ) as HTMLElement | null
       const footer = pill?.closest('footer') as HTMLElement | undefined
       if (!view || !shell || !pill || !footer) return null
@@ -574,7 +574,7 @@ test.describe('scheduler run-result block — layout guards (T312)', () => {
     const probe = await page.evaluate(() => {
       const view = document.querySelector('[data-dsqa="scheduler-takeover"]') as HTMLElement | null
       const pill = document.querySelector(
-        '[data-dsqa="scheduler-footer-pill"]'
+        '[data-dsqa="automations-footer-pill"]'
       ) as HTMLElement | null
       const footer = pill?.closest('footer') as HTMLElement | undefined
       if (!view || !pill || !footer) return null
@@ -651,7 +651,7 @@ test.describe('scheduler run-result block — layout guards (T312)', () => {
     const read = await page.evaluate(() => {
       const view = document.querySelector('[data-dsqa="scheduler-takeover"]') as HTMLElement | null
       const pill = document.querySelector(
-        '[data-dsqa="scheduler-footer-pill"]'
+        '[data-dsqa="automations-footer-pill"]'
       ) as HTMLElement | null
       const footer = pill?.closest('footer') as HTMLElement | undefined
       if (!view || !footer) return null

@@ -296,7 +296,7 @@ describe('rows and actions', () => {
         expect(b.attributes('data-variant')).toBe('ghost')
         expect(b.classes()).toContain('bg-transparent')
       }
-      for (const b of bs) expect(b.classes()).toContain('h-6')
+      for (const b of bs) expect(b.classes()).toContain('btn-xs')
     }
   })
 
