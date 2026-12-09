@@ -67,9 +67,11 @@ cannot open the pull request itself, because a dispatched session deliberately h
 none of Harnu's own verbs. Opening it is the orchestrator's job, on its next tick. If
 there is no next tick, the branch is simply done and invisible until someone looks.
 
-`delivery-watchdog` is what looks, when you ask it to. Point a **Scheduler worker** at the repo (see
-[Scheduler](scheduler.md)) with `/harnu:delivery-watchdog` as the prompt, `observe`
-mode, every 30 minutes or so, with **carry last result** on. Each tick is a fresh
+`delivery-watchdog` is what looks, when you ask it to: run `/harnu:delivery-watchdog`
+in a session for one sweep. Harnu now raises a stalled step, or commits with no pull
+request, by itself, so an [automation](automations.md#old-delivery-watchdogs-review-and-remove-them)
+running the skill on a timer mostly spends runs for nothing. If you still want one,
+make it **Read only** with **Start from its last result** ticked. Each run is a fresh
 unattended process, so it keeps running whatever happened to the session it is
 watching. It reads every open **mission** in the repo — the structured record the
 orchestrating session keeps — and looks for: a mission that has stalled
@@ -265,7 +267,7 @@ rarely chose to delegate on its own.
 
 **It needs Harnu running.** The gate is answered by Harnu itself. A session whose Harnu
 has quit — or a `claude` you run outside Harnu — reads every file as usual; nothing
-breaks. It is never added to a read-only Scheduler worker,
+breaks. It is never added to a read-only automation,
 because it cannot call an agent and a refused read would leave them stuck. It has no
 "Also outside Harnu" switch.
 

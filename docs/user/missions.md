@@ -204,7 +204,7 @@ Missions and delivery plans that an earlier version of Harnu wrote (version 3) a
 - **The old commands are gone.** An agent that sends one is told the tool is not found, and nothing is written. The new commands read an old mission and write a version 4 copy on the first change.
 - **A session that leads several old missions** gets the switch described under "What the dropdown shows".
 - **A file Harnu cannot read.** If a mission file is damaged, Harnu raises one entry in Activity, **A mission file can't be read**, with the names of the files. The mission it holds stays hidden until the file is fixed or removed, and Harnu does not close or re-file anything because of it.
-- **There is no steward any more.** Missions used to get a background helper that did the routine moves; the session that leads the mission does them now. See [Scheduler](scheduler.md).
+- **There is no steward any more.** Missions used to get a background helper that did the routine moves; the session that leads the mission does them now. See [Automations](automations.md#old-delivery-watchdogs-review-and-remove-them).
 
 ### Harnu watches the mission for you
 
