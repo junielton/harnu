@@ -414,7 +414,21 @@ export interface TickContext {
    * the PTY path does.
    */
   hookSettingsJson?: string
+  /**
+   * Automations P4: ask the run to end with a `result:` line ({@link RESULT_INSTRUCTION}), appended
+   * to the system prompt. Only the automation engine passes it; Cleanup's advisor does not.
+   */
+  askResult?: boolean
 }
+
+/**
+ * Automations P4 (PRD §5.1): the line every automation run is asked to end with. Appended with
+ * `--append-system-prompt`, so Claude Code's default prompt stays, and an automation's own
+ * `systemPrompt` still applies before it. `runFromResult` reads the line and removes it.
+ */
+export const RESULT_INSTRUCTION =
+  'When you are done, end your reply with one last line on its own: `result: nothing` when you ' +
+  'found nothing new and did nothing, or `result: <one sentence>` saying what you found or did.'
 
 // ── extraReadCommands — retired (BUG-164) ───────────────────────────────────
 //
@@ -495,6 +509,7 @@ export function tickArgv(worker: Worker, ctx: TickContext): string[] {
 
   if (worker.systemPrompt)
     flags.push(...headlessFlag.systemPrompt(migrateLegacySkillMentions(worker.systemPrompt)))
+  if (ctx.askResult) flags.push(...headlessFlag.appendSystemPrompt(RESULT_INSTRUCTION))
 
   // The prompt goes last, after a `--` end-of-options separator (`at: 'end'`):
   // `prompt` is free text an operator can edit to anything, and `-p` takes no
