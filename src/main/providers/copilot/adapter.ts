@@ -31,6 +31,7 @@ import { COPILOT_TESTED_RANGE } from './contract/contract'
 import { assertCopilotSessionId, copilotLaunchArgs, type CopilotSessionStart } from './launch-args'
 import { copilotSessionStateRoot } from './paths'
 import { COPILOT_PROVIDER_ID } from './provider-id'
+import { copilotSessionExists, listCopilotSessions } from './session-store'
 import {
   createCopilotHookFold,
   normalizeCopilotHook,
@@ -328,6 +329,13 @@ export function createCopilotAdapter(
     forgetHook: (nativeId) => fold.forget(nativeId),
     normalizeHook: normalizeCopilotHook,
     serializeDecision: serializeCopilotDecision,
+
+    listSessions(req) {
+      return listCopilotSessions(stateRoot(), req)
+    },
+    async sessionExists(ref): Promise<boolean | 'unknown'> {
+      return ref.nativeId === undefined ? false : copilotSessionExists(stateRoot(), ref.nativeId)
+    },
 
     async release(ref): Promise<void> {
       if (ref.nativeId !== undefined) watches.get(ref.nativeId)?.()
