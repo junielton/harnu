@@ -20,7 +20,7 @@
  */
 
 import { createReadStream, promises as fs } from 'node:fs'
-import type { TranscriptLookup } from './locate'
+import type { TranscriptLookup } from '../transcript-locator'
 import { buildSegment, hasOperatorEntry } from './segment'
 import type { YourMoveStore } from './store'
 

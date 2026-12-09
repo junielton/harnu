@@ -27,6 +27,7 @@ import {
   SquareTerminal,
   TriangleAlert,
   Users,
+  WifiOff,
   X
 } from '@lucide/vue'
 
@@ -298,6 +299,25 @@ function onSelectTeammate(session: Session): void {
             style="width: 6px; height: 6px"
             :aria-label="$t('session.statusStuck')"
             :title="$t('session.statusStuckHint')"
+          />
+          <!-- T545 C5: no signal (the event channel missed M) and unknown (the adapter cannot
+               know). Never the idle dot, never a confident state (design.md §6). -->
+          <WifiOff
+            v-else-if="statusDot(s) === 'no-signal'"
+            data-test="session-dot-no-signal"
+            :size="11"
+            :stroke-width="1.6"
+            class="shrink-0 text-text-3"
+            :aria-label="$t('session.statusNoSignal')"
+            :title="$t('session.statusNoSignalHint')"
+          />
+          <span
+            v-else-if="statusDot(s) === 'unknown'"
+            data-test="session-dot-unknown"
+            class="shrink-0 rounded-full border border-dashed border-text-3"
+            style="width: 6px; height: 6px"
+            :aria-label="$t('session.statusUnknown')"
+            :title="$t('session.statusUnknownHint')"
           />
           <Check
             v-else-if="statusDot(s) === 'completed'"
@@ -617,6 +637,21 @@ function onSelectTeammate(session: Session): void {
               v-else-if="statusDot(tm) === 'stuck'"
               class="shrink-0 rounded-full border border-red"
               style="width: 6px; height: 6px"
+            />
+            <WifiOff
+              v-else-if="statusDot(tm) === 'no-signal'"
+              :size="11"
+              :stroke-width="1.6"
+              class="shrink-0 text-text-3"
+              :aria-label="$t('session.statusNoSignal')"
+              :title="$t('session.statusNoSignalHint')"
+            />
+            <span
+              v-else-if="statusDot(tm) === 'unknown'"
+              class="shrink-0 rounded-full border border-dashed border-text-3"
+              style="width: 6px; height: 6px"
+              :aria-label="$t('session.statusUnknown')"
+              :title="$t('session.statusUnknownHint')"
             />
             <Check
               v-else-if="statusDot(tm) === 'completed'"

@@ -2,8 +2,8 @@
  * The one door from the rest of the main process to the provider adapters (T545 C2, ADR-0028 §1).
  *
  * Code outside `src/main/providers/` never imports a provider directory; it asks this module for the
- * adapter of a provider id and reads its manifest. The router of C4 (`adapter-router.ts`) takes this
- * module over once events flow through the adapters. Adapters are created on first use, so nothing
+ * adapter of a provider id and reads its manifest. The router (`adapter-router.ts`, C4) starts the
+ * adapters' event sources and routes what they emit. Adapters are created on first use, so nothing
  * here runs at boot.
  */
 import type { AgentAdapter, ProviderId } from '../shared/agent-adapter'
@@ -26,6 +26,11 @@ export function adapterFor(provider: ProviderId = DEFAULT_SESSION_PROVIDER): Age
   return adapter
 }
 
+/** Every provider id Harnu has an adapter for. A session id naming any other provider is refused. */
+export function knownProviders(): ProviderId[] {
+  return [...factories.keys()]
+}
+
 /** How long after boot the manifests are probed: well clear of window creation and first paint. */
 export const MANIFEST_WARM_DELAY_MS = 15_000
 
@@ -45,4 +50,9 @@ export function warmProviderManifests(delayMs = MANIFEST_WARM_DELAY_MS): () => v
   }, delayMs)
   timer.unref?.()
   return () => clearTimeout(timer)
+}
+
+/** Test-only: forget every adapter, so the next `adapterFor` builds a fresh one. */
+export function resetAdaptersForTests(): void {
+  adapters.clear()
 }

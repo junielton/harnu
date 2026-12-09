@@ -8,8 +8,12 @@
 /** The gate that originated the approval. */
 export type ApprovalKind = 'permission_request' | 'permission_prompt'
 
-/** Why a pending approval left the queue (drives the optimistic toast). */
-export type ApprovalResolvedReason = 'decided' | 'timeout' | 'superseded'
+/**
+ * Why a pending approval left the queue: ADR-0028 §3's `approval.resolved.by`. Harnu's own Inbox
+ * answers are `harnu`; `provider-ui` is an answer given in the CLI's own interface, `cancelled` a
+ * request whose session ended under it.
+ */
+export type { ApprovalResolvedBy } from '../shared/agent-adapter'
 
 /**
  * The wire shape of a pending approval (main → renderer). `requestId`,

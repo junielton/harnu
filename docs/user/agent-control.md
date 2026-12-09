@@ -400,6 +400,12 @@ If a session goes idle for a while, Harnu may kill its underlying process to fre
 
 When Harnu starts with a lot of history, it reads old sessions whose project folder no longer exists only in part at first (the first 64 KB of each transcript), so startup stays fast. A session or an agent that looks at the fleet may see such a session marked `derivation: 'head'`: its name and folder are right, but what it was last doing is not known yet, so "nothing recent" does not mean "idle". Harnu fills these in quietly in the background, one file at a time and only while you are not typing, and immediately if the session becomes active.
 
+## How agents name a session
+
+Every session Harnu lists to an agent says which agent program it belongs to. Today that is always Claude Code, so each session row an agent reads carries `provider: claude`, its id in a longer form, `claude:` followed by the session's id, and an `owner`: `harnu` when Harnu runs (or has parked) the session's process, `external` for a session Harnu only reads from disk. Agents may name a session either way, with or without the `claude:` prefix, and Harnu treats both as the same session. It keeps storing the short form, so missions, orchestrator arms and links made before this change keep working with nothing to migrate. The prefix exists so that sessions from other agent programs can be told apart once Harnu supports them; nothing outside Claude Code is supported yet, so when an agent names its own session or links a session in a mission, an id with any other prefix (a typo such as `claud:` included) is refused instead of being saved as a session that never matches.
+
+Naming a session is not proving who you are. Harnu's control server cannot tell which session is calling it, so an id an agent passes is only a name, never a permission. `owner` does not change who an agent may message or arm either: that is still limited to sessions Harnu started for an agent.
+
 ## Sessions talking to each other
 
 Claude Code has its own cross-session inbox — one session can send another a message, and the message waits until the recipient finishes what it's doing rather than interrupting it. Harnu adds a door onto that: a session can call `message_session` with another Harnu session's id, and Harnu figures out which actual process that is and delivers the message.

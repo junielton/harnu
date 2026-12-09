@@ -24,9 +24,18 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-08
 
+### Added
+
+- Sessions now say when Harnu cannot see their state instead of guessing. A session Harnu started that has sent nothing within its deadline (30 seconds for Claude Code) shows a crossed-out wifi icon, "no signal", on its sidebar row and its tab, rather than a gray idle dot; it keeps running and the icon goes away with its first event. A session that fails to start never shows it. A session whose agent reports that it cannot tell its state shows a dashed gray ring, "state unknown". Hover either for the explanation
+
 ### Changed
 
 - Agents are no longer limited to 300 board writes per day, so a large archive or regroom finishes in one go
+- **Agents can name a session as `claude:<id>`.** The session list an agent reads through Harnu now says which agent program each session belongs to (`provider`), gives its id in that longer form (`qualifiedId`), and says whether Harnu runs it (`owner`). Every command that takes a session id accepts the id with or without the `claude:` prefix, including session links inside a new mission's steps. A mission's session id or session link with a prefix Harnu does not support, a typo such as `claud:` included, is refused rather than saved as a session that never matches. Ids already stored in missions and orchestrator arms keep working unchanged. Nothing in the app looks different; this prepares Harnu for agent programs other than Claude Code.
+
+### Fixed
+
+- **A new session can no longer take over another session started in the same folder.** When two sessions began in one folder at about the same time (one from **+ New session**, one from a terminal or another tool), the new row could attach to the wrong conversation. Harnu now gives every session it starts or forks its id up front, so each row waits for its own conversation. A tool approval that was still waiting when its session ended now leaves the Approval Inbox at once, instead of staying until it timed out.
 
 ## 2026-12-07
 

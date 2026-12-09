@@ -58,6 +58,9 @@ About 390 KB on disk in all. The test runs in about 50 ms.
 | `scan-folders-full.json`         | `scanFoldersUncached` with `fullScrape: true`                                                                                 |
 | `transcript-truth.<id>.json`     | `deriveTranscriptTruth` over every prefix of each transcript, recorded where the result changes                              |
 | `task-state.json`                | `reduceTaskState` (and the production `TaskStateRegistry` fold) over `hooks.ndjson`, normalized the way `hook-bridge.ts` does |
+| `hook-fanout.json`               | Every `hooks.ndjson` body POSTed to the real hook server, then through the task-state hub: what the renderer's `claude:hook` and the in-main observers receive (T545 C4, [`golden-corpus-events.test.ts`](../../../golden-corpus-events.test.ts)) |
+| `telemetry.json`                 | Every `statusline.ndjson` blob through `parseStatusLineBlob`, and the fleet fold over the blobs seen so far (T545 C4)         |
+| `adapter-events.json`            | The same run as `hook-fanout.json`, read at the router: the `AdapterEvent`s the Claude adapter emitted for each admitted hook, and the address each was routed by (T545 C4) |
 
 Determinism: the test copies `projects/` to a temp root and pins each file's mtime to its last
 `timestamp`, so nothing reads the clock. It replaces the temp root with `<root>` and masks
@@ -109,8 +112,31 @@ snapshot diff.
 
 3. **Snapshot.** Delete `snapshots/` and run the test once.
 
+### The status-line capture (T545 C4)
+
+`statusline.ndjson` is a separate capture: one interactive session (the startup leg above) with
+a status-line command that appends each blob Claude Code hands it, wrapped as
+`{ "at": <epoch seconds>, "blob": … }`. Captured on 2026-12-06 with Claude Code 2.1.337 and Haiku,
+in a fresh, trusted scratch folder holding only a `package.json` (Claude Code asks whether to trust
+a new folder once; answer yes before the capture). Nine blobs: two before the first turn
+(`used_percentage` still `null`, no rate limits), then one per redraw as cost, context and the
+rate-limit windows arrive. Its ids are fakes local to that file.
+
+```bash
+D=scripts/golden-corpus/capture
+T542_SETTINGS=$D/statusline-dump-settings.json T542_STATUSLINE_LOG=/tmp/t542/statusline.ndjson \
+  python3 $D/drive-claude.py startup <scratch folder> /tmp/t542/sl-hooks.ndjson
+node scripts/golden-corpus/scrub-claude-corpus.mjs --statusline /tmp/t542/statusline.ndjson \
+  --src-cwd <scratch folder> --src-branch <its branch> --out src/main/providers/claude/contract/corpus
+```
+
+The status-line mode rewrites every string like the rest of the corpus, rebases `at` to epoch ms
+from the corpus base time, moves each `resets_at` by the same offset, and keeps every number.
+
 ## Known gaps
 
-No `StopFailure`, no compaction (`PreCompact`, `compact_boundary`), no `AskUserQuestion` or
+No `StopFailure` (so `provider.error` is covered by unit tests, not by the corpus), no
+`telemetry.updated` (the Claude adapter does not map the status line to adapter events yet, so
+`telemetry.json` pins the parser and the fleet fold only), no compaction (`PreCompact`, `compact_boundary`), no `AskUserQuestion` or
 `ExitPlanMode` wait, no `/rename`, no team or teammate session. A wider corpus is a later
 item ([spec §10](../../../../../../docs/specs/T545-agent-adapter-layer.md#10-open-questions)).

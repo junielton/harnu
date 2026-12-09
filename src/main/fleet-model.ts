@@ -20,6 +20,8 @@ import {
   mergeSlugSessions,
   orderHeadOnly,
   replaceAllSessions,
+  stampProvider,
+  transcriptPathIndex,
   type CompletionOutcome,
   type FleetState
 } from './fleet-model-core'
@@ -91,6 +93,11 @@ function rootDir(): string {
   return rootDirOverride ?? DEFAULT_ROOT
 }
 
+/** The store the fleet model reads Claude's sessions from (`~/.claude/projects`, or a test's root). */
+export function fleetProjectsRoot(): string {
+  return rootDir()
+}
+
 let state: FleetState = EMPTY_FLEET_STATE
 let cachedFolders: FolderEntry[] | null = null
 let cachedVersion = -1
@@ -101,6 +108,22 @@ function currentFolders(): FolderEntry[] {
   cachedFolders = deriveFolders(state)
   cachedVersion = state.version
   return cachedFolders
+}
+
+let indexedPaths: Map<string, string> | null = null
+let indexedVersion = -1
+
+/**
+ * The fleet index (T545 C3, spec §5.5): the transcript path of a session the model lists, by
+ * `provider:nativeId`. Memoized by `state.version`, so a burst of lookups between two refreshes
+ * builds the map once; zero disk I/O.
+ */
+export function fleetTranscriptPath(qualifiedId: string): string | undefined {
+  if (!indexedPaths || indexedVersion !== state.version) {
+    indexedPaths = transcriptPathIndex(state)
+    indexedVersion = state.version
+  }
+  return indexedPaths.get(qualifiedId)
 }
 
 let booted = false
@@ -173,7 +196,12 @@ export async function openFoldersStream(
   }
 }
 
-function emitBootChunk(chunk: FoldersChunk): void {
+function emitBootChunk(raw: FoldersChunk): void {
+  // The rows the renderer sees early carry their provider too (T545 C3), as the model's rows do.
+  const chunk: FoldersChunk = {
+    ...raw,
+    folders: raw.folders.map((f) => ({ ...f, sessions: stampProvider(f.sessions) }))
+  }
   bootChunks.push(chunk)
   for (const listener of chunkListeners) {
     try {
@@ -204,7 +232,9 @@ async function runBootScan(): Promise<FolderEntry[]> {
     { pinnedPaths, onChunk: emitBootChunk, onDone: (v) => (ok = v) }
   )
   scanOk = ok
-  const { sessions, gitByPath } = flattenFolders(folders)
+  const flat = flattenFolders(folders)
+  const sessions = stampProvider(flat.sessions)
+  const gitByPath = flat.gitByPath
   state = replaceAllSessions(state, sessions, gitByPath)
   noteRefresh([], true)
   booted = true
@@ -384,7 +414,9 @@ async function drainRefresh(): Promise<void> {
         // A scan that could not read the root says nothing about what is on disk: keep the model (an empty
         // list here would read as "every session is gone" to cleanup, the drain and the sidebar).
         if (ok) {
-          const { sessions, gitByPath } = flattenFolders(folders)
+          const flat = flattenFolders(folders)
+          const sessions = stampProvider(flat.sessions)
+          const gitByPath = flat.gitByPath
           state = replaceAllSessions(state, sessions, gitByPath)
           noteRefresh([], true)
         }
@@ -406,7 +438,9 @@ async function drainRefresh(): Promise<void> {
       if (rootDirOverride) opts.rootDir = rootDirOverride
       scanStats.slugScans += 1
       const folders = await scanFoldersUncached(opts)
-      const { sessions, gitByPath } = flattenFolders(folders)
+      const flat = flattenFolders(folders)
+      const sessions = stampProvider(flat.sessions)
+      const gitByPath = flat.gitByPath
       state = mergeSlugSessions(state, rootDir(), slugs, sessions, gitByPath)
       noteRefresh(slugs, false)
     } catch (err) {
@@ -727,6 +761,8 @@ export async function __resetFleetModelForTests(): Promise<void> {
   state = EMPTY_FLEET_STATE
   cachedFolders = null
   cachedVersion = -1
+  indexedPaths = null
+  indexedVersion = -1
   booted = false
   bootScan = null
   bootChunks = []

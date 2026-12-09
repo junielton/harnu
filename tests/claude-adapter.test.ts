@@ -21,8 +21,12 @@ import { headlessArgv, headlessFlag } from '../src/main/claude-headless'
 import { adapterFor } from '../src/main/adapter-registry'
 import { BARE_MANIFEST, createFakeAdapter } from './helpers/fake-adapter'
 import { claudeSurfaceSnapshot, helpRunnerFor } from './helpers/claude-help'
+import { realTmpdir } from './helpers/tmp'
+import { mkdtempSync, mkdirSync, writeFileSync, promises as fsPromises } from 'node:fs'
+import { dirname, join } from 'node:path'
 
 const ID = '0b9d2f64-6c1e-4a52-9d0e-3f6a8c1b7e21'
+const ID2 = '5e1c7a90-2b4d-4f13-8a6e-9c0d1b2e3f45'
 const CWD = '/work/example-web'
 const REQ: LaunchRequest = { harnuSessionId: 'row-1', cwd: CWD }
 
@@ -79,6 +83,15 @@ describe('launch, resume and fork return a process spec', () => {
     const r = await adapter.fork!({ ...REQ, fromNativeId: ID })
     expect(r.spec.args).toEqual(['--resume', ID, '--fork-session'])
     expect(r.nativeId).toBeUndefined()
+  })
+
+  it('fork with a minted id: --session-id after --fork-session, and the id comes back (C4)', async () => {
+    const r = await adapter.fork!({ ...REQ, fromNativeId: ID, nativeId: ID2 })
+    expect(r.spec.args).toEqual(['--resume', ID, '--fork-session', '--session-id', ID2])
+    expect(r.nativeId).toBe(ID2)
+    expect(() =>
+      claudeSessionArgs({ kind: 'fork', fromNativeId: ID, nativeId: 'not-a-uuid' })
+    ).toThrow('Invalid claudeSessionId')
   })
 
   it('the identity argv is the one createPty spawns, and refuses a non-uuid with its message', () => {
@@ -280,6 +293,18 @@ describe('the manifest', () => {
     expect(typeof adapter.runHeadless).toBe('function')
     expect(typeof adapter.parseHeadlessOutput).toBe('function')
   })
+
+  it('leaves the approval, tool-policy and message commands unrouted on purpose', () => {
+    // The manifest declares these capabilities because Claude has them, but Harnu still reaches
+    // them through its existing paths (the hook bridge, launch flags, the peer socket). Adding one
+    // here means routing it: update the file header of `providers/claude/adapter.ts` with it.
+    expect(CLAUDE_MANIFEST_DEFAULTS.answersApprovals).toBe(true)
+    expect(CLAUDE_MANIFEST_DEFAULTS.toolCallGate).toBe('per-call')
+    expect(CLAUDE_MANIFEST_DEFAULTS.receivesMessages).toBe(true)
+    expect(adapter.answerApproval).toBeUndefined()
+    expect(adapter.applyToolPolicy).toBeUndefined()
+    expect(adapter.deliverMessage).toBeUndefined()
+  })
 })
 
 describe('the fake adapter', () => {
@@ -338,5 +363,114 @@ describe('the fake adapter', () => {
     await fake.dispose()
     expect(() => fake.emit(events[0])).toThrow('emit before start')
     expect(fake.calls.map((c) => c.command)).toEqual(['start', 'dispose'])
+  })
+})
+
+describe('the Claude adapter announces the identity it minted (C4, ADR-0028 §2)', () => {
+  const ctxFor = (seen: AdapterEvent[]) => ({
+    emit: (e: AdapterEvent) => seen.push(e),
+    dataDir: '/tmp/x',
+    log: { info: () => {}, warn: () => {}, error: () => {} },
+    runFile: async () => ({ stdout: '', stderr: '' })
+  })
+  const fresh = () =>
+    createClaudeAdapter({
+      resolveCommand: async () => '/usr/bin/claude',
+      resolveVersion: async () => null
+    })
+
+  it('launch, resume and fork each emit session.started then identity.bound', async () => {
+    const a = fresh()
+    const seen: AdapterEvent[] = []
+    await a.start(ctxFor(seen))
+    await a.launch({ ...REQ, nativeId: ID })
+    await a.resume!({ ...REQ, harnuSessionId: 'row-2', nativeId: ID })
+    await a.fork!({ ...REQ, harnuSessionId: 'row-3', fromNativeId: ID, nativeId: ID2 })
+    expect(seen.map((e) => [e.type, e.ref.harnuSessionId, e.ref.nativeId])).toEqual([
+      ['session.started', 'row-1', ID],
+      ['identity.bound', 'row-1', ID],
+      ['session.started', 'row-2', ID],
+      ['identity.bound', 'row-2', ID],
+      ['session.started', 'row-3', ID2],
+      ['identity.bound', 'row-3', ID2]
+    ])
+    expect(isPlainData(seen)).toBe(true)
+  })
+
+  it('announces nothing without a known id, before start, or after dispose', async () => {
+    const a = fresh()
+    const seen: AdapterEvent[] = []
+    await a.launch({ ...REQ, nativeId: ID })
+    await a.start(ctxFor(seen))
+    await a.launch(REQ)
+    await a.fork!({ ...REQ, fromNativeId: ID })
+    await a.dispose()
+    await a.launch({ ...REQ, nativeId: ID })
+    expect(seen).toEqual([])
+  })
+
+  it('reads hooks: foldHook runs the task-state fold, forgetHook drops its memory', () => {
+    const a = fresh()
+    const evs = a.foldHook({ sessionId: ID, event: 'UserPromptSubmit', ts: 7 })
+    expect(evs).toEqual([{ ref: { nativeId: ID }, at: 7, type: 'state.changed', state: 'working' }])
+    a.forgetHook(ID)
+  })
+})
+
+describe('sessionExists answers from the transcripts on disk (C6)', () => {
+  function at(root: string): ReturnType<typeof createClaudeAdapter> {
+    return createClaudeAdapter({
+      resolveCommand: async () => '/usr/bin/claude',
+      resolveVersion: async () => null,
+      probeStore: { read: async () => null, write: async () => {} },
+      projectsRoot: () => root
+    })
+  }
+
+  function rootWith(rel: string[]): string {
+    const root = mkdtempSync(join(realTmpdir(), 'claude-adapter-projects-'))
+    for (const r of rel) {
+      mkdirSync(dirname(join(root, r)), { recursive: true })
+      writeFileSync(join(root, r), '{}\n', 'utf8')
+    }
+    return root
+  }
+
+  it('true with a transcript at any depth, false without', async () => {
+    const a = at(rootWith([`-work-example-web/${ID}.jsonl`]))
+    expect(await a.sessionExists!({ nativeId: ID })).toBe(true)
+    expect(await a.sessionExists!({ nativeId: ID2 })).toBe(false)
+    const nested = at(rootWith([`x/y/${ID2}.jsonl`]))
+    expect(await nested.sessionExists!({ harnuSessionId: 'r', nativeId: ID2 })).toBe(true)
+  })
+
+  it('falls back to the row id when the ref has no native id', async () => {
+    const a = at(rootWith([`p/${ID}.jsonl`]))
+    expect(await a.sessionExists!({ harnuSessionId: ID })).toBe(true)
+  })
+
+  it("'unknown' when the root cannot be read", async () => {
+    const a = at(join(realTmpdir(), 'claude-adapter-no-such-root', 'nested'))
+    expect(await a.sessionExists!({ nativeId: ID })).toBe('unknown')
+  })
+
+  it('concurrent calls share one scan, a later call scans again', async () => {
+    const root = rootWith([`p/${ID}.jsonl`])
+    const a = at(root)
+    const spy = vi.spyOn(fsPromises, 'readdir')
+    try {
+      const answers = await Promise.all([
+        a.sessionExists!({ nativeId: ID }),
+        a.sessionExists!({ nativeId: ID2 }),
+        a.sessionExists!({ nativeId: ID })
+      ])
+      expect(answers).toEqual([true, false, true])
+      expect(spy).toHaveBeenCalledTimes(1)
+      writeFileSync(join(root, 'p', `${ID2}.jsonl`), '{}\n', 'utf8')
+      expect(await a.sessionExists!({ nativeId: ID2 })).toBe(true)
+      expect(spy).toHaveBeenCalledTimes(2)
+    } finally {
+      spy.mockRestore()
+    }
   })
 })

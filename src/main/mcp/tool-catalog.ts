@@ -382,7 +382,7 @@ const MISSION_V4_SESSION_SCHEMA = z
   .min(1)
   .optional()
   .describe(
-    'v4 missions: your own Claude session UUID (the transcript id get_fleet reports, never a synthetic-… id). A v4 mission answers the sessions attached to it, so it has to know which one is asking. Self-declared, not authenticated; it can only name a session, never make you the operator.'
+    'v4 missions: your own Claude session UUID (the transcript id get_fleet reports, bare or as claude:<uuid>; another provider’s as provider:nativeId; never a synthetic-… id). A v4 mission answers the sessions attached to it, so it has to know which one is asking. Self-declared, not authenticated; it can only name a session, never make you the operator.'
   )
 
 /** Missions v4 S-24: a criterion — a sentence a session settles, or the object that says who settles it. */
@@ -551,7 +551,7 @@ const HINT_SESSION_ID_SCHEMA = z
   .min(1)
   .optional()
   .describe(
-    'Optional: your own Claude session UUID (the transcript id get_fleet reports, never a synthetic-… id). Self-declared, not authenticated. With it, Harnu knows whether you already lead or work on a mission; without it you are counted as one anonymous caller of the repo. A value that is not a session UUID is refused BAD_SESSION_ID.'
+    'Optional: your own Claude session UUID (the transcript id get_fleet reports, bare or as claude:<uuid>; never a synthetic-… id). Self-declared, not authenticated. With it, Harnu knows whether you already lead or work on a mission; without it you are counted as one anonymous caller of the repo. A value that is not a session UUID is refused BAD_SESSION_ID.'
   )
 
 /**
@@ -598,7 +598,12 @@ export const MCP_TOOLS: McpToolDef[] = [
     description:
       'Read one session: its folder, status, task state, and last transcript line. A session whose create_session call is still awaiting materialization reports status "spawning" instead of failing — never assume a spawning/absent session has failed; poll again rather than retrying create_session.',
     inputSchema: z.object({
-      sessionId: z.string().min(1).describe('The Harnu session id to read.')
+      sessionId: z
+        .string()
+        .min(1)
+        .describe(
+          'The Harnu session id to read: the bare id, or its qualifiedId (claude:<uuid>) as get_fleet reports it.'
+        )
     }),
     mutates: false,
     op: 'get_session',
@@ -2496,7 +2501,7 @@ export const MCP_TOOLS: McpToolDef[] = [
           .string()
           .min(1)
           .describe(
-            'Your own Claude session UUID (the transcript id get_fleet reports, never a synthetic-… id): you become the leader. Self-declared, not authenticated.'
+            'Your own Claude session UUID (the transcript id get_fleet reports, bare or as claude:<uuid>; never a synthetic-… id): you become the leader. Self-declared, not authenticated.'
           ),
         doneWhen: z.string().min(1).max(1_000).describe('What is true when the mission is done.'),
         milestones: z
@@ -2779,7 +2784,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   {
     name: 'mission_link',
     description:
-      "Link something to a v4 Mission or to one of its steps — DIRECT write, no confirm; any session attached to the mission may. Kinds: `session` (a Claude session UUID), `pr` (the number of the pull request, like 256), `worktree` (a path inside the repo), `url` and `doc` (an http(s) address, or a path inside the repo: a page or a report). The same link twice is stored once. Leave `stepId` out to link the mission itself. A pull request on a step's branch attaches by itself; a step's card is written by dispatch, so `card` is not a kind. On a v3 mission it converts the mission first (a v4 copy; the v3 file is not touched). ACK `{ ok, op, stepId?, link, added }`. Replaces mission_link_child, which stays until v4 is the only format.",
+      "Link something to a v4 Mission or to one of its steps — DIRECT write, no confirm; any session attached to the mission may. Kinds: `session` (a Claude session UUID, bare or as `claude:<uuid>`; stored bare), `pr` (the number of the pull request, like 256), `worktree` (a path inside the repo), `url` and `doc` (an http(s) address, or a path inside the repo: a page or a report). The same link twice is stored once. Leave `stepId` out to link the mission itself. A pull request on a step's branch attaches by itself; a step's card is written by dispatch, so `card` is not a kind. On a v3 mission it converts the mission first (a v4 copy; the v3 file is not touched). ACK `{ ok, op, stepId?, link, added }`. Replaces mission_link_child, which stays until v4 is the only format.",
     inputSchema: z.object({
       folder: MISSION_FOLDER_SCHEMA,
       missionId: z.string().min(1).describe('The mission id (mnt-<8 hex>).'),

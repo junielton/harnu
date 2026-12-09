@@ -86,7 +86,7 @@ import { sortSessions, type SessionSortMode } from '../components/session-sort'
 import { sortFolders, type FolderSortMode } from '../components/folder-sort'
 import { isSidebarDensity, type SidebarDensity } from '../components/sidebar-density'
 import { buildSessionRows, teamHex } from '../components/teammate-grouping'
-import { dotFor } from '../components/session-dot'
+import { dotFor, signalOf, type SessionSignal } from '../components/session-dot'
 import { isForkSyntheticLike, sessionTitle } from '../lib/session-label'
 import { injectionLedger } from './injection-ledger'
 import { createNavHistory } from '../lib/nav-history'
@@ -98,9 +98,11 @@ import {
   type FleetListState
 } from '../lib/fleet-list'
 import {
+  bindIdentity,
   claimedAway,
   claimFor,
   claimOfKey,
+  forgetIdentity,
   replaceAll as replaceIdentityClaims,
   sidClaimedByOther,
   type IdentityClaim
@@ -780,7 +782,12 @@ function coverageJudges(coverage: Coverage, slug: string, entrySeq: number): boo
  * Which binder moved a row from its synthetic key to its real one (T389 P1W3). The three legacy
  * binders are the heuristics a companion claim replaces; `companion` is a bind by claim.
  */
-export type MigrateVia = 'agent-correlation' | 'collapse' | 'resolved-window' | 'companion'
+/**
+ * Which binder moved a row. `identity-bound` (T545 C4): the exact binding the adapter router sent
+ * at launch (ADR-0028 §2); the others are the older binders, still used for a row with no binding.
+ */
+export type MigrateVia =
+  'identity-bound' | 'agent-correlation' | 'collapse' | 'resolved-window' | 'companion'
 
 export const useSessionsStore = defineStore('sessions', () => {
   // Empty until `init()` populates it from the main process. While
@@ -1927,6 +1934,8 @@ export const useSessionsStore = defineStore('sessions', () => {
    */
   function fireMigrate(fromId: string, toId: string, via: MigrateVia): void {
     if (fromId === toId) return
+    // T545 C4: the row's `identity.bound` is spent once it moved, whichever binder moved it.
+    forgetIdentity(fromId)
     // A migrated synthetic booted successfully (it wrote a JSONL) — retire its
     // background-boot bookkeeping so a stale reaper timer never fires on the old id.
     clearAgentBootDeadline(fromId)
@@ -2096,6 +2105,34 @@ export const useSessionsStore = defineStore('sessions', () => {
    */
   const registryStates = ref<Map<string, TaskState>>(new Map())
   const lastEventMs = ref<Map<string, number>>(new Map())
+
+  /**
+   * T545 C5: the adapter layer's signal per session (`adapter:signal`): the router's "no signal"
+   * verdict and the adapter's `unknown` state. Keyed by BOTH ids main names (the launched row and
+   * its native id), so a synthetic row and the row it migrates into read the same flag. Mutated in
+   * place, like `registryStates`, so one session's flip wakes only what reads it.
+   */
+  const signalFlags = ref<Map<string, { noSignal: boolean; unknown: boolean }>>(new Map())
+
+  function applySessionSignal(w: {
+    harnuSessionId?: unknown
+    nativeId?: unknown
+    noSignal?: unknown
+    unknown?: unknown
+  }): void {
+    const flags = { noSignal: w.noSignal === true, unknown: w.unknown === true }
+    const set = flags.noSignal || flags.unknown
+    for (const id of [w.harnuSessionId, w.nativeId]) {
+      if (typeof id !== 'string' || id.length === 0) continue
+      if (set) signalFlags.value.set(id, flags)
+      else signalFlags.value.delete(id)
+    }
+  }
+
+  /** The adapter layer's signal for a session (no signal, unknown), if it has one. */
+  function sessionSignal(sessionId: string): SessionSignal | undefined {
+    return signalOf(signalFlags.value.get(sessionId))
+  }
 
   /**
    * Proof of life (BUG-53) for the `isLive` precondition on `FleetSignals`: a
@@ -2661,7 +2698,8 @@ export const useSessionsStore = defineStore('sessions', () => {
         session.taskState,
         session.status,
         activityOf(session, closureNow.value),
-        session.transcriptState
+        session.transcriptState,
+        sessionSignal(session.sessionId)
       )
       if (dot === 'needs-input') mask |= STATE_NEEDS_INPUT
       else if (dot === 'failed') mask |= STATE_FAILED
@@ -6448,8 +6486,16 @@ export const useSessionsStore = defineStore('sessions', () => {
    * the spawn token, never from the request, so the claim names Harnu's own row; the transcript
    * existing on disk (this very event) is what makes the migration safe (lesson 004). Returns
    * `false` to fall through to the legacy binders (no such row, nothing to do).
+   *
+   * T545 C4: an `identity.bound` reaches here as a claim too (`via: 'identity'`, see
+   * `lib/identity-claims.ts`), and it is THE binder for every session Harnu launched: the row is
+   * named by the id Harnu minted for it, so no recency, correlation token or folder guess is needed.
+   * The row still turns real only when its transcript lands (this event): a row with no transcript
+   * stays a synthetic placeholder, which is what the reconcile keeps (D8) and what `create_session`'s
+   * ACK waits for (ADR-0003).
    */
   function bindByClaim(c: IdentityClaim, sessionId: string): boolean {
+    const via: MigrateVia = c.via === 'identity' ? 'identity-bound' : 'companion'
     const row = findSessionById(c.key)
     if (!row) return false
     // Already done: the transcript's id is the row's, or a collapse already took it.
@@ -6460,16 +6506,10 @@ export const useSessionsStore = defineStore('sessions', () => {
       const realRow = folder.sessions.find((s) => s.sessionId === sessionId && s.synthetic !== true)
       if (realRow && realRow !== row) {
         // The reader surfaced the real row first: keep it, drop the synthetic, re-key the PTY.
-        absorbSyntheticIntoRealRow(row, realRow, folder.path, 'companion')
+        absorbSyntheticIntoRealRow(row, realRow, folder.path, via)
         return true
       }
-      migrateSyntheticInPlace(
-        row,
-        sessionId,
-        folder.path,
-        'companion',
-        row.agentControlled === true
-      )
+      migrateSyntheticInPlace(row, sessionId, folder.path, via, row.agentControlled === true)
       return true
     }
     // A real session whose PTY now belongs to another transcript (`/clear`, `/resume`): no row is
@@ -6480,7 +6520,7 @@ export const useSessionsStore = defineStore('sessions', () => {
       } catch {
         /* the re-key below does not depend on the reload */
       }
-      fireMigrate(c.key, sessionId, 'companion')
+      fireMigrate(c.key, sessionId, via)
       if (selectedId.value === c.key) selectInBackground(sessionId)
     })()
     return true
@@ -6511,6 +6551,22 @@ export const useSessionsStore = defineStore('sessions', () => {
       if (selectedId.value === c.key) selectInBackground(c.sid)
     }
     for (const id of [...appliedResumeClaims]) if (!keys.has(id)) appliedResumeClaims.delete(id)
+  }
+
+  /**
+   * T545 C4: record one `identity.bound`. The binding normally arrives before the transcript does
+   * (it is sent before the process exists); if the transcript's row is already in the model, the
+   * row named by the binding takes it now.
+   */
+  function applyIdentityBound(key: string, sid: string): void {
+    if (typeof key !== 'string' || typeof sid !== 'string' || key === sid) return
+    bindIdentity(key, sid)
+    const row = findSessionById(key)
+    if (!row || row.synthetic !== true) return
+    const landed = findSessionById(sid)
+    if (!landed || landed.synthetic === true) return
+    const c = claimFor(sid)
+    if (c && c.key === key) bindByClaim(c, sid)
   }
 
   function reconcileSessionAdded(slug: string, sessionId: string): void {
@@ -7048,6 +7104,37 @@ export const useSessionsStore = defineStore('sessions', () => {
       cleanupFns.push(window.api.onCompanionIdentity((p) => applyIdentityClaims(p?.claims)))
     }
 
+    // T545 C4: `identity.bound` from the adapter router: which launched row is which session.
+    // Subscribed before the pull, so a binding sent meanwhile is not lost; the pull only adds.
+    if (typeof window.api.onIdentityBound === 'function') {
+      cleanupFns.push(
+        window.api.onIdentityBound((b) => applyIdentityBound(b.harnuSessionId, b.nativeId))
+      )
+    }
+    // T545 C5: "no signal" and `unknown`, streamed as they flip; the pull re-hydrates a reload.
+    if (typeof window.api.onSessionSignal === 'function') {
+      cleanupFns.push(window.api.onSessionSignal((w) => applySessionSignal(w)))
+    }
+    if (typeof window.api.sessionSignals === 'function') {
+      void window.api
+        .sessionSignals()
+        .then((list) => {
+          for (const w of list ?? []) applySessionSignal(w)
+        })
+        .catch(() => {})
+    }
+    if (typeof window.api.onIdentityReleased === 'function') {
+      cleanupFns.push(window.api.onIdentityReleased((p) => forgetIdentity(p.harnuSessionId)))
+    }
+    if (typeof window.api.identityBindings === 'function') {
+      void window.api
+        .identityBindings()
+        .then((list) => {
+          for (const b of list ?? []) applyIdentityBound(b.harnuSessionId, b.nativeId)
+        })
+        .catch(() => {})
+    }
+
     // Approval Inbox: tool calls the responder parks (active mode) stream in here;
     // a resolved/timed-out one streams a removal. Re-hydrate the live set so a
     // renderer reload doesn't drop approvals still parked in main.
@@ -7327,6 +7414,8 @@ export const useSessionsStore = defineStore('sessions', () => {
     supervisionLoad,
     nowTick: closureNow,
     activityOf,
+    sessionSignal,
+    applySessionSignal,
     forgottenSessions,
     lastViewedAt,
     markSessionSeen,

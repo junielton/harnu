@@ -42,6 +42,7 @@
  * env-bound (HTTP + electron + fs + the SDK) ⇒ e2e-only per ADR-0001.
  */
 
+import { canonicalizeSessionIdArgs } from './session-id-args'
 import { app, ipcMain, type BrowserWindow } from 'electron'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { createHash, randomUUID } from 'node:crypto'
@@ -1103,7 +1104,9 @@ export async function handleToolCall(
   rawArgs: unknown,
   caller?: McpCaller
 ): Promise<CallToolResult> {
-  let args = asRecord(rawArgs)
+  // T545 C3: `claude:<uuid>` reads as the bare UUID in every session-id argument, before any gate,
+  // queue or handler sees it (a qualified id is naming, not authentication: ADR-0013).
+  let args = canonicalizeSessionIdArgs(asRecord(rawArgs))
   // Missions v4 S-25: a session Harnu spawned is judged the same way, before anything else: the verb
   // is in its role, the folder, mission and step are its own, and the arguments it runs with are the
   // scope's (a step it left out is its own). Its session id is the credential's, never an argument.

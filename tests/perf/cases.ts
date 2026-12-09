@@ -15,7 +15,7 @@ import * as path from 'node:path'
 
 import { mainCheckoutRoot } from '../../src/main/data-dir'
 import { missionOwnersWithLiveChildren } from '../../src/main/hibernation'
-import { createTranscriptLocator } from '../../src/main/your-move/locate'
+import { createTranscriptLocator } from '../../src/main/transcript-locator'
 import { createGateWatch } from '../../src/main/your-move/source-gate'
 import { createMidTurnSweep } from '../../src/main/your-move/triggers'
 import { emptyState } from '../../src/main/your-move/core'

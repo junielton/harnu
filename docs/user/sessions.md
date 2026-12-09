@@ -12,6 +12,8 @@ There are three ways a session comes into existence, and they behave differently
 
 Every session row carries a status dot so you can tell what's going on without opening it: **green** (pulsing) means Claude is actively working, **amber** means it's waiting on you (a question, or an approval), **red** means it failed or has gone quiet mid-task ("stuck"), **gray** is idle, and a **checkmark** means it finished. A session that's been quiet a while may also get parked to reclaim memory — see "Hibernated sessions" below.
 
+Two more marks say that Harnu does not know, instead of guessing. A **crossed-out wifi icon** ("no signal") means Harnu started the session but has heard nothing from it within its deadline (30 seconds for Claude Code): the session keeps running and nothing is stopped, and the mark goes away with the first event it sends. If it stays, the hooks Harnu installs are probably not reaching it; see [Troubleshooting](troubleshooting.md#a-session-shows-no-signal). A **dashed gray ring** ("state unknown") means the agent itself cannot tell what the session is doing right now; it clears as soon as the agent reports a state it knows. Neither one ever shows as idle. Hover either mark (or the session's tab) for the explanation.
+
 A session whose own turn has ended but whose background **subagent** is still running keeps the green "working" dot until the last subagent finishes (once the Harnu mod's task state switch is on; see [Troubleshooting](troubleshooting.md#a-sessions-dot-stays-working-or-needs-input-after-it-stopped)). Background shell commands and monitors do not hold it.
 
 ## Session rows

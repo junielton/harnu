@@ -62,6 +62,12 @@ The status dot follows what Claude Code reports. Two things can leave it behind,
 
 What the mod cannot see, and neither can the hooks: a permission you approve at the terminal still shows **needs input** until the tool finishes, because Claude Code sends nothing when you press the approve key. A long tool call that prints nothing still turns red as "stuck" after the usual wait.
 
+## A session shows "no signal"
+
+The crossed-out wifi icon means Harnu started the session and heard nothing from it within its deadline (30 seconds for Claude Code). Harnu does not stop, fail or park the session for it; the icon goes away with the first event the session sends, usually as soon as you type a prompt.
+
+If it stays, the session's events are not reaching Harnu. The usual causes are hooks turned off in your Claude settings (`disableAllHooks`) or by a managed policy, or a Claude Code start so slow that it missed the deadline. The session itself works; only its status dot cannot follow it until an event arrives.
+
 ## Test Harnu mod channel: "did not answer"
 
 The **Test Harnu mod channel** button in the [System Monitor](system-monitor.md) sends a session a quick check and waits up to five seconds. **Harnu mod channel did not answer** means the check was sent but the session did not reply in time. The usual causes:

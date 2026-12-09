@@ -1,6 +1,14 @@
 /**
+ * The fleet index's transcript locator (T545 C3, spec §5.5; it was `your-move/locate.ts`).
+ *
  * Finds `~/.claude/projects/<slug>/<id>.jsonl` by session id: the renderer and the hooks never
  * name a path the main process can trust, and a companion event may carry none.
+ *
+ * Every lookup is keyed `provider:nativeId`, and a bare id reads as `claude:`, so `claude:<uuid>`
+ * and `<uuid>` share one answer. The fleet model is asked first (`indexed`): a session it already
+ * lists answers with no directory touched. Only Claude's store is on disk today, so an id of
+ * another provider answers `unknown`: nothing can say it is absent, and a caller that would act on
+ * absence must treat it as present.
  *
  * The cost is bounded by the number of slug directories, never by the number of sessions asked
  * about. A path a hook payload carried is taken as it is. Otherwise one listing of every slug
@@ -11,6 +19,7 @@
  */
 
 import * as path from 'node:path'
+import { DEFAULT_SESSION_PROVIDER, parseSessionId } from '../shared/session-id'
 
 /** The one fs call the locator needs: a directory listing. */
 export interface LocatorFs {
@@ -26,7 +35,10 @@ export type TranscriptLookup =
   { state: 'found'; path: string } | { state: 'missing' } | { state: 'unknown' }
 
 export interface TranscriptLocator {
-  /** The transcript of a session, or null when none is on disk (or none could be found). */
+  /**
+   * The transcript of a session, or null when none is on disk (or none could be found). Takes
+   * `provider:nativeId` or a bare id (read as `claude:`); so do `lookup` and `note`.
+   */
   locate(sessionId: string): Promise<string | null>
   /** Like `locate`, but tells a transcript that is not there from a listing that failed. */
   lookup(sessionId: string): Promise<TranscriptLookup>
@@ -39,6 +51,11 @@ export interface LocatorDeps {
   root: string
   fs: LocatorFs
   now(): number
+  /**
+   * The fleet index: the transcript the fleet model lists for `provider:nativeId`, if any. Asked
+   * before the slug index, so a session the model holds costs no directory listing.
+   */
+  indexed?(qualifiedId: string): string | undefined
 }
 
 /** How long a session with no transcript is not looked for again. A hook path overrides it. */
@@ -112,9 +129,28 @@ export function createTranscriptLocator(deps: LocatorDeps): TranscriptLocator {
     return building
   }
 
-  async function lookup(sessionId: string): Promise<TranscriptLookup> {
+  /**
+   * The Claude native id an input names, or null for another provider's id. An input the parser
+   * cannot read (an empty string) is looked up as it is, as before.
+   */
+  function claudeNative(sessionId: string): string | null {
+    const p = parseSessionId(sessionId)
+    if (p === null) return sessionId
+    return p.provider === DEFAULT_SESSION_PROVIDER ? p.nativeId : null
+  }
+
+  async function lookup(qualifiedOrBare: string): Promise<TranscriptLookup> {
+    const sessionId = claudeNative(qualifiedOrBare)
+    if (sessionId === null) return { state: 'unknown' }
     const known = found.get(sessionId)
     if (known !== undefined) return { state: 'found', path: known }
+    // The fleet model lists it: found, whatever an older miss said.
+    const listed = deps.indexed?.(`${DEFAULT_SESSION_PROVIDER}:${sessionId}`)
+    if (listed !== undefined && listed.endsWith(TRANSCRIPT_EXT)) {
+      missing.delete(sessionId)
+      remember(found, sessionId, listed)
+      return { state: 'found', path: listed }
+    }
     const missedAt = missing.get(sessionId)
     if (missedAt !== undefined) {
       if (deps.now() - missedAt < MISSING_TTL_MS) return { state: 'missing' }
@@ -139,9 +175,11 @@ export function createTranscriptLocator(deps: LocatorDeps): TranscriptLocator {
       return r.state === 'found' ? r.path : null
     },
     lookup,
-    note(sessionId, transcriptPath) {
+    note(qualifiedOrBare, transcriptPath) {
       if (!transcriptPath || !path.isAbsolute(transcriptPath)) return
       if (!transcriptPath.endsWith(TRANSCRIPT_EXT)) return
+      const sessionId = claudeNative(qualifiedOrBare)
+      if (sessionId === null) return
       missing.delete(sessionId)
       remember(found, sessionId, transcriptPath)
     }

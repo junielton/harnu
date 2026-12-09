@@ -35,7 +35,7 @@ import { companionAuditFiles, createAgentOrigins } from './agent-origin'
 import { createInspector, laneFor, type InspectOutcome, type InspectRequest } from './inspector'
 import { createJudgeRunner, type JudgeRunner } from './judge'
 import { cleanupQueue, folderPresence, shelvedAware, sweepStaleCards } from './hygiene'
-import { createTranscriptLocator } from './locate'
+import { fleetTranscriptLocator } from '../fleet-index'
 import { closeIneligibleCards, createOperatorGate } from './operator'
 import {
   effectiveMode,
@@ -63,7 +63,6 @@ import {
   createSystemCards,
   createTriggers
 } from './triggers'
-import { claudeProjectsRoot } from '../providers/claude/paths'
 
 const STATE_FILE = 'your-move.json'
 const PREFS_FILE = 'your-move-prefs.json'
@@ -99,12 +98,8 @@ function promptPath(name: string): string {
     : path.join(app.getAppPath(), 'resources', 'your-move', name)
 }
 
-/** `~/.claude/projects/<slug>/<id>.jsonl`, found by id: the renderer never names a path. */
-const transcripts = createTranscriptLocator({
-  root: claudeProjectsRoot(),
-  fs: { readdir: (dir) => fs.readdir(dir) },
-  now: () => Date.now()
-})
+/** `~/.claude/projects/<slug>/<id>.jsonl`, found by id through the fleet index: the renderer never names a path. */
+const transcripts = fleetTranscriptLocator()
 const locateTranscript = (sessionId: string): Promise<string | null> =>
   transcripts.locate(sessionId)
 

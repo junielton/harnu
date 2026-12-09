@@ -73,5 +73,5 @@ export interface IdentityDiagnostics {
 export interface IdentityOutcome {
   fromKey: string
   sid: Sid
-  via: 'companion' | 'agent-correlation' | 'collapse' | 'resolved-window'
+  via: 'companion' | 'identity-bound' | 'agent-correlation' | 'collapse' | 'resolved-window'
 }

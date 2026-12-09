@@ -1,8 +1,8 @@
 import { mkdir, mkdtemp, readdir, access, rm, writeFile } from 'node:fs/promises'
 import * as path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { createTranscriptLocator, type LocatorFs } from '../../src/main/your-move/locate'
-import { realTmpdir } from '../helpers/tmp'
+import { createTranscriptLocator, type LocatorFs } from '../src/main/transcript-locator'
+import { realTmpdir } from './helpers/tmp'
 
 const SLUGS = 40
 const SESSIONS = 60
