@@ -1,0 +1,57 @@
+{
+  "status": "draft",
+  "approvedAt": null,
+  "project": "harnu",
+  "card": null,
+  "tokensFrom": "src/renderer/src/styles/themes.css",
+  "viewports": [1280, 1600],
+  "targets": [
+    "src/renderer/src/components/Sidebar.vue",
+    "src/renderer/src/components/SidebarTreeFolder.vue",
+    "src/renderer/src/components/SidebarFolder.vue",
+    "src/renderer/src/components/RepoGroupHeader.vue",
+    "src/renderer/src/components/TabStrip.vue",
+    "src/renderer/src/components/StatusFooter.vue"
+  ],
+  "screens": [
+    {
+      "id": "shell",
+      "title": "Harnu today: shell and sidebar",
+      "status": "draft",
+      "approvedAt": null,
+      "states": ["default", "compact", "needs-you", "flat", "sidebar-hidden", "settings"],
+      "targets": [
+        "src/renderer/src/components/Sidebar.vue",
+        "src/renderer/src/components/SidebarTreeFolder.vue",
+        "src/renderer/src/components/SidebarFolder.vue",
+        "src/renderer/src/components/RepoGroupHeader.vue",
+        "src/renderer/src/components/TabStrip.vue",
+        "src/renderer/src/components/StatusFooter.vue"
+      ],
+      "notes": "Baseline copy of main on 2026-12-09 (github-dark, Floating panels on, comfortable density). Clickable: fold folders and checkouts, select a session, switch and close tabs, collapse-all cycle, hide/show the sidebar, Needs you. Sample data lives in parts/data.js."
+    }
+  ],
+  "parts": [],
+  "flows": [
+    {
+      "id": "hide-sidebar",
+      "title": "Hide the sidebar and bring it back",
+      "steps": [
+        {
+          "screen": "shell",
+          "state": "default",
+          "via": "the panel button at the left of the sidebar toolbar"
+        },
+        {
+          "screen": "shell",
+          "state": "sidebar-hidden",
+          "via": "the panel button at the start of the tab strip"
+        },
+        {
+          "screen": "shell",
+          "state": "default"
+        }
+      ]
+    }
+  ]
+}
