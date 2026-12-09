@@ -103,14 +103,14 @@ function shortDate(ms: number): string {
 }
 
 /**
- * The off strip's fact. No turn-off time is stored, so the date is the last run's day: since
- * then it has not run. Without any run it says Off.
+ * The off strip's fact: "Off since {date}", from when it was turned off (`offAt`). One turned off
+ * before the stamp existed dates from its last run (it has not run since); with no run, "Off".
  */
 const offFact = computed(() => {
-  const last = lastRunAt(props.automation, runs.value)
-  return last === undefined
+  const since = props.automation.offAt ?? lastRunAt(props.automation, runs.value)
+  return since === undefined
     ? t('automations.state.off')
-    : t('automations.detail.offSince', { date: shortDate(last) })
+    : t('automations.detail.offSince', { date: shortDate(since) })
 })
 
 const busy = ref(false)
