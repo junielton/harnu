@@ -10,9 +10,11 @@ import { join } from 'node:path'
 
 vi.mock('electron', () => ({ app: { getPath: () => '' } }))
 
+import type { AdapterEvent, AgentAdapter } from '../src/shared/agent-adapter'
 import {
   COPILOT_MANIFEST_DEFAULTS,
   COPILOT_PROVIDER_ID,
+  copilotLaunchArgs,
   createCopilotAdapter,
   type CopilotAdapterDeps
 } from '../src/main/providers/copilot/adapter'
@@ -188,5 +190,137 @@ describe('Copilot versions and paths', () => {
   it('copilotHome honours COPILOT_HOME, else ~/.copilot', () => {
     expect(copilotHome({ COPILOT_HOME: '/tmp/x' }, '/home/u')).toBe('/tmp/x')
     expect(copilotHome({}, '/home/u')).toBe('/home/u/.copilot')
+  })
+})
+
+const ID = '0f8fad5b-d9cb-469f-a165-70867728950e'
+const HARNU = 'synthetic-1'
+
+async function started(
+  over: Partial<CopilotAdapterDeps> = {}
+): Promise<{ a: AgentAdapter; events: AdapterEvent[] }> {
+  const events: AdapterEvent[] = []
+  const a = createCopilotAdapter(deps({ sessionStateExists: async () => false, ...over }))
+  await a.start({
+    emit: (e) => events.push(e),
+    dataDir: '/tmp/harnu',
+    log: { info: () => undefined, warn: () => undefined, error: () => undefined },
+    runFile: async () => ({ stdout: '', stderr: '' })
+  })
+  return { a, events }
+}
+
+describe('launch and resume', () => {
+  it('launch mints: args start with --session-id <id> and emit session.started then identity.bound', async () => {
+    const { a, events } = await started()
+    const r = await a.launch({ harnuSessionId: HARNU, cwd: '/w', nativeId: ID })
+    expect(r.nativeId).toBe(ID)
+    expect(r.spec.command).toBe('/usr/local/bin/copilot')
+    expect(r.spec.cwd).toBe('/w')
+    expect(r.spec.args.slice(0, 3)).toEqual(['--session-id', ID, '--no-auto-update'])
+    expect(events.map((e) => e.type)).toEqual(['session.started', 'identity.bound'])
+    expect(events[1]).toMatchObject({ harnuSessionId: HARNU, nativeId: ID })
+  })
+
+  it('launch without a nativeId throws', async () => {
+    const { a } = await started()
+    await expect(a.launch({ harnuSessionId: HARNU, cwd: '/w' })).rejects.toThrow(/minted/)
+  })
+
+  it('launch refuses a nativeId whose session-state folder exists', async () => {
+    const { a, events } = await started({ sessionStateExists: async () => true })
+    await expect(a.launch({ harnuSessionId: HARNU, cwd: '/w', nativeId: ID })).rejects.toThrow(
+      /already exists/
+    )
+    expect(events).toEqual([])
+  })
+
+  it('resume passes --resume <id>', async () => {
+    const { a } = await started()
+    const r = await a.resume!({ harnuSessionId: HARNU, cwd: '/w', nativeId: ID })
+    expect(r.spec.args.slice(0, 3)).toEqual(['--resume', ID, '--no-auto-update'])
+    expect(r.nativeId).toBe(ID)
+  })
+
+  it('a non-uuid id throws', async () => {
+    const { a } = await started()
+    await expect(
+      a.launch({ harnuSessionId: HARNU, cwd: '/w', nativeId: '--allow-all' })
+    ).rejects.toThrow(/not a session id/)
+    await expect(a.resume!({ harnuSessionId: HARNU, cwd: '/w', nativeId: '../x' })).rejects.toThrow(
+      /not a session id/
+    )
+  })
+
+  it('maps model, effort and the three postures; extra args come last', () => {
+    const base = { harnuSessionId: HARNU, cwd: '/w' }
+    const start = { kind: 'new' as const, nativeId: ID }
+    expect(
+      copilotLaunchArgs(
+        start,
+        { ...base, model: 'gpt-5', effort: 'high', posture: 'plan', extraArgs: ['--x'] },
+        null
+      )
+    ).toEqual([
+      '--session-id',
+      ID,
+      '--no-auto-update',
+      '--model',
+      'gpt-5',
+      '--reasoning-effort',
+      'high',
+      '--plan',
+      '--x'
+    ])
+    expect(copilotLaunchArgs(start, { ...base, posture: 'bypass' }, null)).toContain('--allow-all')
+    expect(copilotLaunchArgs(start, { ...base, posture: 'ask' }, null)).toEqual([
+      '--session-id',
+      ID,
+      '--no-auto-update'
+    ])
+  })
+
+  it('posture read-only, accept-edits and auto throw', () => {
+    for (const posture of ['read-only', 'accept-edits', 'auto'] as const) {
+      expect(() =>
+        copilotLaunchArgs(
+          { kind: 'new', nativeId: ID },
+          { harnuSessionId: HARNU, cwd: '/w', posture },
+          null
+        )
+      ).toThrow(/posture/)
+    }
+  })
+
+  it('req.instructions, req.mcp and req.toolPolicy throw', () => {
+    const start = { kind: 'new' as const, nativeId: ID }
+    const base = { harnuSessionId: HARNU, cwd: '/w' }
+    expect(() => copilotLaunchArgs(start, { ...base, instructions: 'x' }, null)).toThrow(
+      /instructions/
+    )
+    expect(() =>
+      copilotLaunchArgs(
+        start,
+        { ...base, mcp: { name: 'harnu', url: 'http://x', headers: {} } },
+        null
+      )
+    ).toThrow(/MCP/)
+    expect(() => copilotLaunchArgs(start, { ...base, toolPolicy: { rules: [] } }, null)).toThrow(
+      /tool policy/
+    )
+  })
+
+  it('spec.env holds COPILOT_AUTO_UPDATE=false and never a token', async () => {
+    const { a } = await started()
+    const r = await a.launch({ harnuSessionId: HARNU, cwd: '/w', nativeId: ID })
+    expect(r.spec.env).toEqual({ COPILOT_AUTO_UPDATE: 'false' })
+    expect(r.spec.secretEnv).toEqual([])
+  })
+
+  it('with no copilot installed, launch says so', async () => {
+    const { a } = await started({ resolveCommand: async () => null })
+    await expect(a.launch({ harnuSessionId: HARNU, cwd: '/w', nativeId: ID })).rejects.toThrow(
+      /Copilot CLI/
+    )
   })
 })
