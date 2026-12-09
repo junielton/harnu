@@ -1,4 +1,5 @@
 <script lang="ts">
+import { h, render, type Directive } from 'vue'
 import { GitPullRequest, NotebookPen, Radar, Wrench } from '@lucide/vue'
 import type { Subject } from '../lib/automations-view'
 
@@ -8,6 +9,34 @@ export const SUBJECT_ICON: Record<Subject, typeof GitPullRequest> = {
   upkeep: Wrench,
   alerts: Radar,
   personal: NotebookPen
+}
+
+const rowIcons = new Map<Subject, SVGElement>()
+
+/**
+ * The row avatar's icon, 13 px at stroke 1.7: the lucide icon rendered once per subject, then
+ * cloned. A row is drawn once per project, and a lucide component per row was a sixth of the
+ * open's time (AC-12); the clone is the same `<svg>`.
+ */
+const vSubjectIcon: Directive<HTMLElement, Subject> = {
+  mounted(el, { value }) {
+    el.replaceChildren(subjectIcon(value))
+  },
+  updated(el, { value, oldValue }) {
+    if (value !== oldValue) el.replaceChildren(subjectIcon(value))
+  }
+}
+
+function subjectIcon(subject: Subject): Node {
+  let svg = rowIcons.get(subject)
+  if (!svg) {
+    const host = document.createElement('div')
+    render(h(SUBJECT_ICON[subject] ?? Wrench, { size: 13, 'stroke-width': 1.7 }), host)
+    svg = host.firstElementChild!.cloneNode(true) as SVGElement
+    render(null, host)
+    rowIcons.set(subject, svg)
+  }
+  return svg.cloneNode(true)
 }
 </script>
 
@@ -20,12 +49,18 @@ export const SUBJECT_ICON: Record<Subject, typeof GitPullRequest> = {
  */
 import { computed } from 'vue'
 import type { AutomationRowModel } from '../lib/automations-view'
-import DayBars from './ui/DayBars.vue'
+import { vBars, type BarsValue } from './ui/DayBars.vue'
 
-const props = defineProps<{ row: AutomationRowModel; caption: string }>()
+const props = defineProps<{
+  row: AutomationRowModel
+  caption: string
+  /** The bars' label (`dayBarsLabel`), computed by the card with the captions. */
+  barsLabel: string
+}>()
 defineEmits<{ open: [] }>()
 
-const icon = computed(() => SUBJECT_ICON[props.row.automation.subject] ?? Wrench)
+// The bars are `ui/DayBars.vue`'s, drawn on this row's own span: no component per row.
+const bars = computed<BarsValue>(() => ({ days: props.row.automation.days, size: 'sm' }))
 const tone = computed(() =>
   props.row.slot.kind === 'running' ? 'green' : props.row.slot.kind === 'paused' ? 'red' : null
 )
@@ -42,13 +77,12 @@ const tone = computed(() =>
     @click="$emit('open')"
   >
     <span
+      v-subject-icon="row.automation.subject"
       data-dsqa-part="avatar"
       aria-hidden="true"
       class="row-avatar flex size-6 flex-none items-center justify-center rounded-[var(--radius-sm)]"
       :class="{ 'opacity-55': row.off }"
-    >
-      <component :is="icon" :size="13" :stroke-width="1.7" />
-    </span>
+    />
     <span class="flex min-w-0 flex-1 flex-col" :class="{ 'opacity-55': row.off }">
       <span
         data-dsqa-part="automation-name"
@@ -58,7 +92,15 @@ const tone = computed(() =>
       >
       <span class="truncate text-[11px] leading-4 text-text-3" :title="caption">{{ caption }}</span>
     </span>
-    <DayBars :days="row.automation.days" :class="{ 'opacity-55': row.off }" />
+    <span
+      v-bars="bars"
+      role="img"
+      :aria-label="barsLabel"
+      data-dsqa-part="day-bars"
+      data-size="sm"
+      class="day-bars day-bars-sm"
+      :class="{ 'opacity-55': row.off }"
+    />
     <span
       data-dsqa-part="right-slot"
       :data-slot="row.slot.kind"

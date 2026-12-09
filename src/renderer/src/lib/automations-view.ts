@@ -321,15 +321,30 @@ export function rowCaption(
   a: AutomationView,
   grouping: Grouping,
   t: Translate,
-  nameOf: (folder: string) => string
+  nameOf: (folder: string) => string,
+  locale?: string
 ): string {
-  const when = describeAutomation(a, t, 'row')
+  const when = rowWhen(a, t, locale)
   if (grouping === 'project') return when
   const where =
     a.folders.length === 1
       ? nameOf(a.folders[0])
       : t('automations.list.projects', { n: a.folders.length })
   return when ? rule(t, 'row', { when, where }) : where
+}
+
+const whenCache = new WeakMap<AutomationView['triggers'], { locale: string; when: string }>()
+
+/**
+ * A row's When. Cached per `triggers` array and locale when `locale` is given: main never mutates
+ * a list it sent, and a card draws an automation once per project (AC-12).
+ */
+function rowWhen(a: AutomationView, t: Translate, locale?: string): string {
+  const cached = locale === undefined ? undefined : whenCache.get(a.triggers)
+  if (cached && cached.locale === locale) return cached.when
+  const when = describeAutomation(a, t, 'row')
+  if (locale !== undefined) whenCache.set(a.triggers, { locale, when })
+  return when
 }
 
 /** What the search reads of an automation: its prompt, or a worker's goal and brief. */
