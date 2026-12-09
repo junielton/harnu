@@ -160,7 +160,7 @@ function drawn(doc: Document, state: string, selector: string): Element[] {
     for (let a: Element | null = el; a; a = a.parentElement) {
       const on = a.getAttribute('data-on')
       if (on !== null && !on.split(/\s+/).includes(state)) return false
-      if (state.startsWith('p4') && a.hasAttribute('data-phase')) return false
+      if (/^(p4|after-update)/.test(state) && a.hasAttribute('data-phase')) return false
     }
     return true
   })
@@ -271,6 +271,41 @@ describe('phases', () => {
       for (const t of drawn(doc, state, '.trig')) expect(text(t)).toMatch(timed)
     for (const state of ['default', 'edit', 'delete', ...P4_AUTOMATION])
       for (const t of drawn(auto, state, '.trig')) expect(text(t)).toMatch(timed)
+  })
+
+  it('the after-update, automation and footer pill states are drawn as phase 4 ships', () => {
+    const doc = screenDoc('overview')
+    for (const state of ['after-update', 'after-update-review']) {
+      for (const sel of [
+        '[data-dsqa-part=bot-card]',
+        '[data-dsqa-part=worker-card]',
+        '[data-dsqa-part=idea]',
+        '.av.bot',
+        '[data-dsqa-part=project-header] .chip'
+      ])
+        expect(`${state} ${sel}: ${drawn(doc, state, sel).length}`).toBe(`${state} ${sel}: 0`)
+      expect(drawn(doc, state, '[data-dsqa-part=needs-row]').map(text).join(' ')).not.toMatch(
+        /worker/i
+      )
+      for (const sum of drawn(doc, state, '.top .sum')) expect(text(sum)).not.toMatch(/working/)
+    }
+    const auto = screenDoc('automation')
+    for (const state of [
+      'default',
+      'run-open',
+      'failing',
+      'off',
+      'edit',
+      'delete',
+      ...P4_AUTOMATION
+    ]) {
+      const all = drawn(auto, state, '.shell > *').map(text).join(' ')
+      expect(all, state).not.toMatch(
+        /Checked GitHub|No Claude used|watching GitHub|review is requested/
+      )
+    }
+    const pill = screenDoc('footer-pill')
+    expect(drawn(pill, 'working', '.fp').map(text)).toEqual(['1 running'])
   })
 
   it('every state a phase 4 row names has an app-map.json entry, and every selector a mapping', () => {

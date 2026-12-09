@@ -1352,6 +1352,12 @@ textarea.in {
 .dlg {
   position: relative;
 }
+.pick.one {
+  /* Phase 4 lists the Time group only (spec NG-2): one column, the same width, under
+     "Add another" of a dialog with one trigger row. */
+  top: 174px;
+  grid-template-columns: minmax(0, 1fr);
+}
 .pick .eb {
   padding: 8px 8px 4px;
   color: var(--color-text-3);
@@ -1392,6 +1398,13 @@ textarea.in {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
+  width: 100%;
+}
+.first .g1 {
+  /* Phase 4 draws one first-use card (spec D-2), a third of the row as in .g3, centred. */
+  display: grid;
+  grid-template-columns: minmax(0, 278px);
+  justify-content: center;
   width: 100%;
 }
 .first .card {

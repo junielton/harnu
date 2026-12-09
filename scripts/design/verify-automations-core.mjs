@@ -272,7 +272,34 @@ export function skippedLine(skipped) {
     : `Skipped 0 rows: every row is phase ${APP_PHASE}.`
 }
 
-/** Disagreements between Appendix A's phases and app-map.json. Filled in by the AC-2 work. */
-export function phaseProblems() {
-  return []
+/** The phases a row may name: 4 builds the screen; 6, 7 and 8 bring workers, ideas and bots. */
+export const PHASES = [4, 6, 7, 8]
+
+/**
+ * Every disagreement between the Appendix A table and `app-map.json` (spec AC-2), as one
+ * line each, naming the row: a row with no phase or a width the PRD does not draw, a row on
+ * the retired `overview:by-project`, a phase 4 row on a full drawing, and a phase 4 row whose
+ * state or selector the map does not carry to the app. Empty when they agree.
+ */
+export function phaseProblems(rows, appMap) {
+  const out = []
+  const states = appMap?.states ?? {}
+  const selectors = appMap?.selectors ?? {}
+  for (const r of rows) {
+    const key = `${r.screen}:${r.state}`
+    if (!PHASES.includes(r.phase))
+      out.push(`${r.id} has no phase (expected one of ${PHASES.join(', ')})`)
+    if (!WIDTHS.includes(r.width))
+      out.push(`${r.id} measures at ${r.width}, not one of ${WIDTHS.join(', ')}`)
+    if (key === 'overview:by-project')
+      out.push(`${r.id} names overview:by-project, which is retired: By project is the default`)
+    if (r.phase !== APP_PHASE) continue
+    if (FULL_ONLY_STATES.includes(key))
+      out.push(`${r.id} is phase ${APP_PHASE} but names ${key}, a full drawing; use its p4 state`)
+    const entry = states[key]
+    if (!entry || typeof entry.fixture !== 'string' || !Array.isArray(entry.steps))
+      out.push(`${r.id} has no app-map.json fixture and steps for ${key}`)
+    if (!selectors[r.selector]) out.push(`${r.id} has no app-map.json selector for ${r.selector}`)
+  }
+  return out
 }
