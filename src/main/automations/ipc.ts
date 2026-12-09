@@ -36,6 +36,7 @@ import {
   type WatchdogNeed
 } from './needs-core'
 import type { StoredAutomation } from './store'
+import type { Run as AutomationRun } from './types'
 import { HHMM, isDayList, MAX_TIMES, storedInterval } from './times-core'
 import { msUntilLocalMidnight, type DaySummary } from './day-counts'
 
@@ -424,6 +425,54 @@ export async function removeGoneFolder(spellings: readonly string[]): Promise<bo
   return removed
 }
 
+// ---------------------------------------------------------------------------
+// Automations P4 S-6: the project detail's runs
+// ---------------------------------------------------------------------------
+
+/** The most days `automations:projectRuns` reads back: the day counts keep 14. */
+const MAX_PROJECT_DAYS = 14
+
+/** Local midnight `days - 1` days before the one `now` falls in: today and the days before it. */
+function sinceLocalDays(now: number, days: number): number {
+  const d = new Date(now)
+  d.setHours(0, 0, 0, 0)
+  d.setDate(d.getDate() - (days - 1))
+  return d.getTime()
+}
+
+/**
+ * What happened in one project: the runs of every automation that has it, started in the last
+ * `sinceDays` local days (today and the days before it), newest first. A run names its project;
+ * one from before runs did is counted only for an automation whose only project this is. Each run
+ * file holds the last 200 runs, so this shows what they cover.
+ */
+export async function projectRuns(
+  folder: unknown,
+  sinceDays: unknown,
+  now = Date.now()
+): Promise<AutomationRun[]> {
+  if (typeof folder !== 'string' || folder.length === 0) {
+    throw new AutomationInvalidError('a project is a folder')
+  }
+  const days = Number(sinceDays)
+  if (!Number.isInteger(days) || days < 1 || days > MAX_PROJECT_DAYS) {
+    throw new AutomationInvalidError(`1 to ${MAX_PROJECT_DAYS} days`)
+  }
+  const since = sinceLocalDays(now, days)
+  const { automations } = await readAutomations()
+  const here = automations.filter((a) => a.folders.includes(folder))
+  const read = await Promise.all(
+    here.map(async (a) => {
+      const only = a.folders.length === 1
+      const runs = (await loadRuns(a.id)) as AutomationRun[]
+      return runs.filter(
+        (r) => r.startedAt >= since && (r.folder === folder || (r.folder === undefined && only))
+      )
+    })
+  )
+  return read.flat().sort((x, y) => y.startedAt - x.startedAt)
+}
+
 const optionalFolder = (folder: unknown): string | undefined =>
   typeof folder === 'string' && folder.length > 0 ? folder : undefined
 
@@ -450,6 +499,9 @@ export function registerAutomationsIpc(getWindow: () => BrowserWindow | null): v
     stopAutomationRun(id, optionalFolder(folder))
   )
   ipcMain.handle('automations:runs', (_e, id: string): Promise<Run[]> => loadRuns(id))
+  ipcMain.handle('automations:projectRuns', (_e, folder: unknown, sinceDays: unknown) =>
+    projectRuns(folder, sinceDays)
+  )
   pushChanges(getWindow, sent)
   ipcMain.handle('automations:needs', (): Promise<NeedsRow[]> => currentNeeds())
   ipcMain.handle('automations:needsAct', (_e, req: unknown) => needsAct(req))

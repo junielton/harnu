@@ -15,7 +15,7 @@
  * nothing here needs a run file (R-13).
  */
 
-import type { AutomationView } from '../../../preload'
+import type { AutomationRun, AutomationView, NeedsAction, NeedsRow } from '../../../preload'
 import { folderHue, type FolderHue } from './folder-hue'
 import {
   clockTrigger,
@@ -464,4 +464,189 @@ export function dayBarsLabel(days: readonly DayCounts[], t: Translate, locale?: 
   const label = t('automations.bars.label', { n, f })
   if (locale !== undefined) labelCache.set(days, { locale, label })
   return label
+}
+
+// ── The automation and project details (slice S-6) ──────────────────────────────────────────────
+
+/** One line of _The rule_: its label and its sentence (design.md "Automation detail"). */
+export interface RuleLine {
+  key: 'when' | 'onlyIf' | 'do' | 'allowed' | 'tells' | 'runsOn'
+  label: string
+  text: string
+}
+
+const NOTIFY_LABEL: Record<AutomationView['notifyOn'], string> = {
+  silent: 'automations.form.tellNever',
+  failure: 'automations.form.tellFailure',
+  found: 'automations.form.tellFound',
+  every: 'automations.form.tellEvery'
+}
+
+/** What an automation does, in its own words: the prompt, or a worker's goal. */
+export function doText(a: Pick<AutomationView, 'do'>): string {
+  return (a.do.kind === 'prompt' ? a.do.prompt : a.do.goal).trim()
+}
+
+/**
+ * _The rule_, in the order the detail draws it: When · Only if · Do · Allowed to · Tells you · Runs
+ * on. The When is `describeAutomation`'s, so the row, the detail and the dialog's preview never
+ * disagree; the other lines use the dialog's own labels. A line with nothing to say is left out
+ * (Only if without a window of hours, When without a clock trigger).
+ */
+export function describeRule(a: AutomationView, t: Translate): RuleLine[] {
+  const lines: RuleLine[] = []
+  const when = describeAutomation(a, t, 'rule')
+  if (when) lines.push({ key: 'when', label: t('automations.form.when'), text: when })
+  const hours = a.conditions.find((c) => c.kind === 'hours')
+  if (hours && hours.kind === 'hours') {
+    lines.push({
+      key: 'onlyIf',
+      label: t('automations.form.onlyIf'),
+      text: rule(t, 'between', { from: hours.from, to: hours.to })
+    })
+  }
+  lines.push({ key: 'do', label: t('automations.form.do'), text: doText(a) })
+  lines.push({
+    key: 'allowed',
+    label: t('automations.form.allowed'),
+    text: a.mode === 'act' ? rule(t, 'act') : t('automations.form.readOnly')
+  })
+  lines.push({
+    key: 'tells',
+    label: t('automations.form.tells'),
+    text: t(NOTIFY_LABEL[a.notifyOn] ?? NOTIFY_LABEL.silent)
+  })
+  // The time limit in whole minutes, rounded up.
+  const n = Math.max(1, Math.ceil(a.timeoutSeconds / 60))
+  lines.push({
+    key: 'runsOn',
+    label: t('automations.detail.runsOn'),
+    text: rule(t, 'runsOn', { model: a.model, effort: rule(t, `effort.${a.effort}`), n }, n)
+  })
+  return lines
+}
+
+/**
+ * What one run counts as on the screen: the renderer's copy of main's `runKind`
+ * (`scheduler-core.ts`), which the renderer cannot import. A test holds the two equal.
+ */
+export type RunKind = 'useful' | 'nothing' | 'failed' | 'skipped' | 'unknown'
+
+export function runKindOf(run: {
+  status: AutomationRun['status']
+  asked?: boolean
+  useful?: boolean
+}): RunKind {
+  if (run.status === 'skipped' || run.status === 'stopped') return 'skipped'
+  if (run.status !== 'ok') return 'failed'
+  if (run.asked !== true) return 'unknown'
+  return run.useful === true ? 'useful' : 'nothing'
+}
+
+/** One day of _What it did_ (or _What happened here_), newest first. */
+export interface RunDay {
+  /** The local day, `YYYY-MM-DD`. */
+  date: string
+  /** Epoch-ms of the day's local midnight. */
+  start: number
+  /** The runs that get a row: the useful ones and the failed ones, newest first. */
+  rows: AutomationRun[]
+  /** The day's quiet line: runs that found nothing, and runs a condition skipped. */
+  quiet: number
+}
+
+/** `YYYY-MM-DD` of the local day `ms` falls in. */
+export function localDay(ms: number): string {
+  const d = new Date(ms)
+  const pad = (n: number): string => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
+const midnight = (ms: number): number => new Date(ms).setHours(0, 0, 0, 0)
+
+/**
+ * The runs by local day, newest day first. A useful run and a failed run are a row each; the
+ * runs that found nothing and the ones a condition skipped are one quiet line per day, however
+ * many (PRD §5.1 step 4). A queued skip, a stopped run and a run from before the update (unknown)
+ * get neither: they are not something it did, and not a check that found nothing.
+ */
+export function runDays(runs: readonly AutomationRun[]): RunDay[] {
+  const days = new Map<string, RunDay>()
+  const sorted = [...runs].sort((x, y) => y.startedAt - x.startedAt)
+  for (const r of sorted) {
+    const kind = runKindOf(r)
+    const row = kind === 'useful' || kind === 'failed'
+    const quiet = kind === 'nothing' || (r.status === 'skipped' && r.skipReason === 'condition')
+    if (!row && !quiet) continue
+    const date = localDay(r.startedAt)
+    const day = days.get(date) ?? { date, start: midnight(r.startedAt), rows: [], quiet: 0 }
+    if (row) day.rows.push(r)
+    else day.quiet++
+    days.set(date, day)
+  }
+  return [...days.values()]
+}
+
+/** A day's eyebrow: Today, Yesterday, then the date in the app's language. */
+export function dayLabel(day: RunDay, now: number, t: Translate, locale: string): string {
+  const today = midnight(now)
+  if (day.start === today) return t('automations.detail.today')
+  if (midnight(today - 1) === day.start) return t('automations.detail.yesterday')
+  return new Date(day.start).toLocaleDateString(locale, {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'short'
+  })
+}
+
+/** `HH:MM`, local: the Number role of a run row. */
+export function clockTime(ms: number): string {
+  const d = new Date(ms)
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+
+/**
+ * What a run did, in one line: its `result:` sentence, else the first line of its result (a
+ * failure's error), else how it ended.
+ */
+export function runWhat(run: AutomationRun): string {
+  if (run.summary?.trim()) return run.summary.trim()
+  const first = run.result
+    .split('\n')
+    .map((l) => l.trim())
+    .find(Boolean)
+  return first ?? run.terminalReason
+}
+
+/** Paused in this project by a cause the operator must act on: not a transient back-off. */
+export function pausedIn(a: AutomationView, folder: string): boolean {
+  const why = a.perFolder[folder]?.paused?.why
+  return why !== undefined && why !== 'transient'
+}
+
+/**
+ * The detail's strip (design.md "Automation detail"), only when the automation is off or paused.
+ * Off first, as on the row: its button is **Turn on**. Paused shows the Needs you row that stops
+ * it, and its button is that row's solving action, the last one. A paused automation whose row
+ * has not arrived yet shows no strip.
+ */
+export type DetailStrip = { kind: 'off' } | { kind: 'paused'; row: NeedsRow; action: NeedsAction }
+
+export function detailStrip(a: AutomationView, needs: readonly NeedsRow[]): DetailStrip | null {
+  if (!a.enabled) return { kind: 'off' }
+  if (!a.folders.some((f) => pausedIn(a, f))) return null
+  const row = needs.find(
+    (r) => r.kind !== 'watchdogs' && r.subjects.some((s) => s.automationId === a.id)
+  )
+  const action = row?.actions[row.actions.length - 1]
+  return row && action ? { kind: 'paused', row, action } : null
+}
+
+/** The latest time a run of this automation started, in any project: the off strip's date. */
+export function lastRunAt(a: AutomationView, runs: readonly AutomationRun[]): number | undefined {
+  const times = [
+    ...runs.map((r) => r.startedAt),
+    ...Object.values(a.perFolder).map((s) => s.lastRunAt ?? 0)
+  ].filter((n) => n > 0)
+  return times.length > 0 ? Math.max(...times) : undefined
 }

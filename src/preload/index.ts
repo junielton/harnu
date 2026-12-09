@@ -72,6 +72,7 @@ import type {
   NeedsActResult
 } from '../main/automations/ipc'
 import type { NeedsActRequest, NeedsRow } from '../main/automations/needs-core'
+import type { Run as AutomationRun } from '../main/automations/types'
 import type { WatchdogRow } from '../main/your-move/source-watchdogs'
 import type { CompanionDiagnostics } from '../main/companion/host-core'
 import type { CompanionStatus } from '../main/companion/companion-status'
@@ -605,6 +606,8 @@ export type {
   NeedsActResult
 } from '../main/automations/ipc'
 export type { NeedsAction, NeedsActRequest, NeedsRow } from '../main/automations/needs-core'
+/** Automations P4: one run as a run file holds it, with its project and what it counted as. */
+export type { Run as AutomationRun } from '../main/automations/types'
 export type { WatchdogRow } from '../main/your-move/source-watchdogs'
 
 // Remote push notifications (remote-push spec): channel registry + send/test.
@@ -3639,7 +3642,14 @@ const api = {
     ipcRenderer.invoke('automations:runNow', id, folder),
   automationsStopRun: (id: string, folder?: string): Promise<void> =>
     ipcRenderer.invoke('automations:stopRun', id, folder),
-  automationsRuns: (id: string): Promise<Run[]> => ipcRenderer.invoke('automations:runs', id),
+  automationsRuns: (id: string): Promise<AutomationRun[]> =>
+    ipcRenderer.invoke('automations:runs', id),
+  /**
+   * Automations P4: the runs of every automation in one project, started in the last `sinceDays`
+   * local days (today included, 1 to 14), newest first. The project detail reads it once per open.
+   */
+  automationsProjectRuns: (folder: string, sinceDays: number): Promise<AutomationRun[]> =>
+    ipcRenderer.invoke('automations:projectRuns', folder, sinceDays),
   /** At most one every 250 ms, with only the automations that changed, and once at local midnight. */
   onAutomationsChanged: (cb: (change: AutomationsChange) => void): (() => void) =>
     subscribe('automations:changed', cb),

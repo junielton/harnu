@@ -267,7 +267,7 @@ describe('detail', () => {
     }
     const row = needsRow({
       id: 'signin:gh',
-      kind: 'sign-in',
+      kind: 'signin',
       actions: ['open', 'copyCommand'],
       service: 'gh',
       command: 'gh auth login',
