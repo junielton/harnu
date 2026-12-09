@@ -9,7 +9,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ChevronRight } from '@lucide/vue'
 import type { AutomationGroupModel, Grouping, Translate } from '../lib/automations-view'
-import { rowCaption } from '../lib/automations-view'
+import { dayBarsLabel, rowCaption } from '../lib/automations-view'
 import { folderInitial } from '../lib/folder-hue'
 import AutomationRow, { SUBJECT_ICON } from './AutomationRow.vue'
 
@@ -20,7 +20,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ openAutomation: [id: string]; openProject: [folder: string] }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 const label = computed(() =>
   props.group.kind === 'subject' && props.group.subject
@@ -30,8 +30,11 @@ const label = computed(() =>
 const subjectIcon = computed(() => (props.group.subject ? SUBJECT_ICON[props.group.subject] : null))
 const captions = computed(() =>
   props.group.rows.map((r) =>
-    rowCaption(r.automation, props.grouping, t as Translate, props.nameOf)
+    rowCaption(r.automation, props.grouping, t as Translate, props.nameOf, locale.value)
   )
+)
+const barsLabels = computed(() =>
+  props.group.rows.map((r) => dayBarsLabel(r.automation.days, t as Translate, locale.value))
 )
 </script>
 
@@ -101,6 +104,7 @@ const captions = computed(() =>
       :key="row.key"
       :row="row"
       :caption="captions[i]"
+      :bars-label="barsLabels[i]"
       @open="emit('openAutomation', row.automation.id)"
     />
   </section>
