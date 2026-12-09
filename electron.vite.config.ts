@@ -1,12 +1,21 @@
 import { resolve } from 'path'
-import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
+import { defineConfig } from 'electron-vite'
 import vue from '@vitejs/plugin-vue'
 import tailwindcss from '@tailwindcss/vite'
 
+// T16: electron-vite 6.0.0 derives the build targets from the installed Electron major, but its table stops
+// at Electron 44 and falls back to that row (node24.18 / chrome152) for Electron 45. Pin the targets to what
+// Electron 45.6.1 actually ships (`process.versions`: Node 24.23.0, Chrome 156). Update these when Electron
+// is bumped, or drop them once electron-vite knows the installed major.
+const ELECTRON_NODE_TARGET = 'node24.23'
+const ELECTRON_CHROME_TARGET = 'chrome156'
+
 export default defineConfig({
   main: {
-    plugins: [externalizeDepsPlugin()],
+    // Dependencies are externalized by default (`build.externalizeDeps`), which replaces the deprecated
+    // `externalizeDepsPlugin()`.
     build: {
+      target: ELECTRON_NODE_TARGET,
       rollupOptions: {
         // BUG-266: the app's main entry plus the spawn helper, which runs in its own process (an Electron
         // utilityProcess) and does the forking so the main thread never does. The helper is one
@@ -22,8 +31,8 @@ export default defineConfig({
     }
   },
   preload: {
-    plugins: [externalizeDepsPlugin()],
     build: {
+      target: ELECTRON_NODE_TARGET,
       rollupOptions: {
         // T564 U1: the app preload plus the browser-pane GUEST preload (spec §3.3). The guest runs sandboxed
         // with contextIsolation, so it is its own single self-contained entry and never shares code with the
@@ -46,6 +55,7 @@ export default defineConfig({
     // format is `iife`; forcing `es` keeps the built chunk an ES module so it
     // matches the `type: 'module'` the constructor call declares.
     worker: { format: 'es' },
+    build: { target: ELECTRON_CHROME_TARGET },
     plugins: [vue(), tailwindcss()]
   }
 })
