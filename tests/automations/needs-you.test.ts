@@ -404,6 +404,37 @@ describe('rows and actions', () => {
     await settle()
     expect(live.text()).toBe('18 old delivery watchdogs are no longer needed')
   })
+
+  it('announces the first row exactly once when the takeover opened with none', async () => {
+    stubApi([])
+    const w = await open()
+    const live = w.get('[data-dsqa-part="needs-live"]')
+    // Nothing is set up for Needs you until a row exists, and nothing is announced.
+    expect(w.find('[data-section="needs"]').exists()).toBe(false)
+    expect(live.text()).toBe('')
+
+    // Count every write to the live region: one announcement is one change to its text.
+    let writes = 0
+    const observer = new MutationObserver((records) => {
+      writes += records.length
+    })
+    observer.observe(live.element, { childList: true, characterData: true, subtree: true })
+
+    pushNeeds!([SIGNIN])
+    await settle()
+    observer.takeRecords().forEach(() => writes++)
+    expect(w.find('[data-section="needs"]').exists()).toBe(true)
+    expect(live.text()).toBe('GitHub sign-in expired, so PR review is paused')
+    expect(writes).toBe(1)
+
+    // The same row sent again says nothing more.
+    pushNeeds!([SIGNIN])
+    await settle()
+    observer.takeRecords().forEach(() => writes++)
+    expect(live.text()).toBe('GitHub sign-in expired, so PR review is paused')
+    expect(writes).toBe(1)
+    observer.disconnect()
+  })
 })
 
 describe('rows and actions · the Your move card', () => {
