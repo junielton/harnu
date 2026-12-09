@@ -44,6 +44,7 @@ import { injectHookSettings } from './hook-settings-blob'
 import { forceDowngradePermission } from './mcp/agent-boot'
 import { orderMcpArgs } from './mcp/config-file'
 import { scopedSpawnLine, takePendingSpawn, type PendingSpawn, type Scope } from './mcp/scope'
+import { rememberScopedSession, scopedSessionFor } from './mcp/scoped-sessions'
 import { noteSessionRekey, noteSpawnedSessionId } from './mcp/session-boot'
 import type { SpawnOwner } from './companion/session-table'
 import { PtySessionIndex } from './pty-session-index'
@@ -1707,6 +1708,8 @@ async function createPtyUnguarded(
     // folder is the key: one create_session is in flight per folder). Only an agent-controlled
     // `claude-new` takes it, once; its session id is minted HERE so the credential can carry it.
     let scopedSpawn: PendingSpawn | undefined
+    /** The folder a resumed step session's credential was bound to (its first spawn's). */
+    let scopedFolder: string | undefined
     if (kind === 'claude-new') {
       // A card a manifest drain or the board dispatches for a step is `spawnedBy: 'agent'` without being
       // `agentControlled`: it takes the note too (Missions v4 S-26), so it holds its step's verbs only.
@@ -1720,7 +1723,17 @@ async function createPtyUnguarded(
         effectiveClaudeSessionId = effectiveClaudeSessionId ?? randomUUID()
         // BUG-296: main knows the real id from here on, whatever row the renderer later binds it to.
         if (opts.sessionKey) noteSpawnedSessionId(opts.sessionKey, effectiveClaudeSessionId)
+        // BUG-6: the note above is taken once, so remember what this session is for: a resume of it
+        // (a park, a usage-limit pause, an app restart) is given the same scope again.
+        await rememberScopedSession(effectiveClaudeSessionId, scopedSpawn, opts.cwd ?? '')
       }
+    } else if (kind === 'claude-resume' && opts.claudeSessionId && !opts.readOnly) {
+      // BUG-6: a session Harnu started for a step comes back as a plain resume, whoever resumes it. It
+      // keeps the credential of its step (minted afresh), never the full server and never none at all.
+      // A fork is a new session and a read-only companion is deliberately weaker: neither takes it.
+      const known = await scopedSessionFor(opts.claudeSessionId)
+      scopedSpawn = known?.spawn
+      scopedFolder = known?.folder
     }
     if (kind === 'claude-new') {
       // A caller-minted uuid (T245) is emitted as `--session-id`; without one
@@ -1847,7 +1860,7 @@ async function createPtyUnguarded(
         ? await scopedMcpArgsProvider({
             ...scopedSpawn,
             sessionId: effectiveClaudeSessionId,
-            folder: opts.cwd ?? ''
+            folder: scopedFolder ?? opts.cwd ?? ''
           })
         : []
       args = orderMcpArgs(scopedArgs, spawnCfg.args)
@@ -1867,7 +1880,7 @@ async function createPtyUnguarded(
           ? await scopedMcpArgsProvider({
               ...scopedSpawn,
               sessionId: effectiveClaudeSessionId,
-              folder: opts.cwd ?? ''
+              folder: scopedFolder ?? opts.cwd ?? ''
             })
           : []
       args = orderMcpArgs(
