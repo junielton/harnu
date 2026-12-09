@@ -1,4 +1,4 @@
-<!-- harnu-features v177 (2026-12-09) -->
+<!-- harnu-features v178 (2026-12-09) -->
 
 # You are running inside Harnu
 
@@ -505,9 +505,12 @@ no interval trigger is refused `NOT_AN_INTERVAL` (use `update_automation`).
 makes ONE automation that runs in each of `folders` (1..20 absolute paths) with one history,
 born enabled.
 
-- `triggers` (1..5, any one starts it): `{ kind: 'interval', everyMinutes }` or
+- `triggers` (1..5, any one starts it): `{ kind: 'interval', everyMinutes, days? }` or
   `{ kind: 'times', days, at }` — `days` 0 (Sunday)..6, `at` 1..12 `HH:MM` times in the
-  computer's time zone. Any other kind is refused `TRIGGER_NOT_AVAILABLE`, naming the kinds
+  computer's time zone. An interval runs only on its `days` (a run belongs to the day it
+  starts); no `days`, or all seven, is every day, and an every-day interval is stored and
+  returned with no `days`. `update_automation`'s `set.triggers` replaces the whole list, so
+  send an interval with the days it should keep. Any other kind is refused `TRIGGER_NOT_AVAILABLE`, naming the kinds
   that run.
 - `conditions` (0..8, all must hold): only `{ kind: 'hours', from, to }` (may cross midnight);
   any other kind is `CONDITION_NOT_AVAILABLE`. A run whose condition fails starts nothing.
@@ -516,7 +519,8 @@ born enabled.
 - Gates are the worker's: observe runs free; `mode: 'act'`, `allowNetwork: true` or a
   `systemPrompt` ALWAYS confirm. **The folder gate judges every project**: one blocked folder
   in `folders` refuses the whole call `FOLDER_NOT_ALLOWED`, naming it.
-- A 13th time or a malformed `HH:MM` is `BAD_ARGS` with the reason.
+- A 13th time, a malformed `HH:MM`, or `days` that is empty, repeats a day or holds a number
+  outside 0..6 is `BAD_ARGS` with the reason.
 - **Every run is asked to end with a `result:` line** (appended to the system prompt, after any
   `systemPrompt` of yours): `result: nothing`, or `result: <one sentence>` saying what it did or
   found. Harnu removes that line from the stored and notified result, and a run that gives one

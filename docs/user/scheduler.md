@@ -54,9 +54,9 @@ Once you do arm it, a worker that runs every few minutes or hours starts on the 
 
 **Schedule**
 
-- **When** — one of two:
-  - **Every few minutes or hours** — type the number of minutes. See "What a cadence actually costs" below before you set this aggressively.
-  - **On days and times** — turn on the days (at least one) and list 1 to 12 times as `HH:MM`, 24-hour, in your computer's time zone. **Add time** adds a line; the × beside a time removes it. A value that is not a time is marked and not saved.
+- **When** — one of two, each with its own day buttons (at least one day stays on; you get "Pick at least one day." if you try to turn off the last):
+  - **Every few minutes or hours** — type the number of minutes. All seven days are on by default; turn some off to run only on those days, in your computer's time zone (a run belongs to the day it starts, so one that begins at 23:50 on Friday is a Friday run). See "What a cadence actually costs" below before you set this aggressively.
+  - **On days and times** — turn on the days and list 1 to 12 times as `HH:MM`, 24-hour, in your computer's time zone. **Add time** adds a line; the × beside a time removes it. A value that is not a time is marked and not saved.
 - **Only if** — turn on **Only between these hours** and set **from** and **to**. A run that comes due outside the window does not start and is listed as `skipped` in **Runs**. The start time is inside the window and the end time is not; a window like 22:00 to 06:00 crosses midnight. **Run now** ignores it.
 - **In** — the projects it runs in, 1 to 20, shown as chips. **Add a project…** picks from the same folder list the sidebar uses, or "Choose another folder…" to browse for one Harnu doesn't know about yet. Each project is the working directory of its own runs, and decides which skills those runs can be given: Harnu's own bundled ones (whatever that folder has enabled) plus the repo's own `.claude/skills/`. Each keeps its own last run, last result and failure count, so one broken project never stops the others; a paused one says why on its chip (**signed out**, **3 failures**, **retrying**, **folder missing**). The warning about bundled skills and the `/` skill list are for the project of the row you opened.
 - **Remember last run** — off by default. When on, the next tick's prompt gets the previous run's result prepended: `Last run: <previous result>`. It costs a few extra tokens and is the cheapest way to stop a worker from repeating itself, short of writing state-checking logic into the prompt.
