@@ -110,6 +110,13 @@ The **General** tab has a SIDEBAR section that controls how the folder/session l
 - **Show sessions within** — hide sessions older than a window (All / 24h / 48h / 7d) inside each folder; the selected and live sessions are never hidden.
 - **Active-elsewhere window** — how recently a non-pinned folder must have been active to show up in the "Active elsewhere" zone.
 
+## Sidebar tab
+
+**Settings → Sidebar** (right after Appearance) holds opt-in switches for the sidebar tree. They are all off by default, and with every switch off the sidebar looks exactly as it always did. Your choices are remembered across restarts and apply to every folder.
+
+- **Deeper indent** — checkouts and the sessions under them sit 4 px further in, and the tree guide and the selected-session bar move with them. Works in both densities.
+- **Group worktrees under main** and **Show state on the Worktrees row** — listed on the tab, and the second one is greyed out until the first is on, but neither changes the sidebar yet; the grouped tree is still being built.
+
 ## Quitting
 
 The **General** tab has a QUITTING section with one switch, **Confirm before quitting while agents are working** (on by default). While it is on, closing the window or quitting (Ctrl+Q, the app menu) shows a native prompt if any session is actively working at that moment, so you don't kill a turn by accident. See [Quitting Harnu](sessions.md#quitting-harnu) for what the prompt shows. The prompt's own **Don't ask again** checkbox turns this switch off; come back here to turn it on again. Unsaved Markdown files always prompt before quitting, whatever this switch says, and that prompt lists any working agents too. The choice survives restarts.

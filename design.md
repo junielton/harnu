@@ -2382,7 +2382,7 @@ weight or background; the label **lights up to `--text`** on hover, selected and
 | Keyboard focus           | 3px `--text`                          | 3px `--text`                                   | 3px `--text`                                           |
 | Focus + selected/current | 3px `--bar-selected`                  | —                                              | 3px `--bar-selected`                                   |
 
-- A session's 2px bar is centred on the guide (left 19.5px), the 3px one starts at 19px.
+- A session's 2px bar is centred on the guide (left 19.5px), the 3px one starts at 19px. With Deeper indent on, 23.5px and 23px (the guide at 24px): [Row anatomy & indentation](#row-anatomy--indentation-fixed-slots).
 - `--bar-selected` is the theme's `--accent`, except in the light themes whose accent reads as failed
   or needs-you ([§9 "Light themes: sidebar contrast"](#light-themes-sidebar-contrast)).
 - On a checkout of a group that shows a [rail](#group-rail), hover keeps the **rail's colour at full
@@ -2885,8 +2885,22 @@ rows carry a fixed `bot` glyph.
 | ---------------------- | ----------- | ------- |
 | Session / terminal     | 24px        | 24px    |
 | Agent / teammate child | 40px        | 38px    |
+| Checkout / idle row    | 14px        | 14px    |
 
 The indent does not shrink in Compact: the status slot must stay clear of the tree guide at x=20.
+
+**Deeper indent** (Settings → Sidebar, off by default, see [Sidebar tree switches](#sidebar-tree-switches)) adds 4px to the
+checkout rows (the checkout row, the idle-worktrees row and the idle worktrees under it: 14 → 18px) and to the session
+and terminal rows (24 → 28px), in both densities. Agent and teammate children keep 40 / 38px, still clear of the guide
+(x=24). The guide and the session bars follow through three tokens on `:root`, set in `main.css`:
+
+| Token                  | Off    | Deeper indent | Used by                                |
+| ---------------------- | ------ | ------------- | -------------------------------------- |
+| `--sidebar-guide-left` | 20px   | 24px          | the 1px tree guide                     |
+| `--sidebar-bar-left`   | 19.5px | 23.5px        | the 2px hover and selected session bar |
+| `--sidebar-focus-left` | 19px   | 23px          | the 3px keyboard-focus session bar     |
+
+Each bar stays centred on the guide (guide centre = guide + 0.5px; 2px bar = bar + 1px; 3px bar = focus + 1.5px).
 
 #### Trailing chips overlay the label (no reserved column)
 
@@ -8608,6 +8622,24 @@ needed — a contract test pins that assumption.
 (`rgba(0, 0, 0` / `bg-black/`) in any component except `ui/Dialog.vue` and an explicit allow-list that
 may only shrink. `tests/dialog-contract.test.ts` pins the behaviour above (C01–C22) and that this
 section and the tokens in `themes.css` / `main.css` agree.
+
+### Sidebar tree switches
+
+The **Sidebar** tab of the Settings dialog (right after Appearance; no component of its own, its rows live in
+`SettingsDialog.vue`) holds opt-in proposals for the sidebar tree. Every switch is **off by default**, and with all of
+them off the sidebar renders exactly as it does without this section. The switches are global (no per-folder override)
+and persist in `localStorage`, like the sidebar density: `om2tab.sidebarDeeperIndent`, `om2tab.sidebarGroupWorktrees`
+and `om2tab.sidebarWorktreeRail`.
+
+- **Anatomy.** Two sections, each an eyebrow (11px / 500, 0.06em, uppercase, `--text-3`) over rows in the Appearance
+  tab's row anatomy: label (12px `--text-2`) and a `SettingHint` on the left, a `ToggleSwitch` on the right, 12px gap,
+  14px between rows. **Tree**: Deeper indent. **Worktrees**: Group worktrees under main, and under it the sub-switch
+  Show state on the Worktrees row, indented 16px and **disabled** (the switch dims, its value is kept) while its parent
+  is off.
+- **Deeper indent** is mirrored on `<html>` as `data-sidebar-indent="deeper"` (absent when off, the same mechanism as
+  `data-floating`); the geometry is in [Row anatomy & indentation](#row-anatomy--indentation-fixed-slots).
+- **Group worktrees** and its state sub-switch only persist for now; the grouped tree they drive ships in the next slice
+  of the same spec.
 
 ### Settings dialog
 

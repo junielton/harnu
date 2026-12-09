@@ -218,8 +218,12 @@ describe('sidebar row states (S-2)', () => {
       expect(rule.declarations.width).toBe('3px')
       expect(rule.declarations['background-color']).toBe('var(--color-text)')
     }
+    // It starts at 19px (23px with Deeper indent): the variable's default is on `:root`.
+    expect(ruleFor(`${FOCUS_SELECTOR.session}::before`).declarations.left).toBe(
+      'var(--sidebar-focus-left)'
+    )
     expect(
-      ruleFor(`${FOCUS_SELECTOR.session}::before`).declarations.left,
+      ruleFor(':root').declarations['--sidebar-focus-left'],
       'the 3px bar starts at 19px'
     ).toBe('19px')
 
