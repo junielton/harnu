@@ -169,10 +169,13 @@ interface DeckRow {
   phase: string
 }
 
-/** PRD §7.15's table: `| \`key\` | English | Drawn | Phase |`. */
+/** PRD §7.15's first table: `| \`key\` | English | Drawn | Phase |`. Later tables are notes. */
 function copyDeck(): Map<string, DeckRow> {
   const rows = new Map<string, DeckRow>()
-  for (const line of section(PRD, '### 7.15 Copy deck').split('\n')) {
+  const lines = section(PRD, '### 7.15 Copy deck').split('\n')
+  const first = lines.findIndex((l) => l.startsWith('|'))
+  const after = lines.findIndex((l, i) => i > first && !l.startsWith('|'))
+  for (const line of lines.slice(first, after < 0 ? undefined : after)) {
     const cells = line.split('|').map((c) => c.trim())
     const key = cells[1]?.match(/^`([^`]+)`$/)?.[1]
     if (!key) continue
