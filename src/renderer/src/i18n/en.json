@@ -1480,6 +1480,7 @@
       "endpoints": "Endpoints",
       "push": "Remote notifications",
       "mcp": "MCP",
+      "clients": "Clients",
       "skills": "Skills",
       "mods": "Mods",
       "memory": "Memory",
@@ -1808,6 +1809,7 @@
       "view_settings_push": "Open Settings: Remote notifications",
       "view_settings_voice": "Open Settings: Voice",
       "view_settings_mcp": "Open Settings: MCP",
+      "view_settings_clients": "Open Settings: Clients",
       "view_settings_skills": "Open Settings: Skills",
       "view_settings_mods": "Open Settings: Mods",
       "view_settings_memory": "Open Settings: Memory",
@@ -6165,6 +6167,35 @@
       "read-only": "Read only",
       "plan": "Plan",
       "bypass": "Bypass"
-    }
+    },
+    "pane": {
+      "title": "Clients",
+      "hint": "The agent CLIs Harnu can run sessions with. An experimental client stays off until you turn it on here.",
+      "version": "Installed · {version}",
+      "use": "Use {client}",
+      "unmanaged": "Unmanaged CLIs",
+      "unmanagedHint": "Harnu recognizes these in a terminal, but does not run or manage them."
+    },
+    "matrix": {
+      "title": "What each client can do",
+      "feature": "Feature",
+      "on": "Available",
+      "off": {
+        "hidden": "Hidden",
+        "unknown": "Unknown",
+        "refused": "Refused",
+        "approvals-in-client": "In the client",
+        "not-delivered": "Not delivered",
+        "not-registered": "Not registered",
+        "own-sessions-only": "Own sessions only",
+        "never-parked": "Never parked",
+        "no-children": "No children"
+      }
+    },
+    "icon": {
+      "title": "{client} · Experimental"
+    },
+    "defaultClient": "Default client",
+    "defaultPill": "{client} (default)"
   }
 }
