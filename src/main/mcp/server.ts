@@ -144,6 +144,7 @@ import {
   setUserProjectInheritAgentControl
 } from '../user-projects'
 import { setMcpArgsProvider, setScopedMcpArgsProvider } from '../pty'
+import { configureScopedSessionStore } from './scoped-sessions'
 import { gateTerminalOp, type TerminalGateState } from '../terminal-gate-core'
 import { resolveTerminalGate } from '../terminal-gate'
 import {
@@ -2046,6 +2047,8 @@ async function start(): Promise<void> {
   if (httpServer) return
   const userDataDir = app.getPath('userData')
   token = await readOrCreateToken(userDataDir)
+  // BUG-6: which sessions were started for a step, so a resume of one keeps its credential.
+  await configureScopedSessionStore(userDataDir)
   const storedPort = await readStoredPort(userDataDir)
   const server = createServer((req, res) => {
     void handleHttp(req, res)

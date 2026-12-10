@@ -31,6 +31,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **Sort folders by Name now reads A to Z by the name you see.** A group of worktrees (or folders sharing a parent directory) was placed where one of its members sorted, not where its own name sorts, so a group could sit out of order. Groups now sort by their shown name, like every other row. Most recent first is unchanged
 - On macOS you can move the window from the top of the sidebar again, including the corner next to the window buttons and the space between the sidebar's buttons. Before, with the sidebar shown, only the empty part of the tab strip could drag the window
 - On macOS a click on the dimmed backdrop of a dialog always closes it, even over the top of the sidebar or the tab strip, instead of moving the window
+- A session Harnu starts for one step of a mission, from this version on, keeps its mission verbs when it is resumed: after a usage-limit pause, after you select it once it was parked, or after Harnu restarts. Before, a resumed worker either had no Harnu verbs at all or was asked for a `sessionId` it was told never to pass, so it could not read its mission or record what it checked. A step session started by an earlier version still resumes as before
 
 ## 2026-12-08
 
