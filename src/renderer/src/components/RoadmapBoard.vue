@@ -657,9 +657,7 @@ async function onDrop(col: ColumnKey): Promise<void> {
   // Soft cap (§3.5): warn — but never block — a drop that pushes In Progress over
   // the supervision ceiling. Measured before the optimistic move commits.
   const breachesWip = col === 'in-progress' && wipWouldExceed()
-  // T874: one toast per drag. When the WIP warning fires it already says the card moved,
-  // so the card-move toast stays quiet instead of stacking a second toast.
-  const res = await roadmap.setStatus(slug, col, { announce: !breachesWip })
+  const res = await roadmap.setStatus(slug, col)
   if (!res.ok) {
     ui.pushToast({ kind: 'danger', title: writeError(res.code) })
     return

@@ -25,6 +25,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Fixed
 
+- **The card-move toast now tells you only about moves you did not make, and never stacks.** Dragging a card on the board, Close, the one-click fix on a stale card and the card window's Move no longer pop a "moved" toast over your own action. When an agent or a dispatch moves cards, there is one toast on screen: a second move while it is still showing grows its title ("2 cards moved to Review") instead of adding another toast, however far apart the moves are
 - **Sort folders by Name now reads A to Z by the name you see.** A group of worktrees (or folders sharing a parent directory) was placed where one of its members sorted, not where its own name sorts, so a group could sit out of order. Groups now sort by their shown name, like every other row. Most recent first is unchanged
 - On macOS you can move the window from the top of the sidebar again, including the corner next to the window buttons and the space between the sidebar's buttons. Before, with the sidebar shown, only the empty part of the tab strip could drag the window
 - On macOS a click on the dimmed backdrop of a dialog always closes it, even over the top of the sidebar or the tab strip, instead of moving the window
