@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Copy } from '@lucide/vue'
 import type { ClientInfo } from '../../../shared/agent-adapter'
@@ -24,10 +24,16 @@ const clients = useClientsStore()
 
 onMounted(async () => {
   if (!clients.loaded) await clients.load()
-  // A client whose CLI was never checked (`installed: null`) gets its version check now (main runs
-  // it, cached), so its row shows a version or "Not installed".
-  for (const c of clients.infos) if (c.installed === null) void clients.probe(c.provider)
+  // A client never checked (`installed: null`), or last seen not installed, gets its version check
+  // now (main runs it), so its row shows a version, and an install made since shows without a restart.
+  for (const c of clients.infos) if (c.installed !== true) void clients.probe(c.provider)
 })
+
+/** The last switch flip could not be saved (a settings.json Harnu refuses to rewrite). */
+const saveFailed = ref(false)
+async function setEnabled(provider: string, on: boolean): Promise<void> {
+  saveFailed.value = !(await clients.setEnabled(provider, on))
+}
 
 const unmanaged = computed(() =>
   unmanagedClientsEnabled.value
@@ -105,10 +111,17 @@ const eyebrowStyle =
             v-if="c.experimental"
             :model-value="c.enabledAfterRestart"
             :aria-label="t('clients.pane.use', { client: c.displayName })"
-            @update:model-value="(on: boolean) => void clients.setEnabled(c.provider, on)"
+            @update:model-value="(on: boolean) => void setEnabled(c.provider, on)"
           />
         </div>
       </div>
+      <SettingHint
+        v-if="saveFailed"
+        data-test="save-failed"
+        class="text-warning"
+        style="margin-top: 8px"
+        >{{ t('clients.pane.saveFailed') }}</SettingHint
+      >
       <SettingHint v-if="clients.pendingRestart" data-test="restart-hint" style="margin-top: 8px">
         {{ t('clients.restartToApply') }}
       </SettingHint>

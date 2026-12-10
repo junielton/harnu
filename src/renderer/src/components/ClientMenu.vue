@@ -15,8 +15,8 @@ import { useUiStore } from '../stores/ui'
  * The client menu (T545 D4, design.md §6 "Client menu"), opened by the client picker's "+". Three
  * groups: the clients the operator can run, the supported ones with no CLI on this machine (with
  * their install command to copy; Harnu never runs it), and the CLIs the terminal-only tier knows
- * (only while "Show other agent CLIs as Unmanaged" is on). It runs no process: "installed" comes
- * from the cached probe.
+ * (only while "Show other agent CLIs as Unmanaged" is on). It runs no process itself; the dialog
+ * that opens it asks main to check the clients not known to be installed (a version check only).
  */
 
 const props = defineProps<{
@@ -29,8 +29,10 @@ const { t } = useI18n()
 
 const rootRef = ref<HTMLElement | null>(null)
 
-const installed = computed(() => props.clients.filter((c) => c.installed !== false))
-// A client that is off but installed shows here too, with Turn on.
+// A client that is off but installed shows here too, with Turn on. One not checked yet is never
+// called installed: it waits in its own short list until the probe the menu started answers.
+const installed = computed(() => props.clients.filter((c) => c.installed === true))
+const checking = computed(() => props.clients.filter((c) => c.installed === null))
 const notInstalled = computed(() => props.clients.filter((c) => c.installed === false))
 const unmanaged = computed(() =>
   unmanagedClientsEnabled.value
@@ -82,6 +84,24 @@ onBeforeUnmount(() => window.removeEventListener('mousedown', onMousedown, true)
     role="dialog"
     :aria-label="t('clients.menu.label')"
   >
+    <section v-if="checking.length" data-group="checking">
+      <div
+        v-for="c in checking"
+        :key="c.provider"
+        class="flex items-center text-[12px] text-text-2"
+        style="gap: 6px; padding: 6px 8px"
+      >
+        <span class="truncate">{{ c.displayName }}</span>
+        <span
+          v-if="c.experimental"
+          class="inline-flex h-4 shrink-0 items-center rounded-full border border-border bg-surface px-1.5 text-[10px] font-medium text-text-3"
+          >{{ t('clients.experimental') }}</span
+        >
+        <span class="ml-auto shrink-0 text-[10.5px] text-text-4">{{
+          t('clients.menu.checking')
+        }}</span>
+      </div>
+    </section>
     <section v-if="installed.length" data-group="installed">
       <div
         class="text-[10.5px] font-medium tracking-[0.06em] text-text-4 uppercase"
@@ -121,7 +141,7 @@ onBeforeUnmount(() => window.removeEventListener('mousedown', onMousedown, true)
 
     <template v-if="notInstalled.length">
       <div
-        v-if="installed.length"
+        v-if="installed.length || checking.length"
         aria-hidden="true"
         style="height: 1px; background: var(--color-border); margin: 4px 2px"
       />
