@@ -44,20 +44,26 @@ export const COPILOT_HOOK_SCRIPT = `#!/usr/bin/env bash
 # (${GATE_EVENTS.join(', ')}) exits 2, which makes Copilot deny the call; any other event exits 0
 # and prints nothing. In a Copilot session Harnu did not start, it does nothing.
 set -u
+# Every exit before curl reads stdin drains it first: Copilot writes the event JSON there, and a
+# script that leaves without reading it makes Copilot write into a closed pipe.
+quit() {
+  cat >/dev/null 2>&1
+  exit "$1"
+}
 event="\${1:-}"
 case "$event" in
   ${GATE_EVENTS.join('|')}) gate=1; max=${HOOK_CURL_MAX_TIME_S} ;;
   ${COPILOT_HOOK_EVENTS.filter((e) => !GATE_EVENTS.includes(e)).join('|')}) gate=0; max=${HOOK_OBSERVE_MAX_TIME_S} ;;
-  *) exit 0 ;;
+  *) quit 0 ;;
 esac
 endpoint="\${HARNU_COPILOT_ENDPOINT:-}"
-[ -n "$endpoint" ] || exit 0
+[ -n "$endpoint" ] || quit 0
 fail() {
   if [ "$gate" = 1 ]; then
     echo "Harnu could not answer this approval, so the call is denied." >&2
-    exit 2
+    quit 2
   fi
-  exit 0
+  quit 0
 }
 line=""
 { IFS= read -r line || [ -n "$line" ]; } < "$endpoint" 2>/dev/null || fail
