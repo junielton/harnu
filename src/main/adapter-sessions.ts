@@ -18,8 +18,11 @@ import type { FleetSessionEntry } from './fleet-model-core'
 
 /** How often the listing is refreshed with nothing else asking. */
 export const ADAPTER_SESSIONS_INTERVAL_MS = 30_000
-/** At most this many pages per refresh; a page is the adapter's own (200 for Copilot). */
-export const MAX_PAGES = 5
+/**
+ * At most this many sessions per refresh, asked for in ONE listing call: a client's store is read
+ * once per refresh, not once per page (review I-2).
+ */
+export const MAX_SESSIONS = 1_000
 
 export interface AdapterSourceDeps {
   /** The providers Harnu would build an adapter for now (the flag applied). */
@@ -29,7 +32,7 @@ export interface AdapterSourceDeps {
   list:
     | ((
         provider: ProviderId,
-        req: { cursor?: string }
+        req: { cursor?: string; limit?: number }
       ) => Promise<{ sessions: SessionSummary[]; cursor: string }>)
     | undefined
   /** Native ids of the sessions Harnu launched for `provider` and still holds. */
@@ -72,7 +75,7 @@ export function summaryToEntry(provider: ProviderId, s: SessionSummary): FleetSe
 }
 
 /**
- * One refresh of one provider: every page of its listing (up to {@link MAX_PAGES}), filtered by
+ * One refresh of one provider: one listing call (up to {@link MAX_SESSIONS} sessions), filtered by
  * what its manifest says Harnu may show, applied as that provider's whole partition. A listing that
  * throws applies nothing, so "could not look" never reads as "every session is gone".
  */
@@ -86,13 +89,7 @@ export async function refreshProviderSessions(
   const summaries: SessionSummary[] = []
   try {
     manifest = await deps.manifest(provider)
-    let cursor: string | undefined
-    for (let page = 0; page < MAX_PAGES; page++) {
-      const res = await list(provider, cursor === undefined ? {} : { cursor })
-      summaries.push(...res.sessions)
-      if (res.cursor === '' || res.sessions.length === 0) break
-      cursor = res.cursor
-    }
+    summaries.push(...(await list(provider, { limit: MAX_SESSIONS })).sessions)
   } catch {
     return
   }

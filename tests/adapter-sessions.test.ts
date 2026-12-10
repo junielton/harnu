@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { CapabilityManifest, SessionSummary } from '../src/shared/agent-adapter'
 import { ALL_OFF_MANIFEST } from '../src/shared/capability-gates'
 import {
-  MAX_PAGES,
+  MAX_SESSIONS,
   refreshProviderSessions,
   sourceProviders,
   summaryToEntry,
@@ -82,15 +82,12 @@ describe('refreshProviderSessions', () => {
     await refreshProviderSessions('copilot', d)
     expect(d.apply).not.toHaveBeenCalled()
   })
-  it('follows the cursor page by page, and stops at the page cap', async () => {
-    const list = vi.fn(async (_p: string, req: { cursor?: string }) => ({
-      sessions: [{ ...SUMMARY, nativeId: `${req.cursor ?? 'p0'}-id` }],
-      cursor: `${req.cursor ?? 'p0'}x`
-    }))
+  it('asks once for up to MAX_SESSIONS, so one refresh reads the store once (review I-2)', async () => {
+    const list = vi.fn(async () => ({ sessions: [SUMMARY], cursor: 'more' }))
     const d = deps({ list })
     await refreshProviderSessions('copilot', d)
-    expect(list).toHaveBeenCalledTimes(MAX_PAGES)
-    expect(list.mock.calls[1][1]).toEqual({ cursor: 'p0x' })
+    expect(list).toHaveBeenCalledTimes(1)
+    expect(list.mock.calls[0][1]).toEqual({ limit: MAX_SESSIONS })
   })
   it('keeps only Harnu-launched sessions when externalSessions is none', async () => {
     const other = { ...SUMMARY, nativeId: 'other' }

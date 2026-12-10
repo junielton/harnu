@@ -403,8 +403,10 @@ existing missions and arms match unchanged. Another provider's id is `provider:n
 provider Harnu has an adapter for is accepted (`claude`, plus `copilot` only while the operator has turned
 on the experimental Copilot client): `claud:<uuid>`, or `copilot:<id>` with that client off, as
 your own `sessionId`, or as the ref of a `session` link (`mission_link`, a step's `links`), is
-`BAD_SESSION_ID`, never stored; a bare link ref is not judged. `sessionId`
-stays the bare id: keep reading it. `owner` does not widen who you may message or arm; that is still
+`BAD_SESSION_ID`, never stored; a bare link ref is not judged. A Claude row's `sessionId`
+stays the bare id: keep reading it. A Copilot row's `sessionId` is `copilot:<uuid>`, and only that form
+reaches it (`message_session`, `orchestrator_arm`, `archive_session`, `get_session`): its bare uuid
+names a Claude session and is `SESSION_NOT_FOUND` or `notFound`. `owner` does not widen who you may message or arm; that is still
 `message_session`'s rule. A qualified id is naming, not authentication: the transport cannot prove
 which session is calling.
 

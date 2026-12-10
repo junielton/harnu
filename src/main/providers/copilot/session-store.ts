@@ -14,6 +14,26 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const EVENTS_HEAD_BYTES = 4096
 
 export const LIST_LIMIT_DEFAULT = 200
+/** Sessions summarized at once: a large store must not open every session's files together. */
+export const LIST_CONCURRENCY = 16
+
+/** `fn` over `items`, at most `limit` at once, results in input order. */
+async function mapBounded<T, R>(
+  items: readonly T[],
+  limit: number,
+  fn: (item: T) => Promise<R>
+): Promise<R[]> {
+  const out = new Array<R>(items.length)
+  let next = 0
+  const worker = async (): Promise<void> => {
+    while (next < items.length) {
+      const i = next++
+      out[i] = await fn(items[i])
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker))
+  return out
+}
 
 export interface WorkspaceYaml {
   id?: string
@@ -137,7 +157,11 @@ export async function listCopilotSessions(
     throw err
   }
   const all = (
-    await Promise.all(names.filter((n) => UUID_RE.test(n)).map((n) => summarize(root, n)))
+    await mapBounded(
+      names.filter((n) => UUID_RE.test(n)),
+      LIST_CONCURRENCY,
+      (n) => summarize(root, n)
+    )
   )
     .filter((s): s is SessionSummary => s !== null)
     .filter((s) => req.cwd === undefined || s.cwd === req.cwd)

@@ -10,10 +10,22 @@ import { realTmpdir } from './helpers/tmp'
 
 /** Bytes returned by each `FileHandle.read`, so the head-only read can be counted. */
 const reads = vi.hoisted((): number[] => [])
+/** `workspace.yaml` reads in flight, and the most seen at once (review I-2: a bounded scan). */
+const yamlReads = vi.hoisted(() => ({ now: 0, max: 0 }))
 vi.mock('node:fs/promises', async (importOriginal) => {
   const real = await importOriginal<typeof import('node:fs/promises')>()
   return {
     ...real,
+    readFile: (async (...args: Parameters<typeof real.readFile>) => {
+      yamlReads.now++
+      yamlReads.max = Math.max(yamlReads.max, yamlReads.now)
+      try {
+        await new Promise((r) => setTimeout(r, 1))
+        return await real.readFile(...args)
+      } finally {
+        yamlReads.now--
+      }
+    }) as typeof real.readFile,
     open: async (...args: Parameters<typeof real.open>) => {
       const h = await real.open(...args)
       const read = h.read.bind(h) as (...a: unknown[]) => Promise<{ bytesRead: number }>
@@ -27,6 +39,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   }
 })
 import {
+  LIST_CONCURRENCY,
   copilotSessionExists,
   listCopilotSessions,
   readWorkspaceYaml
@@ -182,6 +195,22 @@ describe('listCopilotSessions', () => {
     // A (yaml), B (yaml) and C: only C has no workspace.yaml, so only C's log is opened.
     expect(reads.length).toBe(1)
     expect(reads[0]).toBeLessThanOrEqual(4096)
+  })
+})
+
+describe('listCopilotSessions over a large store', () => {
+  it('reads at most LIST_CONCURRENCY sessions at once, and lists them all under a raised limit', async () => {
+    const ids = Array.from(
+      { length: 60 },
+      (_, i) => `${String(i).padStart(8, '0')}-1111-4111-8111-111111111111`
+    )
+    for (const [i, id] of ids.entries()) {
+      session(id, { yaml: `cwd: /work/example-web\n`, events: '', mtimeS: 10_000 + i })
+    }
+    yamlReads.max = 0
+    const res = await listCopilotSessions(root, { limit: 1_000 })
+    expect(res.sessions).toHaveLength(63)
+    expect(yamlReads.max).toBeLessThanOrEqual(LIST_CONCURRENCY)
   })
 })
 
