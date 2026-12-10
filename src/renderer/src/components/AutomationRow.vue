@@ -46,7 +46,8 @@ function subjectIcon(subject: Subject): Node {
 /**
  * The automation rows of one card (design.md §6 "Automations (takeover)" → "Row"). Each row is 48
  * high, the whole row one button that opens the automation: avatar 24 with the subject's icon ·
- * the name (one line, ellipsis, the full name in its tooltip) over "{when} · {where}" · the
+ * the name (one line, ellipsis, the full name in its tooltip) over "{when} · {where}" (or, in
+ * the warning colour, "Skill not found: /name" when the prompt names a skill that did not stage) · the
  * 14-day bars · a 58 px right slot. An off row sits at 55%, everything except the word.
  *
  * One instance draws every row of a card, not one per row: 50 automations make about 100 rows,
@@ -59,6 +60,8 @@ defineProps<{
   rows: AutomationRowModel[]
   /** Each row's caption, in `rows` order. */
   captions: string[]
+  /** stp-12: which captions say "Skill not found: /name", drawn in the warning colour. */
+  warns?: boolean[]
   /** Each row's bars label (`dayBarsLabel`), in `rows` order. */
   barsLabels: string[]
 }>()
@@ -95,7 +98,20 @@ function tone(row: AutomationRowModel): 'green' | 'red' | undefined {
         :title="row.automation.name"
         >{{ row.automation.name }}</span
       >
-      <span class="truncate text-[11px] leading-4 text-text-3">{{ captions[i] }}</span>
+      <span
+        v-if="warns?.[i]"
+        data-dsqa-part="automation-caption"
+        data-warn=""
+        class="truncate text-[11px] leading-4 text-warning"
+        :title="captions[i]"
+        >{{ captions[i] }}</span
+      >
+      <span
+        v-else
+        data-dsqa-part="automation-caption"
+        class="truncate text-[11px] leading-4 text-text-3"
+        >{{ captions[i] }}</span
+      >
     </span>
     <span
       v-bars="{ days: row.automation.days, size: 'sm' }"

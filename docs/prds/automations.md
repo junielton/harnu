@@ -669,6 +669,7 @@ English is the source. Keys live under `automations.*` (and the footer pill's un
 | `automations.list.on`                | {n} on                                                                                                                                        | yes   | 4     |
 | `automations.list.allOff`            | off                                                                                                                                           | yes   | 4     |
 | `automations.list.projects`          | {n} projects                                                                                                                                  | yes   | 4     |
+| `automations.list.skillNotFound`     | Skill not found: {name}                                                                                                                       | no    | 4     |
 | `automations.bars.label`             | Last 14 days: {n} useful runs, {f} failures                                                                                                   | no    | 4     |
 | `automations.bars.labelOneFailure`   | Last 14 days: {n} useful runs, 1 failure                                                                                                      | no    | 4     |
 | `automations.subject.prs`            | Pull requests                                                                                                                                 | yes   | 4     |

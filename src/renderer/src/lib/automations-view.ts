@@ -189,6 +189,20 @@ function rowFolders(a: AutomationView, folder: string | null): string[] {
 }
 
 /**
+ * The skills the prompt names that did not stage in the row's projects (stp-12, PRD §10), each
+ * once, in the order main sent them. The row says "Skill not found: /name" for them.
+ */
+export function skillsNotFoundOf(a: AutomationView, folder: string | null): string[] {
+  const folders = rowFolders(a, folder)
+  const out: string[] = []
+  for (const p of a.projects) {
+    if (!folders.includes(p.folder)) continue
+    for (const name of p.missingSkills ?? []) if (!out.includes(name)) out.push(name)
+  }
+  return out
+}
+
+/**
  * A row's right slot. A word only when the automation is not normal: Off, then Paused (a project
  * paused by failures, a sign-in or a missing folder; a transient back-off is not a pause the
  * operator must act on), then Running. Otherwise the time since the

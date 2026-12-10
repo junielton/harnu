@@ -5010,7 +5010,8 @@
       "useful": "{n} useful run this week | {n} useful runs this week",
       "on": "{n} on",
       "allOff": "off",
-      "projects": "{n} projects"
+      "projects": "{n} projects",
+      "skillNotFound": "Skill not found: {name}"
     },
     "bars": {
       "label": "Last 14 days: {n} useful run, {f} failures | Last 14 days: {n} useful runs, {f} failures",

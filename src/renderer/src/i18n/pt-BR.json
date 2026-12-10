@@ -5010,7 +5010,8 @@
       "useful": "{n} execução útil esta semana | {n} execuções úteis esta semana",
       "on": "{n} ligadas",
       "allOff": "desligadas",
-      "projects": "{n} projetos"
+      "projects": "{n} projetos",
+      "skillNotFound": "Skill não encontrada: {name}"
     },
     "bars": {
       "label": "Últimos 14 dias: {n} execução útil, {f} falhas | Últimos 14 dias: {n} execuções úteis, {f} falhas",

@@ -131,6 +131,8 @@ Every run is a real model call, not a cheap poll. An automation every 5 minutes 
 - **Your own hooks do not run inside a run**, and Harnu's only observe it (see above).
 - **At most two runs at once.** A third that comes due waits and starts when one ends. Only one run per automation waits: if its next time comes while it is still waiting, that one is recorded as `skipped`. An automation never overlaps itself. Those with **Run on boot** are the exception: they all start with the app, a few seconds apart.
 
+**Skill not found.** When a prompt names a skill (`/name`) that Harnu could not find in a project at its last run, the run still starts, and the automation's row says **Skill not found: /name** in amber instead of when and where it runs. Fix the name in the prompt, or add the skill, and the mark goes away: at once if you remove the name from the prompt, at the next run otherwise. A skill that was found but refused (for example, one that declares hooks in a read-only automation) is not listed here; the run's history says why it was left out.
+
 A project whose folder no longer exists is **paused** ("was not found" in Needs you) instead of running in a folder that is gone. The automation stays on, its other projects keep running, and that one resumes by itself once the folder is back, or you **Choose folder** or **Remove it here**.
 
 ## When an automation fails: Paused is not Off

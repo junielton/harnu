@@ -14421,6 +14421,10 @@ existing terminal hues, so every theme colours them and no colour token is added
 The whole row is one button and opens the automation. Content: avatar 24 with its icon · name (row
 name, one line, ellipsis, the full name in its tooltip) over "{when} · {where}" (caption; where is
 the project name, or "{n} projects") · 14-day bars 68 × 16 · a 58 px slot on the right.
+When the prompt names a skill that did not stage in the row's projects at their last run, the caption
+reads "Skill not found: /name" instead (`automations.list.skillNotFound`, several names joined by
+", "), in `--color-warning`, with the same text as its tooltip. The run still starts; it is not a
+Needs you row (PRD §10). A name refused for a reason (it declares hooks) was found, and is not listed.
 
 **Right slot:** time since the last useful run ("3h", "4d", Number role), replaced by a word only
 when it is not normal: **Running** (green dot), **Paused** (red), **Off**. Nothing before the first
