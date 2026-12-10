@@ -5,6 +5,7 @@
  */
 
 import type { FolderEntry } from '../folder-model'
+import { canonicalIdOf } from '../fleet-model-core'
 import { sessionOwnedByHarnu, spawnOriginForSession } from '../pty'
 import { isMessageableOwner } from '../messaging-socket'
 import { inFlightFolderFor } from './agent-inflight-registry'
@@ -21,7 +22,9 @@ export function resolveAgentTarget(
   sessionId: string,
   folders: FolderEntry[]
 ): 'not_found' | 'not_harnu_spawned' | 'operator_owned' | 'ok' {
-  const onDisk = folders.some((f) => f.sessions.some((sn) => sn.sessionId === sessionId))
+  // T545 D2: a row is addressed by its canonical id only (`copilot:<uuid>` for another client's
+  // row): another client's bare uuid would read the default client's gates.
+  const onDisk = folders.some((f) => f.sessions.some((sn) => canonicalIdOf(sn) === sessionId))
   const inflight =
     listInflightSessions().some((e) => e.syntheticId === sessionId) ||
     inFlightFolderFor(sessionId) !== undefined

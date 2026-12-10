@@ -191,6 +191,22 @@ function create(opts: Record<string, unknown>): Promise<string> {
 }
 
 describe('an experimental agent client in the PTY host', () => {
+  it('never asks the Claude-only providers (MCP, preamble, hooks, skills, companion) — T545 D2', async () => {
+    const pty = await import('../src/main/pty')
+    const asked: string[] = []
+    pty.setMcpArgsProvider(() => (asked.push('mcp'), []))
+    pty.setScopedMcpArgsProvider(async () => (asked.push('scopedMcp'), []))
+    pty.setHarnuPreambleProvider(() => (asked.push('preamble'), ''))
+    pty.setHookSettingsProvider(() => (asked.push('hooks'), null))
+    pty.setBundledSkillsArgsProvider(async () => (asked.push('skills'), []))
+    pty.setCompanionSpawnProvider(async () => (asked.push('companion'), null))
+    await create({ agent: { provider: 'copilot' } })
+    expect(asked).toEqual([])
+    // The same harness asks them for a Claude launch, so the empty list above is not vacuous.
+    await create({ kind: 'claude-new' })
+    expect(asked).toEqual(expect.arrayContaining(['preamble', 'skills']))
+  })
+
   it("spawns the adapter's spec, with its env over the sanitized base", async () => {
     await create({ agent: { provider: 'copilot', model: 'gpt-5', posture: 'plan' } })
     expect(h.launches.at(-1)).toMatchObject({
@@ -255,12 +271,27 @@ describe('an experimental agent client in the PTY host', () => {
     expect(ended[0].event).toMatchObject({ reason: 'failed' })
   })
 
-  it('refuses an agent launch with a sessionKey or a Claude kind', async () => {
-    await expect(
-      create({ agent: { provider: 'copilot' }, sessionKey: 'synthetic-x' })
-    ).rejects.toThrow(/no sessionKey/)
+  it('refuses an agent launch with a Claude kind', async () => {
     await expect(create({ agent: { provider: 'copilot' }, kind: 'claude-new' })).rejects.toThrow(
-      /no sessionKey and no Claude kind/
+      /no Claude kind/
     )
+  })
+
+  // T545 D2: a sidebar row of another client opens under its own key, like a Claude row.
+  it('a row key becomes the harnu session id, owns the session, and dedupes a second open', async () => {
+    const pty = await import('../src/main/pty')
+    const before = h.spawned.length
+    const first = await create({
+      agent: { provider: 'copilot', resumeNativeId: NATIVE },
+      sessionKey: NATIVE
+    })
+    expect(h.launches.at(-1)).toMatchObject({ harnuSessionId: NATIVE, resumeNativeId: NATIVE })
+    expect(pty.sessionOwnedByHarnu(NATIVE)).toBe(true)
+    const second = await create({
+      agent: { provider: 'copilot', resumeNativeId: NATIVE },
+      sessionKey: NATIVE
+    })
+    expect(second).toBe(first)
+    expect(h.spawned.length).toBe(before + 1)
   })
 })

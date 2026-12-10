@@ -70,6 +70,15 @@ export interface CapabilityGates {
  */
 const ACT_WORKER_PROVIDERS: readonly ProviderId[] = [DEFAULT_SESSION_PROVIDER]
 
+/**
+ * Providers whose sessions Harnu holds to the orchestrator guard (T545 D2). The guard is `guard.mjs`, a
+ * Claude `PreToolUse` hook command: another client's tool calls reach the hook bridge, whose resolvers
+ * are Sentinel and the Approval Inbox, and nothing there reads `armed.json`. Until a bridge resolver
+ * enforces the guard, a client's `toolCallGate` alone would show an Orchestrator badge on a session whose
+ * edits still go through, so the guard is offered only where it holds.
+ */
+const GUARD_ENFORCED_PROVIDERS: readonly ProviderId[] = [DEFAULT_SESSION_PROVIDER]
+
 const ON: Gate = { on: true }
 const gate = (on: boolean, whenOff: WhenOff): Gate => (on ? ON : { on: false, whenOff })
 
@@ -80,7 +89,10 @@ export function capabilityGates(m: CapabilityManifest): CapabilityGates {
     taskStateAfterRestart: gate(m.transcriptTruth, 'unknown'),
     noSignalDeadlineMs: m.liveness.firstEventMs,
     approvalInbox: gate(m.answersApprovals, 'approvals-in-client'),
-    orchestratorGuard: gate(m.toolCallGate !== 'none', 'refused'),
+    orchestratorGuard: gate(
+      m.toolCallGate !== 'none' && GUARD_ENFORCED_PROVIDERS.includes(m.provider),
+      'refused'
+    ),
     sentinelAutoDeny: gate(m.toolCallGate === 'per-call', 'hidden'),
     observeWorker: gate(
       m.headless && m.toolRestriction === 'allowlist' && m.toolRestrictionExact,
@@ -104,3 +116,65 @@ export function capabilityGates(m: CapabilityManifest): CapabilityGates {
     statusLine: gate(m.extensions.includes('status-line'), 'hidden')
   }
 }
+
+/**
+ * The manifest of a client Harnu knows nothing about yet: a row whose client is unknown, disabled
+ * or not probed (T545 D2, D-2). Every capability is off, so such a row offers no feature and its dot
+ * reads `unknown`: it never borrows the default client's features.
+ */
+export const ALL_OFF_MANIFEST: CapabilityManifest = Object.freeze({
+  provider: '',
+  cliVersion: null,
+  testedRange: { min: '', max: '' },
+  withinTestedRange: false,
+  mintsSessionId: false,
+  resume: false,
+  fork: false,
+  transcriptTruth: false,
+  usage: 'none',
+  toolRestriction: 'none',
+  toolRestrictionExact: false,
+  toolCallGate: 'none',
+  instructionInjection: 'none',
+  mcpRegistration: 'none',
+  headless: false,
+  answersApprovals: false,
+  externalSessions: 'none',
+  receivesMessages: false,
+  subagents: 'none',
+  liveness: { firstEventMs: 30_000 },
+  launch: { models: 'free-text', effort: false, postures: [] },
+  extensions: []
+}) as CapabilityManifest
+
+/**
+ * What the renderer assumes of the default client in the first moments after a reload, before the
+ * client list answers (T545 D2): every feature on, as before the adapter seam, so the dots and menus
+ * of Claude's rows never blink to `unknown` while the list loads. Only the default client gets it; a
+ * row of any other client with no info reads {@link ALL_OFF_MANIFEST}.
+ */
+export const DEFAULT_CLIENT_BEFORE_LOAD: CapabilityManifest = Object.freeze({
+  ...ALL_OFF_MANIFEST,
+  provider: DEFAULT_SESSION_PROVIDER,
+  mintsSessionId: true,
+  resume: true,
+  fork: true,
+  transcriptTruth: true,
+  usage: 'history',
+  toolRestriction: 'allowlist',
+  toolRestrictionExact: true,
+  toolCallGate: 'per-call',
+  instructionInjection: 'append',
+  mcpRegistration: 'launch',
+  headless: true,
+  answersApprovals: true,
+  externalSessions: 'all',
+  receivesMessages: true,
+  subagents: 'children',
+  launch: {
+    models: 'free-text',
+    effort: true,
+    postures: ['ask', 'accept-edits', 'auto', 'read-only', 'plan', 'bypass']
+  },
+  extensions: ['companion-mod', 'bundled-skills', 'mods-audit', 'status-line']
+}) as CapabilityManifest

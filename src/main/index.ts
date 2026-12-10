@@ -88,6 +88,8 @@ import {
 import { registerModsAuditHandlers } from './mods-audit'
 import { registerAppLocaleHandlers } from './app-locale'
 import { registerAdapterRouter } from './adapter-router-ipc'
+import { refreshAllAdapterSessions } from './adapter-sessions'
+import { registerClientsIpc } from './clients-ipc'
 import { registerDialogHandlers } from './dialog'
 import { scanFolders } from './claude-reader'
 import {
@@ -98,8 +100,10 @@ import {
   lastScanOk,
   setPinnedPathsProvider,
   onFleetChanged,
-  requestFullRescan
+  requestFullRescan,
+  getFleetFolders
 } from './fleet-model'
+import { gatesForFleetRow } from './session-gates'
 import { probeGitMetaBatch } from './git-probe'
 import { registerFolderOpsHandlers } from './folder-ops'
 import { registerExplorerHandlers } from './explorer-ipc'
@@ -772,6 +776,8 @@ app.whenReady().then(async () => {
   // T545 C4: the adapter router — starts the adapters' event sources and streams each launched
   // session's `identity.bound` to the renderer. Before the first spawn, so no binding is missed.
   registerAdapterRouter(() => mainWindow)
+  // T545 D2: each client's manifest, for the renderer's gates.
+  registerClientsIpc(() => mainWindow)
   void registerHookBridge(() => mainWindow)
     .then(async () => {
       // Missions v4 S-16b: the summary a `SessionStart` (compact) hook in every spawned session fetches
@@ -1119,7 +1125,7 @@ app.whenReady().then(async () => {
   // SW-1) and returns the refreshed folders, so the sidebar and MCP
   // `get_fleet` read the same fresh state.
   ipcMain.handle('claude:rescan', async (e) => {
-    const folders = await requestFullRescan()
+    const [folders] = await Promise.all([requestFullRescan(), refreshAllAdapterSessions()])
     // The same closing signal as a load: a retry after a failed scan learns here whether it read the root.
     if (!e.sender.isDestroyed()) e.sender.send('folders:done', { ok: lastScanOk() })
     return folders
@@ -1356,6 +1362,12 @@ app.whenReady().then(async () => {
   ipcMain.handle(
     'orchestratorGuard:arm',
     async (_e, { sessionId, folder }: { sessionId: string; folder: string }) => {
+      // T545 D2: the menu hides the toggle for a client Harnu cannot hold to the guard; refuse here too.
+      if (!gatesForFleetRow(sessionId, await getFleetFolders()).orchestratorGuard.on) {
+        throw new Error(
+          'CLIENT_LACKS_CAPABILITY: Harnu cannot hold this client to the orchestrator guard yet'
+        )
+      }
       await armOrchestrator(sessionId, folder)
     }
   )

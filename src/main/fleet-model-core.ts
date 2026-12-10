@@ -233,6 +233,33 @@ export function mergeSlugSessions(
 }
 
 /**
+ * Replace every row of one provider with a fresh listing of that provider's store (T545 D2). Used by
+ * the adapter session source for a client that lists its sessions as a whole instead of per
+ * directory (Copilot): the provider's rows are its partition, so no other provider's row is touched.
+ * Returns the same state when the listing is field-equal to what the model holds (AC-28).
+ */
+export function replaceProviderSessions(
+  state: FleetState,
+  provider: ProviderId,
+  freshSessions: FleetSessionEntry[]
+): FleetState {
+  const kept = state.sessions.filter((s) => providerOf(s) !== provider)
+  if (slugSessionsUnchanged(state.sessions, kept, freshSessions)) return state
+  return { ...state, sessions: [...kept, ...freshSessions], version: state.version + 1 }
+}
+
+/**
+ * The rows a Claude scan cannot reproduce: every row of another provider. A full rescan of Claude's
+ * store keeps them, or every client's rows would vanish until that client's next listing.
+ */
+export function rowsOfOtherProviders(
+  state: FleetState,
+  provider: ProviderId = DEFAULT_SESSION_PROVIDER
+): FleetSessionEntry[] {
+  return state.sessions.filter((s) => providerOf(s) !== provider)
+}
+
+/**
  * True when `freshSessions` replaces exactly the rows `mergeSlugSessions` would
  * drop (every row of `all` not in `kept`), each field-equal to its fresh
  * counterpart by id.

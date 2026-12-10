@@ -21,6 +21,8 @@ import {
 } from '../../shared/session-id'
 import { knownProviders } from '../adapter-registry'
 import { canonicalIdOf, providerOf, qualifiedIdOf } from '../fleet-model-core'
+import { clientNameForSessionId, gatesForSessionId } from '../session-gates'
+import { adapterBindings } from '../adapter-router'
 import * as path from 'node:path'
 import * as os from 'node:os'
 import { promises as fs, constants as fsConstants } from 'node:fs'
@@ -449,7 +451,7 @@ function toFleetInputs(
         modified: s.modified,
         provider: providerOf(row),
         qualifiedId: qualifiedIdOf(row),
-        owner: sessionOwnedByHarnu(s.sessionId) ? 'harnu' : 'external',
+        owner: rowOwnedByHarnu(row) ? 'harnu' : 'external',
         ...(armedSessionIds.has(s.sessionId) ? { orchestrator: true } : {}),
         // T119: parked by Harnu to reclaim memory. Sourced from the hibernation registry,
         // NOT from PTY liveness — a parked session has no PTY, and `taskStateRecord()`
@@ -707,7 +709,7 @@ const getSessionHandler: Handler = async (args, ctx) => {
   )
   // Best-effort transcript scrub over the only text we surface (first prompt +
   // summary). Never the raw PTY bytes — those are never projected.
-  const found = ctx.folders.flatMap((f) => f.sessions).find((s) => s.sessionId === sessionId)
+  const found = ctx.folders.flatMap((f) => f.sessions).find((s) => canonicalIdOf(s) === sessionId)
   const raw = found ? [found.firstPrompt, found.summary].filter(Boolean).join('\n') : ''
   const preview = redactTranscript(raw, { home: os.homedir() }).text
   const row = snap.sessions[0]
@@ -1254,9 +1256,28 @@ function createdSessionId(res: CallToolResult): string | null {
   }
 }
 
+/**
+ * T545 D2: whether Harnu holds a row's process. The PTY index keys a resumed row by the id the sidebar
+ * holds (the native id); a client session Harnu started new is keyed by its synthetic id, which the
+ * adapter router bound to the native id when the client announced it.
+ */
+function rowOwnedByHarnu(row: { sessionId: string; provider?: string }): boolean {
+  if (sessionOwnedByHarnu(row.sessionId)) return true
+  const provider = providerOf(row)
+  return adapterBindings().some(
+    (b) =>
+      b.provider === provider &&
+      b.nativeId === row.sessionId &&
+      sessionOwnedByHarnu(b.harnuSessionId)
+  )
+}
+
 /** Whether Harnu knows `sessionId`: the scan, or either in-flight registry (a live born-synthetic). */
 function sessionKnown(sessionId: string, ctx: ToolHandlerCtx): boolean {
-  const onDisk = ctx.folders.some((f) => f.sessions.some((sn) => sn.sessionId === sessionId))
+  // T545 D2: a row is matched by its canonical id only (`copilot:<uuid>` for another client's row;
+  // the bare id for the default client's). Another client's bare uuid would read the default
+  // client's gates, so it never reaches the row.
+  const onDisk = ctx.folders.some((f) => f.sessions.some((sn) => canonicalIdOf(sn) === sessionId))
   return (
     onDisk ||
     listInflightSessions().some((e) => e.syntheticId === sessionId) ||
@@ -2789,6 +2810,11 @@ const messageSessionHandler: Handler = async (args, ctx) => {
   //    too — the same widening the gate folder needed.
   if (!sessionKnown(sessionId, ctx)) return steerError('SESSION_NOT_FOUND', ctx.folder)
 
+  // 2b. T545 D2: a client that cannot receive a message is refused before any ownership work or wake.
+  if (!gatesForSessionId(sessionId).messageSession.on) {
+    return steerError(`RECIPIENT_CANNOT_RECEIVE: ${clientNameForSessionId(sessionId)}`, ctx.folder)
+  }
+
   // 3. The recipient predicate. An index hit is causal proof Harnu spawned the
   //    process and it is still alive; the parked arm covers the gap
   //    `hibernateSession` opens by removing the index entry before flagging.
@@ -3147,9 +3173,13 @@ const orchestratorArmHandler: Handler = async (args, ctx) => {
   const sessionId = strField(args, 'sessionId') ?? ''
   if (!sessionId) return steerError('SESSION_NOT_FOUND', ctx.folder)
 
-  switch (resolveAgentTarget(sessionId, ctx.folders)) {
-    case 'not_found':
-      return steerError('SESSION_NOT_FOUND', ctx.folder)
+  const target = resolveAgentTarget(sessionId, ctx.folders)
+  if (target === 'not_found') return steerError('SESSION_NOT_FOUND', ctx.folder)
+  // T545 D2: the guard is offered only where Harnu enforces it (capability-gates.ts); nothing is armed otherwise.
+  if (!gatesForSessionId(sessionId).orchestratorGuard.on) {
+    return steerError(`CLIENT_LACKS_CAPABILITY: ${clientNameForSessionId(sessionId)}`, ctx.folder)
+  }
+  switch (target) {
     case 'not_harnu_spawned':
       return steerError('TARGET_NOT_HARNU_SPAWNED', ctx.folder)
     case 'operator_owned':
@@ -3443,10 +3473,18 @@ const archiveSessionHandler: Handler = async (args, ctx) => {
   const guard = unarchive ? null : await yourMoveGuardStore()
 
   const home = os.homedir()
+  // T545 D2: a row is addressed by its canonical id (`copilot:<uuid>` for another client's row, the
+  // id get_fleet gives), while the archive store holds the sidebar's key, the row's bare id.
   const folderBySession = new Map<string, string>()
+  const storeKeyOf = new Map<string, string>()
   for (const f of ctx.folders) {
-    for (const s of f.sessions) folderBySession.set(s.sessionId, s.projectPath ?? f.path)
+    for (const s of f.sessions) {
+      const id = canonicalIdOf(s)
+      folderBySession.set(id, s.projectPath ?? f.path)
+      storeKeyOf.set(id, s.sessionId)
+    }
   }
+  const keyOf = (id: string): string => storeKeyOf.get(id) ?? id
 
   // Every row is decided INSIDE the store's serialized write, against the set as it stands
   // after all earlier writes, so concurrent calls read as one serial order and an ACK row can
@@ -3467,14 +3505,14 @@ const archiveSessionHandler: Handler = async (args, ctx) => {
           : []
       )
       const p = planArchiveSession(sessionIds, unarchive, {
-        archived,
+        archived: { has: (id: string) => archived.has(keyOf(id)) },
         folderOf: (id) => folderBySession.get(id),
         isDenied: (folder) => isFolderDenied(folder, ctx.denyFolders, home),
         taskStateOf: (id) => states[id],
         hasPendingApproval: (id) => withApproval.has(id),
         hasOpenCard: (id) => withCard.has(id)
       })
-      return { archive: p.toArchive, unarchive: p.toRestore, result: p }
+      return { archive: p.toArchive.map(keyOf), unarchive: p.toRestore.map(keyOf), result: p }
     })
   } catch (err) {
     // The write failed: the store is exactly as it was, so no row may claim otherwise.

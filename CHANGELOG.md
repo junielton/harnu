@@ -10,6 +10,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-10
+
+### Changed
+
+- **Experimental: with the Copilot CLI client on, its sessions show in the sidebar, and what Copilot cannot do is hidden for its rows.** Copilot sessions, the ones Harnu started and the ones you ran yourself, list under their folder like any other session, and selecting one resumes it in Copilot. On those rows the right-click menu has no Fork, no Promote to orchestrator and no Remote control, the footer shows no cost or context, and the task dot reads "unknown" until Copilot reports something, instead of a guessed state. Hover a row for what is not available with Copilot. Agents get a clear refusal when they try to arm the orchestrator guard on a Copilot session or message one. With the flag off, nothing changes. See [Sessions of another client](docs/user/sessions.md#sessions-of-another-client).
+
 ## 2026-12-09
 
 ### Added

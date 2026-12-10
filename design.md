@@ -9895,6 +9895,17 @@ tooltip (§6 "Session rows"). The row keeps the `bot` chip + chevron (it's also 
 confirms "how many subagents did this session spawn" without having to open the row. No new
 icon — plain text, like the rest of the footer.
 
+**Client limits line (T545 D2).** A session of a client that gives up some of Harnu's features
+(ADR-0028 §8) gets one line right after the Harnu mod line: `--text-3`, `11px`, one line,
+`margin-bottom: 6px`, reading **With {client}: {limits}** (`sessionLimits.title`), the limits
+comma-separated: approvals answered in the client (`sessionLimits.approvalsInClient`), no
+environment doc (`sessionLimits.noEnvironmentDoc`), no Harnu verbs (`sessionLimits.noMcpVerbs`).
+Absent for a client that gives up none of them (Claude Code). No icon, no warning colour: it is a
+fact about the client, not an error. The same card reads no transcript line for such a row: when
+Harnu does not read the client's transcript (`transcriptTruth` off), the message count in the
+footer is left out rather than shown as `0 messages`, and the statusLine cost line follows the
+`usagePanels` gate. No new token.
+
 ### Folder preview (hover card)
 
 `FolderPreview.vue` — **mirrors** `SessionPreview` under the interactive contract §3.9:
@@ -9972,6 +9983,11 @@ a dead end: the "Resume anyway" action below always lets the operator through.
   not undo it) and the panel yields to the terminal, which spawns `claude --resume` and
   shows the CLI's own output — including its error, if there is one.
 - Copy via i18n (`cloudSession.*`).
+- **Another client's session (T545 D2).** A client whose transcript Harnu does not read (Copilot) can list a
+  session with nothing to resume yet (no prompt was ever sent). The same panel shows, since the client
+  cannot resume it either, but it is not a cloud session: the icon is `circle-dashed` (the "unknown"
+  ring, same size and color) and the title, when the session has no name, reads **Nothing to resume
+  yet** (`cloudSession.titleNothingYet`). The body is `cloudSession.bodyNoBridge`. No new token.
 
 ### Floating surfaces (z-order)
 

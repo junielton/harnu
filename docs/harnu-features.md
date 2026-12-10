@@ -1,4 +1,4 @@
-<!-- harnu-features v176 (2026-12-10) -->
+<!-- harnu-features v177 (2026-12-10) -->
 
 # You are running inside Harnu
 
@@ -363,7 +363,8 @@ Harnu-owned process is refused, never started. Refusals each carry `nextActions`
 `RECIPIENT_NOT_HARNU_SPAWNED` (no process Harnu owns — a cold transcript or a `claude`
 outside Harnu), `RECIPIENT_OPERATOR_OWNED` (the user's own session — use `notify`),
 `WAKE_TIMEOUT` (wake did not land, **message not sent**), `PEER_NO_SOCKET`,
-`PEER_SOCKET_DEAD`, `SOCKET_WRITE_FAILED`, `SESSION_NOT_FOUND`. Bodies are capped at 4 KiB
+`PEER_SOCKET_DEAD`, `SOCKET_WRITE_FAILED`, `SESSION_NOT_FOUND`, `RECIPIENT_CANNOT_RECEIVE` (a client that
+takes no messages, such as Copilot; nothing woken). Bodies are capped at 4 KiB
 — for more, `open_file` a report and message the path.
 
 **Claude Code's native `SendMessage` (with `ListAgents`) is the complement.** It is not
@@ -401,8 +402,10 @@ existing missions and arms match unchanged. Another provider's id is `provider:n
 provider Harnu has an adapter for is accepted (`claude`, plus `copilot` only while the operator has turned
 on the experimental Copilot client): `claud:<uuid>`, or `copilot:<id>` with that client off, as
 your own `sessionId`, or as the ref of a `session` link (`mission_link`, a step's `links`), is
-`BAD_SESSION_ID`, never stored; a bare link ref is not judged. `sessionId`
-stays the bare id: keep reading it. `owner` does not widen who you may message or arm; that is still
+`BAD_SESSION_ID`, never stored; a bare link ref is not judged. A Claude row's `sessionId`
+stays the bare id: keep reading it. A Copilot row's `sessionId` is `copilot:<uuid>`, and only that form
+reaches it (`message_session`, `orchestrator_arm`, `archive_session`, `get_session`): its bare uuid
+names a Claude session and is `SESSION_NOT_FOUND` or `notFound`. `owner` does not widen who you may message or arm; that is still
 `message_session`'s rule. A qualified id is naming, not authentication: the transport cannot prove
 which session is calling.
 
@@ -1409,7 +1412,8 @@ at spawn, but the guard is live: `orchestrator_arm({ sessionId })` blocks your n
 `Edit`/`Write`/`NotebookEdit` (idempotent; registers the folder's hook if absent);
 `orchestrator_disarm({ sessionId })` lifts it (no-op if unarmed). Pass your OWN session id.
 Scope matches `message_session`: agent-spawned sessions in unblocked folders; an operator's
-session is `TARGET_OPERATOR_OWNED`. A drift brake that fails OPEN, not a security boundary.
+session is `TARGET_OPERATOR_OWNED`; a session of a client Harnu does not hold to the guard yet (Copilot) is
+`CLIENT_LACKS_CAPABILITY`, nothing armed. A drift brake that fails OPEN, not a security boundary.
 Use it when you decide mid-session to orchestrate.
 
 **Bundled skills — OFF until switched on.** Harnu ships `orchestrate-delivery`,

@@ -10,6 +10,8 @@ import { stateLine } from '../lib/companion-view'
 import { useHoverPreview } from '../composables/useHoverPreview'
 import { contextTextClass, formatCostUsd, formatLines } from './usage-format'
 import { relativeTime } from '../composables/useRelativeTime'
+import { useClientsStore } from '../stores/clients'
+import { previewShowsUsage, sessionLimits, transcriptReadable } from '../lib/session-limits'
 
 /**
  * Floating hover card for session rows. Anchored to the row rect provided by
@@ -80,6 +82,17 @@ const sessionMode = computed(() => modes.findMode(session.value?.mode))
 // Harnu mod state (T389 P1W4): one quiet line, absent when main has no state for the row.
 const companion = useCompanionStore()
 const companionLine = computed(() => stateLine(companion.stateFor(session.value?.sessionId), t))
+
+// T545 D2: what this row's client gives up (ADR-0028 §8), and whether its transcript is read at all.
+const clients = useClientsStore()
+const gates = computed(() => sessions.gatesOf(session.value ?? {}))
+const limitsLine = computed<string>(() => {
+  const limits = sessionLimits(gates.value, t)
+  if (limits.length === 0) return ''
+  const client = clients.infoFor(session.value?.provider)?.displayName ?? ''
+  return t('sessionLimits.title', { client, limits: limits.join(', ') })
+})
+const transcriptShown = computed(() => transcriptReadable(gates.value))
 
 // Stagnation tally (T175/T176): the evidence behind a `stuck` verdict — calls
 // in the window, distinct targets, and the top repeated one. Shown whenever
@@ -172,7 +185,7 @@ const anchorStyle = computed<Record<string, string>>(() => {
 
       <!-- statusLine telemetry: cost · context · lines (+ thinking/effort/near-compact) -->
       <div
-        v-if="tele"
+        v-if="tele && previewShowsUsage(tele, gates)"
         class="font-mono text-text-3 tabular-nums"
         style="font-size: 11px; margin-bottom: 6px"
       >
@@ -251,6 +264,11 @@ const anchorStyle = computed<Record<string, string>>(() => {
         {{ companionLine.text }}
       </div>
 
+      <!-- Client limits (T545 D2, design.md "Client limits line"): what this client gives up. -->
+      <div v-if="limitsLine" class="text-text-3" style="font-size: 11px; margin-bottom: 6px">
+        {{ limitsLine }}
+      </div>
+
       <!-- Stagnation tally (T175/T176): the evidence behind a `stuck` verdict —
            calls in the window, distinct targets, the top repeated one. Shown
            whenever there's a tally to report, not gated on the verdict itself. -->
@@ -283,7 +301,11 @@ const anchorStyle = computed<Record<string, string>>(() => {
            chevron expands the nested agent list), so it stays there — but the bare
            count is data, and belongs here too (design.md "Footer: mensagens ·
            agentes"). -->
-      <div class="font-mono text-text-4 tabular-nums" style="font-size: 11px">
+      <div
+        v-if="transcriptShown"
+        class="font-mono text-text-4 tabular-nums"
+        style="font-size: 11px"
+      >
         {{ $t('preview.messages', { count: session.messageCount })
         }}<template v-if="session.agents?.length">
           · {{ $t('agent.count', { n: session.agents.length }) }}</template

@@ -1,3 +1,6 @@
+import type { ProviderId } from '../../../shared/agent-adapter'
+import type { CapabilityGates } from '../../../shared/capability-gates'
+import { useClientsStore } from './clients'
 import { defineStore } from 'pinia'
 import { computed, nextTick, ref, shallowReactive, shallowRef, toRaw, watch } from 'vue'
 import type {
@@ -226,6 +229,12 @@ export interface AttentionEntry {
 export interface Session {
   /** UUID; also the filename of the JSONL transcript. */
   sessionId: string
+  /**
+   * The client this row runs (T545 D2): the fleet model stamps it on every disk row; absent on a row
+   * the renderer made itself, which is the default client's. Read the row's gates from
+   * `useClientsStore().gatesForSession`, never by comparing it to a client id.
+   */
+  provider?: ProviderId
   /** Absolute path to the JSONL on disk. May not exist (dead session). */
   fullPath: string
   /** JS milliseconds. From `fs.stat` on the JSONL. */
@@ -2130,6 +2139,14 @@ export const useSessionsStore = defineStore('sessions', () => {
     }
   }
 
+  /**
+   * The gates of a row's client (T545 D2): what its dot, menu and footer may show. The clients store
+   * decides; a row with no provider is the default client's.
+   */
+  function gatesOf(s: Pick<Session, 'provider'>): CapabilityGates {
+    return useClientsStore().gatesForSession(s)
+  }
+
   /** The adapter layer's signal for a session (no signal, unknown), if it has one. */
   function sessionSignal(sessionId: string): SessionSignal | undefined {
     return signalOf(signalFlags.value.get(sessionId))
@@ -2733,7 +2750,8 @@ export const useSessionsStore = defineStore('sessions', () => {
         session.status,
         activityOf(session, closureNow.value),
         session.transcriptState,
-        sessionSignal(session.sessionId)
+        sessionSignal(session.sessionId),
+        gatesOf(session)
       )
       if (dot === 'needs-input') mask |= STATE_NEEDS_INPUT
       else if (dot === 'failed') mask |= STATE_FAILED
@@ -7481,6 +7499,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     nowTick: closureNow,
     activityOf,
     sessionSignal,
+    gatesOf,
     applySessionSignal,
     forgottenSessions,
     lastViewedAt,
