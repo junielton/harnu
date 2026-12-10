@@ -1,3 +1,4 @@
+import type { ProviderId } from '../../../shared/agent-adapter'
 import { defineStore } from 'pinia'
 import { computed, nextTick, ref, shallowReactive, shallowRef, toRaw, watch } from 'vue'
 import type {
@@ -226,6 +227,12 @@ export interface AttentionEntry {
 export interface Session {
   /** UUID; also the filename of the JSONL transcript. */
   sessionId: string
+  /**
+   * The client this row runs (T545 D2): the fleet model stamps it on every disk row; absent on a row
+   * the renderer made itself, which is the default client's. Read the row's gates from
+   * `useClientsStore().gatesForSession`, never by comparing it to a client id.
+   */
+  provider?: ProviderId
   /** Absolute path to the JSONL on disk. May not exist (dead session). */
   fullPath: string
   /** JS milliseconds. From `fs.stat` on the JSONL. */

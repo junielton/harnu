@@ -41,7 +41,8 @@ import type {
   LaunchResult,
   Posture,
   ProcessSpec,
-  SessionRef
+  SessionRef,
+  ClientStatics
 } from '../../../shared/agent-adapter'
 import { DEFAULT_SESSION_PROVIDER, isBareSessionUuid } from '../../../shared/session-id'
 import { homedir } from 'node:os'
@@ -60,6 +61,13 @@ import { claudeProjectsRoot } from './paths'
 
 /** The Claude provider id: the provider a bare session id belongs to (`parseSessionId`). */
 export const CLAUDE_PROVIDER_ID = DEFAULT_SESSION_PROVIDER
+
+/** What the client list says about Claude Code before any probe (T545 D2). */
+export const CLAUDE_CLIENT_STATICS: ClientStatics = {
+  displayName: 'Claude Code',
+  installCommand: 'npm install -g @anthropic-ai/claude-code',
+  resumeCommand: 'claude --resume {id}'
+}
 
 const MISSING_CLI =
   'Could not find the `claude` CLI on PATH or in common install locations. ' +
@@ -326,7 +334,7 @@ export function createClaudeAdapter(
 
   return {
     id: CLAUDE_PROVIDER_ID,
-    displayName: 'Claude Code',
+    displayName: CLAUDE_CLIENT_STATICS.displayName,
 
     probe(): Promise<CapabilityManifest> {
       return prober.probe(CLAUDE_MANIFEST_DEFAULTS)

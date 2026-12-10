@@ -134,3 +134,35 @@ export const ALL_OFF_MANIFEST: CapabilityManifest = Object.freeze({
   launch: { models: 'free-text', effort: false, postures: [] },
   extensions: []
 }) as CapabilityManifest
+
+/**
+ * What the renderer assumes of the default client in the first moments after a reload, before the
+ * client list answers (T545 D2): every feature on, as before the adapter seam, so the dots and menus
+ * of Claude's rows never blink to `unknown` while the list loads. Only the default client gets it; a
+ * row of any other client with no info reads {@link ALL_OFF_MANIFEST}.
+ */
+export const DEFAULT_CLIENT_BEFORE_LOAD: CapabilityManifest = Object.freeze({
+  ...ALL_OFF_MANIFEST,
+  provider: DEFAULT_SESSION_PROVIDER,
+  mintsSessionId: true,
+  resume: true,
+  fork: true,
+  transcriptTruth: true,
+  usage: 'history',
+  toolRestriction: 'allowlist',
+  toolRestrictionExact: true,
+  toolCallGate: 'per-call',
+  instructionInjection: 'append',
+  mcpRegistration: 'launch',
+  headless: true,
+  answersApprovals: true,
+  externalSessions: 'all',
+  receivesMessages: true,
+  subagents: 'children',
+  launch: {
+    models: 'free-text',
+    effort: true,
+    postures: ['ask', 'accept-edits', 'auto', 'read-only', 'plan', 'bypass']
+  },
+  extensions: ['companion-mod', 'bundled-skills', 'mods-audit', 'status-line']
+}) as CapabilityManifest
