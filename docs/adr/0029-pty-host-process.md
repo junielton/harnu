@@ -1,6 +1,6 @@
 # 0029 · PTYs run in their own process, and the renderer talks to it directly
 
-Date: 2026-12-09 · Status: proposed · Spec: `docs/specs/2026-12-09-typing-path/spec.md`
+Date: 2026-12-09 · Status: proposed · Spec: `docs/specs/2026-12-09-typing-path/spec.md` · Amends: ADR-0020
 
 ## Context
 
@@ -11,8 +11,8 @@ that held main (BUG-117, BUG-240, BUG-261, BUG-262, BUG-265, BUG-266). The perfo
 
 The question came up whether Harnu should leave Electron for a Rust runtime. The profiles say the cost is
 in where work runs, not in the runtime: the main-thread stalls were synchronous spawns, whole-fleet scans
-and small I/O floods; the renderer stalls were whole-fleet computeds and xterm's DOM renderer. Orca, an
-Electron competitor, runs its PTYs in a separate process and keeps its main light.
+and small I/O floods; the renderer stalls were whole-fleet computeds and xterm's DOM renderer. A
+separate PTY process with a light main is a known working layout for Electron terminal apps.
 
 Already in place: child processes fork from a `utilityProcess` helper (BUG-266); the stall monitor and a
 CI perf job (T697); the WebGL terminal renderer (BUG-267).
@@ -24,8 +24,8 @@ Codex and `agy` query the terminal at startup and none blocks on silence.
 
 ## Decision
 
-Items 2, 3, 5 and 6 hold the defaults of the spec's open decisions D-4, D-1, D-2 and D-3. Each is proposed until
-the operator answers it; a different answer changes the item before its slice is dispatched.
+Items 3, 5 and 6 record the spec's decisions D-1, D-2, D-4 and D-3, which the operator resolved on 2026-12-09
+(D-7 sizes the buffers cited in Consequences). The ADR itself stays proposed until S-3 lands.
 
 1. **Stay on Electron.** No Rust, Tauri or other UI runtime. Revisit only if, once the PTYs and their data
    path are off main, a profile shows the PTY process or the terminal renderer saturated by terminal work
@@ -45,7 +45,10 @@ the operator answers it; a different answer changes the item before its slice is
    The host keeps a model per PTY; it answers a hidden terminal's queries with the bytes the renderer's xterm
    would give, one answerer per chunk decided when the chunk is flushed, and gives a snapshot on reveal when
    the host's reveal buffer no longer holds what the consumer missed. Main's agent-terminal models stop
-   answering and serve the MCP reads only.
+   answering and serve the MCP reads only. This amends ADR-0020: its single query answerer, main's
+   agent-terminal model until the adopting pane takes the replay snapshot, becomes the host's model answering
+   per chunk, and the `pty:replay` attach path becomes `pty:reveal`. Its resolved screen model for MCP reads,
+   and spawning at the verb, stand.
 6. **An exit restarts the host with a throttle; silence never kills it while it owns sessions** (D-3). At
    most three restarts in 60 s; every PTY ends through today's exit path, so a Claude session offers its
    resume action. A host that stops sending heartbeats but owns live PTYs is recorded as stalled and the
@@ -58,8 +61,8 @@ the operator answers it; a different answer changes the item before its slice is
 - The 20 main modules that import `pty.ts` do not change. Main still parses every PTY's output for its
   bookkeeping, now off the keystroke path; moving that is a later decision (spec NG-7).
 - About 25 MB of memory per live PTY in the PTY host, an estimate to confirm (a 10,000-line model, as a
-  visible terminal keeps, and a 1 MiB reveal buffer, spec D-7; about 750 MB for 30 PTYs), and an agent terminal is parsed
-  twice (once in each process).
+  visible terminal keeps, and a 1 MiB reveal buffer, spec D-7; about 750 MB for 30 PTYs), and a visible agent terminal is parsed
+  three times (main's model, the host's model and the renderer's xterm).
 - One new dependency, `@xterm/addon-serialize` (MIT), for snapshots.
 - Live shells do not survive a PTY-host crash. Claude sessions resume from their transcripts.
 - One more long-lived process: its memory and CPU show in the System Monitor like the spawn helper.
