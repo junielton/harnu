@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Cloud } from '@lucide/vue'
+import { CircleDashed, Cloud } from '@lucide/vue'
 import { useSessionsStore, type Session } from '../stores/sessions'
 import { sessionTitle } from '../lib/session-label'
 import Button from './ui/Button.vue'
+import { cloudPanelLook } from '../lib/cloud-session'
 
 /**
  * Shown in place of `TerminalPane` when the selected session is a cloud/bridge
@@ -23,6 +24,8 @@ const { t } = useI18n()
 
 /** The shared session name (BUG-78) — same as the sidebar row's. */
 const title = computed(() => sessionTitle(props.session, sessions.allSessions, t))
+/** T545 D2: another client's session with nothing to resume is not a cloud session. */
+const look = computed(() => cloudPanelLook(sessions.gatesOf(props.session)))
 
 function resumeAnyway(): void {
   sessions.resumeAnyway(props.session.sessionId)
@@ -32,7 +35,13 @@ function resumeAnyway(): void {
 <template>
   <div class="flex h-full w-full items-center justify-center bg-bg">
     <div class="anim-fade-in flex flex-col items-center text-center" style="max-width: 420px">
-      <Cloud :size="28" :stroke-width="1.6" class="text-text-4" />
+      <CircleDashed
+        v-if="look.icon === 'dashed'"
+        :size="28"
+        :stroke-width="1.6"
+        class="text-text-4"
+      />
+      <Cloud v-else :size="28" :stroke-width="1.6" class="text-text-4" />
       <h2
         v-if="title"
         class="text-text-2"
@@ -45,7 +54,7 @@ function resumeAnyway(): void {
         class="text-text-2"
         style="font-size: 15px; font-weight: 500; margin-top: 14px; letter-spacing: -0.005em"
       >
-        {{ $t('cloudSession.title') }}
+        {{ $t(look.fallbackTitleKey) }}
       </h2>
       <p class="text-text-3" style="font-size: 12.5px; line-height: 1.55; margin-top: 8px">
         {{ session.bridged ? $t('cloudSession.body') : $t('cloudSession.bodyNoBridge') }}

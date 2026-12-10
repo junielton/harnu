@@ -5,6 +5,7 @@
  * See `design.md` §6 → "Cloud session panel" and
  * `docs/specs/BUG-198-cloud-panel-false-positive.md`.
  */
+import type { CapabilityGates } from '../../../shared/capability-gates'
 
 /** The slice of a `Session` the classification reads. */
 export interface CloudStubInput {
@@ -33,4 +34,18 @@ export function isCloudStub(
  */
 export function isSpawnRefused(session: CloudStubInput | null | undefined): boolean {
   return session?.resumable === false && !session.resumeAnyway
+}
+
+/**
+ * T545 D2: how the nothing-to-resume panel looks for a row's client. "Lives in the cloud" is a Claude
+ * fact; another client's session with nothing to resume (a Copilot session never prompted) shows the
+ * "unknown" ring and a neutral title instead. No gates (the default client before load): the cloud.
+ */
+export function cloudPanelLook(gates?: CapabilityGates): {
+  icon: 'cloud' | 'dashed'
+  fallbackTitleKey: 'cloudSession.title' | 'cloudSession.titleNothingYet'
+} {
+  return gates && !gates.taskStateAfterRestart.on
+    ? { icon: 'dashed', fallbackTitleKey: 'cloudSession.titleNothingYet' }
+    : { icon: 'cloud', fallbackTitleKey: 'cloudSession.title' }
 }
