@@ -88,7 +88,8 @@ on in Settings → Clients), `CLIENT_NO_MCP` (with `missionId`: the client has n
 work a step), `INVALID_BOOT_OVERRIDE` (an `effort` the client does not take) and `PROMPT_TOO_LARGE` (a
 `prePrompt` over 24,000 characters: the client takes its first prompt on its command line, with no paste
 after boot). The ACK carries `provider`, and `result.qualifiedId` is `copilot:<id>`: address the session by
-that. A Copilot session gets no environment doc and no `mcp__harnu__*` verbs, so it cannot report back
+that. Its `effectiveModel`/`effectiveEffort` echo only the `bootOverride` you passed (null otherwise): the
+client runs its own defaults, never the folder's Claude boot config. A Copilot session gets no environment doc and no `mcp__harnu__*` verbs, so it cannot report back
 through them; read its result from the repo (a commit, a PR) or its row.
 
 **`create_session` blocks until materialized (up to ~60s)** — treat it as a slow verb in

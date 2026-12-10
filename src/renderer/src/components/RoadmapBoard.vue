@@ -34,7 +34,8 @@ import {
   resolveCardSubstrate
 } from '../stores/dispatch-substrate'
 import { resolveDocPath, unansweredQuestionCount } from '../lib/card-detail'
-import { cardDispatchLaunch } from '../lib/card-dispatch-client'
+import { cardDispatchLaunch, otherClientOf } from '../lib/card-dispatch-client'
+import { useClientsStore } from '../stores/clients'
 import {
   DEFAULT_FILTER_STATE,
   deriveExecutedBranch,
@@ -104,6 +105,7 @@ const roadmap = useRoadmapStore()
 const sessions = useSessionsStore()
 const helpers = useHelpersStore()
 const ui = useUiStore()
+const clients = useClientsStore()
 const repoLabel = computed(() => props.repoLabel)
 const missionGrants = useMissionGrants()
 
@@ -694,6 +696,12 @@ interface DispatchConfirm {
   artifact?: ArtifactKey
 }
 const dispatchConfirm = ref<DispatchConfirm | null>(null)
+/** T545 D3: the display name of the confirm's card client when it is not the default one. */
+const dispatchConfirmClient = computed(() => {
+  const card = dispatchConfirm.value?.card
+  const provider = card ? otherClientOf(card) : null
+  return provider ? (clients.infoFor(provider)?.displayName ?? provider) : null
+})
 const dispatching = ref(false)
 
 function writeError(code: RoadmapWriteCode): string {
@@ -1604,7 +1612,11 @@ async function doClose(card: RoadmapCard): Promise<void> {
         <!-- T97: the routing table's resolution (kind → table → hardcoded
                default), editable for this one dispatch only — the picked value is
                what actually launches AND what gets recorded on the card. -->
-        <div class="flex flex-col gap-1.5">
+        <!-- T545 D3: another client skips the routing table, so no picker is offered for it. -->
+        <p v-if="dispatchConfirmClient" class="text-[12px] text-text-3">
+          {{ $t('roadmap.dispatch.clientOwnDefaults', { client: dispatchConfirmClient }) }}
+        </p>
+        <div v-else class="flex flex-col gap-1.5">
           <span class="eyebrow text-text-4">{{ $t('roadmap.dispatch.routingLabel') }}</span>
           <div class="flex flex-wrap items-center gap-3">
             <SegmentedControl

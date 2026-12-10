@@ -1149,13 +1149,6 @@ const createSessionHandler: Handler = async (args, ctx) => {
   const folder = ctx.folder
   const caller = declaredCaller(args)
   if (!caller.ok) return errorResult(caller.error)
-  // U2.3a (design C3): a session opened in a shelved worktree brings it back first, here as well as
-  // in `createPty`, so a failure is this call's error and not an `ok:true` with a session that never
-  // materializes.
-  const restored = await ensureShelvedRestored(folder)
-  if (restored.status === 'failed') {
-    return steerError(`SHELVED_RESTORE_FAILED: ${restored.reason}: ${restored.message}`, ctx.folder)
-  }
   // T545 D3: the client the session runs on, checked before anything is read, reserved or dispatched.
   const client = checkClient(
     strField(args, 'provider'),
@@ -1167,6 +1160,14 @@ const createSessionHandler: Handler = async (args, ctx) => {
     CLIENT_CHECK_DEPS
   )
   if (!client.ok) return client.result
+  // A refused client changes nothing on disk, so this runs after the client check.
+  // U2.3a (design C3): a session opened in a shelved worktree brings it back first, here as well as
+  // in `createPty`, so a failure is this call's error and not an `ok:true` with a session that never
+  // materializes.
+  const restored = await ensureShelvedRestored(folder)
+  if (restored.status === 'failed') {
+    return steerError(`SHELVED_RESTORE_FAILED: ${restored.reason}: ${restored.message}`, ctx.folder)
+  }
   // Missions v4 S-25 (BUG-253): a session started for one step of a v4 mission holds the scoped verbs of
   // its role. The mission and the step are checked here, before anything starts; the credential itself
   // is minted when the spawn reaches `pty:create` (that is where the session id is fixed).
@@ -1191,7 +1192,12 @@ const createSessionHandler: Handler = async (args, ctx) => {
   // override object, so the echoed `effectiveModel`/`effectiveEffort` can never
   // drift from what is actually dispatched to the spawn (an ACK claiming haiku
   // while the session launched opus). `getResolvedConfig` supplies global ⊕ folder.
-  const resolvedBoot = resolveCreateSessionBoot(override, await getResolvedConfig(folder))
+  // T545 D3: another client launches with its own defaults, never Claude's boot config, so its ACK
+  // echoes only the override it was given.
+  const resolvedBoot = resolveCreateSessionBoot(
+    override,
+    client.provider ? {} : await getResolvedConfig(folder)
+  )
   if (resolvedBoot.forward) payload.bootOverride = resolvedBoot.forward
 
   // This card (ADR-0003): `ok:true` must mean the session MATERIALIZED — a real

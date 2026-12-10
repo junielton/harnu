@@ -2830,6 +2830,7 @@
       "generateHint": "Rascunha a partir do card + código + memória. Premissas explicitadas; perguntas em aberto ficam registradas abaixo."
     },
     "dispatch": {
+      "clientOwnDefaults": "Roda no {client}, com o modelo e o esforço do próprio cliente.",
       "title": "Despachar um agente para este card?",
       "generateTitle": "Gerar {artifact} para este card?",
       "folder": "Pasta alvo",

@@ -3551,7 +3551,9 @@ the agent's `submit_manifest` can **suggest** a model/effort per card in the dis
 table, never from the agent's suggestion (the "ROUTE gate" is never a gate an agent
 walks through). Auto-dispatch (grant/manifest drain, below) resolves the SAME table
 **without** showing the picker (no confirm = no editing), but writes the same audit
-line.
+line. A card that runs on another client (T545 D3, its `provider` is not `claude`) skips the
+table: the confirm shows no pickers, only one `--text-3` 12px line in their place, "Runs on {client}
+with the client's own model and effort.", and the audit line reads `dispatched-with: copilot · default`.
 
 **Dispatch substrate (T102 — where the work runs).** Right below the Model · effort
 picker, the confirm shows a **Where it runs** line (eyebrow +
