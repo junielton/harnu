@@ -2237,6 +2237,31 @@ inspector; model/day with no selection, just visual highlight). Columns by mode:
 No rows in the current filter → centered `empty-state` (never a blank
 table with no explanation).
 
+**A project is a repo, not a folder (BUG-8).** The Projects table, **Top
+projects** and the project `<select>` group by the repo's main checkout: every
+git worktree (inside `.claude/worktrees/` or elsewhere) and every subfolder of
+the repo counts under it. A folder still on disk with no git is its own project.
+Sessions keep their full folder wherever a single session is shown (Sessions
+table, anatomy tooltip and inspector).
+
+**Others row (Projects table).** Folders that are gone and whose repo cannot be
+told from the path fold into one **Others** row, which is an accordion:
+
+- Collapsed by default. The Project cell starts with a 12px `ChevronRight`
+  (`--text-3`, `ChevronDown` when open) and reads "Others" (`--text-2`, not bold,
+  so it never reads as a real project), followed by a `--text-4` folder count
+  ("12 folders"). The rest of the row shows the summed sessions, cost, share and
+  average, like any project.
+- The whole row is a button (`aria-expanded`, a `title` tooltip "Show folders" /
+  "Hide folders"); a click toggles it, with no motion beyond the chevron swap.
+- Expanded, one sub-row per folder sits under it: `bg-surface-2`, the folder's
+  full path in `--text-3` 11.5px indented 24px, then its own sessions, cost bar,
+  share and average. Sub-rows are sorted by cost, most expensive first.
+- **Others is always the last row**, whatever the sort column or direction.
+- **Top projects** leaves Others out (it is not a project). The project
+  `<select>` lists it once, last, as "Others"; picking it filters to the
+  sessions of every unresolved folder.
+
 **No new tokens.** The whole surface exclusively uses the tokens already
 declared in §9 / `themes.css` — surface, text, accent, and semantic colors
 (green/amber/red) and the categorical model palette above (fixed,

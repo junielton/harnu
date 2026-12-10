@@ -10,6 +10,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-10
+
+### Fixed
+
+- **The Usage Dashboard counts a worktree under the project it comes from.** The Projects table, **Top projects** and the project filter used to list every git worktree (and every subfolder a session ran in) as a project of its own, so one repository could take up dozens of rows. Each folder now counts under its repository's main checkout, whether the worktree sits inside the repository or elsewhere, and even after a `.claude/worktrees/` folder was cleaned up. Folders that are gone and whose repository cannot be told from the path are grouped in one **Others** row, always last, which opens to list each folder with its sessions and cost. The Sessions table and the session inspector still show the full folder each session ran in.
+
 ## 2026-12-09
 
 ### Added

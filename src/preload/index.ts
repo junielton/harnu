@@ -512,7 +512,8 @@ export type {
   UsageBiRange,
   UsageBiNow,
   UsageBiRateWindowNow,
-  UsageBiDay
+  UsageBiDay,
+  UsageBiSession
 } from '../main/usage-bi'
 
 // System Monitor wire types (T127 S1). `monitor/types.ts` is a pure module (no

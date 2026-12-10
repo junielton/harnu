@@ -1,11 +1,16 @@
 import { ipcMain } from 'electron'
+import { promises as fs } from 'node:fs'
+import * as path from 'node:path'
+import { probeGitMeta } from './git-probe'
 import { buildUsageBiRawData, type UsageBiRawData } from './usage-cost'
 import {
   buildDailyCostRollup,
   buildModelCostRollup,
   buildProjectCostRollup,
   localDayKey,
+  resolveProjectKeys,
   type CostBucket,
+  type FolderFacts,
   type ModelCostRollup,
   type ProjectCostRollup
 } from './usage-cost-core'
@@ -74,8 +79,8 @@ export interface UsageBiSnapshot {
   windows: EnrichedWindow[]
   models: ModelCostRollup[]
   projects: ProjectCostRollup[]
-  /** Top 50 by cost, within `range`. */
-  sessions: SessionAnatomy[]
+  /** Top 50 by cost, within `range`. `projectKey` is the project the session counts under. */
+  sessions: UsageBiSession[]
   /**
    * Reused VERBATIM from `usage-history-core.ts` (not remapped/renamed) — the
    * exact shape `UsageHeatmap.vue` (already built for the Settings pane, T47
@@ -86,6 +91,55 @@ export interface UsageBiSnapshot {
 }
 
 const TOP_SESSIONS_CAP = 50
+
+/** A session row of the snapshot: its full folder stays in `projectPath`. */
+export type UsageBiSession = SessionAnatomy & { projectKey: string }
+
+const FACTS_CONCURRENCY = 8
+
+/** The repo's main checkout from a git common-dir (`<root>/.git` → `<root>`). */
+function rootFromRepoId(repoId: string): string {
+  return path.basename(repoId) === '.git' ? path.dirname(repoId) : repoId
+}
+
+/**
+ * Stat + git-probe one folder (BUG-8). The git root comes back realpath'd; when it
+ * is an ancestor of the folder it is re-expressed on the folder's own spelling, so
+ * `/tmp/x` and its cut-at-the-marker worktrees do not split from `/private/tmp/x`.
+ */
+async function folderFacts(folder: string): Promise<FolderFacts> {
+  try {
+    await fs.stat(folder)
+  } catch {
+    return { exists: false }
+  }
+  const meta = await probeGitMeta(folder)
+  if (!meta.repoId) return { exists: true }
+  const realRoot = rootFromRepoId(meta.repoId)
+  let realFolder = folder
+  try {
+    realFolder = await fs.realpath(folder)
+  } catch {
+    /* keep the folder as given */
+  }
+  const rel = path.relative(realFolder, realRoot)
+  const isAncestor = rel === '' || rel.split(path.sep).every((seg) => seg === '..')
+  return { exists: true, repoRoot: isAncestor ? path.resolve(folder, rel) : realRoot }
+}
+
+async function resolveFolderProjects(folders: Iterable<string>): Promise<Map<string, string>> {
+  const unique = [...new Set(folders)]
+  const facts = new Map<string, FolderFacts>()
+  let next = 0
+  const worker = async (): Promise<void> => {
+    while (next < unique.length) {
+      const f = unique[next++]
+      facts.set(f, await folderFacts(f))
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(FACTS_CONCURRENCY, unique.length) }, worker))
+  return resolveProjectKeys(facts)
+}
 
 /** Epoch-ms lower bound for a range, or `null` for `'all'` (no cutoff). */
 function sinceMsForRange(range: UsageBiRange, nowMs: number): number | null {
@@ -207,13 +261,17 @@ function buildWindowsBlock(
 
 function buildSessionsBlock(
   sessionAnatomies: readonly SessionAnatomy[],
-  cutoffMs: number | null
-): SessionAnatomy[] {
+  cutoffMs: number | null,
+  projectKeyOf: (folder: string) => string
+): UsageBiSession[] {
   try {
     const filtered = sessionAnatomies.filter(
       (s) => cutoffMs === null || (s.endedAtMs !== null && s.endedAtMs >= cutoffMs)
     )
-    return [...filtered].sort((a, b) => b.costUsd - a.costUsd).slice(0, TOP_SESSIONS_CAP)
+    return [...filtered]
+      .sort((a, b) => b.costUsd - a.costUsd)
+      .slice(0, TOP_SESSIONS_CAP)
+      .map((s) => ({ ...s, projectKey: projectKeyOf(s.projectPath) }))
   } catch {
     return []
   }
@@ -236,9 +294,12 @@ function buildModelsBlock(filteredBuckets: readonly CostBucket[]): ModelCostRoll
     return []
   }
 }
-function buildProjectsBlock(filteredBuckets: readonly CostBucket[]): ProjectCostRollup[] {
+function buildProjectsBlock(
+  filteredBuckets: readonly CostBucket[],
+  projectKeyOf: (folder: string) => string
+): ProjectCostRollup[] {
   try {
-    return buildProjectCostRollup(filteredBuckets)
+    return buildProjectCostRollup(filteredBuckets, projectKeyOf)
   } catch {
     return []
   }
@@ -279,14 +340,26 @@ export async function buildUsageBiSnapshot(range: UsageBiRange): Promise<UsageBi
 
   const now = await buildNow(nowMs, realCostToday)
 
+  // BUG-8: a worktree or subfolder counts under the repo it comes from.
+  let projectKeys = new Map<string, string>()
+  try {
+    projectKeys = await resolveFolderProjects([
+      ...filteredBuckets.map((b) => b.projectPath),
+      ...bi.sessionAnatomies.map((s) => s.projectPath)
+    ])
+  } catch {
+    /* fall back to one project per folder */
+  }
+  const projectKeyOf = (folder: string): string => projectKeys.get(folder) ?? folder
+
   return {
     meta: { schemaVersion: 1, generatedAt: new Date(nowMs).toISOString(), timezone, range },
     now,
     days: buildDaysBlock(filteredBuckets, history, cutoffDay),
     windows: buildWindowsBlock(history, bi, cutoffMs),
     models: buildModelsBlock(filteredBuckets),
-    projects: buildProjectsBlock(filteredBuckets),
-    sessions: buildSessionsBlock(bi.sessionAnatomies, cutoffMs),
+    projects: buildProjectsBlock(filteredBuckets, projectKeyOf),
+    sessions: buildSessionsBlock(bi.sessionAnatomies, cutoffMs, projectKeyOf),
     heatmap: buildHeatmapBlock(history)
   }
 }
