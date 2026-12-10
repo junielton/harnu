@@ -37,6 +37,9 @@ export type Translate = (key: string, params?: Record<string, unknown>) => strin
 
 const BUILTIN_NAMES: Readonly<Record<string, string>> = { codex: 'Codex', aider: 'Aider' }
 
+/** The agent CLIs the screen detector names on its own (T545 D4, D-7: the client menu's Unmanaged group). */
+export const BUILTIN_UNMANAGED_IDS: readonly string[] = Object.keys(BUILTIN_NAMES)
+
 /** The name shown for a detected CLI: a builtin's product name, "Other CLI", or the raw id. */
 export function clientDisplayName(id: string, t: Translate): string {
   if (id === 'other') return t('unmanaged.otherClient')

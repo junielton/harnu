@@ -713,7 +713,8 @@ useShortcuts(
       // calls the same helper so the two routes stay in lockstep. Silent
       // no-op (with a console.warn) when the sidebar is empty.
       handler: () => {
-        sessions.newSessionInCurrentContext()
+        // T545 D4: on the folder's default client (Claude unless the Startup dialog names another).
+        void sessions.newSessionWithFolderDefault()
       }
     },
     {

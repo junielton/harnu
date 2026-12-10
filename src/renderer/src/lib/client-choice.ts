@@ -1,0 +1,104 @@
+/**
+ * Choosing the client a new session runs on (T545 D4, spec §5.14, D-8).
+ *
+ * The New session dialog preselects the folder's last-used client, else the folder's default client
+ * (the Startup dialog's `client`), else the default client, each only while it is enabled. The
+ * last-used choice is a per-folder map in `localStorage`. A client's chip lists what it lacks, read
+ * from its gates, in the order Settings → Clients draws its capability matrix.
+ */
+import type { Posture, ProviderId } from '../../../shared/agent-adapter'
+import type { CapabilityGates, Gate } from '../../../shared/capability-gates'
+import { DEFAULT_SESSION_PROVIDER } from '../../../shared/session-id'
+
+/** Per-folder last-used client: `{ [folderPath]: providerId }`. */
+export const LAST_CLIENT_KEY = 'om2tab.lastClient'
+
+/** The provider id rule of `parseSessionId`. */
+const PROVIDER_RE = /^[a-z][a-z0-9-]*$/
+
+/**
+ * The capabilities an operator sees differ between clients, in display order. Settings → Clients
+ * draws one matrix row per entry; a chip's hover lists the ones that are off. Labels live under
+ * `clients.feature.<key>`.
+ */
+export const CLIENT_FEATURES = [
+  'approvalInbox',
+  'fork',
+  'resume',
+  'usagePanels',
+  'observeWorker',
+  'actWorker',
+  'messageSession',
+  'orchestratorGuard',
+  'sentinelAutoDeny',
+  'environmentDoc',
+  'mcpVerbs',
+  'activeElsewhere'
+] as const satisfies readonly (keyof CapabilityGates)[]
+
+export type ClientFeature = (typeof CLIENT_FEATURES)[number]
+
+/** The client to preselect for `folder`: last-used, then the folder default, then the default. */
+export function preselectClient(
+  folder: string,
+  enabled: readonly ProviderId[],
+  lastUsed: Readonly<Record<string, ProviderId>>,
+  folderDefault?: ProviderId
+): ProviderId {
+  const last = lastUsed[folder]
+  if (last && enabled.includes(last)) return last
+  if (folderDefault && enabled.includes(folderDefault)) return folderDefault
+  return DEFAULT_SESSION_PROVIDER
+}
+
+/** The remembered last-used clients; anything malformed reads as nothing remembered. */
+export function readLastClients(storage: Storage = localStorage): Record<string, ProviderId> {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(storage.getItem(LAST_CLIENT_KEY) ?? '{}')
+  } catch {
+    return {}
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+  const out: Record<string, ProviderId> = {}
+  for (const [folder, id] of Object.entries(parsed as Record<string, unknown>)) {
+    if (typeof id === 'string' && PROVIDER_RE.test(id)) out[folder] = id
+  }
+  return out
+}
+
+/** Remember `provider` as `folder`'s last-used client. A storage failure is not an error. */
+export function rememberClient(
+  folder: string,
+  provider: ProviderId,
+  storage: Storage = localStorage
+): void {
+  try {
+    storage.setItem(
+      LAST_CLIENT_KEY,
+      JSON.stringify({ ...readLastClients(storage), [folder]: provider })
+    )
+  } catch {
+    // A full or blocked storage only costs the preselection.
+  }
+}
+
+/** The labels of the features `gates` turns off, in {@link CLIENT_FEATURES} order. */
+export function missingFeatures(gates: CapabilityGates, t: (key: string) => string): string[] {
+  return CLIENT_FEATURES.filter((k) => !(gates[k] as Gate).on).map((k) => t(`clients.feature.${k}`))
+}
+
+/** What a client's launch options show (D-10): its model field, whether it takes effort, its postures. */
+export interface ClientLaunchFields {
+  model: string[] | 'free-text'
+  effort: boolean
+  postures: Posture[]
+}
+
+export function clientLaunchFields(gates: CapabilityGates): ClientLaunchFields {
+  return {
+    model: gates.modelChoices,
+    effort: gates.effortField.on,
+    postures: [...gates.postures]
+  }
+}

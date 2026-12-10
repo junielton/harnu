@@ -1036,6 +1036,7 @@
   "newSession": {
     "title": "Nova sessão",
     "intro": "Iniciar uma nova sessão do Claude em {folder}.",
+    "introClient": "Iniciar uma nova sessão do {client} em {folder}.",
     "advanced": "Avançado — opções de inicialização",
     "cancel": "Cancelar",
     "start": "Iniciar sessão"
@@ -6120,5 +6121,50 @@
     "approvalsInClient": "aprovações são respondidas no cliente",
     "noEnvironmentDoc": "sem documento de ambiente",
     "noMcpVerbs": "sem verbos do Harnu"
+  },
+  "clients": {
+    "runWith": "Executar com",
+    "experimental": "Experimental",
+    "addClient": "Adicionar um cliente",
+    "missing": "Indisponível: {list}",
+    "notInstalled": "Não instalado",
+    "restartToApply": "Vale depois que você reiniciar o Harnu.",
+    "feature": {
+      "approvalInbox": "Caixa de aprovações",
+      "fork": "Fork",
+      "resume": "Retomar",
+      "usagePanels": "Uso e custo",
+      "observeWorker": "Workers de observação do Scheduler",
+      "actWorker": "Workers de ação do Scheduler",
+      "messageSession": "Mensagens entre sessões",
+      "orchestratorGuard": "Guarda do orquestrador",
+      "sentinelAutoDeny": "Sentinel",
+      "environmentDoc": "Documento de ambiente do Harnu",
+      "mcpVerbs": "Verbos de agente do Harnu",
+      "activeElsewhere": "Sessões iniciadas em outro lugar"
+    },
+    "menu": {
+      "label": "Clientes",
+      "installed": "Instalados",
+      "notInstalled": "Não instalados",
+      "unmanaged": "Não gerenciados",
+      "copyInstall": "Copiar comando de instalação",
+      "turnOn": "Ativar"
+    },
+    "launch": {
+      "model": "Modelo",
+      "modelPlaceholder": "O padrão do cliente",
+      "effort": "Esforço",
+      "posture": "Postura",
+      "default": "Padrão"
+    },
+    "posture": {
+      "ask": "Perguntar",
+      "accept-edits": "Aceitar edições",
+      "auto": "Auto",
+      "read-only": "Somente leitura",
+      "plan": "Planejar",
+      "bypass": "Ignorar permissões"
+    }
   }
 }

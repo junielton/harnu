@@ -1036,6 +1036,7 @@
   "newSession": {
     "title": "New session",
     "intro": "Start a new Claude session in {folder}.",
+    "introClient": "Start a new {client} session in {folder}.",
     "advanced": "Advanced — launch options",
     "cancel": "Cancel",
     "start": "Start session"
@@ -6120,5 +6121,50 @@
     "approvalsInClient": "approvals are answered in the client",
     "noEnvironmentDoc": "no environment doc",
     "noMcpVerbs": "no Harnu verbs"
+  },
+  "clients": {
+    "runWith": "Run with",
+    "experimental": "Experimental",
+    "addClient": "Add a client",
+    "missing": "Not available: {list}",
+    "notInstalled": "Not installed",
+    "restartToApply": "Applies after you restart Harnu.",
+    "feature": {
+      "approvalInbox": "Approval Inbox",
+      "fork": "Fork",
+      "resume": "Resume",
+      "usagePanels": "Usage and cost",
+      "observeWorker": "Scheduler watch workers",
+      "actWorker": "Scheduler act workers",
+      "messageSession": "Messages between sessions",
+      "orchestratorGuard": "Orchestrator guard",
+      "sentinelAutoDeny": "Sentinel",
+      "environmentDoc": "Harnu environment doc",
+      "mcpVerbs": "Harnu agent verbs",
+      "activeElsewhere": "Sessions started elsewhere"
+    },
+    "menu": {
+      "label": "Clients",
+      "installed": "Installed",
+      "notInstalled": "Not installed",
+      "unmanaged": "Unmanaged",
+      "copyInstall": "Copy install command",
+      "turnOn": "Turn on"
+    },
+    "launch": {
+      "model": "Model",
+      "modelPlaceholder": "The client's default",
+      "effort": "Effort",
+      "posture": "Posture",
+      "default": "Default"
+    },
+    "posture": {
+      "ask": "Ask",
+      "accept-edits": "Accept edits",
+      "auto": "Auto",
+      "read-only": "Read only",
+      "plan": "Plan",
+      "bypass": "Bypass"
+    }
   }
 }
