@@ -1471,7 +1471,7 @@ at spawn, but the guard is live: `orchestrator_arm({ sessionId })` blocks your n
 `Edit`/`Write`/`NotebookEdit` (idempotent; registers the folder's hook if absent);
 `orchestrator_disarm({ sessionId })` lifts it (no-op if unarmed). Pass your OWN session id.
 Scope matches `message_session`: agent-spawned sessions in unblocked folders; an operator's
-session is `TARGET_OPERATOR_OWNED`; a session of a client that cannot gate every tool call (Copilot) is
+session is `TARGET_OPERATOR_OWNED`; a session of a client Harnu does not hold to the guard yet (Copilot) is
 `CLIENT_LACKS_CAPABILITY`, nothing armed. A drift brake that fails OPEN, not a security boundary.
 Use it when you decide mid-session to orchestrate.
 

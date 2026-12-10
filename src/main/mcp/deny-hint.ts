@@ -101,11 +101,11 @@ export function shapeDenial(
     return lacks[1] === 'CLIENT_LACKS_CAPABILITY'
       ? {
           error: 'CLIENT_LACKS_CAPABILITY',
-          message: `${client} cannot gate every tool call, so the orchestrator guard cannot hold this session${at}. Nothing was armed.`,
+          message: `Harnu cannot hold ${client} sessions to the orchestrator guard yet${at}. Nothing was armed.`,
           nextActions: [
             {
-              do: 'Orchestrate from a session of a client that gates tool calls (Claude Code), or delegate without arming the guard.',
-              why: 'The guard works by refusing tool calls; a client Harnu cannot stop per call would ignore it.'
+              do: 'Orchestrate from a Claude Code session, or delegate without arming the guard.',
+              why: 'The guard refuses edits through a Claude Code hook; another client would show the badge and still edit.'
             }
           ]
         }

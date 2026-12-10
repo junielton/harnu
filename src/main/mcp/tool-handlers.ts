@@ -3357,7 +3357,7 @@ const orchestratorArmHandler: Handler = async (args, ctx) => {
 
   const target = resolveAgentTarget(sessionId, ctx.folders)
   if (target === 'not_found') return steerError('SESSION_NOT_FOUND', ctx.folder)
-  // T545 D2: the guard holds only a client that gates every tool call; nothing is armed otherwise.
+  // T545 D2: the guard is offered only where Harnu enforces it (capability-gates.ts); nothing is armed otherwise.
   if (!gatesForSessionId(sessionId).orchestratorGuard.on) {
     return steerError(`CLIENT_LACKS_CAPABILITY: ${clientNameForSessionId(sessionId)}`, ctx.folder)
   }

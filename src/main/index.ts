@@ -1367,9 +1367,11 @@ app.whenReady().then(async () => {
   ipcMain.handle(
     'orchestratorGuard:arm',
     async (_e, { sessionId, folder }: { sessionId: string; folder: string }) => {
-      // T545 D2: the menu hides the toggle for a client that cannot gate tool calls; refuse here too.
+      // T545 D2: the menu hides the toggle for a client Harnu cannot hold to the guard; refuse here too.
       if (!gatesForFleetRow(sessionId, await getFleetFolders()).orchestratorGuard.on) {
-        throw new Error('CLIENT_LACKS_CAPABILITY: this client cannot gate every tool call')
+        throw new Error(
+          'CLIENT_LACKS_CAPABILITY: Harnu cannot hold this client to the orchestrator guard yet'
+        )
       }
       await armOrchestrator(sessionId, folder)
     }
