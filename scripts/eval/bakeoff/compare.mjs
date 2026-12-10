@@ -3,6 +3,9 @@
  * `harnu-spec` only. "The acceptance rule" and "Freshness" in
  * `docs/specs/2026-11-07-bakeoff-harness/spec.md` are the contract, with its 2026-12-02 amendment:
  * a candidate round that declared a goal when it started is accepted on that goal and no regression.
+ * A `control` goal (2026-12-09 amendment) is judged against a contestant of the same round: tokens
+ * as a ratio to its mean, a floor on every run's pass rate, and each no-regression measure as the
+ * gap to that contestant, so a judge that drifted between the two rounds cancels out.
  *
  * On a holdout comparison nothing printed names a problem: aggregates and counters only. A
  * refusal (exit 2) writes nothing.
@@ -30,10 +33,12 @@ const NO_REGRESSION = [
 ]
 /** The goal named `tokens`; it has no floor of its own, only the two rounds' spreads. */
 const TOKENS = { key: 'tokensTotal', higher: false, floor: 0 }
-const GOAL_KINDS = new Set(['tokens', 'record'])
+const GOAL_KINDS = new Set(['tokens', 'record', 'control'])
 /** Pass rates are doubles: a gain of exactly the tolerance can land a hair to either side of it. */
 const EPSILON_POINTS = 1e-9
 const MAX_ACCEPTED_USES = 3
+/** A relative slack for the token ratio: a mean can land a hair above the limit it equals. */
+const EPSILON_RATIO = 1e-9
 const COMPARED_MODELS = ['contestant', 'operator', 'judge']
 
 const coded = (code, message) => ({ code, message })
@@ -72,47 +77,76 @@ function firstDifference(base, cand) {
 
 const MEASURE_KEYS = ['hiddenPassRate', ...NO_REGRESSION.slice(1).map((m) => m.key), TOKENS.key]
 
-/** One problem: its hidden pass rate on top, every compared measure under `measures`. */
-function problemOf(id, hash, pick) {
+/**
+ * One problem: its hidden pass rate on top, every compared measure under `measures`, the
+ * candidate's own per-run pass rates under `runs`, and the control contestant's means under
+ * `control` (null where the round has none).
+ */
+function problemOf(id, hash, pick, pickControl) {
   const measures = Object.fromEntries(
     MEASURE_KEYS.map((key) => {
       const found = pick(key)
       return [key, { mean: found?.mean ?? null, spread: found?.spread ?? null }]
     })
   )
-  return { id, hash, ...measures.hiddenPassRate, measures }
+  const control = Object.fromEntries(
+    MEASURE_KEYS.map((key) => [key, { mean: pickControl(key)?.mean ?? null }])
+  )
+  const runs = pick('hiddenPassRate')?.values
+  return {
+    id,
+    hash,
+    ...measures.hiddenPassRate,
+    measures,
+    control,
+    runs: Array.isArray(runs) && runs.length > 0 ? runs : null
+  }
 }
 
 /** Per problem: real id, content hash, and `harnu-spec`'s unrounded means and spreads. */
-function devProblems(roundDir, round) {
+function devProblems(roundDir, round, controlId) {
   const report = readJsonOrNull(join(roundDir, 'report.json'))
   if (report === null) return coded('REPORT_MISSING', `Round ${round.roundId} has no report.json.`)
-  const rowsOf = (key) =>
+  const rowsOf = (key, contestant) =>
     new Map(
       (report.measures[key]?.rows ?? [])
-        .filter((row) => row.contestant === HARNU_SPEC)
+        .filter((row) => row.contestant === contestant)
         .map((row) => [row.problem, row])
     )
-  const rows = Object.fromEntries(MEASURE_KEYS.map((key) => [key, rowsOf(key)]))
+  const rows = Object.fromEntries(MEASURE_KEYS.map((key) => [key, rowsOf(key, HARNU_SPEC)]))
+  const controlRows = Object.fromEntries(MEASURE_KEYS.map((key) => [key, rowsOf(key, controlId)]))
   return round.problems.map((problem) =>
-    problemOf(problem.id, problem.contentHash, (key) => rows[key].get(problem.id))
+    problemOf(
+      problem.id,
+      problem.contentHash,
+      (key) => rows[key].get(problem.id),
+      (key) => controlRows[key].get(problem.id)
+    )
   )
 }
 
-function holdoutProblems(roots, round) {
+function holdoutProblems(roots, round, controlId) {
   const state = readJsonOrNull(join(privateRoundDir(roots, round.roundId), 'problems.json'))
   if (state === null) {
     return coded('ROUND_NOT_FOUND', `Round ${round.roundId} has no state in this holdout clone.`)
   }
   return state.problems.map((problem) => {
     const measures = problem.contestants[HARNU_SPEC]?.measures
-    return problemOf(problem.id, problem.contentHash, (key) => measures?.[key])
+    const control = controlId === null ? undefined : problem.contestants[controlId]?.measures
+    return problemOf(
+      problem.id,
+      problem.contentHash,
+      (key) => measures?.[key],
+      (key) => control?.[key]
+    )
   })
 }
 
-function problemsOf(roundDir, round, roots) {
+function problemsOf(roundDir, round, roots, controlId) {
   const problems =
-    round.split === 'holdout' ? holdoutProblems(roots, round) : devProblems(roundDir, round)
+    round.split === 'holdout'
+      ? holdoutProblems(roots, round, controlId)
+      : devProblems(roundDir, round, controlId)
   if (isCoded(problems)) return problems
   return problems.every((p) => p.mean === null)
     ? coded('REPORT_MISSING', `Round ${round.roundId} has no scores; run report first.`)
@@ -134,30 +168,41 @@ function sharedPairs(baseProblems, candProblems, scoredOnly) {
   return pairs
 }
 
+/** A problem's value of a measure: its own, or its gap to the control when `against` is set. */
+function valueOf(problem, key, against) {
+  const own = problem.measures[key].mean
+  if (own === null || !against) return own
+  const control = problem.control[key].mean
+  return control === null ? null : own - control
+}
+
 /**
  * One measure over every shared problem. A problem without it in either round makes it worse: a
  * mean over fewer problems than the others could hide a regression. `change` is signed so that a
- * positive value is better; the measure is worse when it falls below minus its tolerance.
+ * positive value is better; the measure is worse when it falls below minus its tolerance. With
+ * `against` (a control goal) the value of a problem is the candidate's gap to that contestant in
+ * the same round, so a judge that drifted between the rounds moves both and cancels.
  */
-function measureOf(pairs, { key, higher, floor }) {
+function measureOf(pairs, { key, higher, floor }, against = null) {
+  const gapped = against !== null
   const missing = pairs.filter(
-    ({ base, cand }) => base.measures[key].mean === null || cand.measures[key].mean === null
+    ({ base, cand }) => valueOf(base, key, gapped) === null || valueOf(cand, key, gapped) === null
   ).length
-  if (missing > 0) return { key, missing, n: pairs.length, ok: false }
+  const named = gapped ? { against } : {}
+  if (missing > 0) return { key, ...named, missing, n: pairs.length, ok: false }
   const scored = pairs
   const side = (pick) => ({
-    mean: mean(scored.map((pair) => pick(pair).measures[key].mean)),
+    mean: mean(scored.map((pair) => valueOf(pick(pair), key, gapped))),
     spread: mean(scored.map((pair) => pick(pair).measures[key].spread))
   })
   const baseline = side((pair) => pair.base)
   const candidate = side((pair) => pair.cand)
-  const diff = mean(
-    scored.map(({ base, cand }) => cand.measures[key].mean - base.measures[key].mean)
-  )
+  const diff = candidate.mean - baseline.mean
   const change = higher ? diff : -diff
   const tolerance = Math.max(baseline.spread, candidate.spread, floor)
   return {
     key,
+    ...named,
     missing: 0,
     n: pairs.length,
     baseline: baseline.mean,
@@ -169,10 +214,38 @@ function measureOf(pairs, { key, higher, floor }) {
 }
 
 /**
+ * The token goal of a control goal: the candidate's tokensTotal mean at most `ratio` times the
+ * control's, both in the candidate round. No control mean above 0 cannot be a ratio, so it misses.
+ */
+function ratioOf(pairs, goal) {
+  const { key } = TOKENS
+  const missing = pairs.filter(
+    ({ cand }) => cand.measures[key].mean === null || cand.control[key].mean === null
+  ).length
+  const base = { key, kind: 'ratio', control: goal.control, limit: goal.ratio, n: pairs.length }
+  if (missing > 0) return { ...base, missing, ok: false }
+  const candidate = mean(pairs.map(({ cand }) => cand.measures[key].mean))
+  const control = mean(pairs.map(({ cand }) => cand.control[key].mean))
+  const ratio = control > 0 ? candidate / control : null
+  const ok = ratio !== null && candidate <= goal.ratio * control * (1 + EPSILON_RATIO)
+  return { ...base, missing: 0, candidate, controlMean: control, ratio, ok }
+}
+
+/** The broken-build floor: no single candidate run below `minPassRate`, on every shared problem. */
+function lowestRunOf(pairs, goal) {
+  const missing = pairs.filter(({ cand }) => cand.runs === null).length
+  const base = { key: 'hiddenPassRate', floor: goal.minPassRate, n: pairs.length }
+  if (missing > 0) return { ...base, missing, ok: false }
+  const lowest = Math.min(...pairs.flatMap(({ cand }) => cand.runs))
+  return { ...base, missing: 0, lowest, ok: lowest >= goal.minPassRate - EPSILON_POINTS }
+}
+
+/**
  * The declared-goal rule: no regression, then the goal. On the holdout a `tokens` goal joins the
  * no-regression list, and nothing is met: the dev comparison already met it.
  */
 function goalVerdict(pairs, goal, isHoldout) {
+  if (goal.kind === 'control') return controlVerdict(pairs, goal, isHoldout)
   const holdsTokens = isHoldout && goal.kind === 'tokens'
   const measures = [...NO_REGRESSION, ...(holdsTokens ? [TOKENS] : [])].map((m) =>
     measureOf(pairs, m)
@@ -186,6 +259,55 @@ function goalVerdict(pairs, goal, isHoldout) {
   const accepted = measures.every((m) => m.ok) && goalResult.met !== false
   return { verdict: accepted ? 'accepted' : 'rejected', measures, goal: goalResult }
 }
+
+/**
+ * The control goal: every no-regression measure as the gap to the control, compared with the same
+ * gap in the baseline round. On dev the goal is the token ratio and the broken-build floor; on the
+ * holdout the ratio joins the measures, and nothing is met: the dev comparison already met it.
+ */
+function controlVerdict(pairs, goal, isHoldout) {
+  const measures = NO_REGRESSION.map((m) => measureOf(pairs, m, goal.control))
+  const tokens = ratioOf(pairs, goal)
+  if (isHoldout) {
+    measures.push(tokens)
+    const accepted = measures.every((m) => m.ok)
+    return { verdict: accepted ? 'accepted' : 'rejected', measures, goal: { ...goal, met: null } }
+  }
+  const lowestRun = lowestRunOf(pairs, goal)
+  const met = tokens.ok && lowestRun.ok
+  const accepted = measures.every((m) => m.ok) && met
+  return {
+    verdict: accepted ? 'accepted' : 'rejected',
+    measures,
+    goal: { ...goal, met, tokens, lowestRun }
+  }
+}
+
+/** The shape a stored control goal must have; other kinds carry nothing this reads. */
+function validControlGoal(goal) {
+  if (goal.kind !== 'control') return true
+  return (
+    typeof goal.control === 'string' &&
+    goal.control !== HARNU_SPEC &&
+    Number.isFinite(goal.ratio) &&
+    goal.ratio > 0 &&
+    Number.isFinite(goal.minPassRate)
+  )
+}
+
+/** The control must be in both rounds, at one pin: otherwise its gap says nothing about the judge. */
+function controlRefusal(base, cand, control) {
+  if (!base.pins[control] || !cand.pins[control]) {
+    return coded('CONTROL_MISSING', `The control ${control} is not pinned in both rounds.`)
+  }
+  if (base.pins[control] !== cand.pins[control]) {
+    return coded('CONTROL_CHANGED', `The control ${control} runs another pin in the two rounds.`)
+  }
+  return null
+}
+
+const hasControlScores = (problems) =>
+  problems.some((p) => MEASURE_KEYS.some((key) => p.control[key].mean !== null))
 
 const incomplete = (fields) => ({
   ...fields,
@@ -215,9 +337,10 @@ export function compareRounds(baselineRoundId, candidateRoundId, ctx) {
 
   if (base.split !== cand.split) return coded('ROUNDS_DIFFER', 'The rounds differ on split.')
   const goal = cand.goal ?? null
-  if (goal !== null && !GOAL_KINDS.has(goal.kind)) {
+  if (goal !== null && (!GOAL_KINDS.has(goal.kind) || !validControlGoal(goal))) {
     return coded('BAD_GOAL', `Round ${candidateRoundId} declares an unknown goal.`)
   }
+  const controlId = goal?.kind === 'control' ? goal.control : null
 
   const fields = {
     split: base.split,
@@ -231,6 +354,10 @@ export function compareRounds(baselineRoundId, candidateRoundId, ctx) {
     return incomplete(fields)
   }
 
+  if (controlId !== null) {
+    const refused = controlRefusal(base, cand, controlId)
+    if (refused !== null) return refused
+  }
   const differs = firstDifference(base, cand)
   if (differs !== null) return coded('ROUNDS_DIFFER', `The rounds differ on ${differs}.`)
 
@@ -239,10 +366,13 @@ export function compareRounds(baselineRoundId, candidateRoundId, ctx) {
     return coded('HOLDOUT_UNSET', 'A holdout comparison needs HARNU_BAKEOFF_HOLDOUT.')
   }
 
-  const baseProblems = problemsOf(baseDir, base, roots)
+  const baseProblems = problemsOf(baseDir, base, roots, controlId)
   if (isCoded(baseProblems)) return baseProblems
-  const candProblems = problemsOf(candDir, cand, roots)
+  const candProblems = problemsOf(candDir, cand, roots, controlId)
   if (isCoded(candProblems)) return candProblems
+  if (controlId !== null && !hasControlScores([...baseProblems, ...candProblems])) {
+    return coded('CONTROL_MISSING', `The rounds hold no scores for the control ${controlId}.`)
+  }
   const pairs = sharedPairs(baseProblems, candProblems, goal === null)
   if (pairs.length === 0) {
     return coded('NO_SHARED_PROBLEMS', 'The rounds share no problem with the same content.')
@@ -296,11 +426,37 @@ const missingOn = (m) => `missing on ${m.missing} of ${m.n} problems`
 
 function measureLine(m) {
   if (m.missing > 0) return `${m.key}: ${missingOn(m)}, worse\n`
-  const values = `baseline ${fixed2(m.baseline)} candidate ${fixed2(m.candidate)}`
-  return `${m.key}: ${values} tolerance ${fixed2(m.tolerance)} ${m.ok ? 'ok' : 'worse'}\n`
+  const verdict = m.ok ? 'ok' : 'worse'
+  if (m.kind === 'ratio') {
+    return `${m.key}: ratio to ${m.control} ${ratioText(m)} limit ${fixed2(m.limit)} ${verdict}\n`
+  }
+  const gap = m.against === undefined ? '' : `gap to ${m.against} `
+  const values = `${gap}baseline ${fixed2(m.baseline)} candidate ${fixed2(m.candidate)}`
+  return `${m.key}: ${values} tolerance ${fixed2(m.tolerance)} ${verdict}\n`
+}
+
+const ratioText = (m) => (m.ratio === null ? 'n/a' : fixed2(m.ratio))
+
+function controlGoalLines(goal) {
+  const head = `goal control ${goal.control}:`
+  if (goal.tokens === undefined) {
+    return [`${head} on the holdout, tokensTotal ratio above must hold\n`]
+  }
+  const { tokens, lowestRun } = goal
+  const state = (ok) => (ok ? 'met' : 'missed')
+  const ratio =
+    tokens.missing > 0
+      ? `${head} tokensTotal ${missingOn(tokens)}, missed\n`
+      : `${head} tokensTotal ratio ${ratioText(tokens)} limit ${fixed2(goal.ratio)} ${state(tokens.ok)}\n`
+  const lowest =
+    lowestRun.missing > 0
+      ? `${head} lowest run ${missingOn(lowestRun)}, missed\n`
+      : `${head} lowest run hiddenPassRate ${fixed2(lowestRun.lowest)} floor ${fixed2(goal.minPassRate)} ${state(lowestRun.ok)}\n`
+  return [ratio, lowest]
 }
 
 function goalLines(goal) {
+  if (goal.kind === 'control') return controlGoalLines(goal)
   if (goal.kind === 'record') {
     return [
       `goal record: ${goal.evidence}\n`,
@@ -333,6 +489,17 @@ function printResult(result, ctx) {
   stdout.write(`verdict: ${result.verdict}\n`)
 }
 
+/** What a control goal saw: the token ratio and, on dev, the lowest run, as plain numbers. */
+function observedOf(result) {
+  const { goal } = result
+  const tokens = goal.tokens ?? result.measures.find((m) => m.kind === 'ratio')
+  const seen = { control: goal.control, tokensRatio: tokens.missing > 0 ? null : tokens.ratio }
+  if (goal.lowestRun === undefined) return seen
+  const { lowestRun } = goal
+  const lowest = lowestRun.missing > 0 ? null : lowestRun.lowest
+  return { ...seen, lowestRunPassRate: lowest, met: goal.met }
+}
+
 /**
  * @param {{ positional: string[] }} args
  * @param {object} ctx
@@ -358,7 +525,8 @@ export function compareCommand(args, ctx) {
     candidate,
     baselineSkillSha: result.baselineSkillSha,
     candidateSkillSha: result.candidateSkillSha,
-    ...(result.declaredGoal === null ? {} : { goal: result.declaredGoal })
+    ...(result.declaredGoal === null ? {} : { goal: result.declaredGoal }),
+    ...(result.declaredGoal?.kind === 'control' ? { observed: observedOf(result) } : {})
   })
   printResult(result, ctx)
   if (result.split === 'holdout' && result.verdict === 'accepted') {

@@ -74,20 +74,45 @@ async function checkDevAccepted(args, roots) {
 
 const GOAL_TOKENS = 'tokens'
 const GOAL_RECORD = 'record:'
+/** `control:<contestant>:tokens<=<ratio>`: a contestant of the same round is the yardstick. */
+const GOAL_CONTROL = /^control:([a-z0-9][a-z0-9-]*):tokens<=(\d+(?:\.\d+)?)$/
+/** The operator's "no broken build" bar: no single run of the candidate below this pass rate. */
+const BROKEN_BUILD_FLOOR = 70
+const BAD_GOAL =
+  '--goal must be tokens, record:<evidence> (one line) or control:<contestant>:tokens<=<ratio>.'
+
+/** `control:<contestant>:tokens<=<ratio>`, or a coded refusal. */
+function parseControlGoal(value) {
+  const found = GOAL_CONTROL.exec(value)
+  if (found === null) return coded('BAD_GOAL', BAD_GOAL)
+  const [, control, text] = found
+  const ratio = Number(text)
+  if (!Number.isFinite(ratio) || ratio <= 0) {
+    return coded('BAD_GOAL', 'A control goal needs a ratio above 0.')
+  }
+  if (control === HARNU_SPEC || !registry.some((c) => c.id === control)) {
+    return coded('BAD_GOAL', 'A control goal names a contestant other than harnu-spec.')
+  }
+  return { kind: 'control', control, ratio, minPassRate: BROKEN_BUILD_FLOOR }
+}
 
 /**
- * The goal `--goal` declares: `tokens`, or `record:<evidence>` with the evidence on one line.
+ * The goal `--goal` declares: `tokens`, `record:<evidence>` with the evidence on one line, or
+ * `control:<contestant>:tokens<=<ratio>` (tokens per run at most `ratio` times that contestant's
+ * mean in the same round, and no run of the candidate below the broken-build floor).
  *
  * @param {string | null | undefined} value
  * @returns {null | { kind: 'tokens' } | { kind: 'record', evidence: string }
+ *   | { kind: 'control', control: string, ratio: number, minPassRate: number }
  *   | { code: string, message: string }}
  */
 export function parseGoal(value) {
   if (value === null || value === undefined) return null
   if (value === GOAL_TOKENS) return { kind: 'tokens' }
+  if (value.startsWith('control:')) return parseControlGoal(value)
   const evidence = value.startsWith(GOAL_RECORD) ? value.slice(GOAL_RECORD.length).trim() : ''
   if (evidence !== '' && !/[\r\n]/.test(evidence)) return { kind: 'record', evidence }
-  return coded('BAD_GOAL', '--goal must be tokens or record:<evidence>, the evidence on one line.')
+  return coded('BAD_GOAL', BAD_GOAL)
 }
 
 /** A holdout round's goal is its dev round's; a dev round made before goals has none. */
@@ -105,7 +130,12 @@ function goalOfDevRound(roots, devRoundId) {
 export async function preflightRun(args, ctx) {
   if (args.split !== 'holdout') {
     const goal = parseGoal(args.goal)
-    return isCoded(goal) ? goal : null
+    if (isCoded(goal)) return goal
+    const runs = (id) => selectContestants({ withTlc: args.withTlc }).some((c) => c.id === id)
+    if (goal?.kind === 'control' && (args.dryRun || !runs(goal.control))) {
+      return coded('BAD_GOAL', 'A control goal names a contestant this round does not run.')
+    }
+    return null
   }
   if (args.problems !== null && args.problems !== undefined) {
     return coded('PROBLEMS_ON_HOLDOUT', '--problems is refused with --split holdout.')

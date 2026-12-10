@@ -387,6 +387,10 @@ interface RoundFixture {
   goal?: Json
   /** measure key -> problem id -> [mean, spread] of harnu-spec, besides the hidden pass rate */
   measures?: Record<string, Record<string, Score>>
+  /** measure key -> the control's mean on every problem; any measure left out keeps CONTROL */
+  control?: Record<string, number>
+  /** problem id -> harnu-spec's hidden pass rate on each run */
+  runs?: Record<string, number[]>
 }
 
 function fixtureRound(id: string, f: RoundFixture): void {
@@ -398,16 +402,23 @@ function fixtureRound(id: string, f: RoundFixture): void {
     hiddenPassRate: f.scores,
     ...f.measures
   }
-  const rowsOf = (values: Record<string, Score>): Json[] =>
+  const controlOf = (key: string): number => f.control?.[key] ?? CONTROL[0]
+  const rowsOf = (key: string, values: Record<string, Score>): Json[] =>
     Object.keys(values).flatMap((problem) => [
       {
         problem,
         contestant: 'harnu-spec',
-        values: [],
+        values: key === 'hiddenPassRate' ? (f.runs?.[problem] ?? []) : [],
         mean: values[problem]?.[0] ?? null,
         spread: values[problem]?.[1] ?? null
       },
-      { problem, contestant: 'superpowers', values: [], mean: CONTROL[0], spread: CONTROL[1] }
+      {
+        problem,
+        contestant: 'superpowers',
+        values: [],
+        mean: controlOf(key),
+        spread: CONTROL[1]
+      }
     ])
   const isHoldout = split === 'holdout'
   const shared = {
@@ -436,7 +447,7 @@ function fixtureRound(id: string, f: RoundFixture): void {
     measures: Object.fromEntries(
       Object.entries(perMeasure).map(([key, values]) => [
         key,
-        { ...(isHoldout ? {} : { rows: rowsOf(values) }), summary: [] }
+        { ...(isHoldout ? {} : { rows: rowsOf(key, values) }), summary: [] }
       ])
     ),
     runs: [],
@@ -453,17 +464,26 @@ function fixtureRound(id: string, f: RoundFixture): void {
             .filter(([, values]) => p in values)
             .map(([key, values]) => [
               key,
-              { values: [], mean: values[p]?.[0] ?? null, spread: values[p]?.[1] ?? null }
+              {
+                values: key === 'hiddenPassRate' ? (f.runs?.[p] ?? []) : [],
+                mean: values[p]?.[0] ?? null,
+                spread: values[p]?.[1] ?? null
+              }
             ])
         )
-        const control = { values: [], mean: CONTROL[0], spread: CONTROL[1] }
+        const control = Object.fromEntries(
+          Object.keys(own).map((key) => [
+            key,
+            { values: [], mean: controlOf(key), spread: CONTROL[1] }
+          ])
+        )
         return {
           id: p,
           label: `H-${i + 1}`,
           contentHash: hashOf(p),
           contestants: {
             'harnu-spec': { measures: own },
-            superpowers: { measures: { hiddenPassRate: control } }
+            superpowers: { measures: control }
           }
         }
       }),
@@ -1478,6 +1498,314 @@ it(
     )
     expect(old.code, old.output).toBe(0)
     expect(old.output).toContain('harnu-spec candidate: mean 92.50 spread 0.00 n 1')
+  },
+  SLOW_TEST_MS
+)
+
+/* ---- a control goal: judged against a contestant of the same round ---- */
+
+const CONTROL_GOAL = { kind: 'control', control: 'superpowers', ratio: 1.5, minPassRate: 70 }
+/** The control contestant's tokens, in every round of these tests. */
+const CONTROL_TOKENS = 1000
+
+/** A candidate round declaring the control goal; `runs` are harnu-spec's pass rates per run. */
+function controlled(
+  over: Record<string, [number, number]> = {},
+  extra: Partial<RoundFixture> = {},
+  problem = 'p'
+): RoundFixture {
+  return measured(
+    { tokensTotal: [1200, 0], ...over },
+    {
+      goal: CONTROL_GOAL,
+      control: { tokensTotal: CONTROL_TOKENS, decisionsLeft: 1 },
+      runs: { [problem]: [90, 90] },
+      ...extra
+    },
+    problem
+  )
+}
+
+/** The baseline round: no goal, the same control. */
+const controlBase = (over: Record<string, [number, number]> = {}): RoundFixture =>
+  measured(over, { control: { tokensTotal: CONTROL_TOKENS, decisionsLeft: 1 } })
+
+const verdictLine = (result: Cli, verdict: string, code: number): void => {
+  expect(result.code, result.output).toBe(code)
+  expect(result.output).toContain(`verdict: ${verdict}`)
+}
+
+it(
+  'a control goal needs the token ratio and the broken-build floor, and names both',
+  async () => {
+    // Met: 1.2 times the control's tokens, every run at 90.
+    const met = await verdictOf(controlBase(), controlled())
+    verdictLine(met, 'accepted', 0)
+    expect(met.output).toContain(
+      'hiddenPassRate: gap to superpowers baseline 79.00 candidate 79.00'
+    )
+    expect(met.output).toContain('goal control superpowers: tokensTotal ratio 1.20 limit 1.50 met')
+    expect(met.output).toContain(
+      'goal control superpowers: lowest run hiddenPassRate 90.00 floor 70.00 met'
+    )
+
+    // The ratio: exactly 1.5 is met, a hair above is not.
+    verdictLine(
+      await verdictOf(controlBase(), controlled({ tokensTotal: [1500, 0] })),
+      'accepted',
+      0
+    )
+    const over = await verdictOf(controlBase(), controlled({ tokensTotal: [1501, 0] }))
+    verdictLine(over, 'rejected', 1)
+    expect(over.output).toContain('tokensTotal ratio 1.50 limit 1.50 missed')
+    expect(over.output).toContain('lowest run hiddenPassRate 90.00 floor 70.00 met')
+
+    // The broken build: one run at the floor passes, one below it does not, whatever the mean.
+    const atFloor = await verdictOf(controlBase(), controlled({}, { runs: { p: [100, 70] } }))
+    verdictLine(atFloor, 'accepted', 0)
+    const broken = await verdictOf(controlBase(), controlled({}, { runs: { p: [100, 69.9] } }))
+    verdictLine(broken, 'rejected', 1)
+    expect(broken.output).toContain('lowest run hiddenPassRate 69.90 floor 70.00 missed')
+    expect(broken.output).toContain('tokensTotal ratio 1.20 limit 1.50 met')
+    // The lowest run is the minimum over every shared problem, not a mean.
+    const twoProblems = {
+      scores: { p: [95, 0], q: [95, 0] },
+      measures: Object.fromEntries(
+        Object.entries(MEASURED)
+          .filter(([key]) => key !== 'hiddenPassRate')
+          .map(([key, value]) => [
+            key,
+            {
+              p: key === 'tokensTotal' ? [1200, 0] : value,
+              q: key === 'tokensTotal' ? [1200, 0] : value
+            }
+          ])
+      ),
+      goal: CONTROL_GOAL,
+      control: { tokensTotal: CONTROL_TOKENS, decisionsLeft: 1 },
+      runs: { p: [100, 100], q: [100, 60] }
+    } as RoundFixture
+    const base2 = {
+      ...controlBase(),
+      scores: { p: [90, 0], q: [90, 0] },
+      measures: Object.fromEntries(
+        Object.entries(MEASURED)
+          .filter(([key]) => key !== 'hiddenPassRate')
+          .map(([key, value]) => [key, { p: value, q: value }])
+      )
+    } as RoundFixture
+    const second = await verdictOf(base2, twoProblems)
+    verdictLine(second, 'rejected', 1)
+    expect(second.output).toContain('lowest run hiddenPassRate 60.00 floor 70.00 missed')
+
+    // A candidate with no per-run pass rates cannot show it built.
+    const unknown = await verdictOf(controlBase(), controlled({}, { runs: {} }))
+    verdictLine(unknown, 'rejected', 1)
+    expect(unknown.output).toContain('lowest run missing on 1 of 1 problems, missed')
+
+    // compare.json names the control, the ratio, the observed ratio and the lowest run.
+    fixtureRound('c-base', controlBase())
+    fixtureRound('c-cand', controlled())
+    verdictLine(await compare('c-base', 'c-cand'), 'accepted', 0)
+    expect(readJson(join(roundDir('c-cand'), 'compare.json'))).toEqual({
+      split: 'dev',
+      verdict: 'accepted',
+      baseline: 'c-base',
+      candidate: 'c-cand',
+      baselineSkillSha: PINS['harnu-spec'],
+      candidateSkillSha: PINS['harnu-spec'],
+      goal: CONTROL_GOAL,
+      observed: { control: 'superpowers', tokensRatio: 1.2, lowestRunPassRate: 90, met: true }
+    })
+  },
+  SLOW_TEST_MS
+)
+
+it(
+  'a control goal reads each measure as the gap to the control, so a drifted judge cancels',
+  async () => {
+    // Both contestants end up 2.5 items worse on decisions left: the judge drifted, not the skill.
+    const drifted = controlled(
+      { decisionsLeft: [4.5, 0] },
+      { control: { tokensTotal: CONTROL_TOKENS, decisionsLeft: 3.5 } }
+    )
+    const cancelled = await verdictOf(controlBase(), drifted)
+    verdictLine(cancelled, 'accepted', 0)
+    expect(cancelled.output).toMatch(/^decisionsLeft: gap to superpowers .* ok$/m)
+    // Compared with the old round on its own, the same numbers are a regression.
+    const asTokens = await verdictOf(measured(), {
+      ...drifted,
+      goal: { kind: 'tokens' },
+      measures: { ...drifted.measures, tokensTotal: { p: [500, 0] } }
+    })
+    verdictLine(asTokens, 'rejected', 1)
+    expect(asTokens.output).toMatch(/^decisionsLeft: .* worse$/m)
+
+    // The skill alone got worse: the control stayed put, the gap grew by 2.5.
+    const regressed = await verdictOf(controlBase(), controlled({ decisionsLeft: [3.5, 0] }))
+    verdictLine(regressed, 'rejected', 1)
+    expect(regressed.output).toMatch(/^decisionsLeft: gap to superpowers .* worse$/m)
+
+    // The same holds for the pass rate, in either direction: both fell by 6 points is no change.
+    const bothFell = await verdictOf(
+      measured(
+        { hiddenPassRate: [96, 0] },
+        { control: { tokensTotal: CONTROL_TOKENS, decisionsLeft: 1, hiddenPassRate: 96 } }
+      ),
+      controlled(
+        { hiddenPassRate: [90, 0] },
+        { control: { tokensTotal: CONTROL_TOKENS, decisionsLeft: 1, hiddenPassRate: 90 } }
+      )
+    )
+    verdictLine(bothFell, 'accepted', 0)
+    // Only the skill fell by 6: rejected.
+    const skillFell = await verdictOf(
+      measured(
+        { hiddenPassRate: [96, 0] },
+        { control: { tokensTotal: CONTROL_TOKENS, decisionsLeft: 1, hiddenPassRate: 96 } }
+      ),
+      controlled(
+        { hiddenPassRate: [90, 0] },
+        { control: { tokensTotal: CONTROL_TOKENS, decisionsLeft: 1, hiddenPassRate: 96 } }
+      )
+    )
+    verdictLine(skillFell, 'rejected', 1)
+    expect(skillFell.output).toMatch(/^hiddenPassRate: gap to superpowers .* worse$/m)
+
+    // A gap the control has no value for cannot be shown not to be worse.
+    const lacking = controlled()
+    fixtureRound('lack-base', controlBase())
+    fixtureRound('lack-cand', lacking)
+    const file = join(roundDir('lack-cand'), 'report.json')
+    const report = readJson(file) as { measures: Record<string, { rows: Json[] }> }
+    for (const row of report.measures.coverage.rows) {
+      if (row.contestant === 'superpowers') row.mean = null
+    }
+    writeJson(file, report)
+    const result = await compare('lack-base', 'lack-cand')
+    verdictLine(result, 'rejected', 1)
+    expect(result.output).toContain('coverage: missing on 1 of 1 problems, worse')
+  },
+  SLOW_TEST_MS
+)
+
+it(
+  'a control goal refuses a control that is missing or changed, and never falls back',
+  async () => {
+    const refusedWith = async (
+      base: RoundFixture,
+      cand: RoundFixture,
+      code: string
+    ): Promise<void> => {
+      const result = await verdictOf(base, cand)
+      expect(result.code, result.output).toBe(2)
+      expect(result.output).toContain(code)
+      expect(result.output).not.toContain('verdict:')
+    }
+    const OTHER = { ...PINS, superpowers: 'c'.repeat(40) }
+    const NO_CONTROL = { 'harnu-spec': PINS['harnu-spec'] }
+
+    await refusedWith(controlBase(), controlled({}, { pins: OTHER }), 'CONTROL_CHANGED')
+    await refusedWith({ ...controlBase(), pins: OTHER }, controlled(), 'CONTROL_CHANGED')
+    await refusedWith(controlBase(), controlled({}, { pins: NO_CONTROL }), 'CONTROL_MISSING')
+    await refusedWith({ ...controlBase(), pins: NO_CONTROL }, controlled(), 'CONTROL_MISSING')
+    // The same refusals on the other kinds of goal do not exist: only a control goal reads the control.
+    verdictLine(
+      await verdictOf(controlBase(), measured({ tokensTotal: [500, 0] }, { goal: TOKENS_GOAL })),
+      'accepted',
+      0
+    )
+
+    // A control with no scores at all in either round.
+    fixtureRound('empty-base', controlBase())
+    fixtureRound('empty-cand', controlled())
+    for (const id of ['empty-base', 'empty-cand']) {
+      const file = join(roundDir(id), 'report.json')
+      const report = readJson(file) as { measures: Record<string, { rows: Json[] }> }
+      for (const measure of Object.values(report.measures)) {
+        measure.rows = measure.rows.filter((row) => row.contestant !== 'superpowers')
+      }
+      writeJson(file, report)
+    }
+    const empty = await compare('empty-base', 'empty-cand')
+    expect(empty.code, empty.output).toBe(2)
+    expect(empty.output).toContain('CONTROL_MISSING')
+
+    // A stored goal that names harnu-spec as its own yardstick, or no ratio, is not a goal.
+    for (const bad of [
+      { ...CONTROL_GOAL, control: 'harnu-spec' },
+      { ...CONTROL_GOAL, ratio: 0 },
+      { kind: 'control' }
+    ]) {
+      await refusedWith(controlBase(), controlled({}, { goal: bad }), 'BAD_GOAL')
+    }
+    expect(existsSync(join(roundDir('empty-cand'), 'compare.json'))).toBe(false)
+  },
+  SLOW_TEST_MS
+)
+
+it(
+  'a holdout compare with a control goal holds the ratio and the gaps and names no problem',
+  async () => {
+    const control = { tokensTotal: CONTROL_TOKENS, decisionsLeft: 1 }
+    const held = (
+      over: Record<string, [number, number]>,
+      extra: Partial<RoundFixture> = {}
+    ): RoundFixture =>
+      measured(
+        { tokensTotal: [1200, 0], ...over },
+        { split: 'holdout', goal: CONTROL_GOAL, control, ...extra },
+        SECRET_PROBLEM
+      )
+    const outputs: string[] = []
+    const verdict = async (id: string, f: RoundFixture): Promise<Cli> => {
+      fixtureRound(id, f)
+      const result = await compare('hc-0', id)
+      outputs.push(result.output)
+      return result
+    }
+    fixtureRound('hc-0', measured({}, { split: 'holdout', control }, SECRET_PROBLEM))
+
+    // The ratio to the control joins the measures, and nothing is "met" here.
+    const fine = await verdict('hc-1', held({}))
+    verdictLine(fine, 'accepted', 0)
+    expect(fine.output).toContain('tokensTotal: ratio to superpowers 1.20 limit 1.50 ok')
+    expect(fine.output).toContain('goal control superpowers: on the holdout')
+    expect(readJson(join(roundDir('hc-1'), 'compare.json'))).toMatchObject({
+      goal: CONTROL_GOAL,
+      observed: { control: 'superpowers', tokensRatio: 1.2 }
+    })
+
+    const rose = await verdict('hc-2', held({ tokensTotal: [1600, 0] }))
+    verdictLine(rose, 'rejected', 1)
+    expect(rose.output).toMatch(/^tokensTotal: ratio to superpowers 1\.60 limit 1\.50 worse$/m)
+
+    // The same gap rule as dev: a drifted judge cancels, a real fall does not.
+    verdictLine(
+      await verdict(
+        'hc-3',
+        held({ decisionsLeft: [4.5, 0] }, { control: { ...control, decisionsLeft: 3.5 } })
+      ),
+      'accepted',
+      0
+    )
+    const fell = await verdict('hc-4', held({ hiddenPassRate: [85, 0] }))
+    verdictLine(fell, 'rejected', 1)
+
+    for (const text of outputs) {
+      expect(text).not.toContain(SECRET_PROBLEM)
+      expect(text).not.toContain('hash-of')
+      expect(text).not.toMatch(/\bH-\d+\b/)
+    }
+    expect(read(join(roundDir('hc-1'), 'compare.json'))).not.toContain(SECRET_PROBLEM)
+
+    // Holdout compare with a control goal also needs the control at one pin.
+    const changed = await verdict(
+      'hc-5',
+      held({}, { pins: { ...PINS, superpowers: 'd'.repeat(40) } })
+    )
+    expect(changed.code, changed.output).toBe(2)
+    expect(changed.output).toContain('CONTROL_CHANGED')
   },
   SLOW_TEST_MS
 )

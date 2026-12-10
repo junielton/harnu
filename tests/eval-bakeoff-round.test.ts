@@ -734,6 +734,81 @@ it(
   SLOW_TEST_MS
 )
 
+it(
+  'a control goal is parsed, fixed at the start and inherited by the holdout round',
+  async () => {
+    const CONTROL = 'control:superpowers:tokens<=1.5'
+    const small = ['--problems', 'alpha', '--repeats', '1', '--judges', '1', '--jobs', '2']
+    const refused = async (args: string[], code: string): Promise<void> => {
+      const result = await cli(args)
+      expect(result.code, result.output).toBe(2)
+      expect(result.output).toContain(code)
+    }
+
+    // A control goal that names no ratio, a bad one, itself, or a contestant this round lacks
+    // starts no round.
+    for (const bad of [
+      'control:superpowers:tokens',
+      'control:superpowers:tokens<=',
+      'control:superpowers:tokens<=0',
+      'control:superpowers:tokens<=-1',
+      'control:superpowers:tokens<=abc',
+      'control:superpowers:wall<=1.5',
+      'control::tokens<=1.5',
+      'control:harnu-spec:tokens<=1.5',
+      'control:nobody:tokens<=1.5',
+      'control:tlc-spec-driven:tokens<=1.5'
+    ]) {
+      await refused(['run', ...small, '--goal', bad, ...FULL_IDS], 'BAD_GOAL')
+    }
+    await refused(
+      ['run', '--split', 'holdout', '--after', 'any', '--goal', CONTROL, ...FULL_IDS],
+      'GOAL_ON_HOLDOUT'
+    )
+    expect(existsSync(roundsDir()) ? readdirSync(roundsDir()) : []).toEqual([])
+    expect(invocations()).toEqual([])
+
+    // The goal is in round.json once the round stops, here at its token cap.
+    setScenario([{ noResult: true }, ...Array.from({ length: 40 }, () => universal)])
+    const first = await cli(['run', ...small, '--budget', '1', '--goal', CONTROL, ...FULL_IDS])
+    expect(first.code, first.output).toBe(3)
+    const id = onlyRoundId()
+    const goal = { kind: 'control', control: 'superpowers', ratio: 1.5, minPassRate: 70 }
+    expect(roundFile(id).goal).toEqual(goal)
+
+    // resume keeps it and cannot change it.
+    await refused(['resume', id, '--goal', 'tokens'], 'GOAL_FIXED')
+    expect(roundFile(id).goal).toEqual(goal)
+    const resumed = await cli(['resume', id, '--budget', '100000000'])
+    expect(resumed.code, resumed.output).toBe(0)
+    expect(roundFile(id)).toMatchObject({ status: 'done', goal })
+
+    // The holdout round takes the goal from its --after dev round.
+    resetCursor()
+    universalScenario()
+    acceptedDevRound(id)
+    const before = new Set(readdirSync(roundsDir()))
+    const held = await cli([
+      'run',
+      '--split',
+      'holdout',
+      '--after',
+      id,
+      '--repeats',
+      '1',
+      '--judges',
+      '1',
+      '--seed',
+      SEED,
+      ...FULL_IDS
+    ])
+    expect(held.code, held.output).toBe(0)
+    const holdoutId = readdirSync(roundsDir()).find((n) => !before.has(n)) as string
+    expect(roundFile(holdoutId).goal).toEqual(goal)
+  },
+  SLOW_TEST_MS
+)
+
 it('the harness is a dependency-free script under scripts/eval', () => {
   const pkg = readJson(join(REAL_ROOT, 'package.json'))
   expect(pkg.scripts['eval:bakeoff']).toBe('vite-node scripts/eval/bakeoff/run.mjs --')
