@@ -439,7 +439,9 @@ export const useHelpersStore = defineStore('helpers', () => {
   // ── Agent-pane badge + alert (2026-07-13 agent-pane-routing design) ────
 
   /**
-   * Per-folder "unseen agent panes" counter (design §Badge). Bumped when
+   * Per-folder "unseen agent panes" counter (design §Badge). It no longer drives the sidebar badge, which counts the
+   * tabs that carry the "new" mark (`unseenAgentTabList` in `lib/pane-tab-sync.ts`), so badge and dots always agree;
+   * only the tests of the routing read it now. Bumped when
    * `addHelper` lands a genuinely new pane with `origin: 'agent'` in a
    * folder that ISN'T the one currently visible; cleared the moment the
    * operator selects any session in that folder (see the `currentWorktreePath`

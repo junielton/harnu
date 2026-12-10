@@ -1,0 +1,1067 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Agent-pane badge: click behaviour (mockup)</title>
+    <style>
+      /* Tokens copied by script from src/renderer/src/styles/themes.css @theme (default dark). Re-copy, never retype. */
+      :root {
+        --color-bg: #17120e;
+        --color-sidebar: #211c18;
+        --color-surface: #251f1b;
+        --color-surface-2: #29231f;
+        --color-border: #302a25;
+        --color-border-2: #38312c;
+        --color-text: #faf8f6;
+        --color-text-2: #ada59d;
+        --color-text-3: #948b80;
+        --color-text-4: #8e867e;
+        --color-text-disabled: #4a423c;
+        --color-accent: #8090b4;
+        --color-accent-soft: rgba(128, 144, 180, 0.12);
+        --color-accent-line: rgba(128, 144, 180, 0.35);
+        --color-accent-ink: #17120e;
+        --color-green: #7a9455;
+        --color-green-soft: rgba(122, 148, 85, 0.18);
+        --color-red: #d1717c;
+        --color-red-soft: rgba(209, 113, 124, 0.1);
+        --color-warning: #c08a3e;
+        --color-green-line: rgba(122, 148, 85, 0.35);
+        --color-red-line: rgba(209, 113, 124, 0.3);
+        --color-warning-soft: rgba(192, 138, 62, 0.1);
+        --color-warning-line: rgba(192, 138, 62, 0.3);
+        --radius-sm: 5px;
+        --radius: 7px;
+        --radius-lg: 10px;
+        --color-scrim: rgba(0, 0, 0, 0.55);
+        --color-scrim-strong: rgba(0, 0, 0, 0.82);
+        --ease: cubic-bezier(0.16, 1, 0.3, 1);
+        --dur-fast: 100ms;
+        --dur: 140ms;
+        --dur-slow: 220ms;
+        --shadow-pop:
+          0 1px 0 rgba(255, 255, 255, 0.02) inset, 0 12px 32px rgba(0, 0, 0, 0.45),
+          0 2px 8px rgba(0, 0, 0, 0.3);
+      }
+
+      :root {
+        --row-h: 28px;
+        --tab-h: 30px;
+        --indent: 16px;
+        --lane: 36px;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--color-bg);
+        color: var(--color-text);
+        font:
+          13px/1.4 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+        padding: 20px 24px 48px;
+      }
+      h1 {
+        font-size: 15px;
+        margin: 0 0 4px;
+        font-weight: 600;
+      }
+      .sub {
+        color: var(--color-text-2);
+        margin: 0 0 14px;
+        max-width: 880px;
+      }
+      button {
+        font: inherit;
+        color: inherit;
+        background: none;
+        border: 0;
+        padding: 0;
+        cursor: pointer;
+      }
+      :focus-visible {
+        outline: 2px solid var(--color-accent);
+        outline-offset: 1px;
+      }
+      .bar {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        align-items: center;
+        margin-bottom: 14px;
+      }
+      .seg {
+        padding: 5px 11px;
+        border: 1px solid var(--color-border-2);
+        border-radius: var(--radius);
+        color: var(--color-text-2);
+        min-height: 28px;
+      }
+      .seg[aria-selected='true'] {
+        background: var(--color-accent-soft);
+        border-color: var(--color-accent-line);
+        color: var(--color-text);
+      }
+      .seg:hover {
+        background: var(--color-surface);
+      }
+      .sp {
+        flex: 1;
+      }
+      .stage {
+        display: flex;
+        gap: 28px;
+        flex-wrap: wrap;
+        align-items: flex-start;
+      }
+      .live {
+        flex: 0 0 auto;
+      }
+      .cap {
+        font-size: 11px;
+        color: var(--color-text-3);
+        margin: 0 0 6px;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+      }
+      .side {
+        flex: 1 1 300px;
+        max-width: 520px;
+      }
+      .side p,
+      .side li {
+        color: var(--color-text-2);
+        margin: 0 0 6px;
+      }
+      .side ul {
+        padding-left: 16px;
+        margin: 0 0 10px;
+      }
+      .side b {
+        color: var(--color-text);
+        font-weight: 600;
+      }
+      .film {
+        display: flex;
+        gap: 18px;
+        flex-wrap: wrap;
+        margin-top: 22px;
+      }
+      .film figure {
+        margin: 0;
+      }
+      .film figcaption {
+        font-size: 12px;
+        color: var(--color-text-2);
+        margin-bottom: 6px;
+      }
+      .film figcaption b {
+        color: var(--color-text);
+      }
+      .film .frame {
+        zoom: 0.62;
+        pointer-events: none;
+      }
+      .probe {
+        margin-top: 8px;
+        font:
+          11px/1.5 ui-monospace,
+          monospace;
+        color: var(--color-text-3);
+      }
+      .probe b {
+        color: var(--color-green);
+        font-weight: 400;
+      }
+      .hint {
+        font-size: 11px;
+        color: var(--color-text-3);
+        margin-top: 6px;
+      }
+
+      /* ---------- frame = fake app ---------- */
+      .frame {
+        display: flex;
+        width: 664px;
+        height: 300px;
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-lg);
+        overflow: hidden;
+        background: var(--color-bg);
+        position: relative;
+      }
+      .sb {
+        width: 224px;
+        flex: none;
+        background: var(--color-sidebar);
+        border-right: 1px solid var(--color-border);
+        padding: 6px 0;
+        position: relative;
+      }
+      .main {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+      }
+      .crumb {
+        height: 26px;
+        display: flex;
+        align-items: center;
+        padding: 0 12px;
+        font-size: 11px;
+        color: var(--color-text-3);
+        border-bottom: 1px solid var(--color-border);
+        white-space: nowrap;
+        overflow: hidden;
+      }
+      .crumb b {
+        color: var(--color-text-2);
+        font-weight: 400;
+      }
+      .strip {
+        display: flex;
+        height: var(--tab-h);
+        border-bottom: 1px solid var(--color-border);
+        background: var(--color-sidebar);
+        padding-right: 6px;
+      }
+      .tab {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        min-width: 56px;
+        max-width: 132px;
+        flex: 0 1 auto;
+        padding: 0 10px 0 8px;
+        font-size: 12px;
+        color: var(--color-text-3);
+        border-right: 1px solid var(--color-border);
+        position: relative;
+        white-space: nowrap;
+      }
+      .tab:hover {
+        background: var(--color-surface);
+        color: var(--color-text-2);
+      }
+      .tab[aria-selected='true'] {
+        background: var(--color-bg);
+        color: var(--color-text);
+        box-shadow: inset 0 -2px 0 var(--color-accent);
+      }
+      .tab .dot {
+        flex: none;
+        width: 8px;
+        height: 8px;
+        display: grid;
+        place-items: center;
+      } /* slot always reserved */
+      .tab .dot i {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--color-accent);
+        opacity: 0;
+      }
+      .tab[data-new='true'] .dot i {
+        opacity: 1;
+      }
+      .tab .lbl {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        min-width: 0;
+      }
+      .body {
+        padding: 14px 16px;
+        overflow: hidden;
+        color: var(--color-text-2);
+        font-size: 12px;
+        flex: 1;
+      }
+      .body h3 {
+        margin: 0 0 8px;
+        font-size: 12px;
+        color: var(--color-text);
+        font-weight: 600;
+      }
+      .body .ln {
+        height: 7px;
+        border-radius: 4px;
+        background: var(--color-surface-2);
+        margin: 0 0 8px;
+      }
+      .body .meta {
+        font-size: 11px;
+        color: var(--color-text-3);
+        margin-bottom: 10px;
+      }
+
+      /* sidebar rows: 28px, indent step 16, same lanes at each level */
+      .row {
+        display: flex;
+        align-items: center;
+        height: var(--row-h);
+        position: relative;
+        width: 100%;
+        text-align: left;
+      }
+      .ico {
+        flex: none;
+        width: 16px;
+        height: 16px;
+        display: grid;
+        place-items: center;
+        color: var(--color-text-3);
+      }
+      .ico svg {
+        width: 14px;
+        height: 14px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.6;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .grp {
+        display: flex;
+        align-items: center;
+        height: var(--row-h);
+        padding: 0 8px 0 6px;
+        gap: 4px;
+        position: relative;
+      }
+      .rname {
+        flex: 1;
+        min-width: 0;
+        height: var(--row-h);
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        color: var(--color-text);
+        font-size: 12.5px;
+        font-weight: 500;
+        text-align: left;
+      }
+      .rname span.t {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .lane {
+        flex: none;
+        width: var(--lane);
+        height: var(--row-h);
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        position: relative;
+      } /* fixed lane: badge never pushes the name */
+      .wt {
+        padding: 0 8px 0 calc(6px + var(--indent) + 4px);
+        gap: 6px;
+        font-size: 12px;
+        color: var(--color-text-2);
+        height: var(--row-h);
+      }
+      .wt:hover {
+        background: var(--color-surface);
+      }
+      .wt[aria-current='true'] {
+        background: var(--color-surface-2);
+        color: var(--color-text);
+        box-shadow: inset 2px 0 0 var(--color-accent);
+      }
+      .wt .t {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .wt .wdot {
+        flex: none;
+        width: 8px;
+        height: 8px;
+        display: grid;
+        place-items: center;
+      }
+      .wt .wdot i {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--color-accent);
+      }
+      .other {
+        opacity: 1;
+        color: var(--color-text-2);
+      }
+      .other .rname {
+        color: var(--color-text-2);
+        font-weight: 400;
+      }
+
+      /* ---------- the badge ---------- */
+      .badge {
+        display: flex;
+        align-items: center;
+        gap: 3px;
+        height: 18px;
+        padding: 0 6px;
+        border-radius: 999px;
+        border: 1px solid var(--color-accent-line);
+        background: var(--color-accent-soft);
+        color: var(--color-accent);
+        font-size: 10px;
+        font-variant-numeric: tabular-nums;
+        position: relative;
+      }
+      .badge svg {
+        width: 11px;
+        height: 11px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.6;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      button.badge::after {
+        content: '';
+        position: absolute;
+        inset: -4px -3px;
+      } /* hit area 24px tall without growing the row */
+      button.badge:hover {
+        background: var(--color-accent-line);
+        color: var(--color-text);
+      }
+      button.badge:active {
+        transform: none;
+        background: var(--color-accent-line);
+      }
+      .badge[aria-expanded='true'] {
+        background: var(--color-accent-line);
+        color: var(--color-text);
+      }
+      span.badge {
+        cursor: default;
+      }
+      /* split pill (C) */
+      .split {
+        display: flex;
+        align-items: center;
+      }
+      .split .badge.main {
+        border-radius: 999px 0 0 999px;
+        border-right: 0;
+      }
+      .split .badge.chev {
+        border-radius: 0 999px 999px 0;
+        padding: 0;
+        width: 24px;
+        justify-content: center;
+        border-left: 1px solid var(--color-accent-line);
+      }
+      .split .badge.chev::after {
+        inset: -4px 0;
+      }
+      .split .slot {
+        width: 24px;
+        height: 18px;
+        display: block;
+      }
+      .chev-slot {
+        visibility: visible;
+      }
+      .chev-slot.off {
+        visibility: hidden;
+      }
+
+      /* tooltip (design.md §6 Tooltip look: surface-2, border-2, 11px) */
+      .wrap {
+        position: relative;
+        display: flex;
+      }
+      .tip {
+        position: absolute;
+        top: calc(100% + 8px);
+        right: 0;
+        z-index: 30;
+        width: max-content;
+        max-width: 236px;
+        background: var(--color-surface-2);
+        border: 1px solid var(--color-border-2);
+        border-radius: var(--radius);
+        padding: 6px 8px;
+        font-size: 11px;
+        line-height: 1.45;
+        color: var(--color-text-2);
+        box-shadow: var(--shadow-pop);
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+        transition: opacity var(--dur-fast) var(--ease);
+      }
+      .tip b {
+        color: var(--color-text);
+        font-weight: 600;
+      }
+      .tip kbd {
+        font:
+          10px ui-monospace,
+          monospace;
+        color: var(--color-text-3);
+        border: 1px solid var(--color-border-2);
+        border-radius: 4px;
+        padding: 0 4px;
+      }
+      .tip .mut {
+        color: var(--color-text-3);
+      }
+      .wrap:hover .tip:not(.hide),
+      .wrap:focus-within .tip:not(.hide),
+      .force-tip .tip {
+        opacity: 1;
+        visibility: visible;
+        transition-delay: 0.35s;
+      }
+      .force-tip .tip {
+        transition-delay: 0s;
+      }
+
+      /* popover list */
+      .pop {
+        position: absolute;
+        top: calc(100% + 6px);
+        right: -6px;
+        z-index: 40;
+        width: 300px;
+        background: var(--color-surface-2);
+        border: 1px solid var(--color-border-2);
+        border-radius: var(--radius-lg);
+        box-shadow: var(--shadow-pop);
+        padding: 4px;
+      }
+      .pop h4 {
+        margin: 0;
+        padding: 4px 8px 5px;
+        font-size: 10px;
+        font-weight: 500;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--color-text-3);
+        display: flex;
+        justify-content: space-between;
+      }
+      .pop .it {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        width: 100%;
+        height: var(--row-h);
+        padding: 0 8px;
+        border-radius: var(--radius-sm);
+        text-align: left;
+        font-size: 12px;
+        color: var(--color-text);
+      }
+      .pop .it:hover,
+      .pop .it:focus-visible {
+        background: var(--color-accent-soft);
+      }
+      .pop .it .t {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .pop .it .br {
+        flex: none;
+        width: 92px;
+        color: var(--color-text-3);
+        font-size: 11px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        text-align: right;
+      }
+      .pop .it .age {
+        flex: none;
+        width: 30px;
+        text-align: right;
+        color: var(--color-text-3);
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
+      }
+      .pop .it.first::after {
+        content: '';
+      }
+      .pop .foot {
+        padding: 5px 8px 3px;
+        font-size: 10px;
+        color: var(--color-text-3);
+        border-top: 1px solid var(--color-border);
+        margin-top: 3px;
+      }
+
+      /* verdict */
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        max-width: 980px;
+        font-size: 12px;
+      }
+      th,
+      td {
+        border-bottom: 1px solid var(--color-border);
+        padding: 7px 10px;
+        text-align: left;
+        vertical-align: top;
+        color: var(--color-text-2);
+      }
+      th {
+        color: var(--color-text-3);
+        font-weight: 500;
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+      }
+      td b {
+        color: var(--color-text);
+      }
+      .g {
+        font-variant-numeric: tabular-nums;
+        color: var(--color-text);
+        font-weight: 600;
+      }
+      .rec {
+        color: var(--color-green);
+      }
+      @media (prefers-reduced-motion: reduce) {
+        * {
+          transition: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Agent-pane badge: what a click does</h1>
+    <p class="sub">
+      Dark theme, real tokens. Sample data is neutral. Each tab is a live frame (click, right-click,
+      Tab/Enter work) plus a 3-step filmstrip of the same flow. The count and the tab dots now come
+      from <b>one</b> set, so they cannot disagree.
+    </p>
+    <div class="bar" role="tablist" id="tabs"></div>
+    <div id="view"></div>
+
+    <script>
+      const I = {
+        panel:
+          '<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/></svg>',
+        down: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
+        right: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>',
+        folder:
+          '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>',
+        branch:
+          '<svg viewBox="0 0 24 24" aria-hidden="true"><line x1="6" x2="6" y1="3" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>',
+        file: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></svg>',
+        term: '<svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/></svg>'
+      }
+      const WT = ['main', 'PROJ-231-launch-plan']
+      const SETS = {
+        2: [
+          { id: 'plan', title: 'plan.md', wt: 0, age: 240 },
+          { id: 'report', title: 'daily-report.md', wt: 1, age: 40 }
+        ],
+        5: [
+          { id: 'plan', title: 'plan.md', wt: 0, age: 240 },
+          { id: 'spec', title: 'spec.md', wt: 0, age: 120 },
+          { id: 'notes', title: 'notes.md', wt: 1, age: 75 },
+          { id: 'report', title: 'daily-report.md', wt: 1, age: 40 },
+          { id: 'diff', title: 'diff-summary.md', wt: 1, age: 12 }
+        ]
+      }
+      const fmtAge = (s) => (s < 60 ? s + 's' : Math.round(s / 60) + 'm')
+      function fresh(n) {
+        const panes = SETS[n].map((p) => ({ ...p }))
+        return {
+          n,
+          panes,
+          unseen: new Set(panes.map((p) => p.id)),
+          sel: 0,
+          active: ['session', 'session'],
+          pop: false,
+          total: n,
+          done: 0,
+          tip: false,
+          popFocus: -1
+        }
+      }
+      const byNewest = (s) =>
+        s.panes.filter((p) => s.unseen.has(p.id)).sort((a, b) => a.age - b.age)
+      function tabsOf(s, w) {
+        const base =
+          w === 0
+            ? [
+                { id: 'session', title: 'claude session', k: 'term' },
+                { id: 'todo', title: 'todo.md', k: 'file' }
+              ]
+            : [{ id: 'session', title: 'claude session', k: 'term' }]
+        return base.concat(
+          s.panes.filter((p) => p.wt === w).map((p) => ({ id: p.id, title: p.title, k: 'file' }))
+        )
+      }
+      function jump(s, id) {
+        const p = s.panes.find((x) => x.id === id)
+        s.sel = p.wt
+        s.active[p.wt] = id
+        s.unseen.delete(id)
+        s.done++
+        s.pop = false
+      }
+      function next(s) {
+        const q = byNewest(s)
+        if (q.length) jump(s, q[0].id)
+      }
+
+      const SC = {
+        A: {
+          name: 'A. Next unseen',
+          grade: '8.0',
+          lane: 36,
+          note: 'Badge becomes its own <b>button</b>. One click jumps to the newest unseen pane: switches worktree, activates the tab (it is behind <i>claude session</i> in its group), clears its dot, count goes 2 -> 1 -> 0. Many panes = repeat clicks, newest first. No list.'
+        },
+        B: {
+          name: 'B. Popover list',
+          grade: '6.5',
+          lane: 36,
+          note: 'Click opens a list anchored to the badge: title, branch, age. Row click jumps. Every click costs 2 steps, even the common case of a single new pane. Frame 2 and the live frame show it.'
+        },
+        C: {
+          name: 'C. Split pill',
+          grade: '7.5',
+          lane: 64,
+          note: 'Click = next unseen. A <b>chevron segment</b> (visible when 2+ are pending) opens the list. Right-click on the badge also opens it. Costs a 64px lane (24px of it empty at count 1) and one more control.'
+        },
+        D: {
+          name: 'D. Next + right-click list (recommended)',
+          grade: '8.5',
+          lane: 36,
+          note: 'A with zero new chrome. Left click = newest unseen. Right-click / context-menu key / Shift+Enter on the badge opens the list. The tooltip tells you so. Same lane as A, so no space is spent on the rare case.'
+        }
+      }
+
+      function badgeHtml(key, s) {
+        const q = byNewest(s),
+          n = q.length
+        if (!n) return ''
+        const seen = s.done + 1,
+          tot = Math.max(s.total, s.done + n)
+        const newest = q[0]
+        const names =
+          q
+            .slice(0, 3)
+            .map((p) => p.title)
+            .join(', ') + (n > 3 ? ' +' + (n - 3) : '')
+        const hide = s.pop ? ' hide' : ''
+        const ft = s.tip ? ' force-tip' : ''
+        const tipNext = `<b>Show newest new pane (${seen} of ${tot})</b><br><span class="mut">${newest.title} &middot; ${WT[newest.wt]}</span>`
+        const lab = `Show newest new pane (${seen} of ${tot}): ${newest.title}`
+        if (key === 'A' || key === 'D') {
+          const hint =
+            key === 'D' && n > 1
+              ? `<br><span class="mut">Right-click for all ${n} &middot; <kbd>Shift</kbd>+<kbd>Enter</kbd></span>`
+              : ''
+          return `<div class="wrap${ft}"><button class="badge" data-act="next" data-ctx="${key === 'D' ? 1 : 0}" aria-label="${lab}">${I.panel}<span>${n}</span></button><div class="tip${hide}" role="tooltip">${tipNext}${hint}</div>${s.pop ? popHtml(s) : ''}</div>`
+        }
+        if (key === 'B') {
+          return `<div class="wrap${ft}"><button class="badge" data-act="list" aria-haspopup="menu" aria-expanded="${s.pop}" aria-label="${n} new panes from the agent. Open the list">${I.panel}<span>${n}</span></button><div class="tip${hide}" role="tooltip"><b>${n} new panes from the agent</b><br><span class="mut">${names}</span></div>${s.pop ? popHtml(s) : ''}</div>`
+        }
+        // C
+        return (
+          `<div class="wrap split${ft}"><button class="badge main" data-act="next" data-ctx="1" aria-label="${lab}">${I.panel}<span>${n}</span></button>` +
+          (n > 1
+            ? `<button class="badge chev" data-act="list" aria-haspopup="menu" aria-expanded="${s.pop}" aria-label="List the ${n} new panes">${I.down}</button>`
+            : `<span class="slot" aria-hidden="true"></span>`) +
+          `<div class="tip${hide}" role="tooltip">${tipNext}${n > 1 ? `<br><span class="mut">Chevron or right-click for all ${n}</span>` : ''}</div>${s.pop ? popHtml(s) : ''}</div>`
+        )
+      }
+      function popHtml(s) {
+        const q = byNewest(s)
+        return (
+          `<div class="pop" role="menu" aria-label="New panes from the agent"><h4><span>New from the agent</span><span>${q.length}</span></h4>` +
+          q
+            .map(
+              (p, i) =>
+                `<button class="it${i === 0 ? ' first' : ''}" role="menuitem" data-act="pick" data-id="${p.id}" title="${p.title} &middot; ${WT[p.wt]} &middot; ${fmtAge(p.age)} ago">${I.file.replace('<svg', '<svg style="width:13px;height:13px;flex:none;fill:none;stroke:var(--color-text-3);stroke-width:1.6"')}<span class="t">${p.title}</span><span class="br">${WT[p.wt]}</span><span class="age">${fmtAge(p.age)}</span></button>`
+            )
+            .join('') +
+          `<div class="foot">Newest first. Esc closes.</div></div>`
+        )
+      }
+      function frameHtml(key, s) {
+        const lane = SC[key].lane
+        const unseenWt = (w) => s.panes.some((p) => p.wt === w && s.unseen.has(p.id))
+        const tabs = tabsOf(s, s.sel)
+        const act = s.active[s.sel]
+        const activeTab = tabs.find((t) => t.id === act)
+        const pane = s.panes.find((p) => p.id === act)
+        return `<div class="frame" style="--lane:${lane}px" data-key="${key}">
+ <nav class="sb" aria-label="Folders">
+  <div class="grp"><span class="ico">${I.down}</span><button class="rname" data-act="name" title="Select example-web"><span class="ico">${I.folder}</span><span class="t">example-web</span></button><div class="lane">${badgeHtml(key, s)}</div></div>
+  ${WT.map((w, i) => `<button class="row wt" data-act="wt" data-i="${i}" ${s.sel === i ? 'aria-current="true"' : ''} title="${w}"><span class="ico">${I.branch}</span><span class="t">${w}</span></button>`).join('')}
+  <div class="grp other"><span class="ico">${I.right}</span><span class="rname"><span class="ico">${I.folder}</span><span class="t">api-gateway</span></span><div class="lane"></div></div>
+  <div class="grp other"><span class="ico">${I.right}</span><span class="rname"><span class="ico">${I.folder}</span><span class="t">portal</span></span><div class="lane"></div></div>
+ </nav>
+ <section class="main">
+  <div class="crumb"><b>example-web</b>&nbsp;/&nbsp;${WT[s.sel]}</div>
+  <div class="strip" role="tablist" aria-label="Tab group">${tabs.map((t) => `<button class="tab" role="tab" data-act="tab" data-id="${t.id}" aria-selected="${t.id === act}" data-new="${s.unseen.has(t.id)}" title="${t.title}${s.unseen.has(t.id) ? ' (new from the agent)' : ''}"><span class="dot"><i></i></span><span class="lbl">${t.title}</span></button>`).join('')}</div>
+  <div class="body"><h3>${activeTab.title}</h3>${pane ? `<div class="meta">Opened by the agent ${fmtAge(pane.age)} ago</div>` : `<div class="meta">Session idle</div>`}<div class="ln" style="width:92%"></div><div class="ln" style="width:78%"></div><div class="ln" style="width:85%"></div><div class="ln" style="width:40%"></div></div>
+ </section></div>`
+      }
+
+      const state = {}
+      let cur = 'A'
+      function ensure(k) {
+        if (!state[k]) state[k] = { s: fresh(2), n: 2, base: null }
+      }
+      function measure(frame) {
+        const q = (x) => frame.querySelector(x)
+        const r = (e) => (e ? e.getBoundingClientRect() : { left: 0, top: 0, width: 0, height: 0 })
+        const wts = [...frame.querySelectorAll('.wt')].map((e) => r(e).top)
+        return {
+          hdrH: r(q('.grp')).height,
+          nameL: r(q('.rname')).left,
+          nameW: r(q('.rname')).width,
+          wt0: wts[0],
+          wt1: wts[1],
+          other: r(frame.querySelectorAll('.grp')[1]).top,
+          stripH: r(q('.strip')).height
+        }
+      }
+      function probeHtml(m, b) {
+        if (!b) return ''
+        const d = (k) => Math.abs(m[k] - b[k]).toFixed(1)
+        const sum = ['hdrH', 'nameL', 'nameW', 'wt0', 'wt1', 'other', 'stripH'].reduce(
+          (a, k) => a + Math.abs(m[k] - b[k]),
+          0
+        )
+        return `probe: header h ${m.hdrH}px, name x ${m.nameL.toFixed(1)} w ${m.nameW.toFixed(1)}, rows below y ${m.wt0.toFixed(1)}/${m.wt1.toFixed(1)}/${m.other.toFixed(1)} &middot; shift vs. first paint: <b>${sum.toFixed(1)}px</b>`
+      }
+      function filmFrames(key) {
+        const mk = () => fresh(2)
+        const out = []
+        let s = mk()
+        if (key === 'A') {
+          out.push(['1. Start: 2 new, hover shows the target', snap(s, { tip: true })])
+          next(s)
+          out.push(['2. Click: worktree PROJ-231 + its tab focused, count 1', snap(s)])
+          next(s)
+          out.push(['3. Click: back to main, plan.md focused, badge gone', snap(s)])
+        }
+        if (key === 'B') {
+          out.push(['1. Start', snap(s, { tip: true })])
+          s.pop = true
+          out.push(['2. Click: list opens over the rows (no shift)', snap(s)])
+          jump(s, 'report')
+          out.push(['3. Row click: jumps; count 1', snap(s)])
+        }
+        if (key === 'C') {
+          out.push(['1. Start: pill + chevron', snap(s, { tip: true })])
+          next(s)
+          out.push([
+            '2. Click badge: next unseen. Chevron slot kept (hidden), pill does not move',
+            snap(s)
+          ])
+          s = mk()
+          s.pop = true
+          out.push(['3. Chevron (or right-click): list', snap(s)])
+        }
+        if (key === 'D') {
+          out.push(['1. Start: tooltip names the gesture', snap(s, { tip: true })])
+          s.pop = true
+          out.push(['2. Right-click: list, same popover as B', snap(s)])
+          jump(s, 'plan')
+          out.push(['3. Pick the older row: main + plan.md, count 1', snap(s)])
+        }
+        return out
+      }
+      function snap(s, o = {}) {
+        const c = structuredClone({ ...s, unseen: [...s.unseen] })
+        c.unseen = new Set(c.unseen)
+        Object.assign(c, o)
+        return c
+      }
+
+      function render() {
+        ensure(cur)
+        const st = state[cur]
+        const s = st.s
+        const verdict = cur === 'V'
+        const v = document.getElementById('view')
+        if (verdict) {
+          v.innerHTML = verdictHtml()
+          return
+        }
+        const k = cur,
+          sc = SC[k]
+        v.innerHTML = `<div class="stage"><div class="live"><p class="cap">Live frame &middot; ${sc.name} &middot; grade ${sc.grade}</p><div id="lf">${frameHtml(k, s)}</div>
+  <div class="bar" style="margin:10px 0 0"><button class="seg" id="rst">Reset</button><button class="seg" id="n2" aria-selected="${st.n === 2}">2 new panes</button><button class="seg" id="n5" aria-selected="${st.n === 5}">5 new panes</button></div>
+  <div class="probe" id="pr"></div><div class="hint">Focus after the last pane is consumed lands on the folder name button.</div></div>
+  <div class="side"><p class="cap">What it does</p><p>${sc.note}</p><ul>${extra(k)}</ul></div></div>
+  <div class="film">${filmFrames(k)
+    .map(([c, f]) => `<figure><figcaption>${c}</figcaption>${frameHtml(k, f)}</figure>`)
+    .join('')}</div>`
+        document.querySelectorAll('.film .frame').forEach((f, i) => {
+          if (f.querySelector('.wrap') && filmFrames(k)[i][1].tip)
+            f.querySelector('.wrap').classList.add('force-tip')
+        })
+        const lf = document.querySelector('#lf .frame')
+        if (!st.base) st.base = measure(lf)
+        document.getElementById('pr').innerHTML = probeHtml(measure(lf), st.base)
+        document.getElementById('rst').onclick = () => {
+          state[cur] = { s: fresh(st.n), n: st.n, base: null }
+          render()
+        }
+        document.getElementById('n2').onclick = () => {
+          state[cur] = { s: fresh(2), n: 2, base: null }
+          render()
+        }
+        document.getElementById('n5').onclick = () => {
+          state[cur] = { s: fresh(5), n: 5, base: null }
+          render()
+        }
+      }
+      function extra(k) {
+        return {
+          A: '<li><b>Tooltip:</b> "Show newest new pane (1 of 2)" plus its title and branch. aria-label is the same text.</li><li><b>Many panes:</b> deterministic newest-first. You cannot choose, but you also never lose one.</li><li><b>Focus:</b> after the last click the badge is gone; focus goes to the folder name button.</li>',
+          B: '<li><b>Tooltip:</b> count plus the first three titles.</li><li><b>Cost:</b> two steps for the single-pane case that is most of the traffic.</li><li>Popover overlays the worktree rows; nothing below moves.</li>',
+          C: '<li><b>Lane:</b> 64px reserved so the badge never pushes the name. At count 1 the chevron slot is hidden but kept, so the main segment does not slide under the pointer.</li><li>Chevron hit target is 24x24 (extended).</li><li>Count 1 keeps a 24px dead gap on the right.</li>',
+          D: '<li><b>Discoverability:</b> the tooltip carries the gesture line only when 2+ are pending (when it matters).</li><li><b>Keyboard:</b> Enter = next, Shift+Enter or the Menu key = list. Same popover as B/C.</li><li><b>Fallback:</b> if right-click goes unnoticed in use, promote it to the C chevron. Nothing else changes.</li>'
+        }[k]
+      }
+      function verdictHtml() {
+        return `<p class="cap">Verdict</p>
+<table><tr><th>Option</th><th>Grade</th><th>Why</th><th>Cost</th></tr>
+<tr><td><b>A Next unseen</b></td><td class="g">8.0</td><td>One click, always lands on a visible, focused tab. Fixes the reported bug with no new chrome. Weakness: cannot pick, cannot preview beyond the tooltip.</td><td>0 px, +0 controls</td></tr>
+<tr><td><b>B List</b></td><td class="g">6.5</td><td>Answers "which ones?" but taxes the single-pane case with two steps. Popover is the heaviest element in the sidebar.</td><td>+1 popover, +1 click on every use</td></tr>
+<tr><td><b>C Split pill</b></td><td class="g">7.5</td><td>Covers both, honestly. Pays in sidebar width (64px lane vs 36px, 24px dead at count 1), a second control and a 24px hit-target budget.</td><td>+28px lane, +1 control</td></tr>
+<tr><td class="rec"><b>D A + right-click list</b></td><td class="g">8.5</td><td>A for the common case, B's list for "I have five". Zero added chrome, gesture is named in the tooltip exactly when 2+ are pending. Risk: right-click is hidden at rest (the list is the exception path, not owed information).</td><td>0 px, +0 controls, +1 gesture</td></tr></table>
+<p class="hint" style="max-width:900px;margin-top:14px">Rubric: task fit, owed findability, signal/noise, craft, concept (0-2 each). Owed item stays visible in every option (badge never folded). Not checked: other themes, 200% zoom, forced-colors. Frequency is estimated, not measured. Grades 8+ rest on the probe line under each live frame (shift vs. first paint) and on token-only styling.</p>
+<p class="cap" style="margin-top:20px">Contract notes</p>
+<table><tr><th>Item</th><th>Status</th></tr>
+<tr><td>No layout shift</td><td>Badge sits in a fixed-width lane to the right of the name (36px; 64px in C). The pill grows leftwards inside the lane; the name box does not move. Probe under each live frame reads the delta.</td></tr>
+<tr><td>Every control labelled</td><td>Badge: aria-label + tooltip with the same text. Chevron: aria-label "List the N new panes". Popover rows: visible text + title. Tab dot is state on a labelled tab; it has the tab title tooltip with "(new from the agent)".</td></tr>
+<tr><td>Hit area</td><td>Badge visual 18px, hit area extended to 24px tall via ::after, no row growth.</td></tr>
+<tr><td>Count vs. dots</td><td>Both derive from one unseen set (product change: today helpers.unseenAgentPaneCount is cleared wholesale on folder select, independently from unseenAgentTabs). Selecting a folder alone no longer clears the badge; activating the tab does.</td></tr>
+<tr><td>Token gaps</td><td>None. Badge reuses accent-soft / accent-line. Lane width 36/64px, row 28px, indent 16px are mockup variables: <b>open: 2</b> (lane widths) to be named if D/C ships.</td></tr>
+<tr><td>Not covered</td><td>Hover preview of a pane, a pane that closes while unseen (count drops, nothing moves), and the collapsed repo group (badge stays on the header, same click).</td></tr></table>`
+      }
+
+      document.getElementById('tabs').innerHTML = [...Object.keys(SC), 'V']
+        .map(
+          (k) =>
+            `<button class="seg" role="tab" data-k="${k}" aria-selected="${k === cur}">${k === 'V' ? 'Verdict' : SC[k].name}</button>`
+        )
+        .join('')
+      document.getElementById('tabs').onclick = (e) => {
+        const b = e.target.closest('[data-k]')
+        if (!b) return
+        cur = b.dataset.k
+        document
+          .querySelectorAll('#tabs .seg')
+          .forEach((x) => x.setAttribute('aria-selected', x.dataset.k === cur))
+        render()
+      }
+
+      function refocus(hadBadge) {
+        const lf = document.querySelector('#lf .frame')
+        if (!lf) return
+        const t = lf.querySelector('.badge[data-act]') || lf.querySelector('[data-act=name]')
+        if (hadBadge && t) t.focus()
+      }
+      function act(e, ctx) {
+        const st = state[cur]
+        if (!st) return
+        const s = st.s
+        const el = e.target.closest('#lf [data-act]')
+        if (!el) {
+          if (s.pop && !e.target.closest('.pop')) {
+            s.pop = false
+            render()
+          }
+          return
+        }
+        const a = el.dataset.act
+        if (a === 'next') {
+          e.preventDefault()
+          s.pop = false
+          next(s)
+        } else if (a === 'list') {
+          e.preventDefault()
+          s.pop = !s.pop
+        } else if (a === 'pick') {
+          jump(s, el.dataset.id)
+        } else if (a === 'wt') {
+          s.sel = +el.dataset.i
+        } else if (a === 'name') {
+          s.sel = 0
+        } else if (a === 'tab') {
+          s.active[s.sel] = el.dataset.id
+          s.unseen.delete(el.dataset.id)
+        }
+        render()
+        const lf = document.querySelector('#lf .frame')
+        const target =
+          lf.querySelector('.pop .it') ||
+          lf.querySelector('.badge[data-act]') ||
+          lf.querySelector('[data-act=name]')
+        if (['next', 'list', 'pick'].includes(a)) target && target.focus()
+      }
+      document.addEventListener('click', (e) => {
+        if (cur === 'V') return
+        act(e)
+      })
+      document.addEventListener('contextmenu', (e) => {
+        const b = e.target.closest('#lf .badge[data-ctx="1"]')
+        if (!b) return
+        e.preventDefault()
+        const s = state[cur].s
+        s.pop = true
+        render()
+        document.querySelector('#lf .pop .it')?.focus()
+      })
+      document.addEventListener(
+        'keydown',
+        (e) => {
+          if (cur === 'V') return
+          const s = state[cur]?.s
+          if (!s) return
+          if (e.key === 'Escape' && s.pop) {
+            s.pop = false
+            render()
+            document.querySelector('#lf .badge[data-act]')?.focus()
+          }
+          const b = e.target.closest && e.target.closest('#lf .badge[data-ctx="1"]')
+          if (b && ((e.key === 'Enter' && e.shiftKey) || e.key === 'ContextMenu')) {
+            e.preventDefault()
+            e.stopPropagation()
+            s.pop = true
+            render()
+            document.querySelector('#lf .pop .it')?.focus()
+          }
+          if (s.pop && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+            const its = [...document.querySelectorAll('#lf .pop .it')]
+            const i = its.indexOf(document.activeElement)
+            e.preventDefault()
+            its[(i + (e.key === 'ArrowDown' ? 1 : -1) + its.length) % its.length]?.focus()
+          }
+        },
+        true
+      )
+      render()
+    </script>
+  </body>
+</html>

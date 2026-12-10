@@ -2320,14 +2320,41 @@ icon's centre) over its full height, so a checkout's sessions join into one line
 - **Name resolution** is the repo-group rule: `repoAliases[repoId]` → the main worktree's alias →
   the derived basename; a standalone folder uses its own alias. Two headers that resolve to the same
   label get the dim `· parent` hint (`--text-4`, 10.5px).
-- **Signals stay visible** (never hover-gated), between the name and the focus button: the unseen
-  agent-panes pill (Accent badge, `PanelRight` 11px + count), the agent-blocked `bot-off` (11px,
-  `--text-4`) and the orchestrator-default `crown` (11px, `--accent`). A signal of **any** checkout of
-  the folder shows on the header, with the checkout named in the tooltip.
+- **Signals stay visible** (never hover-gated): the agent-blocked `bot-off` (11px, `--text-4`) and the
+  orchestrator-default `crown` (11px, `--accent`) after the name, and the unseen agent-panes pill in its
+  own lane right after the name's button (see [Agent-panes badge](#agent-panes-badge)). A signal of
+  **any** checkout of the folder shows on the header, with the checkout named in the tooltip.
   A non-git folder adds its tab count first (see "Tab count" under Checkout rows).
 - **Focus button:** `target` 13px in a 16 × 16px box, invisible at rest, shown on header hover or
   its own keyboard focus. See [Focus](#focus-one-folder). Absent while focused.
 - Context menu: the main checkout's `FolderMenu`; for a repo, also **Rename repo** / **Reset name**.
+
+#### Agent-panes badge
+
+The accent pill on a folder header ("something the agent opened is waiting for you") is a **button of its
+own**, never inside the name's button, in a **36px lane that is always there** (`justify-end`), so the row does
+not shift when the badge appears, its count changes or it goes, and the name only ever truncates to the lane.
+
+- **Look:** `PanelRight` 11px + count, 18px tall, `border-accent-line`, `bg-accent-soft`, `--accent`, 10px,
+  tabular, fully round. Hover and the open list: `bg-accent-line` + `--text`. The hit area grows with an `::after`
+  (`-3px` sides, `-4px` top and bottom) and never the row.
+- **Count:** the number of tabs that carry the strip's "new" dot across the folder's checkouts, one source for
+  both, so the pill and the dots agree at every moment. Selecting a folder does not clear it; showing the tab does.
+- **Left click, Enter, Space:** jump to the **newest** such tab: select its checkout, show the tab in its group,
+  make the group active. The tab is seen, its dot goes and the count drops by one; the next click walks to the
+  next newest. A Folder View held open by an agent's tab is released by the jump, so the tab is on screen.
+- **Right click, the context-menu key, Shift+Enter:** open the list, a popover under the badge (right edges
+  flush, 6px below): `300px`, `bg-surface-2`, `border-border-2`, `rounded-lg`, `shadow-pop`, `p-1`, z-50,
+  `anim-fade-in-scale`. A header ("New from the agent" in the eyebrow style + the count), one 28px row per tab
+  newest first (`FileText` 13px · title, truncating · checkout, 92px, right-aligned · age, 48px: "40s ago"), and a
+  foot line "Newest first. Esc closes." The first row takes the keyboard; Up, Down, Home and End move, Enter or a
+  click jumps like the left click. **Esc** closes it and gives the keyboard back to the badge; a press outside
+  just closes it.
+- **Tooltip and `aria-label`** (the same text): "Show newest new pane (n of N)", then "title · checkout" of the
+  newest tab, then, only when two or more are waiting, "Right-click for the list". `n` counts the jumps made since
+  the badge appeared, so a walk reads 1 of 3, 2 of 3, 3 of 3.
+- **Focus:** when the last jump unmounts the badge, the keyboard lands on the folder's name button (unless the jump
+  already put it somewhere on purpose).
 
 #### Checkout rows
 

@@ -10,7 +10,7 @@ import FolderMenu from '../src/renderer/src/components/FolderMenu.vue'
 import { useSidebarActions } from '../src/renderer/src/composables/useSidebarActions'
 import { useSessionsStore, type Session } from '../src/renderer/src/stores/sessions'
 import { useUiStore } from '../src/renderer/src/stores/ui'
-import { useHelpersStore } from '../src/renderer/src/stores/helpers'
+import * as paneSync from '../src/renderer/src/lib/pane-tab-sync'
 import { useGcStore } from '../src/renderer/src/stores/gc'
 import { useMissionsStore, type ChipModel } from '../src/renderer/src/stores/missions'
 import { defaultGcPrefs } from '../src/main/gc/gc-prefs'
@@ -402,8 +402,15 @@ describe('sidebar flat checkout tree (S-1)', () => {
   })
 
   it('keeps folder actions and signals', async () => {
-    const helpers = useHelpersStore()
-    vi.spyOn(helpers, 'unseenAgentPaneCount').mockImplementation((p) => (p === WT_FEAT ? 2 : 0))
+    // The badge counts the tabs that carry the "new" mark (agent-pane badge click, AC-3): two in the worktree.
+    vi.spyOn(paneSync, 'unseenAgentTabList').mockImplementation((folders) =>
+      folders.includes(WT_FEAT)
+        ? [
+            { folder: WT_FEAT, tabId: 'p-2', at: 2 },
+            { folder: WT_FEAT, tabId: 'p-1', at: 1 }
+          ]
+        : []
+    )
     useGcStore().snapshot = {
       scannedAt: Date.now(),
       bundles: [],

@@ -29,7 +29,7 @@ import {
 import { focusedSession, hostIdFor, sessionShownBy, sessionTabOf } from './tab-groups'
 import { isPaneTab } from './pane-tabs'
 import { isViewTab } from './view-tab-layout'
-import { closePaneTab, placeAgentSessionTab } from './pane-tab-sync'
+import { closePaneTab, markTabSeen, placeAgentSessionTab } from './pane-tab-sync'
 import { applyDrop, type DropTarget } from './tab-drop'
 import { focusHost } from './session-host'
 import { focusRegion } from '../composables/useTerminalFocus'
@@ -330,6 +330,19 @@ export function focusTabOf(folder: string, tabId: string): void {
   if (!tabs.layouts[folder]?.tabs[tabId]) return
   tabs.update(folder, (l) => focusTab(l, tabId))
   followLayout(folder)
+}
+
+/**
+ * Take the operator to an agent's new tab (the sidebar badge, its list): select the folder that holds it (which also
+ * ends a Folder View hold, so the tab is on screen and not behind it), show the tab in its group and make the group
+ * active. The operator asked for it in this window, so the tab is seen at once: its "new" mark goes with the jump.
+ */
+export function jumpToAgentTab(folder: string, tabId: string): void {
+  const tabs = useTabsStore()
+  if (!tabs.layouts[folder]?.tabs[tabId]) return
+  useSessionsStore().selectFolder(folder)
+  focusTabOf(folder, tabId)
+  markTabSeen(tabId)
 }
 
 /**

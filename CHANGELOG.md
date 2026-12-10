@@ -19,6 +19,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **A new Settings → Sidebar tab with opt-in switches for the sidebar tree, all off by default.** The first one, **Deeper indent**, sits checkouts and the sessions under them 4 px further in, and the tree guide and the selected-session bar move with them, so the tree reads less flat. With it off the sidebar looks exactly as before.
 - **Group worktrees under main (Settings → Sidebar, off by default).** `main` stays on top and every other checkout, the idle worktrees row and the Shelved section fold under one **Worktrees · N** row, folded until you open it (remembered per repository, folded by the collapse button, opened when a session inside it is revealed). The chevron lines up with the checkout icons and what is inside is not indented further. A second switch, **Show state on the Worktrees row**, gives that row the bar of the worst session inside it (failed, then needs input, then working), so a folded group still tells you when something needs you. With both off the sidebar is unchanged.
 
+### Changed
+
+- **The sidebar badge for new panes from an agent is now a button that takes you there.** Click it to jump to the newest tab an agent opened in that repo, in the right checkout and with the tab shown; click again for the next one, and the badge goes with the last. Right-click it (or press the context-menu key or Shift+Enter) for a list of all of them, with title, checkout and age. The number on the badge is now exactly the number of tabs wearing the "new" dot, so the two always agree.
+
 ### Fixed
 
 - **Sort folders by Name now reads A to Z by the name you see.** A group of worktrees (or folders sharing a parent directory) was placed where one of its members sorted, not where its own name sorts, so a group could sit out of order. Groups now sort by their shown name, like every other row. Most recent first is unchanged

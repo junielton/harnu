@@ -62,13 +62,50 @@ export function tabBodyOf(folder: string, groupId: string): HTMLElement | null {
 /** Tabs an agent opened or wrote to that the operator has not seen since. */
 export const unseenAgentTabs = ref<ReadonlySet<string>>(new Set())
 
+/** When each marked tab got its mark (wall clock for its age, a counter for the order: two marks can share a ms). */
+const markedAt = ref<ReadonlyMap<string, { at: number; seq: number }>>(new Map())
+let markSeq = 0
+
 function markUnseen(id: string, on: boolean): void {
   const has = unseenAgentTabs.value.has(id)
   if (has === on) return
   const next = new Set(unseenAgentTabs.value)
-  if (on) next.add(id)
-  else next.delete(id)
+  const stamps = new Map(markedAt.value)
+  if (on) {
+    next.add(id)
+    stamps.set(id, { at: Date.now(), seq: ++markSeq })
+  } else {
+    next.delete(id)
+    stamps.delete(id)
+  }
   unseenAgentTabs.value = next
+  markedAt.value = stamps
+}
+
+/** A tab of a folder that carries the "new" mark, with when it got it. */
+export interface UnseenAgentTab {
+  folder: string
+  tabId: string
+  /** Epoch ms of the mark: its age is `now - at`. */
+  at: number
+}
+
+/**
+ * The tabs with the "new" mark across `folders` (the checkouts of one repo group), newest first. This is the one set
+ * the strips' dots and the sidebar badge both read, so their count is the same at every moment. A mark whose tab is
+ * not in a loaded layout (closed, or its folder not read yet) is not listed.
+ */
+export function unseenAgentTabList(folders: readonly string[]): UnseenAgentTab[] {
+  const layouts = useTabsStore().layouts
+  const listed: Array<UnseenAgentTab & { seq: number }> = []
+  for (const tabId of unseenAgentTabs.value) {
+    const stamp = markedAt.value.get(tabId)
+    const folder = folders.find((f) => !!layouts[f]?.tabs[tabId])
+    if (folder && stamp) listed.push({ folder, tabId, at: stamp.at, seq: stamp.seq })
+  }
+  return listed
+    .sort((a, b) => b.seq - a.seq)
+    .map(({ folder, tabId, at }) => ({ folder, tabId, at }))
 }
 
 /** The operator showed `tabId`: its mark goes. */
