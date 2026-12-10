@@ -11,6 +11,7 @@ import {
 } from '../src/shared/capability-gates'
 import { sessionActionVisible } from '../src/renderer/src/composables/useSessionActions'
 import { dotFor, rowGlyph } from '../src/renderer/src/components/session-dot'
+import { cloudPanelLook, isSpawnRefused } from '../src/renderer/src/lib/cloud-session'
 import {
   footerExpectsTelemetry,
   footerSessionChips
@@ -97,6 +98,24 @@ describe('the row glyph', () => {
   })
   it('a Claude row without a local transcript keeps the cloud', () => {
     expect(rowGlyph(row, store(CLAUDE) as never)).toBe('cloud')
+  })
+})
+
+describe('the nothing-to-resume panel', () => {
+  it("does not call another client's unprompted session a cloud session", () => {
+    expect(cloudPanelLook(OFF)).toEqual({
+      icon: 'dashed',
+      fallbackTitleKey: 'cloudSession.titleNothingYet'
+    })
+  })
+  it('a Claude stub keeps the cloud', () => {
+    expect(cloudPanelLook(CLAUDE)).toEqual({
+      icon: 'cloud',
+      fallbackTitleKey: 'cloudSession.title'
+    })
+  })
+  it('the stub is still not spawned (the client cannot resume it either)', () => {
+    expect(isSpawnRefused({ resumable: false })).toBe(true)
   })
 })
 
