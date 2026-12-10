@@ -187,6 +187,26 @@ describe('POST /agent/<provider>/<token>/<event>', () => {
     expect(JSON.parse(r.text)).toEqual({ behavior: 'allow' })
   })
 
+  // Copilot names one MCP tool two ways (A4): <server>-<tool> in preToolUse, <server>/<tool> in
+  // permissionRequest. The Inbox, and any rule keyed on the name, must see one name.
+  it('an MCP tool reaches the resolvers under one name from both events', async () => {
+    const { port, requests } = await server({ mode: 'active', resolvers: [decide('allow')] })
+    await post(port, `/agent/copilot/${TOKEN}/preToolUse`, {
+      sessionId: ID,
+      toolName: 'my-server-do_thing',
+      toolArgs: '{"q":1}'
+    })
+    await post(port, `/agent/copilot/${TOKEN}/permissionRequest`, {
+      sessionId: ID,
+      toolName: 'my-server/do_thing',
+      toolInput: { q: 1 }
+    })
+    expect(requests.map((r) => [r.event, r.toolName, r.toolInput])).toEqual([
+      ['PreToolUse', 'my-server-do_thing', { q: 1 }],
+      ['PermissionRequest', 'my-server-do_thing', { q: 1 }]
+    ])
+  })
+
   it('shadow mode never decides', async () => {
     const { port } = await server({ mode: 'shadow', resolvers: [decide('deny')] })
     const r = await post(port, `/agent/copilot/${TOKEN}/preToolUse`, {
