@@ -667,6 +667,11 @@ options (legacy config, a newer Claude version, a deleted endpoint still
 referenced), the component **renders a synthetic pill** with the raw value so
 the active state never shows as "nothing selected".
 
+An option can also carry a **`badge`** (T545 D4, the client picker): a short word drawn after the
+label as the compact Default badge (the Unmanaged badge's shape, §6 "Badges": `bg-surface`,
+`text-text-3`, `border border-border`, `rounded-full`, `h-4`, `px-1.5`, 10px weight 500, `ml-1.5`),
+the same in the selected and idle pill. It is part of the option's label, not a control.
+
 **`SettingHint`** — the **only** "help text" (the description line below a
 label). Always `--text-3` (never `--text-4`, which fades out in low-contrast
 themes), `11px` / line-height `1.5` (`sm` = `10.5px`). `--text-4` stays
@@ -1581,6 +1586,13 @@ on it is the row's click.
 - With the setting off, or while no CLI is detected, the row and the tab are unchanged: terminal
   icon, "Terminal N", no badge. The dot never reads idle for an Unmanaged terminal (ADR-0028 §8).
 
+**Experimental badge (client, T545 D4).** A client Harnu supports but ships behind the
+experimental flag (Copilot CLI) carries an **Experimental** badge wherever the client is named as a
+choice: its chip in the New session dialog, its row in the client menu, and its row in Settings →
+Clients. Same shape and colors as the Unmanaged badge (Default variant, compacted: `h-4`, `px-1.5`,
+10px weight 500), visible text "Experimental", no `title` of its own (the chip's hover says what is
+missing). Claude Code carries no badge.
+
 **Provenance badge (provider custom).** When the selected session runs on a
 custom endpoint (≠ Anthropic), the footer shows a **Warning** badge (`border
 --warning` + `text --warning`) with a `server` icon 10px + the endpoint name
@@ -2434,6 +2446,12 @@ idle row.
 glyph: the 6px dot (working, needs input, failed, stuck, idle, archived) or an 11px icon (`check`
 completed, `cloud` non-resumable, `moon` hibernated). **No age, no context %, no branch** on the
 row: the hover preview is their only home. See [Session name](#session-name) for the title.
+
+**Client icon (T545 D4).** A session that runs on a client other than Claude Code (Copilot CLI)
+draws lucide `bot` 12px, `--text-4` (`--text-2` when selected), stroke 1.6, in the trailing 14px icon
+slot, with the `title` and `aria-label` "{client} · Experimental" ("Copilot CLI · Experimental"). The
+slot otherwise holds the orchestrator crown, which such a row never gets. A generic glyph, never a
+vendor logo. Claude Code rows are unchanged.
 
 Subagent and teammate disclosure moves to their **trailing count chips** (hover-only, as today),
 which sit left of the mission chip together with the StopFailure badge; the old leading 12px toggle
@@ -8839,13 +8857,33 @@ content, the card was widened to `min(92vw, 940px)`.
     (Claude Boot / Claude config / Endpoints / MCP) appear only as a **tab
     match** (via keywords), not as a setting result. Search resets on every open.
 - **Tabs** (`General`, `Interceptor`, `Appearance`, `Startup`, `Claude config`,
-  `Endpoints`, `MCP`, `Memory`, `Usage history`, `Changelog`, `Claude Code`): each is a
+  `Endpoints`, `MCP`, `Clients`, `Memory`, `Usage history`, `Changelog`, `Claude Code`): each is a
   full-width row (Inter 12.5px/500, `padding 8px 12px`, `text-left`) with a
   **2px accent bar on the left** (`border-l-2`): active = `border-l --accent`
   - `bg-surface-2` + `text --text`; inactive = `border-l-transparent` + `--text-3`
     → hover `--text-2` + `bg-surface-2`. Always opens on `General`. **No
     new token** — reuses `--accent`, `--surface-2`, and the text tokens.
 
+- **Clients** (T545 D4, `ClientsPane.vue`): the agent CLIs Harnu can run sessions with.
+  - **One row per client** (the Bundled skills pane's row anatomy: name 12.5px/500 `--text`, the
+    Experimental badge when it has one, a `SettingHint` line with the installed CLI version or "Not
+    installed", and the client's install command as a copyable code chip when it is not installed).
+    An experimental client's row ends with a `ToggleSwitch` (`aria-label` "Use {client}"); Claude
+    Code's row has none (always on). Turning one on or off writes `experimentalClients` in Harnu's
+    `settings.json` and shows, under the list, a `SettingHint` "Applies after you restart Harnu."
+    until the restart (the switch shows the saved value; the running app keeps the value it booted
+    with).
+  - **Unmanaged CLIs**: while "Show other agent CLIs as Unmanaged" is on, a second list names the CLIs
+    the terminal-only tier recognizes, each with the Unmanaged badge, no action.
+  - **What each client can do** (`ClientMatrix.vue`): a table with the GitHub API pane's table style
+    (11.5px, header row 10.5px/500 `--text-4`, `border-t border-border` rows, `py-1.5`): one row per
+    capability (Approval Inbox, Fork, Resume, Usage and cost, Scheduler watch workers, Scheduler act
+    workers, Messages between sessions, Orchestrator guard, Sentinel, Harnu environment doc, Harnu
+    agent verbs, Sessions started elsewhere), one column per client. An "on" cell is a lucide `check`
+    12px in `--green` (with an `aria-label` "Available"); an "off" cell is the feature's fallback in
+    `--text-3` ("Hidden", "Unknown", "Refused", "In the client", "Not delivered", "Not registered",
+    "Own sessions only", "Never parked", "No children"). Every cell is read from the client's
+    manifest, never written by hand, so the table cannot disagree with what the app does.
 - **General:** the remaining settings (Interface — UI language + scale —,
   Terminal, Editor, Integrations — Session state hooks/statusLine/OS notifications/Sound —,
   Intelligence, Sidebar, Storage).
@@ -9038,7 +9076,12 @@ entry points:
   other dialogs via `ui.dialog === 'claudeBoot'` + `ui.claudeBootPath`), opened
   from the **"Startup options…"** item in `FolderMenu`. Persisted in
   `claude-boot.json` → `folders[<normalized path>]`. Empty fields **inherit** the
-  global.
+  global. While two or more clients are enabled (T545 D4), the dialog opens with a **Default
+  client** row above the form: an UPPERCASE eyebrow and a `SegmentedControl` `size="sm"`
+  `allowDefault` (neutral pill "Claude Code (default)"), one option per enabled client with the
+  Experimental badge where it applies. It is saved as `client` in the folder scope; ⌘N (`session.new`)
+  starts a session on it, and the New session dialog preselects it when the folder has no last-used
+  client. With one enabled client the row is absent.
 - **Per-session** — `NewSessionDialog.vue` (see "### New session dialog"). One-shot,
   **not persisted**: it travels on the synthetic session → `ptyCreate({ bootOverride })` →
   the main process merges it on top of global + folder in `resolveClaudeBootArgs`.
@@ -9548,6 +9591,50 @@ in {folder}.`, `--text-3`) + an **"Advanced — launch options" disclosure** (gh
 On start: `createNewSession(folderPath, config)` attaches the `config` as a
 one-shot `bootOverride` on the synthetic; the rest of the spawn flow is identical. Other
 "new session" entry points (⌘N / palette) remain instant for now.
+
+**"Run with" (the client picker, T545 D4, `ClientPicker.vue`).** Only when **two or more clients are
+enabled** (Claude Code plus an experimental client the operator turned on), a row sits **above the
+intro line**: an UPPERCASE eyebrow `--text-3` "Run with" and a `SegmentedControl` `size="sm"`, one
+option per enabled client, labelled with the client's name ("Claude Code", "Copilot CLI"), an
+experimental client's option carrying the **Experimental** badge (option `badge`, see
+`SegmentedControl`). Each option's `title` lists what that client lacks, read from its manifest
+("Not available: fork, usage, Harnu's agent verbs"); Claude Code's has none. The control's
+`#trailing` slot holds a **"+" icon button** (ghost, 26px square, lucide `plus` 13px `--text-3` →
+hover `--text-2` + `bg-surface-2`, `title` and `aria-label` "Add a client") that opens the **Client
+menu** below it. With one enabled client the row is absent and the dialog is exactly as before.
+
+- **Preselection:** the folder's last-used client (`om2tab.lastClient`, per folder), else the folder's
+  default client (Startup dialog), else Claude Code, each only while it is enabled.
+- **The intro line** names the chosen client: "Start a new {client} session in {folder}."
+- **Advanced — launch options** follows the chosen client. For Claude Code it is the `ClaudeBootForm`
+  as today. For another client it shows only what its manifest names, in the same field styles:
+  **Model** (a free-text `<input>`, the Inputs §6 frame, placeholder "The client's default"),
+  **Effort** (a `SegmentedControl` `size="sm"` `allowDefault`, when the client takes one) and
+  **Posture** (a `SegmentedControl` `size="sm"` `allowDefault`, the client's postures: Ask, Plan,
+  Bypass). No other Claude flag is offered.
+- **Start session** starts the chosen client and remembers it as the folder's last-used client.
+
+### Client menu
+
+`ClientMenu.vue`, opened by the "+" of the client picker (and listing the same clients as Settings
+→ Clients). A **Context menu** (§6: `--surface`, `--border-2`, radius 6px, the menu shadow, min width
+240px) anchored below the "+", with three groups, each under a header row (10.5px `--text-4`
+UPPERCASE eyebrow, `padding 6px 8px 2px`) and separated by the menu separator. A group with no
+entry is left out.
+
+1. **Installed** — each client the operator can run now: its name (12px `--text-2`), the
+   Experimental badge when it has one, and its CLI version on the right (`font-mono` 10.5px
+   `--text-4`). A client that is installed but off adds a ghost **Turn on** action (11.5px
+   `--accent`) that opens Settings → Clients.
+2. **Not installed** — a supported client with no CLI on this machine: its name, then its install
+   command in a code chip (`font-mono` 11px `--text-2`, `bg-bg`, `border-border`, radius 5px,
+   `padding 2px 6px`, truncated) and a `copy` icon button (12px, `title`/`aria-label` "Copy install
+   command"). Harnu never runs the install itself.
+3. **Unmanaged** — only while Settings → General → "Show other agent CLIs as Unmanaged" is on: the
+   CLIs the terminal-only tier recognizes (Codex, Aider), each with the Unmanaged badge. Informational,
+   no action.
+
+Esc or a click outside closes it. It runs no process: "installed" comes from the cached probe.
 
 ### Remove worktree
 
