@@ -14257,8 +14257,8 @@ Automations phase 4 (`docs/specs/2026-12-08-automations-p4-screen/spec.md`, PRD
 `docs/prds/automations.md` §7). The approved drawing is `docs/design/automations/` (states
 `overview:p4*`, `automation:*`, `project:default`, `footer-pill:*`), and PRD Appendix A measures it:
 `node scripts/design/verify-automations.mjs` checks the mockup, `--app` the built app, within 1 px.
-This section replaces "Scheduler (takeover)". Until phase 4's swap (slice S-8) the old
-`SchedulerView.vue` still mounts for view id `scheduler`; nothing new is built on it.
+This section replaces "Scheduler (takeover)": since phase 4's swap (slice S-8) `AutomationsView.vue`
+mounts for view id `scheduler`, and the old `SchedulerView.vue` is gone.
 
 A **main-pane takeover** with the shape and rules of every other one (`RoadmapBoard`,
 `PrStackCanvas`, `SystemMonitor`, `CleanupView`: replaces `<main>`, the sidebar stays, mutually
