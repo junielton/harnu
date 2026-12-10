@@ -28,7 +28,12 @@ import {
   type SessionSignalWire
 } from './session-signal'
 import { runFile } from './spawn-runner'
-import { adapterFor, knownProviders, MANIFEST_WARM_DELAY_MS } from './adapter-registry'
+import {
+  adapterFor,
+  knownProviders,
+  MANIFEST_WARM_DELAY_MS,
+  probeManifest
+} from './adapter-registry'
 import { refreshAdapterSessions, startAdapterSessionSource } from './adapter-sessions'
 import { applyProviderSessions } from './fleet-model'
 import { loadExperimentalClients } from './experimental-clients'
@@ -105,7 +110,7 @@ export function registerAdapterRouter(getWindow: () => BrowserWindow | null): vo
       const timer = setTimeout(() => {
         startAdapterSessionSource({
           providers: knownProviders,
-          manifest: (provider) => adapterFor(provider).probe(),
+          manifest: probeManifest,
           list: (provider, req) => {
             const adapter = adapterFor(provider)
             return adapter.listSessions
