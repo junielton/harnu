@@ -160,12 +160,81 @@ describe('ClientMenu → a client not checked yet', () => {
     const unchecked = { ...COPILOT_OFF, enabled: true, installed: null, cliVersion: null }
     const w = mount(ClientMenu, {
       props: { clients: [CLAUDE, unchecked] },
-      global: { plugins: [i18n] }
+      global: { plugins: [i18n], stubs: { Teleport: true } }
     })
     wrappers.push(w)
     expect(w.get('[data-group="installed"]').text()).not.toContain('Copilot CLI')
     expect(w.get('[data-group="checking"]').text()).toContain('Copilot CLI')
     expect(w.get('[data-group="checking"]').text()).toContain('Checking…')
+  })
+})
+
+describe('ClientMenu → placement', () => {
+  /** A rect for the "+" and a measured height for the menu (jsdom lays nothing out). */
+  function layout(plus: DOMRect, menuHeight: number): void {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element
+    ) {
+      if ((this as HTMLElement).dataset?.test === 'client-menu')
+        return { ...plus, top: 0, bottom: menuHeight, height: menuHeight, width: 260 } as DOMRect
+      return plus
+    })
+  }
+  const rect = (left: number, top: number): DOMRect =>
+    ({
+      left,
+      top,
+      right: left + 24,
+      bottom: top + 24,
+      width: 24,
+      height: 24,
+      x: left,
+      y: top
+    }) as DOMRect
+
+  async function openMenu(): Promise<HTMLElement> {
+    const { default: ClientMenu } = await import('../src/renderer/src/components/ClientMenu.vue')
+    const anchor = document.createElement('button')
+    document.body.appendChild(anchor)
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const w = mount(ClientMenu, {
+      props: { clients: [CLAUDE, COPILOT_OFF], anchor },
+      global: { plugins: [i18n] },
+      attachTo: host
+    })
+    wrappers.push(w)
+    await flushPromises()
+    return document.querySelector('[data-test="client-menu"]') as HTMLElement
+  }
+
+  afterEach(() => vi.restoreAllMocks())
+
+  it('leaves the dialog: rendered under body, fixed 4px under the +', async () => {
+    Object.defineProperty(window, 'innerHeight', { value: 900, configurable: true })
+    Object.defineProperty(window, 'innerWidth', { value: 1400, configurable: true })
+    layout(rect(500, 300), 200)
+    const menu = await openMenu()
+    expect(menu.parentElement).toBe(document.body)
+    expect(menu.classList.contains('fixed')).toBe(true)
+    expect(menu.style.top).toBe('328px')
+    expect(menu.style.left).toBe('500px')
+  })
+
+  it('opens above the + when it does not fit below, held 8px inside the window', async () => {
+    Object.defineProperty(window, 'innerHeight', { value: 700, configurable: true })
+    Object.defineProperty(window, 'innerWidth', { value: 1400, configurable: true })
+    layout(rect(500, 600), 300)
+    const menu = await openMenu()
+    expect(menu.style.top).toBe('296px')
+  })
+
+  it('never runs off the right edge of the window', async () => {
+    Object.defineProperty(window, 'innerHeight', { value: 900, configurable: true })
+    Object.defineProperty(window, 'innerWidth', { value: 700, configurable: true })
+    layout(rect(600, 300), 200)
+    const menu = await openMenu()
+    expect(menu.style.left).toBe('432px')
   })
 })
 
@@ -177,7 +246,7 @@ describe('ClientMenu → Turn on', () => {
     const opened = vi.spyOn(ui, 'openSettings').mockImplementation(() => {})
     const w = mount(ClientMenu, {
       props: { clients: [CLAUDE, COPILOT_OFF] },
-      global: { plugins: [i18n] }
+      global: { plugins: [i18n], stubs: { Teleport: true } }
     })
     wrappers.push(w)
     expect(w.findAll('[data-test="client-turn-on"]')).toHaveLength(1)
