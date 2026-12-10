@@ -12,6 +12,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-10
 
+<<<<<<< HEAD
 ### Added
 
 - **Needs you now shows an automation stuck on network or service errors for 24 hours.** Harnu keeps retrying such a run by itself, so for the first 24 hours nothing asks for you; after that the automation gets one row, however many projects it fails in, with **Try again**. It leaves when a run gets through.
@@ -46,6 +47,11 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **A visible scrollbar no longer squeezes the Automations screen.** On Linux, Windows, or a Mac with a mouse, the scrollbar now sits in the page's right margin, so the columns keep the same width as with the Mac's hidden scrollbars.
 - **The Automations screen matches its design.** A paused automation's warning reads on one line, the large 14-day bars on an automation's page leave when the screen is narrow, an open run's result sits in its own tinted box with its details line, and the prompt box of the automation dialog has the design's height and background.
 - **The Automations screen works with the keyboard alone.** `/` jumps to the search, ↑ and ↓ move between the automations of the list (and between the runs on an automation's page), and the focus ring is the screen's own: a 2 px accent ring that stands clear of the control.
+=======
+### Changed
+
+- **Experimental: with the Copilot CLI client on, its sessions show in the sidebar, and what Copilot cannot do is hidden for its rows.** Copilot sessions, the ones Harnu started and the ones you ran yourself, list under their folder like any other session, and selecting one resumes it in Copilot. On those rows the right-click menu has no Fork, no Promote to orchestrator and no Remote control, the footer shows no cost or context, and the task dot reads "unknown" until Copilot reports something, instead of a guessed state. Hover a row for what is not available with Copilot. Agents get a clear refusal when they try to arm the orchestrator guard on a Copilot session or message one. With the flag off, nothing changes. See [Sessions of another client](docs/user/sessions.md#sessions-of-another-client).
+>>>>>>> 553cefde (docs(T545 D2): sessions of another client, the two refusals, features v177)
 
 ## 2026-12-09
 
