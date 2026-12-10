@@ -263,9 +263,10 @@ export const useRoadmapStore = defineStore('roadmap', () => {
   }
 
   // ---- Card-move toast (T874) ----------------------------------------------
-  // One `info` toast with the mini-board art per batch of moves (design.md §6 Toast,
-  // "Status-change art"). Moves landing within a second share the toast: its title
-  // grows in place ("3 cards moved") instead of stacking a second one.
+  // One `info` toast with the mini-board art for moves the operator did NOT make (design.md §6
+  // Toast, "Status-change art"): only the watcher's echo of a column change reaches it, never the
+  // operator's own drag or Close. At most one is on screen: while it lives, a new move grows its
+  // title in place ("3 cards moved") whatever the time gap; a fresh one follows only once it is gone.
   const moveBatcher = createCardMoveBatcher()
   let moveToastId: string | null = null
 
@@ -306,13 +307,12 @@ export const useRoadmapStore = defineStore('roadmap', () => {
     return cardMoveSchedule({ enterMs, reducedMotion }).timeoutMs
   }
 
-  /** Announce one card's column change on the open board (folds into the current batch). */
+  /** Announce one card's column change made by someone else (folds into the toast still on screen). */
   function announceMove(card: RoadmapCard, from: ColumnKey, to: ColumnKey): void {
     if (from === to) return
     const ui = useUiStore()
     const move: CardMove = { id: card.id, title: card.title, from, to }
-    const now = Date.now()
-    let batch = moveBatcher.add(move, now)
+    let batch = moveBatcher.add(move)
     let copy = cardMoveToastCopy(batch.moves)
     const timeoutMs = moveToastTimeoutMs()
     if (!batch.isNew && moveToastId) {
@@ -324,9 +324,9 @@ export const useRoadmapStore = defineStore('roadmap', () => {
         timeoutMs
       })
       if (updated) return
-      // The batch's toast was dismissed: its moves were already shown, so this one starts fresh.
+      // The batch's toast was dismissed or timed out: its moves were already shown, so this one starts fresh.
       moveBatcher.reset()
-      batch = moveBatcher.add(move, now)
+      batch = moveBatcher.add(move)
       copy = cardMoveToastCopy(batch.moves)
     }
     moveToastId = ui.pushToast({
@@ -414,8 +414,7 @@ export const useRoadmapStore = defineStore('roadmap', () => {
    */
   async function setStatus(
     slug: string,
-    status: CardStatus,
-    opts: { announce?: boolean } = {}
+    status: CardStatus
   ): Promise<{ ok: true } | { ok: false; code: RoadmapWriteCode }> {
     const path = folderPath.value
     if (!path) return { ok: false, code: 'bad-args' }
@@ -433,8 +432,6 @@ export const useRoadmapStore = defineStore('roadmap', () => {
         card.column = prev
       }
       void open(path)
-    } else if (card && prev && opts.announce !== false) {
-      announceMove(card, prev, status)
     }
     return res
   }
@@ -489,8 +486,7 @@ export const useRoadmapStore = defineStore('roadmap', () => {
    * update mirrors `setStatus`; a failure reverts by reloading.
    */
   async function closeCard(
-    slug: string,
-    opts: { announce?: boolean } = {}
+    slug: string
   ): Promise<{ ok: true; epic: boolean } | { ok: false; code: RoadmapWriteCode }> {
     const path = folderPath.value
     if (!path) return { ok: false, code: 'bad-args' }
@@ -507,8 +503,6 @@ export const useRoadmapStore = defineStore('roadmap', () => {
         card.column = prev
       }
       void open(path)
-    } else if (card && prev && opts.announce !== false) {
-      announceMove(card, prev, 'done')
     }
     return res
   }

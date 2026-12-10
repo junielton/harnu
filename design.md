@@ -7470,16 +7470,19 @@ stroke-accent-line` overlay. Theme utilities only, so a theme switch recolours i
   travels right to left. A batch keeps its first move's direction for the toast's life, so the board
   never flips mid-animation.
 - **Copy.** One card: `T702 moved to Review`, `T702 moved back to In Progress`, with the card title as
-  the description. A batch (moves within 1 s of the first): `3 cards moved to In Progress`, or
-  `3 cards moved` when the destinations differ, with the ids as the description (`T702, T705,
-T711`; past four, `… and 2 more`). The batch updates the toast in place (`updateToast`), which
-  restarts its auto-dismiss; the art does not replay.
-- **Triggers.** The roadmap store: the operator's drag, Close and the card modal's Move (on a
-  successful write), and every watcher change of a card's column on the open board (an agent's
-  `move_card`, a dispatch, Move to Review). Not persisted to the Activity history (`persist: false`).
-- **One toast per gesture.** When the WIP-limit warning fires for a drag it already says the card
-  moved, so that drag shows the warning only. A Review bounce and a Close from the Review pane show
-  their own `success` toast only (`announce: false`).
+  the description. Several cards (every move since the toast appeared): `3 cards moved to In Progress`,
+  or `3 cards moved` when the destinations differ, with the ids as the description
+  (`T702, T705, T711`; past four, `… and 2 more`). The batch updates the toast in place
+  (`updateToast`), which restarts its auto-dismiss; the art does not replay.
+- **Triggers.** The toast is for moves **the operator did not make**: the roadmap store raises it
+  only for the watcher's echo of a card's column change on the open board (an agent's `move_card`, a
+  dispatch, the PR-opened move to Review). The operator's own drag, Close, stale-card fix and the
+  card modal's Move never show it: they just happened under the operator's hand, and the card
+  already moved on the board. Not persisted to the Activity history (`persist: false`).
+- **At most one on screen.** While a card-move toast is alive, a new move updates it in place,
+  whatever the time gap since the last one, so the stack never holds two. A fresh toast follows only
+  once the previous one was dismissed or timed out. A drag that fires the WIP-limit warning shows the
+  warning only; a Review bounce and a Close from the Review pane show their own `success` toast only.
 - **Timing.** See §7 "Card move". The toast's timeout is the default 6s, or longer so it stays at
   least 2s after the art ends (`cardMoveSchedule` in `lib/card-move-toast.ts`).
 

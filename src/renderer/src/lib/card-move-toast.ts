@@ -3,15 +3,12 @@ import type { ColumnKey } from '../../../preload'
 /**
  * T874: the pure half of the card-move toast (design.md §6 Toast "Status-change art",
  * §7 Motion "Card move"). Which moves fold into one toast, what the toast says about
- * them, and when its mini-board art plays. No Vue, no store, no clock: the caller
- * passes `now`, so the tests drive time directly.
+ * them, and when its mini-board art plays. No Vue, no store, no clock.
  */
 
 /** Board order, for "moved back". Mirror of `stores/roadmap.COLUMN_ORDER` (kept local: this file stays pure). */
 const ORDER: readonly ColumnKey[] = ['backlog', 'ready', 'in-progress', 'review', 'done']
 
-/** Moves landing within this window of the batch's first move share one toast. */
-export const CARD_MOVE_BATCH_WINDOW_MS = 1000
 /** Pause after the toast has entered, so it is seen at rest before the card moves. */
 export const CARD_MOVE_DELAY_MS = 300
 /** The card's lift, slide and settle. */
@@ -39,22 +36,18 @@ export interface CardMoveBatchResult {
 }
 
 /**
- * Folds moves that land within `windowMs` of the batch's first move. A card moved twice
- * inside one batch counts once, from its first column to its last.
+ * Collects the moves one card-move toast reports. There is no time window: a batch lives as long as
+ * its toast is on screen, so the caller `reset()`s it when that toast is gone, and the next move opens
+ * a new one. A card moved twice inside one batch counts once, from its first column to its last.
  */
-export function createCardMoveBatcher(windowMs = CARD_MOVE_BATCH_WINDOW_MS): {
-  add: (move: CardMove, now: number) => CardMoveBatchResult
+export function createCardMoveBatcher(): {
+  add: (move: CardMove) => CardMoveBatchResult
   reset: () => void
 } {
-  let startedAt: number | null = null
   let moves: CardMove[] = []
 
-  function add(move: CardMove, now: number): CardMoveBatchResult {
-    const isNew = startedAt === null || now - startedAt > windowMs
-    if (isNew) {
-      startedAt = now
-      moves = []
-    }
+  function add(move: CardMove): CardMoveBatchResult {
+    const isNew = moves.length === 0
     const prior = moves.findIndex((m) => m.id === move.id)
     if (prior === -1) moves = [...moves, move]
     else moves = moves.map((m, i) => (i === prior ? { ...move, from: m.from } : m))
@@ -62,7 +55,6 @@ export function createCardMoveBatcher(windowMs = CARD_MOVE_BATCH_WINDOW_MS): {
   }
 
   function reset(): void {
-    startedAt = null
     moves = []
   }
 
