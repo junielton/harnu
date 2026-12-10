@@ -1928,6 +1928,14 @@ export const MCP_TOOLS: McpToolDef[] = [
         .enum(CARD_SUBSTRATES)
         .optional()
         .describe('session | worktree | teammate | internal — locked once a session is bound.'),
+      provider: z
+        .string()
+        .min(1)
+        .max(32)
+        .optional()
+        .describe(
+          'T545 D3: the client the card runs on (`claude` by default, or an experimental client such as `copilot`). UNKNOWN_PROVIDER when Harnu has no such client. Locked once a session is bound, like substrate.'
+        ),
       priority: z.string().min(1).optional().describe('Priority token: high | medium | low.'),
       spec: z.string().min(1).optional().describe('Relative path to a spec file in the repo.'),
       images: z
@@ -1946,7 +1954,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   {
     name: 'update_card',
     description:
-      "Edit a roadmap board card — DIRECT write, no confirm. `set` may only touch title/kind/complexity/parent/deps/substrate/priority/spec/prd/adr; status/session/evidence/provenance/approved/approvedBodyHash are CONTROLLED fields this verb refuses (status changes go through move_card; the rest are Harnu/human-owned — the last two are written ONLY by the manifest go, submit_manifest). `substrate` locks once a session is bound. A card in `done` is immutable by verb. `prd`/`adr` are optional artifact-doc paths (same shape as `spec`) that feed the tier requirement matrix (`standard` requires spec; `complex` additionally requires prd; `adr` only when the card declares an architectural decision) — the board badges, the modal's Docs rows, and the readiness hint all read the SAME predicate, so setting these changes what shows as satisfied. Editing a manifest-approved card still succeeds (zero friction) but the ACK warns that the approval stamp is now void at dispatch time. `appendBody` appends a provenance-stamped entry to the body (identical to memory_append on a roadmap page). `replaceBody` REPLACES the whole body verbatim (frontmatter untouched) — the same full-replace door the card detail modal's Edit mode uses; prefer `appendBody` for a note/update and `replaceBody` only when rewriting the card's spec wholesale. `images` attaches more screenshots the same way as create_card's `images` — copied server-side and embedded as a provenance-stamped body append.",
+      "Edit a roadmap board card — DIRECT write, no confirm. `set` may only touch title/kind/complexity/parent/deps/substrate/provider/priority/spec/prd/adr; status/session/evidence/provenance/approved/approvedBodyHash are CONTROLLED fields this verb refuses (status changes go through move_card; the rest are Harnu/human-owned — the last two are written ONLY by the manifest go, submit_manifest). `substrate` and `provider` (the client the card runs on; UNKNOWN_PROVIDER when Harnu has no such client) lock once a session is bound (SUBSTRATE_LOCKED, PROVIDER_LOCKED). A card in `done` is immutable by verb. `prd`/`adr` are optional artifact-doc paths (same shape as `spec`) that feed the tier requirement matrix (`standard` requires spec; `complex` additionally requires prd; `adr` only when the card declares an architectural decision) — the board badges, the modal's Docs rows, and the readiness hint all read the SAME predicate, so setting these changes what shows as satisfied. Editing a manifest-approved card still succeeds (zero friction) but the ACK warns that the approval stamp is now void at dispatch time. `appendBody` appends a provenance-stamped entry to the body (identical to memory_append on a roadmap page). `replaceBody` REPLACES the whole body verbatim (frontmatter untouched) — the same full-replace door the card detail modal's Edit mode uses; prefer `appendBody` for a note/update and `replaceBody` only when rewriting the card's spec wholesale. `images` attaches more screenshots the same way as create_card's `images` — copied server-side and embedded as a provenance-stamped body append.",
     inputSchema: z
       .object({
         folder: z
@@ -1958,7 +1966,7 @@ export const MCP_TOOLS: McpToolDef[] = [
           .record(z.string(), z.unknown())
           .optional()
           .describe(
-            'Fields to set: title/kind/complexity/parent/deps/substrate/priority/spec/prd/adr ONLY — any other key (incl. status/session/evidence/provenance/approved/approvedBodyHash) is refused. `priority` accepts high | medium | low. `prd`/`adr` are repo-relative doc paths, same convention as `spec`.'
+            'Fields to set: title/kind/complexity/parent/deps/substrate/provider/priority/spec/prd/adr ONLY — any other key (incl. status/session/evidence/provenance/approved/approvedBodyHash) is refused. `priority` accepts high | medium | low. `prd`/`adr` are repo-relative doc paths, same convention as `spec`.'
           ),
         appendBody: z
           .string()
@@ -2066,6 +2074,14 @@ export const MCP_TOOLS: McpToolDef[] = [
                 .describe("Override the card's stored substrate for this dispatch."),
               model: z.string().min(1).max(64).optional().describe('Override the launch model.'),
               effort: z.string().min(1).max(32).optional().describe('Override the launch effort.'),
+              provider: z
+                .string()
+                .min(1)
+                .max(32)
+                .optional()
+                .describe(
+                  "T545 D3: the client this card's session runs on, overriding the card's own `provider` and written on the card with the stamp. Another client launches with its own model and effort (the routing table is skipped; `dispatched-with: <client> · default`). A refused client refuses the WHOLE batch before anything is stamped, naming the slug: UNKNOWN_PROVIDER, CLIENT_DISABLED (an experimental client that is off), or CLIENT_NO_MCP (with `missionId`: the client has no Harnu verbs)."
+                ),
               missionId: z
                 .string()
                 .min(1)

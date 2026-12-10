@@ -97,12 +97,13 @@ export interface ClientCheckDeps {
 
 /** {@link checkClient}'s answer: the client to stamp (none for the default), or the refusal. */
 export type ClientCheck =
-  { ok: true; provider?: ProviderId } | { ok: false; result: CallToolResult }
+  { ok: true; provider?: ProviderId } | { ok: false; code: string; result: CallToolResult }
 
 function clientRefusal(error: string, message: string, next: string, why: string): ClientCheck {
   const denial = { error, message, nextActions: [{ do: next, why }] }
   return {
     ok: false,
+    code: error,
     result: { content: [{ type: 'text', text: JSON.stringify(denial) }], isError: true }
   }
 }
