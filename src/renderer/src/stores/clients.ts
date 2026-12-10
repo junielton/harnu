@@ -33,6 +33,36 @@ export const useClientsStore = defineStore('clients', () => {
   /** Clients the operator can run now: every non-experimental one, and each the flag turned on. */
   const enabledClients = computed(() => infos.value.filter((c) => c.enabled))
 
+  /** A saved choice the running app does not use yet (D-6): "Applies after you restart Harnu." */
+  const pendingRestart = computed(() =>
+    infos.value.some((c) => c.experimental && c.enabled !== c.enabledAfterRestart)
+  )
+
+  /** Save an experimental client as on or off for the next start; true when it was saved. */
+  async function setEnabled(provider: ProviderId, on: boolean): Promise<boolean> {
+    if (typeof window.api.clientsSetEnabled !== 'function') return false
+    try {
+      const res = await window.api.clientsSetEnabled({ provider, on })
+      if (!res?.ok) return false
+    } catch (err) {
+      console.error('[clients] saving failed', err)
+      return false
+    }
+    await load()
+    return true
+  }
+
+  /** Check whether a client's CLI is installed (main runs its version check; no sync I/O here). */
+  async function probe(provider: ProviderId): Promise<void> {
+    if (typeof window.api.clientsProbe !== 'function') return
+    try {
+      await window.api.clientsProbe({ provider })
+    } catch (err) {
+      console.warn('[clients] probe failed', err)
+    }
+    await load()
+  }
+
   async function load(): Promise<void> {
     if (!unsubscribe && typeof window.api.onClientsChanged === 'function') {
       unsubscribe = window.api.onClientsChanged(() => void load())
@@ -70,5 +100,16 @@ export const useClientsStore = defineStore('clients', () => {
     return gatesFor(s.provider)
   }
 
-  return { infos, loaded, enabledClients, load, infoFor, gatesFor, gatesForSession }
+  return {
+    infos,
+    loaded,
+    enabledClients,
+    pendingRestart,
+    load,
+    setEnabled,
+    probe,
+    infoFor,
+    gatesFor,
+    gatesForSession
+  }
 })
