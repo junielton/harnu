@@ -377,31 +377,33 @@ other API client). The rules:
 **The feature-to-capability table.** Every feature above the line against the flag it reads. A feature whose flag
 is off is hidden, or reads `unknown`; it never shows a confident wrong answer (RFC §5.6).
 
-| Feature                                                | Reads                                                                                | When the flag is off                  |
-| ------------------------------------------------------ | ------------------------------------------------------------------------------------ | ------------------------------------- |
-| Fork menu item, fork from a card                       | `fork`                                                                               | Hidden                                |
-| Hibernation (park and wake), resume after restart      | `resume`                                                                             | Never parked; no resume item          |
-| Task-state dot after a restart, before any live event  | `transcriptTruth`                                                                    | `unknown`                             |
-| "No signal" deadline                                   | `liveness.firstEventMs`                                                              | n/a (always declared)                 |
-| Approval Inbox                                         | `answersApprovals`                                                                   | Row shows "approvals in the client"   |
-| `orchestrator_arm`, the orchestrator guard             | `toolCallGate` is `rules` or `per-call`                                              | Verb refused, menu item hidden        |
-| Sentinel auto-deny                                     | `toolCallGate` is `per-call`                                                         | Hidden for the session                |
-| `observe` Scheduler worker                             | `headless` and `toolRestriction: allowlist` and `toolRestrictionExact`               | Refused at create and update          |
-| `act` Scheduler worker                                 | `provider` is `claude` until RFC §10 item 12 is decided                              | Refused                               |
-| Usage panels, footer cost and context                  | `usage` is `live` or `history`                                                       | Hidden                                |
-| Per-model usage history, plan cockpit                  | `usage: history`                                                                     | Hidden                                |
-| "Active elsewhere" zone                                | `externalSessions`                                                                   | Shows only Harnu's own sessions       |
-| `message_session`, `deliverMessage`                    | `receivesMessages`                                                                   | Refused with the reason               |
-| Harnu's environment doc in the session                 | `instructionInjection` is `append`                                                   | Not delivered; row says so on hover   |
-| Harnu's MCP verbs inside the session                   | `mcpRegistration: launch`                                                            | Not registered                        |
-| Subagent children under a row                          | `subagents: children`                                                                | No children shown                     |
-| Model and effort fields in the launch form             | `launch.models`, `launch.effort`                                                     | Effort hidden; model from the adapter |
-| Permission posture field                               | `launch.postures`                                                                    | Postures not listed are hidden        |
-| Companion mod, bundled skills, mods audit, status line | `extensions` contains `companion-mod`, `bundled-skills`, `mods-audit`, `status-line` | Hidden                                |
-| Config tab                                             | the adapter's config descriptor (RFC §5.13)                                          | Tab absent                            |
+| Feature                                                | Reads                                                                                | When the flag is off                  | Read at                                                                             |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------ | ------------------------------------- | ----------------------------------------------------------------------------------- |
+| Fork menu item, fork from a card                       | `fork`                                                                               | Hidden                                | `useSessionActions.ts` (`fork`)                                                     |
+| Hibernation (park and wake), resume after restart      | `resume`                                                                             | Never parked; no resume item          | `useSessionActions.ts` (`resume`); an agent PTY is never parked (`fleet-policy.ts`) |
+| Task-state dot after a restart, before any live event  | `transcriptTruth`                                                                    | `unknown`                             | `session-dot.ts` (`taskStateAfterRestart`)                                          |
+| "No signal" deadline                                   | `liveness.firstEventMs`                                                              | n/a (always declared)                 | `adapter-router-ipc.ts` (`noSignalDeadlineMs`)                                      |
+| Approval Inbox                                         | `answersApprovals`                                                                   | Row shows "approvals in the client"   | `session-limits.ts`, the preview's limits line                                      |
+| `orchestrator_arm`, the orchestrator guard             | `toolCallGate` is `rules` or `per-call`                                              | Verb refused, menu item hidden        | `tool-handlers.ts`, the `orchestratorGuard:arm` IPC, `SessionMenu.vue`              |
+| Sentinel auto-deny                                     | `toolCallGate` is `per-call`                                                         | Hidden for the session                | `sentinel-resolver.ts`                                                              |
+| `observe` Scheduler worker                             | `headless` and `toolRestriction: allowlist` and `toolRestrictionExact`               | Refused at create and update          | D6                                                                                  |
+| `act` Scheduler worker                                 | `provider` is `claude` until RFC §10 item 12 is decided                              | Refused                               | D6                                                                                  |
+| Usage panels, footer cost and context                  | `usage` is `live` or `history`                                                       | Hidden                                | `footer-format.ts`, `SessionPreview.vue` (`usagePanels`)                            |
+| Per-model usage history, plan cockpit                  | `usage: history`                                                                     | Hidden                                | C3: the usage scan reads only the default client's transcripts                      |
+| "Active elsewhere" zone                                | `externalSessions`                                                                   | Shows only Harnu's own sessions       | `adapter-sessions.ts` (`activeElsewhere`)                                           |
+| `message_session`, `deliverMessage`                    | `receivesMessages`                                                                   | Refused with the reason               | `tool-handlers.ts` (`messageSession`)                                               |
+| Harnu's environment doc in the session                 | `instructionInjection` is `append`                                                   | Not delivered; row says so on hover   | `session-limits.ts`, the preview's limits line                                      |
+| Harnu's MCP verbs inside the session                   | `mcpRegistration: launch`                                                            | Not registered                        | `session-limits.ts`, the preview's limits line                                      |
+| Subagent children under a row                          | `subagents: children`                                                                | No children shown                     | `session-limits.ts` (`agentsShown`)                                                 |
+| Model and effort fields in the launch form             | `launch.models`, `launch.effort`                                                     | Effort hidden; model from the adapter | D4 (the New session dialog)                                                         |
+| Permission posture field                               | `launch.postures`                                                                    | Postures not listed are hidden        | D4 (the New session dialog)                                                         |
+| Companion mod, bundled skills, mods audit, status line | `extensions` contains `companion-mod`, `bundled-skills`, `mods-audit`, `status-line` | Hidden                                | `pty.ts`: the agent launch asks none of them; `footer-format.ts` (`statusLine`)     |
+| Config tab                                             | the adapter's config descriptor (RFC §5.13)                                          | Tab absent                            | D4                                                                                  |
 
 This table is the contract C2 tests against the fake adapter: each row has a case that turns the flag off and
-checks the behaviour in the right-hand column. D2 implements the hiding.
+checks the behaviour in the "When the flag is off" column. D2 implements the hiding; "Read at" names where each
+flag is read, and `tests/capability-table-consumers.test.ts` fails when a manifest gate has no reader and no owning
+unit.
 
 **A wider T542 corpus.** The corpus grows with the code it guards, one derivation per unit, each committed before
 the move it characterizes:
