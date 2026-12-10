@@ -9,6 +9,7 @@ import {
   unmanagedClientsEnabled
 } from '../lib/unmanaged-clients'
 import UnmanagedBadge from './UnmanagedBadge.vue'
+import { useUiStore } from '../stores/ui'
 
 /**
  * The client menu (T545 D4, design.md §6 "Client menu"), opened by the client picker's "+". Three
@@ -29,12 +30,19 @@ const { t } = useI18n()
 const rootRef = ref<HTMLElement | null>(null)
 
 const installed = computed(() => props.clients.filter((c) => c.installed !== false))
+// A client that is off but installed shows here too, with Turn on.
 const notInstalled = computed(() => props.clients.filter((c) => c.installed === false))
 const unmanaged = computed(() =>
   unmanagedClientsEnabled.value
     ? BUILTIN_UNMANAGED_IDS.map((id) => ({ id, name: clientDisplayName(id, t) }))
     : []
 )
+
+/** An installed client that is off is turned on in Settings → Clients (it applies after a restart). */
+function turnOn(): void {
+  emit('close')
+  useUiStore().openSettings('clients')
+}
 
 async function copyInstall(command: string): Promise<void> {
   try {
@@ -93,11 +101,21 @@ onBeforeUnmount(() => window.removeEventListener('mousedown', onMousedown, true)
           class="inline-flex h-4 shrink-0 items-center rounded-full border border-border bg-surface px-1.5 text-[10px] font-medium text-text-3"
           >{{ t('clients.experimental') }}</span
         >
-        <span
-          v-if="c.cliVersion"
-          class="ml-auto shrink-0 font-mono text-[10.5px] text-text-4 tabular-nums"
-          >{{ c.cliVersion }}</span
-        >
+        <span class="ml-auto flex shrink-0 items-center" style="gap: 8px">
+          <span v-if="c.cliVersion" class="font-mono text-[10.5px] text-text-4 tabular-nums">{{
+            c.cliVersion
+          }}</span>
+          <button
+            v-if="!c.enabled"
+            type="button"
+            data-test="client-turn-on"
+            class="rounded text-[11.5px] text-accent transition hover:bg-surface-2"
+            style="padding: 1px 4px"
+            @click="turnOn"
+          >
+            {{ t('clients.menu.turnOn') }}
+          </button>
+        </span>
       </div>
     </section>
 
