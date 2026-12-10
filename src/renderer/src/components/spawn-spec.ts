@@ -1,7 +1,7 @@
 import { isForkSynthetic, type Session, type SpawnOrigin } from '../stores/sessions'
 import type { ClaudeBootConfig } from '../../../preload'
 import type { SpawnKind as SharedSpawnKind } from '../../../shared/spawn-kind'
-import type { ProviderId } from '../../../shared/agent-adapter'
+import { POSTURES, type Posture, type ProviderId } from '../../../shared/agent-adapter'
 import { DEFAULT_SESSION_PROVIDER } from '../../../shared/session-id'
 
 /**
@@ -51,6 +51,8 @@ export interface SpawnSpec {
     resumeNativeId?: string
     model?: string
     effort?: string
+    /** T545 D4: the posture the New session dialog chose, one of the client's own. */
+    posture?: Posture
     /** T545 D3: a new session's first prompt. */
     prompt?: string
   }
@@ -150,14 +152,17 @@ export function resolveSpawnSpec(sessionEntry: Session | undefined, sessionId: s
     sessionEntry.provider !== DEFAULT_SESSION_PROVIDER
   ) {
     // T545 D3: a new session of another client launches through its adapter. Only the knobs the
-    // client reads ride along: the model, the effort and the first prompt.
+    // client reads ride along: the model, the effort, the posture (T545 D4: the dialog carries it in
+    // `permissionMode`, as a generic posture) and the first prompt.
     const o = sessionEntry.bootOverride
+    const posture = POSTURES.find((p) => p === o?.permissionMode)
     return {
       kind: 'shell',
       agent: {
         provider: sessionEntry.provider,
         ...(o?.model ? { model: o.model } : {}),
         ...(o?.effort ? { effort: o.effort } : {}),
+        ...(posture ? { posture } : {}),
         ...(o?.prePrompt ? { prompt: o.prePrompt } : {})
       },
       ...spawnedByField(sessionEntry)

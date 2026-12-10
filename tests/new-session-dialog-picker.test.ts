@@ -1,0 +1,179 @@
+// @vitest-environment jsdom
+/**
+ * T545 D4 (spec §5.14, design.md §6 "New session dialog" → "Run with"): the client picker. With one
+ * enabled client the dialog is exactly as before; with two it shows a chip per client, preselected
+ * per `preselectClient`, and starts the chosen client with only the launch options it declares.
+ */
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { createI18n } from 'vue-i18n'
+import NewSessionDialog from '../src/renderer/src/components/NewSessionDialog.vue'
+import en from '../src/renderer/src/i18n/en.json'
+import { useUiStore } from '../src/renderer/src/stores/ui'
+import { useSessionsStore } from '../src/renderer/src/stores/sessions'
+import { useClientsStore } from '../src/renderer/src/stores/clients'
+import { LAST_CLIENT_KEY } from '../src/renderer/src/lib/client-choice'
+import type { ClientInfo } from '../src/shared/agent-adapter'
+import { CLAUDE_MANIFEST_DEFAULTS } from '../src/main/providers/claude/adapter'
+import { COPILOT_MANIFEST_DEFAULTS } from '../src/main/providers/copilot/adapter'
+
+const FOLDER = '/work/example-web'
+const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
+
+const CLAUDE: ClientInfo = {
+  provider: 'claude',
+  displayName: 'Claude Code',
+  installCommand: null,
+  resumeCommand: 'claude --resume {id}',
+  experimental: false,
+  enabled: true,
+  enabledAfterRestart: true,
+  installed: true,
+  cliVersion: '2.1.300',
+  manifest: { ...structuredClone(CLAUDE_MANIFEST_DEFAULTS), cliVersion: '2.1.300' }
+}
+const COPILOT: ClientInfo = {
+  provider: 'copilot',
+  displayName: 'Copilot CLI',
+  installCommand: 'npm install -g @github/copilot',
+  resumeCommand: 'copilot --resume {id}',
+  experimental: true,
+  enabled: true,
+  enabledAfterRestart: true,
+  installed: true,
+  cliVersion: '1.0.124',
+  manifest: { ...structuredClone(COPILOT_MANIFEST_DEFAULTS), cliVersion: '1.0.124' }
+}
+
+let folderConfig: Record<string, unknown> = {}
+function stubApi(infos: ClientInfo[]): void {
+  ;(globalThis as unknown as { window: Window }).window.api = {
+    clientsList: vi.fn().mockResolvedValue(infos),
+    onClientsChanged: vi.fn().mockReturnValue(() => {}),
+    clientsProbe: vi.fn().mockResolvedValue(undefined),
+    claudeConfigGetResolved: vi.fn().mockResolvedValue({}),
+    claudeConfigGetFolder: vi.fn().mockImplementation(async () => folderConfig)
+  } as unknown as Window['api']
+}
+
+let wrappers: VueWrapper[] = []
+async function open(infos: ClientInfo[]): Promise<VueWrapper> {
+  stubApi(infos)
+  await useClientsStore().load()
+  const w = mount(NewSessionDialog, { global: { plugins: [i18n], stubs: { Teleport: true } } })
+  wrappers.push(w)
+  const ui = useUiStore()
+  ui.newSessionPath = FOLDER
+  ui.dialog = 'newSession'
+  await flushPromises()
+  return w
+}
+
+const chip = (w: VueWrapper, label: string) =>
+  w.findAll('[data-test="client-picker"] [role="radio"]').find((b) => b.text().startsWith(label))
+const checked = (w: VueWrapper) =>
+  w
+    .findAll('[data-test="client-picker"] [role="radio"]')
+    .filter((b) => b.attributes('aria-checked') === 'true')
+    .map((b) => b.text())
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+  localStorage.clear()
+  folderConfig = {}
+})
+afterEach(() => {
+  for (const w of wrappers) w.unmount()
+  wrappers = []
+})
+
+describe('NewSessionDialog: Run with', () => {
+  it('with only Claude enabled, there is no Run with row and Start is unchanged', async () => {
+    const w = await open([CLAUDE, { ...COPILOT, enabled: false, enabledAfterRestart: false }])
+    expect(w.find('[data-test="client-picker"]').exists()).toBe(false)
+    expect(w.text()).toContain('Start a new Claude session in example-web.')
+    const sessions = useSessionsStore()
+    const spy = vi.spyOn(sessions, 'createNewSession').mockReturnValue(null)
+    await w.get('footer button:last-child').trigger('click')
+    await flushPromises()
+    expect(spy).toHaveBeenCalledWith(FOLDER, {})
+  })
+
+  it('with two enabled, shows a chip per client and preselects the last-used one', async () => {
+    localStorage.setItem(LAST_CLIENT_KEY, JSON.stringify({ [FOLDER]: 'copilot' }))
+    const w = await open([CLAUDE, COPILOT])
+    expect(chip(w, 'Claude Code')).toBeTruthy()
+    expect(chip(w, 'Copilot CLI')!.text()).toContain('Experimental')
+    expect(checked(w)).toEqual([expect.stringContaining('Copilot CLI')])
+    expect(w.text()).toContain('Start a new Copilot CLI session in example-web.')
+  })
+
+  it("with no last-used client, preselects the folder's default client", async () => {
+    folderConfig = { client: 'copilot' }
+    const w = await open([CLAUDE, COPILOT])
+    expect(checked(w)).toEqual([expect.stringContaining('Copilot CLI')])
+  })
+
+  it("Copilot's chip says what it lacks; Claude's says nothing", async () => {
+    const w = await open([CLAUDE, COPILOT])
+    expect(chip(w, 'Copilot CLI')!.attributes('title')).toMatch(/^Not available: .*Fork/)
+    expect(chip(w, 'Claude Code')!.attributes('title')).toBeUndefined()
+  })
+
+  it('choosing Copilot shows only its launch options and starts it on Copilot', async () => {
+    const w = await open([CLAUDE, COPILOT])
+    await chip(w, 'Copilot CLI')!.trigger('click')
+    await w.get('[data-test="new-session-advanced"]').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-test="claude-boot-form"]').exists()).toBe(false)
+    // Re-query after every change: the Teleport stub re-renders the dialog body.
+    const launch = () => w.get('[data-test="client-launch"]')
+    await launch().get('input[data-test="client-model"]').setValue('gpt-5.2')
+    const radios = (field: string) =>
+      launch().findAll(`[data-test="client-${field}"] [role="radio"]`)
+    expect(radios('posture').map((b) => b.text())).toEqual(['Default', 'Ask', 'Plan', 'Bypass'])
+    await radios('effort')
+      .find((b) => b.text() === 'high')!
+      .trigger('click')
+    await radios('posture')
+      .find((b) => b.text() === 'Plan')!
+      .trigger('click')
+    const sessions = useSessionsStore()
+    const spy = vi.spyOn(sessions, 'createNewSession').mockReturnValue(null)
+    await w.get('footer button:last-child').trigger('click')
+    await flushPromises()
+    expect(spy).toHaveBeenCalledWith(
+      FOLDER,
+      { model: 'gpt-5.2', effort: 'high', permissionMode: 'plan' },
+      undefined,
+      { provider: 'copilot' }
+    )
+    expect(JSON.parse(localStorage.getItem(LAST_CLIENT_KEY)!)).toEqual({ [FOLDER]: 'copilot' })
+  })
+
+  it('a client that is enabled but not installed cannot be picked', async () => {
+    const w = await open([CLAUDE, { ...COPILOT, installed: false, cliVersion: null }])
+    expect(chip(w, 'Copilot CLI')!.attributes('disabled')).toBeDefined()
+  })
+})
+
+describe('the client menu', () => {
+  it('the + opens the menu: an installed client, and one to install with its command', async () => {
+    const w = await open([CLAUDE, { ...COPILOT, installed: false, cliVersion: null }])
+    const plus = w.get('[data-test="client-menu-open"]')
+    expect(plus.attributes('title')).toBe('Add a client')
+    expect(plus.attributes('aria-label')).toBe('Add a client')
+    await plus.trigger('click')
+    await flushPromises()
+    const menu = w.get('[data-test="client-menu"]')
+    const installed = menu.get('[data-group="installed"]')
+    expect(installed.text()).toContain('Claude Code')
+    const missing = menu.get('[data-group="not-installed"]')
+    expect(missing.text()).toContain('Copilot CLI')
+    expect(missing.text()).toContain('npm install -g @github/copilot')
+    const copy = missing.get('[data-test="copy-install"]')
+    expect(copy.attributes('title')).toBe('Copy install command')
+    expect(copy.attributes('aria-label')).toBe('Copy install command')
+  })
+})

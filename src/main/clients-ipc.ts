@@ -26,12 +26,13 @@ export type SetClientEnabledResult = { ok: true } | { ok: false; error: string }
  * `experimentalClients` in settings.json. Claude and unknown ids are refused and nothing is written.
  */
 export async function setClientEnabled(
-  provider: unknown,
+  requested: unknown,
   on: unknown
 ): Promise<SetClientEnabledResult> {
-  if (typeof provider !== 'string' || typeof on !== 'boolean') {
+  if (typeof requested !== 'string' || typeof on !== 'boolean') {
     return { ok: false, error: 'BAD_ARGS' }
   }
+  const provider: ProviderId = requested
   const info = clientInfos().find((c) => c.provider === provider)
   if (!info) return { ok: false, error: 'UNKNOWN_PROVIDER' }
   if (!info.experimental) return { ok: false, error: 'NOT_EXPERIMENTAL' }
@@ -60,8 +61,9 @@ export function registerClientsIpc(getWindow: () => BrowserWindow | null): void 
       setClientEnabled(args?.provider, args?.on)
   )
   ipcMain.handle('clients:probe', async (_e, args: { provider?: unknown }): Promise<void> => {
-    if (typeof args?.provider === 'string') {
-      await probeClientInstalled(args.provider).catch((err) =>
+    const requested = args?.provider
+    if (typeof requested === 'string') {
+      await probeClientInstalled(requested).catch((err) =>
         console.warn('[clients] probe failed', err)
       )
     }
