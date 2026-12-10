@@ -22,10 +22,9 @@ export function resolveAgentTarget(
   sessionId: string,
   folders: FolderEntry[]
 ): 'not_found' | 'not_harnu_spawned' | 'operator_owned' | 'ok' {
-  // T545 D2: another client's row is addressed by its canonical id (`copilot:<uuid>`).
-  const onDisk = folders.some((f) =>
-    f.sessions.some((sn) => sn.sessionId === sessionId || canonicalIdOf(sn) === sessionId)
-  )
+  // T545 D2: a row is addressed by its canonical id only (`copilot:<uuid>` for another client's
+  // row): another client's bare uuid would read the default client's gates.
+  const onDisk = folders.some((f) => f.sessions.some((sn) => canonicalIdOf(sn) === sessionId))
   const inflight =
     listInflightSessions().some((e) => e.syntheticId === sessionId) ||
     inFlightFolderFor(sessionId) !== undefined

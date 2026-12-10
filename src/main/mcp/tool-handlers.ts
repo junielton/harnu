@@ -728,7 +728,7 @@ const getSessionHandler: Handler = async (args, ctx) => {
   )
   // Best-effort transcript scrub over the only text we surface (first prompt +
   // summary). Never the raw PTY bytes — those are never projected.
-  const found = ctx.folders.flatMap((f) => f.sessions).find((s) => s.sessionId === sessionId)
+  const found = ctx.folders.flatMap((f) => f.sessions).find((s) => canonicalIdOf(s) === sessionId)
   const raw = found ? [found.firstPrompt, found.summary].filter(Boolean).join('\n') : ''
   const preview = redactTranscript(raw, { home: os.homedir() }).text
   const row = snap.sessions[0]
@@ -1293,10 +1293,10 @@ function rowOwnedByHarnu(row: { sessionId: string; provider?: string }): boolean
 
 /** Whether Harnu knows `sessionId`: the scan, or either in-flight registry (a live born-synthetic). */
 function sessionKnown(sessionId: string, ctx: ToolHandlerCtx): boolean {
-  // T545 D2: a row is matched by its canonical id (`copilot:<uuid>` for another client's row).
-  const onDisk = ctx.folders.some((f) =>
-    f.sessions.some((sn) => sn.sessionId === sessionId || canonicalIdOf(sn) === sessionId)
-  )
+  // T545 D2: a row is matched by its canonical id only (`copilot:<uuid>` for another client's row;
+  // the bare id for the default client's). Another client's bare uuid would read the default
+  // client's gates, so it never reaches the row.
+  const onDisk = ctx.folders.some((f) => f.sessions.some((sn) => canonicalIdOf(sn) === sessionId))
   return (
     onDisk ||
     listInflightSessions().some((e) => e.syntheticId === sessionId) ||
@@ -3671,10 +3671,18 @@ const archiveSessionHandler: Handler = async (args, ctx) => {
   const guard = unarchive ? null : await yourMoveGuardStore()
 
   const home = os.homedir()
+  // T545 D2: a row is addressed by its canonical id (`copilot:<uuid>` for another client's row, the
+  // id get_fleet gives), while the archive store holds the sidebar's key, the row's bare id.
   const folderBySession = new Map<string, string>()
+  const storeKeyOf = new Map<string, string>()
   for (const f of ctx.folders) {
-    for (const s of f.sessions) folderBySession.set(s.sessionId, s.projectPath ?? f.path)
+    for (const s of f.sessions) {
+      const id = canonicalIdOf(s)
+      folderBySession.set(id, s.projectPath ?? f.path)
+      storeKeyOf.set(id, s.sessionId)
+    }
   }
+  const keyOf = (id: string): string => storeKeyOf.get(id) ?? id
 
   // Every row is decided INSIDE the store's serialized write, against the set as it stands
   // after all earlier writes, so concurrent calls read as one serial order and an ACK row can
@@ -3695,14 +3703,14 @@ const archiveSessionHandler: Handler = async (args, ctx) => {
           : []
       )
       const p = planArchiveSession(sessionIds, unarchive, {
-        archived,
+        archived: { has: (id: string) => archived.has(keyOf(id)) },
         folderOf: (id) => folderBySession.get(id),
         isDenied: (folder) => isFolderDenied(folder, ctx.denyFolders, home),
         taskStateOf: (id) => states[id],
         hasPendingApproval: (id) => withApproval.has(id),
         hasOpenCard: (id) => withCard.has(id)
       })
-      return { archive: p.toArchive, unarchive: p.toRestore, result: p }
+      return { archive: p.toArchive.map(keyOf), unarchive: p.toRestore.map(keyOf), result: p }
     })
   } catch (err) {
     // The write failed: the store is exactly as it was, so no row may claim otherwise.
