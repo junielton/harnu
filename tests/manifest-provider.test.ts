@@ -121,6 +121,17 @@ describe('submit_manifest with a client', () => {
     )
     expect(text(res)).toMatch(/^CLIENT_NO_MCP: card "fix-login"/)
   })
+
+  it('a card that already is a mission step is refused CLIENT_NO_MCP with no missionId on the entry', async () => {
+    await makeCard(folder, 'fix-login', 'mission: mnt-0a1b2c3d\nstep: stp-1\nprovider: copilot\n')
+    const res = await submitManifest(
+      { folder, cards: [{ slug: 'fix-login' }] },
+      { ...baseCtx, folder }
+    )
+    expect(text(res)).toMatch(/^CLIENT_NO_MCP: card "fix-login"/)
+    const found = await readCard(folder, 'fix-login')
+    expect(found.ok && found.card.approved).toBeFalsy()
+  })
 })
 
 describe('create_card and update_card with a client', () => {
@@ -174,7 +185,8 @@ describe('the drain with a client', () => {
       routed: 0,
       spawned: [] as Array<{ routing: unknown; provider: unknown }>,
       bound: [] as string[],
-      released: [] as string[]
+      released: [] as string[],
+      checked: [] as Array<{ slug: string; provider: string; mission?: string }>
     }
     const d: DrainPassDeps = {
       loadState: async () => ({ cards, wipLimit: 5 }),
@@ -202,7 +214,10 @@ describe('the drain with a client', () => {
       resolveBranch: async () => undefined,
       releaseGrant: (g) => calls.released.push(g),
       emit: () => {},
-      clientRefusal: () => refuse
+      clientRefusal: (slug, provider, mission) => {
+        calls.checked.push({ slug, provider, mission })
+        return refuse
+      }
     }
     return { d, calls }
   }
@@ -223,6 +238,19 @@ describe('the drain with a client', () => {
     expect(calls.routed).toBe(0)
     expect(calls.spawned).toEqual([{ routing: null, provider: 'copilot' }])
     expect(calls.bound).toEqual(['dispatched-with: copilot · default'])
+  })
+
+  it("the drain checks a step card's client against the card's own mission", async () => {
+    const { d, calls } = deps(
+      [{ slug: 'a', status: 'ready', approved: '1', provider: 'copilot', mission: 'mnt-0a1b2c3d' }],
+      'CLIENT_NO_MCP: card "a" is a mission step'
+    )
+    const res = await runDrainPass('/repo', d)
+    expect(calls.checked).toEqual([{ slug: 'a', provider: 'copilot', mission: 'mnt-0a1b2c3d' }])
+    expect(calls.spawned).toEqual([])
+    expect(res.failedCards).toEqual([
+      { slug: 'a', reason: 'CLIENT_NO_MCP: card "a" is a mission step' }
+    ])
   })
 
   it('a card whose client was turned off since the stamp fails with the reason and spawns nothing', async () => {

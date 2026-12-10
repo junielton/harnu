@@ -116,7 +116,8 @@ export async function loadFolderWip(folder: string, now = Date.now()): Promise<F
       ...(c.approved ? { approved: c.approved } : {}),
       ...(c.session ? { session: c.session } : {}),
       ...(c.substrate ? { substrate: c.substrate } : {}),
-      ...(c.provider ? { provider: c.provider } : {})
+      ...(c.provider ? { provider: c.provider } : {}),
+      ...(c.mission ? { mission: c.mission } : {})
     })
   }
   const limit = await getUserProjectWipLimit(folder)
@@ -266,7 +267,7 @@ export function registerManifestDrain(
       rollbackWorktree(repoRoot, path, createdBranch),
 
     // T545 D3: the flag can go off between the stamp and the drain; the card then fails, naming why.
-    clientRefusal: (slug, provider) => manifestClientRefusal(slug, provider, undefined),
+    clientRefusal: (slug, provider, mission) => manifestClientRefusal(slug, provider, mission),
 
     bindSession: async (folder, slug, sessionId, dispatchedWith, substrate, executedIn) =>
       (await bindSessionCore(folder, slug, sessionId, dispatchedWith, substrate, executedIn)).ok,
