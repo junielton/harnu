@@ -29,7 +29,7 @@ slow" and asks whether it should be rewritten in Rust.
 
 - **A flood after a keystroke** (`cat` of a large file): only the first 32 KiB skip the coalesce; the rest
   is batched as today, so the fast path cannot become a new flood.
-- **A hidden terminal whose output passed the 256 KiB ring**: on reveal it gets a snapshot of its screen
+- **A hidden terminal whose output passed the 1 MiB reveal buffer**: on reveal it gets a snapshot of its screen
   model, so the visible screen, cursor and modes are exact, and it keeps the same 10,000 lines of scrollback a
   visible terminal keeps (spec D-7), so a shell, Codex or `agy` loses no more history by being hidden.
 - **A program that asks the terminal something while hidden** (cursor position, colours, keyboard
@@ -38,9 +38,9 @@ slow" and asks whether it should be rewritten in Rust.
   injection and screen snapshots behave as today.
 - **An agent terminal or helper shell with no pane open** counts as hidden: it costs the renderer nothing and
   never waits on an acknowledgement.
-- **Many visible panes at once**: each holds a WebGL context; the scout (S-5) checks the margin to
-  Chromium's cap on the build that hides terminals (S-7).
-- **A lost acknowledgement** from the renderer: credit resyncs after 2 s instead of stalling the PTY.
+- **Many visible panes at once**: each holds a WebGL context; the scout (S-7) checks the margin to
+  Chromium's cap on the build that hides terminals (S-5).
+- **A lost acknowledgement** from the renderer: after 2 s the host asks (`pty:ackQuery`), and the PTY stays paused until the consumer answers (S-6, AC-33), so nothing is buffered without bound.
 - **Agent terminals** (`spawn_terminal`, `read_terminal`, `send_terminal`) keep their behaviour, their
   screen model and their scrubbing.
 - **Hibernation, replay after a renderer reload and kill-on-quit** keep working with the PTYs in another
@@ -57,14 +57,14 @@ slow" and asks whether it should be rewritten in Rust.
   feature. Recorded in ADR-0029.
 - **Keep the PTYs on main and only remove offenders one by one.** This is what the last six fixes did.
   Each new feature can bring the same class back; the contract (P1) catches it only after it ships.
-- **Move the PTYs out but keep the data path through main (Orca's layout).** Simpler, and Orca shows it
+- **Move the PTYs out but keep the data path through main.** Simpler, and it
   works when main is light. Harnu's main stalled 7 % of the measured time, so a busy main would still delay
   echo. Kept as the fallback option of D-1.
 - **Hide terminals first, with the ring only, and move the PTYs later.** Cheaper to start, but measured: the
   ring alone lost 39 of 40 rows for a program that draws once, and main's stalls, the larger delay, would
   stay. Rejected; the screen model it needs lives in the PTY host.
-- **A services host first, PTYs later.** Moves fifteen modules that import `pty.ts` and the stores that
+- **A services host first, PTYs later.** Moves twenty modules that import `pty.ts` and the stores that
   hold state; larger and riskier than moving the PTYs, and it would not remove the renderer's cost of
   hidden terminals. Deferred to its own spec by default (D-5).
-- **A PTY daemon that survives an app quit (Orca).** Valuable later, not needed for latency. The
+- **A PTY daemon that survives an app quit.** Valuable later, not needed for latency. The
   protocol is versioned so it stays possible (NG-3).
