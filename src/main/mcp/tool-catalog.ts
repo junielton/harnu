@@ -2072,15 +2072,29 @@ export const MCP_TOOLS: McpToolDef[] = [
                 .enum(CARD_SUBSTRATES)
                 .optional()
                 .describe("Override the card's stored substrate for this dispatch."),
-              model: z.string().min(1).max(64).optional().describe('Override the launch model.'),
-              effort: z.string().min(1).max(32).optional().describe('Override the launch effort.'),
+              model: z
+                .string()
+                .min(1)
+                .max(64)
+                .optional()
+                .describe(
+                  "Override the launch model. For a Claude card it is a hint (the routing table decides); for another client's card it is written on the card with the stamp and passed to the client as free text (one token; anything else is BAD_ARGS)."
+                ),
+              effort: z
+                .string()
+                .min(1)
+                .max(32)
+                .optional()
+                .describe(
+                  "Override the launch effort. For a Claude card it is a hint; for another client's card it is written on the card with the stamp and passed to the client, which rejects a level its model does not take."
+                ),
               provider: z
                 .string()
                 .min(1)
                 .max(32)
                 .optional()
                 .describe(
-                  "T545 D3: the client this card's session runs on, overriding the card's own `provider` and written on the card with the stamp. Another client launches with its own model and effort (the routing table is skipped; `dispatched-with: <client> · default`). A refused client refuses the WHOLE batch before anything is stamped, naming the slug: UNKNOWN_PROVIDER, CLIENT_DISABLED (an experimental client that is off), or CLIENT_NO_MCP (with `missionId`: the client has no Harnu verbs)."
+                  "T545 D3: the client this card's session runs on, overriding the card's own `provider` and written on the card with the stamp. Another client skips the routing table: it launches with this entry's `model`/`effort`, else its own defaults (`dispatched-with: <client> · <model>·<effort>`, `default` for a value left out). A refused client refuses the WHOLE batch before anything is stamped, naming the slug: UNKNOWN_PROVIDER, CLIENT_DISABLED (an experimental client that is off), or CLIENT_NO_MCP (with `missionId`: the client has no Harnu verbs)."
                 ),
               missionId: z
                 .string()
