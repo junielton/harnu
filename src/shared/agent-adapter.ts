@@ -285,6 +285,8 @@ export interface AgentAdapter {
   listSessions?(req: {
     cwd?: string
     cursor?: string
+    /** At most this many sessions in the page; the adapter's own default when absent. */
+    limit?: number
   }): Promise<{ sessions: SessionSummary[]; cursor: string }>
   sessionExists?(ref: SessionRef): Promise<boolean | 'unknown'>
   deliverMessage?(ref: SessionRef, envelope: MessageEnvelope): Promise<DeliveryResult>
