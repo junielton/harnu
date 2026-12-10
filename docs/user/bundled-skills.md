@@ -104,8 +104,13 @@ override the tier; it takes your word without arguing.
 - **Medium, Large and Complex get a spec** at `docs/specs/YYYY-MM-DD-<slug>/spec.md`, in
   the shape of the repo's spec template. Before asking you anything, the session looks
   up what the repo already knows (project memory, lessons, the code); then it asks the
-  decisions that remain one at a time. A decision you don't answer stays open with its
-  default, never guessed. Large adds goals and open decisions; Complex adds a PRD, an ADR
+  decisions that remain one at a time. It asks about behaviour through one concrete,
+  realistic use of the feature, then asks what must change and what must stay true across
+  every way a value can arrive (flags, environment, config, defaults, files), sibling and
+  nested entry points, error and abort paths, and output streams. Anything you volunteer
+  is written down as a decision at once, and before drafting you get one numbered
+  play-back of the behaviours it understood, to correct. A decision you don't answer stays
+  open with its default, never guessed. Large adds goals and open decisions; Complex adds a PRD, an ADR
   only when the spec records an architectural decision, and a mockup folder when there
   is UI.
 - **A mission starts the moment the work leaves Small.** Its finish line is the delivery
@@ -113,8 +118,13 @@ override the tier; it takes your word without arguing.
 - **Fresh reviewers read the spec cold.** Two for Medium, three for Large, five for
   Complex, each started on a different model when one is available and handed nothing but
   file paths. They report only what would change what gets built, as blocking or major
-  findings. Every finding gets one written answer in `critics.md` beside the spec, all of
-  a round's fixes go in together, and a stage is re-checked only when it raised a blocking
+  findings. Before they start, the session saves a `handoff.md` beside the spec with each
+  of your answers word for word, and works from it instead of the whole conversation, so
+  a review costs less and no answer is lost. Every finding gets one written answer in
+  `critics.md`, one line each, written together; a finding that would change behaviour,
+  scope or a decision comes to you before anything is patched, and all of a round's other
+  fixes go in together. `/harnu:spec check` flags a decision whose answer is missing from
+  the handoff. A stage is re-checked only when it raised a blocking
   finding that was fixed: one more reviewer looks at those fixes alone, and a blocking
   finding it raises is answered, never sent round again.
 

@@ -8,7 +8,9 @@
 // and reports card-versus-spec drift per AC line (`hash-diverged`, `unknown-ac`, `missing-ac`);
 // card-only (unhashed) ACs are printed as `path:line info: message` and are not findings. When a
 // `critics.md` sits beside the spec it lints the Goldfish review record too (`undisposed-finding`,
-// `weak-contest`, `reviewer-not-run`); a free-form critics.md is noted on stderr, not linted. The
+// `weak-contest`, `reviewer-not-run`, `decision-not-escalated`) and the `handoff.md` beside it
+// (`handoff-missing`, `handoff-missing-answer`, `handoff-unknown-decision`,
+// `handoff-bad-pointer`); a free-form critics.md is noted on stderr, not linted. The
 // cards are read from `--cards-dir`, default `.harnu/memory/roadmap` of the repo's main checkout
 // (resolved with `git rev-parse --path-format=absolute --git-common-dir`). Every finding goes to
 // stdout as `path:line [rule] message`; nothing short-circuits. Exit 0 clean, 1 on any finding,
@@ -27,8 +29,10 @@ import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import {
   checkCards,
   checkCritics,
+  checkHandoff,
   checkSpecFile,
   parseCritics,
+  parseHandoff,
   parseSpec
 } from './spec-check-core.mjs'
 import { parseHeader, PATH_FIELDS } from './spec-gate-core.mjs'
@@ -194,6 +198,25 @@ function main(argv) {
       const found = checkCritics(critics, parseSpec(content))
       for (const f of found) console.log(`${criticsPath}:${f.line} [${f.rule}] ${f.message}`)
       criticFindings = found.length
+
+      // The review has started, so the handoff must hold every operator answer (handoff.md).
+      const handoffPath = join(dirname(specPath), 'handoff.md')
+      let handoffText = null
+      try {
+        handoffText = existsSync(handoffPath) ? readFileSync(handoffPath, 'utf8') : null
+      } catch (err) {
+        console.error(`spec-check: cannot read ${handoffPath}: ${err.code ?? err.message}`)
+        return 2
+      }
+      const lost = checkHandoff(
+        handoffText === null ? null : parseHandoff(handoffText),
+        parseSpec(content)
+      )
+      for (const f of lost)
+        console.log(
+          `${handoffText === null ? specPath : handoffPath}:${f.line} [${f.rule}] ${f.message}`
+        )
+      criticFindings += lost.length
     }
   }
 

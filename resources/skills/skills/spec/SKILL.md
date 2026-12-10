@@ -94,14 +94,18 @@ mission exists: create it as _The mission_ below says. Then work in this order:
    never write it `declined`, and never write it `resolved` on silence or on your own guess. A
    Medium spec has no Open decisions section: a decision to record makes the entry Large, so say
    so in one line and go on as Large. Offer `harnu:grill-me` to stress-test the spec.
+   Ask about behaviour through one concrete invocation, record each volunteered constraint as a
+   D-n at once, and before drafting play back the behaviours you understood in one numbered
+   message: `references/elicitation.md`.
 4. **Write the bundle.** Copy the template to the spec path and fill it: the repo's own
    `docs/specs/TEMPLATE.md` when it has one, otherwise the `TEMPLATE.md` beside this skill. Include
    the conventions (`gated-by:`, `NG-n` bullets, `existing:` tokens). A Complex entry also gets _The
    Complex bundle_ below. `git add` every file of the bundle, so `check` sees it tracked.
 5. **Check.** Run `check` on the spec (section below) and fix every finding, then re-run it until
    it is clean. Never flip `status: approved` while a finding stands.
-6. **Goldfish review.** Run the staged review of _Goldfish review_ below. Every finding gets its
-   disposition, and an open `Blocker` keeps the next step from running.
+6. **Goldfish review.** Write `handoff.md` first, then run the staged review of _Goldfish review_
+   below (`references/review-loop.md`). Every finding gets its disposition, and an open `Blocker`
+   keeps the next step from running.
 7. **Approval question.** Run the no-code check of _Before the approval question_ below; a path
    outside the bundle stops you there. Then run _The approval question_ below.
 
@@ -232,13 +236,16 @@ Stage: <n>
 Findings: <first id>-<last id>
 ```
 
-**One round, one fix pass.** After a round (a stage's reviewers, or a re-check), in this order:
+**One round, one fix pass.** After a round (a stage's reviewers, or a re-check), read every
+report of it together, then in this order:
 
-1. write every disposition to `critics.md`;
-2. log the round with one `mission_log` (none outside Harnu), as _Recording_ below says;
-3. apply every `fix` in one pass;
-4. fill each `fix` row's evidence with the file and the section or AC id it changed;
-5. run `check`, re-running until clean (`check` runs again before the approval question only if something changed).
+1. write every disposition to `critics.md` at once, one line per finding, no prose;
+2. escalate each finding whose fix begins `Decision:` (it changes behaviour, scope or a decision)
+   to the operator before any patch: it is never batched;
+3. log the round with one `mission_log` (none outside Harnu), as _Recording_ below says;
+4. apply every `fix` in one pass;
+5. fill each `fix` row's evidence with the file and the section or AC id it changed;
+6. run `check` once, re-running until clean (`check` runs again before the approval question only if something changed).
 
 **Reading the comprehension report.** It opens with "What this proposes" and "How the system works,
 per this spec". Before its gaps, compare the paraphrase with your intent: where it differs, the
@@ -367,26 +374,8 @@ stop. They clear it in the Mission dropdown: `mission_clear_blocker` refuses an 
 }
 ```
 
-## Once a slice has a card
-
-A spec is frozen at its first dispatch. A slice has a card when either holds:
-
-- the Amendments table has a row of kind `card` (`S-n → <card slug>`);
-- a card whose `spec:` names this spec carries `spec-slice: S-n` (`check --cards` counts the cards
-  that name the spec).
-
-From then on, change the spec only by appending a row to Amendments · Deviations, and never edit
-the body above it, not even to fix a typo:
-
-```md
-| YYYY-MM-DD | amendment | <what changed, naming the slices and ACs it touches> | <who> |
-```
-
-Then send the affected executor the change as a delta: the new row verbatim and the AC lines it
-changes, to the session building that slice's card (`SendMessage` to a live peer,
-`message_session` to a parked Harnu-spawned one). No session is building it yet: the next derive
-at dispatch carries the change onto the backlog card. Before any slice has a card, edit the body
-in place and still add the row, saying it was applied before the first dispatch.
+A spec is frozen at its first dispatch: once a slice has a card, change it only as
+`references/amendments.md` says.
 
 ## `check [--cards]`
 
@@ -412,7 +401,8 @@ node <skill directory>/scripts/spec-check.mjs <spec-path> --cards
 **Reading the result.** One line per finding, `path:line [rule] message`, every finding collected:
 the gate's own rules, then `missing-producer`, `producer-not-before`, `no-atoms`,
 `uncovered-atom`, the `critics.md` rules when one sits beside the spec (`undisposed-finding`,
-`weak-contest`, `reviewer-not-run`), and with `--cards` `hash-diverged`, `unknown-ac`, `missing-ac`. A card-only
+`weak-contest`, `reviewer-not-run`, `decision-not-escalated`, and the `handoff-…` rules of
+`handoff.md`), and with `--cards` `hash-diverged`, `unknown-ac`, `missing-ac`. A card-only
 AC line with no hash prints as `info:` and is not a finding. Exit 0 clean, 1 on any finding, 2
 on a usage error or an unreadable file.
 

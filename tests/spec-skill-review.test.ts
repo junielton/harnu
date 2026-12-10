@@ -22,7 +22,9 @@ import type { z } from 'zod'
 
 import {
   checkCritics,
+  checkHandoff,
   parseCritics,
+  parseHandoff,
   parseSpec
 } from '../resources/skills/skills/spec/scripts/spec-check-core.mjs'
 import { recallEntries } from '../src/main/mcp/memory-entries'
@@ -760,11 +762,12 @@ function roundProblems({ skill }: Docs): string[] {
     if (m) items.push(m[1])
   }
   const want = [
-    /^write every disposition to `critics\.md`/,
+    /^write every disposition to `critics\.md` at once, one line per finding, no prose/,
+    /^escalate each finding whose fix begins `Decision:`/,
     /^log the round with one `mission_log` \(none outside Harnu\)/,
     /^apply every `fix` in one pass/,
     /^fill each `fix` row's evidence with the file and the section or AC id it changed/,
-    /^run `check`, re-running until clean/
+    /^run `check` once, re-running until clean/
   ]
   if (items.length !== want.length || !want.every((re, i) => re.test(items[i])))
     problems.push(`the round runs: ${items.join(' | ')}`)
@@ -922,4 +925,153 @@ function fenceProblems(docs: Docs): string[] {
 
 it('every persona, the re-check included, reads only what its fence hands it', () => {
   expectCheck('fence', fenceProblems)
+})
+
+// ---- T674 candidate v3: batched round, handoff, concrete elicitation ---------------------------
+
+const HANDOFF = path.join(FIXTURES, 'handoff')
+const handoffSpec = parseSpec(readFileSync(path.join(HANDOFF, 'spec.md'), 'utf8'))
+const lintHandoff = (name: string | null): { line: number; rule: string; message: string }[] =>
+  checkHandoff(
+    name === null ? null : parseHandoff(readFileSync(path.join(HANDOFF, name), 'utf8')),
+    handoffSpec
+  )
+
+it('a Decision: finding marked fix is reported until it is escalated', () => {
+  const found = lint('decision-fix.md')
+  expect(found.map((f) => [f.rule, f.message.split(' ')[0]])).toEqual([
+    ['decision-not-escalated', 'F-1']
+  ])
+  // Escalated with a D-n the spec has, or a plain finding marked fix, is fine.
+  expect(lint('clean.md')).toEqual([])
+})
+
+it('the handoff keeps every resolved operator answer, and the lint says which one is lost', async () => {
+  expect(lintHandoff('handoff-clean.md')).toEqual([])
+  expect(
+    lintHandoff('handoff-missing-answer.md').map((f) => [f.rule, f.message.split(' ')[0]])
+  ).toEqual([['handoff-missing-answer', 'D-2']])
+  expect(lintHandoff('handoff-empty-answer.md').map((f) => f.rule)).toEqual([
+    'handoff-missing-answer'
+  ])
+  expect(lintHandoff('handoff-unknown-decision.md').map((f) => f.rule)).toEqual([
+    'handoff-unknown-decision'
+  ])
+  expect(lintHandoff('handoff-bad-pointer.md').map((f) => f.rule)).toEqual(['handoff-bad-pointer'])
+  expect(lintHandoff(null).map((f) => f.rule)).toEqual(['handoff-missing'])
+  // A spec with no resolved decision has no answer to lose.
+  expect(checkHandoff(null, fixtureSpec)).toEqual([])
+
+  // The CLI runs the lint once a critics.md sits beside the spec.
+  for (const [handoff, rule, exit] of [
+    ['handoff-clean.md', null, 0],
+    ['handoff-missing-answer.md', 'handoff-missing-answer', 1],
+    ['handoff-bad-pointer.md', 'handoff-bad-pointer', 1],
+    [null, 'handoff-missing', 1]
+  ] as const) {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'harnu-spec-handoff-'))
+    await fs.copyFile(path.join(HANDOFF, 'spec.md'), path.join(dir, 'spec.md'))
+    await fs.copyFile(path.join(HANDOFF, 'critics.md'), path.join(dir, 'critics.md'))
+    if (handoff) await fs.copyFile(path.join(HANDOFF, handoff), path.join(dir, 'handoff.md'))
+    const r = spawnSync(process.execPath, [CHECKER, path.join(dir, 'spec.md')], {
+      cwd: dir,
+      env: { ...process.env, GATE_TRACKED_FILES: '' },
+      encoding: 'utf8'
+    })
+    expect(r.status, `${handoff}: exit`).toBe(exit)
+    if (rule) expect(r.stdout, String(handoff)).toMatch(new RegExp(`\\[${rule}\\] `))
+    else expect(r.stdout, String(handoff)).toBe('')
+  }
+
+  // The handoff shape the skill's reference documents is the shape the lint reads.
+  const ref = readFileSync(path.join(SKILL_DIR, 'references', 'review-loop.md'), 'utf8')
+  const shape = fences(ref).find((x) => /^## Operator answers$/m.test(x.body))
+  expect(shape, 'a fenced handoff.md template').toBeDefined()
+  const parsed = parseHandoff(shape!.body)
+  expect(parsed.answers.map((a) => a.id)).toEqual(['D-1'])
+  expect(parsed.sources).toHaveLength(1)
+  expect(lintHandoff(null)).not.toEqual([])
+})
+
+/** The three generic changes of T674 candidate v3, as the texts state them. */
+function v3Problems(texts: { skill: string; loop: string; elicit: string }): string[] {
+  const problems: string[] = []
+  const skill = flat(texts.skill)
+  const loop = flat(texts.loop)
+  const elicit = flat(texts.elicit)
+  // A: one batch per round.
+  if (!/read every report of it together/.test(skill))
+    problems.push('A: reports are not read together')
+  if (
+    !/escalate each finding whose fix begins `Decision:`[^;]*before any patch: it is never batched/.test(
+      skill
+    )
+  )
+    problems.push('A: a behaviour-changing finding may be batched silently')
+  if (!/Apply every accepted `fix` to the spec in a single pass/.test(loop))
+    problems.push('A: fixes are not applied in one pass')
+  if (!/Run `check` once after the pass/.test(loop))
+    problems.push('A: check is not run once per pass')
+  // B: the handoff.
+  if (!/write `handoff\.md` first/i.test(skill)) problems.push('B: no handoff before the review')
+  if (!/references\/review-loop\.md/.test(skill))
+    problems.push('B: SKILL.md does not point to the loop reference')
+  if (!/operator's answer verbatim/.test(loop)) problems.push('B: answers are not kept verbatim')
+  if (!/`path:line` pointers/.test(loop)) problems.push('B: sources are not pointers')
+  for (const rule of ['handoff-missing-answer', 'handoff-unknown-decision', 'handoff-bad-pointer'])
+    if (!loop.includes(rule)) problems.push(`B: the reference does not name ${rule}`)
+  // C: concrete behaviour, then a play-back.
+  if (!/references\/elicitation\.md/.test(skill))
+    problems.push('C: SKILL.md does not point to the elicitation reference')
+  if (!/one concrete invocation/i.test(elicit)) problems.push('C: no concrete invocation')
+  for (const axis of [
+    /input mode and source of a value/,
+    /Sibling and nested entry points/,
+    /Error and abort paths/,
+    /Output streams/
+  ])
+    if (!axis.test(elicit)) problems.push(`C: the axis ${axis} is missing`)
+  if (!/becomes a D-n row in the same turn/.test(elicit))
+    problems.push('C: volunteered constraints are not recorded at once')
+  if (!/one message: a short numbered list/.test(elicit))
+    problems.push('C: no single numbered play-back')
+  if (!/names no library, tool or kind of problem/.test(elicit))
+    problems.push('C: the method is not stated as generic')
+  return problems
+}
+
+it('the skill batches a round, writes a handoff and plays behaviour back', () => {
+  const read = (rel: string): string => readFileSync(path.join(SKILL_DIR, rel), 'utf8')
+  const real = {
+    skill: read('SKILL.md'),
+    loop: read('references/review-loop.md'),
+    elicit: read('references/elicitation.md')
+  }
+  expect(v3Problems(real)).toEqual([])
+  const faults: [keyof typeof real, string, string][] = [
+    ['skill', 'read every report of it together', 'read the first report'],
+    ['skill', 'before any patch: it is never batched', 'before any patch'],
+    [
+      'loop',
+      'Apply every accepted `fix` to the spec in a single pass',
+      'Apply each fix as it comes'
+    ],
+    ['loop', 'Run `check` once after the pass', 'Run `check` after every fix'],
+    ['skill', 'Write `handoff.md` first', 'Skip the handoff'],
+    ['loop', "the operator's answer verbatim", 'a summary of the answer'],
+    ['loop', '`path:line` pointers', 'links'],
+    ['loop', 'handoff-bad-pointer', 'handoff-other'],
+    ['skill', 'references/elicitation.md', 'the questions below'],
+    ['elicit', 'One concrete invocation', 'A list of questions'],
+    ['elicit', 'Output streams', 'Output'],
+    ['elicit', 'becomes a D-n row in the same turn', 'is written later'],
+    ['elicit', 'one message: a short numbered list', 'many messages'],
+    ['elicit', 'names no library, tool or kind of problem', 'is built for one tool']
+  ]
+  for (const [target, find, replace] of faults) {
+    const text = flat(real[target])
+    const mutated = { ...real, [target]: text.replace(find, replace) }
+    expect(text.includes(find), `fault anchor present: ${find}`).toBe(true)
+    expect(v3Problems(mutated), `fault should fail: ${find}`).not.toEqual([])
+  }
 })

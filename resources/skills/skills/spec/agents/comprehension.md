@@ -23,6 +23,8 @@ Severity is one of two words:
 
 A finding that changes nothing built is not reported.
 
+One finding is one row the author can act on without asking you: `where` is a `file:line`, or a section, slice or AC id; `what would fix it` is one concrete edit, and it starts with `Decision:` when the edit changes behaviour, scope or a decision, because that one goes to the operator.
+
 ```md
 ## What this proposes
 

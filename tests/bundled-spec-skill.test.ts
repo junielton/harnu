@@ -66,8 +66,13 @@ interface Docs {
   changelog: string
 }
 
+// The skill text is SKILL.md plus the reference it points to for the amendment rules (the section
+// moved to references/amendments.md to keep SKILL.md short).
 const realDocs = (): Docs => ({
-  skill: readOr(path.join(SKILL_DIR, 'SKILL.md')),
+  skill:
+    readOr(path.join(SKILL_DIR, 'SKILL.md')) +
+    '\n' +
+    readOr(path.join(SKILL_DIR, 'references', 'amendments.md')),
   catalog: readOr(path.join(REPO_ROOT, 'resources', 'skills', 'CATALOG.md')),
   userDoc: readOr(path.join(REPO_ROOT, 'docs', 'user', 'bundled-skills.md')),
   template: readOr(path.join(REPO_ROOT, 'docs', 'specs', 'TEMPLATE.md')),

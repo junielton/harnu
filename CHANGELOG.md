@@ -15,6 +15,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 ### Changed
 
 - **Spec reviews cost less.** The reviewers of a `harnu:spec` spec now report only findings that change what gets built (no more nitpicks), the author answers each round of findings in one pass, and a stage is re-checked only when it raised a blocking finding that was fixed, by one reviewer that looks at those fixes alone. The same reviewers, the same stages, and a spec still waits for your approval until every blocking finding has a written answer.
+- **Specs now ask about concrete behaviour, then play it back, and reviews cost less.** Before drafting, the session now walks one realistic use of the feature with you and asks what must change and what must stay true across every way a value can arrive (flags, environment, config, defaults, files), sibling and nested entry points, error and abort paths, and output streams. Anything you volunteer becomes a decision at once, and a single numbered play-back of what it understood comes before the draft, so you can correct it. During the review the author writes every answer of a round in one short ledger, applies the accepted fixes in one pass and checks once, and a finding that would change behaviour, scope or a decision still comes to you first. Before the reviewers start it saves a `handoff.md` with your answers word for word, and `/harnu:spec check` reports an answer that went missing.
 
 ## 2026-12-01
 

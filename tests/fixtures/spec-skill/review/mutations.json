@@ -267,14 +267,14 @@
   "roundOrder": [
     {
       "target": "skill",
-      "find": "3. apply every `fix` in one pass;",
-      "replace": "3. apply each `fix`, then run `check`;",
+      "find": "4. apply every `fix` in one pass;",
+      "replace": "4. apply each `fix`, then run `check`;",
       "why": "every fix is applied in one pass"
     },
     {
       "target": "skill",
-      "find": "2. log the round with one `mission_log` (none outside Harnu)",
-      "replace": "2. log each disposition with its own `mission_log` (none outside Harnu)",
+      "find": "3. log the round with one `mission_log` (none outside Harnu)",
+      "replace": "3. log each disposition with its own `mission_log` (none outside Harnu)",
       "why": "the round is logged with one mission_log"
     },
     {

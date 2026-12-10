@@ -552,7 +552,7 @@ const WEAK_EVIDENCE_RE =
  * latest round is `not run` or `failed`.
  * @param {ReturnType<typeof parseCritics>} critics
  * @param {ReturnType<typeof parseSpec>} parsed  the spec the review is of
- * @returns {{ line: number, rule: 'undisposed-finding' | 'weak-contest' | 'reviewer-not-run', message: string }[]}
+ * @returns {{ line: number, rule: 'undisposed-finding' | 'weak-contest' | 'reviewer-not-run' | 'decision-not-escalated', message: string }[]}
  */
 export function checkCritics(critics, parsed) {
   const decisions = new Set(parsed.decisions.map((d) => d.id))
@@ -580,6 +580,14 @@ export function checkCritics(critics, parsed) {
         line: f.line,
         rule: 'undisposed-finding',
         message: `${f.id} ${undisposed} — give it one: fix, contest (with checkable evidence), escalate D-n (an Open decisions row) or decline NG-n (a non-goal)`
+      })
+      continue
+    }
+    if (verb === 'fix' && /^decision:/i.test(f.finding)) {
+      findings.push({
+        line: f.line,
+        rule: 'decision-not-escalated',
+        message: `${f.id} is a \`Decision:\` finding (its fix changes behaviour, scope or a decision) marked fix — escalate it to the operator as a D-n before patching, or contest it with checkable evidence`
       })
       continue
     }
@@ -622,6 +630,91 @@ export function checkCritics(critics, parsed) {
       rule: 'reviewer-not-run',
       message: `reviewer ${r.reviewer} did not run (round ${r.round}: ${r.status}) — a failed reviewer is not "no findings"; run it again and add a row for the new round`
     })
+  }
+  return findings.sort((a, b) => a.line - b.line)
+}
+
+/**
+ * The handoff the author writes before the first reviewer runs (`handoff.md` beside the spec): a
+ * `## Operator answers` table (`id | answer (verbatim)`) and a `## Sources` list of `path:line`
+ * pointers.
+ * @param {string} content  the handoff.md text
+ * @returns {{ answers: { id: string, answer: string, line: number }[],
+ *   sources: { text: string, line: number }[] }}
+ */
+export function parseHandoff(content) {
+  const secs = markdownSections(content)
+  const answers = tableRows(secs.get('operator answers') ?? [])
+    .map((row) => ({
+      id: row.get('id').replace(/[`*]/g, '').trim(),
+      answer: row
+        .get('answer')
+        .replace(/[\s"“”'`]+/g, ' ')
+        .trim(),
+      line: row.line
+    }))
+    .filter((a) => a.id)
+  const sources = (secs.get('sources') ?? [])
+    .filter(({ line }) => /^\s*[-*]\s+\S/.test(line))
+    .map(({ line, no }) => ({ text: line.replace(/^\s*[-*]\s+/, '').trim(), line: no }))
+  return { answers, sources }
+}
+
+/** A source pointer: `path:line` (a range `path:12-30` too), then anything after it. */
+const SOURCE_POINTER_RE = /^`?[^\s`:]+:\d+(?:-\d+)?`?(?:\s|$)/
+
+/**
+ * The handoff lint (`spec check`): once a review has started (a `critics.md` beside the spec) and
+ * the spec has a resolved D-n, every resolved D-n keeps the operator's answer in `handoff.md`, so
+ * no answer is lost between the draft and the review.
+ * @param {ReturnType<typeof parseHandoff> | null} handoff  null when there is no handoff.md
+ * @param {ReturnType<typeof parseSpec>} parsed  the spec the review is of
+ * @returns {{ line: number, rule: 'handoff-missing' | 'handoff-missing-answer' | 'handoff-unknown-decision' | 'handoff-bad-pointer', message: string }[]}
+ */
+export function checkHandoff(handoff, parsed) {
+  const resolved = parsed.decisions.filter((d) =>
+    /^resolved\b/i.test(d.status.replace(/[`*]/g, ''))
+  )
+  if (!handoff) {
+    if (resolved.length === 0) return []
+    return [
+      {
+        line: 1,
+        rule: 'handoff-missing',
+        message: `the review has started and the spec resolves ${resolved.map((d) => d.id).join(', ')}, but there is no handoff.md beside the spec — write it before the reviewers run, with each operator answer verbatim`
+      }
+    ]
+  }
+  const findings = []
+  const known = new Set(parsed.decisions.map((d) => d.id))
+  const byId = new Map(handoff.answers.map((a) => [a.id, a]))
+  for (const d of resolved) {
+    const row = byId.get(d.id)
+    if (!row || !row.answer) {
+      findings.push({
+        line: row?.line ?? 1,
+        rule: 'handoff-missing-answer',
+        message: `${d.id} is resolved in the spec (line ${d.line}) but handoff.md ${row ? 'has an empty answer for it' : 'has no row for it'} — copy the operator's answer verbatim`
+      })
+    }
+  }
+  for (const a of handoff.answers) {
+    if (/^D-\d+$/.test(a.id) && !known.has(a.id)) {
+      findings.push({
+        line: a.line,
+        rule: 'handoff-unknown-decision',
+        message: `handoff.md records an answer for ${a.id}, which the spec does not have — the row is stale or the D-n was dropped`
+      })
+    }
+  }
+  for (const s of handoff.sources) {
+    if (!SOURCE_POINTER_RE.test(s.text)) {
+      findings.push({
+        line: s.line,
+        rule: 'handoff-bad-pointer',
+        message: `the source "${s.text}" is not a \`path:line\` pointer — name the file and the line the decision rests on`
+      })
+    }
   }
   return findings.sort((a, b) => a.line - b.line)
 }
