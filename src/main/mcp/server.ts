@@ -60,6 +60,7 @@ import { type McpOp, type McpToolDef } from './tool-catalog'
 import { WIRED_TOOLS, type HandlerCaller, type ToolHandlerCtx } from './tool-handlers'
 import { getContainersService } from '../containers/containers-ipc'
 import { containersConfirmPrompt } from './containers-listing'
+import { updateAutomationConfirmPrompt } from './automation-confirm'
 import { planToolCall } from './plan-tool-call'
 import { isCardSubstrate, MANIFEST_BOOT_LABELS } from '../roadmap-core'
 import { buildManifestDisclosure, type ManifestCardRequest } from '../roadmap-ipc'
@@ -865,21 +866,8 @@ async function buildConfirmDisclosure(
       const id = strField(args, 'id') ?? '(unknown)'
       const set = asRecord(args.set)
       const projects = foldersForAutomationId(id) ?? []
-      const lead =
-        strField(set, 'mode') === 'act'
-          ? `Flip automation ${id} to ACT. From its next run on, it runs with PERMISSIONS BYPASSED and the full toolset, and does NOT stop at the Approval Inbox.`
-          : `Edit automation ${id}. Fields changing: ${Object.keys(set).join(', ') || '(none)'}.`
-      const prompt = strField(set, 'prompt')
-      const systemPrompt = strField(set, 'systemPrompt')
-      const networkNote =
-        set.allowNetwork === true
-          ? `\n\nNETWORK ACCESS ON: from its next run on, it gets WebFetch, and can send data from files it reads to the internet.`
-          : ''
       return {
-        prompt:
-          `${lead}\n\nProjects:\n${projects.map((f) => `  ${f}`).join('\n')}${networkNote}` +
-          (prompt !== undefined ? `\n\nNew prompt:\n\n${prompt}` : '') +
-          (systemPrompt !== undefined ? `\n\nNew system prompt:\n\n${systemPrompt}` : ''),
+        prompt: updateAutomationConfirmPrompt(id, set, projects),
         permissionMode: 'default',
         nonDefaultFlags: [],
         commands: []
