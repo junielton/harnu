@@ -421,6 +421,16 @@ If a session goes idle for a while, Harnu may kill its underlying process to fre
 
 When Harnu starts with a lot of history, it reads old sessions whose project folder no longer exists only in part at first (the first 64 KB of each transcript), so startup stays fast. A session or an agent that looks at the fleet may see such a session marked `derivation: 'head'`: its name and folder are right, but what it was last doing is not known yet, so "nothing recent" does not mean "idle". Harnu fills these in quietly in the background, one file at a time and only while you are not typing, and immediately if the session becomes active.
 
+## Starting a session on another client
+
+With the GitHub Copilot CLI turned on as an experimental client, a session can start a Copilot session instead of a Claude Code one: it passes `provider: copilot` to `create_session`. Leave it out (or pass `claude`) and nothing changes. The new session shows in the sidebar under its folder as soon as Copilot reports it, running the first prompt it was given.
+
+Harnu refuses the call before anything starts, with a reason the agent can act on, when the client is unknown, when Copilot is turned off, when the session would work a mission step (Copilot sessions get none of Harnu's agent verbs, so they could not report on the step), when the agent asks for an effort level Copilot does not take, or when the first prompt is longer than 24,000 characters (Copilot reads it from its command line, and Harnu cannot paste the rest after it starts).
+
+A Copilot session also gets no Harnu environment description and no Harnu agent verbs, so it cannot report back through Harnu. Its work shows up where Copilot leaves it: commits, a pull request, its own transcript.
+
+Cards work the same way: a card, or one entry of a manifest, can name the client its session runs on. See [the roadmap board](roadmap-board.md#a-cards-client).
+
 ## How agents name a session
 
 Every session Harnu lists to an agent says which agent program it belongs to. With no experimental client on that is always Claude Code, so each session row an agent reads carries `provider: claude`, its id in a longer form, `claude:` followed by the session's id, and an `owner`: `harnu` when Harnu runs (or has parked) the session's process, `external` for a session Harnu only reads from disk. Agents may name a session either way, with or without the `claude:` prefix, and Harnu treats both as the same session. It keeps storing the short form, so missions, orchestrator arms and links made before this change keep working with nothing to migrate. The prefix tells sessions from other agent programs apart. With the GitHub Copilot CLI turned on as an experimental client, Copilot's sessions are listed too, as `provider: copilot` with an id starting `copilot:`, and agents address them only in that long form: the bare id alone means a Claude Code session. Only Claude Code and Copilot are known, so when an agent names its own session or links a session in a mission, an id with any other prefix (a typo such as `claud:` included) is refused instead of being saved as a session that never matches.
