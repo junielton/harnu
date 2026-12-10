@@ -67,7 +67,7 @@ Clicking a project's card header opens that **project**: its automations in one 
 
 ## Creating an automation
 
-**New** opens the automation dialog. **Create automation** stays refused, with the reason under the field, until it has a name, at least one trigger, a prompt and at least one project. When Harnu cannot save a change, it says **Not saved.** and why; a save never fails in silence.
+**New** opens the automation dialog. **Create automation** stays refused, with the reason under the field, until it has a name, at least one trigger, a prompt and at least one project. When Harnu cannot save a change, it says **Not saved.** and why; a save never fails in silence. If the list itself cannot be read, the screen says **Could not load your automations.** and why, with **Try again**.
 
 **A new automation is on as soon as you create it.** An interval starts on its next beat rather than waiting out a whole cadence; an automation on days and times waits for its next time, so creating one, or changing its times, never runs a time that has already passed today.
 

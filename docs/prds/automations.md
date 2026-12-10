@@ -609,6 +609,7 @@ English is the source. Keys live under `automations.*` (and the footer pill's un
 | `automations.close`                  | Close Automations                                                                                                                             | no    | 4     |
 | `automations.readOnly`               | Automations are read-only.                                                                                                                    | no    | 4     |
 | `automations.notSaved`               | Not saved.                                                                                                                                    | no    | 4     |
+| `automations.loadFailed`             | Could not load your automations.                                                                                                              | no    | 4     |
 | `automations.dismiss`                | Dismiss                                                                                                                                       | no    | 4     |
 | `automations.ago`                    | {n} ago                                                                                                                                       | no    | 4     |
 | `automations.summary.running`        | {n} running                                                                                                                                   | yes   | 4     |

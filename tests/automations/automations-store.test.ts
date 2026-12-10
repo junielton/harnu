@@ -245,3 +245,84 @@ describe('search and open', () => {
     expect(store.nav).toEqual({ view: 'main' })
   })
 })
+
+describe('loading, and closing the takeover (review of #539)', () => {
+  it('a push that lands while the list is read is not overwritten by the older answer', async () => {
+    const api = stubApi(LIST)
+    let push: ((c: { items: AutomationView[]; removed: string[] }) => void) | null = null
+    api.onAutomationsChanged.mockImplementation(((cb: typeof push) => {
+      push = cb
+      return () => {}
+    }) as never)
+    let answer: (v: { items: AutomationView[] }) => void = () => {}
+    api.automationsList.mockImplementationOnce(
+      () => new Promise<{ items: AutomationView[] }>((r) => (answer = r))
+    )
+    const store = useAutomationsStore()
+    const loading = store.init()
+    await flushPromises()
+    const renamed = auto({ id: 'pr', name: 'PR review, renamed' })
+    push!({ items: [renamed], removed: [] })
+    answer({ items: LIST })
+    await loading
+    expect(store.items.find((a) => a.id === 'pr')?.name).toBe('PR review, renamed')
+    expect(store.loaded).toBe(true)
+    store.dispose()
+  })
+
+  it('an older read that answers after a newer one is dropped', async () => {
+    const api = stubApi(LIST)
+    let first: (v: { items: AutomationView[] }) => void = () => {}
+    api.automationsList.mockImplementationOnce(
+      () => new Promise<{ items: AutomationView[] }>((r) => (first = r))
+    )
+    const store = useAutomationsStore()
+    const older = store.refresh()
+    await store.refresh()
+    first({ items: [] })
+    await older
+    expect(store.items.map((a) => a.id)).toEqual(['pr', 'deps', 'notes'])
+  })
+
+  it('a failed load says so with Try again, which reads the list again', async () => {
+    const api = stubApi(LIST)
+    api.automationsList.mockRejectedValueOnce(new Error('main did not answer'))
+    const w = await open()
+    const store = useAutomationsStore()
+    expect(store.loaded).toBe(false)
+    const strip = w.get('[data-dsqa-part=load-failed-strip]')
+    expect(strip.attributes('role')).toBe('alert')
+    expect(strip.text()).toContain('Could not load your automations.')
+    expect(strip.text()).toContain('main did not answer')
+    await strip.get('[data-action=retry-load]').trigger('click')
+    await settle()
+    expect(api.automationsList).toHaveBeenCalledTimes(2)
+    expect(store.loaded).toBe(true)
+    expect(store.loadError).toBeNull()
+    expect(w.find('[data-dsqa-part=load-failed-strip]').exists()).toBe(false)
+    expect(w.findAll('[data-dsqa-part=automation-row]')).toHaveLength(3)
+  })
+
+  it('closing inside the search wait keeps the text and the filter together', async () => {
+    stubApi(LIST)
+    const w = await open()
+    vi.useFakeTimers()
+    const store = useAutomationsStore()
+    store.setQuery('portal')
+    w.unmount()
+    mounted.splice(mounted.indexOf(w), 1)
+    expect(store.query).toBe('portal')
+    expect(store.appliedQuery).toBe('portal')
+  })
+
+  it('closing the takeover closes its dialog', async () => {
+    stubApi(LIST)
+    const w = await open()
+    const store = useAutomationsStore()
+    store.openNew()
+    expect(store.dialog).toEqual({ kind: 'new' })
+    w.unmount()
+    mounted.splice(mounted.indexOf(w), 1)
+    expect(store.dialog).toBeNull()
+  })
+})

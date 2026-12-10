@@ -74,6 +74,8 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   document.removeEventListener('keydown', onEscCapture, true)
+  // The dialog belongs to this screen: it does not come back the next time the screen opens.
+  store.closeDialog()
   store.dispose()
 })
 
@@ -279,6 +281,31 @@ const detailName = computed(() => {
         ><strong class="font-semibold text-text">{{ $t('automations.readOnly') }}</strong>
         {{ store.readOnly }}</span
       >
+    </div>
+    <div
+      v-if="store.loadError"
+      role="alert"
+      data-dsqa-part="load-failed-strip"
+      class="flex flex-none items-start gap-2 border-b border-red-line bg-red-soft px-3 py-2 text-[11.5px] leading-normal text-text-2"
+    >
+      <TriangleAlert
+        :size="13"
+        :stroke-width="1.7"
+        class="mt-0.5 flex-none text-red"
+        aria-hidden="true"
+      />
+      <span class="min-w-0 flex-1"
+        ><strong class="font-semibold text-text">{{ $t('automations.loadFailed') }}</strong>
+        {{ store.loadError }}</span
+      >
+      <button
+        type="button"
+        data-action="retry-load"
+        class="flex-none font-medium text-text-2 hover:text-text"
+        @click="store.refresh()"
+      >
+        {{ $t('automations.needs.tryAgain') }}
+      </button>
     </div>
     <div
       v-if="store.refused"

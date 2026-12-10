@@ -4964,6 +4964,7 @@
     "close": "Fechar Automações",
     "readOnly": "As automações estão somente leitura.",
     "notSaved": "Não salvo.",
+    "loadFailed": "Não foi possível carregar suas automações.",
     "dismiss": "Dispensar",
     "ago": "há {n}",
     "summary": {

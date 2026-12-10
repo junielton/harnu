@@ -14320,7 +14320,11 @@ message as their tooltip. A change main refused shows the same box in `bg-red-so
 border-red-line`, icon `--color-red`, a bold "Not saved." (`automations.notSaved`), main's reason
 without the IPC wrapper, and a **Dismiss** text button (`automations.dismiss`), with `role="alert"`.
 It shows for a switch, Run now, Stop, delete or Needs-you action main refused, until Dismiss or the next
-refusal replaces it. A save never fails in silence.
+refusal replaces it. A save never fails in silence. A read of the list that fails shows the same red
+box (`data-dsqa-part=load-failed-strip`): a bold "Could not load your automations."
+(`automations.loadFailed`), the reason, and a **Try again** text button (`automations.needs.tryAgain`)
+that reads the list again; it leaves once a read gets through. A read that answers after a newer read,
+or after a push that landed while it was in flight, never overwrites the newer state.
 
 #### Frame
 
@@ -14539,6 +14543,7 @@ rule_ and the dialog's preview call it, so they never disagree. Keys are written
 | Since, in a Needs-you source     | 21m ago                                                                                                              | `ago` around the short duration (`sinceShort`), so a locale can put the word first                                                                 |
 | 14-day bars label                | Last 14 days: 11 useful runs, 1 failure · Last 14 days: 1 useful run, 3 failures                                     | `bars.label`, a pipe plural on the useful runs; `bars.labelOneFailure` when there is exactly one failure                                           |
 | A refused change                 | Not saved. {main's reason} · Dismiss                                                                                 | `notSaved` · `dismiss`                                                                                                                             |
+| A list that did not load         | Could not load your automations. {reason} · Try again                                                                | `loadFailed` · `needs.tryAgain`                                                                                                                    |
 
 Choosing a shape:
 

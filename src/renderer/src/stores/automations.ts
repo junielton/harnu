@@ -67,6 +67,11 @@ export const useAutomationsStore = defineStore('automations', () => {
   const items = shallowRef<AutomationView[]>([])
   const needs = shallowRef<NeedsRow[]>([])
   const loaded = ref(false)
+  /**
+   * Why the last read of the list failed, while it stands: the takeover says so with **Try again**
+   * instead of an empty screen (design.md "Read-only and refused saves").
+   */
+  const loadError = ref<string | null>(null)
   /** Why main refuses every save, when it does. */
   const readOnly = ref<string | null>(null)
   const grouping = ref<Grouping>(readGrouping())
@@ -97,6 +102,28 @@ export const useAutomationsStore = defineStore('automations', () => {
   let holders = 0
   let searchTimer: ReturnType<typeof setTimeout> | null = null
 
+  // A read of the list can be overtaken: by a newer read (its answer wins) or by a push that lands
+  // while it is in flight (main's newer word). `reads` numbers the reads; the pushes that arrive
+  // while any read is in flight are kept, so a read's older snapshot is replayed under them.
+  let reads = 0
+  let readsInFlight = 0
+  let listPushes = 0
+  let needsPushes = 0
+  /** The list pushes since `logFrom`, kept only while a read is in flight. */
+  let pushLog: AutomationsChange[] = []
+  let logFrom = 0
+
+  function onListPush(change: AutomationsChange): void {
+    listPushes++
+    if (readsInFlight > 0) pushLog.push(change)
+    applyChange(change)
+  }
+
+  function onNeedsPush(rows: NeedsRow[]): void {
+    needsPushes++
+    needs.value = Array.isArray(rows) ? rows : []
+  }
+
   function applyChange(change: AutomationsChange): void {
     const removed = new Set(change.removed)
     const changed = new Map(change.items.map((a) => [a.id, a]))
@@ -105,15 +132,36 @@ export const useAutomationsStore = defineStore('automations', () => {
     items.value = [...kept, ...added]
   }
 
-  /** Read the list and the rows again. Never a run file: the bars come with the list. */
+  /**
+   * Read the list and the rows again. Never a run file: the bars come with the list. It never
+   * throws: a failure stands in `loadError` until a read gets through.
+   */
   async function refresh(): Promise<void> {
-    const [list, rows] = await Promise.all([
-      window.api.automationsList(),
-      window.api.automationsNeeds()
-    ])
-    readOnly.value = list?.readOnly ?? null
-    items.value = list?.items ?? []
-    needs.value = Array.isArray(rows) ? rows : []
+    const read = ++reads
+    const listFrom = listPushes
+    const needsFrom = needsPushes
+    readsInFlight++
+    try {
+      const [list, rows] = await Promise.all([
+        window.api.automationsList(),
+        window.api.automationsNeeds()
+      ])
+      if (read !== reads) return
+      readOnly.value = list?.readOnly ?? null
+      items.value = list?.items ?? []
+      for (const change of pushLog.slice(listFrom - logFrom)) applyChange(change)
+      if (needsFrom === needsPushes) needs.value = Array.isArray(rows) ? rows : []
+      loadError.value = null
+      loaded.value = true
+    } catch (err) {
+      if (read === reads) loadError.value = refusalText(err)
+    } finally {
+      readsInFlight--
+      if (readsInFlight === 0) {
+        pushLog = []
+        logFrom = listPushes
+      }
+    }
   }
 
   /**
@@ -122,18 +170,17 @@ export const useAutomationsStore = defineStore('automations', () => {
    */
   async function init(): Promise<void> {
     holders++
-    if (!unsubChanged) unsubChanged = window.api.onAutomationsChanged(applyChange)
-    if (!unsubNeeds) {
-      unsubNeeds = window.api.onAutomationsNeedsChanged((rows) => {
-        needs.value = Array.isArray(rows) ? rows : []
-      })
-    }
+    if (!unsubChanged) unsubChanged = window.api.onAutomationsChanged(onListPush)
+    if (!unsubNeeds) unsubNeeds = window.api.onAutomationsNeedsChanged(onNeedsPush)
     await refresh()
-    loaded.value = true
   }
 
   function dispose(): void {
-    if (searchTimer) clearTimeout(searchTimer)
+    // A search still in its 80 ms wait is applied, so the field and the list agree next time.
+    if (searchTimer) {
+      clearTimeout(searchTimer)
+      appliedQuery.value = query.value
+    }
     searchTimer = null
     holders = Math.max(0, holders - 1)
     if (holders > 0) return
@@ -364,6 +411,7 @@ export const useAutomationsStore = defineStore('automations', () => {
     refused,
     dismissRefused,
     loaded,
+    loadError,
     readOnly,
     grouping,
     query,

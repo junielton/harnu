@@ -4964,6 +4964,7 @@
     "close": "Close Automations",
     "readOnly": "Automations are read-only.",
     "notSaved": "Not saved.",
+    "loadFailed": "Could not load your automations.",
     "dismiss": "Dismiss",
     "ago": "{n} ago",
     "summary": {
