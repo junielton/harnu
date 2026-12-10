@@ -97,10 +97,13 @@ describe('the argv the adapter builds', () => {
     const req = { harnuSessionId: 's', cwd: '/w', model: 'm', effort: 'high' }
     const argvs = [
       copilotLaunchArgs({ kind: 'new', nativeId: id }, { ...req, posture: 'plan' }, null),
-      copilotLaunchArgs({ kind: 'resume', nativeId: id }, { ...req, posture: 'bypass' }, null)
+      copilotLaunchArgs({ kind: 'resume', nativeId: id }, { ...req, posture: 'bypass' }, null),
+      copilotLaunchArgs({ kind: 'new', nativeId: id }, { ...req, prompt: 'say hi' }, null)
     ]
+    // A `--flag=value` argument is its flag; the value is not a flag.
     for (const argv of argvs)
-      for (const a of argv.filter((x) => x.startsWith('-'))) expect(declared).toContain(a)
+      for (const a of argv.filter((x) => x.startsWith('-')))
+        expect(declared).toContain(a.split('=')[0])
   })
 })
 
