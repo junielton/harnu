@@ -236,12 +236,13 @@ export function buildDispatchActions(): CommandRouterActions {
     // T113 (background drain): the board-dispatch spawn WITHOUT selection — the
     // synthetic boots via the BUG-23 background runner, so the drain never yanks
     // the operator's focus; the reaper still surfaces a boot that never PTYs.
-    dispatchCardSession: (folderPath, prompt, bootOverride) => {
+    dispatchCardSession: (folderPath, prompt, bootOverride, opts) => {
       // BUG-40 §3.2: dispatchCardSession now returns a discriminated result;
       // this bridge's own external contract (CommandRouterActions) stays
       // `string | null` — unwrap here rather than widen every consumer.
       const result = sessions.dispatchCardSession(folderPath, prompt, bootOverride, {
-        select: false
+        select: false,
+        ...(opts?.provider ? { provider: opts.provider } : {})
       })
       if (!result.ok) return null
       sessions.enqueueAgentBoot(result.sessionId)

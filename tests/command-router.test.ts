@@ -610,6 +610,18 @@ describe('makeCommandRouter — session.dispatchCard (T113 + BUG-63 registerFold
     )
   })
 
+  it("T545 D3: the card's client rides along, and a non-string one is BAD_ARGS", () => {
+    const { dispatch, actions } = makeDispatchRouter()
+    dispatch('session.dispatchCard', { folderPath: '/repo', prompt: 'boot:a', provider: 'copilot' })
+    expect(actions.dispatchCardSession).toHaveBeenCalledWith('/repo', 'boot:a', undefined, {
+      provider: 'copilot'
+    })
+    expect(
+      dispatch('session.dispatchCard', { folderPath: '/repo', prompt: 'boot:a', provider: 1 })
+    ).toEqual({ error: 'BAD_ARGS' })
+    expect(actions.dispatchCardSession).toHaveBeenCalledTimes(1)
+  })
+
   it('no `adopted` payload (session/teammate substrate) never calls registerFolder', () => {
     const { dispatch, actions } = makeDispatchRouter()
     dispatch('session.dispatchCard', { folderPath: '/repo', prompt: 'boot:a' })

@@ -257,6 +257,8 @@ export interface RoadmapCard {
   parent?: string
   /** T105/Q20: execution substrate — immutable once `session` is bound. */
   substrate?: CardSubstrate
+  /** T545 D3: the client the card's session runs on; absent for the default. Locked like `substrate`. */
+  provider?: string
   /** T104: ISO timestamp stamped ONLY by the manifest go — never a verb write. */
   approved?: string
   /** T104: fingerprint of the card's title/spec/body AT approval time (see
@@ -478,6 +480,9 @@ export function parseCard(content: string, slug: string): RoadmapCard {
   const parent = unquote(fm.scalars.get('parent') ?? '') || undefined
   const rawSubstrate = unquote(fm.scalars.get('substrate') ?? '') || undefined
   const substrate = rawSubstrate && isCardSubstrate(rawSubstrate) ? rawSubstrate : undefined
+  // T545 D3: lenient, like substrate — a value that is not a client id's shape degrades to absent.
+  const rawProvider = unquote(fm.scalars.get('provider') ?? '') || undefined
+  const provider = rawProvider && CARD_PROVIDER_RE.test(rawProvider) ? rawProvider : undefined
   // T104: the manifest stamp — read leniently, like every other field here; a
   // hand-edited/malformed value just degrades to absent (never a throw). The
   // dispatch gate treats "no approved" and "approved but no hash" identically
@@ -512,6 +517,7 @@ export function parseCard(content: string, slug: string): RoadmapCard {
     ...(complexity ? { complexity } : {}),
     ...(parent ? { parent } : {}),
     ...(substrate ? { substrate } : {}),
+    ...(provider ? { provider } : {}),
     ...(approved ? { approved } : {}),
     ...(approvedBodyHash ? { approvedBodyHash } : {}),
     ...(dispatchedBy ? { dispatchedBy } : {}),
@@ -990,6 +996,7 @@ export const CARD_EDITABLE_FIELDS = [
   'parent',
   'deps',
   'substrate',
+  'provider',
   'priority',
   'spec',
   'prd',
@@ -1038,7 +1045,12 @@ export type CardSetError =
   | { ok: false; code: 'CONTROLLED_FIELD'; fields: string[] }
   | { ok: false; code: 'UNKNOWN_FIELD'; fields: string[] }
   | { ok: false; code: 'SUBSTRATE_LOCKED' }
+  | { ok: false; code: 'PROVIDER_LOCKED' }
+  | { ok: false; code: 'UNKNOWN_PROVIDER'; provider: string }
   | { ok: false; code: 'INVALID_VALUE'; field: string; detail: string }
+
+/** T545 D3: the shape of a client id on a card (`claude`, `copilot`). */
+const CARD_PROVIDER_RE = /^[a-z][a-z0-9-]{0,31}$/
 
 /** A single-line, non-empty string within `maxLen` (no `set` value may carry a newline). */
 function isPlainString(v: unknown, maxLen: number): v is string {
@@ -1059,6 +1071,8 @@ export function planCardSet(input: {
   hasSession: boolean
   /** Whether the card's current status is `done` (immutable by verb). */
   isClosed: boolean
+  /** T545 D3: whether Harnu has a client of this id (a `provider` write needs one). */
+  isKnownProvider?: (provider: string) => boolean
 }): CardSetPlan | CardSetError {
   if (input.isClosed) return { ok: false, code: 'CARD_CLOSED' }
 
@@ -1074,6 +1088,10 @@ export function planCardSet(input: {
 
   if ('substrate' in input.set && input.hasSession) {
     return { ok: false, code: 'SUBSTRATE_LOCKED' }
+  }
+  // T545 D3: the client is fixed once a session runs on it, like the substrate.
+  if ('provider' in input.set && input.hasSession) {
+    return { ok: false, code: 'PROVIDER_LOCKED' }
   }
 
   const updates: Record<string, string | null> = {}
@@ -1109,6 +1127,18 @@ export function planCardSet(input: {
         }
       }
       updates.substrate = raw
+    } else if (key === 'provider') {
+      if (!isPlainString(raw, 32) || !CARD_PROVIDER_RE.test(raw)) {
+        return {
+          ok: false,
+          code: 'INVALID_VALUE',
+          field: key,
+          detail: 'provider must be a client id'
+        }
+      }
+      if (!input.isKnownProvider?.(raw))
+        return { ok: false, code: 'UNKNOWN_PROVIDER', provider: raw }
+      updates.provider = raw
     } else if (key === 'title') {
       if (!isPlainString(raw, 200)) {
         return {
@@ -1253,6 +1283,8 @@ export interface NewCardInput {
   parent?: string
   deps?: string[]
   substrate?: CardSubstrate
+  /** T545 D3: the client the card's session runs on. */
+  provider?: string
   priority?: string
   spec?: string
   /** Missions v4 S-10: set only when the card is a dispatched mission step (`missions/cards.ts`). */
@@ -1278,6 +1310,7 @@ export function buildNewCardContent(input: NewCardInput): string {
   if (input.complexity) lines.push(`complexity: ${input.complexity}`)
   if (input.parent) lines.push(`parent: ${input.parent}`)
   if (input.substrate) lines.push(`substrate: ${input.substrate}`)
+  if (input.provider) lines.push(`provider: ${input.provider}`)
   if (input.priority) lines.push(`priority: ${input.priority}`)
   if (input.spec) lines.push(`spec: ${input.spec}`)
   if (input.mission) lines.push(`mission: ${input.mission}`)
