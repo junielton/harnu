@@ -60,6 +60,25 @@ Separately from Harnu's own control-server verbs, Harnu can optionally act as a 
 
 In other words: the interceptor is a separate, opt-in layer on top of Claude Code's own permission system, with its own confidence ramp (shadow first, then active per-folder, then trust-all) — it's not required for, and doesn't change, how the [MCP control-server](agent-control.md) approvals above work.
 
+## Copilot CLI sessions (experimental)
+
+With the experimental Copilot client on ([Settings → Experimental clients](settings.md#experimental-clients)),
+a Copilot CLI session Harnu starts runs Harnu's own Copilot plugin, and its tool calls go through the
+same interceptor: under **Active**, on a folder on the ramp, a call waits in Needs you like a Claude
+Code one, and Allow or Deny answers Copilot. Copilot shows a Harnu deny beside the call as "Denied in
+Harnu". An MCP tool keeps one name in the Inbox (`server-tool`), whichever of Copilot's two approval
+events raised it.
+
+Two things differ from Claude Code:
+
+- **If Harnu cannot answer, Copilot denies the call.** With Harnu quit, frozen or crashed, a Copilot
+  session Harnu started refuses its next tool call ("hook exited with code 2") instead of running
+  it unchecked, within about 10 seconds. Restart Harnu, or start the session again outside Harnu.
+- **If nobody answers in time, Copilot asks you itself**, in its own terminal, the same way it would
+  without Harnu.
+
+A Copilot session you start yourself, outside Harnu, never loads Harnu's plugin and is never held.
+
 ## Sessions you start in your own terminal
 
 A session you started outside Harnu is **not** held in the Inbox. With **Harnu mod outside

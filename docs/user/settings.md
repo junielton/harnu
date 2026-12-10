@@ -129,15 +129,21 @@ The **General** tab has a SIDEBAR section that controls how the folder/session l
 Harnu is learning to run agent CLIs other than Claude Code. The first is GitHub Copilot CLI, and it
 is **off by default and not finished**. Turning it on lets Harnu read the installed Copilot CLI's
 version and capabilities, lets agents name a Copilot session as `copilot:<id>`, and lets Harnu start
-or resume a Copilot session in a terminal. Nothing in the app offers that yet: the client picker
-comes in a later release, as do approvals in the [Approval Inbox](approval-inbox.md) and listing
-your Copilot sessions in the sidebar.
+or resume a Copilot session in a terminal. A session Harnu starts sends its tool calls to the
+[Approval Inbox](approval-inbox.md#copilot-cli-sessions-experimental) under the same interceptor
+settings as Claude Code, and Harnu follows whether it is working, waiting on you or idle. Nothing in
+the app starts one yet: the client picker comes in a later release, as does listing your Copilot
+sessions in the sidebar.
 
 When Harnu starts Copilot, it picks the session's id itself, keeps Copilot on the version you
 installed (no auto-update), and never reuses an id Copilot already has. If the repository's
 `.github/copilot/settings.json`, `.github/copilot/settings.local.json` or `.claude/settings.json`
 sets `disableAllHooks: true`, Harnu logs a warning: Copilot then runs none of Harnu's hooks in that
-folder, so once approvals ship, its tool calls there will not reach the Inbox.
+folder, so its tool calls there do not reach the Inbox.
+
+Harnu's hooks come in a small Copilot plugin that Harnu writes to its own user-data folder and passes
+to the sessions it starts. The plugin finds Harnu through a file only your user can read, which
+Harnu removes when it quits.
 
 There is no switch in the Settings window for it yet. To turn it on, add this key to Harnu's own
 `settings.json` (in Harnu's user-data folder, not `~/.claude/settings.json`) and restart Harnu:

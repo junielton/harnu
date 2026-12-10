@@ -11,7 +11,7 @@
  * are answered on the hook bridge, with the hook's own reply), `applyToolPolicy` (D2),
  * `deliverMessage` (D7) and a headless run (D6).
  */
-import { stat } from 'node:fs/promises'
+import { readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type {
@@ -30,9 +30,17 @@ import { resolveCopilotPath, resolveCopilotVersion } from './cli'
 import { COPILOT_TESTED_RANGE } from './contract/contract'
 import { assertCopilotSessionId, copilotLaunchArgs, type CopilotSessionStart } from './launch-args'
 import { copilotSessionStateRoot } from './paths'
+import { COPILOT_PROVIDER_ID } from './provider-id'
+import {
+  createCopilotHookFold,
+  normalizeCopilotHook,
+  serializeCopilotDecision
+} from './hook-events'
+import type { HookSource } from '../../hook-source'
+import { copilotHookLaunch, type CopilotHookLaunchFiles } from './hook-launch'
 import { createCopilotProber, type ManifestDefaults, type ProbeStore } from './probe'
 
-export const COPILOT_PROVIDER_ID = 'copilot'
+export { COPILOT_PROVIDER_ID } from './provider-id'
 
 /**
  * What the A4 study and ADR-0028's Copilot column expect. `probe()` starts from these and only
@@ -62,7 +70,11 @@ export const COPILOT_MANIFEST_DEFAULTS: ManifestDefaults = {
   externalSessions: 'all',
   receivesMessages: false,
   subagents: 'none',
-  liveness: { firstEventMs: 30_000 },
+  // The first event is the adapter's boot signal (Copilot's lock on its session folder), not a
+  // hook: an interactive session sends none until the first prompt. Measured 2026-12-09 through
+  // Harnu's PTY (1.0.124, ten cold launches): median 1.13 s, max 1.19 s, plus the 250 ms poll.
+  // 3 × that, rounded up to 5 s, is the 5 s floor (ADR-0028 §5). One machine; D8 re-measures.
+  liveness: { firstEventMs: 5_000 },
   launch: { models: 'free-text', effort: true, postures: ['ask', 'plan', 'bypass'] },
   extensions: []
 }
@@ -101,18 +113,68 @@ export interface CopilotAdapterDeps {
   probeStore?: ProbeStore
   /** Defaults to a `stat` under `$COPILOT_HOME/session-state`. */
   sessionStateExists?: (id: string) => Promise<boolean>
+  /** `$COPILOT_HOME/session-state`. Defaults to the environment's. */
+  sessionStateRoot?: () => string
+  /** How the boot watch and the first-prompt check poll. See {@link BOOT_SIGNAL_DEFAULT}. */
+  bootSignal?: BootSignalTiming
+  /**
+   * The plugin and endpoint file for Harnu's hooks, or null to launch with none. Absent (tests):
+   * none.
+   */
+  hookLaunch?: () => Promise<CopilotHookLaunchFiles | null>
   log?: (line: string) => void
 }
 
 const DEFAULT_DEPS: CopilotAdapterDeps = {
   resolveCommand: () => resolveCopilotPath(),
   resolveVersion: () => resolveCopilotVersion(),
+  hookLaunch: () => copilotHookLaunch(),
   log: (line) => console.log(line)
+}
+
+export interface BootSignalTiming {
+  /** How often the boot watch looks for Copilot's lock. */
+  pollMs: number
+  /** How long it looks before it gives up (the router's "no signal" then stands). */
+  timeoutMs: number
+  /** How often, after boot, the first-prompt check looks at the event log. */
+  promptPollMs: number
+  /** How long a first prompt may go unanswered by any hook before the session is `unknown`. */
+  promptHookMs: number
+}
+
+const BOOT_SIGNAL_DEFAULT: BootSignalTiming = {
+  pollMs: 250,
+  timeoutMs: 60_000,
+  promptPollMs: 1_000,
+  // Live: the first hook lands ~80 ms after the prompt, the log ~250 ms after it.
+  promptHookMs: 5_000
+}
+
+const LOCK_RE = /^inuse\.\d+\.lock$/
+
+/** The `inuse.<pid>.lock` names in a session folder; empty when there is no folder. */
+async function locksIn(dir: string): Promise<Set<string>> {
+  try {
+    return new Set((await readdir(dir)).filter((n) => LOCK_RE.test(n)))
+  } catch {
+    return new Set()
+  }
+}
+
+async function sizeOf(path: string): Promise<number | null> {
+  try {
+    return (await stat(path)).size
+  } catch {
+    return null
+  }
 }
 
 const MISSING_CLI = 'Copilot CLI is not installed, or Harnu cannot find it on your PATH.'
 
-export function createCopilotAdapter(deps: CopilotAdapterDeps = DEFAULT_DEPS): AgentAdapter {
+export function createCopilotAdapter(
+  deps: CopilotAdapterDeps = DEFAULT_DEPS
+): AgentAdapter & HookSource {
   const prober = createCopilotProber({
     resolveCommand: deps.resolveCommand,
     resolveVersion: deps.resolveVersion,
@@ -121,6 +183,82 @@ export function createCopilotAdapter(deps: CopilotAdapterDeps = DEFAULT_DEPS): A
     log: deps.log
   })
   const stateExists = deps.sessionStateExists ?? sessionStateExists
+  const fold = createCopilotHookFold()
+  const stateRoot = deps.sessionStateRoot ?? (() => copilotSessionStateRoot())
+  const bootSignal = deps.bootSignal ?? BOOT_SIGNAL_DEFAULT
+  /** Native id → stops that session's watch (boot, then first prompt). */
+  const watches = new Map<string, () => void>()
+
+  /**
+   * The event channel of an interactive Copilot session is silent until the operator's first
+   * prompt (live, 1.0.124: no hook, and no `events.jsonl`, before it). So the watch has two parts:
+   *
+   *  1. **Boot.** Copilot claims `session-state/<id>/` with an `inuse.<pid>.lock` as it starts,
+   *     signed in or not. A lock that was not there at launch means the CLI is up and waiting for
+   *     the operator: `idle`, as Claude's SessionStart says. A session that never claims it (the CLI
+   *     failed to start) stays unheard, and the router's "no signal" is the truth.
+   *  2. **First prompt.** The deadline for the hooks counts from the first prompt, as ADR-0028 counts
+   *     Antigravity's: once the log appears or grows, a prompt went in, and a working hook answers
+   *     within ~80 ms. If none has within `promptHookMs`, the hooks are dark: `unknown`.
+   *
+   * Any hook ends the watch (the channel works); so do a release, `dispose`, and the boot timeout.
+   */
+  async function watchSession(req: LaunchRequest, nativeId: string): Promise<void> {
+    watches.get(nativeId)?.()
+    const dir = join(stateRoot(), nativeId)
+    const log = join(dir, 'events.jsonl')
+    const [staleLocks, logBaseline] = await Promise.all([locksIn(dir), sizeOf(log)])
+    const ref = { harnuSessionId: req.harnuSessionId, nativeId }
+    const deadline = Date.now() + bootSignal.timeoutMs
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let phase: 'boot' | 'prompt' | 'answer' = 'boot'
+    /** The lock this run of Copilot holds, once seen. */
+    let ours: string | null = null
+    /** Copilot drops its lock when it exits; a run that is gone says nothing more. */
+    const holds = async (): Promise<boolean> => ours !== null && (await locksIn(dir)).has(ours)
+    const live = (): boolean => watches.get(nativeId) === stop
+    const stop = (): void => {
+      if (timer !== undefined) clearTimeout(timer)
+      if (live()) watches.delete(nativeId)
+    }
+    const later = (ms: number): void => {
+      timer = setTimeout(() => void tick(), ms)
+      timer.unref?.()
+    }
+    const tick = async (): Promise<void> => {
+      if (!live()) return
+      if (phase === 'boot') {
+        const locks = await locksIn(dir)
+        if (!live()) return
+        ours = [...locks].find((n) => !staleLocks.has(n)) ?? null
+        if (ours !== null) {
+          ctx?.emit({ ref, at: Date.now(), type: 'state.changed', state: 'idle' })
+          phase = 'prompt'
+          return later(bootSignal.promptPollMs)
+        }
+        if (Date.now() >= deadline) return stop()
+        return later(bootSignal.pollMs)
+      }
+      if (phase === 'prompt') {
+        const size = await sizeOf(log)
+        if (!live()) return
+        if (!(await holds())) return stop()
+        if (size !== null && size > (logBaseline ?? 0)) {
+          phase = 'answer'
+          return later(bootSignal.promptHookMs)
+        }
+        return later(bootSignal.promptPollMs)
+      }
+      // A prompt went in and no hook answered it, unless the log grew because Copilot was exiting
+      // (it flushes the log at shutdown, then drops its lock).
+      if (!(await holds()) || !live()) return stop()
+      stop()
+      ctx?.emit({ ref, at: Date.now(), type: 'state.changed', state: 'unknown' })
+    }
+    watches.set(nativeId, stop)
+    later(bootSignal.pollMs)
+  }
+
   let ctx: AdapterContext | null = null
 
   /** The minted path (ADR-0028 §2): the row's native id is known at launch. */
@@ -136,10 +274,15 @@ export function createCopilotAdapter(deps: CopilotAdapterDeps = DEFAULT_DEPS): A
   }
 
   async function spec(start: CopilotSessionStart, req: LaunchRequest): Promise<ProcessSpec> {
-    const args = copilotLaunchArgs(start, req, null)
     const command = await deps.resolveCommand()
     if (!command) throw new Error(MISSING_CLI)
-    return { command, args, cwd: req.cwd, env: { COPILOT_AUTO_UPDATE: 'false' }, secretEnv: [] }
+    const hooks = (await deps.hookLaunch?.()) ?? null
+    const args = copilotLaunchArgs(start, req, hooks ? { pluginDir: hooks.pluginDir } : null)
+    // Hooks inherit the launch env (A4 check 13). The variable names a file; the port and token
+    // stay in that 0600 file, never in the spec.
+    const env: Record<string, string> = { COPILOT_AUTO_UPDATE: 'false' }
+    if (hooks) env.HARNU_COPILOT_ENDPOINT = hooks.endpointFile
+    return { command, args, cwd: req.cwd, env, secretEnv: [] }
   }
 
   return {
@@ -153,6 +296,7 @@ export function createCopilotAdapter(deps: CopilotAdapterDeps = DEFAULT_DEPS): A
       ctx = context
     },
     async dispose(): Promise<void> {
+      for (const stop of [...watches.values()]) stop()
       ctx = null
     },
 
@@ -166,16 +310,27 @@ export function createCopilotAdapter(deps: CopilotAdapterDeps = DEFAULT_DEPS): A
       }
       const s = await spec({ kind: 'new', nativeId }, req)
       announce(req, nativeId)
+      await watchSession(req, nativeId)
       return { spec: s, nativeId }
     },
     async resume(req): Promise<LaunchResult> {
       const s = await spec({ kind: 'resume', nativeId: req.nativeId }, req)
       announce(req, req.nativeId)
+      await watchSession(req, req.nativeId)
       return { spec: s, nativeId: req.nativeId }
     },
 
-    async release(): Promise<void> {
-      // Nothing held per session yet.
+    foldHook: (input) => {
+      // A hook proves the channel: the watch has nothing left to say.
+      watches.get(input.sessionId)?.()
+      return fold.fold(input)
+    },
+    forgetHook: (nativeId) => fold.forget(nativeId),
+    normalizeHook: normalizeCopilotHook,
+    serializeDecision: serializeCopilotDecision,
+
+    async release(ref): Promise<void> {
+      if (ref.nativeId !== undefined) watches.get(ref.nativeId)?.()
     }
   }
 }
