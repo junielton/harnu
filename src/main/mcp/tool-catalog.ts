@@ -641,7 +641,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   {
     name: 'create_session',
     description:
-      'Start a new Claude session in a folder, optionally with an initial prompt. `ok:true` means the session actually MATERIALIZED (a real process + an on-disk transcript) — this call blocks (up to ~60s) waiting for that before ACKing. A timed-out/failed spawn returns `ok:false` with a steerable error (SPAWN_NOT_MATERIALIZED) and refunds any reserved grant budget unit; a second call for a folder that already has one in flight is refused (SESSION_ALREADY_IN_FLIGHT) rather than risking two processes in the same working tree. When you lead no mission and this is your second session (or a worktree you cut, or a manifest of two cards), the ACK carries `missionHint`, one sentence telling you to call mission_create: once per session, never a mission made for you, and never on a session started for a step.',
+      'Start a new session in a folder (Claude Code, or another client with `provider`), optionally with an initial prompt. `ok:true` means the session actually MATERIALIZED (a real process + an on-disk transcript) — this call blocks (up to ~60s) waiting for that before ACKing. A timed-out/failed spawn returns `ok:false` with a steerable error (SPAWN_NOT_MATERIALIZED) and refunds any reserved grant budget unit; a second call for a folder that already has one in flight is refused (SESSION_ALREADY_IN_FLIGHT) rather than risking two processes in the same working tree. When you lead no mission and this is your second session (or a worktree you cut, or a manifest of two cards), the ACK carries `missionHint`, one sentence telling you to call mission_create: once per session, never a mission made for you, and never on a session started for a step.',
     inputSchema: z
       .object({
         folder: z.string().min(1).describe('Absolute path of the folder to launch in.'),
@@ -677,6 +677,13 @@ export const MCP_TOOLS: McpToolDef[] = [
           .min(1)
           .optional()
           .describe('The step of `missionId` the session is for (stp-<n>).'),
+        provider: z
+          .string()
+          .min(1)
+          .optional()
+          .describe(
+            'Optional: the client the session runs on, `claude` (the default) or an experimental client the operator turned on, such as `copilot`. Refused before anything starts: UNKNOWN_PROVIDER (no such client), CLIENT_DISABLED (an experimental client that is off; the operator turns it on in Settings → Clients), CLIENT_NO_MCP (with `missionId`: the client has no Harnu verbs), INVALID_BOOT_OVERRIDE (an `effort` the client does not take) or PROMPT_TOO_LARGE (a `prePrompt` over 24,000 characters: the client has no paste after boot). The ACK carries `provider`, and `result.qualifiedId` is `<provider>:<id>`; address the session by that qualified id.'
+          ),
         sessionId: HINT_SESSION_ID_SCHEMA
       })
       .refine((v) => (v.missionId === undefined) === (v.stepId === undefined), {
