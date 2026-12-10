@@ -19,9 +19,10 @@ import {
   isProviderSessionId,
   parseSessionId
 } from '../../shared/session-id'
-import { knownProviders } from '../adapter-registry'
+import { adapterExists, clientInfos, knownProviders } from '../adapter-registry'
+import { isClientEnabled } from '../experimental-clients'
 import { canonicalIdOf, providerOf, qualifiedIdOf } from '../fleet-model-core'
-import { clientNameForSessionId, gatesForSessionId } from '../session-gates'
+import { clientNameForSessionId, gatesForProvider, gatesForSessionId } from '../session-gates'
 import { adapterBindings } from '../adapter-router'
 import * as path from 'node:path'
 import * as os from 'node:os'
@@ -36,7 +37,9 @@ import { MCP_TOOLS, type McpOp, type McpToolDef } from './tool-catalog'
 import { strField } from './plan-input'
 import { asRecord, dispatchSucceeded, errorResult, steerError, textResult } from './tool-result'
 import {
+  checkClient,
   runCreateSession,
+  type ClientCheckDeps,
   type CreateSessionDeps,
   type Materialization
 } from './create-session-core'
@@ -1134,6 +1137,15 @@ async function proactiveHintFor(
   }
 }
 
+/** T545 D3: what a client check reads, from the live registry and the operator's flag. */
+const CLIENT_CHECK_DEPS: ClientCheckDeps = {
+  hasAdapter: adapterExists,
+  isEnabled: isClientEnabled,
+  displayName: (p) => clientInfos().find((c) => c.provider === p)?.displayName ?? p,
+  gates: gatesForProvider,
+  known: () => clientInfos().map((c) => c.provider)
+}
+
 const createSessionHandler: Handler = async (args, ctx) => {
   if (!ctx.bridge) return errorResult('NO_BRIDGE')
   const bridge = ctx.bridge
@@ -1147,6 +1159,17 @@ const createSessionHandler: Handler = async (args, ctx) => {
   if (restored.status === 'failed') {
     return steerError(`SHELVED_RESTORE_FAILED: ${restored.reason}: ${restored.message}`, ctx.folder)
   }
+  // T545 D3: the client the session runs on, checked before anything is read, reserved or dispatched.
+  const client = checkClient(
+    strField(args, 'provider'),
+    {
+      ...(strField(args, 'missionId') ? { missionId: strField(args, 'missionId') } : {}),
+      ...(strField(args, 'prePrompt') ? { prePrompt: strField(args, 'prePrompt') } : {}),
+      bootOverride: asRecord(args.bootOverride)
+    },
+    CLIENT_CHECK_DEPS
+  )
+  if (!client.ok) return client.result
   // Missions v4 S-25 (BUG-253): a session started for one step of a v4 mission holds the scoped verbs of
   // its role. The mission and the step are checked here, before anything starts; the credential itself
   // is minted when the spawn reaches `pty:create` (that is where the session id is fixed).
@@ -1155,6 +1178,7 @@ const createSessionHandler: Handler = async (args, ctx) => {
   const payload: Record<string, unknown> = { folder }
   const prePrompt = strField(args, 'prePrompt')
   if (prePrompt) payload.prePrompt = prePrompt
+  if (client.provider) payload.provider = client.provider
   // T33-A′: forward ONLY the allowlisted capacity knobs (model/effort) — never
   // an arbitrary boot flag (matches agent-boot's ALLOWED_KEYS). handleToolCall
   // already validated + normalized args.bootOverride (T63), so a malformed
@@ -1249,7 +1273,11 @@ const createSessionHandler: Handler = async (args, ctx) => {
   const res = await runCreateSession(
     folder,
     payload,
-    { effectiveModel: resolvedBoot.effectiveModel, effectiveEffort: resolvedBoot.effectiveEffort },
+    {
+      effectiveModel: resolvedBoot.effectiveModel,
+      effectiveEffort: resolvedBoot.effectiveEffort,
+      ...(client.provider ? { provider: client.provider } : {})
+    },
     deps
   )
   // Campaign spec §3.2: the dispatch is a ledger event — written here, once, on success.

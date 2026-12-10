@@ -2697,6 +2697,22 @@ describe('useSessionsStore identity claims (T389 P1W3)', () => {
     )
   })
 
+  it("T545 D3: an agent's session on another client is stamped, carries its whole first prompt, and no Claude transcript takes it", async () => {
+    const store = useSessionsStore()
+    await store.init()
+    const long = 'x'.repeat(30_000)
+    store.insertAgentSession(agent(1), long, undefined, { provider: 'copilot' })
+    const row = store.findSessionById('synthetic-agent-1')!
+    expect(row.provider).toBe('copilot')
+    expect(row.bootOverride?.prePrompt).toBe(long)
+    store.armAgentCorrelationForBoot('synthetic-agent-1')
+    const migrated: [string, string][] = []
+    store.registerMigrateHandler((from, to) => migrated.push([from, to]))
+    await land('R1')
+    expect(migrated).toEqual([])
+    expect(rowsOf(store)).toContain('synthetic-agent-1')
+  })
+
   it("T545 D3: a bound synthetic of another client becomes the client's row when the fleet lists it", async () => {
     const store = useSessionsStore()
     await store.init()
