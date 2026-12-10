@@ -66,3 +66,93 @@ Reading the numbers, for that decision only. Nothing was changed or re-run on th
   named as an unmeasured risk on the other side of the token saving; a higher count of decisions left
   is consistent with that, but this round does not show it is the cause.
 - The spec's own next lever for a rejected dev round is running stages in parallel (NG-2).
+
+## Round 2 (review-cost half alone)
+
+Status: **dev rejected. S-2 stopped at step 3.** No holdout round was run and none is owed.
+
+The operator split S-1 after round 1 (spec Amendments row of 2026-12-09). This round measures the
+review-cost half alone: S-1 items 1 to 5, the parent-spec amendment, and AC-1 to AC-6. Its goal is
+the control goal of `docs/dev/bakeoff.md`, "A control goal" (PR #535), declared at run time as
+`--goal control:superpowers:tokens<=1.5`: mean tokens per run at most 1.5 times the Superpowers mean
+in the same round, and no run of `harnu-spec` below 70% hidden tests.
+
+### Rounds
+
+| role                        | round id          | pin                                        | goal                            |
+| --------------------------- | ----------------- | ------------------------------------------ | ------------------------------- |
+| baseline (dev)              | `20261125-031734` | `6745f001d9cc3e3c7f149daf37252f512715995f` | none                            |
+| candidate B2 (dev)          | `20261210-011104` | `309f9cbdc86085655bcc253a531e488e0ecc6e0d` | control:superpowers:tokens<=1.5 |
+| holdout C, D (baseline, S1) | not run           | not run                                    | -                               |
+
+`309f9cbdc86085655bcc253a531e488e0ecc6e0d` is the head of PR #537 (branch
+`feat/t674-review-cost-only`). It did not move between the start of the round and this write-up.
+The harness ran from a detached checkout of `main` at `5160c8f4` (the merge of PR #535), because
+this branch predates the control goal. Superpowers ran at the same pin in both rounds, as the
+control goal requires. `compare 20261125-031734 20261210-011104` exited 1 (a verdict, not a
+refusal), so the fallback of S-2 step 2 was not needed.
+
+### Dev (6 problems, 2 repeats, 3 judges)
+
+Rule: `docs/dev/bakeoff.md`, "A control goal". Verdict: **rejected**.
+
+Tokens against the control, same round:
+
+| measure                       | baseline mean (harnu-spec) | candidate mean (harnu-spec) | control mean (Superpowers), candidate round | limit | verdict                  |
+| ----------------------------- | -------------------------- | --------------------------- | ------------------------------------------- | ----- | ------------------------ |
+| tokens per run (spec + build) | 2,882,647.83               | 2,231,285.50                | 1,186,874.83                                | 1.50x | goal missed (ratio 1.88) |
+| lowest run, hidden-test pass  | -                          | 95.83                       | -                                           | 70.00 | met                      |
+
+Quality, as the gap `harnu-spec` minus Superpowers in each round (the control goal's rule), each
+against its tolerance:
+
+| measure                   | baseline gap | candidate gap | tolerance | verdict                             |
+| ------------------------- | ------------ | ------------- | --------- | ----------------------------------- |
+| hidden-test pass rate (%) | 4.41         | 0.91          | 2.00      | worse (gap fell 3.50, beyond 2.00)  |
+| coverage (%)              | 7.06         | -6.04         | 5.75      | worse (gap fell 13.10, beyond 5.75) |
+| contradictions            | -0.58        | -0.42         | 0.83      | ok                                  |
+| decisions left            | 0.42         | 0.56          | 1.11      | ok                                  |
+
+Means behind the gaps, `harnu-spec` against Superpowers, baseline round then candidate round:
+hidden-test pass rate 99.15 against 94.74, then 99.34 against 98.43; coverage 92.04 against 84.98,
+then 82.70 against 88.74; contradictions 0.61 against 1.19, then 0.86 against 1.28; decisions left
+1.44 against 1.03, then 4.83 against 4.28.
+
+Three things fail the rule, each on its own:
+
+- The token goal is missed: the ratio to Superpowers is 1.88 against a limit of 1.50. Tokens per
+  run did fall against the baseline, by about 0.65M (23%), but Superpowers cost 1.19M in this round,
+  so the target was about 1.78M.
+- The hidden-test gap to Superpowers closed by 3.50 points. `harnu-spec` itself did not drop (99.15
+  to 99.34); Superpowers rose from 94.74 to 98.43.
+- The coverage gap went from 7.06 points ahead to 6.04 behind. `harnu-spec` coverage fell by 9.34
+  points (92.04 to 82.70) while Superpowers rose by 3.76.
+
+The two other quality gaps are within tolerance. The broken-build floor is met: no run of
+`harnu-spec` is below 95.83% hidden tests.
+
+### Acceptance criteria
+
+| id    | outcome                                                                                                                                                    |
+| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| AC-12 | **failed.** `compare` says `rejected`: the token ratio goal is missed (1.88 against 1.50), and the hidden-test and coverage gaps to Superpowers are worse. |
+| AC-13 | not in this change. The 2026-12-09 amendment moved the non-goal half, and its blind count, to step stp-21 (R-11).                                          |
+| AC-14 | **not run.** Step 3 stops here when dev is not accepted, so there is no holdout round, no `compare <C> <D>` and no freshness yes or no.                    |
+
+### What this means
+
+Per the spec ("When something fails"): no re-run with a tuned candidate. PR #537 stays open and
+unmerged, and nothing in it, the skill or the spec was touched. The operator decides what comes next.
+
+Reading the numbers, for that decision only. Nothing was changed or re-run on this basis:
+
+- The review-cost levers cut tokens per run by about 23% against the baseline, more than round 1's
+  12%, and the broken-build floor holds. They are still about 0.45M per run above the control limit (2.23M against 1.78M).
+- Part of both worse gaps is the control moving, not `harnu-spec`: Superpowers' hidden-test pass
+  rate rose 3.7 points and its coverage 3.8 between the two rounds, at the same pin. The coverage drop of `harnu-spec` itself (9.3 points)
+  is not explained by that, and one dev round cannot say whether it comes from the levers or from
+  run-to-run noise (its spread was 4.10 here and 5.75 in the baseline).
+- Decisions left, which failed in round 1, is within tolerance here (gap 0.56 against 0.42). That
+  is consistent with the non-goal rules, now out of this change, having caused round 1's rise, but
+  this round does not prove it.
+- The spec's own next lever for a rejected dev round is running stages in parallel (NG-2).
