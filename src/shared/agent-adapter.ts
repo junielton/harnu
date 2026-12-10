@@ -327,3 +327,29 @@ export interface CapabilityManifest {
   }
   extensions: AdapterExtension[]
 }
+
+// ── What the renderer learns about each client (T545 D2, D-2) ─────────────────────────────────────
+
+/** The static facts a client declares about itself, before and without a probe. */
+export interface ClientStatics {
+  displayName: string
+  installCommand: string | null
+  /** How the operator resumes a session in their own terminal: `{id}` stands for the native id. Null when it cannot resume. */
+  resumeCommand: string | null
+}
+
+/** One client Harnu ships an adapter for, as `clients:list` reports it. */
+export interface ClientInfo extends ClientStatics {
+  provider: ProviderId
+  experimental: boolean
+  /** The flag turned it on (always true for a non-experimental client). */
+  enabled: boolean
+  /** From the cached probe: null until probed, false when no CLI is installed. */
+  installed: boolean | null
+  cliVersion: string | null
+  /**
+   * What the client can do. Null for an enabled client whose probe has not landed yet: its rows read
+   * all-off until it does. A disabled client is described from its static defaults.
+   */
+  manifest: CapabilityManifest | null
+}
