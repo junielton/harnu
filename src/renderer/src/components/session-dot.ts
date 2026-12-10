@@ -62,7 +62,10 @@ export interface RowGlyphSource {
  * nothing, whatever task state it had when it was parked. Then archive, then {@link dotFor}.
  */
 export function rowGlyph(s: Session, store: RowGlyphSource): RowGlyph {
-  if (!s.resumable) return 'cloud'
+  const gates = store.gatesOf?.(s)
+  // T545 D2: the cloud is Claude's "no local transcript". Another client's `resumable` comes from its
+  // own listing (a Copilot session with no prompt yet), so its row falls through to the dot.
+  if (!s.resumable && (gates === undefined || gates.taskStateAfterRestart.on)) return 'cloud'
   if (s.hibernated) return 'parked'
   // Archive is an explicit user state that overrides the activity/hook heuristic.
   if (store.isArchived(s.sessionId)) return 'archived'
@@ -72,7 +75,7 @@ export function rowGlyph(s: Session, store: RowGlyphSource): RowGlyph {
     store.activityOf(s, store.nowTick),
     s.transcriptState,
     store.sessionSignal?.(s.sessionId),
-    store.gatesOf?.(s)
+    gates
   )
 }
 
