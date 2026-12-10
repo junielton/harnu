@@ -4,6 +4,8 @@
  * in place of its "{when} · {where}" caption, in the warning colour, for the projects the row
  * stands for (PRD §10). Main sends, per project, the names the prompt still names.
  */
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import AutomationGroup from '../../src/renderer/src/components/AutomationGroup.vue'
@@ -105,5 +107,20 @@ describe('Skill not found on the row', () => {
     } finally {
       i18n.global.locale.value = 'en'
     }
+  })
+})
+
+describe('Skill not found, in the copy deck and design.md', () => {
+  it('is a phase 4 row of PRD §7.15 and named in design.md', () => {
+    const root = join(__dirname, '..', '..')
+    const prd = readFileSync(join(root, 'docs/prds/automations.md'), 'utf8')
+    const row = prd.split('\n').find((l) => l.startsWith('| `automations.list.skillNotFound` '))
+    expect(row).toBeDefined()
+    const cells = row!.split('|').map((c) => c.trim())
+    expect(cells[2]).toBe('Skill not found: {name}')
+    expect(cells[4]).toBe('4')
+    expect(readFileSync(join(root, 'design.md'), 'utf8')).toContain(
+      '`automations.list.skillNotFound`'
+    )
   })
 })

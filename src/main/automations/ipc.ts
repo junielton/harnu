@@ -39,6 +39,7 @@ import {
 import type { StoredAutomation } from './store'
 import type { Run as AutomationRun } from './types'
 import { HHMM, isDayList, MAX_TIMES, storedInterval } from './times-core'
+import { stillNamed } from './skills-core'
 import { msUntilLocalMidnight, type DaySummary } from './day-counts'
 
 export interface AutomationProject {
@@ -51,6 +52,8 @@ export interface AutomationProject {
    * optional so a placeholder row the window builds before the next push still type-checks.
    */
   usefulThisWeek?: number
+  /** stp-12: the skills the prompt names that did not stage here last time. Absent when none. */
+  missingSkills?: string[]
 }
 
 /**
@@ -87,11 +90,16 @@ function view(a: StoredAutomation): AutomationView {
   const counted = automationDays(a.id)
   return {
     ...a,
-    projects: a.folders.map((folder) => ({
-      folder,
-      ...automationProjectState(a, folder),
-      usefulThisWeek: counted.projects[folder]?.usefulThisWeek ?? 0
-    })),
+    projects: a.folders.map((folder) => {
+      const missingSkills =
+        a.do.kind === 'prompt' ? stillNamed(a.do.prompt, a.perFolder[folder]?.missingSkills) : []
+      return {
+        folder,
+        ...automationProjectState(a, folder),
+        usefulThisWeek: counted.projects[folder]?.usefulThisWeek ?? 0,
+        ...(missingSkills.length > 0 ? { missingSkills } : {})
+      }
+    }),
     days: counted.days,
     ...(counted.lastUsefulAt !== undefined ? { lastUsefulAt: counted.lastUsefulAt } : {}),
     usefulThisWeek: counted.usefulThisWeek

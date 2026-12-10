@@ -65,6 +65,14 @@ function readFolderState(raw: unknown): FolderState {
   if (!isObject(pending) || typeof pending.key !== 'string' || !Number.isFinite(pending.at)) {
     delete state.pending
   }
+  const missing: unknown = state.missingSkills
+  if (
+    !Array.isArray(missing) ||
+    missing.length === 0 ||
+    !missing.every((m) => typeof m === 'string' && m.length > 0)
+  ) {
+    delete state.missingSkills
+  }
   return state
 }
 

@@ -80,6 +80,11 @@ export interface FolderState {
   pending?: { key: string; line: string; at: number }
   /** Dedupe keys already used, the last 200 (phase 5). */
   seenKeys: string[]
+  /**
+   * Skills the prompt named that did not stage at this project's last spawn (stp-12, PRD §10). The
+   * row says "Skill not found: /name"; the run still starts. Absent when every one staged.
+   */
+  missingSkills?: string[]
 }
 
 export interface Automation {

@@ -64,6 +64,7 @@ import {
 import { appendRun, deleteWorkerRuns, loadRuns, readSchedulersFile } from './scheduler-store'
 import { fromWorker, migrateSchedulers, stewardsOf, toWorker } from './automations/migrate'
 import type { LeftSteward } from './automations/migrate'
+import { skillsNotFound, withMissingSkills } from './automations/skills-core'
 import {
   openDayCounts,
   summarizeDays,
@@ -805,11 +806,26 @@ async function spawnTick(worker: Worker, key: string): Promise<void> {
   // text the model reads from ever disagreeing.
   // BUG-169: an observe tick is staged in observe mode — bundled names resolve to the bundled
   // skill, and a skill that declares hooks is refused and reported on the run.
-  const { staged, rejected: skillRejected } = await stageSkillsForTick(
-    worker.folder,
-    parseSkillMentions(worker.prompt),
-    stageModeOf(worker.mode)
-  ).catch(() => ({ staged: null, rejected: [] }))
+  const mentions = parseSkillMentions(worker.prompt)
+  const staging = await stageSkillsForTick(worker.folder, mentions, stageModeOf(worker.mode)).catch(
+    () => null
+  )
+  const { staged, rejected: skillRejected } = staging ?? { staged: null, rejected: [] }
+  // stp-12 (PRD §10): the run starts anyway; the row says "Skill not found: /name". Not when
+  // staging itself failed, which says nothing about the skills.
+  if (staging) {
+    const missing = skillsNotFound(
+      mentions,
+      staged?.mentioned ?? [],
+      skillRejected.map((r) => r.mention)
+    )
+    const had = findAutomation(worker.id)?.perFolder[worker.folder]
+    if (had && withMissingSkills(had, missing) !== had) {
+      void writeProject(worker.id, worker.folder, (s) => withMissingSkills(s, missing))
+        .then(emitChanged)
+        .catch(() => {})
+    }
+  }
   const lastResult = worker.carryLastResult ? await lastResultFor(worker) : undefined
   const mcpConfigPath = await tickMcpConfigFor(worker)
 

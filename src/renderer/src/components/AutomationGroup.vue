@@ -9,7 +9,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ChevronRight } from '@lucide/vue'
 import type { AutomationGroupModel, Grouping, Translate } from '../lib/automations-view'
-import { dayBarsLabel, rowCaption } from '../lib/automations-view'
+import { dayBarsLabel, rowCaption, skillsNotFoundOf } from '../lib/automations-view'
 import { folderInitial } from '../lib/folder-hue'
 import AutomationRow, { SUBJECT_ICON } from './AutomationRow.vue'
 
@@ -28,11 +28,20 @@ const label = computed(() =>
     : props.group.name
 )
 const subjectIcon = computed(() => (props.group.subject ? SUBJECT_ICON[props.group.subject] : null))
+/** Each row's missing skills (stp-12): when any, the caption says so instead, as a warning. */
+const missing = computed(() =>
+  props.group.rows.map((r) => skillsNotFoundOf(r.automation, r.folder))
+)
 const captions = computed(() =>
-  props.group.rows.map((r) =>
-    rowCaption(r.automation, props.grouping, t as Translate, props.nameOf, locale.value)
+  props.group.rows.map((r, i) =>
+    missing.value[i].length > 0
+      ? t('automations.list.skillNotFound', {
+          name: missing.value[i].map((n) => `/${n}`).join(', ')
+        })
+      : rowCaption(r.automation, props.grouping, t as Translate, props.nameOf, locale.value)
   )
 )
+const warns = computed(() => missing.value.map((m) => m.length > 0))
 const barsLabels = computed(() =>
   props.group.rows.map((r) => dayBarsLabel(r.automation.days, t as Translate, locale.value))
 )
@@ -102,6 +111,7 @@ const barsLabels = computed(() =>
     <AutomationRow
       :rows="group.rows"
       :captions="captions"
+      :warns="warns"
       :bars-labels="barsLabels"
       @open="(id) => emit('openAutomation', id)"
     />
