@@ -109,6 +109,13 @@ describe('ClientsPane', () => {
     )
   })
 
+  it('checks a client whose CLI was never probed, so its version shows', async () => {
+    list = [CLAUDE, { ...COPILOT_OFF, installed: null, cliVersion: null }]
+    await open()
+    expect(window.api.clientsProbe).toHaveBeenCalledWith({ provider: 'copilot' })
+    expect(window.api.clientsProbe).toHaveBeenCalledTimes(1)
+  })
+
   it('lists the Unmanaged CLIs only while that setting is on', async () => {
     let w = await open()
     expect(w.find('[data-test="unmanaged-clients"]').exists()).toBe(false)
