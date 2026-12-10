@@ -121,6 +121,35 @@ describe('orchestrator_arm', () => {
   })
 })
 
+describe("another client's row by its bare native id", () => {
+  // Review I-1: the bare uuid parses as the default client's id, so it must not reach the row.
+  it('orchestrator_arm does not find it, and arms nothing', async () => {
+    h.owned.add(NATIVE)
+    const res = await handler('orchestrator_arm')(
+      { sessionId: NATIVE },
+      ctx(folders(NATIVE, 'copilot'))
+    )
+    expect(errorOf(res).error).toBe('SESSION_NOT_FOUND')
+    expect(h.armed).toEqual([])
+  })
+  it('message_session does not find it', async () => {
+    h.owned.add(NATIVE)
+    const res = await handler('message_session')(
+      { sessionId: NATIVE, message: 'hello' },
+      ctx(folders(NATIVE, 'copilot'))
+    )
+    expect(errorOf(res).error).toBe('SESSION_NOT_FOUND')
+  })
+  it('a Claude row is still found by its bare id', async () => {
+    h.owned.add(CLAUDE_ID)
+    const res = await handler('orchestrator_arm')(
+      { sessionId: CLAUDE_ID },
+      ctx(folders(CLAUDE_ID, 'claude'))
+    )
+    expect(errorOf(res).error).not.toBe('SESSION_NOT_FOUND')
+  })
+})
+
 describe('message_session', () => {
   it('refuses RECIPIENT_CANNOT_RECEIVE for a client that receives no messages, before any wake', async () => {
     const res = await handler('message_session')(

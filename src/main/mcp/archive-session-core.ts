@@ -23,7 +23,7 @@ export interface ArchiveRow {
 
 export interface ArchivePlanDeps {
   /** The archive set right now. */
-  archived: ReadonlySet<string>
+  archived: Pick<ReadonlySet<string>, 'has'>
   /** The folder a session lives in, or `undefined` when no such session exists. */
   folderOf: (sessionId: string) => string | undefined
   /** Whether the operator blocked this folder for agents. */
