@@ -142,7 +142,9 @@ async function run(action: CardAction): Promise<void> {
       return
     case 'needs-act': {
       // The same call as the row's button: Choose folder asks for the folder first, and a
-      // cancelled pick does nothing. A refused or failed act says so like a failed exit.
+      // cancelled pick does nothing. A refused or failed act says so like a failed exit. Remove's
+      // confirm lives in the Automations takeover, so the takeover opens first (stp-12 delta 1).
+      if (action.needs.action === 'removeUnmigrated') useUiStore().openScheduler()
       const res = await useAutomationsStore().act(action.needs.rowId, action.needs.action)
       exitFailed.value = res !== null && !res.ok
       return

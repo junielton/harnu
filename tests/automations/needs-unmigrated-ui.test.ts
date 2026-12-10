@@ -72,6 +72,11 @@ const button = (label: string): HTMLButtonElement | undefined =>
   [
     ...(row()?.querySelectorAll<HTMLButtonElement>('[data-dsqa-part="needs-actions"] button') ?? [])
   ].find((b) => b.textContent?.trim() === label)
+/** Click like `needs-you.test.ts` does: through the wrapper (a bare `.click()` misses here). */
+async function press(w: VueWrapper, selector: string): Promise<void> {
+  await w.find(selector).trigger('click')
+  await settle()
+}
 const confirmButton = (): HTMLButtonElement | null =>
   document.querySelector<HTMLButtonElement>('[data-test="unmigrated-confirm"]')
 
@@ -112,9 +117,9 @@ describe('the unmigrated entries row', () => {
 
   it('Show file asks main to show the file', async () => {
     const api = stubApi([ROW])
-    await open()
-    button('Show file')!.click()
-    await settle()
+    const w = await open()
+    expect(button('Show file')).toBeDefined()
+    await press(w, '[data-action="showFile"]')
     expect(api.automationsNeedsAct).toHaveBeenCalledWith({
       rowId: 'unmigrated',
       action: 'showFile'
@@ -123,19 +128,17 @@ describe('the unmigrated entries row', () => {
 
   it('Remove asks first; Cancel does nothing, the confirm removes', async () => {
     const api = stubApi([ROW])
-    await open()
-    button('Remove')!.click()
-    await settle()
+    const w = await open()
+    expect(button('Remove')).toBeDefined()
+    await press(w, '[data-action="removeUnmigrated"]')
     expect(api.automationsNeedsAct).not.toHaveBeenCalled()
     expect(document.body.textContent).toContain('Remove 2 old entries?')
-    const cancel = document.querySelector<HTMLButtonElement>('[data-test="unmigrated-cancel"]')!
-    cancel.click()
+    document.querySelector<HTMLButtonElement>('[data-test="unmigrated-cancel"]')!.click()
     await settle()
     expect(confirmButton()).toBeNull()
     expect(api.automationsNeedsAct).not.toHaveBeenCalled()
 
-    button('Remove')!.click()
-    await settle()
+    await press(w, '[data-action="removeUnmigrated"]')
     confirmButton()!.click()
     await settle()
     expect(api.automationsNeedsAct).toHaveBeenCalledWith({
@@ -161,5 +164,32 @@ describe('the unmigrated entries row', () => {
     expect(res).toBeNull()
     expect(api.automationsNeedsAct).not.toHaveBeenCalled()
     expect(confirmButton()).not.toBeNull()
+  })
+})
+
+describe('the old entries row, in the copy deck and design.md', () => {
+  it('is in PRD §7.15 as phase 4 rows, in §8.2 with its buttons, and named in design.md', async () => {
+    const { readFileSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    const root = join(__dirname, '..', '..')
+    const prd = readFileSync(join(root, 'docs/prds/automations.md'), 'utf8')
+    const design = readFileSync(join(root, 'design.md'), 'utf8')
+    const deck: Record<string, string> = {
+      'automations.needs.unmigrated': '{n} old entries could not be moved to Automations',
+      'automations.needs.showFile': 'Show file',
+      'automations.needs.remove': 'Remove',
+      'automations.unmigrated.title': 'Remove {n} old entries?'
+    }
+    for (const [key, english] of Object.entries(deck)) {
+      const line = prd.split('\n').find((l) => l.startsWith(`| \`${key}\` `))
+      expect(line, key).toBeDefined()
+      const cells = line!.split('|').map((c) => c.trim())
+      expect(cells[2], key).toBe(english)
+      expect(cells[4], key).toBe('4')
+    }
+    expect(prd).toMatch(/kept in `unmigrated` and shown in Needs you\. The row is red/)
+    expect(prd).toContain('**Show file**')
+    expect(design).toContain('`automations.needs.unmigrated`')
+    expect(design).toContain('`automations.unmigrated.title`')
   })
 })

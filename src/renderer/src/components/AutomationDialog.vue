@@ -82,6 +82,23 @@ const editing = computed(() => {
 const formOpen = computed(
   () => store.dialog?.kind === 'new' || (store.dialog?.kind === 'edit' && editing.value !== null)
 )
+/** stp-12 delta 1: how many old entries the Remove confirm is about, while it is open. */
+const unmigratedCount = computed(() =>
+  store.dialog?.kind === 'removeUnmigrated' ? store.dialog.n : null
+)
+const removingOld = ref(false)
+
+async function onConfirmRemoveOld(): Promise<void> {
+  if (removingOld.value) return
+  removingOld.value = true
+  try {
+    await store.removeUnmigrated()
+    store.closeDialog()
+  } finally {
+    removingOld.value = false
+  }
+}
+
 const deleteTarget = computed(() => {
   const d = store.dialog
   return d?.kind === 'delete' ? (store.items.find((a) => a.id === d.id) ?? null) : null
@@ -1012,6 +1029,38 @@ const SMALL_BUTTON =
         @click="onConfirmDelete"
       >
         {{ t('automations.delete.confirm') }}
+      </Button>
+    </template>
+  </Dialog>
+
+  <Dialog
+    :open="unmigratedCount !== null"
+    data-dsqa-part="dialog"
+    size="md"
+    :title="
+      unmigratedCount !== null
+        ? t('automations.unmigrated.title', { n: unmigratedCount }, unmigratedCount)
+        : ''
+    "
+    describedby="automation-unmigrated-body"
+    initial-focus='[data-test="unmigrated-cancel"]'
+    @close="store.closeDialog()"
+  >
+    <p id="automation-unmigrated-body" class="text-[12.5px] leading-[18px] text-text-2">
+      {{ t('automations.unmigrated.body', { n: unmigratedCount ?? 0 }, unmigratedCount ?? 0) }}
+    </p>
+    <template #footer>
+      <Button variant="ghost" size="sm" data-test="unmigrated-cancel" @click="store.closeDialog()">
+        {{ t('automations.delete.cancel') }}
+      </Button>
+      <Button
+        variant="danger"
+        size="sm"
+        data-test="unmigrated-confirm"
+        :disabled="removingOld || store.readOnly !== null"
+        @click="onConfirmRemoveOld"
+      >
+        {{ t('automations.needs.remove') }}
       </Button>
     </template>
   </Dialog>

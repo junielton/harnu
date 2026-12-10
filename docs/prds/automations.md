@@ -633,6 +633,12 @@ English is the source. Keys live under `automations.*` (and the footer pill's un
 | `automations.needs.transientMany`    | {name} has hit network or service errors for 24 hours in {n} projects                                                                         | no    | 4     |
 | `automations.needs.usageLimit`       | Usage limit reached, so {name} waits until {time}                                                                                             | no    | 4     |
 | `automations.needs.usageLimitMany`   | Usage limit reached, so {n} automations wait until {time}                                                                                     | no    | 4     |
+| `automations.needs.unmigrated`       | {n} old entries could not be moved to Automations                                                                                             | no    | 4     |
+| `automations.needs.unmigratedWhy`    | Kept as they were; nothing runs from them                                                                                                     | no    | 4     |
+| `automations.needs.showFile`         | Show file                                                                                                                                     | no    | 4     |
+| `automations.needs.remove`           | Remove                                                                                                                                        | no    | 4     |
+| `automations.unmigrated.title`       | Remove {n} old entries?                                                                                                                       | no    | 4     |
+| `automations.unmigrated.body`        | They are deleted from Harnu's list for good. The old file they came from is not changed, so you can still read them.                          | no    | 4     |
 | `automations.needs.source`           | Automation in {n} projects · {ago}                                                                                                            | yes   | 4     |
 | `automations.needs.more`             | Show {n} more                                                                                                                                 | yes   | 4     |
 | `automations.needs.open`             | Open                                                                                                                                          | yes   | 4     |
@@ -1043,7 +1049,7 @@ rebuilt the same way. A run from before phase 4 was never asked for its `result:
 as `unknown`. Deleting an automation removes its counts; **Choose folder** moves a project's counts to
 the picked folder (summed with any it has); **Remove it here** drops them.
 
-**Migration.** It runs on the first boot without `automations.json`: copy each worker, map `everyMinutes` to an interval trigger, `folder` to `folders`, `failureStreak` to `perFolder`, set `origin: migrated` and guess the subject. It is idempotent. If one entry fails to parse, the rest migrate, and the failed one is kept in `unmigrated` and shown in Needs you. A worker that three network failures had turned off stays off.
+**Migration.** It runs on the first boot without `automations.json`: copy each worker, map `everyMinutes` to an interval trigger, `folder` to `folders`, `failureStreak` to `perFolder`, set `origin: migrated` and guess the subject. It is idempotent. If one entry fails to parse, the rest migrate, and the failed one is kept in `unmigrated` and shown in Needs you. The row is red, "{n} old entries could not be moved to Automations", one for every such entry and every entry `automations.json` could not read; its buttons are **Show file** (the old `schedulers.json` in the file manager) and **Remove**, which after a confirm deletes those entries from `unmigrated`, and that clears the row (operator decision, 2026-12-09). A retired steward kept there is no row: boot removes what it left and says so in one notice. A worker that three network failures had turned off stays off.
 
 ### 8.3 Engine
 

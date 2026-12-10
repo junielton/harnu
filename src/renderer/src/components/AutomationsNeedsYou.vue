@@ -83,6 +83,7 @@ const question = (row: NeedsRow): string => questionOf(row, t as Translate)
 /** Who, where, since when: the projects it stops and how long ago it began. */
 function source(row: NeedsRow): string {
   if (row.kind === 'watchdogs') return t('automations.update.why')
+  if (row.kind === 'unmigrated') return t('automations.needs.unmigratedWhy')
   const n = new Set(row.subjects.flatMap((s) => s.folders)).size
   const ago = sinceAgo(row.since, now.value.getTime(), t as Translate)
   return t('automations.needs.source', { n, ago }, n)
@@ -101,7 +102,9 @@ const LABEL: Record<NeedsAction, string> = {
   chooseFolder: 'automations.needs.chooseFolder',
   removeHere: 'automations.needs.removeHere',
   keep: 'automations.update.keep',
-  review: 'automations.needs.review'
+  review: 'automations.needs.review',
+  showFile: 'automations.needs.showFile',
+  removeUnmigrated: 'automations.needs.remove'
 }
 
 async function press(row: NeedsRow, action: NeedsAction): Promise<void> {

@@ -32,6 +32,8 @@ export type AutomationsDialog =
   | { kind: 'new'; folder?: string }
   | { kind: 'edit'; id: string }
   | { kind: 'delete'; id: string }
+  /** stp-12 delta 1: **Remove** on the old entries' row asks first. */
+  | { kind: 'removeUnmigrated'; n: number }
   | null
 
 function readGrouping(): Grouping {
@@ -151,6 +153,14 @@ export const useAutomationsStore = defineStore('automations', () => {
    */
   async function act(rowId: string, action: NeedsAction): Promise<NeedsActResult | null> {
     if (acting.value.has(rowId)) return null
+    // Remove deletes the old entries for good: it asks first, in the takeover's confirm, whose
+    // own button calls `removeUnmigrated` (stp-12 delta 1). The row and the card both land here.
+    if (action === 'removeUnmigrated') {
+      if (readOnly.value) return null
+      const n = Number(needs.value.find((r) => r.id === rowId)?.text.params.n ?? 0)
+      dialog.value = { kind: 'removeUnmigrated', n }
+      return null
+    }
     let folder: string | undefined
     if (action === 'chooseFolder') {
       const picked = await window.api.dialogOpenDirectory()
@@ -225,6 +235,24 @@ export const useAutomationsStore = defineStore('automations', () => {
 
   function closeDialog(): void {
     dialog.value = null
+  }
+
+  /** The confirm's **Remove**: the old entries leave Harnu's state, and their row with them. */
+  async function removeUnmigrated(): Promise<NeedsActResult | null> {
+    if (acting.value.has('unmigrated')) return null
+    acting.value = new Set([...acting.value, 'unmigrated'])
+    try {
+      return answered(
+        await window.api.automationsNeedsAct({ rowId: 'unmigrated', action: 'removeUnmigrated' })
+      )
+    } catch (err) {
+      refuse(err)
+      return { ok: false, error: 'IPC_FAILED' }
+    } finally {
+      const next = new Set(acting.value)
+      next.delete('unmigrated')
+      acting.value = next
+    }
   }
 
   /** Save a draft (`automations:save`); the list follows with the next push. */
@@ -356,6 +384,7 @@ export const useAutomationsStore = defineStore('automations', () => {
     back,
     openNew,
     closeDialog,
+    removeUnmigrated,
     openEdit,
     openDelete,
     save,

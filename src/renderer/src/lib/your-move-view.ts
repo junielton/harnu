@@ -162,7 +162,8 @@ function answerButtons(card: CardView): CardButton[] {
 const NEEDS_LABEL: Record<NeedsPointer['action'], string> = {
   copyCommand: 'automations.needs.copyCommand',
   tryAgain: 'automations.needs.tryAgain',
-  chooseFolder: 'automations.needs.chooseFolder'
+  chooseFolder: 'automations.needs.chooseFolder',
+  removeUnmigrated: 'automations.needs.remove'
 }
 
 /**
