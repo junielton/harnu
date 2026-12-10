@@ -38,6 +38,7 @@ import CleanupSettingsPane from './CleanupSettingsPane.vue'
 import ContainersSettingsPane from './ContainersSettingsPane.vue'
 import PrStackSettingsPane from './PrStackSettingsPane.vue'
 import GithubBudgetPane from './GithubBudgetPane.vue'
+import ClientsPane from './ClientsPane.vue'
 import ToggleSwitch from './ui/ToggleSwitch.vue'
 import SegmentedControl from './ui/SegmentedControl.vue'
 import SettingHint from './ui/SettingHint.vue'
@@ -267,6 +268,11 @@ const tabs: Array<{ id: SettingsTabId; labelKey: string; keywords: string[] }> =
     id: 'mcp',
     labelKey: 'settings.tabs.mcp',
     keywords: ['mcp', 'control server', 'servidor', 'agent', 'agente', 'tools']
+  },
+  {
+    id: 'clients',
+    labelKey: 'settings.tabs.clients',
+    keywords: ['client', 'cliente', 'copilot', 'cli', 'experimental', 'provider', 'agent', 'agente']
   },
   {
     id: 'skills',
@@ -1297,6 +1303,7 @@ onBeforeUnmount(() => {
             <PushChannelsPane v-else-if="activeTab === 'push'" />
             <VoicePane v-else-if="activeTab === 'voice'" />
             <McpServerPane v-else-if="activeTab === 'mcp'" />
+            <ClientsPane v-else-if="activeTab === 'clients'" />
             <BundledSkillsPane v-else-if="activeTab === 'skills'" />
             <ModsAuditPane v-else-if="activeTab === 'mods'" />
             <MemoryLocationPane v-else-if="activeTab === 'memory'" />

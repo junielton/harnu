@@ -9,6 +9,7 @@ const COPILOT: ClientInfo = {
   displayName: 'Copilot CLI',
   experimental: true,
   enabled: true,
+  enabledAfterRestart: true,
   installed: true,
   cliVersion: '1.0.124',
   installCommand: null,
@@ -23,10 +24,13 @@ const COPILOT: ClientInfo = {
 }
 
 let changed: (() => void) | null = null
+const setEnabled = vi.fn()
 function installApi(infos: ClientInfo[]): void {
   ;(globalThis as unknown as { window: unknown }).window = {
     api: {
       clientsList: vi.fn().mockResolvedValue(infos),
+      clientsSetEnabled: setEnabled,
+      clientsProbe: vi.fn().mockResolvedValue(undefined),
       onClientsChanged: (cb: () => void) => {
         changed = cb
         return () => {}
@@ -81,5 +85,28 @@ describe('useClientsStore', () => {
     ;(window.api.clientsList as ReturnType<typeof vi.fn>).mockResolvedValue([COPILOT])
     changed?.()
     await vi.waitFor(() => expect(store.enabledClients.map((c) => c.provider)).toEqual(['copilot']))
+  })
+
+  it('turning a client on saves it and says a restart applies it (D-6)', async () => {
+    installApi([{ ...COPILOT, enabled: false, enabledAfterRestart: false }])
+    const store = useClientsStore()
+    await store.load()
+    expect(store.pendingRestart).toBe(false)
+    setEnabled.mockResolvedValueOnce({ ok: true })
+    ;(window.api.clientsList as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
+      { ...COPILOT, enabled: false, enabledAfterRestart: true }
+    ])
+    expect(await store.setEnabled('copilot', true)).toBe(true)
+    expect(setEnabled).toHaveBeenCalledWith({ provider: 'copilot', on: true })
+    expect(store.pendingRestart).toBe(true)
+  })
+
+  it('a refused save reports false and changes nothing', async () => {
+    installApi([{ ...COPILOT, enabled: false, enabledAfterRestart: false }])
+    const store = useClientsStore()
+    await store.load()
+    setEnabled.mockResolvedValueOnce({ ok: false, error: 'WRITE_FAILED' })
+    expect(await store.setEnabled('copilot', true)).toBe(false)
+    expect(store.pendingRestart).toBe(false)
   })
 })

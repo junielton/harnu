@@ -1036,6 +1036,7 @@
   "newSession": {
     "title": "Nova sessão",
     "intro": "Iniciar uma nova sessão do Claude em {folder}.",
+    "introClient": "Iniciar uma nova sessão do {client} em {folder}.",
     "advanced": "Avançado — opções de inicialização",
     "cancel": "Cancelar",
     "start": "Iniciar sessão"
@@ -1479,6 +1480,7 @@
       "endpoints": "Endpoints",
       "push": "Notificações remotas",
       "mcp": "MCP",
+      "clients": "Clientes",
       "skills": "Skills",
       "mods": "Mods",
       "memory": "Memória",
@@ -1807,6 +1809,7 @@
       "view_settings_push": "Abrir Configurações: Notificações remotas",
       "view_settings_voice": "Abrir Configurações: Voz",
       "view_settings_mcp": "Abrir Configurações: MCP",
+      "view_settings_clients": "Abrir Configurações: Clientes",
       "view_settings_skills": "Abrir Configurações: Skills",
       "view_settings_mods": "Abrir Configurações: Mods",
       "view_settings_memory": "Abrir Configurações: Memória",
@@ -5987,5 +5990,81 @@
     "approvalsInClient": "aprovações são respondidas no cliente",
     "noEnvironmentDoc": "sem documento de ambiente",
     "noMcpVerbs": "sem verbos do Harnu"
+  },
+  "clients": {
+    "runWith": "Executar com",
+    "experimental": "Experimental",
+    "addClient": "Adicionar um cliente",
+    "missing": "Indisponível: {list}",
+    "notInstalled": "Não instalado",
+    "restartToApply": "Vale depois que você reiniciar o Harnu.",
+    "feature": {
+      "approvalInbox": "Caixa de aprovações",
+      "fork": "Fork",
+      "resume": "Retomar",
+      "usagePanels": "Uso e custo",
+      "observeWorker": "Workers de observação do Scheduler",
+      "actWorker": "Workers de ação do Scheduler",
+      "messageSession": "Mensagens entre sessões",
+      "orchestratorGuard": "Guarda do orquestrador",
+      "sentinelAutoDeny": "Sentinel",
+      "environmentDoc": "Documento de ambiente do Harnu",
+      "mcpVerbs": "Verbos de agente do Harnu",
+      "activeElsewhere": "Sessões iniciadas em outro lugar"
+    },
+    "menu": {
+      "label": "Clientes",
+      "installed": "Instalados",
+      "notInstalled": "Não instalados",
+      "unmanaged": "Não gerenciados",
+      "copyInstall": "Copiar comando de instalação",
+      "turnOn": "Ativar",
+      "checking": "Verificando…"
+    },
+    "launch": {
+      "model": "Modelo",
+      "modelPlaceholder": "O padrão do cliente",
+      "effort": "Esforço",
+      "posture": "Postura",
+      "default": "Padrão"
+    },
+    "posture": {
+      "ask": "Perguntar",
+      "accept-edits": "Aceitar edições",
+      "auto": "Auto",
+      "read-only": "Somente leitura",
+      "plan": "Planejar",
+      "bypass": "Ignorar permissões"
+    },
+    "pane": {
+      "title": "Clientes",
+      "hint": "As CLIs de agente com que o Harnu pode rodar sessões. Um cliente experimental fica desligado até você ligá-lo aqui.",
+      "version": "Instalado · {version}",
+      "use": "Usar {client}",
+      "unmanaged": "CLIs não gerenciadas",
+      "unmanagedHint": "O Harnu reconhece estas em um terminal, mas não as executa nem gerencia.",
+      "saveFailed": "Não foi possível salvar. Confira se o settings.json do Harnu é um JSON válido."
+    },
+    "matrix": {
+      "title": "O que cada cliente faz",
+      "feature": "Recurso",
+      "on": "Disponível",
+      "off": {
+        "hidden": "Oculto",
+        "unknown": "Desconhecido",
+        "refused": "Recusado",
+        "approvals-in-client": "No cliente",
+        "not-delivered": "Não entregue",
+        "not-registered": "Não registrado",
+        "own-sessions-only": "Só sessões próprias",
+        "never-parked": "Nunca estacionado",
+        "no-children": "Sem filhos"
+      }
+    },
+    "icon": {
+      "title": "{client} · Experimental"
+    },
+    "defaultClient": "Cliente padrão",
+    "defaultPill": "{client} (padrão)"
   }
 }
