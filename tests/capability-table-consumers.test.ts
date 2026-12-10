@@ -134,6 +134,8 @@ describe('the feature-to-capability table', () => {
     it(`${key} is read in ${c.file} and pinned by ${c.test}`, () => {
       expect(readFileSync(join(ROOT, c.file), 'utf8')).toContain(c.match ?? `.${key}`)
       expect(existsSync(join(ROOT, c.test))).toBe(true)
+      // The test names the key: a flag-off case for this row, not just a file that exists.
+      expect(readFileSync(join(ROOT, c.test), 'utf8')).toContain(key)
     })
   }
 })

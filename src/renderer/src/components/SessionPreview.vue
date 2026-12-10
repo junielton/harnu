@@ -11,7 +11,7 @@ import { useHoverPreview } from '../composables/useHoverPreview'
 import { contextTextClass, formatCostUsd, formatLines } from './usage-format'
 import { relativeTime } from '../composables/useRelativeTime'
 import { useClientsStore } from '../stores/clients'
-import { sessionLimits, transcriptReadable } from '../lib/session-limits'
+import { previewShowsUsage, sessionLimits, transcriptReadable } from '../lib/session-limits'
 
 /**
  * Floating hover card for session rows. Anchored to the row rect provided by
@@ -185,7 +185,7 @@ const anchorStyle = computed<Record<string, string>>(() => {
 
       <!-- statusLine telemetry: cost · context · lines (+ thinking/effort/near-compact) -->
       <div
-        v-if="tele && gates.usagePanels.on"
+        v-if="tele && previewShowsUsage(tele, gates)"
         class="font-mono text-text-3 tabular-nums"
         style="font-size: 11px; margin-bottom: 6px"
       >
