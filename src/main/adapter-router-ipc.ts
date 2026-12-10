@@ -28,7 +28,9 @@ import {
   type SessionSignalWire
 } from './session-signal'
 import { runFile } from './spawn-runner'
-import { knownProviders } from './adapter-registry'
+import { adapterFor, knownProviders, MANIFEST_WARM_DELAY_MS } from './adapter-registry'
+import { refreshAdapterSessions, startAdapterSessionSource } from './adapter-sessions'
+import { applyProviderSessions } from './fleet-model'
 import { loadExperimentalClients } from './experimental-clients'
 import { readExperimentalClientsSetting } from './settings'
 
@@ -43,6 +45,8 @@ export interface IdentityBoundWire {
 export function registerAdapterRouter(getWindow: () => BrowserWindow | null): void {
   addRouterSink(({ provider, address, event }) => {
     if (event.type !== 'identity.bound') return
+    // T545 D2: a client's fresh launch lands as its own row at once, not at the next listing.
+    void refreshAdapterSessions(provider)
     const win = getWindow()
     if (!win || win.isDestroyed()) return
     const wire: IdentityBoundWire = {
@@ -96,5 +100,28 @@ export function registerAdapterRouter(getWindow: () => BrowserWindow | null): vo
         runFile: (file, args, opts) => runFile(file, args, opts)
       })
     )
+    .then(() => {
+      // T545 D2: other clients' own sessions join the fleet, after the manifests are warmed.
+      const timer = setTimeout(() => {
+        startAdapterSessionSource({
+          providers: knownProviders,
+          manifest: (provider) => adapterFor(provider).probe(),
+          list: (provider, req) => {
+            const adapter = adapterFor(provider)
+            return adapter.listSessions
+              ? adapter.listSessions(req)
+              : Promise.reject(new Error('no listing'))
+          },
+          liveNativeIds: (provider) =>
+            new Set(
+              adapterBindings()
+                .filter((b) => b.provider === provider)
+                .map((b) => b.nativeId)
+            ),
+          apply: applyProviderSessions
+        })
+      }, MANIFEST_WARM_DELAY_MS)
+      timer.unref?.()
+    })
     .catch((err) => console.error('[adapter-router] start failed', err))
 }
