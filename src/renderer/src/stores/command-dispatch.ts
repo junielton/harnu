@@ -131,8 +131,8 @@ export function buildDispatchActions(): CommandRouterActions {
     // synthetic entry → the spawn used the operator's global model while the MCP
     // ACK still echoed the requested one. The router (command-router.ts) passes
     // bootOverride as the 3rd arg; this env-bound shell must relay it verbatim.
-    insertAgentSession: (session, prePrompt, bootOverride) =>
-      sessions.insertAgentSession(session, prePrompt, bootOverride),
+    insertAgentSession: (session, prePrompt, bootOverride, opts) =>
+      sessions.insertAgentSession(session, prePrompt, bootOverride, opts),
     // Every action below is the AGENT path — the only way a pane reaches the
     // store without a human click (the strip menus' Explorer, FolderMenu,
     // TabPaneLayer drag-drop all call the store directly). `origin: 'agent'`

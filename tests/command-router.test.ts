@@ -109,6 +109,21 @@ describe('makeCommandRouter — session.create', () => {
     )
   })
 
+  it('T545 D3: forwards the client main checked, and refuses a non-string one', () => {
+    const { dispatch, actions } = makeRouter(['/repo/app'])
+    dispatch('session.create', { folder: '/repo/app', prePrompt: 'hi', provider: 'copilot' })
+    expect(actions.insertAgentSession).toHaveBeenCalledWith(
+      expect.objectContaining({ folderPath: '/repo/app' }),
+      'hi',
+      undefined,
+      { provider: 'copilot' }
+    )
+    expect(dispatch('session.create', { folder: '/repo/app', provider: 7 })).toEqual({
+      error: 'BAD_ARGS'
+    })
+    expect(actions.insertAgentSession).toHaveBeenCalledTimes(1)
+  })
+
   it('unknown folder → { error: FOLDER_NOT_FOUND }, nothing minted', () => {
     const { dispatch, actions } = makeRouter([]) // no known folders
 

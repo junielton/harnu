@@ -106,7 +106,9 @@ export interface CommandRouterActions {
   insertAgentSession(
     session: AgentSession,
     prePrompt?: string,
-    bootOverride?: { model?: string; effort?: string }
+    bootOverride?: { model?: string; effort?: string },
+    /** T545 D3: the client the session runs on; absent for the default client. */
+    opts?: { provider: string }
   ): void
   /**
    * Headless: append a shell helper to a worktree's stack; returns the pane id. `terminal` is
@@ -398,8 +400,13 @@ function handleSessionCreate(actions: CommandRouterActions, payload: unknown): D
       }
     : undefined
 
+  // T545 D3: the client main checked. Only a non-empty string rides along; main never sends the default.
+  if (payload.provider !== undefined && !isNonEmptyString(payload.provider)) return BAD_ARGS
+  const provider = payload.provider
+
   const agent = makeAgentSession(folder, actions.genId)
-  actions.insertAgentSession(agent, payload.prePrompt, bootOverride)
+  if (provider) actions.insertAgentSession(agent, payload.prePrompt, bootOverride, { provider })
+  else actions.insertAgentSession(agent, payload.prePrompt, bootOverride)
   return { syntheticId: agent.syntheticId, correlationId: agent.correlationId }
 }
 
