@@ -2713,6 +2713,22 @@ describe('useSessionsStore identity claims (T389 P1W3)', () => {
     expect(rowsOf(store)).toContain('synthetic-agent-1')
   })
 
+  it('T545 D3: a card dispatched on another client is stamped and carries its whole first prompt', async () => {
+    const store = useSessionsStore()
+    await store.init()
+    const long = 'y'.repeat(30_000)
+    const res = store.dispatchCardSession(ALPHA, long, undefined, {
+      select: false,
+      provider: 'copilot'
+    })
+    expect(res.ok).toBe(true)
+    const row = store.findSessionById(res.ok ? res.sessionId : '')!
+    expect(row.provider).toBe('copilot')
+    expect(row.bootOverride?.prePrompt).toBe(long)
+    const plain = store.dispatchCardSession(ALPHA, 'p', undefined, { select: false })
+    expect(store.findSessionById(plain.ok ? plain.sessionId : '')?.provider).toBeUndefined()
+  })
+
   it("T545 D3: a bound synthetic of another client becomes the client's row when the fleet lists it", async () => {
     const store = useSessionsStore()
     await store.init()

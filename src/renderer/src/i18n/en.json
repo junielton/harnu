@@ -2861,6 +2861,7 @@
       "allow": "Dispatch",
       "cancel": "Cancel",
       "error": {
+        "clientRefused": "The card cannot start on its client",
         "bad-args": "Couldn't dispatch — invalid card.",
         "not-found": "That card no longer exists.",
         "bad-status": "Invalid status.",

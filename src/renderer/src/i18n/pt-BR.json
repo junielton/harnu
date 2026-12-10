@@ -2861,6 +2861,7 @@
       "allow": "Despachar",
       "cancel": "Cancelar",
       "error": {
+        "clientRefused": "O card não pode iniciar no cliente dele",
         "bad-args": "Não deu pra despachar — card inválido.",
         "not-found": "Esse card não existe mais.",
         "bad-status": "Status inválido.",

@@ -19,10 +19,9 @@ import {
   isProviderSessionId,
   parseSessionId
 } from '../../shared/session-id'
-import { adapterExists, clientInfos, knownProviders } from '../adapter-registry'
-import { isClientEnabled } from '../experimental-clients'
+import { adapterExists, knownProviders } from '../adapter-registry'
 import { canonicalIdOf, providerOf, qualifiedIdOf } from '../fleet-model-core'
-import { clientNameForSessionId, gatesForProvider, gatesForSessionId } from '../session-gates'
+import { clientNameForSessionId, gatesForSessionId, LIVE_CLIENT_CHECK_DEPS } from '../session-gates'
 import { adapterBindings } from '../adapter-router'
 import * as path from 'node:path'
 import * as os from 'node:os'
@@ -812,9 +811,13 @@ function cardSetErrorMessage(err: Exclude<ReturnType<typeof planCardSet>, { ok: 
     case 'CONTROLLED_FIELD':
       return `CONTROLLED_FIELD: update_card cannot write ${err.fields.join(', ')} — status changes go through move_card (backlog|ready|review only); session/evidence/provenance/approved/approvedBodyHash are Harnu/human-owned channels (the last two are written ONLY by the manifest go — submit_manifest).`
     case 'UNKNOWN_FIELD':
-      return `BAD_ARGS: unknown set field(s) ${err.fields.join(', ')} — editable fields are title/kind/complexity/parent/deps/substrate/priority/spec/prd/adr.`
+      return `BAD_ARGS: unknown set field(s) ${err.fields.join(', ')} — editable fields are title/kind/complexity/parent/deps/substrate/provider/priority/spec/prd/adr.`
     case 'SUBSTRATE_LOCKED':
       return 'SUBSTRATE_LOCKED: substrate is immutable once a session is bound to this card (Q20).'
+    case 'PROVIDER_LOCKED':
+      return 'PROVIDER_LOCKED: provider is immutable once a session is bound to this card, like substrate.'
+    case 'UNKNOWN_PROVIDER':
+      return `UNKNOWN_PROVIDER: Harnu has no client named "${err.provider}". Known: ${LIVE_CLIENT_CHECK_DEPS.known().join(', ')}`
     case 'INVALID_VALUE':
       return `BAD_ARGS: ${err.field} — ${err.detail}`
     case 'EMPTY_SET':
@@ -1138,13 +1141,7 @@ async function proactiveHintFor(
 }
 
 /** T545 D3: what a client check reads, from the live registry and the operator's flag. */
-const CLIENT_CHECK_DEPS: ClientCheckDeps = {
-  hasAdapter: adapterExists,
-  isEnabled: isClientEnabled,
-  displayName: (p) => clientInfos().find((c) => c.provider === p)?.displayName ?? p,
-  gates: gatesForProvider,
-  known: () => clientInfos().map((c) => c.provider)
-}
+const CLIENT_CHECK_DEPS: ClientCheckDeps = LIVE_CLIENT_CHECK_DEPS
 
 const createSessionHandler: Handler = async (args, ctx) => {
   if (!ctx.bridge) return errorResult('NO_BRIDGE')
@@ -2233,6 +2230,13 @@ const createCardHandler: Handler = async (args, ctx) => {
   const substrateArg = strField(args, 'substrate')
   const substrate: CardSubstrate | undefined =
     substrateArg && isCardSubstrate(substrateArg) ? substrateArg : undefined
+  // T545 D3: the client the card runs on, refused when Harnu has no such client.
+  const provider = strField(args, 'provider')
+  if (provider && !adapterExists(provider)) {
+    return errorResult(
+      `UNKNOWN_PROVIDER: Harnu has no client named "${provider}". Known: ${LIVE_CLIENT_CHECK_DEPS.known().join(', ')}`
+    )
+  }
   const parent = strField(args, 'parent')
   const priority = strField(args, 'priority')
   const spec = strField(args, 'spec')
@@ -2296,6 +2300,7 @@ const createCardHandler: Handler = async (args, ctx) => {
       ...(parent ? { parent } : {}),
       ...(deps && deps.length > 0 ? { deps } : {}),
       ...(substrate ? { substrate } : {}),
+      ...(provider ? { provider } : {}),
       ...(priority ? { priority } : {}),
       ...(spec ? { spec } : {}),
       provenance: { author: 'agent', at: new Date().toISOString(), ...(branch ? { branch } : {}) }
@@ -2366,7 +2371,12 @@ const updateCardHandler: Handler = async (args, ctx) => {
   // courtesy warning, never a write-time refusal.
   let touchesFingerprint = false
   if (set) {
-    const plan = planCardSet({ set, hasSession: Boolean(card.session), isClosed: false })
+    const plan = planCardSet({
+      set,
+      hasSession: Boolean(card.session),
+      isClosed: false,
+      isKnownProvider: adapterExists
+    })
     if (!plan.ok) return errorResult(cardSetErrorMessage(plan))
     const writeRes = await writeCardFields(folder, slug, plan.updates)
     if (!writeRes.ok) return errorResult(`WRITE_FAILED: ${writeRes.code}`)
@@ -2522,6 +2532,11 @@ function manifestCardRequestsFromArgs(args: Record<string, unknown>): ManifestCa
     if (model) entry.model = model
     const effort = strField(rec, 'effort')
     if (effort) entry.effort = effort
+    // T545 D3: the client the card runs on, and whether it is a mission step (CLIENT_NO_MCP).
+    const provider = strField(rec, 'provider')
+    if (provider) entry.provider = provider
+    const missionId = strField(rec, 'missionId')
+    if (missionId) entry.missionId = missionId
     out.push(entry)
   }
   return out
@@ -2540,6 +2555,8 @@ function manifestBuildErrorMessage(err: ManifestBuildError): string {
       return `CONTAINS_SECRET: card "${err.slug}"'s body looks like it contains a secret — refusing to fold it into a boot prompt.`
     case 'not-found':
       return `NOT_FOUND: no card "${err.slug}" exists on this board.`
+    case 'client-refused':
+      return `${err.message} (nothing in this manifest was stamped.)`
     default:
       return `BAD_ARGS: invalid slug "${err.slug}".`
   }
