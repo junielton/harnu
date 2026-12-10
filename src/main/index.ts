@@ -89,6 +89,7 @@ import {
 import { registerModsAuditHandlers } from './mods-audit'
 import { registerAppLocaleHandlers } from './app-locale'
 import { registerAdapterRouter } from './adapter-router-ipc'
+import { refreshAllAdapterSessions } from './adapter-sessions'
 import { registerDialogHandlers } from './dialog'
 import { scanFolders } from './claude-reader'
 import {
@@ -1124,7 +1125,7 @@ app.whenReady().then(async () => {
   // SW-1) and returns the refreshed folders, so the sidebar and MCP
   // `get_fleet` read the same fresh state.
   ipcMain.handle('claude:rescan', async (e) => {
-    const folders = await requestFullRescan()
+    const [folders] = await Promise.all([requestFullRescan(), refreshAllAdapterSessions()])
     // The same closing signal as a load: a retry after a failed scan learns here whether it read the root.
     if (!e.sender.isDestroyed()) e.sender.send('folders:done', { ok: lastScanOk() })
     return folders

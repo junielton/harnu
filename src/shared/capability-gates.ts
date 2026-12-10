@@ -104,3 +104,33 @@ export function capabilityGates(m: CapabilityManifest): CapabilityGates {
     statusLine: gate(m.extensions.includes('status-line'), 'hidden')
   }
 }
+
+/**
+ * The manifest of a client Harnu knows nothing about yet: a row whose client is unknown, disabled
+ * or not probed (T545 D2, D-2). Every capability is off, so such a row offers no feature and its dot
+ * reads `unknown`: it never borrows the default client's features.
+ */
+export const ALL_OFF_MANIFEST: CapabilityManifest = Object.freeze({
+  provider: '',
+  cliVersion: null,
+  testedRange: { min: '', max: '' },
+  withinTestedRange: false,
+  mintsSessionId: false,
+  resume: false,
+  fork: false,
+  transcriptTruth: false,
+  usage: 'none',
+  toolRestriction: 'none',
+  toolRestrictionExact: false,
+  toolCallGate: 'none',
+  instructionInjection: 'none',
+  mcpRegistration: 'none',
+  headless: false,
+  answersApprovals: false,
+  externalSessions: 'none',
+  receivesMessages: false,
+  subagents: 'none',
+  liveness: { firstEventMs: 30_000 },
+  launch: { models: 'free-text', effort: false, postures: [] },
+  extensions: []
+}) as CapabilityManifest
