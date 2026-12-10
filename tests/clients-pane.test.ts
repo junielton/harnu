@@ -116,6 +116,23 @@ describe('ClientsPane', () => {
     expect(window.api.clientsProbe).toHaveBeenCalledTimes(1)
   })
 
+  it('checks again a client last seen not installed, so an install shows without a restart', async () => {
+    list = [CLAUDE, { ...COPILOT_OFF, installed: false, cliVersion: null }]
+    await open()
+    expect(window.api.clientsProbe).toHaveBeenCalledWith({ provider: 'copilot' })
+  })
+
+  it('says so when the switch could not be saved', async () => {
+    const w = await open()
+    setEnabled.mockResolvedValueOnce({ ok: false, error: 'WRITE_FAILED' })
+    await row(w, 'copilot').get('[role="switch"]').trigger('click')
+    await flushPromises()
+    expect(w.get('[data-test="save-failed"]').text()).toBe(
+      "Couldn't save this. Check that Harnu's settings.json is valid JSON."
+    )
+    expect(w.text()).not.toContain('Applies after you restart Harnu.')
+  })
+
   it('lists the Unmanaged CLIs only while that setting is on', async () => {
     let w = await open()
     expect(w.find('[data-test="unmanaged-clients"]').exists()).toBe(false)
@@ -134,6 +151,21 @@ describe('ClientsPane', () => {
     const fork = matrix.get('[data-row="fork"]')
     expect(fork.get('[data-cell="claude"] [aria-label="Available"]').exists()).toBe(true)
     expect(fork.get('[data-cell="copilot"]').text()).toBe('Hidden')
+  })
+})
+
+describe('ClientMenu → a client not checked yet', () => {
+  it('is listed as checking, under no heading, never as installed', async () => {
+    const { default: ClientMenu } = await import('../src/renderer/src/components/ClientMenu.vue')
+    const unchecked = { ...COPILOT_OFF, enabled: true, installed: null, cliVersion: null }
+    const w = mount(ClientMenu, {
+      props: { clients: [CLAUDE, unchecked] },
+      global: { plugins: [i18n] }
+    })
+    wrappers.push(w)
+    expect(w.get('[data-group="installed"]').text()).not.toContain('Copilot CLI')
+    expect(w.get('[data-group="checking"]').text()).toContain('Copilot CLI')
+    expect(w.get('[data-group="checking"]').text()).toContain('Checking…')
   })
 })
 
