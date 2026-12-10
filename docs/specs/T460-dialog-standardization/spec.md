@@ -578,7 +578,7 @@ Open items about the driver itself are in §8 (macOS/Wayland not covered).
 ### 6.5 What is **not** covered by automation (a human must check)
 
 - **Motion feel** (the 140ms scale-in, reduced-motion) — only asserted to be the same classes.
-- **Screen readers.** `aria-modal` + labelled/described is asserted structurally; actual announcements in VoiceOver / NVDA / Orca are not.
+- **Screen readers.** `aria-modal` + labelled/described is asserted structurally; actual announcements in VoiceOver / NVDA / desktop screen readers are not.
 - **macOS and Windows** window chrome and focus behaviour; the CDP baseline runs on Linux only (Wayland quirks per `CLAUDE.md` apply).
 - **IME / composition** inside the form dialogs' inputs while `Esc` is pressed.
 - **xterm focus return.** Closing a dialog restores focus to the opener; when the opener was the terminal, whether the cursor is live again is checked by hand.

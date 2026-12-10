@@ -3,7 +3,7 @@
  * drag controller only measures the page and draws what these return.
  *
  * - Over a strip, the tab lands between two tabs: the midpoints of the tabs, clipped to the part of the list that
- *   shows, decide the slot. A tab scrolled out of view is never a landing place (Orca #27927).
+ *   shows, decide the slot. A tab scrolled out of view is never a landing place.
  * - Over a body, the outer {@link EDGE_SHARE} of its width or height is an edge: the tab splits that group and opens
  *   on that side. The rest of the body moves the tab into that group, at the end.
  * - A drop that would change nothing (its own slot, its own group's centre, an edge of its own one-tab group) and a
