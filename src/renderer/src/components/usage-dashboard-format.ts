@@ -533,25 +533,57 @@ export interface ProjectTableRow {
 }
 export function buildProjectTableRows(projects: readonly ProjectCostRollup[]): ProjectTableRow[] {
   const totalCost = projects.reduce((s, p) => s + p.costUsd, 0) || 1
-  return projects.map((project) => ({
+  return projects.map((project) => projectTableRow(project, totalCost))
+}
+
+/**
+ * The Others row's sub-rows (one per unresolved folder). Their share is of the
+ * whole table's cost, so a folder's share reads the same as a project's.
+ */
+export function buildOthersFolderRows(projects: readonly ProjectCostRollup[]): ProjectTableRow[] {
+  const totalCost = projects.reduce((s, p) => s + p.costUsd, 0) || 1
+  const others = projects.find((p) => p.others)
+  return (others?.folders ?? []).map((folder) => projectTableRow(folder, totalCost))
+}
+
+function projectTableRow(project: ProjectCostRollup, totalCost: number): ProjectTableRow {
+  return {
     project,
     avgPerSession: project.sessionCount > 0 ? project.costUsd / project.sessionCount : 0,
     shareOfCostPct: (project.costUsd / totalCost) * 100
-  }))
+  }
+}
+
+/** {@link sortRows} for the Projects table: the Others row stays last under every sort (BUG-8). */
+export function sortProjectRows(
+  rows: readonly ProjectTableRow[],
+  keyFn: (row: ProjectTableRow) => string | number,
+  dir: SortDir
+): ProjectTableRow[] {
+  const sorted = sortRows(
+    rows.filter((r) => !r.project.others),
+    keyFn,
+    dir
+  )
+  return [...sorted, ...rows.filter((r) => r.project.others)]
 }
 
 // ---- Filter application ----------------------------------------------------------
 
-/** Filter the snapshot's top sessions by the dashboard's local model + project filters. */
-export function filterSessions(
-  sessions: readonly SessionAnatomy[],
+/**
+ * Filter the snapshot's top sessions by the dashboard's local model + project
+ * filters. The project filter matches the session's project key (its repo, or
+ * Others), falling back to its folder when the snapshot carries no key.
+ */
+export function filterSessions<S extends SessionAnatomy & { projectKey?: string }>(
+  sessions: readonly S[],
   visibleModels: ReadonlySet<string>,
   projectFilter: string | null
-): SessionAnatomy[] {
+): S[] {
   return sessions.filter((s) => {
     const dom = sessionDominantModel(s)
     if (dom && !visibleModels.has(dom)) return false
-    if (projectFilter && s.projectPath !== projectFilter) return false
+    if (projectFilter && (s.projectKey ?? s.projectPath) !== projectFilter) return false
     return true
   })
 }

@@ -139,8 +139,9 @@ const topModelRows = computed<RankRow[]>(() => {
 })
 const topProjectRows = computed<RankRow[]>(() => {
   if (!snapshot.value) return []
+  // Others is not a project (BUG-8): it stays out of Top projects.
   return snapshot.value.projects
-    .slice()
+    .filter((p) => !p.others)
     .sort((a, b) => b.costUsd - a.costUsd)
     .slice(0, TOP_RANK_CAP)
     .map((p) => ({
@@ -235,7 +236,7 @@ function onSelectSessionRow(sessionId: string): void {
             >
               <option value="">{{ t('usageDashboard.filterBar.allProjects') }}</option>
               <option v-for="p in projects" :key="p.projectPath" :value="p.projectPath">
-                {{ p.projectPath }}
+                {{ p.others ? t('usageDashboard.table.othersRow') : p.projectPath }}
               </option>
             </select>
           </div>

@@ -21,6 +21,8 @@ import {
   buildDayTableRows,
   buildModelTableRows,
   buildProjectTableRows,
+  buildOthersFolderRows,
+  sortProjectRows,
   filterSessions,
   distinctModels,
   projectBasename
@@ -417,6 +419,63 @@ describe('buildModelTableRows / buildProjectTableRows', () => {
   })
 })
 
+describe('sortProjectRows (BUG-8: Others is always last)', () => {
+  function project(overrides: Partial<ProjectCostRollup> = {}): ProjectCostRollup {
+    return {
+      projectPath: '/p',
+      costUsd: 10,
+      requestCount: 5,
+      sessionCount: 2,
+      estimated: false,
+      ...overrides
+    }
+  }
+  const projects = [
+    project({ projectPath: '/b', costUsd: 20, sessionCount: 1 }),
+    project({
+      projectPath: '@others',
+      others: true,
+      costUsd: 999,
+      sessionCount: 99,
+      folders: [
+        project({ projectPath: '/gone/z', costUsd: 900, sessionCount: 90 }),
+        project({ projectPath: '/gone/y', costUsd: 99, sessionCount: 9 })
+      ]
+    }),
+    project({ projectPath: '/a', costUsd: 30, sessionCount: 3 })
+  ]
+  const rows = buildProjectTableRows(projects)
+  const keys: Record<string, (r: (typeof rows)[number]) => string | number> = {
+    project: (r) => r.project.projectPath,
+    sessions: (r) => r.project.sessionCount,
+    cost: (r) => r.project.costUsd,
+    share: (r) => r.shareOfCostPct,
+    avg: (r) => r.avgPerSession
+  }
+  for (const [name, keyFn] of Object.entries(keys)) {
+    for (const dir of ['asc', 'desc'] as const) {
+      it(`keeps Others last when sorting by ${name} ${dir}`, () => {
+        const sorted = sortProjectRows(rows, keyFn, dir)
+        expect(sorted).toHaveLength(3)
+        expect(sorted[sorted.length - 1].project.others).toBe(true)
+      })
+    }
+  }
+  it('still sorts the real projects', () => {
+    const sorted = sortProjectRows(rows, keys.cost, 'desc')
+    expect(sorted.map((r) => r.project.projectPath)).toEqual(['/a', '/b', '@others'])
+  })
+  it('builds the Others sub-rows with shares of the whole table', () => {
+    const sub = buildOthersFolderRows(projects)
+    expect(sub.map((r) => r.project.projectPath)).toEqual(['/gone/z', '/gone/y'])
+    expect(sub[0].shareOfCostPct).toBeCloseTo((900 / 1049) * 100)
+    expect(sub[0].avgPerSession).toBeCloseTo(10)
+  })
+  it('has no sub-rows when there is no Others row', () => {
+    expect(buildOthersFolderRows([project()])).toEqual([])
+  })
+})
+
 // ---- Filtering ---------------------------------------------------------------------
 
 describe('filterSessions', () => {
@@ -432,6 +491,29 @@ describe('filterSessions', () => {
   it('filters by project path', () => {
     const filtered = filterSessions(sessions, new Set(['opus', 'sonnet']), '/b')
     expect(filtered.map((s) => s.sessionId)).toEqual(['s2'])
+  })
+  it('filters by project key when the session carries one (a worktree counts under its repo)', () => {
+    const keyed = [
+      {
+        ...session({
+          sessionId: 'w',
+          projectPath: '/repo/.claude/worktrees/x',
+          costByModel: { opus: 1 }
+        }),
+        projectKey: '/repo'
+      },
+      {
+        ...session({ sessionId: 'm', projectPath: '/repo', costByModel: { opus: 1 } }),
+        projectKey: '/repo'
+      },
+      {
+        ...session({ sessionId: 'o', projectPath: '/gone', costByModel: { opus: 1 } }),
+        projectKey: '@others'
+      }
+    ]
+    const all = new Set(['opus'])
+    expect(filterSessions(keyed, all, '/repo').map((s) => s.sessionId)).toEqual(['w', 'm'])
+    expect(filterSessions(keyed, all, '@others').map((s) => s.sessionId)).toEqual(['o'])
   })
   it('keeps a session with no dominant model when the model filter is empty (nothing to exclude on)', () => {
     const noModel = session({ sessionId: 's3', costByModel: {} })
