@@ -70,6 +70,15 @@ export interface CapabilityGates {
  */
 const ACT_WORKER_PROVIDERS: readonly ProviderId[] = [DEFAULT_SESSION_PROVIDER]
 
+/**
+ * Providers whose sessions Harnu holds to the orchestrator guard (T545 D2). The guard is `guard.mjs`, a
+ * Claude `PreToolUse` hook command: another client's tool calls reach the hook bridge, whose resolvers
+ * are Sentinel and the Approval Inbox, and nothing there reads `armed.json`. Until a bridge resolver
+ * enforces the guard, a client's `toolCallGate` alone would show an Orchestrator badge on a session whose
+ * edits still go through, so the guard is offered only where it holds.
+ */
+const GUARD_ENFORCED_PROVIDERS: readonly ProviderId[] = [DEFAULT_SESSION_PROVIDER]
+
 const ON: Gate = { on: true }
 const gate = (on: boolean, whenOff: WhenOff): Gate => (on ? ON : { on: false, whenOff })
 
@@ -80,7 +89,10 @@ export function capabilityGates(m: CapabilityManifest): CapabilityGates {
     taskStateAfterRestart: gate(m.transcriptTruth, 'unknown'),
     noSignalDeadlineMs: m.liveness.firstEventMs,
     approvalInbox: gate(m.answersApprovals, 'approvals-in-client'),
-    orchestratorGuard: gate(m.toolCallGate !== 'none', 'refused'),
+    orchestratorGuard: gate(
+      m.toolCallGate !== 'none' && GUARD_ENFORCED_PROVIDERS.includes(m.provider),
+      'refused'
+    ),
     sentinelAutoDeny: gate(m.toolCallGate === 'per-call', 'hidden'),
     observeWorker: gate(
       m.headless && m.toolRestriction === 'allowlist' && m.toolRestrictionExact,

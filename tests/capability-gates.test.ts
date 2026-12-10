@@ -55,6 +55,8 @@ const ROWS: Array<{
   off: (m: CapabilityManifest) => void
   gate: GateKey
   whenOff: Exclude<Gate, { on: true }>['whenOff']
+  /** Gates keyed on the same field, which move with it. */
+  alsoMoves?: GateKey[]
 }> = [
   {
     row: 'Fork menu item, fork from a card',
@@ -108,7 +110,9 @@ const ROWS: Array<{
     row: 'act Scheduler worker (provider is not Claude)',
     off: (m) => (m.provider = 'fake'),
     gate: 'actWorker',
-    whenOff: 'refused'
+    whenOff: 'refused',
+    // The guard is enforced only for the default client too (T545 D2).
+    alsoMoves: ['orchestratorGuard']
   },
   {
     row: '"Active elsewhere" zone',
@@ -172,7 +176,7 @@ describe('one case per row: the flag off gives the right-hand column, and nothin
     it(r.row, async () => {
       const g = await gatesWith(r.off)
       expect(g[r.gate]).toEqual({ on: false, whenOff: r.whenOff })
-      othersUnchanged(g, r.gate)
+      othersUnchanged(g, r.gate, ...(r.alsoMoves ?? []))
     })
   }
 
@@ -184,6 +188,15 @@ describe('one case per row: the flag off gives the right-hand column, and nothin
     expect((await gatesWith((m) => (m.toolCallGate = 'rules'))).orchestratorGuard).toEqual({
       on: true
     })
+  })
+
+  it('the guard is offered only where Harnu enforces it: a per-call client without the guard hook reads refused, Sentinel stays', async () => {
+    const other = await gatesWith((m) => {
+      m.provider = 'copilot'
+      m.toolCallGate = 'per-call'
+    })
+    expect(other.orchestratorGuard).toEqual({ on: false, whenOff: 'refused' })
+    expect(other.sentinelAutoDeny).toEqual({ on: true })
   })
 
   it('usage panels and history: hidden with no usage; live keeps the panels and hides history', async () => {
