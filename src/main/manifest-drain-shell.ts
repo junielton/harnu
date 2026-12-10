@@ -18,7 +18,13 @@ import {
   type DrainPassDeps,
   type DrainPlanResult
 } from './manifest-drain'
-import { planDispatchCore, bindSessionCore, listCardSlugs, readCard } from './roadmap-ipc'
+import {
+  bindSessionCore,
+  listCardSlugs,
+  manifestClientRefusal,
+  planDispatchCore,
+  readCard
+} from './roadmap-ipc'
 import { resolveFolderRouting } from './routing-policy'
 import { release } from './mcp/grant-registry'
 import { createWorktree, rollbackWorktree } from './worktree-ipc'
@@ -109,7 +115,8 @@ export async function loadFolderWip(folder: string, now = Date.now()): Promise<F
       ...(c.kind ? { kind: c.kind } : {}),
       ...(c.approved ? { approved: c.approved } : {}),
       ...(c.session ? { session: c.session } : {}),
-      ...(c.substrate ? { substrate: c.substrate } : {})
+      ...(c.substrate ? { substrate: c.substrate } : {}),
+      ...(c.provider ? { provider: c.provider } : {})
     })
   }
   const limit = await getUserProjectWipLimit(folder)
@@ -216,7 +223,7 @@ export function registerManifestDrain(
       }
     },
 
-    spawnSession: async (folder, prompt, routing, adopted) => {
+    spawnSession: async (folder, prompt, routing, adopted, provider) => {
       // A card that is the work of a step spawns a session with the scoped verbs of that step (and not the
       // whole server): leave the note `pty:create` turns into its credential, keyed by where it spawns.
       const undoNote = await binder.beforeSpawn(folder, prompt)
@@ -226,7 +233,9 @@ export function registerManifestDrain(
           {
             folderPath: folder,
             prompt,
-            bootOverride: { model: routing.model, effort: routing.effort },
+            // T545 D3: another client launches with its own model and effort, and names its client.
+            ...(routing ? { bootOverride: { model: routing.model, effort: routing.effort } } : {}),
+            ...(provider ? { provider } : {}),
             // BUG-63: present ONLY for a worktree-substrate dispatch — the
             // renderer handler registers this folder (`registerFolderImmediate`,
             // BUG-40) BEFORE its own `dispatchCardSession` folder lookup runs.
@@ -255,6 +264,9 @@ export function registerManifestDrain(
 
     rollbackWorktree: async (repoRoot, path, createdBranch) =>
       rollbackWorktree(repoRoot, path, createdBranch),
+
+    // T545 D3: the flag can go off between the stamp and the drain; the card then fails, naming why.
+    clientRefusal: (slug, provider) => manifestClientRefusal(slug, provider, undefined),
 
     bindSession: async (folder, slug, sessionId, dispatchedWith, substrate, executedIn) =>
       (await bindSessionCore(folder, slug, sessionId, dispatchedWith, substrate, executedIn)).ok,

@@ -4028,10 +4028,16 @@ export const useSessionsStore = defineStore('sessions', () => {
     folderPath: string,
     prePrompt: string,
     bootOverride?: ClaudeBootConfig,
-    opts?: { select?: boolean }
+    opts?: { select?: boolean; provider?: ProviderId }
   ): DispatchCardSessionResult {
     const folder = findFolderByPath(folderPath)
     if (!folder) return { ok: false, reason: `FOLDER_NOT_FOUND: ${folderPath}` }
+    // T545 D3: the card's client. Its first prompt goes on its command line whole (main refused one
+    // too long), and its row is paired by identity.bound, never by a transcript landing.
+    const provider =
+      opts?.provider !== undefined && opts.provider !== DEFAULT_SESSION_PROVIDER
+        ? opts.provider
+        : undefined
 
     const sessionId = `synthetic-${crypto.randomUUID()}`
     const now = new Date().toISOString()
@@ -4056,12 +4062,16 @@ export const useSessionsStore = defineStore('sessions', () => {
       // does not set — using that marker instead would have left every
       // manifest-dispatched session unreachable.
       spawnedBy: 'agent',
-      ...(bootOverride && Object.keys(bootOverride).length ? { bootOverride } : {})
+      ...(bootOverride && Object.keys(bootOverride).length ? { bootOverride } : {}),
+      ...(provider ? { provider } : {})
     }
     folder.sessions.unshift(synthetic)
     bornSyntheticIds.add(sessionId)
     const trimmedPrompt = prePrompt.trim()
-    if (trimmedPrompt.length > 0 && trimmedPrompt.length <= AGENT_PREPROMPT_ARGV_MAX_CHARS) {
+    if (
+      trimmedPrompt.length > 0 &&
+      (provider || trimmedPrompt.length <= AGENT_PREPROMPT_ARGV_MAX_CHARS)
+    ) {
       synthetic.bootOverride = { ...synthetic.bootOverride, prePrompt: trimmedPrompt }
     } else if (trimmedPrompt.length > 0) {
       pendingAgentPrompts.set(sessionId, prePrompt)
