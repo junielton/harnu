@@ -21,6 +21,7 @@ import {
 } from '../../shared/session-id'
 import { knownProviders } from '../adapter-registry'
 import { canonicalIdOf, providerOf, qualifiedIdOf } from '../fleet-model-core'
+import { clientNameForSessionId, gatesForSessionId } from '../session-gates'
 import * as path from 'node:path'
 import * as os from 'node:os'
 import { promises as fs, constants as fsConstants } from 'node:fs'
@@ -468,7 +469,8 @@ function toFleetInputs(
         modified: s.modified,
         provider: providerOf(row),
         qualifiedId: qualifiedIdOf(row),
-        owner: sessionOwnedByHarnu(s.sessionId) ? 'harnu' : 'external',
+        // T545 D2: the PTY index keys a row by the id the sidebar holds (the native id).
+        owner: sessionOwnedByHarnu(row.sessionId) ? 'harnu' : 'external',
         ...(armedSessionIds.has(s.sessionId) ? { orchestrator: true } : {}),
         // T119: parked by Harnu to reclaim memory. Sourced from the hibernation registry,
         // NOT from PTY liveness — a parked session has no PTY, and `taskStateRecord()`
@@ -1275,7 +1277,10 @@ function createdSessionId(res: CallToolResult): string | null {
 
 /** Whether Harnu knows `sessionId`: the scan, or either in-flight registry (a live born-synthetic). */
 function sessionKnown(sessionId: string, ctx: ToolHandlerCtx): boolean {
-  const onDisk = ctx.folders.some((f) => f.sessions.some((sn) => sn.sessionId === sessionId))
+  // T545 D2: a row is matched by its canonical id (`copilot:<uuid>` for another client's row).
+  const onDisk = ctx.folders.some((f) =>
+    f.sessions.some((sn) => sn.sessionId === sessionId || canonicalIdOf(sn) === sessionId)
+  )
   return (
     onDisk ||
     listInflightSessions().some((e) => e.syntheticId === sessionId) ||
@@ -2813,6 +2818,11 @@ const messageSessionHandler: Handler = async (args, ctx) => {
   //    too — the same widening the gate folder needed.
   if (!sessionKnown(sessionId, ctx)) return steerError('SESSION_NOT_FOUND', ctx.folder)
 
+  // 2b. T545 D2: a client that cannot receive a message is refused before any ownership work or wake.
+  if (!gatesForSessionId(sessionId).messageSession.on) {
+    return steerError(`RECIPIENT_CANNOT_RECEIVE: ${clientNameForSessionId(sessionId)}`, ctx.folder)
+  }
+
   // 3. The recipient predicate. An index hit is causal proof Harnu spawned the
   //    process and it is still alive; the parked arm covers the gap
   //    `hibernateSession` opens by removing the index entry before flagging.
@@ -3345,9 +3355,13 @@ const orchestratorArmHandler: Handler = async (args, ctx) => {
   const sessionId = strField(args, 'sessionId') ?? ''
   if (!sessionId) return steerError('SESSION_NOT_FOUND', ctx.folder)
 
-  switch (resolveAgentTarget(sessionId, ctx.folders)) {
-    case 'not_found':
-      return steerError('SESSION_NOT_FOUND', ctx.folder)
+  const target = resolveAgentTarget(sessionId, ctx.folders)
+  if (target === 'not_found') return steerError('SESSION_NOT_FOUND', ctx.folder)
+  // T545 D2: the guard holds only a client that gates every tool call; nothing is armed otherwise.
+  if (!gatesForSessionId(sessionId).orchestratorGuard.on) {
+    return steerError(`CLIENT_LACKS_CAPABILITY: ${clientNameForSessionId(sessionId)}`, ctx.folder)
+  }
+  switch (target) {
     case 'not_harnu_spawned':
       return steerError('TARGET_NOT_HARNU_SPAWNED', ctx.folder)
     case 'operator_owned':
