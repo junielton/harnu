@@ -13,6 +13,7 @@
  */
 import type { CapabilityManifest, ProviderId, SessionSummary } from '../shared/agent-adapter'
 import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
+import { capabilityGates } from '../shared/capability-gates'
 import type { FleetSessionEntry } from './fleet-model-core'
 
 /** How often the listing is refreshed with nothing else asking. */
@@ -96,8 +97,10 @@ export async function refreshProviderSessions(
     return
   }
   const live = deps.liveNativeIds(provider)
-  const shown =
-    manifest.externalSessions === 'none' ? summaries.filter((s) => live.has(s.nativeId)) : summaries
+  // ADR-0028 §8 "Active elsewhere": a client that reports no outside sessions lists only Harnu's own.
+  const shown = capabilityGates(manifest).activeElsewhere.on
+    ? summaries
+    : summaries.filter((s) => live.has(s.nativeId))
   const seen = new Set<string>()
   const rows: FleetSessionEntry[] = []
   for (const s of shown) {
