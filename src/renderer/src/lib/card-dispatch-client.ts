@@ -14,14 +14,18 @@ export interface CardDispatchLaunch {
   note: string
 }
 
+/** The card's client when it is not the default one (its launch skips the routing table), else null. */
+export function otherClientOf(card: { provider?: string }): string | null {
+  const provider = card.provider
+  return provider !== undefined && provider !== DEFAULT_SESSION_PROVIDER ? provider : null
+}
+
 export function cardDispatchLaunch(
   card: { provider?: string },
   routing: { model: string; effort: string }
 ): CardDispatchLaunch {
-  const provider = card.provider
-  if (provider !== undefined && provider !== DEFAULT_SESSION_PROVIDER) {
-    return { provider, note: `dispatched-with: ${provider} · default` }
-  }
+  const provider = otherClientOf(card)
+  if (provider) return { provider, note: `dispatched-with: ${provider} · default` }
   return {
     bootOverride: { model: routing.model, effort: routing.effort },
     note: `dispatched-with: ${routing.model}·${routing.effort}`

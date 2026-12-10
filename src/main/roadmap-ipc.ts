@@ -1819,7 +1819,8 @@ export async function buildManifestDisclosure(
     const substrate = entry.substrate ?? card.substrate
     if (substrate) row.substrate = substrate
     const provider = entry.provider ?? card.provider
-    const refused = manifestClientRefusal(card.slug, provider, entry.missionId)
+    // A card already bound to a step is a step's work even when the entry names no mission.
+    const refused = manifestClientRefusal(card.slug, provider, entry.missionId ?? card.mission)
     if (refused) return { ok: false, code: 'client-refused', slug: entry.slug, message: refused }
     if (provider) row.provider = provider
     if (entry.model) row.model = entry.model
