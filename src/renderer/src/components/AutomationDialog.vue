@@ -92,8 +92,9 @@ async function onConfirmRemoveOld(): Promise<void> {
   if (removingOld.value) return
   removingOld.value = true
   try {
-    await store.removeUnmigrated()
-    store.closeDialog()
+    // A refusal keeps the confirm open; the strip says why, and Remove can be pressed again.
+    const result = await store.removeUnmigrated()
+    if (result?.ok) store.closeDialog()
   } finally {
     removingOld.value = false
   }

@@ -148,6 +148,18 @@ describe('the unmigrated entries row', () => {
     expect(confirmButton()).toBeNull()
   })
 
+  it('a refused Remove keeps the confirm open, with the reason in the strip', async () => {
+    const api = stubApi([ROW])
+    api.automationsNeedsAct.mockResolvedValueOnce({ ok: false, error: 'WRITE_FAILED' })
+    const w = await open()
+    await press(w, '[data-action="removeUnmigrated"]')
+    confirmButton()!.click()
+    await settle()
+    expect(api.automationsNeedsAct).toHaveBeenCalledTimes(1)
+    expect(confirmButton()).not.toBeNull()
+    expect(useAutomationsStore().refused).not.toBeNull()
+  })
+
   it('the Your move card offers Remove, which opens the same confirm instead of removing', async () => {
     const card = {
       id: 'c1',
