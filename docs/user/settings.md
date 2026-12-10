@@ -124,6 +124,14 @@ The **General** tab has a SIDEBAR section that controls how the folder/session l
 - **Group worktrees under main** — `main` stays on top, and every other checkout, the idle worktrees row and the Shelved section fold under one **Worktrees · N** row (N counts the other checkouts, the idle worktrees and the shelved ones). It starts folded; click it to open it, and Harnu remembers that per repository. See [Worktrees group](folders-and-worktrees.md#worktrees-group).
 - **Show state on the Worktrees row** — greyed out until the first switch is on. The Worktrees row then takes the coloured bar of the worst session inside it: failed, then needs input, then working, and none when everything is idle, so a folded group still tells you when something needs you.
 
+## Clients
+
+**Settings → Clients** lists the agent CLIs Harnu can run sessions with. Each row shows the client's name, the installed CLI version or **Not installed** (with the install command to copy), and an **Experimental** badge where it applies. Claude Code is always on. An experimental client, today the GitHub Copilot CLI, has a switch: turning it on or off saves your choice, and a line under the list says **Applies after you restart Harnu.** until you do. The switch shows what you saved; the running app keeps what it started with.
+
+While "Show other agent CLIs as Unmanaged" is on, a second list names the CLIs Harnu recognizes in a terminal but does not run (Codex, Aider).
+
+Below them, **What each client can do** is a table with one row per Harnu feature and one column per client. A check means the feature works with that client. Otherwise the cell says what Harnu does instead: **Hidden**, **Refused**, **Not delivered**, **Not registered**, or **Unknown** while Harnu has not read the client's capabilities yet. Every cell comes from what the installed client reports, the same data the rest of the app reads, so the table never disagrees with what you see elsewhere.
+
 ## Experimental clients
 
 Harnu is learning to run agent CLIs other than Claude Code. The first is GitHub Copilot CLI, and it
@@ -131,9 +139,9 @@ is **off by default and not finished**. Turning it on lets Harnu read the instal
 version and capabilities, lets agents name a Copilot session as `copilot:<id>`, and lets Harnu start
 or resume a Copilot session in a terminal. A session Harnu starts sends its tool calls to the
 [Approval Inbox](approval-inbox.md#copilot-cli-sessions-experimental) under the same interceptor
-settings as Claude Code, and Harnu follows whether it is working, waiting on you or idle. Nothing in
-the app starts one yet: the client picker comes in a later release, as does listing your Copilot
-sessions in the sidebar.
+settings as Claude Code, and Harnu follows whether it is working, waiting on you or idle. You can start
+one from the New session dialog's client picker (see [Choosing a client](sessions.md#choosing-a-client)),
+and your Copilot sessions show in the sidebar.
 
 When Harnu starts Copilot, it picks the session's id itself, keeps Copilot on the version you
 installed (no auto-update), and never reuses an id Copilot already has. If the repository's
@@ -145,8 +153,9 @@ Harnu's hooks come in a small Copilot plugin that Harnu writes to its own user-d
 to the sessions it starts. The plugin finds Harnu through a file only your user can read, which
 Harnu removes when it quits.
 
-There is no switch in the Settings window for it yet. To turn it on, add this key to Harnu's own
-`settings.json` (in Harnu's user-data folder, not `~/.claude/settings.json`) and restart Harnu:
+Turn it on in [Settings → Clients](#clients) and restart Harnu. The switch writes this key to
+Harnu's own `settings.json` (in Harnu's user-data folder, not `~/.claude/settings.json`), which you
+can also add by hand:
 
 ```json
 { "experimentalClients": ["copilot"] }
