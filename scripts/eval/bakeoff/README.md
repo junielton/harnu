@@ -95,11 +95,12 @@ drifted between two rounds cancels (amendment of 2026-12-09). It is stored in `r
 
 The control must be pinned in both rounds at the same sha: `CONTROL_MISSING` when it is not (or has
 no scores), `CONTROL_CHANGED` when the pin differs; the old rule is never a fallback. The holdout
-comparison holds the four gaps and adds `tokensTotal: ratio to <control> 1.20 limit 1.50 ok`; it
-has no run floor and meets nothing. Output: gap lines (`decisionsLeft: gap to superpowers baseline
+comparison holds the four gaps and adds `tokensTotal: ratio to <control> 1.20 limit 1.50 ok` and
+the broken-build floor, `hiddenPassRate: lowest run 85.00 floor 70.00 ok` (rejected when any run
+is below `minPassRate`, or when no per-run rate is available); it meets nothing. Output: gap lines (`decisionsLeft: gap to superpowers baseline
 0.42 candidate -0.31 tolerance 1.11 ok`), then `goal control superpowers: tokensTotal ratio 1.20
 limit 1.50 met` and `goal control superpowers: lowest run hiddenPassRate 90.00 floor 70.00 met`.
-`compare.json` adds `goal` and `observed: { control, tokensRatio, lowestRunPassRate, met }`.
+`compare.json` adds `goal` and `observed: { control, tokensRatio, lowestRunPassRate, met }` (`met` on dev only).
 
 ## Environment variables
 

@@ -1754,7 +1754,13 @@ it(
     ): RoundFixture =>
       measured(
         { tokensTotal: [1200, 0], ...over },
-        { split: 'holdout', goal: CONTROL_GOAL, control, ...extra },
+        {
+          split: 'holdout',
+          goal: CONTROL_GOAL,
+          control,
+          runs: { [SECRET_PROBLEM]: [90, 90] },
+          ...extra
+        },
         SECRET_PROBLEM
       )
     const outputs: string[] = []
@@ -1798,6 +1804,21 @@ it(
       expect(text).not.toMatch(/\bH-\d+\b/)
     }
     expect(read(join(roundDir('hc-1'), 'compare.json'))).not.toContain(SECRET_PROBLEM)
+
+    // The broken-build floor is a quality floor: it holds on the holdout too, on every run.
+    const atFloor = await verdict('hc-6', held({}, { runs: { [SECRET_PROBLEM]: [100, 70] } }))
+    verdictLine(atFloor, 'accepted', 0)
+    expect(atFloor.output).toContain('hiddenPassRate: lowest run 70.00 floor 70.00 ok')
+    expect(readJson(join(roundDir('hc-6'), 'compare.json'))).toMatchObject({
+      observed: { tokensRatio: 1.2, lowestRunPassRate: 70 }
+    })
+    const broken = await verdict('hc-7', held({}, { runs: { [SECRET_PROBLEM]: [100, 69.9] } }))
+    verdictLine(broken, 'rejected', 1)
+    expect(broken.output).toContain('hiddenPassRate: lowest run 69.90 floor 70.00 worse')
+    // No per-run rates on the holdout: the floor cannot be shown to hold.
+    const unknown = await verdict('hc-8', held({}, { runs: {} }))
+    verdictLine(unknown, 'rejected', 1)
+    expect(unknown.output).toContain('hiddenPassRate: lowest run missing on 1 of 1 problems, worse')
 
     // Holdout compare with a control goal also needs the control at one pin.
     const changed = await verdict(

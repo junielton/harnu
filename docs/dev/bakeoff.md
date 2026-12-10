@@ -344,14 +344,17 @@ round runs; the goal is stored as `{ kind: "control", control, ratio, minPassRat
 The control must be pinned in both rounds at the same sha. A control that is missing from either
 round (or has no scores) is refused `CONTROL_MISSING`; one that runs another pin is refused
 `CONTROL_CHANGED`; the old rule is never a fallback. The holdout comparison holds the same four
-gaps and adds the token ratio to the control as one more measure (`tokensTotal: ratio to
-superpowers 1.20 limit 1.50 ok`); it checks no run floor and meets nothing, because the dev
-comparison already did.
+gaps and adds two measures: the token ratio to the control (`tokensTotal: ratio to superpowers
+1.20 limit 1.50 ok`) and the broken-build floor (`hiddenPassRate: lowest run 85.00 floor 70.00
+ok`), a quality floor that is not dev-only: the holdout is rejected when any run of `harnu-spec`
+is below `minPassRate`, and when no per-run pass rate is available. It meets nothing, because the
+dev comparison already met the goal.
 
 `compare` prints the gap lines (`decisionsLeft: gap to superpowers baseline 0.42 candidate -0.31
 tolerance 1.11 ok`) and two goal lines, `goal control superpowers: tokensTotal ratio 2.17 limit
 1.50 missed` and `goal control superpowers: lowest run hiddenPassRate 95.83 floor 70.00 met`.
-`compare.json` carries `goal` and `observed: { control, tokensRatio, lowestRunPassRate, met }`.
+`compare.json` carries `goal` and `observed: { control, tokensRatio, lowestRunPassRate, met }`
+(`met` on dev only).
 
 ### What a round costs
 

@@ -234,7 +234,7 @@ function ratioOf(pairs, goal) {
 /** The broken-build floor: no single candidate run below `minPassRate`, on every shared problem. */
 function lowestRunOf(pairs, goal) {
   const missing = pairs.filter(({ cand }) => cand.runs === null).length
-  const base = { key: 'hiddenPassRate', floor: goal.minPassRate, n: pairs.length }
+  const base = { key: 'hiddenPassRate', kind: 'floor', floor: goal.minPassRate, n: pairs.length }
   if (missing > 0) return { ...base, missing, ok: false }
   const lowest = Math.min(...pairs.flatMap(({ cand }) => cand.runs))
   return { ...base, missing: 0, lowest, ok: lowest >= goal.minPassRate - EPSILON_POINTS }
@@ -263,17 +263,18 @@ function goalVerdict(pairs, goal, isHoldout) {
 /**
  * The control goal: every no-regression measure as the gap to the control, compared with the same
  * gap in the baseline round. On dev the goal is the token ratio and the broken-build floor; on the
- * holdout the ratio joins the measures, and nothing is met: the dev comparison already met it.
+ * holdout both join the measures, and nothing is met: the dev comparison already met the goal, and
+ * the floor is a quality floor, so it must hold on the holdout too.
  */
 function controlVerdict(pairs, goal, isHoldout) {
   const measures = NO_REGRESSION.map((m) => measureOf(pairs, m, goal.control))
   const tokens = ratioOf(pairs, goal)
+  const lowestRun = lowestRunOf(pairs, goal)
   if (isHoldout) {
-    measures.push(tokens)
+    measures.push(tokens, lowestRun)
     const accepted = measures.every((m) => m.ok)
     return { verdict: accepted ? 'accepted' : 'rejected', measures, goal: { ...goal, met: null } }
   }
-  const lowestRun = lowestRunOf(pairs, goal)
   const met = tokens.ok && lowestRun.ok
   const accepted = measures.every((m) => m.ok) && met
   return {
@@ -425,6 +426,11 @@ function recordHoldoutUse(pair, shared, ctx) {
 const missingOn = (m) => `missing on ${m.missing} of ${m.n} problems`
 
 function measureLine(m) {
+  if (m.kind === 'floor') {
+    if (m.missing > 0) return `${m.key}: lowest run ${missingOn(m)}, worse\n`
+    const state = m.ok ? 'ok' : 'worse'
+    return `${m.key}: lowest run ${fixed2(m.lowest)} floor ${fixed2(m.floor)} ${state}\n`
+  }
   if (m.missing > 0) return `${m.key}: ${missingOn(m)}, worse\n`
   const verdict = m.ok ? 'ok' : 'worse'
   if (m.kind === 'ratio') {
@@ -440,7 +446,7 @@ const ratioText = (m) => (m.ratio === null ? 'n/a' : fixed2(m.ratio))
 function controlGoalLines(goal) {
   const head = `goal control ${goal.control}:`
   if (goal.tokens === undefined) {
-    return [`${head} on the holdout, tokensTotal ratio above must hold\n`]
+    return [`${head} on the holdout, the tokensTotal ratio and the lowest run above must hold\n`]
   }
   const { tokens, lowestRun } = goal
   const state = (ok) => (ok ? 'met' : 'missed')
@@ -489,15 +495,17 @@ function printResult(result, ctx) {
   stdout.write(`verdict: ${result.verdict}\n`)
 }
 
-/** What a control goal saw: the token ratio and, on dev, the lowest run, as plain numbers. */
+/** What a control goal saw: the token ratio and the lowest run, as plain numbers. */
 function observedOf(result) {
   const { goal } = result
   const tokens = goal.tokens ?? result.measures.find((m) => m.kind === 'ratio')
-  const seen = { control: goal.control, tokensRatio: tokens.missing > 0 ? null : tokens.ratio }
-  if (goal.lowestRun === undefined) return seen
-  const { lowestRun } = goal
-  const lowest = lowestRun.missing > 0 ? null : lowestRun.lowest
-  return { ...seen, lowestRunPassRate: lowest, met: goal.met }
+  const lowestRun = goal.lowestRun ?? result.measures.find((m) => m.kind === 'floor')
+  const seen = {
+    control: goal.control,
+    tokensRatio: tokens.missing > 0 ? null : tokens.ratio,
+    lowestRunPassRate: lowestRun.missing > 0 ? null : lowestRun.lowest
+  }
+  return goal.met === null ? seen : { ...seen, met: goal.met }
 }
 
 /**
