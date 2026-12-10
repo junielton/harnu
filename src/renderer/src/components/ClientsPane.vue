@@ -22,10 +22,11 @@ import ToggleSwitch from './ui/ToggleSwitch.vue'
 const { t } = useI18n()
 const clients = useClientsStore()
 
-onMounted(() => {
-  if (!clients.loaded) void clients.load()
-  // A client whose CLI was never checked gets its version check now (main runs it, cached).
-  for (const c of clients.infos) if (c.installed === undefined) void clients.probe(c.provider)
+onMounted(async () => {
+  if (!clients.loaded) await clients.load()
+  // A client whose CLI was never checked (`installed: null`) gets its version check now (main runs
+  // it, cached), so its row shows a version or "Not installed".
+  for (const c of clients.infos) if (c.installed === null) void clients.probe(c.provider)
 })
 
 const unmanaged = computed(() =>

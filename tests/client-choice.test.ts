@@ -45,6 +45,10 @@ describe('preselectClient', () => {
     expect(preselectClient('/r', enabled, { '/other': 'copilot' })).toBe('claude')
   })
 
+  it('never picks the default client when it cannot run: the first pickable one instead', () => {
+    expect(preselectClient('/r', ['copilot'], {})).toBe('copilot')
+  })
+
   it('skips a last-used client that is now off, falling back to the folder default', () => {
     expect(preselectClient('/r', ['claude'], { '/r': 'copilot' }, 'copilot')).toBe('claude')
     expect(preselectClient('/r', ['claude', 'other'], { '/r': 'copilot' }, 'other')).toBe('other')
