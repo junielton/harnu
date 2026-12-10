@@ -64,7 +64,9 @@ export function sessionActionVisible(action: SessionAction, ctx: SessionActionCo
     if (
       (action === 'openToSide' ||
         action === 'copyTranscriptPath' ||
-        action === 'copyContextDigest') &&
+        action === 'copyContextDigest' ||
+        // Delete unlinks the transcript Harnu reads; another client's has none here to unlink.
+        action === 'delete') &&
       !transcriptReadable(g)
     )
       return false

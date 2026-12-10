@@ -10,7 +10,7 @@ import {
   capabilityGates
 } from '../src/shared/capability-gates'
 import { sessionActionVisible } from '../src/renderer/src/composables/useSessionActions'
-import { dotFor } from '../src/renderer/src/components/session-dot'
+import { dotFor, rowGlyph } from '../src/renderer/src/components/session-dot'
 import {
   footerExpectsTelemetry,
   footerSessionChips
@@ -57,6 +57,10 @@ describe('session menu rows', () => {
     }
     expect(transcriptReadable(OFF)).toBe(false)
   })
+  it('delete is hidden when Harnu does not own the transcript file (it would only end in an error)', () => {
+    expect(sessionActionVisible('delete', { ...REAL, gates: OFF })).toBe(false)
+    expect(sessionActionVisible('delete', { ...REAL, gates: CLAUDE })).toBe(true)
+  })
   it('copy resume command follows the client template, and is hidden without one', () => {
     expect(
       sessionActionVisible('copyResumeCommand', { ...REAL, gates: OFF, resumeCommand: null })
@@ -77,6 +81,22 @@ describe('session menu rows', () => {
         sessionActionVisible(a, { ...REAL, gates: CLAUDE, resumeCommand: 'claude --resume x' }),
         a
       ).toBe(true)
+  })
+})
+
+describe('the row glyph', () => {
+  const store = (gates: typeof OFF) => ({
+    isArchived: () => false,
+    activityOf: () => 'idle' as const,
+    nowTick: 0,
+    gatesOf: () => gates
+  })
+  const row = { sessionId: 's', resumable: false, status: 'idle' } as never
+  it("a client row Copilot lists as not resumable yet reads unknown, not Claude's cloud", () => {
+    expect(rowGlyph(row, store(OFF) as never)).toBe('unknown')
+  })
+  it('a Claude row without a local transcript keeps the cloud', () => {
+    expect(rowGlyph(row, store(CLAUDE) as never)).toBe('cloud')
   })
 })
 
