@@ -38,6 +38,15 @@ export interface DrainCardView {
   mission?: string
   /** T545 D3: the client the card runs on; absent (or the default) takes the routing table. */
   provider?: string
+  /** T545 D3 (D-5): another client's launch model and effort, from the entry that stamped the card. */
+  clientModel?: string
+  clientEffort?: string
+}
+
+/** What another client launches with; a key left out is the client's own default (D-5). */
+export interface DrainClientLaunch {
+  model?: string
+  effort?: string
 }
 
 /** Routing resolved kind → per-repo table → hardcoded default (T97). */
@@ -155,7 +164,9 @@ export interface DrainPassDeps {
     routing: DrainRouting | null,
     adopted?: DrainAdoptedFolder,
     /** T545 D3: the client, only when it is not the default one. */
-    provider?: string
+    provider?: string,
+    /** D-5: that client's model and effort, when the card carries any. */
+    client?: DrainClientLaunch
   ): Promise<DrainSpawnResult>
   /**
    * Roll back a worktree {@link createWorktree} cut when the spawn after it
@@ -206,9 +217,16 @@ export interface DrainPassResult {
 }
 
 /** The `dispatched-with` audit line (mirror of `routing-policy#formatDispatchedWith`). */
-function formatDispatchedWith(r: DrainRouting | null, provider?: string): string {
-  // T545 D3: another client launched with its own model and effort, not the routing table's.
-  if (r === null) return `dispatched-with: ${provider ?? '?'} · default`
+function formatDispatchedWith(
+  r: DrainRouting | null,
+  provider?: string,
+  client?: DrainClientLaunch
+): string {
+  // T545 D3: another client launched with the card's model and effort (D-5), else its own defaults.
+  if (r === null) {
+    if (!client?.model && !client?.effort) return `dispatched-with: ${provider ?? '?'} · default`
+    return `dispatched-with: ${provider ?? '?'} · ${client.model ?? 'default'}·${client.effort ?? 'default'}`
+  }
   return `dispatched-with: ${r.model}·${r.effort}`
 }
 
@@ -300,13 +318,21 @@ export async function runDrainPass(folder: string, deps: DrainPassDeps): Promise
     }
 
     const routing = provider ? null : await deps.resolveRouting(folder, target.kind)
+    const client: DrainClientLaunch | undefined =
+      provider && (target.clientModel || target.clientEffort)
+        ? {
+            ...(target.clientModel ? { model: target.clientModel } : {}),
+            ...(target.clientEffort ? { effort: target.clientEffort } : {})
+          }
+        : undefined
     const spawnResult = provider
       ? await deps.spawnSession(
           spawnFolder,
           plan.prompt,
           routing,
           createdWorktree?.adopted,
-          provider
+          provider,
+          client
         )
       : await deps.spawnSession(spawnFolder, plan.prompt, routing, createdWorktree?.adopted)
     if (!spawnResult.ok) {
@@ -334,7 +360,7 @@ export async function runDrainPass(folder: string, deps: DrainPassDeps): Promise
       folder,
       slug,
       sessionId,
-      formatDispatchedWith(routing, provider),
+      formatDispatchedWith(routing, provider, client),
       target.substrate ?? 'session',
       executedIn
     )
