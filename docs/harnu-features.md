@@ -85,11 +85,13 @@ nested `result.error` you'd have to notice yourself.
 default, or an experimental client the operator turned on (`copilot`). Refused before anything is
 reserved: `UNKNOWN_PROVIDER`, `CLIENT_DISABLED` (an experimental client that is off; the operator turns it
 on in Settings → Clients), `CLIENT_NO_MCP` (with `missionId`: the client has no Harnu verbs, so it cannot
-work a step), `INVALID_BOOT_OVERRIDE` (an `effort` the client does not take) and `PROMPT_TOO_LARGE` (a
+work a step), `INVALID_BOOT_OVERRIDE` (an `effort` for a client that takes none; Copilot takes one and checks the level itself) and `PROMPT_TOO_LARGE` (a
 `prePrompt` over 24,000 characters: the client takes its first prompt on its command line, with no paste
 after boot). The ACK carries `provider`, and `result.qualifiedId` is `copilot:<id>`: address the session by
 that. Its `effectiveModel`/`effectiveEffort` echo only the `bootOverride` you passed (null otherwise): the
-client runs its own defaults, never the folder's Claude boot config. A Copilot session gets no environment doc and no `mcp__harnu__*` verbs, so it cannot report back
+client runs its own defaults, never the folder's Claude boot config. In a folder Copilot has not trusted
+yet, Copilot first asks the operator in its pane to trust the folder, and the `prePrompt` waits until they
+answer: tell them. A Copilot session gets no environment doc and no `mcp__harnu__*` verbs, so it cannot report back
 through them; read its result from the repo (a commit, a PR) or its row.
 
 **`create_session` blocks until materialized (up to ~60s)** — treat it as a slow verb in
@@ -1404,8 +1406,9 @@ and is written on it with the stamp). It defaults to `claude` and locks once a s
 (`PROVIDER_LOCKED`); a client Harnu has none of is `UNKNOWN_PROVIDER`. A manifest whose entry asks
 for a client that is unknown, off (`CLIENT_DISABLED`) or, on a mission step, has no Harnu verbs
 (`CLIENT_NO_MCP`) is refused whole before anything is stamped, naming the slug. Another client skips
-the routing table: it launches with its own model and effort, recorded as
-`dispatched-with: <client> · default`.
+the routing table: it launches with the entry's `model`/`effort` (written on the card with the stamp; a
+`model` that is not one token is `BAD_ARGS`), else its own defaults, recorded as
+`dispatched-with: <client> · <model>·<effort>` (`default` for what was left out).
 
 **Model routing — the `model`/`effort` you pass are only a hint.** Every dispatch resolves
 `model`/`effort` from a per-repo routing table (card `kind` → row → default:

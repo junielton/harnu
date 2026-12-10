@@ -423,9 +423,9 @@ When Harnu starts with a lot of history, it reads old sessions whose project fol
 
 ## Starting a session on another client
 
-With the GitHub Copilot CLI turned on as an experimental client, a session can start a Copilot session instead of a Claude Code one: it passes `provider: copilot` to `create_session`. Leave it out (or pass `claude`) and nothing changes. The new session shows in the sidebar under its folder as soon as Copilot reports it, running the first prompt it was given.
+With the GitHub Copilot CLI turned on as an experimental client, a session can start a Copilot session instead of a Claude Code one: it passes `provider: copilot` to `create_session`. Leave it out (or pass `claude`) and nothing changes. The new session shows in the sidebar under its folder as soon as Copilot reports it, and runs the first prompt it was given. In a folder Copilot has not trusted yet, Copilot first asks you in its own pane whether to trust the folder, and the prompt waits there until you answer.
 
-Harnu refuses the call before anything starts, with a reason the agent can act on, when the client is unknown, when Copilot is turned off, when the session would work a mission step (Copilot sessions get none of Harnu's agent verbs, so they could not report on the step), when the agent asks for an effort level Copilot does not take, or when the first prompt is longer than 24,000 characters (Copilot reads it from its command line, and Harnu cannot paste the rest after it starts).
+Harnu refuses the call before anything starts, with a reason the agent can act on, when the client is unknown, when Copilot is turned off, when the session would work a mission step (Copilot sessions get none of Harnu's agent verbs, so they could not report on the step), when the agent asks for an effort level from a client that takes none (Copilot does take one: Harnu passes the level on, and Copilot itself rejects one its model does not support), or when the first prompt is longer than 24,000 characters (Copilot reads it from its command line, and Harnu cannot paste the rest after it starts).
 
 A Copilot session also gets no Harnu environment description and no Harnu agent verbs, so it cannot report back through Harnu. Its work shows up where Copilot leaves it: commits, a pull request, its own transcript.
 

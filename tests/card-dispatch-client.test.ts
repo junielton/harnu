@@ -46,6 +46,26 @@ describe('cardDispatchLaunch', () => {
   })
 })
 
+describe('cardDispatchLaunch with a stamped client model (D-5)', () => {
+  it('launches with the model and effort the manifest wrote on the card', () => {
+    expect(
+      cardDispatchLaunch(
+        { provider: 'copilot', clientModel: 'gpt-5-mini', clientEffort: 'high' },
+        routing
+      )
+    ).toEqual({
+      provider: 'copilot',
+      bootOverride: { model: 'gpt-5-mini', effort: 'high' },
+      note: 'dispatched-with: copilot · gpt-5-mini·high'
+    })
+    expect(cardDispatchLaunch({ provider: 'copilot', clientEffort: 'low' }, routing)).toEqual({
+      provider: 'copilot',
+      bootOverride: { effort: 'low' },
+      note: 'dispatched-with: copilot · default·low'
+    })
+  })
+})
+
 describe('otherClientOf (the confirm hides the routing pickers for another client)', () => {
   it('names another client, and nothing for the default client or none', () => {
     expect(otherClientOf({ provider: 'copilot' })).toBe('copilot')

@@ -76,6 +76,57 @@ describe('submit_manifest with a client', () => {
     expect(found.ok && found.card.provider).toBe('claude')
   })
 
+  it("an entry's model and effort for another client are stamped on its card (D-5)", async () => {
+    await makeCard(folder, 'fix-login')
+    const res = await submitManifest(
+      {
+        folder,
+        cards: [{ slug: 'fix-login', provider: 'copilot', model: 'gpt-5-mini', effort: 'high' }]
+      },
+      { ...baseCtx, folder }
+    )
+    expect(JSON.parse(text(res)).ok).toBe(true)
+    const found = await readCard(folder, 'fix-login')
+    expect(found.ok && found.card).toMatchObject({
+      provider: 'copilot',
+      clientModel: 'gpt-5-mini',
+      clientEffort: 'high'
+    })
+  })
+
+  it('a re-stamp without a model clears the one an earlier entry left', async () => {
+    await makeCard(folder, 'fix-login', 'clientModel: gpt-5-mini\nclientEffort: high\n')
+    await submitManifest(
+      { folder, cards: [{ slug: 'fix-login', provider: 'copilot' }] },
+      { ...baseCtx, folder }
+    )
+    const found = await readCard(folder, 'fix-login')
+    expect(found.ok && found.card).not.toHaveProperty('clientModel')
+    expect(found.ok && found.card).not.toHaveProperty('clientEffort')
+  })
+
+  it("a Claude card's entry model and effort stay a routing hint, never written", async () => {
+    await makeCard(folder, 'fix-login')
+    await submitManifest(
+      { folder, cards: [{ slug: 'fix-login', model: 'opus', effort: 'high' }] },
+      { ...baseCtx, folder }
+    )
+    const found = await readCard(folder, 'fix-login')
+    expect(found.ok && found.card).not.toHaveProperty('clientModel')
+  })
+
+  it('a model that is not a model name refuses the batch and stamps nothing', async () => {
+    await makeCard(folder, 'fix-login')
+    const res = await submitManifest(
+      { folder, cards: [{ slug: 'fix-login', provider: 'copilot', model: 'gpt 5: mini' }] },
+      { ...baseCtx, folder }
+    )
+    expect(res.isError).toBe(true)
+    expect(text(res)).toMatch(/fix-login/)
+    const found = await readCard(folder, 'fix-login')
+    expect(found.ok && found.card.approved).toBeFalsy()
+  })
+
   it('a card with no client is stamped exactly as before', async () => {
     await makeCard(folder, 'fix-login')
     await submitManifest({ folder, cards: [{ slug: 'fix-login' }] }, { ...baseCtx, folder })
@@ -183,7 +234,7 @@ describe('the drain with a client', () => {
   function deps(cards: DrainCardView[], refuse: string | null = null) {
     const calls = {
       routed: 0,
-      spawned: [] as Array<{ routing: unknown; provider: unknown }>,
+      spawned: [] as Array<{ routing: unknown; provider: unknown; client?: unknown }>,
       bound: [] as string[],
       released: [] as string[],
       checked: [] as Array<{ slug: string; provider: string; mission?: string }>
@@ -202,8 +253,8 @@ describe('the drain with a client', () => {
         return { model: 'sonnet', effort: 'high' }
       },
       createWorktree: async () => null,
-      spawnSession: async (_f, _p, routing, _a, provider) => {
-        calls.spawned.push({ routing, provider })
+      spawnSession: async (_f, _p, routing, _a, provider, client) => {
+        calls.spawned.push({ routing, provider, ...(client ? { client } : {}) })
         return { ok: true, sessionId: 'synthetic-1' }
       },
       rollbackWorktree: async () => ({ rolledBack: true, branchDeleted: null }),
@@ -238,6 +289,34 @@ describe('the drain with a client', () => {
     expect(calls.routed).toBe(0)
     expect(calls.spawned).toEqual([{ routing: null, provider: 'copilot' }])
     expect(calls.bound).toEqual(['dispatched-with: copilot · default'])
+  })
+
+  it("another client's card launches with the model and effort its entry stamped (D-5)", async () => {
+    const { d, calls } = deps([
+      {
+        slug: 'a',
+        status: 'ready',
+        approved: '1',
+        provider: 'copilot',
+        clientModel: 'gpt-5-mini',
+        clientEffort: 'high'
+      }
+    ])
+    await runDrainPass('/repo', d)
+    expect(calls.routed).toBe(0)
+    expect(calls.spawned).toEqual([
+      { routing: null, provider: 'copilot', client: { model: 'gpt-5-mini', effort: 'high' } }
+    ])
+    expect(calls.bound).toEqual(['dispatched-with: copilot · gpt-5-mini·high'])
+  })
+
+  it('a stamped model with no effort leaves the effort to the client', async () => {
+    const { d, calls } = deps([
+      { slug: 'a', status: 'ready', approved: '1', provider: 'copilot', clientModel: 'gpt-5-mini' }
+    ])
+    await runDrainPass('/repo', d)
+    expect(calls.spawned[0].client).toEqual({ model: 'gpt-5-mini' })
+    expect(calls.bound).toEqual(['dispatched-with: copilot · gpt-5-mini·default'])
   })
 
   it("the drain checks a step card's client against the card's own mission", async () => {

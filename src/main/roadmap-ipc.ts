@@ -54,6 +54,8 @@ import {
   childrenOf,
   compareCards,
   computeCardApprovalHash,
+  CLIENT_EFFORT_RE,
+  CLIENT_MODEL_RE,
   decideDispatchGate,
   diffApprovalFields,
   formatCardCloseEntry,
@@ -100,6 +102,7 @@ import { LIVE_CLIENT_CHECK_DEPS } from './session-gates'
 import { pushShadowEntry } from './responder-registry'
 import { getExtensionBoardTemplatePath } from './extensions/extensions-loader'
 import { DATA_DIR, mkdirDataDir, onDataDirMigrated } from './data-dir'
+import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
 import { runFile as runGit } from './spawn-runner'
 
 /** A card-name segment: filesystem-safe, no traversal, no separators. */
@@ -1718,6 +1721,11 @@ export interface ManifestCardResolved {
   provider?: string
   model?: string
   effort?: string
+  /**
+   * T545 D3 (D-5): for another client, what the stamp writes as the card's launch model and effort
+   * (null clears what an earlier stamp left). Absent for a Claude card: its routing table decides.
+   */
+  clientLaunch?: { model: string | null; effort: string | null }
   gaps: string[]
   prompt: string
   bodyHash: string
@@ -1825,6 +1833,23 @@ export async function buildManifestDisclosure(
     if (provider) row.provider = provider
     if (entry.model) row.model = entry.model
     if (entry.effort) row.effort = entry.effort
+    if (provider && provider !== DEFAULT_SESSION_PROVIDER) {
+      const bad =
+        entry.model && !CLIENT_MODEL_RE.test(entry.model)
+          ? `model "${entry.model}" is not a model name`
+          : entry.effort && !CLIENT_EFFORT_RE.test(entry.effort)
+            ? `effort "${entry.effort}" is not an effort level`
+            : null
+      if (bad) {
+        return {
+          ok: false,
+          code: 'client-refused',
+          slug: entry.slug,
+          message: `BAD_ARGS: card "${card.slug}": ${bad}.`
+        }
+      }
+      row.clientLaunch = { model: entry.model ?? null, effort: entry.effort ?? null }
+    }
     resolved.push(row)
   }
   return { ok: true, resolved }
@@ -1867,13 +1892,18 @@ export async function stampManifestApprovals(
     const approvedAt = new Date(now + offset).toISOString()
     offset += 1
     const override = substrateOverrides[row.slug]
-    const updates: Record<string, string> = {
+    const updates: Record<string, string | null> = {
       approved: approvedAt,
       approvedBodyHash: row.bodyHash
     }
     if (override !== undefined && isCardSubstrate(override)) updates.substrate = override
     // T545 D3: the client goes on the card with its stamp; the card has no session yet, so it is writable.
-    if (row.provider !== undefined) updates.provider = row.provider
+    if (row.provider !== undefined) {
+      updates.provider = row.provider
+      // D-5: another client launches with the entry's model and effort; a Claude card carries neither.
+      updates.clientModel = row.clientLaunch?.model ?? null
+      updates.clientEffort = row.clientLaunch?.effort ?? null
+    }
     const res = await writeCardFields(folder, row.slug, updates)
     if (res.ok) stamped.push(row.slug)
     else failed.push(row.slug)
