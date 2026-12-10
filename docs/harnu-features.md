@@ -1,4 +1,4 @@
-<!-- harnu-features v175 (2026-12-09) -->
+<!-- harnu-features v176 (2026-12-10) -->
 
 # You are running inside Harnu
 
