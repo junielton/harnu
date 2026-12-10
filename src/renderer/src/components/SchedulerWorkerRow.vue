@@ -21,6 +21,10 @@
  * The row no longer repeats its folder (the group header carries it), has no
  * last-result line and no cycle bar.
  *
+ * Automations P3: one row is ONE PROJECT of an automation. Its state, next time
+ * and ticks are that project's; the name, pin, model and mode are the
+ * automation's. The next time is main's (`nextAt`), never derived here.
+ *
  * Row actions are always in the DOM and take the state column's slot on real
  * `:hover` / focus via Tailwind's `group` variants — the mockup's static
  * `is-hovered` variant is a screenshot aid, not a distinct runtime state. They
@@ -30,17 +34,30 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Pin, Play, RotateCcw, Square, Trash2 } from '@lucide/vue'
-import { workerState, formatCountdown, formatDuration } from './scheduler-format'
-import type { TickKind } from './scheduler-list'
-import type { RunStatus, Worker } from '../../../preload'
+import {
+  clockTrigger,
+  daysSummary,
+  formatCountdown,
+  formatDuration,
+  projectStatus,
+  workerState,
+  WEEK_ORDER
+} from './scheduler-format'
+import { entryKey, type TickKind } from './scheduler-list'
+import type { AutomationView, RunStatus } from '../../../preload'
 
 const props = defineProps<{
-  worker: Worker
+  automation: AutomationView
+  /** The project this row stands for. */
+  folder: string
   selected: boolean
   running: boolean
+  /** The last run of this project that was not skipped. */
   lastStatus?: RunStatus
-  /** Epoch-ms this worker is next due. Ignored while `running`. */
-  nextAt: number
+  /** From main: epoch-ms of the next run, `0` on the next check, absent when none. */
+  nextAt?: number
+  /** A due run is waiting for a free slot. */
+  queued?: boolean
   /**
    * Epoch-ms this row's live tick was first observed running, or `undefined`
    * while idle. An estimate, not the tick's true start time — the IPC surface
@@ -67,15 +84,20 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 
-const pinned = computed(() => typeof props.worker.pinnedAt === 'number')
+const pinned = computed(() => typeof props.automation.pinnedAt === 'number')
+
+const project = computed(() => projectStatus(props.automation, props.folder))
 
 const state = computed(() =>
-  workerState(props.worker, {
+  workerState(project.value, {
     running: props.running,
     nextAt: props.nextAt,
     lastStatus: props.lastStatus
   })
 )
+
+/** A gone folder lifts its own pause, so there is nothing to try or run there. */
+const folderGone = computed(() => project.value.paused?.why === 'folder-gone')
 
 const dsqa = computed(() =>
   props.selected ? 'worker-row--selected' : `worker-row--${state.value}`
@@ -109,8 +131,24 @@ const TICK_CLASS: Record<TickKind, string> = {
 const dotClass = computed(() => DOT_CLASS[state.value])
 const textClass = computed(() => TEXT_CLASS[state.value])
 
-const everyLabel = computed(() => formatCountdown(props.worker.everyMinutes * 60_000))
-const isAct = computed(() => props.worker.mode === 'act')
+/** `every 30m`, or the days and the first time of days and times. */
+const whenLabel = computed(() => {
+  const trigger = clockTrigger(props.automation.triggers)
+  if (!trigger) return ''
+  if (trigger.kind === 'interval') {
+    return `${t('scheduler.row.every')} ${formatCountdown(trigger.everyMinutes * 60_000)}`
+  }
+  const kind = daysSummary(trigger.days)
+  const days =
+    kind === 'list'
+      ? WEEK_ORDER.filter((d) => trigger.days.includes(d))
+          .map((d) => t(`scheduler.days.short.${d}`))
+          .join(', ')
+      : t(`scheduler.days.${kind}`)
+  const [first, ...rest] = [...trigger.at].sort()
+  return `${days} ${first}${rest.length > 0 ? ` +${rest.length}` : ''}`
+})
+const isAct = computed(() => props.automation.mode === 'act')
 
 const stateLabel = computed(() => {
   switch (state.value) {
@@ -119,19 +157,22 @@ const stateLabel = computed(() => {
         duration: formatDuration(Math.max(0, props.nowMs - (props.runningSinceMs ?? props.nowMs)))
       })
     case 'failed':
-      return t('scheduler.row.failedStreak', { n: props.worker.failureStreak })
+      return t('scheduler.row.failedStreak', { n: project.value.failureStreak })
     case 'disabled':
-      return t('scheduler.row.disabledStreak', { n: props.worker.failureStreak })
+      return t('scheduler.row.disabledStreak', { n: project.value.failureStreak })
     case 'paused': {
-      const p = props.worker.paused
+      const p = project.value.paused
       if (p?.why === 'transient' && typeof p.retryAt === 'number') {
         return t('scheduler.row.retryIn', { countdown: formatCountdown(p.retryAt - props.nowMs) })
       }
+      if (p?.why === 'folder-gone') return t('scheduler.row.pausedFolderGone')
       return p?.why === 'sign-in' ? t('scheduler.row.pausedSignIn') : t('scheduler.row.paused')
     }
     case 'off':
       return t('scheduler.row.off')
     default:
+      if (props.queued) return t('scheduler.row.queued')
+      if (props.nextAt === undefined) return t('scheduler.row.notScheduled')
       return t('scheduler.row.nextIn', {
         countdown: formatCountdown(props.nextAt - props.nowMs)
       })
@@ -144,6 +185,7 @@ const stateLabel = computed(() => {
     class="group relative flex h-[46px] shrink-0 cursor-pointer items-center border-b border-border pl-3 pr-2.5 transition-colors"
     :class="[selected ? 'bg-surface' : 'hover:bg-surface', state === 'off' ? 'opacity-[0.55]' : '']"
     :data-dsqa="dsqa"
+    :data-row-key="entryKey(automation.id, folder)"
     role="option"
     :aria-selected="selected"
     tabindex="0"
@@ -173,7 +215,7 @@ const stateLabel = computed(() => {
             <Pin :size="10" :stroke-width="1.8" aria-hidden="true" />
           </button>
           <span class="truncate" data-worker-name>
-            {{ worker.name || t('scheduler.settings.namePlaceholder') }}
+            {{ automation.name || t('scheduler.settings.namePlaceholder') }}
           </span>
         </div>
 
@@ -188,7 +230,7 @@ const stateLabel = computed(() => {
           />
           <span class="whitespace-nowrap">{{ stateLabel }}</span>
           <button
-            v-if="state === 'paused'"
+            v-if="state === 'paused' && !folderGone"
             type="button"
             class="whitespace-nowrap rounded-sm px-1 text-[11px] font-medium text-accent transition-colors hover:bg-surface-2"
             data-action="try-again"
@@ -204,7 +246,7 @@ const stateLabel = computed(() => {
           data-row-actions
         >
           <button
-            v-if="!running && state === 'paused'"
+            v-if="!running && state === 'paused' && !folderGone"
             type="button"
             class="flex h-[20px] w-[20px] items-center justify-center rounded-sm text-text-3 transition hover:bg-surface-2 hover:text-text"
             :aria-label="t('scheduler.row.tryAgain')"
@@ -214,7 +256,7 @@ const stateLabel = computed(() => {
             <RotateCcw :size="11" :stroke-width="1.6" />
           </button>
           <button
-            v-else-if="!running"
+            v-else-if="!running && !folderGone"
             type="button"
             class="flex h-[20px] w-[20px] items-center justify-center rounded-sm text-text-3 transition hover:bg-surface-2 hover:text-text"
             :aria-label="t('scheduler.row.runNow')"
@@ -250,12 +292,12 @@ const stateLabel = computed(() => {
         <div
           class="flex min-w-0 flex-1 items-center gap-[5px] overflow-hidden whitespace-nowrap text-[11px] text-text-4"
         >
-          <span class="shrink-0">{{ t('scheduler.row.every') }} {{ everyLabel }}</span>
+          <span class="shrink-0" data-worker-when>{{ whenLabel }}</span>
           <span class="shrink-0 text-text-disabled">·</span>
-          <span class="shrink-0">{{ worker.model }}</span>
+          <span class="shrink-0">{{ automation.model }}</span>
           <span class="shrink-0 text-text-disabled">·</span>
           <span class="shrink-0" :class="isAct ? 'text-warning' : ''" data-worker-mode>{{
-            worker.mode
+            automation.mode
           }}</span>
         </div>
         <span

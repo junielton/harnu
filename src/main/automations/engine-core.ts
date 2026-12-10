@@ -1,0 +1,377 @@
+/**
+ * Automations phase 3, S-4: the engine's decisions (spec "Due instants", "Engine").
+ *
+ * `plan` answers what one look at the clock owes: the runs to start, the slots to consume as skipped
+ * and the project state to keep. `scheduler-shell.ts` only spawns, writes and notifies.
+ *
+ * Everything counts due instants, never beats: an interval's instants are `lastRunAt + k · period`,
+ * a `times` trigger's are its slots, and each is consumed once per project by moving that project's
+ * `lastRunAt`. Pure: no Electron, no fs, no clock of its own.
+ */
+
+import { MAX_CONCURRENT_TICKS } from '../scheduler-core'
+import { pauseGate } from '../scheduler-failure-core'
+import { evaluateConditions } from './events-core'
+import { missedTime, nextTime, shouldCatchUp } from './times-core'
+import type { StoredAutomation } from './store'
+import type { Automation, FolderState, Trigger } from './types'
+
+/**
+ * What asked: the 30-second beat, the computer waking, the app starting, or a run ending (which only
+ * serves what waits).
+ */
+export type PlanReason = 'beat' | 'resume' | 'boot' | 'tick-end'
+
+export interface EngineState {
+  reason: PlanReason
+  /** Project folders that are not on disk right now. */
+  missing: ReadonlySet<string>
+  /** When the engine looked last, `undefined` since the app started: a long gap is a sleep. */
+  lookedAt?: number
+  /** The store cannot be written, so no slot can be consumed and nothing may start. */
+  readOnly?: boolean
+}
+
+export interface ProjectRef {
+  automationId: string
+  folder: string
+}
+
+export type PlannedSkip = ProjectRef & { skipReason: 'condition' | 'queued' }
+
+export interface Plan {
+  start: ProjectRef[]
+  skip: PlannedSkip[]
+  /** Due runs that stay waiting for a free slot. */
+  pending: ProjectRef[]
+  /** Projects this look has just paused because their folder is not on disk. */
+  gone: ProjectRef[]
+  /** The projects whose stored state changes. Written before anything starts. */
+  update: Array<ProjectRef & { state: FolderState }>
+}
+
+const MIN_MS = 60_000
+/** A slot starts on its own only this late (two beats). An older one is a missed one. */
+const ON_TIME_MS = 60_000
+
+export const projectKey = (automationId: string, folder: string): string =>
+  `${automationId}\n${folder}`
+
+const emptyState = (): FolderState => ({ failureStreak: 0, seenKeys: [] })
+
+function withoutPause(s: FolderState): FolderState {
+  const { paused: _paused, ...rest } = s
+  void _paused
+  return rest
+}
+
+/** What one trigger holds at `now`: an instant to run, or one that is only consumed. */
+interface Owed {
+  due?: number
+  missed?: number
+}
+
+/** An interval's period. A hand-edited store can hold anything: not a number, no instants. */
+function periodOf(everyMinutes: number): number | undefined {
+  return Number.isFinite(everyMinutes) ? Math.max(everyMinutes, 1) * MIN_MS : undefined
+}
+
+/** The kind of look: whether it is a beat, and whether the engine was away before it. */
+interface Look {
+  onBeat: boolean
+  slept: boolean
+}
+
+/** A trigger phase 3 cannot fire, or a hand-edited one that is not valid, holds nothing. */
+function owedBy(
+  trigger: Trigger,
+  lastRunAt: number | undefined,
+  ifMissed: Automation['ifMissed'],
+  now: number,
+  tz: string,
+  look: Look
+): Owed {
+  if (trigger.kind === 'interval') {
+    const period = periodOf(trigger.everyMinutes)
+    if (period === undefined) return {}
+    if (lastRunAt !== undefined) {
+      if (now < lastRunAt + period) return {}
+      // Slept past a whole period: with Skip it, the next instant is one period from now.
+      if (look.slept && ifMissed === 'skip' && now - lastRunAt > 2 * period) return { missed: now }
+    }
+    // An interval starts on a beat only, also after a boot or a wake: the instants it had before.
+    return look.onBeat ? { due: now } : {}
+  }
+  if (trigger.kind !== 'times') return {}
+  try {
+    // A project that never ran has no past to catch up.
+    const at = missedTime(trigger, lastRunAt ?? now - ON_TIME_MS, now, tz)
+    if (at === null) return {}
+    const runs =
+      now - at <= ON_TIME_MS || shouldCatchUp(at, nextTime(trigger, at, tz), now, ifMissed)
+    return runs ? { due: at } : { missed: at }
+  } catch {
+    return {}
+  }
+}
+
+/**
+ * What an edit means for what the projects remember. A project taken off the list no longer waits
+ * for its folder. Days and times count from the moment they are saved or switched on, never from
+ * before: a time cannot be missed by an automation that was not on.
+ */
+export function settleEdit(
+  prev: StoredAutomation | undefined,
+  next: StoredAutomation,
+  now: number
+): StoredAutomation {
+  const perFolder = { ...next.perFolder }
+  let changed = false
+  for (const f of prev?.folders ?? []) {
+    if (next.folders.includes(f) || perFolder[f]?.paused?.why !== 'folder-gone') continue
+    perFolder[f] = withoutPause(perFolder[f])
+    changed = true
+  }
+  const timesOf = (a: StoredAutomation | undefined): string =>
+    JSON.stringify(a?.triggers.filter((t) => t.kind === 'times') ?? [])
+  if (next.enabled && next.triggers.some((t) => t.kind === 'times')) {
+    const restart = !prev?.enabled || timesOf(prev) !== timesOf(next)
+    for (const f of next.folders.filter((f) => restart || !prev?.folders.includes(f))) {
+      perFolder[f] = { ...(perFolder[f] ?? emptyState()), lastRunAt: now }
+      changed = true
+    }
+  }
+  return changed ? { ...next, perFolder } : next
+}
+
+/**
+ * When a project runs next: `0` means on the next beat, `undefined` that nothing is scheduled. After
+ * a clock moves back, a time already run is not offered again.
+ */
+export function nextRunAt(
+  a: StoredAutomation,
+  folder: string,
+  now: number,
+  tz: string
+): number | undefined {
+  if (!a.enabled || a.do.kind !== 'prompt') return undefined
+  const project = a.perFolder[folder]
+  // A transient pause knows its retry time; any other pause waits for someone.
+  if (project?.paused) {
+    return project.paused.why === 'transient' ? project.paused.retryAt : undefined
+  }
+  const last = project?.lastRunAt
+  const next = a.triggers.flatMap((t) => {
+    if (t.kind === 'interval') {
+      const period = periodOf(t.everyMinutes)
+      if (period === undefined) return []
+      return [last === undefined ? 0 : last + period]
+    }
+    if (t.kind !== 'times') return []
+    try {
+      return [nextTime(t, Math.max(now, last ?? now), tz)]
+    } catch {
+      return []
+    }
+  })
+  return next.length > 0 ? Math.min(...next) : undefined
+}
+
+/** A run that is owed: when, and what owes it. */
+interface DueRun {
+  at: number
+  line: 'interval' | 'times'
+}
+
+/** The instants `triggers` hold for one project: the run owed, and the latest instant consumed. */
+function evaluate(
+  triggers: Trigger[],
+  lastRunAt: number | undefined,
+  ifMissed: Automation['ifMissed'],
+  now: number,
+  tz: string,
+  look: Look
+): { due?: DueRun; lastRunAt: number | undefined } {
+  let due: DueRun | undefined
+  const consumed: number[] = []
+  for (const t of triggers) {
+    const owed = owedBy(t, lastRunAt, ifMissed, now, tz, look)
+    const at = owed.due ?? owed.missed
+    if (at !== undefined) consumed.push(at)
+    if (owed.due !== undefined && owed.due >= (due?.at ?? 0)) {
+      due = { at: owed.due, line: t.kind === 'times' ? 'times' : 'interval' }
+    }
+  }
+  // First sight of a project with days and times only: remember it, so a later one can be missed.
+  const timesOnly = triggers.length > 0 && !triggers.some((t) => t.kind === 'interval')
+  if (consumed.length === 0 && lastRunAt === undefined && timesOnly) consumed.push(now)
+  return { due, lastRunAt: consumed.length > 0 ? Math.max(...consumed) : lastRunAt }
+}
+
+/** A project that may start in this look. */
+interface Candidate {
+  a: StoredAutomation
+  project: ProjectRef
+  state: FolderState
+  /** It was already waiting before this look. */
+  waiting?: boolean
+  /** What to keep as waiting if there is no free slot. Without it the run is simply tried again. */
+  keep?: NonNullable<FolderState['pending']>
+  /** A run on boot: it starts also past the cap. */
+  boot?: boolean
+}
+
+function withoutPending(s: FolderState): FolderState {
+  const { pending: _pending, ...rest } = s
+  void _pending
+  return rest
+}
+
+export function plan(
+  automations: readonly StoredAutomation[],
+  state: EngineState,
+  now: number,
+  tz: string,
+  running: readonly string[]
+): Plan {
+  const out: Plan = { start: [], skip: [], pending: [], gone: [], update: [] }
+  if (state.readOnly) return out
+  const look: Look = {
+    onBeat: state.reason === 'beat',
+    slept: state.lookedAt === undefined || now - state.lookedAt > ON_TIME_MS
+  }
+  const looked: Array<{ project: ProjectRef; prev: FolderState; state: FolderState }> = []
+  const candidates: Candidate[] = []
+  const holds = (a: StoredAutomation): boolean =>
+    evaluateConditions(a.conditions, { now, timeZone: tz })
+
+  for (const a of automations) {
+    const runnable = a.do.kind === 'prompt' && a.do.prompt.trim().length > 0
+    for (const folder of a.folders) {
+      const project = { automationId: a.id, folder }
+      const prev = a.perFolder[folder] ?? emptyState()
+      const entry = { project, prev, state: prev }
+      looked.push(entry)
+
+      if (state.missing.has(folder)) {
+        // Only a beat says a folder is gone: at boot or on waking a drive may still be mounting.
+        // A pause only someone can lift stays: the folder coming back must not lift it.
+        const says = state.reason === 'beat' && a.enabled
+        if (says && (!prev.paused || prev.paused.why === 'transient')) {
+          out.gone.push(project)
+          entry.state = { ...prev, paused: { why: 'folder-gone', since: now } }
+        }
+        continue
+      }
+      if (entry.state.paused?.why === 'folder-gone') entry.state = withoutPause(entry.state)
+
+      // What was waiting is dropped once nothing could start it. Run now is the operator's word,
+      // so it waits even for an automation that is off. After a restart only a clock time with Run
+      // once is still owed: an interval is due again by itself.
+      const waiting = entry.state.pending
+      const wanted = a.enabled || waiting?.key === 'manual'
+      const outlived =
+        state.reason === 'boot' &&
+        !(a.ifMissed === 'run-once' && waiting?.line === 'times' && waiting.key.startsWith('time:'))
+      if (waiting && (!runnable || !wanted || outlived)) {
+        entry.state = withoutPending(entry.state)
+      }
+      const gate = pauseGate(entry.state.paused, now)
+      if (!runnable || gate.blocked) continue
+
+      // A project that runs on boot is not checked again by If missed, so one boot starts one run.
+      if (state.reason === 'boot' && a.enabled && a.runOnBoot && !entry.state.paused) {
+        entry.state = { ...withoutPending(entry.state), lastRunAt: now }
+        if (holds(a)) candidates.push({ a, project, state: entry.state, boot: true })
+        else out.skip.push({ ...project, skipReason: 'condition' })
+        continue
+      }
+
+      let queued: Candidate | undefined
+      if (entry.state.pending) {
+        queued = { a, project, state: entry.state, waiting: true }
+        candidates.push(queued)
+      }
+      if (!a.enabled || state.reason === 'tick-end') continue
+
+      if (gate.due) {
+        // A transient retry whose time has come runs even when no trigger is due.
+        if (!queued && state.reason === 'beat') {
+          entry.state = { ...entry.state, lastRunAt: now }
+          candidates.push({ a, project, state: entry.state })
+        }
+        continue
+      }
+
+      // While its own run goes, an interval is simply due again once that run ends. A clock time
+      // cannot be asked for later, so it waits.
+      const busy = running.includes(projectKey(a.id, folder))
+      const triggers = busy ? a.triggers.filter((t) => t.kind === 'times') : a.triggers
+      const seen = evaluate(triggers, entry.state.lastRunAt, a.ifMissed, now, tz, look)
+      if (seen.lastRunAt !== entry.state.lastRunAt) {
+        entry.state = { ...entry.state, lastRunAt: seen.lastRunAt }
+        if (queued) queued.state = entry.state
+      }
+      if (!seen.due) continue
+      if (queued) out.skip.push({ ...project, skipReason: 'queued' })
+      else if (!holds(a)) out.skip.push({ ...project, skipReason: 'condition' })
+      else {
+        const { at, line } = seen.due
+        candidates.push({ a, project, state: entry.state, keep: { key: `time:${at}`, line, at } })
+      }
+    }
+  }
+
+  // Runs on boot, then the oldest waiting run, then what became due now, in list order.
+  const age = (c: Candidate): number => {
+    if (c.boot) return -Infinity
+    return c.waiting ? c.state.pending!.at : Infinity
+  }
+  const ordered = [...candidates].sort((x, y) => age(x) - age(y) || 0)
+  let free = MAX_CONCURRENT_TICKS - running.length
+  for (const c of ordered) {
+    const entry = looked.find((l) => l.project === c.project)!
+    const key = projectKey(c.project.automationId, c.project.folder)
+    if ((free > 0 || c.boot) && !running.includes(key)) {
+      const manual = entry.state.pending?.key === 'manual'
+      if (c.waiting && !manual && !holds(c.a)) {
+        out.skip.push({ ...c.project, skipReason: 'condition' })
+        entry.state = withoutPending(entry.state)
+        continue
+      }
+      out.start.push(c.project)
+      free--
+      if (c.waiting) {
+        entry.state = withoutPending(entry.state)
+        // An interval counts from the start of its run.
+        if (c.a.triggers.some((t) => t.kind === 'interval')) {
+          entry.state = { ...entry.state, lastRunAt: Math.max(now, entry.state.lastRunAt ?? 0) }
+        }
+      }
+    } else if (c.keep) {
+      entry.state = { ...entry.state, pending: c.keep }
+      out.pending.push(c.project)
+    } else if (c.waiting) {
+      out.pending.push(c.project)
+    }
+  }
+
+  for (const { project, prev, state: next } of looked) {
+    if (next !== prev) out.update.push({ ...project, state: next })
+  }
+  return out
+}
+
+/** `automations` with the plan's project state in it; an automation it does not touch is the same object. */
+export function applyPlan(
+  automations: readonly StoredAutomation[],
+  planned: Pick<Plan, 'update'>
+): StoredAutomation[] {
+  return automations.map((a) => {
+    const mine = planned.update.filter((u) => u.automationId === a.id)
+    if (mine.length === 0) return a
+    const perFolder = { ...a.perFolder }
+    for (const u of mine) perFolder[u.folder] = u.state
+    return { ...a, perFolder }
+  })
+}

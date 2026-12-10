@@ -1,6 +1,6 @@
 # Scheduler
 
-A worker is a prompt that runs itself on a timer, in one of your folders, without you opening a session. Point it at a repo and tell it what to do — "check if there's a new PR and review it," "look for anything stale in the roadmap" — and it fires on its own cadence, unattended, for as long as Harnu is running.
+A worker is a prompt that runs itself on a schedule, in one or more of your projects, without you opening a session. Point it at a repo and tell it what to do — "check if there's a new PR and review it," "look for anything stale in the roadmap" — and it fires every few minutes or hours, or on the days and times you pick, unattended, for as long as Harnu is running.
 
 ## What a worker actually is
 
@@ -20,9 +20,10 @@ With a few dozen workers across several repos, the list is built to answer "whic
 
 - **Search and chips.** The search field ("Filter workers or folders") matches a worker's name, its folder and its prompt. Under it, the chips **Running · Failing · Waiting · Off** each show a live count and filter the list; click one to filter, click it again to clear. **Failing** covers a worker whose last run failed, a worker Harnu has **paused** (see "When a worker fails" below), and one an older Harnu switched off after repeated failures; **Off** is only the workers you switched off. Folders with nothing left to show disappear while a filter is on. If nothing matches, the list says so and offers **Clear filter**.
 - **Collapse all / Expand all.** The small button to the right of the search folds every folder to its header, or opens them all again.
+- **One row per project.** A worker that runs in three projects shows one row under each of the three folders. Each row has that project's own next run, pause and run history; the name, pin, switch, model and mode are the worker's, so changing one changes all three rows. Selecting any of them opens the same worker. Deleting it removes it from every project, and the confirmation says so.
 - **Up next.** The next four runs due across all your folders — how soon, the worker, and its folder in the folder's colour. A worker that is running shows **now** in green. Click the **Up next** header to fold it to a single line with the very next run. It steps aside while a search or chip is active.
 - **Folders.** Each folder gets a tinted header with its initial, name, how many workers it holds, and a second line with its git branch (when it is a repo), how many workers are on and off, and when the next run is due (or **running now**, or **nothing scheduled**). A red **failing** pill and/or a green **running** pill appear when they apply, and a small bar shows the folder's mix of running, failing, waiting and off workers. Folders always stay in alphabetical order, so the list never reshuffles while workers run or fail — the pills tell you what is happening. Click a header to fold or open that folder. Each folder's colour is picked from your theme's terminal palette and stays the same for that folder.
-- **Rows.** A row is two lines. The first has the pin, the worker's name and its state on the right (`next in 10m`, `running · 5s`, `failed · 2 in a row`…); long names are shortened, the state never is. The second has `every 30m · haiku · observe` (an `act` worker shows **act** in amber) and, on the right, one small bar for each of its last ten runs: green for ok, red for failed, amber for timed out, a pulsing green one for a run in flight, grey for a gap. The selected row is shown by its background alone. Hover a row and the state gives way to **Run now** (or **Stop**) and a delete button.
+- **Rows.** A row is two lines. The first has the pin, the worker's name and its state on the right (`next in 10m`, `running · 5s`, `failed · 2 in a row`…); long names are shortened, the state never is. The second has `every 30m · haiku · observe`, or for days and times something like `weekdays 08:30 · haiku · observe` (`+2` means two more times), with **act** in amber for an `act` worker, and, on the right, one small bar for each of its last ten runs: green for ok, red for failed, amber for timed out, a pulsing green one for a run in flight, grey for a gap. The selected row is shown by its background alone. Hover a row and the state gives way to **Run now** (or **Stop**) and a delete button. Run now and Stop on a row act on that project only; the **Run now** in the detail header runs the worker in all of its projects. A run that was skipped never becomes a row's state: skips show only in the **Runs** tab.
 
 - **No stewards.** Missions no longer have a steward, so the Scheduler has no **Stewards** block. The first time you start Harnu after this change it removes every steward an older version left behind (along with its three entries in the folder's `.claude/settings.local.json`; your own hooks stay) and posts one notice in the Activity bell naming the missions affected. No mission file is changed. The routine moves a steward made, such as rebasing a stack after a parent lands, now belong to the session that leads the mission.
 
@@ -38,24 +39,26 @@ A Scheduler that agents also write into fills up with workers you didn't make by
 
 ## Creating a worker
 
-**New worker** adds one with safe defaults — `observe` mode, haiku, low effort, every 30 minutes, no run-on-boot — and drops you straight into Settings with the Name field focused.
+**New worker** adds one with safe defaults — `observe` mode, haiku, low effort, every 30 minutes, no run-on-boot, in the project of the session you have selected — and drops you straight into Settings with the Name field focused. If Harnu knows no folder yet, it asks you for one first.
 
-**A new worker is created switched off.** Creating one and arming one are two separate acts: fill in the folder and the prompt at your own pace, then flip the toggle in the detail header when you actually want it running. Nothing fires before that, and a worker with an empty prompt never fires even if it is switched on.
+**A new worker is created switched off.** Creating one and arming one are two separate acts: fill in the projects and the prompt at your own pace, then flip the toggle in the detail header when you actually want it running. Nothing fires before that, and a worker with an empty prompt never fires even if it is switched on.
 
-Once you do arm it, it runs on the **next beat** rather than waiting out a full cadence — so a worker you enable at 14:02 with a 30-minute schedule ticks within about thirty seconds, not at 14:32.
+Once you do arm it, a worker that runs every few minutes or hours starts on the **next beat** rather than waiting out a full cadence — so a worker you enable at 14:02 with a 30-minute schedule ticks within about thirty seconds, not at 14:32. A worker on **days and times** waits for its next time: switching it on, or saving a change to its schedule, never fires a time that has already passed today.
 
 ### The fields
 
 **Identity**
 
 - **Name** — whatever helps you tell workers apart in the list.
-- **Folder** — required. This is the tick's working directory, and it also decides which skills the tick can be given: Harnu's own bundled ones (whatever this folder has enabled) plus the repo's own `.claude/skills/`. Pick from the same folder list the sidebar uses, or "Choose another folder…" to browse for one Harnu doesn't know about yet. If the folder has no bundled skill turned on, the form warns you right there.
 - **Prompt** — free text, and the only place the worker's job lives. There's no separate "attach a skill" field: type `/` and name the skill inline — see "Naming a skill in the prompt" below.
 
 **Schedule**
 
-- **Every _N_ minutes** — the cadence. See "What a cadence actually costs" below before you set this aggressively.
-- **Run on boot** — fires once when Harnu starts, in addition to its regular cadence. If several workers have this on, Harnu staggers their first runs a few seconds apart rather than firing them all in the same instant.
+- **When** — one of two:
+  - **Every few minutes or hours** — type the number of minutes. See "What a cadence actually costs" below before you set this aggressively.
+  - **On days and times** — turn on the days (at least one) and list 1 to 12 times as `HH:MM`, 24-hour, in your computer's time zone. **Add time** adds a line; the × beside a time removes it. A value that is not a time is marked and not saved.
+- **Only if** — turn on **Only between these hours** and set **from** and **to**. A run that comes due outside the window does not start and is listed as `skipped` in **Runs**. The start time is inside the window and the end time is not; a window like 22:00 to 06:00 crosses midnight. **Run now** ignores it.
+- **In** — the projects it runs in, 1 to 20, shown as chips. **Add a project…** picks from the same folder list the sidebar uses, or "Choose another folder…" to browse for one Harnu doesn't know about yet. Each project is the working directory of its own runs, and decides which skills those runs can be given: Harnu's own bundled ones (whatever that folder has enabled) plus the repo's own `.claude/skills/`. Each keeps its own last run, last result and failure count, so one broken project never stops the others; a paused one says why on its chip (**signed out**, **3 failures**, **retrying**, **folder missing**). The warning about bundled skills and the `/` skill list are for the project of the row you opened.
 - **Remember last run** — off by default. When on, the next tick's prompt gets the previous run's result prepended: `Last run: <previous result>`. It costs a few extra tokens and is the cheapest way to stop a worker from repeating itself, short of writing state-checking logic into the prompt.
 - **Notify me** — `Silent` (the default), `On failure`, or `Every run`. See "Deciding how much you want to hear" below; the short version is that `Silent` is not "no notifications", it's "nothing per tick".
 
@@ -68,11 +71,15 @@ There is no **Provider** picker here, and there is no transcript toggle. Both us
 
 **Permission** — see the next section; this is the one to actually read.
 
-**Advanced**
+**More** (folded unless you use something in it)
 
+- **If missed** — what happens to a time that passed while Harnu was closed or your computer slept: **Run once when Harnu opens**, or **Skip it**. Days and times start on _run once_ and intervals on _skip_; whatever you pick is kept. However many times were missed, at most one run happens.
+- **Run on boot** — fires once when Harnu starts, in addition to its regular schedule. If several workers have this on, Harnu staggers their first runs a few seconds apart rather than firing them all in the same instant.
 - **System prompt** — replaces Harnu's default system prompt entirely. Leave this alone unless you specifically want a leaner, less capable tick; the default prompt is what teaches the model to use its tools well.
 
-**Delete worker** removes the worker's definition and its stored run history. Nothing else is touched — no board card, no session, no file in your repo changes because a worker was deleted.
+Changes save as you make them. If Harnu cannot save one, a red strip says why and the field goes back to what is stored.
+
+**Delete worker** removes the worker's definition and its stored run history, in all of its projects. Nothing else is touched — no board card, no session, no file in your repo changes because a worker was deleted.
 
 ## Naming a skill in the prompt
 
@@ -123,11 +130,11 @@ Every tick is a real model call, not a cheap poll. A worker set to run "every 5 
 
 ## The three real limits
 
-- **Harnu has to be open.** A worker only runs while the app itself is running. Quit Harnu, or let the machine sleep, and nothing fires until it's open again — there's no cloud fallback that keeps ticking in the background.
+- **Harnu has to be open.** A worker only runs while the app itself is running. Quit Harnu, or let the machine sleep, and nothing fires until it's open again — there's no cloud fallback that keeps ticking in the background. What happens to a time that was missed is the worker's **If missed** setting (under **More**). Workers you had before the automations update are set to run once; workers on an interval created since wait for their next time.
 - **Your own hooks do not run inside a tick**, and Harnu's own hooks only observe it — nothing screens the commands a tick runs, in either mode (see above).
-- **At most two workers run at once.** If a third worker comes due while two ticks are already in flight, it's skipped for that check and picked up on the next one roughly 30 seconds later — never queued. A worker whose own previous tick hasn't finished yet is skipped the same way; it never overlaps itself.
+- **At most two workers run at once.** If a third worker comes due while two ticks are already in flight, it waits and starts as soon as one of them ends. Only one run per worker waits: if its next time comes while it is still waiting, that one is dropped and recorded as `skipped`. A worker whose own previous tick hasn't finished yet is due again when it ends; it never overlaps itself. Workers with **Run on boot** are the exception: they all start with the app, a few seconds apart.
 
-A worker whose folder no longer exists at tick time turns itself off and tells you why, rather than spawning into a directory that isn't there anymore.
+A project whose folder no longer exists is **paused** and tells you why (`paused · folder missing`), rather than spawning into a directory that isn't there anymore. The worker stays switched on, its other projects keep running, and that one resumes by itself once the folder is back.
 
 ## When a worker fails: Paused is not Off
 
@@ -137,13 +144,17 @@ Not every failure is the worker's fault, so Harnu sorts each failed run into one
 - **Signed out.** `gh` or Claude is signed out. Retrying cannot help, so the worker pauses at once and you get one notice naming the command to run (`gh auth login` or `claude auth login`). Every 5 minutes Harnu checks, for free (no model call, no GitHub request), whether you have signed back in, and the worker resumes by itself. Its row reads **paused · signed out**.
 - **The run itself failed.** It ended with an error, or ran past its time limit. These count. The third in a row pauses the worker, with one notice. Its row reads **paused**.
 
+These pauses and counts belong to one project: a worker in three projects can be paused in one and running in the others.
+
 **Harnu never turns a worker off.** The on/off switch is yours. A paused worker stays on, and Harnu is waiting for something before it runs again. Off means you decided it should not run. Every paused row has a **Try again** button (also in the row's hover actions): it lifts the pause, clears the failure count and runs the worker right away. A run that succeeds lifts a pause too.
 
 Stopping a run by hand (the Stop button, next to a running worker) never counts as a failure: the run is recorded as `stopped`, and nothing about the worker changes.
 
 **Workers an older Harnu turned off.** Before this, three failures in a row switched a worker off. A worker that was switched off that way stays off and still reads **disabled · 3 failures**; turn it back on when you are ready.
 
-**Going back to an older Harnu.** The pause is saved next to the worker in `schedulers.json` as an extra field. An older version ignores it and runs the worker on its cadence, as it always did.
+**A file from a newer Harnu.** If `automations.json` was written by a newer version, the Scheduler still lists your automations, nothing runs, and a strip at the top says they are read-only and why.
+
+**Going back to an older Harnu.** Your workers now live in `automations.json`. The first time this version starts, it copies them there from `schedulers.json` and never writes `schedulers.json` again. An older version reads only `schedulers.json`, so it shows your workers as they were before the update: anything you added, changed or deleted since is not there, and a worker that was on then runs again.
 
 ## Network access is opt-in
 
@@ -167,7 +178,7 @@ The **Runs** tab shows the last result in full, a table of recent runs (time, st
 
 **Click any row in that table to read that run.** It expands in place, under the row, and shows what that particular run said, why it ended, and anything it was refused. All 200 stored runs have always carried that — until now only the newest one was readable, which made the table a scoreboard you could not ask a question of ("the 3am tick cost four times the others — what did it _do_?"). One row is open at a time; clicking it again closes it. A run that produced no text — one you stopped by hand, for instance — opens to a plain "This run produced no result", which is the honest answer rather than a blank panel.
 
-**A tick that was skipped leaves no row at all.** When a worker comes due while its own previous tick is still going, or while two other workers already hold the two concurrency slots, Harnu does not start it and does not record anything — there is no run to record. It simply comes due again on the next check, roughly 30 seconds later. So the table is a list of ticks that actually ran; a gap in it, not a row, is what a skipped beat looks like.
+**A run that is waiting leaves no row.** While a worker waits for one of the two slots, nothing is recorded. A row marked `skipped` means a time was dropped without starting Claude: another run of the same worker was already waiting, or a condition on it did not hold, such as **Only between these hours**.
 
 One thing that is deliberately capped: a run's stored result is truncated at 4000 characters. A worker that writes an essay every five minutes would otherwise grow its history file without limit, 200 records deep.
 
@@ -188,12 +199,12 @@ A card nobody answers for 7 days expires like any other card, and it is not file
 
 ## Deciding how much you want to hear
 
-Harnu's scheduler sends you a notification about **itself** in a few cases, always, in every setting: a worker paused after three failed runs, a worker paused because `gh` or Claude is signed out, a worker that has been failing on network or service errors for 24 hours, and a worker turned off because its folder disappeared. Those are the machinery telling you it broke, and they are not optional. Each pause notice is said once: the same notice about the same worker stays silent for 7 days, even if the worker pauses again.
+Harnu's scheduler sends you a notification about **itself** in a few cases, always, in every setting: a worker paused after three failed runs, a worker paused because `gh` or Claude is signed out, a worker that has been failing on network or service errors for 24 hours, and a worker paused because its folder disappeared. Those are the machinery telling you it broke, and they are not optional. Each pause notice is said once: the same notice about the same worker stays silent for 7 days, even if the worker pauses again.
 
 Everything else is the **Notify me** setting on the worker, and it has three states:
 
 - **Silent** — the default. Nothing per tick. You still get the cases above.
-- **On failure** — additionally, every individual failed tick (`error` or `timeout`), except network, GitHub, usage-limit and sign-in failures, which are not the worker failing. Stopping a run by hand doesn't count — that's your own action, not the worker misbehaving. A skipped beat doesn't either: nothing ran, so there is nothing to report.
+- **On failure** — additionally, every individual failed tick (`error` or `timeout`), except network, GitHub, usage-limit and sign-in failures, which are not the worker failing. Stopping a run by hand doesn't count — that's your own action, not the worker misbehaving. A skipped run doesn't either: nothing ran, so there is nothing to report.
 - **Every run** — additionally, every tick that completed, including the successful ones. Bear in mind what a cadence costs in attention as well as money: a 5-minute worker on this setting is 288 notifications a day.
 
 **Why the default is Silent, and why you probably want to leave it there.** A worker's own prompt can already notify you — `notify` is one of the Harnu tools an `observe` tick is allowed to call, and an `act` tick has everything. That is the better channel for anything interesting, because the prompt is the only thing that knows whether _this_ run found something worth interrupting you for. If you both write a prompt that reports its findings and set the worker to **Every run**, you get told twice about the same tick, once with content and once without.

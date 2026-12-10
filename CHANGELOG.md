@@ -32,17 +32,26 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - On macOS you can move the window from the top of the sidebar again, including the corner next to the window buttons and the space between the sidebar's buttons. Before, with the sidebar shown, only the empty part of the tab strip could drag the window
 - On macOS a click on the dimmed backdrop of a dialog always closes it, even over the top of the sidebar or the tab strip, instead of moving the window
 - A session Harnu starts for one step of a mission, from this version on, keeps its mission verbs when it is resumed: after a usage-limit pause, after you select it once it was parked, or after Harnu restarts. Before, a resumed worker either had no Harnu verbs at all or was asked for a `sessionId` it was told never to pass, so it could not read its mission or record what it checked. A step session started by an earlier version still resumes as before
+- **A days-and-times automation can no longer be saved with more than 12 times, a time that is not `HH:MM`, or days that are missing, repeated or outside Sunday to Saturday**, whichever way it is written. Harnu itself now checks this, not only the form and a session's commands.
+- **An automation you delete from a session now disappears from the Scheduler right away**, also when the Scheduler was opened before anything had changed. It used to stay on screen until the next 30-second refresh.
+- **A session can no longer add projects to an automation without asking you.** Changing an automation's list of projects from a session now always stops to ask, like changing its prompt, so an automation allowed to act or reach the network can't spread to folders you never approved. The question lists the projects it has now and the ones it would run in after the change.
+- **The session's worker list now says what it lists.** `list_workers` shows only the automations that run every N minutes, each under its first folder; its description now points to `list_automations` for days-and-times automations and every project.
 
 ## 2026-12-08
 
 ### Added
 
 - Sessions now say when Harnu cannot see their state instead of guessing. A session Harnu started that has sent nothing within its deadline (30 seconds for Claude Code) shows a crossed-out wifi icon, "no signal", on its sidebar row and its tab, rather than a gray idle dot; it keeps running and the icon goes away with its first event. A session that fails to start never shows it. A session whose agent reports that it cannot tell its state shows a dashed gray ring, "state unknown". Hover either for the explanation
+- **A Scheduler worker can run on days and times.** Under **When**, choose _On days and times_, turn on the days and list up to 12 times. **Only if** limits runs to the hours you set, and **If missed** (under **More**) says whether a time that passed while Harnu was closed or your computer slept runs once or is skipped.
+- **One worker, up to 20 projects.** Add projects as chips under **In**. The worker shows a row under each of its folders, with that project's own next run, pause and history, and a paused project says why on its chip.
+- **Sessions can create automations on days and times, in several projects.** A session can now create, list, edit and delete automations with their days and times, projects, hours and _If missed_ setting. Every project is checked against the folders you blocked for agents, and `act` mode, network access, prompt edits and deletions still ask you first. Creating a worker the old way still works and points the session to the new command.
 
 ### Changed
 
 - Agents are no longer limited to 300 board writes per day, so a large archive or regroom finishes in one go
 - **Agents can name a session as `claude:<id>`.** The session list an agent reads through Harnu now says which agent program each session belongs to (`provider`), gives its id in that longer form (`qualifiedId`), and says whether Harnu runs it (`owner`). Every command that takes a session id accepts the id with or without the `claude:` prefix, including session links inside a new mission's steps. A mission's session id or session link with a prefix Harnu does not support, a typo such as `claud:` included, is refused rather than saved as a session that never matches. Ids already stored in missions and orchestrator arms keep working unchanged. Nothing in the app looks different; this prepares Harnu for agent programs other than Claude Code.
+- Scheduler workers now live in `automations.json`. An older Harnu still reads `schedulers.json`, which keeps your workers as they were before this update.
+- A Scheduler run that comes due while two are already going now waits and starts when one ends, instead of being skipped. After the computer sleeps, a missed run happens once: workers you already had still run it, and workers created since this update wait for their next time. A worker whose folder is gone is paused, not switched off, and resumes by itself when the folder is back.
 
 ### Fixed
 

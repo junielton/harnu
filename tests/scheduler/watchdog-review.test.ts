@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest'
-import { dueWorkers, newWorker, type Worker } from '../../src/main/scheduler-core'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { promises as fs } from 'node:fs'
+import * as path from 'node:path'
+import { plan } from '../../src/main/automations/engine-core'
+import { fromWorker } from '../../src/main/automations/migrate'
+import { newWorker, type Worker } from '../../src/main/scheduler-core'
 import { emptyState, type YourMoveState } from '../../src/main/your-move/core'
 import { buttonsFor } from '../../src/renderer/src/lib/your-move-view'
 import {
@@ -9,6 +13,31 @@ import {
   type WatchdogOffer,
   type WatchdogReviewDeps
 } from '../../src/main/your-move/source-watchdogs'
+import { realTmpdir } from '../helpers/tmp'
+
+type IpcHandler = (event: unknown, ...args: never[]) => Promise<unknown>
+
+const h = vi.hoisted(() => ({
+  userDataDir: '',
+  ipc: new Map<string, (event: unknown, ...args: never[]) => Promise<unknown>>()
+}))
+
+vi.mock('electron', () => ({
+  app: {
+    isPackaged: false,
+    getPath: (): string => h.userDataDir,
+    getAppPath: (): string => h.userDataDir
+  },
+  dialog: {},
+  shell: {},
+  BrowserWindow: class {},
+  ipcMain: {
+    handle: (channel: string, fn: IpcHandler): void => {
+      h.ipc.set(channel, fn)
+    },
+    on: (): void => {}
+  }
+}))
 
 const NOW = Date.parse('2026-12-06T12:00:00Z')
 const DAY = 86_400_000
@@ -83,7 +112,14 @@ describe('watchdog review', () => {
     expect(w.removed).toEqual([])
     expect(w.workers()).toEqual([a, b, plain])
     // They still run: the engine still finds both due.
-    expect(dueWorkers(w.workers(), {}, [], NOW).map((x) => x.id)).toEqual(['a', 'b'])
+    const due = plan(
+      w.workers().map((x) => fromWorker(x)),
+      { reason: 'beat', missing: new Set() },
+      NOW,
+      'UTC',
+      []
+    )
+    expect(due.start.map((x) => x.automationId)).toEqual(['a', 'b'])
 
     // The dialog lists the watchdogs only, with what each row shows.
     const rows = await review.rows()
@@ -185,5 +221,121 @@ describe('the watchdog card', () => {
       'keep-watchdogs',
       'review-watchdogs'
     ])
+  })
+})
+
+/** The review as `index.ts` wires it, over a real userData dir. */
+describe('reads automations', () => {
+  let stop: Array<() => void> = []
+  afterEach(() => {
+    for (const s of stop) s()
+    stop = []
+  })
+
+  const automation = (id: string, prompt: string, folders: string[]): Record<string, unknown> => ({
+    id,
+    name: id,
+    enabled: false,
+    subject: 'alerts',
+    origin: { by: 'migrated' },
+    triggers: [{ kind: 'interval', everyMinutes: 15 }],
+    conditions: [],
+    do: { kind: 'prompt', prompt },
+    folders,
+    mode: 'observe',
+    model: 'haiku',
+    effort: 'low',
+    timeoutSeconds: 300,
+    carryLastResult: false,
+    ifMissed: 'run-once',
+    runOnBoot: false,
+    notifyOn: 'silent',
+    perFolder: {}
+  })
+
+  it('lists watchdogs with their folders, and closes the offer when none is left', async () => {
+    h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-watchdog-'))
+    const at = (name: string): string => path.join(h.userDataDir, name)
+    await fs.writeFile(
+      at('automations.json'),
+      JSON.stringify({
+        version: 1,
+        automations: [
+          automation('a', '/harnu:delivery-watchdog', ['/org/proj/www', '/org/www']),
+          automation('b', '/capy:delivery-watchdog', ['/org/www']),
+          automation('c', 'Summarise the day', ['/org/www'])
+        ]
+      })
+    )
+    // The old file still names a watchdog the operator removed since: nothing reads it any more.
+    await fs.writeFile(
+      at('schedulers.json'),
+      JSON.stringify({
+        version: 1,
+        workers: [{ ...worker('gone', '/harnu:delivery-watchdog'), enabled: false }]
+      })
+    )
+    await fs.writeFile(at('your-move-prefs.json'), JSON.stringify({ version: 1, mode: 'live' }))
+
+    vi.resetModules()
+    h.ipc.clear()
+    const shell = await import('../../src/main/scheduler-shell')
+    const wiring = await import('../../src/main/scheduler-ipc')
+    const yourMove = await import('../../src/main/your-move/store')
+    const store = await yourMove.openYourMoveStore(at('your-move.json'))
+    yourMove.setYourMoveStore(store)
+    shell.registerScheduler(() => null, { dispatch: async () => ({}) } as never)
+    const review = wiring.registerWatchdogReview()
+    stop = [shell.stopSchedulerTicker, wiring.stopWatchdogReview]
+
+    const call = <T>(channel: string, ...args: unknown[]): Promise<T> =>
+      h.ipc.get(channel)!(null, ...(args as never[])) as Promise<T>
+    const offers = (): Array<{ closedAt?: number; closedBy?: string }> =>
+      store.state().cards.filter((c) => c.sourceKey === WATCHDOG_SOURCE_KEY)
+
+    const rows = await call<Array<{ id: string; folders: string[] }>>('scheduler:watchdogs:rows')
+    expect(rows.map((r) => [r.id, r.folders])).toEqual([
+      ['a', ['/org/proj/www', '/org/www']],
+      ['b', ['/org/www']]
+    ])
+    await review.check()
+    expect(offers()).toHaveLength(1)
+    expect(offers()[0].closedAt).toBeUndefined()
+
+    await call('scheduler:delete', 'a')
+    await call('scheduler:delete', 'b')
+    await review.check()
+    expect(await call('scheduler:watchdogs:rows')).toEqual([])
+    expect(offers()).toHaveLength(1)
+    expect(offers()[0].closedBy).toBe('source-resolved')
+  })
+
+  it('removes ticked watchdogs from the automations store, a times-only one too', async () => {
+    h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-watchdog-'))
+    const file = path.join(h.userDataDir, 'automations.json')
+    const timed = {
+      ...automation('timed', '/harnu:delivery-watchdog', ['/org/www']),
+      triggers: [{ kind: 'times', days: [1], at: ['09:00'] }]
+    }
+    await fs.writeFile(
+      file,
+      JSON.stringify({
+        version: 1,
+        automations: [automation('a', '/harnu:delivery-watchdog', ['/org/www']), timed]
+      })
+    )
+    vi.resetModules()
+    h.ipc.clear()
+    const shell = await import('../../src/main/scheduler-shell')
+    const wiring = await import('../../src/main/scheduler-ipc')
+    shell.registerScheduler(() => null, { dispatch: async () => ({}) } as never)
+    wiring.registerWatchdogReview()
+    stop = [shell.stopSchedulerTicker, wiring.stopWatchdogReview]
+
+    await expect(
+      h.ipc.get('scheduler:watchdogs:remove')!(null, ['timed', 'a'] as never)
+    ).resolves.toEqual({ removed: ['a', 'timed'] })
+    const left = JSON.parse(await fs.readFile(file, 'utf8')) as { automations: unknown[] }
+    expect(left.automations).toEqual([])
   })
 })

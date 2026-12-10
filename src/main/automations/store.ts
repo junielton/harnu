@@ -1,0 +1,235 @@
+/**
+ * Automations phase 3, S-3: `<userData>/automations.json`.
+ *
+ * Writes are queued and atomic, and a write lands on disk before it becomes the in-memory state, so
+ * a failed write leaves both as they were. Only a missing file is a first boot. A file this Harnu
+ * does not understand (an unknown `version`, broken JSON, a read error) opens **read-only**: every
+ * save is refused with the reason and the file is never touched. Electron-free on purpose.
+ */
+
+import { promises as fs } from 'node:fs'
+import { dirname } from 'node:path'
+import { atomicWriteFile } from '../mcp/atomic-write'
+import { normalizePause } from '../scheduler-failure-core'
+import type { NetworkLossNotice } from '../scheduler-store'
+import type { Automation, AutomationsFile, FolderState, UnmigratedEntry } from './types'
+
+/** What the file holds beyond the PRD type: the retired field a migrated worker may still carry. */
+export type StoredAutomation = Automation & { extraReadCommands?: string[] }
+
+export type AutomationsState = Omit<AutomationsFile, 'automations'> & {
+  automations: StoredAutomation[]
+}
+
+export class AutomationsReadOnlyError extends Error {
+  readonly code = 'AUTOMATIONS_READ_ONLY'
+
+  constructor(message: string) {
+    super(message)
+    this.name = 'AutomationsReadOnlyError'
+  }
+}
+
+export interface AutomationsStore {
+  /** Why every save is refused, or `undefined` when the store is writable. */
+  readonly readOnly: string | undefined
+  /** The committed state. Never mutate it: build a new one and commit it with {@link transact}. */
+  state(): AutomationsState
+  /**
+   * Decide and commit in one serialized step: `decide` sees every earlier write. Returning the same
+   * state writes nothing. Rejects with {@link AutomationsReadOnlyError} on a read-only store.
+   */
+  transact<T>(decide: (s: AutomationsState) => { next: AutomationsState; result: T }): Promise<T>
+}
+
+const empty = (): AutomationsState => ({ version: 1, automations: [] })
+
+const isObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v)
+
+const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e))
+
+function readFolderState(raw: unknown): FolderState {
+  const o = isObject(raw) ? raw : {}
+  const paused = normalizePause(o.paused)
+  const state: FolderState = {
+    ...(o as Partial<FolderState>),
+    failureStreak: typeof o.failureStreak === 'number' ? o.failureStreak : 0,
+    seenKeys: Array.isArray(o.seenKeys) ? (o.seenKeys as string[]) : []
+  }
+  if (paused) state.paused = paused
+  else delete state.paused
+  // The engine counts from these two: a hand-edited value that is not one is dropped.
+  if (!Number.isFinite(state.lastRunAt)) delete state.lastRunAt
+  const pending: unknown = state.pending
+  if (!isObject(pending) || typeof pending.key !== 'string' || !Number.isFinite(pending.at)) {
+    delete state.pending
+  }
+  return state
+}
+
+/** One stored entry in the current shape, or the reason it is not an automation. */
+function readAutomation(raw: unknown): StoredAutomation | string {
+  if (!isObject(raw)) return 'not an object'
+  if (typeof raw.id !== 'string' || raw.id.length === 0) return 'no id'
+  if (!Array.isArray(raw.folders) || !raw.folders.every((f) => typeof f === 'string')) {
+    return 'no list of folders'
+  }
+  if (!Array.isArray(raw.triggers) || !raw.triggers.every(isObject)) return 'no list of triggers'
+  if (!isObject(raw.do) || (raw.do.kind !== 'prompt' && raw.do.kind !== 'worker')) {
+    return 'nothing to do'
+  }
+  const a = raw as unknown as StoredAutomation
+  const perFolder: Record<string, FolderState> = {}
+  if (isObject(raw.perFolder)) {
+    for (const [folder, value] of Object.entries(raw.perFolder)) {
+      perFolder[folder] = readFolderState(value)
+    }
+  }
+  const out: StoredAutomation = {
+    ...a,
+    name: typeof a.name === 'string' ? a.name : '',
+    enabled: a.enabled === true,
+    subject: a.subject ?? 'upkeep',
+    origin: a.origin ?? { by: 'operator' },
+    conditions: Array.isArray(a.conditions) ? a.conditions : [],
+    mode: a.mode === 'act' ? 'act' : 'observe',
+    model: typeof a.model === 'string' ? a.model : 'haiku',
+    effort: a.effort ?? 'low',
+    timeoutSeconds: typeof a.timeoutSeconds === 'number' ? a.timeoutSeconds : 300,
+    carryLastResult: a.carryLastResult === true,
+    // BUG-166: only the literal `true` is an opt-in.
+    allowNetwork: a.allowNetwork === true,
+    ifMissed: a.ifMissed === 'run-once' ? 'run-once' : 'skip',
+    runOnBoot: a.runOnBoot === true,
+    notifyOn: ['failure', 'found', 'every'].includes(a.notifyOn) ? a.notifyOn : 'silent',
+    perFolder
+  }
+  if (!(typeof out.pinnedAt === 'number' && Number.isFinite(out.pinnedAt))) delete out.pinnedAt
+  return out
+}
+
+function readNotices(raw: unknown): NetworkLossNotice[] {
+  if (!Array.isArray(raw)) return []
+  return raw.flatMap((n): NetworkLossNotice[] =>
+    isObject(n) && typeof n.id === 'string' && typeof n.folder === 'string' && n.folder.length > 0
+      ? [{ id: n.id, name: typeof n.name === 'string' ? n.name : '', folder: n.folder }]
+      : []
+  )
+}
+
+/** The entries that read, and the ones that do not (kept as they were, never dropped). */
+function readContents(doc: Record<string, unknown>): AutomationsState {
+  const automations: StoredAutomation[] = []
+  const unmigrated: UnmigratedEntry[] = Array.isArray(doc.unmigrated)
+    ? (doc.unmigrated as UnmigratedEntry[])
+    : []
+  const unreadable: UnmigratedEntry[] = []
+  for (const raw of Array.isArray(doc.automations) ? doc.automations : []) {
+    const read = readAutomation(raw)
+    if (typeof read === 'string') unreadable.push({ raw, reason: read })
+    else automations.push(read)
+  }
+  const kept = [...unmigrated, ...unreadable]
+  const notices = readNotices(doc.pendingNetworkNotice)
+  return {
+    version: 1,
+    automations,
+    ...(kept.length > 0 ? { unmigrated: kept } : {}),
+    ...(notices.length > 0 ? { pendingNetworkNotice: notices } : {})
+  }
+}
+
+const UNTOUCHED = 'The file was not changed.'
+
+export function parseAutomationsFile(text: string): { state: AutomationsState; readOnly?: string } {
+  let doc: unknown
+  try {
+    doc = JSON.parse(text)
+  } catch {
+    return { state: empty(), readOnly: `automations.json is not valid JSON. ${UNTOUCHED}` }
+  }
+  if (!isObject(doc)) {
+    return { state: empty(), readOnly: `automations.json has an unexpected shape. ${UNTOUCHED}` }
+  }
+  if (doc.version !== 1) {
+    return {
+      state: readContents(doc),
+      readOnly:
+        `automations.json is version ${String(doc.version)}, which this Harnu does not know. ` +
+        `Automations are read-only until you update Harnu. ${UNTOUCHED}`
+    }
+  }
+  if (!Array.isArray(doc.automations)) {
+    return { state: empty(), readOnly: `automations.json has no list of automations. ${UNTOUCHED}` }
+  }
+  return { state: readContents(doc) }
+}
+
+const serialize = (s: AutomationsState): string => JSON.stringify(s, null, 2) + '\n'
+
+async function write(filePath: string, body: string): Promise<void> {
+  await fs.mkdir(dirname(filePath), { recursive: true })
+  await atomicWriteFile(filePath, body, 0o600)
+}
+
+/**
+ * Open the store. `seed` runs only when there is no file at all (the one-time migration): what it
+ * returns is written before the store opens, and `null` writes nothing.
+ */
+export async function openAutomationsStore(
+  filePath: string,
+  seed?: () => Promise<AutomationsState | null>
+): Promise<AutomationsStore> {
+  let state = empty()
+  let readOnly: string | undefined
+  let text: string | null = null
+  try {
+    text = await fs.readFile(filePath, 'utf8')
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') {
+      readOnly = `automations.json could not be read: ${messageOf(e)}. ${UNTOUCHED}`
+    }
+  }
+  if (text !== null) {
+    ;({ state, readOnly } = parseAutomationsFile(text))
+  } else if (!readOnly && seed) {
+    try {
+      const seeded = await seed()
+      if (seeded) {
+        const body = serialize(seeded)
+        // Shown even if the write below fails: an empty list would read as "your workers are gone".
+        state = parseAutomationsFile(body).state
+        await write(filePath, body)
+      }
+    } catch (e) {
+      readOnly =
+        `The workers could not be moved into automations.json: ${messageOf(e)}. ` +
+        'Harnu tries again at the next start.'
+    }
+  }
+
+  let queue: Promise<unknown> = Promise.resolve()
+  return {
+    readOnly,
+    state: () => state,
+    transact: (decide) => {
+      const job = async (): Promise<ReturnType<typeof decide>['result']> => {
+        if (readOnly) throw new AutomationsReadOnlyError(readOnly)
+        const { next, result } = decide(state)
+        if (next !== state) {
+          const body = serialize(next)
+          if (body !== serialize(state)) {
+            await write(filePath, body)
+            // Memory is exactly what the file says, so a second boot reads what this one holds.
+            state = parseAutomationsFile(body).state
+          }
+        }
+        return result
+      }
+      const run = queue.then(job, job)
+      queue = run.catch(() => undefined)
+      return run
+    }
+  }
+}

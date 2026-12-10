@@ -1,7 +1,7 @@
 /**
  * Automations phase 2, S-5: the electron shell of the old-watchdog review.
  *
- * Wires `your-move/source-watchdogs.ts` to the real Scheduler (its stored workers, its run history
+ * Wires `your-move/source-watchdogs.ts` to the real Scheduler (the stored automations, run history
  * and its own delete), the Your move store and prefs, and each folder's missions. Serves the
  * review dialog: `scheduler:watchdogs:rows`, `scheduler:watchdogs:keep`,
  * `scheduler:watchdogs:remove`. Every decision lives in the pure module.
@@ -14,14 +14,15 @@ import * as path from 'node:path'
 import { atomicWriteFile } from './mcp/atomic-write'
 import { listMissionRecords } from './missions/record-store'
 import { missionRoot } from './missions/store'
-import { deleteWorkerForAgent, whenSchedulerLoaded } from './scheduler-shell'
-import { loadRuns, loadWorkers } from './scheduler-store'
+import { deleteAutomation, readAutomations, whenSchedulerLoaded } from './scheduler-shell'
+import { loadRuns } from './scheduler-store'
 import { effectiveMode, readYourMovePrefs } from './your-move/prefs'
 import { getYourMoveStore } from './your-move/store'
 import {
   createWatchdogReview,
   type WatchdogOffer,
-  type WatchdogRow
+  type WatchdogRow,
+  type WatchdogWorker
 } from './your-move/source-watchdogs'
 
 const OFFER_FILE = 'watchdog-review.json'
@@ -57,20 +58,36 @@ async function hasOpenMission(folder: string): Promise<boolean | null> {
   }
 }
 
-export function registerWatchdogReview(): void {
+/** The stored automations as the review reads them: one per automation, with every project. */
+async function storedWorkers(): Promise<WatchdogWorker[]> {
+  const { automations } = await readAutomations()
+  return automations.flatMap((a): WatchdogWorker[] => {
+    if (a.do.kind !== 'prompt') return []
+    const interval = a.triggers.find((t) => t.kind === 'interval')
+    return [
+      {
+        id: a.id,
+        name: a.name,
+        folder: a.folders[0] ?? '',
+        folders: a.folders,
+        prompt: a.do.prompt,
+        everyMinutes: interval?.kind === 'interval' ? interval.everyMinutes : 0,
+        enabled: a.enabled
+      }
+    ]
+  })
+}
+
+/** Answers the check, so a caller can run one without waiting for the timer. */
+export function registerWatchdogReview(): { check: () => Promise<void> } {
   const userData = app.getPath('userData')
   const offerPath = path.join(userData, OFFER_FILE)
   const prefsPath = path.join(userData, PREFS_FILE)
   let live = false
 
   const r = createWatchdogReview({
-    workers: async () => {
-      await whenSchedulerLoaded()
-      return loadWorkers()
-    },
-    remove: async (id) => {
-      await deleteWorkerForAgent(id)
-    },
+    workers: storedWorkers,
+    remove: deleteAutomation,
     store: () => getYourMoveStore(),
     readOffer: () => readOffer(offerPath),
     writeOffer: (o) => atomicWriteFile(offerPath, JSON.stringify(o, null, 2) + '\n', 0o600),
@@ -107,6 +124,8 @@ export function registerWatchdogReview(): void {
     async (_e, ids: unknown): Promise<{ removed: string[] }> =>
       r.remove(Array.isArray(ids) ? ids.filter((x): x is string => typeof x === 'string') : [])
   )
+
+  return { check }
 }
 
 /** Test/quit hook. */

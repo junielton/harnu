@@ -1,26 +1,20 @@
 /**
  * T291 — Scheduler Workers: the pure core.
  *
- * A worker is a definition; this module answers the only two questions the
- * engine has, and both are pure: WHO is due right now, and WHAT argv does a
- * tick get (see `tickArgv`). Framework-free and side-effect-free (no electron,
+ * A worker is a definition; this module answers WHAT argv a tick gets (see
+ * `tickArgv`) and what a finished run says. WHO is due is `automations/engine-core.ts`.
+ * Framework-free and side-effect-free (no electron,
  * no node:fs) so it is exhaustively unit-tested per ADR-0001; the env-bound
  * driver lives in `scheduler-shell.ts`. The imports are
  * `hook-settings-blob.ts` and `mcp/config-file.ts` (the server-name constants),
  * both pure for the same reason.
- *
- * The three rules encoded in `dueWorkers` exist to stop a 5-minute worker
- * becoming a fire: never overlap a worker with itself (skip, never queue — a
- * queueing sensor avalanches after one bad night), never exceed the global
- * concurrency ceiling (each tick is a `claude` process worth hundreds of MB),
- * and never consider a disabled worker.
  */
 
 import { injectHookSettings } from './hook-settings-blob'
 import { headlessArgv, headlessFlag } from './claude-headless'
 import { MCP_TOOLS } from './mcp/tool-catalog'
 import { ALLOWED_TOOLS_RULES, MCP_SERVER_NAMES, mcpToolName } from './mcp/config-file'
-import { pauseGate, type WorkerPause } from './scheduler-failure-core'
+import type { WorkerPause } from './scheduler-failure-core'
 
 export { FAILURE_STREAK_LIMIT } from './scheduler-failure-core'
 export type { WorkerPause, PauseReason } from './scheduler-failure-core'
@@ -112,15 +106,15 @@ export interface Worker {
 }
 
 /** T483: pin `w` at `now`. Already pinned keeps its original time, so the order never jumps. */
-export function pinWorker(w: Worker, now: number): Worker {
+export function pinWorker<W extends { pinnedAt?: number }>(w: W, now: number): W {
   return typeof w.pinnedAt === 'number' ? w : { ...w, pinnedAt: now }
 }
 
 /** T483: unpin `w` — the key is removed, not set to `undefined`, so it never reaches the file. */
-export function unpinWorker(w: Worker): Worker {
+export function unpinWorker<W extends { pinnedAt?: number }>(w: W): W {
   if (!('pinnedAt' in w)) return w
-  const { pinnedAt: _pinnedAt, ...rest } = w
-  void _pinnedAt
+  const rest = { ...w }
+  delete rest.pinnedAt
   return rest
 }
 
@@ -169,53 +163,6 @@ export function newWorker(id: string): Worker {
 /** Each tick is a full `claude` process; two at once is the machine's budget. */
 export const MAX_CONCURRENT_TICKS = 2
 
-/**
- * Epoch-ms at which `worker` next becomes due. A worker with no recorded run is
- * due immediately (`0`), so a worker that is armed for the first time fires on
- * the very next beat instead of waiting out a whole cadence.
- *
- * This function answers only "when", never "whether": a brand-new worker is
- * also due immediately, which is why `dueWorkers` — not this function — is
- * where the blank-prompt and `enabled` gates live.
- */
-export function nextRunAt(worker: Worker, lastRunAt: number | undefined): number {
-  if (lastRunAt === undefined) return 0
-  return lastRunAt + worker.everyMinutes * 60_000
-}
-
-/**
- * The workers that should start on this beat, in list order, capped by the
- * global ceiling. `running` is the ids of ticks alive right now — a worker in
- * it is skipped entirely rather than queued.
- */
-export function dueWorkers(
-  workers: readonly Worker[],
-  lastRunAt: Readonly<Record<string, number>>,
-  running: readonly string[],
-  now: number
-): Worker[] {
-  const slots = MAX_CONCURRENT_TICKS - running.length
-  if (slots <= 0) return []
-  const out: Worker[] = []
-  for (const w of workers) {
-    if (out.length >= slots) break
-    if (!w.enabled) continue
-    // A worker with nothing to say has nothing to run. Without this, a worker
-    // created seconds ago — still carrying the empty prompt the form starts
-    // with — is already due (`nextRunAt` returns 0) and spawns `claude -p ''`,
-    // which fails, and three of those disable it before anyone finished typing.
-    if (w.prompt.trim().length === 0) continue
-    if (running.includes(w.id)) continue
-    // Automations P1: a paused worker waits for its pause to lift; a transient retry whose
-    // time has come runs even when the cadence is not due yet.
-    const gate = pauseGate(w.paused, now)
-    if (gate.blocked) continue
-    if (!gate.due && nextRunAt(w, lastRunAt[w.id]) > now) continue
-    out.push(w)
-  }
-  return out
-}
-
 // ── run notifications (T304) ────────────────────────────────────────────────
 
 /**
@@ -241,8 +188,8 @@ export function resolveNotifyOn(worker: Pick<Worker, 'notifyOn'>): NotifyOn {
  *
  * - `stopped` — the operator pressed Stop. Notifying someone about the thing
  *   they just did themselves is noise, and it is not a failure.
- * - `skipped` — the tick never ran (its predecessor was still alive, or the
- *   concurrency ceiling was full). There is no run to report on.
+ * - `skipped` — the tick never ran (a condition did not hold, or one was
+ *   already waiting for a slot). There is no run to report on.
  *
  * `every` is a superset of `failure`, not an alternative to it: the operator
  * who asked to hear about every run did not ask to stop hearing about the
