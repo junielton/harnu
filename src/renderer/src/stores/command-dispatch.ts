@@ -131,8 +131,8 @@ export function buildDispatchActions(): CommandRouterActions {
     // synthetic entry → the spawn used the operator's global model while the MCP
     // ACK still echoed the requested one. The router (command-router.ts) passes
     // bootOverride as the 3rd arg; this env-bound shell must relay it verbatim.
-    insertAgentSession: (session, prePrompt, bootOverride) =>
-      sessions.insertAgentSession(session, prePrompt, bootOverride),
+    insertAgentSession: (session, prePrompt, bootOverride, opts) =>
+      sessions.insertAgentSession(session, prePrompt, bootOverride, opts),
     // Every action below is the AGENT path — the only way a pane reaches the
     // store without a human click (the strip menus' Explorer, FolderMenu,
     // TabPaneLayer drag-drop all call the store directly). `origin: 'agent'`
@@ -236,12 +236,13 @@ export function buildDispatchActions(): CommandRouterActions {
     // T113 (background drain): the board-dispatch spawn WITHOUT selection — the
     // synthetic boots via the BUG-23 background runner, so the drain never yanks
     // the operator's focus; the reaper still surfaces a boot that never PTYs.
-    dispatchCardSession: (folderPath, prompt, bootOverride) => {
+    dispatchCardSession: (folderPath, prompt, bootOverride, opts) => {
       // BUG-40 §3.2: dispatchCardSession now returns a discriminated result;
       // this bridge's own external contract (CommandRouterActions) stays
       // `string | null` — unwrap here rather than widen every consumer.
       const result = sessions.dispatchCardSession(folderPath, prompt, bootOverride, {
-        select: false
+        select: false,
+        ...(opts?.provider ? { provider: opts.provider } : {})
       })
       if (!result.ok) return null
       sessions.enqueueAgentBoot(result.sessionId)

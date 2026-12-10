@@ -2820,6 +2820,7 @@
       "generateHint": "Drafts from card + codebase + memory. Assumptions made explicit; open questions parked below."
     },
     "dispatch": {
+      "clientOwnDefaults": "Runs on {client} with the client's own model and effort.",
       "title": "Dispatch an agent for this card?",
       "generateTitle": "Generate {artifact} for this card?",
       "folder": "Target folder",
@@ -2851,6 +2852,7 @@
       "allow": "Dispatch",
       "cancel": "Cancel",
       "error": {
+        "clientRefused": "The card cannot start on its client",
         "bad-args": "Couldn't dispatch — invalid card.",
         "not-found": "That card no longer exists.",
         "bad-status": "Invalid status.",

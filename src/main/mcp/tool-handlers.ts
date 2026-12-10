@@ -19,9 +19,9 @@ import {
   isProviderSessionId,
   parseSessionId
 } from '../../shared/session-id'
-import { knownProviders } from '../adapter-registry'
+import { adapterExists, knownProviders } from '../adapter-registry'
 import { canonicalIdOf, providerOf, qualifiedIdOf } from '../fleet-model-core'
-import { clientNameForSessionId, gatesForSessionId } from '../session-gates'
+import { clientNameForSessionId, gatesForSessionId, LIVE_CLIENT_CHECK_DEPS } from '../session-gates'
 import { adapterBindings } from '../adapter-router'
 import * as path from 'node:path'
 import * as os from 'node:os'
@@ -36,7 +36,9 @@ import { MCP_TOOLS, type McpOp, type McpToolDef } from './tool-catalog'
 import { strField } from './plan-input'
 import { asRecord, dispatchSucceeded, errorResult, steerError, textResult } from './tool-result'
 import {
+  checkClient,
   runCreateSession,
+  type ClientCheckDeps,
   type CreateSessionDeps,
   type Materialization
 } from './create-session-core'
@@ -790,9 +792,13 @@ function cardSetErrorMessage(err: Exclude<ReturnType<typeof planCardSet>, { ok: 
     case 'CONTROLLED_FIELD':
       return `CONTROLLED_FIELD: update_card cannot write ${err.fields.join(', ')} — status changes go through move_card (backlog|ready|review only); session/evidence/provenance/approved/approvedBodyHash are Harnu/human-owned channels (the last two are written ONLY by the manifest go — submit_manifest).`
     case 'UNKNOWN_FIELD':
-      return `BAD_ARGS: unknown set field(s) ${err.fields.join(', ')} — editable fields are title/kind/complexity/parent/deps/substrate/priority/spec/prd/adr.`
+      return `BAD_ARGS: unknown set field(s) ${err.fields.join(', ')} — editable fields are title/kind/complexity/parent/deps/substrate/provider/priority/spec/prd/adr.`
     case 'SUBSTRATE_LOCKED':
       return 'SUBSTRATE_LOCKED: substrate is immutable once a session is bound to this card (Q20).'
+    case 'PROVIDER_LOCKED':
+      return 'PROVIDER_LOCKED: provider is immutable once a session is bound to this card, like substrate.'
+    case 'UNKNOWN_PROVIDER':
+      return `UNKNOWN_PROVIDER: Harnu has no client named "${err.provider}". Known: ${LIVE_CLIENT_CHECK_DEPS.known().join(', ')}`
     case 'INVALID_VALUE':
       return `BAD_ARGS: ${err.field} — ${err.detail}`
     case 'EMPTY_SET':
@@ -1115,12 +1121,27 @@ async function proactiveHintFor(
   }
 }
 
+/** T545 D3: what a client check reads, from the live registry and the operator's flag. */
+const CLIENT_CHECK_DEPS: ClientCheckDeps = LIVE_CLIENT_CHECK_DEPS
+
 const createSessionHandler: Handler = async (args, ctx) => {
   if (!ctx.bridge) return errorResult('NO_BRIDGE')
   const bridge = ctx.bridge
   const folder = ctx.folder
   const caller = declaredCaller(args)
   if (!caller.ok) return errorResult(caller.error)
+  // T545 D3: the client the session runs on, checked before anything is read, reserved or dispatched.
+  const client = checkClient(
+    strField(args, 'provider'),
+    {
+      ...(strField(args, 'missionId') ? { missionId: strField(args, 'missionId') } : {}),
+      ...(strField(args, 'prePrompt') ? { prePrompt: strField(args, 'prePrompt') } : {}),
+      bootOverride: asRecord(args.bootOverride)
+    },
+    CLIENT_CHECK_DEPS
+  )
+  if (!client.ok) return client.result
+  // A refused client changes nothing on disk, so this runs after the client check.
   // U2.3a (design C3): a session opened in a shelved worktree brings it back first, here as well as
   // in `createPty`, so a failure is this call's error and not an `ok:true` with a session that never
   // materializes.
@@ -1136,6 +1157,7 @@ const createSessionHandler: Handler = async (args, ctx) => {
   const payload: Record<string, unknown> = { folder }
   const prePrompt = strField(args, 'prePrompt')
   if (prePrompt) payload.prePrompt = prePrompt
+  if (client.provider) payload.provider = client.provider
   // T33-A′: forward ONLY the allowlisted capacity knobs (model/effort) — never
   // an arbitrary boot flag (matches agent-boot's ALLOWED_KEYS). handleToolCall
   // already validated + normalized args.bootOverride (T63), so a malformed
@@ -1151,7 +1173,12 @@ const createSessionHandler: Handler = async (args, ctx) => {
   // override object, so the echoed `effectiveModel`/`effectiveEffort` can never
   // drift from what is actually dispatched to the spawn (an ACK claiming haiku
   // while the session launched opus). `getResolvedConfig` supplies global ⊕ folder.
-  const resolvedBoot = resolveCreateSessionBoot(override, await getResolvedConfig(folder))
+  // T545 D3: another client launches with its own defaults, never Claude's boot config, so its ACK
+  // echoes only the override it was given.
+  const resolvedBoot = resolveCreateSessionBoot(
+    override,
+    client.provider ? {} : await getResolvedConfig(folder)
+  )
   if (resolvedBoot.forward) payload.bootOverride = resolvedBoot.forward
 
   // This card (ADR-0003): `ok:true` must mean the session MATERIALIZED — a real
@@ -1230,7 +1257,11 @@ const createSessionHandler: Handler = async (args, ctx) => {
   const res = await runCreateSession(
     folder,
     payload,
-    { effectiveModel: resolvedBoot.effectiveModel, effectiveEffort: resolvedBoot.effectiveEffort },
+    {
+      effectiveModel: resolvedBoot.effectiveModel,
+      effectiveEffort: resolvedBoot.effectiveEffort,
+      ...(client.provider ? { provider: client.provider } : {})
+    },
     deps
   )
   // Campaign spec §3.2: the dispatch is a ledger event — written here, once, on success.
@@ -2181,6 +2212,13 @@ const createCardHandler: Handler = async (args, ctx) => {
   const substrateArg = strField(args, 'substrate')
   const substrate: CardSubstrate | undefined =
     substrateArg && isCardSubstrate(substrateArg) ? substrateArg : undefined
+  // T545 D3: the client the card runs on, refused when Harnu has no such client.
+  const provider = strField(args, 'provider')
+  if (provider && !adapterExists(provider)) {
+    return errorResult(
+      `UNKNOWN_PROVIDER: Harnu has no client named "${provider}". Known: ${LIVE_CLIENT_CHECK_DEPS.known().join(', ')}`
+    )
+  }
   const parent = strField(args, 'parent')
   const priority = strField(args, 'priority')
   const spec = strField(args, 'spec')
@@ -2244,6 +2282,7 @@ const createCardHandler: Handler = async (args, ctx) => {
       ...(parent ? { parent } : {}),
       ...(deps && deps.length > 0 ? { deps } : {}),
       ...(substrate ? { substrate } : {}),
+      ...(provider ? { provider } : {}),
       ...(priority ? { priority } : {}),
       ...(spec ? { spec } : {}),
       provenance: { author: 'agent', at: new Date().toISOString(), ...(branch ? { branch } : {}) }
@@ -2314,7 +2353,12 @@ const updateCardHandler: Handler = async (args, ctx) => {
   // courtesy warning, never a write-time refusal.
   let touchesFingerprint = false
   if (set) {
-    const plan = planCardSet({ set, hasSession: Boolean(card.session), isClosed: false })
+    const plan = planCardSet({
+      set,
+      hasSession: Boolean(card.session),
+      isClosed: false,
+      isKnownProvider: adapterExists
+    })
     if (!plan.ok) return errorResult(cardSetErrorMessage(plan))
     const writeRes = await writeCardFields(folder, slug, plan.updates)
     if (!writeRes.ok) return errorResult(`WRITE_FAILED: ${writeRes.code}`)
@@ -2470,6 +2514,11 @@ function manifestCardRequestsFromArgs(args: Record<string, unknown>): ManifestCa
     if (model) entry.model = model
     const effort = strField(rec, 'effort')
     if (effort) entry.effort = effort
+    // T545 D3: the client the card runs on, and whether it is a mission step (CLIENT_NO_MCP).
+    const provider = strField(rec, 'provider')
+    if (provider) entry.provider = provider
+    const missionId = strField(rec, 'missionId')
+    if (missionId) entry.missionId = missionId
     out.push(entry)
   }
   return out
@@ -2488,6 +2537,8 @@ function manifestBuildErrorMessage(err: ManifestBuildError): string {
       return `CONTAINS_SECRET: card "${err.slug}"'s body looks like it contains a secret — refusing to fold it into a boot prompt.`
     case 'not-found':
       return `NOT_FOUND: no card "${err.slug}" exists on this board.`
+    case 'client-refused':
+      return `${err.message} (nothing in this manifest was stamped.)`
     default:
       return `BAD_ARGS: invalid slug "${err.slug}".`
   }

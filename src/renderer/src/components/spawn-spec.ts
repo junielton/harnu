@@ -46,7 +46,14 @@ export interface SpawnSpec {
    * T545 D2: the row belongs to another client, so the PTY host launches it through that client's
    * adapter (`kind: 'shell'`), never as `claude`. A real row resumes its native session.
    */
-  agent?: { provider: ProviderId; resumeNativeId?: string }
+  agent?: {
+    provider: ProviderId
+    resumeNativeId?: string
+    model?: string
+    effort?: string
+    /** T545 D3: a new session's first prompt. */
+    prompt?: string
+  }
 }
 
 /**
@@ -134,6 +141,25 @@ export function resolveSpawnSpec(sessionEntry: Session | undefined, sessionId: s
       claudeSessionId: sessionEntry.forkSourceId,
       agentControlled: sessionEntry.agentControlled === true ? true : undefined,
       ...modeField(sessionEntry),
+      ...spawnedByField(sessionEntry)
+    }
+  }
+  if (
+    sessionEntry?.synthetic === true &&
+    sessionEntry.provider !== undefined &&
+    sessionEntry.provider !== DEFAULT_SESSION_PROVIDER
+  ) {
+    // T545 D3: a new session of another client launches through its adapter. Only the knobs the
+    // client reads ride along: the model, the effort and the first prompt.
+    const o = sessionEntry.bootOverride
+    return {
+      kind: 'shell',
+      agent: {
+        provider: sessionEntry.provider,
+        ...(o?.model ? { model: o.model } : {}),
+        ...(o?.effort ? { effort: o.effort } : {}),
+        ...(o?.prePrompt ? { prompt: o.prePrompt } : {})
+      },
       ...spawnedByField(sessionEntry)
     }
   }

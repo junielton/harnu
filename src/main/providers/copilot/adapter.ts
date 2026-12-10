@@ -104,7 +104,7 @@ async function runCopilotHelp(bin: string, args: string[]): Promise<string> {
   return String(stdout)
 }
 
-export { copilotLaunchArgs } from './launch-args'
+export { copilotLaunchArgs, COPILOT_PROMPT_ARGV_MAX_CHARS } from './launch-args'
 
 /** Whether Copilot already has a session under `id` (its `session-state/<id>/` folder). */
 async function sessionStateExists(id: string): Promise<boolean> {

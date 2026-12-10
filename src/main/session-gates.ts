@@ -9,7 +9,8 @@
 import type { ProviderId } from '../shared/agent-adapter'
 import { ALL_OFF_MANIFEST, capabilityGates, type CapabilityGates } from '../shared/capability-gates'
 import { parseSessionId } from '../shared/session-id'
-import { clientInfos } from './adapter-registry'
+import { adapterExists, clientInfos } from './adapter-registry'
+import { isClientEnabled } from './experimental-clients'
 import { providerOf } from './fleet-model-core'
 import type { FolderEntry } from './folder-model'
 
@@ -18,6 +19,19 @@ export function gatesForProvider(provider: ProviderId): CapabilityGates {
   const info = clientInfos().find((c) => c.provider === provider)
   const manifest = info?.enabled ? (info.manifest ?? ALL_OFF_MANIFEST) : ALL_OFF_MANIFEST
   return capabilityGates(manifest)
+}
+
+/**
+ * T545 D3: what a client check reads, from the live registry and the operator's flag. One source for
+ * `create_session`, a manifest and the board's Dispatch (`checkClient` in `mcp/create-session-core`).
+ */
+export const LIVE_CLIENT_CHECK_DEPS = {
+  hasAdapter: adapterExists,
+  isEnabled: isClientEnabled,
+  displayName: (p: ProviderId): string =>
+    clientInfos().find((c) => c.provider === p)?.displayName ?? p,
+  gates: (p: ProviderId): CapabilityGates => gatesForProvider(p),
+  known: (): ProviderId[] => clientInfos().map((c) => c.provider)
 }
 
 /** The gates of the session `id` names (bare or `provider:nativeId`); all-off for an unreadable id. */

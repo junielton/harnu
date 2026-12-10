@@ -1,4 +1,5 @@
 import type { ProviderId } from '../../../shared/agent-adapter'
+import { DEFAULT_SESSION_PROVIDER } from '../../../shared/session-id'
 import type { CapabilityGates } from '../../../shared/capability-gates'
 import { useClientsStore } from './clients'
 import { defineStore } from 'pinia'
@@ -3914,15 +3915,27 @@ export const useSessionsStore = defineStore('sessions', () => {
   function createNewSession(
     folderPath: string,
     bootOverride?: ClaudeBootConfig,
-    mode?: string
+    mode?: string,
+    opts?: { provider?: ProviderId }
   ): string | null {
     const folder = findFolderByPath(folderPath)
     if (!folder) return null
+    // T545 D3: the client this session runs on. The default client stays unstamped, so its rows are
+    // exactly what they were.
+    const provider =
+      opts?.provider !== undefined && opts.provider !== DEFAULT_SESSION_PROVIDER
+        ? opts.provider
+        : undefined
 
     // Dedupe: surface the existing LIVE synthetic instead of spawning a second.
-    // A dead one (completed/failed) is skipped — see doc comment above.
+    // A dead one (completed/failed) is skipped — see doc comment above. A synthetic of another
+    // client is never the answer to this one's ask (T545 D3).
     const existing = folder.sessions.find(
-      (s) => s.synthetic === true && s.taskState !== 'completed' && s.taskState !== 'failed'
+      (s) =>
+        s.synthetic === true &&
+        s.taskState !== 'completed' &&
+        s.taskState !== 'failed' &&
+        s.provider === provider
     )
     if (existing) {
       showNewRow(folder)
@@ -3965,7 +3978,8 @@ export const useSessionsStore = defineStore('sessions', () => {
       // the user actually set something, so the common case stays a bare synthetic.
       ...(bootOverride && Object.keys(bootOverride).length ? { bootOverride } : {}),
       // T123: the mode this session was born in, if any (`Modes ▸ Learning`).
-      ...(mode ? { mode } : {})
+      ...(mode ? { mode } : {}),
+      ...(provider ? { provider } : {})
     }
     // Insert at the top so it appears immediately above the real sessions.
     folder.sessions.unshift(synthetic)
@@ -4014,10 +4028,16 @@ export const useSessionsStore = defineStore('sessions', () => {
     folderPath: string,
     prePrompt: string,
     bootOverride?: ClaudeBootConfig,
-    opts?: { select?: boolean }
+    opts?: { select?: boolean; provider?: ProviderId }
   ): DispatchCardSessionResult {
     const folder = findFolderByPath(folderPath)
     if (!folder) return { ok: false, reason: `FOLDER_NOT_FOUND: ${folderPath}` }
+    // T545 D3: the card's client. Its first prompt goes on its command line whole (main refused one
+    // too long), and its row is paired by identity.bound, never by a transcript landing.
+    const provider =
+      opts?.provider !== undefined && opts.provider !== DEFAULT_SESSION_PROVIDER
+        ? opts.provider
+        : undefined
 
     const sessionId = `synthetic-${crypto.randomUUID()}`
     const now = new Date().toISOString()
@@ -4042,12 +4062,16 @@ export const useSessionsStore = defineStore('sessions', () => {
       // does not set — using that marker instead would have left every
       // manifest-dispatched session unreachable.
       spawnedBy: 'agent',
-      ...(bootOverride && Object.keys(bootOverride).length ? { bootOverride } : {})
+      ...(bootOverride && Object.keys(bootOverride).length ? { bootOverride } : {}),
+      ...(provider ? { provider } : {})
     }
     folder.sessions.unshift(synthetic)
     bornSyntheticIds.add(sessionId)
     const trimmedPrompt = prePrompt.trim()
-    if (trimmedPrompt.length > 0 && trimmedPrompt.length <= AGENT_PREPROMPT_ARGV_MAX_CHARS) {
+    if (
+      trimmedPrompt.length > 0 &&
+      (provider || trimmedPrompt.length <= AGENT_PREPROMPT_ARGV_MAX_CHARS)
+    ) {
       synthetic.bootOverride = { ...synthetic.bootOverride, prePrompt: trimmedPrompt }
     } else if (trimmedPrompt.length > 0) {
       pendingAgentPrompts.set(sessionId, prePrompt)
@@ -4109,10 +4133,17 @@ export const useSessionsStore = defineStore('sessions', () => {
   function insertAgentSession(
     agent: AgentSession,
     prePrompt?: string,
-    bootOverride?: { model?: string; effort?: string }
+    bootOverride?: { model?: string; effort?: string },
+    opts?: { provider?: ProviderId }
   ): void {
     const folder = findFolderByPath(agent.folderPath)
     if (!folder) return
+    // T545 D3: another client's session. It becomes its row by identity.bound (never by a transcript
+    // landing), and its first prompt goes on its command line (main refused one too long for that).
+    const provider =
+      opts?.provider !== undefined && opts.provider !== DEFAULT_SESSION_PROVIDER
+        ? opts.provider
+        : undefined
 
     const now = new Date().toISOString()
     const synthetic: Session = {
@@ -4138,7 +4169,8 @@ export const useSessionsStore = defineStore('sessions', () => {
       // `message_session`'s recipient scope from its first turn.
       spawnedBy: 'agent',
       // T33-A′: the allowlisted capacity knobs (model/effort) the spawn applies.
-      ...(bootOverride && Object.keys(bootOverride).length ? { bootOverride } : {})
+      ...(bootOverride && Object.keys(bootOverride).length ? { bootOverride } : {}),
+      ...(provider ? { provider } : {})
     }
     folder.sessions.unshift(synthetic)
     showNewRow(folder)
@@ -4148,12 +4180,16 @@ export const useSessionsStore = defineStore('sessions', () => {
     // BUG-59: the window itself is armed later, at boot (`armAgentCorrelationForBoot`)
     // — not here at enqueue, which under a serial fan-out routinely expired
     // before the queued boot even started.
-    agentCorrelationMeta.set(agent.syntheticId, {
-      correlationId: agent.correlationId,
-      folderPath: agent.folderPath
-    })
+    // T545 D3: another client writes no transcript Harnu watches, so no correlation is armed for it: a
+    // Claude transcript landing in the same folder must never be taken for it.
+    if (!provider) {
+      agentCorrelationMeta.set(agent.syntheticId, {
+        correlationId: agent.correlationId,
+        folderPath: agent.folderPath
+      })
+    }
     const trimmedPrompt = prePrompt?.trim()
-    if (trimmedPrompt && trimmedPrompt.length <= AGENT_PREPROMPT_ARGV_MAX_CHARS) {
+    if (trimmedPrompt && (provider || trimmedPrompt.length <= AGENT_PREPROMPT_ARGV_MAX_CHARS)) {
       synthetic.bootOverride = { ...synthetic.bootOverride, prePrompt: trimmedPrompt }
     } else if (trimmedPrompt) {
       pendingAgentPrompts.set(agent.syntheticId, prePrompt as string)
@@ -5824,10 +5860,35 @@ export const useSessionsStore = defineStore('sessions', () => {
     let synth: Session | null = null
     for (const s of folder.sessions) {
       if (s.synthetic !== true || s.isShellTerminal) continue
+      // T545 D3: another client's row is paired only by its identity.bound, never by recency.
+      if (s.provider !== undefined) continue
       if (claimedAway(s.sessionId, realId)) continue
       if (!synth || s.created > synth.created) synth = s
     }
     return synth
+  }
+
+  /**
+   * T545 D3: a new session of another client becomes its client's row when the fleet lists it. Such a
+   * row has no transcript Harnu watches, so no `session:added` ever names it: its `identity.bound`
+   * (recorded by {@link applyIdentityBound}) is matched against each reload's snapshot instead. Only
+   * a synthetic stamped with a non-default provider takes this path; Claude's rows keep theirs.
+   */
+  function resolveBoundClientSynthetics(merged: Folder[]): Set<string> {
+    const absorbed = new Set<string>()
+    for (const f of folders.value) {
+      for (const synth of [...f.sessions]) {
+        if (synth.synthetic !== true || synth.provider === undefined) continue
+        const sid = claimOfKey(synth.sessionId)?.sid
+        if (sid === undefined || sid === synth.sessionId) continue
+        const target = merged.find((m) => m.path === f.path)
+        const realRow = target?.sessions.find((s) => s.sessionId === sid && s.synthetic !== true)
+        if (!target || !realRow) continue
+        absorbed.add(synth.sessionId)
+        absorbSyntheticIntoRealRow(synth, realRow, target.path, 'identity-bound')
+      }
+    }
+    return absorbed
   }
 
   /**
@@ -6232,6 +6293,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     // A7: a real row this reload brought in for a pending `session:added`
     // absorbs its synthetic HERE, before commit — one row, never both.
     const absorbedSynthIds = resolvePendingCollapses(merged, coverage)
+    for (const id of resolveBoundClientSynthetics(merged)) absorbedSynthIds.add(id)
     // A8: in-place migrated rows the model has not confirmed yet survive until
     // it confirms them or looks at their folder's slug and omits them.
     keepRowsAwaitingConfirm(merged, coverage)
@@ -6470,6 +6532,8 @@ export const useSessionsStore = defineStore('sessions', () => {
       // A folder terminal has no JSONL — never the on-disk twin of a Claude
       // synthetic (lesson 003 guard).
       if (s.isShellTerminal) continue
+      // T545 D3: another client's row is paired only by its identity.bound, never by recency.
+      if (s.provider !== undefined) continue
       // T389 P1W3: a row the host already placed (an acting claim for another transcript) is
       // never the newest-synthetic guess for this one. With no acting claim this is a no-op.
       if (claimedAway(s.sessionId, realId)) continue
@@ -6707,7 +6771,8 @@ export const useSessionsStore = defineStore('sessions', () => {
    */
   function collapseResolvedSynthetics(): void {
     for (const folder of folders.value) {
-      const synths = folder.sessions.filter((s) => s.synthetic === true)
+      // T545 D3: another client's row is paired only by its identity.bound, never by time.
+      const synths = folder.sessions.filter((s) => s.synthetic === true && s.provider === undefined)
       if (synths.length === 0) continue
       const claimed = new Set<string>()
 
@@ -6728,6 +6793,8 @@ export const useSessionsStore = defineStore('sessions', () => {
           // claimed as its real session and spliced into its slot, corrupting
           // both rows (re-introduces the lesson-003 duplication class).
           if (s.isShellTerminal) continue
+          // ...nor is another client's row: a Claude placeholder never becomes a Copilot session.
+          if (s.provider !== undefined) continue
           if (claimed.has(s.sessionId)) continue
           if (owned !== null && s.sessionId !== owned) continue
           // ...and a transcript that some other row's acting claim names is nobody else's twin.

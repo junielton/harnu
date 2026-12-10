@@ -106,7 +106,9 @@ export interface CommandRouterActions {
   insertAgentSession(
     session: AgentSession,
     prePrompt?: string,
-    bootOverride?: { model?: string; effort?: string }
+    bootOverride?: { model?: string; effort?: string },
+    /** T545 D3: the client the session runs on; absent for the default client. */
+    opts?: { provider: string }
   ): void
   /**
    * Headless: append a shell helper to a worktree's stack; returns the pane id. `terminal` is
@@ -189,7 +191,9 @@ export interface CommandRouterActions {
   dispatchCardSession?(
     folderPath: string,
     prompt: string,
-    bootOverride?: { model?: string; effort?: string }
+    bootOverride?: { model?: string; effort?: string },
+    /** T545 D3: the card's client; absent for the default client. */
+    opts?: { provider: string }
   ): string | null
   /**
    * BUG-63: register a just-created worktree's folder into the live model
@@ -398,8 +402,13 @@ function handleSessionCreate(actions: CommandRouterActions, payload: unknown): D
       }
     : undefined
 
+  // T545 D3: the client main checked. Only a non-empty string rides along; main never sends the default.
+  if (payload.provider !== undefined && !isNonEmptyString(payload.provider)) return BAD_ARGS
+  const provider = payload.provider
+
   const agent = makeAgentSession(folder, actions.genId)
-  actions.insertAgentSession(agent, payload.prePrompt, bootOverride)
+  if (provider) actions.insertAgentSession(agent, payload.prePrompt, bootOverride, { provider })
+  else actions.insertAgentSession(agent, payload.prePrompt, bootOverride)
   return { syntheticId: agent.syntheticId, correlationId: agent.correlationId }
 }
 
@@ -616,10 +625,15 @@ function handleSessionDispatchCard(
         ...(isNonEmptyString(boot.effort) ? { effort: boot.effort } : {})
       }
     : undefined
+  // T545 D3: the card's client, which main checked before it dispatched.
+  if (payload.provider !== undefined && !isNonEmptyString(payload.provider)) return BAD_ARGS
+  const provider = payload.provider
   const adoptedResult = readAdoptedFolder(payload.adopted)
   if (!adoptedResult.ok) return BAD_ARGS
   if (adoptedResult.adopted) actions.registerFolder?.(adoptedResult.adopted)
-  const sessionId = actions.dispatchCardSession(payload.folderPath, payload.prompt, bootOverride)
+  const sessionId = provider
+    ? actions.dispatchCardSession(payload.folderPath, payload.prompt, bootOverride, { provider })
+    : actions.dispatchCardSession(payload.folderPath, payload.prompt, bootOverride)
   if (!sessionId) return { error: 'FOLDER_NOT_FOUND' }
   return { sessionId }
 }
