@@ -162,6 +162,8 @@ export interface LaunchRequest {
   toolPolicy?: ToolPolicy
   /** Appended verbatim after Harnu's own arguments; never parsed. */
   extraArgs?: string[]
+  /** T545 D3: the session's first prompt, run as soon as it starts. Never on a resume. */
+  prompt?: string
 }
 
 export interface LaunchResult {

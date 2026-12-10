@@ -472,6 +472,8 @@ export interface CreateOpts {
     model?: string
     effort?: string
     posture?: Posture
+    /** T545 D3: a new session's first prompt (ignored on a resume). */
+    prompt?: string
   }
   /**
    * T474: register this PTY as an agent-addressable terminal. Only honored when
@@ -1973,7 +1975,8 @@ async function createPtyUnguarded(
       ...(opts.agent.resumeNativeId ? { resumeNativeId: opts.agent.resumeNativeId } : {}),
       ...(opts.agent.model ? { model: opts.agent.model } : {}),
       ...(opts.agent.effort ? { effort: opts.agent.effort } : {}),
-      ...(opts.agent.posture ? { posture: opts.agent.posture } : {})
+      ...(opts.agent.posture ? { posture: opts.agent.posture } : {}),
+      ...(opts.agent.prompt ? { prompt: opts.agent.prompt } : {})
     })
     // The adapter announced `session.started`: a failure from here on routes the end.
     announceLaunch(launch, agentRoute.harnuSessionId)

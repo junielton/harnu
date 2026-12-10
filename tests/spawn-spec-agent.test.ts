@@ -38,3 +38,34 @@ describe('resolveSpawnSpec for another client (T545 D2)', () => {
     expect(resolveSpawnSpec(row(), ID).kind).toBe('claude-resume')
   })
 })
+
+describe('resolveSpawnSpec for a new session of another client (T545 D3)', () => {
+  const SYN = 'synthetic-0b8f2c4e'
+  it('launches through the adapter with the model, effort and first prompt of its boot override', () => {
+    expect(
+      resolveSpawnSpec(
+        row({
+          sessionId: SYN,
+          synthetic: true,
+          provider: 'copilot',
+          bootOverride: { model: 'gpt-5', effort: 'high', prePrompt: 'say hi' }
+        }),
+        SYN
+      )
+    ).toEqual({
+      kind: 'shell',
+      agent: { provider: 'copilot', model: 'gpt-5', effort: 'high', prompt: 'say hi' }
+    })
+  })
+  it('a bare new session carries only its provider', () => {
+    expect(
+      resolveSpawnSpec(row({ sessionId: SYN, synthetic: true, provider: 'copilot' }), SYN)
+    ).toEqual({ kind: 'shell', agent: { provider: 'copilot' } })
+  })
+  it('a Claude synthetic still launches claude', () => {
+    expect(resolveSpawnSpec(row({ sessionId: SYN, synthetic: true }), SYN).kind).toBe('claude-new')
+    expect(
+      resolveSpawnSpec(row({ sessionId: SYN, synthetic: true, provider: 'claude' }), SYN).kind
+    ).toBe('claude-new')
+  })
+})
