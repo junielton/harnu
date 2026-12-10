@@ -6,7 +6,7 @@
  * last-used choice is a per-folder map in `localStorage`. A client's chip lists what it lacks, read
  * from its gates, in the order Settings → Clients draws its capability matrix.
  */
-import type { Posture, ProviderId } from '../../../shared/agent-adapter'
+import type { ClientInfo, Posture, ProviderId } from '../../../shared/agent-adapter'
 import type { CapabilityGates, Gate } from '../../../shared/capability-gates'
 import { DEFAULT_SESSION_PROVIDER } from '../../../shared/session-id'
 
@@ -81,6 +81,20 @@ export function rememberClient(
   } catch {
     // A full or blocked storage only costs the preselection.
   }
+}
+
+/**
+ * The sidebar's client icon title for a row (design.md §6 "Client icon"): null for the default
+ * client, "{client} · Experimental" for an experimental one, else the client's name.
+ */
+export function clientIconTitle(
+  provider: ProviderId | undefined,
+  info: Pick<ClientInfo, 'displayName' | 'experimental'> | undefined,
+  t: (key: string, params?: Record<string, unknown>) => string
+): string | null {
+  if (provider === undefined || provider === DEFAULT_SESSION_PROVIDER) return null
+  const name = info?.displayName ?? provider
+  return info?.experimental === false ? name : t('clients.icon.title', { client: name })
 }
 
 /** The labels of the features `gates` turns off, in {@link CLIENT_FEATURES} order. */

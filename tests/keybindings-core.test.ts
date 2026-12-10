@@ -34,8 +34,8 @@ const chord = (p: Partial<Chord>): Chord => ({
 })
 
 describe('KEYBINDINGS table', () => {
-  it('has 128 rebindable (115 app + 13 browser pane, T564 and browser-tabs S-4; tabs shell S-5 removed session.toggleTuck and layout.cycleSplitOrientation, S-6 view.toggleHelper, S-11 added the seven tab.* rows, the Sidebar settings tab added view.settings.sidebar) and 5 reserved ids', () => {
-    expect(REBINDABLE_IDS).toHaveLength(128)
+  it('has 129 rebindable (116 app + 13 browser pane, T564 and browser-tabs S-4; tabs shell S-5 removed session.toggleTuck and layout.cycleSplitOrientation, S-6 view.toggleHelper, S-11 added the seven tab.* rows, the Sidebar settings tab added view.settings.sidebar, T545 D4 added view.settings.clients) and 5 reserved ids', () => {
+    expect(REBINDABLE_IDS).toHaveLength(129)
     expect(RESERVED_IDS).toHaveLength(5)
     expect(RESERVED_IDS).toContain('app.openKeybindings')
     expect(new Set([...REBINDABLE_IDS, ...RESERVED_IDS]).size).toBe(KEYBINDINGS.length)
