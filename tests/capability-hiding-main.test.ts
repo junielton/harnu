@@ -39,6 +39,7 @@ import { parseHookRequest } from '../src/main/responder-dispatch'
 import { resetAdaptersForTests } from '../src/main/adapter-registry'
 import { resetExperimentalClientsForTests } from '../src/main/experimental-clients'
 import { evaluateFleet, DEFAULT_POLICY } from '../src/main/fleet-policy'
+import { routeAdapterEvent, resetAdapterRouterForTests } from '../src/main/adapter-router'
 import type { FolderEntry } from '../src/main/folder-model'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 
@@ -78,6 +79,7 @@ beforeEach(() => {
   h.owned.clear()
 })
 afterEach(() => {
+  resetAdapterRouterForTests()
   resetExperimentalClientsForTests()
   resetAdaptersForTests()
 })
@@ -126,6 +128,25 @@ describe('message_session', () => {
       ctx(folders(NATIVE, 'copilot'))
     )
     expect(errorOf(res).error).toBe('RECIPIENT_CANNOT_RECEIVE')
+  })
+})
+
+describe('get_fleet owner', () => {
+  it("a client row Harnu launched reads harnu through the router's binding of its native id", async () => {
+    h.owned.add('synthetic-live-1')
+    routeAdapterEvent('copilot', {
+      ref: { harnuSessionId: 'synthetic-live-1', nativeId: NATIVE },
+      at: Date.now(),
+      type: 'identity.bound',
+      harnuSessionId: 'synthetic-live-1',
+      nativeId: NATIVE
+    } as never)
+    const res = await handler('get_fleet')({}, ctx(folders(NATIVE, 'copilot')))
+    const first = res.content[0]
+    const fleet = JSON.parse(first?.type === 'text' ? first.text : '{}') as {
+      sessions: Array<{ qualifiedId?: string; owner: string }>
+    }
+    expect(fleet.sessions.find((s) => s.qualifiedId === `copilot:${NATIVE}`)?.owner).toBe('harnu')
   })
 })
 

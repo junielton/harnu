@@ -22,6 +22,7 @@ import {
 import { knownProviders } from '../adapter-registry'
 import { canonicalIdOf, providerOf, qualifiedIdOf } from '../fleet-model-core'
 import { clientNameForSessionId, gatesForSessionId } from '../session-gates'
+import { adapterBindings } from '../adapter-router'
 import * as path from 'node:path'
 import * as os from 'node:os'
 import { promises as fs, constants as fsConstants } from 'node:fs'
@@ -469,8 +470,7 @@ function toFleetInputs(
         modified: s.modified,
         provider: providerOf(row),
         qualifiedId: qualifiedIdOf(row),
-        // T545 D2: the PTY index keys a row by the id the sidebar holds (the native id).
-        owner: sessionOwnedByHarnu(row.sessionId) ? 'harnu' : 'external',
+        owner: rowOwnedByHarnu(row) ? 'harnu' : 'external',
         ...(armedSessionIds.has(s.sessionId) ? { orchestrator: true } : {}),
         // T119: parked by Harnu to reclaim memory. Sourced from the hibernation registry,
         // NOT from PTY liveness — a parked session has no PTY, and `taskStateRecord()`
@@ -1273,6 +1273,22 @@ function createdSessionId(res: CallToolResult): string | null {
   } catch {
     return null
   }
+}
+
+/**
+ * T545 D2: whether Harnu holds a row's process. The PTY index keys a resumed row by the id the sidebar
+ * holds (the native id); a client session Harnu started new is keyed by its synthetic id, which the
+ * adapter router bound to the native id when the client announced it.
+ */
+function rowOwnedByHarnu(row: { sessionId: string; provider?: string }): boolean {
+  if (sessionOwnedByHarnu(row.sessionId)) return true
+  const provider = providerOf(row)
+  return adapterBindings().some(
+    (b) =>
+      b.provider === provider &&
+      b.nativeId === row.sessionId &&
+      sessionOwnedByHarnu(b.harnuSessionId)
+  )
 }
 
 /** Whether Harnu knows `sessionId`: the scan, or either in-flight registry (a live born-synthetic). */
