@@ -25,6 +25,13 @@ const POSTURE_FLAGS: Partial<Record<Posture, string[]>> = {
   bypass: ['--allow-all']
 }
 
+/**
+ * T545 D3: the longest first prompt Harnu puts on Copilot's command line. Copilot has no file form
+ * for `--interactive`, so a longer one is refused rather than cut. The same budget as a Claude boot
+ * prompt in argv (`PROMPT_ARGV_BUDGET_CHARS`), under Windows' 32,767-character command line.
+ */
+export const COPILOT_PROMPT_ARGV_MAX_CHARS = 24_000
+
 /** Throws unless `id` is a UUID: it lands in argv and, later, in a path. */
 export function assertCopilotSessionId(id: string): void {
   if (!UUID_RE.test(id)) throw new Error(`"${id}" is not a session id Copilot CLI accepts`)
@@ -46,6 +53,11 @@ export function copilotLaunchArgs(
   }
   const posture = req.posture ? POSTURE_FLAGS[req.posture] : []
   if (!posture) throw new Error(`Copilot CLI has no "${req.posture}" posture`)
+  if (req.prompt !== undefined && req.prompt.length > COPILOT_PROMPT_ARGV_MAX_CHARS) {
+    throw new Error(
+      `PROMPT_TOO_LARGE: a Copilot CLI first prompt is at most ${COPILOT_PROMPT_ARGV_MAX_CHARS} characters (this one is ${req.prompt.length}). Send a shorter prompt, or put the details in a file and point the prompt at it.`
+    )
+  }
 
   const args =
     start.kind === 'new'
@@ -54,6 +66,9 @@ export function copilotLaunchArgs(
   if (hooks) args.push('--plugin-dir', hooks.pluginDir)
   if (req.model) args.push('--model', req.model)
   if (req.effort) args.push('--reasoning-effort', req.effort)
-  args.push(...posture, ...(req.extraArgs ?? []))
+  args.push(...posture)
+  // One `--flag=value` argument, so a prompt starting with a dash is never read as a flag.
+  if (start.kind === 'new' && req.prompt) args.push(`--interactive=${req.prompt}`)
+  args.push(...(req.extraArgs ?? []))
   return args
 }

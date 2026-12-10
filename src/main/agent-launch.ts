@@ -35,6 +35,8 @@ export interface AgentLaunchOptions {
   model?: string
   effort?: string
   posture?: Posture
+  /** T545 D3: a new session's first prompt (ignored on a resume). */
+  prompt?: string
 }
 
 export interface AgentLaunch {
@@ -117,7 +119,9 @@ export async function resolveAgentLaunch(
     spec = (await adapter.resume({ ...req, nativeId })).spec
   } else {
     nativeId = randomUUID()
-    spec = (await adapter.launch({ ...req, nativeId })).spec
+    spec = (
+      await adapter.launch({ ...req, nativeId, ...(opts.prompt ? { prompt: opts.prompt } : {}) })
+    ).spec
   }
   const hooksDisabledByRepo = await deps.repoDisablesHooks(opts.cwd)
   if (hooksDisabledByRepo) {

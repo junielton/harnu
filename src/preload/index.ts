@@ -715,6 +715,8 @@ interface PtyCreateOpts {
     model?: string
     effort?: string
     posture?: Posture
+    /** T545 D3: a new session's first prompt. */
+    prompt?: string
   }
   /**
    * T481: the operator's shell pane naming itself, so main's terminal registry knows it and an
