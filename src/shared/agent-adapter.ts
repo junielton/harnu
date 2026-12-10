@@ -141,6 +141,16 @@ export interface ProcessSpec {
 /** A permission posture a session can start under. `launch.postures` lists the ones a provider has. */
 export type Posture = 'ask' | 'accept-edits' | 'auto' | 'read-only' | 'plan' | 'bypass'
 
+/** Every {@link Posture}, for checking a value that came over IPC or from a saved config. */
+export const POSTURES: readonly Posture[] = [
+  'ask',
+  'accept-edits',
+  'auto',
+  'read-only',
+  'plan',
+  'bypass'
+]
+
 /** Ordered rules, first match wins, the shape OpenCode 2 and the orchestrator guard both express. */
 export interface ToolPolicy {
   rules: Array<{ action: string; pattern: string; decision: 'allow' | 'deny' | 'ask' }>
