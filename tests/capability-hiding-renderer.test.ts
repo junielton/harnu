@@ -18,6 +18,7 @@ import {
 } from '../src/renderer/src/components/footer-format'
 import {
   agentsShown,
+  previewShowsUsage,
   resumeCommandFor,
   sessionLimits,
   sessionToggleVisible,
@@ -26,6 +27,11 @@ import {
 
 const OFF = capabilityGates(ALL_OFF_MANIFEST)
 const CLAUDE = capabilityGates(DEFAULT_CLIENT_BEFORE_LOAD)
+/** The default client's gates with only `key` off: the case that proves a consumer reads that key. */
+const only = (key: keyof typeof CLAUDE): typeof CLAUDE => ({
+  ...CLAUDE,
+  [key]: { on: false, whenOff: 'hide' }
+})
 const REAL = { synthetic: false, live: true, taskState: undefined, shellTerminal: false }
 const t = (k: string, p?: Record<string, unknown>): string => (p ? `${k}(${JSON.stringify(p)})` : k)
 
@@ -182,5 +188,44 @@ describe('the session menu toggles', () => {
   it('Remote control is hidden for a row that launches through another client adapter', () => {
     expect(sessionToggleVisible('remoteControl', CLAUDE, true)).toBe(false)
     expect(sessionToggleVisible('remoteControl', CLAUDE, false)).toBe(true)
+  })
+})
+
+describe('one gate off at a time (the table row each consumer reads)', () => {
+  it('fork', () => {
+    expect(sessionActionVisible('fork', { ...REAL, gates: only('fork') })).toBe(false)
+  })
+  it('resume', () => {
+    const ended = { ...REAL, live: false, taskState: 'completed' as const }
+    expect(sessionActionVisible('restart', { ...ended, gates: only('resume') })).toBe(false)
+  })
+  it('taskStateAfterRestart', () => {
+    expect(
+      dotFor(undefined, 'idle', 'idle', undefined, undefined, only('taskStateAfterRestart'))
+    ).toBe('unknown')
+  })
+  it('approvalInbox', () => {
+    expect(sessionLimits(only('approvalInbox'), t)).toEqual(['sessionLimits.approvalsInClient'])
+  })
+  it('environmentDoc', () => {
+    expect(sessionLimits(only('environmentDoc'), t)).toEqual(['sessionLimits.noEnvironmentDoc'])
+  })
+  it('mcpVerbs', () => {
+    expect(sessionLimits(only('mcpVerbs'), t)).toEqual(['sessionLimits.noMcpVerbs'])
+  })
+  it('subagentChildren', () => {
+    expect(agentsShown([{ agentId: 'a1' }], only('subagentChildren'))).toEqual([])
+  })
+  it('usagePanels: no cost or context chip in the footer, and no cost line in the preview', () => {
+    const tele = { modelName: 'm', contextPercent: 40, costUsd: 1.5 } as never
+    const keys = footerSessionChips(tele, {}, only('usagePanels')).map((c) => c.key)
+    expect(keys).not.toContain('cost')
+    expect(keys).not.toContain('context')
+    expect(previewShowsUsage(tele, only('usagePanels'))).toBe(false)
+    expect(previewShowsUsage(tele, CLAUDE)).toBe(true)
+    expect(previewShowsUsage(undefined, CLAUDE)).toBe(false)
+  })
+  it('statusLine', () => {
+    expect(footerExpectsTelemetry(only('statusLine'))).toBe(false)
   })
 })

@@ -89,7 +89,7 @@ describe('refreshProviderSessions', () => {
     expect(list).toHaveBeenCalledTimes(1)
     expect(list.mock.calls[0][1]).toEqual({ limit: MAX_SESSIONS })
   })
-  it('keeps only Harnu-launched sessions when externalSessions is none', async () => {
+  it('keeps only Harnu-launched sessions when externalSessions is none (activeElsewhere off)', async () => {
     const other = { ...SUMMARY, nativeId: 'other' }
     const d = deps({
       manifest: async () => ({ ...COPILOT, externalSessions: 'none' }),
