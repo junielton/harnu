@@ -6,6 +6,8 @@ import { useUiStore } from '../stores/ui'
 import { useClaudeBootStore } from '../stores/claudeBoot'
 import { useRoutingPolicyStore } from '../stores/routingPolicy'
 import { useFocusTrap } from '../composables/useFocusTrap'
+import { useClientsStore } from '../stores/clients'
+import { DEFAULT_SESSION_PROVIDER } from '../../../shared/session-id'
 import ClaudeBootForm from './ClaudeBootForm.vue'
 import SegmentedControl from './ui/SegmentedControl.vue'
 import type { ClaudeBootConfig, RoutingTable, RoutingEntry } from '../../../preload'
@@ -27,6 +29,29 @@ const ui = useUiStore()
 const boot = useClaudeBootStore()
 const routingPolicy = useRoutingPolicyStore()
 const { t } = useI18n()
+const clients = useClientsStore()
+
+/**
+ * T545 D4 (D-8): the folder's default client, shown only while two or more clients are enabled.
+ * The neutral pill is the default client; the other pills are the rest of the enabled clients.
+ */
+const showClientRow = computed(() => clients.enabledClients.length >= 2)
+const defaultClientName = computed(
+  () => clients.infoFor(DEFAULT_SESSION_PROVIDER)?.displayName ?? DEFAULT_SESSION_PROVIDER
+)
+const clientOptions = computed(() =>
+  clients.enabledClients
+    .filter((c) => c.provider !== DEFAULT_SESSION_PROVIDER)
+    .map((c) => ({
+      value: c.provider,
+      label: c.displayName,
+      ...(c.experimental ? { badge: t('clients.experimental') } : {})
+    }))
+)
+function setClient(provider: string | undefined): void {
+  const { client: _old, ...rest } = config.value
+  onUpdate(provider ? { ...rest, client: provider } : rest)
+}
 
 /** Mirror of `roadmap-core.CARD_KINDS` (T105) — the routing table's per-kind rows. */
 const ROUTING_KINDS = ['scout', 'bug', 'feature', 'review', 'chore'] as const
@@ -236,6 +261,29 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
         </header>
 
         <div class="scrollable flex-1 overflow-y-auto" style="padding: 14px 18px">
+          <section v-if="showClientRow" data-test="folder-client" style="margin-bottom: 14px">
+            <div
+              class="text-text-3"
+              style="
+                font-size: 11px;
+                font-weight: 500;
+                letter-spacing: 0.06em;
+                text-transform: uppercase;
+                margin-bottom: 8px;
+              "
+            >
+              {{ t('clients.defaultClient') }}
+            </div>
+            <SegmentedControl
+              :model-value="config.client"
+              :options="clientOptions"
+              size="sm"
+              allow-default
+              :default-label="t('clients.defaultPill', { client: defaultClientName })"
+              :aria-label="t('clients.defaultClient')"
+              @update:model-value="(v) => setClient(v as string | undefined)"
+            />
+          </section>
           <ClaudeBootForm
             :model-value="config"
             :inherited="inherited"
