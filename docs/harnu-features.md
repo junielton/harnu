@@ -1,4 +1,4 @@
-<!-- harnu-features v181 (2026-12-10) -->
+<!-- harnu-features v182 (2026-12-10) -->
 
 # You are running inside Harnu
 
@@ -80,6 +80,16 @@ needed, so you don't need to `adopt_folder` first. The ACK's `ok` field is
 trustworthy: `ok:true` means the session actually **materialized** — a real process
 AND an on-disk transcript, not merely that Harnu accepted the request — never a
 nested `result.error` you'd have to notice yourself.
+
+**Start a session on another client — `create_session({ …, provider })`.** `provider` is `claude` by
+default, or an experimental client the operator turned on (`copilot`). Refused before anything is
+reserved: `UNKNOWN_PROVIDER`, `CLIENT_DISABLED` (an experimental client that is off; the operator turns it
+on in Settings → Clients), `CLIENT_NO_MCP` (with `missionId`: the client has no Harnu verbs, so it cannot
+work a step), `INVALID_BOOT_OVERRIDE` (an `effort` the client does not take) and `PROMPT_TOO_LARGE` (a
+`prePrompt` over 24,000 characters: the client takes its first prompt on its command line, with no paste
+after boot). The ACK carries `provider`, and `result.qualifiedId` is `copilot:<id>`: address the session by
+that. A Copilot session gets no environment doc and no `mcp__harnu__*` verbs, so it cannot report back
+through them; read its result from the repo (a commit, a PR) or its row.
 
 **`create_session` blocks until materialized (up to ~60s)** — treat it as a slow verb in
 a fan-out. `ok:false` with `SPAWN_NOT_MATERIALIZED` means the spawn did not confirm in
@@ -1386,6 +1396,15 @@ through `create_session`.
 with your own subagents and move it with `propose_move`/`move_card`. `substrate` locks once
 a `session` is bound (Q20) — set it before dispatch. The operator can override it at Allow,
 so it is a strong hint, like `model`/`effort`.
+
+**Card client — `provider`.** A card may name the client its session runs on: `provider` on
+`create_card`, in `update_card`'s `set`, and on a `submit_manifest` entry (which overrides the card's
+and is written on it with the stamp). It defaults to `claude` and locks once a session is bound
+(`PROVIDER_LOCKED`); a client Harnu has none of is `UNKNOWN_PROVIDER`. A manifest whose entry asks
+for a client that is unknown, off (`CLIENT_DISABLED`) or, on a mission step, has no Harnu verbs
+(`CLIENT_NO_MCP`) is refused whole before anything is stamped, naming the slug. Another client skips
+the routing table: it launches with its own model and effort, recorded as
+`dispatched-with: <client> · default`.
 
 **Model routing — the `model`/`effort` you pass are only a hint.** Every dispatch resolves
 `model`/`effort` from a per-repo routing table (card `kind` → row → default:

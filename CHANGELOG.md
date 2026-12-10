@@ -12,7 +12,6 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-10
 
-<<<<<<< HEAD
 ### Added
 
 - **Needs you now shows an automation stuck on network or service errors for 24 hours.** Harnu keeps retrying such a run by itself, so for the first 24 hours nothing asks for you; after that the automation gets one row, however many projects it fails in, with **Try again**. It leaves when a run gets through.
@@ -48,6 +47,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **The Automations screen matches its design.** A paused automation's warning reads on one line, the large 14-day bars on an automation's page leave when the screen is narrow, an open run's result sits in its own tinted box with its details line, and the prompt box of the automation dialog has the design's height and background.
 - **The Automations screen works with the keyboard alone.** `/` jumps to the search, ↑ and ↓ move between the automations of the list (and between the runs on an automation's page), and the focus ring is the screen's own: a 2 px accent ring that stands clear of the control.
 =======
+### Added
+
+- **Experimental: agents can start a GitHub Copilot CLI session, and cards can run on Copilot.** With the Copilot client on, a session can ask `create_session` for `provider: copilot`, and a card (or a manifest entry) can name Copilot as its client; the session shows in the sidebar running its first prompt. A Copilot card launches with Copilot's own model and effort. An unknown client, Copilot turned off, a mission step on Copilot, or a first prompt over 24,000 characters is refused before anything starts, with the reason. With the flag off, nothing changes. See [Starting a session on another client](docs/user/agent-control.md#starting-a-session-on-another-client).
+
 ### Changed
 
 - **Experimental: with the Copilot CLI client on, its sessions show in the sidebar, and what Copilot cannot do is hidden for its rows.** Copilot sessions, the ones Harnu started and the ones you ran yourself, list under their folder like any other session, and selecting one resumes it in Copilot. On those rows the right-click menu has no Fork, no Promote to orchestrator and no Remote control, the footer shows no cost or context, and the task dot reads "unknown" until Copilot reports something, instead of a guessed state. Hover a row for what is not available with Copilot. Agents get a clear refusal when they try to arm the orchestrator guard on a Copilot session or message one. With the flag off, nothing changes. See [Sessions of another client](docs/user/sessions.md#sessions-of-another-client).
