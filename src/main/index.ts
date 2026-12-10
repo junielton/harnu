@@ -89,6 +89,7 @@ import { registerModsAuditHandlers } from './mods-audit'
 import { registerAppLocaleHandlers } from './app-locale'
 import { registerAdapterRouter } from './adapter-router-ipc'
 import { refreshAllAdapterSessions } from './adapter-sessions'
+import { registerClientsIpc } from './clients-ipc'
 import { registerDialogHandlers } from './dialog'
 import { scanFolders } from './claude-reader'
 import {
@@ -773,6 +774,8 @@ app.whenReady().then(async () => {
   // T545 C4: the adapter router — starts the adapters' event sources and streams each launched
   // session's `identity.bound` to the renderer. Before the first spawn, so no binding is missed.
   registerAdapterRouter(() => mainWindow)
+  // T545 D2: each client's manifest, for the renderer's gates.
+  registerClientsIpc(() => mainWindow)
   void registerHookBridge(() => mainWindow)
     .then(async () => {
       // Missions v4 S-16b: the summary a `SessionStart` (compact) hook in every spawned session fetches

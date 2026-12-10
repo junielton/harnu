@@ -1,0 +1,70 @@
+import { defineStore } from 'pinia'
+import { computed, ref } from 'vue'
+import type { ClientInfo, ProviderId } from '../../../shared/agent-adapter'
+import {
+  ALL_OFF_MANIFEST,
+  DEFAULT_CLIENT_BEFORE_LOAD,
+  capabilityGates,
+  type CapabilityGates
+} from '../../../shared/capability-gates'
+import { DEFAULT_SESSION_PROVIDER } from '../../../shared/session-id'
+
+/**
+ * The clients Harnu ships an adapter for, and what each can do (T545 D2, D-2). A mirror of main's
+ * `clients:list`, re-read on `clients:changed`. Every feature above the adapter line asks this store
+ * for the gates of a row's client instead of asking which client the row runs (ADR-0028 §8).
+ */
+export const useClientsStore = defineStore('clients', () => {
+  const infos = ref<ClientInfo[]>([])
+  const loaded = ref(false)
+  let unsubscribe: (() => void) | null = null
+
+  /** The gates per provider, recomputed only when the list changes. */
+  const gatesByProvider = computed(() => {
+    const out = new Map<ProviderId, CapabilityGates>()
+    for (const info of infos.value) {
+      out.set(info.provider, capabilityGates(info.manifest ?? ALL_OFF_MANIFEST))
+    }
+    return out
+  })
+  const OFF = capabilityGates(ALL_OFF_MANIFEST)
+  const BEFORE_LOAD = capabilityGates(DEFAULT_CLIENT_BEFORE_LOAD)
+
+  /** Clients the operator can run now: every non-experimental one, and each the flag turned on. */
+  const enabledClients = computed(() => infos.value.filter((c) => c.enabled))
+
+  async function load(): Promise<void> {
+    if (!unsubscribe && typeof window.api.onClientsChanged === 'function') {
+      unsubscribe = window.api.onClientsChanged(() => void load())
+    }
+    try {
+      infos.value = await window.api.clientsList()
+      loaded.value = true
+    } catch (err) {
+      console.error('[clients] list failed', err)
+    }
+  }
+
+  function infoFor(provider: ProviderId | undefined): ClientInfo | undefined {
+    const p = provider ?? DEFAULT_SESSION_PROVIDER
+    return infos.value.find((c) => c.provider === p)
+  }
+
+  /**
+   * The gates of a client. Unknown, disabled-and-unlisted or not-yet-probed clients read all-off
+   * (Review Focus 1); the default client keeps every feature until the list first answers.
+   */
+  function gatesFor(provider: ProviderId | undefined): CapabilityGates {
+    const p = provider ?? DEFAULT_SESSION_PROVIDER
+    const gates = gatesByProvider.value.get(p)
+    if (gates) return gates
+    return !loaded.value && p === DEFAULT_SESSION_PROVIDER ? BEFORE_LOAD : OFF
+  }
+
+  /** The gates of a sidebar row: a row with no provider is the default client's. */
+  function gatesForSession(s: { provider?: ProviderId }): CapabilityGates {
+    return gatesFor(s.provider)
+  }
+
+  return { infos, loaded, enabledClients, load, infoFor, gatesFor, gatesForSession }
+})

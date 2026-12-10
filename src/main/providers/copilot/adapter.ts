@@ -21,7 +21,8 @@ import type {
   CapabilityManifest,
   LaunchRequest,
   LaunchResult,
-  ProcessSpec
+  ProcessSpec,
+  ClientStatics
 } from '../../../shared/agent-adapter'
 import { sanitizeSpawnEnv } from '../../appimage-env'
 import { runFile } from '../../spawn-runner'
@@ -42,6 +43,13 @@ import { copilotHookLaunch, type CopilotHookLaunchFiles } from './hook-launch'
 import { createCopilotProber, type ManifestDefaults, type ProbeStore } from './probe'
 
 export { COPILOT_PROVIDER_ID } from './provider-id'
+
+/** What the client list says about Copilot before any probe (T545 D2). */
+export const COPILOT_CLIENT_STATICS: ClientStatics = {
+  displayName: 'Copilot CLI',
+  installCommand: 'npm install -g @github/copilot',
+  resumeCommand: 'copilot --resume {id}'
+}
 
 /**
  * What the A4 study and ADR-0028's Copilot column expect. `probe()` starts from these and only
@@ -287,7 +295,7 @@ export function createCopilotAdapter(
 
   return {
     id: COPILOT_PROVIDER_ID,
-    displayName: 'Copilot CLI',
+    displayName: COPILOT_CLIENT_STATICS.displayName,
 
     probe(): Promise<CapabilityManifest> {
       return prober.probe(COPILOT_MANIFEST_DEFAULTS)
