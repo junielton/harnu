@@ -22,6 +22,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 ### Changed
 
 - **The sidebar badge for new panes from an agent is now a button that takes you there.** Click it to jump to the newest tab an agent opened in that repo, in the right checkout and with the tab shown; click again for the next one, and the badge goes with the last. Right-click it (or press the context-menu key or Shift+Enter) for a list of all of them, with title, checkout and age. The number on the badge is now exactly the number of tabs wearing the "new" dot, so the two always agree.
+- **Harnu now runs on Electron 45, and needs macOS 13 (Ventura) or later on a Mac.** Electron 39, which Harnu used until now, stopped receiving Chromium security fixes in May, so this brings those fixes back. Electron 45 no longer supports macOS 12 (Monterey), so a Mac on Monterey cannot run this version. If a desktop notification fails to show, Harnu now writes the reason to its log instead of failing silently. The folder picker (Add folder, and the folder fields in Settings) now opens in your Downloads folder.
 
 ### Fixed
 

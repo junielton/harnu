@@ -517,6 +517,11 @@ test.describe('tabs move by mouse (tabs shell S-11)', () => {
     test.setTimeout(120_000)
     for (const s of EXAMPLE) await openSession(s)
     await openBrowser('example-web', '/interrupt-page')
+    // The page's <title> reaches the saved layout a moment after the load; snapshot only once it has,
+    // or a late title write reads as a change the drag made.
+    await expect
+      .poll(async () => JSON.stringify(await layoutOf('example-web')), { timeout: 20_000 })
+      .toContain('"title":"Page /interrupt-page"')
     const before = JSON.stringify(await layoutOf('example-web'))
     const g = groups().first()
     const ends: Array<[string, () => Promise<void>]> = [

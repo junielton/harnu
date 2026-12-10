@@ -2,7 +2,7 @@ import { isBareSessionUuid } from '../shared/session-id'
 import { join, resolve, sep } from 'node:path'
 import { readdir, stat, readFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
-import { ipcMain, clipboard, nativeImage } from 'electron'
+import { ipcMain, clipboard, nativeImage, ClipboardItem } from 'electron'
 import {
   IMAGE_NAME_RE,
   claudeTmpRoot,
@@ -205,7 +205,13 @@ export function registerImageCache(): void {
         if (p === null) return { ok: false }
         const img = nativeImage.createFromPath(p)
         if (img.isEmpty()) return { ok: false }
-        clipboard.writeImage(img)
+        // Electron 44 moved `clipboard` to the W3C Clipboard API: `writeImage` is gone, images go in
+        // as a PNG `ClipboardItem`, and the write is async.
+        await clipboard.write([
+          new ClipboardItem({
+            'image/png': new Blob([new Uint8Array(img.toPNG())], { type: 'image/png' })
+          })
+        ])
         return { ok: true }
       } catch {
         return { ok: false }

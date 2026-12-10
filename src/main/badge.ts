@@ -52,8 +52,10 @@ export function registerBadge(getWindow: () => BrowserWindow | null): void {
       const count = normalizeBadgeCount(raw)
       const strat = badgeStrategy(process.platform)
       if (strat === 'count') {
-        // setBadgeCount returns false where there's no dock/Unity launcher; that's
-        // the support signal (app.isBadgeCountSupported doesn't exist this Electron).
+        // setBadgeCount returns false where the platform shows no count: on Linux, a
+        // dock or taskbar that doesn't speak the LauncherEntry D-Bus API. That's the
+        // support signal (there is no app.isBadgeCountSupported). On Linux the badge
+        // is tied to the `.desktop` file name, so `desktopName` must match it.
         // Discard the boolean — the window title covers the universal case.
         app.setBadgeCount(count)
       } else if (strat === 'overlay') {
