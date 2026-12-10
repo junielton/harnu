@@ -57,7 +57,7 @@ With an experimental client on (today the GitHub Copilot CLI, see [Settings → 
 Copilot cannot do everything Claude Code does, so Harnu hides what would not work on its rows instead of showing something wrong:
 
 - The right-click menu has no **Fork**, no **Promote to orchestrator** and no **Remote control**. **Restart**, **Open to side**, **Delete**, the transcript copies and the context digest are hidden too when Harnu cannot read that client's transcript. **Copy resume command** copies the client's own command (`copilot --resume …`).
-- The task dot reads **unknown** (a dashed ring) until the session reports something live, because Harnu cannot read Copilot's history to tell whether it finished or is waiting. It never shows a guessed "idle", and a Copilot session you have not sent a prompt to yet is not shown as a cloud session.
+- The task dot reads **unknown** (a dashed ring) until the session reports something live, because Harnu cannot read Copilot's history to tell whether it finished or is waiting. It never shows a guessed "idle". A Copilot session you never sent a prompt to has nothing to resume: selecting it shows **Nothing to resume yet**, not a cloud session.
 - The footer shows no cost and no context for the row, and no "no data yet" note, since Copilot sends none.
 - No subagents are listed under the row.
 - Point at the row: the preview lists what is not available with that client, such as approvals being answered in Copilot itself, Harnu's environment doc and Harnu's MCP verbs.

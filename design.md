@@ -10025,6 +10025,11 @@ a dead end: the "Resume anyway" action below always lets the operator through.
   not undo it) and the panel yields to the terminal, which spawns `claude --resume` and
   shows the CLI's own output — including its error, if there is one.
 - Copy via i18n (`cloudSession.*`).
+- **Another client's session (T545 D2).** A client whose transcript Harnu does not read (Copilot) can list a
+  session with nothing to resume yet (no prompt was ever sent). The same panel shows, since the client
+  cannot resume it either, but it is not a cloud session: the icon is `circle-dashed` (the "unknown"
+  ring, same size and color) and the title, when the session has no name, reads **Nothing to resume
+  yet** (`cloudSession.titleNothingYet`). The body is `cloudSession.bodyNoBridge`. No new token.
 
 ### Floating surfaces (z-order)
 
