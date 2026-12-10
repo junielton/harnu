@@ -60,6 +60,7 @@ export const COPILOT_DECLARED_FLAGS: readonly DeclaredFlag<CopilotGate>[] = [
   { flag: '--no-auto-update', usedBy: `${LAUNCH}: keep the tested binary (spec §9)` },
   { flag: '--model', usedBy: LAUNCH },
   { flag: '--reasoning-effort', usedBy: LAUNCH, gates: ['launch.effort'] },
+  { flag: '--interactive', usedBy: `${LAUNCH}: the first prompt (T545 D3)` },
   { flag: '--plan', usedBy: `${LAUNCH}: the plan posture`, gates: ['launch.postures'] },
   { flag: '--allow-all', usedBy: `${LAUNCH}: the bypass posture`, gates: ['launch.postures'] },
   { flag: '--version', usedBy: 'providers/copilot/probe.ts (version probe)' }
