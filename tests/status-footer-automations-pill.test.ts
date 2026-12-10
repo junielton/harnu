@@ -114,6 +114,10 @@ describe('pill', () => {
     const dot = p.get('[data-dsqa-part="pill-dot"]')
     expect(dot.classes()).toEqual(expect.arrayContaining(['bg-green', 'anim-pulse-dot']))
     expect(p.find('svg.lucide-workflow').exists()).toBe(false)
+    // The aria-label replaces the text, so it carries the state for a screen reader.
+    expect(p.attributes('aria-label')).toBe('Open Automations, 2 running')
+    expect(p.attributes('title')).toContain('Open Automations')
+    expect(p.attributes('title')).not.toContain('running')
   })
 
   it('reads "{n} need you" with the amber dot, which wins over running', async () => {
@@ -130,6 +134,7 @@ describe('pill', () => {
   it('says one need in the singular', async () => {
     const w = await mountFooter([], [need('x')])
     expect(pill(w).text()).toBe('1 needs you')
+    expect(pill(w).attributes('aria-label')).toBe('Open Automations, 1 needs you')
   })
 
   it('follows the pushes while the takeover is closed', async () => {
@@ -141,6 +146,7 @@ describe('pill', () => {
     pushNeeds!([need('x')])
     await flushPromises()
     expect(pill(w).text()).toBe('1 needs you')
+    expect(pill(w).attributes('aria-label')).toBe('Open Automations, 1 needs you')
     pushNeeds!([])
     pushChange!({ items: [auto('a')], removed: [] })
     await flushPromises()

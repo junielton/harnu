@@ -2246,6 +2246,7 @@
     "githubExhausted": "GitHub API limit reached: {n} calls left, resets in {countdown}",
     "automations": {
       "open": "Open Automations",
+      "openState": "Open Automations, {state}",
       "running": "{n} running",
       "needYou": "{n} needs you | {n} need you"
     }

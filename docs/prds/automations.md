@@ -840,6 +840,7 @@ English is the source. Keys live under `automations.*` (and the footer pill's un
 | `automations.update.keep`            | Keep them                                                                                                                                     | yes   | 4     |
 | `automations.update.remove`          | Remove {n}                                                                                                                                    | yes   | 4     |
 | `footer.automations.open`            | Open Automations                                                                                                                              | yes   | 4     |
+| `footer.automations.openState`       | Open Automations, {state}                                                                                                                     | no    | 4     |
 | `footer.automations.running`         | {n} running                                                                                                                                   | yes   | 4     |
 | `footer.automations.working`         | {n} working                                                                                                                                   | yes   | 6     |
 | `footer.automations.needYou`         | {n} need you                                                                                                                                  | yes   | 4     |

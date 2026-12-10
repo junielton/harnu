@@ -14844,8 +14844,10 @@ writes its state as words. A borderless pill, 20 high, padding 0 7, gap 6, radiu
 | Running   | the 6 px running dot (`.anim-pulse-dot`) and "{n} running"        | `--color-green`   | `footer.automations.running` |
 | Needs you | the 6 px needs-you dot (the needs-input blink) and "{n} need you" | `--color-warning` | `footer.automations.needYou` |
 
-**Needs you wins over running.** The counts are the Needs-you rows and the runs in progress. The tooltip and
-`aria-label` are `footer.automations.open` ("Open Automations"). A click **toggles** the takeover; while it is
+**Needs you wins over running.** The counts are the Needs-you rows and the runs in progress. The tooltip is
+`footer.automations.open` ("Open Automations"). The `aria-label` replaces the pill's text, so it is that
+label when quiet and `footer.automations.openState` ("Open Automations, {state}") otherwise, with the
+pill's words as `{state}` ("Open Automations, 2 running"): a screen reader hears the counts too. A click **toggles** the takeover; while it is
 open the pill inks `--color-accent` and carries `aria-pressed`, the contract every takeover entry point follows
 ("Takeover dismissal"). The pill is always rendered, so it never appears later and moves its neighbours.
 Phase 6 adds a "{n} working" variant for workers (`footer.automations.working`).

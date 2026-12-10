@@ -207,6 +207,15 @@ const automationsPill = computed(() => {
   return { kind: 'quiet' as const, text: t('automations.title') }
 })
 const automationsLabel = computed(() => t('footer.automations.open'))
+/**
+ * The pill's accessible name. An `aria-label` replaces the visible text, so beyond quiet it carries
+ * the state ("Open Automations, 2 running"); the tooltip stays the plain action.
+ */
+const automationsAriaLabel = computed(() =>
+  automationsPill.value.kind === 'quiet'
+    ? automationsLabel.value
+    : t('footer.automations.openState', { state: automationsPill.value.text })
+)
 
 // Tick once a minute so the fleet-chip countdowns stay live-ish — same
 // granularity UsagePanel's "resets in X" lines use, no second timer. Declared before the
@@ -899,7 +908,7 @@ function openFullDashboard(): void {
                 ? 'text-green'
                 : 'text-text-4 hover:text-text'
         "
-        :aria-label="automationsLabel"
+        :aria-label="automationsAriaLabel"
         :title="keybindings.withChord(automationsLabel, 'view.scheduler')"
         :aria-pressed="ui.schedulerOpen"
         @click="ui.toggleScheduler()"
