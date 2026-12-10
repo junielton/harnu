@@ -62,7 +62,14 @@ function run(
   event: string,
   env: Record<string, string>,
   stdin = '{"sessionId":"x"}'
-): Promise<{ code: number | null; stdout: string; stderr: string; ms: number }> {
+): Promise<{
+  code: number | null
+  stdout: string
+  stderr: string
+  ms: number
+  /** Set when the script closed its stdin before reading it all (EPIPE on Linux). */
+  stdinError: string | null
+}> {
   return new Promise((resolve) => {
     const started = Date.now()
     const child = spawn('bash', [script, event], {
@@ -70,9 +77,14 @@ function run(
     })
     let stdout = ''
     let stderr = ''
+    let stdinError: string | null = null
+    // A closed pipe must be a result, never an uncaught error that fails the whole run.
+    child.stdin.on('error', (e: NodeJS.ErrnoException) => (stdinError = e.code ?? e.message))
     child.stdout.on('data', (c) => (stdout += c))
     child.stderr.on('data', (c) => (stderr += c))
-    child.on('close', (code) => resolve({ code, stdout, stderr, ms: Date.now() - started }))
+    child.on('close', (code) =>
+      resolve({ code, stdout, stderr, ms: Date.now() - started, stdinError })
+    )
     child.stdin.end(stdin)
   })
 }
@@ -87,6 +99,24 @@ describe('the hook script', () => {
   it('no HARNU_COPILOT_ENDPOINT: exits 0 with empty stdout and makes no request', async () => {
     const r = await run('preToolUse', {})
     expect(r).toMatchObject({ code: 0, stdout: '' })
+    expect(seen).toEqual([])
+  })
+
+  // Copilot writes the event JSON to stdin; a script that exits without reading it leaves Copilot
+  // (and this test) writing into a closed pipe. 1 MiB is far past any pipe buffer.
+  const big = JSON.stringify({ sessionId: 'x', toolArgs: 'a'.repeat(1 << 20) })
+  it.each([
+    ['no endpoint', 'preToolUse', () => ({})],
+    ['an unknown event', 'notAnEvent', () => ({ HARNU_COPILOT_ENDPOINT: endpoint('1 t') })],
+    [
+      'an unreadable endpoint file',
+      'preToolUse',
+      () => ({ HARNU_COPILOT_ENDPOINT: join(dir, 'none') })
+    ],
+    ['a malformed endpoint line', 'agentStop', () => ({ HARNU_COPILOT_ENDPOINT: endpoint('x y') })]
+  ])('%s: reads all of stdin before it exits', async (_name, event, env) => {
+    const r = await run(event, env(), big)
+    expect(r.stdinError).toBeNull()
     expect(seen).toEqual([])
   })
 
