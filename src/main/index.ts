@@ -100,8 +100,10 @@ import {
   lastScanOk,
   setPinnedPathsProvider,
   onFleetChanged,
-  requestFullRescan
+  requestFullRescan,
+  getFleetFolders
 } from './fleet-model'
+import { gatesForFleetRow } from './session-gates'
 import { probeGitMetaBatch } from './git-probe'
 import { registerFolderOpsHandlers } from './folder-ops'
 import { registerExplorerHandlers } from './explorer-ipc'
@@ -1360,6 +1362,10 @@ app.whenReady().then(async () => {
   ipcMain.handle(
     'orchestratorGuard:arm',
     async (_e, { sessionId, folder }: { sessionId: string; folder: string }) => {
+      // T545 D2: the menu hides the toggle for a client that cannot gate tool calls; refuse here too.
+      if (!gatesForFleetRow(sessionId, await getFleetFolders()).orchestratorGuard.on) {
+        throw new Error('CLIENT_LACKS_CAPABILITY: this client cannot gate every tool call')
+      }
       await armOrchestrator(sessionId, folder)
     }
   )

@@ -94,6 +94,32 @@ export function shapeDenial(
       ]
     }
   }
+  // T545 D2: a feature the session's client cannot support (ADR-0028 §8). The detail names the client.
+  const lacks = /^(CLIENT_LACKS_CAPABILITY|RECIPIENT_CANNOT_RECEIVE)(?:: ([\s\S]*))?$/.exec(result)
+  if (lacks) {
+    const client = lacks[2] ? lacks[2] : 'That client'
+    return lacks[1] === 'CLIENT_LACKS_CAPABILITY'
+      ? {
+          error: 'CLIENT_LACKS_CAPABILITY',
+          message: `${client} cannot gate every tool call, so the orchestrator guard cannot hold this session${at}. Nothing was armed.`,
+          nextActions: [
+            {
+              do: 'Orchestrate from a session of a client that gates tool calls (Claude Code), or delegate without arming the guard.',
+              why: 'The guard works by refusing tool calls; a client Harnu cannot stop per call would ignore it.'
+            }
+          ]
+        }
+      : {
+          error: 'RECIPIENT_CANNOT_RECEIVE',
+          message: `${client} sessions cannot receive messages yet${at}. Nothing was sent and nothing was woken.`,
+          nextActions: [
+            {
+              do: 'Use notify to tell the operator, who can type into that session.',
+              why: 'Harnu has no way to put a message into that client between its turns.'
+            }
+          ]
+        }
+  }
   // T574: the plan-level pane cap names the panes to reuse.
   const paneLimit = /^PANE_LIMIT: ([A-Za-z0-9_,-]*)$/.exec(result)
   if (paneLimit) {

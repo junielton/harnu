@@ -20,6 +20,7 @@
 import type { BrowserWindow } from 'electron'
 import { rampActionFor, pushShadowEntry, responderRegistry } from './responder-registry'
 import { sentinelVerdict } from './sentinel-core'
+import { gatesForSessionId } from './session-gates'
 import type { HookDecision, HookRequest, Resolver } from './responder-dispatch'
 
 /** Tool-gate events the Sentinel inspects (same as the Approval Inbox). */
@@ -34,6 +35,8 @@ export const sentinelResolver: Resolver = {
   resolve: (req: HookRequest): HookDecision | null => {
     const action = rampActionFor((req.raw as { cwd?: unknown }).cwd, GATED.has(req.event))
     if (action === 'ignore') return null
+    // T545 D2: only a client Harnu answers per tool call can have a call denied for it.
+    if (!gatesForSessionId(req.sessionId).sentinelAutoDeny.on) return null
 
     const verdict = sentinelVerdict(req.toolName, req.toolInput)
     if (!verdict.dangerous) return null
