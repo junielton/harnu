@@ -22,6 +22,8 @@ const h = vi.hoisted(() => ({
     env: Record<string, string>
   }>,
   launches: [] as Array<Record<string, unknown>>,
+  /** What the login-shell PATH capture returns; null is a failed capture. */
+  loginPath: null as string | null,
   failLaunch: false,
   sent: [] as Array<{ channel: string; payload: unknown }>,
   userDataDir: '',
@@ -157,7 +159,7 @@ vi.mock('../src/main/agent-launch', async (importOriginal) => ({
 }))
 vi.mock('../src/main/appimage-env', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  loginPathOnce: async (): Promise<null> => null
+  loginPathOnce: async (): Promise<string | null> => h.loginPath
 }))
 
 import type { RoutedEvent } from '../src/main/adapter-router'
@@ -203,6 +205,23 @@ describe('an experimental agent client in the PTY host', () => {
     expect(fake.args).toEqual(['--session-id', NATIVE, '--no-auto-update'])
     expect(fake.env.COPILOT_AUTO_UPDATE).toBe('false')
     expect(fake.env.PATH).toBeDefined()
+  })
+
+  // A Dock- or Finder-launched Harnu inherits launchd's minimal PATH. Copilot signs in through `gh`
+  // (and its hooks run `bash` and `curl`), so it needs the login-shell PATH, as Claude gets it.
+  it('gets the login-shell PATH ahead of the inherited one, as a Claude session does', async () => {
+    const saved = process.env.PATH
+    h.loginPath = '/opt/homebrew/bin:/Users/someone/.local/bin:/usr/bin'
+    process.env.PATH = '/usr/bin:/bin:/usr/sbin:/sbin'
+    try {
+      await create({ agent: { provider: 'copilot' } })
+    } finally {
+      process.env.PATH = saved
+      h.loginPath = null
+    }
+    expect(h.spawned.at(-1)!.env.PATH).toBe(
+      '/opt/homebrew/bin:/Users/someone/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin'
+    )
   })
 
   it('routes session.ended for copilot:<id> when the process exits, and releases the binding', async () => {
