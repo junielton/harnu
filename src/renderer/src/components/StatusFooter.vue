@@ -93,6 +93,7 @@ import {
 import { severityDotClass, severityLabelKey } from './claude-status-format'
 import {
   fitFooterChips,
+  footerExpectsTelemetry,
   footerSessionChips,
   type FooterChip,
   type FooterChipKey
@@ -237,17 +238,14 @@ const sess = computed(() => sessions.selectedSession)
 const footerState = computed(() => usage.footerStateFor(sess.value, now.value.getTime()))
 const tele = computed(() => (footerState.value.kind === 'none' ? null : footerState.value.tele))
 const dimmed = computed(() => footerState.value.kind === 'stale')
-const chips = computed(() =>
-  footerSessionChips(
-    tele.value,
-    sess.value,
-    sess.value ? clients.gatesForSession(sess.value) : undefined
-  )
-)
+const gates = computed(() => (sess.value ? clients.gatesForSession(sess.value) : undefined))
+const chips = computed(() => footerSessionChips(tele.value, sess.value, gates.value))
 // Why the chips are dimmed (or absent): a one-word label after them, with a sentence as tooltip.
 // A synthetic session is about to receive its first blob, so no reason is shown for it.
 const reason = computed<{ label: string; aria: string } | null>(() => {
   const st = footerState.value
+  // T545 D2: a client with no status line never sends a blob, so "no data yet" would never clear.
+  if (!footerExpectsTelemetry(gates.value)) return null
   if (st.kind === 'stale') {
     return st.reason === 'expired'
       ? { label: t('footer.reasonExpired'), aria: t('footer.a11yReasonExpired') }
@@ -266,7 +264,8 @@ const ageSuffix = computed(() => {
 watch(
   () => [sess.value?.sessionId, footerState.value.kind] as const,
   () => {
-    if (footerState.value.kind === 'none') void usage.ensureTranscriptFallback(sess.value)
+    if (footerState.value.kind === 'none' && footerExpectsTelemetry(gates.value))
+      void usage.ensureTranscriptFallback(sess.value)
   },
   { immediate: true }
 )
