@@ -243,6 +243,38 @@ describe('form', () => {
     expect(q('[data-refusal="name"]')).toBeNull()
   })
 
+  it('refuses to save while a time is red, instead of keeping the old times', async () => {
+    const one = auto({ id: 'ci', triggers: [{ kind: 'times', days: [1], at: ['09:00'] }] })
+    await open([one], (s) => s.openEdit('ci'))
+    await click(q('[data-test="trigger-edit"]'))
+    await type(q<HTMLInputElement>('[data-dsqa-part="time-field"] input'), '25:99')
+    await click(q('[data-test="save"]'))
+    expect(api.automationsSave).not.toHaveBeenCalled()
+    expect(q('[data-refusal="times"]')?.textContent?.trim()).toBe(
+      t('scheduler.settings.timeInvalid')
+    )
+    await type(q<HTMLInputElement>('[data-dsqa-part="time-field"] input'), '10:00')
+    expect(q('[data-refusal="times"]')).toBeNull()
+    await click(q('[data-test="save"]'))
+    expect(api.automationsSave.mock.calls[0][0].triggers).toEqual([
+      { kind: 'times', days: [1], at: ['10:00'] }
+    ])
+  })
+
+  it('refuses to save while the hours are red, instead of keeping the old window', async () => {
+    await open([FULL], (s) => s.openEdit('pr'))
+    await type(q<HTMLInputElement>('[data-test="hours"] input'), '18:00')
+    await click(q('[data-test="save"]'))
+    expect(api.automationsSave).not.toHaveBeenCalled()
+    expect(q('[data-refusal="hours"]')?.textContent?.trim()).toBe(t('scheduler.settings.hoursSame'))
+    await type(q<HTMLInputElement>('[data-test="hours"] input'), 'nope')
+    await click(q('[data-test="save"]'))
+    expect(api.automationsSave).not.toHaveBeenCalled()
+    expect(q('[data-refusal="hours"]')?.textContent?.trim()).toBe(
+      t('scheduler.settings.timeInvalid')
+    )
+  })
+
   it('says each refusal in words under its field (delta 1)', async () => {
     await open([], (s) => s.openNew())
     await click(q('[data-test="trigger-remove"]'))

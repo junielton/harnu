@@ -14594,7 +14594,10 @@ with the reason under the field, when there is no name, no trigger, no prompt or
 reason is a caption in `--color-red` 6 below the control (`automations.form.needName` "Give it a name.",
 `needTrigger` "Pick what starts it.", `needPrompt` "Write what it should do.", `needProject` "Pick at least
 one project."), the control takes `border-red-line` and
-`aria-invalid`, and the reason leaves as soon as the field is filled.
+`aria-invalid`, and the reason leaves as soon as the field is filled. A time or an _Only between_
+field that does not read as `HH:MM` (or hours that start and end at the same time) refuses Save
+too, with the reason it already shows under it (`scheduler.settings.timeInvalid`, `hoursSame`):
+such a value never reaches the draft, so saving would keep the old one without a word.
 
 **When editor** (`data-dsqa-part=when-editor`). A trigger row's edit button opens its small form in
 place, under the row (states `automation:p4-edit-interval` and `p4-edit-times`, PRD Appendix A

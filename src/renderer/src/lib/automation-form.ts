@@ -132,13 +132,24 @@ export function draftToSave(d: AutomationDraft): Partial<AutomationView> {
 }
 
 /** A field the save is refused for. */
-export type Refusal = 'name' | 'trigger' | 'prompt' | 'project'
+export type Refusal = 'name' | 'trigger' | 'times' | 'hours' | 'prompt' | 'project'
+
+/**
+ * What the dialog's own fields hold that the draft does not: a time or an hours field that does not
+ * read as HH:MM never reaches the draft, so saving would keep the old value without a word.
+ */
+export interface PendingFields {
+  badTime?: boolean
+  badHours?: boolean
+}
 
 /** Why Save is refused, in the order of the fields; empty when it can save. */
-export function refusals(d: AutomationDraft): Refusal[] {
+export function refusals(d: AutomationDraft, pending: PendingFields = {}): Refusal[] {
   const out: Refusal[] = []
   if (d.name.trim() === '') out.push('name')
   if (d.triggers.length === 0) out.push('trigger')
+  if (pending.badTime) out.push('times')
+  if (pending.badHours) out.push('hours')
   if (!d.otherDo && d.prompt.trim() === '') out.push('prompt')
   if (d.folders.length === 0) out.push('project')
   return out

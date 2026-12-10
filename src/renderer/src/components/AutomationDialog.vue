@@ -9,8 +9,8 @@
  *
  * The form edits a local draft (`lib/automation-form.ts`) and writes nothing until Save. Fields it
  * does not draw (run on boot, the system prompt, a trigger kind phase 4 cannot edit) are kept as
- * stored. Saving is refused, with the reason under the field, for no name, no trigger, no prompt or
- * no project.
+ * stored. Saving is refused, with the reason under the field, for no name, no trigger, a time or
+ * hours field that does not read as HH:MM, no prompt or no project.
  */
 import { computed, ref, watch, type WritableComputedRef } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -113,8 +113,13 @@ const title = computed(() =>
 )
 
 // ── Refusals ─────────────────────────────────────────────────────────────
+/** A red time or hours field refuses Save too (it says why under the field already). */
+const pending = computed(() => ({
+  badTime: timeDrafts.value.some(isBadTime),
+  badHours: !!hours.value && hoursProblem.value !== null
+}))
 const shownRefusals = computed<Refusal[]>(() =>
-  attempted.value && draft.value ? refusals(draft.value) : []
+  attempted.value && draft.value ? refusals(draft.value, pending.value) : []
 )
 const refused = (field: Refusal): boolean => shownRefusals.value.includes(field)
 
@@ -411,7 +416,7 @@ const estimate = computed(() => {
 async function onSave(): Promise<void> {
   if (!draft.value || saving.value || store.readOnly) return
   attempted.value = true
-  if (refusals(draft.value).length > 0) return
+  if (refusals(draft.value, pending.value).length > 0) return
   saving.value = true
   saveError.value = null
   try {
@@ -672,7 +677,7 @@ const SMALL_BUTTON =
                       <X :size="13" :stroke-width="1.7" aria-hidden="true" />
                     </button>
                   </div>
-                  <p v-if="timeDrafts.some(isBadTime)" :class="REFUSAL">
+                  <p v-if="timeDrafts.some(isBadTime)" data-refusal="times" :class="REFUSAL">
                     {{ t('scheduler.settings.timeInvalid') }}
                   </p>
                   <div>
@@ -763,10 +768,10 @@ const SMALL_BUTTON =
             <Plus :size="11" :stroke-width="1.7" aria-hidden="true" />
             {{ t('automations.form.addCondition') }}
           </button>
-          <p v-if="hours && hoursProblem === 'same'" :class="REFUSAL">
+          <p v-if="hours && hoursProblem === 'same'" data-refusal="hours" :class="REFUSAL">
             {{ t('scheduler.settings.hoursSame') }}
           </p>
-          <p v-else-if="hours && hoursProblem === 'invalid'" :class="REFUSAL">
+          <p v-else-if="hours && hoursProblem === 'invalid'" data-refusal="hours" :class="REFUSAL">
             {{ t('scheduler.settings.timeInvalid') }}
           </p>
           <p v-else-if="crossesMidnight" :class="HINT">
