@@ -152,6 +152,14 @@ describe('NewSessionDialog: Run with', () => {
     expect(JSON.parse(localStorage.getItem(LAST_CLIENT_KEY)!)).toEqual({ [FOLDER]: 'copilot' })
   })
 
+  it('moves off a preselected client whose probe then says it is not installed', async () => {
+    const w = await open([CLAUDE, COPILOT])
+    expect(checked(w)).toEqual(['Claude Code'])
+    useClientsStore().infos = [{ ...CLAUDE, installed: false, cliVersion: null }, COPILOT]
+    await flushPromises()
+    expect(checked(w)).toEqual(['Copilot CLI Experimental'])
+  })
+
   it('a client that is enabled but not installed cannot be picked', async () => {
     const w = await open([CLAUDE, { ...COPILOT, installed: false, cliVersion: null }])
     expect(chip(w, 'Copilot CLI')!.attributes('disabled')).toBeDefined()

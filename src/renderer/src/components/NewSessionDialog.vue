@@ -108,6 +108,14 @@ async function preselect(path: string): Promise<void> {
   provider.value = preselectClient(path, pickable, readLastClients(), folderDefault)
 }
 
+// A probe can answer after the dialog opened: move off a client it found not installed.
+watch(
+  () => clients.infoFor(provider.value)?.installed,
+  (installed) => {
+    if (installed === false && isOpen.value) void preselect(folderPath.value)
+  }
+)
+
 async function refreshInherited(): Promise<void> {
   inherited.value = await boot.getResolved(folderPath.value)
 }

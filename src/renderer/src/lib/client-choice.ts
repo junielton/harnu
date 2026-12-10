@@ -38,7 +38,7 @@ export const CLIENT_FEATURES = [
 
 export type ClientFeature = (typeof CLIENT_FEATURES)[number]
 
-/** The client to preselect for `folder`: last-used, then the folder default, then the default. */
+/** The client to preselect for `folder`: last-used, then the folder default, then the default (or the first in `enabled` when the default is not in it). */
 export function preselectClient(
   folder: string,
   enabled: readonly ProviderId[],
@@ -48,7 +48,11 @@ export function preselectClient(
   const last = lastUsed[folder]
   if (last && enabled.includes(last)) return last
   if (folderDefault && enabled.includes(folderDefault)) return folderDefault
-  return DEFAULT_SESSION_PROVIDER
+  // The default client, unless it cannot run here (not installed): then the first one that can.
+  if (enabled.length === 0 || enabled.includes(DEFAULT_SESSION_PROVIDER)) {
+    return DEFAULT_SESSION_PROVIDER
+  }
+  return enabled[0]
 }
 
 /** The remembered last-used clients; anything malformed reads as nothing remembered. */
