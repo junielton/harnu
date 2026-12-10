@@ -136,6 +136,7 @@ show a gain (see [A declared goal](#a-declared-goal) below):
 ```bash
 nice -n 19 npm run eval:bakeoff -- run --skill-ref <candidate sha> --goal tokens                          # → round B
 nice -n 19 npm run eval:bakeoff -- run --skill-ref <candidate sha> --goal 'record:docs/specs/<dir>/spec.md AC-7'
+nice -n 19 npm run eval:bakeoff -- run --skill-ref <candidate sha> --goal 'control:superpowers:tokens<=1.5'   # → round B, judged against the control
 ```
 
 The goal is written to `round.json` before any unit starts. `resume` keeps it and refuses `--goal`
@@ -319,6 +320,41 @@ so the rule above can still show damage but no longer improvement. A candidate r
 line, and the verdict; `compare.json` carries the goal. Every problem both rounds share (same id, same content hash) counts, the pass rate included: each measure must have a value on every one of them in both rounds. A measure without one on any shared problem counts as worse, and its line says on how many problems it is missing, a count and never a name (`coverage: missing on 1 of 6 problems, worse`); under `--goal tokens` a missing `tokensTotal` means the goal is not met (`goal tokens: missing on 1 of 6 problems, missed`). This happens when every judge fails on a problem, or on an empty spec. The holdout comparison applies the same no-regression list, and with `--goal tokens` its
 token mean must not rise beyond its tolerance either; its output stays aggregates only. A candidate
 round without a goal, and every round made before goals existed, keeps the rule above unchanged.
+
+#### A control goal
+
+A round-to-round comparison cannot tell a judge that drifted from a change that regressed: in the
+S-2 dev round (20261208-132503 against 20261125-031734) Superpowers, at the same pin in both,
+went from 1.03 to 4.53 decisions left and from 2.39 to 5.56 builder guesses. `--goal
+control:<contestant>:tokens<=<ratio>` (amendment of 2026-12-09, for example
+`control:superpowers:tokens<=1.5`; quote or escape the `<` in a shell) judges the candidate against
+a contestant of the same round instead. The control is any contestant but `harnu-spec` that the
+round runs; the goal is stored as `{ kind: "control", control, ratio, minPassRate: 70 }`.
+
+1. **The goal is met.** Tokens per run (spec and build) of `harnu-spec`, as a mean over the shared
+   problems, are at most `ratio` times the control's mean in the candidate round, and no single run
+   of `harnu-spec` has a hidden pass rate below 70, the bar for "no broken build". The lowest run is
+   the minimum over every run of every shared problem, not a mean.
+2. **No regression, as the gap to the control.** For each of hidden pass rate, coverage,
+   contradictions and decisions left, `compare` takes `harnu-spec` minus the control in each round
+   and compares the candidate round's gap with the baseline round's. Floors and spreads are the
+   ones above (the larger of the two rounds' mean per-problem spread of `harnu-spec` and the floor).
+   A judge that drifted moves both contestants, so the gap does not move.
+
+The control must be pinned in both rounds at the same sha. A control that is missing from either
+round (or has no scores) is refused `CONTROL_MISSING`; one that runs another pin is refused
+`CONTROL_CHANGED`; the old rule is never a fallback. The holdout comparison holds the same four
+gaps and adds two measures: the token ratio to the control (`tokensTotal: ratio to superpowers
+1.20 limit 1.50 ok`) and the broken-build floor (`hiddenPassRate: lowest run 85.00 floor 70.00
+ok`), a quality floor that is not dev-only: the holdout is rejected when any run of `harnu-spec`
+is below `minPassRate`, and when no per-run pass rate is available. It meets nothing, because the
+dev comparison already met the goal.
+
+`compare` prints the gap lines (`decisionsLeft: gap to superpowers baseline 0.42 candidate -0.31
+tolerance 1.11 ok`) and two goal lines, `goal control superpowers: tokensTotal ratio 2.17 limit
+1.50 missed` and `goal control superpowers: lowest run hiddenPassRate 95.83 floor 70.00 met`.
+`compare.json` carries `goal` and `observed: { control, tokensRatio, lowestRunPassRate, met }`
+(`met` on dev only).
 
 ### What a round costs
 
