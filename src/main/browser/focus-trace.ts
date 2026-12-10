@@ -46,11 +46,20 @@ export function installFocusTrace(env: NodeJS.ProcessEnv = process.env): FocusTr
   app.on('browser-window-blur', () => log('window blur event', false))
 
   const proto = BrowserWindow.prototype as unknown as Patchable
-  for (const name of ['focus', 'show', 'moveTop']) {
+  for (const name of ['focus', 'show', 'moveTop', 'restore', 'setAlwaysOnTop']) {
     const original = proto[name]
     if (typeof original !== 'function') continue
     proto[name] = function (this: unknown, ...a: unknown[]) {
       log(`BrowserWindow.${name}()`, true)
+      return original.apply(this, a)
+    }
+  }
+  const appObj = app as unknown as Patchable
+  for (const name of ['focus', 'show']) {
+    const original = appObj[name]
+    if (typeof original !== 'function') continue
+    appObj[name] = function (this: unknown, ...a: unknown[]) {
+      log(`app.${name}(${JSON.stringify(a[0] ?? '')})`, true)
       return original.apply(this, a)
     }
   }
