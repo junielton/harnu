@@ -43,6 +43,7 @@ import { copilotHookLaunch, type CopilotHookLaunchFiles } from './hook-launch'
 import { createCopilotProber, type ManifestDefaults, type ProbeStore } from './probe'
 
 export { COPILOT_PROVIDER_ID } from './provider-id'
+export { resolveCopilotVersion } from './cli'
 
 /** What the client list says about Copilot before any probe (T545 D2). */
 export const COPILOT_CLIENT_STATICS: ClientStatics = {

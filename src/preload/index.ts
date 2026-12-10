@@ -2502,6 +2502,15 @@ const api = {
   clientsList: (): Promise<ClientInfo[]> => ipcRenderer.invoke('clients:list'),
   // Stream: a probe changed the client list; re-read it.
   onClientsChanged: (cb: () => void): (() => void) => subscribe('clients:changed', cb),
+  // T545 D4: save an experimental client as on or off for the next start (Settings → Clients).
+  clientsSetEnabled: (args: {
+    provider: string
+    on: boolean
+  }): Promise<{ ok: true } | { ok: false; error: string }> =>
+    ipcRenderer.invoke('clients:setEnabled', args),
+  // T545 D4: check whether a client's CLI is installed; the list changes through `clients:changed`.
+  clientsProbe: (args: { provider: string }): Promise<void> =>
+    ipcRenderer.invoke('clients:probe', args),
   // Stream (T545 C5): a session's "no signal" verdict or its `unknown` state flipped.
   onSessionSignal: (cb: (w: SessionSignalWire) => void): (() => void) =>
     subscribe('adapter:signal', cb),
