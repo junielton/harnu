@@ -125,7 +125,7 @@ To turn it off for a repository, click the In progress chip and switch off **Mov
 
 ## A card's client
 
-A card can name the client its session runs on: Claude Code by default, or the GitHub Copilot CLI while you have it turned on as an experimental client. An agent sets it when it creates or edits the card, or on one entry of a manifest, and it cannot change once the card has a session. A Copilot card skips the routing table below and launches with Copilot's own model and effort, and the card records `dispatched-with: copilot · default`.
+A card can name the client its session runs on: Claude Code by default, or the GitHub Copilot CLI while you have it turned on as an experimental client. An agent sets it when it creates or edits the card, or on one entry of a manifest, and it cannot change once the card has a session. A Copilot card skips the routing table below. It launches with the model and effort the agent named on the card's manifest entry, written on the card when the manifest is approved, or else with Copilot's own defaults. The card records what it ran with, for example `dispatched-with: copilot · gpt-5-mini·high`, or `dispatched-with: copilot · default` when nothing was named.
 
 If the card's client is unknown or turned off, **Dispatch** shows an error toast that says why instead of starting anything, and a manifest that includes the card is refused as a whole, naming the card. The same happens when a card that is a mission step asks for Copilot, which has none of Harnu's agent verbs. A card cleared to run whose client you turn off before it drains fails with that reason in Activity.
 

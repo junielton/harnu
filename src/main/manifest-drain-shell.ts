@@ -117,6 +117,8 @@ export async function loadFolderWip(folder: string, now = Date.now()): Promise<F
       ...(c.session ? { session: c.session } : {}),
       ...(c.substrate ? { substrate: c.substrate } : {}),
       ...(c.provider ? { provider: c.provider } : {}),
+      ...(c.clientModel ? { clientModel: c.clientModel } : {}),
+      ...(c.clientEffort ? { clientEffort: c.clientEffort } : {}),
       ...(c.mission ? { mission: c.mission } : {})
     })
   }
@@ -224,7 +226,7 @@ export function registerManifestDrain(
       }
     },
 
-    spawnSession: async (folder, prompt, routing, adopted, provider) => {
+    spawnSession: async (folder, prompt, routing, adopted, provider, client) => {
       // A card that is the work of a step spawns a session with the scoped verbs of that step (and not the
       // whole server): leave the note `pty:create` turns into its credential, keyed by where it spawns.
       const undoNote = await binder.beforeSpawn(folder, prompt)
@@ -234,8 +236,12 @@ export function registerManifestDrain(
           {
             folderPath: folder,
             prompt,
-            // T545 D3: another client launches with its own model and effort, and names its client.
+            // T545 D3: another client launches with the card's model and effort (D-5), else its own
+            // defaults, and names its client.
             ...(routing ? { bootOverride: { model: routing.model, effort: routing.effort } } : {}),
+            ...(!routing && client && (client.model || client.effort)
+              ? { bootOverride: { ...client } }
+              : {}),
             ...(provider ? { provider } : {}),
             // BUG-63: present ONLY for a worktree-substrate dispatch — the
             // renderer handler registers this folder (`registerFolderImmediate`,

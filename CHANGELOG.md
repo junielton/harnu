@@ -14,7 +14,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Added
 
-- **Experimental: agents can start a GitHub Copilot CLI session, and cards can run on Copilot.** With the Copilot client on, a session can ask `create_session` for `provider: copilot`, and a card (or a manifest entry) can name Copilot as its client; the session shows in the sidebar running its first prompt. A Copilot card launches with Copilot's own model and effort. An unknown client, Copilot turned off, a mission step on Copilot, or a first prompt over 24,000 characters is refused before anything starts, with the reason. With the flag off, nothing changes. See [Starting a session on another client](docs/user/agent-control.md#starting-a-session-on-another-client).
+- **Experimental: agents can start a GitHub Copilot CLI session, and cards can run on Copilot.** With the Copilot client on, a session can ask `create_session` for `provider: copilot`, and a card (or a manifest entry) can name Copilot as its client; the session shows in the sidebar running its first prompt (in a folder Copilot has not trusted yet, after you answer Copilot's own trust question). A Copilot card launches with the model and effort its manifest entry named, else Copilot's own. An unknown client, Copilot turned off, a mission step on Copilot, or a first prompt over 24,000 characters is refused before anything starts, with the reason. With the flag off, nothing changes. See [Starting a session on another client](docs/user/agent-control.md#starting-a-session-on-another-client).
 
 ### Changed
 
