@@ -51,7 +51,7 @@ export interface CardDelivery {
 
 export interface NeedsPointer {
   rowId: string
-  action: 'copyCommand' | 'tryAgain' | 'chooseFolder'
+  action: 'copyCommand' | 'tryAgain' | 'chooseFolder' | 'removeUnmigrated'
   /** Copy command only: the command that signs in again. */
   command?: string
   /** Choose folder only: the folder that is missing. */

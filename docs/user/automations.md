@@ -30,8 +30,11 @@ One row per problem, even when the problem touches several projects or automatio
 | Old delivery watchdogs after an update | Keep them · **Review**             |
 | Network or service errors for 24 hours | Open · **Try again**               |
 | A usage limit that resets in over 5 h  | Open · **Try again**               |
+| Old entries that could not be moved    | Show file · **Remove**             |
 
 There is no dismiss button: a row leaves by itself when its cause is gone. A new row is read out once by a screen reader.
+
+**Old entries that could not be moved.** When Harnu moved your Scheduler workers to Automations, an entry it could not read was kept aside instead of being dropped, and so is an automation entry Harnu cannot read later on. Nothing runs from them. They show as one red row, "{n} old entries could not be moved to Automations". **Show file** opens the folder of the old `schedulers.json`, so you can see what they held (Harnu never changes that file). **Remove** asks you to confirm, then deletes them from Harnu's list, and the row goes away. Old delivery stewards, which Harnu retired and cleaned up when it started, are not part of this row.
 
 **Network or service errors for 24 hours.** A run that fails on the network, a GitHub 5xx or an overloaded API is retried by Harnu on its own, so it is no row at first. After 24 hours of it, the automation gets a row ("has hit network or service errors for 24 hours in {project}"); **Try again** runs it right away. The row leaves as soon as a run gets through.
 

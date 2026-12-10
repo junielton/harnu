@@ -668,7 +668,8 @@ export type DetailStrip = { kind: 'off' } | { kind: 'paused'; row: NeedsRow; act
 const NOT_A_STRIP: ReadonlySet<NeedsRow['kind']> = new Set([
   'watchdogs',
   'transient',
-  'usage-limit'
+  'usage-limit',
+  'unmigrated'
 ])
 
 export function detailStrip(a: AutomationView, needs: readonly NeedsRow[]): DetailStrip | null {

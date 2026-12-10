@@ -48,10 +48,17 @@ const KIND: Readonly<Record<string, CardKind>> = {
   'folder-gone': 'provide',
   // Mission step stp-12: pauses Harnu can resume, like `failures`; the card's action is Try again.
   transient: 'check',
-  'usage-limit': 'check'
+  'usage-limit': 'check',
+  // Delta 1: the operator removes the old entries; the card's action is Remove (its confirm first).
+  unmigrated: 'do'
 }
 
-const SOLVES: ReadonlySet<NeedsAction> = new Set(['copyCommand', 'tryAgain', 'chooseFolder'])
+const SOLVES: ReadonlySet<NeedsAction> = new Set([
+  'copyCommand',
+  'tryAgain',
+  'chooseFolder',
+  'removeUnmigrated'
+])
 
 /** The row id a card stands for: its `needs` pointer, or the key before the `@since`. */
 export function rowIdOfCard(c: YourMoveCard): string | undefined {
@@ -64,9 +71,8 @@ const carded = (rows: readonly NeedsRow[]): NeedsRow[] => rows.filter((r) => r.k
 
 /** The card's label: the first affected folder, alphabetically, that has Your move on. */
 function labelFor(row: NeedsRow, ctx: AutomationsCardCtx): string | null {
-  const folders = [...new Set(row.subjects.flatMap((s) => s.folders))].sort((a, b) =>
-    a < b ? -1 : a > b ? 1 : 0
-  )
+  const named = [...row.subjects.flatMap((s) => s.folders), ...(row.cardFolders ?? [])]
+  const folders = [...new Set(named)].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
   return folders.find((f) => !ctx.folderOff(f)) ?? null
 }
 

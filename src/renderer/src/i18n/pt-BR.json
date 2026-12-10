@@ -4988,6 +4988,10 @@
       "transientMany": "{name} está com erros de rede ou de serviço há 24 horas em {n} projetos",
       "usageLimit": "Limite de uso atingido, então {name} espera até {time}",
       "usageLimitMany": "Limite de uso atingido, então {n} automações esperam até {time}",
+      "unmigrated": "{n} entrada antiga não pôde ser movida para Automações | {n} entradas antigas não puderam ser movidas para Automações",
+      "unmigratedWhy": "Guardadas como estavam; nada roda a partir delas",
+      "showFile": "Mostrar arquivo",
+      "remove": "Remover",
       "source": "Automação em 1 projeto · {ago} | Automação em {n} projetos · {ago}",
       "more": "Mostrar mais {n}",
       "open": "Abrir",
@@ -5184,6 +5188,10 @@
       "keep": "Manter",
       "remove": "Remover {n}",
       "review": "Revisar"
+    },
+    "unmigrated": {
+      "title": "Remover 1 entrada antiga? | Remover {n} entradas antigas?",
+      "body": "Ela é apagada da lista do Harnu de vez. O arquivo antigo de onde ela veio não muda, então você ainda pode lê-la. | Elas são apagadas da lista do Harnu de vez. O arquivo antigo de onde elas vieram não muda, então você ainda pode lê-las."
     },
     "review": {
       "title": "Watchdogs de entrega antigos",

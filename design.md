@@ -14377,20 +14377,29 @@ Section icon `hand` 14.
 Phase 4 rows, one per problem even across projects and automations, red before amber, then oldest
 first; at most 4 rows, then a "Show {n} more" row:
 
-| Cause                                | Dot               | Question (key)                                       | Buttons                            |
-| ------------------------------------ | ----------------- | ---------------------------------------------------- | ---------------------------------- |
-| Sign-in expired                      | `--color-red`     | `automations.needs.signIn` / `.signInMany`           | Open · **Copy command**            |
-| Paused after 3 failures              | `--color-red`     | `automations.needs.failures` / `.failuresMany`       | Open · **Try again**               |
-| Project folder not found             | `--color-warning` | `automations.needs.folderGone` / `.folderGoneLast`   | Remove it here · **Choose folder** |
-| Old watchdogs after update           | `--color-warning` | `automations.update.row` (phase 2, kept as `askKey`) | Keep them · **Review**             |
-| Transient failure past 24 hours      | `--color-warning` | `automations.needs.transient` / `.transientMany`     | Open · **Try again**               |
-| Usage limit, reset over 5 hours away | `--color-warning` | `automations.needs.usageLimit` / `.usageLimitMany`   | Open · **Try again**               |
+| Cause                                | Dot               | Question (key)                                           | Buttons                            |
+| ------------------------------------ | ----------------- | -------------------------------------------------------- | ---------------------------------- |
+| Sign-in expired                      | `--color-red`     | `automations.needs.signIn` / `.signInMany`               | Open · **Copy command**            |
+| Paused after 3 failures              | `--color-red`     | `automations.needs.failures` / `.failuresMany`           | Open · **Try again**               |
+| Project folder not found             | `--color-warning` | `automations.needs.folderGone` / `.folderGoneLast`       | Remove it here · **Choose folder** |
+| Old watchdogs after update           | `--color-warning` | `automations.update.row` (phase 2, kept as `askKey`)     | Keep them · **Review**             |
+| Transient failure past 24 hours      | `--color-warning` | `automations.needs.transient` / `.transientMany`         | Open · **Try again**               |
+| Usage limit, reset over 5 hours away | `--color-warning` | `automations.needs.usageLimit` / `.usageLimitMany`       | Open · **Try again**               |
+| Old entries not moved                | `--color-red`     | `automations.needs.unmigrated` (source `.unmigratedWhy`) | Show file · **Remove**             |
 
 The last two rows (mission step stp-12, PRD §5.1 and §10) wait on the clock as well as the store: a
 transient failure (no network, GitHub 5xx, the API overloaded) is Harnu's to retry for 24 hours and
 becomes a row after them, one per automation; a usage limit that gave a reset time is one row for every
 automation it holds while the reset is more than 5 hours away, and leaves once it is nearer. `{time}` is
 `HH:MM` in the computer's time zone, or `YYYY-MM-DD HH:MM` when the reset is more than a day away.
+
+The old-entries row (stp-12 delta 1) counts the entries the migration could not move and the ones
+`automations.json` could not read; a retired steward is not counted. **Show file** (`.showFile`) shows
+the old `schedulers.json` in the file manager (`automations.json` when it is gone). **Remove**
+(`.remove`) opens an `md` confirm over the takeover, from the row and from its Your move card alike:
+title `automations.unmigrated.title`, body `automations.unmigrated.body`, Cancel (`ghost`) then
+Remove (`danger`), as the Delete dialog. Confirmed, the entries leave Harnu's state and the row
+leaves with them.
 
 **No dismiss, ever**: a row leaves when its cause is gone. The section has no accent button (New is
 the only accent of the screen, and the position already says "first"). It is a **polite live

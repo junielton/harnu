@@ -6,7 +6,10 @@
  * moves here in S-5.
  */
 
-import { clipboard, ipcMain, type BrowserWindow } from 'electron'
+import { app, clipboard, ipcMain, shell, type BrowserWindow } from 'electron'
+import { existsSync } from 'node:fs'
+import { stat } from 'node:fs/promises'
+import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import {
   automationDays,
@@ -17,10 +20,12 @@ import {
   onAutomationsChange,
   putAutomation,
   readAutomations,
+  removeUnmigrated,
   rewriteAutomations,
   runAutomationNow,
   stopAutomationRun,
   tryAgain,
+  unmigratedNeed,
   WorkerNotFoundError
 } from '../scheduler-shell'
 import { loadRuns } from '../scheduler-store'
@@ -329,7 +334,9 @@ const NEEDS_ACTIONS: readonly NeedsAction[] = [
   'chooseFolder',
   'removeHere',
   'keep',
-  'review'
+  'review',
+  'showFile',
+  'removeUnmigrated'
 ]
 
 let watchdogNeeds: WatchdogNeeds | null = null
@@ -351,7 +358,26 @@ export function setWatchdogNeeds(w: WatchdogNeeds | null): void {
 async function needsInput(): Promise<NeedsInput<StoredAutomation> & { now: number }> {
   const { automations } = await readAutomations()
   const watchdogs = watchdogNeeds ? await watchdogNeeds.need().catch(() => null) : null
-  return { automations, watchdogs, now: Date.now() }
+  const owed = await unmigratedNeed()
+  // The old file's time orders the row; read only when there is a row to order.
+  const unmigrated = owed ? { ...owed, since: await oldFileTime() } : null
+  return { automations, watchdogs, unmigrated, now: Date.now() }
+}
+
+/**
+ * The file **Show file** shows (stp-12 delta 1): the old `schedulers.json`, which the migration
+ * read and never writes; without it (entries only `automations.json` could not read), that file.
+ */
+function oldEntriesFile(): string {
+  const old = join(app.getPath('userData'), 'schedulers.json')
+  return existsSync(old) ? old : join(app.getPath('userData'), 'automations.json')
+}
+
+async function oldFileTime(): Promise<number> {
+  return stat(oldEntriesFile()).then(
+    (s) => s.mtimeMs,
+    () => 0
+  )
 }
 
 /** The longest a wake waits: `setTimeout` overflows past about 24.8 days. */
@@ -455,6 +481,10 @@ export async function needsAct(raw: unknown): Promise<NeedsActResult> {
       } else if (gone && req.action === 'removeHere') {
         for (const id of written) dropAutomationDays(id, gone)
       }
+    } else if ('showFile' in plan) {
+      shell.showItemInFolder(oldEntriesFile())
+    } else if ('removeUnmigrated' in plan) {
+      await removeUnmigrated()
     } else if ('copy' in plan) {
       clipboard.writeText(plan.copy)
       out = { ok: true, command: plan.copy }

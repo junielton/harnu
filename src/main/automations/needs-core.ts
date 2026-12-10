@@ -11,7 +11,10 @@
  * Mission step stp-12 adds the two rows phase 4 still owed (spec NG-7): `transient:<automationId>`,
  * a transient failure past 24 hours (PRD §5.1), and `usage-limit`, one row for every automation a
  * usage limit holds while its reset is more than 5 hours away (PRD §10). Both depend on the clock as
- * well as the store, so {@link nextNeedsChangeAt} tells the shell when to look again.
+ * well as the store, so {@link nextNeedsChangeAt} tells the shell when to look again. Its delta 1
+ * (the operator's answer to blocker blk-5) adds `unmigrated`: the old entries the migration could
+ * not move and the entries `store.ts` could not read, one red row with **Show file** and
+ * **Remove**. Retired stewards are not counted: boot removes them and says so once.
  *
  * {@link planNeedsAct} turns a row's button into what main must do. Choose folder and Remove it
  * here are planned here as the rewritten automations, so the shell only writes what was decided.
@@ -26,11 +29,19 @@ import {
 import type { Automation, FolderState } from './types'
 
 export type NeedsKind =
-  'signin' | 'failures' | 'folder-gone' | 'watchdogs' | 'transient' | 'usage-limit'
+  'signin' | 'failures' | 'folder-gone' | 'watchdogs' | 'transient' | 'usage-limit' | 'unmigrated'
 export type NeedsTone = 'red' | 'amber'
 /** A row's buttons. `open` and `review` are the window's own; main acts on the others. */
 export type NeedsAction =
-  'open' | 'copyCommand' | 'tryAgain' | 'chooseFolder' | 'removeHere' | 'keep' | 'review'
+  | 'open'
+  | 'copyCommand'
+  | 'tryAgain'
+  | 'chooseFolder'
+  | 'removeHere'
+  | 'keep'
+  | 'review'
+  | 'showFile'
+  | 'removeUnmigrated'
 
 /** One automation a row stops, with the projects it stops it in. */
 export interface NeedsSubject {
@@ -64,6 +75,17 @@ export interface NeedsRow {
   lastOf?: string[]
   /** Usage-limit only: epoch-ms the limit resets, the latest of the pauses it holds. */
   resetAt?: number
+  /** Unmigrated only: the projects the entries name, sorted; a Your move card's label. */
+  cardFolders?: string[]
+}
+
+/** The entries kept in `unmigrated` that Needs you owes a row for (retired stewards left out). */
+export interface UnmigratedNeed {
+  n: number
+  /** When they were set aside, as near as Harnu knows (the old file's time); for ordering. */
+  since: number
+  /** The projects the entries name, when they name any. */
+  folders?: string[]
 }
 
 /** Phase 2's offer to review old watchdogs, while it is open (not answered, some left). */
@@ -75,6 +97,7 @@ export interface WatchdogNeed {
 export interface NeedsInput<A extends Automation = Automation> {
   automations: readonly A[]
   watchdogs?: WatchdogNeed | null
+  unmigrated?: UnmigratedNeed | null
   /** Epoch-ms the rows are judged at: the transient and usage-limit rows depend on it. Default now. */
   now?: number
 }
@@ -92,6 +115,8 @@ export type NeedsPlan<A extends Automation = Automation> =
   | { write: A[] }
   | { copy: string }
   | { keepWatchdogs: true }
+  | { showFile: true }
+  | { removeUnmigrated: true }
   | { error: 'ROW_NOT_FOUND' | 'NOT_AN_ACTION' | 'BAD_FOLDER' }
 
 const SERVICE_NAME: Readonly<Record<SignInService, string>> = { gh: 'GitHub', claude: 'Claude' }
@@ -120,6 +145,7 @@ const ENGLISH: Readonly<Record<string, string>> = {
     '{name} has hit network or service errors for 24 hours in {n} projects',
   'automations.needs.usageLimit': 'Usage limit reached, so {name} waits until {time}',
   'automations.needs.usageLimitMany': 'Usage limit reached, so {n} automations wait until {time}',
+  'automations.needs.unmigrated': '{n} old entries could not be moved to Automations',
   'automations.update.row': '{n} old delivery watchdogs are no longer needed'
 }
 
@@ -327,6 +353,24 @@ export function needsRows<A extends Automation>(input: NeedsInput<A>): NeedsRow[
       resetAt
     })
   }
+  if (input.unmigrated && input.unmigrated.n > 0) {
+    const n = String(input.unmigrated.n)
+    const folders = [...new Set(input.unmigrated.folders ?? [])].sort()
+    rows.push({
+      id: 'unmigrated',
+      kind: 'unmigrated',
+      tone: 'red',
+      since: input.unmigrated.since,
+      subjects: [],
+      actions: ['showFile', 'removeUnmigrated'],
+      text: { key: 'automations.needs.unmigrated', params: { n } },
+      ask:
+        input.unmigrated.n === 1
+          ? '1 old entry could not be moved to Automations'
+          : fill(ENGLISH['automations.needs.unmigrated'], { n }),
+      ...(folders.length > 0 ? { cardFolders: folders } : {})
+    })
+  }
   if (input.watchdogs) {
     const n = String(input.watchdogs.n)
     rows.push({
@@ -433,6 +477,10 @@ export function planNeedsAct<A extends Automation>(
       return row.command ? { copy: row.command } : { error: 'NOT_AN_ACTION' }
     case 'keep':
       return { keepWatchdogs: true }
+    case 'showFile':
+      return { showFile: true }
+    case 'removeUnmigrated':
+      return { removeUnmigrated: true }
     case 'chooseFolder': {
       const missing = row.folder as string
       const picked = req.folder

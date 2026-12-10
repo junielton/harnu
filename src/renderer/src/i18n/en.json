@@ -4988,6 +4988,10 @@
       "transientMany": "{name} has hit network or service errors for 24 hours in {n} projects",
       "usageLimit": "Usage limit reached, so {name} waits until {time}",
       "usageLimitMany": "Usage limit reached, so {n} automations wait until {time}",
+      "unmigrated": "{n} old entry could not be moved to Automations | {n} old entries could not be moved to Automations",
+      "unmigratedWhy": "Kept as they were; nothing runs from them",
+      "showFile": "Show file",
+      "remove": "Remove",
       "source": "Automation in 1 project · {ago} | Automation in {n} projects · {ago}",
       "more": "Show {n} more",
       "open": "Open",
@@ -5184,6 +5188,10 @@
       "keep": "Keep them",
       "remove": "Remove {n}",
       "review": "Review"
+    },
+    "unmigrated": {
+      "title": "Remove 1 old entry? | Remove {n} old entries?",
+      "body": "It is deleted from Harnu's list for good. The old file it came from is not changed, so you can still read it. | They are deleted from Harnu's list for good. The old file they came from is not changed, so you can still read them."
     },
     "review": {
       "title": "Old delivery watchdogs",

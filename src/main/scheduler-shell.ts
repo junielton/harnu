@@ -93,7 +93,8 @@ import type {
   Condition,
   FolderState,
   Run as ProjectRun,
-  Trigger
+  Trigger,
+  UnmigratedEntry
 } from './automations/types'
 import { runFile, spawnChild, type SpawnedChild } from './spawn-runner'
 import { spawnEnvOnce } from './appimage-env'
@@ -1663,6 +1664,42 @@ export async function readAutomations(): Promise<{
     automations: store.state().automations,
     ...(store.readOnly ? { readOnly: store.readOnly } : {})
   }
+}
+
+/** A kept entry boot still needs: a retired steward, whose leftovers boot removes (stp-12 delta 1). */
+const isRetiredSteward = (e: UnmigratedEntry): boolean => e.reason === 'steward-retired'
+
+/** The folders an old entry names (`folder` on a worker, `folders` on an automation). */
+function entryFolders(raw: unknown): string[] {
+  if (!raw || typeof raw !== 'object') return []
+  const r = raw as { folder?: unknown; folders?: unknown }
+  const list = typeof r.folder === 'string' ? [r.folder] : Array.isArray(r.folders) ? r.folders : []
+  return list.filter((f): f is string => typeof f === 'string' && f.length > 0)
+}
+
+/**
+ * The old entries Needs you owes a row for (mission step stp-12, delta 1): every kept entry but a
+ * retired steward. `null` when there are none, so a quiet screen reads no file.
+ */
+export async function unmigratedNeed(): Promise<{ n: number; folders: string[] } | null> {
+  await whenSchedulerLoaded()
+  const owed = (automationsStore?.state().unmigrated ?? []).filter((e) => !isRetiredSteward(e))
+  if (owed.length === 0) return null
+  return { n: owed.length, folders: owed.flatMap((e) => entryFolders(e.raw)) }
+}
+
+/** **Remove** on that row: the entries leave `unmigrated`; the retired stewards stay for boot. */
+export async function removeUnmigrated(): Promise<void> {
+  await ready
+  writableStore()
+  await writeAutomations((s) => {
+    const kept = (s.unmigrated ?? []).filter(isRetiredSteward)
+    const next: AutomationsState = { ...s }
+    if (kept.length > 0) next.unmigrated = kept
+    else delete next.unmigrated
+    return next
+  })
+  emitChanged()
 }
 
 /** When one project runs next and whether it runs now. A read-only store schedules nothing. */
