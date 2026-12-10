@@ -11,7 +11,10 @@ import {
 } from '../src/shared/capability-gates'
 import { sessionActionVisible } from '../src/renderer/src/composables/useSessionActions'
 import { dotFor } from '../src/renderer/src/components/session-dot'
-import { footerSessionChips } from '../src/renderer/src/components/footer-format'
+import {
+  footerExpectsTelemetry,
+  footerSessionChips
+} from '../src/renderer/src/components/footer-format'
 import {
   agentsShown,
   resumeCommandFor,
@@ -111,6 +114,11 @@ describe('the footer', () => {
   it('the default client keeps them', () => {
     const keys = footerSessionChips(tele, { gitBranch: 'main' }, CLAUDE).map((c) => c.key)
     expect(keys).toEqual(expect.arrayContaining(['model', 'context', 'cost', 'effort', 'branch']))
+  })
+  it('waits for no status line from a client that has none (no "no data yet" reason, no fallback)', () => {
+    expect(footerExpectsTelemetry(OFF)).toBe(false)
+    expect(footerExpectsTelemetry(CLAUDE)).toBe(true)
+    expect(footerExpectsTelemetry(undefined)).toBe(true)
   })
 })
 
