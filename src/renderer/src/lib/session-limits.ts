@@ -22,6 +22,11 @@ export function resumeCommandFor(info: ClientInfo | undefined, nativeId: string)
 }
 
 /** A row's subagent children, or none when the client has no subagents. */
+/** Whether the preview shows its cost and context line: telemetry arrived and the client reports usage. */
+export function previewShowsUsage(tele: unknown, gates: CapabilityGates): boolean {
+  return Boolean(tele) && gates.usagePanels.on
+}
+
 export function agentsShown<T>(agents: T[], gates: CapabilityGates): T[] {
   return gates.subagentChildren.on ? agents : []
 }
