@@ -6111,5 +6111,11 @@
     "tabHint": "Não gerenciado: sem estado, sem aprovações",
     "rowLabel": "{client} · {n}",
     "otherClient": "Outra CLI"
+  },
+  "sessionLimits": {
+    "title": "Com {client}: {limits}",
+    "approvalsInClient": "aprovações são respondidas no cliente",
+    "noEnvironmentDoc": "sem documento de ambiente",
+    "noMcpVerbs": "sem verbos do Harnu"
   }
 }

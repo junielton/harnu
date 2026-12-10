@@ -8,6 +8,9 @@ import { buildContextDigest } from '../lib/context-digest'
 import { shouldShowRestart } from '../components/session-menu-core'
 import type { TaskState } from '../../../preload'
 import { focusWithin, notInTextEntry } from '../lib/text-entry'
+import { useClientsStore } from '../stores/clients'
+import { resumeCommandFor, transcriptReadable } from '../lib/session-limits'
+import type { CapabilityGates } from '../../../shared/capability-gates'
 
 /**
  * The Session menu's actions, shared by `SessionMenu.vue` and the keyboard
@@ -38,6 +41,10 @@ export interface SessionActionContext {
   live: boolean
   taskState: TaskState | undefined
   shellTerminal: boolean
+  /** T545 D2: the gates of the row's client. Absent reads as today's rule (every feature on). */
+  gates?: CapabilityGates
+  /** T545 D2: the row's resume command, or null when its client has none. Absent: shown. */
+  resumeCommand?: string | null
 }
 
 /**
@@ -49,6 +56,20 @@ export interface SessionActionContext {
  */
 export function sessionActionVisible(action: SessionAction, ctx: SessionActionContext): boolean {
   if (ctx.shellTerminal) return false
+  // T545 D2 (ADR-0028 §8): a feature the row's client cannot support is hidden, never disabled.
+  const g = ctx.gates
+  if (g) {
+    if (action === 'fork' && !g.fork.on) return false
+    if (action === 'restart' && !g.resume.on) return false
+    if (
+      (action === 'openToSide' ||
+        action === 'copyTranscriptPath' ||
+        action === 'copyContextDigest') &&
+      !transcriptReadable(g)
+    )
+      return false
+  }
+  if (action === 'copyResumeCommand' && ctx.resumeCommand === null) return false
   switch (action) {
     case 'toggleNoFlicker':
       return true
@@ -121,6 +142,7 @@ export function useSessionActions(): SessionActions {
   const sessions = useSessionsStore()
   const helpers = useHelpersStore()
   const layout = useLayoutStore()
+  const clients = useClientsStore()
   const { t } = useI18n()
 
   function find(sessionId: string): Session | null {
@@ -134,7 +156,9 @@ export function useSessionActions(): SessionActions {
       synthetic: s.synthetic === true,
       live: sessions.isSessionLive(sessionId),
       taskState: s.taskState,
-      shellTerminal: s.isShellTerminal === true
+      shellTerminal: s.isShellTerminal === true,
+      gates: clients.gatesForSession(s),
+      resumeCommand: resumeCommandFor(clients.infoFor(s.provider), sessionId)
     })
   }
 
@@ -237,8 +261,14 @@ export function useSessionActions(): SessionActions {
     void copyToClipboard(target.fullPath, t('sessionMenu.copiedTranscriptPath'))
   }
 
+  /** T545 D2 (D-11): the row's client declares its own resume command. */
   function copyResumeCommand(sessionId: string): void {
-    void copyToClipboard(`claude --resume ${sessionId}`, t('sessionMenu.copiedResumeCommand'))
+    const command = resumeCommandFor(clients.infoFor(find(sessionId)?.provider), sessionId)
+    if (!command) {
+      ui.pushToast({ kind: 'danger', title: t('sessionMenu.copyFailed') })
+      return
+    }
+    void copyToClipboard(command, t('sessionMenu.copiedResumeCommand'))
   }
 
   /**

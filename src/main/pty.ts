@@ -461,8 +461,9 @@ export interface CreateOpts {
   spawnedBy?: SpawnOrigin
   /**
    * T545 D1: launch an agent client other than Claude Code (an experimental one the flag turned
-   * on), through its adapter. Only with `kind: 'shell'` (the default) and no `sessionKey`: in D1
-   * the PTY is never parked or deduped, and the renderer has no row for it.
+   * on), through its adapter. Only with `kind: 'shell'` (the default), so the PTY is never parked
+   * (D-3). With a `sessionKey` (T545 D2: a sidebar row of that client) it is deduped and indexed
+   * under that key, which is also its `harnuSessionId`.
    */
   agent?: {
     provider: ProviderId
@@ -1657,8 +1658,8 @@ async function createPtyUnguarded(
   launch: LaunchGuard
 ): Promise<string> {
   const { getWindow, flushNow, runPolicy } = deps
-  if (opts.agent && (opts.sessionKey !== undefined || (opts.kind ?? 'shell') !== 'shell')) {
-    throw new Error('An agent client launch takes no sessionKey and no Claude kind')
+  if (opts.agent && (opts.kind ?? 'shell') !== 'shell') {
+    throw new Error('An agent client launch takes no Claude kind')
   }
   // Dedup (I1): if this logical session already has a live PTY, reuse it
   // instead of spawning a duplicate `claude --resume`. This guard lives in
@@ -1959,7 +1960,12 @@ async function createPtyUnguarded(
   } else if (opts.agent) {
     // T545 D1: the client's adapter builds the argv; its `env` is merged over the sanitized base
     // like a custom endpoint's, below.
-    agentRoute = { provider: opts.agent.provider, harnuSessionId: `synthetic-${id}` }
+    // T545 D2: a sidebar row opens under its own key (the client's native id), so the dedupe above, the
+    // session index and `get_fleet`'s owner read it like any row; a keyless launch keeps a fresh id.
+    agentRoute = {
+      provider: opts.agent.provider,
+      harnuSessionId: opts.sessionKey ?? `synthetic-${id}`
+    }
     const agentLaunch = await resolveAgentLaunch({
       provider: opts.agent.provider,
       cwd: opts.cwd ?? os.homedir(),

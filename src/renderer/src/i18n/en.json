@@ -6111,5 +6111,11 @@
     "tabHint": "Unmanaged: no state, no approvals",
     "rowLabel": "{client} · {n}",
     "otherClient": "Other CLI"
+  },
+  "sessionLimits": {
+    "title": "With {client}: {limits}",
+    "approvalsInClient": "approvals are answered in the client",
+    "noEnvironmentDoc": "no environment doc",
+    "noMcpVerbs": "no Harnu verbs"
   }
 }

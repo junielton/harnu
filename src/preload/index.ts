@@ -706,8 +706,8 @@ interface PtyCreateOpts {
   spawnedBy?: 'operator' | 'agent'
   /**
    * T545 D1: launch an experimental agent client (one the `experimentalClients` flag turned on)
-   * through its adapter. Only with the default `kind` and no `sessionKey`. Mirrors `agent` in
-   * `src/main/pty.ts`.
+   * through its adapter. Only with the default `kind`; with a `sessionKey` (a sidebar row of that
+   * client, T545 D2) it is deduped under that key. Mirrors `agent` in `src/main/pty.ts`.
    */
   agent?: {
     provider: ProviderId

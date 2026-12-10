@@ -1,5 +1,6 @@
 import type { TaskState, TranscriptState } from '../../../preload'
 import type { Session, SessionStatus } from '../stores/sessions'
+import type { CapabilityGates } from '../../../shared/capability-gates'
 import { isNeedsInput, type FleetActivity } from '../stores/fleet-state'
 
 /**
@@ -51,6 +52,8 @@ export interface RowGlyphSource {
   nowTick: number
   /** The adapter layer's signal for a session, if any (T545 C5). */
   sessionSignal?(sessionId: string): SessionSignal | undefined
+  /** The gates of the session's client (T545 D2). Absent: today's rule. */
+  gatesOf?(s: Session): CapabilityGates
 }
 
 /**
@@ -68,7 +71,8 @@ export function rowGlyph(s: Session, store: RowGlyphSource): RowGlyph {
     s.status,
     store.activityOf(s, store.nowTick),
     s.transcriptState,
-    store.sessionSignal?.(s.sessionId)
+    store.sessionSignal?.(s.sessionId),
+    store.gatesOf?.(s)
   )
 }
 
@@ -105,13 +109,16 @@ export function dotFor(
   status: SessionStatus,
   activity: FleetActivity,
   transcriptState?: TranscriptState,
-  signal?: SessionSignal
+  signal?: SessionSignal,
+  gates?: CapabilityGates
 ): Dot {
   if (isNeedsInput({ taskState, transcriptState })) return 'needs-input'
   if (taskState === 'failed') return 'failed'
   if (signal) return signal
   if (taskState === 'completed') return 'completed'
   if (status === 'archived') return 'archived'
+  // T545 D2: with no transcript to read and no live state yet, the activity axis is a guess.
+  if (gates && !gates.taskStateAfterRestart.on && taskState === undefined) return 'unknown'
   if (activity === 'stuck') return 'stuck'
   if (activity === 'working') return 'working'
   return 'idle'

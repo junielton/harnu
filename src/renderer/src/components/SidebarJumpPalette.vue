@@ -271,7 +271,8 @@ function dotBg(s: Session): string {
       s.status,
       sessions.activityOf(s, sessions.nowTick),
       s.transcriptState,
-      sessions.sessionSignal(s.sessionId)
+      sessions.sessionSignal(s.sessionId),
+      sessions.gatesOf(s)
     )
   ) {
     case 'working':
