@@ -50,6 +50,18 @@ With **Settings → General → Show other agent CLIs as Unmanaged** on (it is o
 
 Harnu recognizes the CLI from what is on screen, so the terminal stays Unmanaged after the CLI exits until its banner scrolls off or you clear the screen. It also stops being Unmanaged when you close the terminal or turn the setting off. With the setting off, Harnu keeps its best guess from the screen, as before. A `claude` you start inside a folder terminal is never shown as Unmanaged.
 
+### Choosing a client
+
+While two or more clients are on (Claude Code, plus the GitHub Copilot CLI once you turn it on in [Settings → Clients](settings.md#clients)), the New session dialog starts with a **Run with** row: one chip per client, with an **Experimental** badge on Copilot. Point at a chip to see what that client cannot do in Harnu. The dialog picks the client you last used in that folder, then the folder's default client, then Claude Code. With only Claude Code on, the dialog looks exactly as before.
+
+The launch options follow the client. Claude Code keeps its usual form. Copilot shows a **Model** field (free text, empty means Copilot's own default), an **Effort** row and a **Posture** row (Ask, Plan or Bypass). Copilot checks the model name and effort level itself and says so in its own pane if it does not take one.
+
+The **+** at the end of the chips opens the client menu. It lists the clients you can run with their CLI version, the supported clients with no CLI on this machine with their install command to copy (Harnu never runs it), and, while "Show other agent CLIs as Unmanaged" is on, the CLIs Harnu only recognizes in a terminal. An installed client that is off has a **Turn on** action, which opens Settings → Clients.
+
+`Cmd/Ctrl+N` starts a session on the folder's default client, which you set in the folder's **Startup options…** (the **Default client** row, shown while two or more clients are on).
+
+A session on another client has a small robot icon at the right end of its row, with the tooltip "Copilot CLI · Experimental".
+
 ## Sessions of another client
 
 With an experimental client on (today the GitHub Copilot CLI, see [Settings → Experimental clients](settings.md#experimental-clients)), that client's sessions show in the sidebar under their folder, next to your Claude Code sessions. That includes a Copilot session you started yourself in your own terminal, unless Copilot reports no outside sessions. Harnu checks for new ones every 30 seconds and whenever you rescan. Selecting a row resumes it in Copilot, not in Claude Code.
