@@ -9621,7 +9621,10 @@ menu** below it. With one enabled client the row is absent and the dialog is exa
 
 `ClientMenu.vue`, opened by the "+" of the client picker (and listing the same clients as Settings
 → Clients). A **Context menu** (§6: `--surface`, `--border-2`, radius 6px, the menu shadow, min width
-240px) anchored below the "+", with three groups, each under a header row (10.5px `--text-4`
+240px, max 360px) teleported to `body`, `position: fixed`, at `--z-palette` (the comboboxes' layer,
+above a dialog), so the dialog's scrolling body never clips it. It sits 4px under the "+" with its
+left edge on the button's, opens above it when it does not fit below, and is held 8px inside the
+window (past that, its height is capped and it scrolls). Three groups, each under a header row (10.5px `--text-4`
 UPPERCASE eyebrow, `padding 6px 8px 2px`) and separated by the menu separator. A group with no
 entry is left out.
 
