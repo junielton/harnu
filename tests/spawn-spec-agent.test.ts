@@ -57,6 +57,20 @@ describe('resolveSpawnSpec for a new session of another client (T545 D3)', () =>
       agent: { provider: 'copilot', model: 'gpt-5', effort: 'high', prompt: 'say hi' }
     })
   })
+  it('the dialog posture rides along as a posture; a Claude-only mode does not (T545 D4)', () => {
+    const spec = (permissionMode: string) =>
+      resolveSpawnSpec(
+        row({
+          sessionId: SYN,
+          synthetic: true,
+          provider: 'copilot',
+          bootOverride: { permissionMode }
+        }),
+        SYN
+      )
+    expect(spec('plan')).toEqual({ kind: 'shell', agent: { provider: 'copilot', posture: 'plan' } })
+    expect(spec('bypassPermissions')).toEqual({ kind: 'shell', agent: { provider: 'copilot' } })
+  })
   it('a bare new session carries only its provider', () => {
     expect(
       resolveSpawnSpec(row({ sessionId: SYN, synthetic: true, provider: 'copilot' }), SYN)

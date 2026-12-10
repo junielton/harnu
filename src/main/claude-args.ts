@@ -100,6 +100,14 @@ export interface ClaudeBootConfig {
    */
   provider?: string
 
+  // ── client (T545 D4, D-8) ─────────────────────────────────────────────────
+  /**
+   * The folder's default client (a provider id, `copilot`), set in the Startup dialog. Read only by
+   * the renderer: ⌘N starts a session on it, and the New session dialog preselects it. It is never
+   * a `claude` flag, and the agent `bootOverride` allowlist never accepts it.
+   */
+  client?: string
+
   // ── escape hatch ──────────────────────────────────────────────────────────
   /** Raw extra args appended verbatim (tokenized, denylist-filtered). */
   extraArgs?: string

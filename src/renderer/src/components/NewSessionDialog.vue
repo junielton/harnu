@@ -5,9 +5,20 @@ import { useI18n } from 'vue-i18n'
 import { useUiStore } from '../stores/ui'
 import { useSessionsStore } from '../stores/sessions'
 import { useClaudeBootStore } from '../stores/claudeBoot'
+import { useClientsStore } from '../stores/clients'
 import { useFocusTrap } from '../composables/useFocusTrap'
 import ClaudeBootForm from './ClaudeBootForm.vue'
+import ClientPicker from './ClientPicker.vue'
+import SegmentedControl from './ui/SegmentedControl.vue'
 import type { ClaudeBootConfig } from '../../../preload'
+import type { Posture, ProviderId } from '../../../shared/agent-adapter'
+import { DEFAULT_SESSION_PROVIDER } from '../../../shared/session-id'
+import {
+  clientLaunchFields,
+  preselectClient,
+  readLastClients,
+  rememberClient
+} from '../lib/client-choice'
 
 /**
  * New session launch dialog (design.md §6 — New session). Clicking "+ New
@@ -17,11 +28,18 @@ import type { ClaudeBootConfig } from '../../../preload'
  * launch override layered on top of the global + per-folder Claude Boot config
  * (session wins) — passed to `createNewSession` and forwarded to the spawn, not
  * persisted. Start is default-focused so Enter launches.
+ *
+ * T545 D4: with two or more enabled clients, a "Run with" row picks the client; another client's
+ * Advanced section offers only the launch options its manifest names (D-10).
  */
+
+/** The effort levels offered to a client that takes one (Claude's form lists the same five). */
+const CLIENT_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
 
 const ui = useUiStore()
 const sessions = useSessionsStore()
 const boot = useClaudeBootStore()
+const clients = useClientsStore()
 const { t } = useI18n()
 
 const isOpen = computed(() => ui.dialog === 'newSession')
@@ -38,19 +56,81 @@ const config = ref<ClaudeBootConfig>({})
 const inherited = ref<ClaudeBootConfig>({})
 const advancedOpen = ref(false)
 
+// ── Client choice (T545 D4) ────────────────────────────────────────────────────────────────────
+const provider = ref<ProviderId>(DEFAULT_SESSION_PROVIDER)
+const showPicker = computed(() => clients.enabledClients.length >= 2)
+const isDefaultClient = computed(() => provider.value === DEFAULT_SESSION_PROVIDER)
+const clientName = computed(() => clients.infoFor(provider.value)?.displayName ?? provider.value)
+const launchFields = computed(() => clientLaunchFields(clients.gatesFor(provider.value)))
+const pickerRef = ref<InstanceType<typeof ClientPicker> | null>(null)
+
+/** Another client's one-shot launch options: only what its manifest names. */
+const clientModel = ref('')
+const clientEffort = ref<string | number | boolean | undefined>(undefined)
+const clientPosture = ref<string | number | boolean | undefined>(undefined)
+const effortOptions = CLIENT_EFFORTS.map((e) => ({ value: e, label: e }))
+const postureOptions = computed(() =>
+  launchFields.value.postures.map((p) => ({ value: p, label: t(`clients.posture.${p}`) }))
+)
+const modelSuggestions = computed(() =>
+  Array.isArray(launchFields.value.model) ? launchFields.value.model : []
+)
+
+function resetClientLaunch(): void {
+  clientModel.value = ''
+  clientEffort.value = undefined
+  clientPosture.value = undefined
+}
+watch(provider, resetClientLaunch)
+
+/** The override another client launches with: model, effort and posture, nothing else. */
+function clientOverride(): ClaudeBootConfig {
+  const model = clientModel.value.trim()
+  const effort = typeof clientEffort.value === 'string' ? clientEffort.value : undefined
+  const posture = launchFields.value.postures.find((p) => p === clientPosture.value) as
+    Posture | undefined
+  return {
+    ...(model ? { model } : {}),
+    ...(launchFields.value.effort && effort ? { effort } : {}),
+    ...(posture ? { permissionMode: posture } : {})
+  }
+}
+
+async function preselect(path: string): Promise<void> {
+  if (!showPicker.value) {
+    provider.value = DEFAULT_SESSION_PROVIDER
+    return
+  }
+  const pickable = clients.enabledClients
+    .filter((c) => c.installed !== false)
+    .map((c) => c.provider)
+  const folderDefault = (await boot.getFolder(path)).client
+  provider.value = preselectClient(path, pickable, readLastClients(), folderDefault)
+}
+
 async function refreshInherited(): Promise<void> {
   inherited.value = await boot.getResolved(folderPath.value)
 }
 
 async function start(): Promise<void> {
   const path = folderPath.value
-  const override = config.value
+  const chosen = provider.value
+  const picked = showPicker.value
+  const override = isDefaultClient.value ? config.value : clientOverride()
   ui.closeDialog()
   // Closing hands focus back to where it was when the dialog opened — often the terminal of the session on screen
   // (a strip `+` menu gives it back there before opening this dialog). Focus landing inside a terminal selects its
   // session, so selecting the new one first would be undone right away. Launch once the focus is back.
   await nextTick()
-  if (path) sessions.createNewSession(path, override)
+  if (!path) return
+  if (picked) rememberClient(path, chosen)
+  if (chosen === DEFAULT_SESSION_PROVIDER) sessions.createNewSession(path, override)
+  else sessions.createNewSession(path, override, undefined, { provider: chosen })
+}
+
+/** The client menu shows whether each client is installed; main runs the version check. */
+function probeUnknownClients(): void {
+  for (const c of clients.infos) if (c.installed === null) void clients.probe(c.provider)
 }
 
 function cancel(): void {
@@ -68,6 +148,8 @@ function onKeydown(e: KeyboardEvent): void {
   if (!isOpen.value) return
   if (e.key === 'Escape') {
     e.stopPropagation()
+    // An open client menu closes first; the dialog stays.
+    if (pickerRef.value?.closeMenu()) return
     cancel()
   }
 }
@@ -77,7 +159,8 @@ watch(isOpen, async (open) => {
     // Reset to a clean launch every time the dialog opens.
     config.value = {}
     advancedOpen.value = false
-    await refreshInherited()
+    resetClientLaunch()
+    await Promise.all([refreshInherited(), preselect(folderPath.value)])
     window.addEventListener('keydown', onKeydown, true)
   } else {
     window.removeEventListener('keydown', onKeydown, true)
@@ -154,13 +237,26 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
 
         <!-- Body -->
         <div class="scrollable flex-1 overflow-y-auto" style="padding: 14px 18px">
+          <ClientPicker
+            v-if="showPicker"
+            ref="pickerRef"
+            v-model="provider"
+            :enabled="clients.enabledClients"
+            :all="clients.infos"
+            @menu-open="probeUnknownClients()"
+          />
           <p class="text-text-3" style="font-size: 12px; line-height: 1.5; margin-bottom: 14px">
-            {{ t('newSession.intro', { folder: folderName }) }}
+            {{
+              showPicker
+                ? t('newSession.introClient', { client: clientName, folder: folderName })
+                : t('newSession.intro', { folder: folderName })
+            }}
           </p>
 
           <!-- Advanced disclosure -->
           <button
             type="button"
+            data-test="new-session-advanced"
             class="flex w-full items-center text-left text-text-2 transition hover:text-text"
             style="gap: 7px; font-size: 12px; font-weight: 500"
             :aria-expanded="advancedOpen"
@@ -179,8 +275,66 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
             <span>{{ t('newSession.advanced') }}</span>
           </button>
 
-          <div v-if="advancedOpen" style="margin-top: 14px">
+          <div
+            v-if="advancedOpen && isDefaultClient"
+            data-test="claude-boot-form"
+            style="margin-top: 14px"
+          >
             <ClaudeBootForm v-model="config" :inherited="inherited" scope="session" />
+          </div>
+          <div
+            v-else-if="advancedOpen"
+            data-test="client-launch"
+            class="flex flex-col"
+            style="margin-top: 14px; gap: 12px"
+          >
+            <div class="flex flex-col" style="gap: 5px">
+              <label for="client-launch-model" class="text-text-2" style="font-size: 12px">{{
+                t('clients.launch.model')
+              }}</label>
+              <input
+                id="client-launch-model"
+                v-model="clientModel"
+                data-test="client-model"
+                type="text"
+                spellcheck="false"
+                :list="modelSuggestions.length ? 'client-launch-models' : undefined"
+                class="w-full border border-border bg-bg font-mono text-text transition focus:border-accent-line focus:outline-none"
+                style="padding: 6px 9px; font-size: 12px; border-radius: 5px"
+                :placeholder="t('clients.launch.modelPlaceholder')"
+              />
+              <datalist v-if="modelSuggestions.length" id="client-launch-models">
+                <option v-for="m in modelSuggestions" :key="m" :value="m" />
+              </datalist>
+            </div>
+            <div v-if="launchFields.effort" class="flex flex-col" style="gap: 5px">
+              <span class="text-text-2" style="font-size: 12px">{{
+                t('clients.launch.effort')
+              }}</span>
+              <SegmentedControl
+                v-model="clientEffort"
+                data-test="client-effort"
+                :options="effortOptions"
+                size="sm"
+                allow-default
+                :default-label="t('clients.launch.default')"
+                :aria-label="t('clients.launch.effort')"
+              />
+            </div>
+            <div v-if="postureOptions.length" class="flex flex-col" style="gap: 5px">
+              <span class="text-text-2" style="font-size: 12px">{{
+                t('clients.launch.posture')
+              }}</span>
+              <SegmentedControl
+                v-model="clientPosture"
+                data-test="client-posture"
+                :options="postureOptions"
+                size="sm"
+                allow-default
+                :default-label="t('clients.launch.default')"
+                :aria-label="t('clients.launch.posture')"
+              />
+            </div>
           </div>
         </div>
 

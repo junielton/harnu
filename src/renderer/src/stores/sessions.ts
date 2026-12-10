@@ -4370,14 +4370,37 @@ export const useSessionsStore = defineStore('sessions', () => {
    * Returns the resolved session id (or null) so the caller can chain.
    */
   function newSessionInCurrentContext(): string | null {
-    const active = activeFolderPath.value
-    if (active) return createNewSession(active)
-
-    const first = folders.value[0]
-    if (first) return createNewSession(first.path)
-
+    const path = currentContextFolder()
+    if (path) return createNewSession(path)
     console.warn('[session.new] no folder selected — add a folder first')
     return null
+  }
+
+  /** The folder ⌘N starts in: the active folder, else the first one. */
+  function currentContextFolder(): string | null {
+    return activeFolderPath.value ?? folders.value[0]?.path ?? null
+  }
+
+  /**
+   * ⌘N (T545 D4, D-8): {@link newSessionInCurrentContext} on the folder's default client (the Startup
+   * dialog's `client`), while that client is enabled and installed. With only the default client
+   * enabled it reads nothing, so ⌘N stays as it was.
+   */
+  async function newSessionWithFolderDefault(): Promise<string | null> {
+    const path = currentContextFolder()
+    const clients = useClientsStore()
+    if (!path || clients.enabledClients.length < 2) return newSessionInCurrentContext()
+    let client: unknown
+    try {
+      client = (await window.api.claudeConfigGetFolder(path)).client
+    } catch {
+      client = undefined
+    }
+    const chosen = clients.enabledClients.find(
+      (c) => c.provider === client && c.installed !== false
+    )
+    if (!chosen || chosen.provider === DEFAULT_SESSION_PROVIDER) return createNewSession(path)
+    return createNewSession(path, undefined, undefined, { provider: chosen.provider })
   }
 
   /**
@@ -7523,6 +7546,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     folderHeaderLabelOf,
     activateSession,
     newSessionInCurrentContext,
+    newSessionWithFolderDefault,
     registerCloseHandler,
     registerMigrateHandler,
     registerReloadHandler,
