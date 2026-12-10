@@ -10,6 +10,7 @@
  */
 import type { SessionTelemetry } from '../../../preload'
 import type { Session } from '../stores/sessions'
+import type { CapabilityGates } from '../../../shared/capability-gates'
 import { formatCostUsd, formatLines } from './usage-format'
 
 export type FooterChipKey = 'model' | 'context' | 'branch' | 'effort' | 'cost' | 'lines'
@@ -28,15 +29,19 @@ export interface FooterChip {
  */
 export function footerSessionChips(
   tele: SessionTelemetry | null,
-  session: Pick<Session, 'gitBranch'> | null
+  session: Pick<Session, 'gitBranch'> | null,
+  gates?: CapabilityGates
 ): FooterChip[] {
   const chips: FooterChip[] = []
   if (!tele) return chips
+  // T545 D2: cost and context come from the client's usage reports; without them, no chip.
+  const usage = gates?.usagePanels.on ?? true
   if (tele.modelName) chips.push({ key: 'model', value: tele.modelName })
-  if (tele.contextPercent != null) chips.push({ key: 'context', value: `${tele.contextPercent}%` })
+  if (usage && tele.contextPercent != null)
+    chips.push({ key: 'context', value: `${tele.contextPercent}%` })
   if (session?.gitBranch) chips.push({ key: 'branch', value: session.gitBranch })
   if (tele.effortLevel) chips.push({ key: 'effort', value: tele.effortLevel })
-  if (tele.costUsd != null) chips.push({ key: 'cost', value: formatCostUsd(tele.costUsd) })
+  if (usage && tele.costUsd != null) chips.push({ key: 'cost', value: formatCostUsd(tele.costUsd) })
   if ((tele.linesAdded ?? 0) !== 0 || (tele.linesRemoved ?? 0) !== 0)
     chips.push({ key: 'lines', value: formatLines(tele.linesAdded, tele.linesRemoved) })
   return chips

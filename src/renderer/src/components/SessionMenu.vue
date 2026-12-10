@@ -28,6 +28,8 @@ import { useKeybindingsStore } from '../stores/keybindings'
 import { useSessionActions, type SessionAction } from '../composables/useSessionActions'
 import { useKeyboardReturn } from '../composables/useKeyboardReturn'
 import { useTabsStore } from '../stores/tabs'
+import { resolveSpawnSpec } from './spawn-spec'
+import { sessionToggleVisible } from '../lib/session-limits'
 import { closeOtherTabsOf, closeTabOf, focusTabOf, splitTabOf } from '../lib/tab-sync'
 
 /**
@@ -324,7 +326,14 @@ const sessionEntries = computed<MenuEntry[]>(() => {
   if (!id) return []
   // A tab whose session no longer exists ("Session not found") has nothing to act on but the tab itself.
   if (menuState.value.tab != null && !sessions.findSessionById(id)) return []
-  const isSynthetic = sessions.allSessions.find((s) => s.sessionId === id)?.synthetic === true
+  const row = sessions.allSessions.find((s) => s.sessionId === id)
+  const isSynthetic = row?.synthetic === true
+  // T545 D2 (ADR-0028 §8): the toggles a row's client cannot support are hidden. Remote control is a
+  // Claude launch flag, so a row that launches through another client's adapter has none.
+  const gates = sessions.gatesOf(row ?? {})
+  const throughAdapter = row ? resolveSpawnSpec(row, id).agent !== undefined : false
+  const showOrchestrator = sessionToggleVisible('orchestrator', gates, throughAdapter)
+  const showRemoteControl = sessionToggleVisible('remoteControl', gates, throughAdapter)
   const item = (
     itemId: string,
     label: string,
@@ -395,6 +404,9 @@ const sessionEntries = computed<MenuEntry[]>(() => {
   const inTab = menuState.value.tab != null
   return all.filter((e) => {
     if (inTab && NOT_IN_TAB.has(e.id)) return false
+    if (e.id === 'orchestrator' && !showOrchestrator) return false
+    if (e.id === 'remote-control' && !showRemoteControl) return false
+    if (e.id === 'sep-toggles' && !showOrchestrator && !showRemoteControl) return false
     const action = ACTION_OF[e.id]
     if (action) return actions.visible(action, id)
     if (e.id === 'sep-boot') return actions.visible('retryBoot', id)

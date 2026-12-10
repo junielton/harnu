@@ -37,8 +37,12 @@ export const useClientsStore = defineStore('clients', () => {
     if (!unsubscribe && typeof window.api.onClientsChanged === 'function') {
       unsubscribe = window.api.onClientsChanged(() => void load())
     }
+    if (typeof window.api.clientsList !== 'function') return
     try {
-      infos.value = await window.api.clientsList()
+      const list = await window.api.clientsList()
+      // A main process that predates the list (an HMR-staggered reload) answers nothing usable.
+      if (!Array.isArray(list)) return
+      infos.value = list
       loaded.value = true
     } catch (err) {
       console.error('[clients] list failed', err)

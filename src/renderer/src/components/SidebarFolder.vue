@@ -18,6 +18,7 @@ import { shouldConfirmTeammateSelect } from './teammate-grouping'
 import { densityMetrics } from './sidebar-density'
 import UnmanagedBadge from './UnmanagedBadge.vue'
 import { terminalView } from '../lib/unmanaged-clients'
+import { agentsShown } from '../lib/session-limits'
 import {
   Bot,
   Check,
@@ -161,7 +162,8 @@ function missionChipLabel(m: ChipModel): string {
 }
 
 function agentsOf(s: Session): SessionAgent[] {
-  return s.agents ?? []
+  // T545 D2: a client with no subagents shows no children.
+  return agentsShown(s.agents ?? [], sessions.gatesOf(s))
 }
 
 // Trailing-chips overlay (design.md §6 "Trailing chips overlay the label"). The
