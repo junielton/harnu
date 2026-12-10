@@ -22,6 +22,15 @@ export interface FooterChip {
 }
 
 /**
+ * T545 D2: whether the footer waits for a status line from this row's client. A client with none
+ * never sends one, so the footer shows no "no data yet" reason for it and asks main for no
+ * transcript fallback. No gates (the default client before load) waits, as before.
+ */
+export function footerExpectsTelemetry(gates?: CapabilityGates): boolean {
+  return gates === undefined || gates.statusLine.on
+}
+
+/**
  * Ordered chips for the active session: model · context · branch · effort ·
  * cost · lines. A chip is dropped when its field is null/empty (context is null
  * early in a session and post-`/compact`; branch is empty on non-git folders;
