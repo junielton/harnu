@@ -50,6 +50,20 @@ With **Settings → General → Show other agent CLIs as Unmanaged** on (it is o
 
 Harnu recognizes the CLI from what is on screen, so the terminal stays Unmanaged after the CLI exits until its banner scrolls off or you clear the screen. It also stops being Unmanaged when you close the terminal or turn the setting off. With the setting off, Harnu keeps its best guess from the screen, as before. A `claude` you start inside a folder terminal is never shown as Unmanaged.
 
+## Sessions of another client
+
+With an experimental client on (today the GitHub Copilot CLI, see [Settings → Experimental clients](settings.md#experimental-clients)), that client's sessions show in the sidebar under their folder, next to your Claude Code sessions. That includes a Copilot session you started yourself in your own terminal, unless Copilot reports no outside sessions. Harnu checks for new ones every 30 seconds and whenever you rescan. Selecting a row resumes it in Copilot, not in Claude Code.
+
+Copilot cannot do everything Claude Code does, so Harnu hides what would not work on its rows instead of showing something wrong:
+
+- The right-click menu has no **Fork**, no **Promote to orchestrator** and no **Remote control**. **Restart**, **Open to side**, the transcript copies and the context digest are hidden too when Harnu cannot read that client's transcript. **Copy resume command** copies the client's own command (`copilot --resume …`).
+- The task dot reads **unknown** (a dashed ring) until the session reports something live, because Harnu cannot read Copilot's history to tell whether it finished or is waiting. It never shows a guessed "idle".
+- The footer shows no cost and no context for the row, and no "no data yet" note, since Copilot sends none.
+- No subagents are listed under the row.
+- Point at the row: the preview lists what is not available with that client, such as approvals being answered in Copilot itself, Harnu's environment doc and Harnu's MCP verbs.
+
+What is hidden comes from what the installed client says it supports, so a newer client can gain features without a Harnu update.
+
 ## The terminal pane
 
 Each session's terminal is a real xterm.js terminal, not a log viewer — it behaves like the terminal you already know:
