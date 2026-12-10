@@ -137,6 +137,7 @@ show a gain (see [A declared goal](#a-declared-goal) below):
 nice -n 19 npm run eval:bakeoff -- run --skill-ref <candidate sha> --goal tokens                          # → round B
 nice -n 19 npm run eval:bakeoff -- run --skill-ref <candidate sha> --goal 'record:docs/specs/<dir>/spec.md AC-7'
 nice -n 19 npm run eval:bakeoff -- run --skill-ref <candidate sha> --goal 'control:superpowers:tokens<=1.5'   # → round B, judged against the control
+nice -n 19 npm run eval:bakeoff -- run --skill-ref <candidate sha> --goal 'control:superpowers:cost<=1.5'
 ```
 
 The goal is written to `round.json` before any unit starts. `resume` keeps it and refuses `--goal`
@@ -330,8 +331,12 @@ control:<contestant>:tokens<=<ratio>` (amendment of 2026-12-09, for example
 `control:superpowers:tokens<=1.5`; quote or escape the `<` in a shell) judges the candidate against
 a contestant of the same round instead. The control is any contestant but `harnu-spec` that the
 round runs; the goal is stored as `{ kind: "control", control, ratio, minPassRate: 70 }`.
+Use `--goal 'control:superpowers:cost<=1.5'` for the estimated USD cost ratio. The cost goal
+stores the same fields plus `metric: "cost"` and follows the same rules for `run`, `resume`,
+and inheritance through `--after`.
 
-1. **The goal is met.** Tokens per run (spec and build) of `harnu-spec`, as a mean over the shared
+1. **The goal is met.** Tokens per run or estimated USD cost per run (spec and build) of
+   `harnu-spec`, as a mean over the shared
    problems, are at most `ratio` times the control's mean in the candidate round, and no single run
    of `harnu-spec` has a hidden pass rate below 70, the bar for "no broken build". The lowest run is
    the minimum over every run of every shared problem, not a mean.
@@ -344,7 +349,7 @@ round runs; the goal is stored as `{ kind: "control", control, ratio, minPassRat
 The control must be pinned in both rounds at the same sha. A control that is missing from either
 round (or has no scores) is refused `CONTROL_MISSING`; one that runs another pin is refused
 `CONTROL_CHANGED`; the old rule is never a fallback. The holdout comparison holds the same four
-gaps and adds two measures: the token ratio to the control (`tokensTotal: ratio to superpowers
+gaps and adds two measures: the declared ratio to the control (`tokensTotal: ratio to superpowers
 1.20 limit 1.50 ok`) and the broken-build floor (`hiddenPassRate: lowest run 85.00 floor 70.00
 ok`), a quality floor that is not dev-only: the holdout is rejected when any run of `harnu-spec`
 is below `minPassRate`, and when no per-run pass rate is available. It meets nothing, because the
@@ -354,9 +359,20 @@ dev comparison already met the goal.
 tolerance 1.11 ok`) and two goal lines, `goal control superpowers: tokensTotal ratio 2.17 limit
 1.50 missed` and `goal control superpowers: lowest run hiddenPassRate 95.83 floor 70.00 met`.
 `compare.json` carries `goal` and `observed: { control, tokensRatio, lowestRunPassRate, met }`
-(`met` on dev only).
+(`met` on dev only). A cost goal prints `costUsd` and records `costRatio` in `observed`.
+If the candidate round's report lacks complete cost values for either contestant on a shared
+problem, `compare` reconstructs them from retained usage. It refuses with `COST_USAGE_MISSING`
+when the records cannot establish the cost, or `UNKNOWN_PRICE` when a recorded model has no
+price.
 
 ### What a round costs
+
+The report shows estimated list-price USD next to raw tokens, with the same mean and spread.
+It prices deduplicated assistant messages at each recorded model's Anthropic API rates, cached
+2026-11-03, across the contestant, sub-agents, operator and builder. Judges and discarded
+attempts are counted only in the token budget. Cache writes use the recorded TTL split at
+1.25× input for 5 minutes and 2× input for 1 hour. With no split, the estimate assumes 5 minutes.
+Haiku cache reads assume 0.1× input. The JSON measure records the assumptions used.
 
 The harness sums every session's tokens (input + cache write + cache read + output, per message,
 sub-agents included). From S-10's figures a `harnu-spec` problem-run costs about 16.6M (spec plus
@@ -369,4 +385,4 @@ The harness measures less than that. The reproduction of S-10 (one problem, thre
 2 repeats, 3 judges each) spent 18.6M in all. Per run, spec plus build, that is 4.6M for
 `harnu-spec`, 1.9M for Superpowers and 2.7M for `tlc-spec-driven`. Judges cost about 0.06M per run.
 Read the cap's size against those numbers, not S-10's. A round on the other dev problems can cost
-differently, and the `budget` section of each report gives the actual cost.
+differently, and the `budget` section of each report gives the recorded token spend.

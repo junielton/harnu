@@ -129,6 +129,7 @@ async function main() {
   const message = {
     id: entry.messageId ?? `msg_${randomUUID()}`,
     role: 'assistant',
+    model: flag('--model')?.replace(/^(?:fake-)?(opus|sonnet|haiku)$/, 'claude-$1-5-5'),
     content: [{ type: 'text', text: reply }],
     usage: USAGE
   }

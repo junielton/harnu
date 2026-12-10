@@ -74,18 +74,18 @@ async function checkDevAccepted(args, roots) {
 
 const GOAL_TOKENS = 'tokens'
 const GOAL_RECORD = 'record:'
-/** `control:<contestant>:tokens<=<ratio>`: a contestant of the same round is the yardstick. */
-const GOAL_CONTROL = /^control:([a-z0-9][a-z0-9-]*):tokens<=(\d+(?:\.\d+)?)$/
+/** The ratio compares one measure against a contestant of the same round. */
+const GOAL_CONTROL = /^control:([a-z0-9][a-z0-9-]*):(tokens|cost)<=(\d+(?:\.\d+)?)$/
 /** The operator's "no broken build" bar: no single run of the candidate below this pass rate. */
 const BROKEN_BUILD_FLOOR = 70
 const BAD_GOAL =
-  '--goal must be tokens, record:<evidence> (one line) or control:<contestant>:tokens<=<ratio>.'
+  '--goal must be tokens, record:<evidence> (one line), control:<contestant>:tokens<=<ratio> or control:<contestant>:cost<=<ratio>.'
 
-/** `control:<contestant>:tokens<=<ratio>`, or a coded refusal. */
+/** A control ratio goal, or a coded refusal. */
 function parseControlGoal(value) {
   const found = GOAL_CONTROL.exec(value)
   if (found === null) return coded('BAD_GOAL', BAD_GOAL)
-  const [, control, text] = found
+  const [, control, metric, text] = found
   const ratio = Number(text)
   if (!Number.isFinite(ratio) || ratio <= 0) {
     return coded('BAD_GOAL', 'A control goal needs a ratio above 0.')
@@ -93,17 +93,24 @@ function parseControlGoal(value) {
   if (control === HARNU_SPEC || !registry.some((c) => c.id === control)) {
     return coded('BAD_GOAL', 'A control goal names a contestant other than harnu-spec.')
   }
-  return { kind: 'control', control, ratio, minPassRate: BROKEN_BUILD_FLOOR }
+  return {
+    kind: 'control',
+    control,
+    ratio,
+    minPassRate: BROKEN_BUILD_FLOOR,
+    ...(metric === 'cost' ? { metric } : {})
+  }
 }
 
 /**
  * The goal `--goal` declares: `tokens`, `record:<evidence>` with the evidence on one line, or
- * `control:<contestant>:tokens<=<ratio>` (tokens per run at most `ratio` times that contestant's
+ * `control:<contestant>:tokens<=<ratio>` or `control:<contestant>:cost<=<ratio>` (the measure
+ * per run at most `ratio` times that contestant's
  * mean in the same round, and no run of the candidate below the broken-build floor).
  *
  * @param {string | null | undefined} value
  * @returns {null | { kind: 'tokens' } | { kind: 'record', evidence: string }
- *   | { kind: 'control', control: string, ratio: number, minPassRate: number }
+ *   | { kind: 'control', control: string, ratio: number, minPassRate: number, metric?: 'cost' }
  *   | { code: string, message: string }}
  */
 export function parseGoal(value) {
