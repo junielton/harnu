@@ -20,12 +20,16 @@ import {
   mergeSlugSessions,
   orderHeadOnly,
   replaceAllSessions,
+  replaceProviderSessions,
+  rowsOfOtherProviders,
   stampProvider,
   transcriptPathIndex,
   type CompletionOutcome,
+  type FleetSessionEntry,
   type FleetState
 } from './fleet-model-core'
 import { operatorTyping } from '../shared/operator-input'
+import type { ProviderId } from '../shared/agent-adapter'
 import { claudeProjectsRoot } from './providers/claude/paths'
 
 /**
@@ -233,11 +237,12 @@ async function runBootScan(): Promise<FolderEntry[]> {
   )
   scanOk = ok
   const flat = flattenFolders(folders)
-  const sessions = stampProvider(flat.sessions)
+  const sessions = [...stampProvider(flat.sessions), ...rowsOfOtherProviders(state)]
   const gitByPath = flat.gitByPath
   state = replaceAllSessions(state, sessions, gitByPath)
   noteRefresh([], true)
   booted = true
+  if (pendingProviderRows.size > 0) flushProviderRows()
   bootChunks = [] // sealed: a later folders:load reads the model, there is nothing left to replay
   // Watcher events that arrived DURING the boot scan were queued but not
   // drained (the debounce callback defers while !booted). Re-schedule now so
@@ -415,7 +420,7 @@ async function drainRefresh(): Promise<void> {
         // list here would read as "every session is gone" to cleanup, the drain and the sidebar).
         if (ok) {
           const flat = flattenFolders(folders)
-          const sessions = stampProvider(flat.sessions)
+          const sessions = [...stampProvider(flat.sessions), ...rowsOfOtherProviders(state)]
           const gitByPath = flat.gitByPath
           state = replaceAllSessions(state, sessions, gitByPath)
           noteRefresh([], true)
@@ -450,6 +455,33 @@ async function drainRefresh(): Promise<void> {
   // A rescan can surface new head-only rows (a new old transcript, a folder that vanished): finish them too.
   promoteLiveHeadRows()
   scheduleCompletion()
+}
+
+// ---------------------------------------------------------------------------
+// Other clients' sessions (T545 D2)
+// ---------------------------------------------------------------------------
+
+/** A listing that arrived before boot, applied once the boot scan seals. Latest per provider wins. */
+const pendingProviderRows = new Map<ProviderId, FleetSessionEntry[]>()
+
+function flushProviderRows(): void {
+  const batch = [...pendingProviderRows]
+  pendingProviderRows.clear()
+  for (const [provider, rows] of batch) applyProviderSessions(provider, rows)
+}
+
+/**
+ * Replace a client's rows with its latest listing (`adapter-sessions.ts`). A change reaches
+ * `fleet:changed` like any refresh, with no slug: the renderer's migrated-row rule never concludes
+ * "gone" for these rows from it, it only reloads.
+ */
+export function applyProviderSessions(provider: ProviderId, rows: FleetSessionEntry[]): void {
+  if (!booted) {
+    pendingProviderRows.set(provider, rows)
+    return
+  }
+  state = replaceProviderSessions(state, provider, rows)
+  noteRefresh([], false)
 }
 
 // ---------------------------------------------------------------------------
@@ -770,6 +802,7 @@ export async function __resetFleetModelForTests(): Promise<void> {
   scanOk = true
   pinnedProvider = null
   pendingSlugs.clear()
+  pendingProviderRows.clear()
   fullRescanRequested = false
   if (debounceTimer) clearTimeout(debounceTimer)
   debounceTimer = null
