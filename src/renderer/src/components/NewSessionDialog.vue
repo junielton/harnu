@@ -138,7 +138,7 @@ async function start(): Promise<void> {
 
 /** The client menu shows whether each client is installed; main runs the version check. */
 function probeUnknownClients(): void {
-  for (const c of clients.infos) if (c.installed === null) void clients.probe(c.provider)
+  for (const c of clients.infos) if (c.installed !== true) void clients.probe(c.provider)
 }
 
 function cancel(): void {

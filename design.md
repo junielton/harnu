@@ -8872,7 +8872,10 @@ content, the card was widened to `min(92vw, 940px)`.
     Code's row has none (always on). Turning one on or off writes `experimentalClients` in Harnu's
     `settings.json` and shows, under the list, a `SettingHint` "Applies after you restart Harnu."
     until the restart (the switch shows the saved value; the running app keeps the value it booted
-    with).
+    with). When the write is refused (a `settings.json` that does not parse, which Harnu never
+    overwrites), the same place shows a `--warning` `SettingHint` "Couldn't save this. Check that
+    Harnu's settings.json is valid JSON." instead. Opening the pane re-checks every client not known
+    to be installed, so an install made while Harnu runs shows its version.
   - **Unmanaged CLIs**: while "Show other agent CLIs as Unmanaged" is on, a second list names the CLIs
     the terminal-only tier recognizes, each with the Unmanaged badge, no action.
   - **What each client can do** (`ClientMatrix.vue`): a table with the GitHub API pane's table style
@@ -9625,7 +9628,9 @@ entry is left out.
 1. **Installed** — each client the operator can run now: its name (12px `--text-2`), the
    Experimental badge when it has one, and its CLI version on the right (`font-mono` 10.5px
    `--text-4`). A client that is installed but off adds a ghost **Turn on** action (11.5px
-   `--accent`) that opens Settings → Clients.
+   `--accent`) that opens Settings → Clients. A client whose check has not answered yet is never
+   listed here: it sits above the groups, with no header, as its name and "Checking…" on the right
+   (10.5px `--text-4`), until the check moves it to Installed or Not installed.
 2. **Not installed** — a supported client with no CLI on this machine: its name, then its install
    command in a code chip (`font-mono` 11px `--text-2`, `bg-bg`, `border-border`, radius 5px,
    `padding 2px 6px`, truncated) and a `copy` icon button (12px, `title`/`aria-label` "Copy install
@@ -9634,7 +9639,9 @@ entry is left out.
    CLIs the terminal-only tier recognizes (Codex, Aider), each with the Unmanaged badge. Informational,
    no action.
 
-Esc or a click outside closes it. It runs no process: "installed" comes from the cached probe.
+Esc or a click outside closes it. The menu runs nothing itself; the dialog that opens it asks main
+for a version check of every client not known to be installed (`clients:probe`), so a client
+installed since the last check shows without a restart.
 
 ### Remove worktree
 

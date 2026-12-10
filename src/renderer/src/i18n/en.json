@@ -6151,7 +6151,8 @@
       "notInstalled": "Not installed",
       "unmanaged": "Unmanaged",
       "copyInstall": "Copy install command",
-      "turnOn": "Turn on"
+      "turnOn": "Turn on",
+      "checking": "Checking…"
     },
     "launch": {
       "model": "Model",
@@ -6174,7 +6175,8 @@
       "version": "Installed · {version}",
       "use": "Use {client}",
       "unmanaged": "Unmanaged CLIs",
-      "unmanagedHint": "Harnu recognizes these in a terminal, but does not run or manage them."
+      "unmanagedHint": "Harnu recognizes these in a terminal, but does not run or manage them.",
+      "saveFailed": "Couldn't save this. Check that Harnu's settings.json is valid JSON."
     },
     "matrix": {
       "title": "What each client can do",
