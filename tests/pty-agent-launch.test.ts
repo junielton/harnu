@@ -255,12 +255,27 @@ describe('an experimental agent client in the PTY host', () => {
     expect(ended[0].event).toMatchObject({ reason: 'failed' })
   })
 
-  it('refuses an agent launch with a sessionKey or a Claude kind', async () => {
-    await expect(
-      create({ agent: { provider: 'copilot' }, sessionKey: 'synthetic-x' })
-    ).rejects.toThrow(/no sessionKey/)
+  it('refuses an agent launch with a Claude kind', async () => {
     await expect(create({ agent: { provider: 'copilot' }, kind: 'claude-new' })).rejects.toThrow(
-      /no sessionKey and no Claude kind/
+      /no Claude kind/
     )
+  })
+
+  // T545 D2: a sidebar row of another client opens under its own key, like a Claude row.
+  it('a row key becomes the harnu session id, owns the session, and dedupes a second open', async () => {
+    const pty = await import('../src/main/pty')
+    const before = h.spawned.length
+    const first = await create({
+      agent: { provider: 'copilot', resumeNativeId: NATIVE },
+      sessionKey: NATIVE
+    })
+    expect(h.launches.at(-1)).toMatchObject({ harnuSessionId: NATIVE, resumeNativeId: NATIVE })
+    expect(pty.sessionOwnedByHarnu(NATIVE)).toBe(true)
+    const second = await create({
+      agent: { provider: 'copilot', resumeNativeId: NATIVE },
+      sessionKey: NATIVE
+    })
+    expect(second).toBe(first)
+    expect(h.spawned.length).toBe(before + 1)
   })
 })
