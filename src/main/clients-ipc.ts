@@ -7,11 +7,65 @@
  * `capabilityGates()`, the same function the main process reads.
  */
 import { ipcMain, type BrowserWindow } from 'electron'
-import type { ClientInfo } from '../shared/agent-adapter'
-import { clientInfos, onClientsChanged } from './adapter-registry'
+import type { ClientInfo, ProviderId } from '../shared/agent-adapter'
+import {
+  clientInfos,
+  notifyClientsChanged,
+  onClientsChanged,
+  probeClientInstalled
+} from './adapter-registry'
+import { noteExperimentalClientsSaved, savedExperimentalClients } from './experimental-clients'
+import { writeExperimentalClientsSetting } from './settings'
+
+export { probeClientInstalled }
+
+export type SetClientEnabledResult = { ok: true } | { ok: false; error: string }
+
+/**
+ * Turn an experimental client on or off for the next start (T545 D4, D-6): writes
+ * `experimentalClients` in settings.json. Claude and unknown ids are refused and nothing is written.
+ */
+export async function setClientEnabled(
+  provider: unknown,
+  on: unknown
+): Promise<SetClientEnabledResult> {
+  if (typeof provider !== 'string' || typeof on !== 'boolean') {
+    return { ok: false, error: 'BAD_ARGS' }
+  }
+  const info = clientInfos().find((c) => c.provider === provider)
+  if (!info) return { ok: false, error: 'UNKNOWN_PROVIDER' }
+  if (!info.experimental) return { ok: false, error: 'NOT_EXPERIMENTAL' }
+  const current = savedExperimentalClients()
+  const next: ProviderId[] = on
+    ? current.includes(provider)
+      ? current
+      : [...current, provider]
+    : current.filter((p) => p !== provider)
+  try {
+    await writeExperimentalClientsSetting(next)
+  } catch (err) {
+    console.error('[clients] saving experimentalClients failed', err)
+    return { ok: false, error: 'WRITE_FAILED' }
+  }
+  noteExperimentalClientsSaved(next)
+  notifyClientsChanged()
+  return { ok: true }
+}
 
 export function registerClientsIpc(getWindow: () => BrowserWindow | null): void {
   ipcMain.handle('clients:list', (): ClientInfo[] => clientInfos())
+  ipcMain.handle(
+    'clients:setEnabled',
+    (_e, args: { provider?: unknown; on?: unknown }): Promise<SetClientEnabledResult> =>
+      setClientEnabled(args?.provider, args?.on)
+  )
+  ipcMain.handle('clients:probe', async (_e, args: { provider?: unknown }): Promise<void> => {
+    if (typeof args?.provider === 'string') {
+      await probeClientInstalled(args.provider).catch((err) =>
+        console.warn('[clients] probe failed', err)
+      )
+    }
+  })
   onClientsChanged(() => {
     const win = getWindow()
     if (!win || win.isDestroyed()) return

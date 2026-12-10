@@ -14,7 +14,7 @@ import type {
   ProviderId
 } from '../shared/agent-adapter'
 import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
-import { isClientEnabled } from './experimental-clients'
+import { isClientEnabled, isClientEnabledAfterRestart } from './experimental-clients'
 import {
   createClaudeAdapter,
   CLAUDE_CLIENT_STATICS,
@@ -25,7 +25,8 @@ import {
   createCopilotAdapter,
   COPILOT_CLIENT_STATICS,
   COPILOT_MANIFEST_DEFAULTS,
-  COPILOT_PROVIDER_ID
+  COPILOT_PROVIDER_ID,
+  resolveCopilotVersion
 } from './providers/copilot/adapter'
 
 interface Factory {
@@ -35,6 +36,11 @@ interface Factory {
   statics: ClientStatics
   /** The manifest the adapter declares before a probe switches anything off. */
   defaults: Omit<CapabilityManifest, 'cliVersion'>
+  /**
+   * The installed CLI's version, null when there is none (T545 D4). Lets Settings → Clients say
+   * whether an experimental client that is off is installed, without building its adapter.
+   */
+  installedVersion?: () => Promise<string | null>
 }
 
 const factories = new Map<ProviderId, Factory>([
@@ -53,13 +59,16 @@ const factories = new Map<ProviderId, Factory>([
       make: () => createCopilotAdapter(),
       experimental: true,
       statics: COPILOT_CLIENT_STATICS,
-      defaults: COPILOT_MANIFEST_DEFAULTS
+      defaults: COPILOT_MANIFEST_DEFAULTS,
+      installedVersion: () => resolveCopilotVersion()
     }
   ]
 ])
 const adapters = new Map<ProviderId, AgentAdapter>()
 /** The last manifest each provider's probe returned (T545 D2): what `clientInfos` reports. */
 const probed = new Map<ProviderId, CapabilityManifest>()
+/** The CLI version of a client that is off, from its version check alone (T545 D4). */
+const versionOnly = new Map<ProviderId, string | null>()
 const changeListeners = new Set<() => void>()
 
 /** The adapter of `provider` (the provider a bare session id means, by default). Throws on an unknown id. */
@@ -119,15 +128,40 @@ export async function probeManifest(provider: ProviderId): Promise<CapabilityMan
   const before = probed.get(provider)
   probed.set(provider, manifest)
   if (before === undefined || JSON.stringify(before) !== JSON.stringify(manifest)) {
-    for (const listener of changeListeners) {
-      try {
-        listener()
-      } catch (err) {
-        console.error('[adapter-registry] clients listener threw', err)
-      }
-    }
+    notifyClientsChanged()
   }
   return manifest
+}
+
+/** Tell the listeners that what {@link clientInfos} reports changed. */
+export function notifyClientsChanged(): void {
+  for (const listener of changeListeners) {
+    try {
+      listener()
+    } catch (err) {
+      console.error('[adapter-registry] clients listener threw', err)
+    }
+  }
+}
+
+/**
+ * Whether `provider`'s CLI is installed, on demand (T545 D4, spec §5.14). A client that is on is
+ * probed in full ({@link probeManifest}, cached per CLI version); one that is off runs only its
+ * version check, through the spawn runner, and builds no adapter. Unknown ids do nothing.
+ */
+export async function probeClientInstalled(provider: ProviderId): Promise<void> {
+  const f = factories.get(provider)
+  if (!f) return
+  if (!f.experimental || isClientEnabled(provider)) {
+    await probeManifest(provider)
+    return
+  }
+  if (!f.installedVersion) return
+  const version = await f.installedVersion()
+  const had = versionOnly.has(provider)
+  const before = versionOnly.get(provider)
+  versionOnly.set(provider, version)
+  if (!had || before !== version) notifyClientsChanged()
 }
 
 /** Hear when a probe changed what {@link clientInfos} reports. Returns the unsubscribe. */
@@ -148,6 +182,8 @@ export function clientInfos(): ClientInfo[] {
   return [...factories].map(([provider, f]) => {
     const enabled = !f.experimental || isClientEnabled(provider)
     const manifest = probed.get(provider)
+    const checked = versionOnly.has(provider)
+    const version = versionOnly.get(provider) ?? null
     const described: CapabilityManifest | null =
       manifest ??
       (!enabled || provider === DEFAULT_SESSION_PROVIDER
@@ -158,8 +194,9 @@ export function clientInfos(): ClientInfo[] {
       ...f.statics,
       experimental: f.experimental,
       enabled,
-      installed: manifest ? manifest.cliVersion !== null : null,
-      cliVersion: manifest?.cliVersion ?? null,
+      enabledAfterRestart: !f.experimental || isClientEnabledAfterRestart(provider),
+      installed: manifest ? manifest.cliVersion !== null : checked ? version !== null : null,
+      cliVersion: manifest ? manifest.cliVersion : version,
       manifest: described
     }
   })
@@ -169,4 +206,5 @@ export function clientInfos(): ClientInfo[] {
 export function resetAdaptersForTests(): void {
   adapters.clear()
   probed.clear()
+  versionOnly.clear()
 }

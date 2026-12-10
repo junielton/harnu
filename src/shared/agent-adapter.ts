@@ -348,6 +348,8 @@ export interface ClientInfo extends ClientStatics {
   experimental: boolean
   /** The flag turned it on (always true for a non-experimental client). */
   enabled: boolean
+  /** What the next start turns on (T545 D4, D-6): Settings → Clients saved it, or the environment names it. */
+  enabledAfterRestart: boolean
   /** From the cached probe: null until probed, false when no CLI is installed. */
   installed: boolean | null
   cliVersion: string | null
