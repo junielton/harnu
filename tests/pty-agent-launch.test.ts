@@ -207,6 +207,13 @@ describe('an experimental agent client in the PTY host', () => {
     expect(asked).toEqual(expect.arrayContaining(['preamble', 'skills']))
   })
 
+  it('T545 D3: hands a new session its first prompt, and a resume none', async () => {
+    await create({ agent: { provider: 'copilot', prompt: 'say hi' } })
+    expect(h.launches.at(-1)).toMatchObject({ provider: 'copilot', prompt: 'say hi' })
+    await create({ agent: { provider: 'copilot' } })
+    expect(h.launches.at(-1)).not.toHaveProperty('prompt')
+  })
+
   it("spawns the adapter's spec, with its env over the sanitized base", async () => {
     await create({ agent: { provider: 'copilot', model: 'gpt-5', posture: 'plan' } })
     expect(h.launches.at(-1)).toMatchObject({

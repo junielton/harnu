@@ -1,4 +1,5 @@
 import type { ProviderId } from '../../../shared/agent-adapter'
+import { DEFAULT_SESSION_PROVIDER } from '../../../shared/session-id'
 import type { CapabilityGates } from '../../../shared/capability-gates'
 import { useClientsStore } from './clients'
 import { defineStore } from 'pinia'
@@ -3914,15 +3915,27 @@ export const useSessionsStore = defineStore('sessions', () => {
   function createNewSession(
     folderPath: string,
     bootOverride?: ClaudeBootConfig,
-    mode?: string
+    mode?: string,
+    opts?: { provider?: ProviderId }
   ): string | null {
     const folder = findFolderByPath(folderPath)
     if (!folder) return null
+    // T545 D3: the client this session runs on. The default client stays unstamped, so its rows are
+    // exactly what they were.
+    const provider =
+      opts?.provider !== undefined && opts.provider !== DEFAULT_SESSION_PROVIDER
+        ? opts.provider
+        : undefined
 
     // Dedupe: surface the existing LIVE synthetic instead of spawning a second.
-    // A dead one (completed/failed) is skipped — see doc comment above.
+    // A dead one (completed/failed) is skipped — see doc comment above. A synthetic of another
+    // client is never the answer to this one's ask (T545 D3).
     const existing = folder.sessions.find(
-      (s) => s.synthetic === true && s.taskState !== 'completed' && s.taskState !== 'failed'
+      (s) =>
+        s.synthetic === true &&
+        s.taskState !== 'completed' &&
+        s.taskState !== 'failed' &&
+        s.provider === provider
     )
     if (existing) {
       showNewRow(folder)
@@ -3965,7 +3978,8 @@ export const useSessionsStore = defineStore('sessions', () => {
       // the user actually set something, so the common case stays a bare synthetic.
       ...(bootOverride && Object.keys(bootOverride).length ? { bootOverride } : {}),
       // T123: the mode this session was born in, if any (`Modes ▸ Learning`).
-      ...(mode ? { mode } : {})
+      ...(mode ? { mode } : {}),
+      ...(provider ? { provider } : {})
     }
     // Insert at the top so it appears immediately above the real sessions.
     folder.sessions.unshift(synthetic)
@@ -5831,6 +5845,29 @@ export const useSessionsStore = defineStore('sessions', () => {
   }
 
   /**
+   * T545 D3: a new session of another client becomes its client's row when the fleet lists it. Such a
+   * row has no transcript Harnu watches, so no `session:added` ever names it: its `identity.bound`
+   * (recorded by {@link applyIdentityBound}) is matched against each reload's snapshot instead. Only
+   * a synthetic stamped with a non-default provider takes this path; Claude's rows keep theirs.
+   */
+  function resolveBoundClientSynthetics(merged: Folder[]): Set<string> {
+    const absorbed = new Set<string>()
+    for (const f of folders.value) {
+      for (const synth of [...f.sessions]) {
+        if (synth.synthetic !== true || synth.provider === undefined) continue
+        const sid = claimOfKey(synth.sessionId)?.sid
+        if (sid === undefined || sid === synth.sessionId) continue
+        const target = merged.find((m) => m.path === f.path)
+        const realRow = target?.sessions.find((s) => s.sessionId === sid && s.synthetic !== true)
+        if (!target || !realRow) continue
+        absorbed.add(synth.sessionId)
+        absorbSyntheticIntoRealRow(synth, realRow, target.path, 'identity-bound')
+      }
+    }
+    return absorbed
+  }
+
+  /**
    * Pending-collapse resolution (A7), run on the merged snapshot before the
    * synthetic re-inject loop. Returns the synthetic ids it absorbed so the
    * caller skips re-injecting them.
@@ -6232,6 +6269,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     // A7: a real row this reload brought in for a pending `session:added`
     // absorbs its synthetic HERE, before commit — one row, never both.
     const absorbedSynthIds = resolvePendingCollapses(merged, coverage)
+    for (const id of resolveBoundClientSynthetics(merged)) absorbedSynthIds.add(id)
     // A8: in-place migrated rows the model has not confirmed yet survive until
     // it confirms them or looks at their folder's slug and omits them.
     keepRowsAwaitingConfirm(merged, coverage)

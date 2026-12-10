@@ -17,6 +17,7 @@ import {
   COPILOT_MANIFEST_DEFAULTS,
   COPILOT_PROVIDER_ID,
   copilotLaunchArgs,
+  COPILOT_PROMPT_ARGV_MAX_CHARS,
   createCopilotAdapter,
   type CopilotAdapterDeps
 } from '../src/main/providers/copilot/adapter'
@@ -309,6 +310,39 @@ describe('launch and resume', () => {
       ID,
       '--no-auto-update'
     ])
+  })
+
+  it('T545 D3: a first prompt goes last as one --interactive value, even when it starts with a dash', () => {
+    const base = { harnuSessionId: HARNU, cwd: '/w' }
+    const start = { kind: 'new' as const, nativeId: ID }
+    expect(copilotLaunchArgs(start, { ...base, prompt: 'hi' }, null).slice(-1)).toEqual([
+      '--interactive=hi'
+    ])
+    expect(copilotLaunchArgs(start, { ...base, prompt: '--allow-all please' }, null)).toEqual([
+      '--session-id',
+      ID,
+      '--no-auto-update',
+      '--interactive=--allow-all please'
+    ])
+    expect(copilotLaunchArgs(start, { ...base, prompt: '' }, null)).not.toContain('--interactive=')
+  })
+
+  it('T545 D3: a prompt over the argv budget is refused PROMPT_TOO_LARGE (Copilot has no file form)', () => {
+    const start = { kind: 'new' as const, nativeId: ID }
+    expect(() =>
+      copilotLaunchArgs(
+        start,
+        { harnuSessionId: HARNU, cwd: '/w', prompt: 'x'.repeat(COPILOT_PROMPT_ARGV_MAX_CHARS + 1) },
+        null
+      )
+    ).toThrow(/^PROMPT_TOO_LARGE/)
+    expect(() =>
+      copilotLaunchArgs(
+        start,
+        { harnuSessionId: HARNU, cwd: '/w', prompt: 'x'.repeat(COPILOT_PROMPT_ARGV_MAX_CHARS) },
+        null
+      )
+    ).not.toThrow()
   })
 
   it('posture read-only, accept-edits and auto throw', () => {
