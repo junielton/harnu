@@ -137,6 +137,7 @@ const h = vi.hoisted(() => {
     },
     getContentSize: () => [1200, 800],
     isDestroyed: () => false,
+    isFocused: () => true,
     on: () => undefined,
     webContents: {
       getZoomFactor: () => 1,

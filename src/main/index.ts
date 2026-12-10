@@ -416,7 +416,9 @@ function createWindow(): void {
     }
   })
 
-  mainWindow.on('ready-to-show', () => mainWindow?.show())
+  // `once`, never `on` (BUG-3): `ready-to-show` is emitted again after boot while browser panes load
+  // pages, and on macOS `show()` activates the app, taking the keyboard from the app the operator is in.
+  mainWindow.once('ready-to-show', () => mainWindow?.show())
 
   // T579: the X button. `before-quit` carries the same guard for Ctrl+Q / the app menu; once
   // the operator picks "Quit anyway" both pass, so a quit attempt asks once.

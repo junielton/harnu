@@ -111,11 +111,25 @@ export class FakeView {
 /** Every `webContents.send(channel, payload)` the window received, in order. */
 export const sent: Array<{ channel: string; payload: unknown }> = []
 
+/**
+ * The app window's own state: `focused` is whether it is the OS's active window (BUG-3: while it is not, no verb
+ * may focus a web contents, since Electron's `webContents.focus()` activates the app on macOS and Linux).
+ */
+export const winState = { focused: true }
+/** The listeners the host hung on the window (`focus`, `blur`, `resize` …), by event. */
+export const winListeners = new Map<string, Array<(...a: unknown[]) => void>>()
+/** Fire a window event at every listener the host hung on it. */
+export function emitWin(ev: string): void {
+  for (const fn of winListeners.get(ev) ?? []) fn()
+}
+
 export const win = {
   contentView: { addChildView: () => undefined, removeChildView: () => undefined },
   getContentSize: () => [1200, 800],
   isDestroyed: () => false,
-  on: () => undefined,
+  isFocused: () => winState.focused,
+  on: (ev: string, fn: (...a: unknown[]) => void) =>
+    void winListeners.set(ev, [...(winListeners.get(ev) ?? []), fn]),
   webContents: {
     getZoomFactor: () => 1,
     focus: () => undefined,
