@@ -2538,7 +2538,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   {
     name: 'update_automation',
     description:
-      "Edit an automation: `{ id, set }`, `set` any subset of create_automation's fields. A field you leave out keeps its value, and so does every project's own state. Same gates as update_worker: free, UNLESS `set.mode` is `act`, `set.allowNetwork` is true, or `set.prompt` / `set.systemPrompt` is present at all, which confirm. The folder gate judges every folder the automation already has plus any `set.folders` adds: one blocked folder refuses the whole call FOLDER_NOT_ALLOWED, naming it. Refuses WORKER_NOT_FOUND for an unknown id, AUTOMATIONS_READ_ONLY when automations.json is from a newer Harnu.",
+      "Edit an automation: `{ id, set }`, `set` any subset of create_automation's fields. A field you leave out keeps its value, and so does every project's own state. Same gates as update_worker: free, UNLESS `set.mode` is `act`, `set.allowNetwork` is true, or `set.prompt` / `set.systemPrompt` / `set.folders` is present at all, which confirm (the verb cannot see the current mode, so new projects always ask). The folder gate judges every folder the automation already has plus any `set.folders` adds: one blocked folder refuses the whole call FOLDER_NOT_ALLOWED, naming it. Refuses WORKER_NOT_FOUND for an unknown id, AUTOMATIONS_READ_ONLY when automations.json is from a newer Harnu.",
     inputSchema: z.object({
       id: z
         .string()
@@ -2584,6 +2584,7 @@ export const MCP_TOOLS: McpToolDef[] = [
         set.mode === 'act' ||
         set.prompt !== undefined ||
         set.systemPrompt !== undefined ||
+        set.folders !== undefined ||
         set.allowNetwork === true
       )
     }

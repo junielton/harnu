@@ -152,6 +152,12 @@ describe('automation verbs (S-6)', () => {
     expect(verdictOf('update_automation', { id, folder: a, set: { allowNetwork: true } })).toBe(
       'confirm'
     )
+    // The verb cannot see the current mode, so new projects always confirm: an act or network
+    // automation must not reach a folder the operator never named.
+    expect(verdictOf('update_automation', { id, folder: a, set: { folders: [a, b] } })).toBe(
+      'confirm'
+    )
+    expect(verdictOf('update_automation', { id, folder: a, set: { enabled: false } })).toBe('allow')
     expect(verdictOf('delete_automation', { id, folder: a })).toBe('confirm')
 
     // A blocked folder anywhere in `folders` refuses the whole call, by name.

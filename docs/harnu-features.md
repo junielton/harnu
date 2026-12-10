@@ -549,7 +549,8 @@ be `folder-gone`) and `pending` (a run waiting for a free slot). `readOnly` is s
 
 `update_automation({ id, set })` merges any subset of the create fields; what you leave out,
 and every project's own state, stays. Free unless `set.mode: 'act'`, `set.allowNetwork: true`,
-or `set.prompt` / `set.systemPrompt` is present (confirms). The gate judges every folder it
+or `set.prompt` / `set.systemPrompt` / `set.folders` is present (confirms: the verb cannot
+see the current mode, so new projects always ask). The gate judges every folder it
 already has plus any `set.folders` adds. `delete_automation({ id })` removes it and its
 history in every project, stops any run, and ALWAYS confirms — prefer
 `set: { enabled: false }`. Saves to a store from a newer Harnu are refused
