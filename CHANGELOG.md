@@ -241,10 +241,9 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-10
 
-<<<<<<< HEAD
-
 ### Added
 
+- **Experimental: agents can start a GitHub Copilot CLI session, and cards can run on Copilot.** With the Copilot client on, a session can ask `create_session` for `provider: copilot`, and a card (or a manifest entry) can name Copilot as its client; the session shows in the sidebar running its first prompt. A Copilot card launches with Copilot's own model and effort. An unknown client, Copilot turned off, a mission step on Copilot, or a first prompt over 24,000 characters is refused before anything starts, with the reason. With the flag off, nothing changes. See [Starting a session on another client](docs/user/agent-control.md#starting-a-session-on-another-client).
 - **Needs you now shows an automation stuck on network or service errors for 24 hours.** Harnu keeps retrying such a run by itself, so for the first 24 hours nothing asks for you; after that the automation gets one row, however many projects it fails in, with **Try again**. It leaves when a run gets through.
 - **Needs you now shows a usage limit that resets more than 5 hours from now.** Automations still wait for the reset; one row lists every automation the limit holds and when it resets ("Usage limit reached, so PR review waits until 17:00"). A reset 5 hours away or less shows nothing, and the row leaves once the reset comes that close. Both new rows are also Your move cards.
 - **Needs you now shows the old entries Harnu could not move to Automations.** Scheduler entries the update could not read, and automation entries Harnu cannot read, were kept aside where you could not see them. They are now one red row, "{n} old entries could not be moved to Automations": **Show file** opens the folder of the old `schedulers.json`, and **Remove** deletes them from Harnu's list after you confirm, which clears the row. It is also a Your move card. Retired delivery stewards are not listed; Harnu already cleans them up when it starts.
