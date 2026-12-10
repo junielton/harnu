@@ -19,7 +19,8 @@ const h = vi.hoisted(() => ({
   userDataDir: '',
   folder: '',
   enabled: [] as string[],
-  gates: new Map<string, unknown>()
+  gates: new Map<string, unknown>(),
+  restore: vi.fn(async (): Promise<unknown> => ({ status: 'not-shelved' }))
 }))
 
 vi.mock('electron', () => ({
@@ -36,6 +37,18 @@ vi.mock('electron', () => ({
 vi.mock('../src/main/experimental-clients', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   isClientEnabled: (p: string): boolean => h.enabled.includes(p)
+}))
+vi.mock('../src/main/claude-config', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  // Claude's own global/folder boot config: a client's ACK must not echo it.
+  getResolvedConfig: async (): Promise<Record<string, unknown>> => ({
+    model: 'opus',
+    effort: 'high'
+  })
+}))
+vi.mock('../src/main/gc/shelve-restore-shell', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  ensureShelvedRestored: (...a: unknown[]): unknown => h.restore(...a)
 }))
 vi.mock('../src/main/session-gates', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -225,6 +238,29 @@ describe('the create_session handler', () => {
     h.gates.set('copilot', COPILOT)
     await createSession({}, ctx())
     expect(dispatch).toHaveBeenCalledTimes(1)
+  })
+
+  it('a refused client restores no shelved worktree', async () => {
+    h.enabled = []
+    h.restore.mockClear()
+    const res = await createSession({ provider: 'copilot' }, ctx())
+    expect(body(res).error).toBe('CLIENT_DISABLED')
+    expect(h.restore).not.toHaveBeenCalled()
+  })
+
+  it("a client's ACK echoes only what it was given, never Claude's boot config", async () => {
+    dispatch.mockImplementation(async () => ({ syntheticId: 'synthetic-1', correlationId: 'c-1' }))
+    const done = { syntheticId: 'synthetic-1', sessionId: NATIVE, folder: h.folder }
+    const okCtx = (): Ctx =>
+      ({ ...ctx(), bridge: { dispatch, awaitMaterialization: vi.fn(async () => done) } }) as Ctx
+    const copilot = body(await createSession({ provider: 'copilot' }, okCtx()))
+    expect(copilot).toMatchObject({ ok: true, effectiveModel: null, effectiveEffort: null })
+    const given = body(
+      await createSession({ provider: 'copilot', bootOverride: { model: 'gpt-5' } }, okCtx())
+    )
+    expect(given).toMatchObject({ effectiveModel: 'gpt-5', effectiveEffort: null })
+    const claude = body(await createSession({}, okCtx()))
+    expect(claude).toMatchObject({ effectiveModel: 'opus', effectiveEffort: 'high' })
   })
 
   it('a mission step on a client without Harnu verbs is refused before the mission is read', async () => {
