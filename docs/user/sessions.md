@@ -56,7 +56,7 @@ While two or more clients are on (Claude Code, plus the GitHub Copilot CLI once 
 
 The launch options follow the client. Claude Code keeps its usual form. Copilot shows a **Model** field (free text, empty means Copilot's own default), an **Effort** row and a **Posture** row (Ask, Plan or Bypass). Copilot checks the model name and effort level itself and says so in its own pane if it does not take one.
 
-The **+** at the end of the chips opens the client menu. It lists the clients you can run with their CLI version, the supported clients with no CLI on this machine with their install command to copy (Harnu never runs it), and, while "Show other agent CLIs as Unmanaged" is on, the CLIs Harnu only recognizes in a terminal. An installed client that is off has a **Turn on** action, which opens Settings → Clients.
+The **+** at the end of the chips opens the client menu. It lists the clients you can run with their CLI version, the supported clients with no CLI on this machine with their install command to copy (Harnu never runs it), and, while "Show other agent CLIs as Unmanaged" is on, the CLIs Harnu only recognizes in a terminal. A client Harnu hasn't checked yet shows as "Checking…" for a moment.
 
 `Cmd/Ctrl+N` starts a session on the folder's default client, which you set in the folder's **Startup options…** (the **Default client** row, shown while two or more clients are on).
 
