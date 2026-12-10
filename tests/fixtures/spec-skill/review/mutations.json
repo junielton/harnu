@@ -330,32 +330,6 @@
       "why": "the re-check defines Blocker only"
     }
   ],
-  "readinessOutput": [
-    {
-      "target": "readiness",
-      "pattern": "(narrowing non-goal that names no D-n is a )`Blocker`",
-      "replace": "$1`Major`",
-      "why": "a narrowing non-goal with no D-n is a Blocker"
-    },
-    {
-      "target": "readiness",
-      "pattern": "(contradicts[^\\n]*)`Blocker`",
-      "replace": "$1`Major`",
-      "why": "a contradicted output AC is a Blocker"
-    },
-    {
-      "target": "readiness",
-      "find": "An open D-n passes: its slice is gated until the operator answers it.",
-      "replace": "An open D-n fails.",
-      "why": "an open D-n passes"
-    },
-    {
-      "target": "readiness",
-      "pattern": "(anchored on a position in output the spec never describes, is a )`Major`",
-      "replace": "$1`Nit`",
-      "why": "an unframed output AC is a Major"
-    }
-  ],
   "recheckScope": [
     {
       "target": "recheck",

@@ -44,9 +44,9 @@ type Name = (typeof NAMES)[number]
 
 /** How long each skill was before S-31 (lines of SKILL.md): a rewrite is never longer (the operator asked for less to read). */
 const LINES_BEFORE: Record<Name, number> = {
-  // T674 S-1 (docs/specs/2026-12-02-t674-review-cost/spec.md) adds the approved re-check,
-  // round, non-goal and output-AC rules to spec/SKILL.md: the cap moves to that text, no further.
-  spec: 436,
+  // T674 (docs/specs/2026-12-02-t674-review-cost/spec.md) adds the approved re-check and round rules to spec/SKILL.md:
+  // the cap moves to that text, no further.
+  spec: 421,
   'one-by-one': 180,
   'step-by-step': 167,
   'grill-me': 127,

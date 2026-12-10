@@ -93,19 +93,11 @@ mission exists: create it as _The mission_ below says. Then work in this order:
    default shown in the `default` cell, and it gates only the slices whose `gated-by:` names it;
    never write it `declined`, and never write it `resolved` on silence or on your own guess. A
    Medium spec has no Open decisions section: a decision to record makes the entry Large, so say
-   so in one line and go on as Large. Offer `harnu:grill-me` to stress-test the spec. A non-goal
-   narrows a slice when it states what a shipped slice does or does not do for an input, mode, flag,
-   error or entry point: an open question that would be closed that way becomes a D-n first, asked
-   in this same `harnu:one-by-one` pass with every other D-n, and the non-goal names that D-n in its
-   own sentence. A D-n asked about one entry point gives each sibling entry point its value, or says
-   "same as <sibling>" (a sibling is another command, flag, endpoint or function to the same behaviour).
+   so in one line and go on as Large. Offer `harnu:grill-me` to stress-test the spec.
 4. **Write the bundle.** Copy the template to the spec path and fill it: the repo's own
    `docs/specs/TEMPLATE.md` when it has one, otherwise the `TEMPLATE.md` beside this skill. Include
    the conventions (`gated-by:`, `NG-n` bullets, `existing:` tokens). A Complex entry also gets _The
-   Complex bundle_ below. `git add` every file of the bundle, so `check` sees it tracked. An AC
-   about printed or returned text names the stream, the match mode (equals, contains, starts
-   with, ends with) and what else the run emits (progress, banners, warnings, blank lines),
-   unless the match mode is unaffected by that other output, as `contains` is.
+   Complex bundle_ below. `git add` every file of the bundle, so `check` sees it tracked.
 5. **Check.** Run `check` on the spec (section below) and fix every finding, then re-run it until
    it is clean. Never flip `status: approved` while a finding stands.
 6. **Goldfish review.** Run the staged review of _Goldfish review_ below. Every finding gets its
@@ -256,13 +248,6 @@ at least `Major`). Fix the spec; a comprehension gap is never contested.
 **Dispositions.** Write each finding's one disposition in `critics.md` beside the spec: fix it,
 contest it with checkable evidence, escalate it to a D-n, or decline it to an `NG-n`. A reviewer
 that failed is `not run`, never "no findings"; a re-check is a new row with the next round.
-
-A non-goal narrows a slice when it states what a shipped slice does or does not do for an input,
-mode, flag, error or entry point: a finding that would be closed that way becomes a D-n first
-(`escalate D-n`, asked in the same `harnu:one-by-one` pass), and the non-goal names that D-n in its
-own sentence. `decline NG-n` stays only for a finding about something no slice ships. A D-n asked
-about one entry point gives each sibling entry point its value, or says "same as <sibling>".
-Readiness checks the D-n covers the non-goal; an open D-n passes, since its slice is gated until the operator answers it.
 
 ```md
 # Goldfish review

@@ -10,12 +10,11 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
-## 2026-12-07
+## 2026-12-09
 
 ### Changed
 
 - **Spec reviews cost less.** The reviewers of a `harnu:spec` spec now report only findings that change what gets built (no more nitpicks), the author answers each round of findings in one pass, and a stage is re-checked only when it raised a blocking finding that was fixed, by one reviewer that looks at those fixes alone. The same reviewers, the same stages, and a spec still waits for your approval until every blocking finding has a written answer.
-- **A non-goal no longer settles a decision.** In a `harnu:spec` spec, when a non-goal would limit what a shipped part does (an input, a flag, an error, a command), the session asks you first as an open decision and the non-goal points at it; a decision about one command or endpoint also says what its siblings do. Acceptance criteria about printed output now say which stream, how it is matched and what else is printed, and the readiness reviewer flags the ones that don't.
 
 ## 2026-12-01
 

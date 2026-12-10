@@ -844,67 +844,6 @@ it("critics lint keeps each stage's re-check apart", () => {
   expect(lines.some((l) => /^\| recheck-3 +\| 2 +\| .* ran /.test(l))).toBe(true)
 })
 
-const READINESS_FIXTURES = [
-  'non-goal-settles-decision.md',
-  'non-goal-clean.md',
-  'output-ac-after-progress.md',
-  'output-ac-unstated.md'
-]
-
-function readinessOutputProblems({ readiness }: Docs): string[] {
-  const problems: string[] = []
-  const lines = readiness.split('\n').map((l) => flat(l))
-  const rule = (re: RegExp, sev: 'Blocker' | 'Major', why: string): void => {
-    const line = lines.find((l) => /^- /.test(l) && re.test(l))
-    if (!line) problems.push(`no rule for ${why}`)
-    else if (!line.includes(`is a \`${sev}\``)) problems.push(`${why} is not a ${sev}`)
-  }
-  rule(/narrowing non-goal that names no D-n/, 'Blocker', 'a narrowing non-goal with no D-n')
-  rule(
-    /narrowing non-goal whose D-n question does not cover what it narrows/,
-    'Blocker',
-    'a narrowing non-goal its D-n does not cover'
-  )
-  rule(
-    /output AC that the spec's own stated output contradicts/,
-    'Blocker',
-    'a contradicted output AC'
-  )
-  rule(
-    /output AC that names no stream or no match mode.*anchored on a position in output the spec never describes/,
-    'Major',
-    'an unframed output AC'
-  )
-  const f = flat(readiness)
-  if (
-    !/A non-goal narrows a slice when it states what a shipped slice does or does not do for an input, mode, flag, error or entry point/.test(
-      f
-    )
-  )
-    problems.push('readiness does not define a narrowing non-goal')
-  if (!/An open D-n passes/.test(f)) problems.push('an open D-n does not pass')
-  if (!/no separate non-goals section/.test(f))
-    problems.push('the non-goal findings are not rows of the findings table')
-  const report = fences(section(readiness, /^## Output\s*$/))[0]?.body ?? ''
-  if (/non-goal/i.test(report)) problems.push('the report has a non-goals section')
-  return problems
-}
-
-it('readiness fails a narrowing non-goal and an unframed output AC', () => {
-  expectCheck('readinessOutput', readinessOutputProblems)
-  // AC-10's fixtures exist and are otherwise ready: the checker finds nothing in them.
-  for (const name of READINESS_FIXTURES) {
-    const file = path.join(FIXTURES, name)
-    expect(existsSync(file), name).toBe(true)
-    const r = spawnSync(process.execPath, [CHECKER, file], {
-      cwd: REPO_ROOT,
-      env: { ...process.env, GATE_TRACKED_FILES: '' },
-      encoding: 'utf8'
-    })
-    expect(r.status, `${name}: ${r.stdout}`).toBe(0)
-  }
-})
-
 // ---- T674 delta: the re-check stays narrow --------------------------------------------------------
 
 /** Sentences of a text (clauses split at `.`, `;` and `:`), whitespace collapsed. */
