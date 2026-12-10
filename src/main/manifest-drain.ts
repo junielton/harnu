@@ -34,6 +34,8 @@ export interface DrainCardView {
   session?: string
   /** `internal` never spawns (T102); `worktree` cuts one before spawning. */
   substrate?: string
+  /** T545 D3: the mission the card is a step of, so the client check sees a step card as one. */
+  mission?: string
   /** T545 D3: the client the card runs on; absent (or the default) takes the routing table. */
   provider?: string
 }
@@ -188,7 +190,7 @@ export interface DrainPassDeps {
    * T545 D3: why a card may not launch on `provider` now (the flag can change after the stamp), as one
    * line, or null. Omitted: every client launches.
    */
-  clientRefusal?(slug: string, provider: string | undefined): string | null
+  clientRefusal?(slug: string, provider: string | undefined, mission?: string): string | null
   emit(event: DrainEvent): void
 }
 
@@ -278,7 +280,7 @@ export async function runDrainPass(folder: string, deps: DrainPassDeps): Promise
       target.provider !== undefined && target.provider !== DEFAULT_SESSION_PROVIDER
         ? target.provider
         : undefined
-    const refused = provider ? (deps.clientRefusal?.(slug, provider) ?? null) : null
+    const refused = provider ? (deps.clientRefusal?.(slug, provider, target.mission) ?? null) : null
     if (refused) {
       if (plan.grantId !== null) deps.releaseGrant(plan.grantId)
       failedCards.push({ slug, reason: refused })

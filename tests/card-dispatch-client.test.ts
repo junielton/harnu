@@ -20,7 +20,7 @@ vi.mock('../src/main/experimental-clients', async (importOriginal) => ({
   isClientEnabled: (p: string): boolean => h.enabled.includes(p)
 }))
 
-import { cardDispatchLaunch } from '../src/renderer/src/lib/card-dispatch-client'
+import { cardDispatchLaunch, otherClientOf } from '../src/renderer/src/lib/card-dispatch-client'
 import { createCardFile, planDispatchWithClient } from '../src/main/roadmap-ipc'
 import { MANIFEST_BOOT_LABELS } from '../src/main/roadmap-core'
 import { realTmpdir } from './helpers/tmp'
@@ -43,6 +43,14 @@ describe('cardDispatchLaunch', () => {
       provider: 'copilot',
       note: 'dispatched-with: copilot · default'
     })
+  })
+})
+
+describe('otherClientOf (the confirm hides the routing pickers for another client)', () => {
+  it('names another client, and nothing for the default client or none', () => {
+    expect(otherClientOf({ provider: 'copilot' })).toBe('copilot')
+    expect(otherClientOf({ provider: 'claude' })).toBeNull()
+    expect(otherClientOf({})).toBeNull()
   })
 })
 
