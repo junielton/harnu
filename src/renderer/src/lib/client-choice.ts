@@ -116,3 +116,17 @@ export function clientIconTitle(
 export function missingFeatures(gates: CapabilityGates, t: (key: string) => string): string[] {
   return CLIENT_FEATURES.filter((k) => !(gates[k] as Gate).on).map((k) => t(`clients.feature.${k}`))
 }
+
+/**
+ * Enabled clients that declare a config file, the default client first (T545 D5). Two or more and
+ * the config tab is "Client config", with a chip per client; one and it is "Claude config".
+ */
+export function configurableClients<
+  T extends Pick<ClientInfo, 'provider' | 'enabled' | 'settings'>
+>(infos: readonly T[]): T[] {
+  return infos
+    .filter((c) => c.enabled && (c.settings?.config?.files.length ?? 0) > 0)
+    .sort((a, b) =>
+      a.provider === DEFAULT_SESSION_PROVIDER ? -1 : b.provider === DEFAULT_SESSION_PROVIDER ? 1 : 0
+    )
+}
