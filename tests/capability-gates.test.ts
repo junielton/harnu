@@ -161,6 +161,13 @@ const ROWS: Array<{
     gate: 'effortField',
     whenOff: 'hidden'
   },
+  {
+    row: 'Tool allow and deny fields in the launch form',
+    off: (m) => (m.toolRestriction = 'none'),
+    gate: 'toolFields',
+    whenOff: 'hidden',
+    alsoMoves: ['observeWorker']
+  },
   ...(
     [
       ['companion-mod', 'companionMod'],
