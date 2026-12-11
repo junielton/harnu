@@ -83,6 +83,13 @@ describe('the config tab follows the client', () => {
     expect(w.find('pre').text()).toContain('preToolUse')
   })
 
+  it('a select with no value and no default shows only its own options', async () => {
+    const w = await mountPane([claudeClientInfoForTests(), copilotClientInfoForTests()])
+    await chooseCopilot(w)
+    const pills = w.findAll('[aria-label="Reasoning effort"] [role="radio"]').map((p) => p.text())
+    expect(pills).toEqual(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
+  })
+
   it("saves Copilot's edit through its own patch call", async () => {
     const w = await mountPane([claudeClientInfoForTests(), copilotClientInfoForTests()])
     await chooseCopilot(w)
