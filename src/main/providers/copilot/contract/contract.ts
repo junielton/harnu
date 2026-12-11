@@ -17,7 +17,12 @@
  *
  * Pure data: no Node or Electron import, so the drift script loads it as is.
  */
-import type { DeclaredCommand, DeclaredFlag, DeclaredHookEvent } from '../../contract/surface-core'
+import type {
+  DeclaredCommand,
+  DeclaredConfigKey,
+  DeclaredFlag,
+  DeclaredHookEvent
+} from '../../contract/surface-core'
 
 /** A manifest capability a declared item gates. The probe switches it off when the item is gone. */
 export type CopilotGate =
@@ -115,6 +120,27 @@ export const COPILOT_DECLARED_HOOK_EVENTS: readonly DeclaredHookEvent<CopilotGat
   { event: 'userPromptSubmitted', usedBy: `${PLUGIN_HOOKS} (task state)` },
   { event: 'agentStop', usedBy: `${PLUGIN_HOOKS} (task state)` }
 ]
+
+const CONFIG_TAB = 'Settings → Client config (providers/copilot/config-descriptor.ts)'
+
+/**
+ * The `settings.json` keys the config tab edits (T545 D5, plan D-9): exactly the known keys of the
+ * config descriptor, which `tests/copilot-contract.test.ts` pins. `copilot help config` documents
+ * them, so the drift watcher reads the list and a key Copilot drops files a `provider-break`.
+ */
+export const COPILOT_DECLARED_CONFIG_KEYS: readonly DeclaredConfigKey<CopilotGate>[] = [
+  'model',
+  'effortLevel',
+  'defaultPermissionMode',
+  'includeCoAuthoredBy',
+  'memory',
+  'autoUpdate',
+  'theme',
+  'banner',
+  'renderMarkdown',
+  'beep',
+  'notifications'
+].map((key) => ({ key, usedBy: CONFIG_TAB }))
 
 /** A behaviour Harnu relies on that the vendor does not document, or documents differently. */
 export interface BehaviourPin {

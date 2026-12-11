@@ -9,6 +9,7 @@
  */
 import {
   COPILOT_DECLARED_COMMANDS,
+  COPILOT_DECLARED_CONFIG_KEYS,
   COPILOT_DECLARED_FLAGS,
   COPILOT_DECLARED_HOOK_EVENTS,
   type CopilotGate
@@ -27,7 +28,8 @@ export type CopilotSurface = ProviderSurface
 const DECLARED: DeclaredUsage<CopilotGate> = {
   flags: COPILOT_DECLARED_FLAGS,
   commands: COPILOT_DECLARED_COMMANDS,
-  hookEvents: COPILOT_DECLARED_HOOK_EVENTS
+  hookEvents: COPILOT_DECLARED_HOOK_EVENTS,
+  configKeys: COPILOT_DECLARED_CONFIG_KEYS
 }
 
 /** Read the option and command names out of one Copilot `--help` page. */
@@ -59,11 +61,27 @@ export function parseCopilotHelp(text: string): { options: string[]; commands: s
   return { options: [...options].sort(), commands: [...commands].sort() }
 }
 
+/**
+ * The config keys `copilot help config` documents (T545 D5): each entry starts at two spaces with
+ * the key in backticks and a colon (`  \`theme\`: color palette …`). Nested keys are spelled with
+ * dots (`subagents.maxConcurrency`); values and bullets are indented further and are not read.
+ */
+export function parseCopilotConfigHelp(text: string): string[] {
+  const keys = new Set<string>()
+  for (const line of text.split(/\r?\n/)) {
+    const m = /^ {2}`([A-Za-z][\w.]*)`:/.exec(line)
+    if (m) keys.add(m[1])
+  }
+  return [...keys].sort()
+}
+
 /** Build the surface from the help pages read for one version. */
 export function buildCopilotSurface(input: {
   version: string
   topHelp: string
   subcommandHelp: Record<string, string>
+  /** `copilot help config`; absent when it was not read (the startup probe skips it). */
+  configHelp?: string
 }): CopilotSurface {
   const top = parseCopilotHelp(input.topHelp)
   const commands: Record<string, string[]> = { '': top.commands }
@@ -77,13 +95,16 @@ export function buildCopilotSurface(input: {
     options: top.options,
     commands,
     hookEvents: null,
-    hookEventsSource: null
+    hookEventsSource: null,
+    ...(input.configHelp !== undefined
+      ? { configKeys: parseCopilotConfigHelp(input.configHelp) }
+      : {})
   }
 }
 
 /** The declared items `surface` lacks (hook events are never compared: Copilot lists none). */
 export function missingCopilotDeclared(
-  surface: Pick<CopilotSurface, 'options' | 'commands'>
+  surface: Pick<CopilotSurface, 'options' | 'commands' | 'configKeys'>
 ): MissingItem<CopilotGate>[] {
   return missingDeclaredIn(surface, DECLARED)
 }
