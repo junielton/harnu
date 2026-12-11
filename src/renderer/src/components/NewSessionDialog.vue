@@ -15,6 +15,7 @@ import type { Posture, ProviderId } from '../../../shared/agent-adapter'
 import { DEFAULT_SESSION_PROVIDER } from '../../../shared/session-id'
 import {
   clientLaunchFields,
+  isPickableClient,
   preselectClient,
   readLastClients,
   rememberClient
@@ -101,9 +102,7 @@ async function preselect(path: string): Promise<void> {
     provider.value = DEFAULT_SESSION_PROVIDER
     return
   }
-  const pickable = clients.enabledClients
-    .filter((c) => c.installed !== false)
-    .map((c) => c.provider)
+  const pickable = clients.enabledClients.filter(isPickableClient).map((c) => c.provider)
   const folderDefault = (await boot.getFolder(path)).client
   provider.value = preselectClient(path, pickable, readLastClients(), folderDefault)
 }

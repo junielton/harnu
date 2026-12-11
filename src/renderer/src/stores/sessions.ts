@@ -2,6 +2,7 @@ import type { ProviderId } from '../../../shared/agent-adapter'
 import { DEFAULT_SESSION_PROVIDER } from '../../../shared/session-id'
 import type { CapabilityGates } from '../../../shared/capability-gates'
 import { useClientsStore } from './clients'
+import { isPickableClient } from '../lib/client-choice'
 import { defineStore } from 'pinia'
 import { computed, nextTick, ref, shallowReactive, shallowRef, toRaw, watch } from 'vue'
 import type {
@@ -4396,9 +4397,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     } catch {
       client = undefined
     }
-    const chosen = clients.enabledClients.find(
-      (c) => c.provider === client && c.installed !== false
-    )
+    const chosen = clients.enabledClients.find((c) => c.provider === client && isPickableClient(c))
     if (!chosen || chosen.provider === DEFAULT_SESSION_PROVIDER) return createNewSession(path)
     return createNewSession(path, undefined, undefined, { provider: chosen.provider })
   }
