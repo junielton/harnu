@@ -27,6 +27,23 @@ vi.mock('electron', () => ({
   ipcMain: { handle: (): void => {} }
 }))
 
+// The probe never runs in a test, so the client's manifest is set here: in range unless a test
+// says otherwise. Without this, `readOnly` is always true and the write path is never taken.
+const probe = vi.hoisted(() => ({ withinTestedRange: true }))
+vi.mock('../src/main/adapter-registry', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../src/main/adapter-registry')>()
+  return {
+    ...real,
+    clientInfos: () => [
+      {
+        provider: 'copilot',
+        enabled: true,
+        manifest: { withinTestedRange: probe.withinTestedRange }
+      }
+    ]
+  }
+})
+
 import { readClientSettings, patchClientSettings } from '../src/main/claude-settings-ipc'
 
 describe('clientSettings IPC for another client', () => {
@@ -35,16 +52,28 @@ describe('clientSettings IPC for another client', () => {
     const before = '{\n  // keep me\n  "theme": "dim",\n  "hooks": {}\n}\n'
     writeFileSync(file, before)
     const r = await readClientSettings('copilot')
-    expect(r).toMatchObject({ path: file, corrupt: false, settings: { theme: 'dim' } })
-    expect(typeof r.readOnly).toBe('boolean')
-    if (r.readOnly) {
-      // No probed manifest in a test, so main refuses the write and leaves the file alone.
-      expect((await patchClientSettings('copilot', { set: { theme: 'github' } })).ok).toBe(false)
-      expect(readFileSync(file, 'utf8')).toBe(before)
-      return
-    }
+    expect(r).toMatchObject({
+      path: file,
+      corrupt: false,
+      readOnly: false,
+      settings: { theme: 'dim' }
+    })
     expect((await patchClientSettings('copilot', { set: { theme: 'github' } })).ok).toBe(true)
     expect(readFileSync(file, 'utf8')).toBe(before.replace('"dim"', '"github"'))
+  })
+
+  it('out of the tested range, reads as read-only and refuses the write', async () => {
+    const file = join(h.home, 'settings.json')
+    const before = '{\n  "theme": "dim"\n}\n'
+    writeFileSync(file, before)
+    probe.withinTestedRange = false
+    try {
+      expect((await readClientSettings('copilot')).readOnly).toBe(true)
+      expect((await patchClientSettings('copilot', { set: { theme: 'github' } })).ok).toBe(false)
+      expect(readFileSync(file, 'utf8')).toBe(before)
+    } finally {
+      probe.withinTestedRange = true
+    }
   })
 
   it('refuses a key the descriptor does not declare', async () => {
