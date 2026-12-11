@@ -6,7 +6,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
+import { realTmpdir } from './helpers/tmp'
 
 const h = vi.hoisted(() => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -14,13 +14,16 @@ const h = vi.hoisted(() => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { join } = require('node:path') as typeof import('node:path')
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { tmpdir } = require('node:os') as typeof import('node:os')
-  const home = mkdtempSync(join(tmpdir(), 'harnu-copilot-home-'))
+  const { realpathSync } = require('node:fs') as typeof import('node:fs')
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { tmpdir: osTmp } = require('node:os') as typeof import('node:os')
+  // The real temp dir, spelled out here because vi.hoisted runs before the helper's import.
+  const home = mkdtempSync(join(realpathSync(osTmp()), 'harnu-copilot-home-'))
   process.env.COPILOT_HOME = home
   return { home }
 })
 vi.mock('electron', () => ({
-  app: { getPath: (): string => mkdtempSync(join(tmpdir(), 'harnu-ud-')) },
+  app: { getPath: (): string => mkdtempSync(join(realTmpdir(), 'harnu-ud-')) },
   ipcMain: { handle: (): void => {} }
 }))
 
