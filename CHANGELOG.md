@@ -23,7 +23,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - **Experimental: a Copilot CLI flag Harnu owns can no longer slip in through extra arguments.** Harnu already removed flags such as `--prompt` or `--resume` from a Copilot session's extra arguments; it now also removes them when written with an attached value (`-pfoo`, `-p=foo`) or inside a group of short flags (`-sv`, `-sp foo`).
 - **Two quick saves of launch options no longer undo each other.** Saving Startup options (for Claude Code or Copilot CLI, globally or per folder) and saving or deleting an endpoint now happen one after another, so every change is kept.
-- **A change the worker's client can't run is refused with the reason in the Scheduler.** It no longer stays on screen as if it had been saved.
+- **A change the worker's client can't run is refused with the reason in the Scheduler, in your language.** It no longer stays on screen as if it had been saved.
 - **A new Claude Code session takes its real place in the sidebar again.** The placeholder row of a session you start now turns into its real session once Claude Code writes it, instead of staying as a placeholder beside it.
 - **The New session dialog and `Cmd/Ctrl+N` no longer preselect a client Harnu has not checked yet.** Right after Harnu starts, a last-used Copilot CLI that is not installed is no longer picked before its install check answers.
 - **Turning a client on in Settings → Clients never wipes your other settings.** If Harnu's `settings.json` can't be read, Harnu leaves it untouched and says it couldn't save, instead of replacing it with only the client list.

@@ -5270,7 +5270,17 @@
         "6": "sábado"
       }
     },
-    "runsWith": "Executa com {client}"
+    "runsWith": "Executa com {client}",
+    "refusal": {
+      "unknownProvider": "O Harnu não tem um cliente para este worker. Remova o cliente para rodá-lo no Claude Code.",
+      "clientDisabled": "{client} está desligado. Ligue em Configurações → Clientes. Vale depois de reiniciar.",
+      "headlessNotSupported": "{client} não consegue rodar um worker do Scheduler.",
+      "observeNotSupported": "{client} não tem uma lista exata de ferramentas só de leitura, então não roda um worker observe.",
+      "actNotSupported": "Workers act só rodam no Claude Code. Mantenha este worker em observe.",
+      "modelRequired": "Um worker no {client} precisa de um modelo próprio.",
+      "modelNotRecognized": "{client} não reconhece esse modelo.",
+      "systemPromptNotSupported": "{client} não aceita system prompt. Coloque as instruções no prompt."
+    }
   },
   "mission": {
     "headline": {
