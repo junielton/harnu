@@ -12,6 +12,7 @@ import {
 import type { ProviderId } from '../shared/agent-adapter'
 import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
 import { launchCatalogFor } from './adapter-registry'
+import { withSettingsLock } from './claude-settings'
 import {
   mergeClientLaunchConfig,
   sanitizeClientLaunchConfig,
@@ -178,6 +179,14 @@ function sanitizeClients(raw: unknown): { clients: Record<string, ClientBootScop
   return Object.keys(out).length ? { clients: out } : null
 }
 
+/**
+ * Every read-modify-write of the file runs through this, one at a time (the same per-path queue
+ * `claude-settings.ts` uses), so each save reads the one before it and none is lost.
+ */
+function withBootLock<T>(fn: () => Promise<T>): Promise<T> {
+  return withSettingsLock(bootFilePath(), fn)
+}
+
 /** Atomic write (tmp + rename). */
 async function writeBootFile(file: ClaudeBootFile): Promise<void> {
   const fp = bootFilePath()
@@ -225,17 +234,19 @@ export async function setClientLaunchConfig(
   cfg: unknown
 ): Promise<ClientLaunchConfig> {
   const clean = sanitizeClientLaunchConfig(catalog, cfg)
-  const file = await readBootFile()
-  const scopes = clientScopes(file, provider)
-  if (folderPath === undefined) scopes.global = clean
-  else {
-    const key = folderKey(folderPath)
-    if (Object.keys(clean).length === 0) delete scopes.folders[key]
-    else scopes.folders[key] = clean
-  }
-  file.clients = { ...(file.clients ?? {}), [provider]: scopes }
-  await writeBootFile(file)
-  return clean
+  return withBootLock(async () => {
+    const file = await readBootFile()
+    const scopes = clientScopes(file, provider)
+    if (folderPath === undefined) scopes.global = clean
+    else {
+      const key = folderKey(folderPath)
+      if (Object.keys(clean).length === 0) delete scopes.folders[key]
+      else scopes.folders[key] = clean
+    }
+    file.clients = { ...(file.clients ?? {}), [provider]: scopes }
+    await writeBootFile(file)
+    return clean
+  })
 }
 
 /** What a client launches with in `cwd`: global ⊕ folder ⊕ a one-shot override (New session). */
@@ -265,10 +276,12 @@ export async function getGlobalConfig(): Promise<ClaudeBootConfig> {
 }
 
 export async function setGlobalConfig(cfg: ClaudeBootConfig): Promise<ClaudeBootConfig> {
-  const file = await readBootFile()
-  file.global = cfg ?? {}
-  await writeBootFile(file)
-  return file.global
+  return withBootLock(async () => {
+    const file = await readBootFile()
+    file.global = cfg ?? {}
+    await writeBootFile(file)
+    return file.global
+  })
 }
 
 export async function getFolderConfig(folderPath: string): Promise<ClaudeBootConfig> {
@@ -280,12 +293,14 @@ export async function setFolderConfig(
   folderPath: string,
   cfg: ClaudeBootConfig
 ): Promise<ClaudeBootConfig> {
-  const file = await readBootFile()
-  const key = folderKey(folderPath)
-  if (!cfg || isEmptyConfig(cfg)) delete file.folders[key]
-  else file.folders[key] = cfg
-  await writeBootFile(file)
-  return file.folders[key] ?? {}
+  return withBootLock(async () => {
+    const file = await readBootFile()
+    const key = folderKey(folderPath)
+    if (!cfg || isEmptyConfig(cfg)) delete file.folders[key]
+    else file.folders[key] = cfg
+    await writeBootFile(file)
+    return file.folders[key] ?? {}
+  })
 }
 
 /**
@@ -413,20 +428,24 @@ function normalizeDraft(draft: Partial<EndpointProfile>): EndpointProfile | null
 export async function saveEndpoint(draft: Partial<EndpointProfile>): Promise<EndpointProfile[]> {
   const profile = normalizeDraft(draft)
   if (!profile) return (await readBootFile()).endpoints
-  const file = await readBootFile()
-  const idx = file.endpoints.findIndex((e) => e.id === profile.id)
-  if (idx >= 0) file.endpoints[idx] = profile
-  else file.endpoints.push(profile)
-  await writeBootFile(file)
-  return file.endpoints
+  return withBootLock(async () => {
+    const file = await readBootFile()
+    const idx = file.endpoints.findIndex((e) => e.id === profile.id)
+    if (idx >= 0) file.endpoints[idx] = profile
+    else file.endpoints.push(profile)
+    await writeBootFile(file)
+    return file.endpoints
+  })
 }
 
 /** Remove an endpoint by id. Idempotent — returns the (possibly unchanged) list. */
 export async function deleteEndpoint(id: string): Promise<EndpointProfile[]> {
-  const file = await readBootFile()
-  file.endpoints = file.endpoints.filter((e) => e.id !== id)
-  await writeBootFile(file)
-  return file.endpoints
+  return withBootLock(async () => {
+    const file = await readBootFile()
+    file.endpoints = file.endpoints.filter((e) => e.id !== id)
+    await writeBootFile(file)
+    return file.endpoints
+  })
 }
 
 export function registerClaudeConfigHandlers(): void {
