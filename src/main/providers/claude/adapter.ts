@@ -58,6 +58,8 @@ import { createClaudeProber, type ProbeStore } from './probe'
 import type { HookSource } from '../../hook-source'
 import { createClaudeHookFold } from './hook-events'
 import { claudeProjectsRoot } from './paths'
+import { CLAUDE_LAUNCH_CATALOG } from './launch-catalog'
+import { claudeConfigDescriptor } from './config-descriptor'
 
 /** The Claude provider id: the provider a bare session id belongs to (`parseSessionId`). */
 export const CLAUDE_PROVIDER_ID = DEFAULT_SESSION_PROVIDER
@@ -67,7 +69,7 @@ export const CLAUDE_CLIENT_STATICS: ClientStatics = {
   displayName: 'Claude Code',
   installCommand: 'npm install -g @anthropic-ai/claude-code',
   resumeCommand: 'claude --resume {id}',
-  settings: null
+  settings: { launch: CLAUDE_LAUNCH_CATALOG, config: claudeConfigDescriptor() }
 }
 
 const MISSING_CLI =
