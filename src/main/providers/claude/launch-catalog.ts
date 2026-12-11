@@ -19,7 +19,7 @@ function row(r: Omit<LaunchRow, 'labelKey' | 'hintKey'>): LaunchRow {
   }
 }
 
-/** `--effort` values. */
+/** The effort values the CLI accepts. */
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 
 export const CLAUDE_LAUNCH_CATALOG: LaunchCatalog = {
@@ -41,7 +41,7 @@ export const CLAUDE_LAUNCH_CATALOG: LaunchCatalog = {
           normalized: 'effort',
           options: EFFORTS.map((value) => ({ value }))
         }),
-        // `--permission-mode` choices, mirrored from the installed `claude --help` (v2.1.x). No
+        // Permission-mode choices, mirrored from the installed `claude --help` (v2.1.x). No
         // `default`: the neutral "Default" pill already means "pass no flag". `dontAsk` is a mode
         // only Claude has, so it carries no Harnu posture.
         row({
