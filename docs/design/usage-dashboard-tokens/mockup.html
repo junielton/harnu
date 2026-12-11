@@ -1,0 +1,767 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Mockup: tokens in the Usage Dashboard</title>
+    <style>
+      :root {
+        --bg: #17120e;
+        --sidebar: #211c18;
+        --surface: #251f1b;
+        --surface-2: #29231f;
+        --border: #302a25;
+        --border-2: #38312c;
+        --text: #faf8f6;
+        --text-2: #ada59d;
+        --text-3: #948b80;
+        --text-4: #8e867e;
+        --dis: #4a423c;
+        --accent: #8090b4;
+        --accent-soft: rgba(128, 144, 180, 0.12);
+        --accent-line: rgba(128, 144, 180, 0.35);
+        --green: #7a9455;
+        --warning: #c08a3e;
+        --red: #d1717c;
+        --radius-sm: 5px;
+        --radius: 7px;
+        --radius-lg: 10px;
+        --opus: #3987e5;
+        --sonnet: #c98500;
+        --haiku: #008300;
+        /* token-type ramp: proposed new tokens (would go to design.md §9) */
+        --tok-input: #8090b4;
+        --tok-output: #c9a26b;
+        --tok-cw: #7a9455;
+        --tok-cr: #4a423c;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font:
+          13px/1.45 -apple-system,
+          BlinkMacSystemFont,
+          'Inter',
+          system-ui,
+          sans-serif;
+      }
+      .wrap {
+        max-width: 1180px;
+        margin: 0 auto;
+        padding: 18px 20px 40px;
+      }
+      .banner {
+        border: 1px dashed var(--accent-line);
+        background: var(--accent-soft);
+        border-radius: var(--radius-lg);
+        padding: 10px 14px;
+        margin-bottom: 14px;
+        color: var(--text-2);
+        font-size: 12px;
+      }
+      .banner b {
+        color: var(--text);
+      }
+      .head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 12px;
+      }
+      .head h1 {
+        font-size: 14px;
+        margin: 0;
+        font-weight: 600;
+      }
+      .head span {
+        color: var(--text-4);
+        font-size: 11.5px;
+      }
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-lg);
+        padding: 14px;
+        position: relative;
+      }
+      .h2 {
+        font-size: 11.5px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--text-2);
+        margin: 0;
+      }
+      .hint {
+        font-size: 11px;
+        color: var(--text-4);
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+      .kpis {
+        display: grid;
+        grid-template-columns: repeat(6, 1fr);
+        gap: 10px;
+        margin-bottom: 14px;
+      }
+      .kpi .lbl {
+        font-size: 10.5px;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: var(--text-3);
+      }
+      .kpi .val {
+        font-size: 22px;
+        font-weight: 600;
+        margin: 4px 0 2px;
+        font-variant-numeric: tabular-nums;
+      }
+      .kpi .foot {
+        font-size: 11px;
+        color: var(--text-4);
+      }
+      .new {
+        outline: 1.5px solid var(--accent);
+        outline-offset: 2px;
+      }
+      .tag {
+        position: absolute;
+        top: -9px;
+        right: 10px;
+        background: var(--accent);
+        color: var(--bg);
+        font-size: 10px;
+        font-weight: 700;
+        padding: 1px 6px;
+        border-radius: 99px;
+        letter-spacing: 0.03em;
+      }
+      .seg {
+        display: inline-flex;
+        background: var(--sidebar);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: 2px;
+        gap: 2px;
+      }
+      .seg button {
+        all: unset;
+        cursor: pointer;
+        padding: 3px 9px;
+        font-size: 12px;
+        color: var(--text-2);
+        border-radius: var(--radius-sm);
+      }
+      .seg button.on {
+        background: var(--surface-2);
+        color: var(--text);
+        box-shadow: 0 0 0 1px var(--border-2);
+      }
+      .seg button.newopt {
+        color: var(--accent);
+      }
+      .seg button.newopt.on {
+        color: var(--text);
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr);
+        gap: 14px;
+      }
+      .col {
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+      .sub {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin: 10px 0 6px;
+        flex-wrap: wrap;
+      }
+      .chk {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12px;
+        color: var(--text-2);
+        cursor: pointer;
+      }
+      .chk input {
+        accent-color: var(--accent);
+      }
+      .legend {
+        display: flex;
+        gap: 12px;
+        flex-wrap: wrap;
+        font-size: 11.5px;
+        color: var(--text-2);
+      }
+      .legend i {
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        border-radius: 2px;
+        margin-right: 5px;
+        vertical-align: 0;
+      }
+      svg text {
+        fill: var(--text-4);
+        font-size: 10px;
+        font-family: inherit;
+      }
+      .foot2 {
+        font-size: 11px;
+        color: var(--text-4);
+        margin-top: 6px;
+      }
+      .rank {
+        display: flex;
+        flex-direction: column;
+        gap: 9px;
+        margin-top: 8px;
+      }
+      .rank .r .t {
+        display: flex;
+        justify-content: space-between;
+        font-size: 12.5px;
+      }
+      .rank .r .t span:last-child {
+        font-variant-numeric: tabular-nums;
+      }
+      .rank .r .s {
+        font-size: 11px;
+        color: var(--text-4);
+        display: flex;
+        justify-content: space-between;
+      }
+      .bar {
+        height: 5px;
+        background: var(--sidebar);
+        border-radius: 3px;
+        margin: 4px 0 2px;
+        overflow: hidden;
+        display: flex;
+      }
+      .bar b {
+        display: block;
+        height: 100%;
+      }
+      .cal {
+        display: grid;
+        grid-template-columns: repeat(14, 1fr);
+        gap: 4px;
+        margin-top: 10px;
+      }
+      .cal div {
+        aspect-ratio: 1;
+        border-radius: 3px;
+      }
+      .notes {
+        margin-top: 18px;
+        color: var(--text-2);
+        font-size: 12.5px;
+      }
+      .notes h3 {
+        font-size: 12px;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: var(--text-3);
+        margin: 0 0 6px;
+      }
+      .notes li {
+        margin-bottom: 4px;
+      }
+      .tip {
+        position: fixed;
+        pointer-events: none;
+        background: var(--sidebar);
+        border: 1px solid var(--border-2);
+        border-radius: var(--radius);
+        padding: 7px 9px;
+        font-size: 11.5px;
+        display: none;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+        z-index: 5;
+        min-width: 170px;
+      }
+      .tip .tr {
+        display: flex;
+        justify-content: space-between;
+        gap: 14px;
+      }
+      .tip .tr span:last-child {
+        font-variant-numeric: tabular-nums;
+        color: var(--text);
+      }
+      .tip .tr span:first-child {
+        color: var(--text-3);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div class="banner">
+        <b>Mockup, sample data.</b> Spec: docs/specs/2026-12-11-usage-dashboard-tokens/spec.md. The
+        parts outlined in blue and tagged NEW are what this proposal adds to the Usage Dashboard.
+        The rest is how it looks today. Click the controls: the chart, the calendar and the ranked
+        lists all switch.
+      </div>
+
+      <div class="head">
+        <h1>Usage — Overview</h1>
+        <span>Last 14 days · this machine</span>
+      </div>
+
+      <!-- KPI strip -->
+      <div class="kpis">
+        <div class="card kpi">
+          <div class="lbl">5h window</div>
+          <div class="val">42%</div>
+          <div class="foot">now · resets continuously</div>
+        </div>
+        <div class="card kpi">
+          <div class="lbl">7d window</div>
+          <div class="val">61%</div>
+          <div class="foot">today · weekly reset</div>
+        </div>
+        <div class="card kpi">
+          <div class="lbl">Cost today</div>
+          <div class="val">$38.20</div>
+          <div class="foot">live notional: $4.10</div>
+        </div>
+        <div class="card kpi new">
+          <span class="tag">NEW</span>
+          <div class="lbl">Tokens today</div>
+          <div class="val" id="kpiTok">1.4M</div>
+          <div class="foot" id="kpiTokFoot">+ 31.2M cache reads</div>
+        </div>
+        <div class="card kpi">
+          <div class="lbl">Sessions today</div>
+          <div class="val">17</div>
+          <div class="foot">peak live: 6</div>
+        </div>
+        <div class="card kpi">
+          <div class="lbl">Projected at reset</div>
+          <div class="val">78%</div>
+          <div class="foot">if current pace holds</div>
+        </div>
+      </div>
+
+      <div class="grid">
+        <div class="col">
+          <!-- Stack chart -->
+          <div class="card" id="chartCard">
+            <div class="row">
+              <h2 class="h2" id="chartTitle">Cost by model</h2>
+              <div class="seg" id="metricSeg">
+                <button data-v="cost" class="on">Cost</button>
+                <button data-v="tokens" class="newopt">Tokens</button>
+                <button data-v="rate">Rate-limit %</button>
+                <button data-v="sessions">Sessions</button>
+              </div>
+            </div>
+            <div class="sub" id="tokSub" style="display: none">
+              <span class="hint">Split by</span>
+              <div class="seg" id="splitSeg">
+                <button data-v="type" class="on">Token type</button>
+                <button data-v="model">Model</button>
+              </div>
+              <label class="chk"><input type="checkbox" id="cacheChk" /> Include cache reads</label>
+              <div class="legend" id="legend"></div>
+            </div>
+            <div class="sub" id="modelLegendRow"><div class="legend" id="modelLegend"></div></div>
+            <svg
+              id="chart"
+              width="100%"
+              height="220"
+              viewBox="0 0 720 220"
+              preserveAspectRatio="none"
+            ></svg>
+            <div class="foot2" id="chartFoot">Real, from transcripts</div>
+          </div>
+
+          <!-- Calendar -->
+          <div class="card">
+            <div class="row">
+              <h2 class="h2">Activity calendar</h2>
+              <div class="seg" id="calSeg">
+                <button data-v="peak" class="on">Peak %</button>
+                <button data-v="cost">Cost</button>
+                <button data-v="tokens" class="newopt">Tokens</button>
+                <button data-v="sessions">Sessions</button>
+              </div>
+            </div>
+            <div class="cal" id="cal"></div>
+            <div class="foot2" id="calFoot">Click a day to see its summary</div>
+          </div>
+        </div>
+
+        <div class="col">
+          <div class="card new">
+            <span class="tag">NEW</span>
+            <div class="row">
+              <h2 class="h2">Top models</h2>
+              <span class="hint" id="rmHint">cost + tokens</span>
+            </div>
+            <div class="rank" id="rankModels"></div>
+          </div>
+          <div class="card">
+            <div class="row">
+              <h2 class="h2">Top projects</h2>
+              <span class="hint">cost + sessions</span>
+            </div>
+            <div class="rank" id="rankProjects"></div>
+          </div>
+          <div class="card">
+            <div class="row">
+              <h2 class="h2">Top sessions</h2>
+              <span class="hint">by cost</span>
+            </div>
+            <div class="rank" id="rankSessions"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="notes card" style="margin-top: 14px">
+        <h3>Design choices (decided 2026-12-11, see the spec)</h3>
+        <ul>
+          <li>
+            <b>Headline number excludes cache reads.</b> Cache reads are about 95% of all tokens and
+            are cheap. Counting them makes every number look huge and swamps the input/output
+            signal, so they show as a secondary line and an opt-in checkbox.
+          </li>
+          <li>
+            <b>Token type is the default split</b> in Tokens mode, because "by model" already exists
+            for Cost. The model split stays one click away.
+          </li>
+          <li>
+            <b>Model filter chips</b> still apply in Tokens mode (unlike Rate-limit %), since tokens
+            are per-model data.
+          </li>
+          <li>
+            <b>Data work needed:</b> the per-day cost buckets in
+            <code>usage-cost-core.ts</code> already add up tokens; the dashboard snapshot (<code
+              >UsageBiDay</code
+            >
+            in <code>usage-bi.ts</code>) drops them. It needs a per-day token breakdown, overall and
+            per model.
+          </li>
+          <li>
+            <b>New colors:</b> a 4-step token-type ramp (input, output, cache write, cache read)
+            would be added to <code>design.md</code> §9 first.
+          </li>
+        </ul>
+      </div>
+    </div>
+    <div class="tip" id="tip"></div>
+
+    <script>
+      // ---------- deterministic sample data ----------
+      let seed = 7
+      const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+      const DAYS = 14
+      const models = [
+        {
+          id: 'claude-opus-4-8',
+          color: 'var(--opus)',
+          share: 0.62,
+          price: { i: 15, o: 75, cw: 18.75, cr: 1.5 }
+        },
+        {
+          id: 'claude-sonnet-4-6',
+          color: 'var(--sonnet)',
+          share: 0.3,
+          price: { i: 3, o: 15, cw: 3.75, cr: 0.3 }
+        },
+        {
+          id: 'claude-haiku-4-5',
+          color: 'var(--haiku)',
+          share: 0.08,
+          price: { i: 1, o: 5, cw: 1.25, cr: 0.1 }
+        }
+      ]
+      const types = [
+        { k: 'i', label: 'Input', color: 'var(--tok-input)' },
+        { k: 'o', label: 'Output', color: 'var(--tok-output)' },
+        { k: 'cw', label: 'Cache write', color: 'var(--tok-cw)' },
+        { k: 'cr', label: 'Cache read', color: 'var(--tok-cr)' }
+      ]
+      const today = new Date(2026, 11, 11)
+      const days = []
+      for (let d = 0; d < DAYS; d++) {
+        const date = new Date(today)
+        date.setDate(today.getDate() - (DAYS - 1 - d))
+        const weekend = [0, 6].includes(date.getDay())
+        const load = (weekend ? 0.25 : 1) * (0.55 + rnd() * 0.9)
+        const byModel = models.map((m) => {
+          const s = m.share * load * (0.8 + rnd() * 0.4)
+          const t = { i: 0.55e6 * s, o: 0.38e6 * s, cw: 2.4e6 * s, cr: 34e6 * s }
+          const cost =
+            (t.i * m.price.i + t.o * m.price.o + t.cw * m.price.cw + t.cr * m.price.cr) / 1e6
+          return { model: m, t, cost }
+        })
+        days.push({
+          date,
+          byModel,
+          sessions: Math.round(load * 16),
+          peak: Math.min(100, Math.round(load * 55 + rnd() * 20))
+        })
+      }
+
+      // ---------- helpers ----------
+      const fmtTok = (n) =>
+        n >= 1e9
+          ? (n / 1e9).toFixed(1) + 'B'
+          : n >= 1e6
+            ? (n / 1e6).toFixed(1) + 'M'
+            : n >= 1e3
+              ? Math.round(n / 1e3) + 'k'
+              : String(Math.round(n))
+      const fmtUsd = (n) => '$' + n.toFixed(2)
+      const dayLabel = (d) => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+      const state = { metric: 'cost', split: 'type', cache: false, cal: 'peak' }
+      const visibleTypes = () => types.filter((t) => state.cache || t.k !== 'cr')
+      const dayTok = (day, inclCache) =>
+        day.byModel.reduce((a, m) => a + m.t.i + m.t.o + m.t.cw + (inclCache ? m.t.cr : 0), 0)
+
+      function segments(day) {
+        if (state.metric === 'cost')
+          return day.byModel.map((m) => ({
+            label: m.model.id,
+            color: m.model.color,
+            v: m.cost,
+            fmt: fmtUsd
+          }))
+        if (state.metric === 'sessions')
+          return [{ label: 'Sessions', color: 'var(--accent)', v: day.sessions, fmt: String }]
+        if (state.metric === 'rate')
+          return [{ label: 'Peak %', color: 'var(--accent)', v: day.peak, fmt: (v) => v + '%' }]
+        if (state.split === 'model')
+          return day.byModel.map((m) => ({
+            label: m.model.id,
+            color: m.model.color,
+            v: m.t.i + m.t.o + m.t.cw + (state.cache ? m.t.cr : 0),
+            fmt: fmtTok
+          }))
+        return visibleTypes().map((t) => ({
+          label: t.label,
+          color: t.color,
+          v: day.byModel.reduce((a, m) => a + m.t[t.k], 0),
+          fmt: fmtTok
+        }))
+      }
+
+      // ---------- chart ----------
+      const svg = document.getElementById('chart')
+      const tip = document.getElementById('tip')
+      function drawChart() {
+        const W = 720,
+          H = 220,
+          L = 44,
+          B = 22,
+          T = 8
+        const segs = days.map(segments)
+        const max = Math.max(...segs.map((s) => s.reduce((a, x) => a + x.v, 0))) * 1.08
+        const bw = (W - L) / DAYS
+        let out = ''
+        for (let g = 0; g <= 4; g++) {
+          const y = T + (H - B - T) * (1 - g / 4),
+            v = (max * g) / 4
+          const lbl =
+            state.metric === 'cost'
+              ? '$' + Math.round(v)
+              : state.metric === 'tokens'
+                ? fmtTok(v)
+                : state.metric === 'rate'
+                  ? Math.round(v) + '%'
+                  : Math.round(v)
+          out += `<line x1="${L}" x2="${W}" y1="${y}" y2="${y}" stroke="var(--border)" stroke-width="1"/>`
+          out += `<text x="${L - 6}" y="${y + 3}" text-anchor="end">${lbl}</text>`
+        }
+        segs.forEach((s, i) => {
+          let y = H - B
+          const x = L + i * bw + bw * 0.18,
+            w = bw * 0.64
+          s.forEach((seg) => {
+            const h = ((H - B - T) * seg.v) / max
+            y -= h
+            out += `<rect x="${x}" y="${y}" width="${w}" height="${Math.max(h, 0)}" fill="${seg.color}" rx="1.5"/>`
+          })
+          out += `<rect class="hit" data-i="${i}" x="${L + i * bw}" y="${T}" width="${bw}" height="${H - B - T}" fill="transparent"/>`
+          if (i % 2 === 1 || i === DAYS - 1)
+            out += `<text x="${x + w / 2}" y="${H - 6}" text-anchor="middle">${dayLabel(days[i].date)}</text>`
+        })
+        svg.innerHTML = out
+        svg.querySelectorAll('.hit').forEach((r) => {
+          r.addEventListener('mousemove', (e) => {
+            const i = +r.dataset.i,
+              s = segs[i]
+            let html = `<div style="margin-bottom:4px;color:var(--text)">${dayLabel(days[i].date)}</div>`
+            s.slice()
+              .reverse()
+              .forEach(
+                (x) =>
+                  (html += `<div class="tr"><span><i style="display:inline-block;width:7px;height:7px;border-radius:2px;background:${x.color};margin-right:5px"></i>${x.label}</span><span>${x.fmt(x.v)}</span></div>`)
+              )
+            if (state.metric === 'tokens' && !state.cache)
+              html += `<div class="tr" style="margin-top:4px;border-top:1px solid var(--border);padding-top:4px"><span>Cache reads (hidden)</span><span>${fmtTok(days[i].byModel.reduce((a, m) => a + m.t.cr, 0))}</span></div>`
+            tip.innerHTML = html
+            tip.style.display = 'block'
+            tip.style.left = e.clientX + 14 + 'px'
+            tip.style.top = e.clientY + 14 + 'px'
+          })
+          r.addEventListener('mouseleave', () => (tip.style.display = 'none'))
+        })
+
+        const titles = {
+          cost: 'Cost by model',
+          sessions: 'Sessions by model',
+          rate: 'Rate-limit % (account-wide)',
+          tokens: state.split === 'type' ? 'Tokens by type' : 'Tokens by model'
+        }
+        document.getElementById('chartTitle').textContent = titles[state.metric]
+        const isTok = state.metric === 'tokens'
+        document.getElementById('tokSub').style.display = isTok ? 'flex' : 'none'
+        document.getElementById('chartCard').classList.toggle('new', isTok)
+        const showModelLegend = state.metric === 'cost' || (isTok && state.split === 'model')
+        document.getElementById('modelLegendRow').style.display = showModelLegend ? 'flex' : 'none'
+        document.getElementById('modelLegend').innerHTML = models
+          .map((m) => `<span><i style="background:${m.color}"></i>${m.id}</span>`)
+          .join('')
+        document.getElementById('legend').innerHTML =
+          state.split === 'type'
+            ? visibleTypes()
+                .map((t) => `<span><i style="background:${t.color}"></i>${t.label}</span>`)
+                .join('')
+            : ''
+        const total = days.reduce((a, d) => a + dayTok(d, state.cache), 0)
+        const feet = {
+          cost: 'Real, from transcripts',
+          sessions: 'Distinct sessions with ≥ 1 priced request',
+          rate: 'Account-wide rate-limit usage',
+          tokens: `${fmtTok(total)} tokens in range · ${state.cache ? 'cache reads included' : 'cache reads excluded (' + fmtTok(days.reduce((a, d) => a + dayTok(d, true), 0) - total) + ')'} · real, from transcripts`
+        }
+        document.getElementById('chartFoot').textContent = feet[state.metric]
+      }
+
+      // ---------- calendar ----------
+      function drawCal() {
+        const val = (d) =>
+          state.cal === 'peak'
+            ? d.peak
+            : state.cal === 'cost'
+              ? d.byModel.reduce((a, m) => a + m.cost, 0)
+              : state.cal === 'sessions'
+                ? d.sessions
+                : dayTok(d, false)
+        const max = Math.max(...days.map(val))
+        const el = document.getElementById('cal')
+        el.innerHTML = ''
+        days.forEach((d) => {
+          const c = document.createElement('div')
+          const a = 0.1 + (0.9 * val(d)) / max
+          c.style.background = `rgba(128,144,180,${a.toFixed(2)})`
+          c.title = dayLabel(d.date)
+          c.onclick = () => {
+            const cost = d.byModel.reduce((a, m) => a + m.cost, 0)
+            document.getElementById('calFoot').innerHTML =
+              `${dayLabel(d.date)} · peak ${d.peak}% · ${fmtUsd(cost)} · <span style="color:var(--accent)">${fmtTok(dayTok(d, false))} tokens</span> · ${d.sessions} sessions · dominant claude-opus-4-8`
+          }
+          el.appendChild(c)
+        })
+      }
+
+      // ---------- rank lists ----------
+      function drawRanks() {
+        const totals = models
+          .map((m) => {
+            const t = { i: 0, o: 0, cw: 0, cr: 0 }
+            let cost = 0
+            days.forEach((d) => {
+              const x = d.byModel.find((b) => b.model === m)
+              for (const k in t) t[k] += x.t[k]
+              cost += x.cost
+            })
+            return { m, t, cost }
+          })
+          .sort((a, b) => b.cost - a.cost)
+        const maxCost = totals[0].cost
+        document.getElementById('rankModels').innerHTML = totals
+          .map((r) => {
+            const fresh = r.t.i + r.t.o + r.t.cw
+            const tt = fresh + r.t.cr
+            return `<div class="r"><div class="t"><span>${r.m.id}</span><span>${fmtUsd(r.cost)}</span></div>
+      <div class="bar"><b style="width:${(100 * r.cost) / maxCost}%;background:${r.m.color}"></b></div>
+      <div class="bar" title="Token mix" style="height:4px">${types.map((ty) => `<b style="width:${(100 * r.t[ty.k]) / tt}%;background:${ty.color}"></b>`).join('')}</div>
+      <div class="s"><span>${Math.round(r.cost * 9)} requests</span><span style="color:var(--text-2)">${fmtTok(fresh)} tokens · ${fmtTok(r.t.cr)} cached</span></div></div>`
+          })
+          .join('')
+        const proj = [
+          ['org/proj/www', 212.4, 41],
+          ['harnu', 168.9, 63],
+          ['api-gateway', 74.2, 12],
+          ['example-web', 31.0, 9]
+        ]
+        document.getElementById('rankProjects').innerHTML = proj
+          .map(
+            ([n, c, s]) =>
+              `<div class="r"><div class="t"><span>${n}</span><span>${fmtUsd(c)}</span></div><div class="bar"><b style="width:${(100 * c) / proj[0][1]}%;background:var(--accent)"></b></div><div class="s"><span>${s} sessions</span></div></div>`
+          )
+          .join('')
+        const sess = [
+          ['Usage dashboard token chart', 22.8],
+          ['Fix worktree session attribution', 18.1],
+          ['Automations phase 3 review', 14.6]
+        ]
+        document.getElementById('rankSessions').innerHTML = sess
+          .map(
+            ([n, c]) =>
+              `<div class="r"><div class="t"><span>${n}</span><span>${fmtUsd(c)}</span></div><div class="bar"><b style="width:${(100 * c) / sess[0][1]}%;background:var(--opus)"></b></div></div>`
+          )
+          .join('')
+      }
+
+      // ---------- KPI ----------
+      function drawKpi() {
+        const d = days[DAYS - 1]
+        document.getElementById('kpiTok').textContent = fmtTok(dayTok(d, false))
+        document.getElementById('kpiTokFoot').textContent =
+          '+ ' + fmtTok(d.byModel.reduce((a, m) => a + m.t.cr, 0)) + ' cache reads'
+      }
+
+      // ---------- wiring ----------
+      function seg(id, key, after) {
+        document.querySelectorAll(`#${id} button`).forEach(
+          (b) =>
+            (b.onclick = () => {
+              state[key] = b.dataset.v
+              document
+                .querySelectorAll(`#${id} button`)
+                .forEach((x) => x.classList.toggle('on', x === b))
+              after()
+            })
+        )
+      }
+      seg('metricSeg', 'metric', drawChart)
+      seg('splitSeg', 'split', drawChart)
+      seg('calSeg', 'cal', drawCal)
+      document.getElementById('cacheChk').onchange = (e) => {
+        state.cache = e.target.checked
+        drawChart()
+      }
+      drawChart()
+      drawCal()
+      drawRanks()
+      drawKpi()
+    </script>
+  </body>
+</html>
