@@ -75,8 +75,8 @@ export const COPILOT_DECLARED_FLAGS: readonly DeclaredFlag<CopilotGate>[] = [
   { flag: '--model', usedBy: `${LAUNCH} and ${TICK}`, gates: ['headless'] },
   {
     flag: '--reasoning-effort',
-    usedBy: `${LAUNCH} and ${TICK}`,
-    gates: ['launch.effort', 'headless']
+    usedBy: LAUNCH,
+    gates: ['launch.effort']
   },
   { flag: '--prompt', usedBy: `${TICK}: print mode`, gates: ['headless'] },
   { flag: '--output-format', usedBy: `${TICK}: JSONL output`, gates: ['headless'] },

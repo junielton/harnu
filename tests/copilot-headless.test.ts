@@ -46,8 +46,6 @@ describe('copilotTickArgs', () => {
       '--prompt=check the PRs',
       '--model',
       'claude-haiku-4.5',
-      '--reasoning-effort',
-      'low',
       '--output-format',
       'json',
       '--no-ask-user',
@@ -165,6 +163,12 @@ describe('the adapter', () => {
   const adapter = createCopilotAdapter({
     resolveCommand: async () => '/usr/local/bin/copilot',
     resolveVersion: async () => '1.0.124'
+  })
+
+  it("never passes the worker's effort: Copilot refuses to start when the model takes none (live 1.0.124)", () => {
+    for (const effort of ['low', 'medium', 'high', 'xhigh', 'max'] as const) {
+      expect(copilotTickArgs(plan({ effort }))).not.toContain('--reasoning-effort')
+    }
   })
 
   it('declares a headless run', () => {

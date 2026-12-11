@@ -75,8 +75,9 @@ export function copilotTickArgs(plan: TickPlan): string[] {
     `--prompt=${plan.prompt}`,
     '--model',
     plan.model,
-    '--reasoning-effort',
-    plan.effort,
+    // No `--reasoning-effort`: Copilot CLI refuses to start when the model takes none (live 1.0.124,
+    // "does not support reasoning effort configuration"), and a worker always carries an effort
+    // (Claude's form default). A Copilot tick runs at its model's own effort.
     '--output-format',
     'json',
     '--no-ask-user',
