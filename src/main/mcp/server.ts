@@ -782,13 +782,13 @@ async function buildConfirmDisclosure(
           : '(no cadence given)'
       const lead =
         mode === 'act'
-          ? `Create an ACT Scheduler worker "${name}" in:\n  ${folder}\n\nThis worker runs with PERMISSIONS BYPASSED and the full toolset, and does NOT stop at the Approval Inbox — it is a second, unsupervised body that acts on cadence (${cadence}) until you disable it.`
-          : `Create an observe Scheduler worker "${name}" in:\n  ${folder}\n\nCadence: ${cadence}. Read-only by allowlist.`
+          ? `Create an ACT automation "${name}" in:\n  ${folder}\n\nThis automation runs with PERMISSIONS BYPASSED and the full toolset, and does NOT stop at the Approval Inbox — it is a second, unsupervised body that acts on cadence (${cadence}) until you disable it.`
+          : `Create an observe automation "${name}" in:\n  ${folder}\n\nCadence: ${cadence}. Read-only by allowlist.`
       // BUG-166: the other input that forces this confirm. Named in plain words, because the
       // operator is the only thing between a successful prompt injection and their local files.
       const networkNote =
         args.allowNetwork === true
-          ? `\n\nNETWORK ACCESS ON: this worker gets WebFetch. Combined with reading any file you can read, it can send data from those files to the internet, and a prompt injection in anything it reads is enough to try.`
+          ? `\n\nNETWORK ACCESS ON: this automation gets WebFetch. Combined with reading any file you can read, it can send data from those files to the internet, and a prompt injection in anything it reads is enough to try.`
           : ''
       return {
         prompt: `${lead}${networkNote}\n\nPrompt:\n\n${prompt}`,
@@ -811,8 +811,8 @@ async function buildConfirmDisclosure(
       const systemPrompt = strField(set, 'systemPrompt')
       const lead =
         mode === 'act'
-          ? `Flip Scheduler worker ${id} to ACT in:\n  ${folder}\n\nFrom its next tick on, this worker runs with PERMISSIONS BYPASSED and the full toolset, and does NOT stop at the Approval Inbox.`
-          : `Edit Scheduler worker ${id} in:\n  ${folder}\n\nFields changing: ${changing.length > 0 ? changing.join(', ') : '(none)'}.`
+          ? `Flip automation ${id} to ACT in:\n  ${folder}\n\nFrom its next run on, this automation runs with PERMISSIONS BYPASSED and the full toolset, and does NOT stop at the Approval Inbox.`
+          : `Edit automation ${id} in:\n  ${folder}\n\nFields changing: ${changing.length > 0 ? changing.join(', ') : '(none)'}.`
       const promptNote = prompt !== undefined ? `\n\nNew prompt:\n\n${prompt}` : ''
       // The system prompt is a second unattended body (`--system-prompt`), so it
       // gets the same verbatim disclosure the prompt does.
@@ -820,7 +820,7 @@ async function buildConfirmDisclosure(
         systemPrompt !== undefined ? `\n\nNew system prompt:\n\n${systemPrompt}` : ''
       const networkNote =
         set.allowNetwork === true
-          ? `\n\nNETWORK ACCESS ON: from its next tick on, this worker gets WebFetch. Combined with reading any file you can read, it can send data from those files to the internet, and a prompt injection in anything it reads is enough to try.`
+          ? `\n\nNETWORK ACCESS ON: from its next run on, this automation gets WebFetch. Combined with reading any file you can read, it can send data from those files to the internet, and a prompt injection in anything it reads is enough to try.`
           : ''
       return {
         prompt: `${lead}${networkNote}${promptNote}${systemPromptNote}`,
@@ -887,7 +887,7 @@ async function buildConfirmDisclosure(
       // also drops the worker's run history and kills a live tick.
       const id = strField(args, 'id') ?? '(unknown)'
       const prompt =
-        `Permanently delete Scheduler worker ${id} in:\n  ${folder}\n\n` +
+        `Permanently delete automation ${id} in:\n  ${folder}\n\n` +
         `This removes its definition and run history for good, and stops a live tick if one is running — there is no undo. Disable it instead (update_worker) if you might want it back.`
       return { prompt, permissionMode: 'default', nonDefaultFlags: [], commands: [] }
     }

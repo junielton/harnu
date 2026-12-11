@@ -48,6 +48,7 @@ import {
 } from './agent-inflight-registry'
 import { getStashedApproval } from './approval-stash'
 import { appendAudit } from './audit-log'
+import { removeGoneFolder } from '../automations/ipc'
 import { YOUR_MOVE_LIMIT_PER_HOUR, fileFromVerb, type YourMoveCard } from '../your-move/core'
 import { effectiveMode, isFolderDisabled, readYourMovePrefs } from '../your-move/prefs'
 import { getYourMoveStore, type YourMoveStore } from '../your-move/store'
@@ -326,6 +327,7 @@ import {
 import type { StoredAutomation } from '../automations/store'
 import { loadRuns } from '../scheduler-store'
 import type { Condition, Trigger } from '../automations/types'
+import { storedInterval } from '../automations/times-core'
 import {
   automationKindRefusal,
   parseCreateAutomation,
@@ -1820,6 +1822,11 @@ const removeFolderHandler: Handler = async (_args, ctx) => {
   }
   const result = await removeGhostFolderFromSidebar(ctx.folder)
   if (!result.ok) return errorResult(result.error)
+  // Automations P4 S-3: a missing folder a Needs you row names leaves the automations too, as the
+  // row's Remove it here does (an automation whose only project it is keeps it).
+  await removeGoneFolder([ctx.folder, await normalizeStoredPath(ctx.folder)]).catch((e) =>
+    console.warn(`[remove_folder] automations kept the folder: ${(e as Error).message}`)
+  )
   return textResult({ ok: true, op: 'remove_folder', ...result.removed })
 }
 
@@ -3177,7 +3184,10 @@ function automationRefusal(err: unknown): CallToolResult | undefined {
 
 /** A validated trigger, reduced to the fields its kind stores. Other kinds never get this far. */
 function cleanTrigger(t: AutomationTriggerArg): Trigger {
-  if (t.kind === 'interval') return { kind: 'interval', everyMinutes: Number(t.everyMinutes) }
+  if (t.kind === 'interval') {
+    const days = Array.isArray(t.days) ? { days: t.days as number[] } : {}
+    return storedInterval({ kind: 'interval', everyMinutes: Number(t.everyMinutes), ...days })
+  }
   const days = [...(t.days as number[])].sort((x, y) => x - y)
   return { kind: 'times', days, at: [...(t.at as string[])] }
 }
@@ -3807,10 +3817,11 @@ const isQueueVisibleCard = (c: YourMoveCard): boolean =>
 
 /**
  * A visible card that holds its folder and session against `remove_folder` and `archive_session`.
- * The watchdog offer holds nothing: its folder is only a label (the first watchdog's) and it has
- * no session, so it must not pin them.
+ * The watchdog offer and the automations cards (Needs you rows) hold nothing: their folder is only
+ * a label and they have no session, so they must not pin them.
  */
-const holdsTarget = (c: YourMoveCard): boolean => isQueueVisibleCard(c) && c.source !== 'watchdogs'
+const holdsTarget = (c: YourMoveCard): boolean =>
+  isQueueVisibleCard(c) && c.source !== 'watchdogs' && c.source !== 'automations'
 
 /**
  * The store to guard against agent actions that would close a card, or null when there is

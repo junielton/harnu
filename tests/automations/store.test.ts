@@ -122,15 +122,13 @@ describe('unknown version', () => {
         ['automations:save', { id: 'a-1', name: 'x' }],
         ['automations:setEnabled', 'a-1', false],
         ['automations:delete', 'a-1'],
-        ['automations:runNow', 'a-1'],
-        ['scheduler:save', { id: 'a-1', name: 'x' }],
-        ['scheduler:setPinned', 'a-1', true],
-        ['scheduler:delete', 'a-1'],
-        ['scheduler:runNow', 'a-1'],
-        ['scheduler:tryAgain', 'a-1']
+        ['automations:runNow', 'a-1']
       ] as const) {
         await expect(call(channel, ...args), channel).rejects.toMatchObject(refused)
       }
+      // P4 S-8: the old screen's `scheduler:*` channels are gone; what they called still refuses.
+      await expect(shell.setWorkerPinned('a-1', true), 'pin').rejects.toMatchObject(refused)
+      await expect(shell.tryAgain('a-1'), 'try again').rejects.toMatchObject(refused)
       const input = {
         folder: '/org/proj/www',
         name: 'n',

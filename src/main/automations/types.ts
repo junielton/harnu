@@ -17,7 +17,11 @@ export type Subject = 'prs' | 'upkeep' | 'alerts' | 'personal'
 export type Trust = 'self' | 'others'
 
 export type Trigger =
-  | { kind: 'interval'; everyMinutes: number }
+  /**
+   * `days` are 0 to 6 (Sunday is 0), read in the computer's time zone; a run belongs to the day it
+   * starts. Absent means every day, and all seven are stored as absent.
+   */
+  | { kind: 'interval'; everyMinutes: number; days?: number[] }
   /** `days` are 0 to 6 (Sunday is 0), `at` is `HH:MM` in the computer's time zone. */
   | { kind: 'times'; days: number[]; at: string[] }
   | {
@@ -76,6 +80,11 @@ export interface FolderState {
   pending?: { key: string; line: string; at: number }
   /** Dedupe keys already used, the last 200 (phase 5). */
   seenKeys: string[]
+  /**
+   * Skills the prompt named that did not stage at this project's last spawn (stp-12, PRD §10). The
+   * row says "Skill not found: /name"; the run still starts. Absent when every one staged.
+   */
+  missingSkills?: string[]
 }
 
 export interface Automation {
@@ -132,6 +141,11 @@ export interface Run extends SchedulerRun {
   trigger?: { key: string; line: string; also?: string[] }
   /** Only on a `skipped` run: a condition did not hold, or one run was already waiting. */
   skipReason?: 'condition' | 'queued'
+  /** Automations P4: the run was asked for the `result:` line. Absent on runs from before. */
+  asked?: boolean
+  /** Only on an asked run: it did or found something (`runKind`, `scheduler-core.ts`). */
   useful?: boolean
+  /** The sentence of the run's `result:` line, when it gave one other than `nothing`. */
+  summary?: string
   failureClass?: 'transient' | 'sign-in' | 'real'
 }

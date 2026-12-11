@@ -11,6 +11,7 @@ import { app, ipcMain } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
+import { refreshNeeds, setWatchdogNeeds } from './automations/ipc'
 import { atomicWriteFile } from './mcp/atomic-write'
 import { listMissionRecords } from './missions/record-store'
 import { missionRoot } from './missions/store'
@@ -20,6 +21,7 @@ import { effectiveMode, readYourMovePrefs } from './your-move/prefs'
 import { getYourMoveStore } from './your-move/store'
 import {
   createWatchdogReview,
+  oldWatchdogs,
   type WatchdogOffer,
   type WatchdogRow,
   type WatchdogWorker
@@ -105,7 +107,23 @@ export function registerWatchdogReview(): { check: () => Promise<void> } {
     } catch (e) {
       console.error(`[watchdog-review] check failed: ${(e as Error).message}`)
     }
+    refreshNeeds()
   }
+
+  // Automations P4 S-3: the offer is a Needs you row while it is open, whatever Your move's mode.
+  // Its `since` is when the card was filed, or else when this run of Harnu first saw a watchdog.
+  let firstSeen: number | undefined
+  setWatchdogNeeds({
+    need: async () => {
+      const found = oldWatchdogs(await storedWorkers())
+      if (found.length === 0) return null
+      const offer = await readOffer(offerPath)
+      if (offer.answer !== undefined) return null
+      firstSeen ??= Date.now()
+      return { n: found.length, since: offer.filedAt ?? firstSeen }
+    },
+    keep: () => r.keep()
+  })
 
   void (async () => {
     await whenSchedulerLoaded()
@@ -118,11 +136,19 @@ export function registerWatchdogReview(): { check: () => Promise<void> } {
   })()
 
   ipcMain.handle('scheduler:watchdogs:rows', async (): Promise<WatchdogRow[]> => r.rows())
-  ipcMain.handle('scheduler:watchdogs:keep', async (): Promise<void> => r.keep())
+  ipcMain.handle('scheduler:watchdogs:keep', async (): Promise<void> => {
+    await r.keep()
+    refreshNeeds()
+  })
   ipcMain.handle(
     'scheduler:watchdogs:remove',
-    async (_e, ids: unknown): Promise<{ removed: string[] }> =>
-      r.remove(Array.isArray(ids) ? ids.filter((x): x is string => typeof x === 'string') : [])
+    async (_e, ids: unknown): Promise<{ removed: string[] }> => {
+      const out = await r.remove(
+        Array.isArray(ids) ? ids.filter((x): x is string => typeof x === 'string') : []
+      )
+      refreshNeeds()
+      return out
+    }
   )
 
   return { check }

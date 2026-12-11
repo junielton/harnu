@@ -6,31 +6,76 @@
  * moves here in S-5.
  */
 
-import { ipcMain, type BrowserWindow } from 'electron'
+import { app, clipboard, ipcMain, shell, type BrowserWindow } from 'electron'
+import { existsSync } from 'node:fs'
+import { stat } from 'node:fs/promises'
+import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import {
+  automationDays,
   automationProjectState,
   deleteAutomation,
+  dropAutomationDays,
+  moveAutomationDays,
   onAutomationsChange,
   putAutomation,
   readAutomations,
+  removeUnmigrated,
+  rewriteAutomations,
   runAutomationNow,
   stopAutomationRun,
+  tryAgain,
+  unmigratedNeed,
   WorkerNotFoundError
 } from '../scheduler-shell'
 import { loadRuns } from '../scheduler-store'
 import type { Run } from '../scheduler-core'
+import { publishNeedsRows } from '../your-move/source-automations'
+import {
+  needsRows,
+  nextNeedsChangeAt,
+  planNeedsAct,
+  type NeedsAction,
+  type NeedsActRequest,
+  type NeedsInput,
+  type NeedsRow,
+  type WatchdogNeed
+} from './needs-core'
 import type { StoredAutomation } from './store'
-import { HHMM, MAX_TIMES } from './times-core'
+import type { Run as AutomationRun } from './types'
+import { HHMM, isDayList, MAX_TIMES, storedInterval } from './times-core'
+import { stillNamed } from './skills-core'
+import { msUntilLocalMidnight, type DaySummary } from './day-counts'
 
 export interface AutomationProject {
   folder: string
   /** Epoch-ms; `0` means on the next beat. Absent when nothing is scheduled. */
   nextRunAt?: number
   running: boolean
+  /**
+   * Automations P4: useful runs in this project, today and the 6 days before. Main always sets it;
+   * optional so a placeholder row the window builds before the next push still type-checks.
+   */
+  usefulThisWeek?: number
+  /** stp-12: the skills the prompt names that did not stage here last time. Absent when none. */
+  missingSkills?: string[]
 }
 
-export type AutomationView = StoredAutomation & { projects: AutomationProject[] }
+/**
+ * Automations P4: what the main screen draws, from the day counts in memory (never a run file).
+ * `days` is 14 local days summed across projects, today last.
+ */
+export type AutomationView = StoredAutomation & {
+  /**
+   * Automations P4 S-6: epoch-ms the automation was last turned off, while it is off; the detail's
+   * "Off since {date}". Absent while it is on, and on one turned off before the stamp existed.
+   */
+  offAt?: number
+  projects: AutomationProject[]
+  days: DaySummary['days']
+  lastUsefulAt?: number
+  usefulThisWeek: number
+}
 
 export interface AutomationList {
   items: AutomationView[]
@@ -47,9 +92,22 @@ export interface AutomationsChange {
 const PUSH_EVERY_MS = 250
 
 function view(a: StoredAutomation): AutomationView {
+  const counted = automationDays(a.id)
   return {
     ...a,
-    projects: a.folders.map((folder) => ({ folder, ...automationProjectState(a, folder) }))
+    projects: a.folders.map((folder) => {
+      const missingSkills =
+        a.do.kind === 'prompt' ? stillNamed(a.do.prompt, a.perFolder[folder]?.missingSkills) : []
+      return {
+        folder,
+        ...automationProjectState(a, folder),
+        usefulThisWeek: counted.projects[folder]?.usefulThisWeek ?? 0,
+        ...(missingSkills.length > 0 ? { missingSkills } : {})
+      }
+    }),
+    days: counted.days,
+    ...(counted.lastUsefulAt !== undefined ? { lastUsefulAt: counted.lastUsefulAt } : {}),
+    usefulThisWeek: counted.usefulThisWeek
   }
 }
 
@@ -111,6 +169,9 @@ function assertValid(a: StoredAutomation): void {
     if (t.kind === 'interval' && !(Number.isFinite(t.everyMinutes) && t.everyMinutes >= 1)) {
       fail('an interval is 1 minute or more')
     }
+    if (t.kind === 'interval' && t.days !== undefined && !isDayList(t.days)) {
+      fail('an interval takes days, 1 to 7 distinct numbers from 0 (Sunday) to 6')
+    }
     if (t.kind === 'times') {
       const at: unknown = t.at
       if (!Array.isArray(at) || at.length < 1 || at.length > MAX_TIMES) {
@@ -146,6 +207,27 @@ function assertValid(a: StoredAutomation): void {
   if (a.mode !== 'observe' && a.mode !== 'act') fail('mode is observe or act')
 }
 
+/** An automation as stored, with the turn-off stamp `ipc.ts` writes (the store keeps unknown keys). */
+type StampedAutomation = StoredAutomation & { offAt?: number }
+
+/**
+ * Stamp when an automation is turned off (S-6: the detail's "Off since {date}"). Turned off now:
+ * `offAt` is now. Still off: the stamp it had, or none for one turned off before stamps existed
+ * (the detail then falls back to its last run). On: no stamp.
+ */
+function stampOff(
+  prev: StoredAutomation | undefined,
+  next: StoredAutomation,
+  now = Date.now()
+): StoredAutomation {
+  const out: StampedAutomation = { ...next }
+  delete out.offAt
+  if (next.enabled) return out
+  const had = prev && !prev.enabled ? (prev as StampedAutomation).offAt : now
+  if (typeof had === 'number' && Number.isFinite(had)) out.offAt = had
+  return out
+}
+
 /** The stored automation with the draft's own fields over it. */
 function merge(
   prev: StoredAutomation | undefined,
@@ -177,7 +259,9 @@ function merge(
     id
   } as StoredAutomation
   assertValid(next)
-  return next
+  // An every-day interval stores no days, so a file from before days existed is written unchanged.
+  const triggers = next.triggers.map((t) => (t.kind === 'interval' ? storedInterval(t) : t))
+  return stampOff(prev, { ...next, triggers })
 }
 
 async function save(draft: unknown): Promise<AutomationView> {
@@ -190,7 +274,7 @@ async function save(draft: unknown): Promise<AutomationView> {
 async function setEnabled(id: string, enabled: boolean): Promise<AutomationView> {
   await putAutomation(id, (prev) => {
     if (!prev) throw new WorkerNotFoundError(id)
-    return { ...prev, enabled }
+    return stampOff(prev, { ...prev, enabled })
   })
   return (await get(id)) as AutomationView
 }
@@ -213,9 +297,270 @@ function pushChanges(getWindow: () => BrowserWindow | null, sent: Map<string, st
     const change: AutomationsChange = { items: changed, removed }
     win.webContents.send('automations:changed', change)
   }
-  onAutomationsChange(() => {
+  const schedule = (): void => {
     timer ??= setTimeout(() => void flush(), PUSH_EVERY_MS)
-  })
+  }
+  onAutomationsChange(schedule)
+  // Automations P4: the bars move to the new day at local midnight, in one push (each `days`
+  // names its dates, so every automation differs from what the window holds).
+  const atMidnight = (): void => {
+    const t = setTimeout(() => {
+      schedule()
+      atMidnight()
+    }, msUntilLocalMidnight(Date.now()))
+    t.unref?.()
+  }
+  atMidnight()
+}
+
+// ---------------------------------------------------------------------------
+// Automations P4 S-3: Needs you
+// ---------------------------------------------------------------------------
+
+/** Phase 2's offer, as `scheduler-ipc.ts` serves it: open while not answered and some are left. */
+export interface WatchdogNeeds {
+  need(): Promise<WatchdogNeed | null>
+  /** Keep them: the offer's own answer. */
+  keep(): Promise<void>
+}
+
+/** What `automations:needsAct` answers. `command` is the one Copy command copied. */
+export type NeedsActResult = { ok: true; command?: string } | { ok: false; error: string }
+
+const NEEDS_ACTIONS: readonly NeedsAction[] = [
+  'open',
+  'copyCommand',
+  'tryAgain',
+  'chooseFolder',
+  'removeHere',
+  'keep',
+  'review',
+  'showFile',
+  'removeUnmigrated'
+]
+
+let watchdogNeeds: WatchdogNeeds | null = null
+let needsWindow: (() => BrowserWindow | null) | null = null
+let needsTimer: ReturnType<typeof setTimeout> | null = null
+/** Wakes the push when a row turns on the clock alone (a transient pause turning 24 hours old). */
+let needsWake: ReturnType<typeof setTimeout> | null = null
+/** What Your move was last told; null until the first rows, which it always gets. */
+let needsPublished: string | null = null
+/** What the window was last sent. It reads the rows when it opens, so it starts with none. */
+let needsSent = '[]'
+
+/** `scheduler-ipc.ts` hands over the offer; the rows follow at once. */
+export function setWatchdogNeeds(w: WatchdogNeeds | null): void {
+  watchdogNeeds = w
+  refreshNeeds()
+}
+
+async function needsInput(): Promise<NeedsInput<StoredAutomation> & { now: number }> {
+  const { automations } = await readAutomations()
+  const watchdogs = watchdogNeeds ? await watchdogNeeds.need().catch(() => null) : null
+  const owed = await unmigratedNeed()
+  // The old file's time orders the row; read only when there is a row to order.
+  const unmigrated = owed ? { ...owed, since: await oldFileTime() } : null
+  return { automations, watchdogs, unmigrated, now: Date.now() }
+}
+
+/**
+ * The file **Show file** shows (stp-12 delta 1): the old `schedulers.json`, which the migration
+ * read and never writes; without it (entries only `automations.json` could not read), that file.
+ */
+function oldEntriesFile(): string {
+  const old = join(app.getPath('userData'), 'schedulers.json')
+  return existsSync(old) ? old : join(app.getPath('userData'), 'automations.json')
+}
+
+async function oldFileTime(): Promise<number> {
+  return stat(oldEntriesFile()).then(
+    (s) => s.mtimeMs,
+    () => 0
+  )
+}
+
+/** The longest a wake waits: `setTimeout` overflows past about 24.8 days. */
+const MAX_WAKE_MS = 24 * 60 * 60_000
+
+/**
+ * Look again when the next clock row is due (mission step stp-12). One timer at most; none when no
+ * pause waits on the clock, so a quiet screen schedules nothing.
+ */
+function wakeNeedsAt(at: number | undefined, now: number): void {
+  if (needsWake) clearTimeout(needsWake)
+  needsWake = null
+  if (at === undefined) return
+  needsWake = setTimeout(
+    () => {
+      needsWake = null
+      refreshNeeds()
+    },
+    Math.min(Math.max(at - now, 0), MAX_WAKE_MS)
+  )
+  needsWake.unref?.()
+}
+
+/** The rows as they are now. */
+export async function currentNeeds(): Promise<NeedsRow[]> {
+  return needsRows(await needsInput())
+}
+
+/**
+ * The rows may have changed: at most once every 250 ms, push them to the window and to Your move
+ * when they did. A no-op until the channels are registered.
+ */
+export function refreshNeeds(): void {
+  if (!needsWindow || needsTimer) return
+  needsTimer = setTimeout(() => {
+    // Cleared before the read, so a change that lands during it schedules the next push.
+    needsTimer = null
+    void needsInput()
+      .then((input) => {
+        const rows = needsRows(input)
+        wakeNeedsAt(nextNeedsChangeAt(input, input.now), input.now)
+        const said = JSON.stringify(rows)
+        if (said !== needsPublished) {
+          needsPublished = said
+          publishNeedsRows(rows)
+        }
+        if (said === needsSent) return
+        const win = needsWindow?.()
+        if (!win || win.isDestroyed()) return
+        needsSent = said
+        win.webContents.send('automations:needsChanged', rows)
+      })
+      .catch((e) => console.error(`[automations] needs not read: ${(e as Error).message}`))
+  }, PUSH_EVERY_MS)
+  needsTimer.unref?.()
+}
+
+function parseNeedsAct(raw: unknown): NeedsActRequest | null {
+  if (!isObject(raw)) return null
+  const { rowId, action, folder } = raw
+  if (typeof rowId !== 'string' || rowId.length === 0) return null
+  if (!NEEDS_ACTIONS.includes(action as NeedsAction)) return null
+  return {
+    rowId,
+    action: action as NeedsAction,
+    ...(typeof folder === 'string' ? { folder } : {})
+  }
+}
+
+const codeOf = (e: unknown): string => {
+  const code = (e as { code?: unknown } | null)?.code
+  return typeof code === 'string' ? code : (e as Error)?.message || String(e)
+}
+
+/** One Needs you button, decided by `needs-core` on the rows as they are now. */
+export async function needsAct(raw: unknown): Promise<NeedsActResult> {
+  const req = parseNeedsAct(raw)
+  if (!req) return { ok: false, error: 'BAD_REQUEST' }
+  try {
+    const input = await needsInput()
+    const plan = planNeedsAct(input, req)
+    if ('error' in plan) return { ok: false, error: plan.error }
+    let out: NeedsActResult = { ok: true }
+    if ('tryAgain' in plan) {
+      for (const id of plan.tryAgain) await tryAgain(id)
+    } else if ('write' in plan) {
+      // Decided again on the committed state, so a write that landed meanwhile is not undone.
+      let written: string[] = []
+      await rewriteAutomations((automations) => {
+        const again = planNeedsAct({ automations, watchdogs: input.watchdogs, now: input.now }, req)
+        const write = 'write' in again ? again.write : []
+        written = write.map((a) => a.id)
+        return write
+      })
+      // Automations P4 (AC-6): the day counts follow the folder. Choose folder moves the gone
+      // project's counts to the picked folder; Remove it here drops them. Only for the automations
+      // the write changed: one whose last folder it is keeps both its folder and its counts.
+      const gone = needsRows(input).find((r) => r.id === req.rowId)?.folder
+      if (gone && req.action === 'chooseFolder' && req.folder) {
+        moveAutomationDays(gone, req.folder, written)
+      } else if (gone && req.action === 'removeHere') {
+        for (const id of written) dropAutomationDays(id, gone)
+      }
+    } else if ('showFile' in plan) {
+      shell.showItemInFolder(oldEntriesFile())
+    } else if ('removeUnmigrated' in plan) {
+      await removeUnmigrated()
+    } else if ('copy' in plan) {
+      clipboard.writeText(plan.copy)
+      out = { ok: true, command: plan.copy }
+    } else if (watchdogNeeds) {
+      await watchdogNeeds.keep()
+    }
+    refreshNeeds()
+    return out
+  } catch (e) {
+    return { ok: false, error: codeOf(e) }
+  }
+}
+
+/**
+ * `remove_folder`: removing a folder a folder-gone row names does what that row's Remove it here
+ * does. Answers whether it did. Nothing happens before the channels are registered.
+ */
+export async function removeGoneFolder(spellings: readonly string[]): Promise<boolean> {
+  if (!needsWindow) return false
+  const rows = await currentNeeds()
+  let removed = false
+  for (const folder of new Set(spellings)) {
+    const row = rows.find((r) => r.id === `folder-gone:${folder}`)
+    if (!row?.actions.includes('removeHere')) continue
+    const res = await needsAct({ rowId: row.id, action: 'removeHere' })
+    removed ||= res.ok
+  }
+  return removed
+}
+
+// ---------------------------------------------------------------------------
+// Automations P4 S-6: the project detail's runs
+// ---------------------------------------------------------------------------
+
+/** The most days `automations:projectRuns` reads back: the day counts keep 14. */
+const MAX_PROJECT_DAYS = 14
+
+/** Local midnight `days - 1` days before the one `now` falls in: today and the days before it. */
+function sinceLocalDays(now: number, days: number): number {
+  const d = new Date(now)
+  d.setHours(0, 0, 0, 0)
+  d.setDate(d.getDate() - (days - 1))
+  return d.getTime()
+}
+
+/**
+ * What happened in one project: the runs of every automation that has it, started in the last
+ * `sinceDays` local days (today and the days before it), newest first. A run names its project;
+ * one from before runs did is counted only for an automation whose only project this is. Each run
+ * file holds the last 200 runs, so this shows what they cover.
+ */
+export async function projectRuns(
+  folder: unknown,
+  sinceDays: unknown,
+  now = Date.now()
+): Promise<AutomationRun[]> {
+  if (typeof folder !== 'string' || folder.length === 0) {
+    throw new AutomationInvalidError('a project is a folder')
+  }
+  const days = Number(sinceDays)
+  if (!Number.isInteger(days) || days < 1 || days > MAX_PROJECT_DAYS) {
+    throw new AutomationInvalidError(`1 to ${MAX_PROJECT_DAYS} days`)
+  }
+  const since = sinceLocalDays(now, days)
+  const { automations } = await readAutomations()
+  const here = automations.filter((a) => a.folders.includes(folder))
+  const read = await Promise.all(
+    here.map(async (a) => {
+      const only = a.folders.length === 1
+      const runs = (await loadRuns(a.id)) as AutomationRun[]
+      return runs.filter(
+        (r) => r.startedAt >= since && (r.folder === folder || (r.folder === undefined && only))
+      )
+    })
+  )
+  return read.flat().sort((x, y) => y.startedAt - x.startedAt)
 }
 
 const optionalFolder = (folder: unknown): string | undefined =>
@@ -244,5 +589,15 @@ export function registerAutomationsIpc(getWindow: () => BrowserWindow | null): v
     stopAutomationRun(id, optionalFolder(folder))
   )
   ipcMain.handle('automations:runs', (_e, id: string): Promise<Run[]> => loadRuns(id))
+  ipcMain.handle('automations:projectRuns', (_e, folder: unknown, sinceDays: unknown) =>
+    projectRuns(folder, sinceDays)
+  )
   pushChanges(getWindow, sent)
+  ipcMain.handle('automations:needs', (): Promise<NeedsRow[]> => currentNeeds())
+  ipcMain.handle('automations:needsAct', (_e, req: unknown) => needsAct(req))
+  needsWindow = getWindow
+  needsPublished = null
+  needsSent = '[]'
+  onAutomationsChange(refreshNeeds)
+  refreshNeeds()
 }

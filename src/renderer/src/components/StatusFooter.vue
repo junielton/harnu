@@ -35,8 +35,8 @@ export function shouldBumpImagePill(args: {
  * focused last in the folder on screen, also while a file, a terminal, a browser or a view has the focus): its
  * telemetry (model · context · branch · effort · cost · lines + near-/compact), the orchestrator and provider badges
  * beside the model, the restart notice, pasted images and links. RIGHT = icons with tooltips in the spec's order
- * (pinned by tests/status-footer-focus.test.ts): Fleet, Claude status, memory, Scheduler, Cleanup, GitHub, Usage, the Activity bell in the
- * corner. Every right-hand icon is always rendered, so none appears later and moves its neighbours; the left side
+ * (pinned by tests/status-footer-focus.test.ts): Fleet, Claude status, memory, Automations, Cleanup, GitHub, Usage, the Activity bell in the
+ * corner. The Automations pill is the one item that writes its state as words. Every right-hand icon is always rendered, so none appears later and moves its neighbours; the left side
  * shrinks and never pushes them. Presentational only: reads the existing stores — no IPC, no token cost.
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
@@ -53,7 +53,7 @@ import {
   Link,
   ExternalLink,
   Recycle,
-  Clock,
+  Workflow,
   RotateCw,
   Layers,
   ChartColumn,
@@ -65,7 +65,7 @@ import { useSessionsStore } from '../stores/sessions'
 import { sessionTitle } from '../lib/session-label'
 import { useClaudeStatusStore } from '../stores/claude-status'
 import { useReaperStore } from '../stores/reaper'
-import { useSchedulerStore } from '../stores/scheduler'
+import { useAutomationsStore } from '../stores/automations'
 import { useContainersStore } from '../stores/containers'
 import { useGcStore } from '../stores/gc'
 import { useStatuslineHealStore } from '../stores/statusline-heal'
@@ -104,7 +104,7 @@ const usage = useUsageStore()
 const sessions = useSessionsStore()
 const status = useClaudeStatusStore()
 const reaper = useReaperStore()
-const scheduler = useSchedulerStore()
+const automations = useAutomationsStore()
 const containers = useContainersStore()
 const gc = useGcStore()
 const ui = useUiStore()
@@ -119,14 +119,13 @@ const statuslineHeal = useStatuslineHealStore()
 // subscribes the quiet Activity-bell alerts (new harvestable items, new zombie stacks) that must
 // fire while the takeovers are closed. Only their footer pills are gone.
 //
-// Scheduler footer pill (T295, design.md "Scheduler footer pill") — same
-// reasoning: the footer needs `runningIds` live even when the takeover has
-// never been opened, so it inits the store here too. `init()` re-subscribes
-// (rather than double-subscribing) on a second call, so SchedulerView.vue
-// calling it again on its own mount is harmless.
+// Automations footer pill (P4 S-5, design.md "Automations footer pill") — same reasoning: the
+// footer needs the running count and the Needs you rows live even when the takeover has never been
+// opened, so it holds the Automations store for the whole session. The store counts its holders,
+// so the takeover's own init and dispose leave the pill's subscription in place.
 onMounted(() => {
   reaper.init()
-  void scheduler.init()
+  void automations.init().catch(() => {})
   void containers.init()
   void gc.init()
   // The Activity notice for a statusLine self-heal must fire whatever view is open (BUG-196).
@@ -178,7 +177,6 @@ watch(
     cleanupAnnouncement.value = cleanupPill.value?.aria ?? ''
   }
 )
-const schedulerRunningCount = computed(() => scheduler.runningIds.length)
 /** The Cleanup icon's tooltip and colour (tabs shell S-9: an icon, always there). */
 const cleanupLabel = computed(() => cleanupPill.value?.aria ?? t('footer.cleanupQuiet'))
 const cleanupToneClass = computed(() => {
@@ -190,10 +188,33 @@ const cleanupToneClass = computed(() => {
   if (kind === 'idle') return 'text-text'
   return 'text-text-3 hover:text-text'
 })
-const schedulerLabel = computed(() =>
-  schedulerRunningCount.value > 0
-    ? t('footer.schedulerRunning', { n: schedulerRunningCount.value })
-    : t('scheduler.footerPill')
+/**
+ * The Automations pill (design.md "Automations footer pill"): one variant at a time, and Needs you
+ * wins over running. The counts are the Needs you rows and the automations with a run in progress.
+ */
+const automationsPill = computed(() => {
+  const needYou = automations.needs.length
+  if (needYou > 0) {
+    return {
+      kind: 'needs' as const,
+      text: t('footer.automations.needYou', { n: needYou }, needYou)
+    }
+  }
+  const running = automations.running.length
+  if (running > 0) {
+    return { kind: 'running' as const, text: t('footer.automations.running', { n: running }) }
+  }
+  return { kind: 'quiet' as const, text: t('automations.title') }
+})
+const automationsLabel = computed(() => t('footer.automations.open'))
+/**
+ * The pill's accessible name. An `aria-label` replaces the visible text, so beyond quiet it carries
+ * the state ("Open Automations, 2 running"); the tooltip stays the plain action.
+ */
+const automationsAriaLabel = computed(() =>
+  automationsPill.value.kind === 'quiet'
+    ? automationsLabel.value
+    : t('footer.automations.openState', { state: automationsPill.value.text })
 )
 
 // Tick once a minute so the fleet-chip countdowns stay live-ish — same
@@ -632,6 +653,7 @@ function openFullDashboard(): void {
 
 <template>
   <footer
+    data-dsqa="status-footer"
     class="flex h-6 shrink-0 items-center gap-3 border-t border-border bg-sidebar pl-2.5 pr-1.5 text-[11px] text-text-2"
   >
     <!-- Left: the focused session. It shrinks (the chips clip) and never pushes the icons on the right. -->
@@ -869,22 +891,41 @@ function openFullDashboard(): void {
       <!-- Memory gauge (T127 S3) — the heap status is its colour; opens the System Monitor -->
       <HeapGauge />
 
-      <!-- Scheduler (T295) — green while a tick is in flight; opens the Scheduler -->
+      <!-- Automations (P4 S-5) — the one pill that writes its state: quiet, {n} running, {n} need you;
+           toggles the takeover. Its slot keeps the internal id `scheduler` (view id, keybinding). -->
       <button
         type="button"
-        data-dsqa="scheduler-footer-pill"
+        data-dsqa="automations-footer-pill"
         data-footer-item="scheduler"
-        class="grid h-5 w-6 shrink-0 place-items-center rounded-sm transition-colors hover:bg-surface-2"
-        :class="[
-          schedulerRunningCount > 0 ? 'text-green' : 'text-text-3 hover:text-text',
-          ui.schedulerOpen ? 'bg-surface-2' : ''
-        ]"
-        :aria-label="schedulerLabel"
-        :title="keybindings.withChord(schedulerLabel, 'view.scheduler')"
+        :data-state="automationsPill.kind"
+        class="flex h-5 shrink-0 items-center gap-1.5 rounded-sm px-[7px] text-[11px] leading-4 whitespace-nowrap transition-colors hover:bg-surface-2"
+        :class="
+          ui.schedulerOpen
+            ? 'bg-surface-2 text-accent'
+            : automationsPill.kind === 'needs'
+              ? 'text-warning'
+              : automationsPill.kind === 'running'
+                ? 'text-green'
+                : 'text-text-4 hover:text-text'
+        "
+        :aria-label="automationsAriaLabel"
+        :title="keybindings.withChord(automationsLabel, 'view.scheduler')"
         :aria-pressed="ui.schedulerOpen"
         @click="ui.toggleScheduler()"
       >
-        <Clock :size="13" :stroke-width="1.7" />
+        <span
+          v-if="automationsPill.kind !== 'quiet'"
+          data-dsqa-part="pill-dot"
+          aria-hidden="true"
+          class="size-1.5 flex-none rounded-full"
+          :class="
+            automationsPill.kind === 'needs'
+              ? 'anim-attention-dot bg-warning'
+              : 'anim-pulse-dot bg-green'
+          "
+        />
+        <Workflow v-else :size="11" :stroke-width="1.7" aria-hidden="true" />
+        <span>{{ automationsPill.text }}</span>
       </button>
 
       <!-- Cleanup (T443) — ONE icon for Workspace GC: accent while cleaning, amber when items need review; the

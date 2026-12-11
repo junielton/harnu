@@ -225,8 +225,14 @@ describe('the footer and the focused session', () => {
         expect(title, item.attributes('data-footer-item')).not.toBe('')
       }
       expect(button.attributes('aria-label'), item.attributes('data-footer-item')).toBeTruthy()
-      // An icon, never a number or a word.
-      expect(button.text(), item.attributes('data-footer-item')).toBe('')
+      // An icon, never a number or a word, except the Automations pill (Automations P4 S-5,
+      // design.md "Automations footer pill"), which writes its state as words.
+      if (item.attributes('data-footer-item') === 'scheduler') {
+        expect(button.attributes('data-dsqa')).toBe('automations-footer-pill')
+        expect(button.text()).toBe('Automations')
+      } else {
+        expect(button.text(), item.attributes('data-footer-item')).toBe('')
+      }
     }
     const footer = wrapper.get('footer').element
     const last = [...footer.querySelectorAll('[data-footer-item]')].at(-1)!

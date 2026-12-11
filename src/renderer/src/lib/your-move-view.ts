@@ -7,7 +7,7 @@
  * is only ever shown through text interpolation.
  */
 
-import type { CardView } from '../../../main/your-move/core'
+import type { CardView, NeedsPointer } from '../../../main/your-move/core'
 
 export type AnswerRequest =
   | { kind: 'option'; index: number }
@@ -24,6 +24,8 @@ export type CardAction =
   | { type: 'review-watchdogs' }
   /** The old watchdogs offer: keep them, which removes nothing and answers the offer. */
   | { type: 'keep-watchdogs' }
+  /** An Automations Needs you row (P4 S-5): the button that solves it, as the row's own. */
+  | { type: 'needs-act'; needs: NeedsPointer }
 
 export interface CardButton {
   id: string
@@ -156,11 +158,27 @@ function answerButtons(card: CardView): CardButton[] {
   }
 }
 
+/** The label of each action an `automations` card can carry: the Needs you row's own words. */
+const NEEDS_LABEL: Record<NeedsPointer['action'], string> = {
+  copyCommand: 'automations.needs.copyCommand',
+  tryAgain: 'automations.needs.tryAgain',
+  chooseFolder: 'automations.needs.chooseFolder',
+  removeUnmigrated: 'automations.needs.remove'
+}
+
 /**
- * The buttons of one card, in display order. Open session is always there. A card from a
- * mission points at the mission; a death, judge-failure or human-gate card has nothing to answer.
+ * The buttons of one card, in display order. Open session is there for every card that has a
+ * session. A card from a mission points at the mission; a death, judge-failure or human-gate card
+ * has nothing to answer.
  */
 export function buttonsFor(card: CardView): CardButton[] {
+  if (card.source === 'automations') {
+    // A Needs you row of the Automations takeover has no session: its one button is the row's
+    // solving action, and pressing it acts on the cause (spec §Needs you, AC-13).
+    const needs = card.needs
+    if (!needs || !(needs.action in NEEDS_LABEL)) return []
+    return [fixed('needs-act', NEEDS_LABEL[needs.action], { type: 'needs-act', needs })]
+  }
   if (card.source === 'watchdogs') {
     // The offer has no session to open: Keep them, or Review in the dialog over the Scheduler.
     return [

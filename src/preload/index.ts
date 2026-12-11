@@ -63,9 +63,14 @@ import type { AgentSpeechPrefs } from '../main/speech-gate-core'
 import type { ClaudeChangelogState } from '../main/claude-changelog-state'
 import type { ClaudeStatusSnapshot } from '../main/claude-status-parse'
 import type { ClaudeBootConfig, EndpointProfile } from '../main/claude-args'
-import type { Worker, Run } from '../main/scheduler-core'
-import type { SchedulerState } from '../main/scheduler-shell'
-import type { AutomationList, AutomationsChange, AutomationView } from '../main/automations/ipc'
+import type {
+  AutomationList,
+  AutomationsChange,
+  AutomationView,
+  NeedsActResult
+} from '../main/automations/ipc'
+import type { NeedsActRequest, NeedsRow } from '../main/automations/needs-core'
+import type { Run as AutomationRun } from '../main/automations/types'
 import type { WatchdogRow } from '../main/your-move/source-watchdogs'
 import type { CompanionDiagnostics } from '../main/companion/host-core'
 import type { CompanionStatus } from '../main/companion/companion-status'
@@ -590,13 +595,16 @@ export type {
   WorkerPause,
   PauseReason
 } from '../main/scheduler-core'
-export type { SchedulerState } from '../main/scheduler-shell'
 export type {
   AutomationList,
   AutomationProject,
   AutomationsChange,
-  AutomationView
+  AutomationView,
+  NeedsActResult
 } from '../main/automations/ipc'
+export type { NeedsAction, NeedsActRequest, NeedsRow } from '../main/automations/needs-core'
+/** Automations P4: one run as a run file holds it, with its project and what it counted as. */
+export type { Run as AutomationRun } from '../main/automations/types'
 export type { WatchdogRow } from '../main/your-move/source-watchdogs'
 
 // Remote push notifications (remote-push spec): channel registry + send/test.
@@ -3589,24 +3597,10 @@ const api = {
     label: 'not-for-me' | 'already-handled'
   }): Promise<YourMoveExitResult> => ipcRenderer.invoke('yourMove:exit', args),
 
-  // ---- Scheduler workers (T294 / T291 U4) -----------------------------------
-  // A worker runs one prompt in one folder on a cadence, headless (`claude -p`),
-  // never in the fleet. `schedulerSave` upserts by id (main mints one for a new
-  // worker) and returns the full updated list, matching the endpoint registry's
-  // write-through shape above.
-  schedulerList: (): Promise<Worker[]> => ipcRenderer.invoke('scheduler:list'),
-  schedulerSave: (worker: Partial<Worker>): Promise<Worker[]> =>
-    ipcRenderer.invoke('scheduler:save', worker),
-  // T483: pin/unpin is its own call — `schedulerSave` never moves a pin.
-  schedulerSetPinned: (id: string, pinned: boolean): Promise<Worker[]> =>
-    ipcRenderer.invoke('scheduler:setPinned', id, pinned),
-  schedulerDelete: (id: string): Promise<Worker[]> => ipcRenderer.invoke('scheduler:delete', id),
-  schedulerRunNow: (id: string): Promise<void> => ipcRenderer.invoke('scheduler:runNow', id),
-  // Automations P1: lift a pause (sign-in, failures, transient), reset the streak and run now.
-  schedulerTryAgain: (id: string): Promise<Worker[]> =>
-    ipcRenderer.invoke('scheduler:tryAgain', id),
-  schedulerStop: (id: string): Promise<void> => ipcRenderer.invoke('scheduler:stop', id),
-  schedulerRuns: (id: string): Promise<Run[]> => ipcRenderer.invoke('scheduler:runs', id),
+  // ---- Automations (the screen's view id stays `scheduler`) ---------------------------------
+  // P4 S-8: the old screen's `scheduler:list`, `:save`, `:setPinned`, `:delete`, `:runNow`,
+  // `:tryAgain`, `:stop`, `:runs` and the `scheduler:changed` push went with it; the window reads
+  // and writes through `automations*` below.
   // Automations phase 2, S-5: the old delivery watchdogs' review dialog. Remove deletes only the
   // ids passed that are old watchdogs; Keep removes nothing. Either answers the one Your move offer.
   schedulerWatchdogRows: (): Promise<WatchdogRow[]> =>
@@ -3614,10 +3608,7 @@ const api = {
   schedulerWatchdogsKeep: (): Promise<void> => ipcRenderer.invoke('scheduler:watchdogs:keep'),
   schedulerWatchdogsRemove: (ids: string[]): Promise<{ removed: string[] }> =>
     ipcRenderer.invoke('scheduler:watchdogs:remove', ids),
-  /** Fires whenever the definitions or the running set change. */
-  onSchedulerChanged: (cb: (state: SchedulerState) => void): (() => void) =>
-    subscribe('scheduler:changed', cb),
-  // Automations P3: the store behind the Scheduler. `runNow` and `stopRun` take one project, or
+  // Automations P3: the store behind the Automations screen. `runNow` and `stopRun` take one project, or
   // every project without it.
   automationsList: (): Promise<AutomationList> => ipcRenderer.invoke('automations:list'),
   automationsGet: (id: string): Promise<AutomationView | null> =>
@@ -3631,10 +3622,25 @@ const api = {
     ipcRenderer.invoke('automations:runNow', id, folder),
   automationsStopRun: (id: string, folder?: string): Promise<void> =>
     ipcRenderer.invoke('automations:stopRun', id, folder),
-  automationsRuns: (id: string): Promise<Run[]> => ipcRenderer.invoke('automations:runs', id),
-  /** At most one every 250 ms, with only the automations that changed. */
+  automationsRuns: (id: string): Promise<AutomationRun[]> =>
+    ipcRenderer.invoke('automations:runs', id),
+  /**
+   * Automations P4: the runs of every automation in one project, started in the last `sinceDays`
+   * local days (today included, 1 to 14), newest first. The project detail reads it once per open.
+   */
+  automationsProjectRuns: (folder: string, sinceDays: number): Promise<AutomationRun[]> =>
+    ipcRenderer.invoke('automations:projectRuns', folder, sinceDays),
+  /** At most one every 250 ms, with only the automations that changed, and once at local midnight. */
   onAutomationsChanged: (cb: (change: AutomationsChange) => void): (() => void) =>
     subscribe('automations:changed', cb),
+  /** Automations P4 S-3: the Needs you rows, red first, then oldest. */
+  automationsNeeds: (): Promise<NeedsRow[]> => ipcRenderer.invoke('automations:needs'),
+  /** One Needs you button; `folder` is Choose folder's pick. */
+  automationsNeedsAct: (req: NeedsActRequest): Promise<NeedsActResult> =>
+    ipcRenderer.invoke('automations:needsAct', req),
+  /** At most one every 250 ms, with every row, when they changed. */
+  onAutomationsNeedsChanged: (cb: (rows: NeedsRow[]) => void): (() => void) =>
+    subscribe('automations:needsChanged', cb),
   /** Harnu mod host snapshot (T389): listener state, totals and bindings. Token-free. */
   companionDiagnostics: (): Promise<CompanionDiagnostics> =>
     ipcRenderer.invoke('companion:diagnostics'),

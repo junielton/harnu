@@ -121,6 +121,9 @@ const ALLOWED_LOWER_PREFIXES = [
   'argv',
   // `basis`: a Tailwind flex-basis utility (`basis-12`, the sidebar agent row's title), not a tracker key.
   'basis',
+  // `size`: a Tailwind width-and-height utility (`size-11`, the 44 px title avatar of the Automations
+  // detail screens), not a tracker key.
+  'size',
   'bug',
   // `by`: English prose in a cited article's URL slug (`…-usage-by-90`), not a tracker key.
   'by',

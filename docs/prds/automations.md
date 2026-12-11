@@ -144,7 +144,7 @@ Six parts, in the order of the form:
 
 **Time triggers**
 
-- _Every few minutes or hours_: 5 minutes to 24 hours. The same as today.
+- _Every few minutes or hours_: 5 minutes to 24 hours, with optional days. It takes the same day buttons as _On days and times_; a trigger with no days runs every day, and that is the default (operator decision, 2026-12-09). The summary reads "Every 30 minutes" on every day, and "Weekdays, every 30 minutes" with Monday to Friday chosen.
 - _On days and times_: any days of the week, up to 12 times a day, in the computer's time zone. On a clock change, a time that does not exist runs at the next minute that does, and a time that happens twice runs once.
 - **If missed** has two options. _Run once when Harnu opens_ runs the most recent missed time, once, if it is less than 12 hours late or its next time has not come yet. _Skip it_ does nothing. Default: run once for days and times, skip for intervals.
 
@@ -497,7 +497,7 @@ A point can go back. If checks turn red after the review started, Checks becomes
 
 ### 7.8 Automations
 
-Control in the section header: **By project | By subject**, 24 high, remembered per install. **By project is the default** (D-7). The mockup's `overview:default` state was drawn By subject and is not yet redrawn; until it is, read it as the By subject view and `overview:by-project` as the default.
+Control in the section header: **By project | By subject**, 24 high, remembered per install. **By project is the default** (D-7). The mockup's `overview:default` draws By project; `overview:by-subject` draws By subject.
 
 **By subject**: one card per subject with at least one automation.
 
@@ -536,6 +536,8 @@ Group colours and icons: Pull requests blue `git-pull-request` · Upkeep cyan `w
 ### 7.11 Automation
 
 Screen `automation`. States: `default`, `run-open`, `failing`, `off`, `edit`, `edit-trigger`, `edit-more`, `delete`.
+
+Phase 4 draws the edit dialog as `p4-edit-trigger` (the trigger list, Time group only), `p4-edit-more`, and the two When modes open under the trigger row: `p4-edit-interval` (the minutes field and the day buttons, every day on by default) and `p4-edit-times` (the day buttons and the list of times). Both modes show the same seven day buttons (`Mon` to `Sun`, 28 high); on an interval, no day chosen is not a state: at least one stays on, and every day on is stored as no `days` at all.
 
 | Part                            | Spec                                                                                                                                 |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
@@ -599,104 +601,261 @@ Saving is not allowed, with the reason under the field, when: there is no name, 
 
 ### 7.15 Copy deck
 
-English is the source. Keys live under `automations.*` in both locale files. "Drawn" says whether the string is in the HTML; the script checks those.
+English is the source. Keys live under `automations.*` (and the footer pill's under `footer.automations.*`) in both locale files. "Drawn" says whether the string is in the HTML; the script checks those. "Phase" is the delivery phase that adds the key: a key is added to the locale files with the first phase that draws it, and phase 4 adds every phase 4 row at once (slice S-1), so the screens built after it find their copy in place. A plural message is stored as "singular | plural"; the deck shows the plural.
 
-| Key                              | English                                                                                                                             | Drawn |
-| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ----- |
-| `automations.title`              | Automations                                                                                                                         | yes   |
-| `automations.summary.both`       | {n} working · {m} need you                                                                                                          | yes   |
-| `automations.summary.quiet`      | All quiet                                                                                                                           | yes   |
-| `automations.find`               | Find by name, project or text                                                                                                       | yes   |
-| `automations.new`                | New                                                                                                                                 | yes   |
-| `automations.newHere`            | New here                                                                                                                            | yes   |
-| `automations.menu.automation`    | A rule that runs again and again                                                                                                    | yes   |
-| `automations.menu.worker`        | One job that ends when its goal is met                                                                                              | yes   |
-| `automations.menu.bot`           | A helper with a memory and routines                                                                                                 | yes   |
-| `automations.needs.title`        | Needs you                                                                                                                           | yes   |
-| `automations.needs.signIn`       | GitHub sign-in expired, so {name} is paused                                                                                         | yes   |
-| `automations.needs.more`         | Show {n} more                                                                                                                       | yes   |
-| `automations.needs.copyCommand`  | Copy command                                                                                                                        | yes   |
-| `automations.needs.answer`       | Answer                                                                                                                              | yes   |
-| `automations.needs.proposals`    | {bot} suggests {n} changes to your routine                                                                                          | yes   |
-| `automations.needs.confirmEnd`   | Is it done?                                                                                                                         | no    |
-| `automations.needs.confirmYes`   | Yes, end it                                                                                                                         | no    |
-| `automations.needs.confirmNo`    | Not yet                                                                                                                             | no    |
-| `automations.bots.def`           | Keep a memory and own routines                                                                                                      | yes   |
-| `automations.bots.talk`          | Talk                                                                                                                                | yes   |
-| `automations.workers.def`        | One job each, gone when the goal is met                                                                                             | yes   |
-| `automations.workers.none`       | No job in progress. A session can hand one off, or you can start one.                                                               | yes   |
-| `automations.workers.finished`   | Finished this week                                                                                                                  | yes   |
-| `automations.workers.wokeTimes`  | Woke {n} times · {d} days left                                                                                                      | yes   |
-| `automations.workers.queued`     | Waiting for its turn                                                                                                                | no    |
-| `automations.state.asleep`       | Asleep                                                                                                                              | yes   |
-| `automations.state.working`      | Working                                                                                                                             | yes   |
-| `automations.state.needsYou`     | Needs you                                                                                                                           | yes   |
-| `automations.state.stopped`      | Stopped                                                                                                                             | yes   |
-| `automations.state.finished`     | Finished                                                                                                                            | yes   |
-| `automations.state.running`      | Running                                                                                                                             | yes   |
-| `automations.state.paused`       | Paused                                                                                                                              | yes   |
-| `automations.state.off`          | Off                                                                                                                                 | yes   |
-| `automations.list.def`           | Always on, each run starts fresh                                                                                                    | yes   |
-| `automations.list.bySubject`     | By subject                                                                                                                          | yes   |
-| `automations.list.byProject`     | By project                                                                                                                          | yes   |
-| `automations.list.useful`        | {n} useful runs this week                                                                                                           | yes   |
-| `automations.subject.prs`        | Pull requests                                                                                                                       | yes   |
-| `automations.subject.upkeep`     | Upkeep                                                                                                                              | yes   |
-| `automations.subject.alerts`     | Alerts                                                                                                                              | yes   |
-| `automations.subject.personal`   | Personal                                                                                                                            | yes   |
-| `automations.ownedBy`            | Owned by {bot}                                                                                                                      | yes   |
-| `automations.ideas.def`          | From what you keep doing by hand                                                                                                    | yes   |
-| `automations.ideas.notNow`       | Not now                                                                                                                             | yes   |
-| `automations.ideas.setUp`        | Set it up                                                                                                                           | yes   |
-| `automations.caption`            | Listening to GitHub, sessions, missions and the clock. Nothing runs while Harnu is closed; what was missed runs once when it opens. | yes   |
-| `automations.caption.slow`       | GitHub's hourly limit is almost used, so checks are slower until {time}.                                                            | no    |
-| `automations.empty.title`        | Nothing automated yet                                                                                                               | yes   |
-| `automations.empty.line`         | Three kinds of help, told apart by when they end.                                                                                   | yes   |
-| `automations.search.none`        | Nothing matches “{text}”.                                                                                                           | no    |
-| `automations.detail.didTitle`    | What it did                                                                                                                         | yes   |
-| `automations.detail.quiet`       | Checked GitHub {n} times, found nothing new. No Claude used.                                                                        | yes   |
-| `automations.detail.rule`        | The rule                                                                                                                            | yes   |
-| `automations.detail.runNow`      | Run now                                                                                                                             | yes   |
-| `automations.detail.offSince`    | It is not watching GitHub.                                                                                                          | yes   |
-| `automations.form.when`          | When                                                                                                                                | yes   |
-| `automations.form.whenHint`      | Harnu watches for this by itself. Claude only starts when it happens.                                                               | yes   |
-| `automations.form.onlyIf`        | Only if                                                                                                                             | yes   |
-| `automations.form.do`            | Do                                                                                                                                  | yes   |
-| `automations.form.allowed`       | Allowed to                                                                                                                          | yes   |
-| `automations.form.readOnly`      | Read only                                                                                                                           | yes   |
-| `automations.form.act`           | Make changes                                                                                                                        | yes   |
-| `automations.form.actWarnLead`   | It acts without asking you.                                                                                                         | yes   |
-| `automations.form.actWarn`       | It can write, commit and post.                                                                                                      | yes   |
-| `automations.form.more`          | More: subject, model, time limit, missed runs, notices                                                                              | yes   |
-| `automations.form.missedRun`     | Run once when Harnu opens                                                                                                           | yes   |
-| `automations.form.missedSkip`    | Skip it                                                                                                                             | yes   |
-| `automations.form.tellFailure`   | Only when it cannot work                                                                                                            | yes   |
-| `automations.form.tellFound`     | When it finds something                                                                                                             | yes   |
-| `automations.form.estimate`      | About {n} runs a week                                                                                                               | yes   |
-| `automations.form.create`        | Create automation                                                                                                                   | yes   |
-| `automations.worker.endsWhen`    | Ends when                                                                                                                           | yes   |
-| `automations.worker.endsHint`    | Harnu checks this by itself. The worker cannot decide that it is done.                                                              | yes   |
-| `automations.worker.wakesWhen`   | Wakes when                                                                                                                          | yes   |
-| `automations.worker.givesUp`     | wakes, then asks you                                                                                                                | yes   |
-| `automations.worker.start`       | Start worker                                                                                                                        | yes   |
-| `automations.worker.deal`        | The deal                                                                                                                            | yes   |
-| `automations.worker.wakeNow`     | Wake now                                                                                                                            | yes   |
-| `automations.worker.end`         | End it                                                                                                                              | yes   |
-| `automations.worker.more`        | Give it 5 more wakes                                                                                                                | yes   |
-| `automations.worker.tryAgain`    | Try again                                                                                                                           | yes   |
-| `automations.worker.openSession` | Open session                                                                                                                        | yes   |
-| `automations.worker.caption`     | Asleep costs nothing: no process and no tokens. It wakes only for the events in the deal.                                           | yes   |
-| `automations.worker.handOff`     | Hand off to a worker…                                                                                                               | no    |
-| `automations.bot.suggested`      | Suggested changes                                                                                                                   | yes   |
-| `automations.bot.nothingChanges` | Nothing changes until you accept.                                                                                                   | yes   |
-| `automations.bot.accept`         | Accept                                                                                                                              | yes   |
-| `automations.bot.caption`        | A bot never edits its own rules. It suggests, and you accept.                                                                       | yes   |
-| `automations.update.row`         | {n} old delivery watchdogs are no longer needed                                                                                     | yes   |
-| `automations.update.why`         | Harnu now watches missions by itself, without using Claude                                                                          | yes   |
-| `automations.update.keep`        | Keep them                                                                                                                           | yes   |
-| `automations.update.remove`      | Remove {n}                                                                                                                          | yes   |
-| `footer.automations.working`     | {n} working                                                                                                                         | yes   |
-| `footer.automations.needYou`     | {n} need you                                                                                                                        | yes   |
+| Key                                  | English                                                                                                                                       | Drawn | Phase |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ----- |
+| `automations.title`                  | Automations                                                                                                                                   | yes   | 4     |
+| `automations.close`                  | Close Automations                                                                                                                             | no    | 4     |
+| `automations.readOnly`               | Automations are read-only.                                                                                                                    | no    | 4     |
+| `automations.notSaved`               | Not saved.                                                                                                                                    | no    | 4     |
+| `automations.loadFailed`             | Could not load your automations.                                                                                                              | no    | 4     |
+| `automations.dismiss`                | Dismiss                                                                                                                                       | no    | 4     |
+| `automations.ago`                    | {n} ago                                                                                                                                       | no    | 4     |
+| `automations.summary.running`        | {n} running                                                                                                                                   | yes   | 4     |
+| `automations.summary.working`        | {n} working                                                                                                                                   | yes   | 6     |
+| `automations.summary.needYou`        | {n} need you                                                                                                                                  | yes   | 4     |
+| `automations.summary.quiet`          | All quiet                                                                                                                                     | yes   | 4     |
+| `automations.find`                   | Find by name, project or text                                                                                                                 | yes   | 4     |
+| `automations.findLabel`              | Find                                                                                                                                          | yes   | 4     |
+| `automations.new`                    | New                                                                                                                                           | yes   | 4     |
+| `automations.newHere`                | New here                                                                                                                                      | yes   | 4     |
+| `automations.menu.automation`        | A rule that runs again and again                                                                                                              | yes   | 6     |
+| `automations.menu.worker`            | One job that ends when its goal is met                                                                                                        | yes   | 6     |
+| `automations.menu.bot`               | A helper with a memory and routines                                                                                                           | yes   | 8     |
+| `automations.needs.title`            | Needs you                                                                                                                                     | yes   | 4     |
+| `automations.needs.signIn`           | {service} sign-in expired, so {name} is paused                                                                                                | yes   | 4     |
+| `automations.needs.signInMany`       | {service} sign-in expired, so {n} automations are paused                                                                                      | no    | 4     |
+| `automations.needs.failures`         | {name} failed 3 times in {project}                                                                                                            | yes   | 4     |
+| `automations.needs.failuresMany`     | {name} failed 3 times in {n} projects                                                                                                         | no    | 4     |
+| `automations.needs.folderGone`       | {project} was not found                                                                                                                       | no    | 4     |
+| `automations.needs.folderGoneLast`   | {project} was not found, and it is the only project of {name}. Delete {name} or choose a folder.                                              | no    | 4     |
+| `automations.needs.transient`        | {name} has hit network or service errors for 24 hours in {project}                                                                            | no    | 4     |
+| `automations.needs.transientMany`    | {name} has hit network or service errors for 24 hours in {n} projects                                                                         | no    | 4     |
+| `automations.needs.usageLimit`       | Usage limit reached, so {name} waits until {time}                                                                                             | no    | 4     |
+| `automations.needs.usageLimitMany`   | Usage limit reached, so {n} automations wait until {time}                                                                                     | no    | 4     |
+| `automations.needs.unmigrated`       | {n} old entries could not be moved to Automations                                                                                             | no    | 4     |
+| `automations.needs.unmigratedWhy`    | Kept as they were; nothing runs from them                                                                                                     | no    | 4     |
+| `automations.needs.showFile`         | Show file                                                                                                                                     | no    | 4     |
+| `automations.needs.remove`           | Remove                                                                                                                                        | no    | 4     |
+| `automations.unmigrated.title`       | Remove {n} old entries?                                                                                                                       | no    | 4     |
+| `automations.unmigrated.body`        | They are deleted from Harnu's list for good. The old file they came from is not changed, so you can still read them.                          | no    | 4     |
+| `automations.needs.source`           | Automation in {n} projects · {ago}                                                                                                            | yes   | 4     |
+| `automations.needs.more`             | Show {n} more                                                                                                                                 | yes   | 4     |
+| `automations.needs.open`             | Open                                                                                                                                          | yes   | 4     |
+| `automations.needs.copyCommand`      | Copy command                                                                                                                                  | yes   | 4     |
+| `automations.needs.tryAgain`         | Try again                                                                                                                                     | yes   | 4     |
+| `automations.needs.chooseFolder`     | Choose folder                                                                                                                                 | no    | 4     |
+| `automations.needs.removeHere`       | Remove it here                                                                                                                                | no    | 4     |
+| `automations.needs.review`           | Review                                                                                                                                        | no    | 4     |
+| `automations.needs.answer`           | Answer                                                                                                                                        | yes   | 6     |
+| `automations.needs.proposals`        | {bot} suggests {n} changes to your routine                                                                                                    | yes   | 8     |
+| `automations.needs.confirmEnd`       | Is it done?                                                                                                                                   | no    | 6     |
+| `automations.needs.confirmYes`       | Yes, end it                                                                                                                                   | no    | 6     |
+| `automations.needs.confirmNo`        | Not yet                                                                                                                                       | no    | 6     |
+| `automations.bots.def`               | Keep a memory and own routines                                                                                                                | yes   | 8     |
+| `automations.bots.talk`              | Talk                                                                                                                                          | yes   | 8     |
+| `automations.workers.def`            | One job each, gone when the goal is met                                                                                                       | yes   | 6     |
+| `automations.workers.none`           | No job in progress. A session can hand one off, or you can start one.                                                                         | yes   | 6     |
+| `automations.workers.finished`       | Finished this week                                                                                                                            | yes   | 6     |
+| `automations.workers.wokeTimes`      | Woke {n} times · {d} days left                                                                                                                | yes   | 6     |
+| `automations.workers.queued`         | Waiting for its turn                                                                                                                          | no    | 6     |
+| `automations.state.asleep`           | Asleep                                                                                                                                        | yes   | 6     |
+| `automations.state.working`          | Working                                                                                                                                       | yes   | 6     |
+| `automations.state.needsYou`         | Needs you                                                                                                                                     | yes   | 6     |
+| `automations.state.stopped`          | Stopped                                                                                                                                       | yes   | 6     |
+| `automations.state.finished`         | Finished                                                                                                                                      | yes   | 6     |
+| `automations.state.running`          | Running                                                                                                                                       | yes   | 4     |
+| `automations.state.paused`           | Paused                                                                                                                                        | yes   | 4     |
+| `automations.state.off`              | Off                                                                                                                                           | yes   | 4     |
+| `automations.list.def`               | Always on, each run starts fresh                                                                                                              | yes   | 4     |
+| `automations.list.group`             | Group automations                                                                                                                             | yes   | 4     |
+| `automations.list.bySubject`         | By subject                                                                                                                                    | yes   | 4     |
+| `automations.list.byProject`         | By project                                                                                                                                    | yes   | 4     |
+| `automations.list.useful`            | {n} useful runs this week                                                                                                                     | yes   | 4     |
+| `automations.list.on`                | {n} on                                                                                                                                        | yes   | 4     |
+| `automations.list.allOff`            | off                                                                                                                                           | yes   | 4     |
+| `automations.list.projects`          | {n} projects                                                                                                                                  | yes   | 4     |
+| `automations.list.skillNotFound`     | Skill not found: {name}                                                                                                                       | no    | 4     |
+| `automations.bars.label`             | Last 14 days: {n} useful runs, {f} failures                                                                                                   | no    | 4     |
+| `automations.bars.labelOneFailure`   | Last 14 days: {n} useful runs, 1 failure                                                                                                      | no    | 4     |
+| `automations.subject.prs`            | Pull requests                                                                                                                                 | yes   | 4     |
+| `automations.subject.upkeep`         | Upkeep                                                                                                                                        | yes   | 4     |
+| `automations.subject.alerts`         | Alerts                                                                                                                                        | yes   | 4     |
+| `automations.subject.personal`       | Personal                                                                                                                                      | yes   | 4     |
+| `automations.ownedBy`                | Owned by {bot}                                                                                                                                | yes   | 8     |
+| `automations.ideas.def`              | From what you keep doing by hand                                                                                                              | yes   | 7     |
+| `automations.ideas.notNow`           | Not now                                                                                                                                       | yes   | 7     |
+| `automations.ideas.setUp`            | Set it up                                                                                                                                     | yes   | 7     |
+| `automations.caption`                | Runs on the clock. Events come later.                                                                                                         | yes   | 4     |
+| `automations.captionSlow`            | GitHub's hourly limit is almost used, so checks are slower until {time}.                                                                      | no    | 5     |
+| `automations.empty.title`            | Nothing automated yet                                                                                                                         | yes   | 4     |
+| `automations.empty.line`             | Run a prompt on the clock, in the projects you choose.                                                                                        | yes   | 4     |
+| `automations.empty.cardTitle`        | Automation                                                                                                                                    | yes   | 4     |
+| `automations.empty.cardLine`         | A prompt that runs on the clock, like checking your PRs every 30 minutes. It stays on until you turn it off.                                  | yes   | 4     |
+| `automations.empty.create`           | Create an automation                                                                                                                          | yes   | 4     |
+| `automations.search.none`            | Nothing matches “{text}”.                                                                                                                     | no    | 4     |
+| `automations.search.clear`           | Clear                                                                                                                                         | yes   | 4     |
+| `automations.detail.didTitle`        | What it did                                                                                                                                   | yes   | 4     |
+| `automations.detail.today`           | Today                                                                                                                                         | yes   | 4     |
+| `automations.detail.yesterday`       | Yesterday                                                                                                                                     | yes   | 4     |
+| `automations.detail.quiet`           | Checked {n} times, found nothing new.                                                                                                         | yes   | 4     |
+| `automations.detail.ranOnClock`      | Ran on the clock at {time}                                                                                                                    | yes   | 4     |
+| `automations.detail.rule`            | The rule                                                                                                                                      | yes   | 4     |
+| `automations.detail.runsOn`          | Runs on                                                                                                                                       | yes   | 4     |
+| `automations.detail.runNow`          | Run now                                                                                                                                       | yes   | 4     |
+| `automations.detail.edit`            | Edit                                                                                                                                          | yes   | 4     |
+| `automations.detail.delete`          | Delete                                                                                                                                        | yes   | 4     |
+| `automations.detail.enabled`         | On                                                                                                                                            | yes   | 4     |
+| `automations.detail.stop`            | Stop                                                                                                                                          | no    | 4     |
+| `automations.detail.usefulWeek`      | useful runs this week                                                                                                                         | yes   | 4     |
+| `automations.detail.offSince`        | Off since {date}. It does not run.                                                                                                            | yes   | 4     |
+| `automations.detail.turnOn`          | Turn on                                                                                                                                       | yes   | 4     |
+| `automations.detail.signInStrip`     | {service} sign-in expired, so this is paused.                                                                                                 | yes   | 4     |
+| `automations.detail.signInStripHint` | Run the command in a terminal. It resumes by itself.                                                                                          | yes   | 4     |
+| `automations.detail.inProjects`      | In {n} projects                                                                                                                               | yes   | 4     |
+| `automations.detail.thisWeek`        | {n} this week                                                                                                                                 | yes   | 4     |
+| `automations.project.count`          | {n} automations                                                                                                                               | no    | 4     |
+| `automations.project.happened`       | What happened here                                                                                                                            | yes   | 4     |
+| `automations.form.newTitle`          | New automation                                                                                                                                | yes   | 4     |
+| `automations.form.editTitle`         | Edit {name}                                                                                                                                   | yes   | 4     |
+| `automations.form.name`              | Name                                                                                                                                          | yes   | 4     |
+| `automations.form.when`              | When                                                                                                                                          | yes   | 4     |
+| `automations.form.whenHint`          | Each run starts a fresh session in every project it is in.                                                                                    | yes   | 4     |
+| `automations.form.addTrigger`        | Add another                                                                                                                                   | yes   | 4     |
+| `automations.form.editTrigger`       | Edit                                                                                                                                          | yes   | 4     |
+| `automations.form.removeTrigger`     | Remove                                                                                                                                        | yes   | 4     |
+| `automations.form.onlyIf`            | Only if                                                                                                                                       | yes   | 4     |
+| `automations.form.addCondition`      | Add a condition                                                                                                                               | yes   | 4     |
+| `automations.form.do`                | Do                                                                                                                                            | yes   | 4     |
+| `automations.form.promptHint`        | Type / to name a skill.                                                                                                                       | yes   | 4     |
+| `automations.form.in`                | In                                                                                                                                            | yes   | 4     |
+| `automations.form.addProject`        | Add project                                                                                                                                   | yes   | 4     |
+| `automations.form.removeProject`     | Remove {name}                                                                                                                                 | yes   | 4     |
+| `automations.form.allowed`           | Allowed to                                                                                                                                    | yes   | 4     |
+| `automations.form.readOnly`          | Read only                                                                                                                                     | yes   | 4     |
+| `automations.form.act`               | Make changes                                                                                                                                  | yes   | 4     |
+| `automations.form.actWarnLead`       | It acts without asking you.                                                                                                                   | yes   | 4     |
+| `automations.form.actWarn`           | It can write, commit and post.                                                                                                                | yes   | 4     |
+| `automations.form.more`              | More: subject, model, time limit, missed runs, notices                                                                                        | yes   | 4     |
+| `automations.form.subject`           | Subject                                                                                                                                       | yes   | 4     |
+| `automations.form.subjectHint`       | The group it sits in on the main screen.                                                                                                      | yes   | 4     |
+| `automations.form.model`             | Model                                                                                                                                         | yes   | 4     |
+| `automations.form.effort`            | Effort                                                                                                                                        | yes   | 4     |
+| `automations.form.effortLow`         | Low                                                                                                                                           | yes   | 4     |
+| `automations.form.effortMedium`      | Medium                                                                                                                                        | yes   | 4     |
+| `automations.form.effortHigh`        | High                                                                                                                                          | yes   | 4     |
+| `automations.form.effortXhigh`       | Extra high                                                                                                                                    | yes   | 4     |
+| `automations.form.effortMax`         | Max                                                                                                                                           | yes   | 4     |
+| `automations.form.timeLimit`         | Time limit                                                                                                                                    | yes   | 4     |
+| `automations.form.minutes`           | Minutes                                                                                                                                       | yes   | 4     |
+| `automations.form.minutesRun`        | minutes a run                                                                                                                                 | yes   | 4     |
+| `automations.form.ifMissed`          | If missed                                                                                                                                     | yes   | 4     |
+| `automations.form.missedRun`         | Run once when Harnu opens                                                                                                                     | yes   | 4     |
+| `automations.form.missedSkip`        | Skip it                                                                                                                                       | yes   | 4     |
+| `automations.form.tells`             | Tells you                                                                                                                                     | yes   | 4     |
+| `automations.form.tellNever`         | Never                                                                                                                                         | yes   | 4     |
+| `automations.form.tellFailure`       | Only when it cannot work                                                                                                                      | yes   | 4     |
+| `automations.form.tellFound`         | When it finds something                                                                                                                       | yes   | 4     |
+| `automations.form.tellEvery`         | Every run                                                                                                                                     | yes   | 4     |
+| `automations.form.extras`            | Extras                                                                                                                                        | yes   | 4     |
+| `automations.form.carry`             | Start from its last result                                                                                                                    | yes   | 4     |
+| `automations.form.network`           | Read pages on the web                                                                                                                         | yes   | 4     |
+| `automations.form.estimate`          | About {n} runs a week                                                                                                                         | yes   | 4     |
+| `automations.form.cancel`            | Cancel                                                                                                                                        | yes   | 4     |
+| `automations.form.create`            | Create automation                                                                                                                             | yes   | 4     |
+| `automations.form.save`              | Save                                                                                                                                          | yes   | 4     |
+| `automations.form.needName`          | Give it a name.                                                                                                                               | yes   | 4     |
+| `automations.form.needTrigger`       | Pick what starts it.                                                                                                                          | yes   | 4     |
+| `automations.form.needPrompt`        | Write what it should do.                                                                                                                      | yes   | 4     |
+| `automations.form.needProject`       | Pick at least one project.                                                                                                                    | yes   | 4     |
+| `automations.trigger.label`          | Pick what starts it                                                                                                                           | yes   | 4     |
+| `automations.trigger.time`           | Time                                                                                                                                          | yes   | 4     |
+| `automations.trigger.interval`       | Every few minutes or hours                                                                                                                    | yes   | 4     |
+| `automations.trigger.times`          | On days and times                                                                                                                             | yes   | 4     |
+| `automations.rule.row`               | {when} · {where}                                                                                                                              | yes   | 4     |
+| `automations.rule.list`              | {items} and {last}                                                                                                                            | yes   | 4     |
+| `automations.rule.listItem`          | {items}, {next}                                                                                                                               | yes   | 4     |
+| `automations.rule.day.0`             | Sundays                                                                                                                                       | yes   | 4     |
+| `automations.rule.day.1`             | Mondays                                                                                                                                       | yes   | 4     |
+| `automations.rule.day.2`             | Tuesdays                                                                                                                                      | yes   | 4     |
+| `automations.rule.day.3`             | Wednesdays                                                                                                                                    | yes   | 4     |
+| `automations.rule.day.4`             | Thursdays                                                                                                                                     | yes   | 4     |
+| `automations.rule.day.5`             | Fridays                                                                                                                                       | yes   | 4     |
+| `automations.rule.day.6`             | Saturdays                                                                                                                                     | yes   | 4     |
+| `automations.rule.dayLead.0`         | Sundays                                                                                                                                       | yes   | 4     |
+| `automations.rule.dayLead.1`         | Mondays                                                                                                                                       | yes   | 4     |
+| `automations.rule.dayLead.2`         | Tuesdays                                                                                                                                      | yes   | 4     |
+| `automations.rule.dayLead.3`         | Wednesdays                                                                                                                                    | yes   | 4     |
+| `automations.rule.dayLead.4`         | Thursdays                                                                                                                                     | yes   | 4     |
+| `automations.rule.dayLead.5`         | Fridays                                                                                                                                       | yes   | 4     |
+| `automations.rule.dayLead.6`         | Saturdays                                                                                                                                     | yes   | 4     |
+| `automations.rule.lead.everyDay`     | Every day                                                                                                                                     | yes   | 4     |
+| `automations.rule.lead.weekdays`     | Weekdays                                                                                                                                      | yes   | 4     |
+| `automations.rule.lead.weekends`     | Weekends                                                                                                                                      | yes   | 4     |
+| `automations.rule.lead.days`         | {days}                                                                                                                                        | yes   | 4     |
+| `automations.rule.on.weekdays`       | on weekdays                                                                                                                                   | yes   | 4     |
+| `automations.rule.on.weekends`       | on weekends                                                                                                                                   | yes   | 4     |
+| `automations.rule.on.days`           | on {days}                                                                                                                                     | yes   | 4     |
+| `automations.rule.everyMinutes`      | Every {n} minutes                                                                                                                             | yes   | 4     |
+| `automations.rule.everyHours`        | Every {n} hours                                                                                                                               | yes   | 4     |
+| `automations.rule.everyMinutesOn`    | Every {n} minutes, {on}                                                                                                                       | yes   | 4     |
+| `automations.rule.everyHoursOn`      | Every {n} hours, {on}                                                                                                                         | yes   | 4     |
+| `automations.rule.leadMinutes`       | {lead}, every {n} minutes                                                                                                                     | yes   | 4     |
+| `automations.rule.leadHours`         | {lead}, every {n} hours                                                                                                                       | yes   | 4     |
+| `automations.rule.at`                | {lead} at {times}                                                                                                                             | yes   | 4     |
+| `automations.rule.timesADay`         | {lead}, {n} times a day                                                                                                                       | yes   | 4     |
+| `automations.rule.timesADayAll`      | {n} times a day                                                                                                                               | yes   | 4     |
+| `automations.rule.between`           | Between {from} and {to}                                                                                                                       | yes   | 4     |
+| `automations.rule.runsOn`            | {model}, {effort} effort, up to {n} minutes                                                                                                   | yes   | 4     |
+| `automations.rule.effort.low`        | low                                                                                                                                           | yes   | 4     |
+| `automations.rule.effort.medium`     | medium                                                                                                                                        | yes   | 4     |
+| `automations.rule.effort.high`       | high                                                                                                                                          | yes   | 4     |
+| `automations.rule.effort.xhigh`      | extra high                                                                                                                                    | yes   | 4     |
+| `automations.rule.effort.max`        | max                                                                                                                                           | yes   | 4     |
+| `automations.rule.act`               | Make changes without asking you                                                                                                               | yes   | 4     |
+| `automations.delete.title`           | Delete {name}?                                                                                                                                | yes   | 4     |
+| `automations.delete.body`            | It stops now and never runs again. Its run history and day counts are deleted. Its projects, their files and any session it started are kept. | yes   | 4     |
+| `automations.delete.cancel`          | Cancel                                                                                                                                        | yes   | 4     |
+| `automations.delete.confirm`         | Delete                                                                                                                                        | yes   | 4     |
+| `automations.worker.endsWhen`        | Ends when                                                                                                                                     | yes   | 6     |
+| `automations.worker.endsHint`        | Harnu checks this by itself. The worker cannot decide that it is done.                                                                        | yes   | 6     |
+| `automations.worker.wakesWhen`       | Wakes when                                                                                                                                    | yes   | 6     |
+| `automations.worker.givesUp`         | wakes, then asks you                                                                                                                          | yes   | 6     |
+| `automations.worker.start`           | Start worker                                                                                                                                  | yes   | 6     |
+| `automations.worker.deal`            | The deal                                                                                                                                      | yes   | 6     |
+| `automations.worker.wakeNow`         | Wake now                                                                                                                                      | yes   | 6     |
+| `automations.worker.end`             | End it                                                                                                                                        | yes   | 6     |
+| `automations.worker.more`            | Give it 5 more wakes                                                                                                                          | yes   | 6     |
+| `automations.worker.tryAgain`        | Try again                                                                                                                                     | yes   | 6     |
+| `automations.worker.openSession`     | Open session                                                                                                                                  | yes   | 6     |
+| `automations.worker.caption`         | Asleep costs nothing: no process and no tokens. It wakes only for the events in the deal.                                                     | yes   | 6     |
+| `automations.worker.handOff`         | Hand off to a worker…                                                                                                                         | no    | 6     |
+| `automations.bot.suggested`          | Suggested changes                                                                                                                             | yes   | 8     |
+| `automations.bot.nothingChanges`     | Nothing changes until you accept.                                                                                                             | yes   | 8     |
+| `automations.bot.accept`             | Accept                                                                                                                                        | yes   | 8     |
+| `automations.bot.caption`            | A bot never edits its own rules. It suggests, and you accept.                                                                                 | yes   | 8     |
+| `automations.update.row`             | {n} old delivery watchdogs are no longer needed                                                                                               | yes   | 4     |
+| `automations.update.why`             | Harnu now watches missions by itself, without using Claude                                                                                    | yes   | 4     |
+| `automations.update.keep`            | Keep them                                                                                                                                     | yes   | 4     |
+| `automations.update.remove`          | Remove {n}                                                                                                                                    | yes   | 4     |
+| `footer.automations.open`            | Open Automations                                                                                                                              | yes   | 4     |
+| `footer.automations.openState`       | Open Automations, {state}                                                                                                                     | no    | 4     |
+| `footer.automations.running`         | {n} running                                                                                                                                   | yes   | 4     |
+| `footer.automations.working`         | {n} working                                                                                                                                   | yes   | 6     |
+| `footer.automations.needYou`         | {n} need you                                                                                                                                  | yes   | 4     |
+
+Phase 4 draws the screen as it ships before events exist (phase 4 spec, "Phase 4 copy"), so five rows hold the phase 4 wording, and their later phase rewrites them:
+
+| Key                           | Phase 4 (above)                                            | Rewritten by | Then                                                                                                                                |
+| ----------------------------- | ---------------------------------------------------------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `automations.caption`         | Runs on the clock. Events come later.                      | Phase 5      | Listening to GitHub, sessions, missions and the clock. Nothing runs while Harnu is closed; what was missed runs once when it opens. |
+| `automations.detail.quiet`    | Checked {n} times, found nothing new.                      | Phase 5      | Checked GitHub {n} times, found nothing new. No Claude used.                                                                        |
+| `automations.detail.offSince` | Off since {date}. It does not run.                         | Phase 5      | Off since {date}. It is not watching GitHub.                                                                                        |
+| `automations.form.whenHint`   | Each run starts a fresh session in every project it is in. | Phase 5      | Harnu watches for this by itself. Claude only starts when it happens.                                                               |
+| `automations.empty.line`      | Run a prompt on the clock, in the projects you choose.     | Phase 6      | Three kinds of help, told apart by when they end. (with the three first-use cards)                                                  |
+
+Phase 4 counts automation runs, so its summary and pill say "running" (PRD §7.3); phase 6 adds "{n} working" for workers. The slow-checks caption is `automations.captionSlow`: a JSON key cannot be both a message (`automations.caption`) and the parent of another. The sentences that describe an automation's rule ("Every 30 minutes, on weekdays", "Mondays at 09:00") come from one function, `describeAutomation`, built only from the `automations.rule.*` pieces above; design.md ("Rule sentences") maps each sentence shape to its key.
 
 Words not to use in this feature: cron, tick, payload, precheck, dedupe, spawn, idle, hibernated, agent.
 
@@ -751,7 +910,7 @@ type Subject = 'prs' | 'upkeep' | 'alerts' | 'personal'
 type Trust = 'self' | 'others' // derived from the trigger kind, never stored
 
 type Trigger =
-  | { kind: 'interval'; everyMinutes: number }
+  | { kind: 'interval'; everyMinutes: number; days?: number[] } // 0..6; absent = every day
   | { kind: 'times'; days: number[]; at: string[] } // 0..6, "08:30", local time
   | {
       kind: 'pr'
@@ -874,16 +1033,25 @@ interface Run {
 
 ### 8.2 Files on disk
 
-| File                                   | Content                                                    |
-| -------------------------------------- | ---------------------------------------------------------- |
-| `<userData>/automations.json`          | `{ version: 1, automations, bots }`                        |
-| `<userData>/workers.json`              | `{ version: 1, jobs }`. Separate, because it changes often |
-| `<userData>/scheduler-runs/<id>.jsonl` | Unchanged place and format; new optional fields            |
-| `<userData>/schedulers.json`           | Read once to migrate, never written again                  |
+| File                                   | Content                                                                                                                                                  |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `<userData>/automations.json`          | `{ version: 1, automations, bots }`                                                                                                                      |
+| `<userData>/workers.json`              | `{ version: 1, jobs }`. Separate, because it changes often                                                                                               |
+| `<userData>/scheduler-runs/<id>.jsonl` | Unchanged place and format; new optional fields                                                                                                          |
+| `<userData>/automation-days.json`      | `{ version: 1, automations }`: per automation and project, 14 local days of `{ useful, nothing, failed, skipped, unknown }` and `lastUsefulAt` (phase 4) |
+| `<userData>/schedulers.json`           | Read once to migrate, never written again                                                                                                                |
 
 Writes use the existing queued, atomic writer. An unknown `version` opens read-only, with a message.
 
-**Migration.** It runs on the first boot without `automations.json`: copy each worker, map `everyMinutes` to an interval trigger, `folder` to `folders`, `failureStreak` to `perFolder`, set `origin: migrated` and guess the subject. It is idempotent. If one entry fails to parse, the rest migrate, and the failed one is kept in `unmigrated` and shown in Needs you. A worker that three network failures had turned off stays off.
+**Day counts.** Run files keep only the last 200 runs of an automation across its projects, which a
+frequent automation fills in hours, so `automation-days.json` keeps the counts the bars need on its
+own. It is written at most once a minute and at quit, and rebuilt from the run files only when it is
+missing; a file that is present but unreadable is moved aside as `automation-days.json.corrupt` and
+rebuilt the same way. A run from before phase 4 was never asked for its `result:` line, so it counts
+as `unknown`. Deleting an automation removes its counts; **Choose folder** moves a project's counts to
+the picked folder (summed with any it has); **Remove it here** drops them.
+
+**Migration.** It runs on the first boot without `automations.json`: copy each worker, map `everyMinutes` to an interval trigger, `folder` to `folders`, `failureStreak` to `perFolder`, set `origin: migrated` and guess the subject. It is idempotent. If one entry fails to parse, the rest migrate, and the failed one is kept in `unmigrated` and shown in Needs you. The row is red, "{n} old entries could not be moved to Automations", one for every such entry and every entry `automations.json` could not read; its buttons are **Show file** (the old `schedulers.json` in the file manager) and **Remove**, which after a confirm deletes those entries from `unmigrated`, and that clears the row (operator decision, 2026-12-09). A retired steward kept there is no row: boot removes what it left and says so in one notice. A worker that three network failures had turned off stays off.
 
 ### 8.3 Engine
 
@@ -957,7 +1125,10 @@ The detail screens are part of the takeover's own state (`{ view: 'worker', id }
 
 - Opening it reads only memory: under 50 ms with 50 automations and 20 workers.
 - Run history is read when a detail opens, last 14 days first.
-- The 14-day bars come from a small daily count kept in memory, not from the run files.
+- The 14-day bars come from a small daily count kept in memory, not from the run files. The count is
+  persisted in `automation-days.json` (§8.2), so it survives a restart and outlives the 200 runs a
+  run file keeps; `automations:list` returns `days`, `lastUsefulAt` and `usefulThisWeek` from it, and
+  `automations:changed` fires once at local midnight so the bars move to the new day.
 
 ## 9. Acceptance criteria
 
@@ -1123,7 +1294,7 @@ All resolved with the operator on 2026-12-04. Where the answer differs from the 
 
 ## 16. References
 
-- Mockup: `docs/design/automations/` (`index.html`, `screens/*.html`, `mockup.css`, `tokens.css`). The build and measurement scripts it was made with (`_build/build.mjs`, `_build/verify.mjs`) were not kept; AC-12 needs a checker for Appendix A before phase 4.
+- Mockup: `docs/design/automations/` (`index.html`, `screens/*.html`, `mockup.css`, `tokens.css`). The build and measurement scripts it was made with (`_build/build.mjs`, `_build/verify.mjs`) were not kept; `scripts/design/verify-automations.mjs` replaces the checker (phase 4, slice S-0), and `docs/design/automations/app-map.json` carries Appendix A to the app.
 - Code read: `src/main/scheduler-core.ts`, `scheduler-shell.ts`, `scheduler-store.ts`, `detect/task-state-hub.ts`, `missions/observer.ts`, `missions/doors.ts`, `browser/page-delivery.ts`, `hibernation.ts`, `github-budget*.ts`, `roadmap-watcher.ts`, `your-move/`.
 - `design.md` §2 (folder colour), §6 (System Monitor cards, Scheduler, Dialog, Footer), §7, §8.
 - GitHub: [conditional requests](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api#use-conditional-requests-if-appropriate), [notifications](https://docs.github.com/en/rest/activity/notifications).
@@ -1132,203 +1303,214 @@ All resolved with the operator on 2026-12-04. Where the answer differs from the 
 
 ## Appendix A. Measurements
 
-Read by `_build/verify.mjs`, which opens each screen and compares. `at` is `screen:state@width`. `x`, `y`, `right` are distances from the frame's edges. A value that starts with `--` is a token. The first visible match of the selector is measured. Widths that depend on the length of a text are not listed.
+Read by `scripts/design/verify-automations.mjs`, which opens each screen in Electron's Chromium and compares within 1 px; tokens resolve through `themes.css` (catppuccin-mocha). With `--app` it measures the built app instead, through `docs/design/automations/app-map.json` (each selector's app selector, and the fixture and navigation that reach each state), and only the rows of phase 4: it skips the others and says how many. `at` is `screen:state@width`. **Phase** is the phase that builds the part a row measures: 4 the screen, 6 workers and the New menu, 7 ideas, 8 bots. A phase 4 row names a state the phase 4 app can reach: the `p4` states (`overview:p4`, `p4-empty`, `p4-quiet`, `p4-search`, `p4-new-automation`, `automation:p4-edit-trigger`, `p4-edit-more`, `p4-edit-interval`, `p4-edit-times`), `overview:by-subject`, the other `automation:*` states, `footer-pill:*` and `overview:after-update*`, all drawn as phase 4 ships them. Rows of later phases stay on the full drawings. `x`, `y`, `right` are distances from the frame's edges. A value that starts with `--` is a token. The first visible match of the selector is measured. Widths that depend on the length of a text are not listed.
 
-| Id    | at                                  | Selector                                 | Property               | Expected               |
-| ----- | ----------------------------------- | ---------------------------------------- | ---------------------- | ---------------------- |
-| M-001 | `overview:default@1232`             | `.top`                                   | height                 | `40px`                 |
-| M-002 | `overview:default@1232`             | `.top`                                   | background-color       | `--color-surface`      |
-| M-003 | `overview:default@1232`             | `.top`                                   | padding-left           | `12px`                 |
-| M-004 | `overview:default@1232`             | `.top`                                   | column-gap             | `8px`                  |
-| M-005 | `overview:default@1232`             | `.top .tt`                               | font-size              | `13px`                 |
-| M-006 | `overview:default@1232`             | `.top .sum`                              | color                  | `--color-text-3`       |
-| M-007 | `overview:default@1232`             | `.find`                                  | width                  | `220px`                |
-| M-008 | `overview:default@1232`             | `.find`                                  | height                 | `26px`                 |
-| M-009 | `overview:default@1232`             | `[data-dsqa-part=new-button]`            | height                 | `24px`                 |
-| M-010 | `overview:default@1232`             | `[data-dsqa-part=new-button]`            | background-color       | `--color-accent`       |
-| M-011 | `overview:default@1232`             | `.top > .ib`                             | width                  | `22px`                 |
-| M-012 | `overview:default@1232`             | `.body`                                  | padding-top            | `18px`                 |
-| M-013 | `overview:default@1232`             | `.body`                                  | padding-left           | `18px`                 |
-| M-014 | `overview:default@1232`             | `.body`                                  | padding-bottom         | `12px`                 |
-| M-015 | `overview:default@1232`             | `.body`                                  | row-gap                | `28px`                 |
-| M-016 | `overview:default@1232`             | `.sec`                                   | row-gap                | `10px`                 |
-| M-017 | `overview:default@1232`             | `.sh`                                    | height                 | `24px`                 |
-| M-018 | `overview:default@1232`             | `.sh h2`                                 | font-size              | `13px`                 |
-| M-019 | `overview:default@1232`             | `.sh h2`                                 | font-weight            | `600`                  |
-| M-020 | `overview:default@1232`             | `.sh .cnt`                               | color                  | `--color-text-3`       |
-| M-021 | `overview:default@1232`             | `[data-dsqa-part=needs-row]`             | count                  | `3`                    |
-| M-022 | `overview:default@1232`             | `.nyr`                                   | height                 | `52px`                 |
-| M-023 | `overview:default@1232`             | `.nyr`                                   | column-gap             | `12px`                 |
-| M-024 | `overview:default@1232`             | `.nyr`                                   | padding-left           | `14px`                 |
-| M-025 | `overview:default@1232`             | `.nyr .dot`                              | width                  | `6px`                  |
-| M-026 | `overview:default@1232`             | `.nyr .dot`                              | background-color       | `--color-red`          |
-| M-027 | `overview:default@1232`             | `.nyr .av`                               | width                  | `24px`                 |
-| M-028 | `overview:default@1232`             | `.nyr .q`                                | font-size              | `12.5px`               |
-| M-029 | `overview:default@1232`             | `.nyr .q`                                | font-weight            | `500`                  |
-| M-030 | `overview:default@1232`             | `.nyr .act`                              | column-gap             | `6px`                  |
-| M-031 | `overview:default@1232`             | `.nyr .act .btn`                         | height                 | `24px`                 |
-| M-032 | `overview:default@1232`             | `.card`                                  | background-color       | `--color-sidebar`      |
-| M-033 | `overview:default@1232`             | `.card`                                  | border-top-left-radius | `10px`                 |
-| M-034 | `overview:default@1232`             | `.card`                                  | border-top-color       | `--color-border`       |
-| M-035 | `overview:default@1232`             | `[data-dsqa-part=bot-card]`              | height                 | `82px`                 |
-| M-036 | `overview:default@1232`             | `[data-dsqa-part=bot-card]`              | column-gap             | `16px`                 |
-| M-037 | `overview:default@1232`             | `[data-dsqa-part=bot-card] .av`          | width                  | `44px`                 |
-| M-038 | `overview:default@1232`             | `[data-dsqa-part=bot-card] .av`          | border-top-left-radius | `999px`                |
-| M-039 | `overview:default@1232`             | `.day`                                   | width                  | `360px`                |
-| M-040 | `overview:default@1232`             | `.day .nd`                               | width                  | `10px`                 |
-| M-041 | `overview:default@1232`             | `.day .tm`                               | font-size              | `10.5px`               |
-| M-042 | `overview:default@1232`             | `[data-dsqa-part=bot-card] .btn`         | height                 | `28px`                 |
-| M-043 | `overview:default@1232`             | `[data-dsqa-part=worker-card]`           | count                  | `3`                    |
-| M-044 | `overview:default@1232`             | `[data-dsqa-part=worker-card]`           | height                 | `192px`                |
-| M-045 | `overview:default@1232`             | `[data-dsqa-part=worker-card]`           | padding-top            | `14px`                 |
-| M-046 | `overview:default@1232`             | `[data-dsqa-part=worker-card]`           | padding-bottom         | `10px`                 |
-| M-047 | `overview:default@1232`             | `[data-dsqa-part=worker-card].warn`      | border-top-color       | `--color-warning-line` |
-| M-048 | `overview:default@1232`             | `.wk .av`                                | width                  | `30px`                 |
-| M-049 | `overview:default@1232`             | `.wk .pill`                              | height                 | `20px`                 |
-| M-050 | `overview:default@1232`             | `.wk .pill.run`                          | color                  | `--color-green`        |
-| M-051 | `overview:default@1232`             | `.wk .pill.you`                          | color                  | `--color-warning`      |
-| M-052 | `overview:default@1232`             | `.path .nd`                              | width                  | `10px`                 |
-| M-053 | `overview:default@1232`             | `.path .nd`                              | border-top-width       | `2px`                  |
-| M-054 | `overview:default@1232`             | `.path li`                               | font-size              | `11px`                 |
-| M-055 | `overview:default@1232`             | `.path li`                               | row-gap                | `6px`                  |
-| M-056 | `overview:default@1232`             | `.path .ask .nd`                         | border-top-color       | `--color-warning`      |
-| M-057 | `overview:default@1232`             | `.now-l`                                 | height                 | `36px`                 |
-| M-058 | `overview:default@1232`             | `.ft`                                    | height                 | `28px`                 |
-| M-059 | `overview:default@1232`             | `.ft`                                    | border-top-width       | `1px`                  |
-| M-060 | `overview:default@1232`             | `.grid.w`                                | column-gap             | `12px`                 |
-| M-061 | `overview:default@1232`             | `.fold`                                  | height                 | `32px`                 |
-| M-062 | `overview:default@1232`             | `.seg`                                   | height                 | `24px`                 |
-| M-063 | `overview:default@1232`             | `.seg button`                            | font-size              | `11px`                 |
-| M-064 | `overview:default@1232`             | `.gh`                                    | height                 | `44px`                 |
-| M-065 | `overview:default@1232`             | `.gh`                                    | padding-left           | `14px`                 |
-| M-066 | `overview:default@1232`             | `[data-dsqa-part=automation-row]`        | count                  | `11`                   |
-| M-067 | `overview:default@1232`             | `[data-dsqa-part=automation-row]`        | height                 | `48px`                 |
-| M-068 | `overview:default@1232`             | `[data-dsqa-part=automation-row]`        | column-gap             | `10px`                 |
-| M-069 | `overview:default@1232`             | `.ar .av`                                | width                  | `24px`                 |
-| M-070 | `overview:default@1232`             | `.ar .av.xs`                             | width                  | `18px`                 |
-| M-071 | `overview:default@1232`             | `.ar .n`                                 | font-size              | `12.5px`               |
-| M-072 | `overview:default@1232`             | `.bars`                                  | width                  | `68px`                 |
-| M-073 | `overview:default@1232`             | `.bars`                                  | height                 | `16px`                 |
-| M-074 | `overview:default@1232`             | `.bars i`                                | width                  | `3px`                  |
-| M-075 | `overview:default@1232`             | `.bars i`                                | count                  | `154`                  |
-| M-076 | `overview:default@1232`             | `.ar .st`                                | width                  | `58px`                 |
-| M-077 | `overview:default@1232`             | `.ar .st.red`                            | color                  | `--color-red`          |
-| M-078 | `overview:default@1232`             | `.ar.off > .bars`                        | opacity                | `0.55`                 |
-| M-079 | `overview:default@1232`             | `[data-dsqa-part=idea]`                  | count                  | `3`                    |
-| M-080 | `overview:default@1232`             | `[data-dsqa-part=idea]`                  | border-top-style       | `dashed`               |
-| M-081 | `overview:default@1232`             | `[data-dsqa-part=idea]`                  | row-gap                | `8px`                  |
-| M-082 | `overview:default@1232`             | `[data-dsqa-part=idea] .btn`             | height                 | `24px`                 |
-| M-083 | `overview:default@1232`             | `.capfoot`                               | height                 | `30px`                 |
-| M-084 | `overview:default@1232`             | `.capfoot`                               | color                  | `--color-text-3`       |
-| M-085 | `overview:default@880`              | `[data-dsqa-part=bot-card]`              | height                 | `142px`                |
-| M-086 | `overview:default@880`              | `.day`                                   | width                  | `810px`                |
-| M-087 | `overview:default@880`              | `[data-dsqa-part=worker-card]`           | width                  | `416px`                |
-| M-088 | `overview:default@880`              | `[data-dsqa-part=worker-card]`           | height                 | `192px`                |
-| M-089 | `overview:default@880`              | `.nyr`                                   | height                 | `52px`                 |
-| M-090 | `overview:default@880`              | `.sh .def`                               | count                  | `4`                    |
-| M-091 | `overview:default@640`              | `.sh .def`                               | count                  | `0`                    |
-| M-092 | `overview:default@640`              | `.top .sum`                              | count                  | `0`                    |
-| M-093 | `overview:default@640`              | `.nyr`                                   | height                 | `86px`                 |
-| M-094 | `overview:default@640`              | `.nyr .act`                              | x                      | `87px`                 |
-| M-095 | `overview:default@640`              | `.nyr .q`                                | x                      | `87px`                 |
-| M-096 | `overview:default@640`              | `[data-dsqa-part=worker-card]`           | width                  | `604px`                |
-| M-097 | `overview:default@640`              | `[data-dsqa-part=worker-card]`           | height                 | `192px`                |
-| M-098 | `overview:by-project@1232`          | `[data-dsqa-part=project-header]`        | count                  | `9`                    |
-| M-099 | `overview:by-project@1232`          | `[data-dsqa-part=project-header]`        | height                 | `44px`                 |
-| M-100 | `overview:by-project@1232`          | `.gh .chip`                              | height                 | `20px`                 |
-| M-101 | `overview:finished@1232`            | `.fold + .card .ar`                      | height                 | `40px`                 |
-| M-102 | `overview:finished@1232`            | `.fold + .card .ar`                      | count                  | `5`                    |
-| M-103 | `overview:quiet@1232`               | `[data-dsqa-part=needs-row]`             | count                  | `0`                    |
-| M-104 | `overview:quiet@1232`               | `[data-dsqa-part=idea]`                  | count                  | `0`                    |
-| M-105 | `overview:quiet@1232`               | `[data-dsqa-part=workers-empty]`         | height                 | `56px`                 |
-| M-106 | `overview:quiet@1232`               | `[data-dsqa-part=workers-empty]`         | border-top-style       | `dashed`               |
-| M-107 | `overview:empty@1232`               | `.first`                                 | width                  | `860px`                |
-| M-108 | `overview:empty@1232`               | `.first .card`                           | count                  | `3`                    |
-| M-109 | `overview:empty@1232`               | `.first .card`                           | padding-top            | `16px`                 |
-| M-110 | `overview:empty@1232`               | `.find`                                  | count                  | `0`                    |
-| M-111 | `overview:empty@1232`               | `.capfoot`                               | count                  | `0`                    |
-| M-112 | `overview:search@1232`              | `[data-dsqa-part=automation-row]`        | count                  | `2`                    |
-| M-113 | `overview:search@1232`              | `[data-dsqa-part=worker-card]`           | count                  | `1`                    |
-| M-114 | `overview:new-menu@1232`            | `[data-dsqa-part=new-menu]`              | width                  | `300px`                |
-| M-115 | `overview:new-menu@1232`            | `[data-dsqa-part=new-menu]`              | y                      | `38px`                 |
-| M-116 | `overview:new-menu@1232`            | `[data-dsqa-part=new-menu]`              | right                  | `42px`                 |
-| M-117 | `overview:new-menu@1232`            | `[data-dsqa-part=new-button]`            | right                  | `42px`                 |
-| M-118 | `overview:new-menu@1232`            | `[data-dsqa-part=new-menu]`              | border-top-left-radius | `7px`                  |
-| M-119 | `overview:new-menu@1232`            | `.menu button`                           | height                 | `48px`                 |
-| M-120 | `overview:new-menu@1232`            | `.menu button`                           | count                  | `3`                    |
-| M-121 | `overview:new-automation@1232`      | `.dlg`                                   | width                  | `720px`                |
-| M-122 | `overview:new-automation@1232`      | `.dlg`                                   | background-color       | `--color-surface`      |
-| M-123 | `overview:new-automation@1232`      | `.dlg > header`                          | font-size              | `13.5px`               |
-| M-124 | `overview:new-automation@1232`      | `.dlg > header .ib`                      | width                  | `24px`                 |
-| M-125 | `overview:new-automation@1232`      | `.dlg .fl`                               | row-gap                | `12px`                 |
-| M-126 | `overview:new-automation@1232`      | `.dbi`                                   | row-gap                | `16px`                 |
-| M-127 | `overview:new-automation@1232`      | `.dlg .in`                               | height                 | `32px`                 |
-| M-128 | `overview:new-automation@1232`      | `.dlg .in`                               | background-color       | `--color-bg`           |
-| M-129 | `overview:new-automation@1232`      | `.dlg textarea`                          | height                 | `84px`                 |
-| M-130 | `overview:new-automation@1232`      | `.trig`                                  | height                 | `32px`                 |
-| M-131 | `overview:new-automation@1232`      | `.pills [role=radio]`                    | height                 | `28px`                 |
-| M-132 | `overview:new-automation@1232`      | `.pills .act`                            | color                  | `--color-red`          |
-| M-133 | `overview:new-automation@1232`      | `.callout`                               | font-size              | `11.5px`               |
-| M-134 | `overview:new-automation@1232`      | `.callout`                               | line-height            | `17px`                 |
-| M-135 | `overview:new-automation@1232`      | `.dlg > footer .btn`                     | height                 | `28px`                 |
-| M-136 | `overview:new-worker@1232`          | `.dlg`                                   | width                  | `720px`                |
-| M-137 | `overview:new-worker@1232`          | `.ck`                                    | height                 | `34px`                 |
-| M-138 | `overview:new-worker@1232`          | `.box`                                   | width                  | `14px`                 |
-| M-139 | `overview:new-worker@1232`          | `.dlg textarea`                          | height                 | `66px`                 |
-| M-140 | `overview:new-worker@1232`          | `.in.n`                                  | width                  | `64px`                 |
-| M-141 | `overview:new-bot@1232`             | `.dlg`                                   | width                  | `560px`                |
-| M-142 | `overview:after-update-review@1232` | `.dlg`                                   | width                  | `720px`                |
-| M-143 | `overview:after-update-review@1232` | `.dlg .ck`                               | count                  | `6`                    |
-| M-144 | `automation:failing@1232`           | `.strip`                                 | height                 | `44px`                 |
-| M-145 | `automation:failing@1232`           | `.strip`                                 | border-top-color       | `--color-red-line`     |
-| M-146 | `automation:failing@1232`           | `.strip`                                 | border-top-left-radius | `7px`                  |
-| M-147 | `automation:failing@1232`           | `.dh .av`                                | width                  | `44px`                 |
-| M-148 | `automation:failing@1232`           | `.dh .av`                                | border-top-left-radius | `10px`                 |
-| M-149 | `automation:failing@1232`           | `.ttl20`                                 | font-size              | `20px`                 |
-| M-150 | `automation:failing@1232`           | `.ttl20`                                 | line-height            | `28px`                 |
-| M-151 | `automation:failing@1232`           | `.fig`                                   | font-size              | `22px`                 |
-| M-152 | `automation:failing@1232`           | `.bars.lg`                               | width                  | `109px`                |
-| M-153 | `automation:failing@1232`           | `.bars.lg`                               | height                 | `32px`                 |
-| M-154 | `automation:failing@1232`           | `.two`                                   | column-gap             | `16px`                 |
-| M-155 | `automation:failing@1232`           | `aside`                                  | width                  | `340px`                |
-| M-156 | `automation:failing@1232`           | `[data-dsqa-part=runs] .tl`              | height                 | `34px`                 |
-| M-157 | `automation:failing@1232`           | `[data-dsqa-part=runs] .tl .tm`          | width                  | `40px`                 |
-| M-158 | `automation:failing@1232`           | `[data-dsqa-part=runs] .tl .wide`        | width                  | `84px`                 |
-| M-159 | `automation:failing@1232`           | `[data-dsqa-part=rule] .kv`              | count                  | `6`                    |
-| M-160 | `automation:failing@1232`           | `.sw`                                    | width                  | `34px`                 |
-| M-161 | `automation:failing@1232`           | `.sw`                                    | height                 | `20px`                 |
-| M-162 | `automation:failing@1232`           | `.body`                                  | row-gap                | `16px`                 |
-| M-163 | `automation:default@880`            | `aside`                                  | width                  | `844px`                |
-| M-164 | `automation:default@640`            | `.bars.lg`                               | count                  | `0`                    |
-| M-165 | `automation:default@640`            | `.fig`                                   | count                  | `0`                    |
-| M-166 | `automation:run-open@1232`          | `.res`                                   | count                  | `1`                    |
-| M-167 | `automation:run-open@1232`          | `.res`                                   | x                      | `83px`                 |
-| M-168 | `automation:run-open@1232`          | `.res`                                   | background-color       | `--color-surface`      |
-| M-169 | `automation:off@1232`               | `.sw`                                    | background-color       | `--color-surface-2`    |
-| M-170 | `automation:edit-trigger@1232`      | `[data-dsqa-part=trigger-picker]`        | width                  | `578px`                |
-| M-171 | `automation:edit-trigger@1232`      | `[data-dsqa-part=trigger-picker] button` | count                  | `16`                   |
-| M-172 | `automation:edit-trigger@1232`      | `[data-dsqa-part=trigger-picker] button` | height                 | `28px`                 |
-| M-173 | `automation:edit-more@1232`         | `.dlg`                                   | height                 | `722px`                |
-| M-174 | `automation:delete@1232`            | `.dlg`                                   | width                  | `560px`                |
-| M-175 | `worker:default@1232`               | `.strip`                                 | count                  | `0`                    |
-| M-176 | `worker:default@1232`               | `[data-dsqa-part=progress]`              | height                 | `90px`                 |
-| M-177 | `worker:default@1232`               | `.path.lg .nd`                           | width                  | `14px`                 |
-| M-178 | `worker:default@1232`               | `.path.lg li`                            | font-size              | `12.5px`               |
-| M-179 | `worker:default@1232`               | `[data-dsqa-part=contract] .kv`          | count                  | `4`                    |
-| M-180 | `worker:default@1232`               | `.meter`                                 | height                 | `4px`                  |
-| M-181 | `worker:default@1232`               | `.pill`                                  | height                 | `20px`                 |
-| M-182 | `worker:working@1232`               | `.strip`                                 | border-top-color       | `--color-green-line`   |
-| M-183 | `worker:needs-you@1232`             | `.strip`                                 | border-top-color       | `--color-warning-line` |
-| M-184 | `worker:needs-you@1232`             | `.path.lg .ask .nd`                      | border-top-color       | `--color-warning`      |
-| M-185 | `worker:stopped@1232`               | `.strip`                                 | border-top-color       | `--color-red-line`     |
-| M-186 | `worker:stopped@1232`               | `.path.lg .err .nd`                      | border-top-color       | `--color-red`          |
-| M-187 | `worker:done@1232`                  | `.path.lg .ok`                           | count                  | `4`                    |
-| M-188 | `bot:default@1232`                  | `[data-dsqa-part=today] .tl`             | height                 | `48px`                 |
-| M-189 | `bot:default@1232`                  | `[data-dsqa-part=proposals] .tl`         | height                 | `56px`                 |
-| M-190 | `bot:default@1232`                  | `[data-dsqa-part=routines] .tl`          | height                 | `44px`                 |
-| M-191 | `bot:default@1232`                  | `[data-dsqa-part=proposals]`             | border-top-color       | `--color-warning-line` |
-| M-192 | `bot:first-day@1232`                | `[data-dsqa-part=proposals]`             | count                  | `0`                    |
-| M-193 | `footer-pill:needs-you@1232`        | `.fbar`                                  | height                 | `24px`                 |
-| M-194 | `footer-pill:needs-you@1232`        | `.fp`                                    | height                 | `20px`                 |
-| M-195 | `footer-pill:needs-you@1232`        | `.fp`                                    | font-size              | `11px`                 |
-| M-196 | `footer-pill:needs-you@1232`        | `.fp`                                    | color                  | `--color-warning`      |
+| Id    | Phase | at                                  | Selector                                           | Property               | Expected               |
+| ----- | ----- | ----------------------------------- | -------------------------------------------------- | ---------------------- | ---------------------- |
+| M-001 | 4     | `overview:p4@1232`                  | `.top`                                             | height                 | `40px`                 |
+| M-002 | 4     | `overview:p4@1232`                  | `.top`                                             | background-color       | `--color-surface`      |
+| M-003 | 4     | `overview:p4@1232`                  | `.top`                                             | padding-left           | `12px`                 |
+| M-004 | 4     | `overview:p4@1232`                  | `.top`                                             | column-gap             | `8px`                  |
+| M-005 | 4     | `overview:p4@1232`                  | `.top .tt`                                         | font-size              | `13px`                 |
+| M-006 | 4     | `overview:p4@1232`                  | `.top .sum`                                        | color                  | `--color-text-3`       |
+| M-007 | 4     | `overview:p4@1232`                  | `.find`                                            | width                  | `220px`                |
+| M-008 | 4     | `overview:p4@1232`                  | `.find`                                            | height                 | `26px`                 |
+| M-009 | 4     | `overview:p4@1232`                  | `[data-dsqa-part=new-button]`                      | height                 | `24px`                 |
+| M-010 | 4     | `overview:p4@1232`                  | `[data-dsqa-part=new-button]`                      | background-color       | `--color-accent`       |
+| M-011 | 4     | `overview:p4@1232`                  | `.top > .ib`                                       | width                  | `22px`                 |
+| M-012 | 4     | `overview:p4@1232`                  | `.body`                                            | padding-top            | `18px`                 |
+| M-013 | 4     | `overview:p4@1232`                  | `.body`                                            | padding-left           | `18px`                 |
+| M-014 | 4     | `overview:p4@1232`                  | `.body`                                            | padding-bottom         | `12px`                 |
+| M-015 | 4     | `overview:p4@1232`                  | `.body`                                            | row-gap                | `28px`                 |
+| M-016 | 4     | `overview:p4@1232`                  | `.sec`                                             | row-gap                | `10px`                 |
+| M-017 | 4     | `overview:p4@1232`                  | `.sh`                                              | height                 | `24px`                 |
+| M-018 | 4     | `overview:p4@1232`                  | `.sh h2`                                           | font-size              | `13px`                 |
+| M-019 | 4     | `overview:p4@1232`                  | `.sh h2`                                           | font-weight            | `600`                  |
+| M-020 | 4     | `overview:p4@1232`                  | `.sh .cnt`                                         | color                  | `--color-text-3`       |
+| M-021 | 4     | `overview:p4@1232`                  | `[data-dsqa-part=needs-row]`                       | count                  | `2`                    |
+| M-022 | 4     | `overview:p4@1232`                  | `.nyr`                                             | height                 | `52px`                 |
+| M-023 | 4     | `overview:p4@1232`                  | `.nyr`                                             | column-gap             | `12px`                 |
+| M-024 | 4     | `overview:p4@1232`                  | `.nyr`                                             | padding-left           | `14px`                 |
+| M-025 | 4     | `overview:p4@1232`                  | `.nyr .dot`                                        | width                  | `6px`                  |
+| M-026 | 4     | `overview:p4@1232`                  | `.nyr .dot`                                        | background-color       | `--color-red`          |
+| M-027 | 4     | `overview:p4@1232`                  | `.nyr .av`                                         | width                  | `24px`                 |
+| M-028 | 4     | `overview:p4@1232`                  | `.nyr .q`                                          | font-size              | `12.5px`               |
+| M-029 | 4     | `overview:p4@1232`                  | `.nyr .q`                                          | font-weight            | `500`                  |
+| M-030 | 4     | `overview:p4@1232`                  | `.nyr .act`                                        | column-gap             | `6px`                  |
+| M-031 | 4     | `overview:p4@1232`                  | `.nyr .act .btn`                                   | height                 | `24px`                 |
+| M-032 | 4     | `overview:p4@1232`                  | `.card`                                            | background-color       | `--color-sidebar`      |
+| M-033 | 4     | `overview:p4@1232`                  | `.card`                                            | border-top-left-radius | `10px`                 |
+| M-034 | 4     | `overview:p4@1232`                  | `.card`                                            | border-top-color       | `--color-border`       |
+| M-035 | 8     | `overview:default@1232`             | `[data-dsqa-part=bot-card]`                        | height                 | `82px`                 |
+| M-036 | 8     | `overview:default@1232`             | `[data-dsqa-part=bot-card]`                        | column-gap             | `16px`                 |
+| M-037 | 8     | `overview:default@1232`             | `[data-dsqa-part=bot-card] .av`                    | width                  | `44px`                 |
+| M-038 | 8     | `overview:default@1232`             | `[data-dsqa-part=bot-card] .av`                    | border-top-left-radius | `999px`                |
+| M-039 | 8     | `overview:default@1232`             | `.day`                                             | width                  | `360px`                |
+| M-040 | 8     | `overview:default@1232`             | `.day .nd`                                         | width                  | `10px`                 |
+| M-041 | 8     | `overview:default@1232`             | `.day .tm`                                         | font-size              | `10.5px`               |
+| M-042 | 8     | `overview:default@1232`             | `[data-dsqa-part=bot-card] .btn`                   | height                 | `28px`                 |
+| M-043 | 6     | `overview:default@1232`             | `[data-dsqa-part=worker-card]`                     | count                  | `3`                    |
+| M-044 | 6     | `overview:default@1232`             | `[data-dsqa-part=worker-card]`                     | height                 | `192px`                |
+| M-045 | 6     | `overview:default@1232`             | `[data-dsqa-part=worker-card]`                     | padding-top            | `14px`                 |
+| M-046 | 6     | `overview:default@1232`             | `[data-dsqa-part=worker-card]`                     | padding-bottom         | `10px`                 |
+| M-047 | 6     | `overview:default@1232`             | `[data-dsqa-part=worker-card].warn`                | border-top-color       | `--color-warning-line` |
+| M-048 | 6     | `overview:default@1232`             | `.wk .av`                                          | width                  | `30px`                 |
+| M-049 | 6     | `overview:default@1232`             | `.wk .pill`                                        | height                 | `20px`                 |
+| M-050 | 6     | `overview:default@1232`             | `.wk .pill.run`                                    | color                  | `--color-green`        |
+| M-051 | 6     | `overview:default@1232`             | `.wk .pill.you`                                    | color                  | `--color-warning`      |
+| M-052 | 6     | `overview:default@1232`             | `.path .nd`                                        | width                  | `10px`                 |
+| M-053 | 6     | `overview:default@1232`             | `.path .nd`                                        | border-top-width       | `2px`                  |
+| M-054 | 6     | `overview:default@1232`             | `.path li`                                         | font-size              | `11px`                 |
+| M-055 | 6     | `overview:default@1232`             | `.path li`                                         | row-gap                | `6px`                  |
+| M-056 | 6     | `overview:default@1232`             | `.path .ask .nd`                                   | border-top-color       | `--color-warning`      |
+| M-057 | 6     | `overview:default@1232`             | `.now-l`                                           | height                 | `36px`                 |
+| M-058 | 6     | `overview:default@1232`             | `.ft`                                              | height                 | `28px`                 |
+| M-059 | 6     | `overview:default@1232`             | `.ft`                                              | border-top-width       | `1px`                  |
+| M-060 | 6     | `overview:default@1232`             | `.grid.w`                                          | column-gap             | `12px`                 |
+| M-061 | 6     | `overview:default@1232`             | `.fold`                                            | height                 | `32px`                 |
+| M-062 | 4     | `overview:p4@1232`                  | `.seg`                                             | height                 | `24px`                 |
+| M-063 | 4     | `overview:p4@1232`                  | `.seg button`                                      | font-size              | `11px`                 |
+| M-064 | 4     | `overview:by-subject@1232`          | `.gh`                                              | height                 | `44px`                 |
+| M-065 | 4     | `overview:by-subject@1232`          | `.gh`                                              | padding-left           | `14px`                 |
+| M-066 | 4     | `overview:by-subject@1232`          | `[data-dsqa-part=automation-row]`                  | count                  | `11`                   |
+| M-067 | 4     | `overview:by-subject@1232`          | `[data-dsqa-part=automation-row]`                  | height                 | `48px`                 |
+| M-068 | 4     | `overview:by-subject@1232`          | `[data-dsqa-part=automation-row]`                  | column-gap             | `10px`                 |
+| M-069 | 4     | `overview:by-subject@1232`          | `.ar .av`                                          | width                  | `24px`                 |
+| M-070 | 8     | `overview:by-subject@1232`          | `.ar .av.xs`                                       | width                  | `18px`                 |
+| M-071 | 4     | `overview:by-subject@1232`          | `.ar .n`                                           | font-size              | `12.5px`               |
+| M-072 | 4     | `overview:by-subject@1232`          | `.bars`                                            | width                  | `68px`                 |
+| M-073 | 4     | `overview:by-subject@1232`          | `.bars`                                            | height                 | `16px`                 |
+| M-074 | 4     | `overview:by-subject@1232`          | `.bars i`                                          | width                  | `3px`                  |
+| M-075 | 4     | `overview:by-subject@1232`          | `.bars i`                                          | count                  | `154`                  |
+| M-076 | 4     | `overview:by-subject@1232`          | `.ar .st`                                          | width                  | `58px`                 |
+| M-077 | 4     | `overview:by-subject@1232`          | `.ar .st.red`                                      | color                  | `--color-red`          |
+| M-078 | 4     | `overview:by-subject@1232`          | `.ar.off > .bars`                                  | opacity                | `0.55`                 |
+| M-079 | 7     | `overview:default@1232`             | `[data-dsqa-part=idea]`                            | count                  | `3`                    |
+| M-080 | 7     | `overview:default@1232`             | `[data-dsqa-part=idea]`                            | border-top-style       | `dashed`               |
+| M-081 | 7     | `overview:default@1232`             | `[data-dsqa-part=idea]`                            | row-gap                | `8px`                  |
+| M-082 | 7     | `overview:default@1232`             | `[data-dsqa-part=idea] .btn`                       | height                 | `24px`                 |
+| M-083 | 4     | `overview:p4@1232`                  | `.capfoot`                                         | height                 | `30px`                 |
+| M-084 | 4     | `overview:p4@1232`                  | `.capfoot`                                         | color                  | `--color-text-3`       |
+| M-085 | 8     | `overview:default@880`              | `[data-dsqa-part=bot-card]`                        | height                 | `142px`                |
+| M-086 | 8     | `overview:default@880`              | `.day`                                             | width                  | `810px`                |
+| M-087 | 6     | `overview:default@880`              | `[data-dsqa-part=worker-card]`                     | width                  | `416px`                |
+| M-088 | 6     | `overview:default@880`              | `[data-dsqa-part=worker-card]`                     | height                 | `192px`                |
+| M-089 | 4     | `overview:p4@880`                   | `.nyr`                                             | height                 | `52px`                 |
+| M-090 | 4     | `overview:p4@880`                   | `.sh .def`                                         | count                  | `1`                    |
+| M-091 | 4     | `overview:p4@640`                   | `.sh .def`                                         | count                  | `0`                    |
+| M-092 | 4     | `overview:p4@640`                   | `.top .sum`                                        | count                  | `0`                    |
+| M-093 | 4     | `overview:p4@640`                   | `.nyr`                                             | height                 | `86px`                 |
+| M-094 | 4     | `overview:p4@640`                   | `.nyr .act`                                        | x                      | `87px`                 |
+| M-095 | 4     | `overview:p4@640`                   | `.nyr .q`                                          | x                      | `87px`                 |
+| M-096 | 6     | `overview:default@640`              | `[data-dsqa-part=worker-card]`                     | width                  | `604px`                |
+| M-097 | 6     | `overview:default@640`              | `[data-dsqa-part=worker-card]`                     | height                 | `192px`                |
+| M-098 | 4     | `overview:p4@1232`                  | `[data-dsqa-part=project-header]`                  | count                  | `9`                    |
+| M-099 | 4     | `overview:p4@1232`                  | `[data-dsqa-part=project-header]`                  | height                 | `44px`                 |
+| M-100 | 6     | `overview:default@1232`             | `.gh .chip`                                        | height                 | `20px`                 |
+| M-101 | 6     | `overview:finished@1232`            | `.fold + .card .ar`                                | height                 | `40px`                 |
+| M-102 | 6     | `overview:finished@1232`            | `.fold + .card .ar`                                | count                  | `5`                    |
+| M-103 | 4     | `overview:p4-quiet@1232`            | `[data-dsqa-part=needs-row]`                       | count                  | `0`                    |
+| M-104 | 7     | `overview:quiet@1232`               | `[data-dsqa-part=idea]`                            | count                  | `0`                    |
+| M-105 | 6     | `overview:quiet@1232`               | `[data-dsqa-part=workers-empty]`                   | height                 | `56px`                 |
+| M-106 | 6     | `overview:quiet@1232`               | `[data-dsqa-part=workers-empty]`                   | border-top-style       | `dashed`               |
+| M-107 | 4     | `overview:p4-empty@1232`            | `.first`                                           | width                  | `860px`                |
+| M-108 | 4     | `overview:p4-empty@1232`            | `.first .card`                                     | count                  | `1`                    |
+| M-109 | 4     | `overview:p4-empty@1232`            | `.first .card`                                     | padding-top            | `16px`                 |
+| M-110 | 4     | `overview:p4-empty@1232`            | `.find`                                            | count                  | `0`                    |
+| M-111 | 4     | `overview:p4-empty@1232`            | `.capfoot`                                         | count                  | `0`                    |
+| M-112 | 4     | `overview:p4-search@1232`           | `[data-dsqa-part=automation-row]`                  | count                  | `2`                    |
+| M-113 | 6     | `overview:search@1232`              | `[data-dsqa-part=worker-card]`                     | count                  | `1`                    |
+| M-114 | 6     | `overview:new-menu@1232`            | `[data-dsqa-part=new-menu]`                        | width                  | `300px`                |
+| M-115 | 6     | `overview:new-menu@1232`            | `[data-dsqa-part=new-menu]`                        | y                      | `38px`                 |
+| M-116 | 6     | `overview:new-menu@1232`            | `[data-dsqa-part=new-menu]`                        | right                  | `42px`                 |
+| M-117 | 4     | `overview:p4-new-automation@1232`   | `[data-dsqa-part=new-button]`                      | right                  | `42px`                 |
+| M-118 | 6     | `overview:new-menu@1232`            | `[data-dsqa-part=new-menu]`                        | border-top-left-radius | `7px`                  |
+| M-119 | 6     | `overview:new-menu@1232`            | `.menu button`                                     | height                 | `48px`                 |
+| M-120 | 6     | `overview:new-menu@1232`            | `.menu button`                                     | count                  | `3`                    |
+| M-121 | 4     | `overview:p4-new-automation@1232`   | `.dlg`                                             | width                  | `720px`                |
+| M-122 | 4     | `overview:p4-new-automation@1232`   | `.dlg`                                             | background-color       | `--color-surface`      |
+| M-123 | 4     | `overview:p4-new-automation@1232`   | `.dlg > header`                                    | font-size              | `13.5px`               |
+| M-124 | 4     | `overview:p4-new-automation@1232`   | `.dlg > header .ib`                                | width                  | `24px`                 |
+| M-125 | 4     | `overview:p4-new-automation@1232`   | `.dlg .fl`                                         | row-gap                | `12px`                 |
+| M-126 | 4     | `overview:p4-new-automation@1232`   | `.dbi`                                             | row-gap                | `16px`                 |
+| M-127 | 4     | `overview:p4-new-automation@1232`   | `.dlg .in`                                         | height                 | `32px`                 |
+| M-128 | 4     | `overview:p4-new-automation@1232`   | `.dlg .in`                                         | background-color       | `--color-bg`           |
+| M-129 | 4     | `overview:p4-new-automation@1232`   | `.dlg textarea`                                    | height                 | `84px`                 |
+| M-130 | 4     | `overview:p4-new-automation@1232`   | `.trig`                                            | height                 | `32px`                 |
+| M-131 | 4     | `overview:p4-new-automation@1232`   | `.pills [role=radio]`                              | height                 | `28px`                 |
+| M-132 | 4     | `overview:p4-new-automation@1232`   | `.pills .act`                                      | color                  | `--color-red`          |
+| M-133 | 4     | `overview:p4-new-automation@1232`   | `.callout`                                         | font-size              | `11.5px`               |
+| M-134 | 4     | `overview:p4-new-automation@1232`   | `.callout`                                         | line-height            | `17px`                 |
+| M-135 | 4     | `overview:p4-new-automation@1232`   | `.dlg > footer .btn`                               | height                 | `28px`                 |
+| M-136 | 6     | `overview:new-worker@1232`          | `.dlg`                                             | width                  | `720px`                |
+| M-137 | 6     | `overview:new-worker@1232`          | `.ck`                                              | height                 | `34px`                 |
+| M-138 | 6     | `overview:new-worker@1232`          | `.box`                                             | width                  | `14px`                 |
+| M-139 | 6     | `overview:new-worker@1232`          | `.dlg textarea`                                    | height                 | `66px`                 |
+| M-140 | 6     | `overview:new-worker@1232`          | `.in.n`                                            | width                  | `64px`                 |
+| M-141 | 8     | `overview:new-bot@1232`             | `.dlg`                                             | width                  | `560px`                |
+| M-142 | 4     | `overview:after-update-review@1232` | `.dlg`                                             | width                  | `560px`                |
+| M-143 | 4     | `overview:after-update-review@1232` | `.dlg .ck`                                         | count                  | `6`                    |
+| M-144 | 4     | `automation:failing@1232`           | `.strip`                                           | height                 | `44px`                 |
+| M-145 | 4     | `automation:failing@1232`           | `.strip`                                           | border-top-color       | `--color-red-line`     |
+| M-146 | 4     | `automation:failing@1232`           | `.strip`                                           | border-top-left-radius | `7px`                  |
+| M-147 | 4     | `automation:failing@1232`           | `.dh .av`                                          | width                  | `44px`                 |
+| M-148 | 4     | `automation:failing@1232`           | `.dh .av`                                          | border-top-left-radius | `10px`                 |
+| M-149 | 4     | `automation:failing@1232`           | `.ttl20`                                           | font-size              | `20px`                 |
+| M-150 | 4     | `automation:failing@1232`           | `.ttl20`                                           | line-height            | `28px`                 |
+| M-151 | 4     | `automation:failing@1232`           | `.fig`                                             | font-size              | `22px`                 |
+| M-152 | 4     | `automation:failing@1232`           | `.bars.lg`                                         | width                  | `109px`                |
+| M-153 | 4     | `automation:failing@1232`           | `.bars.lg`                                         | height                 | `32px`                 |
+| M-154 | 4     | `automation:failing@1232`           | `.two`                                             | column-gap             | `16px`                 |
+| M-155 | 4     | `automation:failing@1232`           | `aside`                                            | width                  | `340px`                |
+| M-156 | 4     | `automation:failing@1232`           | `[data-dsqa-part=runs] .tl`                        | height                 | `34px`                 |
+| M-157 | 4     | `automation:failing@1232`           | `[data-dsqa-part=runs] .tl .tm`                    | width                  | `40px`                 |
+| M-158 | 4     | `automation:failing@1232`           | `[data-dsqa-part=runs] .tl .wide`                  | width                  | `84px`                 |
+| M-159 | 4     | `automation:failing@1232`           | `[data-dsqa-part=rule] .kv`                        | count                  | `6`                    |
+| M-160 | 4     | `automation:failing@1232`           | `.sw`                                              | width                  | `34px`                 |
+| M-161 | 4     | `automation:failing@1232`           | `.sw`                                              | height                 | `20px`                 |
+| M-162 | 4     | `automation:failing@1232`           | `.body`                                            | row-gap                | `16px`                 |
+| M-163 | 4     | `automation:default@880`            | `aside`                                            | width                  | `844px`                |
+| M-164 | 4     | `automation:default@640`            | `.bars.lg`                                         | count                  | `0`                    |
+| M-165 | 4     | `automation:default@640`            | `.fig`                                             | count                  | `0`                    |
+| M-166 | 4     | `automation:run-open@1232`          | `.res`                                             | count                  | `1`                    |
+| M-167 | 4     | `automation:run-open@1232`          | `.res`                                             | x                      | `83px`                 |
+| M-168 | 4     | `automation:run-open@1232`          | `.res`                                             | background-color       | `--color-surface`      |
+| M-169 | 4     | `automation:off@1232`               | `.sw`                                              | background-color       | `--color-surface-2`    |
+| M-170 | 4     | `automation:p4-edit-trigger@1232`   | `[data-dsqa-part=trigger-picker]`                  | width                  | `578px`                |
+| M-171 | 4     | `automation:p4-edit-trigger@1232`   | `[data-dsqa-part=trigger-picker] button`           | count                  | `2`                    |
+| M-172 | 4     | `automation:p4-edit-trigger@1232`   | `[data-dsqa-part=trigger-picker] button`           | height                 | `28px`                 |
+| M-173 | 4     | `automation:p4-edit-more@1232`      | `.dlg`                                             | height                 | `722px`                |
+| M-174 | 4     | `automation:delete@1232`            | `.dlg`                                             | width                  | `560px`                |
+| M-175 | 6     | `worker:default@1232`               | `.strip`                                           | count                  | `0`                    |
+| M-176 | 6     | `worker:default@1232`               | `[data-dsqa-part=progress]`                        | height                 | `90px`                 |
+| M-177 | 6     | `worker:default@1232`               | `.path.lg .nd`                                     | width                  | `14px`                 |
+| M-178 | 6     | `worker:default@1232`               | `.path.lg li`                                      | font-size              | `12.5px`               |
+| M-179 | 6     | `worker:default@1232`               | `[data-dsqa-part=contract] .kv`                    | count                  | `4`                    |
+| M-180 | 6     | `worker:default@1232`               | `.meter`                                           | height                 | `4px`                  |
+| M-181 | 6     | `worker:default@1232`               | `.pill`                                            | height                 | `20px`                 |
+| M-182 | 6     | `worker:working@1232`               | `.strip`                                           | border-top-color       | `--color-green-line`   |
+| M-183 | 6     | `worker:needs-you@1232`             | `.strip`                                           | border-top-color       | `--color-warning-line` |
+| M-184 | 6     | `worker:needs-you@1232`             | `.path.lg .ask .nd`                                | border-top-color       | `--color-warning`      |
+| M-185 | 6     | `worker:stopped@1232`               | `.strip`                                           | border-top-color       | `--color-red-line`     |
+| M-186 | 6     | `worker:stopped@1232`               | `.path.lg .err .nd`                                | border-top-color       | `--color-red`          |
+| M-187 | 6     | `worker:done@1232`                  | `.path.lg .ok`                                     | count                  | `4`                    |
+| M-188 | 8     | `bot:default@1232`                  | `[data-dsqa-part=today] .tl`                       | height                 | `48px`                 |
+| M-189 | 8     | `bot:default@1232`                  | `[data-dsqa-part=proposals] .tl`                   | height                 | `56px`                 |
+| M-190 | 8     | `bot:default@1232`                  | `[data-dsqa-part=routines] .tl`                    | height                 | `44px`                 |
+| M-191 | 8     | `bot:default@1232`                  | `[data-dsqa-part=proposals]`                       | border-top-color       | `--color-warning-line` |
+| M-192 | 8     | `bot:first-day@1232`                | `[data-dsqa-part=proposals]`                       | count                  | `0`                    |
+| M-193 | 4     | `footer-pill:needs-you@1232`        | `.fbar`                                            | height                 | `24px`                 |
+| M-194 | 4     | `footer-pill:needs-you@1232`        | `.fp`                                              | height                 | `20px`                 |
+| M-195 | 4     | `footer-pill:needs-you@1232`        | `.fp`                                              | font-size              | `11px`                 |
+| M-196 | 4     | `footer-pill:needs-you@1232`        | `.fp`                                              | color                  | `--color-warning`      |
+| M-197 | 4     | `automation:p4-edit-interval@1232`  | `[data-dsqa-part=when-editor] .seg button`         | count                  | `2`                    |
+| M-198 | 4     | `automation:p4-edit-interval@1232`  | `[data-dsqa-part=minutes-field] .in`               | width                  | `64px`                 |
+| M-199 | 4     | `automation:p4-edit-interval@1232`  | `[data-dsqa-part=day-buttons] button`              | count                  | `7`                    |
+| M-200 | 4     | `automation:p4-edit-interval@1232`  | `[data-dsqa-part=day-buttons] button`              | height                 | `28px`                 |
+| M-201 | 4     | `automation:p4-edit-interval@1232`  | `[data-dsqa-part=day-buttons] [aria-pressed=true]` | count                  | `7`                    |
+| M-202 | 4     | `automation:p4-edit-interval@640`   | `[data-dsqa-part=day-buttons] button`              | count                  | `7`                    |
+| M-203 | 4     | `automation:p4-edit-times@1232`     | `[data-dsqa-part=day-buttons] [aria-pressed=true]` | count                  | `5`                    |
+| M-204 | 4     | `automation:p4-edit-times@1232`     | `[data-dsqa-part=day-buttons] [aria-pressed=true]` | background-color       | `--color-accent-soft`  |
+| M-205 | 4     | `automation:p4-edit-times@1232`     | `[data-dsqa-part=time-field]`                      | count                  | `2`                    |
+| M-206 | 4     | `automation:p4-edit-times@1232`     | `[data-dsqa-part=time-field] .in`                  | width                  | `64px`                 |
+| M-207 | 4     | `automation:p4-edit-times@880`      | `[data-dsqa-part=day-buttons] button`              | count                  | `7`                    |

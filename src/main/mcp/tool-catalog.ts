@@ -2465,7 +2465,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   {
     name: 'create_automation',
     description:
-      "Create an automation: one prompt that runs on its own in 1 to 20 projects, with one history, until disabled. `triggers` (1 to 5, any one starts it) are `{ kind: 'interval', everyMinutes }` or `{ kind: 'times', days, at }` (days 0 = Sunday to 6, 1 to 12 `HH:MM` times a day in the computer's time zone); any other kind is refused TRIGGER_NOT_AVAILABLE. `conditions` (0 to 8, all must hold) take only `{ kind: 'hours', from, to }` (may cross midnight); any other kind is refused CONDITION_NOT_AVAILABLE. `ifMissed` is `run-once` (default with a `times` trigger: a time the computer slept through runs once when Harnu opens) or `skip` (default for an interval). Born ENABLED. The gates are create_worker's: `mode: 'observe'` (default) runs free; `mode: 'act'`, `allowNetwork: true` and a `systemPrompt` ALWAYS confirm. A blocked folder anywhere in `folders` refuses the whole call FOLDER_NOT_ALLOWED, naming it.",
+      "Create an automation: one prompt that runs on its own in 1 to 20 projects, with one history, until disabled. `triggers` (1 to 5, any one starts it) are `{ kind: 'interval', everyMinutes, days? }` (days 0 = Sunday to 6; left out, or all seven, is every day, and an every-day interval comes back with no days; a run belongs to the day it starts) or `{ kind: 'times', days, at }` (1 to 12 `HH:MM` times a day; days and times are read in the computer's time zone); any other kind is refused TRIGGER_NOT_AVAILABLE. `conditions` (0 to 8, all must hold) take only `{ kind: 'hours', from, to }` (may cross midnight); any other kind is refused CONDITION_NOT_AVAILABLE. `ifMissed` is `run-once` (default with a `times` trigger: a time the computer slept through runs once when Harnu opens) or `skip` (default for an interval). Born ENABLED. The gates are create_worker's: `mode: 'observe'` (default) runs free; `mode: 'act'`, `allowNetwork: true` and a `systemPrompt` ALWAYS confirm. A blocked folder anywhere in `folders` refuses the whole call FOLDER_NOT_ALLOWED, naming it.",
     inputSchema: z.object({
       name: z.string().min(1).max(200).describe('Label shown in the Scheduler.'),
       prompt: z
@@ -2483,7 +2483,7 @@ export const MCP_TOOLS: McpToolDef[] = [
         .min(1)
         .max(5)
         .describe(
-          "1 to 5 of `{ kind: 'interval', everyMinutes }` or `{ kind: 'times', days: [0..6], at: ['HH:MM', ...] }`."
+          "1 to 5 of `{ kind: 'interval', everyMinutes, days?: [0..6] }` (no days is every day) or `{ kind: 'times', days: [0..6], at: ['HH:MM', ...] }`."
         ),
       conditions: z
         .array(z.object({ kind: z.string().min(1) }).passthrough())
@@ -2538,7 +2538,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   {
     name: 'update_automation',
     description:
-      "Edit an automation: `{ id, set }`, `set` any subset of create_automation's fields. A field you leave out keeps its value, and so does every project's own state. Same gates as update_worker: free, UNLESS `set.mode` is `act`, `set.allowNetwork` is true, or `set.prompt` / `set.systemPrompt` / `set.folders` is present at all, which confirm (the verb cannot see the current mode, so new projects always ask). The folder gate judges every folder the automation already has plus any `set.folders` adds: one blocked folder refuses the whole call FOLDER_NOT_ALLOWED, naming it. Refuses WORKER_NOT_FOUND for an unknown id, AUTOMATIONS_READ_ONLY when automations.json is from a newer Harnu.",
+      "Edit an automation: `{ id, set }`, `set` any subset of create_automation's fields. `set.triggers` replaces the whole list, so an interval's `{ kind: 'interval', everyMinutes, days? }` is sent with the days it should keep. A field you leave out keeps its value, and so does every project's own state. Same gates as update_worker: free, UNLESS `set.mode` is `act`, `set.allowNetwork` is true, or `set.prompt` / `set.systemPrompt` / `set.folders` is present at all, which confirm (the verb cannot see the current mode, so new projects always ask). The folder gate judges every folder the automation already has plus any `set.folders` adds: one blocked folder refuses the whole call FOLDER_NOT_ALLOWED, naming it. Refuses WORKER_NOT_FOUND for an unknown id, AUTOMATIONS_READ_ONLY when automations.json is from a newer Harnu.",
     inputSchema: z.object({
       id: z
         .string()

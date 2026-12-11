@@ -162,7 +162,7 @@ A session that is merely stuck (working but quiet) is not listed; its dot in the
 
 The bar at the bottom of the window follows the **focused session**: the session tab you focused last in the folder on screen. It keeps following it while you work in a file, a terminal, a browser or a view of the same folder, even when another group shows a different session. Its left side shows that session's model, context, branch, effort, cost and lines, then your pasted images and links, and the restart notice when a session stopped reporting. An **Orchestrator** badge and the name of a custom provider sit right after the model, only when they apply (they used to be in the top bar).
 
-Its right side is a row of icons, in this order: **Fleet**, **Claude status** (the coloured dot), **memory**, **Scheduler**, **Cleanup**, **GitHub**, **Usage**, and the **Activity** bell in the corner. None of them shows a number or a word: the colour says the state (amber or red when something needs a look) and the tooltip says the rest, such as the reclaimable size, the calls left or the plan windows. Every icon is always there, so nothing appears later and pushes the others; one with nothing to report stays grey and says so in its tooltip.
+Its right side is a row of icons, in this order: **Fleet**, **Claude status** (the coloured dot), **memory**, **Automations**, **Cleanup**, **GitHub**, **Usage**, and the **Activity** bell in the corner. Only **Automations** writes its state in words ("2 running", "1 need you"); the others show no number or word: the colour says the state (amber or red when something needs a look) and the tooltip says the rest, such as the reclaimable size, the calls left or the plan windows. Every icon is always there, so nothing appears later and pushes the others; one with nothing to report stays grey and says so in its tooltip.
 
 ## The Fleet
 
@@ -177,7 +177,7 @@ Click the icon to open the Fleet panel above the footer. It floats over the righ
 
 The arrow button in the panel's header turns the order around (newest first or oldest first), inside each state only: sessions that need you always come first and finished ones last. The filter button lets you hide whole states from the list, with each state's count beside its switch. The filter changes the list only: the icon's colour and its counts still see everything, and if it hides a session that needs you, failed or is stuck, the panel says "1 hidden by the filter" with **Show all**. Harnu remembers the order and the filter, including the choices you made in the old Fleet rail.
 
-The panel also **opens by itself** when a session you cannot see fails or gets stuck. A session that needs you (a tool call to allow or a question) never opens it: it lands in **Needs you**, with its sound and system notification, and `Cmd/Ctrl+Shift+A` takes you there. "Cannot see" means its tab is not on screen, something covers it (Cleanup, the Scheduler or another full-area view), or the Harnu window is not focused. It opens within about two seconds, wherever you are in Harnu, even if the filter hides that state. It does not open for sessions that were already waiting when Harnu started (the icon's colour shows them), and a session that flickers between states opens it only once. A new failure always opens it, even from a session you just looked at and even in the first seconds after Harnu starts. When it opens for a failure, that failure's "Failed" toast goes away; the Activity bell keeps the row. Opening by itself never moves your keyboard: what you are typing in a terminal, an editor or a dialog keeps going there.
+The panel also **opens by itself** when a session you cannot see fails or gets stuck. A session that needs you (a tool call to allow or a question) never opens it: it lands in **Needs you**, with its sound and system notification, and `Cmd/Ctrl+Shift+A` takes you there. "Cannot see" means its tab is not on screen, something covers it (Cleanup, Automations or another full-area view), or the Harnu window is not focused. It opens within about two seconds, wherever you are in Harnu, even if the filter hides that state. It does not open for sessions that were already waiting when Harnu started (the icon's colour shows them), and a session that flickers between states opens it only once. A new failure always opens it, even from a session you just looked at and even in the first seconds after Harnu starts. When it opens for a failure, that failure's "Failed" toast goes away; the Activity bell keeps the row. Opening by itself never moves your keyboard: what you are typing in a terminal, an editor or a dialog keeps going there.
 
 Over a browser page, the page turns into a still picture while the panel covers it, and keys you type meanwhile are dropped: they never land anywhere else. Click the page to close the panel: the page gets your keyboard back as soon as it is live again, and until then your keys are dropped too. Click anywhere else instead and the keyboard goes where you clicked.
 
@@ -253,7 +253,7 @@ A shell, a browser, a file, a canvas, a folder's memory, the file browser and a 
 
 ### The board, the PR stack and Review as tabs
 
-The [Roadmap board](roadmap-board.md), the [PR stack](pr-stack.md) and the [Review](review-pane.md) also open as tabs of the folder you open them from, focused in the group you are in. Each folder has one of each: opening one again (from a strip's dots, a menu, a link or a notification) brings its tab forward instead of opening a second, and switching folders never changes what an open one shows. Close one with its tab's `x`; `Esc` no longer closes them. A view whose tab is hidden stops refreshing and makes no GitHub calls until you show it again. System Monitor, Cleanup, Usage, the Scheduler and Containers still take the whole working area, and `Esc` still closes them.
+The [Roadmap board](roadmap-board.md), the [PR stack](pr-stack.md) and the [Review](review-pane.md) also open as tabs of the folder you open them from, focused in the group you are in. Each folder has one of each: opening one again (from a strip's dots, a menu, a link or a notification) brings its tab forward instead of opening a second, and switching folders never changes what an open one shows. Close one with its tab's `x`; `Esc` no longer closes them. A view whose tab is hidden stops refreshing and makes no GitHub calls until you show it again. System Monitor, Cleanup, Usage, Automations and Containers still take the whole working area, and `Esc` still closes them.
 
 ### Expanding a group to the window
 
@@ -406,7 +406,7 @@ footer button.
 #### Closing a view with Esc
 
 `Esc` closes whatever covers the session — the Roadmap board, PR Stack, Review,
-Cleanup, the Scheduler, the System Monitor, Containers or the usage overview —
+Cleanup, Automations, the System Monitor, Containers or the usage overview —
 exactly like its **X**, including the review's side pane. It peels **one layer
 per press**: a dialog, the command palette, a right-click menu, a footer popover or
 the Mission dropdown open over the view closes first; then the view's own state —

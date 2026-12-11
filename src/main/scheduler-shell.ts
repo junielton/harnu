@@ -24,7 +24,7 @@
  * (allowlisted for `observe`, unrestricted for `act`).
  */
 
-import { ipcMain, powerMonitor, type BrowserWindow } from 'electron'
+import { powerMonitor, type BrowserWindow } from 'electron'
 import { promises as fs, existsSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { app } from 'electron'
@@ -49,8 +49,10 @@ import {
   pinWorker,
   runNotificationText,
   shouldNotifyRun,
+  splitResultLine,
   tickArgv,
   unpinWorker,
+  usefulOf,
   type Effort,
   type Run,
   type RunStatus,
@@ -62,6 +64,13 @@ import {
 import { appendRun, deleteWorkerRuns, loadRuns, readSchedulersFile } from './scheduler-store'
 import { fromWorker, migrateSchedulers, stewardsOf, toWorker } from './automations/migrate'
 import type { LeftSteward } from './automations/migrate'
+import { skillsNotFound, withMissingSkills } from './automations/skills-core'
+import {
+  openDayCounts,
+  summarizeDays,
+  type DayCountsStore,
+  type DaySummary
+} from './automations/day-counts'
 import {
   AutomationsReadOnlyError,
   openAutomationsStore,
@@ -84,7 +93,8 @@ import type {
   Condition,
   FolderState,
   Run as ProjectRun,
-  Trigger
+  Trigger,
+  UnmigratedEntry
 } from './automations/types'
 import { runFile, spawnChild, type SpawnedChild } from './spawn-runner'
 import { spawnEnvOnce } from './appimage-env'
@@ -100,12 +110,6 @@ import {
   type SignInService
 } from './scheduler-failure-core'
 import type { Scope } from './mcp/scope'
-
-/** State pushed to the renderer on every change (`scheduler:changed`). */
-export interface SchedulerState {
-  workers: Worker[]
-  runningIds: string[]
-}
 
 /** How often the ticker looks for due workers. Not a per-worker timer. */
 const TICK_INTERVAL_MS = 30_000
@@ -130,14 +134,19 @@ function rollupDenials(raw: unknown): string[] {
  * the process said* is where the bugs live, so it is unit-tested separately.
  * A non-zero exit is an error even when the JSON parsed — a `claude` that
  * printed a result and then failed is not a healthy tick.
+ *
+ * Automations P4: a run started with the `result:` instruction (`asked`) has its last `result:`
+ * line read off the RAW result, before {@link capResult} could cut it, and removed from what is
+ * stored, so the notification and Carry the last result read what they read before.
  */
 export function runFromResult(
   workerId: string,
   startedAt: number,
   endedAt: number,
   stdout: string,
-  exitCode: number
-): Run {
+  exitCode: number,
+  opts: { asked?: boolean } = {}
+): ProjectRun {
   const base = {
     workerId,
     startedAt,
@@ -161,10 +170,21 @@ export function runFromResult(
   }
   const usage = (doc.usage ?? {}) as Record<string, number>
   const failed = doc.is_error === true || exitCode !== 0
+  const status: RunStatus = failed ? 'error' : 'ok'
+  const raw = typeof doc.result === 'string' ? doc.result : ''
+  let result = raw
+  let said: Pick<ProjectRun, 'asked' | 'useful' | 'summary'> = {}
+  if (opts.asked) {
+    const { text, summary } = splitResultLine(raw)
+    const useful = usefulOf(status, text, summary)
+    result = text
+    said = { asked: true, useful, ...(useful && summary ? { summary } : {}) }
+  }
   return {
     ...base,
-    status: failed ? 'error' : 'ok',
-    result: typeof doc.result === 'string' ? capResult(doc.result) : '',
+    status,
+    result: capResult(result),
+    ...said,
     terminalReason: typeof doc.terminal_reason === 'string' ? doc.terminal_reason : '',
     numTurns: typeof doc.num_turns === 'number' ? doc.num_turns : 0,
     costUsd: typeof doc.total_cost_usd === 'number' ? doc.total_cost_usd : 0,
@@ -184,9 +204,11 @@ function runForOutcome(
   startedAt: number,
   endedAt: number,
   status: Extract<RunStatus, 'timeout' | 'stopped' | 'error'>,
-  result: string
-): Run {
+  result: string,
+  asked = false
+): ProjectRun {
   return {
+    ...(asked ? { asked: true, useful: false } : {}),
     workerId,
     startedAt,
     endedAt,
@@ -236,6 +258,8 @@ function releaseTickSpawn(live: LiveTick): void {
 
 /** Automations P3: `automations.json`, the only store the Scheduler writes. */
 let automationsStore: AutomationsStore | null = null
+/** Automations P4: `automation-days.json`, the counts behind the main screen's bars. */
+let dayCounts: DayCountsStore | null = null
 /** The engine's view of it: one `Worker` per automation with an interval prompt (until S-4). */
 let workersCache: Worker[] = []
 /** The stewards this boot's migration set aside, until their leftovers are removed. */
@@ -244,7 +268,6 @@ let leftStewards: LeftSteward[] = []
 const liveTicks = new Map<string, LiveTick>()
 /** Projects between "start it" and their process: they hold a slot too. */
 const starting = new Set<string>()
-let getWindowRef: (() => BrowserWindow | null) | null = null
 let bridgeRef: CommandBridge | null = null
 let tickerHandle: ReturnType<typeof setInterval> | null = null
 /**
@@ -400,7 +423,14 @@ async function writeProject(
 
 /** One project of an automation, as a tick takes it. */
 function tickWorker(a: StoredAutomation, folder: string): Worker | undefined {
-  return toWorker({ ...a, folders: [folder], triggers: [{ kind: 'interval', everyMinutes: 0 }] })
+  const worker = toWorker({
+    ...a,
+    folders: [folder],
+    triggers: [{ kind: 'interval', everyMinutes: 0 }]
+  })
+  // `toWorker` gives the old screen `silent` for `found`; a run reads the automation's own value,
+  // since Automations P4 makes `found` real.
+  return worker && { ...worker, notifyOn: a.notifyOn }
 }
 
 const findAutomation = (id: string): StoredAutomation | undefined =>
@@ -415,14 +445,24 @@ const timeZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone
 const liveTicksOf = (id: string): LiveTick[] =>
   [...liveTicks.values()].filter((l) => l.worker.id === id)
 
-const runningIds = (): string[] => [...new Set([...liveTicks.values()].map((l) => l.worker.id))]
-
 const removeAutomation = (id: string): Promise<void> =>
   writeAutomations((s) =>
     s.automations.some((a) => a.id === id)
       ? { ...s, automations: s.automations.filter((a) => a.id !== id) }
       : s
   )
+
+/**
+ * What every delete door does: stop its live tick, drop the automation, its run history and its day
+ * counts (P4 AC-6), then tell the window. The doors check the id and the store first.
+ */
+async function dropAutomation(id: string): Promise<void> {
+  stopTick(id)
+  await removeAutomation(id)
+  await deleteWorkerRuns(id)
+  dayCounts?.removeAutomation(id)
+  emitChanged()
+}
 
 function withoutPause<T extends { paused?: unknown }>(x: T): T {
   if (!('paused' in x)) return x
@@ -470,11 +510,6 @@ export function onAutomationsChange(listener: () => void): () => void {
 
 function emitChanged(): void {
   for (const listener of changeListeners) listener()
-  const win = getWindowRef?.()
-  if (win && !win.isDestroyed()) {
-    const state: SchedulerState = { workers: workersCache, runningIds: runningIds() }
-    win.webContents.send('scheduler:changed', state)
-  }
 }
 
 /** A notice text the renderer can translate, with the English fallback it shows otherwise. */
@@ -502,7 +537,7 @@ async function notifySelf(
   try {
     await bridgeRef.dispatch('notify.push', {
       folderPath: worker.folder,
-      title: `Scheduler: ${worker.name}`,
+      title: `Automations: ${worker.name}`,
       titleKey: 'scheduler.notice.title',
       description: body.text,
       ...(body.key ? { descriptionKey: body.key } : {}),
@@ -526,7 +561,7 @@ function failureNoticeText(notice: FailureNotice, service: SignInService | undef
     case 'paused-sign-in': {
       const command = SIGN_IN_COMMAND[service ?? 'claude']
       return {
-        text: `Paused: ${service ?? 'claude'} is signed out. Run \`${command}\` in a terminal; the worker resumes by itself within 5 minutes.`,
+        text: `Paused: ${service ?? 'claude'} is signed out. Run \`${command}\` in a terminal; the automation resumes by itself within 5 minutes.`,
         key: 'scheduler.notice.pausedSignIn',
         params: { service: service ?? 'claude', command }
       }
@@ -555,6 +590,47 @@ function runsOfProject(runs: Run[], folder: string, firstFolder: string): Projec
 const firstFolderOf = (id: string): string =>
   automationsStore?.state().automations.find((a) => a.id === id)?.folders[0] ?? ''
 
+/** Append a run to its run file and count it in the day counts (Automations P4). */
+async function recordRunLine(line: ProjectRun): Promise<void> {
+  await appendRun(line)
+  dayCounts?.record(line, firstFolderOf(line.workerId))
+}
+
+/**
+ * Automations P4: one automation's 14 days, from memory. The main screen never reads a run file.
+ */
+export function automationDays(id: string): DaySummary {
+  return dayCounts?.summary(id) ?? summarizeDays({ version: 1, automations: {} }, id, Date.now())
+}
+
+/** Choose folder: the named automations' counts for `from` move to `to`, summed. */
+export function moveAutomationDays(from: string, to: string, ids: readonly string[]): void {
+  dayCounts?.moveFolder(from, to, ids)
+}
+
+/** Remove it here: the project's counts go with it. */
+export function dropAutomationDays(id: string, folder: string): void {
+  dayCounts?.dropFolder(id, folder)
+}
+
+/** Read the day counts, or rebuild them from the run files the first time. */
+async function openAutomationDays(store: AutomationsStore): Promise<DayCountsStore | null> {
+  const rebuildFrom = (): Promise<Array<{ id: string; firstFolder: string; runs: ProjectRun[] }>> =>
+    Promise.all(
+      store.state().automations.map(async (a) => ({
+        id: a.id,
+        firstFolder: a.folders[0] ?? '',
+        runs: (await loadRuns(a.id)) as ProjectRun[]
+      }))
+    )
+  return openDayCounts(join(app.getPath('userData'), 'automation-days.json'), rebuildFrom).catch(
+    (err) => {
+      console.warn('[automations] could not open the day counts', err)
+      return null
+    }
+  )
+}
+
 /** The project's most recent recorded result, for `carryLastResult`. A skip said nothing. */
 async function lastResultFor(worker: Worker): Promise<string | undefined> {
   const runs = runsOfProject(await loadRuns(worker.id), worker.folder, firstFolderOf(worker.id))
@@ -575,7 +651,7 @@ async function lastResultFor(worker: Worker): Promise<string | undefined> {
  */
 async function completeTick(
   worker: Worker,
-  run: Run,
+  run: ProjectRun,
   skillRejections: readonly string[] = [],
   rawOutput?: string
 ): Promise<void> {
@@ -595,7 +671,7 @@ async function completeTick(
     run = { ...run, denials: [...skillRejections, ...run.denials] }
   }
   const line: ProjectRun = { ...run, folder: worker.folder }
-  await appendRun(line)
+  await recordRunLine(line)
 
   // Automations P1: the failure class decides what this tick means (scheduler-failure-core.ts).
   // Each project keeps its own failures. Read the CURRENT state, not the snapshot the tick started
@@ -631,7 +707,7 @@ async function completeTick(
   // line about the same run would be the double-notification this setting exists to prevent.
   // A transient failure is not the worker failing, so the per-run failure notice skips it too.
   const quietRun = step.notice !== undefined || cls.kind === 'transient' || cls.kind === 'sign-in'
-  if (!quietRun && shouldNotifyRun(worker, run.status)) {
+  if (!quietRun && shouldNotifyRun(worker, run.status, run.useful)) {
     await notifySelf(worker, runNotificationText(run), run.status === 'ok' ? 'info' : 'warning')
   }
   emitChanged()
@@ -646,13 +722,14 @@ function finishLiveTick(key: string, exitCode: number | null): void {
   releaseTickSpawn(live)
   const endedAt = Date.now()
 
-  let run: Run
+  // Every tick this module spawns was asked for the `result:` line (`spawnTick`).
+  let run: ProjectRun
   if (live.outcome === 'timeout') {
-    run = runForOutcome(id, live.startedAt, endedAt, 'timeout', live.stdout)
+    run = runForOutcome(id, live.startedAt, endedAt, 'timeout', live.stdout, true)
   } else if (live.outcome === 'stopped') {
-    run = runForOutcome(id, live.startedAt, endedAt, 'stopped', live.stdout)
+    run = runForOutcome(id, live.startedAt, endedAt, 'stopped', live.stdout, true)
   } else {
-    run = runFromResult(id, live.startedAt, endedAt, live.stdout, exitCode ?? 1)
+    run = runFromResult(id, live.startedAt, endedAt, live.stdout, exitCode ?? 1, { asked: true })
   }
   // The tail is enough to classify, and bounds the regex work on a chatty tick.
   void completeTick(live.worker, run, live.skillRejections, live.stdout.slice(-20_000)).then(
@@ -730,11 +807,26 @@ async function spawnTick(worker: Worker, key: string): Promise<void> {
   // text the model reads from ever disagreeing.
   // BUG-169: an observe tick is staged in observe mode — bundled names resolve to the bundled
   // skill, and a skill that declares hooks is refused and reported on the run.
-  const { staged, rejected: skillRejected } = await stageSkillsForTick(
-    worker.folder,
-    parseSkillMentions(worker.prompt),
-    stageModeOf(worker.mode)
-  ).catch(() => ({ staged: null, rejected: [] }))
+  const mentions = parseSkillMentions(worker.prompt)
+  const staging = await stageSkillsForTick(worker.folder, mentions, stageModeOf(worker.mode)).catch(
+    () => null
+  )
+  const { staged, rejected: skillRejected } = staging ?? { staged: null, rejected: [] }
+  // stp-12 (PRD §10): the run starts anyway; the row says "Skill not found: /name". Not when
+  // staging itself failed, which says nothing about the skills.
+  if (staging) {
+    const missing = skillsNotFound(
+      mentions,
+      staged?.mentioned ?? [],
+      skillRejected.map((r) => r.mention)
+    )
+    const had = findAutomation(worker.id)?.perFolder[worker.folder]
+    if (had && withMissingSkills(had, missing) !== had) {
+      void writeProject(worker.id, worker.folder, (s) => withMissingSkills(s, missing))
+        .then(emitChanged)
+        .catch(() => {})
+    }
+  }
   const lastResult = worker.carryLastResult ? await lastResultFor(worker) : undefined
   const mcpConfigPath = await tickMcpConfigFor(worker)
 
@@ -753,7 +845,9 @@ async function spawnTick(worker: Worker, key: string): Promise<void> {
     ...(staged ? { pluginDir: staged.dir } : {}),
     ...(mcpConfigPath ? { mcpConfigPath } : {}),
     ...(lastResult ? { lastResult } : {}),
-    ...(hookSettingsJson ? { hookSettingsJson } : {})
+    ...(hookSettingsJson ? { hookSettingsJson } : {}),
+    // Automations P4: every automation run ends with a `result:` line (PRD §5.1).
+    askResult: true
   }
 
   const argv = tickArgv(worker, ctx)
@@ -805,7 +899,7 @@ async function spawnTick(worker: Worker, key: string): Promise<void> {
     releaseTickSpawn(l)
     void completeTick(
       worker,
-      runForOutcome(worker.id, startedAt, Date.now(), 'error', String(err)),
+      runForOutcome(worker.id, startedAt, Date.now(), 'error', String(err), true),
       l.skillRejections
     ).then(serveQueue)
   })
@@ -901,7 +995,7 @@ async function engineStep(reason: PlanReason): Promise<{ launched: Promise<unkno
   workersCache = project(store.state())
 
   for (const { automationId, folder, skipReason } of planned.skip) {
-    await appendRun(skippedRun(automationId, folder, skipReason, now))
+    await recordRunLine(skippedRun(automationId, folder, skipReason, now))
   }
   const workerFor = ({ automationId, folder }: ProjectRef): Worker | undefined => {
     const a = findAutomation(automationId)
@@ -917,7 +1011,7 @@ async function engineStep(reason: PlanReason): Promise<{ launched: Promise<unkno
       return worker && (reason === 'boot' ? startStaggered(worker, i) : startTick(worker))
     })
   ])
-  if (planned.update.length > 0) emitChanged()
+  if (planned.update.length > 0 || planned.skip.length > 0) emitChanged()
   return { launched }
 }
 
@@ -994,8 +1088,8 @@ async function deliverNetworkNotice(epoch: number): Promise<void> {
       if (!bridgeRef) throw new Error('no bridge')
       await bridgeRef.dispatch('notify.push', {
         folderPath: lost[0].folder,
-        title: 'Scheduler: network access is now opt-in',
-        description: `Observe workers no longer get WebFetch by default. These mention a URL or WebFetch and now run without it: ${names}. Turn on "Network access" in a worker's Settings if it needs it.`,
+        title: 'Automations: network access is now opt-in',
+        description: `Observe automations no longer get WebFetch by default. These mention a URL or WebFetch and now run without it: ${names}. Turn on "Read pages on the web" under Allowed to, in the automation's Edit dialog, if it needs it.`,
         kind: 'warning'
       })
     } catch {
@@ -1050,6 +1144,10 @@ async function initScheduler(): Promise<void> {
     join(app.getPath('userData'), 'automations.json'),
     seedFromSchedulers
   )
+  // Automations P4: read before the store counts as loaded, so the first list has its bars. Writes
+  // are still refused here, so nothing can change the store while the counts open.
+  dayCounts?.close()
+  dayCounts = await openAutomationDays(automationsStore)
   workersCache = project(automationsStore.state())
   // BUG-121: set at exactly the instant the cache reflects disk — after the
   // read, before anything that could await and let a write interleave. From
@@ -1367,10 +1465,7 @@ export async function deleteWorkerForAgent(id: string): Promise<{ wasRunning: bo
   if (!findAutomation(id)) throw new WorkerNotFoundError(id)
 
   const wasRunning = liveTicksOf(id).length > 0
-  stopTick(id)
-  await removeAutomation(id)
-  await deleteWorkerRuns(id)
-  emitChanged()
+  await dropAutomation(id)
   return { wasRunning }
 }
 
@@ -1571,6 +1666,42 @@ export async function readAutomations(): Promise<{
   }
 }
 
+/** A kept entry boot still needs: a retired steward, whose leftovers boot removes (stp-12 delta 1). */
+const isRetiredSteward = (e: UnmigratedEntry): boolean => e.reason === 'steward-retired'
+
+/** The folders an old entry names (`folder` on a worker, `folders` on an automation). */
+function entryFolders(raw: unknown): string[] {
+  if (!raw || typeof raw !== 'object') return []
+  const r = raw as { folder?: unknown; folders?: unknown }
+  const list = typeof r.folder === 'string' ? [r.folder] : Array.isArray(r.folders) ? r.folders : []
+  return list.filter((f): f is string => typeof f === 'string' && f.length > 0)
+}
+
+/**
+ * The old entries Needs you owes a row for (mission step stp-12, delta 1): every kept entry but a
+ * retired steward. `null` when there are none, so a quiet screen reads no file.
+ */
+export async function unmigratedNeed(): Promise<{ n: number; folders: string[] } | null> {
+  await whenSchedulerLoaded()
+  const owed = (automationsStore?.state().unmigrated ?? []).filter((e) => !isRetiredSteward(e))
+  if (owed.length === 0) return null
+  return { n: owed.length, folders: owed.flatMap((e) => entryFolders(e.raw)) }
+}
+
+/** **Remove** on that row: the entries leave `unmigrated`; the retired stewards stay for boot. */
+export async function removeUnmigrated(): Promise<void> {
+  await ready
+  writableStore()
+  await writeAutomations((s) => {
+    const kept = (s.unmigrated ?? []).filter(isRetiredSteward)
+    const next: AutomationsState = { ...s }
+    if (kept.length > 0) next.unmigrated = kept
+    else delete next.unmigrated
+    return next
+  })
+  emitChanged()
+}
+
 /** When one project runs next and whether it runs now. A read-only store schedules nothing. */
 export function automationProjectState(
   a: StoredAutomation,
@@ -1597,15 +1728,28 @@ export async function putAutomation(
   emitChanged()
 }
 
+/**
+ * Automations P4 S-3: replace, by id, the automations `decide` returns, decided on the committed
+ * state (Needs you's Choose folder and Remove it here). Returning none writes nothing.
+ */
+export async function rewriteAutomations(
+  decide: (automations: readonly StoredAutomation[]) => StoredAutomation[]
+): Promise<void> {
+  await ready
+  await writeAutomations((s) => {
+    const next = new Map(decide(s.automations).map((a) => [a.id, a]))
+    if (next.size === 0) return s
+    return { ...s, automations: s.automations.map((a) => next.get(a.id) ?? a) }
+  })
+  emitChanged()
+}
+
 /** Delete an automation, its live tick and its history. Unknown ids reject. */
 export async function deleteAutomation(id: string): Promise<void> {
   await ready
   const store = writableStore()
   if (!store.state().automations.some((a) => a.id === id)) throw new WorkerNotFoundError(id)
-  stopTick(id)
-  await removeAutomation(id)
-  await deleteWorkerRuns(id)
-  emitChanged()
+  await dropAutomation(id)
 }
 
 /** The idle projects of `a` among `folders`, as ticks take them. */
@@ -1894,7 +2038,7 @@ function retirementNotice(retired: RetiredSteward[]): {
     folderPath: retired[0].folder,
     title: 'Mission stewards retired',
     description:
-      `Missions no longer have a steward. Harnu removed its Scheduler worker and its hooks for ` +
+      `Missions no longer have a steward. Harnu removed its automation and its hooks for ` +
       `${retired.length === 1 ? '1 mission' : `${retired.length} missions`}: ${list}. ` +
       `The session that leads each mission carries on; no mission file was changed.`,
     kind: 'info'
@@ -1933,10 +2077,11 @@ export async function retireStewardsOnBoot(
  * boot, alongside the other `register*` calls in `index.ts`.
  */
 export function registerScheduler(
-  getWindow: () => BrowserWindow | null,
+  // Unused since P4 S-8 (the `scheduler:changed` push went with the old screen); the signature is
+  // kept for `index.ts` and the tests that call it.
+  _getWindow: () => BrowserWindow | null,
   bridge: CommandBridge
 ): void {
-  getWindowRef = getWindow
   bridgeRef = bridge
 
   // Every handler below awaits this FIRST. Without it, a `scheduler:save`
@@ -1950,80 +2095,13 @@ export function registerScheduler(
   // the store in silence. It now refuses instead, loudly, and the
   // ordering itself is pinned by tests/scheduler-store-load-guard.test.ts.
   ready = initScheduler()
+  // Automations P4: the day counts are written at most once a minute, so quit writes what is left.
+  // Synchronous: `before-quit` does not wait for a promise.
+  if (typeof app.on === 'function') app.on('before-quit', () => dayCounts?.flushSync())
 
-  ipcMain.handle('scheduler:list', async (): Promise<Worker[]> => {
-    await ready
-    return workersCache
-  })
-
-  ipcMain.handle('scheduler:save', async (_e, draft: Partial<Worker>): Promise<Worker[]> => {
-    await ready
-    const id = draft.id && draft.id.length > 0 ? draft.id : randomUUID()
-    // The form can never mint a steward (no `steward` mode, category or mission binding in a draft).
-    if (draft.mode === 'steward') draft = { ...draft, mode: 'observe' }
-    if ('category' in draft || 'missionId' in draft) {
-      const { category: _c, missionId: _m, ...plain } = draft
-      void _c
-      void _m
-      draft = plain
-    }
-    // T483: a draft never moves the pin — `scheduler:setPinned` is the only door. The renderer's
-    // debounced draft is built from a snapshot, so honoring its `pinnedAt` could undo a pin made
-    // after the snapshot was taken.
-    const { pinnedAt: _draftPin, paused: _draftPause, ...draftWithoutPin } = draft
-    void _draftPin
-    // Automations P1: nor the pause — only the engine and `scheduler:tryAgain` move it, for the
-    // same snapshot reason.
-    void _draftPause
-    await writeAutomations((s) => {
-      const prev = s.automations.find((a) => a.id === id)
-      if (!prev) {
-        const added = fromWorker({ ...newWorker(id), ...draftWithoutPin, id })
-        return { ...s, automations: [...s.automations, added] }
-      }
-      // An automation this screen cannot show is left alone.
-      return replaceAutomation(s, id, (a) => {
-        const base = toWorker(a)
-        return base ? fromWorker({ ...base, ...draftWithoutPin, id }, a) : undefined
-      })
-    })
-    emitChanged()
-    return workersCache
-  })
-
-  ipcMain.handle(
-    'scheduler:setPinned',
-    async (_e, id: string, pinned: boolean): Promise<Worker[]> =>
-      setWorkerPinned(id, pinned === true)
-  )
-
-  ipcMain.handle('scheduler:delete', async (_e, id: string): Promise<Worker[]> => {
-    await ready
-    writableStore()
-    stopTick(id)
-    await removeAutomation(id)
-    await deleteWorkerRuns(id)
-    emitChanged()
-    return workersCache
-  })
-
-  ipcMain.handle('scheduler:runNow', async (_e, id: string): Promise<void> => {
-    await ready
-    writableStore()
-    if (findAutomation(id)) await runAutomationNow(id)
-  })
-
-  ipcMain.handle('scheduler:tryAgain', async (_e, id: string): Promise<Worker[]> => tryAgain(id))
-
-  ipcMain.handle('scheduler:stop', async (_e, id: string): Promise<void> => {
-    await ready
-    stopTick(id)
-  })
-
-  ipcMain.handle('scheduler:runs', async (_e, id: string): Promise<Run[]> => {
-    await ready
-    return loadRuns(id)
-  })
+  // Automations P4 S-8: the old screen's `scheduler:list`, `:save`, `:setPinned`, `:delete`,
+  // `:runNow`, `:tryAgain`, `:stop` and `:runs` are gone with it. The window reads and writes
+  // through `automations:*` (`automations/ipc.ts`); `scheduler:watchdogs:*` stay (NG-5).
 
   tickerHandle = setInterval(() => {
     void runEngine('beat').catch(() => {})
@@ -2161,4 +2239,5 @@ export function stopSchedulerTicker(): void {
   tickerHandle = null
   if (signInHandle) clearInterval(signInHandle)
   signInHandle = null
+  dayCounts?.close()
 }

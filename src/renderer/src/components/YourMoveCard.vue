@@ -25,6 +25,7 @@ import { useMissionsStore } from '../stores/missions'
 import { useSessionsStore } from '../stores/sessions'
 import { useYourMoveStore } from '../stores/your-move'
 import { useUiStore } from '../stores/ui'
+import { useAutomationsStore } from '../stores/automations'
 import { watchdogReviewRequested } from './WatchdogReviewDialog.vue'
 
 const props = defineProps<{ card: CardView; expanded: boolean }>()
@@ -81,6 +82,8 @@ const CardClock = defineComponent({
 const buttons = computed(() => buttonsFor(props.card))
 /** The old watchdogs offer belongs to no session: it shows why, and has no exits but its own. */
 const isWatchdogOffer = computed(() => props.card.source === 'watchdogs')
+/** An Automations Needs you row (P4 S-5) has no session either: its header names the project. */
+const isNeedsRow = computed(() => props.card.source === 'automations')
 
 const deliveryFailure = computed(() => {
   const d = props.card.delivery
@@ -137,6 +140,15 @@ async function run(action: CardAction): Promise<void> {
       watchdogReviewRequested.value = true
       useUiStore().openScheduler()
       return
+    case 'needs-act': {
+      // The same call as the row's button: Choose folder asks for the folder first, and a
+      // cancelled pick does nothing. A refused or failed act says so like a failed exit. Remove's
+      // confirm lives in the Automations takeover, so the takeover opens first (stp-12 delta 1).
+      if (action.needs.action === 'removeUnmigrated') useUiStore().openScheduler()
+      const res = await useAutomationsStore().act(action.needs.rowId, action.needs.action)
+      exitFailed.value = res !== null && !res.ok
+      return
+    }
     case 'open-mission': {
       sessions.activateSession(props.card.sessionId)
       // Every record lives in the dropdown under its leader's session tab (Mission dropdown S-7): open the
@@ -172,6 +184,7 @@ async function run(action: CardAction): Promise<void> {
         </span>
         <span class="min-w-0 flex-1 truncate text-text-3" style="font-size: 11.5px">
           <template v-if="isWatchdogOffer">{{ $t('automations.update.why') }}</template>
+          <template v-else-if="isNeedsRow">{{ folderLabel }}</template>
           <template v-else>{{ folderLabel }} · {{ sessionLabel }}</template>
         </span>
         <CardClock :opened-at="card.openedAt" />

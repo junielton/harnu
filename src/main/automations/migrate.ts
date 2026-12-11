@@ -35,7 +35,8 @@ export function fromWorker(
   const interval = { kind: 'interval' as const, everyMinutes: w.everyMinutes }
   const triggers = prev ? [...prev.triggers] : [interval]
   const i = triggers.findIndex((t) => t.kind === 'interval')
-  if (i >= 0) triggers[i] = interval
+  // A worker has no days: the interval keeps the ones it holds.
+  if (i >= 0) triggers[i] = { ...triggers[i], ...interval }
 
   const out: StoredAutomation = {
     ...(prev ?? {

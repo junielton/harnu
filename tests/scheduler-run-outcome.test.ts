@@ -3,8 +3,15 @@ import { EventEmitter } from 'node:events'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { runFromResult } from '../src/main/scheduler-shell'
-import { RUN_RESULT_LIMIT, type Worker } from '../src/main/scheduler-core'
+import {
+  RESULT_INSTRUCTION,
+  RUN_RESULT_LIMIT,
+  runKind,
+  shouldNotifyRun,
+  type Worker
+} from '../src/main/scheduler-core'
 import { realTmpdir } from './helpers/tmp'
+import { workerCalls, type WorkerCalls } from './helpers/worker-calls'
 
 const OK = JSON.stringify({
   type: 'result',
@@ -74,6 +81,116 @@ describe('runFromResult', () => {
     const r = runFromResult('w1', 1, 2, JSON.stringify({ type: 'result', result: 'x' }), 0)
     expect(r.tokens).toEqual({ in: 0, out: 0, cacheRead: 0, cacheWrite: 0 })
     expect(r.costUsd).toBe(0)
+  })
+})
+
+/** What `claude -p --output-format json` prints for a run that said `result`. */
+const said = (result: string, isError = false): string =>
+  JSON.stringify({ type: 'result', is_error: isError, result })
+
+/**
+ * Automations P4 S-2 (AC-5): a useful run is one that did or found something, said by the run's
+ * last `result:` line (PRD §5.1). D-3 resolved (a): an asked run with no line is useful when it
+ * ended `ok` with something to say.
+ */
+describe('useful runs: the result line', () => {
+  it('a run ending `result: nothing` is not useful, and the line is not stored', () => {
+    const r = runFromResult('w1', 1, 2, said('Checked 3 PRs.\nresult: nothing'), 0, {
+      asked: true
+    })
+    expect(r).toMatchObject({ status: 'ok', asked: true, useful: false, result: 'Checked 3 PRs.' })
+    expect(r.summary).toBeUndefined()
+    expect(runKind(r)).toBe('nothing')
+  })
+
+  it('a run ending `result: Fixed the lint` is useful, with that summary', () => {
+    const r = runFromResult('w1', 1, 2, said('Ran eslint --fix.\n\nresult: Fixed the lint\n'), 0, {
+      asked: true
+    })
+    expect(r).toMatchObject({ asked: true, useful: true, summary: 'Fixed the lint' })
+    expect(r.result).toBe('Ran eslint --fix.')
+    expect(runKind(r)).toBe('useful')
+  })
+
+  it('reads the line before the 4000-character cap cuts it off', () => {
+    const long = 'x'.repeat(RUN_RESULT_LIMIT + 1000)
+    const r = runFromResult('w1', 1, 2, said(`${long}\nresult: Fixed the lint`), 0, {
+      asked: true
+    })
+    expect(r).toMatchObject({ useful: true, summary: 'Fixed the lint' })
+    expect(r.result.length).toBe(RUN_RESULT_LIMIT)
+    expect(r.result).not.toContain('result:')
+  })
+
+  it('takes the last `result:` line when there are two', () => {
+    const r = runFromResult(
+      'w1',
+      1,
+      2,
+      said('result: nothing\nthen I looked again\nresult: Opened PR 12'),
+      0,
+      {
+        asked: true
+      }
+    )
+    expect(r).toMatchObject({ useful: true, summary: 'Opened PR 12' })
+    expect(r.result).toBe('result: nothing\nthen I looked again')
+  })
+
+  it('an asked run with no line is useful exactly when it ended ok with a non-empty result', () => {
+    const ok = runFromResult('w1', 1, 2, said('Found 2 stale branches.'), 0, { asked: true })
+    expect(ok).toMatchObject({ asked: true, useful: true, result: 'Found 2 stale branches.' })
+    expect(ok.summary).toBeUndefined()
+    expect(runKind(ok)).toBe('useful')
+
+    const empty = runFromResult('w1', 1, 2, said('   '), 0, { asked: true })
+    expect(empty).toMatchObject({ asked: true, useful: false })
+    expect(runKind(empty)).toBe('nothing')
+
+    const failed = runFromResult('w1', 1, 2, said('boom'), 1, { asked: true })
+    expect(failed).toMatchObject({ status: 'error', asked: true, useful: false })
+    expect(runKind(failed)).toBe('failed')
+
+    const failedWithLine = runFromResult('w1', 1, 2, said('boom\nresult: Fixed it', true), 0, {
+      asked: true
+    })
+    expect(failedWithLine).toMatchObject({ status: 'error', useful: false, result: 'boom' })
+    expect(runKind(failedWithLine)).toBe('failed')
+  })
+
+  it('a run that was not asked is unknown: neither useful nor nothing', () => {
+    const old = runFromResult('w1', 1, 2, said('PR 292 opened'), 0)
+    expect(old.asked).toBeUndefined()
+    expect(old.useful).toBeUndefined()
+    expect(old.result).toBe('PR 292 opened')
+    expect(runKind(old)).toBe('unknown')
+    // A line from before the update, read back from a run file.
+    expect(runKind({ status: 'ok' })).toBe('unknown')
+    expect(runKind({ status: 'ok', useful: true })).toBe('unknown')
+    // A failure is a failure, asked or not.
+    expect(runKind({ status: 'error' })).toBe('failed')
+    expect(runKind({ status: 'timeout' })).toBe('failed')
+  })
+
+  it('a skipped run is never useful', () => {
+    expect(runKind({ status: 'skipped', asked: true, useful: true })).toBe('skipped')
+    expect(runKind({ status: 'skipped' })).toBe('skipped')
+    expect(runKind({ status: 'stopped', asked: true, useful: false })).toBe('skipped')
+  })
+
+  it('`found` notifies a useful run and a failure, and nothing else', () => {
+    const found = { notifyOn: 'found' as const }
+    expect(shouldNotifyRun(found, 'ok', true)).toBe(true)
+    expect(shouldNotifyRun(found, 'error', false)).toBe(true)
+    expect(shouldNotifyRun(found, 'timeout')).toBe(true)
+    expect(shouldNotifyRun(found, 'ok', false)).toBe(false)
+    expect(shouldNotifyRun(found, 'ok')).toBe(false)
+    expect(shouldNotifyRun(found, 'skipped', true)).toBe(false)
+    expect(shouldNotifyRun(found, 'stopped', true)).toBe(false)
+    // The rest of the ladder is unchanged.
+    expect(shouldNotifyRun({ notifyOn: 'failure' }, 'ok', true)).toBe(false)
+    expect(shouldNotifyRun({ notifyOn: 'every' }, 'ok', false)).toBe(true)
+    expect(shouldNotifyRun({ notifyOn: 'silent' }, 'ok', true)).toBe(false)
   })
 })
 
@@ -165,35 +282,19 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
     h.userDataDir = mkdtempSync(join(realTmpdir(), 'harnu-scheduler-test-'))
     const mod = await import('../src/main/scheduler-shell')
     mod.registerScheduler(() => null, bridge as never)
+    calls = await workerCalls(mod)
   })
 
   afterEach(() => {
     rmSync(h.userDataDir, { recursive: true, force: true })
   })
 
-  async function save(draft: Partial<Worker>): Promise<Worker[]> {
-    const handler = h.ipcHandlers.get('scheduler:save')
-    if (!handler) throw new Error('scheduler:save not registered')
-    return handler(null, draft) as Promise<Worker[]>
-  }
-
-  async function runNow(id: string): Promise<void> {
-    const handler = h.ipcHandlers.get('scheduler:runNow')
-    if (!handler) throw new Error('scheduler:runNow not registered')
-    await handler(null, id)
-  }
-
-  async function listWorkers(): Promise<Worker[]> {
-    const handler = h.ipcHandlers.get('scheduler:list')
-    if (!handler) throw new Error('scheduler:list not registered')
-    return handler(null) as Promise<Worker[]>
-  }
-
-  async function runsFor(id: string): Promise<Array<{ status: string }>> {
-    const handler = h.ipcHandlers.get('scheduler:runs')
-    if (!handler) throw new Error('scheduler:runs not registered')
-    return handler(null, id) as Promise<Array<{ status: string }>>
-  }
+  // P4 S-8: the old `scheduler:*` channels are gone; these call what they called.
+  let calls: WorkerCalls
+  const save = (draft: Partial<Worker>): Promise<Worker[]> => calls.save(draft)
+  const runNow = (id: string): Promise<void> => calls.runNow(id)
+  const listWorkers = (): Promise<Worker[]> => calls.list()
+  const runsFor = (id: string): Promise<Array<{ status: string }>> => calls.runs(id)
 
   it('never spawns into a vanished folder — pauses that project and notifies naming it', async () => {
     const ghostFolder = join(h.userDataDir, 'ghost-folder-that-does-not-exist')
@@ -210,8 +311,7 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
     expect(payload.folderPath).toBe(ghostFolder)
     expect(String(payload.description)).toContain(ghostFolder)
 
-    const handler = h.ipcHandlers.get('scheduler:list')
-    const list = (await handler?.(null)) as Worker[]
+    const list = await listWorkers()
     // Automations P3: the operator's switch is never flipped; the project waits for its folder.
     expect(list.find((w) => w.id === worker.id)).toMatchObject({
       enabled: true,
@@ -249,8 +349,7 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
       if (h.spawn.mock.calls.length === 0) throw new Error('not spawned yet')
     })
 
-    const stopHandler = h.ipcHandlers.get('scheduler:stop')
-    await stopHandler?.(null, worker.id)
+    await calls.stop(worker.id)
     expect(child.kill).toHaveBeenCalledWith('SIGTERM')
 
     child.emit('exit', null)
@@ -537,6 +636,69 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
   })
 
   /**
+   * Automations P4 S-2 (AC-4, AC-5) through the real runner and store: the spawned argv asks for
+   * the line, the stored and notified result has none, and `found` is real.
+   */
+  describe('useful runs through the runner (P4)', () => {
+    function notifyCalls(): Array<Record<string, unknown>> {
+      return bridge.dispatch.mock.calls
+        .filter((c) => (c as unknown as [string])[0] === 'notify.push')
+        .map((c) => (c as unknown as [string, Record<string, unknown>])[1])
+    }
+
+    async function tickSaying(over: Partial<Worker>, result: string): Promise<string[]> {
+      const child = new FakeChild()
+      h.spawn.mockReturnValue(child)
+      const [worker] = await save(baseDraft(h.userDataDir, over))
+      await runNow(worker.id)
+      await vi.waitFor(() => {
+        if (h.spawn.mock.calls.length === 0) throw new Error('not spawned yet')
+      })
+      child.stdout.emit('data', Buffer.from(said(result)))
+      child.emit('exit', 0)
+      await vi.waitFor(async () => {
+        if ((await runsFor(worker.id)).length === 0) throw new Error('run not recorded yet')
+      })
+      return h.spawn.mock.calls[0][1] as string[]
+    }
+
+    it('asks for the line and stores the run without it', async () => {
+      const argv = await tickSaying({ notifyOn: 'every' }, 'Ran eslint.\nresult: Fixed the lint')
+      expect(argv[argv.indexOf('--append-system-prompt') + 1]).toBe(RESULT_INSTRUCTION)
+      expect(argv).not.toContain('--system-prompt')
+      const [worker] = await listWorkers()
+      const [run] = (await runsFor(worker.id)) as Array<Record<string, unknown>>
+      expect(run).toMatchObject({
+        status: 'ok',
+        asked: true,
+        useful: true,
+        summary: 'Fixed the lint',
+        result: 'Ran eslint.'
+      })
+      await vi.waitFor(() => {
+        if (notifyCalls().length === 0) throw new Error('notify not dispatched yet')
+      })
+      expect(String(notifyCalls()[0].description)).toBe('Ran eslint.')
+    })
+
+    it('`found` notifies a useful run', async () => {
+      await tickSaying({ notifyOn: 'found' }, 'Opened PR 12.\nresult: Opened PR 12')
+      await vi.waitFor(() => {
+        if (notifyCalls().length === 0) throw new Error('notify not dispatched yet')
+      })
+      expect(String(notifyCalls()[0].description)).toBe('Opened PR 12.')
+      expect(String(notifyCalls()[0].description)).not.toContain('result:')
+    })
+
+    it('`found` stays silent for a run that found nothing', async () => {
+      await tickSaying({ notifyOn: 'found' }, 'Looked at 4 PRs.\nresult: nothing')
+      const [worker] = await listWorkers()
+      expect(((await runsFor(worker.id))[0] as Record<string, unknown>).useful).toBe(false)
+      expect(notifyCalls()).toEqual([])
+    })
+  })
+
+  /**
    * Automations P1 — failures that don't kill workers. Each tick goes through the real runner and
    * the real store; only the `claude` process is a fake that prints what a real one printed.
    */
@@ -635,9 +797,7 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
       const child = new FakeChild()
       h.spawn.mockReturnValue(child)
       const spawnsBefore = h.spawn.mock.calls.length
-      const tryAgain = h.ipcHandlers.get('scheduler:tryAgain')
-      if (!tryAgain) throw new Error('scheduler:tryAgain not registered')
-      ;[w] = (await tryAgain(null, worker.id as never)) as Worker[]
+      ;[w] = await calls.tryAgain(worker.id)
       expect(w.paused).toBeUndefined()
       expect(w.failureStreak).toBe(0)
       expect(w.enabled).toBe(true)
@@ -655,11 +815,10 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
     it('a pause notice under the same key is said once, even after Try again', async () => {
       const [worker] = await save(baseDraft(h.userDataDir))
       await tickOnce(worker.id, SIGNED_OUT, 1)
-      const tryAgain = h.ipcHandlers.get('scheduler:tryAgain')
       const child = new FakeChild()
       h.spawn.mockReturnValue(child)
       const spawnsBefore = h.spawn.mock.calls.length
-      await tryAgain?.(null, worker.id as never)
+      await calls.tryAgain(worker.id)
       await vi.waitFor(() => {
         if (h.spawn.mock.calls.length === spawnsBefore) throw new Error('not spawned')
       })

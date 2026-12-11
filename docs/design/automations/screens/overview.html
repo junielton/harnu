@@ -11,7 +11,7 @@
         display: none;
       }
       [data-dsqa='overview'][data-state='default'] [data-on~='default'],
-      [data-dsqa='overview'][data-state='by-project'] [data-on~='by-project'],
+      [data-dsqa='overview'][data-state='by-subject'] [data-on~='by-subject'],
       [data-dsqa='overview'][data-state='finished'] [data-on~='finished'],
       [data-dsqa='overview'][data-state='quiet'] [data-on~='quiet'],
       [data-dsqa='overview'][data-state='empty'] [data-on~='empty'],
@@ -21,15 +21,26 @@
       [data-dsqa='overview'][data-state='new-worker'] [data-on~='new-worker'],
       [data-dsqa='overview'][data-state='new-bot'] [data-on~='new-bot'],
       [data-dsqa='overview'][data-state='after-update'] [data-on~='after-update'],
-      [data-dsqa='overview'][data-state='after-update-review'] [data-on~='after-update-review'] {
+      [data-dsqa='overview'][data-state='after-update-review'] [data-on~='after-update-review'],
+      [data-dsqa='overview'][data-state='p4'] [data-on~='p4'],
+      [data-dsqa='overview'][data-state='p4-empty'] [data-on~='p4-empty'],
+      [data-dsqa='overview'][data-state='p4-quiet'] [data-on~='p4-quiet'],
+      [data-dsqa='overview'][data-state='p4-search'] [data-on~='p4-search'],
+      [data-dsqa='overview'][data-state='p4-new-automation'] [data-on~='p4-new-automation'] {
         display: contents;
       }
       .shell:is(
         [data-state^='new-']:not([data-state='new-menu']),
-        [data-state='after-update-review']
+        [data-state='after-update-review'],
+        [data-state='p4-new-automation']
       ) {
         height: 860px;
         overflow: hidden;
+      }
+      /* The p4 and after-update states draw phase 4 as it ships: a part marked with the phase that brings it
+         (5 events, 6 workers, 8 bots) is not drawn there. */
+      .shell:is([data-state^='p4'], [data-state^='after-update']) [data-phase] {
+        display: none !important;
       }
       .scrim {
         position: absolute;
@@ -38,7 +49,7 @@
     </style>
   </head>
   <body
-    data-states="default by-project finished quiet empty search new-menu new-automation new-worker new-bot after-update after-update-review"
+    data-states="default by-subject finished quiet empty search new-menu new-automation new-worker new-bot after-update after-update-review p4 p4-empty p4-quiet p4-search p4-new-automation"
   >
     <div class="shell" data-dsqa="overview">
       <header class="top">
@@ -60,14 +71,17 @@
         ></span>
         <h1 class="tt" style="flex: none">Automations</h1>
         <div
-          data-on="default by-project finished search new-menu new-automation new-worker new-bot after-update after-update-review"
+          data-on="default by-subject finished search new-menu new-automation new-worker new-bot"
         >
           <span class="sum">1 working · 3 need you</span>
         </div>
-        <div data-on="quiet"><span class="sum">All quiet</span></div>
+        <div data-on="quiet p4-quiet"><span class="sum">All quiet</span></div>
+        <div data-on="p4 p4-search p4-new-automation after-update after-update-review">
+          <span class="sum">1 running · 2 need you</span>
+        </div>
         <span class="sp"></span>
         <div
-          data-on="default by-project finished quiet new-menu new-automation new-worker new-bot after-update after-update-review"
+          data-on="default by-subject finished quiet new-menu new-automation new-worker new-bot after-update after-update-review p4 p4-quiet p4-new-automation"
         >
           <label class="find"
             ><svg
@@ -128,39 +142,110 @@
               </svg></button
           ></label>
         </div>
-        <button
-          class="btn s pri"
-          data-goto="overview?state=new-menu"
-          aria-haspopup="menu"
-          data-dsqa-part="new-button"
+        <div data-on="p4-search">
+          <label class="find"
+            ><svg
+              width="11"
+              height="11"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="m21 21-4.34-4.34" />
+              <circle cx="11" cy="11" r="8" /></svg
+            ><input
+              type="text"
+              value="dependency"
+              placeholder="Find by name, project or text"
+              aria-label="Find" /><button
+              class="ib"
+              style="width: 16px; height: 16px; margin-right: -3px"
+              data-goto="overview?state=p4"
+              title="Clear"
+              aria-label="Clear"
+            >
+              <svg
+                width="11"
+                height="11"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M18 6 6 18" />
+                <path d="m6 6 12 12" />
+              </svg></button
+          ></label>
+        </div>
+        <div
+          data-on="default by-subject finished quiet empty search new-menu new-automation new-worker new-bot"
         >
-          <svg
-            width="12"
-            height="12"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.7"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
+          <button
+            class="btn s pri"
+            data-goto="overview?state=new-menu"
+            aria-haspopup="menu"
+            data-dsqa-part="new-button"
           >
-            <path d="M5 12h14" />
-            <path d="M12 5v14" /></svg
-          >New<svg
-            width="11"
-            height="11"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.7"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M5 12h14" />
+              <path d="M12 5v14" /></svg
+            >New<svg
+              width="11"
+              height="11"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+          </button>
+        </div>
+        <div
+          data-on="p4 p4-empty p4-quiet p4-search p4-new-automation after-update after-update-review"
+        >
+          <button
+            class="btn s pri"
+            data-goto="overview?state=p4-new-automation"
+            data-dsqa-part="new-button"
           >
-            <path d="m6 9 6 6 6-6" />
-          </svg></button
-        ><button class="ib" title="Close" aria-label="Close">
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M5 12h14" />
+              <path d="M12 5v14" /></svg
+            >New
+          </button>
+        </div>
+        <button class="ib" title="Close" aria-label="Close">
           <svg
             width="14"
             height="14"
@@ -178,7 +263,7 @@
         </button>
       </header>
       <main class="body">
-        <div data-on="default by-project finished new-menu new-automation new-worker new-bot">
+        <div data-on="default by-subject finished new-menu new-automation new-worker new-bot">
           <section class="sec" aria-label="Needs you">
             <div class="sh">
               <svg
@@ -305,7 +390,7 @@
             </ul>
           </section>
         </div>
-        <div data-on="after-update after-update-review">
+        <div data-on="p4 p4-new-automation">
           <section class="sec" aria-label="Needs you">
             <div class="sh">
               <svg
@@ -327,7 +412,7 @@
                 />
               </svg>
               <h2>Needs you</h2>
-              <span class="mono cnt">3</span><span class="def"></span><span class="sp"></span>
+              <span class="mono cnt">2</span><span class="def"></span><span class="sp"></span>
             </div>
             <ul class="card">
               <li class="nyr" data-dsqa-part="needs-row">
@@ -374,7 +459,7 @@
                 </div>
               </li>
               <li class="nyr" data-dsqa-part="needs-row">
-                <span class="dot you"></span
+                <span class="dot bad"></span
                 ><span class="av sm fh-yellow" aria-hidden="true"
                   ><svg
                     width="13"
@@ -387,20 +472,18 @@
                     stroke-linejoin="round"
                     aria-hidden="true"
                   >
-                    <path d="M12 13v8" />
-                    <path d="M12 3v3" />
-                    <path
-                      d="M4 6a1 1 0 0 0-1 1v5a1 1 0 0 0 1 1h13a2 2 0 0 0 1.152-.365l3.424-2.317a1 1 0 0 0 0-1.635l-3.424-2.318A2 2 0 0 0 17 6z"
-                    /></svg
+                    <ellipse cx="12" cy="5" rx="9" ry="3" />
+                    <path d="M3 5V19A9 3 0 0 0 15 21.84" />
+                    <path d="M21 5V8" />
+                    <path d="M21 12L18 17H22L19 22" />
+                    <path d="M3 12A9 3 0 0 0 14.59 14.87" /></svg
                 ></span>
                 <div class="c f1">
-                  <span class="q el">Keep the old endpoint for one release, or remove it now?</span
-                  ><span class="cap el"
-                    >Worker “Paginate the orders list” in web-api · 12m ago</span
-                  >
+                  <span class="q el">Import check failed 3 times in data-jobs</span
+                  ><span class="cap el">Automation in 1 project · 2h ago</span>
                 </div>
                 <div class="act">
-                  <button class="btn s" data-goto="worker?state=needs-you">Open</button
+                  <button class="btn s" data-goto="automation">Open</button
                   ><button class="btn s soft">
                     <svg
                       width="12"
@@ -413,13 +496,84 @@
                       stroke-linejoin="round"
                       aria-hidden="true"
                     >
-                      <path
-                        d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719"
-                      /></svg
-                    >Answer
+                      <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                      <path d="M3 3v5h5" /></svg
+                    >Try again
                   </button>
                 </div>
               </li>
+            </ul>
+          </section>
+        </div>
+        <div data-on="after-update after-update-review">
+          <section class="sec" aria-label="Needs you">
+            <div class="sh">
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2" />
+                <path d="M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2" />
+                <path d="M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8" />
+                <path
+                  d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"
+                />
+              </svg>
+              <h2>Needs you</h2>
+              <span class="mono cnt">2</span><span class="def"></span><span class="sp"></span>
+            </div>
+            <ul class="card">
+              <li class="nyr" data-dsqa-part="needs-row">
+                <span class="dot bad"></span
+                ><span class="av sm fh-blue" aria-hidden="true"
+                  ><svg
+                    width="13"
+                    height="13"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.7"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <circle cx="18" cy="18" r="3" />
+                    <circle cx="6" cy="6" r="3" />
+                    <path d="M13 6h3a2 2 0 0 1 2 2v7" />
+                    <line x1="6" x2="6" y1="9" y2="21" /></svg
+                ></span>
+                <div class="c f1">
+                  <span class="q el">GitHub sign-in expired, so PR review is paused</span
+                  ><span class="cap el">Automation in 4 projects · 21m ago</span>
+                </div>
+                <div class="act">
+                  <button class="btn s" data-goto="automation?state=failing">Open</button
+                  ><button class="btn s soft">
+                    <svg
+                      width="12"
+                      height="12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.7"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 19h8" />
+                      <path d="m4 17 6-6-6-6" /></svg
+                    >Copy command
+                  </button>
+                </div>
+              </li>
+
               <li class="nyr" data-dsqa-part="needs-row">
                 <span class="dot you"></span
                 ><span class="av sm fh-cyan" aria-hidden="true"
@@ -457,9 +611,7 @@
             </ul>
           </section>
         </div>
-        <div
-          data-on="default by-project finished quiet new-menu new-automation new-worker new-bot after-update after-update-review"
-        >
+        <div data-on="default by-subject finished quiet new-menu new-automation new-worker new-bot">
           <section class="sec" aria-label="Bots">
             <div class="sh">
               <svg
@@ -521,9 +673,7 @@
             </article>
           </section>
         </div>
-        <div
-          data-on="default by-project new-menu new-automation new-worker new-bot after-update after-update-review"
-        >
+        <div data-on="default by-subject new-menu new-automation new-worker new-bot">
           <section class="sec" aria-label="Workers">
             <div class="sh">
               <svg
@@ -1152,9 +1302,7 @@
             </button>
           </section>
         </div>
-        <div
-          data-on="default finished new-menu new-automation new-worker new-bot after-update after-update-review"
-        >
+        <div data-on="by-subject">
           <section class="sec" aria-label="Automations">
             <div class="sh">
               <svg
@@ -1177,9 +1325,9 @@
               <span class="mono cnt">11</span
               ><span class="def">Always on, each run starts fresh</span><span class="sp"></span>
               <div class="seg" role="group" aria-label="Group automations">
-                <button aria-pressed="true" data-goto="overview">By subject</button
-                ><button aria-pressed="false" data-goto="overview?state=by-project">
-                  By project
+                <button aria-pressed="false" data-goto="overview">By project</button
+                ><button aria-pressed="true" data-goto="overview?state=by-subject">
+                  By subject
                 </button>
               </div>
             </div>
@@ -1635,7 +1783,10 @@
             </div>
           </section>
         </div>
-        <div data-on="quiet">
+
+        <div
+          data-on="default finished new-menu new-automation new-worker new-bot after-update after-update-review quiet p4 p4-quiet p4-new-automation"
+        >
           <section class="sec" aria-label="Automations">
             <div class="sh">
               <svg
@@ -1658,486 +1809,9 @@
               <span class="mono cnt">11</span
               ><span class="def">Always on, each run starts fresh</span><span class="sp"></span>
               <div class="seg" role="group" aria-label="Group automations">
-                <button aria-pressed="true" data-goto="overview">By subject</button
-                ><button aria-pressed="false" data-goto="overview?state=by-project">
-                  By project
-                </button>
-              </div>
-            </div>
-            <div class="grid a">
-              <section class="card fh-blue" aria-label="Pull requests">
-                <div class="gh">
-                  <svg
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="1.7"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    aria-hidden="true"
-                  >
-                    <circle cx="18" cy="18" r="3" />
-                    <circle cx="6" cy="6" r="3" />
-                    <path d="M13 6h3a2 2 0 0 1 2 2v7" />
-                    <line x1="6" x2="6" y1="9" y2="21" /></svg
-                  ><span class="nm el">Pull requests</span><span class="sp"></span
-                  ><span class="cap">14 useful runs this week</span>
-                </div>
-                <button class="ar fh-blue" data-goto="automation" data-dsqa-part="automation-row">
-                  <span class="av sm fh-blue" aria-hidden="true"
-                    ><svg
-                      width="13"
-                      height="13"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="1.7"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      aria-hidden="true"
-                    >
-                      <circle cx="18" cy="18" r="3" />
-                      <circle cx="6" cy="6" r="3" />
-                      <path d="M13 6h3a2 2 0 0 1 2 2v7" />
-                      <line x1="6" x2="6" y1="9" y2="21" /></svg></span
-                  ><span class="c f1"
-                    ><span class="r" style="gap: 6px"><span class="n el">PR review</span></span
-                    ><span class="cap el">When a review is requested · 4 projects</span></span
-                  ><span class="bars" role="img" aria-label="Last 14 days"
-                    ><i class="" style="height: 6px"></i><i class="z"></i
-                    ><i class="" style="height: 11px"></i><i class="" style="height: 6px"></i
-                    ><i class="z"></i><i class="z"></i><i class="" style="height: 16px"></i
-                    ><i class="" style="height: 6px"></i><i class="" style="height: 11px"></i
-                    ><i class="z"></i><i class="" style="height: 6px"></i
-                    ><i class="" style="height: 11px"></i><i class="" style="height: 6px"></i
-                    ><i class="" style="height: 6px"></i></span
-                  ><span class="st">21m</span></button
-                ><button class="ar fh-blue" data-goto="automation" data-dsqa-part="automation-row">
-                  <span class="av sm fh-blue" aria-hidden="true"
-                    ><svg
-                      width="13"
-                      height="13"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="1.7"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      aria-hidden="true"
-                    >
-                      <path
-                        d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"
-                      />
-                      <path d="m10 8-3 3 3 3" />
-                      <path d="M17 14v-1a2 2 0 0 0-2-2H7" /></svg></span
-                  ><span class="c f1"
-                    ><span class="r" style="gap: 6px"
-                      ><span class="n el">Reply to reviewers</span></span
-                    ><span class="cap el">When a reviewer writes back · 4 projects</span></span
-                  ><span class="bars" role="img" aria-label="Last 14 days"
-                    ><i class="z"></i><i class="" style="height: 6px"></i><i class="z"></i
-                    ><i class="z"></i><i class="" style="height: 6px"></i><i class="z"></i
-                    ><i class="z"></i><i class="" style="height: 6px"></i><i class="z"></i
-                    ><i class="z"></i><i class="" style="height: 6px"></i><i class="z"></i
-                    ><i class="" style="height: 6px"></i><i class="" style="height: 11px"></i></span
-                  ><span class="st">1h</span></button
-                ><button class="ar fh-blue" data-goto="automation" data-dsqa-part="automation-row">
-                  <span class="av sm fh-blue" aria-hidden="true"
-                    ><svg
-                      width="13"
-                      height="13"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="1.7"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      aria-hidden="true"
-                    >
-                      <path d="M11 2v2" />
-                      <path d="M5 2v2" />
-                      <path d="M5 3H4a2 2 0 0 0-2 2v4a6 6 0 0 0 12 0V5a2 2 0 0 0-2-2h-1" />
-                      <path d="M8 15a6 6 0 0 0 12 0v-3" />
-                      <circle cx="20" cy="10" r="2" /></svg></span
-                  ><span class="c f1"
-                    ><span class="r" style="gap: 6px"><span class="n el">CI doctor</span></span
-                    ><span class="cap el">When a check turns red · harnu</span></span
-                  ><span class="bars" role="img" aria-label="Last 14 days"
-                    ><i class="z"></i><i class="z"></i><i class="" style="height: 6px"></i
-                    ><i class="z"></i><i class="z"></i><i class="z"></i
-                    ><i class="" style="height: 6px"></i><i class="z"></i><i class="z"></i
-                    ><i class="" style="height: 6px"></i><i class="z"></i><i class="z"></i
-                    ><i class="z"></i><i class="" style="height: 6px"></i></span
-                  ><span class="st">3h</span>
-                </button>
-              </section>
-              <section class="card fh-cyan" aria-label="Upkeep">
-                <div class="gh">
-                  <svg
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="1.7"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path
-                      d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.106-3.105c.32-.322.863-.22.983.218a6 6 0 0 1-8.259 7.057l-7.91 7.91a1 1 0 0 1-2.999-3l7.91-7.91a6 6 0 0 1 7.057-8.259c.438.12.54.662.219.984z"
-                    /></svg
-                  ><span class="nm el">Upkeep</span><span class="sp"></span
-                  ><span class="cap">5 useful runs this week</span>
-                </div>
-                <button class="ar fh-cyan" data-goto="automation" data-dsqa-part="automation-row">
-                  <span class="av sm fh-cyan" aria-hidden="true"
-                    ><svg
-                      width="13"
-                      height="13"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="1.7"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      aria-hidden="true"
-                    >
-                      <path d="M15 12h-5" />
-                      <path d="M15 8h-5" />
-                      <path d="M19 17V5a2 2 0 0 0-2-2H4" />
-                      <path
-                        d="M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3"
-                      /></svg></span
-                  ><span class="c f1"
-                    ><span class="r" style="gap: 6px"
-                      ><span class="n el">Changelog check</span></span
-                    ><span class="cap el">When a PR merges · harnu</span></span
-                  ><span class="bars" role="img" aria-label="Last 14 days"
-                    ><i class="" style="height: 6px"></i><i class="z"></i><i class="z"></i
-                    ><i class="" style="height: 6px"></i><i class="z"></i><i class="z"></i
-                    ><i class="" style="height: 6px"></i><i class="z"></i
-                    ><i class="" style="height: 6px"></i><i class="z"></i><i class="z"></i
-                    ><i class="" style="height: 6px"></i><i class="z"></i
-                    ><i class="" style="height: 6px"></i></span
-                  ><span class="st">8h</span></button
-                ><button class="ar fh-cyan" data-goto="automation" data-dsqa-part="automation-row">
-                  <span class="av sm fh-cyan" aria-hidden="true"
-                    ><svg
-                      width="13"
-                      height="13"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="1.7"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      aria-hidden="true"
-                    >
-                      <path d="M12 22V12" />
-                      <path d="m16 17 2 2 4-4" />
-                      <path
-                        d="M21 11.127V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.729l7 4a2 2 0 0 0 2 .001l1.32-.753"
-                      />
-                      <path d="M3.29 7 12 12l8.71-5" />
-                      <path d="m7.5 4.27 8.997 5.148" /></svg></span
-                  ><span class="c f1"
-                    ><span class="r" style="gap: 6px"
-                      ><span class="n el">Dependency updates</span></span
-                    ><span class="cap el">Mondays at 09:00 · 2 projects</span></span
-                  ><span class="bars" role="img" aria-label="Last 14 days"
-                    ><i class="z"></i><i class="z"></i><i class="z"></i><i class="z"></i
-                    ><i class="" style="height: 6px"></i><i class="z"></i><i class="z"></i
-                    ><i class="z"></i><i class="z"></i><i class="z"></i><i class="z"></i
-                    ><i class="" style="height: 6px"></i><i class="z"></i><i class="z"></i></span
-                  ><span class="st">3d</span></button
-                ><button class="ar fh-cyan" data-goto="automation" data-dsqa-part="automation-row">
-                  <span class="av sm fh-cyan" aria-hidden="true"
-                    ><svg
-                      width="13"
-                      height="13"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="1.7"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      aria-hidden="true"
-                    >
-                      <path d="m16 22-1-4" />
-                      <path
-                        d="M19 14a1 1 0 0 0 1-1v-1a2 2 0 0 0-2-2h-3a1 1 0 0 1-1-1V4a2 2 0 0 0-4 0v5a1 1 0 0 1-1 1H6a2 2 0 0 0-2 2v1a1 1 0 0 0 1 1"
-                      />
-                      <path d="M19 14H5l-1.973 6.767A1 1 0 0 0 4 22h16a1 1 0 0 0 .973-1.233z" />
-                      <path d="m8 22 1-4" /></svg></span
-                  ><span class="c f1"
-                    ><span class="r" style="gap: 6px"><span class="n el">Cleanup scout</span></span
-                    ><span class="cap el">Every day at 19:00 · harnu</span></span
-                  ><span class="bars" role="img" aria-label="Last 14 days"
-                    ><i class="z"></i><i class="" style="height: 6px"></i><i class="z"></i
-                    ><i class="z"></i><i class="z"></i><i class="z"></i
-                    ><i class="" style="height: 6px"></i><i class="z"></i><i class="z"></i
-                    ><i class="z"></i><i class="z"></i><i class="z"></i
-                    ><i class="" style="height: 6px"></i><i class="z"></i></span
-                  ><span class="st">18h</span>
-                </button>
-              </section>
-              <section class="card fh-yellow" aria-label="Alerts">
-                <div class="gh">
-                  <svg
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="1.7"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M19.07 4.93A10 10 0 0 0 6.99 3.34" />
-                    <path d="M4 6h.01" />
-                    <path d="M2.29 9.62A10 10 0 1 0 21.31 8.35" />
-                    <path d="M16.24 7.76A6 6 0 1 0 8.23 16.67" />
-                    <path d="M12 18h.01" />
-                    <path d="M17.99 11.66A6 6 0 0 1 15.77 16.67" />
-                    <circle cx="12" cy="12" r="2" />
-                    <path d="m13.41 10.59 5.66-5.66" /></svg
-                  ><span class="nm el">Alerts</span><span class="sp"></span
-                  ><span class="cap">3 useful runs this week</span>
-                </div>
-                <button class="ar fh-yellow" data-goto="automation" data-dsqa-part="automation-row">
-                  <span class="av sm fh-yellow" aria-hidden="true"
-                    ><svg
-                      width="13"
-                      height="13"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="1.7"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      aria-hidden="true"
-                    >
-                      <path
-                        d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"
-                      />
-                      <path d="m9 12 2 2 4-4" /></svg></span
-                  ><span class="c f1"
-                    ><span class="r" style="gap: 6px"
-                      ><span class="n el">Certificate check</span></span
-                    ><span class="cap el">Every day at 07:00 · infra</span></span
-                  ><span class="bars" role="img" aria-label="Last 14 days"
-                    ><i class="z"></i><i class="z"></i><i class="z"></i><i class="z"></i
-                    ><i class="z"></i><i class="z"></i><i class="z"></i><i class="z"></i
-                    ><i class="z"></i><i class="z"></i><i class="z"></i><i class="z"></i
-                    ><i class="z"></i><i class="" style="height: 6px"></i></span
-                  ><span class="st">7h</span></button
-                ><button
-                  class="ar fh-yellow"
-                  data-goto="automation"
-                  data-dsqa-part="automation-row"
-                >
-                  <span class="av sm fh-yellow" aria-hidden="true"
-                    ><svg
-                      width="13"
-                      height="13"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="1.7"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      aria-hidden="true"
-                    >
-                      <ellipse cx="12" cy="5" rx="9" ry="3" />
-                      <path d="M3 5V19A9 3 0 0 0 15 21.84" />
-                      <path d="M21 5V8" />
-                      <path d="M21 12L18 17H22L19 22" />
-                      <path d="M3 12A9 3 0 0 0 14.59 14.87" /></svg></span
-                  ><span class="c f1"
-                    ><span class="r" style="gap: 6px"><span class="n el">Import check</span></span
-                    ><span class="cap el">When the import log changes · data-jobs</span></span
-                  ><span class="bars" role="img" aria-label="Last 14 days"
-                    ><i class="z"></i><i class="z"></i><i class="z"></i><i class="z"></i
-                    ><i class="z"></i><i class="" style="height: 6px"></i><i class="z"></i
-                    ><i class="z"></i><i class="z"></i><i class="z"></i><i class="z"></i
-                    ><i class="z"></i><i class="z"></i><i class="" style="height: 6px"></i></span
-                  ><span class="st">11h</span></button
-                ><button
-                  class="ar off fh-yellow"
-                  data-goto="automation?state=off"
-                  data-dsqa-part="automation-row"
-                >
-                  <span class="av sm fh-yellow" aria-hidden="true"
-                    ><svg
-                      width="13"
-                      height="13"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="1.7"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      aria-hidden="true"
-                    >
-                      <path d="M12 20v-9" />
-                      <path d="M14 7a4 4 0 0 1 4 4v3a6 6 0 0 1-12 0v-3a4 4 0 0 1 4-4z" />
-                      <path d="M14.12 3.88 16 2" />
-                      <path d="M21 21a4 4 0 0 0-3.81-4" />
-                      <path d="M21 5a4 4 0 0 1-3.55 3.97" />
-                      <path d="M22 13h-4" />
-                      <path d="M3 21a4 4 0 0 1 3.81-4" />
-                      <path d="M3 5a4 4 0 0 0 3.55 3.97" />
-                      <path d="M6 13H2" />
-                      <path d="m8 2 1.88 1.88" />
-                      <path d="M9 7.13V6a3 3 0 1 1 6 0v1.13" /></svg></span
-                  ><span class="c f1"
-                    ><span class="r" style="gap: 6px"><span class="n el">Crash triage</span></span
-                    ><span class="cap el">When an issue is opened · mobile-app</span></span
-                  ><span class="bars" role="img" aria-label="Last 14 days"
-                    ><i class="z"></i><i class="z"></i><i class="" style="height: 6px"></i
-                    ><i class="z"></i><i class="z"></i><i class="z"></i><i class="z"></i
-                    ><i class="" style="height: 6px"></i><i class="z"></i><i class="z"></i
-                    ><i class="z"></i><i class="z"></i><i class="z"></i><i class="z"></i></span
-                  ><span class="st">Off</span>
-                </button>
-              </section>
-              <section class="card fh-magenta" aria-label="Personal">
-                <div class="gh">
-                  <svg
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="1.7"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4" />
-                    <path d="M2 6h4" />
-                    <path d="M2 10h4" />
-                    <path d="M2 14h4" />
-                    <path d="M2 18h4" />
-                    <path
-                      d="M21.378 5.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z"
-                    /></svg
-                  ><span class="nm el">Personal</span><span class="sp"></span
-                  ><span class="cap">15 useful runs this week</span>
-                </div>
-                <button
-                  class="ar fh-magenta"
-                  data-goto="automation"
-                  data-dsqa-part="automation-row"
-                >
-                  <span class="av sm fh-magenta" aria-hidden="true"
-                    ><svg
-                      width="13"
-                      height="13"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="1.7"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      aria-hidden="true"
-                    >
-                      <circle cx="12" cy="12" r="4" />
-                      <path d="M12 3v1" />
-                      <path d="M12 20v1" />
-                      <path d="M3 12h1" />
-                      <path d="M20 12h1" />
-                      <path d="m18.364 5.636-.707.707" />
-                      <path d="m6.343 17.657-.707.707" />
-                      <path d="m5.636 5.636.707.707" />
-                      <path d="m17.657 17.657.707.707" /></svg></span
-                  ><span class="c f1"
-                    ><span class="r" style="gap: 6px"
-                      ><span class="n el">Day plan</span
-                      ><span class="av bot xs fh-magenta" title="Owned by Ada">A</span></span
-                    ><span class="cap el">Weekdays, 3 times a day · notes</span></span
-                  ><span class="bars" role="img" aria-label="Last 14 days"
-                    ><i class="" style="height: 11px"></i><i class="" style="height: 16px"></i
-                    ><i class="z"></i><i class="z"></i><i class="" style="height: 16px"></i
-                    ><i class="" style="height: 16px"></i><i class="" style="height: 11px"></i
-                    ><i class="" style="height: 16px"></i><i class="" style="height: 16px"></i
-                    ><i class="z"></i><i class="z"></i><i class="" style="height: 16px"></i
-                    ><i class="" style="height: 16px"></i
-                    ><i class="" style="height: 11px"></i></span
-                  ><span class="st">54m</span></button
-                ><button
-                  class="ar fh-magenta"
-                  data-goto="automation"
-                  data-dsqa-part="automation-row"
-                >
-                  <span class="av sm fh-magenta" aria-hidden="true"
-                    ><svg
-                      width="13"
-                      height="13"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="1.7"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      aria-hidden="true"
-                    >
-                      <path d="M10 5H3" />
-                      <path d="M12 19H3" />
-                      <path d="M14 3v4" />
-                      <path d="M16 17v4" />
-                      <path d="M21 12h-9" />
-                      <path d="M21 19h-5" />
-                      <path d="M21 5h-7" />
-                      <path d="M8 10v4" />
-                      <path d="M8 12H3" /></svg></span
-                  ><span class="c f1"
-                    ><span class="r" style="gap: 6px"
-                      ><span class="n el">Weekly tune-up</span
-                      ><span class="av bot xs fh-magenta" title="Owned by Ada">A</span></span
-                    ><span class="cap el">Sundays at 09:00 · notes</span></span
-                  ><span class="bars" role="img" aria-label="Last 14 days"
-                    ><i class="z"></i><i class="z"></i><i class="z"></i
-                    ><i class="" style="height: 6px"></i><i class="z"></i><i class="z"></i
-                    ><i class="z"></i><i class="z"></i><i class="z"></i><i class="z"></i
-                    ><i class="" style="height: 6px"></i><i class="z"></i><i class="z"></i
-                    ><i class="z"></i></span
-                  ><span class="st">4d</span>
-                </button>
-              </section>
-            </div>
-          </section>
-        </div>
-        <div data-on="by-project">
-          <section class="sec" aria-label="Automations">
-            <div class="sh">
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.7"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path d="m17 2 4 4-4 4" />
-                <path d="M3 11v-1a4 4 0 0 1 4-4h14" />
-                <path d="m7 22-4-4 4-4" />
-                <path d="M21 13v1a4 4 0 0 1-4 4H3" />
-              </svg>
-              <h2>Automations</h2>
-              <span class="mono cnt">11</span
-              ><span class="def">Always on, each run starts fresh</span><span class="sp"></span>
-              <div class="seg" role="group" aria-label="Group automations">
-                <button aria-pressed="false" data-goto="overview">By subject</button
-                ><button aria-pressed="true" data-goto="overview?state=by-project">
-                  By project
+                <button aria-pressed="true" data-goto="overview">By project</button
+                ><button aria-pressed="false" data-goto="overview?state=by-subject">
+                  By subject
                 </button>
               </div>
             </div>
@@ -2184,7 +1858,13 @@
                       <line x1="6" x2="6" y1="9" y2="21" /></svg></span
                   ><span class="c f1"
                     ><span class="r" style="gap: 6px"><span class="n el">PR review</span></span
-                    ><span class="cap el">When a review is requested</span></span
+                    ><span class="cap el"
+                      ><span data-phase="5">When a review is requested</span
+                      ><span
+                        data-on="p4 p4-quiet p4-search p4-new-automation after-update after-update-review"
+                        >Weekdays, every 30 minutes</span
+                      ></span
+                    ></span
                   ><span class="bars" role="img" aria-label="Last 14 days"
                     ><i class="" style="height: 6px"></i><i class="z"></i
                     ><i class="" style="height: 11px"></i><i class="" style="height: 6px"></i
@@ -2192,8 +1872,15 @@
                     ><i class="" style="height: 6px"></i><i class="" style="height: 11px"></i
                     ><i class="z"></i><i class="" style="height: 6px"></i
                     ><i class="" style="height: 11px"></i><i class="" style="height: 6px"></i
-                    ><i class="x" style="height: 6px"></i></span
-                  ><span class="st red"><span class="dot bad"></span>Paused</span></button
+                    ><span
+                      data-on="default finished new-menu new-automation new-worker new-bot after-update after-update-review p4 p4-new-automation"
+                      ><i class="x" style="height: 6px"></i></span
+                    ><span data-on="quiet p4-quiet"
+                      ><i class="" style="height: 6px"></i></span></span
+                  ><span
+                    data-on="default finished new-menu new-automation new-worker new-bot after-update after-update-review p4 p4-new-automation"
+                    ><span class="st red"><span class="dot bad"></span>Paused</span></span
+                  ><span data-on="quiet p4-quiet"><span class="st">21m</span></span></button
                 ><button
                   class="ar fh-magenta"
                   data-goto="automation"
@@ -2219,14 +1906,23 @@
                   ><span class="c f1"
                     ><span class="r" style="gap: 6px"
                       ><span class="n el">Reply to reviewers</span></span
-                    ><span class="cap el">When a reviewer writes back</span></span
+                    ><span class="cap el"
+                      ><span data-phase="5">When a reviewer writes back</span
+                      ><span
+                        data-on="p4 p4-quiet p4-search p4-new-automation after-update after-update-review"
+                        >Every 15 minutes</span
+                      ></span
+                    ></span
                   ><span class="bars" role="img" aria-label="Last 14 days"
                     ><i class="z"></i><i class="" style="height: 6px"></i><i class="z"></i
                     ><i class="z"></i><i class="" style="height: 6px"></i><i class="z"></i
                     ><i class="z"></i><i class="" style="height: 6px"></i><i class="z"></i
                     ><i class="z"></i><i class="" style="height: 6px"></i><i class="z"></i
                     ><i class="" style="height: 6px"></i><i class="" style="height: 11px"></i></span
-                  ><span class="st grn"><span class="dot run"></span>Running</span>
+                  ><span
+                    data-on="default finished new-menu new-automation new-worker new-bot after-update after-update-review p4 p4-new-automation"
+                    ><span class="st grn"><span class="dot run"></span>Running</span></span
+                  ><span data-on="quiet p4-quiet"><span class="st">1h</span></span>
                 </button>
               </section>
               <section class="card fh-yellow" aria-label="data-jobs">
@@ -2272,20 +1968,31 @@
                       <path d="M3 12A9 3 0 0 0 14.59 14.87" /></svg></span
                   ><span class="c f1"
                     ><span class="r" style="gap: 6px"><span class="n el">Import check</span></span
-                    ><span class="cap el">When the import log changes</span></span
+                    ><span class="cap el"
+                      ><span data-phase="5">When the import log changes</span
+                      ><span
+                        data-on="p4 p4-quiet p4-search p4-new-automation after-update after-update-review"
+                        >Every hour</span
+                      ></span
+                    ></span
                   ><span class="bars" role="img" aria-label="Last 14 days"
                     ><i class="z"></i><i class="z"></i><i class="z"></i><i class="z"></i
                     ><i class="z"></i><i class="" style="height: 6px"></i><i class="z"></i
                     ><i class="z"></i><i class="z"></i><i class="z"></i><i class="z"></i
                     ><i class="z"></i><i class="z"></i><i class="" style="height: 6px"></i></span
-                  ><span class="st">11h</span>
+                  ><span data-on="p4 p4-new-automation"
+                    ><span class="st red"><span class="dot bad"></span>Paused</span></span
+                  ><span
+                    data-on="default finished new-menu new-automation new-worker new-bot after-update after-update-review quiet p4-quiet"
+                    ><span class="st">11h</span></span
+                  >
                 </button>
               </section>
               <section class="card fh-blue" aria-label="example-web">
                 <button class="gh" data-goto="project" data-dsqa-part="project-header">
                   <span class="av sm fh-blue" aria-hidden="true">E</span
                   ><span class="nm el">example-web</span
-                  ><span class="chip"
+                  ><span class="chip" data-phase="6"
                     ><svg
                       width="11"
                       height="11"
@@ -2339,7 +2046,13 @@
                       <line x1="6" x2="6" y1="9" y2="21" /></svg></span
                   ><span class="c f1"
                     ><span class="r" style="gap: 6px"><span class="n el">PR review</span></span
-                    ><span class="cap el">When a review is requested</span></span
+                    ><span class="cap el"
+                      ><span data-phase="5">When a review is requested</span
+                      ><span
+                        data-on="p4 p4-quiet p4-search p4-new-automation after-update after-update-review"
+                        >Weekdays, every 30 minutes</span
+                      ></span
+                    ></span
                   ><span class="bars" role="img" aria-label="Last 14 days"
                     ><i class="" style="height: 6px"></i><i class="z"></i
                     ><i class="" style="height: 11px"></i><i class="" style="height: 6px"></i
@@ -2347,8 +2060,15 @@
                     ><i class="" style="height: 6px"></i><i class="" style="height: 11px"></i
                     ><i class="z"></i><i class="" style="height: 6px"></i
                     ><i class="" style="height: 11px"></i><i class="" style="height: 6px"></i
-                    ><i class="x" style="height: 6px"></i></span
-                  ><span class="st red"><span class="dot bad"></span>Paused</span></button
+                    ><span
+                      data-on="default finished new-menu new-automation new-worker new-bot after-update after-update-review p4 p4-new-automation"
+                      ><i class="x" style="height: 6px"></i></span
+                    ><span data-on="quiet p4-quiet"
+                      ><i class="" style="height: 6px"></i></span></span
+                  ><span
+                    data-on="default finished new-menu new-automation new-worker new-bot after-update after-update-review p4 p4-new-automation"
+                    ><span class="st red"><span class="dot bad"></span>Paused</span></span
+                  ><span data-on="quiet p4-quiet"><span class="st">21m</span></span></button
                 ><button class="ar fh-blue" data-goto="automation" data-dsqa-part="automation-row">
                   <span class="av sm fh-blue" aria-hidden="true"
                     ><svg
@@ -2370,14 +2090,23 @@
                   ><span class="c f1"
                     ><span class="r" style="gap: 6px"
                       ><span class="n el">Reply to reviewers</span></span
-                    ><span class="cap el">When a reviewer writes back</span></span
+                    ><span class="cap el"
+                      ><span data-phase="5">When a reviewer writes back</span
+                      ><span
+                        data-on="p4 p4-quiet p4-search p4-new-automation after-update after-update-review"
+                        >Every 15 minutes</span
+                      ></span
+                    ></span
                   ><span class="bars" role="img" aria-label="Last 14 days"
                     ><i class="z"></i><i class="" style="height: 6px"></i><i class="z"></i
                     ><i class="z"></i><i class="" style="height: 6px"></i><i class="z"></i
                     ><i class="z"></i><i class="" style="height: 6px"></i><i class="z"></i
                     ><i class="z"></i><i class="" style="height: 6px"></i><i class="z"></i
                     ><i class="" style="height: 6px"></i><i class="" style="height: 11px"></i></span
-                  ><span class="st grn"><span class="dot run"></span>Running</span>
+                  ><span
+                    data-on="default finished new-menu new-automation new-worker new-bot after-update after-update-review p4 p4-new-automation"
+                    ><span class="st grn"><span class="dot run"></span>Running</span></span
+                  ><span data-on="quiet p4-quiet"><span class="st">1h</span></span>
                 </button>
               </section>
               <section class="card fh-blue" aria-label="harnu">
@@ -2419,7 +2148,13 @@
                       <circle cx="20" cy="10" r="2" /></svg></span
                   ><span class="c f1"
                     ><span class="r" style="gap: 6px"><span class="n el">CI doctor</span></span
-                    ><span class="cap el">When a check turns red</span></span
+                    ><span class="cap el"
+                      ><span data-phase="5">When a check turns red</span
+                      ><span
+                        data-on="p4 p4-quiet p4-search p4-new-automation after-update after-update-review"
+                        >Every 10 minutes</span
+                      ></span
+                    ></span
                   ><span class="bars" role="img" aria-label="Last 14 days"
                     ><i class="z"></i><i class="z"></i><i class="" style="height: 6px"></i
                     ><i class="z"></i><i class="z"></i><i class="z"></i
@@ -2449,7 +2184,13 @@
                   ><span class="c f1"
                     ><span class="r" style="gap: 6px"
                       ><span class="n el">Changelog check</span></span
-                    ><span class="cap el">When a PR merges</span></span
+                    ><span class="cap el"
+                      ><span data-phase="5">When a PR merges</span
+                      ><span
+                        data-on="p4 p4-quiet p4-search p4-new-automation after-update after-update-review"
+                        >Weekdays at 18:00</span
+                      ></span
+                    ></span
                   ><span class="bars" role="img" aria-label="Last 14 days"
                     ><i class="" style="height: 6px"></i><i class="z"></i><i class="z"></i
                     ><i class="" style="height: 6px"></i><i class="z"></i><i class="z"></i
@@ -2586,7 +2327,13 @@
                       <path d="M9 7.13V6a3 3 0 1 1 6 0v1.13" /></svg></span
                   ><span class="c f1"
                     ><span class="r" style="gap: 6px"><span class="n el">Crash triage</span></span
-                    ><span class="cap el">When an issue is opened</span></span
+                    ><span class="cap el"
+                      ><span data-phase="5">When an issue is opened</span
+                      ><span
+                        data-on="p4 p4-quiet p4-search p4-new-automation after-update after-update-review"
+                        >Every 2 hours</span
+                      ></span
+                    ></span
                   ><span class="bars" role="img" aria-label="Last 14 days"
                     ><i class="z"></i><i class="z"></i><i class="" style="height: 6px"></i
                     ><i class="z"></i><i class="z"></i><i class="z"></i><i class="z"></i
@@ -2643,7 +2390,9 @@
                   ><span class="c f1"
                     ><span class="r" style="gap: 6px"
                       ><span class="n el">Day plan</span
-                      ><span class="av bot xs fh-magenta" title="Owned by Ada">A</span></span
+                      ><span data-phase="8" class="av bot xs fh-magenta" title="Owned by Ada"
+                        >A</span
+                      ></span
                     ><span class="cap el">Weekdays, 3 times a day</span></span
                   ><span class="bars" role="img" aria-label="Last 14 days"
                     ><i class="" style="height: 11px"></i><i class="" style="height: 16px"></i
@@ -2683,7 +2432,9 @@
                   ><span class="c f1"
                     ><span class="r" style="gap: 6px"
                       ><span class="n el">Weekly tune-up</span
-                      ><span class="av bot xs fh-magenta" title="Owned by Ada">A</span></span
+                      ><span data-phase="8" class="av bot xs fh-magenta" title="Owned by Ada"
+                        >A</span
+                      ></span
                     ><span class="cap el">Sundays at 09:00</span></span
                   ><span class="bars" role="img" aria-label="Last 14 days"
                     ><i class="z"></i><i class="z"></i><i class="z"></i
@@ -2698,7 +2449,7 @@
                 <button class="gh" data-goto="project" data-dsqa-part="project-header">
                   <span class="av sm fh-cyan" aria-hidden="true">P</span
                   ><span class="nm el">portal</span
-                  ><span class="chip"
+                  ><span class="chip" data-phase="6"
                     ><svg
                       width="11"
                       height="11"
@@ -2752,7 +2503,13 @@
                       <line x1="6" x2="6" y1="9" y2="21" /></svg></span
                   ><span class="c f1"
                     ><span class="r" style="gap: 6px"><span class="n el">PR review</span></span
-                    ><span class="cap el">When a review is requested</span></span
+                    ><span class="cap el"
+                      ><span data-phase="5">When a review is requested</span
+                      ><span
+                        data-on="p4 p4-quiet p4-search p4-new-automation after-update after-update-review"
+                        >Weekdays, every 30 minutes</span
+                      ></span
+                    ></span
                   ><span class="bars" role="img" aria-label="Last 14 days"
                     ><i class="" style="height: 6px"></i><i class="z"></i
                     ><i class="" style="height: 11px"></i><i class="" style="height: 6px"></i
@@ -2760,8 +2517,15 @@
                     ><i class="" style="height: 6px"></i><i class="" style="height: 11px"></i
                     ><i class="z"></i><i class="" style="height: 6px"></i
                     ><i class="" style="height: 11px"></i><i class="" style="height: 6px"></i
-                    ><i class="x" style="height: 6px"></i></span
-                  ><span class="st red"><span class="dot bad"></span>Paused</span></button
+                    ><span
+                      data-on="default finished new-menu new-automation new-worker new-bot after-update after-update-review p4 p4-new-automation"
+                      ><i class="x" style="height: 6px"></i></span
+                    ><span data-on="quiet p4-quiet"
+                      ><i class="" style="height: 6px"></i></span></span
+                  ><span
+                    data-on="default finished new-menu new-automation new-worker new-bot after-update after-update-review p4 p4-new-automation"
+                    ><span class="st red"><span class="dot bad"></span>Paused</span></span
+                  ><span data-on="quiet p4-quiet"><span class="st">21m</span></span></button
                 ><button class="ar fh-cyan" data-goto="automation" data-dsqa-part="automation-row">
                   <span class="av sm fh-cyan" aria-hidden="true"
                     ><svg
@@ -2783,14 +2547,23 @@
                   ><span class="c f1"
                     ><span class="r" style="gap: 6px"
                       ><span class="n el">Reply to reviewers</span></span
-                    ><span class="cap el">When a reviewer writes back</span></span
+                    ><span class="cap el"
+                      ><span data-phase="5">When a reviewer writes back</span
+                      ><span
+                        data-on="p4 p4-quiet p4-search p4-new-automation after-update after-update-review"
+                        >Every 15 minutes</span
+                      ></span
+                    ></span
                   ><span class="bars" role="img" aria-label="Last 14 days"
                     ><i class="z"></i><i class="" style="height: 6px"></i><i class="z"></i
                     ><i class="z"></i><i class="" style="height: 6px"></i><i class="z"></i
                     ><i class="z"></i><i class="" style="height: 6px"></i><i class="z"></i
                     ><i class="z"></i><i class="" style="height: 6px"></i><i class="z"></i
                     ><i class="" style="height: 6px"></i><i class="" style="height: 11px"></i></span
-                  ><span class="st grn"><span class="dot run"></span>Running</span></button
+                  ><span
+                    data-on="default finished new-menu new-automation new-worker new-bot after-update after-update-review p4 p4-new-automation"
+                    ><span class="st grn"><span class="dot run"></span>Running</span></span
+                  ><span data-on="quiet p4-quiet"><span class="st">1h</span></span></button
                 ><button class="ar fh-cyan" data-goto="automation" data-dsqa-part="automation-row">
                   <span class="av sm fh-cyan" aria-hidden="true"
                     ><svg
@@ -2827,7 +2600,7 @@
                 <button class="gh" data-goto="project" data-dsqa-part="project-header">
                   <span class="av sm fh-yellow" aria-hidden="true">W</span
                   ><span class="nm el">web-api</span
-                  ><span class="chip"
+                  ><span class="chip" data-phase="6"
                     ><svg
                       width="11"
                       height="11"
@@ -2881,7 +2654,13 @@
                       <line x1="6" x2="6" y1="9" y2="21" /></svg></span
                   ><span class="c f1"
                     ><span class="r" style="gap: 6px"><span class="n el">PR review</span></span
-                    ><span class="cap el">When a review is requested</span></span
+                    ><span class="cap el"
+                      ><span data-phase="5">When a review is requested</span
+                      ><span
+                        data-on="p4 p4-quiet p4-search p4-new-automation after-update after-update-review"
+                        >Weekdays, every 30 minutes</span
+                      ></span
+                    ></span
                   ><span class="bars" role="img" aria-label="Last 14 days"
                     ><i class="" style="height: 6px"></i><i class="z"></i
                     ><i class="" style="height: 11px"></i><i class="" style="height: 6px"></i
@@ -2889,8 +2668,15 @@
                     ><i class="" style="height: 6px"></i><i class="" style="height: 11px"></i
                     ><i class="z"></i><i class="" style="height: 6px"></i
                     ><i class="" style="height: 11px"></i><i class="" style="height: 6px"></i
-                    ><i class="x" style="height: 6px"></i></span
-                  ><span class="st red"><span class="dot bad"></span>Paused</span></button
+                    ><span
+                      data-on="default finished new-menu new-automation new-worker new-bot after-update after-update-review p4 p4-new-automation"
+                      ><i class="x" style="height: 6px"></i></span
+                    ><span data-on="quiet p4-quiet"
+                      ><i class="" style="height: 6px"></i></span></span
+                  ><span
+                    data-on="default finished new-menu new-automation new-worker new-bot after-update after-update-review p4 p4-new-automation"
+                    ><span class="st red"><span class="dot bad"></span>Paused</span></span
+                  ><span data-on="quiet p4-quiet"><span class="st">21m</span></span></button
                 ><button
                   class="ar fh-yellow"
                   data-goto="automation"
@@ -2916,14 +2702,23 @@
                   ><span class="c f1"
                     ><span class="r" style="gap: 6px"
                       ><span class="n el">Reply to reviewers</span></span
-                    ><span class="cap el">When a reviewer writes back</span></span
+                    ><span class="cap el"
+                      ><span data-phase="5">When a reviewer writes back</span
+                      ><span
+                        data-on="p4 p4-quiet p4-search p4-new-automation after-update after-update-review"
+                        >Every 15 minutes</span
+                      ></span
+                    ></span
                   ><span class="bars" role="img" aria-label="Last 14 days"
                     ><i class="z"></i><i class="" style="height: 6px"></i><i class="z"></i
                     ><i class="z"></i><i class="" style="height: 6px"></i><i class="z"></i
                     ><i class="z"></i><i class="" style="height: 6px"></i><i class="z"></i
                     ><i class="z"></i><i class="" style="height: 6px"></i><i class="z"></i
                     ><i class="" style="height: 6px"></i><i class="" style="height: 11px"></i></span
-                  ><span class="st grn"><span class="dot run"></span>Running</span></button
+                  ><span
+                    data-on="default finished new-menu new-automation new-worker new-bot after-update after-update-review p4 p4-new-automation"
+                    ><span class="st grn"><span class="dot run"></span>Running</span></span
+                  ><span data-on="quiet p4-quiet"><span class="st">1h</span></span></button
                 ><button
                   class="ar fh-yellow"
                   data-goto="automation"
@@ -2963,9 +2758,7 @@
             </div>
           </section>
         </div>
-        <div
-          data-on="default by-project finished new-menu new-automation new-worker new-bot after-update after-update-review"
-        >
+        <div data-on="default by-subject finished new-menu new-automation new-worker new-bot">
           <section class="sec" aria-label="Ideas">
             <div class="sh">
               <svg
@@ -3293,6 +3086,170 @@
             </div>
           </section>
         </div>
+        <div data-on="p4-search">
+          <section class="sec" aria-label="Automations">
+            <div class="sh">
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m17 2 4 4-4 4" />
+                <path d="M3 11v-1a4 4 0 0 1 4-4h14" />
+                <path d="m7 22-4-4 4-4" />
+                <path d="M21 13v1a4 4 0 0 1-4 4H3" />
+              </svg>
+              <h2>Automations</h2>
+              <span class="mono cnt">2</span><span class="def"></span><span class="sp"></span>
+            </div>
+            <div class="grid a">
+              <section class="card fh-cyan" aria-label="portal">
+                <button class="gh" data-goto="project" data-dsqa-part="project-header">
+                  <span class="av sm fh-cyan" aria-hidden="true">P</span
+                  ><span class="nm el">portal</span
+                  ><span class="chip" data-phase="6"
+                    ><svg
+                      width="11"
+                      height="11"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.7"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <circle cx="12" cy="12" r="10" />
+                      <circle cx="12" cy="12" r="6" />
+                      <circle cx="12" cy="12" r="2" /></svg
+                    >1 worker</span
+                  ><span class="sp"></span><span class="cap">3 on</span
+                  ><span class="t4"
+                    ><svg
+                      width="13"
+                      height="13"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.7"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="m9 18 6-6-6-6" /></svg
+                  ></span></button
+                ><button class="ar fh-cyan" data-goto="automation" data-dsqa-part="automation-row">
+                  <span class="av sm fh-cyan" aria-hidden="true"
+                    ><svg
+                      width="13"
+                      height="13"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.7"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 22V12" />
+                      <path d="m16 17 2 2 4-4" />
+                      <path
+                        d="M21 11.127V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.729l7 4a2 2 0 0 0 2 .001l1.32-.753"
+                      />
+                      <path d="M3.29 7 12 12l8.71-5" />
+                      <path d="m7.5 4.27 8.997 5.148" /></svg></span
+                  ><span class="c f1"
+                    ><span class="r" style="gap: 6px"
+                      ><span class="n el">Dependency updates</span></span
+                    ><span class="cap el">Mondays at 09:00</span></span
+                  ><span class="bars" role="img" aria-label="Last 14 days"
+                    ><i class="z"></i><i class="z"></i><i class="z"></i><i class="z"></i
+                    ><i class="" style="height: 6px"></i><i class="z"></i><i class="z"></i
+                    ><i class="z"></i><i class="z"></i><i class="z"></i><i class="z"></i
+                    ><i class="" style="height: 6px"></i><i class="z"></i><i class="z"></i></span
+                  ><span class="st">3d</span>
+                </button>
+              </section>
+              <section class="card fh-yellow" aria-label="web-api">
+                <button class="gh" data-goto="project" data-dsqa-part="project-header">
+                  <span class="av sm fh-yellow" aria-hidden="true">W</span
+                  ><span class="nm el">web-api</span
+                  ><span class="chip" data-phase="6"
+                    ><svg
+                      width="11"
+                      height="11"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.7"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <circle cx="12" cy="12" r="10" />
+                      <circle cx="12" cy="12" r="6" />
+                      <circle cx="12" cy="12" r="2" /></svg
+                    >1 worker</span
+                  ><span class="sp"></span><span class="cap">3 on</span
+                  ><span class="t4"
+                    ><svg
+                      width="13"
+                      height="13"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.7"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="m9 18 6-6-6-6" /></svg
+                  ></span></button
+                ><button
+                  class="ar fh-yellow"
+                  data-goto="automation"
+                  data-dsqa-part="automation-row"
+                >
+                  <span class="av sm fh-yellow" aria-hidden="true"
+                    ><svg
+                      width="13"
+                      height="13"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.7"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 22V12" />
+                      <path d="m16 17 2 2 4-4" />
+                      <path
+                        d="M21 11.127V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.729l7 4a2 2 0 0 0 2 .001l1.32-.753"
+                      />
+                      <path d="M3.29 7 12 12l8.71-5" />
+                      <path d="m7.5 4.27 8.997 5.148" /></svg></span
+                  ><span class="c f1"
+                    ><span class="r" style="gap: 6px"
+                      ><span class="n el">Dependency updates</span></span
+                    ><span class="cap el">Mondays at 09:00</span></span
+                  ><span class="bars" role="img" aria-label="Last 14 days"
+                    ><i class="z"></i><i class="z"></i><i class="z"></i><i class="z"></i
+                    ><i class="" style="height: 6px"></i><i class="z"></i><i class="z"></i
+                    ><i class="z"></i><i class="z"></i><i class="z"></i><i class="z"></i
+                    ><i class="" style="height: 6px"></i><i class="z"></i><i class="z"></i></span
+                  ><span class="st">3d</span>
+                </button>
+              </section>
+            </div>
+          </section>
+        </div>
         <div data-on="empty">
           <div class="first">
             <span class="t4"
@@ -3394,9 +3351,63 @@
             </div>
           </div>
         </div>
+        <div data-on="p4-empty">
+          <div class="first">
+            <span class="t4"
+              ><svg
+                width="26"
+                height="26"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <rect width="8" height="8" x="3" y="3" rx="2" />
+                <path d="M7 11v4a2 2 0 0 0 2 2h4" />
+                <rect width="8" height="8" x="13" y="13" rx="2" /></svg
+            ></span>
+            <div class="c" style="gap: 4px; max-width: 460px">
+              <span class="nm">Nothing automated yet</span
+              ><span class="t3" style="font-size: 12px"
+                >Run a prompt on the clock, in the projects you choose.</span
+              >
+            </div>
+            <div class="g1">
+              <article class="card">
+                <span class="t2"
+                  ><svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.7"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="m17 2 4 4-4 4" />
+                    <path d="M3 11v-1a4 4 0 0 1 4-4h14" />
+                    <path d="m7 22-4-4 4-4" />
+                    <path d="M21 13v1a4 4 0 0 1-4 4H3" /></svg></span
+                ><span class="nm">Automation</span>
+                <p class="t3 f1" style="font-size: 12px">
+                  A prompt that runs on the clock, like checking your PRs every 30 minutes. It stays
+                  on until you turn it off.
+                </p>
+                <button class="btn s soft" data-goto="overview?state=p4-new-automation">
+                  Create an automation
+                </button>
+              </article>
+            </div>
+          </div>
+        </div>
       </main>
       <div
-        data-on="default by-project finished quiet search new-menu new-automation new-worker new-bot after-update after-update-review"
+        data-on="default by-subject finished quiet search new-menu new-automation new-worker new-bot"
       >
         <div class="capfoot">
           <svg
@@ -3419,6 +3430,27 @@
             >Listening to GitHub, sessions, missions and the clock. Nothing runs while Harnu is
             closed; what was missed runs once when it opens.</span
           >
+        </div>
+      </div>
+      <div data-on="p4 p4-quiet p4-search p4-new-automation after-update after-update-review">
+        <div class="capfoot">
+          <svg
+            width="12"
+            height="12"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M16.247 7.761a6 6 0 0 1 0 8.478" />
+            <path d="M19.075 4.933a10 10 0 0 1 0 14.134" />
+            <path d="M4.925 19.067a10 10 0 0 1 0-14.134" />
+            <path d="M7.753 16.239a6 6 0 0 1 0-8.478" />
+            <circle cx="12" cy="12" r="2" /></svg
+          ><span>Runs on the clock. Events come later.</span>
         </div>
       </div>
       <div data-on="new-menu">
@@ -3752,6 +3784,279 @@ Read the failed log, find the cause and fix it on the PR branch. If the cause is
               <span class="cap f1">About 3 runs a week</span
               ><button class="btn" data-goto="overview">Cancel</button
               ><button class="btn pri" data-goto="overview">Create automation</button>
+            </footer>
+          </div>
+        </div>
+      </div>
+      <div data-on="p4-new-automation">
+        <div class="scrim" role="presentation">
+          <div
+            class="dlg"
+            role="dialog"
+            aria-modal="true"
+            aria-label="New automation"
+            data-dsqa-part="dialog"
+          >
+            <header>
+              New automation<button
+                class="ib"
+                data-goto="overview?state=p4"
+                title="Close"
+                aria-label="Close"
+              >
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M18 6 6 18" />
+                  <path d="m6 6 12 12" />
+                </svg>
+              </button>
+            </header>
+            <div class="db">
+              <div class="dbi">
+                <div class="fl">
+                  <label>Name</label>
+                  <div>
+                    <span class="in"
+                      ><input
+                        type="text"
+                        style="all: unset; flex: 1; min-width: 0"
+                        value="CI doctor"
+                        placeholder=""
+                    /></span>
+                  </div>
+                </div>
+                <div class="fl">
+                  <label>When</label>
+                  <div>
+                    <div class="trig">
+                      <svg
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.7"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"
+                        /></svg
+                      ><span class="el f1">Every 10 minutes</span
+                      ><button class="ib" title="Edit" aria-label="Edit">
+                        <svg
+                          width="12"
+                          height="12"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="1.7"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path
+                            d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"
+                          />
+                          <path d="m15 5 4 4" />
+                        </svg></button
+                      ><button class="ib" title="Remove" aria-label="Remove">
+                        <svg
+                          width="13"
+                          height="13"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="1.7"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M18 6 6 18" />
+                          <path d="m6 6 12 12" />
+                        </svg>
+                      </button>
+                    </div>
+                    <div>
+                      <button class="btn s">
+                        <svg
+                          width="12"
+                          height="12"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="1.7"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M5 12h14" />
+                          <path d="M12 5v14" /></svg
+                        >Add another
+                      </button>
+                    </div>
+                    <span class="hint"
+                      >Each run starts a fresh session in every project it is in.</span
+                    >
+                  </div>
+                </div>
+                <div class="fl">
+                  <label>Only if</label>
+                  <div>
+                    <div class="pills" style="align-items: center">
+                      <span class="chip" style="height: 26px"
+                        >Between 09:00 and 18:00<button
+                          class="ib"
+                          style="width: 16px; height: 16px"
+                          title="Remove"
+                          aria-label="Remove"
+                        >
+                          <svg
+                            width="11"
+                            height="11"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.7"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            aria-hidden="true"
+                          >
+                            <path d="M18 6 6 18" />
+                            <path d="m6 6 12 12" />
+                          </svg></button></span
+                      ><button class="btn s">
+                        <svg
+                          width="12"
+                          height="12"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="1.7"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M5 12h14" />
+                          <path d="M12 5v14" /></svg
+                        >Add a condition
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <div class="fl">
+                  <label>Do</label>
+                  <div>
+                    <textarea class="in">
+Look at the checks of my open PRs. If one is red, read the failed log, find the cause and fix it on the PR branch. If the cause is not in the PR, say so and stop.</textarea
+                    ><span class="hint">Type / to name a skill.</span>
+                  </div>
+                </div>
+                <div class="fl">
+                  <label>In</label>
+                  <div>
+                    <div class="pills" style="align-items: center">
+                      <span class="chip" style="height: 26px"
+                        ><span class="av xs fh-blue" aria-hidden="true">H</span>harnu<button
+                          class="ib"
+                          style="width: 16px; height: 16px"
+                          title="Remove harnu"
+                          aria-label="Remove harnu"
+                        >
+                          <svg
+                            width="11"
+                            height="11"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.7"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            aria-hidden="true"
+                          >
+                            <path d="M18 6 6 18" />
+                            <path d="m6 6 12 12" />
+                          </svg></button></span
+                      ><button class="btn s">
+                        <svg
+                          width="12"
+                          height="12"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="1.7"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M5 12h14" />
+                          <path d="M12 5v14" /></svg
+                        >Add project
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <div class="fl">
+                  <label>Allowed to</label>
+                  <div>
+                    <div class="pills" role="radiogroup" aria-label="Allowed to">
+                      <button role="radio" aria-checked="false">Read only</button
+                      ><button role="radio" class="act" aria-checked="true">Make changes</button>
+                    </div>
+                    <div class="callout">
+                      <svg
+                        width="13"
+                        height="13"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.7"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"
+                        />
+                        <path d="M12 9v4" />
+                        <path d="M12 17h.01" /></svg
+                      ><span
+                        ><b>It acts without asking you.</b> It can write, commit and post.</span
+                      >
+                    </div>
+                  </div>
+                </div>
+                <button class="fold" aria-expanded="false" style="height: 24px">
+                  <svg
+                    width="12"
+                    height="12"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.7"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="m9 18 6-6-6-6" /></svg
+                  >More: subject, model, time limit, missed runs, notices
+                </button>
+              </div>
+            </div>
+            <footer>
+              <span class="cap f1">About 378 runs a week</span
+              ><button class="btn" data-goto="overview?state=p4">Cancel</button
+              ><button class="btn pri" data-goto="overview?state=p4">Create automation</button>
             </footer>
           </div>
         </div>
@@ -4130,7 +4435,7 @@ Plans my day from my notes and calendar. Short sentences. Warns me about what is
       <div data-on="after-update-review">
         <div class="scrim" role="presentation">
           <div
-            class="dlg"
+            class="dlg md"
             role="dialog"
             aria-modal="true"
             aria-label="Old delivery watchdogs"
