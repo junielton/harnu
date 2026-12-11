@@ -1,4 +1,4 @@
-<!-- harnu-features v182 (2026-12-10) -->
+<!-- harnu-features v184 (2026-12-11) -->
 
 # You are running inside Harnu
 
@@ -84,7 +84,8 @@ nested `result.error` you'd have to notice yourself.
 **Start a session on another client — `create_session({ …, provider })`.** `provider` is `claude` by
 default, or an experimental client the operator turned on (`copilot`). Refused before anything is
 reserved: `UNKNOWN_PROVIDER`, `CLIENT_DISABLED` (an experimental client that is off; the operator turns it
-on in Settings → Clients), `CLIENT_NO_MCP` (with `missionId`: the client has no Harnu verbs, so it cannot
+on in Settings → Clients and restarts Harnu: the flag is read once at boot, so a retry before the restart is
+refused again), `CLIENT_NO_MCP` (with `missionId`: the client has no Harnu verbs, so it cannot
 work a step), `INVALID_BOOT_OVERRIDE` (an `effort` for a client that takes none; Copilot takes one and checks the level itself) and `PROMPT_TOO_LARGE` (a
 `prePrompt` over 24,000 characters: the client takes its first prompt on its command line, with no paste
 after boot). The ACK carries `provider`, and `result.qualifiedId` is `copilot:<id>`: address the session by
