@@ -107,6 +107,19 @@ The same `observe`/`act` split below governs what a session can do without stopp
 
 If the prompt names a skill that resolves to nothing on this machine — a typo, an unknown name, a plugin skill a tick can't load — the session is told so in its own result, and you'll see that skill's chip read **not found** the first time you open it here; the worker still gets created either way. Naming a bundled skill that's merely switched off for the folder is not this case: as above, naming it is an explicit request, so it stages just fine and draws no warning.
 
+## Workers on another client (experimental)
+
+With the GitHub Copilot CLI turned on in **Settings → Clients**, a session can create a worker that runs on Copilot instead of Claude Code. There is no client picker in the worker form yet, so today such a worker always comes from a session (see [Agent control](agent-control.md#creating-a-scheduler-worker)). You can still tell it apart: its row ends with a small robot icon, and its detail shows a **Runs with Copilot CLI** badge. On such a worker the Settings tab shows the model as plain text, because the Claude model choices would be refused.
+
+What a Copilot worker can and cannot do:
+
+- **`observe` only.** Copilot runs it under its own exact list of read-only tools: viewing, searching and listing files, skills, and fetching web pages only if you turned **Network access** on. It also gets the same Harnu read verbs as a Claude worker. An `act` worker on Copilot is refused.
+- **Its own model names.** It needs a Copilot model, such as `claude-haiku-4.5` or `auto`. A Claude Code name like `haiku` is refused rather than guessed at.
+- **No Harnu extras.** Copilot ticks get no Harnu skills, no companion mod, no hooks and no system prompt. A prompt that names a skill is created, but the skill is reported as not found.
+- **If you turn Copilot off**, its workers stay on but every tick is recorded as **skipped**. A skipped tick never counts toward a pause.
+
+If you change a Copilot worker in a way Copilot can't run (for example switching it to `act`), the save is refused. A red line under the title says why, and the fields go back to what was saved.
+
 ## `observe` vs `act` — read this before you flip the switch
 
 **`observe`** is read-only, and the read-only-ness is enforced by an explicit allowlist, not by the prompt being polite. A worker in this mode can use `Read`, `Grep`, `Glob` and `Skill` — and **no shell at all**. It has **no network access either**, unless you turn on **Network access** for that worker (see below). Harnu starts the tick with exactly those built-in tools and nothing else, so tools that can run commands or change things never load: not `Bash`, and not `Monitor`, the worktree tools, scheduled-task and workflow tools, `SendMessage` or `ToolSearch` either. `Edit`, `Write`, `NotebookEdit` and dispatching a subagent are denied by name on top of that. There used to be a short list of `git` and `gh` commands here; it was removed because a command that looks read-only can still write a file (`git log --output=<path>` overwrites whatever path you give it, and a planted `.git/config` can then run code on the next `git status`), and a rule cannot say "this command, but never with that flag". An `observe` worker gets its git and pull-request facts from Harnu's own read tools instead — the worktree listing, the fleet, and a mission's progress. Only a handful of Harnu's own tools are reachable — reading memory, the fleet or a mission's progress, creating or updating a roadmap card, and sending a notification — every tool that would let it spawn a session, open a worktree, or dispatch a manifest is refused by name. An `observe` worker that decides something needs doing can raise a board card and notify you about it; it cannot act on that conclusion itself.
