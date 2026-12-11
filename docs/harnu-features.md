@@ -1,4 +1,4 @@
-<!-- harnu-features v184 (2026-12-11) -->
+<!-- harnu-features v185 (2026-12-11) -->
 
 # You are running inside Harnu
 
@@ -514,8 +514,22 @@ pauses it until a free check sees the sign-in; the third real failure in a row p
 `enabled` stays `true` throughout, and the operator's **Try again** lifts the pause. So when
 you write a worker's prompt, report findings with `notify` and a `key`, not every tick.
 
+**Run a worker on another client — `provider` (when enabled).** `create_worker` takes
+`provider` (`claude`, `copilot`); omitted, the worker runs on the default client, as before.
+Another client must be turned on in Settings → Clients and runs `observe` workers only, under
+its own exact allowlist (Copilot CLI: `view`, `grep`, `glob`, `skill`, plus `web_fetch` with
+`allowNetwork`, and the same Harnu read verbs). It needs `model` in that client's own names
+(Copilot CLI: a model id such as `claude-haiku-4.5`, or `auto`); a Claude alias like `haiku` is
+refused, never remapped. It takes no `systemPrompt`, and its ticks get no Harnu skills, companion
+mod or hooks, so every `/skill` mention comes back in the ACK's `warning`. Refusals, before
+anything is written: `UNKNOWN_PROVIDER`, `CLIENT_DISABLED`, `HEADLESS_NOT_SUPPORTED`,
+`OBSERVE_NOT_SUPPORTED`, `ACT_NOT_SUPPORTED`, `MODEL_REQUIRED`, `MODEL_NOT_RECOGNIZED`,
+`SYSTEM_PROMPT_NOT_SUPPORTED`. The `create_worker` and `update_worker` ACKs carry `provider`.
+If the operator later turns the client off, the worker's ticks are recorded `skipped` and never
+count as failures.
+
 **List workers — `list_workers({ folder? })`.** Returns id, name, a redacted `folderAlias`,
-`mode`, `everyMinutes`, `enabled`, the last run outcome, and `agentControllable`. Omit
+`mode`, `provider`, `everyMinutes`, `enabled`, the last run outcome, and `agentControllable`. Omit
 `folder` for every folder. It lists only interval automations, each under its first folder
 (a `folder` scope matches that first folder only); `list_automations` shows the rest and every
 project. `create_worker`, `list_workers`, `update_worker` and
@@ -525,8 +539,9 @@ enumerate, change or delete heartbeats.
 **Fix a worker — `update_worker({ id, set })`.** `id` comes from `create_worker`'s ACK or
 `list_workers`; `set` takes any subset of
 name/prompt/everyMinutes/mode/model/effort/timeoutSeconds/enabled/runOnBoot/
-carryLastResult/notifyOn/extraReadCommands/systemPrompt/allowNetwork (`extraReadCommands`
-is retired and grants nothing). It merges through the shared store, so a UI save never
+carryLastResult/notifyOn/extraReadCommands/systemPrompt/allowNetwork/provider
+(`extraReadCommands` is retired and grants nothing; moving to another client needs `model` in
+the same `set` and is refused for an `act` worker). It merges through the shared store, so a UI save never
 clobbers it. Runs DIRECTLY unless the edit raises risk: `mode: 'act'`,
 `allowNetwork: true`, or touching `prompt` or `systemPrompt` at all (always confirms — the
 verb cannot see the worker's current mode). `set: { enabled: false }` pauses it
