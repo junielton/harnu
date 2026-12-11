@@ -5247,7 +5247,8 @@
       "title": "Automações: {name}",
       "pausedFailures": "Pausado após 3 execuções com falha seguidas. Corrija a causa e clique em Tentar de novo.",
       "pausedSignIn": "Pausado: {service} está sem login. Rode `{command}` em um terminal; a automação volta sozinha em até 5 minutos.",
-      "transientLong": "Falhando há 24 horas por erros de rede, do GitHub ou de limite de uso. Ele continua tentando a cada hora."
+      "transientLong": "Falhando há 24 horas por erros de rede, do GitHub ou de limite de uso. Ele continua tentando a cada hora.",
+      "clientSkipped": "Os ticks estão sendo pulados: {client} não consegue rodar este worker agora. A aba Execuções diz o motivo."
     },
     "readOnly": "As automações estão somente leitura.",
     "days": {
