@@ -54,6 +54,8 @@ export interface CapabilityGates {
   subagentChildren: Gate
   /** The effort field of the launch form. */
   effortField: Gate
+  /** The tool allow and deny fields of the launch form (T545 D5): hidden when `toolRestriction` is `none`. */
+  toolFields: Gate
   /** The model field: a list, or free text. Always shown; its choices come from the adapter. */
   modelChoices: string[] | 'free-text'
   /** The postures the permission field lists; any other is hidden. */
@@ -108,6 +110,7 @@ export function capabilityGates(m: CapabilityManifest): CapabilityGates {
     mcpVerbs: gate(m.mcpRegistration === 'launch', 'not-registered'),
     subagentChildren: gate(m.subagents === 'children', 'no-children'),
     effortField: gate(m.launch.effort, 'hidden'),
+    toolFields: gate(m.toolRestriction !== 'none', 'hidden'),
     modelChoices: m.launch.models,
     postures: [...m.launch.postures],
     companionMod: gate(m.extensions.includes('companion-mod'), 'hidden'),
