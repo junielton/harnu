@@ -12,6 +12,18 @@ import {
 } from '../src/main/scheduler-core'
 import { realTmpdir } from './helpers/tmp'
 import { workerCalls, type WorkerCalls } from './helpers/worker-calls'
+import { parseClaudeHeadlessOutput } from '../src/main/providers/claude/adapter'
+
+/** T545 D6: a Claude tick's `Run`, read through the Claude adapter's own parser. */
+const runClaude = (
+  workerId: string,
+  startedAt: number,
+  endedAt: number,
+  stdout: string,
+  exitCode: number,
+  opts?: { asked?: boolean }
+): ReturnType<typeof runFromResult> =>
+  runFromResult(workerId, startedAt, endedAt, stdout, exitCode, parseClaudeHeadlessOutput, opts)
 
 const OK = JSON.stringify({
   type: 'result',
@@ -35,8 +47,38 @@ const OK = JSON.stringify({
 })
 
 describe('runFromResult', () => {
+  // T545 D6: the whole record, field for field, as the pre-D6 reader wrote it for this output.
+  it('reads a successful tick into exactly the record it always did', () => {
+    expect(runClaude('w1', 1000, 2000, OK, 0)).toEqual({
+      workerId: 'w1',
+      startedAt: 1000,
+      endedAt: 2000,
+      durationMs: 1000,
+      status: 'ok',
+      result: 'PR 292 opened',
+      terminalReason: 'completed',
+      numTurns: 4,
+      costUsd: 0.0213,
+      tokens: { in: 10, out: 240, cacheRead: 13699, cacheWrite: 24501 },
+      denials: ['Edit ×2', 'Bash ×1']
+    })
+    expect(runClaude('w1', 1, 3, 'not json', 2)).toEqual({
+      workerId: 'w1',
+      startedAt: 1,
+      endedAt: 3,
+      durationMs: 2,
+      status: 'error',
+      result: 'not json',
+      terminalReason: 'unparseable',
+      numTurns: 0,
+      costUsd: 0,
+      tokens: { in: 0, out: 0, cacheRead: 0, cacheWrite: 0 },
+      denials: []
+    })
+  })
+
   it('reads a successful tick', () => {
-    const r = runFromResult('w1', 1000, 2000, OK, 0)
+    const r = runClaude('w1', 1000, 2000, OK, 0)
     expect(r.status).toBe('ok')
     expect(r.result).toBe('PR 292 opened')
     expect(r.numTurns).toBe(4)
@@ -46,22 +88,22 @@ describe('runFromResult', () => {
   })
 
   it('rolls denials up by tool with a count', () => {
-    expect(runFromResult('w1', 1, 2, OK, 0).denials).toEqual(['Edit ×2', 'Bash ×1'])
+    expect(runClaude('w1', 1, 2, OK, 0).denials).toEqual(['Edit ×2', 'Bash ×1'])
   })
 
   it('is an error when the process said so', () => {
     const text = JSON.stringify({ type: 'result', is_error: true, result: 'boom' })
-    expect(runFromResult('w1', 1, 2, text, 0).status).toBe('error')
+    expect(runClaude('w1', 1, 2, text, 0).status).toBe('error')
   })
 
   it('is an error when the output is not JSON at all', () => {
-    const r = runFromResult('w1', 1, 2, 'command not found: claude', 127)
+    const r = runClaude('w1', 1, 2, 'command not found: claude', 127)
     expect(r.status).toBe('error')
     expect(r.result).toContain('command not found')
   })
 
   it('is an error on a non-zero exit even with parseable output', () => {
-    expect(runFromResult('w1', 1, 2, OK, 1).status).toBe('error')
+    expect(runClaude('w1', 1, 2, OK, 1).status).toBe('error')
   })
 
   // T303: the error path always capped what it stored (`stdout.slice(0, 4000)`)
@@ -70,15 +112,15 @@ describe('runFromResult', () => {
   // records deep, every cadence. Both paths, one limit.
   it('caps a chatty success at the same limit the error path uses', () => {
     const long = JSON.stringify({ type: 'result', is_error: false, result: 'x'.repeat(9000) })
-    expect(runFromResult('w1', 1, 2, long, 0).result).toHaveLength(RUN_RESULT_LIMIT)
+    expect(runClaude('w1', 1, 2, long, 0).result).toHaveLength(RUN_RESULT_LIMIT)
   })
 
   it('caps unparseable output at that same limit', () => {
-    expect(runFromResult('w1', 1, 2, 'y'.repeat(9000), 1).result).toHaveLength(RUN_RESULT_LIMIT)
+    expect(runClaude('w1', 1, 2, 'y'.repeat(9000), 1).result).toHaveLength(RUN_RESULT_LIMIT)
   })
 
   it('records zeros rather than NaN when usage is absent', () => {
-    const r = runFromResult('w1', 1, 2, JSON.stringify({ type: 'result', result: 'x' }), 0)
+    const r = runClaude('w1', 1, 2, JSON.stringify({ type: 'result', result: 'x' }), 0)
     expect(r.tokens).toEqual({ in: 0, out: 0, cacheRead: 0, cacheWrite: 0 })
     expect(r.costUsd).toBe(0)
   })
@@ -95,7 +137,7 @@ const said = (result: string, isError = false): string =>
  */
 describe('useful runs: the result line', () => {
   it('a run ending `result: nothing` is not useful, and the line is not stored', () => {
-    const r = runFromResult('w1', 1, 2, said('Checked 3 PRs.\nresult: nothing'), 0, {
+    const r = runClaude('w1', 1, 2, said('Checked 3 PRs.\nresult: nothing'), 0, {
       asked: true
     })
     expect(r).toMatchObject({ status: 'ok', asked: true, useful: false, result: 'Checked 3 PRs.' })
@@ -104,7 +146,7 @@ describe('useful runs: the result line', () => {
   })
 
   it('a run ending `result: Fixed the lint` is useful, with that summary', () => {
-    const r = runFromResult('w1', 1, 2, said('Ran eslint --fix.\n\nresult: Fixed the lint\n'), 0, {
+    const r = runClaude('w1', 1, 2, said('Ran eslint --fix.\n\nresult: Fixed the lint\n'), 0, {
       asked: true
     })
     expect(r).toMatchObject({ asked: true, useful: true, summary: 'Fixed the lint' })
@@ -114,7 +156,7 @@ describe('useful runs: the result line', () => {
 
   it('reads the line before the 4000-character cap cuts it off', () => {
     const long = 'x'.repeat(RUN_RESULT_LIMIT + 1000)
-    const r = runFromResult('w1', 1, 2, said(`${long}\nresult: Fixed the lint`), 0, {
+    const r = runClaude('w1', 1, 2, said(`${long}\nresult: Fixed the lint`), 0, {
       asked: true
     })
     expect(r).toMatchObject({ useful: true, summary: 'Fixed the lint' })
@@ -123,7 +165,7 @@ describe('useful runs: the result line', () => {
   })
 
   it('takes the last `result:` line when there are two', () => {
-    const r = runFromResult(
+    const r = runClaude(
       'w1',
       1,
       2,
@@ -138,20 +180,20 @@ describe('useful runs: the result line', () => {
   })
 
   it('an asked run with no line is useful exactly when it ended ok with a non-empty result', () => {
-    const ok = runFromResult('w1', 1, 2, said('Found 2 stale branches.'), 0, { asked: true })
+    const ok = runClaude('w1', 1, 2, said('Found 2 stale branches.'), 0, { asked: true })
     expect(ok).toMatchObject({ asked: true, useful: true, result: 'Found 2 stale branches.' })
     expect(ok.summary).toBeUndefined()
     expect(runKind(ok)).toBe('useful')
 
-    const empty = runFromResult('w1', 1, 2, said('   '), 0, { asked: true })
+    const empty = runClaude('w1', 1, 2, said('   '), 0, { asked: true })
     expect(empty).toMatchObject({ asked: true, useful: false })
     expect(runKind(empty)).toBe('nothing')
 
-    const failed = runFromResult('w1', 1, 2, said('boom'), 1, { asked: true })
+    const failed = runClaude('w1', 1, 2, said('boom'), 1, { asked: true })
     expect(failed).toMatchObject({ status: 'error', asked: true, useful: false })
     expect(runKind(failed)).toBe('failed')
 
-    const failedWithLine = runFromResult('w1', 1, 2, said('boom\nresult: Fixed it', true), 0, {
+    const failedWithLine = runClaude('w1', 1, 2, said('boom\nresult: Fixed it', true), 0, {
       asked: true
     })
     expect(failedWithLine).toMatchObject({ status: 'error', useful: false, result: 'boom' })
@@ -159,7 +201,7 @@ describe('useful runs: the result line', () => {
   })
 
   it('a run that was not asked is unknown: neither useful nor nothing', () => {
-    const old = runFromResult('w1', 1, 2, said('PR 292 opened'), 0)
+    const old = runClaude('w1', 1, 2, said('PR 292 opened'), 0)
     expect(old.asked).toBeUndefined()
     expect(old.useful).toBeUndefined()
     expect(old.result).toBe('PR 292 opened')
