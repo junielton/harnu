@@ -348,8 +348,8 @@ async function finishRun(args, sessions, outcome, commit) {
     subAgents: countSubAgents(streamFiles(unitDir)),
     wallMs: outcome.wallMs,
     usage: {
-      contestant: sumUsage(transcripts('contestant')),
-      operator: sumUsage(transcripts('operator'))
+      contestant: sumUsage(transcripts('contestant'), true),
+      operator: sumUsage(transcripts('operator'), true)
     },
     artifact,
     ...specCounts(unitDir, artifact, contestant.specFile)

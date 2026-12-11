@@ -7,6 +7,8 @@
  */
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { missingCostUsage, unknownPrice } from './prices.mjs'
+import { sumUsage, TOKEN_FIELDS } from './usage.mjs'
 
 const ROUND_DIR = '_round'
 const STEP_DIR = /^(contestant|build|judge-\d+)$/
@@ -33,6 +35,42 @@ function directoriesIn(dir) {
 }
 
 const totalOf = (usage) => usage?.total ?? 0
+
+function roleCost(usage, dir) {
+  if (usage == null) return missingCostUsage()
+  const saved = usage.cost
+  if (saved?.code === 'UNKNOWN_PRICE') return unknownPrice()
+  if (Number.isFinite(saved?.usd) && saved.usd >= 0 && Array.isArray(saved.assumptions)) {
+    return saved
+  }
+  // Old files have token totals only. Require the retained transcripts to reproduce every bucket.
+  const measured = sumUsage(dir, true)
+  return [...TOKEN_FIELDS, 'total'].every((field) => measured[field] === usage[field])
+    ? measured.cost
+    : missingCostUsage()
+}
+
+/** Cost of the same roles as the report's total tokens. */
+export function methodCost(
+  dir,
+  contestant = readJson(join(dir, 'contestant.json')),
+  build = readJson(join(dir, 'build.json'))
+) {
+  if (contestant === null || build === null) return missingCostUsage()
+  const transcripts = join(dir, 'transcripts')
+  const roles = [
+    roleCost(contestant.usage?.contestant, join(transcripts, 'contestant')),
+    roleCost(contestant.usage?.operator, join(transcripts, 'operator')),
+    roleCost(build.usage, join(transcripts, 'builder'))
+  ]
+  const error =
+    roles.find((cost) => cost.code === 'UNKNOWN_PRICE') ?? roles.find((cost) => 'code' in cost)
+  if (error !== undefined) return error
+  return {
+    usd: roles.reduce((sum, cost) => sum + cost.usd, 0),
+    assumptions: [...new Set(roles.flatMap((cost) => cost.assumptions))].sort()
+  }
+}
 
 function discardedTotal(path) {
   const entries = readJson(path)

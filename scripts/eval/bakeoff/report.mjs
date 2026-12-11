@@ -10,7 +10,8 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { privateRoundDir, repoRoundDir, unitsRoot } from './paths.mjs'
-import { rollup } from './usage-rollup.mjs'
+import { PRICING_NOTE } from './prices.mjs'
+import { methodCost, rollup } from './usage-rollup.mjs'
 
 const coded = (code, message) => ({ code, message })
 const isCoded = (value) => typeof value === 'object' && value !== null && 'code' in value
@@ -111,6 +112,12 @@ const MEASURES = [
     title: 'Tokens per run, output (spec and build)',
     value: (run) => methodTokens(run, 'output')
   },
+  {
+    key: 'costUsd',
+    title: 'Estimated cost per run, USD (spec and build)',
+    format: (value) => (isNumber(value) ? value.toFixed(6) : NOT_AVAILABLE),
+    value: (run) => run.cost?.usd ?? null
+  },
   { key: 'wallMs', title: 'Wall time (ms)', value: contestantField('wallMs') },
   { key: 'operatorTurns', title: 'Operator turns', value: contestantField('operatorTurns') },
   { key: 'subAgents', title: 'Sub-agents spawned', value: contestantField('subAgents') },
@@ -126,13 +133,16 @@ function readRun(root, problem, contestantId, repeat, judgeCount) {
     const judge = readJsonOrNull(join(dir, `judge-${n}.json`))
     if (judge !== null) judges.push(judge)
   }
+  const contestant = readJsonOrNull(join(dir, 'contestant.json'))
+  const build = readJsonOrNull(join(dir, 'build.json'))
   return {
     problem,
     contestantId,
     repeat,
-    contestant: readJsonOrNull(join(dir, 'contestant.json')),
+    contestant,
     judges,
-    build: readJsonOrNull(join(dir, 'build.json'))
+    build,
+    cost: contestant === null ? null : methodCost(dir, contestant, build)
   }
 }
 
@@ -220,13 +230,16 @@ const table = (header, rows) =>
   [header, header.map(() => '---'), ...rows].map((cells) => `| ${cells.join(' | ')} |`)
 
 function measureSection(report, measure, repeats) {
-  const { rows, summary } = report.measures[measure.key]
+  const { rows, summary, note, error } = report.measures[measure.key]
+  const format = measure.format ?? formatNumber
   const lines = [`## ${measure.title}`, '']
+  if (note !== undefined) lines.push(note, '')
+  if (error !== undefined) lines.push(`${error.code}: ${error.message}`, '')
   if (rows === undefined) {
     const body = summary.map((s) => [
       s.contestant,
-      formatNumber(s.mean),
-      formatNumber(s.spread),
+      format(s.mean),
+      format(s.spread),
       formatNumber(s.n)
     ])
     lines.push(...table(['contestant', 'mean', 'spread', 'n'], body))
@@ -235,16 +248,16 @@ function measureSection(report, measure, repeats) {
     const body = rows.map((row) => [
       row.problem,
       row.contestant,
-      ...row.values.map(formatNumber),
-      formatNumber(row.mean),
-      formatNumber(row.spread)
+      ...row.values.map(format),
+      format(row.mean),
+      format(row.spread)
     ])
     const summaryBody = summary.map((s) => [
       '(summary)',
       s.contestant,
       ...repeatLabels.map(() => ''),
-      formatNumber(s.mean),
-      formatNumber(s.spread)
+      format(s.mean),
+      format(s.spread)
     ])
     lines.push(
       ...table(
@@ -358,7 +371,7 @@ function writePrivateMeasures(file, state, perMeasure) {
 /**
  * @param {string} roundId
  * @param {{ roots: object }} ctx
- * @returns {{ mdPath: string, jsonPath: string } | { code: string, message: string }}
+ * @returns {{ mdPath: string, jsonPath: string, pricingError: object | undefined } | { code: string, message: string }}
  */
 export function writeReport(roundId, ctx) {
   const { roots } = ctx
@@ -377,6 +390,7 @@ export function writeReport(roundId, ctx) {
   const contestants = Object.keys(round.pins).sort()
   const root = unitsRoot(roots, round.split, roundId)
   const runs = loadRuns(round, problems, contestants, root)
+  const pricingError = runs.find((run) => run.cost?.code === 'UNKNOWN_PRICE')?.cost
 
   const perMeasure = Object.fromEntries(
     MEASURES.map((measure) => [measure.key, measureRows(measure, problems, contestants, runs)])
@@ -386,7 +400,14 @@ export function writeReport(roundId, ctx) {
       key,
       {
         ...(isHoldout ? {} : { rows: perMeasure[key] }),
-        summary: summaryRows(perMeasure[key], contestants)
+        summary: summaryRows(perMeasure[key], contestants),
+        ...(key === 'costUsd'
+          ? {
+              note: PRICING_NOTE,
+              ...(pricingError === undefined ? {} : { error: pricingError }),
+              assumptions: [...new Set(runs.flatMap((run) => run.cost?.assumptions ?? []))].sort()
+            }
+          : {})
       }
     ])
   )
@@ -412,7 +433,7 @@ export function writeReport(roundId, ctx) {
   const jsonPath = join(dir, 'report.json')
   writeAtomic(jsonPath, jsonText(report))
   writeAtomic(mdPath, renderMarkdown(report))
-  return { mdPath, jsonPath }
+  return { mdPath, jsonPath, pricingError }
 }
 
 /**
@@ -427,5 +448,5 @@ export function reportCommand(args, ctx) {
   if (isCoded(written)) return written
   const round = readJsonOrNull(join(repoRoundDir(ctx.roots, roundId), 'round.json'))
   if (round.split !== 'holdout') ctx.stdout.write(`report written: ${written.mdPath}\n`)
-  return 0
+  return written.pricingError ?? 0
 }
