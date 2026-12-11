@@ -6066,5 +6066,67 @@
     },
     "defaultClient": "Default client",
     "defaultPill": "{client} (default)"
+  },
+  "clientLaunch": {
+    "optionsHeading": "{client} options",
+    "chooseClient": "Options for",
+    "sections": {
+      "model": "Model & effort",
+      "context": "Context",
+      "tools": "Tools",
+      "advanced": "Advanced"
+    },
+    "copilot": {
+      "fields": {
+        "model": {
+          "label": "Model",
+          "hint": "--model — any model your Copilot plan offers. Empty uses Copilot's default."
+        },
+        "effort": {
+          "label": "Effort",
+          "hint": "--reasoning-effort — the levels a model supports depend on the model."
+        },
+        "posture": {
+          "label": "Posture",
+          "hint": "Ask confirms each tool call, Plan plans before acting (--plan), Bypass allows everything (--allow-all)."
+        },
+        "addDirs": {
+          "label": "Extra directories",
+          "hint": "--add-dir — more directories Copilot may read and write, one per line."
+        },
+        "agent": {
+          "label": "Agent",
+          "hint": "--agent — a custom agent to start with."
+        },
+        "noCustomInstructions": {
+          "label": "Skip custom instructions",
+          "hint": "--no-custom-instructions — do not load AGENTS.md and related files."
+        },
+        "toolAllow": {
+          "label": "Allowed tools",
+          "hint": "--allow-tool — rules Copilot runs without asking, one per line, like shell(npm:*)."
+        },
+        "toolDeny": {
+          "label": "Denied tools",
+          "hint": "--deny-tool — rules Copilot never runs, one per line. A deny wins over every allow."
+        },
+        "disableBuiltinMcps": {
+          "label": "No built-in MCP servers",
+          "hint": "--disable-builtin-mcps — start without Copilot's own MCP servers."
+        },
+        "experimental": {
+          "label": "Experimental features",
+          "hint": "--experimental / --no-experimental."
+        },
+        "logLevel": {
+          "label": "Log level",
+          "hint": "--log-level."
+        },
+        "extraArgs": {
+          "label": "Extra arguments",
+          "hint": "Added to the command line. Flags Harnu manages (--resume, --session-id, --prompt, …) are ignored."
+        }
+      }
+    }
   }
 }

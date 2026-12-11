@@ -9047,6 +9047,25 @@ entry points:
   **not persisted**: it travels on the synthetic session → `ptyCreate({ bootOverride })` →
   the main process merges it on top of global + folder in `resolveClaudeBootArgs`.
 
+**Every client, one form (T545 D5, `ClientLaunchForm.vue`).** The form renders the **launch catalog**
+the client declares (`ClientInfo.settings.launch`): its sections, rows and choices. A row whose
+capability the client's manifest lacks is **absent**, never disabled, and a posture the probe no
+longer lists is not offered under another name. Claude Code's catalog is the form described below,
+unchanged; `ClaudeBootForm.vue` is a thin wrapper over it. Another client's sections use the same
+eyebrows (`clientLaunch.sections.*`) and the same controls; it has no Provider section unless its
+catalog takes endpoints.
+
+**Client chips (T545 D5).** While two or more clients are enabled, the **Startup** tab and the
+per-folder dialog open with a chip row above the form: an UPPERCASE eyebrow "Options for" and a
+`SegmentedControl` `size="sm"`, one option per enabled client (the Experimental badge where it
+applies), Claude Code first and selected. The form below follows the chip, and its heading reads
+"{client} options" (`clientLaunch.optionsHeading`). Each client's values are its own: Claude Code's
+stay at the top level of `claude-boot.json`; another client's go under `clients.<id>.global` and
+`clients.<id>.folders[<normalized path>]`, written only after it has one. With one enabled client
+the row is absent and the screen is exactly as before. In the folder dialog the chip row sits below
+the **Default client** row and is independent of it: one picks what ⌘N starts, the other whose
+options you edit.
+
 **Anatomy.** Sections with eyebrow (same style as Settings': `--text-3` 11px
 UPPERCASE `0.06em`): **Provider** · Model & effort · Integrations · Context & prompt · Tools ·
 MCP · Session · Advanced · **Danger zone**. Controls, **only existing tokens**:
@@ -9568,11 +9587,10 @@ menu** below it. With one enabled client the row is absent and the dialog is exa
   default client (Startup dialog), else Claude Code, each only while it is enabled.
 - **The intro line** names the chosen client: "Start a new {client} session in {folder}."
 - **Advanced — launch options** follows the chosen client. For Claude Code it is the `ClaudeBootForm`
-  as today. For another client it shows only what its manifest names, in the same field styles:
-  **Model** (a free-text `<input>`, the Inputs §6 frame, placeholder "The client's default"),
-  **Effort** (a `SegmentedControl` `size="sm"` `allowDefault`, when the client takes one) and
-  **Posture** (a `SegmentedControl` `size="sm"` `allowDefault`, the client's postures: Ask, Plan,
-  Bypass). No other Claude flag is offered.
+  as today. For another client it is `ClientLaunchForm` (`scope="session"`) with that client's
+  catalog, inheriting its saved global ⊕ folder values (T545 D5): for Copilot CLI, Model, Effort,
+  Posture (Ask, Plan, Bypass), its context, tools and advanced options, and Extra arguments. No
+  Claude-only row (Chrome, IDE, Provider) is offered. The values travel one-shot, not persisted.
 - **Start session** starts the chosen client and remembers it as the folder's last-used client.
 
 ### Client menu
