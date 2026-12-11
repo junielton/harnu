@@ -2195,7 +2195,9 @@ export const MCP_TOOLS: McpToolDef[] = [
         .min(1)
         .max(64)
         .optional()
-        .describe('Defaults to the Scheduler form default (haiku) when omitted.'),
+        .describe(
+          "The model, in the client's own names. Defaults to haiku on the default client; another client needs one of its own (Copilot CLI: a model id such as claude-haiku-4.5, or auto), and a name the client does not take is refused, never remapped."
+        ),
       effort: z
         .enum(['low', 'medium', 'high', 'xhigh', 'max'])
         .optional()
@@ -2213,6 +2215,14 @@ export const MCP_TOOLS: McpToolDef[] = [
         .optional()
         .describe(
           'observe only. Default false: the tick has no WebFetch. true lets it send data from files it reads to the internet, so it ALWAYS confirms with the operator.'
+        ),
+      provider: z
+        .string()
+        .min(1)
+        .max(64)
+        .optional()
+        .describe(
+          'T545 D6: the client the worker runs on (`claude`, `copilot`). Omitted: the default client. Another client runs observe workers only, needs `model`, takes no systemPrompt, stages no Harnu skills, and must be turned on in Settings → Clients.'
         )
     }),
     mutates: true,
@@ -2223,7 +2233,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   {
     name: 'list_workers',
     description:
-      'List Scheduler workers, optionally scoped to one folder. Returns id, name, folder (redacted to an alias, like other fleet reads), mode, cadence (everyMinutes), enabled state, and the last recorded run outcome. `agentControllable` is false for a worker whose folder the operator blocked. A worker is an automation, and this lists only the interval automations, each under its first folder (a `folder` scope matches that first folder only); use list_automations for days-and-times automations and every project of an automation.',
+      'List Scheduler workers, optionally scoped to one folder. Returns id, name, folder (redacted to an alias, like other fleet reads), mode, cadence (everyMinutes), enabled state, the client it runs on (provider), and the last recorded run outcome. `agentControllable` is false for a worker whose folder the operator blocked. A worker is an automation, and this lists only the interval automations, each under its first folder (a `folder` scope matches that first folder only); use list_automations for days-and-times automations and every project of an automation.',
     inputSchema: z.object({
       folder: z.string().min(1).optional().describe('Absolute path to scope the listing.')
     }),
@@ -2461,7 +2471,9 @@ export const MCP_TOOLS: McpToolDef[] = [
           notifyOn: z.enum(['silent', 'failure', 'every']).optional(),
           extraReadCommands: z.array(z.string()).optional(),
           systemPrompt: z.string().optional(),
-          allowNetwork: z.boolean().optional()
+          allowNetwork: z.boolean().optional(),
+          // T545 D6: moving a worker to another client needs `model` in the same set.
+          provider: z.string().min(1).max(64).optional()
         })
         .refine((v) => Object.keys(v).length > 0, {
           message: 'set must include at least one field'

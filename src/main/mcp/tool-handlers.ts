@@ -326,6 +326,7 @@ import {
   updateAutomationForAgent,
   updateWorkerForAgent,
   type AutomationAgentFields,
+  isWorkerClientRefused,
   type UpdateWorkerPatch
 } from '../scheduler-shell'
 import type { StoredAutomation } from '../automations/store'
@@ -339,7 +340,7 @@ import {
   type AutomationTriggerArg
 } from './validate'
 import { rebaseStackV4 } from '../missions/rebase'
-import type { Effort, NotifyOn, WorkerMode } from '../scheduler-core'
+import { workerProvider, type Effort, type NotifyOn, type WorkerMode } from '../scheduler-core'
 import { getContainersService } from '../containers/containers-ipc'
 import type { AgentActVerb } from '../containers/containers-wire'
 import {
@@ -3069,6 +3070,8 @@ const createWorkerHandler: Handler = async (args, ctx) => {
   // the handler.
   // BUG-166: opt-in to WebFetch. Only the literal `true` counts; anything else is off.
   const allowNetwork = args.allowNetwork === true
+  // T545 D6: the client; the shell refuses one that cannot run this worker.
+  const provider = strField(args, 'provider')
 
   let created: Awaited<ReturnType<typeof createWorkerForAgent>>
   try {
@@ -3081,9 +3084,11 @@ const createWorkerHandler: Handler = async (args, ctx) => {
       ...(model ? { model } : {}),
       ...(effort ? { effort } : {}),
       ...(timeoutSeconds ? { timeoutSeconds } : {}),
-      allowNetwork
+      allowNetwork,
+      ...(provider ? { provider } : {})
     })
   } catch (err) {
+    if (isWorkerClientRefused(err)) return errorResult((err as Error).message)
     // Matched on the error's `code`, not `instanceof`: a duplicated module
     // instance would give a different class object and silently answer false,
     // turning a handled refusal back into an unhandled throw. Pinned at THIS
@@ -3104,6 +3109,7 @@ const createWorkerHandler: Handler = async (args, ctx) => {
     name: worker.name,
     folder: worker.folder,
     mode: worker.mode,
+    provider: workerProvider(worker),
     everyMinutes: worker.everyMinutes,
     enabled: worker.enabled,
     // BUG-166: what actually took effect, so the agent reads it instead of assuming.
@@ -3127,6 +3133,7 @@ const listWorkersHandler: Handler = async (args, ctx) => {
     kind: 'automation' as const,
     folderAlias: path.basename(w.folder) || w.folder,
     mode: w.mode,
+    provider: w.provider,
     everyMinutes: w.everyMinutes,
     enabled: w.enabled,
     agentControllable: !isFolderDenied(w.folder, ctx.denyFolders),
@@ -3182,6 +3189,8 @@ function patchFromSetArg(setRaw: Record<string, unknown>): UpdateWorkerPatch | '
   const systemPrompt = strField(setRaw, 'systemPrompt')
   if (systemPrompt !== undefined) patch.systemPrompt = systemPrompt
   if (typeof setRaw.allowNetwork === 'boolean') patch.allowNetwork = setRaw.allowNetwork
+  const provider = strField(setRaw, 'provider')
+  if (provider !== undefined) patch.provider = provider
   return patch
 }
 
@@ -3207,6 +3216,7 @@ const updateWorkerHandler: Handler = async (args) => {
     if (isWorkerNotFound(err)) return errorResult((err as Error).message)
     if (isNotAnInterval(err)) return errorResult((err as Error).message)
     if (isAutomationsReadOnly(err)) return readOnlyError(err)
+    if (isWorkerClientRefused(err)) return errorResult((err as Error).message)
     throw err
   }
   const { worker, missingSkills, rejectedSkills, tickInFlight } = result
@@ -3217,6 +3227,7 @@ const updateWorkerHandler: Handler = async (args) => {
     id: worker.id,
     name: worker.name,
     mode: worker.mode,
+    provider: workerProvider(worker),
     everyMinutes: worker.everyMinutes,
     enabled: worker.enabled,
     allowNetwork: worker.allowNetwork === true,
