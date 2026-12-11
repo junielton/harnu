@@ -29,6 +29,7 @@ import type {
 } from '../../../shared/agent-adapter'
 import { sanitizeSpawnEnv } from '../../appimage-env'
 import { runFile } from '../../spawn-runner'
+import { CliNotInstalledError } from '../../cli-not-installed'
 import { providerProbeStore } from '../probe-store'
 import { resolveCopilotPath, resolveCopilotVersion } from './cli'
 import { COPILOT_SESSION_LOCK, COPILOT_TESTED_RANGE } from './contract/contract'
@@ -360,7 +361,7 @@ export function createCopilotAdapter(
       // T545 D6: only a Scheduler tick, which the adapter spells itself; raw flags are Claude's.
       if (!req.tick) throw new Error('A Copilot CLI headless run takes a tick plan')
       const command = await deps.resolveCommand()
-      if (!command) throw new Error(MISSING_CLI)
+      if (!command) throw new CliNotInstalledError(MISSING_CLI)
       return {
         command,
         args: copilotTickArgs(req.tick),
