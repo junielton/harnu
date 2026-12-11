@@ -104,6 +104,16 @@ describe('workerClientRefusal', () => {
     ).toBe('MODEL_REQUIRED')
   })
 
+  it('MODEL_REQUIRED when a worker moves back to the default client without a model', () => {
+    // A Copilot name such as `auto` would otherwise ride along and run as `claude --model auto`.
+    const movedBack = w({ model: 'auto' })
+    const move: WorkerChange = { isCreate: false, providerSet: true, modelSet: false }
+    expect(code(workerClientRefusal(movedBack, claude, move))).toBe('MODEL_REQUIRED')
+    expect(
+      workerClientRefusal(w({ model: 'haiku' }), claude, { ...move, modelSet: true })
+    ).toBeNull()
+  })
+
   it("MODEL_NOT_RECOGNIZED with the adapter's own reason", () => {
     const r = workerClientRefusal(w({ provider: 'copilot', model: 'haiku' }), copilot, CREATE)
     expect(r?.code).toBe('MODEL_NOT_RECOGNIZED')

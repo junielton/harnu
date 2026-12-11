@@ -520,8 +520,10 @@ Another client must be turned on in Settings → Clients and runs `observe` work
 its own exact allowlist (Copilot CLI: `view`, `grep`, `glob`, `skill`, plus `web_fetch` with
 `allowNetwork`, and the same Harnu read verbs). It needs `model` in that client's own names
 (Copilot CLI: a model id such as `claude-haiku-4.5`, or `auto`); a Claude alias like `haiku` is
-refused, never remapped. It takes no `systemPrompt`, and its ticks get no Harnu skills, companion
-mod or hooks, so every `/skill` mention comes back in the ACK's `warning`. Refusals, before
+refused, never remapped. `update_worker` that changes `provider`, back to `claude` included,
+needs `model` in the same `set` (`MODEL_REQUIRED` otherwise). It takes no `systemPrompt`, and
+its ticks get no Harnu skills, companion mod or hooks, so every `/skill` mention comes back in
+the ACK's `warning`. Refusals, before
 anything is written: `UNKNOWN_PROVIDER`, `CLIENT_DISABLED`, `HEADLESS_NOT_SUPPORTED`,
 `OBSERVE_NOT_SUPPORTED`, `ACT_NOT_SUPPORTED`, `MODEL_REQUIRED`, `MODEL_NOT_RECOGNIZED`,
 `SYSTEM_PROMPT_NOT_SUPPORTED`. The `create_worker` and `update_worker` ACKs carry `provider`.
