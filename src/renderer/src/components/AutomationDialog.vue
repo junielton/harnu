@@ -152,8 +152,11 @@ function removeRow(index: number): void {
   if (!draft.value) return
   draft.value.triggers = draft.value.triggers.filter((_, i) => i !== index)
   remembered.delete(index)
-  if (openRow.value === index) openRow.value = null
-  else if (openRow.value !== null && openRow.value > index) openRow.value -= 1
+  if (openRow.value === index) {
+    // Its red time field goes with it, so Save is not refused for a field no longer on screen.
+    openRow.value = null
+    syncTimes()
+  } else if (openRow.value !== null && openRow.value > index) openRow.value -= 1
 }
 
 const canAddTrigger = computed(() => (draft.value?.triggers.length ?? 0) < MAX_TRIGGERS)

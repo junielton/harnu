@@ -261,6 +261,27 @@ describe('form', () => {
     ])
   })
 
+  it('removing the open days-and-times row while a time is red lets Save through', async () => {
+    const one = auto({
+      id: 'ci',
+      triggers: [
+        { kind: 'times', days: [1], at: ['09:00'] },
+        { kind: 'interval', everyMinutes: 60 }
+      ]
+    })
+    await open([one], (s) => s.openEdit('ci'))
+    await click(q('[data-test="trigger-edit"]'))
+    await type(q<HTMLInputElement>('[data-dsqa-part="time-field"] input'), '25:99')
+    expect(q('[data-refusal="times"]')).toBeTruthy()
+    await click(q('[data-test="trigger-remove"]'))
+    expect(qa('[data-test="trigger-row"]')).toHaveLength(1)
+    await click(q('[data-test="save"]'))
+    expect(api.automationsSave).toHaveBeenCalledTimes(1)
+    expect(api.automationsSave.mock.calls[0][0].triggers).toEqual([
+      { kind: 'interval', everyMinutes: 60 }
+    ])
+  })
+
   it('refuses to save while the hours are red, instead of keeping the old window', async () => {
     await open([FULL], (s) => s.openEdit('pr'))
     await type(q<HTMLInputElement>('[data-test="hours"] input'), '18:00')
