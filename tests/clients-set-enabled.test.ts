@@ -5,7 +5,7 @@
  * on demand through the client's own version check, even for a client that is off.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { realTmpdir } from './helpers/tmp'
 
@@ -46,6 +46,20 @@ describe('writeExperimentalClientsSetting', () => {
     expect(after).toEqual({ ...before, experimentalClients: ['copilot'] })
     await writeExperimentalClientsSetting([])
     expect(readFileSync(settingsFile(), 'utf8')).toBe(JSON.stringify(before, null, 2) + '\n')
+  })
+
+  it('leaves a file it cannot read alone instead of replacing it (only a missing file is new)', async () => {
+    const before = { terminalFontSize: 14 }
+    writeFileSync(settingsFile(), JSON.stringify(before))
+    chmodSync(settingsFile(), 0o000)
+    try {
+      await expect(writeExperimentalClientsSetting(['copilot'])).rejects.toMatchObject({
+        code: 'EACCES'
+      })
+    } finally {
+      chmodSync(settingsFile(), 0o644)
+    }
+    expect(JSON.parse(readFileSync(settingsFile(), 'utf8'))).toEqual(before)
   })
 
   it('creates the file when there is none', async () => {

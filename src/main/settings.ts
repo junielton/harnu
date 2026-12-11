@@ -285,7 +285,9 @@ export async function writeExperimentalClientsSetting(list: readonly string[]): 
   let raw: string | null = null
   try {
     raw = await readFile(path, 'utf8')
-  } catch {
+  } catch (err) {
+    // Only a missing file starts empty: any other read error (EACCES, EIO, …) would drop every key.
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err
     raw = null
   }
   if (raw !== null) {
