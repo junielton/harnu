@@ -6130,5 +6130,60 @@
         }
       }
     }
+  },
+  "clientConfig": {
+    "tabLabel": "Config do cliente",
+    "scopeNote": "Edita as configurações de usuário do {client}. Chaves que o Harnu não conhece ficam como estão.",
+    "outOfRange": "{client} {version}, testado até {max}. Só leitura até o Harnu ser atualizado.",
+    "checking": "Verificando a versão do {client}. Só leitura até ele responder.",
+    "saveFirst": "Salve ou descarte as alterações para trocar de cliente",
+    "copilot": {
+      "fields": {
+        "model": {
+          "label": "Modelo",
+          "desc": "O modelo com que as sessões novas começam. O Copilot também o troca com /model."
+        },
+        "effortLevel": {
+          "label": "Esforço de raciocínio",
+          "desc": "Para modelos que suportam. Sem valor, usa o padrão do próprio modelo."
+        },
+        "defaultPermissionMode": {
+          "label": "Modo de permissão padrão",
+          "desc": "Como as sessões interativas novas começam. allow-all aprova tudo sem perguntar."
+        },
+        "includeCoAuthoredBy": {
+          "label": "Trailer Co-authored-by",
+          "desc": "Pede ao agente que adicione um trailer Co-authored-by aos commits."
+        },
+        "memory": {
+          "label": "Memória",
+          "desc": "Deixa o agente guardar e lembrar fatos entre sessões."
+        },
+        "autoUpdate": {
+          "label": "Atualização automática",
+          "desc": "Baixa versões novas do CLI em segundo plano. O Harnu desliga isso nas sessões que inicia."
+        },
+        "theme": {
+          "label": "Tema",
+          "desc": "A paleta de cores da saída no terminal."
+        },
+        "banner": {
+          "label": "Banner",
+          "desc": "Com que frequência o banner animado de abertura aparece."
+        },
+        "renderMarkdown": {
+          "label": "Renderizar Markdown",
+          "desc": "Renderiza Markdown no terminal."
+        },
+        "beep": {
+          "label": "Bipe",
+          "desc": "Emite um bipe quando sua atenção é necessária."
+        },
+        "notifications": {
+          "label": "Notificações",
+          "desc": "Mostra notificações do sistema quando sua atenção é necessária e quando o agente termina."
+        }
+      }
+    }
   }
 }

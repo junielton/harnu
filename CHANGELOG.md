@@ -15,6 +15,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 ### Added
 
 - **Experimental: Copilot CLI sessions take their own launch options, globally, per folder and per session.** With the Copilot client on, **Settings → Startup** and a folder's **Startup options…** get an **Options for** row to switch between Claude Code's options and Copilot's: model, effort, posture, extra directories, agent, tool allow and deny rules, experimental features, log level and extra arguments. The New session dialog shows the same form for a Copilot session, with your saved Copilot defaults as inherited values. Each client's options are saved separately, and with only Claude Code on, nothing changes. See [Launch options for another client](docs/user/claude-boot.md#launch-options-for-another-client).
+- **Experimental: edit Copilot CLI's own settings from Harnu.** With the Copilot client on, the **Claude config** tab becomes **Client config**, with an **Options for** row. Copilot's page edits its `settings.json`: model, effort, default permission mode, theme, notifications and a few more. Harnu rewrites only the value you changed and keeps comments and unknown keys as they were. It stays read-only when Copilot is newer than the version Harnu was tested with. Before Harnu has checked Copilot's version, the page says so and unlocks on its own once the check answers. Switching clients waits until you save or discard your changes, so no edit is lost, and `allow-all` is shown in red, as on the launch form. See [Settings](docs/user/settings.md).
 
 ### Fixed
 

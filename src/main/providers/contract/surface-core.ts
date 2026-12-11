@@ -19,6 +19,11 @@ export interface ProviderSurface {
   hookEvents: string[] | null
   /** Where `hookEvents` came from (package and version), or null. */
   hookEventsSource: string | null
+  /**
+   * The config-file keys the CLI documents (T545 D5), or absent / null when no list was read.
+   * Optional so a provider whose help lists none keeps its snapshot as it was.
+   */
+  configKeys?: string[] | null
 }
 
 export interface DeclaredFlag<G extends string> {
@@ -47,10 +52,18 @@ export interface DeclaredHookEvent<G extends string> {
   gates?: G[]
 }
 
+/** A config-file key Harnu edits (T545 D5: a known key of the client's config descriptor). */
+export interface DeclaredConfigKey<G extends string> {
+  key: string
+  usedBy: string
+  gates?: G[]
+}
+
 export interface DeclaredUsage<G extends string> {
   flags: readonly DeclaredFlag<G>[]
   commands: readonly DeclaredCommand<G>[]
   hookEvents: readonly DeclaredHookEvent<G>[]
+  configKeys?: readonly DeclaredConfigKey<G>[]
 }
 
 /**
@@ -58,7 +71,7 @@ export interface DeclaredUsage<G extends string> {
  * provider's drift script checks by running the CLI (Copilot's session lock), not read from help.
  */
 export interface MissingItem<G extends string = string> {
-  kind: 'flag' | 'command' | 'hook' | 'behaviour'
+  kind: 'flag' | 'command' | 'hook' | 'config' | 'behaviour'
   name: string
   usedBy: string
   gates: G[]
@@ -85,10 +98,15 @@ export function hasCommand(surface: Pick<ProviderSurface, 'commands'>, path: str
 
 /**
  * The declared items `surface` lacks. Unlisted flags are skipped (nothing can see them), and so
- * are hook events when the surface holds no hook list: absent evidence is not a removal.
+ * are hook events and config keys when the surface holds no such list: absent evidence is not a
+ * removal. An empty config-key list counts as absent too: a help page that changed layout parses to
+ * no keys, and that is a parser problem, not every key dropped.
  */
 export function missingDeclaredIn<G extends string>(
-  surface: Pick<ProviderSurface, 'options' | 'commands'> & { hookEvents?: string[] | null },
+  surface: Pick<ProviderSurface, 'options' | 'commands'> & {
+    hookEvents?: string[] | null
+    configKeys?: string[] | null
+  },
   declared: DeclaredUsage<G>
 ): MissingItem<G>[] {
   const out: MissingItem<G>[] = []
@@ -106,6 +124,13 @@ export function missingDeclaredIn<G extends string>(
     for (const h of declared.hookEvents) {
       if (hooks.has(h.event)) continue
       out.push({ kind: 'hook', name: h.event, usedBy: h.usedBy, gates: h.gates ?? [] })
+    }
+  }
+  if (surface.configKeys?.length) {
+    const keys = new Set(surface.configKeys)
+    for (const k of declared.configKeys ?? []) {
+      if (keys.has(k.key)) continue
+      out.push({ kind: 'config', name: k.key, usedBy: k.usedBy, gates: k.gates ?? [] })
     }
   }
   return out

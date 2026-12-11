@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import {
   COPILOT_BEHAVIOUR_PINS,
   COPILOT_DECLARED_COMMANDS,
+  COPILOT_DECLARED_CONFIG_KEYS,
   COPILOT_DECLARED_FLAGS,
   COPILOT_DECLARED_HOOK_EVENTS,
   COPILOT_SURFACE_SUBCOMMANDS,
@@ -20,6 +21,7 @@ import {
   buildCopilotSurface,
   diffCopilotSurface,
   missingCopilotDeclared,
+  parseCopilotConfigHelp,
   parseCopilotHelp,
   type CopilotSurface
 } from '../src/main/providers/copilot/contract/surface'
@@ -30,6 +32,7 @@ const fixture = (name: string): string =>
   readFileSync(join(__dirname, 'fixtures/copilot', name), 'utf8')
 const TOP = fixture('help-1.0.124.txt')
 const PLUGIN = fixture('help-plugin-1.0.124.txt')
+const CONFIG = fixture('help-config-1.0.124.txt')
 
 const snapshot = JSON.parse(
   readFileSync(join(__dirname, '../src/main/providers/copilot/contract/surface.json'), 'utf8')
@@ -48,7 +51,8 @@ describe('the contract matches its snapshot', () => {
       buildCopilotSurface({
         version: '1.0.124',
         topHelp: TOP,
-        subcommandHelp: { plugin: PLUGIN }
+        subcommandHelp: { plugin: PLUGIN },
+        configHelp: CONFIG
       })
     ).toEqual(snapshot)
   })
@@ -179,5 +183,46 @@ describe('diffCopilotSurface and the drift report', () => {
     })
     expect(diff.added.options).toEqual(['--new-thing'])
     expect(copilotDrift.driftIssues(diff).map((i) => i.label)).toEqual(['provider-new-capability'])
+  })
+})
+
+describe('config keys (T545 D5, plan D-9)', () => {
+  it('reads every key `copilot help config` documents', () => {
+    const keys = parseCopilotConfigHelp(CONFIG)
+    expect(keys).toContain('theme')
+    expect(keys).toContain('subagents.maxConcurrency')
+    expect(keys).toEqual([...keys].sort())
+    expect(new Set(keys).size).toBe(keys.length)
+    expect(snapshot.configKeys).toEqual(keys)
+  })
+
+  it('declares every key the config tab edits, and each is in the snapshot', async () => {
+    const { copilotConfigDescriptor } =
+      await import('../src/main/providers/copilot/config-descriptor')
+    const known = copilotConfigDescriptor({}, '/home/user').known.map((k) => k.path)
+    expect(COPILOT_DECLARED_CONFIG_KEYS.map((k) => k.key).sort()).toEqual([...known].sort())
+    for (const k of COPILOT_DECLARED_CONFIG_KEYS) expect(snapshot.configKeys).toContain(k.key)
+  })
+
+  it('a release that drops a declared key is a provider-break', () => {
+    const latest = {
+      ...snapshot,
+      version: '1.0.125',
+      configKeys: snapshot.configKeys!.filter((k) => k !== 'theme')
+    }
+    const diff = diffCopilotSurface(snapshot, latest)
+    expect(diff.removedDeclared).toContainEqual(
+      expect.objectContaining({ kind: 'config', name: 'theme' })
+    )
+  })
+
+  it('a surface read without the config page reports no config removal', () => {
+    const latest = { ...snapshot, configKeys: null }
+    expect(missingCopilotDeclared(latest).filter((m) => m.kind === 'config')).toEqual([])
+  })
+
+  it('a config page that parses to no keys is absent evidence, not every key removed', () => {
+    const latest = { ...snapshot, configKeys: [] }
+    expect(missingCopilotDeclared(latest).filter((m) => m.kind === 'config')).toEqual([])
   })
 })

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ExternalLink, RotateCcw, TriangleAlert } from '@lucide/vue'
 import ToggleSwitch from './ui/ToggleSwitch.vue'
@@ -10,6 +10,7 @@ import { knownTopLevelKeys, catalogPaths, getAtPath } from './claude-config-cata
 import type { ConfigDescriptor, ConfigKeyDef } from '../../../shared/client-settings'
 import { useClientsStore } from '../stores/clients'
 import type { ProviderId } from '../../../shared/agent-adapter'
+import { DEFAULT_SESSION_PROVIDER } from '../../../shared/session-id'
 
 /**
  * A client's config tab (T545 D5, spec §5.13): the client's own config file, rendered from the
@@ -33,12 +34,26 @@ const EMPTY: ConfigDescriptor = { files: [], groups: [], known: [], ownedKeys: [
 const descriptor = computed<ConfigDescriptor>(
   () => clients.infoFor(props.provider)?.settings?.config ?? EMPTY
 )
+const isDefaultClient = computed(() => props.provider === DEFAULT_SESSION_PROVIDER)
+const info = computed(() => clients.infoFor(props.provider))
+const clientName = computed(() => info.value?.displayName ?? props.provider)
 
 /** Draft sentinel: this field is queued for deletion (reset to default). */
 const UNSET = Symbol('draft-unset')
 type DraftValue = unknown | typeof UNSET
 
 const read = ref<ClaudeSettingsRead | null>(null)
+/** Another client outside the range Harnu was tested against: shown, never edited (§5.11). */
+const readOnly = ref(false)
+const outOfRangeText = computed(() =>
+  t('clientConfig.outOfRange', {
+    client: clientName.value,
+    version: info.value?.manifest?.cliVersion ?? '?',
+    max: info.value?.manifest?.testedRange.max ?? '?'
+  })
+)
+/** Another client whose version probe has not answered yet: read-only, and the line says why. */
+const checking = computed(() => !isDefaultClient.value && !info.value?.manifest)
 const loading = ref(true)
 const saving = ref(false)
 const error = ref<string | null>(null)
@@ -50,7 +65,13 @@ async function load(): Promise<void> {
   loading.value = true
   error.value = null
   try {
-    read.value = await window.api.claudeSettingsRead()
+    if (isDefaultClient.value) {
+      read.value = await window.api.claudeSettingsRead()
+    } else {
+      const r = await window.api.clientSettingsRead(props.provider)
+      readOnly.value = r.readOnly
+      read.value = r
+    }
   } catch (err) {
     error.value = err instanceof Error ? err.message : String(err)
   } finally {
@@ -59,6 +80,22 @@ async function load(): Promise<void> {
   for (const k of Object.keys(draft)) delete draft[k]
 }
 onMounted(load)
+
+/** The probe can land (or a client be updated) after the pane opened: `clients:changed` swaps the
+ *  manifest, and main decides again whether the file is writable. Pending edits are kept. */
+watch(
+  () => info.value?.manifest,
+  async () => {
+    if (isDefaultClient.value || loading.value) return
+    try {
+      const r = await window.api.clientSettingsRead(props.provider)
+      readOnly.value = r.readOnly
+      if (!dirty.value) read.value = r
+    } catch (err) {
+      error.value = err instanceof Error ? err.message : String(err)
+    }
+  }
+)
 
 const settings = computed<Record<string, unknown>>(() => read.value?.settings ?? {})
 const dirty = computed(() => Object.keys(draft).length > 0)
@@ -81,11 +118,13 @@ function isSet(path: string): boolean {
 }
 
 function setField(path: string, value: unknown): void {
+  if (readOnly.value) return
   draft[path] = value
 }
 
 /** Reset to Claude's default: queue a delete if it lives on disk, else drop the draft. */
 function resetField(path: string): void {
+  if (readOnly.value) return
   if (diskValue(path) !== undefined) draft[path] = UNSET
   else delete draft[path]
 }
@@ -101,10 +140,12 @@ function toggleValue(def: SettingDef): boolean {
   if (typeof v === 'boolean') return v
   return def.default === true
 }
-function selectValue(def: SettingDef): string {
+/** No value and no documented default: nothing is selected (an empty string would read as an
+ *  unknown value and grow an empty pill). */
+function selectValue(def: SettingDef): string | undefined {
   const v = effective(def.path)
   if (typeof v === 'string') return v
-  return typeof def.default === 'string' ? def.default : ''
+  return typeof def.default === 'string' ? def.default : undefined
 }
 
 function numberValue(def: SettingDef): string {
@@ -147,8 +188,12 @@ function optionLabel(opt: { value: string; labelKey?: string }): string {
  *  out-of-catalog effective value (hand-edited settings.json, newer Claude) is
  *  surfaced by SegmentedControl itself (it appends a pill for an unknown
  *  model-value), so this only needs the catalog. */
-function selectOptions(def: SettingDef): { value: string; label: string }[] {
-  return (def.options ?? []).map((o) => ({ value: o.value, label: optionLabel(o) }))
+function selectOptions(def: SettingDef): { value: string; label: string; danger?: boolean }[] {
+  return (def.options ?? []).map((o) => ({
+    value: o.value,
+    label: optionLabel(o),
+    ...(o.danger ? { danger: true } : {})
+  }))
 }
 
 // --- unknown / managed keys (Advanced block) -------------------------------
@@ -190,7 +235,9 @@ async function save(): Promise<void> {
     else set[path] = value
   }
   try {
-    const res = await window.api.claudeSettingsPatch({ set, unset })
+    const res = isDefaultClient.value
+      ? await window.api.claudeSettingsPatch({ set, unset })
+      : await window.api.clientSettingsPatch(props.provider, { set, unset })
     if (!res.ok) {
       error.value = res.error ?? t('claudeConfig.saveError')
       return
@@ -222,7 +269,11 @@ defineExpose({ dirty, saving, save, discard })
   <div>
     <!-- Scope note: v1 edits the global file only and says so. -->
     <p class="text-text-3" style="font-size: 12px; margin-bottom: 6px">
-      {{ $t('claudeConfig.scopeNote') }}
+      {{
+        isDefaultClient
+          ? $t('claudeConfig.scopeNote')
+          : $t('clientConfig.scopeNote', { client: clientName })
+      }}
     </p>
     <p
       v-if="read"
@@ -235,6 +286,24 @@ defineExpose({ dirty, saving, save, discard })
 
     <p v-if="loading" class="text-text-3" style="font-size: 12px">
       {{ $t('claudeConfig.loading') }}
+    </p>
+    <!-- Another client whose version probe has not answered: read-only until it does. -->
+    <p
+      v-else-if="read && readOnly && checking"
+      data-test="checking-version"
+      class="text-text-3"
+      style="font-size: 12px; margin-bottom: 14px"
+    >
+      {{ $t('clientConfig.checking', { client: clientName }) }}
+    </p>
+    <!-- Out of the tested range (another client): one line, then every control disabled. -->
+    <p
+      v-else-if="read && readOnly"
+      data-test="out-of-range"
+      class="text-text-3"
+      style="font-size: 12px; margin-bottom: 14px"
+    >
+      {{ outOfRangeText }}
     </p>
 
     <!-- Read error / corrupt-file guard: stay read-only, never offer edits. -->
@@ -311,6 +380,7 @@ defineExpose({ dirty, saving, save, discard })
             <ToggleSwitch
               v-if="def.type === 'toggle'"
               :model-value="toggleValue(def)"
+              :disabled="readOnly"
               :aria-label="$t(def.labelKey)"
               @update:model-value="setField(def.path, $event)"
             />
@@ -320,6 +390,7 @@ defineExpose({ dirty, saving, save, discard })
               v-else-if="def.type === 'select'"
               :options="selectOptions(def)"
               :model-value="selectValue(def)"
+              :disabled="readOnly"
               size="sm"
               :aria-label="$t(def.labelKey)"
               @update:model-value="setField(def.path, $event as string)"
@@ -341,6 +412,7 @@ defineExpose({ dirty, saving, save, discard })
                 font-family: var(--font-mono);
               "
               :value="numberValue(def)"
+              :disabled="readOnly"
               @input="onNumber(def, ($event.target as HTMLInputElement).value)"
             />
 
@@ -357,7 +429,12 @@ defineExpose({ dirty, saving, save, discard })
                 width: 150px;
               "
               :value="textValue(def)"
-              :placeholder="$t('claudeConfig.defaultPlaceholder')"
+              :disabled="readOnly"
+              :placeholder="
+                isDefaultClient
+                  ? $t('claudeConfig.defaultPlaceholder')
+                  : $t('clientLaunch.unsetPlaceholder', { client: clientName })
+              "
               @input="onText(def, ($event.target as HTMLInputElement).value)"
             />
 
@@ -365,7 +442,7 @@ defineExpose({ dirty, saving, save, discard })
             <button
               type="button"
               class="text-text-3 hover:text-text transition disabled:opacity-30"
-              :disabled="!isSet(def.path)"
+              :disabled="readOnly || !isSet(def.path)"
               :aria-label="$t('claudeConfig.reset')"
               :title="$t('claudeConfig.reset')"
               @click="resetField(def.path)"
