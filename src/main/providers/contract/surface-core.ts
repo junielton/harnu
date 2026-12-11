@@ -99,7 +99,8 @@ export function hasCommand(surface: Pick<ProviderSurface, 'commands'>, path: str
 /**
  * The declared items `surface` lacks. Unlisted flags are skipped (nothing can see them), and so
  * are hook events and config keys when the surface holds no such list: absent evidence is not a
- * removal.
+ * removal. An empty config-key list counts as absent too: a help page that changed layout parses to
+ * no keys, and that is a parser problem, not every key dropped.
  */
 export function missingDeclaredIn<G extends string>(
   surface: Pick<ProviderSurface, 'options' | 'commands'> & {
@@ -125,7 +126,7 @@ export function missingDeclaredIn<G extends string>(
       out.push({ kind: 'hook', name: h.event, usedBy: h.usedBy, gates: h.gates ?? [] })
     }
   }
-  if (surface.configKeys) {
+  if (surface.configKeys?.length) {
     const keys = new Set(surface.configKeys)
     for (const k of declared.configKeys ?? []) {
       if (keys.has(k.key)) continue
