@@ -220,4 +220,9 @@ describe('config keys (T545 D5, plan D-9)', () => {
     const latest = { ...snapshot, configKeys: null }
     expect(missingCopilotDeclared(latest).filter((m) => m.kind === 'config')).toEqual([])
   })
+
+  it('a config page that parses to no keys is absent evidence, not every key removed', () => {
+    const latest = { ...snapshot, configKeys: [] }
+    expect(missingCopilotDeclared(latest).filter((m) => m.kind === 'config')).toEqual([])
+  })
 })
