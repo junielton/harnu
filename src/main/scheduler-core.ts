@@ -21,6 +21,8 @@ import { headlessArgv, headlessFlag } from './claude-headless'
 import { MCP_TOOLS } from './mcp/tool-catalog'
 import { ALLOWED_TOOLS_RULES, MCP_SERVER_NAMES, mcpToolName } from './mcp/config-file'
 import { pauseGate, type WorkerPause } from './scheduler-failure-core'
+import type { ProviderId } from '../shared/agent-adapter'
+import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
 
 export { FAILURE_STREAK_LIMIT } from './scheduler-failure-core'
 export type { WorkerPause, PauseReason } from './scheduler-failure-core'
@@ -109,6 +111,17 @@ export interface Worker {
    * operator sets it (`scheduler:setPinned`); `update_worker` can neither set nor clear it.
    */
   pinnedAt?: number
+  /**
+   * T545 D6: the client the tick runs on. Absent = the default client (Claude Code), and the store
+   * writes it only for another client, so a store of Claude workers is never migrated or rewritten.
+   * Read it through {@link workerProvider}.
+   */
+  provider?: ProviderId
+}
+
+/** T545 D6: the client `w` runs on. A worker stored without one runs on the default client. */
+export function workerProvider(w: Pick<Worker, 'provider'>): ProviderId {
+  return w.provider ?? DEFAULT_SESSION_PROVIDER
 }
 
 /** T483: pin `w` at `now`. Already pinned keeps its original time, so the order never jumps. */
