@@ -5,16 +5,25 @@
  * other store tests mock `window.api`, so a reactive draft sailed through them; these stubs clone
  * what they receive the way `ipcRenderer.invoke` does.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { useAutomationsStore } from '../../src/renderer/src/stores/automations'
 import { draftToSave, type AutomationDraft } from '../../src/renderer/src/lib/automation-form'
 import type { AutomationView } from '../../src/preload'
 
-/** Throws like Electron's IPC when the argument holds a proxy. */
+/**
+ * Throws like Electron's IPC when the argument holds a proxy. The store catches what an invoke
+ * throws and shows it as a refusal, so each failure is also kept here for the test to assert on.
+ */
+let cloneErrors: unknown[] = []
 function ipcClone<T>(arg: T): T {
-  return structuredClone(arg)
+  try {
+    return structuredClone(arg)
+  } catch (err) {
+    cloneErrors.push(err)
+    throw err
+  }
 }
 
 function draft(): AutomationDraft {
@@ -45,6 +54,7 @@ function draft(): AutomationDraft {
 let api: Record<string, ReturnType<typeof vi.fn>>
 
 beforeEach(() => {
+  cloneErrors = []
   setActivePinia(createPinia())
   const saved = { id: 'new', enabled: true } as unknown as AutomationView
   api = {
@@ -59,6 +69,11 @@ beforeEach(() => {
     dialogOpenDirectory: vi.fn(async () => ({ path: '/work/picked' }))
   }
   ;(window as unknown as { api: unknown }).api = api
+})
+
+// No invoke may have refused its arguments, even one whose error the store swallowed.
+afterEach(() => {
+  expect(cloneErrors).toEqual([])
 })
 
 describe('automations:* arguments are plain data', () => {
@@ -86,5 +101,6 @@ describe('automations:* arguments are plain data', () => {
     await store.needsAct(reactive({ id: 'row-1', text: { params: {} } }) as never, 'chooseFolder')
     await store.needsAct(reactive({ id: 'row-1', text: { params: {} } }) as never, 'retry' as never)
     expect(api.automationsNeedsAct).toHaveBeenCalledTimes(2)
+    expect(cloneErrors).toEqual([])
   })
 })
