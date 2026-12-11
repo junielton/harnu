@@ -674,7 +674,7 @@ export const MCP_TOOLS: McpToolDef[] = [
           .min(1)
           .optional()
           .describe(
-            'Optional: the client the session runs on, `claude` (the default) or an experimental client the operator turned on, such as `copilot`. Refused before anything starts: UNKNOWN_PROVIDER (no such client), CLIENT_DISABLED (an experimental client that is off; the operator turns it on in Settings → Clients), CLIENT_NO_MCP (with `missionId`: the client has no Harnu verbs), INVALID_BOOT_OVERRIDE (an `effort` the client does not take) or PROMPT_TOO_LARGE (a `prePrompt` over 24,000 characters: the client has no paste after boot). The ACK carries `provider`, and `result.qualifiedId` is `<provider>:<id>`; address the session by that qualified id.'
+            'Optional: the client the session runs on, `claude` (the default) or an experimental client the operator turned on, such as `copilot`. Refused before anything starts: UNKNOWN_PROVIDER (no such client), CLIENT_DISABLED (an experimental client that is off; the operator turns it on in Settings → Clients and restarts Harnu, so retrying before the restart is refused again), CLIENT_NO_MCP (with `missionId`: the client has no Harnu verbs), INVALID_BOOT_OVERRIDE (an `effort` the client does not take) or PROMPT_TOO_LARGE (a `prePrompt` over 24,000 characters: the client has no paste after boot). The ACK carries `provider`, and `result.qualifiedId` is `<provider>:<id>`; address the session by that qualified id.'
           ),
         sessionId: HINT_SESSION_ID_SCHEMA
       })
