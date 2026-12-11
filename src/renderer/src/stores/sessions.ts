@@ -6817,7 +6817,7 @@ export const useSessionsStore = defineStore('sessions', () => {
           // both rows (re-introduces the lesson-003 duplication class).
           if (s.isShellTerminal) continue
           // ...nor is another client's row: a Claude placeholder never becomes a Copilot session.
-          if (s.provider !== undefined) continue
+          if (s.provider !== undefined && s.provider !== DEFAULT_SESSION_PROVIDER) continue
           if (claimed.has(s.sessionId)) continue
           if (owned !== null && s.sessionId !== owned) continue
           // ...and a transcript that some other row's acting claim names is nobody else's twin.
