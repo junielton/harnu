@@ -50,7 +50,7 @@ import {
   runNotificationText,
   shouldNotifyRun,
   splitResultLine,
-  tickArgv,
+  tickPlan,
   workerClientRefusal,
   workerProvider,
   type ClientForWorker,
@@ -115,7 +115,7 @@ import {
   type SignInService
 } from './scheduler-failure-core'
 import type { Scope } from './mcp/scope'
-import type { HeadlessResult } from '../shared/agent-adapter'
+import type { HeadlessResult, ProcessSpec } from '../shared/agent-adapter'
 import { adapterFor, clientInfos, probeManifest } from './adapter-registry'
 
 /** How often the ticker looks for due workers. Not a per-worker timer. */
@@ -201,7 +201,7 @@ function runForOutcome(
   workerId: string,
   startedAt: number,
   endedAt: number,
-  status: Extract<RunStatus, 'timeout' | 'stopped' | 'error'>,
+  status: Extract<RunStatus, 'timeout' | 'stopped' | 'error' | 'skipped'>,
   result: string,
   asked = false
 ): ProjectRun {
@@ -790,21 +790,34 @@ async function spawnTick(worker: Worker, key: string): Promise<void> {
     return
   }
 
-  const claudePath = await resolveClaudePath()
   const startedAt = Date.now()
-  if (!claudePath) {
+
+  // T545 D6: the tick runs on its worker's client. A client that was turned off, or can no longer
+  // run this worker (its allowlist stopped being exact), skips the tick: the operator's switch is
+  // not the worker failing, so it neither counts toward a pause nor disables anything.
+  const provider = workerProvider(worker)
+  const client = await clientForWorker(provider).catch(() => null)
+  const refusal = workerClientRefusal(worker, client, {
+    isCreate: false,
+    modelSet: false,
+    modeSet: true,
+    systemPromptSet: true
+  })
+  if (refusal || !client) {
     await completeTick(
       worker,
       runForOutcome(
         worker.id,
         startedAt,
         Date.now(),
-        'error',
-        'Could not find the `claude` CLI on PATH.'
+        'skipped',
+        refusal?.message ?? `Harnu has no client "${provider}".`
       )
     )
     return
   }
+  const adapter = adapterFor(provider)
+  const extensions = client.manifest.extensions
 
   // T305: the prompt's `/skill` mentions are staged alongside the folder's
   // enabled bundled skills. Derived from `worker.prompt` HERE, at spawn time —
@@ -812,10 +825,12 @@ async function spawnTick(worker: Worker, key: string): Promise<void> {
   // text the model reads from ever disagreeing.
   // BUG-169: an observe tick is staged in observe mode — bundled names resolve to the bundled
   // skill, and a skill that declares hooks is refused and reported on the run.
+  // T545 D6: Harnu's bundled skills and companion mod are Claude Code plugins; a client whose
+  // manifest does not list them gets neither.
   const mentions = parseSkillMentions(worker.prompt)
-  const staging = await stageSkillsForTick(worker.folder, mentions, stageModeOf(worker.mode)).catch(
-    () => null
-  )
+  const staging = extensions.includes('bundled-skills')
+    ? await stageSkillsForTick(worker.folder, mentions, stageModeOf(worker.mode)).catch(() => null)
+    : null
   const { staged, rejected: skillRejected } = staging ?? { staged: null, rejected: [] }
   // stp-12 (PRD §10): the run starts anyway; the row says "Skill not found: /name". Not when
   // staging itself failed, which says nothing about the skills.
@@ -843,7 +858,9 @@ async function spawnTick(worker: Worker, key: string): Promise<void> {
 
   // T389: the companion mod rides a tick as the first `--plugin-dir`, with a token owned by this
   // run. Sensor-only (trust `tick`).
-  const companionPlan = await companionPlanProvider({ cwd: worker.folder, trust: 'tick' })
+  const companionPlan = extensions.includes('companion-mod')
+    ? await companionPlanProvider({ cwd: worker.folder, trust: 'tick' })
+    : null
 
   const ctx: TickContext = {
     ...(companionPlan ? { companionPluginDir: companionPlan.pluginDir } : {}),
@@ -855,15 +872,46 @@ async function spawnTick(worker: Worker, key: string): Promise<void> {
     askResult: true
   }
 
-  const argv = tickArgv(worker, ctx)
+  const plan = tickPlan(worker, ctx)
+  let spec: ProcessSpec
+  try {
+    if (!adapter.runHeadless)
+      throw new Error(`${client.displayName ?? provider} has no headless run.`)
+    spec = await adapter.runHeadless({
+      cwd: worker.folder,
+      model: plan.model,
+      effort: plan.effort,
+      prompt: { at: 'end', text: plan.prompt },
+      tick: plan
+    })
+  } catch (err) {
+    // A missing CLI, or a plan the client cannot spell: an error run, as a missing `claude` always was.
+    await completeTick(
+      worker,
+      runForOutcome(
+        worker.id,
+        startedAt,
+        Date.now(),
+        'error',
+        err instanceof Error ? err.message : String(err)
+      ),
+      skillRejected.map(skillRejectionText)
+    )
+    return
+  }
+
   const companionOwner: SpawnOwner | undefined = companionPlan
     ? { kind: 'tick', workerId: worker.id, runId: randomUUID() }
     : undefined
-  const env = tickEnv(
+  const tokenEnv = tickEnv(
     process.env,
     companionPlan && companionOwner ? companionPlan.mintToken(companionOwner) : null
   )
-  const child = spawnChild(claudePath, argv, {
+  // The client's own variables over the tick's. A client that adds none (Claude) leaves the env
+  // exactly as it always was: inherited unless a token changed it.
+  const env =
+    Object.keys(spec.env).length > 0 ? { ...(tokenEnv ?? process.env), ...spec.env } : tokenEnv
+  const child = spawnChild(spec.command, spec.args, {
     cwd: worker.folder,
     stdio: ['ignore', 'pipe', 'pipe'],
     ...(env ? { env } : {})
@@ -885,7 +933,7 @@ async function spawnTick(worker: Worker, key: string): Promise<void> {
     settled: false,
     timeoutHandle,
     skillRejections: skillRejected.map(skillRejectionText),
-    parse: adapterFor().parseHeadlessOutput ?? UNREADABLE,
+    parse: adapter.parseHeadlessOutput ?? UNREADABLE,
     ...(companionOwner ? { companionOwner } : {})
   }
   liveTicks.set(key, live)
