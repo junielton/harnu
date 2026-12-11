@@ -14,6 +14,19 @@ Each field is tri-state (inherit the level above / explicit on / explicit off) s
 
 Per-folder launch settings are also where you configure the model-routing table used when dispatching [roadmap board](roadmap-board.md#model-routing) cards.
 
+## Launch options for another client
+
+When a second client is on (today the GitHub Copilot CLI, turned on in [Settings → Clients](settings.md#clients)), **Settings → Startup** and a folder's **Startup options…** start with an **Options for** row: one chip per client, Claude Code first. Pick **Copilot CLI** and the form below becomes **Copilot CLI options**, Copilot's own launch options at that level. Each client's options are saved separately, so Copilot's never change what Claude Code starts with, and the reverse. In a folder's dialog this row is separate from the **Default client** row above it: one chooses which client `Cmd/Ctrl+N` starts there, the other whose options you are editing.
+
+Copilot's form has:
+
+- **Model** (free text, empty means Copilot's own default), **Effort** and **Posture** (Ask, Plan or Bypass).
+- **Extra directories** (`--add-dir`, one per line, added to the ones inherited from the level above), **Agent** (`--agent`) and **Skip custom instructions** (`--no-custom-instructions`).
+- **Allowed tools** and **Denied tools** (`--allow-tool` and `--deny-tool` rules, one per line, like `shell(npm:*)`) and **No built-in MCP servers** (`--disable-builtin-mcps`).
+- **Experimental features** (on, off or inherit), **Log level** and **Extra arguments**.
+
+Only what Copilot supports is shown: no Chrome, IDE, endpoint or permission-mode row. If an installed Copilot stops offering a posture you saved, the session starts with Copilot's default posture rather than a different one. Flags Harnu manages itself (`--resume`, `--session-id`, `--prompt`, `--plugin-dir` and a few more) are dropped from **Extra arguments**. Copilot checks model names and effort levels itself. With only Claude Code on, these screens look exactly as before.
+
 ## Custom endpoints
 
 If you want a session to talk to a different Claude-compatible endpoint instead of Anthropic's API directly (a local model, a proxy, an alternate provider), register it under **Settings → Endpoints**: a name, the model it serves, a base URL, and an auth token. Once registered, you can pick it from the provider selector in any Claude Boot form — picking a non-default provider switches the model field to free text, since the routing table doesn't know that provider's model names.
