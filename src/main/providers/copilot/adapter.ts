@@ -49,7 +49,8 @@ export { resolveCopilotVersion } from './cli'
 export const COPILOT_CLIENT_STATICS: ClientStatics = {
   displayName: 'Copilot CLI',
   installCommand: 'npm install -g @github/copilot',
-  resumeCommand: 'copilot --resume {id}'
+  resumeCommand: 'copilot --resume {id}',
+  settings: null
 }
 
 /**

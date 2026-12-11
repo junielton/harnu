@@ -66,7 +66,8 @@ export const CLAUDE_PROVIDER_ID = DEFAULT_SESSION_PROVIDER
 export const CLAUDE_CLIENT_STATICS: ClientStatics = {
   displayName: 'Claude Code',
   installCommand: 'npm install -g @anthropic-ai/claude-code',
-  resumeCommand: 'claude --resume {id}'
+  resumeCommand: 'claude --resume {id}',
+  settings: null
 }
 
 const MISSING_CLI =

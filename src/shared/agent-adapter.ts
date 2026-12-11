@@ -15,6 +15,7 @@
  * Where ADR-0028 names a type without spelling it out, the type below is its narrowest reading; the
  * reason for each is in its doc comment and in the mission log of T545 C2.
  */
+import type { ClientSettings } from './client-settings'
 
 // ── §2 Identity ───────────────────────────────────────────────────────────────────────────────────
 
@@ -350,6 +351,8 @@ export interface ClientStatics {
   installCommand: string | null
   /** How the operator resumes a session in their own terminal: `{id}` stands for the native id. Null when it cannot resume. */
   resumeCommand: string | null
+  /** The client's launch catalog and config descriptor (T545 D5, spec §5.13); null when it declares none. */
+  settings: ClientSettings | null
 }
 
 /** One client Harnu ships an adapter for, as `clients:list` reports it. */

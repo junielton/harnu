@@ -84,8 +84,14 @@ const CONSUMERS: Record<string, Consumer> = {
     test: 'tests/capability-hiding-renderer.test.ts'
   },
   effortField: {
-    owner: 'D4 Task 13',
-    why: 'Only the New session dialog asks for an effort; it is built in D4.'
+    file: 'src/shared/client-settings.ts',
+    match: 'gates.effortField',
+    test: 'tests/client-settings.test.ts'
+  },
+  toolFields: {
+    file: 'src/shared/client-settings.ts',
+    match: 'gates.toolFields',
+    test: 'tests/client-settings.test.ts'
   },
   modelChoices: {
     owner: 'D4 Task 13',
