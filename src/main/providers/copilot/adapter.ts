@@ -13,6 +13,7 @@
  */
 import { COPILOT_LAUNCH_CATALOG } from './launch-catalog'
 import { copilotConfigDescriptor } from './config-descriptor'
+import { parseCopilotHeadlessOutput } from './headless-output'
 import { readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -368,6 +369,7 @@ export function createCopilotAdapter(
         secretEnv: []
       }
     },
-    validateModel: validateCopilotModel
+    validateModel: validateCopilotModel,
+    parseHeadlessOutput: parseCopilotHeadlessOutput
   }
 }
