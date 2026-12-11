@@ -69,18 +69,26 @@ model filter chips (tokens are per-model data, unlike Rate-limit %); a raw color
 `tokensByModel: Record<string, TokenBreakdown>` (from `buildDailyModelBreakdown`, extended to fold tokens beside
 cost). A day with no priced requests has an empty breakdown and an empty map.
 
+The per-day assembly moves out of `usage-bi.ts`: today `buildDaysBlock` is private there, and that file imports
+`electron`, so no test can reach it. It becomes an exported, electron-free function in `usage-bi-core.ts` (with
+`UsageBiDay` beside it), `usage-bi.ts` calls it, and AC-1 and AC-2 test it directly.
+
 ### S-2 · Token colors, KPI tile and the Tokens chart metric
 
 - depends-on: S-1
 - substrate: worktree
-- files-may-touch: `design.md`, `src/renderer/src/styles/themes.css`, `src/renderer/src/components/UsageDashboardKpiStrip.vue`, `src/renderer/src/components/UsageDashboardStackChart.vue`, `src/renderer/src/components/UsageDashboard.vue`, `src/renderer/src/components/usage-dashboard-format.ts`, `src/renderer/src/i18n/en.json`, `src/renderer/src/i18n/pt-BR.json`, `tests/usage-dashboard-format.test.ts`, `CHANGELOG.md`, `docs/user/usage.md`
+- files-may-touch: `design.md`, `src/renderer/src/styles/themes.css`, `tests/usage-dashboard-theme-tokens.test.ts`, `src/renderer/src/components/UsageDashboardKpiStrip.vue`, `src/renderer/src/components/UsageDashboardStackChart.vue`, `src/renderer/src/components/UsageDashboard.vue`, `src/renderer/src/components/usage-dashboard-format.ts`, `src/renderer/src/i18n/en.json`, `src/renderer/src/i18n/pt-BR.json`, `tests/usage-dashboard-format.test.ts`, `CHANGELOG.md`, `docs/user/usage.md`
 - produces: token-colors, tokens-chart
 - consumes: day-tokens
 - acs: AC-3, AC-4, AC-5, AC-6, AC-7, AC-8
 
 Four new color tokens, `--color-tok-input`, `--color-tok-output`, `--color-tok-cache-write` and
 `--color-tok-cache-read`, are written into `design.md` §9 and the "Usage Dashboard (takeover)" section of §6 first,
-then defined in every theme block of `themes.css` (the file requires the full set in each). `ChartMetric` becomes
+then defined in every theme block of `themes.css` (the file requires the full set in each). They live in `:root`
+outside `@theme`, like `--color-syntax-*`: no utility class uses them and the chart reads them through `var()`, so
+Tailwind would drop them from `@theme`. The header's full-token-set count gains the four. The same design.md change
+updates the KPI strip paragraph of §6: six cards in `repeat(6, 1fr)` with **Tokens today** after **Cost today**,
+keeping the 2-column layout below 900px. `ChartMetric` becomes
 `'cost' | 'tokens' | 'rate' | 'sessions'`. The split (type or model) and the cache-read checkbox are view state of
 the chart, not persisted.
 
@@ -98,19 +106,19 @@ and its secondary line reads `{requests} · {tokens} tokens · {cached} cached`.
 
 ## Acceptance criteria
 
-| id    | statement                                                                                                                            | proof                                                                             | refines/inherits | covers   |
-| ----- | ------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------- | ---------------- | -------- |
-| AC-1  | Each snapshot day carries a token breakdown equal to the sum of that day's buckets.                                                  | test:tests/usage-bi-core.test.ts::daily tokens sum the day buckets                | —                | R-1      |
-| AC-2  | Each snapshot day carries per-model token breakdowns that add up to the day's total.                                                 | test:tests/usage-bi-core.test.ts::daily tokens split by model                     | AC-1             | R-1      |
-| AC-3  | The KPI strip shows "Tokens today" as input + output + cache writes, with today's cache reads on the foot line.                      | capture:/usage-dashboard@default                                                  | —                | R-1, R-2 |
-| AC-4  | The chart offers a Tokens metric whose bars stack input, output and cache write by default.                                          | capture:/usage-dashboard@tokens                                                   | —                | R-1, R-3 |
-| AC-5  | Cache reads stay out of the token bars, axis and footer total until "Include cache reads" is ticked; the hover box still shows them. | test:tests/usage-dashboard-format.test.ts::token rows skip cache reads by default | AC-4             | R-2      |
-| AC-6  | Switching the split to Model stacks the token bars by model and honors the model filter chips.                                       | test:tests/usage-dashboard-format.test.ts::token rows split by model              | AC-4             | R-1      |
-| AC-7  | Every theme defines the four token-type colors, and `design.md` §9 lists them.                                                       | script:npm run typecheck && npm run build                                         | —                | R-4      |
-| AC-8  | Every new string exists in both `en.json` and `pt-BR.json`.                                                                          | script:npm run typecheck:web                                                      | —                | R-1      |
-| AC-9  | The Activity calendar offers a Tokens metric, and a day's summary line includes its token count.                                     | capture:/usage-dashboard@calendar-tokens                                          | —                | R-1, R-2 |
-| AC-10 | Top models shows tokens and cached tokens on each row's secondary line, with a token-mix bar.                                        | capture:/usage-dashboard@default                                                  | —                | R-1, R-2 |
-| AC-11 | The user guide's Usage page describes the token views and the cache-read checkbox, and the CHANGELOG has an entry.                   | record:changelog                                                                  | —                | R-1      |
+| id    | statement                                                                                                                            | proof                                                                                      | refines/inherits | covers   |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ | ---------------- | -------- |
+| AC-1  | Each snapshot day carries a token breakdown equal to the sum of that day's buckets.                                                  | test:tests/usage-bi-core.test.ts::daily tokens sum the day buckets                         | —                | R-1      |
+| AC-2  | Each snapshot day carries per-model token breakdowns that add up to the day's total.                                                 | test:tests/usage-bi-core.test.ts::daily tokens split by model                              | AC-1             | R-1      |
+| AC-3  | The KPI strip shows "Tokens today" as input + output + cache writes, with today's cache reads on the foot line.                      | capture:/usage-dashboard@default                                                           | —                | R-1, R-2 |
+| AC-4  | The chart offers a Tokens metric whose bars stack input, output and cache write by default.                                          | capture:/usage-dashboard@tokens                                                            | —                | R-1, R-3 |
+| AC-5  | Cache reads stay out of the token bars, axis and footer total until "Include cache reads" is ticked; the hover box still shows them. | test:tests/usage-dashboard-format.test.ts::token rows skip cache reads by default          | AC-4             | R-2      |
+| AC-6  | Both splits honor the model filter chips: Model stacks by model, Token type sums `tokensByModel` over the visible models only.       | test:tests/usage-dashboard-format.test.ts::token rows honor the model filter               | AC-4             | R-1      |
+| AC-7  | Every theme defines the four token-type colors, and `design.md` §9 lists them.                                                       | test:tests/usage-dashboard-theme-tokens.test.ts::every theme defines the token-type colors | —                | R-4      |
+| AC-8  | Every new string exists in both `en.json` and `pt-BR.json`.                                                                          | script:npm run typecheck:web                                                               | —                | R-1      |
+| AC-9  | The Activity calendar offers a Tokens metric, and a day's summary line includes its token count.                                     | capture:/usage-dashboard@calendar-tokens                                                   | —                | R-1, R-2 |
+| AC-10 | Top models shows tokens and cached tokens on each row's secondary line, with a token-mix bar.                                        | capture:/usage-dashboard@default                                                           | —                | R-1, R-2 |
+| AC-11 | The user guide's Usage page describes the token views and the cache-read checkbox, and the CHANGELOG has an entry.                   | record:changelog                                                                           | —                | R-1      |
 
 ## Open decisions
 

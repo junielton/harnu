@@ -435,7 +435,7 @@
         <h3>Design choices (decided 2026-12-11, see the spec)</h3>
         <ul>
           <li>
-            <b>Headline number excludes cache reads.</b> Cache reads are about 95% of all tokens and
+            <b>Headline number excludes cache reads.</b> Cache reads are about 90% of all tokens and
             are cheap. Counting them makes every number look huge and swamps the input/output
             signal, so they show as a secondary line and an opt-in checkbox.
           </li>
