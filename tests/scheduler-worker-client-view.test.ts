@@ -5,7 +5,14 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
-import { workerClientName, clientRefusalText } from '../src/renderer/src/lib/scheduler-client'
+import {
+  workerClientName,
+  clientRefusalCode,
+  refusalMessageKey,
+  WORKER_CLIENT_REFUSAL_CODES
+} from '../src/renderer/src/lib/scheduler-client'
+import en from '../src/renderer/src/i18n/en.json'
+import ptBR from '../src/renderer/src/i18n/pt-BR.json'
 import { useSchedulerStore } from '../src/renderer/src/stores/scheduler'
 import type { Worker } from '../src/main/scheduler-core'
 
@@ -24,16 +31,30 @@ describe('workerClientName', () => {
   })
 })
 
-describe('clientRefusalText', () => {
-  it('reads the refusal out of an IPC rejection', () => {
+describe('clientRefusalCode', () => {
+  it("reads the refusal's code out of an IPC rejection, never main's English text", () => {
     const err = new Error(
       'Error invoking remote method \'scheduler:save\': WorkerClientRefusedError: MODEL_NOT_RECOGNIZED: Copilot CLI does not take the model "haiku".'
     )
-    expect(clientRefusalText(err)).toBe('Copilot CLI does not take the model "haiku".')
+    expect(clientRefusalCode(err)).toBe('MODEL_NOT_RECOGNIZED')
   })
   it('is null for any other error', () => {
-    expect(clientRefusalText(new Error('EACCES: permission denied'))).toBeNull()
-    expect(clientRefusalText('nope')).toBeNull()
+    expect(clientRefusalCode(new Error('EACCES: permission denied'))).toBeNull()
+    expect(clientRefusalCode('nope')).toBeNull()
+  })
+})
+
+describe('refusalMessageKey', () => {
+  it('every refusal code has a message in both locales', () => {
+    const lookup = (dict: unknown, key: string): unknown =>
+      key
+        .split('.')
+        .reduce<unknown>((o, k) => (o as Record<string, unknown> | undefined)?.[k], dict)
+    for (const code of WORKER_CLIENT_REFUSAL_CODES) {
+      const key = refusalMessageKey(code)
+      expect(typeof lookup(en, key), `${key} in en`).toBe('string')
+      expect(typeof lookup(ptBR, key), `${key} in pt-BR`).toBe('string')
+    }
   })
 })
 
@@ -96,7 +117,7 @@ describe('scheduler store and a worker client', () => {
     store.save('w1', { mode: 'act' })
     expect(store.workers[0].mode).toBe('act')
     await vi.advanceTimersByTimeAsync(300)
-    expect(store.saveRefusal('w1')).toBe('Copilot CLI runs observe workers only.')
+    expect(store.saveRefusal('w1')).toBe('ACT_NOT_SUPPORTED')
     expect(store.workers[0].mode).toBe('observe')
 
     schedulerSave.mockResolvedValue([makeWorker({ name: 'ok' })])

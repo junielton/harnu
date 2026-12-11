@@ -29,7 +29,7 @@ import {
 } from '@lucide/vue'
 import { useSchedulerStore } from '../stores/scheduler'
 import { useClientsStore } from '../stores/clients'
-import { workerClientName } from '../lib/scheduler-client'
+import { refusalMessageKey, workerClientName } from '../lib/scheduler-client'
 import { useSessionsStore } from '../stores/sessions'
 import { relativeTime } from '../composables/useRelativeTime'
 import { formatCost, formatDuration } from './scheduler-format'
@@ -55,7 +55,14 @@ const clients = useClientsStore()
 const clientName = computed(() =>
   workerClientName(props.worker.provider, clients.infoFor(props.worker.provider))
 )
-const saveRefusal = computed(() => scheduler.saveRefusal(props.worker.id))
+/** T545 D6: why main refused the last save, in the operator's language (main only sends the code). */
+const saveRefusal = computed(() => {
+  const code = scheduler.saveRefusal(props.worker.id)
+  if (!code) return null
+  const client =
+    clients.infoFor(props.worker.provider)?.displayName ?? props.worker.provider ?? 'Claude Code'
+  return t(refusalMessageKey(code), { client })
+})
 const sessions = useSessionsStore()
 
 const activeTab = ref<'runs' | 'settings'>('runs')
