@@ -24,23 +24,28 @@ const provider = ref<ProviderId>(DEFAULT_SESSION_PROVIDER)
 watch(showChips, (show) => {
   if (!show) provider.value = DEFAULT_SESSION_PROVIDER
 })
+const inner = ref<InstanceType<typeof ClientConfigPane> | null>(null)
+const dirty = computed(() => !!inner.value?.dirty)
+
+/** The pane is keyed by client, so a switch would drop its unsaved edits: while it holds some, the
+ *  other chips are locked until the edits are saved or discarded. */
 const chipOptions = computed(() =>
   configurable.value.map((c) => ({
     value: c.provider,
     label: c.displayName,
-    ...(c.experimental ? { badge: t('clients.experimental') } : {})
+    ...(c.experimental ? { badge: t('clients.experimental') } : {}),
+    ...(dirty.value && c.provider !== provider.value
+      ? { disabled: true, title: t('clientConfig.saveFirst') }
+      : {})
   }))
 )
 const selected = computed<string | number | boolean | undefined>({
   get: () => provider.value,
   set: (v) => {
-    // The pane is keyed by client, so switching drops the other pane's unsaved edits.
-    if (typeof v === 'string') provider.value = v
+    if (typeof v === 'string' && !dirty.value) provider.value = v
   }
 })
 
-const inner = ref<InstanceType<typeof ClientConfigPane> | null>(null)
-const dirty = computed(() => !!inner.value?.dirty)
 const saving = computed(() => !!inner.value?.saving)
 function save(): Promise<void> {
   return inner.value?.save() ?? Promise.resolve()
