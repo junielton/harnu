@@ -6135,6 +6135,8 @@
     "tabLabel": "Client config",
     "scopeNote": "Edits {client}'s user settings. Keys Harnu doesn't know stay as they are.",
     "outOfRange": "{client} {version}, tested up to {max}. Read only until Harnu is updated.",
+    "checking": "Checking {client}'s version. Read only until it answers.",
+    "saveFirst": "Save or discard your changes to switch clients",
     "copilot": {
       "fields": {
         "model": {

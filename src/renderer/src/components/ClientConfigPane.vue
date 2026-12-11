@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ExternalLink, RotateCcw, TriangleAlert } from '@lucide/vue'
 import ToggleSwitch from './ui/ToggleSwitch.vue'
@@ -52,6 +52,8 @@ const outOfRangeText = computed(() =>
     max: info.value?.manifest?.testedRange.max ?? '?'
   })
 )
+/** Another client whose version probe has not answered yet: read-only, and the line says why. */
+const checking = computed(() => !isDefaultClient.value && !info.value?.manifest)
 const loading = ref(true)
 const saving = ref(false)
 const error = ref<string | null>(null)
@@ -78,6 +80,22 @@ async function load(): Promise<void> {
   for (const k of Object.keys(draft)) delete draft[k]
 }
 onMounted(load)
+
+/** The probe can land (or a client be updated) after the pane opened: `clients:changed` swaps the
+ *  manifest, and main decides again whether the file is writable. Pending edits are kept. */
+watch(
+  () => info.value?.manifest,
+  async () => {
+    if (isDefaultClient.value || loading.value) return
+    try {
+      const r = await window.api.clientSettingsRead(props.provider)
+      readOnly.value = r.readOnly
+      if (!dirty.value) read.value = r
+    } catch (err) {
+      error.value = err instanceof Error ? err.message : String(err)
+    }
+  }
+)
 
 const settings = computed<Record<string, unknown>>(() => read.value?.settings ?? {})
 const dirty = computed(() => Object.keys(draft).length > 0)
@@ -170,8 +188,12 @@ function optionLabel(opt: { value: string; labelKey?: string }): string {
  *  out-of-catalog effective value (hand-edited settings.json, newer Claude) is
  *  surfaced by SegmentedControl itself (it appends a pill for an unknown
  *  model-value), so this only needs the catalog. */
-function selectOptions(def: SettingDef): { value: string; label: string }[] {
-  return (def.options ?? []).map((o) => ({ value: o.value, label: optionLabel(o) }))
+function selectOptions(def: SettingDef): { value: string; label: string; danger?: boolean }[] {
+  return (def.options ?? []).map((o) => ({
+    value: o.value,
+    label: optionLabel(o),
+    ...(o.danger ? { danger: true } : {})
+  }))
 }
 
 // --- unknown / managed keys (Advanced block) -------------------------------
@@ -264,6 +286,15 @@ defineExpose({ dirty, saving, save, discard })
 
     <p v-if="loading" class="text-text-3" style="font-size: 12px">
       {{ $t('claudeConfig.loading') }}
+    </p>
+    <!-- Another client whose version probe has not answered: read-only until it does. -->
+    <p
+      v-else-if="read && readOnly && checking"
+      data-test="checking-version"
+      class="text-text-3"
+      style="font-size: 12px; margin-bottom: 14px"
+    >
+      {{ $t('clientConfig.checking', { client: clientName }) }}
     </p>
     <!-- Out of the tested range (another client): one line, then every control disabled. -->
     <p
