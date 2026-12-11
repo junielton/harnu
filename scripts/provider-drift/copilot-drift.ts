@@ -80,7 +80,9 @@ function readSurface(bin: string): CopilotSurface {
     const surface = buildCopilotSurface({
       version,
       topHelp: runCopilot(bin, ['--help'], home),
-      subcommandHelp
+      subcommandHelp,
+      // T545 D5: the config keys, so a key the config tab edits that Copilot drops is a break.
+      configHelp: runCopilot(bin, ['help', 'config'], home)
     })
     if (surface.options.length === 0) throw new Error('`copilot --help` listed no options')
     return surface
