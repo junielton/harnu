@@ -1,0 +1,229 @@
+/**
+ * T545 D6: `create_worker`, `update_worker` and `list_workers` carry `provider`, the client a worker
+ * runs on. Against the real scheduler shell and store, booted as production does, with Copilot turned
+ * on through the real flag loader. Only the Copilot CLI lookup is stubbed, so no process runs.
+ */
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
+import { promises as fs } from 'node:fs'
+import * as path from 'node:path'
+import { realTmpdir } from './helpers/tmp'
+
+const h = vi.hoisted(() => ({ userDataDir: '', appPath: '' }))
+
+vi.mock('electron', () => ({
+  app: {
+    isPackaged: false,
+    getPath: (): string => h.userDataDir,
+    getAppPath: (): string => h.appPath
+  },
+  dialog: {},
+  shell: {},
+  BrowserWindow: class {},
+  ipcMain: { handle: (): void => {}, on: (): void => {} }
+}))
+
+// No Copilot CLI on the test machine's PATH, by construction: its probe then returns the manifest
+// defaults without running anything.
+vi.mock('../src/main/providers/copilot/cli', () => ({
+  resolveCopilotPath: async () => null,
+  resolveCopilotVersion: async () => null
+}))
+
+type Payload = Record<string, unknown>
+type Handler = (
+  args: Record<string, unknown>,
+  ctx: Record<string, unknown>
+) => Promise<{
+  content: Array<{ type: string; text?: string }>
+  isError?: boolean
+}>
+
+function textOf(res: { content: Array<{ type: string; text?: string }> }): string {
+  return res.content[0]?.text ?? ''
+}
+
+let stopTicker: (() => void) | null = null
+let folder: string
+const baseCtx = { folders: [], denyFolders: [], bridge: undefined }
+
+async function boot(clients: string[]): Promise<Record<string, Handler>> {
+  vi.resetModules()
+  const flags = await import('../src/main/experimental-clients')
+  await flags.loadExperimentalClients(async () => clients, {})
+  const handlers = await import('../src/main/mcp/tool-handlers')
+  const shell = await import('../src/main/scheduler-shell')
+  shell.registerScheduler(() => null, {} as never)
+  stopTicker = shell.stopSchedulerTicker
+  const byOp = (op: string): Handler =>
+    handlers.WIRED_TOOLS.find((t) => t.op === op)!.handler! as Handler
+  return {
+    create: byOp('create_worker'),
+    update: byOp('update_worker'),
+    list: byOp('list_workers')
+  }
+}
+
+async function stored(): Promise<Array<Record<string, unknown>>> {
+  const text = await fs
+    .readFile(path.join(h.userDataDir, 'schedulers.json'), 'utf8')
+    .catch(() => '')
+  return text ? (JSON.parse(text) as { workers: Array<Record<string, unknown>> }).workers : []
+}
+
+const BASE = { name: 'watcher', prompt: 'check the PRs', everyMinutes: 30 }
+
+beforeEach(async () => {
+  h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-wp-ud-'))
+  h.appPath = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-wp-app-'))
+  folder = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-wp-repo-'))
+})
+
+afterEach(() => {
+  stopTicker?.()
+  stopTicker = null
+})
+
+describe('create_worker with provider (T545 D6)', () => {
+  it('no provider: stored without the field, and the ACK says the default client', async () => {
+    const { create } = await boot([])
+    const res = await create({ folder, ...BASE }, { ...baseCtx, folder })
+    const p = JSON.parse(textOf(res)) as Payload
+    expect(p.ok).toBe(true)
+    expect(p.provider).toBe('claude')
+    expect(Object.keys((await stored())[0])).not.toContain('provider')
+  })
+
+  it('CLIENT_DISABLED while the client is off, and nothing is written', async () => {
+    const { create } = await boot([])
+    const res = await create(
+      { folder, ...BASE, provider: 'copilot', model: 'auto' },
+      { ...baseCtx, folder }
+    )
+    expect(res.isError).toBe(true)
+    expect(textOf(res)).toMatch(/^CLIENT_DISABLED/)
+    expect(await stored()).toEqual([])
+  })
+
+  it('UNKNOWN_PROVIDER for a client Harnu does not ship', async () => {
+    const { create } = await boot([])
+    const res = await create(
+      { folder, ...BASE, provider: 'nope', model: 'x' },
+      { ...baseCtx, folder }
+    )
+    expect(textOf(res)).toMatch(/^UNKNOWN_PROVIDER/)
+  })
+
+  it('ACT_NOT_SUPPORTED for an act worker on Copilot', async () => {
+    const { create } = await boot(['copilot'])
+    const res = await create(
+      { folder, ...BASE, provider: 'copilot', model: 'auto', mode: 'act' },
+      { ...baseCtx, folder }
+    )
+    expect(textOf(res)).toMatch(/^ACT_NOT_SUPPORTED/)
+    expect(await stored()).toEqual([])
+  })
+
+  it('MODEL_REQUIRED without a model, MODEL_NOT_RECOGNIZED for a Claude alias', async () => {
+    const { create } = await boot(['copilot'])
+    expect(
+      textOf(await create({ folder, ...BASE, provider: 'copilot' }, { ...baseCtx, folder }))
+    ).toMatch(/^MODEL_REQUIRED/)
+    expect(
+      textOf(
+        await create(
+          { folder, ...BASE, provider: 'copilot', model: 'haiku' },
+          { ...baseCtx, folder }
+        )
+      )
+    ).toMatch(/^MODEL_NOT_RECOGNIZED/)
+    expect(await stored()).toEqual([])
+  })
+
+  it('creates an enabled observe worker on Copilot', async () => {
+    const { create, list } = await boot(['copilot'])
+    const p = JSON.parse(
+      textOf(
+        await create(
+          { folder, ...BASE, provider: 'copilot', model: 'auto' },
+          { ...baseCtx, folder }
+        )
+      )
+    ) as Payload
+    expect(p).toMatchObject({ ok: true, provider: 'copilot', mode: 'observe', enabled: true })
+    expect((await stored())[0]).toMatchObject({ provider: 'copilot', model: 'auto' })
+    const rows = JSON.parse(textOf(await list({}, { ...baseCtx, folder }))) as {
+      workers: Payload[]
+    }
+    expect(rows.workers[0].provider).toBe('copilot')
+  })
+
+  it('a /skill mention on a Copilot worker is reported: its ticks stage no Harnu skills', async () => {
+    const { create } = await boot(['copilot'])
+    const p = JSON.parse(
+      textOf(
+        await create(
+          { folder, ...BASE, prompt: 'run /harnu:status', provider: 'copilot', model: 'auto' },
+          { ...baseCtx, folder }
+        )
+      )
+    ) as Payload
+    expect(String(p.warning)).toContain('harnu:status')
+  })
+})
+
+describe('update_worker with provider (T545 D6)', () => {
+  it('moving a worker to Copilot needs a model in the same set', async () => {
+    const { create, update } = await boot(['copilot'])
+    const { id } = JSON.parse(textOf(await create({ folder, ...BASE }, { ...baseCtx, folder })))
+    expect(textOf(await update({ id, set: { provider: 'copilot' } }, {}))).toMatch(
+      /^MODEL_REQUIRED/
+    )
+    expect((await stored())[0].provider).toBeUndefined()
+    const ok = JSON.parse(
+      textOf(await update({ id, set: { provider: 'copilot', model: 'auto' } }, {}))
+    ) as Payload
+    expect(ok.provider).toBe('copilot')
+    expect((await stored())[0]).toMatchObject({ provider: 'copilot', model: 'auto' })
+  })
+
+  it('an act worker cannot move to Copilot', async () => {
+    const { create, update } = await boot(['copilot'])
+    const { id } = JSON.parse(
+      textOf(await create({ folder, ...BASE, mode: 'act' }, { ...baseCtx, folder }))
+    )
+    expect(textOf(await update({ id, set: { provider: 'copilot', model: 'auto' } }, {}))).toMatch(
+      /^ACT_NOT_SUPPORTED/
+    )
+  })
+
+  it('moving back to the default client stores no field', async () => {
+    const { create, update } = await boot(['copilot'])
+    const { id } = JSON.parse(
+      textOf(
+        await create(
+          { folder, ...BASE, provider: 'copilot', model: 'auto' },
+          { ...baseCtx, folder }
+        )
+      )
+    )
+    await update({ id, set: { provider: 'claude', model: 'haiku' } }, {})
+    expect(Object.keys((await stored())[0])).not.toContain('provider')
+  })
+
+  it('a worker whose client was turned off can still be paused', async () => {
+    const { create } = await boot(['copilot'])
+    const { id } = JSON.parse(
+      textOf(
+        await create(
+          { folder, ...BASE, provider: 'copilot', model: 'auto' },
+          { ...baseCtx, folder }
+        )
+      )
+    )
+    stopTicker?.()
+    const { update } = await boot([])
+    const res = JSON.parse(textOf(await update({ id, set: { enabled: false } }, {}))) as Payload
+    expect(res.ok).toBe(true)
+    expect(res.enabled).toBe(false)
+  })
+})
