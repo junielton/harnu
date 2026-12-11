@@ -6,13 +6,13 @@ What Harnu depends on in Copilot CLI, and the evidence that the installed CLI st
 [the A4 study](../../../../../docs/studies/T545-A4-copilot-cli-checks.md)). Contributor guide:
 [`docs/dev/provider-drift.md`](../../../../../docs/dev/provider-drift.md#copilot-cli).
 
-| File              | What it is                                                                                                                                                             |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `contract.ts`     | The tested version and range, the **declared usage** (flags, commands and hook events, with where each is used and which capability it gates), and the behaviour pins. |
-| `surface.json`    | The surface of the tested version: the options and commands of `copilot --help` and `copilot plugin --help`. Written by the drift script.                              |
-| `surface.ts`      | Pure parsing of Copilot's help pages; the comparison itself is `../../contract/surface-core.ts`, shared with Claude.                                                   |
-| `drift-report.ts` | The shared drift reporter, bound to Copilot.                                                                                                                           |
-| `session-lock.ts` | The drift watcher's check of the session lock, worded as declared-usage breaks (`behaviour` rows of a `provider-break`).                                               |
+| File              | What it is                                                                                                                                                                                                   |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `contract.ts`     | The tested version and range, the **declared usage** (flags, commands, hook events and the config keys the config tab edits, with where each is used and which capability it gates), and the behaviour pins. |
+| `surface.json`    | The surface of the tested version: the options and commands of `copilot --help` and `copilot plugin --help`, and the config keys of `copilot help config`. Written by the drift script.                      |
+| `surface.ts`      | Pure parsing of Copilot's help pages; the comparison itself is `../../contract/surface-core.ts`, shared with Claude.                                                                                         |
+| `drift-report.ts` | The shared drift reporter, bound to Copilot.                                                                                                                                                                 |
+| `session-lock.ts` | The drift watcher's check of the session lock, worded as declared-usage breaks (`behaviour` rows of a `provider-break`).                                                                                     |
 
 ## The limit
 
