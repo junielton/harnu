@@ -254,7 +254,7 @@ export interface ClientInfo {
 
 **Interfaces:**
 
-- Produces: refusals, each before any reservation or dispatch: `UNKNOWN_PROVIDER` (no adapter: "Harnu has no client named "{p}". Known: claude, copilot"), `CLIENT_DISABLED` ("{client} is an experimental client and is off. The operator turns it on in Settings → Clients"), `CLIENT_NO_MCP` (`missionId` given and `mcpVerbs` off, D-4), `INVALID_BOOT_OVERRIDE` (`effort` given and `effortField` off). The ACK gains `provider` and a `qualifiedId` of `copilot:<id>`.
+- Produces: refusals, each before any reservation or dispatch: `UNKNOWN_PROVIDER` (no adapter: "Harnu has no client named "{p}". Known: claude, copilot"), `CLIENT_DISABLED` ("{client} is an experimental client and is off. The operator turns it on in Settings → Clients and restarts Harnu"), `CLIENT_NO_MCP` (`missionId` given and `mcpVerbs` off, D-4), `INVALID_BOOT_OVERRIDE` (`effort` given and `effortField` off). The ACK gains `provider` and a `qualifiedId` of `copilot:<id>`.
 
 - [ ] **Step 1: Write the failing tests:** no `provider` → the dispatched payload is byte-identical to today's (snapshot); `provider: 'claude'` is the same as omitting it; each of the four refusals, with no reservation taken (`tryReserve` not called); `provider: 'copilot'` with the flag on dispatches `{ …, provider: 'copilot' }` and materializes when the fleet reports the row (fake `awaitMaterialization`), and the ACK carries `qualifiedId: 'copilot:<id>'`; a qualified id `copilot:<id>` in `sessionId` (the caller's own) still validates.
 - [ ] **Step 2: Run.** Expected: FAIL.
