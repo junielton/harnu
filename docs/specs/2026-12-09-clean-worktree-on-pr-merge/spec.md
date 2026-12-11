@@ -38,6 +38,8 @@ Request atoms:
 - R-4 The removal still goes through Cleanup's autopilot and every one of its safety rules; nothing new deletes anything.
 - R-5 After the clean, the worktree and every folder under it leave the sidebar.
 - R-6 The operator can turn the behavior off per repo, and sees in Activity what Harnu did and why.
+- R-7 When the recorded PR is closed without merging, Harnu shelves the worktree at once instead of waiting out the idle threshold (D-2).
+- R-8 An agent can see which PR a worktree is waiting on, so it does not release by hand what will release itself (D-4).
 
 **Non-goals:**
 
@@ -90,16 +92,47 @@ every folder under it from the sidebar and records it as removed.
 its main checkout's). It is off by default, and it ships in S-2 with the release, so no build
 releases or archives without it; S-3 adds the toggle in Cleanup settings. It is also inert while
 autopilot is in report-only mode. Each release posts one Activity notice: "PR #N merged: released
-`branch` for cleanup." The archive, when it happens, is named in the same notice.
+`branch` for cleanup." The archive, when it happens, is named in the same notice. The same switch
+governs the shelve on an unmerged close below, so S-3's label reads "Clean up worktrees when their
+PR merges or closes".
+
+**Show the binding to agents (R-8, D-4).** `list_cleanup` gains a read-only `pr` field on each
+bundle that has a binding: `{ number, state }`, where `state` is the PR's last scanned state
+(`OPEN`, `MERGED`, `CLOSED`) or `null` before the first scan reads it. A bundle with no binding has
+no `pr` field. `release_worktree` is unchanged; its entry in `docs/harnu-features.md` and
+`docs/user/agent-control.md` says that a worktree with a `pr` releases itself when that PR merges,
+while the switch is on. No new verb. The field is agent-facing, so S-2 bumps the
+`docs/harnu-features.md` marker.
+
+**Shelve on an unmerged close (R-7, D-2).** Today shelving waits until a worktree whose branch is
+not proven merged has been quiet for `shelve.thresholdDays` (`shelveVerdict`,
+`shelve-eligibility-core.ts`). A bound PR closed without merging skips that wait: when the binding
+matches `BranchFacts.pr.number`, the PR's state is `CLOSED`, and `pr.headRefOid` equals the local
+tip, the shelving cycle treats the bundle as past the threshold. Only the `too-recent` refusal is
+lifted; every other refusal in `shelveCandidate` and `shelveVerdict` still applies (Keep mark,
+running stack, a git operation in progress, a nested worktree, drift, a delegated manifest, an open
+session). A commit after the close (local tip differs from `headRefOid`) means someone kept
+working, so the bundle falls back to the normal idle threshold.
+
+Shelving refuses any bundle with an open session (`session`). So, exactly as for a merge, the
+opener is archived first under R-3's rules, with "activity after the close" in place of "activity
+after the merge". That needs the close time: the scanner's `gh pr list` / `gh pr view` field lists
+(`reaper/scanner-shell.ts`) gain `closedAt`, and `PrFacts` (`reaper/reaper-core.ts`) carries it.
+The work stays restorable as for any shelved worktree: branch and archive refs kept, and Restore
+in Cleanup, `create_session` or `spawn_terminal` brings the folder back. Each shelve posts one
+Activity notice: "PR #N closed without merging: shelved `branch`." It names the archived session
+too, when there was one. Whether shelving's own switch and its report-only first cycle also gate
+this is D-5.
 
 ## Open decisions
 
-| id  | question                                                                                 | recommendation                                                                                       | status |
-| --- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ------ |
-| D-1 | Trigger on PR merge, or on PR creation as first asked?                                   | Merge. Creation would delete the place review and CI fixes happen; shelving already covers idle PRs. | open   |
-| D-2 | A bound PR closed without merging: do nothing, or shelve the worktree at once?           | Do nothing: shelving takes it after 3 idle days and keeps the work restorable.                       | open   |
-| D-3 | May Harnu archive the idle session that opened the PR, or only flag it in Needs review?  | Archive: it is reversible and it is the one blocker that otherwise always needs a click.             | open   |
-| D-4 | Should `list_cleanup` expose the binding (`prNumber`) and `release_worktree` mention it? | Yes, as a read-only `pr` field per bundle; no new verb.                                              | open   |
+| id  | question                                                                                                                               | recommendation                                                                                                                                                  | status                                                                            |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| D-1 | Trigger on PR merge, or on PR creation as first asked?                                                                                 | Merge. Creation would delete the place review and CI fixes happen; shelving already covers idle PRs.                                                            | resolved · Merge · 2026-12-11                                                     |
+| D-2 | A bound PR closed without merging: do nothing, or shelve the worktree at once?                                                         | Do nothing: shelving takes it after 3 idle days and keeps the work restorable.                                                                                  | resolved · Shelve at once · 2026-12-11                                            |
+| D-3 | May Harnu archive the idle session that opened the PR, or only flag it in Needs review?                                                | Archive: it is reversible and it is the one blocker that otherwise always needs a click.                                                                        | resolved · Archive · 2026-12-11                                                   |
+| D-4 | Should `list_cleanup` expose the binding (`prNumber`) and `release_worktree` mention it?                                               | Yes, as a read-only `pr` field per bundle; no new verb.                                                                                                         | resolved · Yes, read-only pr field; release_worktree docs mention it · 2026-12-11 |
+| D-5 | Does the shelve on an unmerged close also obey shelving's own switch and report-only first cycle, or only this spec's per-repo switch? | Both: with shelving off, or before its first report is acknowledged, nothing is shelved, so a fresh install never shelves without the operator seeing a report. | open                                                                              |
 
 ## Slices
 
@@ -120,7 +153,7 @@ autopilot is in report-only mode. Each release posts one Activity notice: "PR #N
 - files-may-touch: `src/main/gc/gc-scan-shell.ts`, `src/main/gc/gc-gatherer.ts`, `src/main/gc/bundle-core.ts`, `src/main/gc/gc-prefs.ts`, `src/main/gc/gc-cycle.ts`, `src/main/gc/gc-sessions.ts`, `src/main/user-projects.ts`, `src/main/mcp/cleanup-listing.ts`, `src/main/mcp/tool-catalog.ts`, `docs/harnu-features.md`, `CHANGELOG.md`, `docs/user/cleanup.md`, `docs/user/agent-control.md`, `tests/**`
 - produces: release-on-merge
 - consumes: pr-binding
-- acs: AC-4, AC-5, AC-6, AC-7, AC-8, AC-9, AC-10, AC-11
+- acs: AC-4, AC-5, AC-6, AC-7, AC-8, AC-9, AC-10, AC-11, AC-13
 
 ### S-3 · Cleanup settings toggle for the switch
 
@@ -131,24 +164,41 @@ autopilot is in report-only mode. Each release posts one Activity notice: "PR #N
 - consumes: release-on-merge
 - acs: AC-12
 
+### S-4 · Shelve the worktree of a PR closed without merging
+
+- depends-on: S-2
+- substrate: worktree
+- gated-by: D-5
+- files-may-touch: `src/main/reaper/scanner-shell.ts`, `src/main/reaper/reaper-core.ts`, `src/main/reaper/scan-core.ts`, `src/main/gc/shelve-eligibility-core.ts`, `src/main/gc/shelve-cycle.ts`, `src/main/gc/gc-sessions.ts`, `src/main/gc/bundle-core.ts`, `CHANGELOG.md`, `docs/user/cleanup.md`, `tests/**`
+- produces: shelve-on-close
+- consumes: pr-binding, release-on-merge
+- acs: AC-14, AC-15, AC-16
+
 ## Acceptance criteria
 
-| id    | statement                                                                                                                                                                        | proof                                                                | refines/inherits | covers |
-| ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | ---------------- | ------ |
-| AC-1  | A `gh pr create` in a Harnu-spawned session in a non-main worktree writes a binding with the path, branch, PR number and session id, with or without a bound card.               | test:tests/pr-binding.test.ts::records with and without card         | —                | R-1    |
-| AC-2  | A PR URL of another repo, a command that printed no PR URL, or a main checkout writes no binding.                                                                                | test:tests/pr-binding.test.ts::ignores foreign and main              | —                | R-1    |
-| AC-3  | A second PR from the same worktree replaces the binding, a cleaned folder or a changed branch drops it, and the card move to Review behaves as before.                           | test:tests/pr-binding.test.ts::replaces, drops and keeps card move   | —                | R-1    |
-| AC-4  | A bundle whose bound PR is MERGED, strongly merged, with `headRefOid` equal to the local tip is released by `gather()`, never by `peek()`, and becomes `ready` on the same scan. | test:tests/release-on-merge.test.ts::releases merged binding         | —                | R-2    |
-| AC-5  | A bound PR that is open or closed unmerged, or a local tip with commits after the merge, causes no release.                                                                      | test:tests/release-on-merge.test.ts::no release otherwise            | —                | R-2    |
-| AC-6  | A released bundle with a dirty tree, unpushed commits, a working session, a Keep mark or a nested worktree stays in `review` with today's reason.                                | test:tests/release-on-merge.test.ts::safety rules hold               | —                | R-4    |
-| AC-7  | When `open-idle-session` is the only reason left and the only open session is the one that opened the PR, that session is archived and the bundle becomes `ready`.               | test:tests/release-on-merge.test.ts::archives idle opener            | —                | R-3    |
-| AC-8  | Another open session in the worktree, or an opener that is working, has a parked approval, an open Your move card or activity after `mergedAt`, is never archived.               | test:tests/release-on-merge.test.ts::spares live sessions            | —                | R-3    |
-| AC-9  | After the autopilot cleans a released bundle, neither the worktree folder nor any folder under it is in the sidebar model.                                                       | test:tests/release-on-merge.test.ts::detaches from sidebar           | —                | R-5    |
-| AC-10 | The per-repo switch is off by default; with it off, or autopilot in report-only mode, no binding leads to a release or an archive.                                               | test:tests/release-on-merge.test.ts::switch off is inert             | —                | R-6    |
-| AC-11 | Each release posts one Activity notice naming the PR, the branch and any archived session.                                                                                       | test:tests/release-on-merge.test.ts::notice                          | —                | R-6    |
-| AC-12 | Cleanup settings shows the per-repo switch, its state survives a restart, and every new string exists in en.json and pt-BR.json.                                                 | test:tests/release-on-merge-switch.test.ts::toggle, persist and i18n | —                | R-6    |
+| id    | statement                                                                                                                                                                                                                                       | proof                                                                | refines/inherits | covers   |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | ---------------- | -------- |
+| AC-1  | A `gh pr create` in a Harnu-spawned session in a non-main worktree writes a binding with the path, branch, PR number and session id, with or without a bound card.                                                                              | test:tests/pr-binding.test.ts::records with and without card         | —                | R-1      |
+| AC-2  | A PR URL of another repo, a command that printed no PR URL, or a main checkout writes no binding.                                                                                                                                               | test:tests/pr-binding.test.ts::ignores foreign and main              | —                | R-1      |
+| AC-3  | A second PR from the same worktree replaces the binding, a cleaned folder or a changed branch drops it, and the card move to Review behaves as before.                                                                                          | test:tests/pr-binding.test.ts::replaces, drops and keeps card move   | —                | R-1      |
+| AC-4  | A bundle whose bound PR is MERGED, strongly merged, with `headRefOid` equal to the local tip is released by `gather()`, never by `peek()`, and becomes `ready` on the same scan.                                                                | test:tests/release-on-merge.test.ts::releases merged binding         | —                | R-2      |
+| AC-5  | A bound PR that is open or closed unmerged, or a local tip with commits after the merge, causes no release.                                                                                                                                     | test:tests/release-on-merge.test.ts::no release otherwise            | —                | R-2      |
+| AC-6  | A released bundle with a dirty tree, unpushed commits, a working session, a Keep mark or a nested worktree stays in `review` with today's reason.                                                                                               | test:tests/release-on-merge.test.ts::safety rules hold               | —                | R-4      |
+| AC-7  | When `open-idle-session` is the only reason left and the only open session is the one that opened the PR, that session is archived and the bundle becomes `ready`.                                                                              | test:tests/release-on-merge.test.ts::archives idle opener            | —                | R-3      |
+| AC-8  | Another open session in the worktree, or an opener that is working, has a parked approval, an open Your move card or activity after `mergedAt`, is never archived.                                                                              | test:tests/release-on-merge.test.ts::spares live sessions            | —                | R-3      |
+| AC-9  | After the autopilot cleans a released bundle, neither the worktree folder nor any folder under it is in the sidebar model.                                                                                                                      | test:tests/release-on-merge.test.ts::detaches from sidebar           | —                | R-5      |
+| AC-10 | The per-repo switch is off by default; with it off, or autopilot in report-only mode, no binding leads to a release or an archive.                                                                                                              | test:tests/release-on-merge.test.ts::switch off is inert             | —                | R-6      |
+| AC-11 | Each release posts one Activity notice naming the PR, the branch and any archived session.                                                                                                                                                      | test:tests/release-on-merge.test.ts::notice                          | —                | R-6      |
+| AC-12 | Cleanup settings shows the per-repo switch, its state survives a restart, and every new string exists in en.json and pt-BR.json.                                                                                                                | test:tests/release-on-merge-switch.test.ts::toggle, persist and i18n | —                | R-6      |
+| AC-13 | `list_cleanup` shows `pr: { number, state }` on a bundle with a binding and no `pr` field on one without, and `peek()` never writes while building it.                                                                                          | test:tests/release-on-merge.test.ts::lists the binding               | —                | R-8      |
+| AC-14 | A bundle whose bound PR is CLOSED unmerged, with `headRefOid` equal to the local tip, is shelved on the next shelving cycle however recently it was active; the archived opener follows R-3's rules with `closedAt` in place of `mergedAt`.     | test:tests/shelve-on-close.test.ts::shelves at once                  | —                | R-7      |
+| AC-15 | A commit after the close, an open or merged PR, or any shelving refusal other than `too-recent` (Keep mark, running stack, git operation, nested worktree, drift, delegated manifest, another open session) leaves the bundle on today's rules. | test:tests/shelve-on-close.test.ts::refusals hold                    | —                | R-7      |
+| AC-16 | With the per-repo switch off nothing is shelved early, and each early shelve posts one Activity notice naming the PR, the branch and any archived session.                                                                                      | test:tests/shelve-on-close.test.ts::switch and notice                | —                | R-6, R-7 |
 
 ## Amendments · Deviations
 
-| date | kind | what changed | by  |
-| ---- | ---- | ------------ | --- |
+| date       | kind      | what changed                                                                                                                                                                                                                                                                                                                 | by       |
+| ---------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| 2026-12-11 | decision  | D-4: `list_cleanup` gains a read-only `pr` field per bundle and the `release_worktree` docs say a bound PR releases its worktree on merge. "Proposed design" and the AC table do not cover this yet; S-2 needs an AC for the field.                                                                                          | operator |
+| 2026-12-11 | decision  | D-2: a bound PR closed without merging shelves its worktree at once instead of waiting out the idle threshold. "Proposed design", the slices and the AC table do not cover this yet (AC-5 still holds: no release); a slice and an AC are owed, including how it interacts with shelving's own switch and report-only cycle. | operator |
+| 2026-12-11 | amendment | D-2 and D-4 written into the spec: R-7, R-8, "Show the binding to agents", "Shelve on an unmerged close", AC-13 on S-2, new slice S-4 with AC-14 to AC-16, and the S-3 label now names merge or close. D-5 opened for the shelving switch question; it gates S-4 only.                                                       | leader   |
