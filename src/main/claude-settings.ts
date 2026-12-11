@@ -54,9 +54,10 @@ export type SettingsPatch = Record<string, unknown | typeof UNSET>
  * arbitrary shell commands that Claude Code runs. The hardened RMW in this file
  * protects the file's *integrity*; this allowlist protects its *contents*.
  *
- * The set MUST stay in sync with the renderer's field catalog
- * (`src/renderer/src/components/claude-config-catalog.ts` — `SETTINGS_CATALOG`),
- * the only legitimate source of writes. It is hardcoded here (not imported) so
+ * The set MUST stay in sync with Claude's config descriptor
+ * (`src/main/providers/claude/config-descriptor.ts`, T545 D5), whose `known` keys
+ * are the only legitimate source of writes; its `writable` is this set, and
+ * `tests/claude-settings-descriptor.test.ts` pins that the two agree. It is hardcoded here (not imported) so
  * the main-side guard never depends on renderer code. Matching is by EXACT
  * dot-path: `permissions.defaultMode` is allowed but `permissions.allow`,
  * `hooks.PreToolUse`, and `statusLine.command` are not.
