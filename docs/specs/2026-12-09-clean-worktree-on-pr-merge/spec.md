@@ -121,8 +121,8 @@ after the merge". That needs the close time: the scanner's `gh pr list` / `gh pr
 The work stays restorable as for any shelved worktree: branch and archive refs kept, and Restore
 in Cleanup, `create_session` or `spawn_terminal` brings the folder back. Each shelve posts one
 Activity notice: "PR #N closed without merging: shelved `branch`." It names the archived session
-too, when there was one. Whether shelving's own switch and its report-only first cycle also gate
-this is D-5.
+too, when there was one. It also obeys shelving's own switch and its report-only first cycle (D-5): with shelving off, or
+before its first report is acknowledged, nothing is shelved early.
 
 ## Open decisions
 
@@ -132,7 +132,7 @@ this is D-5.
 | D-2 | A bound PR closed without merging: do nothing, or shelve the worktree at once?                                                         | Do nothing: shelving takes it after 3 idle days and keeps the work restorable.                                                                                  | resolved · Shelve at once · 2026-12-11                                            |
 | D-3 | May Harnu archive the idle session that opened the PR, or only flag it in Needs review?                                                | Archive: it is reversible and it is the one blocker that otherwise always needs a click.                                                                        | resolved · Archive · 2026-12-11                                                   |
 | D-4 | Should `list_cleanup` expose the binding (`prNumber`) and `release_worktree` mention it?                                               | Yes, as a read-only `pr` field per bundle; no new verb.                                                                                                         | resolved · Yes, read-only pr field; release_worktree docs mention it · 2026-12-11 |
-| D-5 | Does the shelve on an unmerged close also obey shelving's own switch and report-only first cycle, or only this spec's per-repo switch? | Both: with shelving off, or before its first report is acknowledged, nothing is shelved, so a fresh install never shelves without the operator seeing a report. | open                                                                              |
+| D-5 | Does the shelve on an unmerged close also obey shelving's own switch and report-only first cycle, or only this spec's per-repo switch? | Both: with shelving off, or before its first report is acknowledged, nothing is shelved, so a fresh install never shelves without the operator seeing a report. | resolved · Obey both · 2026-12-11                                                 |
 
 ## Slices
 
@@ -193,7 +193,7 @@ this is D-5.
 | AC-13 | `list_cleanup` shows `pr: { number, state }` on a bundle with a binding and no `pr` field on one without, and `peek()` never writes while building it.                                                                                          | test:tests/release-on-merge.test.ts::lists the binding               | —                | R-8      |
 | AC-14 | A bundle whose bound PR is CLOSED unmerged, with `headRefOid` equal to the local tip, is shelved on the next shelving cycle however recently it was active; the archived opener follows R-3's rules with `closedAt` in place of `mergedAt`.     | test:tests/shelve-on-close.test.ts::shelves at once                  | —                | R-7      |
 | AC-15 | A commit after the close, an open or merged PR, or any shelving refusal other than `too-recent` (Keep mark, running stack, git operation, nested worktree, drift, delegated manifest, another open session) leaves the bundle on today's rules. | test:tests/shelve-on-close.test.ts::refusals hold                    | —                | R-7      |
-| AC-16 | With the per-repo switch off nothing is shelved early, and each early shelve posts one Activity notice naming the PR, the branch and any archived session.                                                                                      | test:tests/shelve-on-close.test.ts::switch and notice                | —                | R-6, R-7 |
+| AC-16 | With the per-repo switch off, shelving off, or shelving still in its report-only first cycle, nothing is shelved early, and each early shelve posts one Activity notice naming the PR, the branch and any archived session.                     | test:tests/shelve-on-close.test.ts::switch and notice                | —                | R-6, R-7 |
 
 ## Amendments · Deviations
 
@@ -202,3 +202,4 @@ this is D-5.
 | 2026-12-11 | decision  | D-4: `list_cleanup` gains a read-only `pr` field per bundle and the `release_worktree` docs say a bound PR releases its worktree on merge. "Proposed design" and the AC table do not cover this yet; S-2 needs an AC for the field.                                                                                          | operator |
 | 2026-12-11 | decision  | D-2: a bound PR closed without merging shelves its worktree at once instead of waiting out the idle threshold. "Proposed design", the slices and the AC table do not cover this yet (AC-5 still holds: no release); a slice and an AC are owed, including how it interacts with shelving's own switch and report-only cycle. | operator |
 | 2026-12-11 | amendment | D-2 and D-4 written into the spec: R-7, R-8, "Show the binding to agents", "Shelve on an unmerged close", AC-13 on S-2, new slice S-4 with AC-14 to AC-16, and the S-3 label now names merge or close. D-5 opened for the shelving switch question; it gates S-4 only.                                                       | leader   |
+| 2026-12-11 | decision  | D-5: the shelve on an unmerged close obeys both the per-repo switch and shelving's own switch and report-only first cycle; written into "Shelve on an unmerged close" and AC-16.                                                                                                                                             | operator |
