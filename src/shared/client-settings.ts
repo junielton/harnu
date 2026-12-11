@@ -246,6 +246,23 @@ export function mergeClientLaunchConfig(
  * gives its flag, set off its negative flag, unset nothing. Rows with no `flag` (the normalized
  * model, effort and posture, and extra arguments) are the launch request's, not this function's.
  */
+/**
+ * `cfg` without the values of rows whose normalized field the client's gates switch off (T545 D5):
+ * a value saved before a probe turned the field off is kept on disk but never launched, the way the
+ * form hides it. Posture is handled by {@link resolveLaunchPosture}.
+ */
+export function dropGatedOff(
+  catalog: LaunchCatalog,
+  cfg: ClientLaunchConfig,
+  gates: CapabilityGates
+): ClientLaunchConfig {
+  const out: ClientLaunchConfig = { ...cfg }
+  for (const row of catalogRows(catalog)) {
+    if (row.normalized && !normalizedOn(row.normalized, gates)) delete out[row.key]
+  }
+  return out
+}
+
 export function buildCatalogArgs(catalog: LaunchCatalog, options: ClientLaunchConfig): string[] {
   const out: string[] = []
   for (const row of catalogRows(catalog)) {
