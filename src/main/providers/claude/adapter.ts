@@ -51,6 +51,7 @@ import { buildClaudeArgs, forceReadOnlyPermission, type ClaudeBootConfig } from 
 import { resolveClaudePath, resolveClaudeVersion } from '../../claude-cli'
 import type { ClaudeVersion } from '../../claude-cli-version'
 import { headlessArgv } from '../../claude-headless'
+import { claudeTickArgv } from '../../scheduler-core'
 import { runFile } from '../../spawn-runner'
 import { providerProbeStore } from '../probe-store'
 import { CLAUDE_TESTED_RANGE } from './contract/contract'
@@ -182,6 +183,17 @@ export function claudeLaunchArgs(start: ClaudeSessionStart, req: LaunchRequest):
   return [...buildClaudeArgs(claudeSessionArgs(start), cfg), ...(req.extraArgs ?? [])]
 }
 
+/** Roll Claude's `permission_denials` up as "Tool ×N", in first-seen order. */
+function rollupDenials(raw: unknown[]): string[] {
+  const counts = new Map<string, number>()
+  for (const d of raw) {
+    const name = (d as { tool_name?: unknown } | null)?.tool_name
+    if (typeof name !== 'string') continue
+    counts.set(name, (counts.get(name) ?? 0) + 1)
+  }
+  return [...counts].map(([tool, n]) => `${tool} ×${n}`)
+}
+
 /** Read the `--output-format json` envelope of a `claude -p` run: the last line of stdout. */
 export function parseClaudeHeadlessOutput(stdout: string): HeadlessResult {
   let doc: unknown
@@ -214,6 +226,11 @@ export function parseClaudeHeadlessOutput(stdout: string): HeadlessResult {
     ok: true,
     isError: d.is_error === true,
     text: typeof d.result === 'string' ? d.result : '',
+    ...(typeof d.num_turns === 'number' ? { turns: d.num_turns } : {}),
+    ...(typeof d.terminal_reason === 'string' ? { stopReason: d.terminal_reason } : {}),
+    ...(Array.isArray(d.permission_denials)
+      ? { denials: rollupDenials(d.permission_denials) }
+      : {}),
     ...(hasUsage
       ? {
           usage: Object.fromEntries(
@@ -387,6 +404,17 @@ export function createClaudeAdapter(
     },
 
     async runHeadless(req: HeadlessRequest): Promise<ProcessSpec> {
+      if (req.tick) {
+        if (req.flags) throw new Error('A headless run takes flags or a tick plan, not both')
+        // T545 D6: a Scheduler tick. The argv every Claude worker has always had.
+        return {
+          command: await command(),
+          args: claudeTickArgv(req.tick),
+          cwd: req.cwd,
+          env: {},
+          secretEnv: []
+        }
+      }
       const args = headlessArgv({
         model: req.model,
         effort: req.effort,
