@@ -115,7 +115,8 @@ its help names no hook list.
 - **Contract.** `src/main/providers/copilot/contract/` (see its README). `contract.ts` declares the
   flags the adapter passes, the `plugin` command whose plugin system loads Harnu's hook plugin, and the
   hook events that plugin subscribes to. Copilot's help lists no hooks, so the hook events are never
-  compared automatically. `COPILOT_BEHAVIOUR_PINS` records what Harnu relies on that the vendor does not
+  compared automatically. It also declares the `settings.json` keys the config tab edits (T545 D5): they
+  are read from `copilot help config`, so a key Copilot drops is a `provider-break` with a `config` row. `COPILOT_BEHAVIOUR_PINS` records what Harnu relies on that the vendor does not
   document, or documents differently (for example, that a command `preToolUse` hook that exits non-zero
   denies the call but one that times out lets it run). `tests/copilot-contract.test.ts` checks the
   declared usage against `surface.json`, and checks that the snapshot is exactly what the committed help
@@ -140,6 +141,8 @@ COPILOT_HOME="$(mktemp -d)" COPILOT_AUTO_UPDATE=false COLUMNS=80 copilot --help 
   > tests/fixtures/copilot/help-<version>.txt
 COPILOT_HOME="$(mktemp -d)" COPILOT_AUTO_UPDATE=false COLUMNS=80 copilot plugin --help \
   > tests/fixtures/copilot/help-plugin-<version>.txt
+COPILOT_HOME="$(mktemp -d)" COPILOT_AUTO_UPDATE=false COLUMNS=80 copilot help config \
+  > tests/fixtures/copilot/help-config-<version>.txt
 npx prettier --write src/main/providers/copilot/contract/surface.json
 npx vitest run tests/copilot-contract.test.ts
 ```
