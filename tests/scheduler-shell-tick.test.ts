@@ -22,6 +22,7 @@ const h = vi.hoisted(() => ({
   userDataDir: '',
   copilotEnabled: true,
   copilotManifestPatch: {} as Record<string, unknown>,
+  copilotCommand: '/usr/local/bin/copilot' as string | null,
   stageCalls: 0,
   companionCalls: 0
 }))
@@ -53,7 +54,7 @@ vi.mock('../src/main/adapter-registry', async () => {
     resolveVersion: async () => null
   })
   const copilot = createCopilotAdapter({
-    resolveCommand: async () => '/usr/local/bin/copilot',
+    resolveCommand: async () => h.copilotCommand,
     resolveVersion: async () => '1.0.124'
   })
   const manifests = (): Record<string, CapabilityManifest> => ({
@@ -110,6 +111,7 @@ beforeEach(async () => {
   h.spawn.mockReset()
   h.copilotEnabled = true
   h.copilotManifestPatch = {}
+  h.copilotCommand = '/usr/local/bin/copilot'
   h.stageCalls = 0
   h.userDataDir = mkdtempSync(join(realTmpdir(), 'harnu-scheduler-client-'))
   shell = await import('../src/main/scheduler-shell')
@@ -205,6 +207,21 @@ describe('a tick runs on its worker client (T545 D6)', () => {
     const stored = automations.find((x) => x.id === w.id)!
     expect(stored.enabled).toBe(true)
     expect(stored.perFolder[w.folder]?.failureStreak ?? 0).toBe(0)
+  })
+
+  it('a Copilot worker whose CLI is not installed is skipped, not failed (plan D-8)', async () => {
+    const w = await create({ provider: 'copilot', model: 'auto' })
+    h.copilotCommand = null
+    await ipc('scheduler:runNow', w.id)
+    await vi.waitFor(async () => {
+      if ((await runsFor(w.id)).length === 0) throw new Error('no run yet')
+    })
+    expect(h.spawn).not.toHaveBeenCalled()
+    const [run] = await runsFor(w.id)
+    expect(run.status).toBe('skipped')
+    expect(run.result).toContain('Copilot CLI is not installed')
+    const stored = (await ipc<Worker[]>('scheduler:list')).find((x) => x.id === w.id)!
+    expect(stored.failureStreak).toBe(0)
   })
 
   it('a worker whose client lost its exact allowlist is skipped, never run wider', async () => {
