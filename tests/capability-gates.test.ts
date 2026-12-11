@@ -11,7 +11,12 @@ import { describe, it, expect, vi } from 'vitest'
 vi.mock('electron', () => ({ app: { getPath: () => '' } }))
 
 import type { CapabilityManifest } from '../src/shared/agent-adapter'
-import { capabilityGates, type CapabilityGates, type Gate } from '../src/shared/capability-gates'
+import {
+  DEFAULT_CLIENT_BEFORE_LOAD,
+  capabilityGates,
+  type CapabilityGates,
+  type Gate
+} from '../src/shared/capability-gates'
 import { CLAUDE_MANIFEST_DEFAULTS } from '../src/main/providers/claude/adapter'
 import { BARE_MANIFEST, createFakeAdapter } from './helpers/fake-adapter'
 
@@ -247,5 +252,16 @@ describe('a provider with every flag off', () => {
     expect(off.length).toBeGreaterThan(0)
     for (const [k, v] of off) expect((v as Gate).on, k).toBe(false)
     expect(g.taskStateAfterRestart).toEqual({ on: false, whenOff: 'unknown' })
+  })
+})
+
+describe('DEFAULT_CLIENT_BEFORE_LOAD', () => {
+  it("matches Claude's real manifest on every field but the version ones, so the pre-load gates never drift", () => {
+    const pick = (m: Omit<CapabilityManifest, 'cliVersion'>): Record<string, unknown> => {
+      const { testedRange: _r, withinTestedRange: _w, ...rest } = m as Record<string, unknown>
+      delete rest.cliVersion
+      return rest
+    }
+    expect(pick(DEFAULT_CLIENT_BEFORE_LOAD)).toEqual(pick(CLAUDE_MANIFEST_DEFAULTS))
   })
 })
