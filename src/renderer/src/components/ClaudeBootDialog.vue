@@ -9,6 +9,7 @@ import { useFocusTrap } from '../composables/useFocusTrap'
 import { useClientsStore } from '../stores/clients'
 import { DEFAULT_SESSION_PROVIDER } from '../../../shared/session-id'
 import ClaudeBootForm from './ClaudeBootForm.vue'
+import ClientLaunchScope from './ClientLaunchScope.vue'
 import SegmentedControl from './ui/SegmentedControl.vue'
 import type { ClaudeBootConfig, RoutingTable, RoutingEntry } from '../../../preload'
 
@@ -284,12 +285,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
               @update:model-value="(v) => setClient(v as string | undefined)"
             />
           </section>
-          <ClaudeBootForm
-            :model-value="config"
-            :inherited="inherited"
-            scope="folder"
-            @update:model-value="onUpdate"
-          />
+          <ClientLaunchScope scope="folder" :folder-path="folderPath">
+            <ClaudeBootForm
+              :model-value="config"
+              :inherited="inherited"
+              scope="folder"
+              @update:model-value="onUpdate"
+            />
+          </ClientLaunchScope>
 
           <!-- T97: per-repo model routing table — human-only, no MCP verb reads
                or writes this. Resolved at roadmap-board dispatch time (kind →
