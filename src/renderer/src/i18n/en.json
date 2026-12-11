@@ -5136,7 +5136,8 @@
       "pausedFailures": "Paused after 3 failed runs in a row. Fix the cause, then press Try again.",
       "pausedSignIn": "Paused: {service} is signed out. Run `{command}` in a terminal; the worker resumes by itself within 5 minutes.",
       "transientLong": "Has been failing for 24 hours on network, GitHub or usage-limit errors. It keeps trying every hour."
-    }
+    },
+    "runsWith": "Runs with {client}"
   },
   "mission": {
     "headline": {

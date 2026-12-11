@@ -5136,7 +5136,8 @@
       "pausedFailures": "Pausado após 3 execuções com falha seguidas. Corrija a causa e clique em Tentar de novo.",
       "pausedSignIn": "Pausado: {service} está sem login. Rode `{command}` em um terminal; o worker volta sozinho em até 5 minutos.",
       "transientLong": "Falhando há 24 horas por erros de rede, do GitHub ou de limite de uso. Ele continua tentando a cada hora."
-    }
+    },
+    "runsWith": "Executa com {client}"
   },
   "mission": {
     "headline": {

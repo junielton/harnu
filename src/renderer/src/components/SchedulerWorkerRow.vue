@@ -29,7 +29,9 @@
  */
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Pin, Play, RotateCcw, Square, Trash2 } from '@lucide/vue'
+import { Bot, Pin, Play, RotateCcw, Square, Trash2 } from '@lucide/vue'
+import { clientIconTitle } from '../lib/client-choice'
+import { useClientsStore } from '../stores/clients'
 import { workerState, formatCountdown, formatDuration } from './scheduler-format'
 import type { TickKind } from './scheduler-list'
 import type { RunStatus, Worker } from '../../../preload'
@@ -66,6 +68,11 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const clients = useClientsStore()
+/** T545 D6: the client glyph's tooltip, or null for a worker on the default client (no glyph). */
+const clientTitle = computed(() =>
+  clientIconTitle(props.worker.provider, clients.infoFor(props.worker.provider), t)
+)
 
 const pinned = computed(() => typeof props.worker.pinnedAt === 'number')
 
@@ -257,6 +264,15 @@ const stateLabel = computed(() => {
           <span class="shrink-0" :class="isAct ? 'text-warning' : ''" data-worker-mode>{{
             worker.mode
           }}</span>
+          <Bot
+            v-if="clientTitle"
+            class="shrink-0"
+            :size="10"
+            :stroke-width="1.6"
+            :title="clientTitle"
+            :aria-label="clientTitle"
+            data-worker-client
+          />
         </div>
         <span
           class="flex h-[10px] w-12 shrink-0 items-end justify-end gap-[2px]"
