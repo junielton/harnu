@@ -210,6 +210,20 @@ describe('update_worker with provider (T545 D6)', () => {
     expect(Object.keys((await stored())[0])).not.toContain('provider')
   })
 
+  it('moving back to the default client needs a model too, so a Copilot name never reaches claude', async () => {
+    const { create, update } = await boot(['copilot'])
+    const { id } = JSON.parse(
+      textOf(
+        await create(
+          { folder, ...BASE, provider: 'copilot', model: 'auto' },
+          { ...baseCtx, folder }
+        )
+      )
+    )
+    expect(textOf(await update({ id, set: { provider: 'claude' } }, {}))).toMatch(/^MODEL_REQUIRED/)
+    expect((await stored())[0]).toMatchObject({ provider: 'copilot', model: 'auto' })
+  })
+
   it('a worker whose client was turned off can still be paused', async () => {
     const { create } = await boot(['copilot'])
     const { id } = JSON.parse(
