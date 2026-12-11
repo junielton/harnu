@@ -18,10 +18,14 @@ const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
 const COPILOT_FILE = '/scratch/copilot/settings.json'
 
 let api: Record<string, ReturnType<typeof vi.fn>>
+let clientsChanged: (() => void) | null = null
 function stubApi(infos: ClientInfo[], copilotReadOnly = false): void {
   api = {
     clientsList: vi.fn().mockResolvedValue(infos),
-    onClientsChanged: vi.fn().mockReturnValue(() => {}),
+    onClientsChanged: vi.fn((cb: () => void) => {
+      clientsChanged = cb
+      return () => {}
+    }),
     claudeSettingsRead: vi.fn().mockResolvedValue({
       path: '/home/user/.claude/settings.json',
       settings: { model: 'opus' },
@@ -118,6 +122,48 @@ describe('the config tab follows the client', () => {
         !c.element.closest('[data-test="client-chips"]')
     )
     expect(editable).toEqual([])
+  })
+})
+
+describe('review fixes on #558', () => {
+  it('shows a checking line before the probe lands, then becomes editable once it does', async () => {
+    const unprobed = { ...copilotClientInfoForTests(), manifest: null }
+    const w = await mountPane([claudeClientInfoForTests(), unprobed], true)
+    await chooseCopilot(w)
+    expect(w.find('[data-test="checking-version"]').exists()).toBe(true)
+    expect(w.find('[data-test="out-of-range"]').exists()).toBe(false)
+    expect((w.find('[aria-label="Beep"]').element as HTMLButtonElement).disabled).toBe(true)
+
+    api.clientsList.mockResolvedValue([claudeClientInfoForTests(), copilotClientInfoForTests()])
+    api.clientSettingsRead.mockResolvedValue({
+      path: COPILOT_FILE,
+      settings: { theme: 'dim' },
+      exists: true,
+      corrupt: false,
+      readOnly: false
+    })
+    clientsChanged!()
+    await flushPromises()
+    expect(w.find('[data-test="checking-version"]').exists()).toBe(false)
+    expect((w.find('[aria-label="Beep"]').element as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('tints allow-all as danger, like the launch form', async () => {
+    const w = await mountPane([claudeClientInfoForTests(), copilotClientInfoForTests()])
+    await chooseCopilot(w)
+    const pill = w
+      .findAll('[aria-label="Default permission mode"] [role="radio"]')
+      .find((p) => p.text() === 'allow-all')!
+    await pill.trigger('click')
+    expect(pill.classes()).toContain('text-red')
+  })
+
+  it('locks the other chip while the pane holds unsaved edits', async () => {
+    const w = await mountPane([claudeClientInfoForTests(), copilotClientInfoForTests()])
+    expect((chips(w)[1].element as HTMLButtonElement).disabled).toBe(false)
+    await w.find('button[role="switch"]').trigger('click')
+    expect((chips(w)[1].element as HTMLButtonElement).disabled).toBe(true)
+    expect((chips(w)[0].element as HTMLButtonElement).disabled).toBe(false)
   })
 })
 
