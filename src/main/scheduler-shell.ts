@@ -1312,7 +1312,10 @@ export async function createWorkerForAgent(
   const mentions = parseSkillMentions(worker.prompt)
   let missingSkills: string[] = []
   let rejectedSkills: string[] = []
-  if (mentions.length > 0) {
+  if (mentions.length > 0 && !(await takesHarnuSkills(worker))) {
+    // T545 D6: a client that takes no Harnu skills stages none, so every mention is unresolved.
+    missingSkills = mentions
+  } else if (mentions.length > 0) {
     const out = await stageSkillsForTick(worker.folder, mentions, stageModeOf(worker.mode)).catch(
       () => null
     )
@@ -1329,6 +1332,8 @@ export interface AgentWorkerRow {
   name: string
   folder: string
   mode: WorkerMode
+  /** T545 D6: the client it runs on. */
+  provider: string
   everyMinutes: number
   enabled: boolean
   lastRun?: { status: RunStatus; startedAt: number }
@@ -1352,6 +1357,7 @@ export async function listWorkersForAgent(folder?: string): Promise<AgentWorkerR
         name: w.name,
         folder: w.folder,
         mode: w.mode,
+        provider: workerProvider(w),
         everyMinutes: w.everyMinutes,
         enabled: w.enabled
       }
@@ -1397,6 +1403,12 @@ export async function clientForWorker(provider: string): Promise<ClientForWorker
     manifest,
     ...(adapter.validateModel ? { validateModel: (m) => adapter.validateModel!(m) } : {})
   }
+}
+
+/** T545 D6: whether `w`'s client loads Harnu's bundled skills (a Claude Code plugin). */
+async function takesHarnuSkills(w: Worker): Promise<boolean> {
+  const client = await clientForWorker(workerProvider(w)).catch(() => null)
+  return client?.manifest.extensions.includes('bundled-skills') ?? false
 }
 
 /** Throw {@link WorkerClientRefusedError} when `w`'s client refuses it. */
@@ -1538,9 +1550,11 @@ export async function updateWorkerForAgent(
 
   let missingSkills: string[] = []
   let rejectedSkills: string[] = []
-  if (input.set.prompt !== undefined) {
+  if (input.set.prompt !== undefined || input.set.provider !== undefined) {
     const mentions = parseSkillMentions(updated.prompt)
-    if (mentions.length > 0) {
+    if (mentions.length > 0 && !(await takesHarnuSkills(updated))) {
+      missingSkills = mentions
+    } else if (mentions.length > 0) {
       const out = await stageSkillsForTick(
         updated.folder,
         mentions,
