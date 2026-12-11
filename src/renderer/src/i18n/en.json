@@ -6070,6 +6070,8 @@
   "clientLaunch": {
     "optionsHeading": "{client} options",
     "chooseClient": "Options for",
+    "globalIntro": "Default flags passed to {client} when a session starts. Applies to new sessions only.",
+    "unsetPlaceholder": "{client} default",
     "sections": {
       "model": "Model & effort",
       "context": "Context",

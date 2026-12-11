@@ -6070,6 +6070,8 @@
   "clientLaunch": {
     "optionsHeading": "Opções do {client}",
     "chooseClient": "Opções para",
+    "globalIntro": "Flags padrão passadas ao {client} quando uma sessão inicia. Vale só para sessões novas.",
+    "unsetPlaceholder": "Padrão do {client}",
     "sections": {
       "model": "Modelo e esforço",
       "context": "Contexto",

@@ -314,6 +314,7 @@ Theme tokens are read from CSS variables at terminal-construction time, but a `w
 | Footer / status bar (§6 — Footer)                   | `src/renderer/src/components/StatusFooter.vue`                                   |
 | Claude Boot launch-options form (§6)                | `src/renderer/src/components/ClaudeBootForm.vue`                                 |
 | Client launch form, generic (§6 — T545 D5)          | `src/renderer/src/components/ClientLaunchForm.vue` + `shared/client-settings.ts` |
+| Client chips on Startup screens (§6 — T545 D5)      | `src/renderer/src/components/ClientLaunchScope.vue`                              |
 | Claude Boot per-folder dialog (§6)                  | `src/renderer/src/components/ClaudeBootDialog.vue`                               |
 | New session launch dialog (§6)                      | `src/renderer/src/components/NewSessionDialog.vue`                               |
 | Endpoints registry pane (§6)                        | `src/renderer/src/components/EndpointsPane.vue`                                  |
