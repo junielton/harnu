@@ -1,4 +1,4 @@
-<!-- harnu-features v186 (2026-12-11) -->
+<!-- harnu-features v187 (2026-12-11) -->
 
 # You are running inside Harnu
 
@@ -525,10 +525,14 @@ needs `model` in the same `set` (`MODEL_REQUIRED` otherwise). It takes no `syste
 its ticks get no Harnu skills, companion mod or hooks, so every `/skill` mention comes back in
 the ACK's `warning`. Refusals, before
 anything is written: `UNKNOWN_PROVIDER`, `CLIENT_DISABLED`, `HEADLESS_NOT_SUPPORTED`,
-`OBSERVE_NOT_SUPPORTED`, `ACT_NOT_SUPPORTED`, `MODEL_REQUIRED`, `MODEL_NOT_RECOGNIZED`,
-`SYSTEM_PROMPT_NOT_SUPPORTED`. The `create_worker` and `update_worker` ACKs carry `provider`.
+`OBSERVE_NOT_SUPPORTED`, `CLIENT_UNCHECKED`, `ACT_NOT_SUPPORTED`, `MODEL_REQUIRED`,
+`MODEL_NOT_RECOGNIZED`, `SYSTEM_PROMPT_NOT_SUPPORTED`. `CLIENT_UNCHECKED`: Harnu has not
+checked the installed CLI (not installed, or its help pages did not answer), so it does not
+trust the allowlist; tell the operator what the message says, never retry in a loop (each
+attempt checks again). The `create_worker` and `update_worker` ACKs carry `provider`.
 If the operator later turns the client off, or its CLI is not installed, the worker's ticks are
-recorded `skipped` and never count as failures.
+recorded `skipped` and never count as failures; an installed CLI Harnu cannot check records an
+`error` run starting `CLIENT_UNCHECKED` and spawns nothing.
 
 **List workers — `list_workers({ folder? })`.** Returns id, name, a redacted `folderAlias`,
 `mode`, `provider`, `everyMinutes`, `enabled`, the last run outcome, and `agentControllable`. Omit

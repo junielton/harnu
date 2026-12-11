@@ -5277,6 +5277,7 @@
       "clientDisabled": "{client} is off. Turn it on in Settings → Clients. It applies after a restart.",
       "headlessNotSupported": "{client} can't run a Scheduler worker.",
       "observeNotSupported": "{client} has no exact list of read-only tools, so it can't run an observe worker.",
+      "clientUnchecked": "Harnu couldn't check {client}: it isn't installed, or its help pages didn't answer. Without that check it can't trust the read-only tool list, so the observe worker wasn't saved. Make sure {client} runs in a terminal, then save again.",
       "actNotSupported": "act workers run on Claude Code only. Keep this worker on observe.",
       "modelRequired": "A worker on {client} needs a model of its own.",
       "modelNotRecognized": "{client} doesn't recognize that model.",
