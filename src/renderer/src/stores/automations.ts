@@ -304,7 +304,9 @@ export const useAutomationsStore = defineStore('automations', () => {
 
   /** Save a draft (`automations:save`); the list follows with the next push. */
   async function save(draft: Partial<AutomationView>): Promise<AutomationView> {
-    const saved = await window.api.automationsSave(draft)
+    // The draft holds the dialog's reactive arrays; IPC structured-clones its argument and refuses a
+    // Vue proxy ("An object could not be cloned"), so main gets a plain copy.
+    const saved = await window.api.automationsSave(JSON.parse(JSON.stringify(draft)))
     applyChange({ items: [saved], removed: [] })
     return saved
   }
