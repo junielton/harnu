@@ -48,12 +48,12 @@ const CONSUMERS: Record<string, Consumer> = {
     test: 'tests/capability-hiding-main.test.ts'
   },
   observeWorker: {
-    owner: 'D6',
-    why: 'Scheduler workers run only the default client until D6 lets a worker pick one.'
+    file: 'src/main/scheduler-core.ts',
+    test: 'tests/scheduler-client.test.ts'
   },
   actWorker: {
-    owner: 'D6',
-    why: 'Scheduler workers run only the default client until D6 lets a worker pick one.'
+    file: 'src/main/scheduler-core.ts',
+    test: 'tests/scheduler-client.test.ts'
   },
   usagePanels: {
     file: 'src/renderer/src/components/footer-format.ts',
