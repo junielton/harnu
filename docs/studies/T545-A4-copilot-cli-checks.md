@@ -90,6 +90,20 @@ From the CLI's help, not probed here:
 - **Memory belongs to the GitHub account**, so a separate `COPILOT_HOME` does not isolate it. Print mode starts with
   memory off.
 
+### Addendum (2026-12-11): how the command line is parsed
+
+Probed on 1.0.124 for T545 D5 (stripping reserved flags from extra arguments), with a scratch `COPILOT_HOME`, using
+only flags that exit before a session starts (`-v`, `-h`, an invalid `--output-format`). The parser behaves like
+clap:
+
+- A long flag takes its value as `--flag value` or `--flag=value`. `--version=1` is refused for a flag with no value.
+- A long flag is never matched by a prefix: `--resu`, `--versio` and `--outp=json` are all "unexpected argument".
+- A short flag takes its value as `-p value`, `-pvalue` or `-p=value`.
+- Short flags cluster: `-sv` and `-vs` print the version, `-sh` prints help.
+- A short flag that takes a value reads the rest of its cluster as that value: `-nsv` names the session `sv` and does
+  not print the version, and `-sn` alone is refused for a missing value. The short flags that take a value are `-C`
+  (hidden from `--help`), `-i`, `-n`, `-p` and `-r` (optional value).
+
 ## What it means for the design
 
 - **Approvals (§10 item 5).** The https rule does not win: `COPILOT_HOOK_ALLOW_LOCALHOST=1` is enough for both
