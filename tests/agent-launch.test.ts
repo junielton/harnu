@@ -8,6 +8,8 @@ import { join } from 'node:path'
 import { mkRealTmp } from './helpers/tmp'
 import type { AgentAdapter, LaunchRequest, Posture } from '../src/shared/agent-adapter'
 import { COPILOT_LAUNCH_CATALOG } from '../src/main/providers/copilot/launch-catalog'
+import { COPILOT_MANIFEST_DEFAULTS } from '../src/main/providers/copilot/adapter'
+import { capabilityGates } from '../src/shared/capability-gates'
 import type { ClientLaunchConfig } from '../src/shared/client-settings'
 import {
   AgentLaunchError,
@@ -159,6 +161,22 @@ describe('resolveAgentLaunch', () => {
       const d = deps(saved({ posture: 'plan' }, ['ask', 'bypass']))
       await resolveAgentLaunch({ provider: 'copilot', cwd: '/w', harnuSessionId: 'h' }, d)
       expect(d.calls[0].req.posture).toBeUndefined()
+    })
+
+    it('drops saved effort and tool rules the manifest gates off (review finding 1)', async () => {
+      const m = structuredClone(COPILOT_MANIFEST_DEFAULTS)
+      m.launch.effort = false
+      m.toolRestriction = 'none'
+      const base = saved({ effort: 'high', toolAllow: ['shell'], addDirs: ['/x'] })
+      const d = deps({
+        launchDefaults: async (p, c, o) => ({
+          ...(await base.launchDefaults!(p, c, o))!,
+          gates: capabilityGates(m)
+        })
+      })
+      await resolveAgentLaunch({ provider: 'copilot', cwd: '/w', harnuSessionId: 'h' }, d)
+      expect(d.calls[0].req.effort).toBeUndefined()
+      expect(d.calls[0].req.options).toEqual({ addDirs: ['/x'] })
     })
 
     it('passes a one-shot override from the New session dialog on top', async () => {
