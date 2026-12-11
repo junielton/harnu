@@ -31,7 +31,7 @@ across folders, and nothing comes up when one stops. Read on `rc/sidebar-redesig
 
 The request, as decided with the operator on 2026-12-02:
 
-- R-1 Remove the Topbar and solve it with tabs, as Orca does.
+- R-1 Remove the Topbar and solve it with tabs.
 - R-2 Tabs live in groups that split freely, in both directions.
 - R-3 Each folder keeps its own layout.
 - R-4 `+` makes new things: a session, a terminal, a browser or a file.
