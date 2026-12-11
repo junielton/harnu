@@ -14,12 +14,34 @@ export function workerClientName(
 }
 
 /** Main's worker-client refusal codes (scheduler-core `WorkerClientRefusalCode`). */
-const REFUSAL_RE =
-  /(?:UNKNOWN_PROVIDER|CLIENT_DISABLED|HEADLESS_NOT_SUPPORTED|OBSERVE_NOT_SUPPORTED|ACT_NOT_SUPPORTED|MODEL_REQUIRED|MODEL_NOT_RECOGNIZED|SYSTEM_PROMPT_NOT_SUPPORTED): (.+)$/s
+export const WORKER_CLIENT_REFUSAL_CODES = [
+  'UNKNOWN_PROVIDER',
+  'CLIENT_DISABLED',
+  'HEADLESS_NOT_SUPPORTED',
+  'OBSERVE_NOT_SUPPORTED',
+  'ACT_NOT_SUPPORTED',
+  'MODEL_REQUIRED',
+  'MODEL_NOT_RECOGNIZED',
+  'SYSTEM_PROMPT_NOT_SUPPORTED'
+] as const
 
-/** The reason of a save main refused for the worker's client, out of the IPC rejection; null otherwise. */
-export function clientRefusalText(err: unknown): string | null {
+export type WorkerClientRefusalCode = (typeof WORKER_CLIENT_REFUSAL_CODES)[number]
+
+const REFUSAL_RE = new RegExp(`(${WORKER_CLIENT_REFUSAL_CODES.join('|')}): `)
+
+/**
+ * The code of a save main refused for the worker's client, out of the IPC rejection; null otherwise.
+ * Only the code crosses: main's message is English, so the form says it with
+ * {@link refusalMessageKey} in the operator's language.
+ */
+export function clientRefusalCode(err: unknown): WorkerClientRefusalCode | null {
   if (!(err instanceof Error)) return null
   const m = REFUSAL_RE.exec(err.message)
-  return m ? m[1].trim() : null
+  return m ? (m[1] as WorkerClientRefusalCode) : null
+}
+
+/** The i18n key of a refusal code's message (`scheduler.refusal.*`, with `{client}`). */
+export function refusalMessageKey(code: WorkerClientRefusalCode): string {
+  const camel = code.toLowerCase().replace(/_([a-z])/g, (_, c: string) => c.toUpperCase())
+  return `scheduler.refusal.${camel}`
 }
