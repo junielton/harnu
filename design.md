@@ -9008,6 +9008,20 @@ the editor's state).
   when there's a pending edit. **Discard** (ghost text) + **Save** (`bg-accent` `--accent-ink`,
   radius `5px`). One toggle = a one-key diff.
 
+**Every client's config (T545 D5, `ClientConfigPane.vue`).** The pane renders the **config
+descriptor** the client declares (`ClientInfo.settings.config`): its file, groups and typed keys, in
+the anatomy above. While two or more enabled clients declare one, the tab is labelled **Client
+config** and opens with the same **Options for** chip row as Startup (an UPPERCASE eyebrow and a
+`SegmentedControl` `size="sm"`, Claude Code first and selected); the pane below follows the chip.
+With one, the tab is **Claude config** and exactly as above.
+
+- **Another client's file** is written by the span writer (`client-config-writer.ts`): it edits the
+  text of the one key that changed and keeps every other byte, comments and trailing commas
+  included. A key Harnu doesn't know (`hooks`, for Copilot) shows only in the read-only raw block.
+- **Out of range** (`withinTestedRange` false): the pane is read-only, with a `--text-3` 12px line
+  above the groups, "{client} {version}, tested up to {max}. Read only until Harnu is updated." Every
+  control is shown but disabled, and the Save bar never appears.
+
 ### Claude Boot (Startup)
 
 Form for **`claude` startup options** — controls the flags passed when a session
