@@ -280,23 +280,58 @@ export function buildCatalogArgs(catalog: LaunchCatalog, options: ClientLaunchCo
 }
 
 /**
- * Extra arguments without the flags Harnu owns (D-5): a reserved flag goes with its value, whether
- * written `--flag value` or `--flag=value`. A value is taken to be the next token unless it starts
- * with a dash.
+ * Extra arguments without the flags Harnu owns (D-5): a reserved flag goes with its value in every
+ * form the client's parser reads it: `--flag value`, `--flag=value`, an attached short value
+ * (`-pfoo`, `-p=foo`) and a short cluster (`-sv`, `-sp foo`, `-spfoo`). A short flag named in
+ * `valueShorts` takes the rest of its cluster as its value, so `-nproject` is not read as `-p`. A
+ * value is taken to be the next token unless it starts with a dash.
  */
-export function stripReserved(args: string[], reserved: readonly string[]): string[] {
+export function stripReserved(
+  args: string[],
+  reserved: readonly string[],
+  valueShorts: readonly string[] = []
+): string[] {
   const set = new Set(reserved)
+  const takesValue = new Set(valueShorts)
   const out: string[] = []
   for (let i = 0; i < args.length; i++) {
-    const a = args[i]
-    const name = a.includes('=') ? a.slice(0, a.indexOf('=')) : a
-    if (!set.has(name)) {
-      out.push(a)
+    const hit = reservedForm(args[i], set, takesValue)
+    if (!hit) {
+      out.push(args[i])
       continue
     }
-    if (!a.includes('=') && i + 1 < args.length && !args[i + 1].startsWith('-')) i++
+    if (hit === 'next' && i + 1 < args.length && !args[i + 1].startsWith('-')) i++
   }
   return out
+}
+
+/**
+ * Whether `a` sets a reserved flag and, if so, whether the next token may be a value it carries:
+ * `'next'` when the flag (or the cluster's last flag, a value taker or a reserved one) ends the
+ * token, `'self'` when the token holds everything.
+ */
+function reservedForm(
+  a: string,
+  reserved: Set<string>,
+  takesValue: Set<string>
+): false | 'self' | 'next' {
+  if (a.startsWith('--')) {
+    const eq = a.indexOf('=')
+    if (!reserved.has(eq === -1 ? a : a.slice(0, eq))) return false
+    return eq === -1 ? 'next' : 'self'
+  }
+  if (!a.startsWith('-')) return false
+  let found = false
+  for (let k = 1; k < a.length; k++) {
+    const flag = `-${a[k]}`
+    if (reserved.has(flag)) found = true
+    if (takesValue.has(flag)) {
+      if (!found) return false
+      return k === a.length - 1 ? 'next' : 'self'
+    }
+  }
+  if (!found) return false
+  return reserved.has(`-${a[a.length - 1]}`) ? 'next' : 'self'
 }
 
 /**
