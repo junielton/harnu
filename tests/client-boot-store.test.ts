@@ -19,7 +19,8 @@ import {
   getGlobalConfig,
   getClientLaunchConfig,
   setClientLaunchConfig,
-  resolveClientLaunchConfig
+  resolveClientLaunchConfig,
+  saveEndpoint
 } from '../src/main/claude-config'
 import {
   sanitizeClientLaunchConfig,
@@ -160,6 +161,25 @@ describe('client launch defaults in claude-boot.json', () => {
     await setClientLaunchConfig('copilot', CATALOG, FOLDER, { model: 'x' })
     await setClientLaunchConfig('copilot', CATALOG, FOLDER, {})
     expect(JSON.parse(await fs.readFile(bootFile(), 'utf8')).clients.copilot.folders).toEqual({})
+  })
+
+  it('loses no save when several land at once, for any client or scope', async () => {
+    await Promise.all([
+      setGlobalConfig({ model: 'opus' }),
+      setFolderConfig(FOLDER, { effort: 'high' }),
+      setClientLaunchConfig('copilot', CATALOG, undefined, { model: 'gpt-5' }),
+      setClientLaunchConfig('copilot', CATALOG, FOLDER, { posture: 'plan' }),
+      setClientLaunchConfig('copilot', CATALOG, '/work/api-gateway', { model: 'b' }),
+      saveEndpoint({ id: 'ep', name: 'Local', baseUrl: 'http://localhost:4000' })
+    ])
+    const file = JSON.parse(await fs.readFile(bootFile(), 'utf8'))
+    expect(file.global).toEqual({ model: 'opus' })
+    expect(file.folders).toEqual({ [FOLDER]: { effort: 'high' } })
+    expect(file.endpoints.map((e: { id: string }) => e.id)).toEqual(['ep'])
+    expect(file.clients.copilot).toEqual({
+      global: { model: 'gpt-5' },
+      folders: { [FOLDER]: { posture: 'plan' }, '/work/api-gateway': { model: 'b' } }
+    })
   })
 
   it('resolves global ⊕ folder ⊕ one-shot for a launch', async () => {
