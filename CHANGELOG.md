@@ -10,6 +10,15 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-11
+
+### Fixed
+
+- **A new Claude Code session takes its real place in the sidebar again.** The placeholder row of a session you start now turns into its real session once Claude Code writes it, instead of staying as a placeholder beside it.
+- **The New session dialog and `Cmd/Ctrl+N` no longer preselect a client Harnu has not checked yet.** Right after Harnu starts, a last-used Copilot CLI that is not installed is no longer picked before its install check answers.
+- **Turning a client on in Settings → Clients never wipes your other settings.** If Harnu's `settings.json` can't be read, Harnu leaves it untouched and says it couldn't save, instead of replacing it with only the client list.
+- **An agent asking for an experimental client that is off is told to wait for a restart.** The refusal now says the operator turns the client on in Settings → Clients and restarts Harnu.
+
 ## 2026-12-10
 
 ### Added
@@ -28,7 +37,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - **Other agent CLIs can show as Unmanaged (Settings → General, off by default).** Turn on **Show other agent CLIs as Unmanaged** and a folder terminal running Codex, Aider or another CLI Harnu recognizes says so plainly: its sidebar row reads "Codex · 2" with an **Unmanaged** badge, and the row and its tab show a dashed "state unknown" ring instead of a guessed state. Harnu tracks no state, sends no notifications and handles no approvals for those CLIs, and agents reading the fleet see which CLI runs there, without a state. Harnu sends no telemetry about it. With the setting off, nothing changes
 
-- **Experimental: the first piece of GitHub Copilot CLI support, off by default.** With `"experimentalClients": ["copilot"]` in Harnu's `settings.json` (or `HARNU_EXPERIMENTAL_CLIENTS=copilot`), Harnu reads the installed Copilot CLI's version and what it supports, and agents can name a Copilot session as `copilot:<id>`. Starting Copilot sessions from Harnu is not built yet. With the flag off, nothing changes. See [Settings → Experimental clients](docs/user/settings.md#experimental-clients).
+- **Experimental: the first piece of GitHub Copilot CLI support, off by default.** With `"experimentalClients": ["copilot"]` in Harnu's `settings.json` (or `HARNU_EXPERIMENTAL_CLIENTS=copilot`), Harnu reads the installed Copilot CLI's version and what it supports, and agents can name a Copilot session as `copilot:<id>`. With the flag off, nothing changes. See [Settings → Experimental clients](docs/user/settings.md#experimental-clients).
 - **Experimental: Harnu can start and resume a GitHub Copilot CLI session in a terminal** (behind the same `experimentalClients` flag, with no button for it yet). Harnu picks the session's id, keeps Copilot from auto-updating, refuses to reuse an existing id, and warns when the repository switches every hook off.
 - **Experimental: a GitHub Copilot CLI session Harnu starts sends its tool calls to the Approval Inbox** (same `experimentalClients` flag, same interceptor settings as Claude Code). Allow and Deny answer Copilot, an MCP tool shows under one name, and Harnu follows whether the session is working, waiting on you or idle. If Harnu cannot answer, Copilot refuses the call instead of running it unchecked. See [Approvals → Copilot CLI sessions](docs/user/approval-inbox.md#copilot-cli-sessions-experimental).
 - **A new Settings → Sidebar tab with opt-in switches for the sidebar tree, all off by default.** The first one, **Deeper indent**, sits checkouts and the sessions under them 4 px further in, and the tree guide and the selected-session bar move with them, so the tree reads less flat. With it off the sidebar looks exactly as before.
