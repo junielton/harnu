@@ -7,6 +7,7 @@ import { useClaudeBootStore } from '../stores/claudeBoot'
 import { useClientsStore } from '../stores/clients'
 import { useUiStore } from '../stores/ui'
 import type { ProviderId } from '../../../shared/agent-adapter'
+import { DEFAULT_SESSION_PROVIDER } from '../../../shared/session-id'
 import {
   visibleLaunchSections,
   type LaunchRow,
@@ -52,6 +53,8 @@ const ui = useUiStore()
 // `init()` guards on `started`, so this is a no-op when a parent already loaded.
 onMounted(() => void boot.init())
 
+const isDefaultClient = computed(() => props.provider === DEFAULT_SESSION_PROVIDER)
+const clientName = computed(() => clients.infoFor(props.provider)?.displayName ?? props.provider)
 const catalog = computed(() => clients.infoFor(props.provider)?.settings?.launch ?? null)
 const SECTIONS = computed<LaunchSection[]>(() => {
   const settings = clients.infoFor(props.provider)?.settings
@@ -108,11 +111,16 @@ const triNeutralLabel = computed(() =>
 const introText = computed(() => {
   if (props.scope === 'folder') return t('claudeBoot.folderIntro')
   if (props.scope === 'session') return t('claudeBoot.sessionIntro')
-  return t('claudeBoot.globalIntro')
+  return isDefaultClient.value
+    ? t('claudeBoot.globalIntro')
+    : t('clientLaunch.globalIntro', { client: clientName.value })
 })
-const fieldPlaceholder = computed(() =>
-  props.scope === 'global' ? t('claudeBoot.unsetPlaceholder') : t('claudeBoot.inheritPlaceholder')
-)
+const fieldPlaceholder = computed(() => {
+  if (props.scope !== 'global') return t('claudeBoot.inheritPlaceholder')
+  return isDefaultClient.value
+    ? t('claudeBoot.unsetPlaceholder')
+    : t('clientLaunch.unsetPlaceholder', { client: clientName.value })
+})
 
 // Inherited (effective-from-above) values, surfaced on un-overridden fields.
 const inh = computed<Values>(() => props.inherited ?? {})

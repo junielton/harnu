@@ -101,6 +101,13 @@ describe('ClientLaunchForm', () => {
     expect(text).not.toContain(en.claudeBoot.provider.label)
   })
 
+  it('names the client, not Claude, in the intro and the unset placeholder', async () => {
+    const w = await render(fakeInfo())
+    expect(w.text()).toContain('Default flags passed to Copilot CLI when a session starts.')
+    expect(w.text()).not.toContain('passed to claude')
+    expect(w.get('input').attributes('placeholder')).toBe('Copilot CLI default')
+  })
+
   it('leaves out a field whose capability is off instead of disabling it', async () => {
     const w = await render(
       fakeInfo((i) => {
