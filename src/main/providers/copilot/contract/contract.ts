@@ -83,7 +83,7 @@ export const COPILOT_DECLARED_FLAGS: readonly DeclaredFlag<CopilotGate>[] = [
   { flag: '--no-ask-user', usedBy: `${TICK}: nobody answers a question form`, gates: ['headless'] },
   {
     flag: '--disable-builtin-mcps',
-    usedBy: `${TICK}: no GitHub MCP server started for a tick`,
+    usedBy: `${TICK}: no GitHub MCP server started for a tick; ${CATALOG}: no built-in MCP servers`,
     gates: ['headless']
   },
   {
@@ -106,7 +106,6 @@ export const COPILOT_DECLARED_FLAGS: readonly DeclaredFlag<CopilotGate>[] = [
   { flag: '--no-custom-instructions', usedBy: `${CATALOG}: skip AGENTS.md and related files` },
   { flag: '--allow-tool', usedBy: `${CATALOG}: tool allow rules`, gates: ['toolRestriction'] },
   { flag: '--deny-tool', usedBy: `${CATALOG}: tool deny rules`, gates: ['toolRestriction'] },
-  { flag: '--disable-builtin-mcps', usedBy: `${CATALOG}: no built-in MCP servers` },
   { flag: '--experimental', usedBy: `${CATALOG}: experimental features on` },
   { flag: '--no-experimental', usedBy: `${CATALOG}: experimental features off` },
   { flag: '--log-level', usedBy: `${CATALOG}: log level` }
