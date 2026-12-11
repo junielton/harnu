@@ -9,7 +9,7 @@ import {
   trimRuns,
   RUN_RETENTION
 } from '../src/main/scheduler-store'
-import type { Run, Worker } from '../src/main/scheduler-core'
+import { workerProvider, type Run, type Worker } from '../src/main/scheduler-core'
 
 const W: Worker = {
   id: 'w1',
@@ -245,5 +245,43 @@ describe('a schedulers.json with a paused worker', () => {
     const [w] = parseWorkers(text)
     expect(w.enabled).toBe(false)
     expect(w.paused).toBeUndefined()
+  })
+})
+
+// ── T545 D6: a worker's client ───────────────────────────────────────────────
+
+describe('a worker carries the client it runs on (T545 D6)', () => {
+  /** What today's serializer writes for a store of Claude workers. */
+  const TODAY = serializeWorkers([
+    W,
+    { ...W, id: 'w2', mode: 'act', model: 'opus', effort: 'high' }
+  ])
+
+  it('reads a worker with no provider as the default client', () => {
+    const w = parseWorkers(TODAY)[0]
+    expect(w.provider).toBeUndefined()
+    expect(workerProvider(w)).toBe('claude')
+  })
+
+  it('round-trips a store of default-client workers byte for byte', () => {
+    expect(serializeWorkers(parseWorkers(TODAY))).toBe(TODAY)
+  })
+
+  it('writes provider only for a non-default client', () => {
+    const text = JSON.stringify({ version: 1, workers: [{ ...W, provider: 'copilot' }] })
+    expect(parseWorkers(text)[0].provider).toBe('copilot')
+    expect(serializeWorkers(parseWorkers(text))).toContain('"provider": "copilot"')
+  })
+
+  it('drops an explicit default client, so the file heals to the absent form', () => {
+    const text = JSON.stringify({ version: 1, workers: [{ ...W, provider: 'claude' }] })
+    expect(parseWorkers(text)[0].provider).toBeUndefined()
+    expect(serializeWorkers(parseWorkers(text))).not.toContain('provider')
+  })
+
+  it('drops a pre-BUG-114 endpoint id: that worker runs on the default client, as it did', () => {
+    const text = JSON.stringify({ version: 1, workers: [{ ...W, provider: 'lm-studio-1' }] })
+    expect(parseWorkers(text)[0].provider).toBeUndefined()
+    expect(workerProvider(parseWorkers(text)[0])).toBe('claude')
   })
 })
