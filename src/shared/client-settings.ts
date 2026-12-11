@@ -160,3 +160,82 @@ export function visibleLaunchSections(
   }
   return out
 }
+
+/** Every row of a catalog, in order. */
+export function catalogRows(catalog: LaunchCatalog): LaunchRow[] {
+  return catalog.sections.flatMap((s) => s.rows)
+}
+
+/** One stored value read against its row: the value, or undefined when it does not fit. */
+function sanitizeValue(row: LaunchRow, v: unknown): string | boolean | string[] | undefined {
+  switch (row.type) {
+    case 'bool':
+      return typeof v === 'boolean' ? v : undefined
+    case 'list': {
+      if (!Array.isArray(v)) return undefined
+      const items = v
+        .filter((x): x is string => typeof x === 'string')
+        .map((x) => x.trim())
+        .filter(Boolean)
+      return items.length ? items : undefined
+    }
+    case 'select':
+      if (typeof v !== 'string' || !v) return undefined
+      if (row.options && !row.options.some((o) => o.value === v)) {
+        // A free-text model (the endpoint override) is the one select that may hold any value.
+        return row.normalized === 'model' ? v : undefined
+      }
+      return v
+    default:
+      return typeof v === 'string' && v.trim() !== '' ? v : undefined
+  }
+}
+
+/**
+ * A client's stored launch config read against its catalog (T545 D5, D-2): a key the catalog does
+ * not declare, a value of the wrong type, or a choice the row does not offer is dropped, so a
+ * hand-edited file or a key a later catalog removed never reaches argv.
+ */
+export function sanitizeClientLaunchConfig(
+  catalog: LaunchCatalog,
+  raw: unknown
+): ClientLaunchConfig {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const src = raw as Record<string, unknown>
+  const out: ClientLaunchConfig = {}
+  for (const row of catalogRows(catalog)) {
+    if (!(row.key in src)) continue
+    const v = sanitizeValue(row, src[row.key])
+    if (v !== undefined) out[row.key] = v
+  }
+  return out
+}
+
+/** Between two scopes' values of an accumulating text row (as Claude's `ACCUMULATE_SEP`). */
+export const ACCUMULATE_TEXT_SEP = '\n\n---\n\n'
+
+/**
+ * `over` on top of `base`: a later scope wins, except an accumulating row, whose value is added to
+ * the inherited one (lists unioned in order, text joined).
+ */
+export function mergeClientLaunchConfig(
+  catalog: LaunchCatalog,
+  base: ClientLaunchConfig,
+  over: ClientLaunchConfig
+): ClientLaunchConfig {
+  const out: ClientLaunchConfig = { ...base }
+  const accumulate = new Set(
+    catalogRows(catalog)
+      .filter((r) => r.accumulate)
+      .map((r) => r.key)
+  )
+  for (const [k, v] of Object.entries(over)) {
+    const prev = out[k]
+    if (accumulate.has(k) && Array.isArray(prev) && Array.isArray(v)) {
+      out[k] = [...new Set([...prev, ...v])]
+    } else if (accumulate.has(k) && typeof prev === 'string' && typeof v === 'string') {
+      out[k] = `${prev}${ACCUMULATE_TEXT_SEP}${v}`
+    } else out[k] = v
+  }
+  return out
+}
