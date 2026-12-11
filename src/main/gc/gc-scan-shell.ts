@@ -92,6 +92,23 @@ import {
   type ShelvedEntry
 } from './shelve-store'
 import type { GcPrefs } from './gc-prefs'
+import { getUserProjectCleanOnPrMerge } from '../user-projects'
+import { getTaskStates } from '../hook-bridge'
+import { liveSessionKeys } from '../pty'
+import { listPendingApprovals } from '../approval-resolver'
+import { holdsTarget, yourMoveGuardStore } from '../your-move/guard'
+import { isInside } from '../containers/containers-core'
+import { canonicalPathKey, type WorktreeBundle } from './bundle-core'
+import { sessionActivityAt } from './gc-sessions'
+import { shelveCandidate } from './shelve-eligibility-core'
+import {
+  applyPrBindings,
+  staleBindings,
+  type OpenSession,
+  type PrArchive,
+  type PrNotice,
+  type PrRelease
+} from './pr-binding-core'
 
 /** A gather plus what only the snapshot needs. */
 export interface GcGathered extends GcGather {
@@ -127,6 +144,20 @@ export interface GcGathered extends GcGather {
   shelved: ShelvedEntry[]
   /** Folders a session drifted into (C4): a worktree any of them lies in is never shelved. */
   driftedCwds: string[]
+  /**
+   * What the worktrees' PR bindings lead to (clean-worktree-on-pr-merge). Decided by a persisting
+   * gather only; the gatherer persists the releases, runs the archives, posts the notices and drops
+   * the stale bindings. Empty on a read-only gather.
+   */
+  prActions?: PrActions
+}
+
+export interface PrActions {
+  releases: PrRelease[]
+  archives: PrArchive[]
+  notices: PrNotice[]
+  /** Worktree paths whose binding no longer applies (cleaned, shelved, or another branch now). */
+  staleBindings: string[]
 }
 
 const COMPOSE_FILES = ['compose.yaml', 'compose.yml', 'docker-compose.yaml', 'docker-compose.yml']
@@ -424,6 +455,20 @@ export async function gatherGc(
   // A daemon that was down at this scan says nothing about the stacks: no bundle was judged on them.
   if (blind) bundles = withDockerBlind(bundles)
 
+  // The PR each worktree opened: shown on every gather, acted on only by a persisting one.
+  const pr = await applyBindings(bundles, {
+    prefs,
+    now,
+    persisting,
+    fateInputs: input.fateInputs,
+    canonical,
+    fleet,
+    sessionCanonical,
+    driftedCwds: transcripts.drifted,
+    scannedRepos: repoPaths
+  })
+  bundles = pr.bundles
+
   // A release is dropped only when its bundle is in this gather and no longer strongly merged,
   // so a branch that reopens does not come back pre-released. A gather that cannot see the
   // bundle (app start, before the first scan) leaves the mark alone.
@@ -531,6 +576,129 @@ export async function gatherGc(
     archives: await gatherArchives(prefs, now),
     trash: await gatherTrash(undefined, { persist: persisting }),
     shelved,
-    driftedCwds: transcripts.drifted
+    driftedCwds: transcripts.drifted,
+    prActions: pr.actions
+  }
+}
+
+/**
+ * The sessions open (a live process) in a worktree or any folder under it, with what the archive
+ * rules need to know about each. Read once per gather; a worktree is answered from memory.
+ */
+async function openSessionReader(
+  fleet: ReadonlyArray<{
+    path: string
+    sessions: ReadonlyArray<{ sessionId: string; fileMtime?: number; modified?: string }>
+  }>,
+  canonical: CanonicalPath
+): Promise<(worktreePath: string) => OpenSession[] | null> {
+  const live = liveSessionKeys()
+  const states = getTaskStates()
+  const approvals = new Set(listPendingApprovals().map((a) => a.sessionId))
+  let cards: Set<string> | null
+  try {
+    const guard = await yourMoveGuardStore()
+    cards = new Set(
+      guard
+        ? guard
+            .state()
+            .cards.filter(holdsTarget)
+            .flatMap((c) => (c.sessionId ? [c.sessionId] : []))
+        : []
+    )
+  } catch {
+    cards = null // the queue could not be read: nobody is archived
+  }
+  const platform = process.platform
+  const key = (p: string): string => canonicalPathKey(canonical(p).path, platform)
+  return (worktreePath) => {
+    if (cards === null) return null
+    const root = key(worktreePath)
+    const out: OpenSession[] = []
+    for (const f of fleet) {
+      if (!f.path || !isInside(key(f.path), root)) continue
+      for (const s of f.sessions) {
+        if (!live.has(s.sessionId)) continue
+        const state = states.get(s.sessionId)
+        out.push({
+          sessionId: s.sessionId,
+          busy: state === 'working' || state === 'needs-input',
+          pendingApproval: approvals.has(s.sessionId),
+          openCard: cards.has(s.sessionId),
+          lastActivityAt: sessionActivityAt(s)
+        })
+      }
+    }
+    return out
+  }
+}
+
+/**
+ * Applies the PR bindings to the bundles (`pr-binding-core`). A read-only gather only labels the
+ * bundles with their PR; a persisting one also decides releases, archives and early shelves, and
+ * which bindings are stale. Any failure here leaves the bundles as they were.
+ */
+async function applyBindings(
+  bundles: WorktreeBundle[],
+  ctx: {
+    prefs: GcPrefs
+    now: number
+    persisting: boolean
+    fateInputs: ReturnType<typeof lastFateInputs>
+    canonical: CanonicalPath
+    fleet: Awaited<ReturnType<typeof getFleetFolders>>
+    sessionCanonical: CanonicalPath
+    driftedCwds: string[]
+    scannedRepos: string[]
+  }
+): Promise<{ bundles: WorktreeBundle[]; actions: PrActions | undefined }> {
+  const { prefs } = ctx
+  if (Object.keys(prefs.prBindings).length === 0) return { bundles, actions: undefined }
+  try {
+    const repos = [...new Set(bundles.map((b) => b.item.repoPath))]
+    const switches = new Map<string, boolean>()
+    if (ctx.persisting) {
+      for (const r of repos)
+        switches.set(r, await getUserProjectCleanOnPrMerge(r).catch(() => false))
+    }
+    const reader = ctx.persisting
+      ? await openSessionReader(ctx.fleet, ctx.sessionCanonical)
+      : (): null => null
+    const outcome = applyPrBindings({
+      bundles,
+      bindings: prefs.prBindings,
+      fateInputs: ctx.fateInputs,
+      canonical: ctx.canonical,
+      now: ctx.now,
+      persisting: ctx.persisting,
+      switchOn: (repo) => switches.get(repo) === true,
+      autopilotActive: prefs.autopilot && prefs.firstReportAcknowledged && !prefs.pauseAutonomous,
+      shelvingActive:
+        prefs.shelve.enabled && prefs.shelve.firstReportAcknowledged && !prefs.pauseAutonomous,
+      released: prefs.released,
+      releasedFrom: prefs.releasedFrom,
+      openSessions: reader,
+      shelveBlocked: (b) =>
+        shelveCandidate(b, { prefs, driftedCwds: ctx.driftedCwds, canonical: ctx.canonical }) !==
+        null
+    })
+    if (!ctx.persisting) return { bundles: outcome.bundles, actions: undefined }
+    const bound = Object.values(prefs.prBindings)
+    const missing = await missingFolders(bound.map((b) => b.path))
+    return {
+      bundles: outcome.bundles,
+      actions: {
+        releases: outcome.releases,
+        archives: outcome.archives,
+        notices: outcome.notices,
+        staleBindings: staleBindings(prefs.prBindings, outcome.changedBranch, {
+          scannedRepos: new Set(ctx.scannedRepos),
+          missingPaths: missing
+        })
+      }
+    }
+  } catch (err) {
+    console.warn('[gc] PR bindings not applied', err instanceof Error ? err.message : err)
+    return { bundles, actions: undefined }
   }
 }

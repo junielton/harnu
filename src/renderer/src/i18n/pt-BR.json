@@ -3681,6 +3681,14 @@
           "ack": "Confirmar o primeiro relatório",
           "active": "Guardar está ativo. Até {n} worktrees por ciclo."
         },
+        "prMerge": {
+          "eyebrow": "Quando um PR é mergeado ou fechado",
+          "intro": "A Limpeza lembra qual pull request a sessão de uma worktree abriu. Quando esse PR é mergeado, a worktree é liberada para limpeza na hora, sem esperar o período de carência; quando ele é fechado sem merge, ela é guardada na hora. A sessão que abriu o PR é arquivada antes, se estiver ociosa. Todas as outras regras da Limpeza continuam valendo.",
+          "label": "Limpar worktrees quando o PR delas for mergeado ou fechado",
+          "hint": "Por repositório, desligado por padrão. Um merge precisa do Autopilot ligado; um fechamento precisa de Guardar ligado. Os dois esperam o primeiro relatório ser confirmado.",
+          "empty": "Nenhum repositório com worktrees ainda. Eles aparecem aqui depois que a primeira varredura da Limpeza os encontra.",
+          "toggle": "Limpar worktrees de {repo} quando o PR delas for mergeado ou fechado"
+        },
         "docker": {
           "eyebrow": "Docker: pausar e limpar lixo",
           "intro": "A Limpeza evita sozinha que o Docker fique sem espaço. Uma stack ociosa há {hours} horas fica Pausada (derrubada, nunca apagada, com os volumes sempre preservados), e redes compose vazias e stacks deixadas por worktrees removidas são limpas. Traga uma stack Pausada de volta com o comando compose up dela.",

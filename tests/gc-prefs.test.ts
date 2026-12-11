@@ -45,7 +45,8 @@ describe('defaultGcPrefs', () => {
         maxPerCycle: 5,
         failureLimit: 3
       },
-      pauseAutonomous: false
+      pauseAutonomous: false,
+      prBindings: {}
     })
   })
 

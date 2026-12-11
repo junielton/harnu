@@ -12784,6 +12784,16 @@ control-right rows with `SettingHint`). Groups, 16px apart, every control writin
   **Acknowledge first report** (`gc-shelve-ack`, the `gc:shelve:ack` channel), or _active_ — "Shelving is active.
   Up to {n} worktrees per cycle." — with no button. Switched off: no status line, only the intro, which says what
   shelving does and that a shelved worktree comes back by itself when a session or terminal opens in it.
+- **When a PR merges or closes** (clean-worktree-on-pr-merge S-3; own section,
+  `data-testid="cleanup-settings-pr-merge"`, right after Shelving) — the eyebrow, a muted intro (Cleanup remembers
+  the PR a worktree's session opened; a merge releases it at once, an unmerged close shelves it at once; the idle
+  opener is archived first; every other rule holds), then the label **Clean up worktrees when their PR merges or
+  closes** with a `SettingHint` (per repo, off by default; a merge needs the autopilot, a close needs shelving, each
+  past its first report). Under it, **one row per repo** Cleanup's last scan found worktrees in, sorted by path: the
+  repo's folder name in the monospace face (`--text-2`, 12px, truncated, full path as `title`) and a `ToggleSwitch`
+  (`gc-pr-merge`, aria-label naming the repo), rows 3px apart like the Never-clean list. The value is stored per repo
+  in `user-projects.json` (the `gc:cleanOnPrMerge:get` / `:set` channels, never `gc:prefs:set`). No repo scanned yet:
+  a muted `--text-4` line "No repo with worktrees yet…". No new color, size or radius.
 - **Docker: pausing and garbage** (autonomous cleanup U3.1; own section, `data-testid="cleanup-settings-docker"`,
   right after Shelving) — the same anatomy as Shelving, three rows. (1) The `docker.enabled` toggle
   (`gc-docker`; **on by default**), writing through `gc:prefs:set` like every other row

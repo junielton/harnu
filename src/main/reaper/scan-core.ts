@@ -146,7 +146,7 @@ export function prLandedInDefault(
   return mergeCommitInBaseHead
 }
 
-/** Parses `gh pr list --json headRefName,number,state,mergedAt,reviewDecision,statusCheckRollup,headRepository,isCrossRepository`. */
+/** Parses `gh pr list --json headRefName,number,state,mergedAt,closedAt,reviewDecision,statusCheckRollup,headRepository,isCrossRepository`. */
 export function parseGhPrList(stdout: string): Map<string, PrFacts> {
   const map = new Map<string, PrFacts>()
   let parsed: unknown
@@ -175,6 +175,9 @@ export function parseGhPrList(stdout: string): Map<string, PrFacts> {
         typeof raw.reviewDecision === 'string' && raw.reviewDecision ? raw.reviewDecision : null,
       ci: worstCiState(rollup as Array<Record<string, unknown>>),
       mergedAt: typeof raw.mergedAt === 'string' ? raw.mergedAt : null,
+      // Absent on entries cached before it was asked for: null, so an opener is never archived on
+      // an unknown close time. No cache version bump, for the reason given just below.
+      closedAt: typeof raw.closedAt === 'string' && raw.closedAt ? raw.closedAt : null,
       // Absent on every entry cached before BUG-93, and on any gh that did not
       // return the field. Null degrades an upstream-resolved PR to
       // `upstream-unverified`, i.e. to the pre-BUG-93 behaviour — safe, so the

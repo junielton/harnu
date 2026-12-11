@@ -10,6 +10,18 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-11
+
+### Added
+
+- **Cleanup can clean up a worktree as soon as its pull request merges.** When a session opens a PR with `gh pr create`, Harnu remembers which worktree it came from. Once GitHub reports the PR merged at the worktree's own commit, Cleanup releases that worktree at once instead of waiting out the grace period, and the next autopilot cycle cleans it. If the session that opened the PR is the only one there and has sat idle since the merge, it is archived first. Every other cleanup rule still holds (uncommitted or unpushed work, Keep, a running session, a nested worktree). You get one Activity notice per release. It is off by default: turn it on per repo in **Settings → Cleanup → When a PR merges or closes**. It does nothing while the autopilot is off, paused or still in its report-only first cycle.
+- **A worktree whose pull request closed without merging is shelved at once** when the same per-repo switch is on, instead of after days idle. Its branch and changes are archived as for any shelve, and it stays in its repo's Shelved section. Shelving's own switch and its report-only first cycle still apply. One Activity notice names the PR, the branch and any session archived.
+- **`list_cleanup` shows the pull request a worktree opened.** Each row with one carries `pr: { number, state }`, so an agent can see that the worktree will release itself when that PR merges.
+
+### Fixed
+
+- **A worktree Harnu removed no longer comes back in the sidebar.** After Cleanup, the Reaper or Remove worktree deleted a worktree, its rows (and rows for folders inside it, such as `WT/api`) went away and then reappeared about two seconds later, and again after a restart, because the session transcripts still named the folder. Folders Harnu removed now stay out of the list for as long as they are gone; a shelved worktree keeps its Shelved row, and a new worktree at the same path shows normally.
+
 ## 2026-12-10
 
 ### Added

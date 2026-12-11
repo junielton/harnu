@@ -49,9 +49,10 @@ import {
 import { getStashedApproval } from './approval-stash'
 import { appendAudit } from './audit-log'
 import { removeGoneFolder } from '../automations/ipc'
-import { YOUR_MOVE_LIMIT_PER_HOUR, fileFromVerb, type YourMoveCard } from '../your-move/core'
+import { YOUR_MOVE_LIMIT_PER_HOUR, fileFromVerb } from '../your-move/core'
 import { effectiveMode, isFolderDisabled, readYourMovePrefs } from '../your-move/prefs'
-import { getYourMoveStore, type YourMoveStore } from '../your-move/store'
+import { getYourMoveStore } from '../your-move/store'
+import { YOUR_MOVE_PREFS_FILE, holdsTarget, yourMoveGuardStore } from '../your-move/guard'
 import type { ApprovalStatusResult } from './approval-status'
 import type { ManifestCardDisclosure } from './confirm-core'
 import type { CommandBridge } from '../command-bridge'
@@ -3803,35 +3804,6 @@ function takeYourMoveSlot(sessionId: string, now: number): boolean {
   if (current >= YOUR_MOVE_LIMIT_PER_HOUR) return false
   yourMoveCounters.set(sessionId, { hour, count: current + 1 })
   return true
-}
-
-/**
- * The file `src/main/your-move/ipc.ts` keeps the operator's mode in. The prefs are written
- * before the in-memory copy changes, so reading the file here always sees the current mode.
- */
-const YOUR_MOVE_PREFS_FILE = 'your-move-prefs.json'
-
-/** A card the operator can see in the queue: open and in the live lane (Observe cards show in no queue). */
-const isQueueVisibleCard = (c: YourMoveCard): boolean =>
-  c.closedAt === undefined && c.lane === 'live'
-
-/**
- * A visible card that holds its folder and session against `remove_folder` and `archive_session`.
- * The watchdog offer and the automations cards (Needs you rows) hold nothing: their folder is only
- * a label and they have no session, so they must not pin them.
- */
-const holdsTarget = (c: YourMoveCard): boolean =>
-  isQueueVisibleCard(c) && c.source !== 'watchdogs' && c.source !== 'automations'
-
-/**
- * The store to guard against agent actions that would close a card, or null when there is
- * nothing to guard: no store, or Your move is Off.
- */
-async function yourMoveGuardStore(): Promise<YourMoveStore | null> {
-  const store = getYourMoveStore()
-  if (!store) return null
-  const prefs = await readYourMovePrefs(path.join(app.getPath('userData'), YOUR_MOVE_PREFS_FILE))
-  return effectiveMode(prefs) === 'off' ? null : store
 }
 
 /**
