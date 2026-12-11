@@ -20,6 +20,9 @@ export default defineConfig(
       '**/dist',
       '**/out',
       '.claude/**',
+      // Harnu's own per-repo data dir (gitignored): agent scratch scripts, panels and evidence
+      // land here, and linting them blocks `git push` over files no branch carries.
+      '.harnu/**',
       // The engine writes these next to a loaded mod (companion mod, T389); never hand-edited.
       '**/.claude-plugin/types/**',
       // Approved mockups are design artifacts landed verbatim (e.g. docs/design/links-shelf), not app code.
