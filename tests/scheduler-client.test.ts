@@ -80,6 +80,46 @@ describe('workerClientRefusal', () => {
     ).toBe('OBSERVE_NOT_SUPPORTED')
   })
 
+  it('CLIENT_UNCHECKED when no probe of the installed client succeeded, with what to do', () => {
+    const failed = {
+      ...copilot,
+      manifest: {
+        ...copilot.manifest,
+        toolRestrictionExact: false,
+        unchecked: 'probe-failed'
+      } as CapabilityManifest
+    }
+    const r = workerClientRefusal(w({ provider: 'copilot', model: 'auto' }), failed, CREATE)
+    expect(r?.code).toBe('CLIENT_UNCHECKED')
+    expect(r?.message).toContain('could not check')
+    expect(r?.message).toContain('copilot --help')
+  })
+
+  it('CLIENT_UNCHECKED when the client is not installed, saying to install it', () => {
+    const missing = {
+      ...copilot,
+      manifest: {
+        ...copilot.manifest,
+        cliVersion: null,
+        toolRestrictionExact: false,
+        unchecked: 'not-installed'
+      } as CapabilityManifest
+    }
+    const r = workerClientRefusal(w({ provider: 'copilot', model: 'auto' }), missing, CREATE)
+    expect(r?.code).toBe('CLIENT_UNCHECKED')
+    expect(r?.message).toContain('not installed')
+  })
+
+  it('CLIENT_UNCHECKED wins over OBSERVE_NOT_SUPPORTED, even if a stale manifest claims exact', () => {
+    const stale = {
+      ...copilot,
+      manifest: { ...copilot.manifest, unchecked: 'probe-failed' } as CapabilityManifest
+    }
+    expect(
+      code(workerClientRefusal(w({ provider: 'copilot', model: 'auto' }), stale, CREATE))
+    ).toBe('CLIENT_UNCHECKED')
+  })
+
   it('ACT_NOT_SUPPORTED for act on any client but the default one (the actWorker gate off, spec §10 item 12)', () => {
     expect(
       code(
