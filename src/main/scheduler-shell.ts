@@ -80,6 +80,8 @@ import {
   type SignInService
 } from './scheduler-failure-core'
 import type { Scope } from './mcp/scope'
+import type { HeadlessResult } from '../shared/agent-adapter'
+import { adapterFor } from './adapter-registry'
 
 /** State pushed to the renderer on every change (`scheduler:changed`). */
 export interface SchedulerState {
@@ -93,30 +95,23 @@ const TICK_INTERVAL_MS = 30_000
 /** `runOnBoot` workers are staggered by this much, in list order (spec §4.6). */
 const BOOT_STAGGER_MS = 5_000
 
-/** Roll `permission_denials` up as "Tool ×N", newest tool order preserved. */
-function rollupDenials(raw: unknown): string[] {
-  if (!Array.isArray(raw)) return []
-  const counts = new Map<string, number>()
-  for (const d of raw) {
-    const name = (d as { tool_name?: string })?.tool_name
-    if (typeof name !== 'string') continue
-    counts.set(name, (counts.get(name) ?? 0) + 1)
-  }
-  return [...counts].map(([tool, n]) => `${tool} ×${n}`)
-}
-
 /**
  * Interpret one finished tick. Pure: the spawn is env-bound but *reading what
  * the process said* is where the bugs live, so it is unit-tested separately.
- * A non-zero exit is an error even when the JSON parsed — a `claude` that
+ * A non-zero exit is an error even when the output parsed — a CLI that
  * printed a result and then failed is not a healthy tick.
+ *
+ * T545 D6: `parse` is the worker's adapter's `parseHeadlessOutput`, so the
+ * record no longer assumes Claude's envelope. What a client does not report
+ * stays at zero.
  */
 export function runFromResult(
   workerId: string,
   startedAt: number,
   endedAt: number,
   stdout: string,
-  exitCode: number
+  exitCode: number,
+  parse: (stdout: string) => HeadlessResult
 ): Run {
   const base = {
     workerId,
@@ -128,10 +123,8 @@ export function runFromResult(
     numTurns: 0,
     costUsd: 0
   }
-  let doc: Record<string, unknown> | undefined
-  try {
-    doc = JSON.parse(stdout.trim().split('\n').pop() ?? '') as Record<string, unknown>
-  } catch {
+  const doc = parse(stdout)
+  if (!doc.ok) {
     return {
       ...base,
       status: 'error',
@@ -139,22 +132,22 @@ export function runFromResult(
       terminalReason: 'unparseable'
     }
   }
-  const usage = (doc.usage ?? {}) as Record<string, number>
-  const failed = doc.is_error === true || exitCode !== 0
+  const usage = doc.usage
+  const failed = doc.isError || exitCode !== 0
   return {
     ...base,
     status: failed ? 'error' : 'ok',
-    result: typeof doc.result === 'string' ? capResult(doc.result) : '',
-    terminalReason: typeof doc.terminal_reason === 'string' ? doc.terminal_reason : '',
-    numTurns: typeof doc.num_turns === 'number' ? doc.num_turns : 0,
-    costUsd: typeof doc.total_cost_usd === 'number' ? doc.total_cost_usd : 0,
+    result: capResult(doc.text),
+    terminalReason: doc.stopReason ?? '',
+    numTurns: doc.turns ?? 0,
+    costUsd: usage?.costUsd ?? 0,
     tokens: {
-      in: usage.input_tokens ?? 0,
-      out: usage.output_tokens ?? 0,
-      cacheRead: usage.cache_read_input_tokens ?? 0,
-      cacheWrite: usage.cache_creation_input_tokens ?? 0
+      in: usage?.inputTokens ?? 0,
+      out: usage?.outputTokens ?? 0,
+      cacheRead: usage?.cacheReadTokens ?? 0,
+      cacheWrite: usage?.cacheWriteTokens ?? 0
     },
-    denials: rollupDenials(doc.permission_denials)
+    denials: doc.denials ?? []
   }
 }
 
@@ -198,7 +191,12 @@ interface LiveTick {
   companionOwner?: SpawnOwner
   /** BUG-169: mentions the stager refused for this tick, shown in the run's denials. */
   skillRejections: string[]
+  /** T545 D6: the worker's client's reader for what the tick printed. */
+  parse: (stdout: string) => HeadlessResult
 }
+
+/** A client with no headless reader: every output reads as unparseable, and is kept as text. */
+const UNREADABLE = (): HeadlessResult => ({ ok: false, reason: 'unparseable' })
 
 /**
  * T389: the companion mod's spawn provider for ticks (the same one `pty.ts` uses). `null` — the
@@ -522,7 +520,7 @@ function finishLiveTick(id: string, exitCode: number | null): void {
   } else if (live.outcome === 'stopped') {
     run = runForOutcome(id, live.startedAt, endedAt, 'stopped', live.stdout)
   } else {
-    run = runFromResult(id, live.startedAt, endedAt, live.stdout, exitCode ?? 1)
+    run = runFromResult(id, live.startedAt, endedAt, live.stdout, exitCode ?? 1, live.parse)
   }
   // The tail is enough to classify, and bounds the regex work on a chatty tick.
   void completeTick(live.worker, run, live.skillRejections, live.stdout.slice(-20_000))
@@ -630,6 +628,7 @@ async function startTick(worker: Worker): Promise<void> {
     settled: false,
     timeoutHandle,
     skillRejections: skillRejected.map(skillRejectionText),
+    parse: adapterFor().parseHeadlessOutput ?? UNREADABLE,
     ...(companionOwner ? { companionOwner } : {})
   }
   liveTicks.set(worker.id, live)

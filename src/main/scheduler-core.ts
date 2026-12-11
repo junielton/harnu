@@ -21,7 +21,7 @@ import { headlessArgv, headlessFlag } from './claude-headless'
 import { MCP_TOOLS } from './mcp/tool-catalog'
 import { ALLOWED_TOOLS_RULES, MCP_SERVER_NAMES, mcpToolName } from './mcp/config-file'
 import { pauseGate, type WorkerPause } from './scheduler-failure-core'
-import type { ProviderId } from '../shared/agent-adapter'
+import type { NeutralTool, ProviderId, TickPlan } from '../shared/agent-adapter'
 import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
 
 export { FAILURE_STREAK_LIMIT } from './scheduler-failure-core'
@@ -504,28 +504,87 @@ export function partitionExtraReadCommands(rules: readonly string[] | undefined)
   return { accepted: [], rejected: [...(rules ?? [])] }
 }
 
+/** T545 D6: the observe built-ins, neutrally named. {@link OBSERVE_TOOLS} is their Claude spelling. */
+export const OBSERVE_TICK_TOOLS: readonly NeutralTool[] = ['read', 'grep', 'glob', 'skill']
+
+/** T545 D6: the one network tool, neutrally named; {@link OBSERVE_NETWORK_TOOLS} in Claude's names. */
+export const OBSERVE_TICK_NETWORK_TOOLS: readonly NeutralTool[] = ['web-fetch']
+
+/** T545 D6: the Harnu verbs an observe tick may call, bare, for every client. */
+export const OBSERVE_TICK_VERBS: readonly string[] = OBSERVE_ALLOW_VERBS
+
+/** How Claude Code names each neutral tool. */
+const CLAUDE_TOOL_NAMES: Record<NeutralTool, string> = {
+  read: 'Read',
+  grep: 'Grep',
+  glob: 'Glob',
+  skill: 'Skill',
+  'web-fetch': 'WebFetch'
+}
+
 /**
- * The complete argv for one tick, minus the binary. Pure on purpose: every
- * permission decision in the spec is an assertion in `tests/scheduler-argv.ts`
- * with nothing spawned, so the security contract is a test rather than a
- * comment.
+ * One tick, described without any CLI's flags (T545 D6). Pure: the worker's adapter turns it into
+ * a process (`runHeadless`), so the permission decisions here hold for every client.
  */
-export function tickArgv(worker: Worker, ctx: TickContext): string[] {
+export function tickPlan(worker: Worker, ctx: TickContext): TickPlan {
   const workerPrompt = migrateLegacySkillMentions(worker.prompt)
   const prompt =
     worker.carryLastResult && ctx.lastResult
       ? `Last run: ${ctx.lastResult}\n\n${workerPrompt}`
       : workerPrompt
+  const mode = worker.mode === 'act' ? 'act' : 'observe'
+  // `extraReadCommands` is deliberately not consulted: observe has no shell (BUG-164).
+  // Only the literal `true` opts in to the network (BUG-166).
+  const tools: NeutralTool[] =
+    mode === 'act'
+      ? []
+      : [...OBSERVE_TICK_TOOLS, ...(worker.allowNetwork === true ? OBSERVE_TICK_NETWORK_TOOLS : [])]
+  return {
+    prompt,
+    model: worker.model,
+    effort: worker.effort,
+    mode,
+    tools,
+    ...(ctx.mcpConfigPath
+      ? {
+          mcp: {
+            configPath: ctx.mcpConfigPath,
+            server: MCP_SERVER_NAMES[0],
+            allowVerbs: OBSERVE_TICK_VERBS
+          }
+        }
+      : {}),
+    ...(worker.systemPrompt
+      ? { systemPrompt: migrateLegacySkillMentions(worker.systemPrompt) }
+      : {}),
+    ...(ctx.companionPluginDir ? { companionPluginDir: ctx.companionPluginDir } : {}),
+    ...(ctx.pluginDir ? { skillsPluginDir: ctx.pluginDir } : {}),
+    ...(ctx.hookSettingsJson ? { hookSettingsJson: ctx.hookSettingsJson } : {})
+  }
+}
 
+/**
+ * The complete argv for one tick, minus the binary. Pure on purpose: every
+ * permission decision in the spec is an assertion in `tests/scheduler-argv.ts`
+ * with nothing spawned, so the security contract is a test rather than a
+ * comment. Claude Code's spelling of {@link tickPlan}; `tests/scheduler-tick-characterization.test.ts`
+ * pins it byte for byte to the argv every Claude worker had before T545 D6.
+ */
+export function tickArgv(worker: Worker, ctx: TickContext): string[] {
+  return claudeTickArgv(tickPlan(worker, ctx))
+}
+
+/** T545 D6: a {@link TickPlan} as a `claude -p` argv. The Claude adapter's `runHeadless` uses it. */
+export function claudeTickArgv(plan: TickPlan): string[] {
   const flags: string[] = []
 
-  if (ctx.companionPluginDir) flags.push(...headlessFlag.pluginDir(ctx.companionPluginDir))
-  if (ctx.pluginDir) flags.push(...headlessFlag.pluginDir(ctx.pluginDir))
+  if (plan.companionPluginDir) flags.push(...headlessFlag.pluginDir(plan.companionPluginDir))
+  if (plan.skillsPluginDir) flags.push(...headlessFlag.pluginDir(plan.skillsPluginDir))
 
   // Born lean: the user's MCP servers and settings are dropped, and the Harnu
   // preamble is never injected — it describes UI a headless tick cannot use.
   flags.push(...headlessFlag.strictMcpConfig())
-  if (ctx.mcpConfigPath) flags.push(...headlessFlag.mcpConfig(ctx.mcpConfigPath))
+  if (plan.mcp) flags.push(...headlessFlag.mcpConfig(plan.mcp.configPath))
   flags.push(...headlessFlag.settingSources(''))
   flags.push(...headlessFlag.noSessionPersistence())
   // Always `json` (BUG-115). The alternative branch selected `stream-json` for
@@ -535,32 +594,29 @@ export function tickArgv(worker: Worker, ctx: TickContext): string[] {
   // that only made the reader wrong is not an option worth keeping.
   flags.push(...headlessFlag.outputFormat('json'))
 
-  if (worker.mode === 'act') {
+  if (plan.mode === 'act') {
     flags.push(...headlessFlag.permissionMode('bypassPermissions'))
-    if (ctx.mcpConfigPath) flags.push(...headlessFlag.allowedTools(ALLOWED_TOOLS_RULES))
+    if (plan.mcp) flags.push(...headlessFlag.allowedTools(ALLOWED_TOOLS_RULES))
   } else {
-    // `extraReadCommands` is deliberately not consulted: observe has no shell (BUG-164).
-    // Only the literal `true` opts in to the network (BUG-166).
-    const builtIns = [
-      ...OBSERVE_TOOLS,
-      ...(worker.allowNetwork === true ? OBSERVE_NETWORK_TOOLS : [])
-    ]
+    const builtIns = plan.tools.map((t) => CLAUDE_TOOL_NAMES[t])
     const allow = [...builtIns]
     // The built-in tool set is an allowlist, not "everything minus a deny list".
     flags.push(...headlessFlag.tools(builtIns))
-    if (ctx.mcpConfigPath) allow.push(...OBSERVE_MCP_ALLOW)
+    if (plan.mcp) allow.push(...underAllServerNames(plan.mcp.allowVerbs))
     flags.push(...headlessFlag.allowedTools(allow))
     // Denying the non-allowed Harnu verbs by name, not just leaving them unallowed, drops them
     // from the roster the CLI shows the model: an unallowed verb is otherwise still listed and
     // only refused when called.
     const deny = [...OBSERVE_TOOLS_DENY]
-    if (worker.allowNetwork !== true) deny.push(...OBSERVE_NETWORK_TOOLS)
-    if (ctx.mcpConfigPath) deny.push(...OBSERVE_MCP_DENY)
+    if (!plan.tools.includes('web-fetch')) deny.push(...OBSERVE_NETWORK_TOOLS)
+    if (plan.mcp) {
+      const allowed = plan.mcp.allowVerbs
+      deny.push(...underAllServerNames(CATALOG_VERBS.filter((verb) => !allowed.includes(verb))))
+    }
     flags.push(...headlessFlag.disallowedTools(deny))
   }
 
-  if (worker.systemPrompt)
-    flags.push(...headlessFlag.systemPrompt(migrateLegacySkillMentions(worker.systemPrompt)))
+  if (plan.systemPrompt) flags.push(...headlessFlag.systemPrompt(plan.systemPrompt))
 
   // The prompt goes last, after a `--` end-of-options separator (`at: 'end'`):
   // `prompt` is free text an operator can edit to anything, and `-p` takes no
@@ -569,9 +625,9 @@ export function tickArgv(worker: Worker, ctx: TickContext): string[] {
   // that flag instead of literal text — confirmed against the live `claude`
   // binary. Same fix as `claude-args.ts`'s `prePrompt` (`OPTIONS_END`).
   const argv = headlessArgv({
-    model: worker.model,
-    effort: worker.effort,
-    prompt: { at: 'end', text: prompt },
+    model: plan.model,
+    effort: plan.effort,
+    prompt: { at: 'end', text: plan.prompt },
     flags
   })
 
@@ -584,7 +640,7 @@ export function tickArgv(worker: Worker, ctx: TickContext): string[] {
   // observation-only and read-only with respect to disk, so it costs nothing
   // to give both. `injectHookSettings` is separator-aware: it rewrites only
   // the option portion and re-appends the `--` and the prompt untouched.
-  if (ctx.hookSettingsJson) return injectHookSettings(argv, ctx.hookSettingsJson)
+  if (plan.hookSettingsJson) return injectHookSettings(argv, plan.hookSettingsJson)
 
   return argv
 }

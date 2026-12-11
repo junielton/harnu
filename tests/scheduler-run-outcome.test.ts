@@ -5,6 +5,17 @@ import { join } from 'node:path'
 import { runFromResult } from '../src/main/scheduler-shell'
 import { RUN_RESULT_LIMIT, type Worker } from '../src/main/scheduler-core'
 import { realTmpdir } from './helpers/tmp'
+import { parseClaudeHeadlessOutput } from '../src/main/providers/claude/adapter'
+
+/** T545 D6: a Claude tick's `Run`, read through the Claude adapter's own parser. */
+const runClaude = (
+  workerId: string,
+  startedAt: number,
+  endedAt: number,
+  stdout: string,
+  exitCode: number
+): ReturnType<typeof runFromResult> =>
+  runFromResult(workerId, startedAt, endedAt, stdout, exitCode, parseClaudeHeadlessOutput)
 
 const OK = JSON.stringify({
   type: 'result',
@@ -28,8 +39,38 @@ const OK = JSON.stringify({
 })
 
 describe('runFromResult', () => {
+  // T545 D6: the whole record, field for field, as the pre-D6 reader wrote it for this output.
+  it('reads a successful tick into exactly the record it always did', () => {
+    expect(runClaude('w1', 1000, 2000, OK, 0)).toEqual({
+      workerId: 'w1',
+      startedAt: 1000,
+      endedAt: 2000,
+      durationMs: 1000,
+      status: 'ok',
+      result: 'PR 292 opened',
+      terminalReason: 'completed',
+      numTurns: 4,
+      costUsd: 0.0213,
+      tokens: { in: 10, out: 240, cacheRead: 13699, cacheWrite: 24501 },
+      denials: ['Edit ×2', 'Bash ×1']
+    })
+    expect(runClaude('w1', 1, 3, 'not json', 2)).toEqual({
+      workerId: 'w1',
+      startedAt: 1,
+      endedAt: 3,
+      durationMs: 2,
+      status: 'error',
+      result: 'not json',
+      terminalReason: 'unparseable',
+      numTurns: 0,
+      costUsd: 0,
+      tokens: { in: 0, out: 0, cacheRead: 0, cacheWrite: 0 },
+      denials: []
+    })
+  })
+
   it('reads a successful tick', () => {
-    const r = runFromResult('w1', 1000, 2000, OK, 0)
+    const r = runClaude('w1', 1000, 2000, OK, 0)
     expect(r.status).toBe('ok')
     expect(r.result).toBe('PR 292 opened')
     expect(r.numTurns).toBe(4)
@@ -39,22 +80,22 @@ describe('runFromResult', () => {
   })
 
   it('rolls denials up by tool with a count', () => {
-    expect(runFromResult('w1', 1, 2, OK, 0).denials).toEqual(['Edit ×2', 'Bash ×1'])
+    expect(runClaude('w1', 1, 2, OK, 0).denials).toEqual(['Edit ×2', 'Bash ×1'])
   })
 
   it('is an error when the process said so', () => {
     const text = JSON.stringify({ type: 'result', is_error: true, result: 'boom' })
-    expect(runFromResult('w1', 1, 2, text, 0).status).toBe('error')
+    expect(runClaude('w1', 1, 2, text, 0).status).toBe('error')
   })
 
   it('is an error when the output is not JSON at all', () => {
-    const r = runFromResult('w1', 1, 2, 'command not found: claude', 127)
+    const r = runClaude('w1', 1, 2, 'command not found: claude', 127)
     expect(r.status).toBe('error')
     expect(r.result).toContain('command not found')
   })
 
   it('is an error on a non-zero exit even with parseable output', () => {
-    expect(runFromResult('w1', 1, 2, OK, 1).status).toBe('error')
+    expect(runClaude('w1', 1, 2, OK, 1).status).toBe('error')
   })
 
   // T303: the error path always capped what it stored (`stdout.slice(0, 4000)`)
@@ -63,15 +104,15 @@ describe('runFromResult', () => {
   // records deep, every cadence. Both paths, one limit.
   it('caps a chatty success at the same limit the error path uses', () => {
     const long = JSON.stringify({ type: 'result', is_error: false, result: 'x'.repeat(9000) })
-    expect(runFromResult('w1', 1, 2, long, 0).result).toHaveLength(RUN_RESULT_LIMIT)
+    expect(runClaude('w1', 1, 2, long, 0).result).toHaveLength(RUN_RESULT_LIMIT)
   })
 
   it('caps unparseable output at that same limit', () => {
-    expect(runFromResult('w1', 1, 2, 'y'.repeat(9000), 1).result).toHaveLength(RUN_RESULT_LIMIT)
+    expect(runClaude('w1', 1, 2, 'y'.repeat(9000), 1).result).toHaveLength(RUN_RESULT_LIMIT)
   })
 
   it('records zeros rather than NaN when usage is absent', () => {
-    const r = runFromResult('w1', 1, 2, JSON.stringify({ type: 'result', result: 'x' }), 0)
+    const r = runClaude('w1', 1, 2, JSON.stringify({ type: 'result', result: 'x' }), 0)
     expect(r.tokens).toEqual({ in: 0, out: 0, cacheRead: 0, cacheWrite: 0 })
     expect(r.costUsd).toBe(0)
   })

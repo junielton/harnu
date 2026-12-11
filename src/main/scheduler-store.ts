@@ -24,6 +24,7 @@ import { resolveNotifyOn, type Run, type Worker } from './scheduler-core'
 import { normalizePause } from './scheduler-failure-core'
 import { adapterExists } from './adapter-registry'
 import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
+import type { ProviderId } from '../shared/agent-adapter'
 
 /** Runs kept per worker. ~17 hours of a 5-minute worker. */
 export const RUN_RETENTION = 200
@@ -129,12 +130,14 @@ function normalizeWorker(w: Worker): Worker {
     // T545 D6: kept only when it names another client Harnu ships. The default client is never
     // written (a store of Claude workers round-trips byte for byte), and a pre-BUG-114 value was an
     // endpoint id, not a client: dropping it keeps that worker on the client it always ran on.
-    ...(typeof w.provider === 'string' &&
-    w.provider !== DEFAULT_SESSION_PROVIDER &&
-    adapterExists(w.provider)
-      ? { provider: w.provider }
-      : {})
+    ...(isOtherShippedClient(w.provider) ? { provider: w.provider } : {})
   }
+}
+
+/** T545 D6: an id naming a client Harnu ships that is not the default one. */
+function isOtherShippedClient(id: unknown): id is ProviderId {
+  if (typeof id !== 'string' || id === DEFAULT_SESSION_PROVIDER) return false
+  return adapterExists(id)
 }
 
 /** One worker the BUG-166 migration just took the network away from. */
