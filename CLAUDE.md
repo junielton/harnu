@@ -305,6 +305,7 @@ Theme tokens are read from CSS variables at terminal-construction time, but a `w
 | Memory pane (project memory viewer, §6 — T79)       | `src/renderer/src/components/MemoryPane.vue` + `stores/memory.ts`                |
 | Settings dialog (§6)                                | `src/renderer/src/components/SettingsDialog.vue`                                 |
 | Claude config tab — settings.json editor (§6)       | `src/renderer/src/components/ClaudeConfigPane.vue` + `claude-config-catalog.ts`  |
+| Client config pane, generic (§6 — T545 D5)          | `src/renderer/src/components/ClientConfigPane.vue` + the client's descriptor     |
 | Plan usage panel (§6 — Footer popover)              | `src/renderer/src/components/UsagePanel.vue`                                     |
 | Plan usage meter row (§6 — Footer popover)          | `src/renderer/src/components/UsageMeter.vue`                                     |
 | Usage history pane (§6 — Settings tab)              | `src/renderer/src/components/UsageHistoryPane.vue` + `usage-history-format.ts`   |
@@ -316,6 +317,7 @@ Theme tokens are read from CSS variables at terminal-construction time, but a `w
 | Usage weekday×hour heatmap (§6 — T47 P4)            | `src/renderer/src/components/UsageHeatmap.vue`                                   |
 | Footer / status bar (§6 — Footer)                   | `src/renderer/src/components/StatusFooter.vue`                                   |
 | Claude Boot launch-options form (§6)                | `src/renderer/src/components/ClaudeBootForm.vue`                                 |
+| Client launch form, generic (§6 — T545 D5)          | `src/renderer/src/components/ClientLaunchForm.vue` + `shared/client-settings.ts` |
 | Claude Boot per-folder dialog (§6)                  | `src/renderer/src/components/ClaudeBootDialog.vue`                               |
 | New session launch dialog (§6)                      | `src/renderer/src/components/NewSessionDialog.vue`                               |
 | Endpoints registry pane (§6)                        | `src/renderer/src/components/EndpointsPane.vue`                                  |
