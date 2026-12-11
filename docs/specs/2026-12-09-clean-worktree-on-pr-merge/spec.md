@@ -124,6 +124,10 @@ Activity notice: "PR #N closed without merging: shelved `branch`." It names the 
 too, when there was one. It also obeys shelving's own switch and its report-only first cycle (D-5): with shelving off, or
 before its first report is acknowledged, nothing is shelved early.
 
+A shelved worktree is not a removed one: it stays in the sidebar under its repo group's Shelved
+section (`SidebarShelvedSection.vue`), restorable, and its sessions are neither archived beyond the
+opener nor dropped. The early shelve never calls `detachFromSidebar`.
+
 ## Open decisions
 
 | id  | question                                                                                                                               | recommendation                                                                                                                                                  | status                                                                            |
@@ -172,7 +176,7 @@ before its first report is acknowledged, nothing is shelved early.
 - files-may-touch: `src/main/reaper/scanner-shell.ts`, `src/main/reaper/reaper-core.ts`, `src/main/reaper/scan-core.ts`, `src/main/gc/shelve-eligibility-core.ts`, `src/main/gc/shelve-cycle.ts`, `src/main/gc/gc-sessions.ts`, `src/main/gc/bundle-core.ts`, `CHANGELOG.md`, `docs/user/cleanup.md`, `tests/**`
 - produces: shelve-on-close
 - consumes: pr-binding, release-on-merge
-- acs: AC-14, AC-15, AC-16
+- acs: AC-14, AC-15, AC-16, AC-17
 
 ## Acceptance criteria
 
@@ -194,6 +198,7 @@ before its first report is acknowledged, nothing is shelved early.
 | AC-14 | A bundle whose bound PR is CLOSED unmerged, with `headRefOid` equal to the local tip, is shelved on the next shelving cycle however recently it was active; the archived opener follows R-3's rules with `closedAt` in place of `mergedAt`.     | test:tests/shelve-on-close.test.ts::shelves at once                  | —                | R-7      |
 | AC-15 | A commit after the close, an open or merged PR, or any shelving refusal other than `too-recent` (Keep mark, running stack, git operation, nested worktree, drift, delegated manifest, another open session) leaves the bundle on today's rules. | test:tests/shelve-on-close.test.ts::refusals hold                    | —                | R-7      |
 | AC-16 | With the per-repo switch off, shelving off, or shelving still in its report-only first cycle, nothing is shelved early, and each early shelve posts one Activity notice naming the PR, the branch and any archived session.                     | test:tests/shelve-on-close.test.ts::switch and notice                | —                | R-6, R-7 |
+| AC-17 | After an early shelve the worktree is listed in its repo group's Shelved section, no `detachFromSidebar` runs for it, and only the opener session is archived.                                                                                  | test:tests/shelve-on-close.test.ts::stays in shelved section         | —                | R-7      |
 
 ## Amendments · Deviations
 
@@ -203,3 +208,4 @@ before its first report is acknowledged, nothing is shelved early.
 | 2026-12-11 | decision  | D-2: a bound PR closed without merging shelves its worktree at once instead of waiting out the idle threshold. "Proposed design", the slices and the AC table do not cover this yet (AC-5 still holds: no release); a slice and an AC are owed, including how it interacts with shelving's own switch and report-only cycle. | operator |
 | 2026-12-11 | amendment | D-2 and D-4 written into the spec: R-7, R-8, "Show the binding to agents", "Shelve on an unmerged close", AC-13 on S-2, new slice S-4 with AC-14 to AC-16, and the S-3 label now names merge or close. D-5 opened for the shelving switch question; it gates S-4 only.                                                       | leader   |
 | 2026-12-11 | decision  | D-5: the shelve on an unmerged close obeys both the per-repo switch and shelving's own switch and report-only first cycle; written into "Shelve on an unmerged close" and AC-16.                                                                                                                                             | operator |
+| 2026-12-11 | amendment | S-4 states that an early-shelved worktree stays in the sidebar's Shelved section and is never detached (AC-17), split from card T24.                                                                                                                                                                                         | leader   |
