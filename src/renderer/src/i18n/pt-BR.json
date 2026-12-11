@@ -6199,5 +6199,67 @@
     },
     "defaultClient": "Cliente padrão",
     "defaultPill": "{client} (padrão)"
+  },
+  "clientLaunch": {
+    "optionsHeading": "Opções do {client}",
+    "chooseClient": "Opções para",
+    "sections": {
+      "model": "Modelo e esforço",
+      "context": "Contexto",
+      "tools": "Ferramentas",
+      "advanced": "Avançado"
+    },
+    "copilot": {
+      "fields": {
+        "model": {
+          "label": "Modelo",
+          "hint": "--model — qualquer modelo que seu plano do Copilot ofereça. Vazio usa o padrão do Copilot."
+        },
+        "effort": {
+          "label": "Esforço",
+          "hint": "--reasoning-effort — os níveis aceitos dependem do modelo."
+        },
+        "posture": {
+          "label": "Postura",
+          "hint": "Perguntar confirma cada tool call, Planejar planeja antes de agir (--plan), Ignorar permissões permite tudo (--allow-all)."
+        },
+        "addDirs": {
+          "label": "Diretórios extras",
+          "hint": "--add-dir — mais diretórios que o Copilot pode ler e escrever, um por linha."
+        },
+        "agent": {
+          "label": "Agente",
+          "hint": "--agent — um agente personalizado para iniciar."
+        },
+        "noCustomInstructions": {
+          "label": "Ignorar instruções personalizadas",
+          "hint": "--no-custom-instructions — não carrega AGENTS.md e arquivos relacionados."
+        },
+        "toolAllow": {
+          "label": "Ferramentas permitidas",
+          "hint": "--allow-tool — regras que o Copilot executa sem perguntar, uma por linha, como shell(npm:*)."
+        },
+        "toolDeny": {
+          "label": "Ferramentas negadas",
+          "hint": "--deny-tool — regras que o Copilot nunca executa, uma por linha. Uma negação vence qualquer permissão."
+        },
+        "disableBuiltinMcps": {
+          "label": "Sem servidores MCP embutidos",
+          "hint": "--disable-builtin-mcps — inicia sem os servidores MCP do próprio Copilot."
+        },
+        "experimental": {
+          "label": "Recursos experimentais",
+          "hint": "--experimental / --no-experimental."
+        },
+        "logLevel": {
+          "label": "Nível de log",
+          "hint": "--log-level."
+        },
+        "extraArgs": {
+          "label": "Argumentos extras",
+          "hint": "Adicionados à linha de comando. Flags que o Harnu gerencia (--resume, --session-id, --prompt, …) são ignoradas."
+        }
+      }
+    }
   }
 }
