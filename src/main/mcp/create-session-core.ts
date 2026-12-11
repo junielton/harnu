@@ -135,7 +135,7 @@ export function checkClient(
   if (!deps.isEnabled(provider)) {
     return clientRefusal(
       'CLIENT_DISABLED',
-      `${name} is an experimental client and is off. The operator turns it on in Settings → Clients`,
+      `${name} is an experimental client and is off. The operator turns it on in Settings → Clients and restarts Harnu`,
       'Ask the operator to turn the client on, or leave provider out.',
       'An experimental client starts nothing until the operator turns it on.'
     )
