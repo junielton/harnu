@@ -201,7 +201,9 @@ export interface LaunchRequest {
   mcp?: { name: string; url: string; headers: Record<string, string> }
   /** The tool policy to start under; applied per `toolCallGate` and `toolRestriction`. */
   toolPolicy?: ToolPolicy
-  /** Appended verbatim after Harnu's own arguments; never parsed. */
+  /** Amended by T545 D5: the client's own launch options, checked against its launch catalog. */
+  options?: ClientLaunchConfig
+  /** Appended after Harnu's own arguments, minus the catalog's reserved flags; never parsed further. */
   extraArgs?: string[]
 }
 
@@ -277,6 +279,14 @@ How this departs from the RFC's command list, and why:
   `state.changed → idle` and `approval.resolved { by: 'cancelled' }` for every other pending request of that turn.
   Whether the reply's optional `message` lets a turn continue is **unverified**; the parameter is in the signature
   so an adapter can pass it.
+- **Amendment (T545 D5, 2026-12-11): `options` is new, and `extraArgs` loses the flags Harnu owns.** Each
+  client declares a launch catalog (`ClientStatics.settings.launch`, `src/shared/client-settings.ts`): typed rows,
+  a flag per row the adapter writes, and the reserved flags (the session id, resume, the hook plugin, the first
+  prompt). `options` carries the operator's saved values for those rows, resolved global ⊕ folder ⊕ one-shot in
+  `agent-launch.ts` and re-checked against the catalog, so a hand-edited file never reaches argv. Model, effort and
+  posture stay the normalized fields above; a saved posture the manifest no longer lists launches with none, never a
+  near one. Extra arguments were "verbatim"; they now pass through `stripReserved`, the same rule
+  `claude-args.ts` always applied to Claude's.
 - **`sessionExists` is new**, for the guard's boot sweep (C6). `'unknown'` keeps the arm: an adapter that cannot
   tell (a server that is down) never causes a drop.
 - **`parseHeadlessOutput` is new** because a function cannot cross the line: `runHeadless` returns the spec, the
