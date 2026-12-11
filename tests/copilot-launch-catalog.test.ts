@@ -4,7 +4,10 @@
  * arguments, and a posture the probe no longer lists launches with no posture flag at all.
  */
 import { describe, it, expect } from 'vitest'
-import { COPILOT_LAUNCH_CATALOG } from '../src/main/providers/copilot/launch-catalog'
+import {
+  COPILOT_LAUNCH_CATALOG,
+  COPILOT_VALUE_SHORT_FLAGS
+} from '../src/main/providers/copilot/launch-catalog'
 import { COPILOT_DECLARED_FLAGS } from '../src/main/providers/copilot/contract/contract'
 import { copilotLaunchArgs } from '../src/main/providers/copilot/launch-args'
 import { buildCatalogArgs, catalogRows, stripReserved } from '../src/shared/client-settings'
@@ -83,6 +86,41 @@ describe('stripReserved', () => {
         COPILOT_LAUNCH_CATALOG.reservedFlags
       )
     ).toEqual(['--foo', '--bar'])
+  })
+
+  // Copilot CLI 1.0.124 parses like clap (probed in a scratch COPILOT_HOME, see the A4 study):
+  // `--flag=value`, an attached short value (`-pfoo`, `-p=foo`) and a short cluster (`-sv`,
+  // `-sp foo`, `-spfoo`) all reach the flag. A short flag that takes a value ends its cluster.
+  const strip = (args: string[]): string[] =>
+    stripReserved(args, COPILOT_LAUNCH_CATALOG.reservedFlags, COPILOT_VALUE_SHORT_FLAGS)
+
+  it('drops a reserved short flag with an attached value', () => {
+    expect(strip(['-pfoo', '-p=foo', '-rabc', '-r=abc', '-ihi', '--keep'])).toEqual(['--keep'])
+  })
+
+  it('drops a cluster that holds a reserved short flag, with its value', () => {
+    expect(strip(['-sv', '-sh', '-sp', 'foo', '-spfoo', '-sr', 'abc', '--keep'])).toEqual([
+      '--keep'
+    ])
+  })
+
+  it('keeps a short flag whose attached value only looks like a reserved one', () => {
+    expect(strip(['-nproject', '-C/repo/hip', '-sn', 'prior', '-s'])).toEqual([
+      '-nproject',
+      '-C/repo/hip',
+      '-sn',
+      'prior',
+      '-s'
+    ])
+  })
+
+  it('never lets an attached form of a reserved flag into the launch argv', () => {
+    const args = copilotLaunchArgs(
+      { kind: 'new', nativeId: ID },
+      { harnuSessionId: 'h', cwd: '/w', extraArgs: ['-pfoo', '-svp', 'x', '--interactive=y'] },
+      null
+    )
+    expect(args).toEqual(['--session-id', ID, '--no-auto-update'])
   })
 })
 
