@@ -404,6 +404,13 @@ export interface CapabilityManifest {
     postures: Posture[]
   }
   extensions: AdapterExtension[]
+  /**
+   * Set when no probe of the installed CLI succeeded (T545 D6): `not-installed` when there is no CLI
+   * to check, `probe-failed` when its help pages could not be read. Such a manifest is the adapter's
+   * defaults minus every claim only a probe can verify, so it never claims an exact allowlist.
+   * Absent: the manifest comes from a probe that succeeded, or from a client that sets no such mark.
+   */
+  unchecked?: 'not-installed' | 'probe-failed'
 }
 
 // ── What the renderer learns about each client (T545 D2, D-2) ─────────────────────────────────────

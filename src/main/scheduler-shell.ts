@@ -589,6 +589,23 @@ async function startTick(worker: Worker): Promise<void> {
     modeSet: true,
     systemPromptSet: true
   })
+  // An installed client Harnu could not check is an error run, not a skip: nothing starts, and the
+  // run says why. A client that is not installed stays a skip (plan D-8).
+  const uncheckedFailure =
+    refusal?.code === 'CLIENT_UNCHECKED' && client?.manifest.unchecked !== 'not-installed'
+  if (uncheckedFailure) {
+    await completeTick(
+      worker,
+      runForOutcome(
+        worker.id,
+        startedAt,
+        Date.now(),
+        'error',
+        `${refusal.code}: ${refusal.message}`
+      )
+    )
+    return
+  }
   if (refusal || !client) {
     await completeTick(
       worker,
@@ -1018,12 +1035,14 @@ export function isWorkerClientRefused(err: unknown): err is WorkerClientRefusedE
 
 /**
  * T545 D6: what `workerClientRefusal` needs about `provider`'s client, from the registry. A client
- * that is on but not probed yet is probed now (cached per CLI version, so this runs no process twice).
+ * that is on but not probed yet is probed now (cached per CLI version, so this runs no process twice),
+ * and so is one whose last probe could not check it: a failed probe is not cached, so this asks again.
  */
 export async function clientForWorker(provider: string): Promise<ClientForWorker | null> {
   const info = clientInfos().find((c) => c.provider === provider)
   if (!info) return null
-  const manifest = info.manifest ?? (info.enabled ? await probeManifest(provider) : null)
+  const needsProbe = info.enabled && (!info.manifest || info.manifest.unchecked !== undefined)
+  const manifest = needsProbe ? await probeManifest(provider) : info.manifest
   if (!manifest) return null
   if (!info.enabled) return { displayName: info.displayName, enabled: false, manifest }
   const adapter = adapterFor(provider)

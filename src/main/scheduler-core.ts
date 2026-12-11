@@ -519,6 +519,7 @@ export type WorkerClientRefusalCode =
   | 'CLIENT_DISABLED'
   | 'HEADLESS_NOT_SUPPORTED'
   | 'OBSERVE_NOT_SUPPORTED'
+  | 'CLIENT_UNCHECKED'
   | 'ACT_NOT_SUPPORTED'
   | 'MODEL_REQUIRED'
   | 'MODEL_NOT_RECOGNIZED'
@@ -590,6 +591,15 @@ export function workerClientRefusal(
         code: 'ACT_NOT_SUPPORTED',
         message: `act workers run on the default client only. Use mode: 'observe' on ${name}.`
       }
+    }
+  } else if (client.manifest.unchecked) {
+    // A read-only tick is safe only under an allowlist Harnu checked against the installed CLI.
+    return {
+      code: 'CLIENT_UNCHECKED',
+      message:
+        client.manifest.unchecked === 'not-installed'
+          ? `${name} is not installed, so Harnu could not check it for a read-only (observe) worker. Install it, then try again.`
+          : `Harnu could not check the installed ${name}, so it cannot tell that its tool allowlist is exact for a read-only (observe) worker. Make sure \`${client.manifest.provider} --help\` runs in a terminal, then try again.`
     }
   } else if (!gates.observeWorker.on) {
     return {
