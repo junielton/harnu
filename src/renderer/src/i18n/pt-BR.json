@@ -1493,8 +1493,7 @@
       "containers": "Containers",
       "prStack": "PR Stack",
       "githubApi": "API do GitHub",
-      "voice": "Voz",
-      "clientConfig": "Config do cliente"
+      "voice": "Voz"
     },
     "search": {
       "placeholder": "Buscar configurações…",
@@ -6266,6 +6265,7 @@
     }
   },
   "clientConfig": {
+    "tabLabel": "Config do cliente",
     "scopeNote": "Edita as configurações de usuário do {client}. Chaves que o Harnu não conhece ficam como estão.",
     "outOfRange": "{client} {version}, testado até {max}. Só leitura até o Harnu ser atualizado.",
     "copilot": {

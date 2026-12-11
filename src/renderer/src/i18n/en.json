@@ -1493,8 +1493,7 @@
       "containers": "Containers",
       "prStack": "PR Stack",
       "githubApi": "GitHub API",
-      "voice": "Voice",
-      "clientConfig": "Client config"
+      "voice": "Voice"
     },
     "search": {
       "placeholder": "Search settings…",
@@ -6266,6 +6265,7 @@
     }
   },
   "clientConfig": {
+    "tabLabel": "Client config",
     "scopeNote": "Edits {client}'s user settings. Keys Harnu doesn't know stay as they are.",
     "outOfRange": "{client} {version}, tested up to {max}. Read only until Harnu is updated.",
     "copilot": {

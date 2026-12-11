@@ -695,7 +695,7 @@ const matchedSettings = computed(() => {
 const clientsStore = useClientsStore()
 const configTabKey = computed(() =>
   configurableClients(clientsStore.infos).length >= 2
-    ? 'settings.tabs.clientConfig'
+    ? 'clientConfig.tabLabel'
     : 'settings.tabs.claudeConfig'
 )
 function tabLabelKey(tab: { id: SettingsTabId; labelKey: string }): string {
