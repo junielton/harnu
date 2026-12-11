@@ -118,7 +118,7 @@ describe('checkClient', () => {
     const out = refusal(checkClient('copilot', {}, deps({ isEnabled: (p) => p === 'claude' })))
     expect(out.error).toBe('CLIENT_DISABLED')
     expect(out.message).toBe(
-      'Copilot CLI is an experimental client and is off. The operator turns it on in Settings → Clients'
+      'Copilot CLI is an experimental client and is off. The operator turns it on in Settings → Clients and restarts Harnu'
     )
   })
 
