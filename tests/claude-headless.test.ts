@@ -61,7 +61,9 @@ describe('one headless entry point', () => {
     'src/main/claude-args.ts',
     'src/main/providers/claude/contract/contract.ts',
     'src/main/providers/copilot/contract/contract.ts',
-    'src/main/providers/copilot/launch-args.ts'
+    'src/main/providers/copilot/launch-args.ts',
+    // T545 D5: Copilot's launch catalog reserves its own --output-format so extra arguments drop it.
+    'src/main/providers/copilot/launch-catalog.ts'
   ])
 
   it('no other main-process file spells the headless model/effort/output flags', () => {
