@@ -1,0 +1,130 @@
+// @vitest-environment jsdom
+/**
+ * T545 D5 (plan Task 11, D-6, Review Focus 4): the config tab follows the client. One client: the
+ * Claude config pane as before. Two: a chip per client, and Copilot's own typed rows with `hooks`
+ * only in the read-only raw block. Outside its tested range, Copilot's pane edits nothing.
+ */
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { createI18n } from 'vue-i18n'
+import ClaudeConfigPane from '../src/renderer/src/components/ClaudeConfigPane.vue'
+import en from '../src/renderer/src/i18n/en.json'
+import { useClientsStore } from '../src/renderer/src/stores/clients'
+import type { ClientInfo } from '../src/shared/agent-adapter'
+import { claudeClientInfoForTests, copilotClientInfoForTests } from './helpers/client-infos'
+
+const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
+const COPILOT_FILE = '/scratch/copilot/settings.json'
+
+let api: Record<string, ReturnType<typeof vi.fn>>
+function stubApi(infos: ClientInfo[], copilotReadOnly = false): void {
+  api = {
+    clientsList: vi.fn().mockResolvedValue(infos),
+    onClientsChanged: vi.fn().mockReturnValue(() => {}),
+    claudeSettingsRead: vi.fn().mockResolvedValue({
+      path: '/home/user/.claude/settings.json',
+      settings: { model: 'opus' },
+      exists: true,
+      corrupt: false
+    }),
+    claudeSettingsPatch: vi.fn().mockResolvedValue({ ok: true }),
+    clientSettingsRead: vi.fn().mockResolvedValue({
+      path: COPILOT_FILE,
+      settings: { theme: 'dim', hooks: { preToolUse: [] } },
+      exists: true,
+      corrupt: false,
+      readOnly: copilotReadOnly
+    }),
+    clientSettingsPatch: vi.fn().mockResolvedValue({ ok: true })
+  }
+  ;(globalThis as unknown as { window: Window }).window.api = api as unknown as Window['api']
+}
+
+let wrappers: VueWrapper[] = []
+async function mountPane(infos: ClientInfo[], copilotReadOnly = false): Promise<VueWrapper> {
+  stubApi(infos, copilotReadOnly)
+  await useClientsStore().load()
+  const w = mount(ClaudeConfigPane, { global: { plugins: [i18n] } })
+  wrappers.push(w)
+  await flushPromises()
+  return w
+}
+const chips = (w: VueWrapper) => w.findAll('[data-test="client-chips"] [role="radio"]')
+async function chooseCopilot(w: VueWrapper): Promise<void> {
+  await chips(w)[1].trigger('click')
+  await flushPromises()
+}
+
+beforeEach(() => setActivePinia(createPinia()))
+afterEach(() => {
+  for (const w of wrappers) w.unmount()
+  wrappers = []
+})
+
+describe('the config tab follows the client', () => {
+  it("with one client, shows Claude's pane and no chips", async () => {
+    const off = { ...copilotClientInfoForTests(), enabled: false, enabledAfterRestart: false }
+    const w = await mountPane([claudeClientInfoForTests(), off])
+    expect(w.find('[data-test="client-chips"]').exists()).toBe(false)
+    expect(w.text()).toContain('/home/user/.claude/settings.json')
+    expect(api.clientSettingsRead).not.toHaveBeenCalled()
+  })
+
+  it("with two, Copilot's chip shows its own rows and keeps hooks read-only", async () => {
+    const w = await mountPane([claudeClientInfoForTests(), copilotClientInfoForTests()])
+    expect(chips(w).map((c) => c.text())).toEqual(['Claude Code', 'Copilot CLI Experimental'])
+    await chooseCopilot(w)
+    expect(api.clientSettingsRead).toHaveBeenCalledWith('copilot')
+    expect(w.text()).toContain(COPILOT_FILE)
+    expect(w.text()).toContain('Theme')
+    expect(w.text()).toContain('Default permission mode')
+    expect(w.text()).not.toContain('Cleanup period')
+    expect(w.find('pre').text()).toContain('preToolUse')
+  })
+
+  it("saves Copilot's edit through its own patch call", async () => {
+    const w = await mountPane([claudeClientInfoForTests(), copilotClientInfoForTests()])
+    await chooseCopilot(w)
+    await w.find('[aria-label="Beep"]').trigger('click')
+    await (w.vm as unknown as { save: () => Promise<void> }).save()
+    expect(api.clientSettingsPatch).toHaveBeenCalledWith('copilot', {
+      set: { beep: true },
+      unset: []
+    })
+    expect(api.claudeSettingsPatch).not.toHaveBeenCalled()
+  })
+
+  it('outside the tested range, shows the line and offers no edit', async () => {
+    const w = await mountPane(
+      [claudeClientInfoForTests(), copilotClientInfoForTests('9.0.0')],
+      true
+    )
+    await chooseCopilot(w)
+    expect(w.find('[data-test="out-of-range"]').text()).toMatch(
+      /^Copilot CLI 9\.0\.0, tested up to [\d.]+\. Read only until Harnu is updated\.$/
+    )
+    const controls = w.findAll('input, button[role="switch"], [role="radio"]')
+    const editable = controls.filter(
+      (c) =>
+        !(c.element as HTMLInputElement).disabled &&
+        !c.element.closest('[data-test="client-chips"]')
+    )
+    expect(editable).toEqual([])
+  })
+})
+
+describe('configurableClients', () => {
+  it('counts enabled clients that declare a config file, Claude first', async () => {
+    const { configurableClients } = await import('../src/renderer/src/lib/client-choice')
+    const claude = claudeClientInfoForTests()
+    const copilot = copilotClientInfoForTests()
+    expect(configurableClients([copilot, claude]).map((c) => c.provider)).toEqual([
+      claude.provider,
+      'copilot'
+    ])
+    expect(configurableClients([claude, { ...copilot, enabled: false }])).toHaveLength(1)
+    const noConfig = { ...copilot, settings: { launch: copilot.settings!.launch, config: null } }
+    expect(configurableClients([claude, noConfig])).toHaveLength(1)
+  })
+})
