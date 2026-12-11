@@ -23,6 +23,7 @@ const h = vi.hoisted(() => ({
   copilotEnabled: true,
   copilotManifestPatch: {} as Record<string, unknown>,
   copilotCommand: '/usr/local/bin/copilot' as string | null,
+  claudeManifestPatch: {} as Record<string, unknown>,
   stageCalls: 0,
   companionCalls: 0
 }))
@@ -58,7 +59,11 @@ vi.mock('../src/main/adapter-registry', async () => {
     resolveVersion: async () => '1.0.124'
   })
   const manifests = (): Record<string, CapabilityManifest> => ({
-    claude: { ...CLAUDE_MANIFEST_DEFAULTS, cliVersion: '2.1.292' },
+    claude: {
+      ...CLAUDE_MANIFEST_DEFAULTS,
+      cliVersion: '2.1.292',
+      ...h.claudeManifestPatch
+    } as CapabilityManifest,
     copilot: {
       ...COPILOT_MANIFEST_DEFAULTS,
       cliVersion: '1.0.124',
@@ -112,6 +117,8 @@ beforeEach(async () => {
   h.copilotEnabled = true
   h.copilotManifestPatch = {}
   h.copilotCommand = '/usr/local/bin/copilot'
+  h.claudeManifestPatch = {}
+  bridge.dispatch.mockClear()
   h.stageCalls = 0
   h.userDataDir = mkdtempSync(join(realTmpdir(), 'harnu-scheduler-client-'))
   shell = await import('../src/main/scheduler-shell')
@@ -233,5 +240,36 @@ describe('a tick runs on its worker client (T545 D6)', () => {
     })
     expect(h.spawn).not.toHaveBeenCalled()
     expect((await runsFor(w.id))[0].status).toBe('skipped')
+  })
+
+  it('a skip the operator did not ask for raises one notice, not one per tick', async () => {
+    // A Claude release that drops a declared flag would otherwise stall every worker silently.
+    const w = await create()
+    h.claudeManifestPatch = { toolRestrictionExact: false }
+    await ipc('scheduler:runNow', w.id)
+    await vi.waitFor(async () => {
+      if ((await runsFor(w.id)).length < 1) throw new Error('no run yet')
+    })
+    await ipc('scheduler:runNow', w.id)
+    await vi.waitFor(async () => {
+      if ((await runsFor(w.id)).length < 2) throw new Error('no second run yet')
+    })
+    expect((await runsFor(w.id)).every((r) => r.status === 'skipped')).toBe(true)
+    const notices = bridge.dispatch.mock.calls.filter((c) => c[0] === 'notify.push')
+    expect(notices).toHaveLength(1)
+    expect(notices[0][1]).toMatchObject({
+      descriptionKey: 'scheduler.notice.clientSkipped',
+      params: expect.objectContaining({ client: 'Claude Code' })
+    })
+  })
+
+  it('turning the client off yourself raises no notice', async () => {
+    const w = await create({ provider: 'copilot', model: 'auto' })
+    h.copilotEnabled = false
+    await ipc('scheduler:runNow', w.id)
+    await vi.waitFor(async () => {
+      if ((await runsFor(w.id)).length === 0) throw new Error('no run yet')
+    })
+    expect(bridge.dispatch.mock.calls.filter((c) => c[0] === 'notify.push')).toHaveLength(0)
   })
 })
