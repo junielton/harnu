@@ -169,6 +169,19 @@ describe('create_worker with provider (T545 D6)', () => {
     expect(await stored()).toEqual([])
   })
 
+  it('an unchecked client is probed again: once the CLI is installed, the same create succeeds', async () => {
+    h.copilotInstalled = false
+    const { create } = await boot(['copilot'])
+    const args = { folder, ...BASE, provider: 'copilot', model: 'auto' }
+    expect(textOf(await create(args, { ...baseCtx, folder }))).toMatch(/^CLIENT_UNCHECKED/)
+    expect(await stored()).toEqual([])
+
+    h.copilotInstalled = true
+    const p = JSON.parse(textOf(await create(args, { ...baseCtx, folder }))) as Payload
+    expect(p).toMatchObject({ ok: true, provider: 'copilot', mode: 'observe', enabled: true })
+    expect((await stored())[0]).toMatchObject({ provider: 'copilot', model: 'auto' })
+  })
+
   it('creates an enabled observe worker on Copilot', async () => {
     const { create, list } = await boot(['copilot'])
     const p = JSON.parse(
