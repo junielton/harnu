@@ -38,6 +38,17 @@ export const CLIENT_FEATURES = [
 
 export type ClientFeature = (typeof CLIENT_FEATURES)[number]
 
+/**
+ * Whether a client can be preselected or started now. Another client counts only once its check
+ * says installed: one not checked yet (`installed: null`) is not ready, as the client menu treats
+ * it. The default client has no version check of its own and reads `null` until its manifest loads,
+ * so it counts unless that manifest says it is not installed.
+ */
+export function isPickableClient(c: Pick<ClientInfo, 'provider' | 'installed'>): boolean {
+  if (c.provider === DEFAULT_SESSION_PROVIDER) return c.installed !== false
+  return c.installed === true
+}
+
 /** The client to preselect for `folder`: last-used, then the folder default, then the default (or the first in `enabled` when the default is not in it). */
 export function preselectClient(
   folder: string,
