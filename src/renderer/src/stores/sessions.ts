@@ -1,4 +1,5 @@
 import type { ProviderId } from '../../../shared/agent-adapter'
+import type { ClientLaunchConfig } from '../../../shared/client-settings'
 import { DEFAULT_SESSION_PROVIDER } from '../../../shared/session-id'
 import type { CapabilityGates } from '../../../shared/capability-gates'
 import { useClientsStore } from './clients'
@@ -369,6 +370,11 @@ export interface Session {
    * and renderer-only — never persisted, cleared on synth→real migration.
    */
   bootOverride?: ClaudeBootConfig
+  /**
+   * T545 D5: another client's one-shot launch options from the New session dialog, checked against
+   * its catalog in main. Transient and renderer-only, like `bootOverride`.
+   */
+  clientOptions?: ClientLaunchConfig
   /**
    * T123: the mode the session was born in (`Modes ▸ Learning`). Set once, on
    * the plain synthetic created via `createNewSession`'s third parameter — but
@@ -3917,7 +3923,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     folderPath: string,
     bootOverride?: ClaudeBootConfig,
     mode?: string,
-    opts?: { provider?: ProviderId }
+    opts?: { provider?: ProviderId; options?: ClientLaunchConfig }
   ): string | null {
     const folder = findFolderByPath(folderPath)
     if (!folder) return null
@@ -3980,7 +3986,10 @@ export const useSessionsStore = defineStore('sessions', () => {
       ...(bootOverride && Object.keys(bootOverride).length ? { bootOverride } : {}),
       // T123: the mode this session was born in, if any (`Modes ▸ Learning`).
       ...(mode ? { mode } : {}),
-      ...(provider ? { provider } : {})
+      ...(provider ? { provider } : {}),
+      ...(provider && opts?.options && Object.keys(opts.options).length
+        ? { clientOptions: opts.options }
+        : {})
     }
     // Insert at the top so it appears immediately above the real sessions.
     folder.sessions.unshift(synthetic)

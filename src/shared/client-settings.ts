@@ -160,3 +160,156 @@ export function visibleLaunchSections(
   }
   return out
 }
+
+/** Every row of a catalog, in order. */
+export function catalogRows(catalog: LaunchCatalog): LaunchRow[] {
+  return catalog.sections.flatMap((s) => s.rows)
+}
+
+/** One stored value read against its row: the value, or undefined when it does not fit. */
+function sanitizeValue(row: LaunchRow, v: unknown): string | boolean | string[] | undefined {
+  switch (row.type) {
+    case 'bool':
+      return typeof v === 'boolean' ? v : undefined
+    case 'list': {
+      if (!Array.isArray(v)) return undefined
+      const items = v
+        .filter((x): x is string => typeof x === 'string')
+        .map((x) => x.trim())
+        .filter(Boolean)
+      return items.length ? items : undefined
+    }
+    case 'select':
+      if (typeof v !== 'string' || !v) return undefined
+      if (row.options && !row.options.some((o) => o.value === v)) {
+        // A free-text model (the endpoint override) is the one select that may hold any value.
+        return row.normalized === 'model' ? v : undefined
+      }
+      return v
+    default:
+      return typeof v === 'string' && v.trim() !== '' ? v : undefined
+  }
+}
+
+/**
+ * A client's stored launch config read against its catalog (T545 D5, D-2): a key the catalog does
+ * not declare, a value of the wrong type, or a choice the row does not offer is dropped, so a
+ * hand-edited file or a key a later catalog removed never reaches argv.
+ */
+export function sanitizeClientLaunchConfig(
+  catalog: LaunchCatalog,
+  raw: unknown
+): ClientLaunchConfig {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const src = raw as Record<string, unknown>
+  const out: ClientLaunchConfig = {}
+  for (const row of catalogRows(catalog)) {
+    if (!(row.key in src)) continue
+    const v = sanitizeValue(row, src[row.key])
+    if (v !== undefined) out[row.key] = v
+  }
+  return out
+}
+
+/** Between two scopes' values of an accumulating text row (as Claude's `ACCUMULATE_SEP`). */
+export const ACCUMULATE_TEXT_SEP = '\n\n---\n\n'
+
+/**
+ * `over` on top of `base`: a later scope wins, except an accumulating row, whose value is added to
+ * the inherited one (lists unioned in order, text joined).
+ */
+export function mergeClientLaunchConfig(
+  catalog: LaunchCatalog,
+  base: ClientLaunchConfig,
+  over: ClientLaunchConfig
+): ClientLaunchConfig {
+  const out: ClientLaunchConfig = { ...base }
+  const accumulate = new Set(
+    catalogRows(catalog)
+      .filter((r) => r.accumulate)
+      .map((r) => r.key)
+  )
+  for (const [k, v] of Object.entries(over)) {
+    const prev = out[k]
+    if (accumulate.has(k) && Array.isArray(prev) && Array.isArray(v)) {
+      out[k] = [...new Set([...prev, ...v])]
+    } else if (accumulate.has(k) && typeof prev === 'string' && typeof v === 'string') {
+      out[k] = `${prev}${ACCUMULATE_TEXT_SEP}${v}`
+    } else out[k] = v
+  }
+  return out
+}
+
+/**
+ * The argv a catalog's own rows produce (T545 D5, D-4): one `--flag=value` argument per value, so a
+ * value starting with a dash, or a variadic flag, never swallows the next argument. A switch set on
+ * gives its flag, set off its negative flag, unset nothing. Rows with no `flag` (the normalized
+ * model, effort and posture, and extra arguments) are the launch request's, not this function's.
+ */
+/**
+ * `cfg` without the values of rows whose normalized field the client's gates switch off (T545 D5):
+ * a value saved before a probe turned the field off is kept on disk but never launched, the way the
+ * form hides it. Posture is handled by {@link resolveLaunchPosture}.
+ */
+export function dropGatedOff(
+  catalog: LaunchCatalog,
+  cfg: ClientLaunchConfig,
+  gates: CapabilityGates
+): ClientLaunchConfig {
+  const out: ClientLaunchConfig = { ...cfg }
+  for (const row of catalogRows(catalog)) {
+    if (row.normalized && !normalizedOn(row.normalized, gates)) delete out[row.key]
+  }
+  return out
+}
+
+export function buildCatalogArgs(catalog: LaunchCatalog, options: ClientLaunchConfig): string[] {
+  const out: string[] = []
+  for (const row of catalogRows(catalog)) {
+    if (!row.flag) continue
+    const v = options[row.key]
+    if (v === undefined) continue
+    if (row.type === 'bool') {
+      if (v === true) out.push(row.flag)
+      else if (v === false && row.negFlag) out.push(row.negFlag)
+    } else if (Array.isArray(v)) {
+      for (const item of v) out.push(`${row.flag}=${item}`)
+    } else if (typeof v === 'string' && v !== '') out.push(`${row.flag}=${v}`)
+  }
+  return out
+}
+
+/**
+ * Extra arguments without the flags Harnu owns (D-5): a reserved flag goes with its value, whether
+ * written `--flag value` or `--flag=value`. A value is taken to be the next token unless it starts
+ * with a dash.
+ */
+export function stripReserved(args: string[], reserved: readonly string[]): string[] {
+  const set = new Set(reserved)
+  const out: string[] = []
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]
+    const name = a.includes('=') ? a.slice(0, a.indexOf('=')) : a
+    if (!set.has(name)) {
+      out.push(a)
+      continue
+    }
+    if (!a.includes('=') && i + 1 < args.length && !args[i + 1].startsWith('-')) i++
+  }
+  return out
+}
+
+/**
+ * The posture a saved choice launches with (D-3, spec §5.13): the option's posture when the
+ * client's manifest still lists it, otherwise none. Never a near posture.
+ */
+export function resolveLaunchPosture(
+  catalog: LaunchCatalog,
+  saved: unknown,
+  postures: readonly Posture[]
+): Posture | undefined {
+  if (typeof saved !== 'string') return undefined
+  const row = catalogRows(catalog).find((r) => r.normalized === 'posture')
+  const opt = row?.options?.find((o) => o.value === saved)
+  return opt?.posture && postures.includes(opt.posture) ? opt.posture : undefined
+}

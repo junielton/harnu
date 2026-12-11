@@ -6,7 +6,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { mkRealTmp } from './helpers/tmp'
-import type { AgentAdapter, LaunchRequest } from '../src/shared/agent-adapter'
+import type { AgentAdapter, LaunchRequest, Posture } from '../src/shared/agent-adapter'
+import { COPILOT_LAUNCH_CATALOG } from '../src/main/providers/copilot/launch-catalog'
+import { COPILOT_MANIFEST_DEFAULTS } from '../src/main/providers/copilot/adapter'
+import { capabilityGates } from '../src/shared/capability-gates'
+import type { ClientLaunchConfig } from '../src/shared/client-settings'
 import {
   AgentLaunchError,
   repoDisablesHooks,
@@ -100,6 +104,89 @@ describe('resolveAgentLaunch', () => {
         req: { harnuSessionId: 'h', cwd: '/w', nativeId: r.nativeId, model: 'm', posture: 'plan' }
       }
     ])
+  })
+
+  describe("a client's saved launch defaults (T545 D5)", () => {
+    const saved = (
+      resolved: Record<string, unknown>,
+      postures: Posture[] = ['ask', 'plan', 'bypass']
+    ): Partial<AgentLaunchDeps> => ({
+      launchDefaults: async (_p, _cwd, oneShot) => ({
+        catalog: COPILOT_LAUNCH_CATALOG,
+        resolved: {
+          ...resolved,
+          ...((oneShot as Record<string, unknown>) ?? {})
+        } as ClientLaunchConfig,
+        postures
+      })
+    })
+
+    it('fills model, effort, posture, options and extra arguments from the saved defaults', async () => {
+      const d = deps(
+        saved({
+          model: 'gpt-5',
+          effort: 'high',
+          posture: 'plan',
+          addDirs: ['/x'],
+          extraArgs: '--debug "a b"'
+        })
+      )
+      await resolveAgentLaunch({ provider: 'copilot', cwd: '/w', harnuSessionId: 'h' }, d)
+      expect(d.calls[0].req).toMatchObject({
+        model: 'gpt-5',
+        effort: 'high',
+        posture: 'plan',
+        options: { addDirs: ['/x'] },
+        extraArgs: ['--debug', 'a b']
+      })
+    })
+
+    it('lets an explicit model, effort and posture win over the saved ones', async () => {
+      const d = deps(saved({ model: 'gpt-5', effort: 'high', posture: 'plan' }))
+      await resolveAgentLaunch(
+        {
+          provider: 'copilot',
+          cwd: '/w',
+          harnuSessionId: 'h',
+          model: 'm',
+          effort: 'low',
+          posture: 'ask'
+        },
+        d
+      )
+      expect(d.calls[0].req).toMatchObject({ model: 'm', effort: 'low', posture: 'ask' })
+    })
+
+    it('launches with no posture when the saved one is gone from the manifest', async () => {
+      const d = deps(saved({ posture: 'plan' }, ['ask', 'bypass']))
+      await resolveAgentLaunch({ provider: 'copilot', cwd: '/w', harnuSessionId: 'h' }, d)
+      expect(d.calls[0].req.posture).toBeUndefined()
+    })
+
+    it('drops saved effort and tool rules the manifest gates off (review finding 1)', async () => {
+      const m = structuredClone(COPILOT_MANIFEST_DEFAULTS)
+      m.launch.effort = false
+      m.toolRestriction = 'none'
+      const base = saved({ effort: 'high', toolAllow: ['shell'], addDirs: ['/x'] })
+      const d = deps({
+        launchDefaults: async (p, c, o) => ({
+          ...(await base.launchDefaults!(p, c, o))!,
+          gates: capabilityGates(m)
+        })
+      })
+      await resolveAgentLaunch({ provider: 'copilot', cwd: '/w', harnuSessionId: 'h' }, d)
+      expect(d.calls[0].req.effort).toBeUndefined()
+      expect(d.calls[0].req.options).toEqual({ addDirs: ['/x'] })
+    })
+
+    it('passes a one-shot override from the New session dialog on top', async () => {
+      const d = deps(saved({ addDirs: ['/x'] }))
+      await resolveAgentLaunch(
+        { provider: 'copilot', cwd: '/w', harnuSessionId: 'h', options: { agent: 'reviewer' } },
+        d
+      )
+      expect(d.calls[0].req.options).toEqual({ addDirs: ['/x'], agent: 'reviewer' })
+    })
   })
 
   it('resume passes the native id through', async () => {

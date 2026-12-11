@@ -12,6 +12,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-11
 
+### Added
+
+- **Experimental: Copilot CLI sessions take their own launch options, globally, per folder and per session.** With the Copilot client on, **Settings → Startup** and a folder's **Startup options…** get an **Options for** row to switch between Claude Code's options and Copilot's: model, effort, posture, extra directories, agent, tool allow and deny rules, experimental features, log level and extra arguments. The New session dialog shows the same form for a Copilot session, with your saved Copilot defaults as inherited values. Each client's options are saved separately, and with only Claude Code on, nothing changes. See [Launch options for another client](docs/user/claude-boot.md#launch-options-for-another-client).
+
 ### Fixed
 
 - **A new Claude Code session takes its real place in the sidebar again.** The placeholder row of a session you start now turns into its real session once Claude Code writes it, instead of staying as a placeholder beside it.

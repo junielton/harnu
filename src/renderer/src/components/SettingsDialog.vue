@@ -25,6 +25,7 @@ import UsageHistoryPane from './UsageHistoryPane.vue'
 import ClaudeChangelogPane from './ClaudeChangelogPane.vue'
 import ClaudeConfigPane from './ClaudeConfigPane.vue'
 import ClaudeBootForm from './ClaudeBootForm.vue'
+import ClientLaunchScope from './ClientLaunchScope.vue'
 import EndpointsPane from './EndpointsPane.vue'
 import PushChannelsPane from './PushChannelsPane.vue'
 import VoicePane from './VoicePane.vue'
@@ -1293,12 +1294,13 @@ onBeforeUnmount(() => {
             <ClaudeConfigPane v-else-if="activeTab === 'claudeConfig'" ref="claudeConfigPaneRef" />
             <UsageHistoryPane v-else-if="activeTab === 'usageHistory'" />
             <ClaudeChangelogPane v-else-if="activeTab === 'claudeCode'" />
-            <ClaudeBootForm
-              v-else-if="activeTab === 'startup'"
-              :model-value="boot.global"
-              scope="global"
-              @update:model-value="boot.setGlobal"
-            />
+            <ClientLaunchScope v-else-if="activeTab === 'startup'" scope="global">
+              <ClaudeBootForm
+                :model-value="boot.global"
+                scope="global"
+                @update:model-value="boot.setGlobal"
+              />
+            </ClientLaunchScope>
             <EndpointsPane v-else-if="activeTab === 'endpoints'" />
             <PushChannelsPane v-else-if="activeTab === 'push'" />
             <VoicePane v-else-if="activeTab === 'voice'" />

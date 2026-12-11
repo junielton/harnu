@@ -14,6 +14,7 @@ import type {
   ProviderId
 } from '../shared/agent-adapter'
 import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
+import type { LaunchCatalog } from '../shared/client-settings'
 import { isClientEnabled, isClientEnabledAfterRestart } from './experimental-clients'
 import {
   createClaudeAdapter,
@@ -200,6 +201,14 @@ export function clientInfos(): ClientInfo[] {
       manifest: described
     }
   })
+}
+
+/**
+ * A client's launch catalog (T545 D5), from its statics: no adapter is built and no process runs.
+ * Null for an unknown client or one that declares none.
+ */
+export function launchCatalogFor(provider: ProviderId): LaunchCatalog | null {
+  return factories.get(provider)?.statics.settings?.launch ?? null
 }
 
 /** Test-only: forget every adapter and probe result, so the next `adapterFor` builds a fresh one. */

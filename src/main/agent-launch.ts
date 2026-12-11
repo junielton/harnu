@@ -10,9 +10,19 @@
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { Posture, ProcessSpec, ProviderId } from '../shared/agent-adapter'
-import { adapterExists, adapterFor } from './adapter-registry'
+import type { LaunchRequest, Posture, ProcessSpec, ProviderId } from '../shared/agent-adapter'
+import { adapterExists, adapterFor, clientInfos, launchCatalogFor } from './adapter-registry'
 import { isClientEnabled } from './experimental-clients'
+import { resolveClientLaunchConfig } from './claude-config'
+import { tokenizeArgs } from './claude-args'
+import {
+  catalogRows,
+  dropGatedOff,
+  resolveLaunchPosture,
+  type ClientLaunchConfig,
+  type LaunchCatalog
+} from '../shared/client-settings'
+import { capabilityGates, type CapabilityGates } from '../shared/capability-gates'
 
 export type AgentLaunchErrorCode = 'CLIENT_DISABLED' | 'UNKNOWN_PROVIDER' | 'NO_RESUME'
 
@@ -37,6 +47,19 @@ export interface AgentLaunchOptions {
   posture?: Posture
   /** T545 D3: a new session's first prompt (ignored on a resume). */
   prompt?: string
+  /** T545 D5: a one-shot override of the client's launch options (the New session dialog). */
+  options?: unknown
+}
+
+/** A client's saved launch defaults for one launch (T545 D5, D-2). */
+export interface LaunchDefaults {
+  catalog: LaunchCatalog
+  /** Global ⊕ folder ⊕ the one-shot override, checked against the catalog. */
+  resolved: ClientLaunchConfig
+  /** The postures the client's manifest lists now. */
+  postures: readonly Posture[]
+  /** The client's gates now: a saved value whose field is gated off is not launched. */
+  gates?: CapabilityGates
 }
 
 export interface AgentLaunch {
@@ -52,6 +75,28 @@ export interface AgentLaunchDeps {
   adapterFor: typeof adapterFor
   repoDisablesHooks: (cwd: string) => Promise<boolean>
   warn: (message: string) => void
+  /** The client's saved launch defaults; absent or null = none. */
+  launchDefaults?: (
+    provider: ProviderId,
+    cwd: string,
+    oneShot: unknown
+  ) => Promise<LaunchDefaults | null>
+}
+
+async function savedLaunchDefaults(
+  provider: ProviderId,
+  cwd: string,
+  oneShot: unknown
+): Promise<LaunchDefaults | null> {
+  const catalog = launchCatalogFor(provider)
+  if (!catalog) return null
+  const manifest = clientInfos().find((c) => c.provider === provider)?.manifest
+  return {
+    catalog,
+    resolved: await resolveClientLaunchConfig(provider, catalog, cwd, oneShot),
+    postures: manifest?.launch.postures ?? [],
+    ...(manifest ? { gates: capabilityGates(manifest) } : {})
+  }
 }
 
 const DEFAULT_DEPS: AgentLaunchDeps = {
@@ -59,7 +104,44 @@ const DEFAULT_DEPS: AgentLaunchDeps = {
   isClientEnabled,
   adapterFor,
   repoDisablesHooks,
-  warn: (m) => console.warn(m)
+  warn: (m) => console.warn(m),
+  launchDefaults: savedLaunchDefaults
+}
+
+/** The value of the catalog row standing for a normalized field, when it is text. */
+function normalizedText(d: LaunchDefaults, field: 'model' | 'effort'): string | undefined {
+  const row = catalogRows(d.catalog).find((r) => r.normalized === field)
+  const v = row ? d.resolved[row.key] : undefined
+  return typeof v === 'string' && v ? v : undefined
+}
+
+/** Model, effort, posture, options and extra arguments from the saved defaults (explicit wins). */
+function launchFields(
+  opts: AgentLaunchOptions,
+  d: LaunchDefaults | null
+): Pick<LaunchRequest, 'model' | 'effort' | 'posture' | 'options' | 'extraArgs'> {
+  // What the form hides is never launched either (review finding 1).
+  if (d?.gates) d = { ...d, resolved: dropGatedOff(d.catalog, d.resolved, d.gates) }
+  const rows = d ? catalogRows(d.catalog) : []
+  const postureRow = rows.find((r) => r.normalized === 'posture')
+  const extraRow = rows.find((r) => r.type === 'extra')
+  const model = opts.model || (d && normalizedText(d, 'model'))
+  const effort = opts.effort || (d && normalizedText(d, 'effort'))
+  const posture =
+    opts.posture ??
+    (d && postureRow
+      ? resolveLaunchPosture(d.catalog, d.resolved[postureRow.key], d.postures)
+      : undefined)
+  const extra = d && extraRow ? d.resolved[extraRow.key] : undefined
+  const extraArgs = typeof extra === 'string' ? tokenizeArgs(extra) : []
+  const options = d ? { ...d.resolved } : {}
+  return {
+    ...(model ? { model } : {}),
+    ...(effort ? { effort } : {}),
+    ...(posture ? { posture } : {}),
+    ...(Object.keys(options).length ? { options } : {}),
+    ...(extraArgs.length ? { extraArgs } : {})
+  }
 }
 
 /** The repository settings files that can carry `disableAllHooks` (`copilot help config`). */
@@ -102,12 +184,13 @@ export async function resolveAgentLaunch(
     )
   }
   const adapter = deps.adapterFor(opts.provider)
+  const defaults = deps.launchDefaults
+    ? await deps.launchDefaults(opts.provider, opts.cwd, opts.options)
+    : null
   const req = {
     harnuSessionId: opts.harnuSessionId,
     cwd: opts.cwd,
-    ...(opts.model ? { model: opts.model } : {}),
-    ...(opts.effort ? { effort: opts.effort } : {}),
-    ...(opts.posture ? { posture: opts.posture } : {})
+    ...launchFields(opts, defaults)
   }
   let nativeId: string
   let spec: ProcessSpec
