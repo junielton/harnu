@@ -58,6 +58,9 @@ export function applyCopilotGates(
       case 'launch.postures':
         m.launch.postures = []
         break
+      case 'headless':
+        m.headless = false
+        break
     }
   }
   return m
