@@ -9,7 +9,6 @@ import { CLAUDE_MANIFEST_DEFAULTS } from '../src/main/providers/claude/adapter'
 import {
   CLIENT_FEATURES,
   LAST_CLIENT_KEY,
-  clientLaunchFields,
   isPickableClient,
   missingFeatures,
   preselectClient,
@@ -114,16 +113,5 @@ describe('missingFeatures', () => {
     expect(missingFeatures(capabilityGates(ALL_OFF_MANIFEST), t)).toHaveLength(
       CLIENT_FEATURES.length
     )
-  })
-})
-
-describe('clientLaunchFields', () => {
-  it("offers Copilot's model as free text, effort, and only its postures", () => {
-    const gates = capabilityGates({ ...COPILOT_MANIFEST_DEFAULTS, cliVersion: '1.0.124' })
-    expect(clientLaunchFields(gates)).toEqual({
-      model: 'free-text',
-      effort: true,
-      postures: ['ask', 'plan', 'bypass']
-    })
   })
 })

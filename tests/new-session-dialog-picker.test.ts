@@ -15,36 +15,13 @@ import { useSessionsStore } from '../src/renderer/src/stores/sessions'
 import { useClientsStore } from '../src/renderer/src/stores/clients'
 import { LAST_CLIENT_KEY } from '../src/renderer/src/lib/client-choice'
 import type { ClientInfo } from '../src/shared/agent-adapter'
-import { CLAUDE_MANIFEST_DEFAULTS } from '../src/main/providers/claude/adapter'
-import { COPILOT_MANIFEST_DEFAULTS } from '../src/main/providers/copilot/adapter'
+import { claudeClientInfoForTests, copilotClientInfoForTests } from './helpers/client-infos'
 
 const FOLDER = '/work/example-web'
 const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
 
-const CLAUDE: ClientInfo = {
-  provider: 'claude',
-  displayName: 'Claude Code',
-  installCommand: null,
-  resumeCommand: 'claude --resume {id}',
-  experimental: false,
-  enabled: true,
-  enabledAfterRestart: true,
-  installed: true,
-  cliVersion: '2.1.300',
-  manifest: { ...structuredClone(CLAUDE_MANIFEST_DEFAULTS), cliVersion: '2.1.300' }
-}
-const COPILOT: ClientInfo = {
-  provider: 'copilot',
-  displayName: 'Copilot CLI',
-  installCommand: 'npm install -g @github/copilot',
-  resumeCommand: 'copilot --resume {id}',
-  experimental: true,
-  enabled: true,
-  enabledAfterRestart: true,
-  installed: true,
-  cliVersion: '1.0.124',
-  manifest: { ...structuredClone(COPILOT_MANIFEST_DEFAULTS), cliVersion: '1.0.124' }
-}
+const CLAUDE: ClientInfo = claudeClientInfoForTests()
+const COPILOT: ClientInfo = copilotClientInfoForTests()
 
 let folderConfig: Record<string, unknown> = {}
 function stubApi(infos: ClientInfo[]): void {
@@ -53,7 +30,10 @@ function stubApi(infos: ClientInfo[]): void {
     onClientsChanged: vi.fn().mockReturnValue(() => {}),
     clientsProbe: vi.fn().mockResolvedValue(undefined),
     claudeConfigGetResolved: vi.fn().mockResolvedValue({}),
-    claudeConfigGetFolder: vi.fn().mockImplementation(async () => folderConfig)
+    claudeConfigGetFolder: vi.fn().mockImplementation(async () => folderConfig),
+    claudeConfigGetGlobal: vi.fn().mockResolvedValue({}),
+    claudeConfigListEndpoints: vi.fn().mockResolvedValue([]),
+    clientBootGetResolved: vi.fn().mockResolvedValue({ addDirs: ['/saved'] })
   } as unknown as Window['api']
 }
 
@@ -121,7 +101,7 @@ describe('NewSessionDialog: Run with', () => {
     expect(chip(w, 'Claude Code')!.attributes('title')).toBeUndefined()
   })
 
-  it('choosing Copilot shows only its launch options and starts it on Copilot', async () => {
+  it('choosing Copilot shows its own launch form, no Claude-only row, and starts it on Copilot', async () => {
     const w = await open([CLAUDE, COPILOT])
     await chip(w, 'Copilot CLI')!.trigger('click')
     await w.get('[data-test="new-session-advanced"]').trigger('click')
@@ -129,26 +109,56 @@ describe('NewSessionDialog: Run with', () => {
     expect(w.find('[data-test="claude-boot-form"]').exists()).toBe(false)
     // Re-query after every change: the Teleport stub re-renders the dialog body.
     const launch = () => w.get('[data-test="client-launch"]')
-    await launch().get('input[data-test="client-model"]').setValue('gpt-5.2')
-    const radios = (field: string) =>
-      launch().findAll(`[data-test="client-${field}"] [role="radio"]`)
-    expect(radios('posture').map((b) => b.text())).toEqual(['Default', 'Ask', 'Plan', 'Bypass'])
-    await radios('effort')
+    const text = launch().text()
+    const f = en.clientLaunch.copilot.fields
+    for (const label of [
+      f.model.label,
+      f.effort.label,
+      f.posture.label,
+      f.addDirs.label,
+      f.extraArgs.label
+    ])
+      expect(text).toContain(label)
+    for (const claudeOnly of [
+      en.claudeBoot.fields.chrome.label,
+      en.claudeBoot.fields.ide.label,
+      en.claudeBoot.provider.label
+    ])
+      expect(text).not.toContain(claudeOnly)
+    // The saved folder defaults show as inherited.
+    expect(
+      launch()
+        .findAll('textarea')
+        .some((t) => (t.attributes('placeholder') ?? '').includes('/saved'))
+    ).toBe(true)
+    const rowOf = (label: string) =>
+      launch()
+        .findAll('div')
+        .filter((d) => d.find('label').exists() && d.get('label').text() === label)
+        .at(-1)!
+    // A select row is a SegmentedControl named after its row.
+    const radios = (label: string) => launch().findAll(`[aria-label="${label}"] [role="radio"]`)
+    expect(radios(f.posture.label).map((b) => b.text())).toEqual([
+      'Inherit',
+      'Ask',
+      'Plan',
+      'Bypass'
+    ])
+    await rowOf(f.model.label).get('input').setValue('gpt-5.2')
+    await radios(f.effort.label)
       .find((b) => b.text() === 'high')!
       .trigger('click')
-    await radios('posture')
+    await radios(f.posture.label)
       .find((b) => b.text() === 'Plan')!
       .trigger('click')
     const sessions = useSessionsStore()
     const spy = vi.spyOn(sessions, 'createNewSession').mockReturnValue(null)
     await w.get('footer button:last-child').trigger('click')
     await flushPromises()
-    expect(spy).toHaveBeenCalledWith(
-      FOLDER,
-      { model: 'gpt-5.2', effort: 'high', permissionMode: 'plan' },
-      undefined,
-      { provider: 'copilot' }
-    )
+    expect(spy).toHaveBeenCalledWith(FOLDER, undefined, undefined, {
+      provider: 'copilot',
+      options: { model: 'gpt-5.2', effort: 'high', posture: 'plan' }
+    })
     expect(JSON.parse(localStorage.getItem(LAST_CLIENT_KEY)!)).toEqual({ [FOLDER]: 'copilot' })
   })
 
