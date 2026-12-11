@@ -122,10 +122,12 @@ function toggleValue(def: SettingDef): boolean {
   if (typeof v === 'boolean') return v
   return def.default === true
 }
-function selectValue(def: SettingDef): string {
+/** No value and no documented default: nothing is selected (an empty string would read as an
+ *  unknown value and grow an empty pill). */
+function selectValue(def: SettingDef): string | undefined {
   const v = effective(def.path)
   if (typeof v === 'string') return v
-  return typeof def.default === 'string' ? def.default : ''
+  return typeof def.default === 'string' ? def.default : undefined
 }
 
 function numberValue(def: SettingDef): string {
