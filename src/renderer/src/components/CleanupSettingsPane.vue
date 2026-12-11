@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import SettingHint from './ui/SettingHint.vue'
 import ToggleSwitch from './ui/ToggleSwitch.vue'
@@ -105,6 +105,20 @@ onMounted(async () => {
     loading.value = false
   }
 })
+
+// The per-repo PR switch: read for every repo the last scan knows, whenever that list changes.
+watch(
+  () => gc.scannedRepos,
+  (repos) => {
+    void gc.loadCleanOnPrMerge(repos).catch(() => undefined)
+  },
+  { immediate: true }
+)
+
+/** The folder name of a repo path, for the row label; the full path is its tooltip. */
+function repoName(repo: string): string {
+  return repo.split(/[\\/]/).filter(Boolean).pop() ?? repo
+}
 
 // ---- writes ---------------------------------------------------------------------------------
 
@@ -361,6 +375,48 @@ const EYEBROW_STYLE =
           {{ t('cleanup.gc.settings.shelve.ack') }}
         </Button>
       </div>
+    </section>
+
+    <!-- When a PR merges or closes (clean-worktree-on-pr-merge): one switch per repo, off by default. -->
+    <section style="margin-bottom: 16px" data-testid="cleanup-settings-pr-merge">
+      <div class="text-text-3" :style="EYEBROW_STYLE">
+        {{ t('cleanup.gc.settings.prMerge.eyebrow') }}
+      </div>
+      <p class="text-text-3" style="font-size: 11.5px; line-height: 1.5; margin-bottom: 14px">
+        {{ t('cleanup.gc.settings.prMerge.intro') }}
+      </p>
+      <div class="text-text-2" style="font-size: 12px">
+        {{ t('cleanup.gc.settings.prMerge.label') }}
+      </div>
+      <SettingHint>{{ t('cleanup.gc.settings.prMerge.hint') }}</SettingHint>
+      <ul
+        v-if="gc.scannedRepos.length > 0"
+        style="list-style: none; margin: 8px 0 0; padding: 0"
+        data-testid="gc-pr-merge-list"
+      >
+        <li
+          v-for="repo in gc.scannedRepos"
+          :key="repo"
+          class="flex items-center justify-between"
+          style="gap: 12px; padding: 3px 0"
+        >
+          <span
+            class="text-text-2 truncate"
+            style="font-size: 12px; font-family: var(--font-mono)"
+            :title="repo"
+            >{{ repoName(repo) }}</span
+          >
+          <ToggleSwitch
+            data-testid="gc-pr-merge"
+            :model-value="gc.cleanOnPrMerge[repo] ?? false"
+            :aria-label="t('cleanup.gc.settings.prMerge.toggle', { repo: repoName(repo) })"
+            @update:model-value="(v: boolean) => gc.setCleanOnPrMerge(repo, v)"
+          />
+        </li>
+      </ul>
+      <p v-else class="text-text-4" style="font-size: 11.5px; margin-top: 8px">
+        {{ t('cleanup.gc.settings.prMerge.empty') }}
+      </p>
     </section>
 
     <!-- Docker: pausing and garbage (autonomous cleanup U3.1) -->

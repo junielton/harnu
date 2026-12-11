@@ -249,6 +249,16 @@ Each shelve leaves a line in the journal at the bottom of Cleanup (with the comm
 
 To get a folder back by hand (if you prefer): `git -C <repo> worktree add <path> <branch>`. The files that were only in the folder are in the branch's `refs/archive/…/wip` and `…/shelve/ignored` refs. **The Archives card will not let you delete the archive of a shelved worktree**: it is the only copy of what was in the folder. The row's _Delete_ is disabled with "restore it first", and a **Restore first** button sits next to it. Agents see shelved worktrees in `list_cleanup` as `shelved`.
 
+### When a PR merges or closes
+
+Harnu remembers which pull request each worktree opened: when a session in a worktree runs `gh pr create`, the PR is tied to that worktree. With the switch **Settings → Cleanup → When a PR merges or closes** turned on for a repo (it is **off by default**, one switch per repo), Cleanup acts on that PR:
+
+- **When it merges**, the worktree is released for cleanup at once, as if you had skipped the grace period, and the next autopilot cycle cleans it. This needs GitHub to report the PR merged at the worktree's own commit; a commit added after the merge stops it. It only happens while the autopilot is on, past its first report and not paused.
+- **When it closes without merging**, the worktree is shelved at once instead of after days idle (see Shelving above). This needs shelving on and past its first report. The worktree stays in its repo's Shelved section and comes back the usual way.
+- **The session that opened the PR** is archived first when it is the only session there, is idle and has not been used since the merge or close. Any other session, a session that is working, waiting on an approval or holding a Your move card, keeps the worktree as it would today.
+
+Every other rule still applies: uncommitted or unpushed work, a Keep mark, a nested worktree and the rest still stop it. Each release or early shelve leaves one line in Activity naming the PR, the branch and any session it archived. Agents see the tied PR as `pr` in `list_cleanup`.
+
 ### Docker: pausing and garbage
 
 Docker can run out of room long before the disk does: it hands out a limited number of private networks, and a pile of leftover stacks and empty networks uses them up, so the next `compose up` fails. Cleanup is getting its own part in keeping that from happening, with its own switch (Settings → Cleanup → _Docker: pausing and garbage_), separate from the autopilot's and from shelving's.

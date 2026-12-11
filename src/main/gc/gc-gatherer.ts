@@ -14,7 +14,14 @@
 import { applyFailures, pruneFailures } from './autopilot-core'
 import type { CycleState } from './gc-cycle'
 import { pruneLeftovers, toDirMap, type LeftoverFile } from './gc-leftovers'
-import { withReleased, withoutReleased, type GcPrefs, type ReleasedFrom } from './gc-prefs'
+import {
+  withReleased,
+  withoutPrBindings,
+  withoutReleased,
+  type GcPrefs,
+  type ReleasedFrom
+} from './gc-prefs'
+import { releaseNotice } from './pr-binding-core'
 import { withoutStaleKeeps } from './gc-keep'
 import type { GcAgentService } from './gc-service-registry'
 import type { GcGathered } from './gc-scan-shell'
@@ -43,6 +50,14 @@ export interface GathererDeps {
   /** Hands the bundles' buckets to the Containers view. */
   feed: (g: GcGathered) => void
   now: () => number
+  /**
+   * Archives the idle sessions that opened a merged or closed PR, through the same store and the
+   * same refusals as `archive_session`, and waits a moment for their processes to end. Resolves to
+   * the ids that were archived and are no longer running. Absent: nothing is archived.
+   */
+  archiveSessions?: (sessionIds: string[]) => Promise<ReadonlySet<string>>
+  /** One Activity line (the operator's history). Absent: nothing is posted. */
+  activity?: (n: { folderPath: string; title: string; description: string }) => void
 }
 
 export interface Gatherer {
@@ -102,6 +117,54 @@ export function createGatherer(deps: GathererDeps): Gatherer {
     }
   }
 
+  /**
+   * What the worktrees' PR bindings lead to (clean-worktree-on-pr-merge), from a persisting gather
+   * only: archive the idle openers, record the releases as `release_worktree` would, drop the stale
+   * bindings, then post one Activity line per release or archive. An archive that did not happen
+   * puts its bundle back as it was judged with the session open.
+   */
+  const actOnPrBindings = async (g: GcGathered): Promise<GcGathered> => {
+    const acts = g.prActions
+    if (!acts) return g
+    let archived: ReadonlySet<string> = new Set()
+    if (acts.archives.length > 0 && deps.archiveSessions) {
+      try {
+        archived = await deps.archiveSessions(acts.archives.map((a) => a.sessionId))
+      } catch (err) {
+        console.error('[gc] archiving the PR opener failed', err)
+      }
+    }
+    const undone = new Map(
+      acts.archives.filter((a) => !archived.has(a.sessionId)).map((a) => [a.id, a.before])
+    )
+    let out = g
+    if (undone.size > 0) {
+      const now = deps.now()
+      const gone = new Set(g.goneItemIds)
+      out = {
+        ...g,
+        bundles: g.bundles.map((b) => {
+          const before = undone.get(b.item.id)
+          return before ? (applyFailures([before], deps.state.failures, now, gone)[0] ?? b) : b
+        })
+      }
+    }
+    let next = deps.prefs()
+    for (const r of acts.releases) next = withReleased(next, r.id, r.at, r.from)
+    if (acts.staleBindings.length > 0) next = withoutPrBindings(next, acts.staleBindings)
+    if (next !== deps.prefs()) await deps.persistPrefs(next)
+    const fresh = new Set(acts.releases.map((r) => r.id))
+    for (const n of acts.notices) {
+      const sessionArchived = n.archivedSessionId !== null && archived.has(n.archivedSessionId)
+      if (!fresh.has(n.id) && !sessionArchived) continue
+      deps.activity?.({
+        folderPath: n.repoPath,
+        ...releaseNotice({ ...n, archivedSessionId: sessionArchived ? n.archivedSessionId : null })
+      })
+    }
+    return out
+  }
+
   /** The generation the gather now in flight began under. */
   let startedUnder = 0
 
@@ -136,9 +199,10 @@ export function createGatherer(deps: GathererDeps): Gatherer {
           // mark, and must survive the verdict on the one it replaced (as a Keep does).
           const startedAt = deps.now()
           const judgedReleases = { ...deps.prefs().released }
-          const g = await read(true, () => mine === generation)
+          let g = await read(true, () => mine === generation)
           // Invalidated while it ran: its callers get the answer, nothing else does.
           if (mine !== generation) return g
+          g = await actOnPrBindings(g)
           // A project with no volume left in Docker has nothing to review. Only judged when
           // docker answered: an outage says nothing about what exists.
           if (g.dockerAvailable) {

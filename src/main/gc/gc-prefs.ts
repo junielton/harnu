@@ -49,6 +49,14 @@ export interface GcPrefs {
    */
   releasedFrom: Record<string, ReleasedFrom>
   /**
+   * Worktree path → the PR a Harnu-spawned session opened from it (`gh pr create`, read by the
+   * `PostToolUse` hook). A gather resolves it to a bundle by path and branch: when that PR merges
+   * the worktree is released as `release_worktree` would, and when it closes unmerged it may be
+   * shelved early, both behind the per-repo "Clean up worktrees when their PR merges or closes"
+   * switch. A second PR from the same worktree replaces the entry. Nothing here deletes anything.
+   */
+  prBindings: Record<string, PrBinding>
+  /**
    * Shelving (autonomous cleanup U2.2): an idle worktree whose branch is not proven merged is
    * preserved, verified and removed from disk, and its branch is kept. It has its OWN switch and
    * acknowledgement, independent of `autopilot` / `firstReportAcknowledged`, which are already on
@@ -160,6 +168,21 @@ export interface ReleasedFrom {
   localTip?: string
 }
 
+/** The PR a session opened from a worktree (see {@link GcPrefs.prBindings}). */
+export interface PrBinding {
+  /** The worktree's root folder, as the hook resolved it. Also the map key. */
+  path: string
+  /** The branch the worktree had checked out when the PR was opened. */
+  branch: string
+  /** The repo's main checkout, so a later gather can tell the worktree was cleaned. */
+  repoPath: string
+  prNumber: number
+  /** The Claude session that ran `gh pr create`. */
+  sessionId: string
+  /** When the binding was recorded, epoch ms. */
+  at: number
+}
+
 export const PREFS_FILE = 'gc-prefs.json'
 
 export const MIN_INTERVAL_MS = 1_800_000
@@ -190,6 +213,7 @@ export function defaultGcPrefs(): GcPrefs {
     keep: {},
     released: {},
     releasedFrom: {},
+    prBindings: {},
     shelve: defaultShelvePrefs(),
     docker: defaultDockerPrefs(),
     pauseAutonomous: false
@@ -272,6 +296,14 @@ export function normalizeGcPrefs(
     }
   }
 
+  const prBindings: Record<string, PrBinding> = {}
+  if (isRecord(r.prBindings)) {
+    for (const [key, raw] of Object.entries(r.prBindings)) {
+      const b = normalizePrBinding(raw)
+      if (key && b && b.path === key) prBindings[key] = b
+    }
+  }
+
   return {
     version: 1,
     autopilot: bool(r.autopilot) ?? d.autopilot,
@@ -297,10 +329,23 @@ export function normalizeGcPrefs(
     keep,
     released,
     releasedFrom,
+    prBindings,
     shelve: normalizeShelve(r.shelve, d.shelve),
     docker: normalizeDocker(r.docker, d.docker),
     pauseAutonomous: bool(r.pauseAutonomous) ?? d.pauseAutonomous
   }
+}
+
+/** One stored binding, or null when any field is missing or of the wrong type. */
+function normalizePrBinding(raw: unknown): PrBinding | null {
+  if (!isRecord(raw)) return null
+  const { path: where, branch, repoPath, prNumber, sessionId, at } = raw
+  const str = (v: unknown): v is string => typeof v === 'string' && v.length > 0
+  if (!str(where) || !str(branch) || !str(repoPath) || !str(sessionId)) return null
+  const n = finite(prNumber)
+  const t = finite(at)
+  if (n === null || !Number.isInteger(n) || n <= 0 || t === null || t < 0) return null
+  return { path: where, branch, repoPath, prNumber: n, sessionId, at: t }
 }
 
 function normalizeDocker(raw: unknown, d: DockerAutonomyPrefs): DockerAutonomyPrefs {
@@ -365,8 +410,8 @@ export async function writeGcPrefs(file: string, prefs: GcPrefs): Promise<void> 
 // ---- reducers behind the IPC channels ------------------------------------------------------
 
 /**
- * A write from the renderer, whole or partial: it changes only what it names. `keep`, `released`
- * and the acknowledgement have their own channels, so a stale settings form can neither wipe the
+ * A write from the renderer, whole or partial: it changes only what it names. `keep`, `released`,
+ * `prBindings` and the acknowledgement have their own channels, so a stale settings form can neither wipe the
  * operator's Keep marks or an agent's releases nor acknowledge a report it never showed. Turning
  * the autopilot on (off to on) resets the acknowledgement.
  */
@@ -391,6 +436,8 @@ export function mergeIncomingPrefs(current: GcPrefs, raw: unknown): GcPrefs {
     keep: current.keep,
     released: current.released,
     releasedFrom: current.releasedFrom,
+    // Only the hook writes a binding and only a gather drops one: a settings form never does.
+    prBindings: current.prBindings,
     // Turning the autopilot ON starts a new promise: its first cycle only reports. A write
     // cannot acknowledge (see above), but it can take the acknowledgement away, so an operator
     // who dismissed the banner, or ran the autopilot before, is never cleaned for on a stale ack.
@@ -442,6 +489,18 @@ export function withoutReleased(prefs: GcPrefs, ids: readonly string[]): GcPrefs
     delete releasedFrom[id]
   }
   return { ...prefs, released, releasedFrom }
+}
+
+/** Records (or replaces) the PR a worktree opened; keyed by the worktree path. */
+export function withPrBinding(prefs: GcPrefs, binding: PrBinding): GcPrefs {
+  return { ...prefs, prBindings: { ...prefs.prBindings, [binding.path]: binding } }
+}
+
+/** Drops the bindings of these worktree paths. */
+export function withoutPrBindings(prefs: GcPrefs, paths: readonly string[]): GcPrefs {
+  const prBindings = { ...prefs.prBindings }
+  for (const p of paths) delete prBindings[p]
+  return { ...prefs, prBindings }
 }
 
 export function withAcknowledged(prefs: GcPrefs): GcPrefs {
