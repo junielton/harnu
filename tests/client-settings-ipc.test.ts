@@ -1,0 +1,46 @@
+/**
+ * T545 D5 (plan Task 10): `clientSettings:read/patch` pick the writer by client. Copilot's file is
+ * the one under COPILOT_HOME (a temp dir here, never the real home), read with comments allowed
+ * and patched one key at a time; a key its descriptor does not declare is refused.
+ */
+import { describe, it, expect, vi } from 'vitest'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+
+const h = vi.hoisted(() => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { mkdtempSync } = require('node:fs') as typeof import('node:fs')
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { join } = require('node:path') as typeof import('node:path')
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { tmpdir } = require('node:os') as typeof import('node:os')
+  const home = mkdtempSync(join(tmpdir(), 'harnu-copilot-home-'))
+  process.env.COPILOT_HOME = home
+  return { home }
+})
+vi.mock('electron', () => ({
+  app: { getPath: (): string => mkdtempSync(join(tmpdir(), 'harnu-ud-')) },
+  ipcMain: { handle: (): void => {} }
+}))
+
+import { readClientSettings, patchClientSettings } from '../src/main/claude-settings-ipc'
+
+describe('clientSettings IPC for another client', () => {
+  it("reads Copilot's settings.json with comments, and edits one key", async () => {
+    const file = join(h.home, 'settings.json')
+    const before = '{\n  // keep me\n  "theme": "dim",\n  "hooks": {}\n}\n'
+    writeFileSync(file, before)
+    const r = await readClientSettings('copilot')
+    expect(r).toMatchObject({ path: file, corrupt: false, settings: { theme: 'dim' } })
+    expect(typeof r.readOnly).toBe('boolean')
+    if (r.readOnly) return // an installed Copilot outside the tested range: writes are refused
+    expect((await patchClientSettings('copilot', { set: { theme: 'github' } })).ok).toBe(true)
+    expect(readFileSync(file, 'utf8')).toBe(before.replace('"dim"', '"github"'))
+  })
+
+  it('refuses a key the descriptor does not declare', async () => {
+    const r = await patchClientSettings('copilot', { set: { hooks: { x: 1 } } })
+    expect(r.ok).toBe(false)
+  })
+})

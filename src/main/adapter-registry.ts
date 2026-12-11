@@ -14,7 +14,7 @@ import type {
   ProviderId
 } from '../shared/agent-adapter'
 import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
-import type { LaunchCatalog } from '../shared/client-settings'
+import type { ConfigDescriptor, LaunchCatalog } from '../shared/client-settings'
 import { isClientEnabled, isClientEnabledAfterRestart } from './experimental-clients'
 import {
   createClaudeAdapter,
@@ -209,6 +209,11 @@ export function clientInfos(): ClientInfo[] {
  */
 export function launchCatalogFor(provider: ProviderId): LaunchCatalog | null {
   return factories.get(provider)?.statics.settings?.launch ?? null
+}
+
+/** A client's config descriptor (T545 D5), from its statics. Null when it declares none. */
+export function configDescriptorFor(provider: ProviderId): ConfigDescriptor | null {
+  return factories.get(provider)?.statics.settings?.config ?? null
 }
 
 /** Test-only: forget every adapter and probe result, so the next `adapterFor` builds a fresh one. */
