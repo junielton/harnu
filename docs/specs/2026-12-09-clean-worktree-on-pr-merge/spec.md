@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 tier: large
 ---
 
@@ -213,3 +213,4 @@ opener nor dropped. The early shelve never calls `detachFromSidebar`.
 | 2026-12-11 | deviation | The T24 fix filters the lists the sidebar loads (`folders:load`, its chunks, `claude:rescan`) in `src/main/index.ts` through a new `src/main/gc/gc-removed-folders.ts` helper and pure `src/main/gc/removed-folders-core.ts`, instead of the files the decision row named; the fleet model itself is unchanged, so `get_fleet` and the orphan-transcript listing read as before.                                                                                                          | leader   |
 | 2026-12-11 | deviation | New files outside the files-may-touch lists: `src/main/gc/pr-binding-core.ts` (the pure planner for S-2 and S-4) and `src/main/your-move/guard.ts` (the Your move guard, moved out of `mcp/tool-handlers.ts` so the opener archive reuses `archive_session`'s refusals). S-1 also touches `src/main/gc/gc-ipc.ts` (the recorder) and S-2 `src/main/session-archive-ipc.ts` (the archive executor) and `src/main/gc/shelve-cycle.ts`. S-3 adds two IPC channels to `src/preload/index.ts`. | leader   |
 | 2026-12-11 | deviation | Release and archive are also inert while the autopilot is off or paused, not only in report-only mode, and the opener is archived only when its last activity is not after the merge (or close) time. A binding is recorded whatever the switches say, and also stores `repoPath`.                                                                                                                                                                                                        | leader   |
+| 2026-12-11 | decision  | The operator approved the spec, with D-1 to D-5 and the amendments above; header set to `status: approved`.                                                                                                                                                                                                                                                                                                                                                                               | operator |
