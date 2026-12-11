@@ -8,7 +8,7 @@ import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { realTmpdir } from './helpers/tmp'
 
-const h = vi.hoisted(() => ({ userDataDir: '', appPath: '' }))
+const h = vi.hoisted(() => ({ userDataDir: '', appPath: '', copilotInstalled: true }))
 
 vi.mock('electron', () => ({
   app: {
@@ -22,12 +22,29 @@ vi.mock('electron', () => ({
   ipcMain: { handle: (): void => {}, on: (): void => {} }
 }))
 
-// No Copilot CLI on the test machine's PATH, by construction: its probe then returns the manifest
-// defaults without running anything.
+// A Copilot CLI 1.0.124 the probe can check, by construction: its help pages are the pinned
+// fixtures, so no process runs. `copilotInstalled: false` takes it off the PATH.
 vi.mock('../src/main/providers/copilot/cli', () => ({
-  resolveCopilotPath: async () => null,
-  resolveCopilotVersion: async () => null
+  resolveCopilotPath: async () => (h.copilotInstalled ? '/usr/local/bin/copilot' : null),
+  resolveCopilotVersion: async () => (h.copilotInstalled ? '1.0.124' : null)
 }))
+vi.mock('../src/main/spawn-runner', async (orig) => {
+  const real = (await orig()) as Record<string, unknown>
+  const { readFileSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const fixture = (name: string): string =>
+    readFileSync(join(__dirname, 'fixtures/copilot', name), 'utf8')
+  return {
+    ...real,
+    runFile: async (bin: string, args: string[]) => {
+      if (bin !== '/usr/local/bin/copilot') throw new Error(`no ${bin} in tests`)
+      if (args.join(' ') === '--help') return { stdout: fixture('help-1.0.124.txt'), stderr: '' }
+      if (args.join(' ') === 'plugin --help')
+        return { stdout: fixture('help-plugin-1.0.124.txt'), stderr: '' }
+      throw new Error(`unexpected copilot ${args.join(' ')}`)
+    }
+  }
+})
 
 type Payload = Record<string, unknown>
 type Handler = (
@@ -73,6 +90,7 @@ async function stored(): Promise<Array<Record<string, unknown>>> {
 const BASE = { name: 'watcher', prompt: 'check the PRs', everyMinutes: 30 }
 
 beforeEach(async () => {
+  h.copilotInstalled = true
   h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-wp-ud-'))
   h.appPath = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-wp-app-'))
   folder = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-wp-repo-'))
@@ -136,6 +154,18 @@ describe('create_worker with provider (T545 D6)', () => {
         )
       )
     ).toMatch(/^MODEL_NOT_RECOGNIZED/)
+    expect(await stored()).toEqual([])
+  })
+
+  it('CLIENT_UNCHECKED when Harnu could not check the Copilot CLI, and nothing is written', async () => {
+    h.copilotInstalled = false
+    const { create } = await boot(['copilot'])
+    const res = await create(
+      { folder, ...BASE, provider: 'copilot', model: 'auto' },
+      { ...baseCtx, folder }
+    )
+    expect(res.isError).toBe(true)
+    expect(textOf(res)).toMatch(/^CLIENT_UNCHECKED: .*not installed/)
     expect(await stored()).toEqual([])
   })
 
