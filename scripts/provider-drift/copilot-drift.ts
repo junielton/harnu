@@ -85,6 +85,9 @@ function readSurface(bin: string): CopilotSurface {
       configHelp: runCopilot(bin, ['help', 'config'], home)
     })
     if (surface.options.length === 0) throw new Error('`copilot --help` listed no options')
+    if (surface.configKeys?.length === 0) {
+      throw new Error('`copilot help config` listed no config keys')
+    }
     return surface
   } finally {
     rmSync(home, { recursive: true, force: true })
