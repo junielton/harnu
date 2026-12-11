@@ -16,6 +16,13 @@ const row = (r: Omit<LaunchRow, 'labelKey' | 'hintKey'>): LaunchRow => ({
   hintKey: `${P}.${r.key}.hint`
 })
 
+/**
+ * Copilot CLI's short flags that take a value (`-C <directory>`, `-i`, `-n`, `-p`, `-r [<value>]`).
+ * Its parser (clap-style, probed on 1.0.124) reads the rest of a short cluster as such a flag's
+ * value, so `stripReserved` stops looking for reserved flags there.
+ */
+export const COPILOT_VALUE_SHORT_FLAGS: readonly string[] = ['-C', '-i', '-n', '-p', '-r']
+
 export const COPILOT_LAUNCH_CATALOG: LaunchCatalog = {
   endpoints: false,
   eyebrowPrefix: 'clientLaunch.sections',
