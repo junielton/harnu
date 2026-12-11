@@ -76,7 +76,8 @@ describe('the Copilot manifest defaults', () => {
       toolCallGate: 'per-call',
       instructionInjection: 'none',
       mcpRegistration: 'none',
-      headless: false,
+      // T545 D6: Scheduler observe ticks.
+      headless: true,
       answersApprovals: true,
       externalSessions: 'all',
       receivesMessages: false,
@@ -161,17 +162,15 @@ describe('the adapter claims only what it has', () => {
     expect(a.displayName).toBe('Copilot CLI')
   })
 
-  it('has no fork, answerApproval, applyToolPolicy, deliverMessage or headless run', () => {
+  it('has no fork, answerApproval, applyToolPolicy or deliverMessage', () => {
     const r = a as unknown as Record<string, unknown>
-    for (const k of [
-      'fork',
-      'answerApproval',
-      'applyToolPolicy',
-      'deliverMessage',
-      'runHeadless',
-      'parseHeadlessOutput'
-    ])
+    for (const k of ['fork', 'answerApproval', 'applyToolPolicy', 'deliverMessage'])
       expect(r[k]).toBeUndefined()
+  })
+
+  it('runs a Scheduler tick headless (T545 D6)', () => {
+    expect(typeof a.runHeadless).toBe('function')
+    expect(typeof a.validateModel).toBe('function')
   })
 })
 
