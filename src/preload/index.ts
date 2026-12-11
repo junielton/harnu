@@ -3447,6 +3447,12 @@ const api = {
   gcAckShelveReport: (): Promise<GcPrefs> => ipcRenderer.invoke('gc:shelve:ack'),
   /** Acknowledges the first Docker autonomy report: until then a Docker cycle only records what it would do. */
   gcAckDockerReport: (): Promise<GcPrefs> => ipcRenderer.invoke('gc:docker:ack'),
+  /** The per-repo "Clean up worktrees when their PR merges or closes" switch, for each repo given (off by default). */
+  gcCleanOnPrMerge: (repos: string[]): Promise<Record<string, boolean>> =>
+    ipcRenderer.invoke('gc:cleanOnPrMerge:get', repos),
+  /** Sets that switch for one repo; answers the value as saved. */
+  gcSetCleanOnPrMerge: (repo: string, enabled: boolean): Promise<boolean> =>
+    ipcRenderer.invoke('gc:cleanOnPrMerge:set', repo, enabled),
   /** Cleanup's Restore button: brings one shelved worktree back by its id (same function a resume uses). */
   gcRestoreShelved: (id: string): Promise<ShelveRestoreAck> =>
     ipcRenderer.invoke('gc:shelve:restore', id),

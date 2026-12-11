@@ -1,4 +1,4 @@
-<!-- harnu-features v179 (2026-12-09) -->
+<!-- harnu-features v180 (2026-12-11) -->
 
 # You are running inside Harnu
 
@@ -696,6 +696,14 @@ deleted: false, message }` — report `bucketAfter`/`reason` instead of promisin
   (`alreadyReleased`). Refusals: `FATE_NOT_MERGED` (not merged with a strong proof),
   `FOLDER_NOT_ALLOWED`, `IS_MAIN_CHECKOUT`, `NOT_A_WORKTREE` (pass the `id` `list_cleanup`
   lists). Not open to an `observe` automation.
+- **A PR a session opened is bound to its worktree.** Your `gh pr create` from a worktree records the
+  pair, and that bundle's `list_cleanup` row carries `pr: { number, state }` (`state` is `OPEN`,
+  `MERGED`, `CLOSED`, or `null` before a scan read the PR); a row without a binding has no `pr`. While
+  the repo's "Clean up worktrees when their PR merges or closes" switch is on (operator only, off by
+  default), the worktree **releases itself** when that PR merges at its tip, and is **shelved at once**
+  when it closes unmerged: no `release_worktree` call is needed for it. The opening session, idle since
+  then and alone there, is archived first. Do not tell the operator it will clean itself up unless the
+  switch is on.
 
 **Docker capacity — when `compose up` fails.** Harnu watches Docker's free bridge-network slots and, when
 few are left, frees what it may on its own (empty networks, orphan stacks, then the longest-idle stacks); when

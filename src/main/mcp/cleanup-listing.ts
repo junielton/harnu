@@ -47,6 +47,13 @@ export interface ListedBundle {
   released: boolean
   /** False when a folder the operator blocked for agents covers this worktree. */
   agentControllable: boolean
+  /**
+   * The PR a Harnu-spawned session opened from this worktree, with its last scanned state (null
+   * before a scan read it). Present only when the worktree has such a binding: it releases itself
+   * when that PR merges, while the repo's "Clean up worktrees when their PR merges or closes"
+   * switch is on, so an agent need not call `release_worktree` for it.
+   */
+  pr?: { number: number; state: 'OPEN' | 'MERGED' | 'CLOSED' | null }
 }
 
 /** One worktree Harnu shelved: its folder is gone on purpose, its branch and archive are kept. */
@@ -329,7 +336,8 @@ function listBundle(
     bytes: b.item.diskBytes,
     depsBytes: b.depsBytes,
     released: releaseApplies(snap, b),
-    agentControllable: isControllable(b, opts.denyFolders, opts.home)
+    agentControllable: isControllable(b, opts.denyFolders, opts.home),
+    ...(b.pr ? { pr: { number: b.pr.number, state: b.pr.state } } : {})
   }
 }
 

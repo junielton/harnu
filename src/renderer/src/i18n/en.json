@@ -3681,6 +3681,14 @@
           "ack": "Acknowledge first report",
           "active": "Shelving is active. Up to {n} worktrees per cycle."
         },
+        "prMerge": {
+          "eyebrow": "When a PR merges or closes",
+          "intro": "Cleanup remembers which pull request a worktree's session opened. When that PR merges, the worktree is released for cleanup at once instead of waiting out the grace period; when it closes without merging, it is shelved at once. The session that opened the PR is archived first if it sits idle. Every other cleanup rule still applies.",
+          "label": "Clean up worktrees when their PR merges or closes",
+          "hint": "Per repo, off by default. A merge needs the autopilot on; a close needs shelving on. Both wait for their first report to be acknowledged.",
+          "empty": "No repo with worktrees yet. Repos appear here after Cleanup's first scan finds them.",
+          "toggle": "Clean up worktrees of {repo} when their PR merges or closes"
+        },
         "docker": {
           "eyebrow": "Docker: pausing and garbage",
           "intro": "Cleanup keeps Docker from running out of room by itself. A stack that has sat idle for {hours} hours is Paused (brought down, never deleted, its volumes always kept), and empty compose networks and stacks left behind by removed worktrees are cleared. Bring a Paused stack back with its compose up command.",

@@ -1,10 +1,16 @@
 import { app, ipcMain, type BrowserWindow } from 'electron'
 import * as path from 'node:path'
 import {
+  getSessionArchive,
   openSessionArchive,
   setSessionArchive,
   type SessionArchiveStore
 } from './session-archive-core'
+import { planArchiveSession } from './mcp/archive-session-core'
+import { listPendingApprovals } from './approval-resolver'
+import { getTaskStates } from './hook-bridge'
+import { liveSessionKeys } from './pty'
+import { holdsTarget, yourMoveGuardStore } from './your-move/guard'
 
 /**
  * IPC shell for the main-process archive store (T655). The renderer hydrates its archive
@@ -60,4 +66,53 @@ export function registerSessionArchive(getWindow: () => BrowserWindow | null): v
     const res = await store.importLegacy(sessionIds)
     return { ok: true as const, imported: res.imported, ids: [...store.ids()] }
   })
+}
+
+/** How long an archive waits for the session's process to end before its bundle is put back. */
+const ARCHIVE_SETTLE_MS = 10_000
+
+/**
+ * Archives idle sessions on Harnu's own behalf, as Cleanup does for the session that opened a merged
+ * or closed PR (clean-worktree-on-pr-merge, R-3):
+ * the same store, and the same refusals decided inside its write, as `archive_session` (working,
+ * a parked approval, an open Your move card). Then waits up to {@link ARCHIVE_SETTLE_MS} for each
+ * archived session's process to end. Resolves to the ids archived and no longer running.
+ */
+export async function archiveIdleSessions(sessionIds: string[]): Promise<ReadonlySet<string>> {
+  const store = getSessionArchive()
+  if (!store || sessionIds.length === 0) return new Set()
+  const guard = await yourMoveGuardStore()
+  const plan = await store.transact((archived) => {
+    const states = getTaskStates()
+    const withApproval = new Set(listPendingApprovals().map((a) => a.sessionId))
+    const withCard = new Set(
+      guard
+        ? guard
+            .state()
+            .cards.filter(holdsTarget)
+            .flatMap((c) => (c.sessionId ? [c.sessionId] : []))
+        : []
+    )
+    const p = planArchiveSession(sessionIds, false, {
+      archived,
+      // The gather found each one open in a known worktree; the folder gate is the MCP verb's.
+      folderOf: () => '',
+      isDenied: () => false,
+      taskStateOf: (id) => {
+        const st = states.get(id)
+        // `needs-input` is as busy as `working` here: it is waiting on the operator.
+        return st === 'needs-input' ? 'working' : st
+      },
+      hasPendingApproval: (id) => withApproval.has(id),
+      hasOpenCard: (id) => withCard.has(id)
+    })
+    return { archive: p.toArchive, unarchive: [], result: p }
+  })
+  const done = new Set(plan.toArchive)
+  const deadline = Date.now() + ARCHIVE_SETTLE_MS
+  while ([...done].some((id) => liveSessionKeys().has(id)) && Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 250))
+  }
+  const live = liveSessionKeys()
+  return new Set([...done].filter((id) => !live.has(id)))
 }

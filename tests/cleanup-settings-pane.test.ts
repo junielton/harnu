@@ -123,7 +123,8 @@ describe('CleanupSettingsPane — every GcPrefs field has a control', () => {
     expect(w.find('[data-testid="gc-cat-volumes"]').exists()).toBe(false)
     expect(w.find('[data-testid="gc-remove-volumes"]').exists()).toBe(false)
     // The shape of the contract (S3 delta 2): GcPrefs minus version / keep / firstReportAcknowledged
-    // and the release marks (released / releasedFrom, written by release_worktree, never edited here).
+    // and the release marks (released / releasedFrom, written by release_worktree, never edited here),
+    // and prBindings (recorded when a session opens a PR, never edited here).
     // `removeVolumes` and `categories.volumes` are gone from the engine as well as from the pane.
     // `shelve` and `docker` are nested blocks with their own sections (switch and acknowledge), pinned
     // below; they are not among the flat fields counted here. `pauseAutonomous` is a flat field.
@@ -135,6 +136,7 @@ describe('CleanupSettingsPane — every GcPrefs field has a control', () => {
           'firstReportAcknowledged',
           'released',
           'releasedFrom',
+          'prBindings',
           'shelve',
           'docker'
         ].includes(k)

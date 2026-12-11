@@ -150,6 +150,13 @@ export interface UserProject {
    */
   reviewOnPrOpen?: boolean
   /**
+   * "Clean up worktrees when their PR merges or closes" (spec clean-worktree-on-pr-merge): whether
+   * Cleanup releases a worktree whose bound PR merged (and archives its idle opener), and shelves
+   * one whose bound PR closed unmerged, without waiting. Absent = OFF. Per repo like
+   * {@link reviewOnPrOpen}: read from the folder's own record, then its main checkout's.
+   */
+  cleanOnPrMerge?: boolean
+  /**
    * T191: the folder whose session asked for this worktree to be cut — the
    * orchestrator. Absolute, normalized path. Optional + fail-safe: absent means
    * no mother, and the folder renders flat in the sidebar. Recorded ONLY when the
@@ -917,6 +924,69 @@ export async function setUserProjectReviewOnPrOpen(
     const next: UserProjectsFile = {
       version: 1,
       projects: file.projects.map((p, i) => (i === idx ? { ...p, reviewOnPrOpen: enabled } : p)),
+      hiddenPaths: file.hiddenPaths ?? []
+    }
+    await writeUserProjects(next)
+    return next
+  })
+}
+
+/**
+ * Whether Cleanup acts on a worktree's bound PR in `targetPath`'s repo: its own explicit value,
+ * else its parent repo's (canonical worktree), else OFF.
+ */
+export async function getUserProjectCleanOnPrMerge(targetPath: string): Promise<boolean> {
+  const file = await readUserProjects()
+  const normalizedPath = await normalizePath(targetPath)
+  const own = file.projects.find((p) => p.path === normalizedPath)
+  if (typeof own?.cleanOnPrMerge === 'boolean') return own.cleanOnPrMerge
+
+  const parentRepo = canonicalWorktreeParentRepo(normalizedPath)
+  if (parentRepo) {
+    const normalizedParent = await normalizePath(parentRepo)
+    const main = file.projects.find((p) => p.path === normalizedParent)
+    if (typeof main?.cleanOnPrMerge === 'boolean') return main.cleanOnPrMerge
+  }
+  return false
+}
+
+/**
+ * Set the per-repo "Clean up worktrees when their PR merges or closes" switch. Like
+ * {@link setUserProjectReviewOnPrOpen}, a canonical worktree writes its PARENT's record. Off is the
+ * default, so switching off with no record writes nothing; only an on creates one. Never touches
+ * `hiddenPaths`. Idempotent.
+ */
+export async function setUserProjectCleanOnPrMerge(
+  targetPath: string,
+  enabled: boolean
+): Promise<UserProjectsFile> {
+  return withFileLock(userProjectsPath(), async () => {
+    const file = await readUserProjects()
+    const requested = await normalizePath(targetPath)
+    const parent = canonicalWorktreeParentRepo(requested)
+    const normalizedPath = parent ? await normalizePath(parent) : requested
+    const idx = file.projects.findIndex((p) => p.path === normalizedPath)
+    if (idx === -1) {
+      if (!enabled) return file // off is the default: nothing to store
+      const created: UserProject = {
+        path: normalizedPath,
+        alias: path.basename(normalizedPath),
+        addedAt: new Date().toISOString(),
+        worktrees: [],
+        cleanOnPrMerge: enabled
+      }
+      const next: UserProjectsFile = {
+        version: 1,
+        projects: [...file.projects, created],
+        hiddenPaths: file.hiddenPaths ?? []
+      }
+      await writeUserProjects(next)
+      return next
+    }
+    if (file.projects[idx].cleanOnPrMerge === enabled) return file // unchanged
+    const next: UserProjectsFile = {
+      version: 1,
+      projects: file.projects.map((p, i) => (i === idx ? { ...p, cleanOnPrMerge: enabled } : p)),
       hiddenPaths: file.hiddenPaths ?? []
     }
     await writeUserProjects(next)

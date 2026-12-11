@@ -23,6 +23,7 @@ import type { RepoLockResult } from './repo-lock-shell'
 import { shelveCandidate, shelveVerdict, type ShelveProbe } from './shelve-eligibility-core'
 import type { ShelveDecision, ShelveOutcome } from './shelve-exec-shell'
 import type { Tombstone } from '../reaper/journal'
+import { shelveOnCloseNotice } from './pr-binding-core'
 
 const DAY_MS = 86_400_000
 const plural = (n: number, one: string, many = `${one}s`): string => (n === 1 ? one : many)
@@ -49,6 +50,11 @@ export interface ShelveCycleDeps {
   /** The kill switch: persists `shelve.enabled = false`. */
   disableShelving(): Promise<void>
   notify(n: { title: string; body: string }): void
+  /**
+   * One Activity notice per early shelve (a bound PR closed without merging): it names the PR, the
+   * branch and the opener the gather archived first. Absent: no Activity line.
+   */
+  activity?(n: { folderPath: string; title: string; description: string }): void
   now(): number
 }
 
@@ -211,6 +217,17 @@ export async function runShelveCycle(
             freedBytes: outcome.entry.freedBytes
           }
           record.shelved.push(summary)
+          const early = batch.find((j) => j.decision.id === decision.id)?.b.earlyShelve
+          if (early && deps.activity) {
+            deps.activity({
+              folderPath: decision.repoPath,
+              ...shelveOnCloseNotice({
+                prNumber: early.prNumber,
+                branch: decision.branch,
+                archivedSessionId: early.archivedSessionId
+              })
+            })
+          }
           try {
             await deps.journal(tombstoneOf(decision, outcome, deps.now()))
           } catch (err) {

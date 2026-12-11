@@ -235,6 +235,8 @@ import { registerWorktreeHandlers, adoptExistingFolder } from './worktree-ipc'
 import { registerReaperHandlers } from './reaper/reaper-ipc'
 import { registerContainersHandlers } from './containers/containers-ipc'
 import { registerGcHandlers } from './gc/gc-ipc'
+import { hideRemovedFolders } from './gc/gc-removed-folders'
+import { setGcActivitySink } from './gc/gc-ipc'
 import {
   registerScheduler,
   retireStewardsOnBoot,
@@ -248,6 +250,7 @@ import {
   defaultPrWatchDeps,
   getReviewOnPrOpenFor,
   handlePrCreateHook,
+  setPrBindingRecorder,
   registerRoadmapPrWatch,
   setReviewMoveNotifier,
   setReviewOnPrOpenFor,
@@ -891,9 +894,11 @@ app.whenReady().then(async () => {
   registerContainersHandlers(() => mainWindow)
   // Workspace GC: the autopilot cycle rides the Reaper tick above (one timer), and its
   // notifications reuse the app icon like every other main-process notice.
-  void registerGcHandlers(() => mainWindow, reaperControl, icon).catch((err) =>
-    console.error('[gc] register failed', err)
-  )
+  void registerGcHandlers(() => mainWindow, reaperControl, icon)
+    // Clean a worktree when its PR merges, S-1: the `gh pr create` hook records the PR a worktree
+    // opened into the GC prefs, which only the GC service writes.
+    .then((gc) => setPrBindingRecorder((binding) => gc.recordPrBinding(binding)))
+    .catch((err) => console.error('[gc] register failed', err))
   // T113: the background manifest drain — stamped Ready cards dispatch without
   // the Roadmap board open. Shares the SAME CommandBridge (spawns are
   // renderer-owned); pokes arrive from the card write paths in roadmap-ipc.
@@ -908,6 +913,9 @@ app.whenReady().then(async () => {
   // T5: a dispatched card moves to Review when a PR opens for its branch; each move is one
   // Activity line, so the operator sees why a card moved without them.
   setReviewMoveNotifier((n) => cmdBridge.bridge.dispatch('notify.push', n))
+  // Clean a worktree when its PR merges or closes: each release, archive and early shelve is one
+  // Activity line, so the operator sees what Cleanup did and why.
+  setGcActivitySink((n) => cmdBridge.bridge.dispatch('notify.push', n))
   registerRoadmapPrWatch()
   // Missions v4 S-27: no mission has a steward any more. Once the Scheduler has loaded, delete the
   // workers and hooks an older Harnu left behind and raise ONE Activity notice naming the missions.
@@ -1087,9 +1095,17 @@ app.whenReady().then(async () => {
   // ends), and this handler still resolves with the complete list, preceded by `folders:done`.
   setPinnedPathsProvider(async () => (await readUserProjects()).projects.map((p) => p.path))
   ipcMain.handle('folders:load', async (e) => {
-    const { folders, ok } = await openFoldersStream((chunk) => {
-      if (!e.sender.isDestroyed()) e.sender.send('folders:chunk', chunk)
+    // T24: folders Harnu removed stay out of every list the sidebar loads (chunks included).
+    // Chained so the chunks keep their order and all land before `folders:done`.
+    let chunks: Promise<void> = Promise.resolve()
+    const { folders: all, ok } = await openFoldersStream((chunk) => {
+      chunks = chunks.then(async () => {
+        const kept = await hideRemovedFolders(chunk.folders)
+        if (!e.sender.isDestroyed()) e.sender.send('folders:chunk', { ...chunk, folders: kept })
+      })
     })
+    const folders = await hideRemovedFolders(all)
+    await chunks
     if (!e.sender.isDestroyed()) e.sender.send('folders:done', { ok })
     if (!watcherHandle) {
       // T123 §5.1 W1: feed the watcher's typed per-slug events into the
@@ -1124,7 +1140,7 @@ app.whenReady().then(async () => {
   // SW-1) and returns the refreshed folders, so the sidebar and MCP
   // `get_fleet` read the same fresh state.
   ipcMain.handle('claude:rescan', async (e) => {
-    const folders = await requestFullRescan()
+    const folders = await hideRemovedFolders(await requestFullRescan())
     // The same closing signal as a load: a retry after a failed scan learns here whether it read the root.
     if (!e.sender.isDestroyed()) e.sender.send('folders:done', { ok: lastScanOk() })
     return folders

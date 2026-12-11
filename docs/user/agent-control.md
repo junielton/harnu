@@ -266,6 +266,8 @@ Harnu's Cleanup surface sorts every worktree into **Ready to clean** (its branch
 
 A read-only (`observe`) [automation](automations.md) can use it, so you can have one report how many worktrees are ready to clean and how much space they hold.
 
+Each worktree in the list also shows the pull request its session opened, with its last known state (open, merged, closed or not read yet), when there is one. If you turned on **When a PR merges or closes** for that repo in Settings → Cleanup, the worktree releases itself when that PR merges, so the session does not need to release it by hand.
+
 ### Telling Harnu a worktree is finished
 
 When a session's pull request has merged, it can **release** the worktree it worked in. That skips the grace period, so the worktree becomes ready to clean at the next scan instead of waiting a couple of days. It runs without asking, because it deletes nothing — you (or the automatic cleanup, if you turned it on and acknowledged its first report) still do the cleaning.

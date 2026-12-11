@@ -787,6 +787,35 @@ export const useGcStore = defineStore('gc', () => {
     return saved
   }
 
+  /**
+   * The per-repo "Clean up worktrees when their PR merges or closes" switch (off by default),
+   * keyed by repo path. Read for the repos the last snapshot knows; written one repo at a time.
+   */
+  const cleanOnPrMerge = ref<Record<string, boolean>>({})
+
+  /** The repos Cleanup's last scan found worktrees in, sorted: the rows of that switch. */
+  const scannedRepos = computed<string[]>(() =>
+    [...new Set((snapshot.value?.bundles ?? []).map((b) => b.item.repoPath))].sort()
+  )
+
+  async function loadCleanOnPrMerge(repos: readonly string[]): Promise<void> {
+    if (repos.length === 0) return
+    const read = await window.api.gcCleanOnPrMerge([...repos])
+    cleanOnPrMerge.value = { ...cleanOnPrMerge.value, ...read }
+  }
+
+  async function setCleanOnPrMerge(repo: string, enabled: boolean): Promise<void> {
+    const before = cleanOnPrMerge.value[repo] ?? false
+    cleanOnPrMerge.value = { ...cleanOnPrMerge.value, [repo]: enabled } // optimistic
+    try {
+      const saved = await window.api.gcSetCleanOnPrMerge(repo, enabled)
+      cleanOnPrMerge.value = { ...cleanOnPrMerge.value, [repo]: saved }
+    } catch (err) {
+      cleanOnPrMerge.value = { ...cleanOnPrMerge.value, [repo]: before }
+      throw err
+    }
+  }
+
   /** Acknowledges the first Docker autonomy report (its own switch, its own channel); the answer is the prefs as saved. */
   async function ackDockerReport(): Promise<GcPrefs> {
     const saved = await window.api.gcAckDockerReport()
@@ -1055,6 +1084,10 @@ export const useGcStore = defineStore('gc', () => {
     deleteArchives,
     ackShelveReport,
     ackDockerReport,
+    cleanOnPrMerge,
+    scannedRepos,
+    loadCleanOnPrMerge,
+    setCleanOnPrMerge,
     restoreShelved,
     shelvedBusy,
     shelvedFailures,

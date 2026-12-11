@@ -14,7 +14,11 @@
 import { randomUUID } from 'node:crypto'
 import * as path from 'node:path'
 import { Notification, app, ipcMain, shell, type BrowserWindow } from 'electron'
-import { removeGhostFoldersUnder } from '../user-projects'
+import {
+  getUserProjectCleanOnPrMerge,
+  removeGhostFoldersUnder,
+  setUserProjectCleanOnPrMerge
+} from '../user-projects'
 import type { OrphanTranscriptItem } from './gc-orphan-transcripts'
 import { trashTranscriptsRecorded } from './gc-orphan-trash'
 import { appendTombstone } from '../reaper/journal'
@@ -84,10 +88,12 @@ import {
   withDockerAcknowledged,
   withDockerDisabled,
   withoutKeep,
+  withPrBinding,
   withShelveAcknowledged,
   withShelveDisabled,
   writeGcPrefs,
-  type GcPrefs
+  type GcPrefs,
+  type PrBinding
 } from './gc-prefs'
 import { ackWatchNotices, runCapacityPass } from './capacity-watcher-core'
 import {
@@ -142,6 +148,25 @@ import {
 import { NO_ARCHIVES } from './archives-core'
 import { NO_TRASH } from './trash-core'
 import { claudeProjectsRoot } from '../providers/claude/paths'
+import { archiveIdleSessions } from '../session-archive-ipc'
+
+/** One Activity line, in the shape `notify.push` takes. */
+export interface GcActivityNotice {
+  folderPath: string
+  title: string
+  description: string
+  kind: 'info'
+}
+
+let activitySink: ((n: GcActivityNotice) => unknown) | null = null
+
+/**
+ * How Cleanup's PR-binding lines reach Activity (the operator's history); registered once by the
+ * shell that owns the command bridge, like the Review move notices.
+ */
+export function setGcActivitySink(fn: ((n: GcActivityNotice) => unknown) | null): void {
+  activitySink = fn
+}
 
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err))
 
@@ -185,6 +210,11 @@ export interface GcService {
    * while it is still exactly the entry Harnu recorded. Never the autopilot.
    */
   emptyTrash(ids: unknown): Promise<EmptyTrashAck>
+  /**
+   * Records the PR a Harnu-spawned session opened from a worktree (the `gh pr create` hook). It
+   * only writes the binding; a later gather decides what, if anything, it leads to.
+   */
+  recordPrBinding(binding: PrBinding): Promise<void>
 }
 
 /** Ids from an untrusted payload: strings only, bounded. */
@@ -297,7 +327,11 @@ export async function registerGcHandlers(
     feed: (g) => setInheritedBuckets(bucketFeed(g.bundles, g.canonical)),
     // A Keep pressed meanwhile (or still provisional) must survive a verdict on older prefs.
     protectedKeeps: (startedAt) => protectedFromGather(keepWrites, provisionalKeeps, startedAt),
-    now: () => Date.now()
+    now: () => Date.now(),
+    archiveSessions: archiveIdleSessions,
+    activity: (n) => {
+      activitySink?.({ ...n, kind: 'info' })
+    }
   })
   const gather = (): Promise<GcGathered> => gatherer.gather()
 
@@ -509,6 +543,9 @@ export async function registerGcHandlers(
             await persist(withShelveDisabled(prefs))
           },
           notify,
+          activity: (n) => {
+            activitySink?.({ ...n, kind: 'info' })
+          },
           now: () => Date.now()
         },
         bundles,
@@ -608,6 +645,9 @@ export async function registerGcHandlers(
   })
 
   const service: GcService = {
+    recordPrBinding: async (binding) => {
+      await persist(withPrBinding(prefs, binding))
+    },
     snapshot: async (opts) => {
       const g = opts?.refresh || !gatherer.cached() ? await gather() : gatherer.cached()!
       // A never-clean path added since the scan, read on real paths as main reads it.
@@ -850,6 +890,22 @@ export async function registerGcHandlers(
   ipcMain.handle('gc:ackFirstReport', () => service.ackFirstReport())
   ipcMain.handle('gc:shelve:ack', () => service.ackShelveReport())
   ipcMain.handle('gc:docker:ack', () => service.ackDockerReport())
+  // The per-repo "Clean up worktrees when their PR merges or closes" switch (off by default),
+  // stored in user-projects.json beside reviewOnPrOpen.
+  ipcMain.handle('gc:cleanOnPrMerge:get', async (_e, repos: unknown) => {
+    const out: Record<string, boolean> = {}
+    if (!Array.isArray(repos)) return out
+    for (const r of repos) {
+      if (typeof r !== 'string' || r === '') continue
+      out[r] = await getUserProjectCleanOnPrMerge(r).catch(() => false)
+    }
+    return out
+  })
+  ipcMain.handle('gc:cleanOnPrMerge:set', async (_e, repo: unknown, enabled: unknown) => {
+    if (typeof repo !== 'string' || repo === '') return false
+    await setUserProjectCleanOnPrMerge(repo, enabled === true)
+    return getUserProjectCleanOnPrMerge(repo)
+  })
   // The renderer has recorded these out-of-capacity notices (Activity + push): stop holding them.
   ipcMain.handle('gc:docker:watch:ack', (_e, ats: unknown) => {
     if (Array.isArray(ats) && ats.every((a) => typeof a === 'number')) ackWatchNotices(state, ats)
