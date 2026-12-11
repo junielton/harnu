@@ -474,6 +474,8 @@ export interface CreateOpts {
     posture?: Posture
     /** T545 D3: a new session's first prompt (ignored on a resume). */
     prompt?: string
+    /** T545 D5: a one-shot override of the client's launch options; checked against its catalog. */
+    options?: unknown
   }
   /**
    * T474: register this PTY as an agent-addressable terminal. Only honored when
@@ -1976,7 +1978,8 @@ async function createPtyUnguarded(
       ...(opts.agent.model ? { model: opts.agent.model } : {}),
       ...(opts.agent.effort ? { effort: opts.agent.effort } : {}),
       ...(opts.agent.posture ? { posture: opts.agent.posture } : {}),
-      ...(opts.agent.prompt ? { prompt: opts.agent.prompt } : {})
+      ...(opts.agent.prompt ? { prompt: opts.agent.prompt } : {}),
+      ...(opts.agent.options !== undefined ? { options: opts.agent.options } : {})
     })
     // The adapter announced `session.started`: a failure from here on routes the end.
     announceLaunch(launch, agentRoute.harnuSessionId)
