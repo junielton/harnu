@@ -586,6 +586,25 @@ async function notifySelf(
   }
 }
 
+/**
+ * T545 D6: one warning when a worker's ticks start being skipped because its client cannot run it
+ * (a gate the CLI no longer passes, a CLI that is gone). A skipped run never notifies on its own,
+ * so without this a client release that drops a declared flag would stall every worker silently.
+ * Keyed per worker and cause, so it is said once a week, not once a tick.
+ */
+async function noticeClientSkip(worker: Worker, client: string, cause: string): Promise<void> {
+  await notifySelf(
+    worker,
+    {
+      text: `Ticks are being skipped: ${client} can't run this worker right now. The Runs tab says why.`,
+      key: 'scheduler.notice.clientSkipped',
+      params: { client }
+    },
+    'warning',
+    `scheduler:${worker.id}:client-skip:${cause}`
+  )
+}
+
 /** The notice a failure step owes, as text the renderer can translate (`scheduler.notice.*`). */
 function failureNoticeText(notice: FailureNotice, service: SignInService | undefined): NoticeText {
   switch (notice) {
@@ -861,6 +880,10 @@ async function spawnTick(worker: Worker, key: string, trigger?: RunTrigger): Pro
       ),
       { key, ...(trigger ? { trigger } : {}) }
     )
+    // The operator's own switch needs no notice; anything else would stall the worker silently.
+    if (refusal?.code !== 'CLIENT_DISABLED') {
+      await noticeClientSkip(worker, client?.displayName ?? provider, refusal?.code ?? 'UNKNOWN')
+    }
     return
   }
   const adapter = adapterFor(provider)
@@ -947,6 +970,8 @@ async function spawnTick(worker: Worker, key: string, trigger?: RunTrigger): Pro
     // was. Another client's missing CLI is skipped (plan D-8): the operator never installed it,
     // which is not the worker failing.
     const notInstalled = provider !== DEFAULT_SESSION_PROVIDER && isCliNotInstalled(err)
+    if (notInstalled)
+      await noticeClientSkip(worker, client.displayName ?? provider, 'NOT_INSTALLED')
     await completeTick(
       worker,
       runForOutcome(
