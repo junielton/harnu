@@ -10,6 +10,7 @@ import {
   CLIENT_FEATURES,
   LAST_CLIENT_KEY,
   clientLaunchFields,
+  isPickableClient,
   missingFeatures,
   preselectClient,
   readLastClients,
@@ -31,6 +32,20 @@ function memoryStorage(): Storage {
     setItem: (k, v) => void m.set(k, String(v))
   }
 }
+
+describe('isPickableClient', () => {
+  it('takes another client only once its check says installed', () => {
+    expect(isPickableClient({ provider: 'copilot', installed: true })).toBe(true)
+    expect(isPickableClient({ provider: 'copilot', installed: null })).toBe(false)
+    expect(isPickableClient({ provider: 'copilot', installed: false })).toBe(false)
+  })
+
+  it('takes the default client before its manifest loads, never once it says not installed', () => {
+    expect(isPickableClient({ provider: 'claude', installed: null })).toBe(true)
+    expect(isPickableClient({ provider: 'claude', installed: true })).toBe(true)
+    expect(isPickableClient({ provider: 'claude', installed: false })).toBe(false)
+  })
+})
 
 describe('preselectClient', () => {
   const enabled = ['claude', 'copilot']
