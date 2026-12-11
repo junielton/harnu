@@ -11,6 +11,7 @@
  * are answered on the hook bridge, with the hook's own reply), `applyToolPolicy` (D2),
  * `deliverMessage` (D7) and a headless run (D6).
  */
+import { COPILOT_LAUNCH_CATALOG } from './launch-catalog'
 import { readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -50,7 +51,8 @@ export const COPILOT_CLIENT_STATICS: ClientStatics = {
   displayName: 'Copilot CLI',
   installCommand: 'npm install -g @github/copilot',
   resumeCommand: 'copilot --resume {id}',
-  settings: null
+  // T545 D5: launch options now; the config descriptor follows in D5c.
+  settings: { launch: COPILOT_LAUNCH_CATALOG, config: null }
 }
 
 /**

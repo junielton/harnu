@@ -44,6 +44,9 @@ export const COPILOT_SURFACE_SUBCOMMANDS = ['plugin'] as const
 
 const LAUNCH = 'providers/copilot/adapter.ts (launch and resume)'
 
+/** Where the D5 launch options come from. */
+const CATALOG = 'providers/copilot/launch-catalog.ts'
+
 export const COPILOT_DECLARED_FLAGS: readonly DeclaredFlag<CopilotGate>[] = [
   { flag: '--session-id', usedBy: `${LAUNCH}: the minted id`, gates: ['mintsSessionId'] },
   { flag: '--resume', usedBy: `${LAUNCH}: resume`, gates: ['resume'] },
@@ -63,7 +66,17 @@ export const COPILOT_DECLARED_FLAGS: readonly DeclaredFlag<CopilotGate>[] = [
   { flag: '--interactive', usedBy: `${LAUNCH}: the first prompt (T545 D3)` },
   { flag: '--plan', usedBy: `${LAUNCH}: the plan posture`, gates: ['launch.postures'] },
   { flag: '--allow-all', usedBy: `${LAUNCH}: the bypass posture`, gates: ['launch.postures'] },
-  { flag: '--version', usedBy: 'providers/copilot/probe.ts (version probe)' }
+  { flag: '--version', usedBy: 'providers/copilot/probe.ts (version probe)' },
+  // T545 D5: the launch options the form offers (`launch-catalog.ts`).
+  { flag: '--add-dir', usedBy: `${CATALOG}: more directories` },
+  { flag: '--agent', usedBy: `${CATALOG}: a custom agent` },
+  { flag: '--no-custom-instructions', usedBy: `${CATALOG}: skip AGENTS.md and related files` },
+  { flag: '--allow-tool', usedBy: `${CATALOG}: tool allow rules`, gates: ['toolRestriction'] },
+  { flag: '--deny-tool', usedBy: `${CATALOG}: tool deny rules`, gates: ['toolRestriction'] },
+  { flag: '--disable-builtin-mcps', usedBy: `${CATALOG}: no built-in MCP servers` },
+  { flag: '--experimental', usedBy: `${CATALOG}: experimental features on` },
+  { flag: '--no-experimental', usedBy: `${CATALOG}: experimental features off` },
+  { flag: '--log-level', usedBy: `${CATALOG}: log level` }
 ]
 
 export const COPILOT_DECLARED_COMMANDS: readonly DeclaredCommand<CopilotGate>[] = [

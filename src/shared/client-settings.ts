@@ -239,3 +239,60 @@ export function mergeClientLaunchConfig(
   }
   return out
 }
+
+/**
+ * The argv a catalog's own rows produce (T545 D5, D-4): one `--flag=value` argument per value, so a
+ * value starting with a dash, or a variadic flag, never swallows the next argument. A switch set on
+ * gives its flag, set off its negative flag, unset nothing. Rows with no `flag` (the normalized
+ * model, effort and posture, and extra arguments) are the launch request's, not this function's.
+ */
+export function buildCatalogArgs(catalog: LaunchCatalog, options: ClientLaunchConfig): string[] {
+  const out: string[] = []
+  for (const row of catalogRows(catalog)) {
+    if (!row.flag) continue
+    const v = options[row.key]
+    if (v === undefined) continue
+    if (row.type === 'bool') {
+      if (v === true) out.push(row.flag)
+      else if (v === false && row.negFlag) out.push(row.negFlag)
+    } else if (Array.isArray(v)) {
+      for (const item of v) out.push(`${row.flag}=${item}`)
+    } else if (typeof v === 'string' && v !== '') out.push(`${row.flag}=${v}`)
+  }
+  return out
+}
+
+/**
+ * Extra arguments without the flags Harnu owns (D-5): a reserved flag goes with its value, whether
+ * written `--flag value` or `--flag=value`. A value is taken to be the next token unless it starts
+ * with a dash.
+ */
+export function stripReserved(args: string[], reserved: readonly string[]): string[] {
+  const set = new Set(reserved)
+  const out: string[] = []
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]
+    const name = a.includes('=') ? a.slice(0, a.indexOf('=')) : a
+    if (!set.has(name)) {
+      out.push(a)
+      continue
+    }
+    if (!a.includes('=') && i + 1 < args.length && !args[i + 1].startsWith('-')) i++
+  }
+  return out
+}
+
+/**
+ * The posture a saved choice launches with (D-3, spec §5.13): the option's posture when the
+ * client's manifest still lists it, otherwise none. Never a near posture.
+ */
+export function resolveLaunchPosture(
+  catalog: LaunchCatalog,
+  saved: unknown,
+  postures: readonly Posture[]
+): Posture | undefined {
+  if (typeof saved !== 'string') return undefined
+  const row = catalogRows(catalog).find((r) => r.normalized === 'posture')
+  const opt = row?.options?.find((o) => o.value === saved)
+  return opt?.posture && postures.includes(opt.posture) ? opt.posture : undefined
+}
